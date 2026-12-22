@@ -1,0 +1,274 @@
+import * as messaging from '../realtime/firebase.js';
+import { randomUUID } from 'node:crypto';
+import { afterAll, expect, it, vi } from 'vitest';
+import { PrismaClient } from '@prisma/client';
+import { storeRead, storeWrite, runDigests } from './stores.js';
+
+const db = new PrismaClient();
+afterAll(() => db.$disconnect());
+
+it('keeps a shortage in transit until review and does not post a receipt twice', async () => {
+  const { id: p } = await db.property.create({ data: { name: 'Transfer integration' } });
+  const { id: outlet } = await db.outlet.create({
+    data: { propertyId: p, nameI18n: { en: 'Bar' }, type: 'restaurant' },
+  });
+  async function staff() {
+    const user = await db.user.create({
+      data: { name: 'Store test', email: randomUUID() + '@example.invalid', propertyId: p },
+    });
+    return {
+      id: user.id,
+      name: user.name,
+      email: user.email,
+      propertyId: p,
+      roles: [{ role: 'property_admin', propertyId: p }],
+    };
+  }
+  const sender = await staff(),
+    receiver = await staff();
+  const { id: item } = await db.menuItem.create({
+    data: {
+      propertyId: p,
+      sku: 'STORE-1',
+      baseNameI18n: { en: 'Test bottle' },
+      baseDescI18n: {},
+      isActive: false,
+      stockTracked: true,
+      stockUnit: 'bottle',
+      dietaryTags: [],
+      allergenTags: [],
+    },
+  });
+  const post = (
+    actor: typeof sender,
+    action: string,
+    values: Record<string, string>,
+    id?: string,
+    revision?: number,
+    request = randomUUID(),
+  ) => storeWrite(db, p, actor, true, { action, values, id, revision, request });
+  const common = { item, source: 'shared', note: 'Integration' };
+  const o = await post(sender, 'Opening', { ...common, qty: '10', cost: '12', lot: '001' });
+  await expect(post(sender, 'Approve', {}, o.id, 1)).rejects.toMatchObject({ status: 403 });
+  await post(receiver, 'Approve', {}, o.id, 1);
+  const transfer = await post(sender, 'Transfer', { ...common, destination: outlet, qty: '5' });
+  await post(receiver, 'Approve', {}, transfer.id, 1);
+  await post(sender, 'Dispatch', { note: 'Sent' }, transfer.id, 2);
+  const receive = { actual: '4', note: 'One missing' };
+  await expect(post(sender, 'Receive', receive, transfer.id, 3)).rejects.toMatchObject({
+    status: 403,
+  });
+  const request = randomUUID();
+  for (let i = 0; i < 2; i++) await post(receiver, 'Receive', receive, transfer.id, 3, request);
+  await expect(
+    post(receiver, 'Receive', { ...receive, actual: '5' }, transfer.id, 3, request),
+  ).rejects.toMatchObject({ status: 409 });
+  const state = await storeRead(db, p, sender, true);
+  expect(state.records.find((d) => d.id === transfer.id)?.state).toBe('Discrepancy');
+  await post(sender, 'Resolve', { note: 'Returned to store' }, transfer.id, 4);
+  const balances = await db.stockBalance.findMany({ where: { propertyId: p } });
+  expect(Object.fromEntries(balances.map((b) => [b.locationKey, b.onHand]))).toEqual({
+    shared: 6,
+    [outlet]: 4,
+    ['transit:' + transfer.id]: 0,
+  });
+  // The returned unit retains its receipt history independently from the original five.
+  const lots = await db.$queryRaw<
+    { remaining: number }[]
+  >`select remaining from sku_lots where property_id=${p} and remaining>0 and lot='001' order by remaining`;
+  expect(lots.map((l) => l.remaining)).toEqual([1, 4, 5]);
+  const clerk = { ...sender, roles: [{ role: 'waiter', propertyId: p, outletId: outlet }] };
+  await expect(storeRead(db, p, clerk, false)).rejects.toMatchObject({ status: 403 });
+  expect((await storeRead(db, p, clerk, true)).locations.map((l) => l.id)).toEqual([outlet]);
+});
+it('runs a two-item stock cycle and rolls back simulations and invalid receipts', async () => {
+  const { id: p } = await db.property.create({ data: { name: 'Inventory cycle' } });
+  async function operator(name: string) {
+    const u = await db.user.create({
+      data: { name, email: randomUUID() + '@example.invalid', propertyId: p },
+    });
+    return { ...u, propertyId: p, roles: [{ role: 'property_admin', propertyId: p }] };
+  }
+  const lead = await operator('Lead'),
+    other = await operator('Checker'),
+    third = await operator('Manager');
+  const submit = async (
+    user: typeof lead,
+    action: string,
+    values: Record<string, string>,
+    id?: string,
+    preview = false,
+  ) => {
+    const latest = id
+      ? (await storeRead(db, p, user, true)).records.find((r) => r.id === id)
+      : null;
+    return storeWrite(db, p, user, true, {
+      request: randomUUID(),
+      action,
+      id,
+      revision: latest?.revision,
+      values,
+      preview,
+    });
+  };
+  const source = 'shared',
+    note = 'Testing';
+  for (const sku of ['A1', 'B2'])
+    await submit(lead, 'Material', { sku, name: sku, unit: 'ml', cost: '1' });
+  const opening = { source, note, lines: 'A1,20,1,lot1\nB2,15,1,lot2' };
+  await submit(lead, 'Intake', opening, undefined, true);
+  expect((await storeRead(db, p, lead, true)).records).toHaveLength(2);
+  const { id } = await submit(lead, 'Intake', opening);
+  await expect(submit(lead, 'Approve', {}, id)).rejects.toMatchObject({ status: 403 });
+  await submit(other, 'Approve', {}, id);
+  const { today, products } = await storeRead(db, p, lead, true);
+  const count = await submit(lead, 'Stocktake', {
+    source,
+    due: today,
+    lock: 'Pause 30 minutes',
+    note,
+  });
+  const loss = await submit(lead, 'Loss', {
+    source,
+    item: products[0].id,
+    qty: '1',
+    loss: 'Damage',
+    note,
+  });
+  await expect(submit(other, 'Approve', {}, loss.id)).rejects.toThrow();
+  await submit(lead, 'Enter', { lines: 'A1,19' }, count.id);
+  await expect(
+    submit(lead, 'Finish', { signature: lead.name, note }, count.id),
+  ).rejects.toMatchObject({ status: 400 });
+  await submit(lead, 'Enter', { lines: 'B2,15' }, count.id);
+  await submit(lead, 'Finish', { signature: lead.name, note }, count.id);
+  await submit(other, 'ReviewCount', { lines: 'A1,19\nB2,15' }, count.id);
+  await expect(
+    submit(other, 'Complete', { signature: other.name, note }, count.id),
+  ).rejects.toMatchObject({ status: 403 });
+  await submit(third, 'Complete', { signature: third.name, note }, count.id);
+  const destination = (await submit(lead, 'Location', { type: 'Bar', name: 'Counter' })).id;
+  const t = await submit(lead, 'Shipment', { source, destination, note, lines: 'A1,5\nB2,2' });
+  await submit(other, 'Approve', {}, t.id);
+  await submit(lead, 'Pick', { note, signature: lead.name, lines: 'A1,3\nB2,2' }, t.id);
+  await expect(
+    submit(other, 'CheckIn', { note, signature: other.name, lines: 'A1,3\nB2,3' }, t.id),
+  ).rejects.toMatchObject({ status: 400 });
+  await submit(other, 'CheckIn', { note, signature: other.name, lines: 'A1,2\nB2,2' }, t.id);
+  await submit(lead, 'ReturnShort', { note }, t.id);
+  await submit(lead, 'Pick', { note, signature: lead.name, lines: 'A1,3' }, t.id);
+  await submit(other, 'CheckIn', { note, signature: other.name, lines: 'A1,3' }, t.id);
+  expect(
+    (
+      await db.stockBalance.findMany({
+        where: { propertyId: p, locationKey: source },
+        orderBy: { onHand: 'asc' },
+      })
+    ).map((b) => b.onHand),
+  ).toEqual([13, 14]);
+  expect((await storeRead(db, p, lead, true)).records.find((d) => d.id === t.id)?.state).toBe(
+    'Closed',
+  );
+  const { id: supplier } = await db.supplier.create({ data: { propertyId: p, name: 'Supply' } });
+  const { id: expense } = await db.expenseCategory.create({
+    data: { propertyId: p, name: 'Supplies', code: 'SUP' },
+  });
+  const { id: budget } = await db.budget.create({
+    data: {
+      propertyId: p,
+      name: 'Weekly',
+      periodStart: new Date(today),
+      periodEnd: new Date(today),
+      currency: (await storeRead(db, p, lead, true)).currency,
+      amountMinor: 4000,
+      categoryId: expense,
+      createdBy: lead.id,
+    },
+  });
+  const po = await submit(lead, 'Order', {
+    source,
+    supplier,
+    budget,
+    lines: 'A1,5,2\nB2,3,3',
+    note,
+  });
+  await submit(other, 'Approve', {}, po.id);
+  await submit(lead, 'Unload', { note, lines: 'A1,4,2,LOT' }, po.id);
+  const bill = { due: today, expense, lines: 'A1,4', invoice: 'INV', total: '8' };
+  await expect(submit(lead, 'Bill', { ...bill, total: '9' }, po.id)).rejects.toMatchObject({
+    status: 400,
+  });
+  await submit(lead, 'Bill', bill, po.id);
+  await submit(other, 'Post', { note }, po.id);
+  await submit(lead, 'Unload', { note, lines: 'A1,1,2,LOT2\nB2,3,3,B' }, po.id);
+  await submit(lead, 'Bill', { ...bill, lines: 'A1,1\nB2,3', invoice: 'INV2', total: '11' }, po.id);
+  await submit(other, 'Post', { note }, po.id);
+  const bills = await db.expense.findMany({ where: { propertyId: p } });
+  expect(bills.map((b) => b.amountMinor).sort((a, b) => a - b)).toEqual([800, 1100]);
+  await db.expense.update({ where: { id: bills[0].id }, data: { status: 'approved' } });
+  const payment = await submit(lead, 'Payment', { bill: bills[0].id, total: '1', note });
+  await submit(other, 'Remit', { note }, payment.id);
+  const final = await storeRead(db, p, lead, true);
+  expect(
+    final.rows.some(
+      (r) => r.section === 'Payables' && r.detail.includes('Paid ' + final.currency + ' 1.00'),
+    ),
+  ).toBe(true);
+  expect(final.rows.some((r) => r.section === 'Journal')).toBe(true);
+}, 30000);
+it('only wakes a subscribed staff session with current permissions and never sends document data', async () => {
+  const send = vi.fn().mockResolvedValue('accepted');
+  vi.spyOn(messaging, 'firebase').mockReturnValue({ send } as unknown as messaging.FirebaseSender);
+  try {
+    const p = (await db.property.create({ data: { name: 'Inventory push' } })).id;
+    const familyId = randomUUID();
+    const user = await db.user.create({
+      data: { name: 'Inventory test', propertyId: p, email: randomUUID() + '@example.invalid' },
+    });
+    const role = await db.roleAssignment.create({
+      data: { propertyId: p, userId: user.id, role: 'property_admin' },
+    });
+    const actor = {
+      id: user.id,
+      name: user.name,
+      email: user.email,
+      propertyId: p,
+      familyId,
+      roles: [{ propertyId: p, role: role.role }],
+    };
+    await db.staffRefreshSession.create({
+      data: {
+        userId: user.id,
+        familyId,
+        tokenHash: randomUUID(),
+        expiresAt: new Date(Date.now() + 60000),
+      },
+    });
+    const token = 'mock'.repeat(32);
+    await storeWrite(db, p, actor, true, {
+      action: 'Device',
+      values: { token },
+      request: randomUUID(),
+    });
+    await storeWrite(db, p, actor, true, {
+      action: 'Subscribe',
+      values: { frequency: 'Daily' },
+      request: randomUUID(),
+    });
+    await runDigests(db);
+    expect(send).toHaveBeenCalledWith(
+      token,
+      { event: 'inventory', outletId: '' },
+      false,
+      'com.hotelqr.sku',
+    );
+    await runDigests(db);
+    expect(send).toHaveBeenCalledTimes(1);
+    await db.roleAssignment.delete({ where: { id: role.id } });
+    await db.$executeRaw`update store_subscriptions set next_run=now() where property_id=${p}`;
+    await runDigests(db);
+    expect(send).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.restoreAllMocks();
+  }
+});

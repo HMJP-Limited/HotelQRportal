@@ -1,0 +1,2454 @@
+import { firebase } from '../realtime/firebase.js';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  NotFoundException,
+} from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
+import { retailCode, productCatalogueGroup } from '@hotelqr/contracts';
+import { type Prisma, PrismaClient } from '@prisma/client';
+import { z } from 'zod';
+import type { StaffUserData } from '../common/decorators/request.decorators.js';
+
+type Tx = Prisma.TransactionClient;
+type Values = Record<string, string>;
+type Doc = {
+  id: string;
+  ref: string;
+  kind: string;
+  state: string;
+  item: string | null;
+  source: string | null;
+  destination: string | null;
+  author: string;
+  data: Values;
+  revision: number;
+  updated: Date;
+  created: Date;
+};
+type Rule = {
+  item: string;
+  location: string;
+  category: string;
+  pack: number;
+  minimum: number;
+  target: number;
+  days: number;
+  supplier: string | null;
+};
+type Choice = { id: string; name: string };
+const invalid = (message: string): never => {
+  throw new BadRequestException(message);
+};
+function check(ok: unknown, message: string): asserts ok {
+  if (!ok) invalid(message);
+}
+const stale = () => {
+  throw new ConflictException('This record changed. Refresh and check the latest quantities.');
+};
+export const storeCommand = z
+  .object({
+    request: z.string().uuid(),
+    action: z.string().min(1).max(50),
+    id: z.string().uuid().optional(),
+    revision: z.int().positive().optional(),
+    values: z.record(z.string().regex(/^[a-zA-Z]+$/), z.string().trim().max(50000)),
+    preview: z.boolean().optional(),
+    evidence: z
+      .string()
+      .max(350000)
+      .regex(/^\/9j\/[A-Za-z0-9+/=]+$/)
+      .optional(),
+  })
+  .strict();
+type Command = z.infer<typeof storeCommand>;
+export function units(s: string, zero = false, limit = 1000000000) {
+  check(
+    /^\d{1,10}$/.test(s) && +s <= limit && (+s > 0 || zero),
+    'Enter whole stock units within the allowed range.',
+  );
+  return +s;
+}
+export function money(s: string) {
+  check(/^\d{1,8}(\.\d{1,2})?$/.test(s), 'Use a positive price with up to two decimals.');
+  const n = Math.round(+s * 100);
+  check(n > 0 && n <= 2147483647, 'Amount outside supported range.');
+  return n;
+}
+const choices = (...names: string[]) => names.map((name) => ({ id: name, name }));
+const requestForms: Record<string, string[]> = {
+  Issue: ['item', 'source', 'qty', 'purpose', 'room', 'note'],
+  Deposit: ['item', 'source', 'qty', 'supplier', 'cost', 'due', 'note'],
+  Transfer: ['item', 'source', 'destination', 'qty', 'note'],
+  Count: ['item', 'source', 'due', 'note'],
+  Loss: ['item', 'source', 'qty', 'loss', 'note'],
+  Return: ['item', 'source', 'qty', 'supplier', 'note'],
+  Production: ['item', 'source', 'qty', 'lot', 'expires', 'note'],
+  Purchase: ['item', 'source', 'qty', 'supplier', 'cost', 'budget', 'note'],
+  Opening: ['item', 'source', 'qty', 'cost', 'lot', 'expires', 'note'],
+  Adjustment: ['item', 'source', 'direction', 'qty', 'note'],
+  Quote: ['item', 'supplier', 'cost', 'due', 'note'],
+  Location: ['name', 'type'],
+  Supplier: ['name', 'contact'],
+  Material: ['sku', 'name', 'unit', 'cost'],
+  Rule: ['item', 'source', 'category', 'pack', 'minimum', 'target', 'days', 'vendor'],
+  Recipe: ['item', 'recipe', 'mode', 'yield', 'note'],
+  Policy: ['threshold', 'notice', 'review'],
+};
+const fields: Record<string, string> = {
+  fromStore: 'Issuing store',
+  item: 'Product or ingredient',
+  source: 'Stock location',
+  destination: 'Deliver to',
+  qty: 'Quantity in base units',
+  note: 'Reason or reference',
+  due: 'Due date',
+  loss: 'Reason for loss',
+  supplier: 'Supplier',
+  vendor: 'Preferred supplier',
+  cost: 'Cost per base unit',
+  budget: 'Approved Finance budget',
+  lot: 'Batch or receipt number',
+  expires: 'Expiry date',
+  direction: 'Correction',
+  name: 'Name',
+  type: 'Location type',
+  contact: 'Contact person',
+  sku: 'Internal SKU',
+  unit: 'Base unit (ml, g, bottle, piece)',
+  category: 'Stock type',
+  pack: 'Base units per pack',
+  minimum: 'Reorder at',
+  target: 'Replenish to',
+  days: 'Expiry warning in days',
+  recipe: 'Ingredients per batch · one SKU = quantity per line',
+  mode: 'Deduct ingredients',
+  yield: 'Expected output in base units',
+  threshold: 'Count variance tolerance (units)',
+  notice: 'Escalate pending work after hours',
+  review: 'Direct movements, counts and waste',
+  invoice: 'Supplier invoice number',
+  total: 'Invoice total',
+  expense: 'Expense category',
+  actual: 'Actual quantity',
+  reason: 'Decision note',
+  credit: 'Credit note or receipt',
+  count: 'Blind count in base units',
+  price: 'Accepted unit cost',
+  measured: 'Measured output',
+  packs: 'Full packs',
+  loose: 'Loose units',
+  room: 'Room or department',
+  purpose: 'Issue type',
+  picked: 'Selected quote',
+  expiry: 'Quote validity date',
+};
+const optional = new Set(['expires', 'vendor', 'contact']);
+const numeric = new Set([
+  'qty',
+  'minimum',
+  'target',
+  'days',
+  'threshold',
+  'notice',
+  'yield',
+  'pack',
+  'count',
+  'actual',
+  'measured',
+  'packs',
+  'loose',
+]);
+const actions: Record<string, string[]> = {
+  Approve: [],
+  Reject: ['reason'],
+  Dispatch: ['note'],
+  Receive: ['actual', 'note'],
+  Resolve: ['note'],
+  Deliver: ['qty', 'lot', 'expires', 'cost', 'note'],
+  Invoice: ['invoice', 'total', 'due', 'expense'],
+  Post: ['note'],
+  Counted: ['count'],
+  Recount: ['count'],
+  ReturnCredit: ['credit'],
+  Produce: ['measured', 'note'],
+  RefundDeposit: ['actual', 'credit'],
+  Cancel: ['reason'],
+  Accept: ['note'],
+  WriteOff: ['reason'],
+};
+const terminal = ['Closed', 'Rejected', 'Cancelled'];
+const commandNames: Record<string, string> = {
+  Location: 'Add location',
+  Rule: 'Set replenishment rule',
+  Supplier: 'Add supplier',
+  Material: 'Create hidden material',
+  Recipe: 'Save recipe version',
+  Policy: 'Approval policy',
+  Opening: 'Opening balance',
+  Transfer: 'Request stock',
+  Loss: 'Report loss',
+  Return: 'Supplier return',
+  Adjustment: 'Correct balance',
+  Count: 'Schedule blind count',
+  Purchase: 'Request purchase',
+  Production: 'Production batch',
+  Quote: 'Supplier quote',
+  Counted: 'Enter count',
+  RefundDeposit: 'Return containers',
+  Issue: 'Department or minibar issue',
+  Deposit: 'Returnable packaging',
+  Post: 'Send to Finance',
+  Deliver: 'Receive goods',
+  ReturnCredit: 'Record credit',
+  WriteOff: 'Write off shortage',
+  Resolve: 'Return missing units',
+  Accept: 'Receive outstanding units',
+};
+function field(key: string, options: Record<string, Choice[]>) {
+  return {
+    key,
+    label: fields[key],
+    type: options[key]
+      ? 'select'
+      : numeric.has(key)
+        ? 'number'
+        : ['cost', 'total'].includes(key)
+          ? 'decimal'
+          : ['expires', 'due'].includes(key)
+            ? 'date'
+            : key === 'recipe' || key === 'lines'
+              ? 'lines'
+              : 'text',
+    optional: optional.has(key),
+    options: options[key],
+  };
+}
+function permission(
+  admin: boolean,
+  stock: boolean,
+  accounts: boolean,
+  d: Doc,
+  who: string,
+  scope: Set<string> | null,
+) {
+  const owner = d.author === who;
+  const source = stock && (!scope || scope.has(d.source!)),
+    destination = stock && (!scope || scope.has(d.destination!));
+  switch (d.state) {
+    case 'Requested':
+      return owner ? ['Cancel'] : admin ? ['Approve', 'Reject'] : [];
+    case 'Counting':
+      return [...(source ? ['Counted'] : []), ...(admin || owner ? ['Cancel'] : [])];
+    case 'Recount':
+      return [
+        ...(source && d.data.counter !== who ? ['Recount'] : []),
+        ...(admin || owner ? ['Cancel'] : []),
+      ];
+    case 'Review':
+      return admin && d.data.counter !== who && d.data.recounter !== who
+        ? ['Approve', 'Reject']
+        : [];
+    case 'Approved':
+      return [
+        ...(source ? [d.kind === 'Production' ? 'Produce' : 'Dispatch'] : []),
+        ...(admin ? ['Cancel'] : []),
+      ];
+    case 'In transit':
+      return destination && who !== d.data.dispatcher ? ['Receive'] : [];
+    case 'Discrepancy':
+      return admin && who !== d.data.receiver ? ['Resolve', 'Accept', 'WriteOff'] : [];
+    case 'Deposited':
+      return admin ? ['RefundDeposit'] : [];
+    case 'Ordered':
+      return admin ? ['Deliver', 'Cancel'] : [];
+    case 'Part received':
+      return admin ? ['Deliver'] : [];
+    case 'Received':
+      return admin || accounts ? ['Invoice'] : [];
+    case 'Matched':
+      return (admin || accounts) && d.data.invoicedBy !== who ? ['Post'] : [];
+    case 'Awaiting credit':
+      return admin || accounts ? ['ReturnCredit'] : [];
+    default:
+      return [];
+  }
+}
+
+async function docs(tx: Tx, p: string) {
+  return tx.$queryRaw<
+    Doc[]
+  >`SELECT id, 'ST-'||number as ref,kind,state,item,source,destination,author,data,revision,created,updated FROM store_documents WHERE property_id=${p} AND (state NOT IN ('Closed','Rejected','Cancelled') OR id IN (SELECT id FROM store_documents WHERE property_id=${p} ORDER BY updated DESC LIMIT 500)) ORDER BY updated DESC`;
+}
+async function context(tx: Tx, p: string, user: StaffUserData, grant: boolean) {
+  const roles = user.roles.filter((r) => r.propertyId === p);
+  if (!roles.length || user.lockedStation) throw new ForbiddenException();
+  const global = (role: string) => roles.some((r) => r.role === role && !r.outletId);
+  const admin = global('property_admin') || global('group_admin'),
+    accounts = global('accountant');
+  const stock = admin || grant;
+  if (!stock && !accounts && !roles.some((r) => r.role === 'manager'))
+    throw new ForbiddenException();
+  const permitted = stock || accounts ? roles : roles.filter((r) => r.role === 'manager');
+  const scope = permitted.some((r) => !r.outletId)
+    ? null
+    : new Set(permitted.map((r) => r.outletId!));
+  const property = await tx.property.findUniqueOrThrow({
+    where: { id: p },
+    select: { name: true, baseCurrency: true, timeZone: true },
+  });
+  const today = new Date().toLocaleDateString('sv-SE', { timeZone: property.timeZone });
+  const locations: Choice[] = [
+    { id: 'shared', name: 'Shared stock' },
+    ...(
+      await tx.outlet.findMany({
+        where: { propertyId: p, status: 'active' },
+        select: { id: true, nameI18n: true },
+      })
+    ).map((r) => ({ id: r.id, name: (r.nameI18n as Values).en || r.id })),
+    ...(await tx.$queryRaw<
+      Choice[]
+    >`select id,name||' · '||kind as name from store_locations where property_id=${p} order by name`),
+  ];
+  const products = (
+    await tx.menuItem.findMany({
+      where: { propertyId: p },
+      select: {
+        id: true,
+        sku: true,
+        baseNameI18n: true,
+        sourceData: true,
+        stockUnit: true,
+        stockTracked: true,
+        costPriceMinor: true,
+        outletMenuItems: { select: { outletId: true } },
+      },
+      orderBy: { sku: 'asc' },
+    })
+  ).filter(
+    (i) =>
+      productCatalogueGroup(i) !== 'services' &&
+      (!scope || i.outletMenuItems.some((m) => scope.has(m.outletId))),
+  );
+  const rules = await tx.$queryRaw<Rule[]>`select * from store_rules where property_id=${p}`;
+  const [policy] = await tx.$queryRaw<
+    { data: Values }[]
+  >`select data from store_documents where property_id=${p} and kind='Policy' order by created desc limit 1`;
+  const list = await docs(tx, p);
+  const visible = locations.filter((l) => !scope || scope.has(l.id));
+  const options: Record<string, Choice[]> = {
+    item: products.map((i) => ({
+      id: i.id,
+      name: ((i.baseNameI18n as Values).en || i.sku) + ' · ' + i.sku + ' · ' + i.stockUnit,
+    })),
+    source: visible,
+    destination: visible,
+    type: choices(
+      'Central store',
+      'Beverage',
+      'Dry food',
+      'Cold store',
+      'Kitchen',
+      'Bar',
+      'Housekeeping',
+      'Minibar',
+      'Maintenance',
+      'Quarantine',
+      'Returnables',
+    ),
+    category: choices(
+      'Retail',
+      'Raw material',
+      'Prepared ingredient',
+      'Consumable',
+      'Returnable',
+      'Linen',
+      'Minibar',
+      'Finished product',
+    ),
+    purpose: choices('Housekeeping', 'Minibar', 'Staff consumption', 'Maintenance'),
+    direction: choices('Increase', 'Decrease'),
+    mode: choices('On sale', 'During production', 'Estimate only'),
+    loss: choices('Damage', 'Spillage', 'Expiry', 'Breakage', 'Spoilage', 'Missing'),
+    review: choices('Require reviewed documents', 'Allow legacy actions'),
+  };
+  const duties = stock
+    ? (
+        await tx.$queryRaw<
+          Assignment[]
+        >`select location,duty,ceiling from store_delegations where property_id=${p} and staff=${user.id}`
+      ).filter((d) => !scope || scope.has(d.location))
+    : [];
+  const manager = duties.some((d) => d.duty === 'Store manager');
+  const procurement = manager || duties.some((d) => d.duty === 'Procurement');
+  options.lock = choices('Keep trading', 'Pause 30 minutes');
+  if (admin) {
+    options.member = await tx.user.findMany({
+      where: { status: 'active', roleAssignments: { some: { propertyId: p } } },
+      select: { id: true, name: true },
+    });
+    options.duty = choices('Store manager', 'Procurement', 'Custodian', 'Counter', 'Remove');
+  }
+  if (admin || accounts) {
+    options.frequency = choices('Daily', 'Weekly', 'Off');
+    options.bill = await tx.$queryRaw<
+      Choice[]
+    >`select f.expense id,s.name||' · '||f.invoice||' · '||round((f.amount-f.paid)/100.0,2) as name from store_finance f join suppliers s on s.id=f.supplier join expenses e on e.id=f.expense where f.property_id=${p} and e.status='approved' and f.amount>f.paid`;
+  }
+  if (admin || accounts || procurement) {
+    options.supplier = await tx.supplier.findMany({
+      where: { propertyId: p, status: 'active' },
+      select: { id: true, name: true },
+    });
+    options.vendor = options.supplier;
+    options.budget = (
+      await tx.budget.findMany({
+        where: {
+          propertyId: p,
+          currency: property.baseCurrency,
+          ...(scope ? { OR: [{ outletId: null }, { outletId: { in: [...scope] } }] } : {}),
+          periodStart: { lte: new Date(today) },
+          periodEnd: { gte: new Date(today) },
+        },
+      })
+    ).map((b) => ({ id: b.id, name: b.name + ' · ' + (b.amountMinor / 100).toFixed(2) }));
+    options.expense = await tx.expenseCategory.findMany({
+      where: { propertyId: p, isActive: true },
+      select: { id: true, name: true },
+    });
+  }
+  if (scope && stock)
+    options.fromStore = locations.filter(
+      (l) => l.id === 'shared' || l.name.endsWith(' · Central store'),
+    );
+  const forms = Object.keys(requestForms).filter(
+    (k) =>
+      admin ||
+      (stock && ['Count', 'Transfer', 'Shipment', 'Loss', 'Pour', 'Incident'].includes(k)) ||
+      (accounts && ['Payment', 'Subscribe'].includes(k)) ||
+      (manager && k === 'Stocktake') ||
+      (procurement && k === 'Order'),
+  );
+  return {
+    admin,
+    duties,
+    stock,
+    accounts,
+    scope,
+    options,
+    property,
+    today,
+    products,
+    rules,
+    list,
+    locations,
+    policy: policy?.data,
+    forms,
+  };
+}
+type Context = Awaited<ReturnType<typeof context>>;
+
+function formKeys(c: Context, k: string) {
+  return requestForms[k].map((key) =>
+    c.scope && ['Transfer', 'Shipment'].includes(k) && key === 'source' ? 'fromStore' : key,
+  );
+}
+type Line = {
+  item: string;
+  sku: string;
+  qty: number;
+  cost?: number;
+  lot?: string;
+  expires?: string;
+  sent?: number;
+  received?: number;
+  billed?: number;
+  revision?: number;
+  unit?: string;
+};
+const bulk = ['Intake', 'Order', 'Shipment'];
+const extra: Record<string, string[]> = {
+  Intake: ['source', 'lines', 'note'],
+  Order: ['source', 'supplier', 'budget', 'lines', 'note'],
+  Shipment: ['source', 'destination', 'lines', 'note'],
+  Stocktake: ['source', 'due', 'lock', 'note'],
+  Delegate: ['member', 'source', 'duty', 'limit'],
+  Subscribe: ['frequency'],
+  Bin: ['item', 'source', 'bin', 'note'],
+  Pour: ['item', 'source', 'size', 'bottles', 'loose', 'note'],
+  Incident: ['source', 'item', 'note'],
+  Payment: ['bill', 'total', 'note'],
+  Pack: ['item', 'size', 'sku', 'name'],
+  Offer: ['supplier', 'lines', 'due', 'note'],
+};
+Object.assign(requestForms, extra);
+Object.assign(actions, {
+  Pick: ['lines', 'signature', 'note'],
+  CheckIn: ['lines', 'signature', 'note'],
+  Unload: ['lines', 'note'],
+  Bill: ['lines', 'invoice', 'total', 'due', 'expense'],
+  Enter: ['lines'],
+  Finish: ['signature', 'note'],
+  Release: ['reason'],
+  ReviewCount: ['lines'],
+  Investigate: ['note'],
+  Complete: ['signature', 'note'],
+  Remit: ['note'],
+  Reopen: ['reason'],
+  Shortage: ['reason'],
+  ReturnShort: ['note'],
+});
+Object.assign(fields, {
+  lines: 'SKU, quantity · one line per product',
+  lock: 'Movement control',
+  member: 'Staff member',
+  duty: 'Responsibility',
+  limit: 'Approval ceiling in hotel currency (0 blocks spending)',
+  frequency: 'Report delivery',
+  bin: 'Aisle / rack / shelf',
+  size: 'Base units per container',
+  bottles: 'Unopened containers',
+  signature: 'Sign with your full staff name',
+  bill: 'Approved outstanding invoice',
+});
+numeric.add('size');
+numeric.add('bottles');
+numeric.add('limit');
+Object.assign(commandNames, {
+  Intake: 'Opening stock import',
+  Order: 'Multi-item purchase order',
+  Shipment: 'Multi-item requisition',
+  Stocktake: 'Start stocktake / daily close',
+  Delegate: 'Store responsibilities',
+  Pour: 'Measure open bottles',
+  Subscribe: 'Schedule my stock digest',
+  Bin: 'Assign storage bin',
+  Pack: 'Add package barcode',
+  Offer: 'Supplier quotation',
+  Incident: 'Report discrepancy',
+  Payment: 'Record supplier payment',
+  Pick: 'Dispatch selected quantities',
+  CheckIn: 'Confirm physical delivery',
+  Unload: 'Receive supplier delivery',
+  Bill: 'Match supplier invoice',
+  Enter: 'Save counts',
+  Finish: 'Submit signed count',
+  ReviewCount: 'Independent recount',
+  Complete: 'Approve and close',
+  Shortage: 'Write off undelivered units',
+  ReturnShort: 'Return missing stock',
+  Release: 'Unfreeze stock',
+  Remit: 'Confirm recorded payment',
+});
+function lineList(d: Doc): Line[] {
+  return JSON.parse(d.data.lineItems || '[]') as Line[];
+}
+function readable(lines: Line[], c: Context, blind = false) {
+  return lines
+    .map((l) =>
+      [
+        l.sku,
+        c.products.find((i) => i.id === l.item)?.baseNameI18n &&
+          (c.products.find((i) => i.id === l.item)!.baseNameI18n as Values).en,
+        blind ? '' : l.qty + ' ' + (l.unit || 'units'),
+        l.cost != null && !blind ? '@ ' + (l.cost / 100).toFixed(2) : '',
+        l.sent != null ? 'Dispatched ' + l.sent : '',
+        l.received != null ? 'Received ' + l.received : '',
+        l.billed != null ? 'Invoiced ' + l.billed : '',
+        l.lot || '',
+        l.expires || '',
+      ]
+        .filter(Boolean)
+        .join(' · '),
+    )
+    .join('\n');
+}
+function parseLines(c: Context, raw: string, mode: string) {
+  const seen = new Set<string>();
+  const result = raw
+    .trim()
+    .split(/\r?\n/)
+    .map((line) => {
+      const [sku, q, cost, lot, expires, ...other] = line.split(/[,;\t]/).map((s) => s.trim());
+      const product = c.products.find((i) => i.sku.toLowerCase() === sku.toLowerCase());
+      check(product && !seen.has(product.id), 'Unknown or repeated SKU ' + sku);
+      seen.add(product.id);
+      const count = ['Enter', 'ReviewCount', 'CheckIn'].includes(mode);
+      const priced = ['Order', 'Intake', 'Offer', 'Unload'].includes(mode);
+      check(
+        !other.length &&
+          (priced || !cost) &&
+          ((!lot && !expires) || ['Intake', 'Unload'].includes(mode)),
+        'Check columns for ' + sku,
+      );
+      if (['Intake', 'Unload'].includes(mode))
+        check(
+          lot &&
+            lot.length <= 100 &&
+            (!expires || (z.string().date().safeParse(expires).success && expires >= c.today)),
+          'Provide a batch and a valid expiry date for ' + sku,
+        );
+      return {
+        item: product.id,
+        sku: product.sku,
+        unit: product.stockUnit,
+        qty: units(q, count),
+        cost: priced ? money(cost) : undefined,
+        lot,
+        expires,
+      } as Line;
+    });
+  check(result.length > 0 && result.length <= 500, 'Use 1 to 500 products');
+  return result;
+}
+type Assignment = { location: string; duty: string; ceiling: number };
+const canAt = (c: Context, loc: string | null, ...jobs: string[]) =>
+  c.admin || c.duties.some((a) => a.location === loc && jobs.includes(a.duty));
+function permissions(c: Context, d: Doc, who: string): string[] | undefined {
+  const owner = d.author === who,
+    source = canAt(c, d.source, 'Custodian', 'Store manager'),
+    manager = canAt(c, d.source, 'Store manager'),
+    finance = c.admin || c.accounts;
+  const count = source || canAt(c, d.source, 'Counter');
+  if (d.state === 'Closed' || terminal.includes(d.state)) return [];
+  if (d.kind === 'Stocktake') {
+    const cancel = manager ? ['Cancel', 'Release'] : [];
+    if (d.state === 'Counting') return [...(count ? ['Enter', 'Finish'] : []), ...cancel];
+    if (d.state === 'Recount')
+      return [
+        ...(count && !JSON.parse(d.data.counters || '[]').includes(who) ? ['ReviewCount'] : []),
+        ...cancel,
+      ];
+    if (d.state === 'Review')
+      return manager && !JSON.parse(d.data.counters || '[]').includes(who)
+        ? ['Complete', 'Reopen', 'Cancel']
+        : manager
+          ? ['Reopen', 'Cancel']
+          : [];
+  }
+  if (d.kind === 'Incident') return !owner && manager ? ['Investigate'] : [];
+  if (d.kind === 'Payment') return owner ? ['Cancel'] : finance ? ['Remit', 'Reject'] : [];
+  if (d.state === 'Requested' && bulk.includes(d.kind)) {
+    const ok =
+      c.admin ||
+      (manager &&
+        (d.kind !== 'Order' ||
+          c.duties.some(
+            (a) =>
+              a.location === d.source &&
+              a.duty === 'Store manager' &&
+              a.ceiling >= Number(d.data.amount),
+          )));
+    return owner ? ['Cancel'] : ok ? ['Approve', 'Reject'] : [];
+  }
+  if (d.kind === 'Order') {
+    if (d.state === 'Matched') return finance && who !== d.data.invoicedBy ? ['Post'] : [];
+    return [
+      ...(source && d.state !== 'Received' ? ['Unload'] : []),
+      ...(finance && lineList(d).some((l) => (l.received || 0) > (l.billed || 0)) ? ['Bill'] : []),
+      ...(manager && d.state === 'Ordered' ? ['Cancel'] : []),
+    ];
+  }
+  if (d.kind === 'Shipment') {
+    if (d.state === 'Approved')
+      return [
+        ...(source ? ['Pick'] : []),
+        ...(manager && !lineList(d).some((l) => l.sent) ? ['Cancel'] : []),
+      ];
+    if (d.state === 'In transit')
+      return c.stock && (!c.scope || c.scope.has(d.destination!)) && d.data.dispatcher !== who
+        ? ['CheckIn']
+        : [];
+    if (d.state === 'Discrepancy')
+      return manager && d.data.receiver !== who ? ['ReturnShort', 'Shortage'] : [];
+  }
+  return undefined;
+}
+async function receiveLine(
+  tx: Tx,
+  p: string,
+  d: Doc,
+  l: Line,
+  user: string,
+  key: string,
+  kind: string,
+) {
+  await tx.$queryRaw`select set_config('hotelqr.unit_price',${String(l.cost)},true)`;
+  const id = await movement(
+    tx,
+    p,
+    user,
+    l.item,
+    d.source!,
+    l.qty,
+    kind,
+    key,
+    d.ref + ' · ' + l.lot,
+  );
+  await tx.$queryRaw`select set_config('hotelqr.unit_price','',true)`;
+  await tx.$executeRaw`update store_costs set price=${l.cost} where movement=(select id from stock_movements where "propertyId"=${p} and "eventKey"=${key})`;
+  await tx.$executeRaw`insert into sku_lots(property_id,balance_id,receipt,lot,expires,remaining,unit_cost) values(${p},${id},${d.id},${l.lot},${l.expires || null}::date,${l.qty},${l.cost})`;
+}
+type CountMap = Record<string, { n: number; staff: string }>;
+type Session = { snapshot: Line[]; counts: CountMap; frozen_until: Date | null };
+async function snapshot(tx: Tx, p: string, c: Context, loc: string) {
+  const rows = await tx.stockBalance.findMany({
+    where: { propertyId: p, locationKey: loc, menuItem: { stockTracked: true } },
+  });
+  const items = new Map(c.products.map((i) => [i.id, i]));
+  return rows
+    .map((b) => {
+      const i = items.get(b.menuItemId);
+      check(i, 'Count requires full access to the location');
+      return {
+        item: i.id,
+        sku: i.sku,
+        unit: i.stockUnit,
+        qty: b.onHand,
+        revision: b.revision,
+        cost: i.costPriceMinor ?? undefined,
+      };
+    })
+    .sort((a, b) => a.item.localeCompare(b.item));
+}
+async function register(tx: Tx, p: string, c: Context, d: Doc) {
+  const { data: v, kind, source: loc, author } = d;
+  if (kind === 'Delegate') {
+    const member = await tx.user.findFirst({ where: { id: v.member, status: 'active' } });
+    check(member && +v.limit <= 21474836, 'Invalid staff or limit');
+    if (v.duty === 'Remove')
+      await tx.$executeRaw`delete from store_delegations where property_id=${p} and staff=${v.member} and location=${loc}`;
+    else
+      await tx.$executeRaw`insert into store_delegations values(${p},${v.member},${loc},${v.duty},${+v.limit * 100}) on conflict(property_id,staff,location) do update set duty=excluded.duty,ceiling=excluded.ceiling`;
+  } else if (kind === 'Subscribe') {
+    await tx.$executeRaw`insert into store_subscriptions(property_id,staff,frequency,next_run) values(${p},${author},${v.frequency},now()) on conflict(property_id,staff) do update set frequency=excluded.frequency,next_run=now(),last_report=null`;
+  } else if (kind === 'Pack') {
+    const norm = retailCode(v.sku);
+    check(
+      norm &&
+        !c.products.some(
+          (i) => retailCode(i.sku) === norm || i.sku.toUpperCase() === v.sku.toUpperCase(),
+        ),
+      'Invalid or reserved package barcode',
+    );
+    check(
+      /^[0-9A-Z-]{4,64}$/.test(norm) && +v.size <= 99,
+      'Use an alphanumeric package code and a valid pack size',
+    );
+    const details = { item: d.item, code: v.sku, units: +v.size, label: v.name, stockOnly: true };
+    const [opt] = await tx.$queryRaw<
+      { approval: boolean }[]
+    >`select settings->>'approval'='true' approval from sku_options where property_id=${p} for update`;
+    const status = opt?.approval ? 'pending' : 'active';
+    v.barcodeStatus = status;
+    check(v.name.length >= 2 && v.name.length <= 64, 'Check package name');
+    check(
+      !(await tx.$queryRaw<
+        { id: string }[]
+      >`select id from sku_links where property_id=${p} and normalized=${norm} and state<>'retired'`.then(
+        (r) => r.length,
+      )),
+      'Barcode already assigned',
+    );
+    await tx.$executeRaw`INSERT INTO sku_links(id,property_id,item_id,code,normalized,state,details,actor) VALUES(${d.id},${p},${d.item},${v.sku},${norm},${status},${JSON.stringify(details)}::jsonb,${author})`;
+  } else if (kind === 'Bin') {
+    check(v.bin.length <= 80, 'Check bin label');
+  } else if (kind === 'Stocktake') {
+    check(v.due === c.today, 'Start on the day of the count');
+    check(canAt(c, loc, 'Store manager'), 'Select a managed location');
+    check(
+      !(await tx.$queryRaw<
+        { id: string }[]
+      >`select document id from store_sessions where property_id=${p} and location=${loc} and closed_at is null`.then(
+        (r) => r.length,
+      )),
+      'Close or cancel the existing count first',
+    );
+    const lines = await snapshot(tx, p, c, loc!);
+    check(lines.length, 'Open stock at this location first');
+    await tx.$executeRaw`insert into store_sessions(document,property_id,location,business_day,snapshot,frozen_until) values(${d.id},${p},${loc},${v.due}::date,${JSON.stringify(lines)}::jsonb,case when ${v.lock}='Pause 30 minutes' then now()+interval '30 minutes' end)`;
+    v.progress = '0 / ' + lines.length;
+    v.products = readable(lines, c, true);
+    d.state = 'Counting';
+  } else if (kind === 'Incident') {
+    d.state = 'Open';
+  } else if (kind === 'Payment') {
+    d.state = 'Requested';
+    money(v.total);
+  } else if (kind === 'Pour') {
+    check(
+      c.products.some((i) => i.id === d.item && i.stockTracked),
+      'Enable tracking before counting bottles',
+    );
+    const quantity = units(v.size) * units(v.bottles, true) + units(v.loose, true);
+    check(+v.loose < +v.size && quantity <= 1000000000, 'Check remaining volume');
+    const bal = await balance(tx, p, d.item!, loc!);
+    v.count = String(quantity);
+    v.expected = String(bal.onHand);
+    v.variance = String(quantity - bal.onHand);
+    v.counter = author;
+    v.startRevision = String(bal.revision);
+    d.kind = 'Count';
+    d.state = Math.abs(+v.variance) > Number(c.policy?.threshold || 0) ? 'Recount' : 'Review';
+  } else {
+    const lines = parseLines(c, v.lines, kind);
+    if (kind === 'Order' || kind === 'Offer') {
+      const amount = lines.reduce((sum, l) => sum + l.qty * l.cost!, 0);
+      check(amount <= 2147483647, 'Order exceeds limit');
+      v.amount = String(amount);
+      v.total = (amount / 100).toFixed(2);
+      if (kind === 'Order') {
+        check(canAt(c, loc, 'Procurement', 'Store manager'), 'Select your procurement location');
+        await budgetCheck(tx, p, c, { ...v, cost: v.total, qty: '1' }, loc!, '');
+      }
+    }
+    if (kind === 'Shipment') check(loc !== d.destination, 'Choose a different destination');
+    if (kind === 'Intake')
+      for (const l of lines) {
+        const existing = await tx.stockBalance.findFirst({
+          where: { propertyId: p, menuItemId: l.item, locationKey: loc! },
+        });
+        if (existing)
+          check(
+            !existing.onHand &&
+              !existing.reserved &&
+              !(await tx.stockMovement.count({ where: { balanceId: existing.id } })),
+            'Already opened ' + l.sku,
+          );
+      }
+    if (kind !== 'Offer') d.state = 'Requested';
+    if (kind === 'Order' || kind === 'Shipment')
+      check(
+        lines.every((l) => c.products.find((i) => i.id === l.item)?.stockTracked),
+        'Enable tracking on all lines',
+      );
+    v.lineItems = JSON.stringify(lines);
+    v.lines = readable(lines, c);
+  }
+}
+async function advanceBulk(tx: Tx, p: string, c: Context, d: Doc, user: string, b: Command) {
+  const x = b.values,
+    a = b.action,
+    v = d.data,
+    loc = d.source!,
+    key = 'stock-doc:' + b.request + ':';
+  if (d.kind === 'Stocktake') {
+    const [session] = await tx.$queryRaw<
+      Session[]
+    >`select * from store_sessions where document=${d.id} for update`;
+    const { counts, snapshot: base } = session;
+    if (a === 'Cancel' || a === 'Complete' || a === 'Release') {
+      await tx.$executeRaw`update store_sessions set frozen_until=null,closed_at=case when ${a}='Release' then null else now() end where document=${d.id}`;
+      if (a !== 'Complete') {
+        if (a === 'Cancel') d.state = 'Cancelled';
+        v.decision = x.reason;
+        return;
+      }
+      await tx.$queryRaw`select id from stock_balances where "propertyId"=${p} and "locationKey"=${loc} order by id for update`;
+      const current = await snapshot(tx, p, c, loc);
+      if (
+        current.length !== base.length ||
+        current.some((l, i) => l.item !== base[i].item || l.revision !== base[i].revision)
+      )
+        stale();
+      for (const l of base) {
+        const delta = counts[l.item].n - l.qty;
+        if (delta)
+          await movement(
+            tx,
+            p,
+            user,
+            l.item,
+            loc,
+            delta,
+            'count',
+            key + l.item,
+            d.ref + ' · ' + x.note,
+          );
+      }
+      v.approval = x.signature;
+      v.resolution = x.note;
+      d.state = 'Closed';
+      return;
+    }
+    if (a === 'Reopen') {
+      const next = await snapshot(tx, p, c, loc);
+      check(next.length, 'No stock left to count');
+      await tx.$executeRaw`update store_sessions set snapshot=${JSON.stringify(next)}::jsonb,counts='{}', frozen_until=null where document=${d.id}`;
+      v.products = readable(next, c, true);
+      v.progress = '0 / ' + next.length;
+      for (const k of ['varianceReport', 'counters', 'countedBy', 'investigation']) delete v[k];
+      d.state = 'Counting';
+      return;
+    }
+    check(v.due <= c.today, 'Wait for the count date');
+    if (a === 'Enter' || a === 'ReviewCount') {
+      const changes = parseLines(c, x.lines, a);
+      if (a === 'ReviewCount')
+        check(changes.length === base.length, 'Recount all items independently');
+      for (const l of changes) {
+        check(
+          base.some((i) => i.item === l.item),
+          'Product outside count',
+        );
+        check(
+          !counts[l.item] || counts[l.item].staff === user || a === 'ReviewCount',
+          'Already counted by a colleague',
+        );
+        counts[l.item] = { n: l.qty, staff: user };
+      }
+      await tx.$executeRaw`update store_sessions set counts=${JSON.stringify(counts)}::jsonb where document=${d.id}`;
+      v.progress = Object.keys(counts).length + ' / ' + base.length;
+      if (a === 'Enter') return;
+    }
+    check(
+      base.every((l) => counts[l.item]),
+      'Count every product first',
+    );
+    if (a === 'Finish') {
+      v.counters = JSON.stringify([
+        ...new Set([...Object.values(counts).map((i) => i.staff), user]),
+      ]);
+      v.countedBy = x.signature;
+      v.investigation = x.note;
+      if (base.some((l) => Math.abs(counts[l.item].n - l.qty) > +(c.policy?.threshold || 0))) {
+        d.state = 'Recount';
+        return;
+      }
+    } else v.counters = JSON.stringify([...(JSON.parse(v.counters) as string[]), user]);
+    v.varianceReport = base
+      .map(
+        (l) =>
+          l.sku +
+          ' · Expected ' +
+          l.qty +
+          ' · Counted ' +
+          counts[l.item].n +
+          ' · Difference ' +
+          (counts[l.item].n - l.qty),
+      )
+      .join('\n');
+    d.state = 'Review';
+    return;
+  }
+  if (a === 'Reject' || a === 'Cancel') {
+    v.decision = x.reason;
+    d.state = a === 'Reject' ? 'Rejected' : 'Cancelled';
+    return;
+  }
+  if (a === 'Investigate') {
+    v.resolution = x.note;
+    d.state = 'Closed';
+    return;
+  }
+  if (a === 'Remit') {
+    const n =
+      await tx.$executeRaw`update store_finance f set paid=paid+${money(v.total)} where property_id=${p} and expense=${v.bill} and amount-paid>=${money(v.total)} and exists(select from expenses e where e.id=f.expense and e.status='approved')`;
+    check(n === 1, 'Invoice is no longer payable or amount exceeds balance');
+    d.state = 'Closed';
+    return;
+  }
+  const lines = lineList(d),
+    selected = (mode: string) =>
+      parseLines(c, x.lines, mode).map((l) => {
+        const line = lines.find((i) => i.item === l.item);
+        check(line && line.unit === l.unit, 'Check product and unit against request');
+        return { l, line };
+      });
+  if (a === 'Approve') {
+    v.approver = user;
+    if (d.kind === 'Intake') {
+      for (const l of lines) {
+        check(!l.expires || l.expires >= c.today, 'Expired intake batch ' + l.sku);
+        const bal = await balance(tx, p, l.item, loc);
+        check(
+          !bal.onHand &&
+            !bal.reserved &&
+            !(await tx.stockMovement.count({ where: { balanceId: bal.id } })),
+          'Already opened ' + l.sku,
+        );
+        const [active] = await tx.$queryRaw<
+          { consumes: boolean }[]
+        >`select payload->>'consume'='true' as consumes from sku_operations where property_id=${p} and kind='profile' and payload->>'item'=${l.item} order by created desc limit 1`;
+        check(
+          !active?.consumes && c.products.some((i) => i.id === l.item && i.stockUnit === l.unit),
+          'Check recipe and unit for ' + l.sku,
+        );
+        await receiveLine(tx, p, d, l, user, key + l.item, 'opening');
+        await tx.menuItem.updateMany({
+          where: { id: l.item, propertyId: p },
+          data: { stockTracked: true, revision: { increment: 1 } },
+        });
+        await tx.menuItem.updateMany({
+          where: { id: l.item, propertyId: p, costPriceMinor: null },
+          data: { costPriceMinor: l.cost },
+        });
+      }
+      d.state = 'Closed';
+    } else if (d.kind === 'Order') {
+      check(
+        c.options.budget.some((o) => o.id === v.budget) &&
+          c.options.supplier.some((o) => o.id === v.supplier),
+        'Check supplier and budget',
+      );
+      await budgetCheck(tx, p, c, { ...v, cost: v.total, qty: '1' }, loc, d.id);
+      d.state = 'Ordered';
+    } else d.state = 'Approved';
+    return;
+  }
+  if (d.kind === 'Shipment') {
+    const way = 'transit:' + d.id,
+      pending: Line[] = JSON.parse(v.way || '[]');
+    if (a === 'Pick') {
+      for (const { line, l } of selected(a)) {
+        line.sent = (line.sent || 0) + l.qty;
+        check(line.sent <= line.qty, 'Dispatch exceeds request');
+        await movement(
+          tx,
+          p,
+          user,
+          l.item,
+          loc,
+          -l.qty,
+          'transfer',
+          key + l.item,
+          d.ref + ' · ' + x.note,
+          way,
+        );
+        pending.push(l);
+      }
+      v.dispatchedBy = x.signature;
+      v.dispatcher = user;
+      d.state = 'In transit';
+    } else if (a === 'CheckIn') {
+      for (const { line, l } of selected(a)) {
+        const trip = pending.find((i) => i.item === l.item);
+        check(trip && trip.qty >= l.qty, 'Quantity exceeds dispatch');
+        if (l.qty)
+          await movement(
+            tx,
+            p,
+            user,
+            l.item,
+            way,
+            -l.qty,
+            'transfer',
+            key + l.item,
+            d.ref + ' · ' + x.note,
+            d.destination!,
+          );
+        line.received = (line.received || 0) + l.qty;
+        trip.qty -= l.qty;
+      }
+      v.signedBy = x.signature;
+      v.receiver = user;
+    } else {
+      for (const l of pending) {
+        await movement(
+          tx,
+          p,
+          user,
+          l.item,
+          way,
+          -l.qty,
+          a === 'ReturnShort' ? 'transfer' : 'waste',
+          key + l.item,
+          d.ref + ' · ' + (x.reason || x.note),
+          a === 'ReturnShort' ? loc : undefined,
+        );
+        const line = lines.find((i) => i.item === l.item)!;
+        line.sent = line.sent! - l.qty;
+        l.qty = 0;
+      }
+    }
+    const remaining = pending.filter((l) => l.qty);
+    v.way = JSON.stringify(remaining);
+    v.outstanding = readable(remaining, c);
+    if (a !== 'Pick')
+      d.state = remaining.length
+        ? 'Discrepancy'
+        : lines.every((l) => l.received === l.qty)
+          ? 'Closed'
+          : 'Approved';
+  } else if (d.kind === 'Order') {
+    if (a === 'Unload') {
+      check(
+        c.products.length &&
+          lines.every((l) =>
+            c.products.some((i) => i.id === l.item && i.stockTracked && i.stockUnit === l.unit),
+          ),
+        'Check current units and tracking',
+      );
+      const receipt = selected(a);
+      for (const { line, l } of receipt) {
+        line.received = (line.received || 0) + l.qty;
+        check(line.received <= line.qty && l.cost === line.cost, 'Check quantities and PO price');
+        await receiveLine(tx, p, d, l, user, key + l.item, 'receive');
+      }
+      v.receipts =
+        (v.receipts || '') +
+        '\nGRN-' +
+        d.ref +
+        '-' +
+        d.revision +
+        ' · ' +
+        c.today +
+        '\n' +
+        readable(
+          receipt.map((r) => r.l),
+          c,
+        );
+    } else if (a === 'Bill') {
+      const bill = selected(a);
+      let total = 0;
+      for (const { line, l } of bill) {
+        line.billed = (line.billed || 0) + l.qty;
+        check(line.billed <= (line.received || 0), 'Cannot invoice unreceived units');
+        total += l.qty * line.cost!;
+      }
+      check(total === money(x.total), 'Invoice total must match the received lines');
+      const [duplicate] = await tx.$queryRaw<
+        { id: string }[]
+      >`select id from store_documents where property_id=${p} and kind='Purchase' and data->>'supplier'=${v.supplier} and upper(data->>'invoice')=upper(${x.invoice})`;
+      check(
+        !duplicate &&
+          !(await tx.expense.count({
+            where: {
+              propertyId: p,
+              supplierId: v.supplier,
+              reference: { equals: x.invoice, mode: 'insensitive' },
+            },
+          })),
+        'Duplicate invoice',
+      );
+      const saved =
+        await tx.$executeRaw`insert into store_finance(document,property_id,supplier,invoice,due,amount,rows) values(${d.id},${p},${v.supplier},${x.invoice},${x.due}::date,${total},${JSON.stringify(bill.map((i) => i.l))}::jsonb) on conflict do nothing`;
+      check(saved, 'Invoice already matched');
+      Object.assign(v, {
+        invoice: x.invoice,
+        invoiceTotal: x.total,
+        due: x.due,
+        expense: x.expense,
+        invoicedBy: user,
+      });
+      d.state = 'Matched';
+    } else if (a === 'Post') {
+      const budget = await budgetCheck(
+        tx,
+        p,
+        c,
+        { ...v, cost: ((+v.amount - +(v.posted || 0)) / 100).toFixed(2), qty: '1' },
+        loc,
+        d.id,
+      );
+      check(
+        c.options.budget.some((i) => i.id === v.budget) &&
+          c.options.expense.some((i) => i.id === v.expense) &&
+          !(await tx.expense.count({
+            where: {
+              propertyId: p,
+              supplierId: v.supplier,
+              reference: { equals: v.invoice, mode: 'insensitive' },
+            },
+          })),
+        'Check category, budget and duplicate invoice',
+      );
+      const amountMinor = money(v.invoiceTotal);
+      const expense = await tx.expense.create({
+        data: {
+          propertyId: p,
+          supplierId: v.supplier,
+          categoryId: v.expense,
+          incurredOn: new Date(c.today),
+          amountMinor,
+          currency: c.property.baseCurrency,
+          paymentMethod: 'bank',
+          status: 'draft',
+          outletId: budget.outletId,
+          remarks: d.ref + ' · Due ' + v.due + ' · ' + x.note,
+          reference: v.invoice,
+          createdBy: user,
+        },
+      });
+      await tx.$executeRaw`update store_finance set expense=${expense.id} where document=${d.id} and invoice=${v.invoice}`;
+      v.posted = String(+(v.posted || 0) + amountMinor);
+      v.invoices =
+        (v.invoices || '') + '\n' + v.invoice + ' · ' + v.invoiceTotal + ' · Due ' + v.due;
+    }
+    if (a !== 'Bill')
+      d.state = lines.every((l) => l.billed === l.qty)
+        ? 'Closed'
+        : lines.every((l) => l.received === l.qty)
+          ? 'Received'
+          : 'Part received';
+  }
+  v.lineItems = JSON.stringify(lines);
+  v.lines = readable(lines, c);
+}
+
+function allowed(c: Context, d: Doc, who: string) {
+  return (
+    permissions(c, d, who) ??
+    permission(
+      c.admin ||
+        (['Loss', 'Count', 'Transfer'].includes(d.kind) && canAt(c, d.source, 'Store manager')),
+      c.stock,
+      c.accounts,
+      d,
+      who,
+      c.scope,
+    )
+  );
+}
+function visible(c: Context, d: Doc) {
+  return (
+    c.admin ||
+    c.accounts ||
+    (c.stock &&
+      ['Shipment', 'Stocktake', 'Incident', 'Bin'].includes(d.kind) &&
+      (!c.scope || c.scope.has(d.source!) || c.scope.has(d.destination!)) &&
+      lineList(d).every((l) => c.products.some((i) => i.id === l.item))) ||
+    (d.kind === 'Order' &&
+      canAt(c, d.source, 'Custodian', 'Procurement', 'Store manager') &&
+      lineList(d).every((l) => c.products.some((i) => i.id === l.item))) ||
+    (['Transfer', 'Count', 'Loss'].includes(d.kind) &&
+      (!c.scope ||
+        (!!d.source && c.scope.has(d.source)) ||
+        (!!d.destination && c.scope.has(d.destination))) &&
+      c.products.some((i) => i.id === d.item))
+  );
+}
+function validateFields(keys: string[], v: Values, c: Context) {
+  for (const key of Object.keys(v)) check(keys.includes(key), 'Unexpected field');
+  for (const key of keys) {
+    const value = v[key];
+    if (!value && optional.has(key)) continue;
+    check(
+      value && value.length <= (key === 'lines' ? 50000 : key === 'recipe' ? 3000 : 160),
+      'Check ' + fields[key],
+    );
+    if (c.options[key])
+      check(
+        c.options[key].some((o) => o.id === value),
+        'Choose a valid ' + fields[key],
+      );
+    if (numeric.has(key))
+      units(
+        value,
+        ['bottles', 'limit', 'count', 'actual', 'minimum', 'threshold', 'loose', 'packs'].includes(
+          key,
+        ),
+      );
+    if (key === 'cost' || key === 'total') money(value);
+    if (key === 'due' || key === 'expires')
+      check(
+        z.string().date().safeParse(value).success && value >= c.today,
+        'Use a date from today onwards',
+      );
+  }
+}
+async function balance(tx: Tx, p: string, item: string, location: string) {
+  return tx.stockBalance.upsert({
+    where: { menuItemId_locationKey: { menuItemId: item, locationKey: location } },
+    create: { menuItemId: item, propertyId: p, locationKey: location },
+    update: {},
+  });
+}
+async function movement(
+  tx: Tx,
+  p: string,
+  actor: string,
+  item: string,
+  source: string,
+  qty: number,
+  kind: string,
+  key: string,
+  note: string,
+  destination?: string,
+) {
+  check(Number.isSafeInteger(qty) && Math.abs(qty) <= 1000000000, 'Check quantity');
+  const [pause] = await tx.$queryRaw<
+    { document: string }[]
+  >`select document from store_sessions where property_id=${p} and location=${source} and closed_at is null and frozen_until>now()`;
+  if (pause) throw new ConflictException('Stocktake in progress. Release the pause first.');
+  const b = await balance(tx, p, item, source);
+  const next = b.onHand + qty;
+  check(
+    next >= b.reserved && next <= 1000000000,
+    'Insufficient available stock or quantity limit reached.',
+  );
+  if (qty < 0 && ['production_use', 'transfer', 'department_issue'].includes(kind)) {
+    const [expired] = await tx.$queryRaw<
+      { n: number }[]
+    >`select coalesce(sum(remaining),0)::int n from sku_lots l join properties pr on pr.id=l.property_id where l.balance_id=${b.id} and l.expires<(now() at time zone pr."timeZone")::date`;
+    check(!expired.n, 'Expired batches must be recorded as a loss or returned before issue.');
+  }
+  const update = await tx.stockBalance.updateMany({
+    where: { id: b.id, revision: b.revision },
+    data: { onHand: next, revision: { increment: 1 } },
+  });
+  if (update.count !== 1) stale();
+  await tx.stockMovement.create({
+    data: {
+      propertyId: p,
+      balanceId: b.id,
+      kind,
+      quantity: qty,
+      reason: note,
+      actorId: actor,
+      eventKey: key,
+    },
+  });
+  if (destination)
+    await movement(tx, p, actor, item, destination, -qty, 'transfer_in', key + ':in', note);
+  return b.id;
+}
+async function budgetCheck(
+  tx: Tx,
+  p: string,
+  c: Context,
+  v: Values,
+  source: string,
+  exclude: string,
+) {
+  const b = await tx.budget.findFirst({
+    where: { id: v.budget, propertyId: p, currency: c.property.baseCurrency },
+  });
+  check(
+    b &&
+      (!b.outletId || b.outletId === source) &&
+      (!b.categoryId || !v.expense || v.expense === b.categoryId),
+    'Check budget dates, department and category',
+  );
+  const amt = money(v.cost) * units(v.qty);
+  check(amt <= 2147483647, 'Purchase exceeds supported limit');
+  const [committed] = await tx.$queryRaw<
+    { sum: string }[]
+  >`select coalesce(sum(case when kind='Order' then (data->>'amount')::numeric-coalesce((data->>'posted')::numeric,0) else (data->>'qty')::numeric*(data->>'cost')::numeric*100 end),0)::text as sum from store_documents where property_id=${p} and id<>${exclude} and kind in ('Purchase','Order') and data->>'budget'=${b.id} and state in ('Ordered','Part received','Received','Matched')`;
+  const used = await tx.expense.aggregate({
+    where: {
+      propertyId: p,
+      currency: b.currency,
+      outletId: b.outletId ?? undefined,
+      categoryId: b.categoryId ?? undefined,
+      incurredOn: { gte: b.periodStart, lte: b.periodEnd },
+      status: { notIn: ['rejected', 'cancelled'] },
+    },
+    _sum: { amountMinor: true },
+  });
+  check(
+    amt + Number(committed.sum) + (used._sum.amountMinor ?? 0) <= b.amountMinor,
+    'Purchase would exceed remaining budget.',
+  );
+  return b;
+}
+export function ingredients(
+  raw: string,
+  products: { id: string; sku: string; stockTracked: boolean; stockUnit: string }[],
+  parent: string,
+) {
+  const seen = new Set<string>();
+  const result = raw
+    .trim()
+    .split(/\r?\n/)
+    .map((line) => {
+      const parts = line.split('=').map((s) => s.trim());
+      const i = products.find((i) => i.sku === parts[0]);
+      check(
+        parts.length === 2 && i?.stockTracked && i.id !== parent && !seen.has(i.id),
+        'Use distinct tracked ingredients, one SKU = quantity per line.',
+      );
+      seen.add(i.id);
+      const m = /^(\d+(?:\.\d{1,3})?)\s*(kg|cl|l|g|ml)$/i.exec(parts[1]);
+      if (m) {
+        const unit = m[2].toLowerCase();
+        check(
+          i.stockUnit.toLowerCase() === (['g', 'kg'].includes(unit) ? 'g' : 'ml'),
+          'Check ingredient dimensions',
+        );
+        const n =
+          (Math.round(+m[1] * 1000) * ({ kg: 1000, l: 1000, cl: 10, g: 1, ml: 1 }[unit] || 1)) /
+          1000;
+        parts[1] = String(n);
+      }
+      return { item: i.id, quantity: units(parts[1], false, 1000000), unit: i.stockUnit };
+    });
+  check(result.length <= 100, 'Limit recipes to 100 ingredients.');
+  return result;
+}
+async function openDoc(tx: Tx, p: string, c: Context, d: Doc) {
+  const { data: v, kind, item, source, author } = d;
+  if (Object.hasOwn(extra, kind)) await register(tx, p, c, d);
+  else if (kind === 'Location') {
+    check(
+      !c.locations.some((l) => l.name.toLowerCase() === v.name.toLowerCase()),
+      'Location already exists',
+    );
+    await tx.$executeRaw`insert into store_locations(id,property_id,name,kind) values(${d.id},${p},${v.name},${v.type})`;
+  } else if (kind === 'Supplier') {
+    const s = await tx.supplier.create({
+      data: { propertyId: p, name: v.name, contactName: v.contact || null },
+    });
+    v.supplier = s.id;
+  } else if (kind === 'Material') {
+    check(
+      v.sku.length <= 80 && v.unit.length <= 40 && !v.sku.startsWith('PERF-'),
+      'Check SKU or stock unit.',
+    );
+    const i = await tx.menuItem.create({
+      data: {
+        propertyId: p,
+        sku: v.sku,
+        baseNameI18n: { en: v.name },
+        baseDescI18n: {},
+        stockUnit: v.unit,
+        isActive: false,
+        stockTracked: true,
+        allergenTags: [],
+        dietaryTags: [],
+        costPriceMinor: money(v.cost),
+        sourceData: { catalogue_group: 'ungrouped', storeMaterial: true },
+      },
+    });
+    d.item = i.id;
+  } else if (kind === 'Rule') {
+    check(
+      +v.target > +v.minimum && +v.days <= 365 && +v.pack <= 10000,
+      'Target must exceed minimum. Use up to 365 days and 10,000 units per pack.',
+    );
+    await tx.$executeRaw`insert into store_rules(property_id,item,location,minimum,target,days,pack,category,supplier) values(${p},${item},${source},${+v.minimum},${+v.target},${+v.days},${+v.pack},${v.category},${v.vendor || null}) on conflict(property_id,item,location) do update set minimum=excluded.minimum,target=excluded.target,days=excluded.days,pack=excluded.pack,category=excluded.category,supplier=excluded.supplier`;
+  } else if (kind === 'Recipe') {
+    const parts = ingredients(v.recipe, c.products, item!);
+    const [previous] = await tx.$queryRaw<
+      { payload: Prisma.JsonObject }[]
+    >`select payload from sku_operations where property_id=${p} and kind='profile' and payload->>'item'=${item} order by created desc limit 1`;
+    const consume = v.mode === 'On sale';
+    const yieldQty = units(v.yield);
+    if (consume) {
+      check(
+        !c.products.find((i) => i.id === item)?.stockTracked,
+        'Disable parent tracking for made-to-order recipes to avoid double consumption.',
+      );
+      check(
+        parts.every((x) => x.quantity % yieldQty === 0),
+        'Use smaller base units so each serving consumes whole units.',
+      );
+    }
+    const rawCosts = parts.map((x) => c.products.find((r) => r.id === x.item)?.costPriceMinor);
+    if (rawCosts.every((n) => n != null)) {
+      const cost = parts.reduce((sum, x, i) => sum + x.quantity * rawCosts[i]!, 0);
+      check(
+        Number.isSafeInteger(cost) && cost / yieldQty <= 2147483647,
+        'Recipe cost exceeds limit.',
+      );
+      v.unitCost = (cost / yieldQty / 100).toFixed(2);
+    }
+    const profile = {
+      minimum: 0,
+      shelf: '',
+      family: '',
+      ...previous?.payload,
+      kind: 'profile',
+      item,
+      consume,
+      ingredients: parts.map((x) => ({ ...x, quantity: x.quantity / yieldQty })),
+    };
+    await tx.$executeRaw`insert into sku_operations(id,property_id,actor,kind,state,payload) values(${d.id},${p},${author},'profile','completed',${JSON.stringify(profile)}::jsonb)`;
+  } else if (kind === 'Policy') {
+    check(+v.notice <= 720, 'Choose up to 720 hours');
+  } else if (kind !== 'Quote') {
+    const product = c.products.find((i) => i.id === item);
+    check(product, 'Select a product');
+    if (kind === 'Opening') {
+      const [active] = await tx.$queryRaw<
+        { consumes: boolean }[]
+      >`select payload->>'consume'='true' as consumes from sku_operations where property_id=${p} and kind='profile' and payload->>'item'=${item} order by created desc limit 1`;
+      check(
+        !active?.consumes,
+        'Choose production or estimate mode before tracking finished goods.',
+      );
+      const b = await tx.stockBalance.findUnique({
+        where: { menuItemId_locationKey: { menuItemId: item!, locationKey: source! } },
+      });
+      check(
+        !b ||
+          (!b.onHand &&
+            !b.reserved &&
+            !(await tx.stockMovement.count({ where: { balanceId: b.id } }))),
+        'Existing stock history. Use an adjustment or delivery.',
+      );
+      if (!product.stockTracked)
+        check(
+          source === 'shared',
+          'Open shared stock before tracking a saleable item at another location.',
+        );
+    } else check(product.stockTracked, 'Record opening stock or enable tracking first.');
+    if (kind === 'Production') {
+      const [recipe] = await tx.$queryRaw<
+        Doc[]
+      >`select data from store_documents where property_id=${p} and kind='Recipe' and item=${item} order by created desc limit 1`;
+      check(recipe?.data.mode === 'During production', 'Save a production recipe first.');
+      v.recipe = recipe.data.recipe;
+      v.yield = recipe.data.yield;
+      v.parts = JSON.stringify(ingredients(v.recipe, c.products, item!));
+    }
+    if (kind === 'Deposit')
+      check(money(v.cost) * units(v.qty) <= 2147483647, 'Deposit exceeds limit.');
+    if (kind === 'Purchase') await budgetCheck(tx, p, c, v, source!, '');
+    if (kind === 'Transfer') check(source !== d.destination, 'Choose another destination.');
+    if (kind === 'Count') {
+      const b = await balance(tx, p, item!, source!);
+      v.startRevision = String(b.revision);
+    }
+    d.state = kind === 'Count' ? 'Counting' : 'Requested';
+  }
+  await tx.$executeRaw`insert into store_documents(id,property_id,kind,state,item,source,destination,author,data) values(${d.id},${p},${kind},${d.state},${d.item},${source},${d.destination},${author},${JSON.stringify(v)}::jsonb)`;
+}
+
+async function progress(tx: Tx, p: string, c: Context, d: Doc, user: string, b: Command) {
+  const { data: v, kind, ref } = d,
+    loc = d.source!,
+    item = d.item!,
+    dest = d.destination!,
+    x = b.values,
+    key = 'stock-doc:' + b.request,
+    way = 'transit:' + d.id;
+  const move = (qty: number, k: string, where = loc, to?: string) =>
+    movement(
+      tx,
+      p,
+      user,
+      item,
+      where,
+      qty,
+      k,
+      key,
+      ref + ' · ' + (x.note || x.reason || v.note || kind),
+      to,
+    );
+  async function receive(n: number, unitCost: number, lot: string, expires: string, tag: string) {
+    await tx.$queryRaw`select set_config('hotelqr.unit_price',${String(unitCost)},true)`;
+    const id = await move(n, tag);
+    await tx.$queryRaw`select set_config('hotelqr.unit_price','',true)`;
+    await tx.$executeRaw`update store_costs set price=${unitCost} where movement=(select id from stock_movements where "propertyId"=${p} and "eventKey"=${key})`;
+    await tx.$executeRaw`insert into sku_lots(property_id,balance_id,receipt,lot,expires,remaining,unit_cost) values(${p},${id},${d.id},${lot},${expires || null}::date,${n},${unitCost})`;
+  }
+  if (Object.hasOwn(extra, kind)) await advanceBulk(tx, p, c, d, user, b);
+  else if (b.action === 'Reject' || b.action === 'Cancel') {
+    check(d.state !== 'Matched', 'Resolve matched invoices with Finance.');
+    d.state = b.action === 'Reject' ? 'Rejected' : 'Cancelled';
+    v.decision = x.reason;
+  } else if (b.action === 'Approve') {
+    v.approver = user;
+    d.state = 'Closed';
+    if (kind === 'Transfer' || kind === 'Production') d.state = 'Approved';
+    if (kind === 'Purchase') {
+      check(
+        c.options.budget.some((r) => r.id === v.budget) &&
+          c.options.supplier.some((r) => r.id === v.supplier),
+        'Supplier or budget is no longer active.',
+      );
+      await budgetCheck(tx, p, c, v, loc, d.id);
+      d.state = 'Ordered';
+    }
+    if (kind === 'Count') {
+      const bal = await balance(tx, p, item, loc);
+      if (bal.revision !== +v.startRevision) stale();
+      await move(+v.variance, 'count');
+    }
+    if (kind === 'Opening') {
+      const [active] = await tx.$queryRaw<
+        { consumes: boolean }[]
+      >`select payload->>'consume'='true' as consumes from sku_operations where property_id=${p} and kind='profile' and payload->>'item'=${item} order by created desc limit 1`;
+      check(
+        !active?.consumes,
+        'Choose production or estimate mode before tracking finished goods.',
+      );
+      const bal = await balance(tx, p, item, loc);
+      check(
+        !bal.onHand &&
+          !bal.reserved &&
+          !(await tx.stockMovement.count({ where: { balanceId: bal.id } })),
+        'Opening already recorded.',
+      );
+      await receive(+v.qty, money(v.cost), v.lot, v.expires, 'opening');
+      await tx.menuItem.updateMany({
+        where: { id: item, propertyId: p },
+        data: { stockTracked: true, revision: { increment: 1 } },
+      });
+      await tx.menuItem.updateMany({
+        where: { id: item, propertyId: p, costPriceMinor: null },
+        data: { costPriceMinor: money(v.cost) },
+      });
+    }
+    if (kind === 'Deposit') {
+      await move(+v.qty, 'deposit_in');
+      v.remaining = v.qty;
+      v.outstanding = ((money(v.cost) * +v.qty) / 100).toFixed(2);
+      d.state = 'Deposited';
+    }
+    if (kind === 'Issue') {
+      await move(-units(v.qty), 'department_issue');
+    }
+    if (kind === 'Loss' || kind === 'Return' || kind === 'Adjustment') {
+      await move(
+        (v.direction === 'Increase' ? 1 : -1) * +v.qty,
+        kind === 'Loss' ? 'waste' : kind.toLowerCase(),
+      );
+      if (kind === 'Return') d.state = 'Awaiting credit';
+    }
+  } else if (b.action === 'RefundDeposit') {
+    const n = units(x.actual);
+    check(n <= +v.remaining, 'Return exceeds outstanding containers.');
+    await move(-n, 'deposit_out');
+    v.remaining = String(+v.remaining - n);
+    v.outstanding = ((money(v.cost) * +v.remaining) / 100).toFixed(2);
+    v.credit = x.credit;
+    if (!+v.remaining) d.state = 'Closed';
+  } else if (b.action === 'Dispatch') {
+    await move(-units(v.qty), 'transfer', loc, way);
+    d.state = 'In transit';
+    v.dispatcher = user;
+  } else if (b.action === 'Receive') {
+    check(+x.actual <= +v.qty, 'Cannot receive more than dispatched.');
+    if (+x.actual) await move(-Number(x.actual), 'transfer', way, dest);
+    v.actual = x.actual;
+    v.receiver = user;
+    v.short = String(+v.qty - +v.actual);
+    d.state = +v.short ? 'Discrepancy' : 'Closed';
+  } else if (['Resolve', 'Accept', 'WriteOff'].includes(b.action)) {
+    const lost = b.action === 'WriteOff';
+    await move(
+      -units(v.short),
+      lost ? 'waste' : 'transfer',
+      way,
+      lost ? undefined : b.action === 'Accept' ? dest : loc,
+    );
+    v.resolution = b.action + ' · ' + (x.note || x.reason);
+    d.state = 'Closed';
+  } else if (b.action === 'Counted' || b.action === 'Recount') {
+    const bal = await balance(tx, p, item, loc);
+    if (bal.revision !== +v.startRevision) stale();
+    const variance = +x.count - bal.onHand;
+    v.expected = String(bal.onHand);
+    v.variance = String(variance);
+    if (b.action === 'Counted') {
+      v.counter = user;
+      v.firstCount = x.count;
+    } else v.recounter = user;
+    v.count = x.count;
+    d.state =
+      b.action === 'Counted' && Math.abs(variance) > Number(c.policy?.threshold ?? 0)
+        ? 'Recount'
+        : 'Review';
+  } else if (b.action === 'Deliver') {
+    check(money(x.cost) === money(v.cost), 'Unit cost does not match the approved PO.');
+    const received = Number(v.received || 0) + units(x.qty);
+    check(received <= +v.qty, 'Delivery exceeds outstanding units.');
+    await receive(+x.qty, money(x.cost), x.lot, x.expires, 'receive');
+    v.received = String(received);
+    v.lastReceipt = 'GRN-' + ref + '-' + d.revision;
+    v.receipts =
+      (v.receipts ? v.receipts + '\n' : '') +
+      v.lastReceipt +
+      ' · ' +
+      c.today +
+      ' · ' +
+      x.lot +
+      ' · ' +
+      x.qty +
+      ' units · ' +
+      x.cost +
+      ' · ' +
+      x.note;
+    d.state = received === +v.qty ? 'Received' : 'Part received';
+  } else if (b.action === 'Invoice') {
+    check(
+      money(x.total) === money(v.cost) * +v.received && +v.received === +v.qty,
+      'Invoice does not match the purchase order and received quantity.',
+    );
+    check(
+      !(await tx.expense.count({
+        where: {
+          propertyId: p,
+          supplierId: v.supplier,
+          reference: { equals: x.invoice, mode: 'insensitive' },
+        },
+      })),
+      'Supplier invoice already recorded.',
+    );
+    const [duplicate] = await tx.$queryRaw<
+      { id: string }[]
+    >`select id from store_documents where property_id=${p} and kind in ('Purchase','Order') and data->>'supplier'=${v.supplier} and upper(data->>'invoice')=upper(${x.invoice}) limit 1`;
+    check(!duplicate, 'Supplier invoice already matched.');
+    Object.assign(v, x, { invoicedBy: user });
+    d.state = 'Matched';
+  } else if (b.action === 'Post') {
+    const budget = await budgetCheck(tx, p, c, v, loc, d.id);
+    check(
+      !(await tx.expense.count({
+        where: {
+          propertyId: p,
+          supplierId: v.supplier,
+          reference: { equals: v.invoice, mode: 'insensitive' },
+        },
+      })),
+      'Supplier invoice already recorded.',
+    );
+    const expense = await tx.expense.create({
+      data: {
+        propertyId: p,
+        supplierId: v.supplier,
+        categoryId: v.expense,
+        incurredOn: d.created,
+        amountMinor: money(v.total),
+        currency: c.property.baseCurrency,
+        paymentMethod: 'bank',
+        status: 'draft',
+        outletId: budget.outletId,
+        remarks: ref + ' · Due ' + v.due + ' · ' + x.note,
+        reference: v.invoice,
+        createdBy: user,
+      },
+    });
+    await tx.$executeRaw`insert into store_finance(document,property_id,supplier,invoice,due,amount,rows,expense) values(${d.id},${p},${v.supplier},${v.invoice},${v.due}::date,${money(v.total)},'[]'::jsonb,${expense.id})`;
+    v.expenseId = expense.id;
+    d.state = 'Closed';
+  } else if (b.action === 'ReturnCredit') {
+    v.credit = x.credit;
+    d.state = 'Closed';
+  } else if (b.action === 'Produce') {
+    const parts = JSON.parse(v.parts) as { item: string; quantity: number; unit: string }[];
+    let cost = 0;
+    for (const part of parts) {
+      const raw = c.products.find((i) => i.id === part.item);
+      check(
+        raw?.stockTracked && raw.stockUnit === part.unit && raw.costPriceMinor != null,
+        'Check ingredient stock units and costs.',
+      );
+      const qty = units(v.qty) * part.quantity;
+      cost += qty * raw.costPriceMinor;
+      check(Number.isSafeInteger(cost), 'Batch value too high.');
+      await movement(
+        tx,
+        p,
+        user,
+        raw.id,
+        loc,
+        -qty,
+        'production_use',
+        key + ':' + raw.id,
+        ref + ' · ' + x.note,
+      );
+    }
+    v.measured = x.measured;
+    v.variance = String(+x.measured - +v.qty * +v.yield);
+    const amount = Math.round(cost / +x.measured);
+    check(amount <= 2147483647, 'Cost exceeds limit');
+    await receive(+x.measured, amount, v.lot, v.expires, 'production');
+    v.outputCost = (amount / 100).toFixed(2);
+    d.state = 'Closed';
+  } else throw new ForbiddenException();
+  await tx.$executeRaw`update store_documents set state=${d.state},revision=revision+1,updated=now(),data=${JSON.stringify(v)}::jsonb where property_id=${p} and id=${d.id}`;
+}
+export async function storeWrite(
+  db: PrismaClient,
+  p: string,
+  user: StaffUserData,
+  grant: boolean,
+  b: Command,
+) {
+  if (b.action === 'Device') {
+    const c = await context(db, p, user, grant);
+    if (!user.familyId || (!c.stock && !c.accounts) || b.preview || b.id || b.evidence)
+      throw new ForbiddenException();
+    const token = b.values.token;
+    if (token)
+      check(
+        /^[a-zA-Z0-9:_-]{50,4096}$/.test(token) && !!firebase(),
+        'Check Firebase configuration and token',
+      );
+    await db.$transaction(async (tx) => {
+      await tx.$executeRaw`delete from store_devices where staff=${user.id} and family=${user.familyId}`;
+      if (token)
+        await tx.$executeRaw`insert into store_devices(token,property_id,staff,family) values(${token},${p},${user.id},${user.familyId}) on conflict(token) do update set property_id=excluded.property_id,staff=excluded.staff,family=excluded.family,checked=now()`;
+    });
+    return { id: b.request, state: token ? 'Enabled' : 'Disabled' };
+  }
+  class Preview extends Error {
+    constructor(readonly result: { id: string; state: string }) {
+      super();
+    }
+  }
+  try {
+    return await db.$transaction(
+      async (tx) => {
+        await tx.$executeRaw`select pg_advisory_xact_lock(hashtextextended(${p},371))`;
+        const c = await context(tx, p, user, grant);
+        const [prior] = await tx.$queryRaw<
+          { actor: string; document: string; same: boolean }[]
+        >`select actor,document,payload=${JSON.stringify(b)}::jsonb as same from store_actions where property_id=${p} and request=${b.request}`;
+        if (prior) {
+          if (prior.actor !== user.id || !prior.same)
+            throw new ConflictException('Request already used.');
+          return { id: prior.document };
+        }
+        if (b.values.signature)
+          check(
+            b.values.signature.trim().toLowerCase() === user.name.trim().toLowerCase(),
+            'Enter your signed-in full name',
+          );
+        let d: Doc;
+        if (!b.id) {
+          if (!c.forms.includes(b.action)) throw new ForbiddenException();
+          validateFields(formKeys(c, b.action), b.values, c);
+          d = {
+            id: randomUUID(),
+            ref: '',
+            kind: b.action,
+            state: 'Closed',
+            item: b.values.item || null,
+            source: b.values.source || b.values.fromStore || null,
+            destination: b.values.destination || null,
+            author: user.id,
+            data: { ...b.values },
+            revision: 1,
+            created: new Date(),
+            updated: new Date(),
+          };
+          await openDoc(tx, p, c, d);
+        } else {
+          const [target] = await tx.$queryRaw<
+            Doc[]
+          >`select *, 'ST-'||number as ref from store_documents where id=${b.id} and property_id=${p} for update`;
+          if (!target || !visible(c, target)) throw new NotFoundException();
+          if (b.revision !== target.revision) stale();
+          if (!allowed(c, target, user.id).includes(b.action)) throw new ForbiddenException();
+          d = target;
+          validateFields(actions[b.action], b.values, c);
+          await progress(tx, p, c, d, user.id, b);
+        }
+        await tx.$executeRaw`insert into store_actions(property_id,request,document,actor,payload) values(${p},${b.request},${d.id},${user.id},${JSON.stringify(b)}::jsonb)`;
+        await tx.auditLog.create({
+          data: {
+            propertyId: p,
+            actorId: user.id,
+            actorType: 'staff',
+            targetType: 'store_document',
+            targetId: d.id,
+            action: 'store.' + b.action.toLowerCase(),
+            after: { request: b.request, kind: d.kind, state: d.state },
+          },
+        });
+        if (b.evidence)
+          await tx.$executeRaw`insert into store_evidence values(${d.id},${b.request},${user.id},${b.evidence})`;
+        if (b.preview) throw new Preview({ id: d.id, state: d.state });
+        return { id: d.id, state: d.state };
+      },
+      { timeout: 60000 },
+    );
+  } catch (e) {
+    if (e instanceof Preview) return { ...e.result, preview: true };
+    throw e;
+  }
+}
+
+export async function requireDirectAllowed(tx: Tx, p: string) {
+  const [r] = await tx.$queryRaw<
+    { review: string }[]
+  >`select data->>'review' review from store_documents where property_id=${p} and kind='Policy' order by created desc limit 1`;
+  if (r?.review === 'Require reviewed documents')
+    throw new ConflictException('Use Store & Inventory to submit this change for approval.');
+}
+export async function storeRead(db: PrismaClient, p: string, user: StaffUserData, grant: boolean) {
+  const c = await context(db, p, user, grant);
+  const names = new Map(c.locations.map((o) => [o.id, o.name]));
+  for (const d of c.list) names.set('transit:' + d.id, 'In transit · ' + d.ref);
+  const location = (id: string | null) => (id ? names.get(id) || 'Inactive location' : '');
+  const costing = c.admin || c.accounts;
+  const itemMap = new Map(c.products.map((i) => [i.id, i]));
+  const namesByItem = new Map(c.options.item.map((i) => [i.id, i.name]));
+  const product = (id: string | null) => (id ? namesByItem.get(id) || '' : '');
+  const risk = +(c.policy?.notice || 24);
+  const documents = c.list.filter((d) => visible(c, d));
+  const history = await db.$queryRaw<
+    { document: string; action: string; name: string; created: Date; info: Values }[]
+  >`select a.document,a.payload->>'action' action,u.name,a.created,a.payload->'values' info from store_actions a join users u on u.id=a.actor where a.property_id=${p} and a.document=any(${documents.map((d) => d.id)}::text[]) order by a.created`;
+  const evidence = await db.$queryRaw<
+    { document: string; request: string }[]
+  >`select document,request from store_evidence where document=any(${documents.map((d) => d.id)}::text[])`;
+  const active = new Set(['Counting', 'Recount']);
+  const records = documents.map((d) => {
+    const blind = active.has(d.state);
+    const data = Object.fromEntries(
+      Object.entries(d.data)
+        .filter(
+          ([k]) =>
+            ![
+              'parts',
+              'lineItems',
+              'counters',
+              'way',
+              'posted',
+              'amount',
+              'item',
+              'fromStore',
+              'source',
+              'destination',
+              'startRevision',
+              'counter',
+              'recounter',
+              'dispatcher',
+              'receiver',
+              'invoicedBy',
+              'approver',
+            ].includes(k) &&
+            (!blind || !['expected', 'count', 'firstCount', 'variance'].includes(k)),
+        )
+        .map(([k, v]) => [k, c.options[k]?.find((o) => o.id === v)?.name || v]),
+    );
+    const audit = history
+      .filter((a) => a.document === d.id)
+      .map(
+        (a) =>
+          a.created.toISOString().slice(0, 16).replace('T', ' ') +
+          ' UTC · ' +
+          a.name +
+          ' · ' +
+          a.action +
+          ' ' +
+          (blind
+            ? ''
+            : Object.entries(a.info)
+                .filter(([k]) =>
+                  [
+                    'qty',
+                    'actual',
+                    'cost',
+                    'lot',
+                    'expires',
+                    'note',
+                    'reason',
+                    'count',
+                    'credit',
+                  ].includes(k),
+                )
+                .map(([k, v]) => k + ' ' + v)
+                .join(' · ')),
+      );
+    return {
+      id: d.id,
+      revision: d.revision,
+      ref: d.ref,
+      kind: d.kind,
+      state: d.state,
+      date: d.updated.toISOString(),
+      product: product(d.item),
+      location: [location(d.source), location(d.destination)].filter(Boolean).join(' → '),
+      details: data,
+      audit,
+      evidence: evidence.filter((e) => e.document === d.id).map((e) => e.request),
+      open: !terminal.includes(d.state),
+      late:
+        !terminal.includes(d.state) &&
+        (Date.now() - d.updated.getTime() > risk * 3600000 ||
+          (!!d.data.due && d.data.due < c.today)),
+      actions: allowed(c, d, user.id).map((action) => ({
+        action,
+        label: commandNames[action] || action,
+        fields: actions[action].map((k) => field(k, c.options)),
+      })),
+    };
+  });
+  const balances = await db.stockBalance.findMany({
+    where: { propertyId: p, ...(c.scope ? { locationKey: { in: [...c.scope] } } : {}) },
+    orderBy: { updatedAt: 'desc' },
+  });
+  const lots = await db.$queryRaw<
+    {
+      balance_id: string;
+      lot: string;
+      remaining: number;
+      expires: string;
+      unit_cost: number;
+      age: number;
+    }[]
+  >`select balance_id,lot,remaining,expires::text,unit_cost,(${c.today}::date-created::date)::int age from sku_lots where property_id=${p} and remaining>0 order by expires nulls last`;
+  const moves = await db.$queryRaw<
+    {
+      balance: string;
+      kind: string;
+      qty: number;
+      at: Date;
+      reason: string;
+      price: number | null;
+      closing: number | null;
+      actor: string;
+    }[]
+  >`select m."balanceId" balance,m.kind,m.quantity qty,m."createdAt" at,m.reason,c.price,c.closing,u.name actor from stock_movements m left join store_costs c on c.movement=m.id left join users u on u.id=m."actorId" where m."propertyId"=${p} and m."balanceId"=any(${balances.map((b) => b.id)}::text[]) and m."createdAt">=now()-interval '90 days' order by m."createdAt" desc limit 5000`;
+  const demand = await db.$queryRaw<
+    { id: string; units: number; waste: number; counted: number }[]
+  >`select "balanceId" id, -sum(case when kind in ('fulfill','production_use') then quantity else 0 end)::int units,-sum(case when kind='waste' then quantity else 0 end)::int waste,sum(case when kind='count' then quantity else 0 end)::int counted from stock_movements where "propertyId"=${p} and "createdAt">=now()-interval '30 days' group by 1`;
+  const byId = new Map(balances.map((b) => [b.id, b]));
+  const rows: Values[] = [];
+  function row(
+    section: string,
+    item: string,
+    where: string,
+    detail: string,
+    alert = '',
+    date = '',
+  ) {
+    rows.push({ section, product: product(item), location: location(where), detail, alert, date });
+  }
+  const cash = (n: number) => c.property.baseCurrency + ' ' + (n / 100).toFixed(2);
+  let valuation = 0,
+    missing = 0;
+  for (const b of balances) {
+    const i = itemMap.get(b.menuItemId);
+    if (!i) continue;
+    const here = lots.filter((l) => l.balance_id === b.id);
+    const rule = c.rules.find((r) => r.item === i.id && r.location === b.locationKey);
+    const expired = here.reduce(
+      (sum, l) => sum + (l.expires && l.expires < c.today ? l.remaining : 0),
+      0,
+    );
+    const left = b.onHand - b.reserved - expired;
+    const low = !b.locationKey.startsWith('transit:') && left <= (rule?.minimum ?? 0);
+    const rate = demand.find((r) => r.id === b.id);
+    const loose = Math.max(0, b.onHand - here.reduce((sum, l) => sum + l.remaining, 0));
+    const value =
+      i.costPriceMinor == null && loose
+        ? null
+        : loose * (i.costPriceMinor ?? 0) +
+          here.reduce((sum, l) => sum + l.unit_cost * l.remaining, 0);
+    if (value == null && b.onHand) missing++;
+    else valuation += value || 0;
+    row(
+      'Stock',
+      i.id,
+      b.locationKey,
+      `${b.onHand} on hand · ${b.reserved} reserved · ${left} available` +
+        (costing ? ' · ' + (value == null ? 'No cost' : cash(value)) : '') +
+        (rule ? ' · ' + rule.category + ' · Pack of ' + rule.pack : ''),
+      low ? 'Low stock' : '',
+    );
+    const used = rate?.units || 0,
+      variance = rate?.counted || 0;
+    row(
+      'Consumption',
+      i.id,
+      b.locationKey,
+      `30 days · ${used} used · ${rate?.waste || 0} waste · ${variance} count variance · ${used - variance} usage adjusted for counts`,
+      rate?.waste && rate.waste > Math.max(1, used / 10)
+        ? 'High waste'
+        : variance
+          ? 'Check variance'
+          : used === 0 && b.onHand > 0
+            ? 'Slow moving'
+            : '',
+    );
+    if (rule) {
+      const need = Math.max(0, Math.max(rule.target, Math.ceil((used * 14) / 30)) - left);
+      row(
+        'Reorder',
+        i.id,
+        b.locationKey,
+        `Min ${rule.minimum} · Target ${rule.target} · 14-day forecast ${Math.ceil((used * 14) / 30)} · ${Math.ceil(need / rule.pack)} packs to replenish` +
+          (costing
+            ? ' · ' +
+              (c.options.supplier.find((s) => s.id === rule.supplier)?.name ||
+                'No preferred supplier')
+            : ''),
+        low ? 'Reorder' : '',
+      );
+    }
+    for (const l of here) {
+      const days = l.expires ? (Date.parse(l.expires) - Date.parse(c.today)) / 86400000 : Infinity;
+      row(
+        'Batches',
+        i.id,
+        b.locationKey,
+        `${l.lot} · ${l.remaining} left · ${l.age} days old · ${l.expires || 'No expiry'}` +
+          (costing ? ' · ' + cash(l.unit_cost) + ' per unit' : ''),
+        days < 0 ? 'Expired' : days <= (rule?.days ?? 30) ? 'Expiring' : '',
+      );
+    }
+  }
+  for (const m of moves) {
+    const b = byId.get(m.balance);
+    if (!b || !itemMap.has(b.menuItemId)) continue;
+    row(
+      'Movements',
+      b.menuItemId,
+      b.locationKey,
+      `${m.kind} · ${m.qty > 0 ? '+' : ''}${m.qty} · Closing ${m.closing ?? '—'} · ${m.reason} · ${m.actor || 'System'}` +
+        (costing && m.price != null ? ' · ' + cash(m.qty * m.price) : ''),
+      '',
+      m.at.toISOString(),
+    );
+  }
+  if (costing) {
+    for (const d of documents.filter((d) => ['Quote', 'Purchase'].includes(d.kind))) {
+      row(
+        'Supplier costs',
+        d.item!,
+        '',
+        (c.options.supplier.find((s) => s.id === d.data.supplier)?.name || 'Supplier') +
+          ' · ' +
+          cash(money(d.data.cost)) +
+          ' · ' +
+          d.ref +
+          ' · ' +
+          d.state,
+        '',
+        d.created.toISOString(),
+      );
+    }
+    const recipeCosts = new Map<string, number>();
+    const profiles = await db.$queryRaw<
+      {
+        item: string;
+        parts: { item: string; quantity: number; unit?: string }[];
+        consume: boolean;
+      }[]
+    >`select distinct on (payload->>'item') payload->>'item' item,payload->'ingredients' parts,payload->>'consume'='true' as consume from sku_operations where property_id=${p} and kind='profile' order by payload->>'item',created desc`;
+    for (const profile of profiles) {
+      if (!Array.isArray(profile.parts) || !profile.parts.length || !itemMap.has(profile.item))
+        continue;
+      let total = 0,
+        complete = true;
+      const parts = profile.parts.map((part) => {
+        const ingredient = itemMap.get(part.item);
+        if (ingredient?.costPriceMinor == null || (part.unit && part.unit !== ingredient.stockUnit))
+          complete = false;
+        total += part.quantity * (ingredient?.costPriceMinor ?? 0);
+        return (
+          (ingredient?.sku || 'Unknown') +
+          ' × ' +
+          Number(part.quantity.toFixed(4)) +
+          ' ' +
+          (part.unit || ingredient?.stockUnit || '')
+        );
+      });
+      if (complete) recipeCosts.set(profile.item, Math.round(total));
+      row(
+        'Recipes',
+        profile.item,
+        '',
+        (profile.consume ? 'On sale' : 'Cost estimate') +
+          ' · ' +
+          (complete ? cash(Math.round(total)) + ' per serving' : 'Cost incomplete') +
+          ' · ' +
+          parts.join(', '),
+        complete ? '' : 'Check ingredient costs',
+      );
+    }
+    const sales = await db.$queryRaw<
+      { id: string; outlet: string; amount: string; portions: string; cost: string | null }[]
+    >`select m."menuItemId" id,o."outletId" outlet,sum(i.quantity)::text portions,sum(i."linePriceMinor")::text amount,case when count(c.line_id)=count(*) then sum(c.unit_cost::bigint*i.quantity)::text end cost from order_items i join orders o on o.id=i."orderId" join outlet_menu_items m on m.id=i."outletMenuItemId" left join sku_sale_cost c on c.line_id=i.id where o."propertyId"=${p} and o.currency=${c.property.baseCurrency} and o."placedAt">=now()-interval '30 days' and o.status in ('completed','delivered','closed') and not o."isSynthetic" and i.status not in ('voided','cancelled') group by 1,2`;
+    for (const s of sales)
+      row(
+        'Margins',
+        s.id,
+        s.outlet,
+        '30 days · Sales ' +
+          cash(+s.amount) +
+          (s.cost != null
+            ? ' · Estimated gross profit ' +
+              cash(+s.amount - Number(s.cost)) +
+              (+s.amount ? ' · ' + ((1 - Number(s.cost) / +s.amount) * 100).toFixed(1) + '%' : '')
+            : recipeCosts.has(s.id)
+              ? ' · Estimated gross profit at current recipe cost ' +
+                cash(+s.amount - Number(s.portions) * recipeCosts.get(s.id)!)
+              : ' · Missing sale cost'),
+      );
+  }
+  const activeBins = new Set<string>();
+  for (const d of documents) {
+    if (d.kind === 'Bin' && !activeBins.has(d.item + '@' + d.source)) {
+      row('Bins', d.item!, d.source!, d.data.bin + ' · ' + d.data.note);
+      activeBins.add(d.item + '@' + d.source);
+    }
+    if (d.kind === 'Incident')
+      row(
+        'Incidents',
+        d.item!,
+        d.source!,
+        d.ref + ' · ' + d.data.note + ' · ' + (d.data.resolution || 'Open'),
+        d.state === 'Open' ? 'Investigate' : '',
+        d.created.toISOString(),
+      );
+  }
+  const changes = await db.$queryRaw<
+    {
+      location: string;
+      item: string;
+      change: number;
+      sales: number;
+      incoming: number;
+      waste: number;
+      adjust: number;
+    }[]
+  >`select "locationKey" location,"menuItemId" item,sum(quantity)::int change,
+ sum(case when kind='fulfill' then -quantity else 0 end)::int sales,
+ sum(greatest(quantity,0))::int incoming,sum(case when kind='waste' then -quantity else 0 end)::int waste,
+ sum(case when kind in ('count','adjustment') then quantity else 0 end)::int adjust
+ from stock_movements m join stock_balances s on s.id=m."balanceId" where m."propertyId"=${p} and m."createdAt">=(${c.today}::date::timestamp at time zone ${c.property.timeZone}) group by 1,2`;
+  for (const b of balances) {
+    if (!itemMap.has(b.menuItemId)) continue;
+    const day = changes.find((i) => i.location === b.locationKey && i.item === b.menuItemId);
+    row(
+      'Daily close',
+      b.menuItemId,
+      b.locationKey,
+      'Opening ' +
+        (b.onHand - (day?.change || 0)) +
+        ' · In ' +
+        (day?.incoming || 0) +
+        ' · Out ' +
+        ((day?.incoming || 0) - (day?.change || 0)) +
+        ' · Sold / used ' +
+        (day?.sales || 0) +
+        ' · Waste ' +
+        (day?.waste || 0) +
+        ' · Net adjustments ' +
+        (day?.adjust || 0) +
+        ' · Closing ' +
+        b.onHand,
+      day && (day.waste || Math.abs(day.adjust) > +(c.policy?.threshold || 0))
+        ? 'Review movement'
+        : '',
+      c.today,
+    );
+  }
+  if (costing) {
+    const journal = await db.$queryRaw<
+      {
+        location: string;
+        item: string;
+        debit: string;
+        credit: string;
+        qty: number;
+        value: string | null;
+        average: string | null;
+        created: Date;
+      }[]
+    >`select location,item,debit,credit,qty,value::text,average::text,created from store_journal where property_id=${p} and created>=now()-interval '90 days' order by seq desc limit 5000`;
+    for (const j of journal)
+      row(
+        'Journal',
+        j.item,
+        j.location,
+        'Dr ' +
+          j.debit +
+          ' · Cr ' +
+          j.credit +
+          ' · ' +
+          j.qty +
+          ' units · ' +
+          (j.value == null ? 'Cost missing' : cash(+j.value)),
+        j.value == null ? 'Missing cost' : '',
+        j.created.toISOString(),
+      );
+    const averages = await db.$queryRaw<
+      { location: string; item: string; average: string | null }[]
+    >`select distinct on(location,item) location,item,average::text from store_journal where property_id=${p} order by location,item,seq desc`;
+    for (const b of balances) {
+      const price =
+        averages.find((j) => j.location === b.locationKey && j.item === b.menuItemId)?.average ??
+        itemMap.get(b.menuItemId)?.costPriceMinor;
+      row(
+        'Valuation',
+        b.menuItemId,
+        b.locationKey,
+        price == null
+          ? 'No cost'
+          : 'Moving average ' + cash(+price) + ' × ' + b.onHand + ' · ' + cash(+price * b.onHand),
+        price == null ? 'Review cost' : '',
+      );
+    }
+    const invoices = await db.$queryRaw<
+      { name: string; invoice: string; due: string; amount: number; paid: number; status: string }[]
+    >`select s.name,f.invoice,f.due::text,f.amount,f.paid,e.status from store_finance f join suppliers s on s.id=f.supplier left join expenses e on e.id=f.expense where f.property_id=${p} order by f.due`;
+    for (const i of invoices)
+      row(
+        'Payables',
+        '',
+        '',
+        i.name +
+          ' · ' +
+          i.invoice +
+          ' · ' +
+          (i.status || 'Matched') +
+          ' · Due ' +
+          i.due +
+          ' · Paid ' +
+          cash(i.paid) +
+          ' · Outstanding ' +
+          cash(i.amount - i.paid),
+        i.amount > i.paid && i.due < c.today ? 'Overdue' : '',
+        i.due,
+      );
+    const quotes = new Map<string, number>();
+    for (const d of documents.filter((d) => d.kind === 'Offer' && d.data.due >= c.today)) {
+      for (const l of lineList(d))
+        quotes.set(l.item, Math.min(quotes.get(l.item) ?? Infinity, l.cost!));
+    }
+    for (const d of documents.filter((d) => d.kind === 'Offer' && d.data.due >= c.today)) {
+      for (const l of lineList(d)) {
+        const prev = itemMap.get(l.item)?.costPriceMinor;
+        row(
+          'Quotes',
+          l.item,
+          '',
+          (c.options.supplier.find((s) => s.id === d.data.supplier)?.name || 'Supplier') +
+            ' · ' +
+            cash(l.cost!) +
+            ' · Valid until ' +
+            d.data.due +
+            (quotes.get(l.item) === l.cost ? ' · Lowest quote' : ''),
+          prev != null && prev < l.cost! ? 'Above catalogue cost by ' + cash(l.cost! - prev) : '',
+          d.data.due,
+        );
+      }
+    }
+    const staff = await db.$queryRaw<
+      { name: string; location: string; duty: string; ceiling: number }[]
+    >`select u.name,location,duty,ceiling from store_delegations a join users u on u.id=a.staff where property_id=${p}`;
+    for (const a of staff)
+      row('Access', '', a.location, a.name + ' · ' + a.duty + ' · PO ceiling ' + cash(a.ceiling));
+    const [digest] = await db.$queryRaw<
+      {
+        frequency: string;
+        last_report: { pending: number; overdue: number; time: string } | null;
+      }[]
+    >`select frequency,last_report from store_subscriptions where property_id=${p} and staff=${user.id}`;
+    if (digest?.last_report)
+      row(
+        'Digest',
+        '',
+        '',
+        digest.frequency +
+          ' · ' +
+          digest.last_report.pending +
+          ' open · ' +
+          digest.last_report.overdue +
+          ' overdue',
+        '',
+        digest.last_report.time,
+      );
+  }
+  return {
+    property: c.property.name,
+    staffName: user.name,
+    products: c.products.map((i) => ({
+      id: i.id,
+      sku: i.sku,
+      name: (i.baseNameI18n as Values).en || i.sku,
+      unit: i.stockUnit,
+    })),
+    today: c.today,
+    currency: c.property.baseCurrency,
+    valuation: costing ? cash(valuation) : null,
+    missing: costing ? missing : 0,
+    forms: c.forms.map((action) => ({
+      action,
+      label: commandNames[action] || action,
+      fields: formKeys(c, action).map((k) => field(k, c.options)),
+    })),
+    records,
+    rows,
+    locations: c.options.source,
+    policy: c.policy || {},
+    rules: c.rules
+      .filter((r) => !c.scope || c.scope.has(r.location))
+      .map((r) => ({ item: r.item, source: r.location, pack: r.pack })),
+  };
+}
+
+export async function runDigests(db: PrismaClient) {
+  await db.$executeRaw`update store_subscriptions s set next_run=now()+case when frequency='Weekly' then interval '7 days' else interval '1 day' end,last_report=(select jsonb_build_object('time',now(),'pending',count(*),'overdue',count(*) filter(where data->>'due'<current_date::text)) from store_documents where property_id=s.property_id and state not in ('Closed','Cancelled','Rejected')) where frequency in ('Daily','Weekly') and next_run<=now()`;
+  await alertDevices(db);
+}
+export async function evidencePhoto(
+  db: PrismaClient,
+  p: string,
+  user: StaffUserData,
+  grant: boolean,
+  request: string,
+) {
+  const c = await context(db, p, user, grant);
+  const [e] = await db.$queryRaw<
+    { document: string; image: string }[]
+  >`select document,image from store_evidence where request=${request}`;
+  if (!e || !c.list.some((d) => d.id === e.document && visible(c, d)))
+    throw new NotFoundException();
+  return { image: e.image };
+}
+
+// Push is a wake-up signal only. Resolve current access again on every sync.
+async function alertDevices(db: PrismaClient) {
+  const send = firebase();
+  if (!send) return;
+  await db.$executeRaw`delete from store_devices d where checked<now()-interval '31 days' or not exists(select from staff_refresh_sessions s where s."userId"=d.staff and s."familyId"=d.family and s."revokedAt" is null and s."expiresAt">now())`;
+  const devices = await db.$queryRaw<
+    { token: string; staff: string; property_id: string; checked: Date; until: Date }[]
+  >`select d.*,now() until from store_devices d join users u on u.id=d.staff and u.status='active'
+ where exists(select from staff_refresh_sessions s where s."userId"=d.staff and s."familyId"=d.family and s."revokedAt" is null and s."expiresAt">now() and (s."idleUntil" is null or s."idleUntil">now()))
+ and (current_date>d.checked::date or exists(select from stock_movements m where m."propertyId"=d.property_id and m."createdAt">d.checked) or exists(select from store_documents r where r.property_id=d.property_id and r.updated>d.checked and r.state not in ('Closed','Cancelled','Rejected'))
+ or exists(select from store_subscriptions h where h.property_id=d.property_id and h.staff=d.staff and (h.last_report->>'time')::timestamptz>d.checked))
+ order by checked limit 30`;
+  for (const device of devices) {
+    const { token, staff, property_id: p, checked, until } = device;
+    const roles = await db.roleAssignment.findMany({ where: { userId: staff, propertyId: p } });
+    const [setting] = await db.$queryRaw<
+      { inventory: boolean; digest: boolean }[]
+    >`select exists(select from sku_options where property_id=${p} and settings->'grants'->>${staff}::text='inventory') inventory,exists(select from store_subscriptions where property_id=${p} and staff=${staff} and (last_report->>'time')::timestamptz>${checked}) digest`;
+    if (
+      !roles.some(
+        (r) =>
+          setting.inventory ||
+          (!r.outletId && ['accountant', 'property_admin', 'group_admin'].includes(r.role)),
+      )
+    ) {
+      await db.$executeRaw`delete from store_devices where token=${token} and staff=${staff}`;
+      continue;
+    }
+    const c = await context(
+      db,
+      p,
+      {
+        id: staff,
+        name: '',
+        email: '',
+        propertyId: p,
+        roles: roles.map((r) => ({ ...r, outletId: r.outletId ?? undefined })),
+      },
+      setting.inventory,
+    );
+    const actionable = c.list.some(
+      (d) =>
+        d.updated > checked &&
+        visible(c, d) &&
+        allowed(c, d, staff).some((a) => !['Cancel', 'Release', 'Reopen'].includes(a)),
+    );
+    const [warning] = await db.$queryRaw<{ alert: boolean }[]>`select exists(
+ select from stock_balances b join store_rules r on r.property_id=b."propertyId" and r.item=b."menuItemId" and r.location=b."locationKey"
+ where b."propertyId"=${p} and b."menuItemId"=any(${c.products.map((i) => i.id)}::text[]) and b."locationKey"=any(${c.options.source.map((l) => l.id)}::text[]) and
+ ((b."onHand"-b.reserved<=r.minimum and exists(select from stock_movements m where m."balanceId"=b.id and m."createdAt">${checked} and m.quantity<0))
+ or exists(select from sku_lots l where l.balance_id=b.id and l.remaining>0 and l.expires<=${c.today}::date+r.days and (l.created>${checked} or (${checked}::timestamptz at time zone ${c.property.timeZone})::date<l.expires-r.days)))) alert`;
+    if (actionable || warning.alert || ((c.admin || c.accounts) && setting.digest)) {
+      const result = await send
+        .send(token, { event: 'inventory', outletId: '' }, false, 'com.hotelqr.sku')
+        .catch(() => 'retry');
+      if (result === 'retry') continue;
+      if (result === 'invalid') {
+        await db.$executeRaw`delete from store_devices where token=${token} and staff=${staff}`;
+        continue;
+      }
+    }
+    await db.$executeRaw`update store_devices set checked=${until} where token=${token} and staff=${staff}`;
+  }
+}

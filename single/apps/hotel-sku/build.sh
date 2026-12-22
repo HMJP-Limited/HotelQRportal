@@ -23,20 +23,42 @@ sha256sum -c <<HASH
 HASH
 unzip -p modern.aar classes.jar > ocr.jar
 unzip -p "$ort" classes.jar > ort.jar
-rm -rf classes
+rm -rf classes classes*.dex
 mkdir -p classes
 cp ../AndroidManifest.xml .
+if [ -z "${SKU_LIBS:-}" ]; then
+  (cd ../../hotel-view && gradle -q collect)
+  SKU_LIBS=../../hotel-view/build/libs
+fi
+python3 ../../hotel-view/libraries.py . "$SKU_LIBS"
+python3 - "${SKU_FIREBASE:-/root/hotel-secrets/hotel-sku/google-services.json}" <<'PYCONFIG'
+import json,sys,pathlib
+path=pathlib.Path(sys.argv[1])
+app=key=project=sender=''
+if path.exists():
+    data=json.loads(path.read_text())
+    client=next(c for c in data['client'] if c['client_info']['android_client_info']['package_name']=='com.hotelqr.sku')
+    app=client['client_info']['mobilesdk_app_id']
+    key=client['api_key'][0]['current_key']
+    project=data['project_info']['project_id']
+    sender=data['project_info']['project_number']
+    assert app.startswith('1:'+sender+':android:') and key.startswith('AIza') and project
+else:
+    print('No Firebase Android client. Building with local reminders only.')
+pathlib.Path('PushConfig.java').write_text('package com.hotelqr.sku; final class PushConfig {static final String '+','.join(k+'='+json.dumps(v) for k,v in dict(id=app,key=key,project=project,sender=sender).items())+';}')
+PYCONFIG
 aapt2 compile --dir ../res -o res.zip
-aapt2 link --java gen -I "${RES_JAR:-$ANDROID_JAR}" --manifest AndroidManifest.xml --min-sdk-version 30 --target-sdk-version 35 -o app.apk -R res.zip
+aapt2 link --java gen --extra-packages "$(cat packages)" --auto-add-overlay -I "${RES_JAR:-$ANDROID_JAR}" --manifest AndroidManifest.xml --min-sdk-version 30 --target-sdk-version 35 -o app.apk -R res/*.zip -R res.zip
 version=$(python3 -c 'import xml.etree.ElementTree as ET;print(ET.parse("AndroidManifest.xml").getroot().attrib["{http://schemas.android.com/apk/res/android}versionName"])')
 printf 'package com.hotelqr.sku; final class BuildInfo { static final String VERSION = "%s"; }\n' "$version" > gen/BuildInfo.java
-javac -encoding UTF-8 -source 11 -target 11 -cp "$ANDROID_JAR:zxing.jar:ort.jar:ocr.jar" -d classes gen/com/hotelqr/sku/R.java gen/BuildInfo.java ../src/*.java
+javac -encoding UTF-8 -source 11 -target 11 -cp "$ANDROID_JAR:zxing.jar:ort.jar:ocr.jar:jars/*" -d classes $(find gen -name R.java) gen/BuildInfo.java PushConfig.java ../src/*.java
 jar cf code.jar -C classes .
-java -cp "$R8" com.android.tools.r8.D8 --min-api 30 --lib "$ANDROID_JAR" --output . code.jar zxing.jar ort.jar ocr.jar
+java -cp "$R8" com.android.tools.r8.D8 --min-api 30 --lib "$ANDROID_JAR" --output . code.jar zxing.jar ort.jar ocr.jar jars/*.jar
 python3 - "$ort" <<'PYAPK'
 import zipfile, sys
 with zipfile.ZipFile('app.apk','a',zipfile.ZIP_DEFLATED) as z, zipfile.ZipFile(sys.argv[1]) as ort:
-    z.write('classes.dex')
+    import glob
+    for dex in glob.glob('classes*.dex'): z.write(dex)
     z.write('../NOTICE','META-INF/NOTICE')
     z.write('third.txt','META-INF/ORT-NOTICES')
     z.write('u2netp.onnx','assets/u2netp.onnx')

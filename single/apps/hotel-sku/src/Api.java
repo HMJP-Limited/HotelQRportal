@@ -44,7 +44,10 @@ final class Api {
     HttpURLConnection con = (HttpURLConnection) new URL(root + path).openConnection();
     try {
       con.setConnectTimeout(10000);
-      con.setReadTimeout(body != null && "photo".equals(body.optString("action")) ? 60000 : 18000);
+      con.setReadTimeout(
+          path.endsWith("/stores")
+              ? 75000
+              : body != null && "photo".equals(body.optString("action")) ? 60000 : 18000);
       con.setInstanceFollowRedirects(false);
       con.setRequestProperty("X-Sku-Studio", "1");
       con.setRequestProperty(

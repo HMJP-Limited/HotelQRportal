@@ -1,3 +1,4 @@
+import { evidencePhoto, runDigests, storeRead, storeWrite, storeCommand } from './stores.js';
 import { operations, requestSchema, runPrices, skuOperation } from './sku-operations.js';
 import { readPresets } from './sku-presets.js';
 import {
@@ -9,6 +10,7 @@ import {
   Get,
   Header,
   Headers,
+  Query,
   Param,
   NotFoundException,
   ParseUUIDPipe,
@@ -145,6 +147,7 @@ function rights(actor: StaffUserData, p: string, s: Pick<z.infer<typeof options>
     admin,
     manager,
     register: manager || !!grant,
+    inventory: admin || has('manager', 'accountant') || grant === 'inventory',
     stock: admin || grant === 'inventory',
     read: manager || !!grant || has('accountant'),
   };
@@ -333,8 +336,9 @@ export class BarcodeController {
       busy = true;
       try {
         await runPrices(this.db, this.workspace);
+        await runDigests(this.db);
       } catch {
-        console.error('Could not check scheduled SKU prices');
+        console.error('Could not check scheduled SKU prices or inventory alerts');
       } finally {
         busy = false;
       }
@@ -362,9 +366,56 @@ export class BarcodeController {
             grants: grant === 'registrar' || grant === 'inventory' ? { [actor.id]: grant } : {},
           }).read,
       )
-      .map(({ id, name }) => ({ id, name }));
+      .map(({ id, name, grant }) => ({
+        id,
+        name,
+        inventory:
+          grant === 'inventory' ||
+          actor.roles.some(
+            (r) =>
+              r.propertyId === id &&
+              !r.outletId &&
+              ['group_admin', 'property_admin', 'manager', 'accountant'].includes(r.role),
+          ),
+      }));
   }
 
+  @Get(':property/stores')
+  @Header('Cache-Control', 'no-store')
+  async inventory(
+    @CurrentUser() actor: StaffUserData,
+    @Param('property', ParseUUIDPipe) p: string,
+    @Query('photo') photo?: string,
+  ) {
+    if (photo)
+      return evidencePhoto(
+        this.db,
+        p,
+        actor,
+        rights(actor, p, (await policy(this.db, p)).settings).stock,
+        z.string().uuid().parse(photo),
+      );
+    return storeRead(
+      this.db,
+      p,
+      actor,
+      rights(actor, p, (await policy(this.db, p)).settings).stock,
+    );
+  }
+  @Post(':property/stores')
+  async storeAction(
+    @CurrentUser() actor: StaffUserData,
+    @Param('property', ParseUUIDPipe) p: string,
+    @Body(new ZodValidationPipe(storeCommand)) b: z.infer<typeof storeCommand>,
+  ) {
+    return storeWrite(
+      this.db,
+      p,
+      actor,
+      rights(actor, p, (await policy(this.db, p)).settings).stock,
+      b,
+    );
+  }
   @Get(':property')
   @Header('Cache-Control', 'no-store')
   async data(

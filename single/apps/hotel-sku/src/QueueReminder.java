@@ -39,15 +39,16 @@ public final class QueueReminder extends JobService {
           a.device();
         });
     a.note(
-        "Optional reminder after 15 minutes away with unsent scans. Reopen Hotel SKU to sync"
-            + " securely.");
+        "Optional reminder after 15 minutes away with unsent scans or store drafts. Reopen Hotel"
+            + " SKU to sync securely.");
   }
 
   static void schedule(Main a) {
     if (!enabled(a)
         || a.user == null
         || !a.settings.optBoolean("offline")
-        || a.pending().length() == 0) return;
+        || (a.pending().length() == 0
+            && (!a.access.optBoolean("stock") || new Stores(a).drafts().length() == 0))) return;
     try {
       JobScheduler scheduler = a.getSystemService(JobScheduler.class);
       if (scheduler != null)
@@ -77,7 +78,7 @@ public final class QueueReminder extends JobService {
           new Notification.Builder(this, CHANNEL)
               .setSmallIcon(android.R.drawable.ic_popup_sync)
               .setContentTitle("Hotel SKU")
-              .setContentText("Open the app to check unsent scans.")
+              .setContentText("Check unsent scans or store drafts.")
               .setVisibility(Notification.VISIBILITY_PRIVATE)
               .setContentIntent(open)
               .setAutoCancel(true)

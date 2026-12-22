@@ -1,9 +1,10 @@
-# Hotel SKU 1.6.0
+# Hotel SKU 1.8.0
 
 Hotel SKU is a native Android 11+ companion for editing products, photographing items, publishing listings, linking barcodes and managing prices. The staff website, HotelQR Staff 2.8.1 and HotelQR POS RC45 can use the approved links when taking an order. A barcode is a separate identifier. Linking one leaves the internal SKU, product, outlet assignments, prices, stock and service rules intact.
 
-## Using version 1.6.0
+## Using version 1.8.0
 
+- **Store & Inventory** connects opening balances, replenishment, deliveries, recipes, counts and supplier invoices to the staff register. Follow the [store setup and daily workflow](STORE.md) before turning on tracking.
 - **Home** shows barcode coverage for active physical products and shortcuts to catalogue issues. Select **Products** for the current menu, including Hotel Services for administrators. Services do not need barcodes. Open **Product Studio** on an item to edit its details, outlets, media, inventory, modifiers or translations and inspect its history. Use **Duplicate as new product** to start a separate listing. Verify its unique reference, price, outlets and visibility before saving.
 - **Outlets & service** lets you stage multiple outlet changes. Review all affected outlets before confirming. To work across products, open **Price planner**. Check the selected products and currency, then enter individual amounts, copy prices or apply an adjustment, rounding or minimum margin. Check the cost prices before setting a margin. Scheduling uses the hotel’s time zone. An optional end time restores the previous price if the relevant revisions still match. If approval is selected, another administrator must approve first. Check **Inventory → Activity** for pending actions or conflicts. Changes to the underlying catalogue can invalidate a pending price. Review it again before resubmitting.
 - **Storage & variants** groups existing sizes and records a shelf, supplier and reorder threshold. For a recipe enter one SKU and quantity per line, for example `TDH-RED-001 = 0.5`. The estimate uses recorded costs in the product stock units. Leave **Deduct ingredients when selling** off for estimates. For automatic deduction, use whole tracked units such as 25 ml. A sale also reserves parent stock if tracked.
@@ -82,6 +83,12 @@ After capture or gallery selection, choose **Remove background & frame**. The bu
 - Pause barcode sales in Settings or retire a link in Assignments. Refresh tills. The server validates scanned links on order review and placement. A retired or changed link on an unsent order requires review. Replaying a completed request returns the prior order. Existing sales history stays intact.
 
 ## Build and verification
+
+Use the [store guide](STORE.md) for inventory responsibilities, multi-item purchasing, partial fulfilment, stocktake, pricing and notification instructions. Apply the store control and inventory sessions migrations in order after the SKU inventory migration. The stock journal begins at deployment. No historical posting or activation runs during migration.
+
+Use the hotel’s protected signing directory for SKU_KEY and SKU_PASS_FILE. Resolve the Android messaging SDK with the adjacent Hotel View Gradle project or set SKU_LIBS to the resolved library directory. The build uses the Hotel SKU Android client in /root/hotel-secrets/hotel-sku/google-services.json by default. Override this with SKU_FIREBASE for a separate test project. An omitted configuration produces a local-reminder-only build. Keep the Firebase service account on the API server. Never put the signing key, its password or the service account in the repository or APK.
+
+For longer Android test runs, set SKU_TEST_MFA_FILE to a private file containing the current rotating code for the isolated fixture. Use a disposable database. Tests change fixture records.
 
 Apply the additive 20261222074800_sku_operations migration after the original 20261221160000_hotel_sku migration. This creates a property-scoped operations table and two indexes. Follow with 20261222082800_sku_inventory for remaining lots, movements and sale cost snapshots. These changes require no product backfill. Deploy the API before publishing the APK. Check the scheduled price worker after starting the API. Camera presets remain under separate keys in sku_options. Release the matching API, both web bundles, versioned APK and checksum. Keep old installers available during the upgrade.
 

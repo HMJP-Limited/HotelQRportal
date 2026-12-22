@@ -19,6 +19,14 @@ import org.robolectric.annotation.Config;
 public class SkuTest {
   Main home;
 
+  // Long camera and printing tests may span more than one authenticator time window.
+  private String currentCode(JSONObject fixture) throws Exception {
+    String file = System.getenv("SKU_TEST_MFA_FILE");
+    return file == null
+        ? fixture.getString("code")
+        : java.nio.file.Files.readString(java.nio.file.Path.of(file)).trim();
+  }
+
   private Main testHome() {
     Main a = Robolectric.buildActivity(Main.class).setup().get();
     a.keys = () -> new javax.crypto.spec.SecretKeySpec(new byte[32], "AES");
@@ -99,7 +107,7 @@ public class SkuTest {
     shot("verify");
     text("Verify and sign in").performClick();
     assertNotNull(((EditText) control("Authenticator or recovery code")).getError());
-    ((EditText) control("Authenticator or recovery code")).setText(u.getString("code"));
+    ((EditText) control("Authenticator or recovery code")).setText(currentCode(u));
     text("Verify and sign in").performClick();
     waitForScreen();
     assertNotNull(home.model);
@@ -313,7 +321,7 @@ public class SkuTest {
                 "password",
                 u.getString("password"),
                 "mfaCode",
-                u.getString("code")));
+                currentCode(u)));
     home.signedIn(result, false);
     waitForScreen();
     assertNotNull(home.model);
@@ -393,7 +401,7 @@ public class SkuTest {
                 "password",
                 u.getString("password"),
                 "mfaCode",
-                u.getString("code"))),
+                currentCode(u))),
         false);
     waitForScreen();
     home.directory(false);
@@ -565,7 +573,7 @@ public class SkuTest {
                 "password",
                 u.getString("password"),
                 "mfaCode",
-                u.getString("code"))),
+                currentCode(u))),
         false);
     waitForScreen();
     String sku = "MEDIA-" + UUID.randomUUID();
@@ -753,7 +761,7 @@ public class SkuTest {
                 "password",
                 u.getString("password"),
                 "mfaCode",
-                u.getString("code"))),
+                currentCode(u))),
         false);
     waitForScreen();
     home.prefs.edit().putBoolean("asked", true).apply();
@@ -850,7 +858,7 @@ public class SkuTest {
                 "password",
                 u.getString("password"),
                 "mfaCode",
-                u.getString("code"))),
+                currentCode(u))),
         false);
     waitForScreen();
     assertNotNull(home.model.optJSONObject("studio"));
@@ -1087,5 +1095,76 @@ public class SkuTest {
     assertEquals("Draft", next.getText().toString());
     home.guard.clear();
     assertFalse(home.prefs.contains(home.guard.key));
+  }
+
+  @Test
+  public void storeDocumentsRoundTrip() throws Exception {
+    assertEquals("ABC-554", Stores.invoiceSuggestion("Invoice No. ABC-554"));
+    assertEquals("", Stores.invoiceSuggestion("Invoice date 20/01/2026"));
+
+    JSONObject u = new JSONObject(System.getenv("HV_QA_USER"));
+    home = testHome();
+    home.api.root = "http://127.0.0.1:56279/api/v1/";
+    home.signedIn(
+        home.api.call(
+            "auth/login",
+            Main.obj(
+                "email",
+                u.getString("email"),
+                "password",
+                u.getString("password"),
+                "mfaCode",
+                currentCode(u))),
+        false);
+    waitForScreen();
+    assertNotNull(home.model.optJSONObject("studio"));
+
+    Stores stores = new Stores(home);
+    stores.load(home::home);
+    waitForScreen();
+    assertNotNull(stores.data);
+    text("New document").performClick();
+    waitForScreen();
+    text("Add location").performClick();
+    waitForScreen();
+    String location = "Mobile " + UUID.randomUUID().toString().substring(0, 8);
+    ((EditText) views.stream().filter(v -> v instanceof EditText).findFirst().get())
+        .setText(location);
+    ((Spinner) views.stream().filter(v -> v instanceof Spinner).findFirst().get()).setSelection(1);
+    text("Review add location").performClick();
+    confirmSheet("Confirm");
+    waitForScreen();
+    assertTrue(stores.data.optJSONArray("locations").toString().contains(location));
+    JSONObject record =
+        Main.rows(stores.data, "records").stream()
+            .filter(d -> d.optJSONObject("details").optString("name").equals(location))
+            .findFirst()
+            .get();
+    Documents documents = new Documents(home, Collections.emptyList(), "");
+    documents.storeRef = record.getString("ref");
+    documents.storeText = stores.summary(record);
+    java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
+    documents.render(
+        bytes,
+        null,
+        false,
+        1,
+        new android.os.CancellationSignal(),
+        new android.print.PageRange[] {android.print.PageRange.ALL_PAGES});
+    assertTrue(bytes.size() > 100);
+    stores.save(Main.obj("body", Main.obj("request", "offline-test"), "text", "test"));
+    assertTrue(stores.drafts().has("offline-test"));
+    stores.remove("offline-test");
+    assertFalse(stores.drafts().has("offline-test"));
+  }
+
+  @Test
+  public void receiptScanningPreservesBatchAndHandlesPacks() {
+    String t = Stores.addLine("S1,3,20,LOT,2027-11-01", "S1", 12, "Unload");
+    assertEquals("S1,15,20,LOT,2027-11-01", t);
+    assertEquals(t + "\nS2,6,,", Stores.addLine(t, "S2", 6, "Unload"));
+    assertEquals("G1,2", Stores.addLine("", "G1", 2, "Enter"));
+    assertThrows(
+        IllegalArgumentException.class, () -> Stores.addLine("X,1000000000", "X", 3, "Enter"));
   }
 }

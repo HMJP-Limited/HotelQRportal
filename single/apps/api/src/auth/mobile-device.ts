@@ -45,11 +45,17 @@ export async function assertMobileDevice(
     });
   if (device.platform === skuPlatform || session.mobileVersion?.startsWith('sku-')) {
     await checkSkuAccess(db, device);
-    if (path?.startsWith('/api/v1/staff/sku/') && path !== '/api/v1/staff/sku/' + device.propertyId)
+    if (
+      path?.startsWith('/api/v1/staff/sku/') &&
+      ![
+        '/api/v1/staff/sku/' + device.propertyId,
+        '/api/v1/staff/sku/' + device.propertyId + '/stores',
+      ].includes(path)
+    )
       throw new ForbiddenException('Choose the device property.');
     if (
       !path ||
-      !/^\/api\/v1\/(?:staff\/sku\/[a-f0-9-]{36}|auth\/(?:logout|session\/(?:activity|clock)))$/.test(
+      !/^\/api\/v1\/(?:staff\/sku\/[a-f0-9-]{36}(?:\/stores)?|auth\/(?:logout|session\/(?:activity|clock)))$/.test(
         path,
       )
     )

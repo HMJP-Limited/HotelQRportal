@@ -235,15 +235,22 @@ export async function skuOperation(
           if (row.actor === actor.id)
             throw new ForbiddenException('A different administrator must approve this.');
           const l = action.line;
-          await applyMovement(tx, l.item, actor, {
-            kind: 'waste',
-            source: l.source,
-            quantity: l.quantity,
-            unitsPerPack: 1,
-            reason: action.category + ' · ' + action.note,
-            revision: l.revision,
-            requestId: randomUUID(),
-          });
+          await applyMovement(
+            tx,
+            l.item,
+            actor,
+            {
+              kind: 'waste',
+              source: l.source,
+              quantity: l.quantity,
+              unitsPerPack: 1,
+              reason: action.category + ' · ' + action.note,
+              revision: l.revision,
+              requestId: randomUUID(),
+            },
+            undefined,
+            true,
+          );
           await finish(tx, row, actor.id, 'completed');
         } else if (req.decision === 'receive') throw new BadRequestException('Not a purchase');
         if (action.kind === 'purchase' || action.kind === 'procurement' || action.kind === 'loss') {
@@ -255,15 +262,22 @@ export async function skuOperation(
           throw new ForbiddenException('A different administrator must approve this.');
         if (action.kind === 'count') {
           for (const l of [...action.lines].sort((a, b) => a.item.localeCompare(b.item)))
-            await applyMovement(tx, l.item, actor, {
-              kind: 'count',
-              source: l.source,
-              quantity: l.quantity,
-              unitsPerPack: 1,
-              reason: 'Stocktake ' + row.id + ' · ' + action.note,
-              revision: l.revision,
-              requestId: randomUUID(),
-            });
+            await applyMovement(
+              tx,
+              l.item,
+              actor,
+              {
+                kind: 'count',
+                source: l.source,
+                quantity: l.quantity,
+                unitsPerPack: 1,
+                reason: 'Stocktake ' + row.id + ' · ' + action.note,
+                revision: l.revision,
+                requestId: randomUUID(),
+              },
+              undefined,
+              true,
+            );
           await finish(tx, row, actor.id, 'completed');
         } else if (action.kind === 'price' && action.due)
           await finish(tx, row, actor.id, 'scheduled');

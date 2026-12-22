@@ -58,6 +58,11 @@ final class Inventory {
 
   void show() {
     a.page("Inventory", a::home, Main.Tab.QUEUE);
+    if (a.access.optBoolean("stock"))
+      tile(
+          "Store & Inventory",
+          "Transfers, production, approvals and stock cards",
+          () -> new Stores(a).load(this::show));
     a.primary("Scan to receive, count or transfer", () -> a.scan(null, "stock", this::show));
     a.secondary("Offline queue · " + a.pending().length(), a::queue);
     if (!a.access.optBoolean("admin")) return;
