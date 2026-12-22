@@ -1,4 +1,11 @@
-import { evidencePhoto, runDigests, storeRead, storeWrite, storeCommand } from './stores.js';
+import {
+  inventoryArchive,
+  evidencePhoto,
+  runDigests,
+  storeRead,
+  storeWrite,
+  storeCommand,
+} from './stores.js';
 import { operations, requestSchema, runPrices, skuOperation } from './sku-operations.js';
 import { readPresets } from './sku-presets.js';
 import {
@@ -385,8 +392,12 @@ export class BarcodeController {
   async inventory(
     @CurrentUser() actor: StaffUserData,
     @Param('property', ParseUUIDPipe) p: string,
+    @Query('archive') archive?: string,
     @Query('photo') photo?: string,
+    @Query('start') start?: string,
+    @Query('end') end?: string,
   ) {
+    if (archive) return inventoryArchive(this.db, p, actor, archive);
     if (photo)
       return evidencePhoto(
         this.db,
@@ -400,6 +411,7 @@ export class BarcodeController {
       p,
       actor,
       rights(actor, p, (await policy(this.db, p)).settings).stock,
+      start || end ? { start: start ?? '', end: end ?? '' } : undefined,
     );
   }
   @Post(':property/stores')

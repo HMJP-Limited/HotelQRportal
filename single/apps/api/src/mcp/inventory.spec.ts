@@ -5,13 +5,15 @@ import type { McpAccess } from './access.js';
 const inventory = (role: string, outletId: string | null = null, groups = ['catalogue']) => {
   const a = { grant: { outletId }, actor: { roles: [{ role }] }, groups } as McpAccess;
   return toolsFor(a).filter((t) =>
-    ['inventory_review_queue', 'review_inventory_request'].includes(t.name),
+    ['inventory_review_queue', 'review_inventory_request', 'inventory_control_report'].includes(
+      t.name,
+    ),
   );
 };
 describe('Inventory reviews in MCP', () => {
   it('offers only whole-property administrators with catalogue approval access', () => {
     for (const role of ['group_admin', 'property_admin']) {
-      expect(inventory(role)).toHaveLength(2);
+      expect(inventory(role)).toHaveLength(3);
       expect(inventory(role, 'limited')).toHaveLength(0);
       expect(inventory(role, null, ['orders'])).toHaveLength(0);
     }

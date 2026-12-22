@@ -1,4 +1,4 @@
-# Hotel SKU 2.0.0 and Store & Inventory Management 2.1
+# Hotel SKU 2.1.0 and Store & Inventory Management 2.2
 
 Use **Staff portal → Management → Store & Inventory** or **Hotel SKU → Inventory → Store & Inventory**. The release download and device controls stay in **QR Admin → Software & Devices → Hotel SKU**. Both clients read the same property register. Reload after granting access or changing a product.
 
@@ -10,6 +10,38 @@ Use **Staff portal → Management → Store & Inventory** or **Hotel SKU → Inv
 4. Set a replenishment rule per item and location. Enter minimum and target in units, pack conversion and expiry warning in days. A case of 24 is 24 units if a bottle is the base unit. Scan the product first. Convert a pack count only once and check the resulting unit quantity at review.
 5. Set **Approval policy** for the count tolerance and age at which open documents appear overdue. Select **Require reviewed documents** to block direct unreviewed adjustments, receiving, transfers, counts and loss entries. This setting initially preserves the existing workflows. It does not turn the older receiving and transfer tools into approval workflows.
 6. Compare balances, expiry and usage to physical counts for a full service period. Review alerts daily before introducing more locations.
+
+## New in 2.1.0
+
+Install [Hotel SKU 2.1.0](https://staff.ternopildew.ltd.ng/downloads/Hotel-SKU-2.1.0.apk) over the previous pilot on Android 11 or newer. Keep the existing installation to retain local drafts. Confirm that the app shows the correct property before changing stock. This update preserves existing stock modes. For server upgrades, apply the additive `20261222213000_inventory22` migration before starting the new API.
+
+### Start with one counted shift
+
+1. Open **Practice shift** on Android or **Practice a shift** on the staff website. Receive 12 units, sell three and record one wasted unit. Check that eight units remain. This exercise is local, resets when you leave and makes no changes to the register.
+2. Review **Product readiness** and the outlet coverage for each product. Resolve missing barcodes, costs and opening counts with a physical check. Use guided activation with a second approver.
+3. Decide where the till should deduct stock. Switching a listing back to shared stock requires a shared balance, cleared reservations and approval. The switch preserves the old outlet balance. Transfer any remaining physical stock separately and confirm both balances.
+4. In a supported multi-line form select **Rapid scan**. Review the list before submitting. **Restore last rapid count** uses the saved checkpoint for that document revision. Use packs plus loose units when counting cases. Two packs of 24 and three loose units give 51 units. Verify the pack size before posting.
+5. Use **Scan document or asset** to open a printed ST reference or registered asset tag from the current accessible register. Refresh for newer records. Older closed documents may be outside the register window.
+
+### Operating controls
+
+| Area | What to do |
+| --- | --- |
+| Storage and purchasing | Set capacity in comparable base units. Check **Transfer first** before **Purchase planner**. Review the recommended pack quantity and contract expiry. A recommendation creates no binding commitment. |
+| Purchase approval | Choose **Set purchase review stages** for the location. With two independent reviews, requests meeting the threshold need an endorser followed by a different property administrator. The requester cannot perform either review. Replacing lines clears the endorsement. Arrange three eligible staff before activating this rule. |
+| Suppliers | Record supplier codes, prices and validity. Record the supplier's expected delivery date after approval. Compare delivery performance, outstanding invoice balances and the supplier statement. Resolve differences before marking payment. |
+| Kitchen and bar | Enter gross and empty weights in grams and density in mg/ml. For example, 900 g gross minus 300 g tare at 1,000 mg/ml gives 600 ml. Confirm the product's actual density. Review expected and returned crates separately. Only use an approved complimentary issue to deduct complimentary stock once. |
+| Portion cost | Use the batch cost, portions, preparation loss and overhead. Enter a loss of 5% as 500 basis points. Verify measured yield before adjusting selling prices. |
+| Custody and inspections | Assign distinct tags for laundry and found items. Record collection or returns against the original reference. Resolve discrepancies independently. Laundry custody records are separate from stock transfers. Check failed room and cold-storage inspections before releasing rooms or goods. |
+| Inventory accounting | Create approved ledger accounts. Record opening or adjusting entries with distinct debit and credit accounts and a unique voucher. Reconcile the trial balance before closing a completed hotel-local day. A closed period rejects backdated postings. Reopen the latest closed period first if a correction is authorised. |
+
+### Reports, audit and device recovery
+
+- Compare dates with the preceding equal-length period. Review the period ledger, usage, stock cover, expiry and ageing. ABC ranks estimated 30-day usage value. Missing costs and opening dates limit what can be calculated.
+- On the website, export filtered rows to Excel or CSV. Property-wide administrators can expand **Property audit archive** and download successive ZIP files with up to 20 actions, staff identities and any attached photos. This archive spans all locations and dates independently of report filters. Save it privately. For a consistent export use a quiet period, since new actions may be added during a download.
+- Android supports filtered report CSV export. Check the document inbox after a notification. Keep notifications allowed in Android settings and use refresh if device delivery is interrupted.
+- A saved draft stays local. With offline work enabled, a confirmed eligible submission interrupted by connectivity can retry in the background using the current session for up to 15 minutes, subject to Android scheduling and earlier token expiry. Sign-out cancels retries. Reconnect, sign in and review unresolved requests before re-entering anything. Resolve stale revisions against current stock.
+- The inventory ledger covers inventory postings. Reconcile hotel sales, bank settlements and other departments separately before preparing hotel-wide statements. Inspections require human follow-up. Supplier communication and physical equipment checks remain operational steps.
 
 ## New in 2.0.0
 

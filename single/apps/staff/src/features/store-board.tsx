@@ -1,3 +1,5 @@
+import { zipSync, strToU8 } from 'fflate';
+import { stockWorkbook } from './stock-workbook.js';
 import QRCode from 'qrcode';
 import { stockFile, stockPhoto } from './stock-import.js';
 import { useRef, useState, useEffect } from 'react';
@@ -48,6 +50,7 @@ type Row = {
   date: string;
 };
 type Data = {
+  extraReports?: string[];
   readiness: number;
   property: string;
   staffName: string;
@@ -130,6 +133,19 @@ const guidance: Values = {
     Dispose:
       'Permanently write off this isolated quantity. Check the physical batch and enter the reason.',
   },
+  VendorBalance:
+    'Enter the supplier balance in minor units. The review compares it with posted invoices less payments and credits.',
+  Bottle:
+    'Record one bottle by tag. Use the tare weight and actual density for this product. The volume is an estimate only.',
+  Serving:
+    'Enter batch ingredient cost, portion count, loss allowance, labour and overhead in minor units and selling price per portion. This calculation does not update prices.',
+  LaundryBatch:
+    'Track custody and returns only. Record stock movements using the linen shipment workflow.',
+  ClosePeriod:
+    'Close only completed hotel days. An independent reviewer confirms the cumulative inventory journal snapshot.',
+  Entry:
+    'Post an adjusting entry between two configured accounts. Use a unique voucher reference. Do not duplicate automatic stock entries.',
+  Gift: 'Enter SKU,quantity. Approval removes the units from stock. Do not also record the issue through the till.',
   CostSheet:
     'Enter SKU,1,unit cost. Approval replaces catalogue costs only. Selling prices and existing stock values stay unchanged.',
   RouteStock:
@@ -496,33 +512,47 @@ function Editor({
     </dialog>
   );
 }
-function download(lines: string[][], title: string) {
-  const file = new Blob(
-    [
-      '\ufeff' +
-        lines
-          .map((line) =>
-            line
-              .map((v) => '"' + (/^[\s=+@-]/.test(v) ? "'" : '') + v.replaceAll('"', '""') + '"')
-              .join(','),
-          )
-          .join('\r\n'),
-    ],
-    { type: 'text/csv;charset=utf-8' },
-  );
+function download(lines: string[][], title: string, excel = false) {
+  const file = excel
+    ? new Blob([new Uint8Array(stockWorkbook(lines))], {
+        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      })
+    : new Blob(
+        [
+          '\ufeff' +
+            lines
+              .map((line) =>
+                line
+                  .map(
+                    (v) => '"' + (/^[\s=+@-]/.test(v) ? "'" : '') + v.replaceAll('"', '""') + '"',
+                  )
+                  .join(','),
+              )
+              .join('\r\n'),
+        ],
+        { type: 'text/csv;charset=utf-8' },
+      );
   const a = document.createElement('a');
-  a.download = title + '.csv';
+  a.download = title + (excel ? '.xlsx' : '.csv');
   a.href = URL.createObjectURL(file);
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
 export function StoreBoard({ id, user }: { id: string; user: string }) {
+  const [audit, setAudit] = useState({ scope: '', cursor: 'first', batch: 1, busy: false });
+  const scope = user + '/' + id;
+  const current = audit.scope === scope ? audit : { scope, cursor: 'first', batch: 1, busy: false };
   const path = '/api/v1/staff/sku/' + id + '/stores';
   const [modal, open] = useState<{ form: Form; doc?: Doc }>(),
     [action, setAction] = useState('');
+  const [period, setPeriod] = useState(''),
+    [start, setStart] = useState(''),
+    [end, setEnd] = useState(''),
+    [training, setTraining] = useState<{ label: string; delta: number }[]>([]),
+    [qty, setQty] = useState('1');
   const query = useQuery({
-    queryKey: ['stores', id, user],
-    queryFn: () => api<Data>(path),
+    queryKey: ['stores', id, user, period],
+    queryFn: () => api<Data>(path + period),
     refetchInterval: modal ? false : 60000,
     retry: false,
   });
@@ -533,7 +563,22 @@ export function StoreBoard({ id, user }: { id: string; user: string }) {
     [limit, more] = useState(30),
     [notice, tell] = useState('');
   const d = query.data;
-  if (!d || query.isError) return <QueryNotice query={query} label="Store & Inventory" />;
+  if (!d || query.isError)
+    return (
+      <>
+        <QueryNotice query={query} label="Store & Inventory" />
+        {period && (
+          <button
+            onClick={() => {
+              setPeriod('');
+              set('Stock');
+            }}
+          >
+            Return to current stock
+          </button>
+        )}
+      </>
+    );
   const form = d.forms.find((o) => o.action === action);
   const stages = rollout.filter(([key]) => d.forms.some((f) => f.action === key));
   const stage = stages[Math.min(step, stages.length - 1)];
@@ -595,6 +640,8 @@ export function StoreBoard({ id, user }: { id: string; user: string }) {
         ]
       : []),
   ];
+  for (const s of [...(d.extraReports ?? []), ...(period ? ['Period comparison'] : [])])
+    if (!sections.includes(s)) sections.push(s);
   const docs = ['To do', 'Pending', 'Documents'].includes(section);
   function tab(s: string) {
     set(s);
@@ -616,7 +663,57 @@ export function StoreBoard({ id, user }: { id: string; user: string }) {
     matches,
   );
   const total = docs ? records.length : rows.length;
-  function exportCsv() {
+  async function exportAudit() {
+    if (current.busy) return;
+    setAudit({ ...current, busy: true });
+    try {
+      const response = await api<{
+        property: string;
+        rows: { request: string; image: string | null }[];
+        next: string | null;
+      }>(path + '?archive=' + encodeURIComponent(current.cursor));
+      if (response.property !== id) throw new Error();
+      const files: Record<string, Uint8Array> = {};
+      const records = response.rows.map(({ image, ...row }) => {
+        const attachment = image ? row.request + '.jpg' : null;
+        if (image && attachment)
+          files[attachment] = Uint8Array.from(atob(image), (c) => c.charCodeAt(0));
+        return { ...row, attachment };
+      });
+      files['actions.json'] = strToU8(
+        JSON.stringify(
+          { property: id, exported: new Date().toISOString(), batch: current.batch, records },
+          null,
+          2,
+        ),
+      );
+      const link = document.createElement('a');
+      link.download = 'store-audit-' + id + '-' + current.batch + '.zip';
+      link.href = URL.createObjectURL(
+        new Blob([new Uint8Array(zipSync(files, { level: 0 }))], { type: 'application/zip' }),
+      );
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 5000);
+      tell(
+        'Property audit batch ' +
+          current.batch +
+          ' · ' +
+          records.length +
+          ' actions. ' +
+          (response.next ? 'Download the next batch to continue.' : 'End of register.'),
+      );
+      setAudit({
+        scope,
+        cursor: response.next || 'first',
+        batch: response.next ? current.batch + 1 : 1,
+        busy: false,
+      });
+    } catch {
+      setAudit({ ...current, busy: false });
+      tell('Could not download this audit batch. Check access and retry.');
+    }
+  }
+  function exportCsv(excel = false) {
     download(
       docs
         ? [
@@ -637,6 +734,7 @@ export function StoreBoard({ id, user }: { id: string; user: string }) {
             ...rows.map((r) => [r.section, r.product, r.location, r.detail, r.alert, r.date]),
           ],
       section + '-' + d!.today,
+      excel,
     );
   }
   return (
@@ -802,7 +900,7 @@ export function StoreBoard({ id, user }: { id: string; user: string }) {
       )}
       <div className="stock-start">
         <div>
-          <small>Store &amp; Inventory 2.1</small>
+          <small>Store &amp; Inventory 2.2</small>
           <strong>Catalogue coverage · {d.readiness}%</strong>
           <progress max="100" value={d.readiness} aria-label="Catalogue coverage" />
         </div>
@@ -859,6 +957,135 @@ export function StoreBoard({ id, user }: { id: string; user: string }) {
               ))}
           </div>
         </details>
+        <div className="stock22-links">
+          {[
+            'Product readiness',
+            'Outlet matrix',
+            'Transfer first',
+            'Stock cover',
+            'Expiry centre',
+            'Calendar',
+            ...(d.valuation ? ['Purchase planner', 'ABC analysis'] : []),
+          ].map((label) => {
+            const entries = d.rows.filter((r) => r.section === label);
+            return (
+              <button key={label} aria-pressed={section === label} onClick={() => tab(label)}>
+                <strong>{label}</strong>
+                <span>
+                  {entries.length} {entries.length === 1 ? 'record' : 'records'}
+                  {entries.some((r) => r.alert)
+                    ? ' · ' + entries.filter((r) => r.alert).length + ' flagged'
+                    : ''}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+        <details className="stock22-range" open={!!period}>
+          <summary>Stock reconciliation by date</summary>
+          <p>
+            Compare movements with the preceding period of equal length. Closing values use the last
+            recorded average cost. Dates follow the hotel clock.
+          </p>
+          <form
+            className="stock-tools"
+            onSubmit={(e) => {
+              e.preventDefault();
+              setPeriod('?start=' + start + '&end=' + end);
+              tab('Period comparison');
+            }}
+          >
+            <label>
+              From
+              <input
+                type="date"
+                required
+                max={end || d.today}
+                value={start}
+                onChange={(e) => setStart(e.target.value)}
+              />
+            </label>
+            <label>
+              Through
+              <input
+                type="date"
+                required
+                min={start}
+                max={d.today}
+                value={end}
+                onChange={(e) => setEnd(e.target.value)}
+              />
+            </label>
+            <button className="stock-primary">Compare periods</button>
+            {period && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPeriod('');
+                    tab('Stock');
+                  }}
+                >
+                  Clear dates
+                </button>
+                {d.valuation && (
+                  <button type="button" onClick={() => tab('Period ledger')}>
+                    Period ledger
+                  </button>
+                )}
+              </>
+            )}
+          </form>
+        </details>
+        <details className="stock22-range">
+          <summary>Practice a shift</summary>
+          <p>
+            Training only. Receive, sell and count sample units without changing the hotel register.
+          </p>
+          <strong>Practice balance · {training.reduce((s, r) => s + r.delta, 0)} units</strong>
+          <div className="stock-tools">
+            <label>
+              Units
+              <input
+                type="number"
+                min="0"
+                step="1"
+                value={qty}
+                onChange={(e) => setQty(e.target.value)}
+              />
+            </label>
+            {['Receive', 'Sell', 'Waste', 'Count'].map((k) => {
+              const balance = training.reduce((s, r) => s + r.delta, 0);
+              const n = Number(qty);
+              const delta = k === 'Count' ? n - balance : k === 'Receive' ? n : -n;
+              return (
+                <button
+                  key={k}
+                  disabled={
+                    !qty ||
+                    !Number.isSafeInteger(n) ||
+                    n < 0 ||
+                    n > 1000000 ||
+                    (n === 0 && k !== 'Count') ||
+                    balance + delta < 0
+                  }
+                  onClick={() => setTraining([...training, { label: k + ' ' + n, delta }])}
+                >
+                  {k}
+                </button>
+              );
+            })}
+            <button onClick={() => setTraining([])}>Reset practice</button>
+          </div>
+          <ol>
+            {training.map((r, i) => (
+              <li key={i}>
+                {r.label} · Change {r.delta}
+              </li>
+            ))}
+          </ol>
+        </details>
+
         <nav aria-label="Inventory reports">
           {sections.slice(0, 7).map((s) => (
             <button key={s} aria-pressed={s === section} onClick={() => tab(s)}>
@@ -903,15 +1130,42 @@ export function StoreBoard({ id, user }: { id: string; user: string }) {
               <option key={l.id}>{l.name}</option>
             ))}
           </select>
-          <button disabled={!total} onClick={exportCsv}>
+          <button disabled={!total} onClick={() => exportCsv(false)}>
             <ArrowDownToLine size={16} />
             CSV
+          </button>
+          <button disabled={!total} onClick={() => exportCsv(true)}>
+            Excel
           </button>
         </div>
         <small>
           {section} · {total} results{' '}
           {section === 'Movements' ? ' · Last 90 days, up to 5,000 movements' : ''}
         </small>
+        {d.forms.some((form) => form.action === 'ApprovalRule') && (
+          <details>
+            <summary>Property audit archive</summary>
+            <p>
+              Includes all locations and dates, regardless of filters. Download up to 20 actions per
+              ZIP with staff names and original photos. Store these files securely.
+            </p>
+            <button disabled={current.busy} onClick={() => void exportAudit()}>
+              {current.busy
+                ? 'Preparing archive…'
+                : current.batch === 1
+                  ? 'Export audit batch'
+                  : 'Next audit batch · ' + current.batch}
+            </button>
+            {current.batch > 1 && (
+              <button
+                disabled={current.busy}
+                onClick={() => setAudit({ scope, cursor: 'first', batch: 1, busy: false })}
+              >
+                Start again
+              </button>
+            )}
+          </details>
+        )}
         {notice && <p role="status">{notice}</p>}
         {total === 0 && (
           <p>

@@ -1,3 +1,4 @@
+import { storeRead } from '../catalog/stores.js';
 import { registerConfiguration } from './admin-configuration.js';
 import { registerOperations } from './admin-operations.js';
 import { registerInsights } from './admin-insights.js';
@@ -972,6 +973,33 @@ read(
 );
 const purchaseRoles = ['property_admin', 'group_admin'] as const;
 read(
+  'inventory_control_report',
+  'catalogue',
+  purchaseRoles,
+  'Read current inventory risks, readiness, demand, transfers or purchasing advice. Suggestions do not authorize transactions.',
+  z
+    .object({
+      report: z.enum([
+        'Briefing',
+        'Product readiness',
+        'Stock cover',
+        'Expiry centre',
+        'Transfer first',
+        'Purchase planner',
+        'ABC analysis',
+        'Delivery performance',
+      ]),
+      offset: z.number().int().min(0).default(0),
+    })
+    .strict(),
+  async (c, i) => {
+    const report = await storeRead(c.db, c.property, c.actor, false);
+    const rows = report.rows.filter((r) => r.section === i.report);
+    return { total: rows.length, asOf: report.today, rows: rows.slice(i.offset, i.offset + 50) };
+  },
+  true,
+);
+read(
   'pending_purchase_orders',
   'catalogue',
   purchaseRoles,
@@ -1853,6 +1881,22 @@ for (const mode of ['mine', 'outlet'] as const) {
 
 function accessReason(a: McpAccess, t: Tool) {
   if (!a.groups.includes(t.group)) return 'group_not_granted';
+  if (
+    [
+      'inventory_control_report',
+      'review_purchase_order',
+      'pending_purchase_orders',
+      'inventory_review_queue',
+      'review_inventory_request',
+    ].includes(t.name) &&
+    !a.actor.roles.some(
+      (r) =>
+        !r.outletId &&
+        (!r.propertyId || r.propertyId === a.grant.propertyId) &&
+        purchaseRoles.some((role) => role === r.role),
+    )
+  )
+    return 'role_required';
   if (t.whole && a.grant.outletId) return 'property_grant_required';
   if (
     !a.actor.roles.some(

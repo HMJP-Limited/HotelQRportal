@@ -1141,6 +1141,8 @@ public class SkuTest {
             .findFirst()
             .get();
     Documents documents = new Documents(home, Collections.emptyList(), "");
+    assertEquals(record, stores.findReference(record.getString("ref")));
+    assertNull(stores.findReference("ST-missing"));
     documents.storeRef = record.getString("ref");
     documents.storeText = stores.summary(record);
     java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
@@ -1193,5 +1195,17 @@ public class SkuTest {
     assertFalse(Stores.eligible(draft));
     draft.put("body", Main.obj("action", "Approve"));
     assertFalse(Stores.eligible(draft));
+  }
+
+  @Test
+  public void rapidCountsAndCsv() {
+    assertEquals(80, Stores.countedUnits("3", "8", 24));
+    assertEquals("A1,2\nB2,0", Stores.replaceCount("B2,5\nA1,2", "B2", 0));
+    assertTrue(Stores.cell("=1+1").contains("'="));
+    try {
+      Stores.countedUnits("50000000", "0", 99999);
+      throw new AssertionError();
+    } catch (IllegalArgumentException ok) {
+    }
   }
 }

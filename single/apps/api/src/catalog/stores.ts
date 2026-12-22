@@ -326,7 +326,7 @@ async function context(tx: Tx, p: string, user: StaffUserData, grant: boolean) {
         stockUnit: true,
         stockTracked: true,
         costPriceMinor: true,
-        outletMenuItems: { select: { outletId: true } },
+        outletMenuItems: { select: { outletId: true, stockMode: true } },
       },
       orderBy: { sku: 'asc' },
     })
@@ -470,12 +470,32 @@ async function context(tx: Tx, p: string, user: StaffUserData, grant: boolean) {
     'Laundry to clean',
     'Damaged to inspection',
   );
+  options.reviewMode = choices('One independent review', 'Two independent reviews');
+  options.classification = choices('Asset', 'Liability', 'Equity', 'Income', 'Expense');
+  options.result = choices('Passed', 'Failed');
+  if (admin || accounts) {
+    options.debit = await tx.$queryRaw<
+      Choice[]
+    >`select account id,account name from store_accounts22 where property_id=${p} order by account`;
+    options.creditAccount = options.debit;
+  }
   const forms = Object.keys(requestForms).filter(
     (k) =>
       admin ||
       (stock &&
         ['Count', 'Transfer', 'Shipment', 'Loss', 'Pour', 'Incident', 'Handover'].includes(k)) ||
-      (accounts && ['Payment', 'Subscribe', 'Petty', 'VendorReturn'].includes(k)) ||
+      (accounts &&
+        [
+          'Payment',
+          'Subscribe',
+          'Petty',
+          'VendorReturn',
+          'VendorBalance',
+          'Entry',
+          'ClosePeriod',
+          'ReopenPeriod',
+          'Account',
+        ].includes(k)) ||
       (manager && k === 'Stocktake') ||
       (procurement && k === 'Order'),
   );
@@ -613,10 +633,32 @@ Object.assign(actions, {
 function controlAccess(c: Context, d: Doc, who: string): string[] | undefined {
   const owner = who === d.author;
 
+  if (
+    ['Order', 'Purchase'].includes(d.kind) &&
+    d.state === 'Requested' &&
+    !owner &&
+    secondReview(c, d)
+  ) {
+    if (d.data.endorser) return c.admin && d.data.endorser !== who ? ['Approve', 'Reject'] : [];
+    return c.admin || c.accounts || permissions(c, d, who)?.includes('Approve')
+      ? ['Endorse', 'Reject']
+      : [];
+  }
+  if (
+    d.kind === 'Order' &&
+    d.state === 'Ordered' &&
+    !d.data.expectedDate &&
+    canAt(c, d.source, 'Procurement', 'Store manager')
+  )
+    return ['Acknowledge', ...(permissions(c, d, who) || [])];
   if (d.kind === 'Order' && d.state === 'Requested' && owner) return ['Amend', 'Cancel'];
   if (d.kind === 'Order' && d.state === 'Part received' && c.admin && !owner)
     return [...(permissions(c, d, who) || []), 'ShortClose'];
   if (!Object.hasOwn(controls, d.kind)) return;
+  if (d.state === 'In custody') return c.admin && !owner ? ['Collect'] : [];
+  if (d.state === 'At laundry') return c.admin && !owner ? ['InspectLaundry'] : [];
+  if (d.state === 'Laundry discrepancy')
+    return c.admin && d.data.inspector !== who ? ['ResolveLaundry'] : [];
   if (d.state === 'Isolated') return c.admin && !owner ? ['Lift', 'Dispose'] : [];
   if (d.kind === 'RoomTask' && d.state === 'Open')
     return c.admin && !owner ? ['ResolveTask'] : owner ? ['Cancel'] : [];
@@ -648,6 +690,7 @@ async function requestControl(tx: Tx, p: string, c: Context, d: Doc) {
     loc = d.source!,
     k = d.kind;
   d.state = 'Requested';
+  if (Object.hasOwn(workflows22, k)) await extraRequest(tx, p, c, d);
   if (k === 'Controls')
     check(
       +v.lead <= 365 && +v.buffer <= 365 && +v.tolerance <= 500,
@@ -797,6 +840,7 @@ async function postControl(tx: Tx, p: string, c: Context, d: Doc, user: string, 
   }
   d.state = 'Closed';
   v.approver = user;
+  if (Object.hasOwn(workflows22, k)) await postExtra(tx, p, c, d, b, user);
   if (k === 'GuestCharge') {
     await tx.$queryRaw`select id from room_stays where id in (${v.stay},${v.folio}) order by id for update`;
     const stay = await tx.roomStay.findFirst({
@@ -874,10 +918,27 @@ async function postControl(tx: Tx, p: string, c: Context, d: Doc, user: string, 
     return;
   }
   if (k === 'RoomTask') v.resolution = x.note;
-  if (['Controls', 'Supply', 'Cycle', 'BuyPlan', 'Zone', 'Depreciate'].includes(k)) {
-    const kind = k === 'Zone' ? k + ':' + d.item : k === 'Depreciate' ? k + ':' + v.asset : k;
+  if (
+    [
+      'ApprovalRule',
+      'Capacity',
+      'CarePlan',
+      'Controls',
+      'Supply',
+      'Cycle',
+      'BuyPlan',
+      'Zone',
+      'Depreciate',
+    ].includes(k)
+  ) {
+    const kind =
+      k === 'Zone'
+        ? k + ':' + d.item
+        : ['Depreciate', 'CarePlan'].includes(k)
+          ? k + ':' + v.asset
+          : k;
     const date = v.cadence && v.cadence !== 'Off' ? c.today : null;
-    if (k === 'Depreciate') {
+    if (k === 'Depreciate' || k === 'CarePlan') {
       const [asset] = await tx.$queryRaw<
         { id: string }[]
       >`select id from store_documents where property_id=${p} and source=${loc} and kind='Asset' and id=${v.asset} and state='Closed'`;
@@ -1037,6 +1098,262 @@ const extra: Record<string, string[]> = {
   Pack: ['item', 'size', 'sku', 'name'],
   Offer: ['supplier', 'lines', 'due', 'note'],
 };
+const workflows22: Record<string, [string, string[]]> = {
+  ApprovalRule: ['Set purchase review stages', ['source', 'reviewMode', 'limit', 'note']],
+  Capacity: ['Map storage capacity', ['source', 'zone', 'capacity', 'note']],
+  Contract: [
+    'Record supplier contract price',
+    ['source', 'supplier', 'item', 'vendorCode', 'cost', 'due', 'note'],
+  ],
+  VendorBalance: ['Reconcile supplier statement', ['supplier', 'actual', 'credit', 'note']],
+  Inspection: ['Record cold storage inspection', ['source', 'temperature', 'result', 'note']],
+  Account: ['Create ledger account', ['name', 'classification', 'note']],
+  Entry: [
+    'Post opening or adjusting entry',
+    ['source', 'debit', 'creditAccount', 'total', 'credit', 'note'],
+  ],
+  ClosePeriod: ['Close inventory accounts through date', ['cutoff', 'note']],
+  ReopenPeriod: ['Reopen latest closed period', ['cutoff', 'note']],
+  Bottle: [
+    'Measure beverage by weight',
+    ['source', 'item', 'tag', 'gross', 'tare', 'density', 'note'],
+  ],
+  Serving: [
+    'Calculate fully loaded portion cost',
+    ['source', 'item', 'cost', 'qty', 'lossRate', 'overhead', 'total', 'note'],
+  ],
+  Returnables: [
+    'Reconcile bottles, crates or kegs',
+    ['source', 'supplier', 'item', 'qty', 'actual', 'note'],
+  ],
+  Found: ['Log found property', ['source', 'room', 'name', 'tag', 'note']],
+  LaundryBatch: ['Dispatch laundry for tracking', ['source', 'tag', 'item', 'qty', 'due', 'note']],
+  InspectionRoom: ['Record room inspection', ['source', 'room', 'result', 'note']],
+  CarePlan: ['Schedule equipment servicing', ['source', 'asset', 'cadence', 'note']],
+  Gift: ['Approve complimentary stock issue', ['source', 'lines', 'note']],
+  SwitchShared: ['Return outlet sales to shared stock', ['source', 'item', 'note']],
+};
+for (const [key, [label, keys]] of Object.entries(workflows22)) {
+  controls[key] = keys;
+  commandNames[key] = label;
+}
+Object.assign(fields, {
+  reviewMode: 'Purchase approval route',
+  capacity: 'Capacity in base units',
+  vendorCode: 'Supplier product code',
+  temperature: 'Temperature in °C',
+  result: 'Inspection result',
+  classification: 'Account class',
+  debit: 'Debit account',
+  creditAccount: 'Credit account',
+  cutoff: 'Period end (YYYY-MM-DD)',
+  gross: 'Gross weight (g)',
+  tare: 'Empty weight (g)',
+  density: 'Density in mg/ml (water = 1000)',
+  lossRate: 'Preparation loss in basis points (100 = 1%)',
+  overhead: 'Labour and overhead per batch in minor units',
+  damaged: 'Damaged units',
+  receivedClean: 'Clean units returned',
+  claimant: 'Collection receipt reference',
+  expectedDate: 'Expected delivery (YYYY-MM-DD)',
+});
+for (const k of [
+  'gross',
+  'tare',
+  'density',
+  'capacity',
+  'lossRate',
+  'overhead',
+  'damaged',
+  'receivedClean',
+])
+  numeric.add(k);
+Object.assign(actions, {
+  Endorse: ['note'],
+  Acknowledge: ['expectedDate', 'note'],
+  Collect: ['claimant', 'note'],
+  InspectLaundry: ['receivedClean', 'damaged', 'note'],
+  ResolveLaundry: ['reason'],
+});
+Object.assign(commandNames, {
+  Endorse: 'Endorse purchase for final approval',
+  Acknowledge: 'Record supplier acknowledgement',
+  Collect: 'Confirm collection',
+  InspectLaundry: 'Inspect laundry return',
+  ResolveLaundry: 'Resolve damage or shortage',
+});
+function secondReview(c: Context, d: Doc) {
+  const rule = c.settings.find((s) => s.location === d.source && s.kind === 'ApprovalRule');
+  return (
+    rule?.data.reviewMode === 'Two independent reviews' &&
+    (d.kind === 'Purchase' ? money(d.data.cost) * +d.data.qty : +d.data.amount) >=
+      +rule.data.limit * 100
+  );
+}
+async function extraRequest(tx: Tx, p: string, c: Context, d: Doc) {
+  const v = d.data,
+    k = d.kind;
+  if (['ClosePeriod', 'ReopenPeriod'].includes(k))
+    check(
+      z.string().date().safeParse(v.cutoff).success && v.cutoff < c.today,
+      'Close completed local days only',
+    );
+  if (k === 'Entry') check(v.debit !== v.creditAccount, 'Choose different accounts');
+  if (k === 'Serving') {
+    check(+v.lossRate < 10000, 'Loss must be less than 100%');
+    const per = Math.ceil(
+      ((money(v.cost) * 10000) / (10000 - Number(v.lossRate)) + Number(v.overhead)) / units(v.qty),
+    );
+    check(Number.isSafeInteger(per), 'Check cost and yield');
+    v.portionCost = (per / 100).toFixed(2);
+    v.margin = ((1 - per / money(v.total)) * 100).toFixed(2) + '%';
+  }
+  if (k === 'Bottle') {
+    check(+v.gross >= +v.tare, 'Gross weight must include the empty bottle');
+    v.volumeMl = String(Math.round(((+v.gross - Number(v.tare)) * 1000) / Number(v.density)));
+  }
+  if (k === 'Inspection')
+    check(
+      /^-?\d{1,3}(\.\d{1,2})?$/.test(v.temperature) &&
+        +v.temperature >= -100 &&
+        +v.temperature <= 150,
+      'Check temperature',
+    );
+  if (k === 'Returnables') v.difference = String(+v.actual - Number(v.qty));
+  if (k === 'Found' || k === 'LaundryBatch') {
+    const [existing] = await tx.$queryRaw<
+      { id: string }[]
+    >`select id from store_documents where property_id=${p} and kind=${k} and lower(data->>'tag')=lower(${v.tag}) and state not in ('Closed','Rejected','Cancelled')`;
+    check(!existing, 'Reference already in use');
+    d.state = k === 'Found' ? 'In custody' : 'At laundry';
+  }
+  if (k === 'SwitchShared') {
+    const listing = await tx.outletMenuItem.findFirst({
+      where: { outletId: d.source!, menuItemId: d.item!, stockMode: 'outlet' },
+    });
+    check(listing, 'Choose a product using outlet stock');
+    v.listing = listing.id;
+    v.listingRevision = String(listing.revision);
+  }
+  if (k === 'Gift') {
+    const lines = parseLines(c, v.lines, 'Shipment');
+    check(
+      lines.every((l) => c.products.some((i) => i.id === l.item && i.stockTracked)),
+      'Select tracked products',
+    );
+    v.lineItems = JSON.stringify(lines);
+    v.lines = readable(lines, c);
+  }
+}
+async function postExtra(tx: Tx, p: string, c: Context, d: Doc, b: Command, user: string) {
+  const v = d.data,
+    k = d.kind,
+    x = b.values,
+    loc = d.source!;
+  if (k === 'Gift') {
+    for (const l of lineList(d))
+      await movement(
+        tx,
+        p,
+        user,
+        l.item,
+        loc,
+        -l.qty,
+        'complimentary',
+        d.id + ':gift:' + l.item,
+        d.ref + ' · ' + v.note,
+      );
+  }
+  if (k === 'SwitchShared') {
+    const balances = await tx.stockBalance.findMany({
+      where: { propertyId: p, menuItemId: d.item!, locationKey: { in: ['shared', loc] } },
+    });
+    check(
+      balances.some((a) => a.locationKey === 'shared') && balances.every((a) => !a.reserved),
+      'Open shared stock and resolve all reservations first',
+    );
+    const changed = await tx.outletMenuItem.updateMany({
+      where: {
+        id: v.listing,
+        outletId: loc,
+        menuItemId: d.item!,
+        stockMode: 'outlet',
+        revision: +v.listingRevision,
+      },
+      data: { stockMode: 'shared', revision: { increment: 1 } },
+    });
+    if (!changed.count) stale();
+  }
+  if (k === 'InspectionRoom' || k === 'Inspection') {
+    if (v.result === 'Failed') v.followUp = 'Inspection failed · review required';
+  }
+  if (k === 'Found') {
+    v.claimant = x.claimant;
+    v.collection = x.note;
+  }
+  if (k === 'LaundryBatch') {
+    if (b.action === 'InspectLaundry') {
+      const missing = +v.qty - Number(x.receivedClean) - Number(x.damaged);
+      check(missing >= 0, 'Returned quantities exceed dispatch');
+      Object.assign(v, {
+        missing: String(missing),
+        inspector: user,
+        inspection: x.note,
+        receivedClean: x.receivedClean,
+        damaged: x.damaged,
+      });
+      if (missing || +x.damaged) d.state = 'Laundry discrepancy';
+    } else v.resolution = x.reason;
+  }
+  if (k === 'Account') {
+    check(/^[\p{L}\d][\p{L}\d &./()-]{1,63}$/u.test(v.name), 'Use a valid account name');
+    check(
+      await tx.$executeRaw`insert into store_accounts22(property_id,account,category,document) values(${p},${v.name},${v.classification},${d.id}) on conflict do nothing`,
+      'Account already exists',
+    );
+  }
+  if (k === 'Entry') {
+    const list = c.options.debit;
+    check(
+      [v.debit, v.creditAccount].every((a) => list.some((i) => i.id === a)),
+      'Review account selection',
+    );
+    check(
+      await tx.$executeRaw`insert into store_postings(property_id,location,event,reference,debit,credit,amount) values(${p},${loc},${'manual/' + v.credit.toLowerCase()},${d.ref + ' · ' + v.credit},${v.debit},${v.creditAccount},${money(v.total)}) on conflict do nothing`,
+      'Reference already posted',
+    );
+  }
+  if (k === 'VendorBalance') {
+    const [record] = await tx.$queryRaw<
+      { balance: string }[]
+    >`select coalesce(sum(amount-paid-credited),0)::text as balance from store_finance where property_id=${p} and supplier=${v.supplier} and expense is not null`;
+    v.balance = record.balance;
+    v.difference = String(+v.actual - Number(record.balance));
+  }
+  if (k === 'ClosePeriod' || k === 'ReopenPeriod') {
+    const [last] = await tx.$queryRaw<
+      { day: string }[]
+    >`select through_day::text as day from store_periods22 where property_id=${p} and opened_by is null order by through_day desc limit 1`;
+    if (k === 'ReopenPeriod') {
+      check(last?.day === v.cutoff, 'Reopen the latest period first');
+      await tx.$executeRaw`update store_periods22 set opened_by=${d.id} where property_id=${p} and through_day=${v.cutoff}::date and opened_by is null`;
+    } else {
+      check(
+        v.cutoff < c.today && (!last || v.cutoff > last.day),
+        'Choose a completed date after the last close',
+      );
+      const entries = await tx.$queryRaw<
+        { debit: string; credit: string; total: string | null; missing: number }[]
+      >`select debit,credit,sum(amount)::text total,count(*) filter(where amount is null)::int missing from store_postings where property_id=${p} and (created at time zone ${c.property.timeZone})::date<=${v.cutoff}::date group by 1,2`;
+      check(
+        entries.length && entries.every((e) => !e.missing),
+        'Post all costs before closing a non-empty period',
+      );
+      await tx.$executeRaw`insert into store_periods22 values(${p},${v.cutoff}::date,${d.id},${JSON.stringify(entries)}::jsonb,null,now())`;
+    }
+  }
+}
+
 Object.assign(requestForms, extra, controls);
 Object.assign(actions, {
   Pick: ['lines', 'signature', 'note'],
@@ -1836,6 +2153,10 @@ function validateFields(keys: string[], v: Values, c: Context) {
       units(
         value,
         [
+          'damaged',
+          'receivedClean',
+          'lossRate',
+          'overhead',
           'valueLimit',
           'pourLimit',
           'buffer',
@@ -1852,7 +2173,7 @@ function validateFields(keys: string[], v: Values, c: Context) {
         ].includes(key),
       );
     if (key === 'cost' || key === 'total') money(value);
-    if (key === 'due' || key === 'expires')
+    if (key === 'due' || key === 'expires' || key === 'expectedDate')
       check(
         z.string().date().safeParse(value).success && value >= c.today,
         'Use a date from today onwards',
@@ -2151,7 +2472,15 @@ async function progress(tx: Tx, p: string, c: Context, d: Doc, user: string, b: 
   if (b.action === 'Approve' && (kind === 'Order' || kind === 'Purchase'))
     await authorizeCost(tx, p, loc, kind === 'Order' ? +v.amount : money(v.cost) * +v.qty);
   if (Object.hasOwn(controls, kind)) await postControl(tx, p, c, d, user, b);
-  else if (kind === 'Order' && b.action === 'Amend') {
+  else if (['Order', 'Purchase'].includes(kind) && b.action === 'Endorse') {
+    v.endorser = user;
+    v.endorsement = x.note;
+  } else if (kind === 'Order' && b.action === 'Acknowledge') {
+    v.expectedDate = x.expectedDate;
+    v.confirmation = x.note;
+  } else if (kind === 'Order' && b.action === 'Amend') {
+    delete v.endorser;
+    delete v.endorsement;
     const lines = parseLines(c, x.lines, 'Order');
     check(
       lines.every((l) => c.products.some((i) => i.id === l.item && i.stockTracked)),
@@ -2616,7 +2945,13 @@ async function expandedRecipe(tx: Tx, p: string, c: Context, recipe: string, par
   check(parts.length && parts.length <= 100, 'Use 1–100 base ingredients');
   return parts;
 }
-export async function storeRead(db: PrismaClient, p: string, user: StaffUserData, grant: boolean) {
+export async function storeRead(
+  db: PrismaClient,
+  p: string,
+  user: StaffUserData,
+  grant: boolean,
+  range?: { start: string; end: string },
+) {
   const c = await context(db, p, user, grant);
   const names = new Map(c.locations.map((o) => [o.id, o.name]));
   for (const d of c.list) names.set('transit:' + d.id, 'In transit · ' + d.ref);
@@ -2828,6 +3163,324 @@ export async function storeRead(db: PrismaClient, p: string, user: StaffUserData
     const price = prices.get(loc + '|' + item);
     return price == null ? itemMap.get(item)?.costPriceMinor : Number(price);
   }
+  const stockFlows: {
+    product: string;
+    where: string;
+    available: number;
+    surplus: number;
+    gap: number;
+    used: number;
+    value: number | null;
+  }[] = [];
+  const contractRows = costing
+    ? await db.$queryRaw<
+        Doc[]
+      >`select distinct on(item,source,data->>'supplier') *, 'ST-'||number as ref from store_documents where property_id=${p} and kind='Contract' and state='Closed' order by item,source,data->>'supplier',updated desc`
+    : [];
+  const priceWatch = new Map<string, { name: string; cost: number }>();
+  for (const d of contractRows) {
+    const v = d.data,
+      productId = d.item!,
+      key = productId + '|' + d.source,
+      price = money(v.cost);
+    const supplier = c.options.supplier.find((s) => s.id === v.supplier);
+    const current = itemMap.get(productId)?.costPriceMinor;
+    if (supplier && v.due >= c.today && price < (priceWatch.get(key)?.cost ?? Infinity))
+      priceWatch.set(key, { name: supplier.name, cost: price });
+    row(
+      'Supplier contracts',
+      productId,
+      d.source!,
+      d.ref +
+        ' · ' +
+        (supplier?.name || 'Inactive supplier') +
+        ' · ' +
+        v.vendorCode +
+        ' · ' +
+        cash(price) +
+        ' · ' +
+        v.note,
+      v.due < c.today ? 'Expired' : current && price > current ? 'Above catalogue cost' : '',
+      v.due,
+    );
+  }
+  if (costing) {
+    const periods = await db.$queryRaw<
+      {
+        cutoff: string;
+        reopened: boolean;
+        totals: { debit: string; credit: string; total: string }[];
+      }[]
+    >`select through_day::text as cutoff,opened_by is not null as reopened,totals from store_periods22 where property_id=${p} order by created desc`;
+    for (const period of periods)
+      for (const entry of period.totals)
+        row(
+          'Period archive',
+          '',
+          '',
+          (period.reopened ? 'Reopened' : 'Closed') +
+            ' · Cumulative through ' +
+            period.cutoff +
+            ' · ' +
+            entry.debit +
+            ' / ' +
+            entry.credit +
+            ' · ' +
+            cash(+entry.total),
+          '',
+          period.cutoff,
+        );
+    const chart = await db.$queryRaw<
+      { account: string; category: string }[]
+    >`select account,category from store_accounts22 where property_id=${p} order by category,account`;
+    for (const account of chart)
+      row('Chart of accounts', '', '', account.category + ' · ' + account.account);
+  }
+  const scorecard = new Map<
+    string,
+    { orders: number; received: number; late: number; unconfirmed: number }
+  >();
+  for (const d of documents) {
+    const v = d.data;
+    if (!['Cancelled', 'Rejected'].includes(d.state)) {
+      if (!terminal.includes(d.state) && (v.expectedDate || v.due))
+        row(
+          'Calendar',
+          d.item || '',
+          d.source || '',
+          d.ref + ' · ' + d.kind + ' · ' + d.state,
+          (v.expectedDate || v.due) < c.today ? 'Past due' : '',
+          v.expectedDate || v.due,
+        );
+      if (d.kind === 'Shipment' && d.state !== 'Closed')
+        row(
+          'Transfers',
+          d.item || '',
+          d.source!,
+          d.ref + ' → ' + location(d.destination) + ' · ' + d.state + ' · ' + v.lines,
+          d.state === 'Discrepancy' ? 'Investigate' : '',
+        );
+      if (costing && d.kind === 'Order' && d.state !== 'Requested') {
+        const name = c.options.supplier.find((s) => s.id === v.supplier)?.name || v.supplier;
+        const score = scorecard.get(name) || { orders: 0, received: 0, late: 0, unconfirmed: 0 };
+        score.orders++;
+        if (['Received', 'Closed'].includes(d.state)) score.received++;
+        else if (!v.expectedDate) score.unconfirmed++;
+        else if (v.expectedDate < c.today) score.late++;
+        scorecard.set(name, score);
+      }
+      if (costing && Object.hasOwn(workflows22, d.kind)) {
+        const section = (
+          {
+            LaundryBatch: 'Laundry register',
+            Found: 'Lost and found',
+            VendorBalance: 'Reconciliation',
+            Inspection: 'Inspections',
+            InspectionRoom: 'Inspections',
+            Bottle: 'Beverage control',
+            Returnables: 'Beverage control',
+            Gift: 'Beverage control',
+            Serving: 'Portion costing',
+          } as Values
+        )[d.kind];
+        if (section)
+          row(
+            section,
+            d.item || '',
+            d.source || '',
+            [
+              d.ref,
+              d.state,
+              v.tag,
+              v.name,
+              v.room,
+              v.temperature && v.temperature + ' °C',
+              v.result,
+              v.qty && v.qty + ' units',
+              v.receivedClean && v.receivedClean + ' clean',
+              v.damaged && v.damaged + ' damaged',
+              v.missing && v.missing + ' missing',
+              v.volumeMl && v.volumeMl + ' ml',
+              v.difference &&
+                'Difference ' + (d.kind === 'VendorBalance' ? cash(+v.difference) : v.difference),
+              v.portionCost && 'Cost ' + v.portionCost,
+              v.margin,
+              v.lines,
+              v.note,
+              v.resolution,
+            ]
+              .filter(Boolean)
+              .join(' · '),
+            v.followUp ||
+              (+v.difference
+                ? 'Investigate'
+                : d.state === 'Laundry discrepancy'
+                  ? 'Resolve discrepancy'
+                  : ''),
+            v.due || '',
+          );
+      }
+    }
+  }
+  for (const [supplier, x] of scorecard)
+    row(
+      'Delivery performance',
+      '',
+      '',
+      supplier +
+        ' · ' +
+        x.orders +
+        ' orders · ' +
+        x.received +
+        ' received or closed · ' +
+        x.unconfirmed +
+        ' awaiting confirmation · ' +
+        x.late +
+        ' past expected date',
+      x.late ? 'Follow up' : '',
+    );
+  for (const item of live) {
+    const bindings = item.outletMenuItems.filter((m) => !c.scope || c.scope.has(m.outletId));
+    const problems = [
+      !coded.has(item.id) && 'barcode',
+      costing && item.costPriceMinor == null && 'cost',
+      !item.stockTracked && 'tracking',
+      !bindings.length && 'outlet',
+    ].filter(Boolean);
+    const routes = new Set(bindings.map((m) => (m.stockMode === 'outlet' ? m.outletId : 'shared')));
+    for (const loc of routes) {
+      if (c.scope && !c.scope.has(loc)) continue;
+      if (!balances.some((b) => b.locationKey === loc && b.menuItemId === item.id))
+        problems.push('opening at ' + location(loc));
+      if (!c.rules.some((r) => r.location === loc && r.item === item.id))
+        problems.push('rule at ' + location(loc));
+    }
+    row(
+      'Product readiness',
+      item.id,
+      '',
+      problems.length ? 'Check ' + problems.join(', ') : 'Ready for stock review',
+      problems.length ? 'Incomplete' : '',
+    );
+    for (const m of bindings)
+      row(
+        'Outlet matrix',
+        item.id,
+        m.outletId,
+        (m.stockMode === 'outlet' ? 'Outlet stock' : 'Shared stock') +
+          ' · ' +
+          (item.stockTracked ? 'Tracking' : 'Untracked'),
+      );
+  }
+  for (const cfg of c.settings.filter(
+    (x) => x.kind === 'Capacity' && c.options.source.some((s) => s.id === x.location),
+  )) {
+    const count = balances
+      .filter((b) => b.locationKey === cfg.location)
+      .reduce((n, b) => n + b.onHand, 0);
+    row(
+      'Capacity',
+      '',
+      cfg.location,
+      cfg.data.zone +
+        ' · ' +
+        count +
+        ' / ' +
+        cfg.data.capacity +
+        ' base units · ' +
+        Math.round((100 * count) / +cfg.data.capacity) +
+        '%',
+      count > +cfg.data.capacity ? 'Over capacity' : '',
+    );
+  }
+
+  if (range) {
+    const { start, end } = range;
+    check(
+      z.string().date().safeParse(start).success &&
+        z.string().date().safeParse(end).success &&
+        start <= end &&
+        end <= c.today,
+      'Choose valid local dates through today',
+    );
+    const tz = c.property.timeZone;
+    const summary = await db.$queryRaw<
+      {
+        item: string;
+        location: string;
+        net: number;
+        closing: number;
+        used: number;
+        prior: number;
+        received: number;
+        loss: number;
+        counted: number;
+        avg: string | null;
+      }[]
+    >`
+    with dates as (select ${start}::date::timestamp at time zone ${tz} as first,(${end}::date+1)::timestamp at time zone ${tz} as last,(${start}::date-(${end}::date-${start}::date+1))::timestamp at time zone ${tz} as prior),
+    closing as (select distinct on(j.location,j.item) j.location,j.item,j.closing,j.average from store_journal j,dates d where j.property_id=${p} and j.created<d.last and j.location=any(${c.options.source.map((i) => i.id)}::text[]) order by j.location,j.item,j.seq desc),
+    activity as (select j.location,j.item,sum(j.qty) filter(where j.created>=d.first) net,
+    sum(j.qty) filter(where j.created>=d.first and j.qty>0 and m.kind<>'count') received,
+    -sum(j.qty) filter(where j.created>=d.first and m.kind in ('fulfill','production_use')) used,
+    -sum(j.qty) filter(where j.created<d.first and m.kind in ('fulfill','production_use')) prior,
+    -sum(j.qty) filter(where j.created>=d.first and m.kind in ('waste','complimentary')) loss,
+    sum(j.qty) filter(where j.created>=d.first and m.kind='count') counted
+    from store_journal j join stock_movements m on j.movement=m.id cross join dates d where j.property_id=${p} and j.created>=d.prior and j.created<d.last group by j.location,j.item)
+    select c.*,c.average::text as avg,coalesce(a.net,0)::int net,coalesce(a.received,0)::int received,coalesce(a.used,0)::int used,coalesce(a.prior,0)::int prior,coalesce(a.loss,0)::int loss,coalesce(a.counted,0)::int counted from closing c left join activity a using(location,item) order by c.location,c.item`;
+    for (const r of summary) {
+      if (!itemMap.has(r.item)) continue;
+      const opening = r.closing - r.net,
+        mean = (opening + r.closing) / 2;
+      row(
+        'Period comparison',
+        r.item,
+        r.location,
+        'Opening ' +
+          opening +
+          ' · In ' +
+          r.received +
+          ' · Used ' +
+          r.used +
+          ' (previous ' +
+          r.prior +
+          ') · Waste & comps ' +
+          r.loss +
+          ' · Other net ' +
+          (r.net - r.received + r.used + r.loss - r.counted) +
+          ' · Count difference ' +
+          r.counted +
+          ' · Closing ' +
+          r.closing +
+          ' · Turnover ' +
+          (mean > 0 ? (r.used / mean).toFixed(2) + '×' : '—') +
+          (costing
+            ? ' · Closing value ' + (r.avg == null ? 'Unknown' : cash(+r.avg * r.closing))
+            : ''),
+        r.counted ? 'Investigate count' : '',
+        start + ' – ' + end,
+      );
+    }
+    if (costing) {
+      const accounts = await db.$queryRaw<
+        { location: string; debit: string; credit: string; amount: string; missing: number }[]
+      >`select location,debit,credit,sum(amount)::text amount,count(*) filter(where amount is null)::int missing from store_postings where property_id=${p} and created>=${start}::date::timestamp at time zone ${tz} and created<(${end}::date+1)::timestamp at time zone ${tz} group by 1,2,3`;
+      for (const entry of accounts)
+        row(
+          'Period ledger',
+          '',
+          entry.location,
+          entry.debit +
+            ' / ' +
+            entry.credit +
+            ' · ' +
+            (entry.amount == null ? 'Unknown' : cash(+entry.amount)),
+          entry.missing ? entry.missing + ' costs missing' : '',
+          start + ' – ' + end,
+        );
+    }
+  }
+
   const brief = (label: string, n: number) =>
     row('Briefing', '', '', n + ' · ' + label, '', c.today);
   brief('Open documents', records.filter((d) => d.open).length);
@@ -3162,6 +3815,58 @@ export async function storeRead(db: PrismaClient, p: string, user: StaffUserData
         'Quarantine',
       );
     const low = !b.locationKey.startsWith('transit:') && left <= (rule?.minimum ?? 0);
+    for (const lot of here) {
+      const days = lot.expires
+        ? Math.round((Date.parse(lot.expires) - Date.parse(c.today)) / 86400000)
+        : Infinity;
+      const group =
+        lot.age <= 30 ? '0–30' : lot.age <= 60 ? '31–60' : lot.age <= 90 ? '61–90' : '91+';
+      const text =
+        lot.lot +
+        ' · ' +
+        lot.remaining +
+        ' ' +
+        i.stockUnit +
+        (costing && lot.unit_cost != null ? ' · ' + cash(lot.remaining * lot.unit_cost) : '');
+      row('Ageing', i.id, b.locationKey, text + ' · ' + group + ' days old', '', lot.expires || '');
+      if (days <= 60)
+        row(
+          'Expiry centre',
+          i.id,
+          b.locationKey,
+          text +
+            ' · ' +
+            (days < 0
+              ? 'Expired'
+              : (days <= 7 ? '0–7' : days <= 14 ? '8–14' : days <= 30 ? '15–30' : '31–60') +
+                ' days to expiry'),
+          days < 0 ? 'Isolate and review' : 'Check use or supplier return',
+          lot.expires,
+        );
+    }
+    const need = demand.find((r) => r.id === b.id)?.units || 0;
+    const valuePerUnit = unitPrice(i.id, b.locationKey);
+    stockFlows.push({
+      product: i.id,
+      where: b.locationKey,
+      available: left,
+      surplus: rule ? Math.max(0, left - rule.target) : 0,
+      gap: rule && left <= rule.minimum ? Math.max(0, rule.target - left) : 0,
+      used: need,
+      value: costing && valuePerUnit != null ? valuePerUnit * need : null,
+    });
+    row(
+      'Stock cover',
+      i.id,
+      b.locationKey,
+      left +
+        ' available · ' +
+        need +
+        ' used in 30 days · ' +
+        (need ? Math.floor((left * 30) / need) + ' days remaining' : 'No recorded demand'),
+      need > 0 && left * 30 < 7 * need ? 'Under 7 days' : '',
+    );
+
     const rate = demand.find((r) => r.id === b.id);
     const average = unitPrice(i.id, b.locationKey);
     if (rule) {
@@ -3649,6 +4354,62 @@ export async function storeRead(db: PrismaClient, p: string, user: StaffUserData
   }
   if (costing)
     row('Briefing', '', '', 'Near expiry or on hold · Known stock value ' + cash(riskValue));
+  for (const target of stockFlows.filter((r) => r.gap > 0)) {
+    let remaining = target.gap;
+    for (const source of stockFlows
+      .filter((s) => s.product === target.product && s.where !== target.where && s.surplus > 0)
+      .sort((a, b) => b.surplus - a.surplus)) {
+      const amount = Math.min(remaining, source.surplus);
+      if (!amount) break;
+      row(
+        'Transfer first',
+        target.product,
+        target.where,
+        'Request ' + amount + ' units from ' + location(source.where) + ' before buying',
+      );
+      source.surplus -= amount;
+      remaining -= amount;
+    }
+    if (remaining && costing) {
+      const offer = priceWatch.get(target.product + '|' + target.where);
+      const pack =
+        c.rules.find((i) => i.location === target.where && i.item === target.product)?.pack || 1;
+      const qty = Math.ceil(remaining / pack) * pack;
+      row(
+        'Purchase planner',
+        target.product,
+        target.where,
+        qty +
+          ' units · ' +
+          (offer ? offer.name + ' · ' + cash(offer.cost * qty) : 'Check current quotations'),
+        offer ? '' : 'No active contract',
+      );
+    }
+  }
+  if (costing) {
+    const ranked = stockFlows
+      .filter((r) => r.value != null && r.value > 0)
+      .sort((a, b) => b.value! - a.value!);
+    const total = ranked.reduce((sum, r) => sum + r.value!, 0);
+    let before = 0;
+    for (const rank of ranked) {
+      row(
+        'ABC analysis',
+        rank.product,
+        rank.where,
+        (before < total * 0.8 ? 'A' : before < total * 0.95 ? 'B' : 'C') +
+          ' · ' +
+          cash(rank.value!) +
+          ' estimated 30-day usage · ' +
+          ((100 * rank.value!) / total).toFixed(1) +
+          '% of costed demand',
+      );
+      before += rank.value!;
+    }
+  }
+  const incomplete = rows.filter((r) => r.section === 'Product readiness' && r.alert).length;
+  brief('Active products with readiness gaps', incomplete);
+
   brief('Low stock lines', rows.filter((r) => r.section === 'Stock' && r.alert).length);
   brief(
     'Discrepancies needing review',
@@ -3684,6 +4445,7 @@ export async function storeRead(db: PrismaClient, p: string, user: StaffUserData
     currency: c.property.baseCurrency,
     valuation: costing ? cash(valuation) : null,
     missing: costing ? missing : 0,
+    extraReports: [...new Set(rows.map((r) => r.section))],
     forms: c.forms.map((action) => ({
       action,
       label: commandNames[action] || action,
@@ -3703,6 +4465,34 @@ export async function runDigests(db: PrismaClient) {
   await db.$executeRaw`update store_subscriptions s set next_run=now()+case when frequency='Weekly' then interval '7 days' else interval '1 day' end,last_report=(select jsonb_build_object('time',now(),'pending',count(*),'overdue',count(*) filter(where data->>'due'<current_date::text)) from store_documents where property_id=s.property_id and state not in ('Closed','Cancelled','Rejected')) where frequency in ('Daily','Weekly') and next_run<=now()`;
   await alertDevices(db);
   await runStorePlans(db);
+}
+// Read directly from the action log so older documents remain available for audit.
+export async function inventoryArchive(
+  db: PrismaClient,
+  p: string,
+  user: StaffUserData,
+  cursor: string,
+) {
+  if (
+    user.lockedStation ||
+    !user.roles.some(
+      (r) =>
+        r.propertyId === p && !r.outletId && ['property_admin', 'group_admin'].includes(r.role),
+    )
+  )
+    throw new ForbiddenException();
+  const after = cursor === 'first' ? '' : z.string().uuid().parse(cursor);
+  const rows = await db.$queryRaw<
+    { request: string; image: string | null }[]
+  >`select a.request, a.created, 'ST-'||d.number as ref, d.kind, d.state as current_state, a.actor, u.name, a.payload - 'evidence' as command, e.image
+    from store_actions a join store_documents d on d.id=a.document and d.property_id=a.property_id
+    join users u on u.id=a.actor left join store_evidence e on e.document=a.document and e.request=a.request
+    where a.property_id=${p} and a.request>${after} order by a.request limit 21`;
+  return {
+    property: p,
+    rows: rows.slice(0, 20),
+    next: rows.length > 20 ? rows[19]!.request : null,
+  };
 }
 export async function evidencePhoto(
   db: PrismaClient,
@@ -3844,6 +4634,20 @@ export async function runStorePlans(db: PrismaClient) {
           const note = 'Scheduled by ' + document;
           let action = 'Stocktake',
             values: Values = { source, lock: 'Keep trading', due: c.today, note };
+          if (kind === 'CarePlan') {
+            const [asset] = await tx.$queryRaw<
+              { tag: string; room: string }[]
+            >`select data->>'tag' as tag,data->>'room' as room from store_documents where property_id=${p} and id=${v.asset} and state='Closed'`;
+            check(
+              asset &&
+                !c.list.some(
+                  (d) => d.kind === 'RoomTask' && d.state === 'Open' && d.data.note === note,
+                ),
+              'Check existing maintenance tasks',
+            );
+            action = 'RoomTask';
+            values = { source, task: 'Repair', room: asset.room, due: c.today, note };
+          }
           if (kind === 'Supply') {
             action = 'Restock';
             values = { source, destination, note };

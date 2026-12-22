@@ -706,6 +706,8 @@ public final class Main extends Activity {
   }
 
   void resetSession() {
+    InventorySync.cancel(this);
+    stockExport = null;
     capture.clear();
     generation++;
     photos.clear();
@@ -1050,6 +1052,7 @@ public final class Main extends Activity {
   }
 
   void load(String p) {
+    if (!scope.isEmpty() && !scope.equals(id(user) + ":" + p)) InventorySync.cancel(this);
     property = p;
     scope = id(user) + ":" + p;
     job(
@@ -1292,9 +1295,42 @@ public final class Main extends Activity {
   final StockFile stockFile = new StockFile();
   final PhotoCapture capture = new PhotoCapture(this);
 
+  private String stockExport;
+
+  void exportStock(String content, String name) {
+    stockExport = content;
+    try {
+      startActivityForResult(
+          new Intent(Intent.ACTION_CREATE_DOCUMENT)
+              .addCategory(Intent.CATEGORY_OPENABLE)
+              .setType("text/csv")
+              .putExtra(Intent.EXTRA_TITLE, name),
+          22212);
+    } catch (Exception e) {
+      stockExport = null;
+      toast("Choose a file manager to save reports.");
+    }
+  }
+
   @Override
   protected void onActivityResult(int code, int status, Intent data) {
     super.onActivityResult(code, status, data);
+    if (code == 22212) {
+      String content = stockExport;
+      stockExport = null;
+      if (status == RESULT_OK && data != null && data.getData() != null && content != null)
+        job(
+            () -> {
+              try (java.io.OutputStream stream =
+                  getContentResolver().openOutputStream(data.getData(), "wt")) {
+                stream.write(content.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+              }
+              return obj();
+            },
+            ok -> toast("Report saved"),
+            null);
+      return;
+    }
     if (code == StockFile.REQUEST) stockFile.finish(this, status, data);
     if (code == PhotoCapture.CAMERA || code == PhotoCapture.GALLERY)
       capture.result(code, status, data);

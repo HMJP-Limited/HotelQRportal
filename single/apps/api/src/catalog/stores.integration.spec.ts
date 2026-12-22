@@ -4,7 +4,7 @@ import * as messaging from '../realtime/firebase.js';
 import { randomUUID } from 'node:crypto';
 import { afterAll, expect, it, vi } from 'vitest';
 import { PrismaClient } from '@prisma/client';
-import { storeRead, storeWrite, runStorePlans, runDigests } from './stores.js';
+import { inventoryArchive, storeRead, storeWrite, runStorePlans, runDigests } from './stores.js';
 
 const db = new PrismaClient();
 afterAll(() => db.$disconnect());
@@ -80,6 +80,7 @@ it('keeps a shortage in transit until review and does not post a receipt twice',
   >`select remaining from sku_lots where property_id=${p} and remaining>0 and lot='001' order by remaining`;
   expect(lots.map((l) => l.remaining)).toEqual([1, 4, 5]);
   const clerk = { ...sender, roles: [{ role: 'waiter', propertyId: p, outletId: outlet }] };
+  await expect(inventoryArchive(db, p, clerk, 'first')).rejects.toMatchObject({ status: 403 });
   await expect(storeRead(db, p, clerk, false)).rejects.toMatchObject({ status: 403 });
   expect((await storeRead(db, p, clerk, true)).locations.map((l) => l.id)).toEqual([outlet]);
 });
@@ -446,6 +447,131 @@ it('runs a two-item stock cycle and rolls back simulations and invalid receipts'
   for (const record of planned) await submit(lead, 'Cancel', { reason: note }, record.id);
   await approve('Supply', { source, destination, cadence: 'Off', note });
   await approve('BuyPlan', { source, supplier: vendor, budget, cadence: 'Off', note });
+  await approve('ApprovalRule', {
+    source,
+    reviewMode: 'Two independent reviews',
+    limit: '1',
+    note,
+  });
+  const single = await submit(lead, 'Purchase', {
+    source,
+    supplier,
+    item,
+    budget,
+    qty: '2',
+    cost: '0.50',
+    note,
+  });
+  await expect(submit(other, 'Approve', {}, single.id)).rejects.toMatchObject({ status: 403 });
+  await submit(other, 'Endorse', { note }, single.id);
+  await expect(submit(lead, 'Approve', {}, single.id)).rejects.toMatchObject({ status: 403 });
+  await expect(submit(other, 'Approve', {}, single.id)).rejects.toMatchObject({ status: 403 });
+  await submit(third, 'Approve', {}, single.id);
+  const audit = await inventoryArchive(db, p, lead, 'first');
+  expect(audit.rows).toHaveLength(20);
+  const more = await inventoryArchive(db, p, lead, audit.next!);
+  expect(more.rows.length).toBeGreaterThan(0);
+  expect(new Set([...audit.rows, ...more.rows].map((r) => r.request)).size).toBe(
+    20 + more.rows.length,
+  );
+  const reviewed = await submit(lead, 'Order', { source, supplier, budget, lines: 'A1,2,1', note });
+  await expect(submit(other, 'Approve', {}, reviewed.id)).rejects.toMatchObject({ status: 403 });
+  await submit(other, 'Endorse', { note }, reviewed.id);
+  await expect(submit(other, 'Approve', {}, reviewed.id)).rejects.toMatchObject({ status: 403 });
+  await submit(lead, 'Amend', { lines: 'A1,3,1', note }, reviewed.id);
+  await expect(submit(third, 'Approve', {}, reviewed.id)).rejects.toMatchObject({ status: 403 });
+  await submit(other, 'Endorse', { note }, reviewed.id);
+  await submit(third, 'Approve', {}, reviewed.id);
+  await submit(lead, 'Acknowledge', { expectedDate: today, note }, reviewed.id);
+  await approve('Capacity', { source, zone: 'Main', capacity: '90', note });
+  await approve('Contract', {
+    source,
+    supplier,
+    item,
+    vendorCode: 'CODE',
+    cost: '1',
+    due: today,
+    note,
+  });
+  await approve('VendorBalance', { supplier, actual: '0', credit: 'Statement', note });
+  await approve('Inspection', { source, temperature: '-5.5', result: 'Passed', note });
+  await approve('InspectionRoom', { source, room: '104', result: 'Failed', note });
+  await approve('Serving', {
+    source,
+    item,
+    cost: '9',
+    qty: '2',
+    lossRate: '1000',
+    overhead: '200',
+    total: '10',
+    note,
+  });
+  await approve('Bottle', {
+    source,
+    item,
+    tag: 'B1',
+    gross: '1100',
+    tare: '500',
+    density: '1000',
+    note,
+  });
+  await approve('Gift', { source, lines: 'A1,1', note });
+  await approve('Account', { name: 'Opening equity', classification: 'Equity', note });
+  await approve('Account', { name: 'Opening stock', classification: 'Asset', note });
+  const adjustment = {
+    source,
+    debit: 'Opening stock',
+    creditAccount: 'Opening equity',
+    total: '10',
+    credit: 'OPEN01',
+    note,
+  };
+  await approve('Entry', adjustment);
+  await expect(approve('Entry', adjustment)).rejects.toThrow('Reference already posted');
+  await expect(submit(lead, 'ClosePeriod', { cutoff: today, note })).rejects.toThrow('completed');
+  const backdate = (event: string) =>
+    db.$executeRaw`insert into store_postings(property_id,location,event,reference,created,debit,credit,amount) values(${p},${source},${event},'PERIOD-TEST','2020-01-02 12:00+00','Inventory','Offset',1)`;
+  await backdate('before-close');
+  const cutoff = '2020-01-31';
+  await approve('ClosePeriod', { cutoff, note });
+  await expect(backdate('after-close')).rejects.toThrow('Inventory accounting period is closed');
+  await approve('ReopenPeriod', { cutoff, note });
+  await backdate('after-reopen');
+
+  const bag = await submit(lead, 'LaundryBatch', {
+    source,
+    tag: 'L1',
+    item,
+    qty: '4',
+    due: today,
+    note,
+  });
+  await submit(other, 'InspectLaundry', { receivedClean: '2', damaged: '1', note }, bag.id);
+  await expect(submit(other, 'ResolveLaundry', { reason: note }, bag.id)).rejects.toMatchObject({
+    status: 403,
+  });
+  await submit(third, 'ResolveLaundry', { reason: note }, bag.id);
+  const found = await submit(lead, 'Found', { source, tag: 'F1', room: '104', name: 'Bag', note });
+  await submit(other, 'Collect', { claimant: 'Claim1', note }, found.id);
+  const report = await storeRead(db, p, lead, true, { start: today, end: today });
+  for (const section of [
+    'Chart of accounts',
+    'Period comparison',
+    'Period ledger',
+    'Laundry register',
+    'Beverage control',
+    'Portion costing',
+    'Supplier contracts',
+    'Inspections',
+    'Delivery performance',
+  ])
+    expect(
+      report.rows.some((row) => row.section === section),
+      section,
+    ).toBe(true);
+  expect(report.rows.find((row) => row.section === 'Portion costing')?.detail).toContain('6.00');
+  expect(report.rows.some((row) => row.detail.includes('600 ml'))).toBe(true);
+
   const extraReport = await storeRead(db, p, other, true);
   for (const section of [
     'Accounting entries',
