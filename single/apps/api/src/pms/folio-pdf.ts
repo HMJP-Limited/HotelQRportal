@@ -24,7 +24,14 @@ export async function buildFolioPdf(
     arrival: Date;
     departure?: Date | null;
     amounts: z.infer<typeof stayStatement>;
-    charges: { date: Date; order: string; outlet: string; amount: number; currency: string }[];
+    charges: {
+      date: Date;
+      order: string;
+      dailyNumber?: string | null;
+      outlet: string;
+      amount: number;
+      currency: string;
+    }[];
   },
   head?: Head,
   style: PrintStyle = standardStyle('folio'),
@@ -47,7 +54,11 @@ export async function buildFolioPdf(
     if (c.currency !== amounts.currency) throw Error('Folio currency mismatch');
     rows.push(
       [c.outlet + ' · ' + c.order, money(c.amount)],
-      [stamp(c.date, zone) ?? '', undefined, 'note'],
+      [
+        (c.dailyNumber ? 'Daily no. ' + c.dailyNumber + ' · ' : '') + (stamp(c.date, zone) ?? ''),
+        undefined,
+        'note',
+      ],
     );
     total += c.amount;
   }

@@ -316,6 +316,8 @@ section.pos-history.history-page {
   box-shadow: none;
 }
 .history-page .history-badge {
+  font-family: Consolas, 'Liberation Mono', monospace;
+  white-space: nowrap;
   display: inline-block;
   margin: 2px;
   padding: 2px 6px;

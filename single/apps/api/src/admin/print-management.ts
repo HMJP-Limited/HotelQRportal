@@ -406,7 +406,7 @@ export async function renderRecord(
     style = profile(await profiles(db, id), kind),
     rows: SheetRow[] = [];
   let title: string;
-  let site = outletId;
+  let site: string | undefined;
   if (stock.includes(kind)) {
     const r = await db.stockMovement.findFirst({
       where: {
@@ -472,6 +472,7 @@ export async function renderRecord(
     if (!o) throw new NotFoundException();
     site = o.outletId;
     title = o.number;
+    if (o.dailyNumber) rows.push(['Daily no. ' + o.dailyNumber, undefined, 'heading']);
     rows.push(
       ['Outlet', label(o.outlet.nameI18n)],
       [

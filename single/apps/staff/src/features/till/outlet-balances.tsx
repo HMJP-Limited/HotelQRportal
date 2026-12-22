@@ -77,7 +77,7 @@ export function OutletBalances({
     })
     .filter((o) => !method || o.method === method)
     .filter((o) =>
-      [o.site.name, o.number, o.destination, checkoutLabels[o.method]]
+      [o.site.name, o.number, o.dailyNumber, o.destination, checkoutLabels[o.method]]
         .join(' ')
         .toLowerCase()
         .includes(term.trim().toLowerCase()),
@@ -118,11 +118,16 @@ export function OutletBalances({
           <div key={o.id}>
             <span>
               <strong>
-                <SplitLabel bill={o} />
-                {o.destination || 'Pickup'} · {o.site.name}
+                {o.destination || 'Pickup'} · {o.site.name} <SplitLabel bill={o} />
               </strong>
               <small>
                 {o.number} · {checkoutLabels[o.method]}
+                {o.dailyNumber && (
+                  <>
+                    <br />
+                    Daily no. {o.dailyNumber}
+                  </>
+                )}
               </small>
             </span>
             <b>

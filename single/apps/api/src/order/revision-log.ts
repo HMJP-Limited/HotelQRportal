@@ -27,6 +27,7 @@ type Snapshot = {
 type Entry = {
   id: string;
   number: string;
+  dailyNumber: string | null;
   currency: string;
   actor: string;
   createdAt: Date;
@@ -85,7 +86,7 @@ export async function revisions(
   if (job ? (job.kind === 'bot' ? !bar : !cook) : !finance && !cook && !bar)
     throw new ForbiddenException();
   const rows = await db.$queryRaw<Entry[]>`
- SELECT a.id,a."createdAt",a.reason,a.before,a.after,a.action,u.name AS actor,o.number,o.currency,o.status
+ SELECT a.id,a."createdAt",a.reason,a.before,a.after,a.action,u.name AS actor,o.number,o."dailyNumber",o.currency,o.status
  FROM audit_logs a JOIN orders o ON o.id=a."targetId" AND o."propertyId"=a."propertyId"
  LEFT JOIN users u ON u.id=a."actorId"
  WHERE o."outletId"=${outletId} AND o."propertyId"=${outlet.propertyId} AND NOT o."isSynthetic"
@@ -106,6 +107,7 @@ export async function revisions(
       {
         id: r.id,
         number: r.number,
+        dailyNumber: r.dailyNumber,
         currency: r.currency,
         status: r.status,
         at: r.createdAt,
@@ -146,6 +148,7 @@ export async function revisionTicket(
     ['CHANGE ONLY · R' + entry.revision, entry.status, 'heading'],
     ['Check the current ticket before preparing', undefined, 'note'],
   ];
+  if (entry.dailyNumber) lines.unshift(['Daily no. ' + entry.dailyNumber, undefined, 'heading']);
   for (const row of entry.delta)
     lines.push([
       row.station + ' · ' + row.item,

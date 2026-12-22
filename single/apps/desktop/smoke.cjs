@@ -382,6 +382,10 @@ let app, page;
               currency: 'NGN',
               destination: 'Table 04',
             };
+        if (p.endsWith('/manual-payments/demo/confirm')) {
+          (globalThis.manualConfirmations ??= []).push(await req.json());
+          return ok({ paymentId: 'payment-demo' });
+        }
         if (p.endsWith('/manual-payments/method'))
           return ok({
             ...bill,
@@ -1265,7 +1269,29 @@ let app, page;
     assert.deepEqual(problems, [], id + JSON.stringify(problems));
   }
   await page.getByText('Review payment', { exact: true }).first().click();
-  await page.getByText('Confirm verified payment').waitFor();
+  const fullBalance = page.getByRole('checkbox', { name: /Use full balance/ });
+  const received = page.getByLabel('Amount received');
+  await fullBalance.waitFor();
+  assert(await button('Mark paid').isDisabled());
+  await received.fill('100');
+  assert(await fullBalance.isDisabled());
+  assert(await button('Mark paid').isDisabled());
+  await received.fill('');
+  await fullBalance.check();
+  assert.equal(await received.inputValue(), '1500.00');
+  assert(!(await received.isEditable()));
+  await fullBalance.uncheck();
+  assert.equal(await received.inputValue(), '');
+  assert(await button('Mark paid').isDisabled());
+  await fullBalance.check();
+  assert.equal(await app.evaluate(() => globalThis.manualConfirmations?.length ?? 0), 0);
+  await page.screenshot({ path: path.join(dir, 'quick-pay.png') });
+  await button('Mark paid').click();
+  await button('Print payment receipt').waitFor();
+  assert.deepEqual(await app.evaluate(() => globalThis.manualConfirmations), [
+    { amountMinor: 150000, expectedMethod: 'manual_pos' },
+  ]);
+  console.log('PASS full balance requires confirmation, blocks mismatches and records POS once');
   await button('All payments').click();
   await page.locator('.cashier-till summary').click();
   assert(

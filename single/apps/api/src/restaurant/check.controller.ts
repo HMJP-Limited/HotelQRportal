@@ -113,6 +113,7 @@ export class CheckController {
       rounds: c.orders.map((o) => ({
         id: o.id,
         number: o.number,
+        dailyNumber: o.dailyNumber,
         currency: o.currency,
         status: o.status,
         paymentMethod: o.paymentMethod,

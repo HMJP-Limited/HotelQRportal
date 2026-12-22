@@ -18,6 +18,7 @@ type Bill = {
   revision: number;
   id: string;
   number: string;
+  dailyNumber?: string;
   destination?: string;
   status: string;
   totalMinor: number;
@@ -164,8 +165,8 @@ export function TillPanel({
         !lastCollection &&
         (bill ? (
           <p>
-            <SplitLabel bill={bill} />
-            {bill.destination} · {bill.number} · {money(bill.dueMinor)} due
+            {bill.destination} · {bill.number} <SplitLabel bill={bill} /> · {money(bill.dueMinor)}{' '}
+            due
             {!data.shift ? ' · Open your till to collect cash.' : ''}
           </p>
         ) : (

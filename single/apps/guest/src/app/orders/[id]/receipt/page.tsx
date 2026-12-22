@@ -105,7 +105,15 @@ export default async function ReceiptPage({ params }: { params: Promise<{ id: st
               flexWrap: 'wrap',
             }}
           >
-            <strong>{result.order.number}</strong>
+            <strong>
+              {result.order.number}
+              {result.order.dailyNumber && (
+                <>
+                  <br />
+                  Daily no. {result.order.dailyNumber}
+                </>
+              )}
+            </strong>
             <span
               style={{
                 background: 'var(--brand)',

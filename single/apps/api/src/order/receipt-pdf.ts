@@ -404,6 +404,7 @@ async function renderReceipt(
     fontSize = size,
     color = ink,
   ) => page.drawText(clean(text), { x, y: baseline, size: fontSize, font, color });
+  const daily = receipt.order.dailyNumber ? 'Daily no. ' + receipt.order.dailyNumber : '';
   const newPage = () => {
     if (page) ends.push(y);
     page = document.addPage([pageWidth, height]);
@@ -415,6 +416,10 @@ async function renderReceipt(
       }
       for (const line of wrap(`${documentType} ${receipt.order.number} · continued`, content)) {
         draw(line, margin, y, regular, size, grey);
+        y -= lineHeight;
+      }
+      if (daily) {
+        draw(daily, margin, y, bold, size);
         y -= lineHeight;
       }
       y -= 10;
@@ -560,6 +565,7 @@ async function renderReceipt(
   if (ticket || internal) {
     aligned(title, 'left', true, thermal ? 10 : 15);
     aligned(ref, 'left', true, thermal ? 10 : 12);
+    if (daily) aligned(daily, 'left', true, thermal ? 10 : 12);
     if (ticket) {
       const units = receipt.order.items.reduce((n, i) => n + i.quantity, 0);
       aligned(
@@ -588,7 +594,10 @@ async function renderReceipt(
     const refWidth = measured(clean(ref), bold, refSize);
     const gap = thermal ? 9 : 14;
     const stacked = refWidth + badgeWidth + gap > content;
-    ensure((stacked ? 5 : 4) * lineHeight + 20);
+    ensure(
+      ((stacked ? 5 : 4) + (daily ? 1 : 0) + Number(ref !== receipt.order.number)) * lineHeight +
+        20,
+    );
     const side = (content - measured(title, bold, titleSize)) / 2 - 7;
     if (side > 8 && design !== 'minimal' && !compact) {
       const length = design === 'classic' ? Math.min(side, 24) : side;
@@ -643,6 +652,11 @@ async function renderReceipt(
       solid ? rgb(1, 1, 1) : ink,
     );
     y -= thermal ? (compact ? 16 : 20) : 25;
+    if (daily) {
+      if (ref !== receipt.order.number) aligned(receipt.order.number, 'center', true, refSize);
+      aligned(daily, 'center', true, refSize + 1);
+      y -= thermal ? 3 : 5;
+    }
     if (!grouped) {
       y += 6;
       line(design === 'ledger' ? 0.55 : 1, ink);

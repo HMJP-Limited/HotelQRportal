@@ -199,7 +199,7 @@ test('a cashier can open payments and table checks directly, print an outstandin
   await page.getByRole('button', { name: 'Review payment' }).click();
   await page.getByLabel('Amount received').fill('1500');
   await page.getByLabel('Credited bank transaction reference').fill('TEST-0001');
-  await page.getByRole('button', { name: 'Confirm verified payment' }).click();
+  await page.getByRole('button', { name: 'Mark paid' }).click();
   await page.getByRole('button', { name: 'Print payment receipt' }).click();
   await expect.poll(() => printed.slice()).toEqual([false, true]);
 });

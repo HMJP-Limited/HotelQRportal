@@ -1,3 +1,4 @@
+import { OwnerRequest } from '@hotelqr/report-ui';
 import { SplitLabel } from './split-label.js';
 import { ChangeReason } from '../change-reason.js';
 import { useState } from 'react';
@@ -21,6 +22,8 @@ type Bill = {
   };
   id: string;
   number: string;
+  dailyNumber?: string;
+  ownerConversionProperty?: string;
   destination: string;
   method: Method;
   enabled: Method[];
@@ -69,8 +72,13 @@ export function BillPayment({
           All payments
         </button>
         <strong>
-          <SplitLabel bill={bill} />
-          {bill?.destination} · {number}
+          {bill?.destination} · {number} <SplitLabel bill={bill} />
+          {bill?.dailyNumber && (
+            <>
+              <br />
+              Daily no. {bill.dailyNumber}
+            </>
+          )}
         </strong>
         {bill && <span>{methodNames[bill.method]}</span>}
         {bill && !paid && !change && bill.dueMinor > 0 && alternatives.length > 0 && (
@@ -105,6 +113,23 @@ export function BillPayment({
           </strong>
         </details>
       )}
+      {bill?.ownerConversionProperty &&
+        !paid &&
+        !editing &&
+        !result.isError &&
+        result.isFetchedAfterMount && (
+          <OwnerRequest
+            key={bill.id}
+            propertyId={bill.ownerConversionProperty}
+            operator={currentUser()!.id}
+            request={api}
+            expected={bill.dueMinor}
+            guestOrder={bill.id}
+            financialRevision={bill.revision}
+            orderLabel={bill.number + ' · ' + bill.destination}
+            done={() => void navigate({ to: '/assisted-orders/cashier', search: { outletId } })}
+          />
+        )}
       {notice && <p role="status">{notice}</p>}
       {result.isError ? (
         <p role="alert">

@@ -23,6 +23,7 @@ export type Entry = {
   currency: string;
   failure?: string;
   number?: string;
+  dailyNumber?: string;
 };
 const prefix = (user: string) => 'hotelqr.outbox.' + user + '.';
 const key = (user: string, row: Entry) => prefix(user) + row.body.requestId;
@@ -96,12 +97,20 @@ async function replay(user: string, only?: string) {
       continue;
     }
     try {
-      const result = await api<{ number: string }>('/api/v1/staff/assisted-orders', {
-        method: 'POST',
-        body: JSON.stringify(row.body),
-      });
+      const result = await api<{ number: string; dailyNumber?: string }>(
+        '/api/v1/staff/assisted-orders',
+        {
+          method: 'POST',
+          body: JSON.stringify(row.body),
+        },
+      );
       if (!result.number) throw new Error('No order confirmation');
-      write(user, { ...row, number: result.number, failure: undefined });
+      write(user, {
+        ...row,
+        number: result.number,
+        dailyNumber: result.dailyNumber,
+        failure: undefined,
+      });
     } catch (e) {
       if (currentUser()?.id !== user) return;
       if (pos && row.ticket && (!(e instanceof ApiError) || e.status >= 500 || e.status === 429))

@@ -52,6 +52,7 @@ export class HotelInformationController {
       select: {
         name: true,
         branding: true,
+        dailyNumberDigits: true,
         brandRevision: true,
         receiptRegistration: true,
         receiptPrintRevision: true,
@@ -64,6 +65,8 @@ export class HotelInformationController {
     const mode = row.firsProviderConfig?.mode ?? this.config.get<string>('firs.mode') ?? 'disabled';
     const fields = {
       ...receiptContacts(raw),
+      dailyNumberDigits:
+        row.dailyNumberDigits === 5 || row.dailyNumberDigits === 6 ? row.dailyNumberDigits : 4,
       name: row.name,
       displayName: identity.displayName,
       tagline: identity.tagline,
@@ -76,7 +79,7 @@ export class HotelInformationController {
       merchantTin: row.firsProviderConfig
         ? row.firsProviderConfig.merchantTin
         : this.config.get<string>('firs.merchantTin') || null,
-    };
+    } as const;
     const revision = createHash('sha256')
       .update(
         JSON.stringify([
@@ -114,6 +117,7 @@ export class HotelInformationController {
         throw new ConflictException(
           'Hotel details changed. Reload the latest details before saving.',
         );
+      input = { ...input, dailyNumberDigits: input.dailyNumberDigits ?? values.dailyNumberDigits };
       const changed = (Object.keys(values) as (keyof HotelInformation)[]).filter(
         (key) => values[key] !== input[key],
       );
@@ -150,6 +154,7 @@ export class HotelInformationController {
         where: { id },
         data: {
           name: input.name,
+          dailyNumberDigits: input.dailyNumberDigits,
           brandRevision: { increment: 1 },
           branding: {
             ...raw,

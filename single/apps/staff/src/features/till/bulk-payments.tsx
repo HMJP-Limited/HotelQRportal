@@ -11,6 +11,7 @@ type Bill = {
   split?: boolean;
   id: string;
   number: string;
+  dailyNumber?: string;
   destination?: string;
   dueMinor: number;
   revision: number;
@@ -223,7 +224,13 @@ export function BulkPayments({ outletId, bills, shiftId, currency, disabled, com
                       )}
                       <span>
                         <strong>
-                          <SplitLabel bill={b} />#{b.number}
+                          #{b.number} <SplitLabel bill={b} />
+                          {b.dailyNumber && (
+                            <>
+                              <br />
+                              Daily no. {b.dailyNumber}
+                            </>
+                          )}
                         </strong>
                         <small>
                           {b.destination} ·{' '}

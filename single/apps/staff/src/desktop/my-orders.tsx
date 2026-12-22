@@ -1,3 +1,4 @@
+import { OwnerRequest } from '@hotelqr/report-ui';
 import { CorrectRecordedPayment } from '../features/till/recorded-method.js';
 import { PaymentFilter, paymentLabels } from '../features/payment-filter.js';
 import { PeriodPicker, bounds, type Selection } from './report-period.js';
@@ -28,6 +29,8 @@ type Order = {
   split?: boolean;
   id: string;
   number: string;
+  dailyNumber?: string;
+  financialRevision: number;
   outletId: string;
   table: string | null;
   room: string | null;
@@ -358,6 +361,7 @@ export function MyOrders({
                 <span className="history-badge">{label(order.status)}</span>
               </h3>
               <strong>#{order.number}</strong>
+              {order.dailyNumber && <div>Daily no. {order.dailyNumber}</div>}
               <ul>
                 {order.items.map((item, i) => (
                   <li key={i}>
@@ -389,6 +393,28 @@ export function MyOrders({
                 Payment method ·{' '}
                 {methodNames[order.paymentMethod as Method] ?? label(order.paymentMethod)}
               </small>
+              {collect &&
+                !order.breakfast &&
+                order.dueMinor === order.totalMinor &&
+                order.currency === 'NGN' &&
+                ['placed', 'accepted', 'preparing'].includes(order.status) &&
+                user.roles.some(
+                  (r) =>
+                    r.propertyId === propertyId &&
+                    ['manager', 'property_admin', 'group_admin'].includes(r.role) &&
+                    (!r.outletId || (r.outletId === order.outletId && r.role !== 'group_admin')),
+                ) && (
+                  <OwnerRequest
+                    request={api}
+                    operator={userId}
+                    propertyId={propertyId}
+                    guestOrder={order.id}
+                    expected={order.totalMinor}
+                    financialRevision={order.financialRevision}
+                    orderLabel={order.number + ' · ' + place(order) + ' · ' + outletName(order)}
+                    done={() => void result.refetch()}
+                  />
+                )}
               {collect && cashier && order.dueMinor === order.totalMinor && (
                 <button
                   type="button"

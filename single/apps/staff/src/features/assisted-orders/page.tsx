@@ -1435,6 +1435,7 @@ export function OrderWorkspace({
                 Order {receipt.number}
                 {receipt.paymentMethod === 'card' ? '' : ' placed'}
               </h2>
+              {receipt.dailyNumber && <strong>Daily no. {receipt.dailyNumber}</strong>}
               <p>{placedAt}</p>
               <p>
                 {money(receipt.totalMinor, receipt.currency)}

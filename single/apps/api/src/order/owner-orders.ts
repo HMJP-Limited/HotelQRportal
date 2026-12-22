@@ -64,6 +64,7 @@ const request = z.discriminatedUnion('action', [
       id: uuid,
       ...purpose,
       guestOrder: uuid,
+      financialRevision: z.number().int().positive().optional(),
       reason,
       expected: money,
     })
@@ -231,6 +232,86 @@ async function find(tx: Tx, p: string, id: string) {
   return row;
 }
 
+// Check scope before returning any order details. Repeat the checks under lock on conversion.
+async function conversionBill(
+  tx: Tx,
+  p: string,
+  a: Actor,
+  match: Pick<Prisma.OrderWhereInput, 'id' | 'number'>,
+) {
+  const all = role(a, p, supervisor);
+  const outlets = a.roles
+    .filter((r) => r.propertyId === p && r.outletId && role(a, p, supervisor, r.outletId))
+    .map((r) => r.outletId!);
+  allowed(all || outlets.length > 0);
+  const matches = await tx.order.findMany({
+    where: {
+      ...match,
+      propertyId: p,
+      ...(all ? {} : { outletId: { in: outlets } }),
+      isSynthetic: false,
+      status: { in: ['placed', 'accepted', 'preparing'] },
+      guestSessionId: { not: null },
+      currency: 'NGN',
+      totalMinor: { gt: 0 },
+      releaseAt: null,
+      scheduledFor: null,
+      diningCheckId: null,
+      invoiceType: 'b2c',
+      loyaltyAccountId: null,
+      OR: [{ tipMinor: null }, { tipMinor: 0 }],
+      paymentMethod: { in: ['manual_pos', 'manual_transfer', 'cash_on_delivery'] },
+      payments: { none: {} },
+      cashCollections: { none: {} },
+      cashMovements: { none: {} },
+      cashPayouts: { none: {} },
+      managerActions: { none: {} },
+      pmsPostings: { none: {} },
+      firsRecords: { none: {} },
+      loyaltyEntries: { none: {} },
+      deliveryExceptions: { none: {} },
+    },
+    take: 2,
+    include: {
+      guestSession: { select: { qrToken: true } },
+      items: { where: { status: { notIn: ['cancelled', 'voided'] } } },
+      room: true,
+      table: true,
+      outlet: { select: { nameI18n: true } },
+    },
+  });
+  const q = matches[0];
+  check(
+    matches.length === 1 && q && !q.idempotencyKey?.startsWith('breakfast:'),
+    'Choose one open, completely unpaid order in your outlet. Shared checks, breakfast, scheduled and adjusted orders are excluded.',
+  );
+  check(
+    !(await tx.businessDay.findFirst({
+      where: {
+        outletId: q.outletId,
+        status: { not: 'open' },
+        openedAt: { lte: q.placedAt },
+        closedAt: { gte: q.placedAt },
+      },
+      select: { id: true },
+    })),
+    'This business day is closed. Contact Finance.',
+  );
+  const conflicts = await tx.$queryRaw<{ id: string }[]>`
+    SELECT order_id AS id FROM owner_orders WHERE order_id=${q.id}
+    UNION ALL SELECT "orderId" FROM transaction_reviews WHERE "orderId"=${q.id} AND status='pending'
+    UNION ALL SELECT "originalId" FROM order_links WHERE "originalId"=${q.id} OR "duplicateId"=${q.id}
+    UNION ALL SELECT "orderId" FROM breakfast_actions WHERE "orderId"=${q.id}
+    UNION ALL SELECT r.id FROM audit_logs r WHERE r."targetId"=${q.id} AND r.action='pos.amount.requested'
+      AND NOT EXISTS (SELECT 1 FROM audit_logs f WHERE f."targetId"=r."targetId" AND f.action='pos.terminal.final'
+        AND f.after->>'key'=r.after->>'key') LIMIT 1`;
+  check(
+    !conflicts.length,
+    'Check linked orders, owner records and outstanding payment or approval requests before converting.',
+  );
+  return q;
+}
+
 @Controller(['api/v1/staff/owner-orders/:propertyId', 'api/v1/superadmin/owner-orders/:propertyId'])
 @UseGuards(JwtAuthGuard)
 export class OwnerOrdersController {
@@ -275,6 +356,9 @@ export class OwnerOrdersController {
       methods: hotel.checkoutMethods.filter((m) =>
         ['manual_pos', 'manual_transfer', 'cash_on_delivery'].includes(m),
       ),
+      canConvert: a.roles.some(
+        (r) => r.propertyId === p && role(a, p, supervisor, r.outletId ?? undefined),
+      ),
       people: creator ? selectable : [],
       admin,
     };
@@ -287,9 +371,9 @@ export class OwnerOrdersController {
       )
       .map((r) => r.outletId!);
     const rows = await this.db.$queryRaw<
-      (RecordRow & { number: string | null; status: string | null })[]
+      (RecordRow & { dailyNumber: string | null; number: string | null; status: string | null })[]
     >`
-   SELECT r.*,o.number,o.status FROM owner_orders r LEFT JOIN orders o ON o.id=r.order_id
+   SELECT r.*,o.number,o."dailyNumber",o.status FROM owner_orders r LEFT JOIN orders o ON o.id=r.order_id
    WHERE r.property_id=${p} AND (${full} OR r.outlet_id=ANY(${outlets}::text[]) OR r.creator=${a.id} OR r.beneficiary=${a.id})
     AND ${view === 'inbox' ? Prisma.sql`r.state IN ('requested','released','correction','disputed') AND (o.status IS NULL OR o.status NOT IN ('cancelled','expired','voided'))` : Prisma.sql`r.created<${end} AND (r.created>=${start} OR r.changed>=${start} OR r.state IN ('requested','released','disputed','correction'))`}
    ORDER BY r.created DESC`;
@@ -317,7 +401,7 @@ export class OwnerOrdersController {
         if (review && state === 'disputed') actions.push('cover', 'waste');
         if (manager && state === 'disputed' && r.status === 'placed') actions.push('stop');
       }
-      const { draft, ...details } = r.snapshot;
+      const { draft: _draft, ...details } = r.snapshot;
       const pendingAt = (cutoff: Date) => {
         if (r.created >= cutoff) return false;
         const events = r.history as { at: string; action: string; state?: string }[];
@@ -345,6 +429,7 @@ export class OwnerOrdersController {
         addition,
         id: r.id,
         number: r.number,
+        dailyNumber: r.dailyNumber,
         order: r.order_id,
         outletId: r.outlet_id,
         status: r.status,
@@ -385,6 +470,36 @@ export class OwnerOrdersController {
       ...(admin && view === 'policy'
         ? { config, accounts: await directory(this.db, p, config, true) }
         : {}),
+    };
+  }
+
+  @Get('convertible')
+  @Header('Cache-Control', 'private, no-store')
+  async convertible(
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @CurrentUser() a: Actor,
+    @Query('number') number: string,
+  ) {
+    this.access(p, a);
+    if (typeof number !== 'string' || !number.trim() || number.length > 80)
+      throw new BadRequestException('Enter the full order ID.');
+    const q = await conversionBill(this.db, p, a, {
+      number: { equals: number.trim().replace(/^#/, ''), mode: 'insensitive' },
+    });
+    return {
+      id: q.id,
+      number: q.number,
+      dailyNumber: q.dailyNumber,
+      financialRevision: q.financialRevision,
+      totalMinor: q.totalMinor,
+      outlet: (q.outlet.nameI18n as { en: string }).en,
+      location: q.room ? 'Room ' + q.room.number : q.table ? 'Table ' + q.table.label : 'Pickup',
+      items: q.items.map(
+        (item) =>
+          item.quantity +
+          ' × ' +
+          String((item.menuItemSnapshot as { name?: string }).name || 'Item'),
+      ),
     };
   }
 
@@ -479,35 +594,38 @@ export class OwnerOrdersController {
           (u) => u.id === b.beneficiary,
         );
         allowed(person);
-        let site = '',
-          destination = '',
+        let site: string,
+          destination: string,
           order: string | null = null,
           source: string | undefined;
         if (b.action === 'convert') {
-          const q = await tx.order.findFirst({
-            where: {
-              id: b.guestOrder,
+          await tx.$queryRaw`SELECT id FROM orders WHERE id=${b.guestOrder} AND "propertyId"=${p} FOR UPDATE`;
+          const q = await conversionBill(tx, p, a, { id: b.guestOrder });
+          check(
+            q.totalMinor === b.expected &&
+              (b.financialRevision === undefined
+                ? !q.createdByStaff && q.guestSession?.qrToken !== 'staff-assisted'
+                : q.financialRevision === b.financialRevision),
+            'The order changed. Reopen it and check the amount.',
+          );
+          await tx.auditLog.create({
+            data: {
               propertyId: p,
-              createdByStaff: null,
-              isSynthetic: false,
-              guestSession: { is: { qrToken: { not: 'staff-assisted' } } },
-              status: 'placed',
-              currency: 'NGN',
-              totalMinor: b.expected,
-              releaseAt: null,
-              diningCheckId: null,
-              invoiceType: 'b2c',
-              loyaltyAccountId: null,
-              paymentMethod: { in: ['manual_pos', 'manual_transfer', 'cash_on_delivery'] },
-              payments: { none: {} },
-              cashCollections: { none: {} },
-              managerActions: { none: {} },
-              pmsPostings: { none: {} },
+              actorType: 'staff',
+              actorId: a.id,
+              action: 'order.converted_to_owner',
+              targetType: 'order',
+              targetId: q.id,
+              reason: b.reason,
+              before: { method: q.paymentMethod, financialRevision: q.financialRevision },
+              after: {
+                method: 'owner_internal',
+                ownerOrderId: b.id,
+                beneficiary: b.beneficiary,
+                amount: q.totalMinor,
+              },
             },
-            include: { items: true, room: true, table: true },
           });
-          check(q && q.totalMinor > 0, 'QR order changed or cannot be converted.');
-          allowed(role(a, p, supervisor, q.outletId));
           await cap(tx, p, b.expected);
           site = q.outletId;
           order = q.id;

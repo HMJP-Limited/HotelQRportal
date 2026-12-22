@@ -145,14 +145,12 @@ export class BreakfastController {
       const snapshot = records.map((r) => ({
         roomId: r.roomId,
         revision: r.revision,
-        entries: entries
-          .parse(r.entries)
-          .map((e) => ({
-            status: e.status,
-            decision: e.decision,
-            mode: e.mode,
-            orderId: e.orderId,
-          })),
+        entries: entries.parse(r.entries).map((e) => ({
+          status: e.status,
+          decision: e.decision,
+          mode: e.mode,
+          orderId: e.orderId,
+        })),
       }));
       if (body.closed) {
         if (
@@ -479,6 +477,7 @@ export class BreakfastController {
         ownDelivery: b.createdByStaff === actor.id,
         id: b.id,
         number: b.number,
+        dailyNumber: b.dailyNumber,
         total: b.totalMinor,
         quantity: b.totalMinor / deliveryMinor,
         due: dueOnBill(b),

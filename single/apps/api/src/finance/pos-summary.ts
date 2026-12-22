@@ -129,6 +129,7 @@ async function summary(tx: Tx, sites: Site[], w: Window) {
       outletId: true,
       paymentMethod: true,
       number: true,
+      dailyNumber: true,
       placedAt: true,
       status: true,
       totalMinor: true,
@@ -210,6 +211,7 @@ async function summary(tx: Tx, sites: Site[], w: Window) {
       destination: billDestination(o),
       method: o.paymentMethod,
       number: o.number,
+      dailyNumber: o.dailyNumber,
       at: o.placedAt,
       outlet: label(sites.find((s) => s.id === o.outletId) ?? site),
       status: internal
@@ -228,6 +230,7 @@ async function summary(tx: Tx, sites: Site[], w: Window) {
       due: 0,
       destination: '',
       method: 'owner_internal',
+      dailyNumber: null,
       number: 'Request ' + r.id.slice(-8),
       outlet: r.title,
       at: r.created,
@@ -241,10 +244,11 @@ async function summary(tx: Tx, sites: Site[], w: Window) {
     : w.day
       ? { shift: { businessDayId: w.day.id } }
       : null;
-  const order = { select: { number: true, outletId: true, id: true } };
+  const order = { select: { number: true, dailyNumber: true, outletId: true, id: true } };
   const receipts: {
     correctionOutlet?: string;
     number: string;
+    dailyNumber: string | null;
     at: Date;
     method: string;
     amount: number;
@@ -260,6 +264,7 @@ async function summary(tx: Tx, sites: Site[], w: Window) {
     totals.cash += c.amountMinor;
     receipts.push({
       number: c.order.number,
+      dailyNumber: c.order.dailyNumber,
       at: c.collectedAt,
       method: 'Cash',
       amount: c.amountMinor,
@@ -272,6 +277,7 @@ async function summary(tx: Tx, sites: Site[], w: Window) {
     totals.payout += c.amountMinor;
     receipts.push({
       number: c.order.number,
+      dailyNumber: c.order.dailyNumber,
       at: c.createdAt,
       method: 'Payout',
       amount: -c.amountMinor,
@@ -342,6 +348,7 @@ async function summary(tx: Tx, sites: Site[], w: Window) {
     const proof = confirmations.get(c.id);
     receipts.push({
       number: c.order.number,
+      dailyNumber: c.order.dailyNumber,
       at,
       method,
       amount: c.amountMinor,
@@ -359,6 +366,7 @@ async function summary(tx: Tx, sites: Site[], w: Window) {
     if (c.refundedAmountMinor)
       receipts.push({
         number: c.order.number,
+        dailyNumber: c.order.dailyNumber,
         at,
         method: 'Refund on capture',
         amount: -c.refundedAmountMinor,
@@ -372,6 +380,7 @@ async function summary(tx: Tx, sites: Site[], w: Window) {
       totals.room += c.amountMinor;
       receipts.push({
         number: c.order.number,
+        dailyNumber: c.order.dailyNumber,
         at: c.updatedAt,
         method: 'Room',
         amount: c.amountMinor,

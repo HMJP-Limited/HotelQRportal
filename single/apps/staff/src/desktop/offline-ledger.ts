@@ -56,7 +56,7 @@ export type Result = {
   expected: number;
   counted: number;
   variance: number;
-  posted: { id: string; number: string }[];
+  posted: { id: string; number: string; dailyNumber?: string }[];
   rejected: { id: string; reason: string }[];
 };
 export type Shift = {
@@ -266,7 +266,7 @@ export function batch(s: Shift) {
     opening: s.opening,
     baseline: s.baseline,
     counted: s.counted,
-    entries: s.entries.map(({ location, number, ...e }) => e),
+    entries: s.entries.map(({ location: _location, number: _number, ...e }) => e),
   };
 }
 export async function upload(user: string, s: Shift) {

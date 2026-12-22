@@ -91,6 +91,10 @@ export type OrderItem = z.infer<typeof OrderItemSchema>;
 export const OrderSchema = z.object({
   id: z.string().uuid(),
   number: z.string().min(1),
+  dailyNumber: z
+    .string()
+    .regex(/^[0-9]{4,6}$/)
+    .optional(),
   paymentMethod: PaymentMethodSchema.optional(),
   posCollection: z.enum(['at_delivery', 'at_cashier']).nullable().optional(),
   transferAccount: TransferAccountSchema.nullable().optional(),
