@@ -1,3 +1,4 @@
+import { InvitationEditor, type InvitationEdit } from './invitation-editor.js';
 import { BreakfastPermissions } from './breakfast-permissions.js';
 import { InvitationQueue } from './invitation-queue.js';
 import { StaffPhoneNumberSchema } from '@hotelqr/contracts';
@@ -62,6 +63,8 @@ interface StaffRecord {
   ssoIssuer: string | null;
   status: string;
   invitedAt: string | null;
+  managedEmail?: boolean;
+  editableInvitation?: boolean;
   revokedInvitationAt?: string | null;
   pendingInvitationExpiresAt?: string | null;
   activatedAt: string | null;
@@ -149,6 +152,7 @@ export function TeamPage({
     title: string;
     operation: () => Promise<{ message: string; warning?: string; link?: SecureLink }>;
   } | null>(null);
+  const [invitationEdit, setInvitationEdit] = useState<InvitationEdit<StaffRecord> | null>(null);
   const [resend, setResend] = useState<StaffRecord | null>(null);
   const photoJob = useRef(0);
   const confirmOperation = (
@@ -293,8 +297,12 @@ export function TeamPage({
   const options = useStaffDirectoryOptions(directoryProperty);
   const sessions = useQuery({
     queryKey: ['managed-staff-sessions', selectedId],
-    queryFn: () => api<StaffSession[]>(`/api/v1/admin/staff/${selectedId}/sessions`),
-    enabled: Boolean(selectedId),
+    // Unactivated invitations have no sessions. Avoid refetching a deleted staff ID.
+    queryFn: () =>
+      selected?.status === 'invited'
+        ? Promise.resolve([])
+        : api<StaffSession[]>(`/api/v1/admin/staff/${selectedId}/sessions`),
+    enabled: Boolean(selected),
   });
 
   const refresh = async () => {
@@ -319,17 +327,51 @@ export function TeamPage({
     if (mutation.error) setError(mutation.error.message);
   }, [mutation.error]);
 
-  async function resendInvitation(person: StaffRecord) {
+  async function changeInvitation(person: StaffRecord, newEmail: string | null) {
+    if (person.status === 'active') {
+      if (!newEmail) throw new Error('Enter a new sign-in email.');
+      await api('/api/v1/admin/staff/' + person.id + '/email', {
+        method: 'PATCH',
+        body: JSON.stringify({
+          propertyId:
+            person.propertyId ??
+            person.staffDirectoryPropertyId ??
+            person.roleAssignments[0]?.propertyId,
+          email: person.email,
+          newEmail,
+          updatedAt: person.updatedAt,
+        }),
+      });
+      setSecureLink(null);
+      return {
+        message: 'Sign-in email changed to ' + newEmail + '. Previous sessions have ended.',
+      };
+    }
+    if (newEmail !== null) return resendInvitation(person, newEmail);
+    await api('/api/v1/admin/staff/' + person.id + '/invitations/delete', {
+      method: 'POST',
+      body: JSON.stringify({
+        propertyId: person.propertyId,
+        email: person.email,
+        invitedAt: person.invitedAt,
+      }),
+    });
+    setSecureLink(null);
+    return { message: 'Invitation deleted for ' + person.email + '.' };
+  }
+
+  async function resendInvitation(person: StaffRecord, newEmail?: string) {
     const result = await api<{ delivery: string; expiresAt: string }>(
       '/api/v1/admin/staff/' +
         person.id +
         '/invitations/' +
-        (person.revokedInvitationAt ? 'reissue' : 'resend'),
+        (newEmail ? 'correct' : person.revokedInvitationAt ? 'reissue' : 'resend'),
       {
         method: 'POST',
         body: JSON.stringify({
           propertyId: person.propertyId,
           email: person.email,
+          newEmail,
           invitedAt: person.invitedAt,
         }),
       },
@@ -339,7 +381,7 @@ export function TeamPage({
       return {
         message:
           'The email provider accepted the new invitation for ' +
-          person.email +
+          (newEmail ?? person.email) +
           '. The link expires ' +
           formatDate(result.expiresAt) +
           '.',
@@ -348,6 +390,7 @@ export function TeamPage({
     return {
       message: '',
       warning:
+        (newEmail ? 'Email updated to ' + newEmail + '. ' : '') +
         (result.delivery === 'email_unconfirmed'
           ? 'Email acceptance is unconfirmed.'
           : 'The invitation email was not sent.') +
@@ -366,7 +409,7 @@ export function TeamPage({
         activationUrl: string;
         expiresAt: string;
         delivery: 'email_accepted' | 'email_failed' | 'email_unconfirmed' | 'email_unavailable';
-      }>('/api/v1/admin/staff/invitations' + (inviteDraft ? '?createOnly=true' : ''), {
+      }>('/api/v1/admin/staff/invitations?createOnly=true', {
         method: 'POST',
         body: JSON.stringify({
           email,
@@ -860,7 +903,24 @@ export function TeamPage({
                   </span>
                 </div>
               </header>
-              {canGrantGroup && invitationAction(selected) && (
+              {canGrantGroup &&
+                selected.status === 'active' &&
+                (selected.managedEmail ? (
+                  <p>Sign-in email managed by the identity provider.</p>
+                ) : (
+                  <button
+                    type="button"
+                    className="policy-secondary"
+                    disabled={mutation.isPending}
+                    onClick={() => {
+                      setError('');
+                      setInvitationEdit({ person: selected, action: 'correct' });
+                    }}
+                  >
+                    Change sign-in email
+                  </button>
+                ))}
+              {canGrantGroup && selected.editableInvitation && (
                 <div className="team-pending-invitation">
                   <div>
                     {selected.revokedInvitationAt ? (
@@ -870,25 +930,55 @@ export function TeamPage({
                       </>
                     ) : (
                       <>
-                        <strong>Awaiting activation</strong>
+                        <strong>
+                          {invitationAction(selected)
+                            ? 'Awaiting activation'
+                            : 'Invitation expired'}
+                        </strong>
                         {selected.pendingInvitationExpiresAt && (
                           <div>Link expires {formatDate(selected.pendingInvitationExpiresAt)}</div>
                         )}
                       </>
                     )}
                   </div>
-                  <button
-                    type="button"
-                    className="team-primary"
-                    disabled={mutation.isPending}
-                    onClick={() => {
-                      setError('');
-                      setNotice('');
-                      setResend(selected);
-                    }}
-                  >
-                    {selected.revokedInvitationAt ? 'Reissue invitation' : 'Resend invitation'}
-                  </button>
+                  <div className="invitation-actions">
+                    <button
+                      type="button"
+                      className="policy-secondary"
+                      disabled={mutation.isPending}
+                      onClick={() => {
+                        setError('');
+                        setInvitationEdit({ person: selected, action: 'correct' });
+                      }}
+                    >
+                      Change email
+                    </button>
+                    {invitationAction(selected) && (
+                      <button
+                        type="button"
+                        className="team-primary"
+                        disabled={mutation.isPending}
+                        onClick={() => {
+                          setError('');
+                          setNotice('');
+                          setResend(selected);
+                        }}
+                      >
+                        {selected.revokedInvitationAt ? 'Reissue invitation' : 'Resend invitation'}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="policy-secondary invitation-remove"
+                      disabled={mutation.isPending}
+                      onClick={() => {
+                        setError('');
+                        setInvitationEdit({ person: selected, action: 'delete' });
+                      }}
+                    >
+                      Delete invitation
+                    </button>
+                  </div>
                 </div>
               )}
               <div className="team-security-facts">
@@ -1468,6 +1558,19 @@ export function TeamPage({
           )}
         </section>
       </div>
+      {invitationEdit && (
+        <InvitationEditor
+          edit={invitationEdit}
+          active={invitationEdit.person.status === 'active'}
+          busy={mutation.isPending}
+          error={error}
+          close={() => setInvitationEdit(null)}
+          submit={async (newEmail) => {
+            if (await mutation.run(() => changeInvitation(invitationEdit.person, newEmail)))
+              setInvitationEdit(null);
+          }}
+        />
+      )}
       {resend && (
         <AdminDialog
           title={resend.revokedInvitationAt ? 'Reissue invitation' : 'Resend invitation'}

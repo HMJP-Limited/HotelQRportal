@@ -39,3 +39,33 @@
     grid-column: 1/-1;
   }
 }
+.invitation-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  grid-column: 1 / -1;
+}
+.invitation-actions .invitation-remove {
+  color: #972b21;
+  border-color: #e1bdb9;
+}
+.invitation-editor p {
+  overflow-wrap: anywhere;
+}
+.invitation-editor label {
+  display: grid;
+  gap: 6px;
+  font-weight: 600;
+}
+.invitation-editor input {
+  width: 100%;
+  min-width: 0;
+}
+.invitation-editor .access-dialog-actions button.invitation-delete {
+  color: white;
+  background: #982e24;
+  border-color: #982e24;
+}
+.invitation-editor label + label {
+  margin-top: 14px;
+}

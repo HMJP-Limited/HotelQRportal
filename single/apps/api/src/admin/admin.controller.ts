@@ -130,6 +130,19 @@ const replaceInvitationSchema = z
     email: z.email(),
   })
   .strict();
+const correctInvitationSchema = replaceInvitationSchema.extend({
+  newEmail: CreateStaffInvitationSchema.shape.email,
+});
+const signInEmailSchema = correctInvitationSchema
+  .omit({ invitedAt: true })
+  .extend({ updatedAt: z.iso.datetime() });
+const editDraftSchema = z
+  .object({
+    row: CreateStaffInvitationSchema.strict(),
+    newEmail: CreateStaffInvitationSchema.shape.email.nullable(),
+  })
+  .strict();
+
 const roleValues = AssignRoleSchema.pick({ role: true })
   .extend({ outletId: z.string().uuid().nullable() })
   .strict();
@@ -710,6 +723,30 @@ export class AdminController {
     return this.staffManagement.invitationQueue(user, propertyId);
   }
 
+  @Patch('properties/:propertyId/staff-invitation-queue')
+  @Roles('group_admin')
+  editInvitationDraft(
+    @CurrentUser() user: StaffUserData,
+    @Param('propertyId', ParseUUIDPipe) propertyId: string,
+    @Headers('x-step-up-token') stepUpToken: string | undefined,
+    @Body(new ZodValidationPipe(editDraftSchema)) body: z.infer<typeof editDraftSchema>,
+  ) {
+    if (!user.familyId || !user.mfaAt) this.requireStepUp(stepUpToken, user.id);
+    return this.staffManagement.editInvitationDraft(user, propertyId, body);
+  }
+
+  @Post('properties/:propertyId/staff-invitation-queue/send')
+  @Roles('group_admin')
+  sendInvitationDraft(
+    @CurrentUser() user: StaffUserData,
+    @Param('propertyId', ParseUUIDPipe) propertyId: string,
+    @Headers('x-step-up-token') stepUpToken: string | undefined,
+    @Body(new ZodValidationPipe(CreateStaffInvitationSchema.strict())) body: CreateStaffInvitation,
+  ) {
+    if (!user.familyId || !user.mfaAt) this.requireStepUp(stepUpToken, user.id);
+    return this.staffManagement.sendInvitationDraft(user, propertyId, body);
+  }
+
   @Post('staff/invitations')
   @Roles('group_admin')
   createStaffInvitation(
@@ -748,6 +785,44 @@ export class AdminController {
   ) {
     if (!user.familyId || !user.mfaAt) this.requireStepUp(stepUpToken, user.id);
     return this.staffManagement.replaceInvitation('reissue', user, id, body);
+  }
+
+  @Post('staff/:id/invitations/delete')
+  @Roles('group_admin')
+  deleteStaffInvitation(
+    @CurrentUser() user: StaffUserData,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Headers('x-step-up-token') stepUpToken: string | undefined,
+    @Body(new ZodValidationPipe(replaceInvitationSchema))
+    body: z.infer<typeof replaceInvitationSchema>,
+  ) {
+    if (!user.familyId || !user.mfaAt) this.requireStepUp(stepUpToken, user.id);
+    return this.staffManagement.replaceInvitation('delete', user, id, body);
+  }
+
+  @Post('staff/:id/invitations/correct')
+  @Roles('group_admin')
+  correctStaffInvitation(
+    @CurrentUser() user: StaffUserData,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Headers('x-step-up-token') stepUpToken: string | undefined,
+    @Body(new ZodValidationPipe(correctInvitationSchema))
+    body: z.infer<typeof correctInvitationSchema>,
+  ) {
+    if (!user.familyId || !user.mfaAt) this.requireStepUp(stepUpToken, user.id);
+    return this.staffManagement.replaceInvitation('correct', user, id, body);
+  }
+
+  @Patch('staff/:id/email')
+  @Roles('group_admin')
+  changeStaffEmail(
+    @CurrentUser() user: StaffUserData,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Headers('x-step-up-token') stepUpToken: string | undefined,
+    @Body(new ZodValidationPipe(signInEmailSchema)) body: z.infer<typeof signInEmailSchema>,
+  ) {
+    this.requireStepUp(stepUpToken, user.id);
+    return this.staffManagement.changeSignInEmail(user, id, body);
   }
 
   @Patch('staff/:id/profile')

@@ -9,6 +9,8 @@ export const invitationTools = [
   'prepare_staff_invitation',
   'prepare_staff_invitation_resend',
   'prepare_staff_invitation_reissue',
+  'prepare_staff_invitation_correct',
+  'prepare_staff_invitation_delete',
 ];
 export const approvalPage = z
   .object({

@@ -1,3 +1,4 @@
+import { InvitationEditor, type InvitationEdit } from './invitation-editor.js';
 import { useQuery } from '@tanstack/react-query';
 import { useState, useRef } from 'react';
 import type { CreateStaffInvitation } from '@hotelqr/contracts';
@@ -14,6 +15,8 @@ export function InvitationQueue({
   refresh: () => Promise<void>;
 }) {
   const [results, setResults] = useState<Record<string, string>>({});
+  const [edit, setEdit] = useState<InvitationEdit<CreateStaffInvitation> | null>(null);
+  const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const sending = useRef(false);
   const queue = useQuery({
@@ -39,6 +42,23 @@ export function InvitationQueue({
   const rows = queue.data;
   const remaining = rows.filter((r) => !results[r.email]);
   const accepted = Object.values(results).filter((s) => s === 'Email accepted').length;
+  async function update(newEmail: string | null) {
+    if (!edit || busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      await ownerApi('/api/v1/admin/properties/' + propertyId + '/staff-invitation-queue', {
+        method: 'PATCH',
+        body: JSON.stringify({ row: edit.person, newEmail }),
+      });
+      setEdit(null);
+      await queue.refetch();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Refresh the invitation batch and try again.');
+    } finally {
+      setBusy(false);
+    }
+  }
   async function send() {
     if (sending.current || !remaining.length) return;
     sending.current = true;
@@ -47,7 +67,7 @@ export function InvitationQueue({
       for (const row of remaining) {
         try {
           const reply = await ownerApi<{ delivery: string }>(
-            '/api/v1/admin/staff/invitations?createOnly=true',
+            '/api/v1/admin/properties/' + propertyId + '/staff-invitation-queue/send',
             { method: 'POST', body: JSON.stringify(row) },
           );
           const outcome =
@@ -86,9 +106,45 @@ export function InvitationQueue({
               {row.outletId === 'unassigned' ? 'Unassigned · no access' : 'Entire property'}
             </strong>
             <span>{results[row.email] ?? 'Ready'}</span>
+            {!results[row.email] && (
+              <div className="invitation-actions">
+                <button
+                  type="button"
+                  className="policy-secondary"
+                  disabled={busy}
+                  onClick={() => {
+                    setError('');
+                    setEdit({ person: row, action: 'correct' });
+                  }}
+                >
+                  Change email
+                </button>
+                <button
+                  type="button"
+                  className="policy-secondary invitation-remove"
+                  disabled={busy}
+                  onClick={() => {
+                    setError('');
+                    setEdit({ person: row, action: 'delete' });
+                  }}
+                >
+                  Delete invitation
+                </button>
+              </div>
+            )}
           </li>
         ))}
       </ul>
+      {edit && (
+        <InvitationEditor
+          draft
+          edit={edit}
+          close={() => setEdit(null)}
+          submit={update}
+          error={error}
+          busy={busy}
+        />
+      )}
       <div role="status">
         {accepted} accepted by email provider · {Object.keys(results).length - accepted} need review
       </div>

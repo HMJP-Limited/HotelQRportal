@@ -378,17 +378,33 @@ write(
   },
   true,
 );
-for (const operation of ['resend', 'reissue'] as const) {
-  const reissue = operation === 'reissue';
+const invitationOperations = {
+  resend:
+    'Prepare a fresh link for a pending staff invitation. A fresh link replaces the current one without changing access.',
+  reissue:
+    'Prepare a new invitation for an unactivated staff account whose last invitation was revoked. All roles and outlets are preserved.',
+  correct:
+    'Correct the email on an unaccepted invitation and send a fresh link to newEmail. Invalidates previous links and preserves access.',
+  delete:
+    'Delete an unaccepted invitation and its unused staff record. Invalidates all links. No email is sent. Cannot delete activated accounts.',
+};
+for (const operation of Object.keys(
+  invitationOperations,
+) as (keyof typeof invitationOperations)[]) {
+  const targetSchema = z.object({
+    staffId: id.optional(),
+    email: z.email().toLowerCase().optional(),
+  });
   write(
     'prepare_staff_invitation_' + operation,
     'staff_invitations',
     ['group_admin'],
-    reissue
-      ? 'Prepare a new invitation for an unactivated staff account whose last invitation was revoked. Specify its current email or staff ID. QR Admin owner approval with MFA sends to the current address without changing roles or outlets.'
-      : 'Prepare a fresh link for a pending staff invitation by exact email or staff ID. QR Admin owner approval with MFA replaces the current link. All roles and outlet settings are preserved.',
-    z
-      .object({ staffId: id.optional(), email: z.email().toLowerCase().optional() })
+    invitationOperations[operation] +
+      ' Specify exactly one current email or staff ID. Requires QR Admin owner approval with MFA.',
+    (operation === 'correct'
+      ? targetSchema.extend({ newEmail: CreateStaffInvitationSchema.shape.email })
+      : targetSchema
+    )
       .strict()
       .refine(
         (input) => Boolean(input.email) !== Boolean(input.staffId),
@@ -396,11 +412,7 @@ for (const operation of ['resend', 'reissue'] as const) {
       ),
     async (c, input) => {
       const unavailable = () =>
-        new BadRequestException(
-          reissue
-            ? 'No eligible revoked invitation for this property.'
-            : 'No pending invitation for this property.',
-        );
+        new BadRequestException('No eligible invitation for this property.');
       const user = await c.db.user.findFirst({
         where: {
           propertyId: c.property,
@@ -412,11 +424,24 @@ for (const operation of ['resend', 'reissue'] as const) {
         select: { id: true, email: true, property: { select: { name: true } } },
       });
       if (!user) throw unavailable();
-      const [invite] = (
-        await invitations(c, { status: reissue ? 'revoked' : 'pending', limit: 1 }, user.id)
-      ).items;
-      if (invite?.status !== (reissue ? 'revoked' : 'awaiting_activation') || !invite.invitedAt)
+      const [invite] = (await invitations(c, { status: 'all', limit: 1 }, user.id)).items;
+      if (
+        !invite?.invitedAt ||
+        !['awaiting_activation', 'expired', 'revoked'].includes(invite.status) ||
+        (operation === 'resend' && invite.status !== 'awaiting_activation') ||
+        (operation === 'reissue' && invite.status !== 'revoked')
+      )
         throw unavailable();
+      const newEmail =
+        operation === 'correct' && 'newEmail' in input && typeof input.newEmail === 'string'
+          ? input.newEmail
+          : undefined;
+      if (
+        operation === 'correct' &&
+        (!newEmail ||
+          (await c.db.user.count({ where: { email: { equals: newEmail, mode: 'insensitive' } } })))
+      )
+        throw new BadRequestException('Choose a different, unused email address.');
       const invitedAt = invite.invitedAt.toISOString();
       const assignments = invite.assignments.map((a) => ({
         role: STAFF_ACCESS_GROUPS.find((g) => g.role === a.role)?.name ?? a.role,
@@ -446,9 +471,15 @@ for (const operation of ['resend', 'reissue'] as const) {
       return {
         method: 'POST',
         path: 'admin/staff/' + user.id + '/invitations/' + operation,
-        body: { propertyId: c.property, invitedAt, email: user.email },
+        body: {
+          propertyId: c.property,
+          invitedAt,
+          email: user.email,
+          ...(newEmail ? { newEmail } : {}),
+        },
         preview: {
           operation,
+          ...(newEmail ? { newEmail } : {}),
           staffId: user.id,
           invitedAt,
           name: invite.name,

@@ -4,7 +4,8 @@ import { ownerApi } from '../api.js';
 import { AccessNotice, AccessState, useAccessMutation } from './access-ui.js';
 
 type Preview = {
-  operation?: 'resend' | 'reissue';
+  operation?: 'resend' | 'reissue' | 'correct' | 'delete';
+  newEmail?: string;
   name: string;
   email: string;
   role: string;
@@ -48,6 +49,8 @@ export function McpInvitations({ base }: { base: string }) {
     },
   );
   const review = detail.data;
+  const deleting = review?.preview.operation === 'delete';
+  const correcting = review?.preview.operation === 'correct';
   const reissue = review?.preview.operation === 'reissue';
   const resend = review?.preview.operation === 'resend';
   return (
@@ -69,11 +72,15 @@ export function McpInvitations({ base }: { base: string }) {
             review && (
               <>
                 <h3>
-                  {reissue
-                    ? 'Reissue invitation to '
-                    : resend
-                      ? 'Resend invitation to '
-                      : 'Invite '}
+                  {deleting
+                    ? 'Delete invitation for '
+                    : correcting
+                      ? 'Change invitation email for '
+                      : reissue
+                        ? 'Reissue invitation to '
+                        : resend
+                          ? 'Resend invitation to '
+                          : 'Invite '}
                   {review.preview.name}
                 </h3>
                 {reissue && (
@@ -88,6 +95,7 @@ export function McpInvitations({ base }: { base: string }) {
                 <dl>
                   {Object.entries({
                     'Invitation email': review.preview.email,
+                    ...(correcting ? { 'New email': review.preview.newEmail } : {}),
                     'Portal role': review.preview.role,
                     Property: review.preview.property,
                     'Outlet scope': review.preview.outlet,
@@ -103,32 +111,44 @@ export function McpInvitations({ base }: { base: string }) {
                 new Date(review.expiresAt).getTime() > Date.now() ? (
                   <>
                     <p>
-                      Review the address and access above. Approval sends the activation email to
-                      this recipient. Approve by {new Date(review.expiresAt).toLocaleTimeString()}.
+                      {deleting
+                        ? 'Approval removes the unactivated staff record and invalidates all links. No email will be sent.'
+                        : correcting
+                          ? 'Approval cancels old links and sends a new invitation to the new address. Roles and outlets stay unchanged.'
+                          : 'Review the address and access above. Approval sends the activation email to this recipient.'}{' '}
+                      Approve by {new Date(review.expiresAt).toLocaleTimeString()}.
                     </p>
                     <div className="access-actions">
                       <button disabled={decide.isPending} onClick={() => void decide.run(true)}>
-                        {reissue
-                          ? 'Approve with MFA and reissue invitation'
-                          : resend
-                            ? 'Approve with MFA and resend invitation'
-                            : 'Approve with MFA and send invitation'}
+                        {deleting
+                          ? 'Approve with MFA and delete invitation'
+                          : correcting
+                            ? 'Approve with MFA and send to new email'
+                            : reissue
+                              ? 'Approve with MFA and reissue invitation'
+                              : resend
+                                ? 'Approve with MFA and resend invitation'
+                                : 'Approve with MFA and send invitation'}
                       </button>
                       <button disabled={decide.isPending} onClick={() => void decide.run(false)}>
-                        Decline invitation
+                        Decline request
                       </button>
                     </div>
                   </>
                 ) : (
                   <p role="status">
                     {review.status === 'completed'
-                      ? (reissue
-                          ? 'Invitation reissued. '
-                          : resend
-                            ? 'Invitation link replaced. '
-                            : 'Invitation created. ') +
-                        (deliveryText[review.result?.emailDelivery ?? ''] ??
-                          'Check delivery history in Notification Settings.')
+                      ? deleting
+                        ? 'Invitation deleted. No email sent.'
+                        : (correcting
+                            ? 'Email updated. '
+                            : reissue
+                              ? 'Invitation reissued. '
+                              : resend
+                                ? 'Invitation link replaced. '
+                                : 'Invitation created. ') +
+                          (deliveryText[review.result?.emailDelivery ?? ''] ??
+                            'Check delivery history in Notification Settings.')
                       : 'Request status · ' +
                         (review.status === 'pending'
                           ? 'expired'
@@ -159,11 +179,15 @@ export function McpInvitations({ base }: { base: string }) {
         list.data.map((row) => (
           <div className="ops-plan__row" key={row.id}>
             <strong>
-              {row.preview.operation === 'reissue'
-                ? 'Reissue · '
-                : row.preview.operation === 'resend'
-                  ? 'Resend · '
-                  : ''}
+              {row.preview.operation === 'correct'
+                ? 'Change email · '
+                : row.preview.operation === 'delete'
+                  ? 'Delete · '
+                  : row.preview.operation === 'reissue'
+                    ? 'Reissue · '
+                    : row.preview.operation === 'resend'
+                      ? 'Resend · '
+                      : ''}
               {row.preview.name}
             </strong>
             <span>

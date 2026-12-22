@@ -261,33 +261,36 @@ export class McpRuntime {
       );
       if (!invitationTools.includes(tool.name) && Object.keys(transient).length)
         await this.access.cacheActionLinks(id, transient);
-      const result = invitationTools.includes(tool.name)
-        ? {
-            emailDelivery:
-              nativeResult &&
-              'delivery' in nativeResult &&
-              typeof nativeResult.delivery === 'string'
-                ? nativeResult.delivery
-                : 'email_unconfirmed',
-          }
-        : Object.fromEntries(
-            Object.entries(nativeResult ?? {}).filter(
-              ([k, v]) =>
-                [
-                  'id',
-                  'number',
-                  'status',
-                  'revision',
-                  'currency',
-                  'totalMinor',
-                  'folioPosted',
-                  'amountMinor',
-                  'success',
-                  'queued',
-                  'paymentMethod',
-                ].includes(k) && typeof v !== 'object',
-            ),
-          );
+      const result =
+        tool.name === 'prepare_staff_invitation_delete'
+          ? { deleted: true }
+          : invitationTools.includes(tool.name)
+            ? {
+                emailDelivery:
+                  nativeResult &&
+                  'delivery' in nativeResult &&
+                  typeof nativeResult.delivery === 'string'
+                    ? nativeResult.delivery
+                    : 'email_unconfirmed',
+              }
+            : Object.fromEntries(
+                Object.entries(nativeResult ?? {}).filter(
+                  ([k, v]) =>
+                    [
+                      'id',
+                      'number',
+                      'status',
+                      'revision',
+                      'currency',
+                      'totalMinor',
+                      'folioPosted',
+                      'amountMinor',
+                      'success',
+                      'queued',
+                      'paymentMethod',
+                    ].includes(k) && typeof v !== 'object',
+                ),
+              );
       const saved = await this.access.db.mcpCommand.update({
         where: { id },
         data: { status: 'completed', result: json(result) },
