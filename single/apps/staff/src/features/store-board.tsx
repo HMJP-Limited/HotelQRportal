@@ -48,6 +48,7 @@ type Row = {
   date: string;
 };
 type Data = {
+  readiness: number;
   property: string;
   staffName: string;
   products: { sku: string; name: string; unit: string }[];
@@ -63,6 +64,28 @@ type Data = {
   rules: { item: string; source: string; pack: number }[];
 };
 const guidance: Values = {
+  CostSheet:
+    'Enter SKU,1,unit cost. Approval replaces catalogue costs only. Selling prices and existing stock values stay unchanged.',
+  RouteStock:
+    'Enter SKU,1 for each product. After approval, sales at this outlet will draw from its opening balance instead of shared stock.',
+  Recall:
+    'This blocks the affected product at every location holding the named batch. Another administrator must release it.',
+  Seal: 'A second administrator confirms the snapshot. Stock movements and new reservations here will stop until local midnight.',
+  Petty:
+    'Record an actual cash movement and a unique voucher reference. An independent reviewer checks the balance.',
+  Minibar:
+    'Only use for a separately billed charge. Do not sell the same units through POS. A reviewer must record the external receipt.',
+  Restock:
+    'Prepare a requisition for items at or below their minimum. Select the supplying store first and the receiving location second.',
+  VendorReturn:
+    'Choose an approved invoice with a balance due. On approval these units leave inventory and the credit reduces the payable.',
+  Linen:
+    'Choose the source and destination stores for the physical linen and count the units on arrival.',
+  Limit:
+    'Set the maximum amount for new purchase approvals in this location. Zero blocks approval.',
+  Target:
+    'Enter a target gross margin from 1 to 99 percent. Recommendations never change selling prices.',
+
   Stocktake:
     'Count every tracked balance at the chosen location. Pausing movements can interrupt sales for up to 30 minutes. Release the pause when counting is done. If stock changes before approval, reopen and recount.',
   Intake:
@@ -168,7 +191,7 @@ function Editor({
   const receipt = ['Intake', 'Unload'].includes(form.action);
   const cols = receipt
     ? 'SKU,quantity,cost,batch,expiry'
-    : ['Offer', 'Order'].includes(form.action)
+    : ['Offer', 'Order', 'CostSheet', 'Amend'].includes(form.action)
       ? 'SKU,quantity,cost'
       : 'SKU,quantity';
   async function submit() {
@@ -461,6 +484,19 @@ export function StoreBoard({ id, user }: { id: string; user: string }) {
     'Daily close',
     'Bins',
     'Incidents',
+    'Setup',
+    'Briefing',
+    'Forecast',
+    'Quarantine',
+    'Closings',
+    'Handovers',
+    'Bar checks',
+    'Loss analysis',
+    'Yield',
+    'Laundry',
+    'Minibar',
+    'Amenities',
+    'Equipment',
     ...(d.valuation
       ? [
           'Supplier costs',
@@ -472,6 +508,10 @@ export function StoreBoard({ id, user }: { id: string; user: string }) {
           'Quotes',
           'Access',
           'Digest',
+          'Supplier performance',
+          'Supplier statements',
+          'Menu analysis',
+          'Petty cash',
         ]
       : []),
   ];
@@ -563,7 +603,7 @@ export function StoreBoard({ id, user }: { id: string; user: string }) {
           [
             [
               'Stock',
-              d.valuation ? 'Stock value · batches + loose' : 'Stock balances',
+              d.valuation ? 'Stock value · moving average' : 'Stock balances',
               d.valuation ?? d.rows.filter((r) => r.section === 'Stock').length,
               Wallet,
               d.missing ? d.missing + ' without cost' : 'All permitted locations',
@@ -587,13 +627,84 @@ export function StoreBoard({ id, user }: { id: string; user: string }) {
           </button>
         ))}
       </div>
+      <div className="stock-start">
+        <div>
+          <small>Store &amp; Inventory 2.0</small>
+          <strong>Catalogue coverage · {d.readiness}%</strong>
+          <progress max="100" value={d.readiness} aria-label="Catalogue coverage" />
+        </div>
+        <div>
+          {d.rows
+            .filter((r) => r.section === 'Setup' && !r.product)
+            .map((r) => (
+              <small key={r.detail}>{r.detail}</small>
+            ))}
+        </div>
+        <div className="stock-tools">
+          <button onClick={() => tab('Setup')}>Review setup</button>
+          <button onClick={() => tab('Briefing')}>Daily briefing</button>
+          {['Intake', 'Stocktake', 'Shipment', 'Order', 'Handover']
+            .map((k) => d.forms.find((o) => o.action === k))
+            .map(
+              (o) =>
+                o && (
+                  <button key={o.action} onClick={() => open({ form: o })}>
+                    {o.label}
+                  </button>
+                ),
+            )}
+        </div>
+      </div>
       <section className="stock-panel">
+        <details className="stock-locations">
+          <summary>Location QR labels</summary>
+          <small>
+            Print a code for each location. Scan the code inside a source or destination field in
+            Hotel SKU.
+          </small>
+          <div>
+            {d.locations
+              .filter((l) => l.id !== 'shared')
+              .map((l) => (
+                <div key={l.id}>
+                  <article>
+                    <Reference value={'HS-LOC-' + l.id} />
+                    <strong>{l.name}</strong>
+                    <small>{d.property}</small>
+                  </article>
+                  <button
+                    onClick={(e) => {
+                      const el = e.currentTarget.parentElement!;
+                      el.classList.add('stock-print');
+                      window.print();
+                      el.classList.remove('stock-print');
+                    }}
+                  >
+                    Print label
+                  </button>
+                </div>
+              ))}
+          </div>
+        </details>
         <nav aria-label="Inventory reports">
-          {sections.map((s) => (
+          {sections.slice(0, 7).map((s) => (
             <button key={s} aria-pressed={s === section} onClick={() => tab(s)}>
               {s}
             </button>
           ))}
+          <select
+            value={sections.slice(7).includes(section) ? section : ''}
+            aria-label="More inventory reports"
+            onChange={(e) => e.target.value && tab(e.target.value)}
+          >
+            <option value="">More reports &amp; registers</option>
+            {sections
+              .slice(7)
+              .sort()
+              .map((s) => (
+                <option key={s}>{s}</option>
+              ))}
+          </select>
         </nav>
         <div className="stock-tools">
           <input

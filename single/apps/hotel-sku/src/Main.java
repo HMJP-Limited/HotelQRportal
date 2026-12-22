@@ -1287,11 +1287,14 @@ public final class Main extends Activity {
     primary("Test scan", () -> scanMode("test"));
   }
 
+  java.util.function.Consumer<String> locationResult;
+  final StockFile stockFile = new StockFile();
   final PhotoCapture capture = new PhotoCapture(this);
 
   @Override
   protected void onActivityResult(int code, int status, Intent data) {
     super.onActivityResult(code, status, data);
+    if (code == StockFile.REQUEST) stockFile.finish(this, status, data);
     if (code == PhotoCapture.CAMERA || code == PhotoCapture.GALLERY)
       capture.result(code, status, data);
   }
@@ -1513,6 +1516,15 @@ public final class Main extends Activity {
         || !(code.matches("[A-Za-z0-9._/-]{3,64}") || code.startsWith("https://id.gs1.org/01/"))) {
       toast("Invalid format or check digit. Scan again.");
       scan(p, mode, origin);
+      return;
+    }
+    if ("location".equals(mode)) {
+      if (locationResult != null) {
+        java.util.function.Consumer<String> receive = locationResult;
+        locationResult = null;
+        feedback();
+        receive.accept(code);
+      }
       return;
     }
     last = code;

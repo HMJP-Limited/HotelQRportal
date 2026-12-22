@@ -1167,4 +1167,13 @@ public class SkuTest {
     assertThrows(
         IllegalArgumentException.class, () -> Stores.addLine("X,1000000000", "X", 3, "Enter"));
   }
+
+  @org.junit.Test
+  public void inventoryFilesAndTotals() throws Exception {
+    org.junit.Assert.assertEquals(
+        "1500.00", Stores.invoiceTotal("Subtotal 500\nGrand total: NGN 1,500.00"));
+    org.junit.Assert.assertEquals("", Stores.invoiceTotal("Subtotal 500"));
+    org.junit.Assert.assertEquals("ABC,1,20", StockFile.parse("SKU,qty,cost\nABC,1,20".getBytes()));
+    org.junit.Assert.assertThrows(Exception.class, () -> StockFile.parse("=1+1,4".getBytes()));
+  }
 }

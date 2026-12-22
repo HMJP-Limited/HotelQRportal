@@ -970,6 +970,54 @@ read(
       },
     }),
 );
+const purchaseRoles = ['property_admin', 'group_admin'] as const;
+read(
+  'pending_purchase_orders',
+  'catalogue',
+  purchaseRoles,
+  'List purchase orders awaiting independent approval for this property.',
+  empty,
+  async (c) => {
+    return c.db
+      .$queryRaw`select id,number::text as reference,revision,source,data->>'supplier' as supplier,data->>'total' as total,data->>'lines' as lines from store_documents where property_id=${c.property} and state='Requested' and kind='Order' and author<>${c.actor.id} order by created limit 50`;
+  },
+  true,
+);
+write(
+  'review_purchase_order',
+  'catalogue',
+  purchaseRoles,
+  'Prepare an independent approval or rejection. Review the supplier, quantities and total before confirming with staff authentication.',
+  z
+    .object({
+      document: id,
+      revision: z.number().int().positive(),
+      requestId: id,
+      decision: z.enum(['Approve', 'Reject']),
+      reason,
+    })
+    .strict(),
+  async (c, i) => {
+    const [order] = await c.db.$queryRaw<
+      { supplier: string; lines: string; total: string; reference: string }[]
+    >`select s.name supplier,d.data->>'lines' as lines,d.data->>'total' as total,d.number::text as reference from store_documents d join suppliers s on s.id=d.data->>'supplier' and s."propertyId"=d.property_id where d.property_id=${c.property} and d.id=${i.document} and d.revision=${i.revision} and d.kind='Order' and d.state='Requested' and d.author<>${c.actor.id}`;
+    if (!order)
+      throw new NotFoundException('Purchase order is no longer available for independent review');
+    return {
+      path: 'staff/sku/' + c.property + '/stores',
+      method: 'POST',
+      body: {
+        request: i.requestId,
+        id: i.document,
+        revision: i.revision,
+        action: i.decision,
+        values: i.decision === 'Reject' ? { reason: i.reason } : {},
+      },
+      preview: { ...order, decision: i.decision, reason: i.reason },
+    };
+  },
+  true,
+);
 read(
   'list_stock',
   'catalogue',
@@ -1772,6 +1820,7 @@ export function requiresStepUp(tool: Tool) {
   return (
     (tool.whole && tool.roles.length === 1 && tool.roles[0] === 'group_admin') ||
     [
+      'review_purchase_order',
       'decide_manager_action',
       'request_correction',
       'apply_check_split',

@@ -1,4 +1,4 @@
-# Hotel SKU 1.8.0 and Store & Inventory
+# Hotel SKU 1.9.0 and Store & Inventory Management 2.0
 
 Use **Staff portal → Management → Store & Inventory** or **Hotel SKU → Inventory → Store & Inventory**. The release download and device controls stay in **QR Admin → Software & Devices → Hotel SKU**. Both clients read the same property register. Reload after granting access or changing a product.
 
@@ -11,7 +11,29 @@ Use **Staff portal → Management → Store & Inventory** or **Hotel SKU → Inv
 5. Set **Approval policy** for the count tolerance and age at which open documents appear overdue. Select **Require reviewed documents** to block direct unreviewed adjustments, receiving, transfers, counts and loss entries. This setting initially preserves the existing workflows. It does not turn the older receiving and transfer tools into approval workflows.
 6. Compare balances, expiry and usage to physical counts for a full service period. Review alerts daily before introducing more locations.
 
-## Changes in 1.8.0
+## New in 1.9.0
+
+Install the signed APK over the existing app. Keep the previous app installed to retain device settings and drafts. Check the version in QR Admin before distributing. Use a reviewed opening document for physical quantities. Installing the release does not activate stock or change selling prices.
+
+| Work area | Procedure and safeguards |
+|---|---|
+| Activation | Review the readiness figures and products missing costs or opening stock. Use **Update cost prices in bulk** with `DRINK-01,1,750.00` per row. After approval, check costs. Open quantities at the intended location, then use **Assign outlet stock source** with `DRINK-01,1`. Approval requires a tracked product assigned to that outlet with a local balance. This changes the source used for sales. It does not physically transfer stock. |
+| Procurement | The author can replace lines while a multi-item order is requested. A different administrator can close an unreceived remainder. Check location purchase limits, supplier performance and the outstanding invoice balance. Use **Return invoiced goods and apply credit** with the original bill, quantities and a unique credit reference. Approval reduces stock and the outstanding store payable. Reconcile any external refund separately. |
+| Replenishment and recall | Print location codes on the staff portal and scan them into permitted source and destination fields on Android. Set minimum, target and pack size first. **Prepare replenishment request** rounds suggested quantities up to packs. Approve and dispatch from the resulting shipment. **Quarantine a batch across locations** immediately blocks movements for that product at affected locations, including its other lots there. Resolve reservations first. A different administrator must record a reason to release it. |
+| Recipes | To include two batches of an existing recipe, use `@MIX-01=2`. The ingredient list is expanded when saved. Review and resave dependent recipes when the source recipe changes. Review measured pours and possible overuse against actual bottle counts. |
+| Handover and closing | Sign with the signed-in name and have the incoming user accept. Complete counts, resolve reservations and check the snapshot before requesting a lock. **Lock stock until local midnight** requires independent approval and blocks stock movements and new reservations at that location for the rest of the hotel day. Use only after the last service. The snapshot is retained. |
+| Cost and margin | Review recorded fulfilment costs, exceptions, forecasts and popular products. Set a target gross margin per product if the 65% planning assumption is unsuitable. Suggested prices do not change live prices. Verify incomplete cost histories first. |
+| Rooms and cash | Record amenity standards by room, transfer linen through the shipment register and log equipment tags, custody and next service. Minibar approval deducts stock. Record the guest billing reference after billing separately without a second deduction. Review petty cash funding and disbursements by location and reconcile them to Finance. |
+| Mobile and reporting | Import simple CSV, TSV or first-sheet XLSX rows. On Android, keep files within 1 MB and 500 rows. Use plain values, preserve leading zeros, verify OCR suggestions and check the preview. Save eligible drafts while disconnected. Reconnect, review and submit them manually. Use the in-app briefing and location reports before handover. |
+
+### Supervisor checklist
+
+- Use **Practice only** for one document at a time. To verify a full workflow with several users, use a test property with separate accounts and test stock.
+- Confirm the receiving user can see the destination. Compare dispatch units, received units, outstanding transit and any shortage before closing.
+- The MCP purchase tools require an authorized property-wide administrator and an allowed client. Review the preview and complete the required step-up. The requester cannot approve their own order.
+- Treat printed labels, notification delivery and camera capture as device acceptance checks. Verify a real label scans with the hotel phone before printing a full batch.
+
+## Existing workflows from 1.8.0
 
 Use **New document** on the phone or **Inventory action → Start** on the staff portal. **Practice only** validates one entry against current data and rolls back the transaction. It does not create a practice ledger or advance a document. Clear the checkbox when ready. Review the resulting document and audit history after submitting.
 
@@ -47,7 +69,7 @@ Replace the sample references with actual internal SKUs. Separate thousands with
 |---|---|
 | Replenish a bar | Request stock, approve independently, dispatch to transit, then have someone other than the dispatcher confirm actual units. Resolve a shortage by receiving the balance, returning units or approving a write-off. |
 | Purchase goods | Create a Finance supplier and use a current budget with the correct outlet and category. Record quotes for comparison. Request one item per controlled purchase. A different administrator approves. Receive one batch at a time at the approved unit cost. Confirm the goods receipt references. |
-| Pay a supplier | Match the invoice to the fully received quantity and approved cost. A separate person sends it to Finance as a draft expense. Review the expense and settle it in Finance. Invoice scanning suggests a number from English text on Android. Verify the original and enter the amount yourself. |
+| Pay a supplier | Match the invoice to the fully received quantity and approved cost. A separate person sends it to Finance as a draft expense. Review the expense and settle it in Finance. On Android, check invoice suggestions against the original. Verify quantities, invoice number and total before accepting. |
 | Prepare a recipe | Use one tracked ingredient per line, such as `GIN-ML = 25`. Set the output yield. On-sale deduction requires whole base units per serving and an untracked parent. For batch production, choose production mode and track the output. Record the actual yield when producing. |
 | Reconcile a count | Schedule a count. Count without a suggested number. A variance above tolerance requires a second counter. Approval must come from someone who did not count. Plan for three people when a recount is needed. If stock changes, cancel or reject and count again. |
 | Record losses and returns | Record the cause and quantity, then obtain approval. Track supplier credits against returns. Record refundable containers with their own SKU and the deposit per container. Confirm partial returns against the credit reference. |
@@ -56,7 +78,7 @@ Replace the sample references with actual internal SKUs. Separate thousands with
 
 ## Interpretation and limits
 
-- Valuation uses the unit costs of recorded lots and the catalogue cost for unbatched quantities. Review missing costs before relying on totals. Margin estimates use sale cost snapshots where available. Fallback estimates use current recipe costs and are labelled accordingly. They exclude other operating expenses.
+- Valuation uses the latest moving average by product and stock location, with a catalogue cost fallback. Review missing costs before relying on totals. Margin estimates use sale cost snapshots where available. Fallback estimates use current recipe costs and are labelled accordingly. They exclude other operating expenses.
 - Usage and margins cover 30 days. Forecasts extrapolate usage for 14 days. Stock alerts include expired and expiring lots, low balances, slow movement and count variances. A high waste flag denotes more than one wasted unit and more than 10% of recorded usage. Alert lists update when the store is refreshed. Firebase alerts are optional.
 - The document view includes all open work and the most recently updated 500 records. The movement view shows up to 5,000 entries over 90 days. Older records remain in the database.
 - When permitted, save a transfer, loss report or count request from a loaded form as a device-encrypted draft. Review and submit after reconnecting. A draft does not change stock. Check the register before recreating a request after a connection failure. Use the original draft to retry safely.

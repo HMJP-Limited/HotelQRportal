@@ -1,3 +1,5 @@
+import { requiresStepUp, toolsFor, type ToolContext } from '../mcp/tools.js';
+import type { McpAccess } from '../mcp/access.js';
 import * as messaging from '../realtime/firebase.js';
 import { randomUUID } from 'node:crypto';
 import { afterAll, expect, it, vi } from 'vitest';
@@ -142,7 +144,7 @@ it('runs a two-item stock cycle and rolls back simulations and invalid receipts'
   ).rejects.toMatchObject({ status: 400 });
   await submit(lead, 'Enter', { lines: 'B2,15' }, count.id);
   await submit(lead, 'Finish', { signature: lead.name, note }, count.id);
-  await submit(other, 'ReviewCount', { lines: 'A1,19\nB2,15' }, count.id);
+  await submit(other, 'ReviewCount', { lines: 'A1,19' }, count.id);
   await expect(
     submit(other, 'Complete', { signature: other.name, note }, count.id),
   ).rejects.toMatchObject({ status: 403 });
@@ -192,7 +194,42 @@ it('runs a two-item stock cycle and rolls back simulations and invalid receipts'
     lines: 'A1,5,2\nB2,3,3',
     note,
   });
-  await submit(other, 'Approve', {}, po.id);
+  const access = (outletId: string | null, role = 'property_admin') =>
+    ({
+      actor: { id: other.id, roles: [{ role, propertyId: p }] },
+      grant: { propertyId: p, outletId },
+      groups: ['catalogue'],
+    }) as McpAccess;
+  const queue = 'pending_purchase_orders',
+    review = 'review_purchase_order';
+  for (const denied of [access(randomUUID()), access(null, 'waiter')]) {
+    expect(toolsFor(denied).filter((t) => [queue, review].includes(t.name))).toHaveLength(0);
+  }
+  const tools = toolsFor(access(null));
+  const pending = tools.find((t) => t.name === queue)!;
+  const decide = tools.find((t) => t.name === review)!;
+  expect(requiresStepUp(decide)).toBe(true);
+  const context = (actor: typeof other) => ({ db, property: p, actor }) as unknown as ToolContext;
+  expect(await pending.read!(context(lead), {})).toEqual([]);
+  expect(await pending.read!(context(other), {})).toMatchObject([{ id: po.id, revision: 1 }]);
+  const decision = decide.schema.parse({
+    document: po.id,
+    requestId: randomUUID(),
+    revision: 1,
+    decision: 'Approve',
+    reason: 'Independent review',
+  });
+  await expect(decide.prepare!(context(lead), decision)).rejects.toMatchObject({ status: 404 });
+  const command = await decide.prepare!(context(other), decision);
+  expect(command).toMatchObject({
+    method: 'POST',
+    path: 'staff/sku/' + p + '/stores',
+    body: { id: po.id, action: 'Approve' },
+    preview: { decision: 'Approve' },
+  });
+  if (!('body' in command)) throw new Error('Expected a purchase decision');
+  await storeWrite(db, p, other, true, command.body as Parameters<typeof storeWrite>[4]);
+  await expect(decide.prepare!(context(other), decision)).rejects.toMatchObject({ status: 404 });
   await submit(lead, 'Unload', { note, lines: 'A1,4,2,LOT' }, po.id);
   const bill = { due: today, expense, lines: 'A1,4', invoice: 'INV', total: '8' };
   await expect(submit(lead, 'Bill', { ...bill, total: '9' }, po.id)).rejects.toMatchObject({
@@ -208,6 +245,99 @@ it('runs a two-item stock cycle and rolls back simulations and invalid receipts'
   await db.expense.update({ where: { id: bills[0].id }, data: { status: 'approved' } });
   const payment = await submit(lead, 'Payment', { bill: bills[0].id, total: '1', note });
   await submit(other, 'Remit', { note }, payment.id);
+  const approve = async (action: string, values: Record<string, string>) => {
+    const result = await submit(lead, action, values);
+    await expect(submit(lead, 'Approve', {}, result.id)).rejects.toMatchObject({ status: 403 });
+    return submit(other, 'Approve', {}, result.id);
+  };
+  const lines = bills[0].amountMinor === 800 ? 'A1,1' : 'B2,1';
+  await approve('VendorReturn', { bill: bills[0].id, lines, credit: 'CN-1', note });
+  await expect(
+    approve('VendorReturn', { bill: bills[0].id, lines, credit: 'CN-1', note }),
+  ).rejects.toThrow();
+  await approve('CostSheet', { lines: 'A1,1,1.75', note });
+  expect(
+    (await db.menuItem.findFirstOrThrow({ where: { propertyId: p, sku: 'A1' } })).costPriceMinor,
+  ).toBe(175);
+  await approve('Petty', { source, total: '10', flow: 'Fund', credit: 'Fund-1', note });
+  await expect(
+    approve('Petty', { source, total: '11', flow: 'Disburse', credit: 'Expense-1', note }),
+  ).rejects.toThrow();
+  await approve('Petty', { source, total: '9', flow: 'Disburse', credit: 'Expense-2', note });
+  const item = products.find((i) => i.sku === 'A1')!.id;
+  const recall = await submit(lead, 'Recall', { item, lot: 'lot1', note });
+  await expect(submit(lead, 'Lift', { reason: note }, recall.id)).rejects.toMatchObject({
+    status: 403,
+  });
+  await expect(submit(other, 'Approve', {}, loss.id)).rejects.toThrow();
+  await submit(other, 'Lift', { reason: note }, recall.id);
+  const asset = await submit(lead, 'Asset', {
+    source,
+    tag: 'EQ1',
+    name: 'Machine',
+    room: 'Bar',
+    due: today,
+    note,
+  });
+  await submit(other, 'Approve', {}, asset.id);
+  await approve('ServiceAsset', { source, asset: asset.id, room: 'Bar', due: today, note });
+  const shift = await submit(lead, 'Handover', { source, signature: lead.name, note });
+  await submit(other, 'SignOff', { signature: other.name, note }, shift.id);
+  await approve('Limit', { source, limit: '5', note });
+  const amended = await submit(lead, 'Order', { source, supplier, budget, lines: 'A1,2,2', note });
+  await submit(lead, 'Amend', { lines: 'A1,3,2', note }, amended.id);
+  await expect(submit(other, 'Approve', {}, amended.id)).rejects.toThrow('location limit');
+  await submit(lead, 'Amend', { lines: 'A1,2,2', note }, amended.id);
+  await submit(other, 'Approve', {}, amended.id);
+  await submit(lead, 'Unload', { lines: 'A1,1,2,Q', note }, amended.id);
+  await submit(third, 'ShortClose', { reason: note }, amended.id);
+  expect((await storeRead(db, p, lead, true)).records.find((r) => r.id === amended.id)?.state).toBe(
+    'Received',
+  );
+  await approve('Target', { item, goal: '60', note });
+  await approve('Par', { source, item, room: '104', target: '3', note });
+  const mini = await submit(lead, 'Minibar', { source, room: '104', lines: 'A1,1', note });
+  await submit(other, 'Approve', {}, mini.id);
+  await submit(third, 'ConfirmUse', { credit: 'CHECK-104', note }, mini.id);
+  await submit(lead, 'Rule', {
+    source: destination,
+    item,
+    category: 'Retail',
+    pack: '2',
+    minimum: '10',
+    target: '16',
+    days: '14',
+  });
+  const restock = await submit(lead, 'Restock', { source, destination, note });
+  expect((await storeRead(db, p, lead, true)).records.find((r) => r.id === restock.id)?.kind).toBe(
+    'Shipment',
+  );
+  await submit(lead, 'Cancel', { reason: note }, restock.id);
+  const linen = await submit(lead, 'Linen', {
+    source,
+    destination,
+    note,
+    stage: 'Dirty to laundry',
+    lines: 'A1,1',
+  });
+  await submit(other, 'Approve', {}, linen.id);
+  await submit(lead, 'Recipe', { item, mode: 'Estimate only', recipe: 'B2=2', yield: '1', note });
+  await submit(lead, 'Material', { sku: 'Mix', name: 'Mix', unit: 'ml', cost: '1' });
+  const mix = (await storeRead(db, p, lead, true)).products.find((i) => i.sku === 'Mix')!.id;
+  await submit(lead, 'Recipe', {
+    item: mix,
+    mode: 'Estimate only',
+    recipe: '@A1=2',
+    yield: '1',
+    note,
+  });
+  expect(
+    (await storeRead(db, p, lead, true)).rows.some(
+      (r) => r.section === 'Recipes' && r.detail.includes('B2 × 4'),
+    ),
+  ).toBe(true);
+  await approve('Seal', { source, note });
+  await expect(submit(other, 'Approve', {}, loss.id)).rejects.toThrow();
   const final = await storeRead(db, p, lead, true);
   expect(
     final.rows.some(

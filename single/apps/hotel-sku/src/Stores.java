@@ -53,9 +53,17 @@ final class Stores {
     a.note(val(data, "property") + " · " + val(data, "today"));
     if (!data.isNull("valuation")) {
       a.section(val(data, "valuation"));
-      a.note("Batch and loose stock value · " + data.optInt("missing") + " missing costs");
+      a.note("Moving-average stock value · " + data.optInt("missing") + " missing costs");
     }
     a.primary("New document", this::actions);
+    tile(
+        "Catalogue coverage · " + data.optInt("readiness") + "%",
+        "Review tracking, opening quantities and product data",
+        () -> list("Setup", "", 0));
+    tile(
+        "Daily briefing",
+        "Open tasks, overdue work and today's activity",
+        () -> list("Briefing", "", 0));
     tile(
         "Your actions · " + count,
         late + " overdue across open documents",
@@ -94,7 +102,25 @@ final class Stores {
               "Quotes",
               "Access",
               "Digest"));
-    for (String s : sections) a.secondary(s, () -> list(s, "", 0));
+    sections.addAll(
+        Arrays.asList(
+            "Forecast",
+            "Loss analysis",
+            "Bar checks",
+            "Yield",
+            "Quarantine",
+            "Handovers",
+            "Closings",
+            "Laundry",
+            "Equipment",
+            "Amenities",
+            "Minibar"));
+    if (!data.isNull("valuation"))
+      sections.addAll(
+          Arrays.asList(
+              "Supplier statements", "Supplier performance", "Menu analysis", "Petty cash"));
+    Spinner reports = a.drop("Choose report", sections);
+    a.primary("Open report", () -> list(sections.get(reports.getSelectedItemPosition()), "", 0));
     InventoryAlerts.controls(a, path);
     a.secondary("Refresh store", () -> load(back));
   }
@@ -103,8 +129,47 @@ final class Stores {
     a.page("New document", this::home);
     a.note(
         "Record physical units. Opening balances and changes to stock require independent review.");
-    for (JSONObject form : rows(data, "forms"))
-      a.secondary(val(form, "label"), () -> edit(form, null, new JSONObject(), this::actions));
+    Map<String, List<JSONObject>> groups = new LinkedHashMap<>();
+    for (JSONObject form : rows(data, "forms")) {
+      String key = val(form, "action"), group = "Stock movements";
+      if (Arrays.asList(
+              "Delegate",
+              "Location",
+              "Material",
+              "Intake",
+              "Opening",
+              "RouteStock",
+              "CostSheet",
+              "Policy",
+              "Bin",
+              "Rule",
+              "Pack",
+              "Limit",
+              "Target",
+              "Subscribe")
+          .contains(key)) group = "Setup & controls";
+      else if (Arrays.asList(
+              "Order",
+              "Purchase",
+              "Supplier",
+              "Offer",
+              "VendorReturn",
+              "Payment",
+              "Petty",
+              "Deposit")
+          .contains(key)) group = "Purchasing & finance";
+      else if (Arrays.asList("Handover", "Count", "Stocktake", "Seal", "Incident", "Recall", "Loss")
+          .contains(key)) group = "Stock checks & handover";
+      else if (Arrays.asList("Issue", "Asset", "ServiceAsset", "Minibar", "Linen", "Par")
+          .contains(key)) group = "Departments & rooms";
+      else if (Arrays.asList("Recipe", "Production", "Pour").contains(key)) group = "Kitchen & bar";
+      groups.computeIfAbsent(group, x -> new ArrayList<>()).add(form);
+    }
+    for (String group : groups.keySet()) {
+      a.section(group);
+      for (JSONObject form : groups.get(group))
+        a.secondary(val(form, "label"), () -> edit(form, null, new JSONObject(), this::actions));
+    }
   }
 
   void list(String section, String search, int page) {
@@ -218,6 +283,16 @@ final class Stores {
     String get();
   }
 
+  static String invoiceTotal(String text) {
+    java.util.regex.Matcher m =
+        java.util.regex.Pattern.compile(
+                "(?im)^\\s*(?:grand\\s+)?total\\s*[:=-]?\\s*(?:₦|NGN)?\\s*([0-9]{1,3}(?:,[0-9]{3})+|[0-9]{1,8})(\\.[0-9]{1,2})?\\s*$")
+            .matcher(text);
+    String result = "";
+    while (m.find()) result = m.group(1).replace(",", "") + (m.group(2) == null ? "" : m.group(2));
+    return result;
+  }
+
   static String invoiceSuggestion(String source) {
     java.util.regex.Matcher m =
         java.util.regex.Pattern.compile(
@@ -246,7 +321,7 @@ final class Stores {
         + qty
         + (Arrays.asList("Intake", "Unload").contains(action)
             ? ",,"
-            : Arrays.asList("Offer", "Order").contains(action) ? "," : "");
+            : Arrays.asList("Offer", "Order", "CostSheet", "Amend").contains(action) ? "," : "");
   }
 
   void scanLines(JSONObject form, JSONObject doc, JSONObject v, Runnable previous) {
@@ -281,6 +356,27 @@ final class Stores {
         String value = val(doc.optJSONObject("details"), key);
         if (!value.isEmpty()) a.note(value);
       }
+    if (action.equals("Recipe"))
+      a.note("Use SKU=quantity for base ingredients or @SKU=2 for two batches of a saved recipe.");
+    if (action.equals("Seal"))
+      a.note(
+          "Approval stops sales and stock movements at this location until midnight. Resolve open"
+              + " reservations first.");
+    if (action.equals("Recall"))
+      a.note(
+          "Immediately blocks this product at every location with the batch. A separate reviewer"
+              + " must release it.");
+    if (action.equals("CostSheet")) a.note("Use SKU,1,unit cost. Selling prices stay unchanged.");
+    if (action.equals("RouteStock"))
+      a.note("Use SKU,1 to move sales to existing outlet balances. This does not transfer stock.");
+    if (action.equals("Minibar"))
+      a.note("Only for separately billed items. Do not post the same stock through POS.");
+    if (action.equals("Restock"))
+      a.note("Prepare a requisition for destination items at or below minimum.");
+    if (action.equals("VendorReturn"))
+      a.note(
+          "Returns units from the invoice location and credits the outstanding balance on"
+              + " approval.");
     if (action.equals("Stocktake"))
       a.note(
           "A pause blocks stock movements including sales. Release the pause after counting. If"
@@ -310,6 +406,7 @@ final class Stores {
     if (action.equals("Production")) a.note("Quantity is the number of recipe batches.");
     if (action.equals("Purchase"))
       a.note("Choose a current Finance budget. Enter the price per base unit.");
+    Map<String, EditText> textFields = new HashMap<>();
     List<JSONObject> fields = rows(form, "fields");
     for (JSONObject field : fields) {
       String k = val(field, "key"),
@@ -333,6 +430,30 @@ final class Stores {
               int i = spinner.getSelectedItemPosition();
               return i > 0 ? id(options.get(i - 1)) : "";
             });
+        if (Arrays.asList("source", "destination", "fromStore").contains(k))
+          a.secondary(
+              "Scan " + label.toLowerCase(Locale.ROOT) + " QR",
+              () -> {
+                JSONObject v = values(read);
+                Runnable restore =
+                    () -> {
+                      a.locationResult = null;
+                      edit(form, doc, v, previous);
+                    };
+                a.locationResult =
+                    code -> {
+                      for (JSONObject o : options)
+                        if (("HS-LOC-" + id(o)).equals(code)) {
+                          put(v, k, id(o));
+                          restore.run();
+                          a.toast(name(o));
+                          return;
+                        }
+                      restore.run();
+                      a.toast("Location unavailable for this action.");
+                    };
+                a.scan(null, "location", restore);
+              });
         if (k.equals("item"))
           a.secondary(
               "Scan product",
@@ -368,15 +489,28 @@ final class Stores {
           input.setSingleLine(false);
           input.setMinLines(3);
         }
+        textFields.put(k, input);
         read.put(k, () -> value(input));
         if (k.equals("lines")) {
           boolean receipt = Arrays.asList("Intake", "Unload").contains(action);
           a.note(
               receipt
                   ? "SKU,quantity,cost,batch,expiry · YYYY-MM-DD · expiry optional"
-                  : Arrays.asList("Offer", "Order").contains(action)
+                  : Arrays.asList("Offer", "Order", "CostSheet", "Amend").contains(action)
                       ? "SKU,quantity,cost"
                       : "SKU,quantity · base units");
+          a.secondary(
+              "Import CSV or XLSX",
+              () ->
+                  a.stockFile.open(
+                      a,
+                      lines ->
+                          a.decision(
+                              "Review imported quantities",
+                              lines,
+                              "Use these lines",
+                              false,
+                              () -> input.setText(lines))));
           a.secondary("Scan products", () -> scanLines(form, doc, values(read), previous));
           ArrayList<String> names = new ArrayList<>();
           names.add("Choose a product");
@@ -403,18 +537,42 @@ final class Stores {
           java.util.function.Consumer<String> accept =
               raw -> {
                 String suggested = invoiceSuggestion(raw);
-                if (suggested.isEmpty()) {
-                  a.toast("No invoice number recognised. Enter it manually.");
+                String total = invoiceTotal(raw);
+                StringBuilder matches = new StringBuilder();
+                Set<String> seen = new HashSet<>();
+                for (String line : raw.split("\\r?\n")) {
+                  String[] parts = line.trim().split("[ ,;\\t]+");
+                  if (parts.length < 2 || !parts[1].matches("[1-9][0-9]{0,7}")) continue;
+                  for (JSONObject prod : rows(data, "products")) {
+                    String sku = val(prod, "sku");
+                    if (sku.equalsIgnoreCase(parts[0]) && seen.add(sku))
+                      matches.append(sku).append(",").append(parts[1]).append("\n");
+                  }
+                }
+                if (suggested.isEmpty() && total.isEmpty() && matches.length() == 0) {
+                  a.toast("No reliable match. Enter the invoice manually.");
                   return;
                 }
                 a.decision(
-                    "Check invoice number",
-                    suggested
-                        + " · Compare this with the original invoice. Enter the total"
-                        + " independently.",
-                    "Use number",
+                    "Check against supplier invoice",
+                    "Invoice "
+                        + suggested
+                        + "\\nTotal "
+                        + total
+                        + "\n"
+                        + matches
+                        + "\nOnly empty fields will be filled. Verify each line before posting.",
+                    "Fill blanks",
                     false,
-                    () -> input.setText(suggested));
+                    () -> {
+                      if (value(input).isEmpty()) input.setText(suggested);
+                      if (textFields.containsKey("total")
+                          && value(textFields.get("total")).isEmpty())
+                        textFields.get("total").setText(total);
+                      if (textFields.containsKey("lines")
+                          && value(textFields.get("lines")).isEmpty())
+                        textFields.get("lines").setText(matches.toString().trim());
+                    });
               };
           a.secondary("Read invoice with camera", () -> a.capture.invoice(true, accept));
           a.secondary("Read invoice from photo", () -> a.capture.invoice(false, accept));
@@ -515,6 +673,14 @@ final class Stores {
         && (doc == null || action.equals("Enter"))
         && Arrays.asList(
                 "Loss",
+                "Handover",
+                "Minibar",
+                "Linen",
+                "CostSheet",
+                "Asset",
+                "ServiceAsset",
+                "Issue",
+                "Par",
                 "Transfer",
                 "Count",
                 "Shipment",

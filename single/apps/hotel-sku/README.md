@@ -1,10 +1,10 @@
-# Hotel SKU 1.8.0
+# Hotel SKU 1.9.0
 
 Hotel SKU is a native Android 11+ companion for editing products, photographing items, publishing listings, linking barcodes and managing prices. The staff website, HotelQR Staff 2.8.1 and HotelQR POS RC45 can use the approved links when taking an order. A barcode is a separate identifier. Linking one leaves the internal SKU, product, outlet assignments, prices, stock and service rules intact.
 
-## Using version 1.8.0
+## Using version 1.9.0
 
-- **Store & Inventory** connects opening balances, replenishment, deliveries, recipes, counts and supplier invoices to the staff register. Follow the [store setup and daily workflow](STORE.md) before turning on tracking.
+- **Store & Inventory** 2.0 adds location scanning, spreadsheet imports, shift handovers, supplier credits and reports. It connects opening balances, replenishment, deliveries, recipes, counts and supplier invoices to the staff register. Follow the [store setup and daily workflow](STORE.md) before turning on tracking.
 - **Home** shows barcode coverage for active physical products and shortcuts to catalogue issues. Select **Products** for the current menu, including Hotel Services for administrators. Services do not need barcodes. Open **Product Studio** on an item to edit its details, outlets, media, inventory, modifiers or translations and inspect its history. Use **Duplicate as new product** to start a separate listing. Verify its unique reference, price, outlets and visibility before saving.
 - **Outlets & service** lets you stage multiple outlet changes. Review all affected outlets before confirming. To work across products, open **Price planner**. Check the selected products and currency, then enter individual amounts, copy prices or apply an adjustment, rounding or minimum margin. Check the cost prices before setting a margin. Scheduling uses the hotel’s time zone. An optional end time restores the previous price if the relevant revisions still match. If approval is selected, another administrator must approve first. Check **Inventory → Activity** for pending actions or conflicts. Changes to the underlying catalogue can invalidate a pending price. Review it again before resubmitting.
 - **Storage & variants** groups existing sizes and records a shelf, supplier and reorder threshold. For a recipe enter one SKU and quantity per line, for example `TDH-RED-001 = 0.5`. The estimate uses recorded costs in the product stock units. Leave **Deduct ingredients when selling** off for estimates. For automatic deduction, use whole tracked units such as 25 ml. A sale also reserves parent stock if tracked.

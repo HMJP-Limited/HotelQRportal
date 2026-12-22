@@ -183,6 +183,7 @@ async function hold(
       },
     },
   });
+  await guardLocation(tx, order.propertyId, locationKey, menuItemId);
   const [expired] = balance
     ? await tx.$queryRaw<
         { units: number }[]
@@ -369,4 +370,17 @@ export async function expireUnpaidStock(
     if (changed) expired++;
   }
   return expired;
+}
+
+export async function guardLocation(
+  tx: Prisma.TransactionClient,
+  p: string,
+  loc: string,
+  item: string,
+) {
+  const [reason] = await tx.$queryRaw<
+    { reason: string }[]
+  >`select 'Inventory closed until local midnight' reason from store_periods c join properties h on h.id=c.property_id where c.location=${loc} and h.id=${p} and c.day=(now() at time zone h."timeZone")::date
+ union all select 'Product under quarantine' from store_holds h join stock_balances b on b.id=h.balance where h.property_id=${p} and b."menuItemId"=${item} and b."locationKey"=${loc}`;
+  if (reason) throw new ConflictException(reason.reason);
 }
