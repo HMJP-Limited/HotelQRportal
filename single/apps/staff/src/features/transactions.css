@@ -1,0 +1,40 @@
+dialog.transactions-panel {
+  width: min(94vw, 620px);
+}
+.transactions-panel fieldset,
+.transactions-panel form,
+.transactions-panel section {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+.transactions-panel form,
+.transactions-panel section {
+  padding: 12px;
+  border: 1px solid var(--staff-line);
+  border-radius: 10px;
+}
+.transactions-panel input:not([type='checkbox']),
+.transactions-panel select {
+  display: block;
+  width: 100%;
+  min-height: 42px;
+  margin-top: 4px;
+  padding: 7px;
+  border: 1px solid var(--staff-line);
+  background: var(--staff-paper);
+  color: inherit;
+  border-radius: 8px;
+}
+.transactions-panel input[type='checkbox'] {
+  width: 18px;
+  height: 18px;
+  vertical-align: middle;
+}
+.transactions-panel footer {
+  display: flex;
+  justify-content: space-between;
+}

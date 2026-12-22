@@ -97,6 +97,17 @@ describe('M-4 manager dual control, live board, and shift analytics', () => {
       },
     });
     outletId = outlet.id;
+    manager.id = (
+      await prisma.user.create({
+        data: {
+          propertyId,
+          name: manager.name,
+          email: manager.email,
+          status: 'active',
+          roleAssignments: { create: { propertyId, outletId, role: 'manager' } },
+        },
+      })
+    ).id;
     const staffUser = await prisma.user.create({
       data: {
         propertyId,
@@ -417,6 +428,8 @@ describe('M-4 manager dual control, live board, and shift analytics', () => {
       await prisma.guestSession.deleteMany({ where: { outletId } });
       await prisma.outletMenuItem.deleteMany({ where: { outletId } });
       await prisma.menuItem.deleteMany({ where: { id: menuItemId } });
+      await prisma.roleAssignment.deleteMany({ where: { userId: manager.id } });
+      await prisma.user.deleteMany({ where: { id: manager.id } });
       await prisma.roleAssignment.deleteMany({ where: { userId: staffUserId } });
       await prisma.user.deleteMany({ where: { id: staffUserId } });
       await prisma.outlet.deleteMany({ where: { id: outletId } });

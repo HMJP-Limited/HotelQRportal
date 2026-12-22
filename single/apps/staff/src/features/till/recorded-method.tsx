@@ -16,6 +16,7 @@ type Payment = {
   revision: number;
   method: keyof typeof methods;
   reference: string;
+  review: boolean;
   paidAt: string;
 };
 export function CorrectRecordedPayment(props: Selection) {
@@ -109,7 +110,7 @@ function Editor({
             const data = new FormData(e.currentTarget);
             lock(true);
             try {
-              await api(url, {
+              const result = await api<{ pending: boolean }>(url, {
                 method: 'POST',
                 body: JSON.stringify({
                   paymentId: bill.paymentId,
@@ -122,9 +123,11 @@ function Editor({
                 }),
               });
               done(
-                'Payment corrected to ' +
-                  methods[to] +
-                  '. The original amount and time are unchanged.',
+                result.pending
+                  ? 'Submitted for independent review. The receipt is unchanged.'
+                  : 'Payment corrected to ' +
+                      methods[to] +
+                      '. The original amount and time are unchanged.',
               );
             } catch (err) {
               fail(
@@ -135,6 +138,8 @@ function Editor({
               await Promise.all(
                 [
                   'personal-orders',
+                  'management-orders',
+                  'transactions',
                   'payment-method',
                   'manual-bills',
                   'cashier-till',
@@ -177,7 +182,13 @@ function Editor({
           </label>
           {error && <p role="alert">{error}</p>}
           <button className="ops-button is-primary" disabled={busy || !!error}>
-            {busy ? 'Saving…' : to === 'manual_pos' ? 'Correct to POS' : 'Correct to bank transfer'}
+            {busy
+              ? 'Saving…'
+              : bill.review
+                ? 'Request approval'
+                : to === 'manual_pos'
+                  ? 'Correct to POS'
+                  : 'Correct to bank transfer'}
           </button>
         </form>
       )}

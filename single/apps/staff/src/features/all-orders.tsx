@@ -1,3 +1,4 @@
+import { CorrectRecordedPayment } from './till/recorded-method.js';
 import { LoadingSkeleton } from '@hotelqr/auth-ui/loading-skeleton';
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -241,6 +242,12 @@ function Register({ actor, property }: { actor: string; property: string }) {
                 </summary>
                 <div className="register-bill">
                   <div>
+                    <CorrectRecordedPayment
+                      propertyId={property}
+                      outletId={o.outletId}
+                      number={o.number}
+                    />
+
                     {o.items.map((i, n) => (
                       <p key={n}>
                         <span>

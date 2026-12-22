@@ -1,3 +1,4 @@
+import { transactionEdit, configureTransactions } from '../manager/transaction-policy.js';
 import { configure, policyEdit } from '../order/breakfast-policy.js';
 import { breakfastAccess, permissionEdit } from '../order/breakfast-access.js';
 import type { z as BreakfastZod } from 'zod';
@@ -1117,6 +1118,15 @@ export class AdminUserService {
     return created;
   }
 
+  async transactionSettings(
+    propertyId: string,
+    actor: StaffUserData,
+    edit?: BreakfastZod.infer<typeof transactionEdit>,
+  ) {
+    if (!this.isGroupAdmin(actor) || !(await this.visiblePropertyIds(actor)).includes(propertyId))
+      throw new ForbiddenException();
+    return this.prisma.$transaction((tx) => configureTransactions(tx, propertyId, actor.id, edit));
+  }
   async breakfastSettings(
     propertyId: string,
     actor: StaffUserData,

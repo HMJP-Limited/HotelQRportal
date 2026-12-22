@@ -1,3 +1,4 @@
+import { Transactions } from './transactions.js';
 import { PaymentFilter } from './payment-filter.js';
 import { PrintCentre } from './assisted-orders/print-centre.js';
 import { MyOrders } from '../desktop/my-orders.js';
@@ -370,6 +371,14 @@ export function DashboardPage() {
             />
           )}
           <SummaryButton />
+          {propertyId &&  user && (
+            <Transactions
+              key={user.id + propertyId}
+              property={propertyId}
+              operator={user.id}
+              sites={propertyOutlets.map((o) => ({ id: o.id, name: outletName(o) }))}
+            />
+          )}
           {quickOutletFilters && canReadLive && (
             <Link
               className="staff-primary overview-service-link"

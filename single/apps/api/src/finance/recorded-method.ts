@@ -1,3 +1,4 @@
+import { authorize, queue, decide, type Decision } from '../manager/transaction-policy.js';
 import {
   BadRequestException,
   ConflictException,
@@ -57,6 +58,7 @@ export async function recordedMethod(
   actor: StaffUserData,
   number: string,
   change?: z.infer<typeof recordedChange>,
+  decision?: Decision,
 ) {
   if (actor.lockedStation) throw new ForbiddenException();
   if (typeof number !== 'string' || !number.trim() || number.length > 80)
@@ -99,6 +101,7 @@ export async function recordedMethod(
       },
     });
     if (!order) throw new NotFoundException('Payment unavailable in this outlet.');
+    const permission = await authorize(tx, actor, order, 'correction', order.totalMinor);
     const payment = order.payments[0];
     const method = manual.safeParse(payment?.method);
     if (
@@ -141,14 +144,19 @@ export async function recordedMethod(
       throw new ForbiddenException(
         'Only the recording cashier or an outlet manager or administrator can correct this payment.',
       );
-    const confirmation = original.after as { verifiedBy?: string; offlineShift?: string };
+    const confirmation = original.after as {
+      batchId?: string;
+      verifiedBy?: string;
+      offlineShift?: string;
+    };
     if (
+      confirmation.batchId ||
       confirmation.verifiedBy === 'terminal' ||
       confirmation.offlineShift ||
       (await tx.settlementLine.count({ where: { paymentId: payment.id } }))
     )
       throw new ConflictException(
-        'This payment is linked to a terminal, offline shift or settlement. Refer it to Finance.',
+        'This payment is linked to a bulk collection, terminal, offline shift or settlement. Refer it to Finance.',
       );
     if (order.idempotencyKey?.startsWith('breakfast:')) {
       const { rights, roomOutlet, settings } = await breakfastAccess(
@@ -197,6 +205,8 @@ export async function recordedMethod(
         throw new ConflictException('Reconcile the outstanding terminal request first.');
     }
     const preview = {
+      pending: false,
+      review: permission.review,
       number,
       destination: billDestination(order),
       amountMinor: payment.amountMinor,
@@ -226,6 +236,9 @@ export async function recordedMethod(
       (await retiredReference(tx, propertyId, key, payment.id))
     )
       throw new ConflictException('Reference already used on another payment.');
+    if (decision) await decide(tx, decision, order, actor.id, 'correction', change);
+    else if (permission.review)
+      return { ...preview, ...(await queue(tx, actor, order, 'correction', change)) };
     // Reclassify the one receipt without a second collection or a change of attribution.
     await tx.payment.update({
       where: { id: payment.id },

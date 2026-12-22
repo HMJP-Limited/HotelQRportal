@@ -64,6 +64,7 @@ export const adminPages = {
   'notifications/templates': 'Message Templates',
   'notifications/rules': 'Event Rules',
   'notifications/history': 'Delivery History',
+  'settings/transactions': 'Transaction Privileges',
   'settings/breakfast': 'Breakfast Management',
   'settings/hotel-information': 'Hotel Information',
   'settings/general': 'General Settings',
@@ -184,6 +185,7 @@ const icons: Record<keyof typeof adminPages, LucideIcon> = {
   'notifications/templates': FileText,
   'notifications/rules': SlidersHorizontal,
   'notifications/history': FileClock,
+  'settings/transactions': CreditCard,
   'settings/breakfast': Building2,
   'settings/hotel-information': Building2,
   'settings/general': SlidersHorizontal,
@@ -241,6 +243,7 @@ const keywords: Partial<Record<keyof typeof adminPages, string>> = {
   'notifications/history': 'unified message delivery attempts retry provider email SMS push',
   'notifications/email': 'SMTP Resend Brevo mail sender provider notification delivery channel',
   'reports/recipients': 'report access grants verification recipients storage',
+  'settings/transactions': 'cashier void refund cancel comp payments privileges approve',
   'settings/breakfast': 'breakfast meal kitchen extras delegates delivery runner',
   'settings/hotel-information':
     'profile business contact address website email phone name tagline registration TIN supplier invoice identity',

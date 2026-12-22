@@ -1,3 +1,4 @@
+import { authorize, reloadActor, scopedRoles } from './transaction-policy.js';
 import { settleOrderStock } from '../catalog/catalog-inventory.js';
 import {
   BadRequestException,
@@ -128,6 +129,8 @@ export class ManagerService {
       });
     }
 
+    const kind = action === 'void' && amountMinor < order.totalMinor ? 'partial_void' : action;
+    await authorize(this.prisma, user, order, kind, amountMinor);
     const prior = await this.prisma.managerActionRequest.findUnique({
       where: { idempotencyKey },
     });
@@ -147,13 +150,23 @@ export class ManagerService {
       return prior;
     }
 
-    const canSelfAuthorize = await this.hasPropertyRole(user, order.propertyId, [
-      'property_admin',
-      'group_admin',
-    ]);
-    const needsSecondApproval = amountMinor >= this.approvalThresholdMinor && !canSelfAuthorize;
+    const canSelfAuthorize = (
+      await scopedRoles(this.prisma, user, order.propertyId, order.outletId)
+    ).some((r) => r === 'group_admin' || r === 'property_admin');
+
     const request = await this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM orders WHERE id=${orderId} FOR UPDATE`;
+      const fresh = await tx.order.findUniqueOrThrow({ where: { id: orderId } });
+      if (
+        fresh.financialRevision !== order.financialRevision ||
+        fresh.totalMinor !== order.totalMinor ||
+        fresh.status === 'cancelled' ||
+        fresh.isSynthetic
+      )
+        throw new ConflictException('Check the current order before continuing.');
+      const permission = await authorize(tx, user, fresh, kind, amountMinor);
+      let needsSecondApproval =
+        permission.review || (amountMinor >= this.approvalThresholdMinor && !canSelfAuthorize);
       const replay = await tx.managerActionRequest.findUnique({ where: { idempotencyKey } });
       if (replay) {
         if (
@@ -182,6 +195,25 @@ export class ManagerService {
       });
       if (amountMinor + (allocated._sum.amountMinor ?? 0) > order.totalMinor)
         throw new ConflictException('Correction exceeds the remaining bill value.');
+      const total = amountMinor + (allocated._sum.amountMinor ?? 0);
+      if (permission.limit !== null && total > permission.limit)
+        throw new ForbiddenException('Cumulative adjustments exceed your limit.');
+      if (total >= this.approvalThresholdMinor && !canSelfAuthorize) needsSecondApproval = true;
+      const collected =
+        (await tx.payment.count({ where: { orderId, status: 'captured' } })) ||
+        (await tx.cashCollection.count({ where: { orderId } })) ||
+        (await tx.pmsPosting.count({ where: { orderId, status: 'posted' } }));
+      if (action === 'refund' && !collected)
+        throw new ConflictException(
+          'No confirmed collection to refund. Use cancellation or void for an unpaid order.',
+        );
+      if (
+        action !== 'refund' &&
+        (collected || (await tx.payment.count({ where: { orderId, status: 'authorised' } })))
+      ) {
+        const refund = await authorize(tx, user, fresh, 'refund', total);
+        needsSecondApproval ||= refund.review;
+      }
       return tx.managerActionRequest.create({
         data: {
           orderId,
@@ -236,11 +268,42 @@ export class ManagerService {
         error: { code: 'STEP_UP_REQUIRED', message: 'Fresh MFA verification is required' },
       });
     }
-    if (request.requestedBy === user.id && request.amountMinor >= this.approvalThresholdMinor) {
+    if (request.requestedBy === user.id) {
       throw new ForbiddenException({
         error: { code: 'DUAL_CONTROL_REQUIRED', message: 'Requester cannot approve this action' },
       });
     }
+    const order = await this.prisma.order.findUniqueOrThrow({ where: { id: request.orderId } });
+    const approver = await scopedRoles(this.prisma, user, order.propertyId, order.outletId);
+    if (!approver.some((r) => ['property_admin', 'group_admin'].includes(r)))
+      throw new ForbiddenException();
+    const actor = await reloadActor(this.prisma, request.requestedBy);
+    const action = request.action as ManagerAction;
+    const total =
+      (
+        await this.prisma.managerActionRequest.aggregate({
+          where: { orderId: order.id, status: { not: 'rejected' } },
+          _sum: { amountMinor: true },
+        })
+      )._sum.amountMinor ?? 0;
+    if (total > order.totalMinor || order.status === 'cancelled')
+      throw new ConflictException('Order changed. Reject this request.');
+    await authorize(
+      this.prisma,
+      actor,
+      order,
+      action === 'void' && request.amountMinor < order.totalMinor ? 'partial_void' : action,
+      total,
+    );
+    if (
+      action !== 'refund' &&
+      ((await this.prisma.payment.count({
+        where: { orderId: order.id, status: { in: ['captured', 'authorised'] } },
+      })) ||
+        (await this.prisma.cashCollection.count({ where: { orderId: order.id } })) ||
+        (await this.prisma.pmsPosting.count({ where: { orderId: order.id, status: 'posted' } })))
+    )
+      await authorize(this.prisma, actor, order, 'refund', total);
     const decided = await this.prisma.managerActionRequest.updateMany({
       where: { id: requestId, status: 'pending' },
       data: {
@@ -283,6 +346,13 @@ export class ManagerService {
       });
     }
     if (request.status !== 'pending') return request;
+    const order = await this.prisma.order.findUniqueOrThrow({ where: { id: request.orderId } });
+    if (
+      !(await scopedRoles(this.prisma, user, order.propertyId, order.outletId)).some((r) =>
+        ['property_admin', 'group_admin'].includes(r),
+      )
+    )
+      throw new ForbiddenException();
     const rejected = await this.prisma.managerActionRequest.updateMany({
       where: { id: requestId, status: 'pending' },
       data: {

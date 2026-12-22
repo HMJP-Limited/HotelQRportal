@@ -79,3 +79,29 @@ dialog.payment-batch {
     width: 100%;
   }
 }
+.cashier-find .cash-bill-search {
+  display: flex;
+  align-items: end;
+  gap: 6px;
+  min-width: 0;
+}
+.cashier-find .cash-bill-search > label {
+  flex: 1;
+  min-width: 0;
+}
+.cashier-find .cash-bill-search > button.ops-button {
+  min-height: 42px;
+  width: auto;
+  white-space: nowrap;
+}
+html[data-pos] .staff-shell--fixed .cashier-find .cash-bill-search > label:first-child {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 6px;
+  align-items: center;
+}
+@media (max-width: 839px), (max-height: 609px) {
+  html[data-pos] .cashier-find .cash-bill-search > button.ops-button {
+    min-height: 36px;
+  }
+}

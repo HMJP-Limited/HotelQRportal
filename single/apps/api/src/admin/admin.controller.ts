@@ -1,3 +1,4 @@
+import { transactionEdit } from '../manager/transaction-policy.js';
 import { policyEdit } from '../order/breakfast-policy.js';
 import { permissionEdit } from '../order/breakfast-access.js';
 import {
@@ -587,6 +588,25 @@ export class AdminController {
     return this.userService.create(body, user);
   }
 
+  @Get('properties/:propertyId/transaction-privileges')
+  @Roles('group_admin')
+  transactionSettings(
+    @CurrentUser() actor: StaffUserData,
+    @Param('propertyId', ParseUUIDPipe) p: string,
+  ) {
+    return this.userService.transactionSettings(p, actor);
+  }
+  @Put('properties/:propertyId/transaction-privileges')
+  @Roles('group_admin')
+  saveTransactionSettings(
+    @CurrentUser() actor: StaffUserData,
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @Headers('x-step-up-token') proof: string | undefined,
+    @Body(new ZodValidationPipe(transactionEdit)) body: z.infer<typeof transactionEdit>,
+  ) {
+    this.requireStepUp(proof, actor.id);
+    return this.userService.transactionSettings(p, actor, body);
+  }
   @Get('properties/:propertyId/breakfast')
   @Roles('group_admin')
   breakfastSettings(

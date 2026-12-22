@@ -79,6 +79,7 @@ export class StaffController {
     @Body() body: { reason: string },
   ) {
     await this.staffService.assertWholeTicket(id, user);
+    await this.staffService.checkTransaction(user, id, body.reason);
     return this.staffService.rejectOrder(id, user.id, body.reason);
   }
 
@@ -190,11 +191,12 @@ export class StaffController {
 
   @Post('orders/:id/partial-void')
   @Roles('runner', 'manager', 'property_admin', 'group_admin')
-  partialVoid(
+  async partialVoid(
     @Param('id') id: string,
     @CurrentUser() user: StaffUserData,
     @Body() body: { itemIds: string[]; reason: string },
   ) {
+    await this.staffService.checkTransaction(user, id, body.reason, body.itemIds);
     return this.staffService.partialVoid(
       id,
       body.itemIds,
@@ -206,11 +208,13 @@ export class StaffController {
 
   @Post('orders/:id/delivery-exception')
   @Roles('runner', 'manager', 'property_admin', 'group_admin')
-  markDeliveryException(
+  async markDeliveryException(
     @Param('id') id: string,
     @CurrentUser() user: StaffUserData,
     @Body(new ZodValidationPipe(DeliveryExceptionInputSchema)) body: DeliveryExceptionInput,
   ) {
+    if (body.type === 'missing')
+      await this.staffService.checkTransaction(user, id, body.reason, [body.itemId]);
     return this.staffService.markDeliveryException(
       id,
       body,

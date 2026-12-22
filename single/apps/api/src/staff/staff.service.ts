@@ -1,3 +1,4 @@
+import { authorize } from '../manager/transaction-policy.js';
 import { manager as managesDepartment } from '../service/teams.js';
 import { storedBrand } from '../common/hotel-identity.js';
 import { reserveStockLine, settleStockReservation } from '../catalog/catalog-inventory.js';
@@ -285,6 +286,43 @@ export class StaffService {
   }
 
   /** POST /staff/orders/:id/reject — reject with mandatory reason (FR-KT-009). */
+  async checkTransaction(
+    user: import('../common/decorators/request.decorators.js').StaffUserData,
+    id: string,
+    reason: string,
+    items?: string[],
+  ) {
+    if (typeof reason !== 'string' || !reason.trim() || reason.length > 500)
+      throw new BadRequestException('A reason is required.');
+    const o = await this.prisma.order.findUniqueOrThrow({
+      where: { id },
+      include: { items: true, payments: true, cashCollections: true, pmsPostings: true },
+    });
+    if (o.paymentMethod === 'owner_internal') throw new BadRequestException('Use Owner orders.');
+    const amount = items
+      ? o.items
+          .filter((i) => items.includes(i.id) || i.status === 'missing')
+          .reduce((a, i) => a + i.linePriceMinor, 0)
+      : o.totalMinor;
+    const r = await authorize(
+      this.prisma,
+      user,
+      o,
+      items ? 'partial_void' : 'cancel',
+      amount,
+      !!items,
+    );
+    if (r.review)
+      throw new BadRequestException('Independent approval required. Use Home → Transactions.');
+    if (
+      o.payments.some((p) => p.status === 'captured' || p.status === 'authorised') ||
+      o.cashCollections.length ||
+      o.pmsPostings.length
+    ) {
+      const refund = await authorize(this.prisma, user, o, 'refund', amount);
+      if (refund.review) throw new BadRequestException('Use the refund approval workflow.');
+    }
+  }
   async rejectOrder(orderId: string, actorId: string, reason: string) {
     if (!reason || reason.trim().length === 0) {
       throw new BadRequestException({

@@ -305,33 +305,35 @@ export function TillPanel({
             <strong>{data.shift.registerName}</strong>
             {!initialNumber && (
               <>
-                <BulkPayments
-                  outletId={outletId}
-                  bills={data.orders}
-                  currency={currency}
-                  shiftId={data.shift.id}
-                  disabled={busy || query.isFetching || query.isError}
-                  complete={() => {
-                    pick('');
-                    apply('');
-                    tender('');
-                  }}
-                />
                 <div className="cashier-find">
-                  <label>
-                    Find a cash bill
-                    <input
-                      type="search"
-                      disabled={busy}
-                      value={number}
-                      placeholder="Order number"
-                      onChange={(e) => {
-                        search(e.target.value);
-                        page('');
+                  <div className="cash-bill-search">
+                    <label>
+                      Find a cash bill
+                      <input
+                        type="search"
+                        disabled={busy}
+                        value={number}
+                        placeholder="Order number"
+                        onChange={(e) => {
+                          search(e.target.value);
+                          page('');
+                          pick('');
+                        }}
+                      />
+                    </label>
+                    <BulkPayments
+                      outletId={outletId}
+                      bills={data.orders}
+                      currency={currency}
+                      shiftId={data.shift.id}
+                      disabled={busy || query.isFetching || query.isError}
+                      complete={() => {
                         pick('');
+                        apply('');
+                        tender('');
                       }}
                     />
-                  </label>
+                  </div>
                   <label>
                     Bill
                     <select
