@@ -54,6 +54,9 @@ Generated from controller decorators, not an authorization guarantee. Inspect gu
 | `DELETE` | `/api/v1/admin/qr/:id` | [`single/apps/api/src/admin/admin.controller.ts`](../single/apps/api/src/admin/admin.controller.ts) |
 | `GET` | `/api/v1/admin/users` | [`single/apps/api/src/admin/admin.controller.ts`](../single/apps/api/src/admin/admin.controller.ts) |
 | `POST` | `/api/v1/admin/users` | [`single/apps/api/src/admin/admin.controller.ts`](../single/apps/api/src/admin/admin.controller.ts) |
+| `GET` | `/api/v1/admin/properties/:propertyId/pos-operations` | [`single/apps/api/src/admin/admin.controller.ts`](../single/apps/api/src/admin/admin.controller.ts) |
+| `PUT` | `/api/v1/admin/properties/:propertyId/pos-operations` | [`single/apps/api/src/admin/admin.controller.ts`](../single/apps/api/src/admin/admin.controller.ts) |
+| `POST` | `/api/v1/admin/properties/:propertyId/pos-operations/simulate` | [`single/apps/api/src/admin/admin.controller.ts`](../single/apps/api/src/admin/admin.controller.ts) |
 | `GET` | `/api/v1/admin/properties/:propertyId/transaction-privileges` | [`single/apps/api/src/admin/admin.controller.ts`](../single/apps/api/src/admin/admin.controller.ts) |
 | `PUT` | `/api/v1/admin/properties/:propertyId/transaction-privileges` | [`single/apps/api/src/admin/admin.controller.ts`](../single/apps/api/src/admin/admin.controller.ts) |
 | `GET` | `/api/v1/admin/properties/:propertyId/breakfast` | [`single/apps/api/src/admin/admin.controller.ts`](../single/apps/api/src/admin/admin.controller.ts) |
@@ -104,6 +107,9 @@ Generated from controller decorators, not an authorization guarantee. Inspect gu
 | `POST` | `/api/v1/orders/:id/allergy-chat` | [`single/apps/api/src/allergy-chat/allergy-chat.controller.ts`](../single/apps/api/src/allergy-chat/allergy-chat.controller.ts) |
 | `GET` | `/api/v1/staff/orders/:id/allergy-chat` | [`single/apps/api/src/allergy-chat/allergy-chat.controller.ts`](../single/apps/api/src/allergy-chat/allergy-chat.controller.ts) |
 | `POST` | `/api/v1/staff/orders/:id/allergy-chat` | [`single/apps/api/src/allergy-chat/allergy-chat.controller.ts`](../single/apps/api/src/allergy-chat/allergy-chat.controller.ts) |
+| `POST` | `/api/v1/auth/assistance/start` | [`single/apps/api/src/auth/auth.controller.ts`](../single/apps/api/src/auth/auth.controller.ts) |
+| `POST` | `/api/v1/auth/assistance/claim` | [`single/apps/api/src/auth/auth.controller.ts`](../single/apps/api/src/auth/auth.controller.ts) |
+| `POST` | `/api/v1/auth/assistance/end` | [`single/apps/api/src/auth/auth.controller.ts`](../single/apps/api/src/auth/auth.controller.ts) |
 | `GET` | `/api/v1/auth/setup/status` | [`single/apps/api/src/auth/auth.controller.ts`](../single/apps/api/src/auth/auth.controller.ts) |
 | `POST` | `/api/v1/auth/setup` | [`single/apps/api/src/auth/auth.controller.ts`](../single/apps/api/src/auth/auth.controller.ts) |
 | `GET` | `/api/v1/auth/profiles` | [`single/apps/api/src/auth/auth.controller.ts`](../single/apps/api/src/auth/auth.controller.ts) |
@@ -266,7 +272,11 @@ Generated from controller decorators, not an authorization guarantee. Inspect gu
 | `PUT` | `/api/v1/staff/shifts/:id` | [`single/apps/api/src/manager/manager.controller.ts`](../single/apps/api/src/manager/manager.controller.ts) |
 | `DELETE` | `/api/v1/staff/shifts/:id` | [`single/apps/api/src/manager/manager.controller.ts`](../single/apps/api/src/manager/manager.controller.ts) |
 | `GET` | `/api/v1/staff/property/:id/analytics` | [`single/apps/api/src/manager/manager.controller.ts`](../single/apps/api/src/manager/manager.controller.ts) |
+| `GET` | `/api/v1/staff/pos-operations/:property/tickets` | [`single/apps/api/src/manager/pos-operations.controller.ts`](../single/apps/api/src/manager/pos-operations.controller.ts) |
+| `POST` | `/api/v1/staff/pos-operations/:property/tickets/:ticket` | [`single/apps/api/src/manager/pos-operations.controller.ts`](../single/apps/api/src/manager/pos-operations.controller.ts) |
+| `GET` | `/api/v1/staff/pos-operations/bank/:outlet` | [`single/apps/api/src/manager/pos-operations.controller.ts`](../single/apps/api/src/manager/pos-operations.controller.ts) |
 | `GET` | `/api/v1/staff/transactions/:outlet` | [`single/apps/api/src/manager/transactions.controller.ts`](../single/apps/api/src/manager/transactions.controller.ts) |
+| `POST` | `/api/v1/staff/transactions/delete` | [`single/apps/api/src/manager/transactions.controller.ts`](../single/apps/api/src/manager/transactions.controller.ts) |
 | `POST` | `/api/v1/staff/transactions/request` | [`single/apps/api/src/manager/transactions.controller.ts`](../single/apps/api/src/manager/transactions.controller.ts) |
 | `POST` | `/api/v1/staff/transactions/review/:id` | [`single/apps/api/src/manager/transactions.controller.ts`](../single/apps/api/src/manager/transactions.controller.ts) |
 | `GET` | `/api/v1/menu` | [`single/apps/api/src/menu/menu.controller.ts`](../single/apps/api/src/menu/menu.controller.ts) |

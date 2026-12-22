@@ -1,3 +1,4 @@
+import { nextOrderNumber } from './order-number.js';
 import { z } from 'zod';
 import { breakfastAccess } from './breakfast-access.js';
 import { createHash } from 'node:crypto';
@@ -695,15 +696,15 @@ export class BreakfastController {
       serviceChargeRate: 0,
     });
     const day = body.day;
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${outletId + ':' + day}))`;
-    const prefix = outletId.slice(0, 4).toUpperCase() + '-' + day.replaceAll('-', '') + '-';
-    const count = await tx.order.count({ where: { outletId, number: { startsWith: prefix } } });
+    const idempotencyKey = 'breakfast:' + p + ':' + body.requestId;
+    const orderNumber = await nextOrderNumber(tx, outletId, day, idempotencyKey);
+
     const order = await tx.order.create({
       data: {
         propertyId: p,
         outletId,
         roomId: body.roomId,
-        number: prefix + String(count + 1).padStart(4, '0'),
+        number: orderNumber,
         status: 'completed',
         placedAt: now,
         deliveredAt: now,
@@ -714,7 +715,7 @@ export class BreakfastController {
         ...(body.method === 'manual_transfer' && property.transferAccount
           ? { transferAccount: property.transferAccount as Prisma.InputJsonValue }
           : {}),
-        idempotencyKey: 'breakfast:' + p + ':' + body.requestId,
+        idempotencyKey,
         subtotalMinor: total,
         appliedVatRate: String(vatRate),
         serviceChargeMinor: 0,

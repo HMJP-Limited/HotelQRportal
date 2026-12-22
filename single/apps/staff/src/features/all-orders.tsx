@@ -1,3 +1,4 @@
+import { TransactionPanel } from './transactions.js';
 import { CorrectRecordedPayment } from './till/recorded-method.js';
 import { LoadingSkeleton } from '@hotelqr/auth-ui/loading-skeleton';
 import { useEffect, useState } from 'react';
@@ -45,7 +46,8 @@ export function AllOrders() {
         <div>
           <h1>All orders</h1>
           <p>
-            Guest and staff orders from your authorised outlets. Select an order to review the bill.
+            Guest and staff orders from your authorised outlets. Expand an order to review the bill
+            or manage it.
           </p>
         </div>
         {properties.length > 1 && (
@@ -63,6 +65,7 @@ export function AllOrders() {
   );
 }
 function Register({ actor, property }: { actor: string; property: string }) {
+  const [managed, manage] = useState<{ number: string; site: { id: string; name: string } }>();
   const [search, setSearch] = useState(''),
     [q, setQuery] = useState(''),
     [method, setMethod] = useState(''),
@@ -115,6 +118,15 @@ function Register({ actor, property }: { actor: string; property: string }) {
   const denied = result.error instanceof ApiError && [401, 403].includes(result.error.status);
   return (
     <>
+      {managed && (
+        <TransactionPanel
+          property={property}
+          operator={actor}
+          sites={[managed.site]}
+          initialNumber={managed.number}
+          close={() => manage(undefined)}
+        />
+      )}
       <section className="register-controls">
         <div className="register-bar">
           <strong>
@@ -242,12 +254,27 @@ function Register({ actor, property }: { actor: string; property: string }) {
                 </summary>
                 <div className="register-bill">
                   <div>
+                    <button
+                      className="ops-button"
+                      onClick={() =>
+                        manage({
+                          number: o.number,
+                          site: {
+                            id: o.outletId,
+                            name:
+                              data.outlets.find((x) => x.id === o.outletId)?.name ??
+                              'Selected outlet',
+                          },
+                        })
+                      }
+                    >
+                      Manage order
+                    </button>{' '}
                     <CorrectRecordedPayment
                       propertyId={property}
                       outletId={o.outletId}
                       number={o.number}
                     />
-
                     {o.items.map((i, n) => (
                       <p key={n}>
                         <span>

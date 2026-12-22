@@ -39,3 +39,15 @@ Notifications show current operational alerts from existing authorised service A
 Verification: `pnpm --filter @hotelqr/staff build`, staff alert/refresh unit tests, `pnpm exec playwright test --config staff-shell.playwright.config.ts`, and the existing staff-workspace browser suite. Set `STAFF_SHELL_ORIGIN` to test a separately served release build. The shell suite covers seven viewport sizes, both dashboard themes, keyboard access, role restrictions, notification read persistence, outage recovery, sign-out, outlet-aware navigation and RTL positioning.
 
 The persistent shell was deployed on 3 November 2026. Live desktop and 320 px checks passed for both dashboard themes; HTML/script/style integrity and protected service API responses were verified. The deployed QR Admin and Caddy configuration checksums were preserved, and the API container was unchanged.
+
+## Manage an order
+
+Open **Operations → All orders**, expand a bill and select **Manage order**. This opens the transaction panel for the selected outlet and full order number. From **Overview → Transactions**, select an outlet and enter the full number yourself. Use **Adjustment** to request a cancellation, full or partial void, refund or complimentary order. Transaction privileges and the bill's payment history determine which actions can proceed.
+
+### Permanent deletion
+
+Only a hotel Super Admin with a property-wide or group-wide assignment can use **Delete order**. Review the bill, enter a reason and retype the full order number. A paid bill requires separate acknowledgement that no refund is issued. Confirm permanent deletion and complete the identity check. If the bill or its payments change, refresh and confirm the new details.
+
+Deletion removes the operational order, item lines, local receipts, payment records, prep tickets and pending requests. It changes sales and till totals. Reconcile real funds separately. It releases reserved stock and leaves consumed stock deducted. A shared table check stays open while other orders remain. Previously distributed receipts and exported reports remain outside the system.
+
+The audit history retains the actor, timestamp, reason, order reference, totals and payment history. Deleted numbers and manual payment references cannot be reassigned. The panel explains when linked records prevent deletion, including fiscal invoices, ledger entries, room charges, loyalty, owner orders, breakfast, matched settlements and unresolved payment activity.

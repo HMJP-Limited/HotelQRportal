@@ -1,3 +1,4 @@
+import { deletion, deletionPreview, ownsProperty, removeOrder } from './order-deletion.js';
 import {
   Controller,
   Get,
@@ -65,8 +66,10 @@ export class TransactionsController {
           .$queryRaw`select t.id,t.action,t."amountMinor",t.payload,u.name,o.number,o.currency from transaction_reviews t join users u on u.id=t."requestedBy" join orders o on o.id=t."orderId" where t."outletId"=${o} and t.status='pending' and t."requestedBy"<>${user.id} order by t."createdAt" limit 100`
       : [];
     if (!number) return { options, reviews };
-    if (!options.length || typeof number !== 'string' || number.length > 80)
+    const owner = await ownsProperty(this.db, user, p);
+    if ((!options.length && !owner) || typeof number !== 'string' || number.length > 80)
       throw new ForbiddenException();
+    if (owner) return { options, reviews, ...(await deletionPreview(this.db, o, number)) };
     if (!options.some((a) => a.action !== 'correction'))
       await recordedMethod(this.db, o, user, number);
     const order = await this.db.order.findFirst({
@@ -81,7 +84,19 @@ export class TransactionsController {
       },
     });
     if (!order) throw new NotFoundException('No such order at this outlet.');
-    return { options, reviews, order };
+    return {
+      options,
+      reviews,
+      order,
+    };
+  }
+  @Post('delete')
+  async deleteOrder(
+    @Body(new ZodValidationPipe(deletion)) body: z.infer<typeof deletion>,
+    @Headers('x-step-up-token') token: string,
+    @CurrentUser() user: StaffUserData,
+  ) {
+    return removeOrder(this.db, user, body, this.auth.verifyStepUp(token, user.id));
   }
   @Post('request')
   async submit(

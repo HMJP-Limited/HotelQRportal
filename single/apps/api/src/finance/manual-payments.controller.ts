@@ -758,7 +758,7 @@ export class ManualPaymentsController {
       );
     }
     if (await retiredReference(tx, order.propertyId, key))
-      throw new ConflictException('Reference already used on a corrected payment.');
+      throw new ConflictException('Reference already used on a corrected or deleted order.');
     if (bulk || !body.reference) {
       if (
         await tx.payment.count({

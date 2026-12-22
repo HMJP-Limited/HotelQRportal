@@ -38,3 +38,15 @@ dialog.transactions-panel {
   display: flex;
   justify-content: space-between;
 }
+.transactions-panel button.delete-order-start,
+.transactions-panel form.delete-order-confirm {
+  border: 1px solid #bb4141;
+  background: color-mix(in srgb, #bb4141 6%, var(--staff-paper));
+}
+.transactions-panel button.delete-order-final {
+  background: #a12323;
+  color: white;
+}
+.transactions-panel button.delete-order-final:disabled {
+  opacity: 0.55;
+}

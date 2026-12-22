@@ -1,3 +1,4 @@
+import { nextOrderNumber } from './order-number.js';
 import { routeItems } from '../manager/pos-operations.js';
 import { canWaive, serviceLine, servicePolicy } from './service-count.js';
 import { editableOrder, canReduce, snapshot, type Edit } from './unpaid-edit.js';
@@ -1218,14 +1219,7 @@ export class OrderService {
         this.cartConflict('TOTAL_CHANGED', 'Review the updated order total');
     }
     const datePart = localDatePart(fulfilmentAt, cart.outlet.property.timeZone);
-    await tx.$executeRaw(Prisma.sql`
-      SELECT pg_advisory_xact_lock(hashtext(${`${cart.outletId}:${datePart}`}))
-    `);
-    const prefix = `${cart.outletId.slice(0, 4).toUpperCase()}-${datePart.replaceAll('-', '')}-`;
-    const count = await tx.order.count({
-      where: { outletId: cart.outletId, number: { startsWith: prefix } },
-    });
-    const orderNumber = `${prefix}${String(count + 1).padStart(4, '0')}`;
+    const orderNumber = await nextOrderNumber(tx, cart.outletId, datePart, idempotencyKey);
 
     if (input.loyalty && !this.loyalty) {
       throw new BadRequestException({

@@ -43,10 +43,19 @@ export async function retiredReference(
   return tx.auditLog.findFirst({
     where: {
       propertyId,
-      action,
-      targetType: 'payment',
-      ...(paymentId ? { targetId: { not: paymentId } } : {}),
-      before: { path: ['providerRef'], equals: key },
+      OR: [
+        {
+          action,
+          targetType: 'payment',
+          ...(paymentId ? { targetId: { not: paymentId } } : {}),
+          before: { path: ['providerRef'], equals: key },
+        },
+        {
+          action: 'order.deleted',
+          targetType: 'order',
+          before: { path: ['payments'], array_contains: [{ providerRef: key }] },
+        },
+      ],
     },
     select: { id: true },
   });
