@@ -2,7 +2,7 @@ import { SplitLabel } from './split-label.js';
 import { BulkPayments } from './bulk-payments.js';
 import { useNavigate } from '@tanstack/react-router';
 import { EditUnpaid } from '../assisted-orders/edit-unpaid.js';
-import { SummaryDialog } from '../../desktop/daily-summary.js';
+import { SummaryReport } from '../../desktop/daily-summary.js';
 import { CashKeys } from '../../desktop/cash.js';
 import { pos, vault } from '../../desktop/bridge.js';
 import { Wallet } from 'lucide-react';
@@ -173,7 +173,7 @@ export function TillPanel({
           <p role="alert">Cash bill unavailable. Check the payment method and order status.</p>
         ))}
       {closed && pos && (
-        <SummaryDialog site={outletId} final={closed} close={() => void pos?.lock()} />
+        <SummaryReport site={outletId} final={closed} close={() => void pos?.lock()} />
       )}
       {data?.day?.businessDate && data.day.businessDate.slice(0, 10) < data.today && (
         <p role="alert">

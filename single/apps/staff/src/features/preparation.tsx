@@ -3,7 +3,7 @@ import { useSplitStation } from './split-receiver.js';
 import { useState, useEffect, useRef } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { createPortal } from 'react-dom';
-import { ChefHat } from 'lucide-react';
+import { ChefHat, ArrowRight, Wine, RotateCw, ArrowLeft } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { pos } from '../desktop/bridge.js';
 import './preparation.css';
@@ -160,7 +160,8 @@ export function Preparation({
     dismiss(identity);
     void navigate({ to: '/split-orders', search: { propertyId: property } });
   };
-  const shown = tickets
+  const [stage, setStage] = useState('all');
+  const matches = tickets
     .filter((t) => {
       if (mode === 'local') return t.source === t.destination;
       if (t.source === t.destination) return false;
@@ -169,12 +170,22 @@ export function Preparation({
       return true;
     })
     .filter((t) =>
-      [t.number, t.location, t.origin, t.receiving, t.stage, ...t.lines.map((l) => l.name)]
+      [
+        t.number,
+        t.dailyNumber,
+        t.location,
+        t.origin,
+        t.receiving,
+        t.stage,
+        ...t.lines.map((l) => l.name),
+      ]
         .join(' ')
         .toLowerCase()
         .includes(search.trim().toLowerCase()),
     )
     .reverse();
+  const stages = ['all', 'waiting', 'accepted', 'preparing', 'ready', 'issue', 'cancelled'];
+  const shown = matches.filter((t) => stage === 'all' || t.stage === stage);
   async function act(t: Ticket, action: string, reason?: string) {
     if (working.current) return;
     if (['reprint', 'reset', 'issue'].includes(action)) {
@@ -276,13 +287,16 @@ export function Preparation({
       <header>
         <ChefHat />
         <h2>Split orders</h2>
-        <button onClick={() => void board.refetch()}>Refresh</button>
+        <span className="split-tag">{day ? 'History · Read only' : 'Live queue'}</span>
+        <button onClick={() => void board.refetch()}>
+          <RotateCw size={15} /> Refresh
+        </button>
         <button
           onClick={() =>
             router.history.canGoBack() ? router.history.back() : void navigate({ to: '/' })
           }
         >
-          Back
+          <ArrowLeft size={15} /> Back
         </button>
       </header>
       <div className="split-controls">
@@ -293,6 +307,8 @@ export function Preparation({
             value={configured ? target : ''}
             onChange={(e) => {
               choose(e.target.value);
+              changeMode('all');
+              setStage('all');
               tell('');
             }}
           >
@@ -308,7 +324,13 @@ export function Preparation({
         </label>
         <label>
           Show
-          <select value={mode} onChange={(e) => changeMode(e.target.value)}>
+          <select
+            value={mode}
+            onChange={(e) => {
+              changeMode(e.target.value);
+              setStage('all');
+            }}
+          >
             <option value="all">All splits ({cross.length})</option>
             <option disabled={!configured} value="incoming">
               Received here
@@ -323,16 +345,32 @@ export function Preparation({
           Find a ticket
           <input
             type="search"
-            placeholder="Order, location or item"
+            placeholder="Order, ID, room or item"
             value={search}
             onChange={(e) => find(e.target.value)}
           />
         </label>
         <label>
           Order date
-          <input type="date" value={day} onChange={(e) => date(e.target.value)} />
+          <input
+            type="date"
+            value={day}
+            onChange={(e) => {
+              date(e.target.value);
+              setStage('all');
+            }}
+          />
         </label>
-        {day && <button onClick={() => date('')}>Live queue</button>}
+        {day && (
+          <button
+            onClick={() => {
+              date('');
+              setStage('all');
+            }}
+          >
+            Live queue
+          </button>
+        )}
       </div>
       {board.isPending ? (
         <p>Loading tickets…</p>
@@ -346,11 +384,16 @@ export function Preparation({
               does not change where alerts go.
             </p>
           )}
-          <p>
-            {day
-              ? 'History · Read only'
-              : 'Live queue · Choose an order date to review earlier tickets.'}
-          </p>
+          <nav className="ticket-stages" aria-label="Filter by ticket status">
+            {stages.map((key) => (
+              <button key={key} aria-pressed={stage === key} onClick={() => setStage(key)}>
+                {key === 'issue' ? 'Issues' : key}{' '}
+                <strong>
+                  {key === 'all' ? matches.length : matches.filter((t) => t.stage === key).length}
+                </strong>
+              </button>
+            ))}
+          </nav>
           {pos &&
             !day &&
             configured &&
@@ -371,33 +414,77 @@ export function Preparation({
           {!shown.length && <p>No matching tickets.</p>}
           <div className="split-tickets">
             {shown.map((t) => (
-              <article key={t.id}>
-                <strong>
-                  {t.location} · {t.origin} → {t.receiving} /{' '}
-                  {t.section === 'food' ? 'Kitchen' : 'Bar'}
-                </strong>
-                <div>
-                  #{t.number} ·{' '}
-                  {new Date(t.placedAt).toLocaleTimeString('en-GB', { timeZone: 'Africa/Lagos' })} ·{' '}
-                  {t.change} · v{t.revision}
+              <article key={t.id} data-stage={t.stage}>
+                <div className="ticket-heading">
+                  <strong>{t.location}</strong>
+                  <span className="split-tag">{t.stage}</span>
                 </div>
-                <b>
-                  {t.stage.toUpperCase()} {t.issue} · Print {t.print_state}
-                </b>
+                <div className="ticket-route">
+                  {t.section === 'food' ? (
+                    <ChefHat aria-label="Kitchen" size={18} />
+                  ) : (
+                    <Wine aria-label="Bar" size={18} />
+                  )}
+                  <span>{t.origin}</span>
+                  <ArrowRight aria-label="to" size={16} />
+                  <b>{t.receiving}</b>
+                </div>
+                <div className="ticket-identifiers">
+                  <span>
+                    #{t.number}
+                    {t.dailyNumber && (
+                      <b>
+                        <span className="record-label">Record ID:</span> {t.dailyNumber}
+                      </b>
+                    )}
+                  </span>
+                  <time dateTime={t.placedAt}>
+                    {new Date(t.placedAt).toLocaleString('en-GB', {
+                      timeZone: 'Africa/Lagos',
+                      day: 'numeric',
+                      month: 'short',
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    })}
+                  </time>
+                </div>
+                {t.issue && <p className="ticket-alert">{t.issue}</p>}
                 {!day && t.late && (
-                  <strong role="alert"> · Awaiting acceptance for over 5 minutes</strong>
+                  <p className="ticket-alert" role="alert">
+                    Awaiting acceptance for over 5 minutes
+                  </p>
                 )}
-                {t.delta?.map((item, i) => (
-                  <div key={i}>
-                    <b>{item}</b>
+                {!!t.delta?.length && (
+                  <div className="split-notice">
+                    <b>Changes</b>
+                    {t.delta.map((item, i) => (
+                      <div key={i}>{item}</div>
+                    ))}
                   </div>
-                ))}
-                {t.lines.map((l, i) => (
-                  <div key={i}>
-                    {l.qty} × {l.name} {l.options.join(', ')} {l.notes}{' '}
-                    {l.allergens.length ? ' · Allergens ' + l.allergens.join(', ') : ''}
-                  </div>
-                ))}
+                )}
+                <ul className="ticket-items">
+                  {t.lines.map((l, i) => (
+                    <li key={i}>
+                      <b>{l.qty} ×</b>
+                      <div>
+                        <strong>{l.name}</strong>
+                        {!!l.options.length && <div>{l.options.join(' · ')}</div>}
+                        {l.notes && <div>Note · {l.notes}</div>}
+                        {!!l.allergens.length && (
+                          <strong className="ticket-alert">
+                            Allergens · {l.allergens.join(', ')}
+                          </strong>
+                        )}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+                <div className="ticket-meta">
+                  <span>
+                    {t.section === 'food' ? 'Kitchen' : 'Bar'} · {t.change} · v{t.revision}
+                  </span>
+                  <span>Print · {t.print_state}</span>
+                </div>
                 {!day && t.work && (
                   <fieldset disabled={busy || board.isError}>
                     {next[t.stage] && (
@@ -405,7 +492,9 @@ export function Preparation({
                         <button onClick={() => void act(t, next[t.stage])}>
                           {next[t.stage] === 'ready' ? 'Mark ready' : next[t.stage]}
                         </button>
-                        <button onClick={() => void act(t, 'issue')}>Report issue</button>
+                        <button className="ticket-issue" onClick={() => void act(t, 'issue')}>
+                          Report issue
+                        </button>
                       </>
                     )}
                     {t.manage && t.stage === 'issue' && (
@@ -413,6 +502,7 @@ export function Preparation({
                     )}
                     {pos && (
                       <button
+                        className="ticket-print"
                         onClick={() => {
                           if (t.print_state === 'pending') void act(t, 'claim');
                           else void act(t, 'reprint');

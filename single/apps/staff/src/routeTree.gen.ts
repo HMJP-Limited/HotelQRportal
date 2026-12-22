@@ -29,6 +29,7 @@ import { Route as RunnerRouteImport } from './routes/runner'
 import { Route as SecurityRouteImport } from './routes/security'
 import { Route as SetupRouteImport } from './routes/setup'
 import { Route as SplitOrdersRouteImport } from './routes/split-orders'
+import { Route as SummaryRouteImport } from './routes/summary'
 import { Route as TeamRouteImport } from './routes/team'
 import { Route as AssistedOrdersCashierRouteImport } from './routes/assisted-orders.cashier'
 import { Route as AssistedOrdersTableChecksRouteImport } from './routes/assisted-orders.table-checks'
@@ -154,6 +155,11 @@ const SetupRoute = SetupRouteImport.update({
 const SplitOrdersRoute = SplitOrdersRouteImport.update({
   id: '/split-orders',
   path: '/split-orders',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SummaryRoute = SummaryRouteImport.update({
+  id: '/summary',
+  path: '/summary',
   getParentRoute: () => rootRouteImport,
 } as any)
 const TeamRoute = TeamRouteImport.update({
@@ -312,6 +318,7 @@ export interface FileRoutesByFullPath {
   '/security': typeof SecurityRoute
   '/setup': typeof SetupRoute
   '/split-orders': typeof SplitOrdersRoute
+  '/summary': typeof SummaryRoute
   '/team': typeof TeamRoute
   '/assisted-orders/cashier': typeof AssistedOrdersCashierRoute
   '/assisted-orders/table-checks': typeof AssistedOrdersTableChecksRoute
@@ -360,6 +367,7 @@ export interface FileRoutesByTo {
   '/security': typeof SecurityRoute
   '/setup': typeof SetupRoute
   '/split-orders': typeof SplitOrdersRoute
+  '/summary': typeof SummaryRoute
   '/team': typeof TeamRoute
   '/assisted-orders/cashier': typeof AssistedOrdersCashierRoute
   '/assisted-orders/table-checks': typeof AssistedOrdersTableChecksRoute
@@ -409,6 +417,7 @@ export interface FileRoutesById {
   '/security': typeof SecurityRoute
   '/setup': typeof SetupRoute
   '/split-orders': typeof SplitOrdersRoute
+  '/summary': typeof SummaryRoute
   '/team': typeof TeamRoute
   '/assisted-orders/cashier': typeof AssistedOrdersCashierRoute
   '/assisted-orders/table-checks': typeof AssistedOrdersTableChecksRoute
@@ -459,6 +468,7 @@ export interface FileRouteTypes {
     | '/security'
     | '/setup'
     | '/split-orders'
+    | '/summary'
     | '/team'
     | '/assisted-orders/cashier'
     | '/assisted-orders/table-checks'
@@ -507,6 +517,7 @@ export interface FileRouteTypes {
     | '/security'
     | '/setup'
     | '/split-orders'
+    | '/summary'
     | '/team'
     | '/assisted-orders/cashier'
     | '/assisted-orders/table-checks'
@@ -555,6 +566,7 @@ export interface FileRouteTypes {
     | '/security'
     | '/setup'
     | '/split-orders'
+    | '/summary'
     | '/team'
     | '/assisted-orders/cashier'
     | '/assisted-orders/table-checks'
@@ -604,6 +616,7 @@ export interface RootRouteChildren {
   SecurityRoute: typeof SecurityRoute
   SetupRoute: typeof SetupRoute
   SplitOrdersRoute: typeof SplitOrdersRoute
+  SummaryRoute: typeof SummaryRoute
   TeamRoute: typeof TeamRoute
   ManagementBrandRoute: typeof ManagementBrandRoute
   ManagementDestinationsRoute: typeof ManagementDestinationsRoute
@@ -770,6 +783,13 @@ declare module '@tanstack/react-router' {
       path: '/split-orders'
       fullPath: '/split-orders'
       preLoaderRoute: typeof SplitOrdersRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/summary': {
+      id: '/summary'
+      path: '/summary'
+      fullPath: '/summary'
+      preLoaderRoute: typeof SummaryRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/team': {
@@ -992,6 +1012,7 @@ const rootRouteChildren: RootRouteChildren = {
   SecurityRoute: SecurityRoute,
   SetupRoute: SetupRoute,
   SplitOrdersRoute: SplitOrdersRoute,
+  SummaryRoute: SummaryRoute,
   TeamRoute: TeamRoute,
   ManagementBrandRoute: ManagementBrandRoute,
   ManagementDestinationsRoute: ManagementDestinationsRoute,

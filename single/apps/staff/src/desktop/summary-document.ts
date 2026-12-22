@@ -46,6 +46,8 @@ export type Report = {
   items: { name: string; qty: number; amount: number }[];
   till?: { name: string; opening: number; expected: number; counted: number | null };
   bills: {
+    breakfast?: boolean;
+    split?: boolean;
     due?: number;
     destination?: string;
     method?: string;
@@ -65,6 +67,19 @@ export type Report = {
     amount: number;
   }[];
 };
+export function billState(c: Report['bills'][number]) {
+  if (c.method === 'owner_internal' || c.status.startsWith('Internal')) return 'Owner';
+  if (['cancelled', 'voided', 'expired'].includes(c.status) || c.due === undefined) return '';
+  if (c.due > 0) return c.due < c.amount ? 'Partial' : 'Pending';
+  return c.amount ? 'Paid' : 'No charge';
+}
+
+function billLabels(b: Report['bills'][number]) {
+  return [billState(b), b.split ? 'Split' : '', b.breakfast ? 'Breakfast' : '']
+    .filter(Boolean)
+    .join(' · ')
+    .toUpperCase();
+}
 export function stamp(s: string, zone: string) {
   return new Date(s).toLocaleString('en-GB', {
     timeZone: zone,
@@ -148,11 +163,24 @@ export async function sheet(r: Report) {
     ['Item', 'Quantity', 'Line value'],
     ...r.items.map((i) => [i.name, i.qty, i.amount / 100]),
     [],
-    ['Order', 'Local time', 'Status', 'Net sale'],
-    ...r.bills.map((b) => [b.number, stamp(b.at, r.zone), b.status, b.amount / 100]),
+    ['Order', 'Local time', 'Status', 'Net sale', 'Record ID', 'Labels'],
+    ...r.bills.map((b) => [
+      b.number,
+      stamp(b.at, r.zone),
+      b.status,
+      b.amount / 100,
+      b.dailyNumber ?? '',
+      billLabels(b),
+    ]),
     [],
-    ['Payment for', 'Local time', 'Method', 'Amount'],
-    ...r.receipts.map((c) => [c.number, stamp(c.at, r.zone), c.method, c.amount / 100]),
+    ['Payment for', 'Local time', 'Method', 'Amount', 'Record ID'],
+    ...r.receipts.map((c) => [
+      c.number,
+      stamp(c.at, r.zone),
+      c.method,
+      c.amount / 100,
+      c.dailyNumber ?? '',
+    ]),
   ];
   const esc = (s: string) =>
     s
@@ -578,7 +606,7 @@ export async function documentPdf(r: Report, detail: boolean | ReportType, paper
         unpaid.map((b) => ({
           dailyNumber: b.dailyNumber,
           label: b.number + ' · ' + b.destination,
-          extra: [b.outlet, stamp(b.at, r.zone), methods[b.method ?? ''] ?? b.method]
+          extra: [billLabels(b), b.outlet, stamp(b.at, r.zone), methods[b.method ?? ''] ?? b.method]
             .filter(Boolean)
             .join(' · '),
           amount: b.due!,
@@ -592,10 +620,13 @@ export async function documentPdf(r: Report, detail: boolean | ReportType, paper
         dailyNumber: b.dailyNumber,
         label:
           b.number + (b.outlet && ['mine_all', 'hotel'].includes(r.scope) ? ' · ' + b.outlet : ''),
-        extra:
-          stamp(b.at, r.zone) +
-          ' · ' +
+        extra: [
+          stamp(b.at, r.zone),
           b.status.replaceAll('_', ' ').replace(/^./, (c) => c.toUpperCase()),
+          billLabels(b),
+        ]
+          .filter(Boolean)
+          .join(' · '),
         amount: b.amount,
       })),
     );

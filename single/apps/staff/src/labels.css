@@ -1,0 +1,51 @@
+/* Uppercase captions only. Preserve user-entered values, item names and references. */
+body
+  :is(
+    label,
+    legend,
+    th,
+    dt,
+    [data-label],
+    .history-badge,
+    .till-split-label,
+    .split-tag,
+    .pos-stat-cards article > span,
+    .ops-label,
+    [class$='-eyebrow'],
+    [class$='__eyebrow'],
+    [class$='-kicker'],
+    [class$='__kicker'],
+    [class$='__label'],
+    .staff-nav-title,
+    .staff-nav-group__toggle,
+    .staff-navigation a,
+    .pos-shortcuts a,
+    .pos-shortcuts button,
+    .pos-summary-button,
+    .pos-stats-tabs button,
+    .dashboard-welcome__eyebrow,
+    .register-status,
+    .runner-detail-status,
+    .runner-line-status,
+    .kitchen-ticket-stage,
+    .dish-library__badges,
+    .summary-method,
+    .record-label,
+    .staff-sidebar__label,
+    .ops-badge,
+    .ops-chip,
+    .status-pill,
+    .staff-eyebrow,
+    .ops-eyebrow,
+    .pos-eyebrow,
+    .staff-page__eyebrow,
+    .ops-status,
+    .pos-cart-totals dt,
+    .pos-shortcuts kbd
+  ),
+body :is(.daily-summary, .prep-board) button {
+  text-transform: uppercase;
+}
+body label :is(input, textarea, select, option, small, strong, output, code) {
+  text-transform: none;
+}

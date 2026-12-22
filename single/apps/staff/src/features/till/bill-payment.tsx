@@ -76,7 +76,9 @@ export function BillPayment({
           <span className="bill-identifiers">
             {number} <SplitLabel bill={bill} />
             {bill?.dailyNumber && (
-              <span className="bill-record-id">Record ID: {bill.dailyNumber}</span>
+              <span className="bill-record-id">
+                <span className="record-label">Record ID:</span> {bill.dailyNumber}
+              </span>
             )}
           </span>
         </strong>

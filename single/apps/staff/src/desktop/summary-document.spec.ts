@@ -1,6 +1,6 @@
 import { PDFDocument, PDFPage } from 'pdf-lib';
 import { describe, expect, it, vi } from 'vitest';
-import { documentPdf, type Report } from './summary-document.js';
+import { billState, documentPdf, type Report } from './summary-document.js';
 
 const at = '2026-12-17T10:00:00Z';
 const total = 9290698;
@@ -40,7 +40,17 @@ const report: Report = {
       amount: 8500000,
     },
   ],
-  bills: [{ number: 'Example', at, amount: total, status: 'Paid' }],
+  bills: [
+    {
+      number: 'Example',
+      at,
+      amount: total,
+      status: 'delivered',
+      due: 0,
+      split: true,
+      breakfast: true,
+    },
+  ],
   receipts: [{ number: 'Example', at, method: 'POS', amount: total }],
 };
 
@@ -215,4 +225,15 @@ it.each(['58mm', '76mm', '80mm', 'a4'])('prints pending balances only on %s', as
   } finally {
     draw.mockRestore();
   }
+});
+
+it('keeps unavailable, internal and cancelled balances distinct from paid orders', () => {
+  const bill = report.bills[0]!;
+  expect(billState(bill)).toBe('Paid');
+  expect(billState({ ...bill, due: 1 })).toBe('Partial');
+  expect(billState({ ...bill, due: bill.amount })).toBe('Pending');
+  expect(billState({ ...bill, due: undefined })).toBe('');
+  expect(billState({ ...bill, status: 'voided' })).toBe('');
+  expect(billState({ ...bill, method: 'owner_internal' })).toBe('Owner');
+  expect(billState({ ...bill, amount: 0 })).toBe('No charge');
 });

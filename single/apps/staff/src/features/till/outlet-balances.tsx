@@ -125,7 +125,7 @@ export function OutletBalances({
                 {o.dailyNumber && (
                   <>
                     <br />
-                    Record ID: {o.dailyNumber}
+                    <span className="record-label">Record ID:</span> {o.dailyNumber}
                   </>
                 )}
               </small>

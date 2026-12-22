@@ -3,12 +3,24 @@ import { PeriodPicker, bounds, titles, type Selection } from './report-period.js
 import { createPortal } from 'react-dom';
 import { useState, useRef, useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Printer, X } from 'lucide-react';
+import { useNavigate } from '@tanstack/react-router';
+import {
+  Printer,
+  ArrowLeft,
+  LockKeyhole,
+  ClipboardList,
+  FileText,
+  CreditCard,
+  Hourglass,
+  FileSpreadsheet,
+  FileDown,
+} from 'lucide-react';
 import { api } from '../lib/api.js';
 import { currentUser } from '../lib/auth.js';
 import { browserDocument } from '../features/assisted-orders/order-document.js';
 import { pos } from './bridge.js';
 import {
+  billState,
   documentPdf,
   sheet,
   stamp,
@@ -33,33 +45,51 @@ type Option = {
   hotel: boolean;
   archive: { id: string; kind: string; createdAt: string }[];
 };
-export function SummaryButton({ outletId }: { outletId?: string }) {
-  const [open, set] = useState(false);
-  if (
-    pos?.practice ||
-    !currentUser()?.roles.some((r) =>
+export function canViewSummary() {
+  return (
+    !pos?.practice &&
+    !!currentUser()?.roles.some((r) =>
       [...ASSISTED_ORDER_ROLES, 'accountant', 'manager', 'property_admin', 'group_admin'].includes(
         r.role,
       ),
     )
-  )
-    return null;
+  );
+}
+export function SummaryButton({ outletId }: { outletId?: string }) {
+  const navigate = useNavigate();
+  if (!canViewSummary()) return null;
   return (
-    <>
-      <button
-        type="button"
-        className="ops-button pos-summary-button"
-        title="Daily, weekly and monthly summaries"
-        onClick={() => set(true)}
-      >
-        <Printer size={16} /> Daily summary
-      </button>
-      {open && <SummaryDialog site={outletId} close={() => set(false)} />}
-    </>
+    <button
+      type="button"
+      className="ops-button pos-summary-button"
+      title="Daily, weekly and monthly summaries"
+      onClick={() => void navigate({ to: '/summary', search: { outletId } })}
+    >
+      <Printer size={16} /> Summary
+    </button>
+  );
+}
+const icons = {
+  full: Printer,
+  main: FileText,
+  orders: ClipboardList,
+  payments: CreditCard,
+  pending: Hourglass,
+};
+function methodName(method: string) {
+  return (
+    (
+      {
+        terminal: 'POS',
+        manual_pos: 'POS',
+        transfer: 'Bank transfer',
+        manual_transfer: 'Bank transfer',
+      } as Record<string, string>
+    )[method] ?? method.replaceAll('_', ' ')
   );
 }
 const path = '/api/v1/staff/pos-summary';
-export function SummaryDialog({
+export function SummaryReport({
   site,
   final,
   close,
@@ -115,6 +145,8 @@ export function SummaryDialog({
   });
   const [detail, expand] = useState(true);
   const r = invalid ? undefined : q.data;
+  const bills = new Map(r?.bills.map((b) => [b.number, b]));
+  const [tab, view] = useState('overview');
   const money = (n: number) =>
     (n / 100).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   async function output(format: 'pdf' | 'xlsx' | 'print', variant: ReportType = 'full') {
@@ -179,16 +211,8 @@ export function SummaryDialog({
       setBusy(false);
     }
   }
-  return createPortal(
-    <dialog
-      ref={dialog}
-      className="daily-summary"
-      aria-label={title}
-      onCancel={(e) => {
-        if (busy) e.preventDefault();
-      }}
-      onClose={close}
-    >
+  const content = (
+    <>
       <header>
         <div>
           <h2>{final ? 'Till closed · Final summary' : title}</h2>
@@ -200,9 +224,17 @@ export function SummaryDialog({
           type="button"
           className="ops-button"
           disabled={busy}
-          onClick={() => dialog.current?.close()}
+          onClick={() => (final ? dialog.current?.close() : close())}
         >
-          {final ? 'Lock terminal' : 'Close'} <X size={15} />
+          {final ? (
+            <>
+              <LockKeyhole size={16} /> Lock terminal
+            </>
+          ) : (
+            <>
+              <ArrowLeft size={16} /> Back
+            </>
+          )}
         </button>
       </header>
       {!final && o && (
@@ -305,7 +337,22 @@ export function SummaryDialog({
           )}
         </fieldset>
       )}
-      <div className="daily-scroll">
+      <nav className="report-view" aria-label="Report sections">
+        {Object.entries({
+          overview: 'Overview',
+          items: 'Items sold',
+          transactions: 'Orders & payments',
+        }).map(([key, label]) => (
+          <button key={key} type="button" aria-pressed={tab === key} onClick={() => view(key)}>
+            {label}
+          </button>
+        ))}
+        <label className="summary-preview">
+          <input type="checkbox" checked={detail} onChange={(e) => expand(e.target.checked)} />
+          Include transactions in PDF
+        </label>
+      </nav>
+      <div className="daily-scroll" key={tab + params.toString()}>
         {timeError ? (
           <p role="status">Enter the shift start and end in hotel time.</p>
         ) : invalid ? null : q.isError || opts.isError ? (
@@ -325,125 +372,211 @@ export function SummaryDialog({
             <p>
               {period(r)} · Issued {stamp(r.issued, r.zone)} · {r.paper}
             </p>
-            <dl>
-              {[
-                ['Orders', String(r.totals.orders)],
-                ['Cancelled / void', String(r.totals.cancelled)],
-                ...fields(r).map(([k, v]) => [k, money(v)]),
-              ].map(([k, v]) => (
-                <div key={k}>
-                  <dt>{k}</dt>
-                  <dd>{v}</dd>
-                </div>
-              ))}
-            </dl>
-            <p>
-              {r.operator
-                ? 'Your orders and the payments you recorded are counted separately. '
-                : ''}
-              {r.timed && new Date(r.to) > new Date(r.issued)
-                ? 'Shift in progress. Figures are current as of issue time. '
-                : ''}
-              Pending payments shows balances still due for orders placed in this period. For
-              handover across dates, use Till → Handover. Room postings are separate from receipts.
-              Refunds follow the original capture. Item values and taxes are before bill credits.
-            </p>
-            <table>
-              <thead>
-                <tr>
-                  <th>Items sold</th>
-                  <th>Qty</th>
-                  <th>Line value</th>
-                </tr>
-              </thead>
-              <tbody>
-                {r.items.map((i) => (
-                  <tr key={i.name}>
-                    <td>{i.name}</td>
-                    <td>{i.qty}</td>
-                    <td>{money(i.amount)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            {!r.items.length && <p>No items sold for this period.</p>}
-            <label className="summary-preview">
-              <input type="checkbox" checked={detail} onChange={(e) => expand(e.target.checked)} />
-              Include transactions in preview and PDF
-            </label>
-            {detail && (
-              <table>
-                <thead>
-                  <tr>
-                    <th>Order / payment</th>
-                    <th>Time</th>
-                    <th>Status or method</th>
-                    <th>Amount</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {[...r.bills, ...r.receipts].map((c, i) => (
-                    <tr key={i}>
-                      <td>{c.number}</td>
-                      <td>{stamp(c.at, r.zone)}</td>
-                      <td>
-                        {'status' in c ? (
-                          c.status
-                        ) : (
-                          <>
-                            {c.method}{' '}
-                            {c.correctionOutlet && o && mode !== 'archive' && (
-                              <CorrectRecordedPayment
-                                key={c.correctionOutlet + c.number}
-                                propertyId={o.propertyId}
-                                outletId={c.correctionOutlet}
-                                number={c.number}
-                              />
-                            )}
-                          </>
-                        )}
-                      </td>
-                      <td>{money(c.amount)}</td>
-                    </tr>
+            {tab === 'overview' && (
+              <>
+                <dl>
+                  {[
+                    ['Orders', String(r.totals.orders)],
+                    ['Cancelled / void', String(r.totals.cancelled)],
+                    ...fields(r).map(([k, v]) => [k, money(v)]),
+                  ].map(([k, v]) => (
+                    <div key={k}>
+                      <dt>{k}</dt>
+                      <dd>{v}</dd>
+                    </div>
                   ))}
-                </tbody>
-              </table>
+                </dl>
+                <p>
+                  {r.operator
+                    ? 'Your orders and the payments you recorded are counted separately. '
+                    : ''}
+                  {r.timed && new Date(r.to) > new Date(r.issued)
+                    ? 'Shift in progress. Figures are current as of issue time. '
+                    : ''}
+                  Pending payments shows balances still due for orders placed in this period. For
+                  handover across dates, use Till → Handover. Room postings are separate from
+                  receipts. Refunds follow the original capture. Item values and taxes are before
+                  bill credits.
+                </p>
+              </>
+            )}
+            {tab === 'items' && (
+              <>
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Items sold</th>
+                      <th>Qty</th>
+                      <th>Line value</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {r.items.map((i) => (
+                      <tr key={i.name}>
+                        <td>{i.name}</td>
+                        <td>{i.qty}</td>
+                        <td>{money(i.amount)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                {!r.items.length && <p>No items sold for this period.</p>}
+              </>
+            )}
+            {tab === 'transactions' && (
+              <>
+                {!r.bills.length && !r.receipts.length ? (
+                  <p>No orders or payments in this period.</p>
+                ) : (
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Order / payment</th>
+                        <th>Type &amp; balance</th>
+                        <th>Time</th>
+                        <th>Status or method</th>
+                        <th>Amount</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {[...r.bills, ...r.receipts].map((c, i) => {
+                        const bill = 'status' in c ? c : bills.get(c.number);
+                        const state = bill && billState(bill);
+                        const type =
+                          'status' in c
+                            ? c.number.startsWith('Request ')
+                              ? 'Request'
+                              : 'Order'
+                            : c.method === 'Room'
+                              ? 'Room posting'
+                              : c.amount < 0
+                                ? c.method === 'Payout'
+                                  ? 'Payout'
+                                  : 'Refund'
+                                : 'Payment';
+                        return (
+                          <tr key={i}>
+                            <td>
+                              <strong>{c.number}</strong>
+                              {c.dailyNumber && (
+                                <small>
+                                  <span className="record-label">Record ID:</span> {c.dailyNumber}
+                                </small>
+                              )}
+                              {bill && (
+                                <small>
+                                  {[bill.destination, bill.outlet].filter(Boolean).join(' · ')}
+                                </small>
+                              )}
+                            </td>
+                            <td>
+                              <div className="summary-labels">
+                                <span data-label={type}>{type}</span>
+                                {state && <span data-label={state}>{state}</span>}
+                                {bill?.split && <span data-label="Split">Split</span>}
+                                {bill?.breakfast && <span data-label="Breakfast">Breakfast</span>}
+                              </div>
+                              {'status' in c && !!c.due && <small>Due {money(c.due)}</small>}
+                            </td>
+                            <td>{stamp(c.at, r.zone)}</td>
+                            <td>
+                              {'status' in c ? (
+                                <span className="summary-method">
+                                  {c.status.replaceAll('_', ' ')}
+                                </span>
+                              ) : (
+                                <>
+                                  <span className="summary-method">{methodName(c.method)}</span>{' '}
+                                  {c.correctionOutlet && o && mode !== 'archive' && (
+                                    <CorrectRecordedPayment
+                                      key={c.correctionOutlet + c.number}
+                                      propertyId={o.propertyId}
+                                      outletId={c.correctionOutlet}
+                                      number={c.number}
+                                    />
+                                  )}
+                                </>
+                              )}
+                            </td>
+                            <td>{money(c.amount)}</td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                )}
+              </>
             )}
           </>
         )}
       </div>
       <footer>
         {notice && <p role="status">{notice}</p>}
-        {(Object.keys(reportTypes) as ReportType[]).map((variant) => (
-          <button
-            type="button"
-            className={'ops-button ' + (variant === 'full' ? 'is-primary' : '')}
-            key={variant}
-            disabled={
-              busy ||
-              !r ||
-              q.isError ||
-              q.isFetching ||
-              (variant === 'pending' && r.bills.some((b) => b.due === undefined))
-            }
-            onClick={() => void output('print', variant)}
-          >
-            <Printer size={16} />
-            {reportTypes[variant]}
-          </button>
-        ))}
+        {(Object.keys(reportTypes) as ReportType[]).map((variant) => {
+          const Icon = icons[variant];
+          return (
+            <button
+              type="button"
+              className="ops-button"
+              data-action={variant}
+              title={'Print ' + reportTypes[variant]}
+              key={variant}
+              disabled={
+                busy ||
+                !r ||
+                q.isError ||
+                q.isFetching ||
+                (variant === 'pending' && r.bills.some((b) => b.due === undefined))
+              }
+              onClick={() => void output('print', variant)}
+            >
+              <Icon size={18} />
+              {reportTypes[variant]}
+            </button>
+          );
+        })}
         {(['xlsx', 'pdf'] as const).map((f) => (
           <button
             type="button"
             className="ops-button"
+            data-action={f}
             key={f}
             disabled={busy || !r || q.isError || q.isFetching}
             onClick={() => void output(f, f === 'pdf' && !detail ? 'main' : 'full')}
           >
-            {f === 'xlsx' ? 'Excel' : 'PDF'}
+            {f === 'xlsx' ? (
+              <>
+                <FileSpreadsheet size={18} />
+                Excel
+              </>
+            ) : (
+              <>
+                <FileDown size={18} />
+                PDF
+              </>
+            )}
           </button>
         ))}
       </footer>
+    </>
+  );
+  if (!final)
+    return (
+      <main className="daily-summary summary-page" aria-label={title}>
+        {content}
+      </main>
+    );
+  return createPortal(
+    <dialog
+      ref={dialog}
+      className="daily-summary"
+      aria-label={title}
+      onCancel={(e) => {
+        if (busy) e.preventDefault();
+      }}
+      onClose={close}
+    >
+      {content}
     </dialog>,
     document.body,
   );

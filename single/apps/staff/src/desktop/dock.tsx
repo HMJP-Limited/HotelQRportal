@@ -1,3 +1,4 @@
+import { canViewSummary } from './daily-summary.js';
 import { OfflineTill } from './offline-till.js';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../lib/api.js';
@@ -245,6 +246,13 @@ export function TerminalDock({
               Breakfast register
             </Link>
           )}
+          {canViewSummary() &&
+            'summary daily weekly monthly payments'.includes(search.trim().toLowerCase()) && (
+              <Link className="pos-open-history" to="/summary" search={{ outletId: undefined }}>
+                <ReceiptText />
+                Summary
+              </Link>
+            )}
           {matchesSplit && (
             <Link className="pos-open-history" to="/split-orders" search={{ propertyId }}>
               <GitFork />

@@ -1,5 +1,10 @@
 import { SummaryController } from '../finance/pos-summary.js';
-import { personalOrders, historyQuery } from '../order/assisted-history.js';
+import {
+  personalOrders,
+  historyQuery,
+  personalStats,
+  statsQuery,
+} from '../order/assisted-history.js';
 import { randomUUID as uid } from 'node:crypto';
 import { it, expect } from 'vitest';
 import { PrismaClient } from '@prisma/client';
@@ -175,6 +180,17 @@ it('routes mixed bills atomically and matches one payment with separate simulate
       breakfast: false,
     });
     expect((await personalOrders(db, next, propertyId, history)).orders).toHaveLength(0);
+    const stats = (actor: typeof cashier, period = 'day') =>
+      personalStats(db, actor, propertyId, statsQuery.parse({ period }));
+    for (const period of ['day', 'week', 'month', 'year']) {
+      expect(await stats(cashier, period)).toMatchObject({
+        total: 1,
+        paid: 0,
+        pending: 1,
+        values: [{ outstanding: 70000, sales: 70000 }],
+      });
+      expect(await stats(next, period)).toMatchObject({ total: 0, pending: 0, paid: 0 });
+    }
     const reader = new ManualPaymentsController(db);
     expect(await reader.paymentMethod(source, next, number)).toMatchObject({
       split: true,
@@ -191,7 +207,9 @@ it('routes mixed bills atomically and matches one payment with separate simulate
     for (const days of [1, 7, 31]) {
       const start = new Date(Date.parse(today) - (days - 1) * 86400000).toISOString().slice(0, 10);
       const q = { ...own, start, end: today, variant: 'pending' as const };
-      expect(await register.read(cashier, q)).toMatchObject({ bills: [{ number, due: 70000 }] });
+      expect(await register.read(cashier, q)).toMatchObject({
+        bills: [{ number, due: 70000, split: true, breakfast: false }],
+      });
       expect(await register.read(next, q)).toMatchObject({ bills: [], receipts: [] });
       expect(await register.read(next, { ...q, mode: 'mine_all' })).toMatchObject({ bills: [] });
     }
@@ -246,6 +264,13 @@ it('routes mixed bills atomically and matches one payment with separate simulate
       settings: { mode: 'manual', terminals },
     });
     const paid = await pay();
+    expect(await stats(cashier)).toMatchObject({
+      total: 1,
+      paid: 1,
+      pending: 0,
+      values: [{ outstanding: 0 }],
+    });
+    expect(await stats(next)).toMatchObject({ total: 0, paid: 0 });
     expect(await register.read(cashier, own)).toMatchObject({
       bills: [{ number, due: 0 }],
       receipts: [],
@@ -258,6 +283,7 @@ it('routes mixed bills atomically and matches one payment with separate simulate
     expect(await db.payment.count({ where: { orderId: id } })).toBe(1);
     expect((await operations(db, propertyId, cashier.id)).recent).toHaveLength(2);
     await db.order.update({ where: { id }, data: { status: 'cancelled' } });
+    expect(await stats(cashier)).toMatchObject({ total: 1, paid: 0, pending: 0, cancelled: 1 });
     expect((await board()).tickets.map((t) => t.stage)).toEqual(['cancelled', 'cancelled']);
   } finally {
     await db.$disconnect();

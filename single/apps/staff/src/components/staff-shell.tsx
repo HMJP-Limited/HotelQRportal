@@ -81,7 +81,13 @@ export function StaffShell({ children, user }: { children: ReactNode; user: Staf
     ),
     owner = isHotelOwner(user),
     role = staffRoleLabel(user);
-  const currentPage = items.find((item) => item.to === pathname)?.label ?? 'Staff workspace';
+  const currentPage =
+    items.find((item) => item.to === pathname)?.label ??
+    (pathname === '/summary'
+      ? 'Summary'
+      : pathname === '/split-orders'
+        ? 'Split orders'
+        : 'Staff workspace');
   const sidebarPreference = `hotelqr.staff.sidebar-collapsed.${user.id}`;
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
     try {
@@ -472,7 +478,7 @@ export function StaffShell({ children, user }: { children: ReactNode; user: Staf
           )}
           {alerts.incoming.enabled && (
             <IncomingOrders
-              key={user.id + propertyId}
+              key={'incoming:' + user.id + ':' + propertyId}
               incoming={alerts.incoming}
               sound={alerts.sound}
             />
@@ -487,7 +493,7 @@ export function StaffShell({ children, user }: { children: ReactNode; user: Staf
             }
             {!!propertyId && online && !pos?.practice && (
               <OwnerOrders
-                key={user.id + propertyId}
+                key={'owner:' + user.id + ':' + propertyId}
                 request={api}
                 operator={user.id}
                 propertyId={propertyId}
@@ -497,7 +503,7 @@ export function StaffShell({ children, user }: { children: ReactNode; user: Staf
             {!!propertyId && online && !pos?.practice && (
               <Preparation
                 playOnce={alerts.playOnce}
-                key={user.id + propertyId}
+                key={'prep:' + user.id + ':' + propertyId}
                 property={propertyId}
                 user={user.id}
               />

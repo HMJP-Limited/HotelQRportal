@@ -65,20 +65,20 @@
 }
 .pos-stat-cards {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 12px;
 }
 .pos-stat-cards article {
-  min-height: 120px;
-  padding: 15px;
+  min-height: 104px;
+  padding: 12px;
   display: grid;
   gap: 6px;
   border-radius: 12px;
   align-content: space-between;
 }
 .pos-stat-cards article span {
-  font-size: 13px;
-  font-weight: 600;
+  font-size: 12px;
+  font-weight: 700;
 }
 .pos-stat-cards strong {
   font-size: 30px;

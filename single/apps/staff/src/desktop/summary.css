@@ -290,3 +290,162 @@ html[data-pos] .staff-shell .assisted-cashier-workspace .cashier-manual ul {
   margin-left: 5px;
   min-height: 36px;
 }
+.daily-summary.summary-page {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: var(
+    --pos-work,
+    calc(100dvh - var(--staff-topbar-height, 80px) - var(--assist-height, 0px))
+  );
+  overflow: auto;
+}
+.daily-summary .shift-period {
+  flex: 1 1 148px;
+}
+.daily-summary .shift-period:has(input) {
+  flex-basis: 100%;
+}
+.daily-summary .report-view {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  padding: 7px 16px;
+  border-block: 1px solid var(--staff-line);
+}
+.daily-summary .report-view button {
+  border: 0;
+  background: transparent;
+  border-radius: 7px;
+  min-height: 38px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--staff-ink);
+  padding: 6px 12px;
+}
+.daily-summary .report-view button[aria-pressed='true'] {
+  color: var(--staff-on-brand);
+  background: var(--staff-brand);
+}
+.daily-summary .report-view label {
+  margin-left: auto;
+  font-size: 11px;
+  font-weight: 650;
+}
+.daily-summary .daily-scroll {
+  min-height: 125px;
+  flex-basis: 0;
+}
+.daily-summary td small {
+  display: block;
+  color: var(--staff-muted);
+  margin-top: 3px;
+}
+.daily-summary td:last-child {
+  font-weight: 750;
+  white-space: nowrap;
+}
+.summary-labels {
+  display: flex;
+  justify-content: end;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.summary-labels span,
+.split-tag {
+  font:
+    700 11px/1.25 'Consolas',
+    monospace;
+  letter-spacing: 0.03em;
+  background: #e8edf3;
+  color: #344563;
+  padding: 4px 7px;
+  border-radius: 6px;
+  white-space: nowrap;
+}
+.summary-labels :is([data-label='Payment'], [data-label='Paid']) {
+  background: #d6f5e5;
+  color: #085a39;
+}
+.summary-labels :is([data-label='Pending'], [data-label='Partial'], [data-label='Breakfast']) {
+  background: #ffedcb;
+  color: #804208;
+}
+.summary-labels :is([data-label='Refund'], [data-label='Payout']) {
+  background: #ffe1df;
+  color: #982b26;
+}
+.summary-labels [data-label='Split'] {
+  background: #dbecff;
+  color: #124d89;
+}
+.summary-labels [data-label='Owner'] {
+  background: #f0ddff;
+  color: #693583;
+}
+.daily-summary footer {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr)) repeat(2, minmax(60px, 0.67fr));
+  gap: 7px;
+  padding: 10px 14px;
+}
+.daily-summary footer p {
+  grid-column: 1/-1;
+}
+.daily-summary footer .ops-button[data-action] {
+  background: var(--action);
+  color: white;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  text-align: center;
+  line-height: 1.2;
+  min-height: 64px;
+  padding: 6px 3px;
+  font-size: 11px;
+  border: 0;
+  white-space: normal;
+}
+.daily-summary footer button:disabled {
+  opacity: 0.55;
+}
+.daily-summary footer button:enabled:hover {
+  filter: brightness(1.14);
+}
+.daily-summary [data-action='full'] {
+  --action: #125744;
+}
+.daily-summary [data-action='main'] {
+  --action: #354768;
+}
+.daily-summary [data-action='orders'] {
+  --action: #195ca8;
+}
+.daily-summary [data-action='payments'] {
+  --action: #704497;
+}
+.daily-summary [data-action='pending'] {
+  --action: #944505;
+}
+.daily-summary [data-action='xlsx'] {
+  --action: #06737b;
+}
+.daily-summary [data-action='pdf'] {
+  --action: #a23246;
+}
+@media (max-width: 730px) {
+  .daily-summary.summary-page {
+    height: auto;
+  }
+  .daily-summary footer {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .daily-summary .daily-scroll {
+    flex: auto;
+    padding: 10px;
+  }
+  .daily-summary .report-view label {
+    margin-left: 0;
+  }
+}

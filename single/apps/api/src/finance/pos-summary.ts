@@ -148,6 +148,14 @@ async function summary(tx: Tx, sites: Site[], w: Window) {
       >`SELECT order_id,state,snapshot->>'purpose' AS purpose FROM owner_orders WHERE property_id=${propertyId} AND order_id=ANY(${internalIds}::text[])`
     : [];
   const byOrder = new Map(links.map((r) => [r.order_id, r]));
+  const ids = orders.map((o) => o.id);
+  const flags = ids.length
+    ? await tx.$queryRaw<{ id: string; split: boolean; breakfast: boolean }[]>`select o.id,
+    exists(select 1 from breakfast_actions a where a."propertyId"=o."propertyId" and a."orderId"=o.id) as breakfast,
+    exists(select 1 from prep_tickets t where t.order_id=o.id and t.destination<>o."outletId" and t.stage<>'cancelled') as split
+    from orders o where o."propertyId"=${propertyId} and o.id=any(${ids}::text[])`
+    : [];
+  const tags = new Map(flags.map((f) => [f.id, { split: f.split, breakfast: f.breakfast }]));
   const totals = {
     covered: 0,
     review: 0,
@@ -207,6 +215,7 @@ async function summary(tx: Tx, sites: Site[], w: Window) {
       }
     }
     return {
+      ...tags.get(o.id),
       due: cancelled || internal ? 0 : dueOnBill(o),
       destination: billDestination(o),
       method: o.paymentMethod,

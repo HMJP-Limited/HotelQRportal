@@ -207,9 +207,13 @@ let app, page;
             timeZone: 'Africa/Lagos',
             kind: 'orders',
             total: previous ? 10 : 17,
+            paid: previous ? 9 : 14,
+            pending: previous ? 0 : 2,
+            partial: previous ? 0 : 1,
+            noCharge: 0,
             fulfilled: previous ? 9 : 14,
             cancelled: 1,
-            values: [{ currency: 'NGN', minor: previous ? 11150000 : 18150000 }],
+            values: [{ currency: 'NGN', minor: previous ? 11150000 : 18150000, sales: previous ? 11150000 : 20250000, outstanding: previous ? 0 : 1800000 }],
           });
         }
         if (p === ep + '/history/' + outlet.propertyId) {
@@ -875,6 +879,9 @@ let app, page;
   await page.locator('.pos-shortcuts a[href="/"]').click();
   await button('Weekly').click();
   await page.getByText(/13 Dec 2026.*19 Dec 2026/).waitFor();
+  for (const [title,expected] of [['Paid orders','14'],['Pending payment','2'],['Total orders','17'],['Balance due','₦18,000.00']]) {
+    assert.equal(await page.locator('.pos-stat-cards article').filter({hasText:title}).locator('strong').textContent(),expected);
+  }
   await page.screenshot({ path: dir + '/overview.png' });
   await button('Previous period').click();
   await page.getByText(/6 Dec 2026.*12 Dec 2026/).waitFor();

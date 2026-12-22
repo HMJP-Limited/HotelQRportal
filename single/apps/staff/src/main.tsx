@@ -39,6 +39,7 @@ import './operations.css';
 import './workspace-metrics.css';
 import './compact-mode.css';
 import './mobile.css';
+import './labels.css';
 import { inApp, mobileStart } from './lib/mobile.js';
 import { currentUser, isAuthenticated } from './lib/auth.js';
 import { initializeStaffAppearance } from './lib/appearance.js';

@@ -296,30 +296,59 @@ export async function personalStats(
       actions: Object.fromEntries(actions.map((a) => [a.toStatus, a._count._all])),
     };
   }
-  const grouped = await db.order.groupBy({
-    by: ['currency', 'status'],
-    where: {
-      paymentMethod: { not: 'owner_internal' },
-      ...myOrdersWhere(actor, propertyId, scope),
-      outletId: query.outletId,
-      placedAt: interval,
-    },
-    _count: { _all: true },
-    _sum: { totalMinor: true },
-  });
+  const where = {
+    paymentMethod: { not: 'owner_internal' as const },
+    ...myOrdersWhere(actor, propertyId, scope),
+    outletId: query.outletId,
+    placedAt: interval,
+  };
   let total = 0,
     fulfilled = 0,
-    cancelled = 0;
-  const values = new Map<string, number>();
-  for (const row of grouped) {
-    total += row._count._all;
-    if (['cancelled', 'voided'].includes(row.status)) cancelled += row._count._all;
-    if (['delivered', 'completed', 'completed_with_comp'].includes(row.status)) {
-      fulfilled += row._count._all;
-      values.set(row.currency, (values.get(row.currency) ?? 0) + (row._sum.totalMinor ?? 0));
+    cancelled = 0,
+    paid = 0,
+    pending = 0,
+    partial = 0,
+    noCharge = 0;
+  const amounts = new Map<string, { minor: number; sales: number; outstanding: number }>();
+  // Payment state is independent of delivery and of who collected the money.
+  // Bound the payments and credits loaded at once for long reporting periods.
+  let after: string | undefined;
+  for (;;) {
+    const batch = await db.order.findMany({
+      where: { ...where, ...(after ? { id: { gt: after } } : {}) },
+      orderBy: { id: 'asc' },
+      take: 500,
+      select: { id: true, currency: true, status: true, totalMinor: true, ...billPayments },
+    });
+    for (const row of batch) {
+      total++;
+      if (['cancelled', 'voided', 'expired'].includes(row.status)) {
+        cancelled++;
+        continue;
+      }
+      const value = amounts.get(row.currency) ?? { minor: 0, sales: 0, outstanding: 0 };
+      amounts.set(row.currency, value);
+      const sale = Math.max(
+        0,
+        row.totalMinor - row.managerActions.reduce((sum, a) => sum + a.amountMinor, 0),
+      );
+      const due = dueOnBill(row);
+      value.sales += sale;
+      value.outstanding += due;
+      if (due > 0) {
+        pending++;
+        if (due < sale) partial++;
+      } else if (sale === 0) noCharge++;
+      else paid++;
+      if (['delivered', 'completed', 'completed_with_comp'].includes(row.status)) {
+        fulfilled++;
+        value.minor += row.totalMinor;
+      }
     }
+    if (batch.length < 500) break;
+    after = batch[batch.length - 1]!.id;
   }
-  if (!values.size) values.set(baseCurrency, 0);
+  if (!amounts.size) amounts.set(baseCurrency, { minor: 0, sales: 0, outstanding: 0 });
   return {
     ...range,
     timeZone,
@@ -327,6 +356,10 @@ export async function personalStats(
     total,
     fulfilled,
     cancelled,
-    values: Array.from(values, ([currency, minor]) => ({ currency, minor })),
+    paid,
+    pending,
+    partial,
+    noCharge,
+    values: Array.from(amounts, ([currency, value]) => ({ currency, ...value })),
   };
 }

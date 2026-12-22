@@ -409,7 +409,11 @@ export function ManualPayments({
                       <strong>
                         {b.number} <SplitLabel bill={b} />
                       </strong>
-                      {b.dailyNumber && <small>Record ID: {b.dailyNumber}</small>}
+                      {b.dailyNumber && (
+                        <small>
+                          <span className="record-label">Record ID:</span> {b.dailyNumber}
+                        </small>
+                      )}
                       <small>
                         <b>{b.destination}</b> ·{' '}
                         {b.alternatives?.length
