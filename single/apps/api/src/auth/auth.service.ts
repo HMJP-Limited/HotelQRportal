@@ -1,3 +1,5 @@
+import { beginAssistance, claimAssistance, endAssistance } from './staff-assistance.js';
+import type { StaffUserData } from '../common/decorators/request.decorators.js';
 import { PhoneEncryptionService } from '../privacy/phone-encryption.service.js';
 import { StaffPhoneNumberSchema } from '@hotelqr/contracts';
 import { phoneDirectory } from './staff-signin.js';
@@ -41,6 +43,23 @@ export class AuthService {
     private readonly phones?: PhoneEncryptionService,
   ) {}
 
+  async assist(
+    actor: StaffUserData,
+    body: { propertyId: string; staffId: string; reason: string },
+    proof?: string,
+  ) {
+    if (!this.verifyStepUp(proof, actor.id))
+      throw new ForbiddenException({
+        error: { code: 'STEP_UP_REQUIRED', message: 'Verify staff assistance.' },
+      });
+    return beginAssistance(this.prisma, actor, body.propertyId, body.staffId, body.reason);
+  }
+  claim(code: string) {
+    return claimAssistance(this.prisma, code);
+  }
+  endAssistance(token: string) {
+    return endAssistance(this.prisma, token);
+  }
   private async profileDevices(cookie: string) {
     if (!/^[A-Za-z0-9_-]{43}$/.test(cookie)) return [];
     return this.prisma.staffDevice.findMany({

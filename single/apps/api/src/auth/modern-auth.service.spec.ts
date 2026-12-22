@@ -101,3 +101,45 @@ describe('modern staff authentication', () => {
     });
   });
 });
+
+describe('shared portal passkeys', () => {
+  function shared() {
+    const db = {
+      staffAuthChallenge: {
+        deleteMany: vi.fn(),
+        create: vi.fn(async ({ data }) => ({ id: crypto.randomUUID(), ...data })),
+        findFirst: vi.fn(async () => ({ id: 'fixture' })),
+      },
+      staffPasskey: {
+        findUnique: vi.fn(async () => ({
+          user: { status: 'active', roleAssignments: [{ role: 'cashier' }] },
+        })),
+      },
+    };
+    return new ModernAuthService(
+      db as never,
+      new ConfigService({
+        staff: {
+          sharedPasskeyRpId: 'example.com',
+          webauthnRpId: 'staff.example.com',
+          webauthnOrigin: 'https://staff.example.com',
+        },
+        superAdmin: { publicOrigin: 'https://admin.example.com' },
+      }),
+      {} as never,
+      {} as never,
+    );
+  }
+  it('preserves the original Staff RP for legacy clients and uses the shared RP for both web portals', async () => {
+    const service = shared();
+    expect((await service.authenticationOptions()).options.rpId).toBe('staff.example.com');
+    for (const portal of ['admin', 'staff'])
+      expect((await service.authenticationOptions(portal)).options.rpId).toBe('example.com');
+    await expect(service.authenticationOptions('other')).rejects.toThrow(/Unknown/);
+  });
+  it('does not grant QR Admin access to a Staff-only passkey holder', async () => {
+    await expect(
+      shared().verifyAuthentication('fixture', { id: 'credential' } as never, 'admin'),
+    ).rejects.toThrow(/QR Admin access/);
+  });
+});

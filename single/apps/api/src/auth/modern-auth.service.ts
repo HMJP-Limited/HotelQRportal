@@ -8,7 +8,7 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { PrismaClient } from '@prisma/client';
+import { PrismaClient, type Prisma } from '@prisma/client';
 import {
   generateAuthenticationOptions,
   generateRegistrationOptions,
@@ -50,9 +50,9 @@ export class ModernAuthService {
     };
   }
 
-  async registrationOptions(userId: string) {
-    const { rpId, origin } = this.requirePasskeys();
-    void origin;
+  async registrationOptions(userId: string, portal = '') {
+    const { rpId } = this.requirePasskeys(portal);
+
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
       include: { passkeys: true },
@@ -74,7 +74,7 @@ export class ModernAuthService {
     });
     const challenge = await this.rememberChallenge(
       options.challenge,
-      'passkey_registration',
+      'passkey_registration' + portal,
       user.id,
     );
     return { challengeId: challenge.id, options };
@@ -85,15 +85,20 @@ export class ModernAuthService {
     challengeId: string,
     response: RegistrationResponseJSON,
     name: string,
+    portal = '',
   ) {
-    const { rpId, origin } = this.requirePasskeys();
-    const challenge = await this.requireChallenge(challengeId, 'passkey_registration', userId);
+    const { rpId, origin } = this.requirePasskeys(portal);
+    const challenge = await this.requireChallenge(
+      challengeId,
+      'passkey_registration' + portal,
+      userId,
+    );
     let verification;
     try {
       verification = await verifyRegistrationResponse({
         response,
         expectedChallenge: (value) => safeDigestEqual(challenge.challengeHash, digest(value)),
-        expectedOrigin: [origin, ...appOrigins()],
+        expectedOrigin: portal ? origin : [origin, ...appOrigins()],
         expectedRPID: rpId,
         requireUserVerification: true,
       });
@@ -103,58 +108,79 @@ export class ModernAuthService {
     if (!verification.verified || !verification.registrationInfo) {
       throw new UnauthorizedException('Passkey registration could not be verified');
     }
-    await this.consumeChallenge(challenge.id);
     const info = verification.registrationInfo;
-    await this.prisma.staffPasskey.create({
-      data: {
-        id: info.credential.id,
-        userId,
-        name,
-        publicKey: Buffer.from(info.credential.publicKey),
-        counter: BigInt(info.credential.counter),
-        transports: info.credential.transports ?? [],
-        deviceType: info.credentialDeviceType,
-        backedUp: info.credentialBackedUp,
-      },
-    });
-    await this.audit.log({
-      actorId: userId,
-      actorType: 'staff',
-      action: 'auth.passkey.registered',
-      targetType: 'staff_passkey',
-      targetId: info.credential.id,
-      after: { name, deviceType: info.credentialDeviceType, backedUp: info.credentialBackedUp },
+    await this.prisma.$transaction(async (tx) => {
+      const account = await tx.user.findFirstOrThrow({
+        where: { id: userId, status: 'active' },
+        select: { propertyId: true },
+      });
+      await this.consumeChallenge(challenge.id, tx);
+      await tx.staffPasskey.create({
+        data: {
+          id: info.credential.id,
+          userId,
+          name,
+          publicKey: Buffer.from(info.credential.publicKey),
+          counter: BigInt(info.credential.counter),
+          transports: info.credential.transports ?? [],
+          deviceType: info.credentialDeviceType,
+          backedUp: info.credentialBackedUp,
+        },
+      });
+      await tx.auditLog.create({
+        data: {
+          propertyId: account.propertyId,
+          actorId: userId,
+          actorType: 'staff',
+          action: 'auth.passkey.registered',
+          targetType: 'staff_passkey',
+          targetId: info.credential.id,
+          after: { name, deviceType: info.credentialDeviceType, backedUp: info.credentialBackedUp },
+        },
+      });
     });
     return { registered: true, id: info.credential.id, name };
   }
 
-  async authenticationOptions() {
-    const { rpId } = this.requirePasskeys();
+  async authenticationOptions(portal = '') {
+    const { rpId } = this.requirePasskeys(portal);
     const options = await generateAuthenticationOptions({
       rpID: rpId,
       timeout: CHALLENGE_TTL_MS,
       userVerification: 'required',
     });
-    const challenge = await this.rememberChallenge(options.challenge, 'passkey_authentication');
+    const challenge = await this.rememberChallenge(
+      options.challenge,
+      'passkey_authentication' + portal,
+    );
     return { challengeId: challenge.id, options };
   }
 
-  async verifyAuthentication(challengeId: string, response: AuthenticationResponseJSON) {
-    const { rpId, origin } = this.requirePasskeys();
-    const challenge = await this.requireChallenge(challengeId, 'passkey_authentication');
+  async verifyAuthentication(
+    challengeId: string,
+    response: AuthenticationResponseJSON,
+    portal = '',
+  ) {
+    const { rpId, origin } = this.requirePasskeys(portal);
+    const challenge = await this.requireChallenge(challengeId, 'passkey_authentication' + portal);
     const passkey = await this.prisma.staffPasskey.findUnique({
       where: { id: response.id },
-      include: { user: true },
+      include: { user: { include: { roleAssignments: true } } },
     });
     if (!passkey || passkey.user.status !== 'active') {
       throw new UnauthorizedException('Passkey is not recognized');
     }
+    if (
+      portal === 'admin' &&
+      !passkey.user.roleAssignments.some((r) => r.role === 'group_admin' && !r.outletId)
+    )
+      throw new ForbiddenException('QR Admin access is required.');
     let verification;
     try {
       verification = await verifyAuthenticationResponse({
         response,
         expectedChallenge: (value) => safeDigestEqual(challenge.challengeHash, digest(value)),
-        expectedOrigin: [origin, ...appOrigins()],
+        expectedOrigin: portal ? origin : [origin, ...appOrigins()],
         expectedRPID: rpId,
         credential: {
           id: passkey.id,
@@ -258,14 +284,23 @@ export class ModernAuthService {
   }
 
   async removePasskey(userId: string, id: string) {
-    const removed = await this.prisma.staffPasskey.deleteMany({ where: { id, userId } });
-    if (!removed.count) throw new NotFoundException('Passkey was not found');
-    await this.audit.log({
-      actorId: userId,
-      actorType: 'staff',
-      action: 'auth.passkey.removed',
-      targetType: 'staff_passkey',
-      targetId: id,
+    await this.prisma.$transaction(async (tx) => {
+      const account = await tx.user.findUniqueOrThrow({
+        where: { id: userId },
+        select: { propertyId: true },
+      });
+      const removed = await tx.staffPasskey.deleteMany({ where: { id, userId } });
+      if (!removed.count) throw new NotFoundException('Passkey was not found');
+      await tx.auditLog.create({
+        data: {
+          propertyId: account.propertyId,
+          actorId: userId,
+          actorType: 'staff',
+          action: 'auth.passkey.removed',
+          targetType: 'staff_passkey',
+          targetId: id,
+        },
+      });
     });
     return { removed: true };
   }
@@ -480,8 +515,8 @@ export class ModernAuthService {
     return challenge;
   }
 
-  private async consumeChallenge(id: string) {
-    const consumed = await this.prisma.staffAuthChallenge.updateMany({
+  private async consumeChallenge(id: string, db: Prisma.TransactionClient = this.prisma) {
+    const consumed = await db.staffAuthChallenge.updateMany({
       where: { id, usedAt: null, expiresAt: { gt: new Date() } },
       data: { usedAt: new Date() },
     });
@@ -489,7 +524,28 @@ export class ModernAuthService {
       throw new UnauthorizedException('Authentication challenge was already used');
   }
 
-  private requirePasskeys() {
+  private requirePasskeys(portal: string) {
+    if (portal && portal !== 'staff' && portal !== 'admin')
+      throw new BadRequestException('Unknown sign-in portal');
+    const shared = this.config.get<string>('staff.sharedPasskeyRpId')?.trim();
+    if (portal && shared) {
+      const origin =
+        portal === 'admin' ? this.config.get<string>('superAdmin.publicOrigin') : this.origin();
+      if (
+        origin &&
+        shared.includes('.') &&
+        origin.startsWith('https://') &&
+        new URL(origin).origin === origin &&
+        new URL(origin).hostname.endsWith('.' + shared)
+      )
+        return { rpId: shared, origin };
+      throw new ServiceUnavailableException(
+        'Check the shared passkey domain and portal configuration.',
+      );
+    }
+    if (portal === 'admin')
+      throw new ServiceUnavailableException('Shared passkeys are not configured.');
+
     const rpId = this.rpId(false);
     const origin = this.origin(false);
     if (!rpId || !origin)
