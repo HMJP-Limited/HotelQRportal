@@ -1,0 +1,513 @@
+import { useRef, useState, useEffect } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import {
+  Boxes,
+  AlarmClock,
+  ArrowDownToLine,
+  ClipboardList,
+  Plus,
+  Printer,
+  RefreshCw,
+  Wallet,
+  X,
+} from 'lucide-react';
+import { api } from '../lib/api.js';
+import { QueryNotice } from './operations/ui.js';
+import './store-board.css';
+type Choice = { id: string; name: string };
+type Values = Record<string, string>;
+type Form = {
+  action: string;
+  label: string;
+  fields: { key: string; label: string; type: string; optional: boolean; options?: Choice[] }[];
+};
+type Doc = {
+  id: string;
+  revision: number;
+  ref: string;
+  kind: string;
+  state: string;
+  date: string;
+  product: string;
+  location: string;
+  details: Values;
+  audit: string[];
+  open: boolean;
+  late: boolean;
+  actions: Form[];
+};
+type Row = {
+  section: string;
+  product: string;
+  location: string;
+  detail: string;
+  alert: string;
+  date: string;
+};
+type Data = {
+  property: string;
+  currency: string;
+  today: string;
+  valuation: string | null;
+  missing: number;
+  records: Doc[];
+  rows: Row[];
+  forms: Form[];
+  locations: Choice[];
+  policy: Values;
+  rules: { item: string; source: string; pack: number }[];
+};
+const guidance: Values = {
+  Deposit:
+    'Choose a container SKU and enter the deposit per container. Record each refund against the same document.',
+  Issue:
+    'Record internal consumption. For a billable minibar item, use the till to avoid deducting stock twice.',
+  Production:
+    'Enter the number of recipe batches. Record measured output when the batch is complete.',
+  Opening:
+    'One opening per item and location. Approval starts tracking. Check the sales location in Product Studio.',
+  Transfer:
+    'Select where stock leaves and where it will be received. A different person confirms delivery.',
+  Purchase:
+    'Choose a current Finance budget. Enter cost per unit before entering the delivery and matching the invoice.',
+  Recipe:
+    'Enter tracked ingredients in their smallest units. Choose one deduction point per product.',
+  Policy: 'Applies property-wide. Reviewed mode sends counts and losses through this workspace.',
+  Count: 'If stock moves before approval, cancel or reject the old count and schedule another.',
+};
+function Editor({
+  data,
+  doc,
+  form,
+  close,
+  saved,
+  path,
+}: {
+  data: Data;
+  doc?: Doc;
+  form: Form;
+  close: () => void;
+  saved: () => void;
+  path: string;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const request = useRef(crypto.randomUUID());
+  const [values, edit] = useState<Values>(
+    form.action === 'Policy' ? { threshold: '0', notice: '24', ...data.policy } : {},
+  );
+  const [busy, wait] = useState(false),
+    [error, fail] = useState('');
+  useEffect(() => {
+    ref.current?.showModal();
+  }, []);
+  const pack = data.rules.find((r) => r.item === values.item && r.source === values.source)?.pack;
+  function change(key: string, value: string) {
+    request.current = crypto.randomUUID();
+    edit({ ...values, [key]: value });
+    fail('');
+  }
+  async function submit() {
+    if (busy) return;
+    wait(true);
+    fail('');
+    try {
+      await api(path, {
+        method: 'POST',
+        body: JSON.stringify({
+          request: request.current,
+          action: form.action,
+          id: doc?.id,
+          revision: doc?.revision,
+          values,
+        }),
+      });
+      saved();
+    } catch (e) {
+      fail(e instanceof Error ? e.message : 'Please check the details and retry.');
+      wait(false);
+    }
+  }
+  return (
+    <dialog
+      className="store-editor"
+      ref={ref}
+      onCancel={(e) => {
+        e.preventDefault();
+        if (!busy) close();
+      }}
+      aria-labelledby="stock-editor-title"
+    >
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          void submit();
+        }}
+      >
+        <header>
+          <h2 id="stock-editor-title">{form.label}</h2>
+          <button type="button" disabled={busy} onClick={close} aria-label="Close">
+            <X size={16} />
+          </button>
+        </header>
+        {doc ? (
+          <p>
+            {doc.ref} · {doc.kind} · {doc.state}
+            <br />
+            {doc.product} · {doc.location}
+            <br />
+            {Object.entries(doc.details)
+              .map(([k, v]) => k + ' ' + v)
+              .join(' · ')}
+          </p>
+        ) : (
+          guidance[form.action] && <p>{guidance[form.action]}</p>
+        )}
+        {form.fields.map((f) => {
+          const props = {
+            required: !f.optional,
+            value: values[f.key] || '',
+            onChange: (e: { target: { value: string } }) => change(f.key, e.target.value),
+          };
+          return (
+            <label key={f.key}>
+              {f.label}
+              {f.optional ? ' (optional)' : ''}
+              {f.type === 'decimal' ? ' · ' + data.currency : ''}
+              {f.options ? (
+                <select {...props}>
+                  <option value="">{f.options.length ? 'Choose…' : 'No options available'}</option>
+                  {f.options.map((o) => (
+                    <option key={o.id} value={o.id}>
+                      {o.name}
+                    </option>
+                  ))}
+                </select>
+              ) : f.type === 'lines' ? (
+                <textarea {...props} rows={4} placeholder="SUGAR = 100" />
+              ) : (
+                <input
+                  {...props}
+                  type={f.type === 'decimal' ? 'number' : f.type}
+                  min={f.type === 'date' ? data.today : '0'}
+                  step={f.type === 'decimal' ? '0.01' : undefined}
+                />
+              )}
+              {pack && f.key === 'qty' && (
+                <small>
+                  {pack} per pack · {Math.floor(+props.value / pack)} packs and{' '}
+                  {+props.value % pack} loose
+                </small>
+              )}
+            </label>
+          );
+        })}
+        {error && <p role="alert">{error}</p>}
+        <button disabled={busy} className="stock-primary">
+          {busy ? 'Saving…' : doc ? 'Confirm · ' + form.label : 'Submit · ' + form.label}
+        </button>
+      </form>
+    </dialog>
+  );
+}
+function download(lines: string[][], title: string) {
+  const file = new Blob(
+    [
+      '\ufeff' +
+        lines
+          .map((line) =>
+            line
+              .map((v) => '"' + (/^[\s=+@-]/.test(v) ? "'" : '') + v.replaceAll('"', '""') + '"')
+              .join(','),
+          )
+          .join('\r\n'),
+    ],
+    { type: 'text/csv;charset=utf-8' },
+  );
+  const a = document.createElement('a');
+  a.download = title + '.csv';
+  a.href = URL.createObjectURL(file);
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+export function StoreBoard({ id, user }: { id: string; user: string }) {
+  const path = '/api/v1/staff/sku/' + id + '/stores';
+  const [modal, open] = useState<{ form: Form; doc?: Doc }>(),
+    [action, setAction] = useState('');
+  const query = useQuery({
+    queryKey: ['stores', id, user],
+    queryFn: () => api<Data>(path),
+    refetchInterval: modal ? false : 60000,
+    retry: false,
+  });
+  const [section, set] = useState('Stock'),
+    [search, find] = useState(''),
+    [location, select] = useState(''),
+    [limit, more] = useState(30),
+    [notice, tell] = useState('');
+  const d = query.data;
+  if (!d || query.isError) return <QueryNotice query={query} label="Store & Inventory" />;
+  const form = d.forms.find((o) => o.action === action);
+  const pending = d.records.filter((o) => o.open);
+  const alerts = d.rows.filter((r) => r.alert);
+  const actions = pending.filter((o) => o.actions.length);
+  const sections = [
+    'Stock',
+    'Documents',
+    'To do',
+    'Pending',
+    'Alerts',
+    'Movements',
+    'Reorder',
+    'Batches',
+    'Consumption',
+    ...(d.valuation ? ['Supplier costs', 'Recipes', 'Margins'] : []),
+  ];
+  const docs = ['To do', 'Pending', 'Documents'].includes(section);
+  function tab(s: string) {
+    set(s);
+    more(30);
+    find('');
+    select('');
+    tell('');
+  }
+  function matches(r: Row | Doc) {
+    return (
+      (!location || r.location.split(' → ').includes(location)) &&
+      JSON.stringify(r).toLowerCase().includes(search.trim().toLowerCase())
+    );
+  }
+  const records = (
+    section === 'To do' ? actions : section === 'Pending' ? pending : d.records
+  ).filter(matches);
+  const rows = (section === 'Alerts' ? alerts : d.rows.filter((r) => r.section === section)).filter(
+    matches,
+  );
+  const total = docs ? records.length : rows.length;
+  function exportCsv() {
+    download(
+      docs
+        ? [
+            ['Reference', 'Type', 'State', 'Product', 'Location', 'Updated', 'Details', 'History'],
+            ...records.map((r) => [
+              r.ref,
+              r.kind,
+              r.state,
+              r.product,
+              r.location,
+              r.date,
+              JSON.stringify(r.details),
+              r.audit.join(' / '),
+            ]),
+          ]
+        : [
+            ['Report', 'Product', 'Location', 'Summary', 'Alert', 'Date'],
+            ...rows.map((r) => [r.section, r.product, r.location, r.detail, r.alert, r.date]),
+          ],
+      section + '-' + d!.today,
+    );
+  }
+  return (
+    <>
+      <header>
+        <div>
+          <small>
+            {d.property} · {d.today}
+          </small>
+          <h1>Store &amp; Inventory</h1>
+        </div>
+        <div className="stock-tools">
+          <button type="button" aria-label="Refresh inventory" onClick={() => void query.refetch()}>
+            <RefreshCw size={16} />
+          </button>
+          {d.forms.length > 0 && (
+            <>
+              <select
+                value={action}
+                aria-label="Inventory action"
+                onChange={(e) => setAction(e.target.value)}
+              >
+                <option value="">Choose an action</option>
+                {d.forms.map((o) => (
+                  <option key={o.action} value={o.action}>
+                    {o.label}
+                  </option>
+                ))}
+              </select>
+              <button
+                className="stock-primary"
+                disabled={!form}
+                onClick={() => form && open({ form })}
+              >
+                <Plus size={16} />
+                Start
+              </button>
+            </>
+          )}
+        </div>
+      </header>
+      <div className="stock-stats">
+        {(
+          [
+            [
+              'Stock',
+              d.valuation ? 'Stock value · batches + loose' : 'Stock balances',
+              d.valuation ?? d.rows.filter((r) => r.section === 'Stock').length,
+              Wallet,
+              d.missing ? d.missing + ' without cost' : 'All permitted locations',
+            ],
+            ['To do', 'Your actions', actions.length, ClipboardList, 'Review and process'],
+            [
+              'Pending',
+              'Open documents',
+              pending.length,
+              AlarmClock,
+              pending.filter((r) => r.late).length + ' overdue',
+            ],
+            ['Alerts', 'Stock alerts', alerts.length, Boxes, 'Supply, expiry and usage'],
+          ] as const
+        ).map(([s, label, n, Icon, hint]) => (
+          <button key={s} onClick={() => tab(s)}>
+            <Icon size={18} />
+            {label}
+            <strong>{n}</strong>
+            <small>{hint}</small>
+          </button>
+        ))}
+      </div>
+      <section className="stock-panel">
+        <nav aria-label="Inventory reports">
+          {sections.map((s) => (
+            <button key={s} aria-pressed={s === section} onClick={() => tab(s)}>
+              {s}
+            </button>
+          ))}
+        </nav>
+        <div className="stock-tools">
+          <input
+            type="search"
+            aria-label="Search inventory"
+            placeholder="Search product, SKU or reference"
+            value={search}
+            onChange={(e) => {
+              find(e.target.value);
+              more(30);
+            }}
+          />
+          <select
+            aria-label="Filter by location"
+            value={location}
+            onChange={(e) => {
+              select(e.target.value);
+              more(30);
+            }}
+          >
+            <option value="">All locations</option>
+            {d.locations.map((l) => (
+              <option key={l.id}>{l.name}</option>
+            ))}
+          </select>
+          <button disabled={!total} onClick={exportCsv}>
+            <ArrowDownToLine size={16} />
+            CSV
+          </button>
+        </div>
+        <small>
+          {section} · {total} results{' '}
+          {section === 'Movements' ? ' · Last 90 days, up to 5,000 movements' : ''}
+        </small>
+        {notice && <p role="status">{notice}</p>}
+        {total === 0 && (
+          <p>
+            {section === 'Stock' && !search && !location
+              ? 'No balances yet. Start with an opening balance for each item and location.'
+              : 'No matching records.'}
+          </p>
+        )}
+        {docs
+          ? records.slice(0, limit).map((o) => (
+              <details key={o.id}>
+                <summary>
+                  <strong>
+                    {o.ref} · {o.kind}
+                  </strong>{' '}
+                  · {o.product || o.details.name} {o.location}
+                  <b>
+                    {o.late ? 'Overdue · ' : ''}
+                    {o.state}
+                  </b>
+                </summary>
+                <article>
+                  <strong>
+                    {d.property} · {o.ref} · {o.kind} · {o.state}
+                  </strong>
+                  <p>
+                    {o.product} {o.location}
+                  </p>
+                  <dl>
+                    {Object.entries(o.details).map(
+                      ([k, v]) =>
+                        v && (
+                          <div key={k}>
+                            <dt>{k}</dt>
+                            <dd>{v}</dd>
+                          </div>
+                        ),
+                    )}
+                  </dl>
+                  {o.audit.map((line, i) => (
+                    <p key={i}>{line}</p>
+                  ))}
+                </article>
+                <div className="stock-tools">
+                  {o.actions.map((f) => (
+                    <button key={f.action} onClick={() => open({ form: f, doc: o })}>
+                      {f.label}
+                    </button>
+                  ))}
+                  <button
+                    onClick={(e) => {
+                      const node = e.currentTarget.closest('details')!;
+                      node.classList.add('stock-print');
+                      window.print();
+                      node.classList.remove('stock-print');
+                    }}
+                  >
+                    <Printer size={16} />
+                    Print
+                  </button>
+                </div>
+              </details>
+            ))
+          : rows.slice(0, limit).map((r, i) => (
+              <div className="stock-line" key={i}>
+                <div>
+                  <strong>{r.product}</strong>
+                  <small>
+                    {r.location} {r.date && new Date(r.date).toLocaleString()}
+                  </small>
+                </div>
+                <span>{r.detail}</span>
+                {r.alert && <b>{r.alert}</b>}
+              </div>
+            ))}
+        {limit < total && (
+          <button onClick={() => more(limit + 30)}>Show more · {total - limit} remaining</button>
+        )}
+      </section>
+      {modal && (
+        <Editor
+          {...modal}
+          data={d}
+          path={path}
+          close={() => open(undefined)}
+          saved={() => {
+            open(undefined);
+            tab('Documents');
+            tell('Saved. Open a document to check its history and next steps.');
+            void query.refetch();
+          }}
+        />
+      )}
+    </>
+  );
+}

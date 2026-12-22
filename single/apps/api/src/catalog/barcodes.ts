@@ -1,3 +1,4 @@
+import { storeRead, storeWrite, storeCommand } from './stores.js';
 import { operations, requestSchema, runPrices, skuOperation } from './sku-operations.js';
 import { readPresets } from './sku-presets.js';
 import {
@@ -362,9 +363,47 @@ export class BarcodeController {
             grants: grant === 'registrar' || grant === 'inventory' ? { [actor.id]: grant } : {},
           }).read,
       )
-      .map(({ id, name }) => ({ id, name }));
+      .map(({ id, name, grant }) => ({
+        id,
+        name,
+        inventory:
+          grant === 'inventory' ||
+          actor.roles.some(
+            (r) =>
+              r.propertyId === id &&
+              !r.outletId &&
+              ['group_admin', 'property_admin', 'manager', 'accountant'].includes(r.role),
+          ),
+      }));
   }
 
+  @Get(':property/stores')
+  @Header('Cache-Control', 'no-store')
+  async inventory(
+    @CurrentUser() actor: StaffUserData,
+    @Param('property', ParseUUIDPipe) p: string,
+  ) {
+    return storeRead(
+      this.db,
+      p,
+      actor,
+      rights(actor, p, (await policy(this.db, p)).settings).stock,
+    );
+  }
+  @Post(':property/stores')
+  async storeAction(
+    @CurrentUser() actor: StaffUserData,
+    @Param('property', ParseUUIDPipe) p: string,
+    @Body(new ZodValidationPipe(storeCommand)) b: z.infer<typeof storeCommand>,
+  ) {
+    return storeWrite(
+      this.db,
+      p,
+      actor,
+      rights(actor, p, (await policy(this.db, p)).settings).stock,
+      b,
+    );
+  }
   @Get(':property')
   @Header('Cache-Control', 'no-store')
   async data(

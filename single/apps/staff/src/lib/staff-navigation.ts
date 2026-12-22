@@ -27,7 +27,11 @@ import {
   type StaffPortalPage,
 } from '@hotelqr/contracts';
 
-export type StaffPage = StaffPortalPage['to'] | '/management/brand' | '/management/catalogue/sku';
+export type StaffPage =
+  | StaffPortalPage['to']
+  | '/management/brand'
+  | '/management/catalogue/sku'
+  | '/management/inventory';
 export interface StaffNavItem {
   to: StaffPage;
   label: string;
@@ -53,7 +57,11 @@ const icons: Record<StaffPortalPage['icon'], LucideIcon> = {
   qr: QrCode,
   security: ShieldCheck,
 };
-export function staffNavigation(user: StaffIdentity, hasSkuAccess = false): StaffNavItem[] {
+export function staffNavigation(
+  user: StaffIdentity,
+  hasSkuAccess = false,
+  inventory = false,
+): StaffNavItem[] {
   const items: StaffNavItem[] = STAFF_PORTAL_PAGES.filter((page) =>
     canOpenStaffPage(user, page),
   ).map((page) => ({
@@ -70,6 +78,14 @@ export function staffNavigation(user: StaffIdentity, hasSkuAccess = false): Staf
       description: 'Register product codes, review assignments and print barcode labels',
       group: 'Product Catalogue',
       icon: Barcode,
+    });
+  if (inventory)
+    items.push({
+      to: '/management/inventory',
+      label: 'Store & Inventory',
+      description: 'Stock cards, transfers, purchases, counts and production',
+      icon: Store,
+      group: 'Management',
     });
   return items;
 }

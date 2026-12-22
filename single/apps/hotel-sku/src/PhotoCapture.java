@@ -22,6 +22,14 @@ final class PhotoCapture {
       Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION;
   private final Main app;
   private ProductEditor editor;
+  private java.util.function.Consumer<String> readText;
+
+  void invoice(boolean camera, java.util.function.Consumer<String> accept) {
+    if (pending != 0 || app.loading) return;
+    readText = accept;
+    choose(null, null, camera);
+  }
+
   private String replace;
   private Uri output;
   private File file;
@@ -47,6 +55,7 @@ final class PhotoCapture {
     file = null;
     output = null;
     editor = null;
+    readText = null;
     replace = null;
     pending = 0;
     onReturn = null;
@@ -135,7 +144,7 @@ final class PhotoCapture {
   }
 
   void result(int code, int status, Intent data) {
-    if (code != pending || editor == null) return;
+    if (code != pending || (editor == null && readText == null)) return;
     pending = 0;
     Uri uri = code == CAMERA ? output : data == null ? null : data.getData();
     onReturn =
@@ -162,10 +171,12 @@ final class PhotoCapture {
 
   void prepare(Uri uri) {
     ProductEditor target = editor;
+    java.util.function.Consumer<String> reader = readText;
     String url = replace;
     File original = file;
     file = null;
     editor = null;
+    readText = null;
     replace = null;
     if (output != null) app.revokeUriPermission(output, GRANT);
     output = null;
@@ -176,14 +187,28 @@ final class PhotoCapture {
                   ? app.getContentResolver().openInputStream(uri)
                   : new FileInputStream(original)) {
             if (stream == null) throw new IOException();
-            return obj("data", encode(stream));
+            String compressed = encode(stream);
+            if (reader != null) {
+              byte[] bytes = Base64.decode(compressed, Base64.NO_WRAP);
+              Bitmap bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
+              if (bitmap == null) throw new IOException();
+              try {
+                return PackReader.read(app, bitmap);
+              } finally {
+                bitmap.recycle();
+              }
+            }
+            return obj("data", compressed);
           } catch (Exception | OutOfMemoryError ex) {
             throw new Exception("Cannot read this photo. Choose a smaller, still image.");
           } finally {
             if (original != null) original.delete();
           }
         },
-        result -> preview(target, url, val(result, "data")),
+        result -> {
+          if (reader != null) reader.accept(val(result, "text"));
+          else preview(target, url, val(result, "data"));
+        },
         null);
   }
 

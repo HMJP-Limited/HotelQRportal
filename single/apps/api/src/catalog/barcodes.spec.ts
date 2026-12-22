@@ -71,7 +71,7 @@ it('lists only properties with a matching barcode role or grant and excludes loc
   expect(await controller.properties({ ...actor, roles: [] })).toEqual([]);
   expect(query).not.toHaveBeenCalled();
   expect(await controller.properties(actor)).toEqual(
-    rows.slice(0, 6).map(({ id, name }) => ({ id, name })),
+    rows.slice(0, 6).map(({ id, name }) => ({ id, name, inventory: id !== '4' })),
   );
   expect(query).toHaveBeenCalledWith(
     expect.anything(),

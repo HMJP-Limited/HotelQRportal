@@ -35,6 +35,7 @@ public final class Main extends Activity {
   Api api;
   SharedPreferences prefs;
   JSONObject user, model, settings, access;
+  java.util.function.Consumer<JSONObject> storeScan;
   String property = "", scope = "", heading = "", last = "";
   Catalogue visibleCatalogue;
   LinearLayout root, body;
@@ -716,6 +717,7 @@ public final class Main extends Activity {
     settings = null;
     access = null;
     scope = "";
+    storeScan = null;
     login();
   }
 
@@ -1141,6 +1143,15 @@ public final class Main extends Activity {
           0xff5455b3,
           0xffebedff,
           () -> scanMode("stock"));
+    if (access.optBoolean("stock"))
+      tile(
+          body,
+          "stock",
+          "Store & Inventory",
+          "Stock cards, documents and approvals",
+          INK,
+          MINT,
+          () -> new Stores(this).load(this::home));
     if (pending().length() > 0)
       tile(
           body,
@@ -1513,6 +1524,10 @@ public final class Main extends Activity {
       if (l.optString("normalized").equals(key(code)) && l.optString("state").equals("active")) {
         JSONObject target = product(l.optString("item_id"));
         if (target == null) continue;
+        if ("store".equals(mode) && storeScan != null) {
+          storeScan.accept(target);
+          return;
+        }
         if (p != null && !id(target).equals(id(p))) {
           page("Already assigned", origin == null ? this::home : origin);
           productCard(target);
@@ -1591,6 +1606,7 @@ public final class Main extends Activity {
     secondary("Scan again", () -> scan(null, mode, origin));
     if (access.optBoolean("admin"))
       secondary("Create product", () -> new Pricing(this).create(new Catalogue(this, false)));
+    if ("store".equals(mode)) return;
     if ("lookup".equals(mode)) {
       secondary("Back to products", origin);
       return;

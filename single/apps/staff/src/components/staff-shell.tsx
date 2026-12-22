@@ -73,7 +73,11 @@ export function StaffShell({ children, user }: { children: ReactNode; user: Staf
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   const client = useQueryClient();
   const sku = useSkuProperties(user.id);
-  const items = staffNavigation(user, sku.isSuccess && sku.data.length > 0),
+  const items = staffNavigation(
+      user,
+      sku.isSuccess && sku.data.length > 0,
+      sku.data?.some((p) => p.inventory),
+    ),
     owner = isHotelOwner(user),
     role = staffRoleLabel(user);
   const currentPage = items.find((item) => item.to === pathname)?.label ?? 'Staff workspace';
@@ -156,6 +160,19 @@ export function StaffShell({ children, user }: { children: ReactNode; user: Staf
     (o) =>
       o.propertyId === propertyId && (!visibleScope?.outletId || o.id === visibleScope.outletId),
   );
+  const stockAlerts = useQuery({
+    queryKey: ['stores', propertyId, user.id],
+    queryFn: () =>
+      api<{ rows: { alert: string }[]; records: { late: boolean }[] }>(
+        '/api/v1/staff/sku/' + propertyId + '/stores',
+      ),
+    enabled:
+      panel === 'notifications' && !!sku.data?.some((p) => p.id === propertyId && p.inventory),
+    staleTime: 30000,
+    retry: false,
+    refetchInterval: 60000,
+    select: (d) => d.rows.filter((r) => r.alert).length + d.records.filter((r) => r.late).length,
+  });
   const alerts = useStaffAlerts(user, propertyId, propertyOutlets, outlets.data ?? []);
   const name = user.name || t('account.fallback');
   const parts = name.trim().split(/\s+/);
@@ -716,6 +733,22 @@ export function StaffShell({ children, user }: { children: ReactNode; user: Staf
                       )}
                     </div>
                   )}
+                  {stockAlerts.isSuccess &&
+                    stockAlerts.data > 0 &&
+                    panel === 'notifications' &&
+                    sku.data?.some((p) => p.id === propertyId && p.inventory) && (
+                      <Link
+                        to="/management/inventory"
+                        className="staff-alert-notice"
+                        onClick={() => {
+                          sessionStorage.setItem('stock-property', propertyId);
+                          setPanel(null);
+                        }}
+                      >
+                        Store &amp; Inventory · {stockAlerts.data} stock alerts and overdue
+                        documents
+                      </Link>
+                    )}
                   {alerts.localOnly && (
                     <p className="staff-alert-notice" role="status">
                       Read status is saved on this computer. Sync will retry automatically.

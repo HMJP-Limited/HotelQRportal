@@ -1,3 +1,4 @@
+import { requireDirectAllowed } from './stores.js';
 import {
   BadRequestException,
   ConflictException,
@@ -102,6 +103,7 @@ export class CatalogService {
     }
     return this.prisma.$transaction(
       async (tx) => {
+        if (input.kind === 'adjustment') await requireDirectAllowed(tx, item.propertyId);
         const eventKey = `admin-stock:${item.propertyId}:${input.idempotencyKey}`;
         const previous = await tx.stockMovement.findUnique({
           where: { eventKey },

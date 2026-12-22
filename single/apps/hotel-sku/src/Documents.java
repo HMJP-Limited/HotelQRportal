@@ -108,8 +108,13 @@ final class Documents {
         () -> app.toast("Cannot save PDF. Check free space."));
   }
 
+  String storeText;
+
   void print(JSONObject link, boolean detail, int copies) {
-    String title = link == null ? "Hotel SKU products" : "Hotel SKU label";
+    String title =
+        storeText != null
+            ? "Store document"
+            : link == null ? "Hotel SKU products" : "Hotel SKU label";
     try {
       PrintAttributes.MediaSize media = PrintAttributes.MediaSize.ISO_A4;
       if (link != null) {
@@ -229,7 +234,28 @@ final class Documents {
     try {
       Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
       paint.setTypeface(Typeface.DEFAULT_BOLD);
-      if (link != null) {
+      if (storeText != null) {
+        ArrayList<String> lines = new ArrayList<>();
+        paint.setTextSize(12);
+        for (String raw : storeText.split("\\n")) {
+          do {
+            int n = Math.min(raw.length(), Math.max(1, paint.breakText(raw, true, 508, null)));
+            lines.add(raw.substring(0, n));
+            raw = raw.substring(n);
+          } while (!raw.isEmpty());
+        }
+        for (int i = 0; i * 36 < lines.size() && !cancel.isCanceled(); i++) {
+          if (!included(ranges, i)) continue;
+          Canvas c = pdf.startPage(595, 842, 2);
+          paint.setColor(INK);
+          paint.setTextSize(17);
+          c.drawText("Store & Inventory   /   " + (i + 1), 40, 48, paint);
+          paint.setTextSize(12);
+          for (int j = 0; j < 36 && 36 * i + j < lines.size(); j++)
+            c.drawText(lines.get(36 * i + j), 40, 87 + 20 * j, paint);
+          pdf.finishPage();
+        }
+      } else if (link != null) {
         int w = Math.round(width * 72 / 25.4f), h = Math.round(height * 72 / 25.4f);
         String code = val(link, "code");
         boolean[] bars = new Code128Writer().encode(code);
