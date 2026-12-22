@@ -414,7 +414,7 @@ export function guideTopics(pages?: readonly StaffPage[], incoming = false): Top
               ],
           [
             'Record the payment',
-            'Enter the exact amount received and transaction reference. Choose Confirm verified payment once.',
+            'Tick Use full balance or enter the exact amount received. Add the reference when available. For Moniepoint, select the terminal, channel and confirm the bank record with the full reference. Choose Mark paid once.',
           ],
           [
             'Check confirmation',

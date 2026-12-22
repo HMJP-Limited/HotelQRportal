@@ -42,6 +42,7 @@ export function ManualPayments({
     [bill, select] = useState<Bill | null>(null),
     [reference, setReference] = useState(''),
     [amount, setAmount] = useState(''),
+    [fullAmount, setFullAmount] = useState(false),
     [busy, setBusy] = useState(false),
     [message, notify] = useState('');
   const [confirmed, setConfirmed] = useState<Bill | null>(null);
@@ -55,6 +56,8 @@ export function ManualPayments({
   });
   const [terminal, chooseTerminal] = useState('');
   useEffect(() => {
+    setFullAmount(false);
+    setAmount('');
     chooseTerminal('');
     setReference('');
   }, [bill?.id]);
@@ -122,6 +125,7 @@ export function ManualPayments({
     new Intl.NumberFormat(undefined, { style: 'currency', currency: b.currency }).format(
       b.dueMinor / 100,
     );
+  const amountMatches = !!bill && Math.round(Number(amount) * 100) === bill.dueMinor;
   return (
     <section className="assisted-panel cashier-manual">
       <header className="assisted-heading">
@@ -146,7 +150,7 @@ export function ManualPayments({
               notify('Use the complete transaction reference. Never enter a payment card number.');
               return;
             }
-            if (Math.round(Number(amount) * 100) !== bill.dueMinor) {
+            if (!fullAmount && !amountMatches) {
               notify('The received amount must match the outstanding balance.');
               return;
             }
@@ -189,7 +193,12 @@ export function ManualPayments({
             <SplitLabel bill={bill} />
             {bill.destination} · {bill.number} · {checkoutLabels[bill.method]}
           </h3>
-          <p>Outstanding {money(bill)}</p>
+          <p>
+            Outstanding {money(bill)} ·{' '}
+            {bill.method === 'manual_pos'
+              ? 'Confirm only after POS approval.'
+              : 'Confirm only after verifying the hotel’s bank credit.'}
+          </p>
           <EditUnpaid
             outletId={outletId}
             reference={bill.id}
@@ -237,8 +246,13 @@ export function ManualPayments({
               step="0.01"
               min="0.01"
               required
-              value={amount}
-              onChange={(e) => setAmount(e.target.value)}
+              value={fullAmount ? (bill.dueMinor / 100).toFixed(2) : amount}
+              readOnly={fullAmount}
+              disabled={busy}
+              onChange={(e) => {
+                setAmount(e.target.value);
+                notify('');
+              }}
             />
           </label>
           {bill.method === 'manual_pos' && !!devicesBank.data?.length && (
@@ -247,6 +261,7 @@ export function ManualPayments({
               <select
                 value={terminal}
                 onChange={(e) => {
+                  setFullAmount(false);
                   chooseTerminal(e.target.value);
                   setReference('');
                 }}
@@ -294,9 +309,32 @@ export function ManualPayments({
               autoComplete="off"
             />
           </label>
-          <button className="ops-button is-primary" disabled={busy}>
-            Confirm verified payment
-          </button>
+          <div className="payment-confirmation">
+            <label>
+              <input
+                type="checkbox"
+                checked={fullAmount}
+                disabled={busy || (!!amount && !amountMatches)}
+                onChange={(e) => {
+                  setFullAmount(e.target.checked);
+                  notify('');
+                }}
+              />
+              Use full balance · {money(bill)}
+            </label>
+            <button
+              type="submit"
+              className="ops-button is-primary"
+              disabled={busy || (!fullAmount && !amountMatches)}
+            >
+              {busy ? 'Processing…' : 'Mark paid'}
+            </button>
+          </div>
+          {amount && !amountMatches && (
+            <p role="alert">
+              The amount must match the outstanding balance. Check the payment before continuing.
+            </p>
+          )}
           {!initialNumber && (
             <button
               type="button"

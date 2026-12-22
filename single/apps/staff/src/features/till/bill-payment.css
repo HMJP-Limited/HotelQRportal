@@ -79,3 +79,32 @@
   font-weight: bold;
   cursor: pointer;
 }
+
+.cashier-manual .payment-confirmation {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--staff-subtle);
+}
+.cashier-manual form .payment-confirmation label {
+  display: flex;
+  align-items: center;
+  flex: 2 1 260px;
+  gap: 10px;
+  min-height: 44px;
+  cursor: pointer;
+}
+.cashier-manual .payment-confirmation input[type='checkbox'] {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  margin: 0;
+}
+.cashier-manual .payment-confirmation button {
+  flex: 1 1 165px;
+  min-height: 44px;
+}
