@@ -1,3 +1,4 @@
+import { ChangeReason } from '../change-reason.js';
 import { useCharge, menuLines } from './charge-control.js';
 import { useEffect, useState, useRef } from 'react';
 import { createPortal } from 'react-dom';
@@ -333,17 +334,7 @@ function EditDialog({ outletId, reference, close, onSaved }: Props & { close: ()
           <footer>
             {error && <p role="alert">{error}</p>}
             {!quote ? (
-              <label>
-                Reason for change
-                <input
-                  type="text"
-                  placeholder="e.g. Guest changed side dish"
-                  maxLength={200}
-                  disabled={busy}
-                  value={reason}
-                  onChange={(e) => explain(e.target.value)}
-                />
-              </label>
+              <ChangeReason kind="order" disabled={busy} initial={reason} onChange={explain} />
             ) : (
               !saved && (
                 <button disabled={busy} onClick={() => review(undefined)}>

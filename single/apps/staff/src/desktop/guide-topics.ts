@@ -270,7 +270,7 @@ export function guideTopics(pages?: readonly StaffPage[], incoming = false): Top
           ],
           [
             'Correct an unpaid order',
-            'Select Edit order. Add menu items or remove unprepared items, give a reason and review the new total. Save changes and tell the service unit. Print the revised bill if needed.',
+            'Select Edit order. Add menu items or remove unprepared items, search for a reason or choose Other and explain, then review the new total. Save changes and tell the service unit. Print the revised bill if needed.',
           ],
           [
             'Give out the checks',
@@ -397,7 +397,7 @@ export function guideTopics(pages?: readonly StaffPage[], incoming = false): Top
           ],
           [
             'Correct an unpaid bill',
-            'Check the room or table and order number. Choose Change payment method, select an enabled option and enter a reason. Saving leaves the full balance due. For a recorded manual POS or transfer payment, open Daily summary, show transactions and choose Correct method. Check the actual receipt, enter the verified reference and give a reason. Cashiers can correct their own payments. Managers and administrators can correct payments within scope. Send disputed or closed bills to Finance.',
+            'Check the room or table and order number. Choose Change payment method, select an enabled option and choose a reason from the searchable list. Saving leaves the full balance due. For a recorded manual POS or transfer payment, open Daily summary, show transactions and choose Correct method. Check the actual receipt, enter the verified reference and choose a correction reason. Cashiers can correct their own payments. Managers and administrators can correct payments within scope. Send disputed or closed bills to Finance.',
           ],
           transfer
             ? [

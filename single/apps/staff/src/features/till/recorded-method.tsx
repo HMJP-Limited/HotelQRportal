@@ -1,3 +1,4 @@
+import { ChangeReason } from '../change-reason.js';
 import { useRef, useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -108,6 +109,7 @@ function Editor({
             e.preventDefault();
             if (busy || error) return;
             const data = new FormData(e.currentTarget);
+            if (!data.get('reason')) return;
             lock(true);
             try {
               const result = await api<{ pending: boolean }>(url, {
@@ -171,10 +173,7 @@ function Editor({
               disabled={busy}
             />
           </label>
-          <label>
-            Reason for correction
-            <input required name="reason" minLength={5} maxLength={200} disabled={busy} />
-          </label>
+          <ChangeReason kind="recorded" disabled={busy} />
           <label className="verify">
             <input name="verified" type="checkbox" required disabled={busy} />I verified the{' '}
             {to === 'manual_pos' ? 'terminal approval' : 'bank credit'} and amount. This correction

@@ -1,3 +1,4 @@
+import { ChangeReason } from '../change-reason.js';
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
@@ -95,6 +96,7 @@ export function BillPayment({
             e.preventDefault();
             if (saving) return;
             const values = new FormData(e.currentTarget);
+            if (!values.get('reason')) return;
             setSaving(true);
             tell('');
             try {
@@ -147,17 +149,7 @@ export function BillPayment({
                   ))}
                 </select>
               </label>
-              <label>
-                Reason for change
-                <input
-                  required
-                  minLength={3}
-                  maxLength={200}
-                  name="reason"
-                  disabled={saving}
-                  placeholder="For example, guest requested POS"
-                />
-              </label>
+              <ChangeReason kind="unpaid" disabled={saving} />
               <p>
                 Only the payment method will change. Verify the payment separately before confirming
                 it.
