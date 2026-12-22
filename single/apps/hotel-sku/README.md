@@ -1,4 +1,4 @@
-# Hotel SKU 1.3.0
+# Hotel SKU 1.3.1
 
 Hotel SKU is a native Android 11+ companion for editing products, photographing items, publishing listings, linking barcodes and managing prices. The staff website, HotelQR Staff 2.8.1 and HotelQR POS RC45 can use the approved links when taking an order. A barcode is a separate identifier. Linking one leaves the internal SKU, product, outlet assignments, prices, stock and service rules intact.
 
@@ -30,7 +30,9 @@ Use **Home**, **Products**, **Queue** and **Account** to navigate. The centre sc
 
 ## Products and pricing
 
-Open **Products** and choose a **Group / menu**. Search by name, SKU, size or linked barcode. **Without codes** limits results to active products without an active link. Switch between the photo grid and the list at any time. Each staff account has its own view preference per hotel on this phone. Grid cards use existing hotel photos or a package icon when no preview is available.
+Open **Products** and choose a **Group / menu**. Search by name, SKU, size or linked barcode. Tap the barcode icon beside search to look up an active code across menus without assigning it. To link a new barcode, open the product first and choose **Scan**. After linking or going back, the app restores the menu, search, filters, layout and list position.
+
+Use **With codes** to see products with an active link or **Without codes** to see active products without one. Tap the selected filter again to clear it. Choose **Hidden** to manage unpublished products. Switch between grid and list at any time. Each staff account has its own view preference per hotel on this phone. Both layouts and **Recent assignments** show the product photo when available.
 
 A property-wide hotel owner or property administrator can make the following changes while online. Barcode registration and inventory grants alone do not permit these changes.
 

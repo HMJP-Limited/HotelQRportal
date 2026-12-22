@@ -692,4 +692,116 @@ public class SkuTest {
     assertEquals(result.getWidth(), result.getHeight());
     result.recycle();
   }
+
+  private void assertThumbnail() throws Exception {
+    for (int n = 0; n < 150; n++) {
+      Shadows.shadowOf(Looper.getMainLooper()).idle();
+      if (views.stream()
+          .anyMatch(v -> v instanceof ImageView && ((ImageView) v).getDrawable() != null)) return;
+      Thread.sleep(50);
+    }
+    fail("Product thumbnail did not load");
+  }
+
+  private void submitScan(String code) throws Exception {
+    ((EditText) control("Scan or type")).setText(code);
+    text("Use this code").performClick();
+    waitForScreen();
+  }
+
+  @Test
+  public void catalogueScanRoundTrip() throws Exception {
+    JSONObject u = new JSONObject(System.getenv("HV_QA_USER"));
+    home = Robolectric.buildActivity(Main.class).setup().get();
+    home.api.root = "http://127.0.0.1:56279/api/v1/";
+    home.signedIn(
+        home.api.call(
+            "auth/login",
+            Main.obj(
+                "email",
+                u.getString("email"),
+                "password",
+                u.getString("password"),
+                "mfaCode",
+                u.getString("code"))),
+        false);
+    waitForScreen();
+    home.prefs.edit().putBoolean("asked", true).apply();
+    Shadows.shadowOf(home.getApplication()).denyPermissions(android.Manifest.permission.CAMERA);
+    home.directory(false);
+    waitForScreen();
+    ((Spinner) control("Group / menu")).setSelection(1);
+    Shadows.shadowOf(Looper.getMainLooper()).idle();
+    control("List view").performClick();
+    waitForScreen();
+    Catalogue catalogue = home.visibleCatalogue;
+    JSONObject drink =
+        catalogue.matches.stream()
+            .filter(p -> !Main.val(p, "image").isEmpty() && p.optBoolean("active"))
+            .findFirst()
+            .orElseThrow();
+    String name = Main.name(drink);
+    ((EditText) control("Search by name")).setText(Main.val(drink, "sku"));
+    waitForScreen();
+    tapTile(name);
+    text("Scan to link a barcode").performClick();
+    waitForScreen();
+    home.onBackPressed();
+    waitForScreen();
+    assertSame(catalogue, home.visibleCatalogue);
+    assertEquals(1, catalogue.group);
+    assertTrue(control("List view").isSelected());
+    assertEquals(Main.val(drink, "sku"), ((EditText) control("Search by name")).getText().toString());
+    tapTile(name);
+    text("Scan to link a barcode").performClick();
+    waitForScreen();
+    String barcode = "HS-" + UUID.randomUUID().toString().substring(0, 10);
+    submitScan(barcode);
+    ((EditText) control("Verified size")).setText("Single bottle");
+    text("Submit barcode").performClick();
+    waitForScreen();
+    assertSame(catalogue, home.visibleCatalogue);
+    assertEquals(1, catalogue.group);
+    assertTrue(control("List view").isSelected());
+    text("With codes").performClick();
+    waitForScreen();
+    assertSame(drink, catalogue.matches.get(0));
+    assertThumbnail();
+    shot("list-linked");
+    text("Without codes").performClick();
+    waitForScreen();
+    assertTrue(catalogue.matches.isEmpty());
+    control("Find product by barcode").performClick();
+    waitForScreen();
+    submitScan(barcode);
+    assertEquals("Product details", home.heading);
+    assertNotNull(text(name));
+    control("Back").performClick();
+    waitForScreen();
+    assertSame(catalogue, home.visibleCatalogue);
+    assertEquals(1, catalogue.group);
+    assertTrue(catalogue.withoutCodes.isSelected());
+    control("Find product by barcode").performClick();
+    waitForScreen();
+    submitScan("HS-UNKNOWN-000");
+    assertEquals("Code not linked", home.heading);
+    assertTrue(labels.stream().noneMatch(v -> v.getText().toString().equals("Submit barcode")));
+    text("Back to products").performClick();
+    waitForScreen();
+    assertSame(catalogue, home.visibleCatalogue);
+    catalogue.withoutCodes.performClick();
+    waitForScreen();
+    assertFalse(catalogue.withoutCodes.isSelected());
+    ((EditText) control("Search by name")).setText("");
+    waitForScreen();
+    assertThumbnail();
+    shot("list-red");
+    home.onBackPressed();
+    waitForScreen();
+    assertEquals(barcode, home.model.getJSONArray("links").getJSONObject(0).getString("code"));
+    assertThumbnail();
+    shot("home-overview");
+    home.scroll.scrollTo(0, home.scroll.getChildAt(0).getHeight());
+    shot("recent");
+  }
 }

@@ -34,7 +34,8 @@ public final class Main extends Activity {
   Api api;
   SharedPreferences prefs;
   JSONObject user, model, settings, access;
-  String property = "", scope = "", heading = "", purpose = "", last = "";
+  String property = "", scope = "", heading = "", last = "";
+  Catalogue visibleCatalogue;
   LinearLayout root, body;
   ScrollView scroll;
   CameraScan camera;
@@ -164,7 +165,11 @@ public final class Main extends Activity {
   }
 
   EditText input(String hint, String value, int kind) {
-    EditText e = place(body, new EditText(this), -2);
+    return input(body, hint, value, kind);
+  }
+
+  EditText input(LinearLayout parent, String hint, String value, int kind) {
+    EditText e = place(parent, new EditText(this), -2);
     e.setHint(hint);
     e.setText(value);
     e.setTextColor(INK);
@@ -274,7 +279,16 @@ public final class Main extends Activity {
   }
 
   void itemTile(LinearLayout list, JSONObject item, String sub, Runnable run) {
-    tile(list, "box", name(item), sub, TEAL, MINT, run);
+    LinearLayout row = line(list, WHITE);
+    row.setPadding(dp(8), dp(6), dp(10), dp(6));
+    LinearLayout image = layout(1, WHITE);
+    row.addView(image, dp(70), -2);
+    photos.show(image, item, 68);
+    LinearLayout info = place(row, layout(1, 0), -2);
+    text(info, name(item), 15, INK, true);
+    text(info, sub, 13, GRAY, false);
+    icon(row, "right", GRAY, 17);
+    click(row, run);
   }
 
   void hideKeyboard() {
@@ -354,7 +368,13 @@ public final class Main extends Activity {
           "Select a product before scanning",
           0xff905100,
           0xfffff0cf,
-          () -> directory(true));
+          () -> {
+            if (visibleCatalogue == null) directory(true);
+            else {
+              closeSheet();
+              toast("Choose a product, then tap Scan to link a barcode.");
+            }
+          });
     if (access.optBoolean("stock"))
       tile(
           panel,
@@ -368,8 +388,7 @@ public final class Main extends Activity {
 
   void scanMode(String mode) {
     closeSheet();
-    purpose = mode;
-    scan(null);
+    scan(null, mode, visibleCatalogue == null ? null : visibleCatalogue.returnHere());
   }
 
   void chrome(String title, Runnable previous) {
@@ -465,6 +484,7 @@ public final class Main extends Activity {
   }
 
   void page(String title, Runnable previous, Tab destination) {
+    visibleCatalogue = null;
     photos.invalidate();
     afterSettings = null;
     hideKeyboard();
@@ -630,7 +650,6 @@ public final class Main extends Activity {
     model = null;
     user = null;
     property = "";
-    purpose = "";
     last = "";
     settings = null;
     access = null;
@@ -995,7 +1014,6 @@ public final class Main extends Activity {
   }
 
   void home() {
-    purpose = "";
     page("Hotel SKU", null, Tab.HOME);
     int available = 0, ready = 0;
     Set<String> linked = new HashSet<>();
@@ -1074,14 +1092,13 @@ public final class Main extends Activity {
     for (JSONObject l : rows(model, "links")) {
       JSONObject p = product(val(l, "item_id"));
       if (p == null) continue;
-      itemTile(body, p, val(l, "code") + "  ·  " + val(l, "state"), () -> details(p));
+      itemTile(body, p, val(l, "code") + "  ·  " + val(l, "state"), () -> details(p, this::home));
       if (++i == 4) break;
     }
     if (i == 0) note("Your first barcode assignment will appear here.");
   }
 
   void account() {
-    purpose = "";
     page("Account", this::home, Tab.ACCOUNT);
     LinearLayout c = card(INK);
     label(c, "SIGNED IN", 11, GOLD);
@@ -1215,7 +1232,8 @@ public final class Main extends Activity {
   void details(JSONObject p, Runnable previous) {
     page("Product details", previous);
     productCard(p);
-    if (access.optBoolean("register")) primary("Scan to link a barcode", () -> scan(p));
+    if (access.optBoolean("register"))
+      primary("Scan to link a barcode", () -> scan(p, "", previous));
     if (access.optBoolean("admin") && p.has("photos"))
       new ProductEditor(this, p, previous).actions();
     section("Barcodes");
@@ -1257,7 +1275,7 @@ public final class Main extends Activity {
         }
     if (prices.getChildCount() == 0) text(prices, "No outlets assigned", 14, GRAY, false);
     if (access.optBoolean("stock") && p.optBoolean("tracked"))
-      secondary("Manage tracked stock", () -> stock(p, 1));
+      secondary("Manage tracked stock", () -> stock(p, 1, previous));
   }
 
   void feedback() {
@@ -1284,15 +1302,21 @@ public final class Main extends Activity {
   }
 
   void scan(JSONObject p) {
+    scan(p, "", null);
+  }
+
+  void scan(JSONObject p, String mode, Runnable origin) {
     boolean ok = checkSelfPermission(android.Manifest.permission.CAMERA) == 0;
     if (!ok && !prefs.getBoolean("asked", false)) {
       prefs.edit().putBoolean("asked", true).apply();
-      cameraPermission = () -> scan(p);
+      cameraPermission = () -> scan(p, mode, origin);
       requestPermissions(new String[] {android.Manifest.permission.CAMERA}, 48);
       return;
     }
     page(
-        p == null ? "Scan product" : "Register barcode", p == null ? this::home : () -> details(p));
+        p == null ? "Scan product" : "Register barcode",
+        origin != null ? origin : p == null ? this::home : () -> details(p));
+    if ("lookup".equals(mode)) note("Scan a linked barcode to find its product across all menus.");
     if (p != null) {
       LinearLayout selected = card(WHITE);
       text(selected, name(p), 18, INK, true);
@@ -1307,7 +1331,7 @@ public final class Main extends Activity {
       FrameLayout preview = place(body, new FrameLayout(this), dp(262));
       preview.setBackground(box(INK, 20));
       preview.setClipToOutline(true);
-      camera = new CameraScan(this, v -> capture(p, v));
+      camera = new CameraScan(this, v -> capture(p, v, mode, origin));
       preview.addView(camera);
       preview.addView(new Art(this, "finder", WHITE));
       secondary(
@@ -1320,7 +1344,7 @@ public final class Main extends Activity {
       secondary(
           "Open camera permissions",
           () -> {
-            afterSettings = () -> scan(p);
+            afterSettings = () -> scan(p, mode, origin);
             startActivity(
                 new Intent(
                     android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
@@ -1335,10 +1359,10 @@ public final class Main extends Activity {
     manual.setOnEditorActionListener(
         (v, k, event) -> {
           if (event == null || event.getAction() == KeyEvent.ACTION_UP)
-            capture(p, manual.getText().toString().trim());
+            capture(p, manual.getText().toString().trim(), mode, origin);
           return true;
         });
-    primary("Use this code", () -> capture(p, manual.getText().toString().trim()));
+    primary("Use this code", () -> capture(p, manual.getText().toString().trim(), mode, origin));
     if (ok) note("Keep the digits and both ends of the barcode inside the frame.");
   }
 
@@ -1355,19 +1379,21 @@ public final class Main extends Activity {
   }
 
   void capture(JSONObject p, String code) {
+    capture(p, code, "", null);
+  }
+
+  void capture(JSONObject p, String code, String mode, Runnable origin) {
     if (loading || model == null) return;
     if (code.isEmpty()
         || code.length() > 160
         || key(code).isEmpty()
         || !(code.matches("[A-Za-z0-9._/-]{3,64}") || code.startsWith("https://id.gs1.org/01/"))) {
       toast("Invalid format or check digit. Scan again.");
-      scan(p);
+      scan(p, mode, origin);
       return;
     }
     last = code;
     feedback();
-    String mode = purpose;
-    purpose = "";
     if ("test".equals(mode)) {
       device();
       toast("Test scan complete");
@@ -1376,25 +1402,31 @@ public final class Main extends Activity {
     for (JSONObject l : rows(model, "links"))
       if (l.optString("normalized").equals(key(code)) && l.optString("state").equals("active")) {
         JSONObject target = product(l.optString("item_id"));
-        if (target == null) return;
+        if (target == null) continue;
         if (p != null && !id(target).equals(id(p))) {
-          page("Already assigned", this::home);
+          page("Already assigned", origin == null ? this::home : origin);
           productCard(target);
           note("You selected " + name(p) + ". A second administrator must approve a change.");
           EditText reason = input("Correction reason", "", 1);
           primary(
               "Request correction",
               () -> {
-                if (reason.length() >= 3) confirm(p, code, l, reason.getText().toString());
+                if (reason.length() >= 3) confirm(p, code, l, reason.getText().toString(), origin);
                 else toast("Add a reason.");
               });
           return;
         }
         if ("stock".equals(mode)) {
-          stock(target, l.optJSONObject("details").optInt("units", 1));
+          stock(target, l.optJSONObject("details").optInt("units", 1), origin);
           return;
         }
-        details(target);
+        if (p != null && origin != null) {
+          origin.run();
+          toast("Already linked to " + name(target));
+          return;
+        }
+        if (origin != null) details(target, origin);
+        else details(target);
         note("Matched " + code);
         if (access.optBoolean("register"))
           primary(
@@ -1416,33 +1448,37 @@ public final class Main extends Activity {
         return;
       }
     if (p != null) {
-      confirm(p, code, null, "");
+      confirm(p, code, null, "", origin);
       return;
     }
-    page("Code not linked", this::home);
+    page("Code not linked", origin == null ? this::home : origin);
     LinearLayout unknown = card(WHITE);
     text(unknown, code, 18, INK, true);
     text(unknown, "No active product matches this barcode.", 14, GRAY, false);
-    secondary("Scan again", () -> scanMode(mode));
+    secondary("Scan again", () -> scan(null, mode, origin));
+    if ("lookup".equals(mode)) {
+      secondary("Back to products", origin);
+      return;
+    }
     if (!access.optBoolean("register")) return;
     EditText search = input("Find the existing product", "", 1);
     primary(
         "Search products",
         () -> {
           String q = search.getText().toString().toLowerCase(Locale.ROOT);
-          page("Select product", () -> capture(null, code));
+          page("Select product", () -> capture(null, code, mode, origin));
           int count = 0;
           for (JSONObject x : products())
             if ((name(x) + " " + x.optString("sku")).toLowerCase(Locale.ROOT).contains(q)) {
-              itemTile(body, x, x.optString("sku"), () -> confirm(x, code, null, ""));
+              itemTile(body, x, x.optString("sku"), () -> confirm(x, code, null, "", origin));
               count++;
             }
           if (count == 0) note("No products found. Go back and try another name or SKU.");
         });
   }
 
-  void confirm(JSONObject p, String code, JSONObject old, String why) {
-    page("Check the pack", () -> details(p));
+  void confirm(JSONObject p, String code, JSONObject old, String why, Runnable origin) {
+    page("Check the pack", origin == null ? () -> details(p) : origin);
     productCard(p);
     LinearLayout capture = line(body, MINT);
     capture.setPadding(dp(12), dp(10), dp(12), dp(10));
@@ -1484,7 +1520,7 @@ public final class Main extends Activity {
               entry.put("reason", why);
             } catch (Exception ignored) {
             }
-          submit(entry, false);
+          submit(entry, false, origin);
         };
     primary(old == null ? "Submit barcode" : "Submit correction", save);
     if (old == null
@@ -1495,6 +1531,10 @@ public final class Main extends Activity {
   }
 
   void submit(JSONObject entry, boolean queued) {
+    submit(entry, queued, null);
+  }
+
+  void submit(JSONObject entry, boolean queued, Runnable origin) {
     final String session = scope;
     job(
         () -> api.call(path(), obj("action", "register", "entries", new JSONArray().put(entry))),
@@ -1505,25 +1545,29 @@ public final class Main extends Activity {
           String message = state.equals("active") ? "Barcode linked" : "Submitted for review";
           toast(message);
           try {
-            model
-                .optJSONArray("links")
-                .put(
-                    obj(
-                        "id",
-                        id(r),
-                        "item_id",
-                        entry.optString("item"),
-                        "normalized",
-                        key(entry.optString("code")),
-                        "code",
-                        entry.optString("code"),
-                        "details",
-                        entry,
-                        "state",
-                        state));
-          } catch (Exception ignored) {
+            JSONArray links =
+                new JSONArray()
+                    .put(
+                        obj(
+                            "id",
+                            id(r),
+                            "item_id",
+                            entry.optString("item"),
+                            "normalized",
+                            key(entry.optString("code")),
+                            "code",
+                            entry.optString("code"),
+                            "details",
+                            entry,
+                            "state",
+                            state));
+            for (JSONObject link : rows(model, "links"))
+              if (!id(link).equals(id(r))) links.put(link);
+            model.put("links", links);
+          } catch (JSONException ignored) {
           }
           if (queued) queue();
+          else if (origin != null) origin.run();
           else if (settings.optBoolean("continuous")) directory(true);
           else details(product(entry.optString("item")));
         },
@@ -1542,7 +1586,8 @@ public final class Main extends Activity {
             }
           prefs.edit().putString(scope, a.put(entry).toString()).apply();
           toast("Saved for synchronization");
-          queue();
+          if (origin != null) origin.run();
+          else queue();
         });
   }
 
@@ -1644,13 +1689,14 @@ public final class Main extends Activity {
     return s;
   }
 
-  void stock(JSONObject p, int units) {
+  void stock(JSONObject p, int units, Runnable origin) {
     if (!p.optBoolean("tracked")) {
-      details(p);
+      if (origin != null) details(p, origin);
+      else details(p);
       toast("Enable tracking and confirm opening balances in Product Studio first.");
       return;
     }
-    page("Inventory", this::home);
+    page("Inventory", origin == null ? this::home : origin);
     productCard(p);
     List<String> keys = new ArrayList<>(), names = new ArrayList<>();
     keys.add("shared");
@@ -1751,7 +1797,8 @@ public final class Main extends Activity {
                               path(), obj("action", "stock", "item", id(p), "operation", change)),
                       v -> {
                         toast("Stock movement recorded");
-                        load(property);
+                        if (origin != null) new Pricing(this).reload(origin);
+                        else load(property);
                       },
                       null));
         });

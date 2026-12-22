@@ -18,24 +18,33 @@ final class Catalogue {
     "Ungrouped"
   };
   final Main app;
-  private boolean missing, grid, hidden;
+
+  private enum Filter {
+    ALL,
+    WITH,
+    WITHOUT,
+    HIDDEN
+  }
+
+  private Filter filter;
+  private boolean grid;
   private String query = "";
   int group, page;
   final List<JSONObject> matches = new ArrayList<>();
   final Map<String, String> barcodes = new HashMap<>();
   LinearLayout list, gridButton, listButton;
   TextView count;
-  Button filter, hiddenFilter;
+  Button withCodes, withoutCodes, hiddenFilter;
 
   Catalogue(Main app, boolean missing) {
     this.app = app;
-    this.missing = missing;
+    filter = missing ? Filter.WITHOUT : Filter.ALL;
     grid = app.prefs.getBoolean("grid." + app.scope, true);
   }
 
   void show() {
-    app.purpose = "";
     app.page("Products", app::home, Main.Tab.PRODUCTS);
+    app.visibleCatalogue = this;
     barcodes.clear();
     for (JSONObject link : rows(app.model, "links"))
       if ("active".equals(val(link, "state")))
@@ -45,7 +54,17 @@ final class Catalogue {
       app.button(actions, "+  New product", INK, () -> new Pricing(app).create(this));
       app.button(actions, "Bulk pricing", MINT, () -> new Pricing(app).bulk(this));
     }
-    EditText search = app.input("Search by name, SKU or barcode", query, InputType.TYPE_CLASS_TEXT);
+    LinearLayout searchBar = app.line(app.body, 0);
+    EditText search =
+        app.input(searchBar, "Search by name, SKU or barcode", query, InputType.TYPE_CLASS_TEXT);
+    search.setHint("Name, SKU or barcode");
+    LinearLayout lookup =
+        app.actionIcon(
+            searchBar,
+            "scan",
+            "Find product by barcode",
+            () -> app.scan(null, "lookup", returnHere()));
+    lookup.setBackground(app.box(MINT, 14));
     List<String> labels = new ArrayList<>();
     for (int i = 0; i < groups.length; i++) {
       int size = 0;
@@ -66,29 +85,12 @@ final class Catalogue {
 
           public void onNothingSelected(AdapterView<?> v) {}
         });
+    LinearLayout paired = app.row(app.body);
+    paired.setBaselineAligned(false);
+    withCodes = app.button(paired, "With codes", MINT, () -> toggle(Filter.WITH));
+    withoutCodes = app.button(paired, "Without codes", MINT, () -> toggle(Filter.WITHOUT));
     LinearLayout controls = app.line(app.body, 0);
-    filter =
-        app.button(
-            controls,
-            "Without codes",
-            MINT,
-            () -> {
-              hidden = false;
-              missing = !missing;
-              page = 0;
-              draw();
-            });
-    hiddenFilter =
-        app.button(
-            controls,
-            "Hidden",
-            MINT,
-            () -> {
-              missing = false;
-              hidden = !hidden;
-              page = 0;
-              draw();
-            });
+    hiddenFilter = app.button(controls, "Hidden", MINT, () -> toggle(Filter.HIDDEN));
     gridButton = app.actionIcon(controls, "grid", "Grid view", () -> layout(true));
     listButton = app.actionIcon(controls, "list", "List view", () -> layout(false));
     count = app.note("");
@@ -108,6 +110,31 @@ final class Catalogue {
     draw();
   }
 
+  // Rebuild from the latest model while retaining this visit's menu, filters and position.
+  Runnable returnHere() {
+    int y = app.scroll.getScrollY();
+    return () -> {
+      show();
+      ScrollView current = app.scroll;
+      current.post(() -> current.scrollTo(0, y));
+    };
+  }
+
+  void toggle(Filter selected) {
+    filter = selected == filter ? Filter.ALL : selected;
+    page = 0;
+    draw();
+  }
+
+  void styleFilter(Button button, Filter mode, String label) {
+    boolean selected = mode == filter;
+    button.setSelected(selected);
+    button.setStateDescription(selected ? "Selected" : "Not selected");
+    button.setText(selected ? "✓ " + label : label);
+    button.setTextColor(selected ? app.WHITE : INK);
+    button.setBackground(app.box(selected ? app.TEAL : app.WHITE, 12));
+  }
+
   void layout(boolean useGrid) {
     grid = useGrid;
     app.prefs.edit().putBoolean("grid." + app.scope, grid).apply();
@@ -120,19 +147,18 @@ final class Catalogue {
     listButton.setSelected(!grid);
     gridButton.setBackground(app.box(grid ? MINT : 0, 12));
     listButton.setBackground(app.box(!grid ? MINT : 0, 12));
-    hiddenFilter.setSelected(hidden);
-    hiddenFilter.setText(hidden ? "✓ Hidden" : "Hidden");
-    hiddenFilter.setBackground(app.box(hidden ? GOLD : app.WHITE, 12));
-    filter.setSelected(missing);
-    filter.setText(missing ? "✓  Without codes" : "Without codes");
-    filter.setBackground(app.box(missing ? GOLD : app.WHITE, 12));
+    styleFilter(withCodes, Filter.WITH, "With codes");
+    styleFilter(withoutCodes, Filter.WITHOUT, "Without codes");
+    styleFilter(hiddenFilter, Filter.HIDDEN, "Hidden");
     matches.clear();
     list.removeAllViews();
     String q = query.trim().toLowerCase(Locale.ROOT);
     for (JSONObject p : app.products()) {
       if (group != 0 && !groups[group].equals(val(p, "group"))) continue;
-      if (hidden && p.optBoolean("active")) continue;
-      if (missing && (barcodes.containsKey(id(p)) || !p.optBoolean("active"))) continue;
+      if (filter == Filter.WITH && !barcodes.containsKey(id(p))) continue;
+      if (filter == Filter.HIDDEN && p.optBoolean("active")) continue;
+      if (filter == Filter.WITHOUT && (barcodes.containsKey(id(p)) || !p.optBoolean("active")))
+        continue;
       if ((name(p)
               + " "
               + val(p, "sku")
@@ -156,7 +182,7 @@ final class Catalogue {
       JSONObject p = matches.get(i);
       String state =
           !p.optBoolean("active") ? "Hidden" : barcodes.containsKey(id(p)) ? "Linked" : "Unlinked";
-      Runnable open = () -> app.details(p, this::show);
+      Runnable open = () -> app.details(p, returnHere());
       String price = Pricing.summary(p);
       if (!grid) {
         app.itemTile(list, p, val(p, "sku") + "  ·  " + state + "\n" + price, open);
