@@ -1,6 +1,8 @@
-# Offline POS options for Ternopil Dew
+# Offline POS design notes for Ternopil Dew
 
-This is a proposal. RC38 requires a connection for profile sign-in, internal comments and supervised duplicate corrections.
+**Release allocation.** See the [POS release roadmap](ROADMAP.md). RC46–RC50 are available for other changes. The hotel local server is deferred to RC51 and production resilience to RC52.
+
+The selected architecture combines an independent database on each till with a hotel service for shared operations. The options and scenarios below record the original design proposal. For current operating instructions see [RC43 independent tills](RC43.md), [RC44 offline finance](RC44.md) and the [RC45 pilot](RC45.md).
 
 ## Choose the failure to cover
 

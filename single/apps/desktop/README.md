@@ -1,6 +1,8 @@
 # HotelQR POS for Windows x64
 
-Version 1.0.0-rc.32 targets internal Windows pilot testing. The Windows application provides a dedicated role-based dock, order entry, table checks, cashier controls and an isolated training catalogue. Other workspaces reuse the shared staff portal components. Start and Desktop open staff sign-in. The administrator installer finishes without launching an elevated cashier process. See PILOT.md for migration from RC4. Use the explicit `--practice` argument for no-account training. Its separate user data and bundled sample files keep practice orders out of the hotel.
+See the [POS release roadmap](ROADMAP.md) for open and deferred releases, and the [RC45 pilot guide](RC45.md) for operator instructions.
+
+The Windows application provides a dedicated role-based dock, order entry, table checks, cashier controls and an isolated training catalogue. Other workspaces reuse the shared staff portal components. Start and Desktop open staff sign-in. The administrator installer finishes without launching an elevated cashier process. See PILOT.md for migration from RC4. Use the explicit `--practice` argument for no-account training. Its separate user data and bundled sample files keep practice orders out of the hotel.
 
 ## Choose the Windows edition
 
