@@ -70,3 +70,51 @@ it('keeps order history within the chosen hotel dates and operator scope', async
   await expect(run('all', '2026-01-01')).rejects.toThrow();
   await expect(run('2026-01-01', '2026-01-03')).rejects.toThrow();
 });
+
+it('restricts management history to the property and outlets of qualifying roles', async () => {
+  const { allOrders } = await import('./assisted-history.js');
+  const filters: unknown[] = [];
+  const id = '75619f15-c02b-494c-b570-d9466ef795db';
+  const db = {
+    property: { findFirstOrThrow: async () => ({ name: 'Test', timeZone: 'UTC' }) },
+    outlet: { findMany: async () => [{ id, nameI18n: { en: 'Test' } }] },
+    order: {
+      count: ({ where }: { where: unknown }) => {
+        filters.push(where);
+        return 0;
+      },
+      findMany: ({ where }: { where: unknown }) => {
+        filters.push(where);
+        return [];
+      },
+    },
+    $transaction: async (values: unknown[]) => values,
+  } as unknown as Parameters<typeof allOrders>[0];
+  const user = {
+    id: 'person',
+    roles: [
+      { propertyId: 'p', role: 'waiter' },
+      { propertyId: 'other', role: 'property_admin' },
+    ],
+  } as Parameters<typeof allOrders>[1];
+  const query = historyQuery.parse({ paymentMethod: 'manual_pos', day: 'all' });
+  await expect(allOrders(db, user, 'p', query)).rejects.toThrow();
+  const manager = {
+    ...user,
+    roles: [...user.roles, { propertyId: 'p', role: 'manager' as const, outletId: id }],
+  } as typeof user;
+  await expect(allOrders(db, manager, 'p', { ...query, outletId: 'other' })).rejects.toThrow();
+  await allOrders(db, manager, 'p', query);
+  expect(filters).toHaveLength(2);
+  for (const where of filters) {
+    expect(where).toMatchObject({
+      propertyId: 'p',
+      isSynthetic: false,
+      paymentMethod: 'manual_pos',
+      outlet: { propertyId: 'p', OR: [{ propertyId: 'p', id }] },
+    });
+    expect(where).not.toHaveProperty('events');
+  }
+  await expect(allOrders(db, manager, 'third', query)).rejects.toThrow();
+  expect(() => historyQuery.parse({ view: 'management' })).toThrow();
+});

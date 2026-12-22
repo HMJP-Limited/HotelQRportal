@@ -118,8 +118,8 @@ final class Labels {
     String key = "printer." + a.scope;
     Spinner transport =
         a.drop(
-            "Direct printer · ESC/POS",
-            Arrays.asList("Local network · port 9100", "Paired Bluetooth · SPP"));
+            "Direct printer",
+            Arrays.asList("Local network · port 9100", "Paired Bluetooth · SPP", "USB printer"));
     transport.setSelection(a.prefs.getInt(key + "type", 0));
     EditText address =
         form.field(
@@ -128,6 +128,9 @@ final class Labels {
             a.prefs.getString(key, ""),
             1,
             48);
+    Spinner protocol = a.drop("Printer language", DirectPrint.protocols);
+    protocol.setSelection(a.prefs.getInt(key + "language", 0));
+    a.secondary("Find paired & USB printers", () -> DirectPrint.discover(a, transport, address));
     a.note("203 dpi raster printers only. Check roll width and alignment before sending a batch.");
     ImageView sample = a.place(a.card(a.WHITE), new ImageView(a), a.dp(126));
     for (int j = 0; j < 4; j++) {
@@ -185,6 +188,7 @@ final class Labels {
             }
             int type = transport.getSelectedItemPosition();
             String target = required(address);
+            int language = protocol.getSelectedItemPosition();
             if (type == 1
                 && android.os.Build.VERSION.SDK_INT >= 31
                 && a.checkSelfPermission("android.permission.BLUETOOTH_CONNECT") != 0) {
@@ -199,17 +203,24 @@ final class Labels {
                     + " × "
                     + h
                     + " mm\n"
-                    + target,
+                    + target
+                    + " · "
+                    + DirectPrint.protocols.get(language),
                 mode == 2 ? "Send one" : "Send " + n + " copies",
                 false,
                 () ->
                     a.job(
                         () -> {
-                          send(type, target, image(l), mode == 2 ? 1 : n);
+                          send(type, language, target, image(l), mode == 2 ? 1 : n);
                           return obj();
                         },
                         r -> {
-                          a.prefs.edit().putInt(key + "type", type).putString(key, target).apply();
+                          a.prefs
+                              .edit()
+                              .putInt(key + "language", language)
+                              .putInt(key + "type", type)
+                              .putString(key, target)
+                              .apply();
                           a.toast("Sent to printer. Verify output and scan the label.");
                         },
                         null));
@@ -344,9 +355,17 @@ final class Labels {
     return result;
   }
 
-  void send(int type, String target, Bitmap b, int copies) throws Exception {
-    byte[] bytes = raster(b);
-    b.recycle();
+  void send(int type, int language, String target, Bitmap b, int copies) throws Exception {
+    byte[] bytes;
+    try {
+      bytes = DirectPrint.encode(language, raster(b), b.getWidth(), b.getHeight());
+    } finally {
+      b.recycle();
+    }
+    if (type == 2) {
+      DirectPrint.usb(a, target, bytes, copies);
+      return;
+    }
     if (type == 0) {
       if (!target.matches("(?:[0-9]{1,3}\\.){3}[0-9]{1,3}"))
         throw new IOException("Enter a local IPv4 address");

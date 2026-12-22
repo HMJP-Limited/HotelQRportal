@@ -120,23 +120,80 @@ export async function reserveStockLine(
   });
   if (!binding || !binding.isAvailable || !canSellProduct(binding.menuItem, order.outletId))
     throw new ConflictException('This product is no longer available in this outlet');
+  // Only explicitly activated profiles consume ingredients. Existing estimates remain inert.
+  const [recipe] = await tx.$queryRaw<
+    {
+      payload: {
+        consume?: boolean;
+        ingredients?: Array<{ item: string; quantity: number; unit: string }>;
+      };
+    }[]
+  >`select payload from sku_operations where property_id=${order.propertyId} and kind='profile' and payload->>'item'=${binding.menuItemId} order by created desc limit 1`;
+  if (recipe?.payload.consume) {
+    for (const part of [...(recipe.payload.ingredients ?? [])].sort((a, b) =>
+      a.item.localeCompare(b.item),
+    )) {
+      const ingredient = await tx.menuItem.findFirst({
+        where: { propertyId: order.propertyId, id: part.item, stockTracked: true },
+        select: {
+          stockUnit: true,
+          outletMenuItems: { where: { outletId: order.outletId }, select: { stockMode: true } },
+        },
+      });
+      if (!ingredient || ingredient.stockUnit !== part.unit)
+        throw new ConflictException('Review the recipe stock unit before selling.');
+      await hold(
+        tx,
+        order,
+        part.item,
+        ingredient.outletMenuItems[0]?.stockMode === 'outlet' ? order.outletId : 'shared',
+        reservationKey + '#ingredient#' + part.item,
+        part.quantity * quantity,
+      );
+    }
+  }
   if (!binding.menuItem.stockTracked) return;
+  await hold(
+    tx,
+    order,
+    binding.menuItemId,
+    binding.stockMode === 'outlet' ? order.outletId : 'shared',
+    reservationKey,
+    quantity,
+  );
+}
+
+async function hold(
+  tx: Prisma.TransactionClient,
+  order: { id: string; propertyId: string; number: string },
+  menuItemId: string,
+  locationKey: string,
+  reservationKey: string,
+  quantity: number,
+) {
+  if (!Number.isSafeInteger(quantity) || quantity < 1 || quantity > 2147483647)
+    throw new ConflictException('Invalid recipe quantity');
   const existing = await tx.stockReservation.findUnique({ where: { orderItemId: reservationKey } });
   if (existing) return;
   const balance = await tx.stockBalance.findUnique({
     where: {
       menuItemId_locationKey: {
-        menuItemId: binding.menuItemId,
-        locationKey: binding.stockMode === 'outlet' ? order.outletId : 'shared',
+        menuItemId: menuItemId,
+        locationKey,
       },
     },
   });
-  if (!balance || balance.onHand - balance.reserved < quantity)
+  const [expired] = balance
+    ? await tx.$queryRaw<
+        { units: number }[]
+      >`select coalesce(sum(l.remaining),0)::int units from sku_lots l join properties p on p.id=l.property_id where balance_id=${balance.id} and remaining>0 and expires<(now() at time zone p."timeZone")::date`
+    : [];
+  if (!balance || balance.onHand - balance.reserved - (expired?.units ?? 0) < quantity)
     throw new ConflictException({
       error: {
         code: 'INSUFFICIENT_STOCK',
         message: 'A product has insufficient stock. Refresh your cart.',
-        details: { menuItemId: binding.menuItemId },
+        details: { menuItemId: menuItemId },
       },
     });
   const changed = await tx.stockBalance.updateMany({
@@ -178,11 +235,26 @@ export async function settleOrderStock(
     orderBy: { balanceId: 'asc' },
   });
   for (const reservation of reservations) {
-    await settleStockReservation(tx, reservation.orderItemId, mode, actorId);
+    await settleOne(tx, reservation.orderItemId, mode, actorId);
   }
 }
 
 export async function settleStockReservation(
+  tx: Prisma.TransactionClient,
+  orderItemId: string,
+  mode: 'release' | 'fulfill',
+  actorId?: string,
+  reason?: string,
+) {
+  const parts = await tx.stockReservation.findMany({
+    where: { orderItemId: { startsWith: orderItemId + '#ingredient#' }, status: 'reserved' },
+    orderBy: { balanceId: 'asc' },
+    select: { orderItemId: true },
+  });
+  for (const part of parts) await settleOne(tx, part.orderItemId, mode, actorId, reason);
+  await settleOne(tx, orderItemId, mode, actorId, reason);
+}
+async function settleOne(
   tx: Prisma.TransactionClient,
   orderItemId: string,
   mode: 'release' | 'fulfill',

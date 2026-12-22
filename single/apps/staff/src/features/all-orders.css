@@ -1,0 +1,127 @@
+.order-register {
+  padding: clamp(12px, 2vw, 32px);
+  max-width: 1500px;
+  margin-inline: auto;
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
+.order-register h1 {
+  margin: 0 0 5px;
+  font-size: clamp(1.45rem, 3vw, 2.1rem);
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  color: var(--staff-ink);
+}
+.register-bar,
+.register-bill p {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.register-controls,
+.register-entries details {
+  background: var(--staff-paper);
+  border: 1px solid var(--staff-line);
+  border-radius: 12px;
+  padding: 16px;
+}
+.register-filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 165px), 1fr));
+  gap: 10px;
+  margin-top: 14px;
+}
+.order-register :is(input, select, button) {
+  min-width: 0;
+  max-width: 100%;
+  min-height: 42px;
+}
+.register-entries {
+  display: grid;
+  gap: 8px;
+  container-type: inline-size;
+}
+.register-entries summary,
+.register-bill {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 1.4fr 1fr 1fr 1fr 1fr;
+  gap: 12px;
+}
+.register-entries summary {
+  cursor: pointer;
+  grid-template-columns: auto 1.4fr 1fr 1fr 1fr 1fr;
+}
+.register-entries summary::before {
+  content: '›';
+  font-size: 20px;
+  color: var(--staff-brand);
+}
+.register-entries details[open] summary::before {
+  transform: rotate(90deg);
+}
+.register-entries small {
+  display: block;
+  font-weight: 400;
+  margin-top: 4px;
+}
+.register-bill {
+  grid-template-columns: 1.5fr 1fr;
+  align-items: start;
+  border-top: 1px solid var(--staff-line);
+  margin-top: 12px;
+}
+.register-bill p {
+  margin: 8px 0;
+}
+@container (max-width:740px) {
+  .register-entries summary {
+    grid-template-columns: auto 1fr 1fr;
+  }
+  .register-entries summary::before {
+    grid-row: span 3;
+  }
+  .register-bill {
+    grid-template-columns: 1fr;
+  }
+}
+
+.register-status {
+  justify-self: start;
+  background: color-mix(in srgb, var(--staff-brand) 10%, var(--staff-paper));
+  padding: 5px 9px;
+  border-radius: 8px;
+  font-weight: 600;
+  font-size: 0.85rem;
+}
+.order-register h1 + p,
+.register-entries small {
+  color: var(--staff-muted);
+}
+.register-entries details:is([open], :hover, :focus-within) {
+  border-color: var(--staff-brand);
+}
+.register-entries summary:focus-visible {
+  outline: 2px solid var(--staff-brand);
+  outline-offset: 6px;
+}
+@media (max-width: 560px) {
+  .register-controls,
+  .register-entries details {
+    padding: 12px;
+  }
+  .register-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .register-filters input {
+    grid-column: 1/-1;
+  }
+  .register-filters select {
+    font-size: 0.84rem;
+  }
+}

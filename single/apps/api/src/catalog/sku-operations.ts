@@ -1,3 +1,4 @@
+import { productPriceMode } from './catalog-inventory.js';
 import {
   BadRequestException,
   ConflictException,
@@ -35,6 +36,7 @@ const variants = z
     previous: uuid.optional(),
     minimum: qty,
     shelf: z.string().trim().max(100),
+    consume: z.boolean().optional(),
     family: z.string().trim().max(120),
     supplier: uuid.optional(),
     ingredients: z
@@ -45,6 +47,34 @@ const variants = z
   .strict();
 export const requestSchema = z.discriminatedUnion('kind', [
   variants,
+  z
+    .object({
+      kind: z.literal('procurement'),
+      supplier: uuid,
+      lines: z
+        .array(skuLine.extend({ unitCost: z.number().int().nonnegative().max(2147483647) }))
+        .min(1)
+        .max(100),
+      note: short,
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal('loss'),
+      line: skuLine,
+      category: z.enum(['damage', 'spoilage', 'supplier return', 'loss']),
+      note: short,
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal('supplierEdit'),
+      supplier: uuid,
+      previous: z.string().datetime(),
+      name: short,
+      contact: short,
+    })
+    .strict(),
   z.object({ kind: z.literal('supplier'), name: short, contact: short }).strict(),
   z
     .object({
@@ -61,6 +91,7 @@ export const requestSchema = z.discriminatedUnion('kind', [
     .object({
       kind: z.literal('price'),
       products: z.array(ProductWorkspaceProductSchema).min(1).max(100),
+      until: z.string().datetime().optional(),
       due: z.string().datetime().optional(),
       approval: z.boolean(),
     })
@@ -71,6 +102,8 @@ export const requestSchema = z.discriminatedUnion('kind', [
       id: uuid,
       decision: z.enum(['cancel', 'approve', 'receive']),
       lot: short.optional(),
+      index: z.number().int().nonnegative().max(99).optional(),
+      quantity: qty.optional(),
       expires: z.string().date().optional(),
       revision: z.number().int().nonnegative().optional(),
     })
@@ -138,6 +171,15 @@ export async function skuOperation(
   return db.$transaction(
     async (tx) => {
       const id = randomUUID();
+      if (req.kind === 'supplierEdit') {
+        const old = await get(tx, p, req.supplier);
+        if (
+          old.payload.kind !== 'supplier' ||
+          new Date((old as Entry & { updated: Date }).updated).toISOString() !== req.previous
+        )
+          throw new ConflictException('Supplier changed. Refresh inventory.');
+        await tx.$executeRaw`update sku_operations set payload=payload||${JSON.stringify({ name: req.name, contact: req.contact })}::jsonb,updated=now() where property_id=${p} and id=${old.id}`;
+      }
       if (req.kind === 'resolve') {
         const row = await get(tx, p, req.id);
         if (!['pending', 'scheduled'].includes(row.state))
@@ -148,23 +190,65 @@ export async function skuOperation(
           return { id: row.id };
         }
         if (row.state !== 'pending') throw new ConflictException('Already scheduled');
-        if (action.kind === 'purchase' && req.decision === 'receive') {
-          const l = action.line;
-          if (!req.lot || req.revision === undefined)
-            throw new BadRequestException('Review stock and enter a batch number');
+        if (
+          (action.kind === 'procurement' || action.kind === 'purchase') &&
+          req.decision === 'receive'
+        ) {
+          const index = req.index ?? 0;
+          const lines =
+            action.kind === 'purchase'
+              ? [{ ...action.line, unitCost: action.unitCost }]
+              : action.lines;
+          const l = lines[index] as (typeof lines)[number] & { received?: number };
+          if (!l || !req.lot || req.revision === undefined)
+            throw new BadRequestException('Select a purchase line, batch and current balance');
+          const left = l.quantity - (l.received ?? 0);
+          const units = req.quantity ?? left;
+          if (!units || units > left || (action.kind === 'purchase' && units !== left))
+            throw new ConflictException('Quantity exceeds outstanding units');
           await applyMovement(tx, l.item, actor, {
             kind: 'receive',
             source: l.source,
-            quantity: l.quantity,
+            quantity: units,
             unitsPerPack: 1,
             reason: 'PO ' + row.id + ' · ' + req.lot,
             revision: req.revision,
             requestId: randomUUID(),
           });
+          const balance = await tx.stockBalance.findUniqueOrThrow({
+            where: { menuItemId_locationKey: { menuItemId: l.item, locationKey: l.source } },
+          });
+          await tx.$executeRaw`insert into sku_lots(property_id,balance_id,receipt,lot,expires,remaining,unit_cost) values(${p},${balance.id},${row.id},${req.lot},${req.expires ?? null}::date,${units},${l.unitCost})`;
+          l.received = (l.received ?? 0) + units;
+          if (action.kind === 'procurement') {
+            await tx.$executeRaw`update sku_operations set payload=${JSON.stringify(action)}::jsonb where id=${row.id} and property_id=${p}`;
+            if (lines.some((v) => ((v as { received?: number }).received ?? 0) < v.quantity)) {
+              await finish(tx, row, actor.id, 'pending');
+              return { id: row.id };
+            }
+          }
           await finish(tx, row, actor.id, 'completed', {
             lot: req.lot,
             expires: req.expires ?? '',
           });
+        } else if (action.kind === 'loss' && req.decision === 'approve') {
+          if (row.actor === actor.id)
+            throw new ForbiddenException('A different administrator must approve this.');
+          const l = action.line;
+          await applyMovement(tx, l.item, actor, {
+            kind: 'waste',
+            source: l.source,
+            quantity: l.quantity,
+            unitsPerPack: 1,
+            reason: action.category + ' · ' + action.note,
+            revision: l.revision,
+            requestId: randomUUID(),
+          });
+          await finish(tx, row, actor.id, 'completed');
+        } else if (req.decision === 'receive') throw new BadRequestException('Not a purchase');
+        if (action.kind === 'purchase' || action.kind === 'procurement' || action.kind === 'loss') {
+          if (action.kind === 'loss' && req.decision !== 'approve') throw new BadRequestException();
+          if (action.kind !== 'loss' && req.decision !== 'receive') throw new BadRequestException();
           return { id: row.id };
         }
         if (row.actor === actor.id || req.decision !== 'approve')
@@ -187,7 +271,7 @@ export async function skuOperation(
         return { id: row.id };
       }
       if (
-        (req.kind === 'profile' || req.kind === 'purchase') &&
+        (req.kind === 'profile' || req.kind === 'purchase' || req.kind === 'procurement') &&
         req.supplier &&
         (await get(tx, p, req.supplier)).payload.kind !== 'supplier'
       )
@@ -195,9 +279,9 @@ export async function skuOperation(
       const ids = new Set(
         req.kind === 'profile'
           ? [req.item, ...(req.ingredients ?? []).map((v) => v.item)]
-          : req.kind === 'purchase'
+          : req.kind === 'purchase' || req.kind === 'loss'
             ? [req.line.item]
-            : req.kind === 'count'
+            : req.kind === 'count' || req.kind === 'procurement'
               ? req.lines.map((v) => v.item)
               : req.kind === 'price'
                 ? req.products.map((v) => v.menuItemId)
@@ -205,12 +289,32 @@ export async function skuOperation(
       );
       const items = await tx.menuItem.findMany({
         where: { propertyId: p, id: { in: [...ids] } },
-        select: { id: true, sourceData: true, sku: true, stockTracked: true, stockBalances: true },
+        select: {
+          id: true,
+          sourceData: true,
+          sku: true,
+          stockTracked: true,
+          stockUnit: true,
+          stockBalances: true,
+        },
       });
       if (items.length !== ids.size || items.some((i) => productCatalogueGroup(i) === 'services'))
         throw new BadRequestException('Check products at this property');
       if (req.kind === 'profile' && req.ingredients?.some((i) => i.item === req.item))
         throw new BadRequestException('Cannot add product as its own ingredient');
+      if (req.kind === 'profile' && req.consume) {
+        const parts = req.ingredients ?? [];
+        if (!parts.length || new Set(parts.map((v) => v.item)).size !== parts.length)
+          throw new BadRequestException('Enter distinct ingredients.');
+        for (const part of parts) {
+          const product = items.find((i) => i.id === part.item);
+          if (!product?.stockTracked || !Number.isInteger(part.quantity))
+            throw new BadRequestException(
+              'Use tracked ingredients and whole base units, for example 25 ml.',
+            );
+          Object.assign(part, { unit: product.stockUnit });
+        }
+      }
       if (req.kind === 'profile') {
         await tx.$queryRaw`select id from menu_items where id=${req.item} and "propertyId"=${p} for update`;
         const [prior] = await tx.$queryRaw<
@@ -221,8 +325,15 @@ export async function skuOperation(
       }
       if (req.kind === 'purchase' && !req.line.quantity)
         throw new BadRequestException('Enter a positive quantity');
-      if (req.kind === 'count' || req.kind === 'purchase') {
-        const lines = req.kind === 'purchase' ? [req.line] : req.lines;
+      if (
+        req.kind === 'count' ||
+        req.kind === 'purchase' ||
+        req.kind === 'procurement' ||
+        req.kind === 'loss'
+      ) {
+        const lines = req.kind === 'purchase' || req.kind === 'loss' ? [req.line] : req.lines;
+        if (req.kind !== 'count' && lines.some((l) => !l.quantity))
+          throw new BadRequestException('Enter a positive quantity');
         if (new Set(lines.map((l) => l.item + l.source)).size !== lines.length)
           throw new BadRequestException('Duplicate count');
         for (const l of lines) {
@@ -235,7 +346,13 @@ export async function skuOperation(
       }
       let state = 'completed',
         due: string | null = null;
-      if (req.kind === 'purchase' || req.kind === 'count') state = 'pending';
+      if (
+        req.kind === 'purchase' ||
+        req.kind === 'count' ||
+        req.kind === 'procurement' ||
+        req.kind === 'loss'
+      )
+        state = 'pending';
       if (req.kind === 'price') {
         const check = ProductWorkspaceUpdateSchema.safeParse({
           propertyId: p,
@@ -255,6 +372,8 @@ export async function skuOperation(
           )
         )
           throw new BadRequestException('Check the price proposal');
+        if (req.until && (!req.due || Date.parse(req.until) <= Date.parse(req.due)))
+          throw new BadRequestException('End the promotion after its start.');
         due = req.due ?? null;
         if (due && Date.parse(due) <= Date.now())
           throw new BadRequestException('Choose a future date');
@@ -291,8 +410,17 @@ export async function runPrices(db: PrismaClient, workspace: ProductWorkspaceSer
           },
         });
         if (!user?.roleAssignments.length) throw new ForbiddenException();
+        const promo = row.payload;
+        if (promo.until && Date.parse(promo.until) <= Date.now())
+          throw new ConflictException('Promotion already expired');
+        const before = promo.until
+          ? await db.menuItem.findMany({
+              where: { propertyId: p, id: { in: promo.products.map((v) => v.menuItemId) } },
+              include: { outletMenuItems: true },
+            })
+          : [];
         await workspace.update(
-          { propertyId: p, products: row.payload.products },
+          { propertyId: p, products: promo.products },
           {
             id,
             name: user.name,
@@ -301,7 +429,52 @@ export async function runPrices(db: PrismaClient, workspace: ProductWorkspaceSer
             roles: user.roleAssignments.map((r) => ({ role: r.role, propertyId: p })),
           },
           undefined,
-          (tx) => finish(tx, row, id, 'completed'),
+          async (tx) => {
+            if (promo.until) {
+              const restore = [];
+              for (const old of before) {
+                const change = promo.products.find((v) => v.menuItemId === old.id)!;
+                if (change.expectedRevision !== old.revision)
+                  throw new ConflictException('Refresh price');
+                if (change.basePriceMinor !== undefined && old.basePriceMinor === null)
+                  throw new BadRequestException('Set a base price first');
+                const latest = await tx.menuItem.findUniqueOrThrow({
+                  where: { id: old.id },
+                  include: { outletMenuItems: true },
+                });
+                restore.push({
+                  menuItemId: old.id,
+                  expectedRevision: latest.revision,
+                  ...(change.basePriceMinor !== undefined
+                    ? { basePriceMinor: old.basePriceMinor }
+                    : {}),
+                  outlets: latest.outletMenuItems.map((o) => {
+                    const previous = old.outletMenuItems.find((v) => v.id === o.id)!;
+                    const edited = change.outlets?.find((v) => v.outletId === o.outletId);
+                    const mode = productPriceMode(old, previous);
+                    return {
+                      outletId: o.outletId,
+                      expectedRevision: o.revision,
+                      ...(edited?.priceMode
+                        ? {
+                            priceMode: mode,
+                            ...(mode === 'custom' ? { priceMinor: previous.priceMinor } : {}),
+                          }
+                        : {}),
+                    };
+                  }),
+                });
+              }
+              const payload = requestSchema.parse({
+                kind: 'price',
+                products: restore,
+                approval: false,
+                due: promo.until,
+              });
+              await tx.$executeRaw`insert into sku_operations(id,property_id,actor,kind,payload,state,due) values(${randomUUID()},${p},${id},'price',${JSON.stringify(payload)}::jsonb,'scheduled',${promo.until}::timestamptz)`;
+            }
+            await finish(tx, row, id, 'completed');
+          },
         );
       } catch (e) {
         if (!(

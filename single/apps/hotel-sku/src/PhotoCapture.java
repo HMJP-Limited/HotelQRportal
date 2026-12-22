@@ -255,6 +255,8 @@ final class PhotoCapture {
     Bitmap bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
     image.setImageBitmap(bitmap);
     app.note(PhotoTools.quality(bitmap));
+    if (bitmap != null)
+      app.secondary("Read package text · offline", () -> PackReader.open(target, bitmap));
     app.secondary("Crop, rotate or retouch", () -> PhotoTools.edit(target, url, data, data));
     if (app.model.has("studio"))
       app.secondary("Remove background & frame", () -> PhotoStudio.setup(target, url, data));

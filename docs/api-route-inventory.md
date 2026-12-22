@@ -212,6 +212,7 @@ Generated from controller decorators, not an authorization guarantee. Inspect gu
 | `POST` | `/api/v1/staff/outlets/:outletId/manual-payments/:id/terminal-status` | [`single/apps/api/src/finance/manual-payments.controller.ts`](../single/apps/api/src/finance/manual-payments.controller.ts) |
 | `POST` | `/api/v1/staff/outlets/:outletId/manual-payments/:id/confirm` | [`single/apps/api/src/finance/manual-payments.controller.ts`](../single/apps/api/src/finance/manual-payments.controller.ts) |
 | `POST` | `/api/v1/staff/outlets/:outletId/manual-payments/:id/breakfast-confirm` | [`single/apps/api/src/finance/manual-payments.controller.ts`](../single/apps/api/src/finance/manual-payments.controller.ts) |
+| `POST` | `/api/v1/staff/outlets/:outletId/manual-payments/bulk-confirm` | [`single/apps/api/src/finance/manual-payments.controller.ts`](../single/apps/api/src/finance/manual-payments.controller.ts) |
 | `GET` | `/api/v1/staff/outlets/:outletId/offline-finance` | [`single/apps/api/src/finance/offline-finance.controller.ts`](../single/apps/api/src/finance/offline-finance.controller.ts) |
 | `POST` | `/api/v1/staff/outlets/:outletId/offline-finance/submit` | [`single/apps/api/src/finance/offline-finance.controller.ts`](../single/apps/api/src/finance/offline-finance.controller.ts) |
 | `POST` | `/api/v1/staff/outlets/:outletId/offline-finance/reconcile` | [`single/apps/api/src/finance/offline-finance.controller.ts`](../single/apps/api/src/finance/offline-finance.controller.ts) |
@@ -223,6 +224,7 @@ Generated from controller decorators, not an authorization guarantee. Inspect gu
 | `GET` | `/api/v1/staff/outlets/:outletId/till` | [`single/apps/api/src/finance/till.controller.ts`](../single/apps/api/src/finance/till.controller.ts) |
 | `POST` | `/api/v1/staff/outlets/:outletId/till/open` | [`single/apps/api/src/finance/till.controller.ts`](../single/apps/api/src/finance/till.controller.ts) |
 | `POST` | `/api/v1/staff/outlets/:outletId/till/collect` | [`single/apps/api/src/finance/till.controller.ts`](../single/apps/api/src/finance/till.controller.ts) |
+| `POST` | `/api/v1/staff/outlets/:outletId/till/bulk-collect` | [`single/apps/api/src/finance/till.controller.ts`](../single/apps/api/src/finance/till.controller.ts) |
 | `POST` | `/api/v1/staff/outlets/:outletId/till/payout` | [`single/apps/api/src/finance/till.controller.ts`](../single/apps/api/src/finance/till.controller.ts) |
 | `POST` | `/api/v1/staff/outlets/:outletId/till/:shiftId/close` | [`single/apps/api/src/finance/till.controller.ts`](../single/apps/api/src/finance/till.controller.ts) |
 | `GET` | `/api/v1/admin/firs/records` | [`single/apps/api/src/firs/firs.controller.ts`](../single/apps/api/src/firs/firs.controller.ts) |
@@ -289,6 +291,7 @@ Generated from controller decorators, not an authorization guarantee. Inspect gu
 | `GET` | `/api/v1/staff/assisted-orders/outlets/:outletId/print-policy` | [`single/apps/api/src/order/assisted.controller.ts`](../single/apps/api/src/order/assisted.controller.ts) |
 | `POST` | `/api/v1/staff/assisted-orders/outlets/:outletId/print-result` | [`single/apps/api/src/order/assisted.controller.ts`](../single/apps/api/src/order/assisted.controller.ts) |
 | `GET` | `/api/v1/staff/assisted-orders/outlets/:outletId/print/:reference` | [`single/apps/api/src/order/assisted.controller.ts`](../single/apps/api/src/order/assisted.controller.ts) |
+| `GET` | `/api/v1/staff/assisted-orders/all/:propertyId` | [`single/apps/api/src/order/assisted.controller.ts`](../single/apps/api/src/order/assisted.controller.ts) |
 | `GET` | `/api/v1/staff/assisted-orders/history/:propertyId` | [`single/apps/api/src/order/assisted.controller.ts`](../single/apps/api/src/order/assisted.controller.ts) |
 | `GET` | `/api/v1/staff/assisted-orders/stats/:propertyId` | [`single/apps/api/src/order/assisted.controller.ts`](../single/apps/api/src/order/assisted.controller.ts) |
 | `GET` | `/api/v1/staff/assisted-orders/pending-cards` | [`single/apps/api/src/order/assisted.controller.ts`](../single/apps/api/src/order/assisted.controller.ts) |

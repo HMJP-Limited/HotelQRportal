@@ -1,3 +1,4 @@
+import { BulkPayments } from './bulk-payments.js';
 import { PaymentFilter } from '../payment-filter.js';
 import { currentUser } from '../../lib/auth.js';
 import { useNavigate } from '@tanstack/react-router';
@@ -11,6 +12,7 @@ import { useQuery } from '@tanstack/react-query';
 import { api } from '../../lib/api.js';
 import { checkoutLabels, type PaymentMethod } from '@hotelqr/contracts';
 type Bill = {
+  revision: number;
   id: string;
   number: string;
   destination?: string;
@@ -44,7 +46,7 @@ export function ManualPayments({
   const [method, choose] = useState('');
   const bills = useQuery({
     queryKey: ['manual-bills', outletId, number, 'settlement', currentUser()!.id],
-    queryFn: ({ signal }) => loadManualBills(path, number, signal, !!pos),
+    queryFn: ({ signal }) => loadManualBills(path, number, signal),
     refetchOnMount: 'always',
     refetchInterval: 30000,
   });
@@ -75,7 +77,7 @@ export function ManualPayments({
   ]);
   const [page, setPage] = useState(0);
   const list = useRef<HTMLUListElement>(null);
-  const [pageSize, setSize] = useState(3);
+  const [pageSize, setSize] = useState(pos ? 3 : 20);
   const filtered = method ? bills.data?.filter((o) => o.method === method) : bills.data;
   const count = filtered?.length ?? 0;
   useEffect(() => {
@@ -101,7 +103,7 @@ export function ManualPayments({
   }, [count, bill, message, confirmed]);
   const current = Math.min(page, Math.max(0, Math.ceil(count / pageSize) - 1));
   const first = current * pageSize;
-  const visible = pos ? filtered?.slice(first, first + pageSize) : filtered;
+  const visible = filtered?.slice(first, first + pageSize);
   const money = (b: Bill) =>
     new Intl.NumberFormat(undefined, { style: 'currency', currency: b.currency }).format(
       b.dueMinor / 100,
@@ -132,7 +134,7 @@ export function ManualPayments({
               await api(path + '/' + bill.id + '/confirm', {
                 method: 'POST',
                 body: JSON.stringify({
-                  reference,
+                  reference: reference.trim() || undefined,
                   amountMinor: bill.dueMinor,
                   expectedMethod: bill.method,
                 }),
@@ -208,10 +210,9 @@ export function ManualPayments({
           </label>
           <label>
             {bill.method === 'manual_pos'
-              ? 'Approved terminal transaction reference (RRN)'
-              : 'Credited bank transaction reference'}
+              ? 'Approved terminal transaction reference (RRN, optional)'
+              : 'Credited bank transaction reference (optional)'}
             <input
-              required
               minLength={4}
               maxLength={80}
               value={reference}
@@ -245,6 +246,17 @@ export function ManualPayments({
         ))
       ) : (
         <>
+          {!initialNumber && (
+            <BulkPayments
+              outletId={outletId}
+              bills={filtered ?? []}
+              disabled={busy || bills.isFetching || bills.isError}
+              complete={() => {
+                setPage(0);
+                search('');
+              }}
+            />
+          )}
           <div className="pos-payment-filter">
             <label>
               Find an order by number
@@ -307,7 +319,7 @@ export function ManualPayments({
                   </li>
                 ))}
               </ul>
-              {pos && count > pageSize && (
+              {count > pageSize && (
                 <nav aria-label="Manual payment pages" className="cashier-pages">
                   <button
                     type="button"
@@ -331,6 +343,11 @@ export function ManualPayments({
                 </nav>
               )}
             </>
+          ) : method === 'cash_on_delivery' ? (
+            <p>
+              Use Cashier till for regular cash orders. Only cash orders requiring a change of
+              method appear here.
+            </p>
           ) : (
             <p>No outstanding manual payments match this search.</p>
           )}

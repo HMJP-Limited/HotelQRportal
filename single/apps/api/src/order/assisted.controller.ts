@@ -48,7 +48,13 @@ import { PaymentService } from '../payment/payment.service.js';
 import { Public } from '../auth/public.decorator.js';
 import { AssistedPaymentPolicy } from './assisted-payment-policy.js';
 import { OrderService } from './order.service.js';
-import { personalOrders, historyQuery, personalStats, statsQuery } from './assisted-history.js';
+import {
+  allOrders,
+  personalOrders,
+  historyQuery,
+  personalStats,
+  statsQuery,
+} from './assisted-history.js';
 import { assistedOutletScope, documentScope } from './assisted-scope.js';
 
 const requestSchema = z
@@ -498,6 +504,16 @@ export class AssistedOrderController {
       .header('Cache-Control', 'private, no-store')
       .header('X-Content-Type-Options', 'nosniff')
       .send(Buffer.from(await copies(pdf.bytes, count)));
+  }
+  @Roles('property_admin', 'manager', 'group_admin')
+  @Get('all/:propertyId')
+  @Header('Cache-Control', 'private, no-store')
+  all(
+    @CurrentUser() actor: StaffUserData,
+    @Param('propertyId', ParseUUIDPipe) propertyId: string,
+    @Query(new ZodValidationPipe(historyQuery)) query: ReturnType<typeof historyQuery.parse>,
+  ) {
+    return allOrders(this.db, actor, propertyId, query);
   }
   @Get('history/:propertyId')
   @Header('Cache-Control', 'private, no-store')

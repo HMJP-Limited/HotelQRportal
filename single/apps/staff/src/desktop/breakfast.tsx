@@ -1192,7 +1192,7 @@ function BreakfastSettlement({
           </label>
           <label>
             {bill.method === 'manual_pos' ? 'Terminal RRN' : 'Credited bank reference'}
-            <input required name="reference" minLength={4} maxLength={80} />
+            (optional) <input name="reference" minLength={4} maxLength={80} />
           </label>
           <button className="bf-main">Confirm verified payment</button>
         </fieldset>

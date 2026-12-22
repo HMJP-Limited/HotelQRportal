@@ -30,12 +30,49 @@ export async function personalOrders(
   query: z.infer<typeof historyQuery>,
   now = new Date(),
 ) {
-  const scope = assistedOutletScope(actor);
+  return readOrders(db, actor, propertyId, query, now, 'mine');
+}
+
+// Access is decided by the route. No client parameter can promote a personal query.
+export function allOrders(
+  db: PrismaClient,
+  actor: StaffUserData,
+  propertyId: string,
+  query: z.infer<typeof historyQuery>,
+  now = new Date(),
+) {
+  return readOrders(db, actor, propertyId, query, now, 'management');
+}
+
+async function readOrders(
+  db: PrismaClient,
+  actor: StaffUserData,
+  propertyId: string,
+  query: z.infer<typeof historyQuery>,
+  now: Date,
+  view: 'mine' | 'management',
+) {
+  const managed = view === 'management';
+  if (managed && actor.lockedStation) throw new ForbiddenException();
+  const scope = assistedOutletScope(
+    managed
+      ? {
+          ...actor,
+          roles: actor.roles.filter(
+            (r) =>
+              r.propertyId === propertyId &&
+              (r.role === 'manager' ||
+                r.role === 'property_admin' ||
+                (r.role === 'group_admin' && !r.outletId)),
+          ),
+        }
+      : actor,
+  );
   if (!actor.id || !scope.OR?.some((o) => o.propertyId === propertyId))
     throw new ForbiddenException();
   const property = await db.property.findFirstOrThrow({
     where: { id: propertyId },
-    select: { timeZone: true },
+    select: { timeZone: true, name: true },
   });
   const timeZone = property.timeZone;
   const today = localToday(timeZone, now);
@@ -65,7 +102,9 @@ export async function personalOrders(
   });
   const q = query.q;
   const where: Prisma.OrderWhereInput = {
-    ...myOrdersWhere(actor, propertyId, scope),
+    ...(managed
+      ? { propertyId, outlet: { propertyId, ...scope }, isSynthetic: false }
+      : myOrdersWhere(actor, propertyId, scope)),
     outletId: query.outletId,
     status: query.status,
     paymentMethod: query.paymentMethod,
@@ -114,6 +153,7 @@ export async function personalOrders(
   );
   return {
     today,
+    propertyName: property.name,
     timeZone,
     outlets,
     total,

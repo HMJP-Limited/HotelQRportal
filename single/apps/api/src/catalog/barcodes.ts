@@ -130,6 +130,10 @@ export async function barcodeMenu(db: Tx, p: string, rows: { id: string; menuIte
   }
   return index;
 }
+function scopedOutlets(actor: StaffUserData, p: string) {
+  const roles = actor.roles.filter((r) => r.propertyId === p);
+  return roles.some((r) => !r.outletId) ? null : new Set(roles.map((r) => r.outletId));
+}
 function rights(actor: StaffUserData, p: string, s: Pick<z.infer<typeof options>, 'grants'>) {
   const roles = actor.roles.filter((r) => r.propertyId === p);
   if (!roles.length || actor.lockedStation) throw new ForbiddenException();
@@ -462,6 +466,7 @@ export class BarcodeController {
         where: { id: p },
         select: {
           name: true,
+          timeZone: true,
           branding: true,
           baseCurrency: true,
           allergensEnabled: true,
@@ -474,9 +479,22 @@ export class BarcodeController {
         orderBy: { sortOrder: 'asc' },
       }),
     ]);
+    const scope = scopedOutlets(actor, p);
+    const allowed = new Set(
+      products
+        .filter(
+          (i) =>
+            !scope ||
+            i.outletMenuItems.some(
+              (o) => scope.has(o.outletId) && productAssignedToOutlet(i, o.outletId),
+            ),
+        )
+        .map((i) => i.id),
+    );
     const services = products.filter((i) => productCatalogueGroup(i) === 'services');
     return {
       property: property.name,
+      timeZone: property.timeZone,
       ...(access.admin
         ? {
             studio: {
@@ -488,8 +506,10 @@ export class BarcodeController {
               ...(studio === '1'
                 ? {
                     operations: await operations(this.db, p),
+                    lots: await this.db
+                      .$queryRaw`select l.id,b."menuItemId" item,b."locationKey" source,l.lot,l.remaining,l.expires::text expires,l.unit_cost cost,l.receipt from sku_lots l join stock_balances b on b.id=l.balance_id where l.property_id=${p} and l.remaining>0 order by l.expires,l.created`,
                     sales: await this.db
-                      .$queryRaw`select m."menuItemId" as item,m."outletId" as outlet, m.currency,sum(i.quantity)::int units,sum(i."linePriceMinor")::text revenue from order_items i join orders o on o.id=i."orderId" join outlet_menu_items m on m.id=i."outletMenuItemId" where o."propertyId"=${p} and o."placedAt">=now()-interval '30 days' and o.status in ('completed','delivered','closed') and not o."isSynthetic" and i.status not in ('voided','cancelled') group by 1,2,3`,
+                      .$queryRaw`select m."menuItemId" as item,m."outletId" as outlet, m.currency,sum(i.quantity)::int units,sum(i."linePriceMinor")::text revenue,case when count(c.line_id)=count(*) then sum(c.unit_cost::bigint*i.quantity)::text end cost from order_items i left join sku_sale_cost c on c.line_id=i.id join orders o on o.id=i."orderId" join outlet_menu_items m on m.id=i."outletMenuItemId" where o."propertyId"=${p} and o."placedAt">=now()-interval '30 days' and o.status in ('completed','delivered','closed') and not o."isSynthetic" and i.status not in ('voided','cancelled') group by 1,2,3`,
                   }
                 : {}),
               languages: LanguageTagSchema.options,
@@ -505,10 +525,16 @@ export class BarcodeController {
       settings: { ...settings, grants: access.admin ? settings.grants : {} },
       revision,
       people,
-      outlets: outlets.map((o) => ({ id: o.id, name: (o.nameI18n as { en: string }).en })),
-      events,
-      links: records,
+      outlets: outlets
+        .filter((o) => !scope || scope.has(o.id))
+        .map((o) => ({ id: o.id, name: (o.nameI18n as { en: string }).en })),
+      events: scope ? [] : events,
+      links: records.filter(
+        (l) =>
+          allowed.has(l.item_id) && (!l.details.alternative || allowed.has(l.details.alternative)),
+      ),
       products: products
+        .filter((i) => allowed.has(i.id))
         .filter((i) => skuProduct(i) || (access.admin && studio === '1' && services.includes(i)))
         .map((i) => ({
           id: i.id,
@@ -541,26 +567,30 @@ export class BarcodeController {
           active: i.isActive,
           stockUnit: i.stockUnit,
           tracked: i.stockTracked,
-          balances: access.stock ? i.stockBalances : [],
-          offers: i.outletMenuItems.map((o) => ({
-            outletId: o.outletId,
-            currency: o.currency,
-            stockMode: o.stockMode,
-            isAvailable: o.isAvailable,
-            priceMinor: String(o.priceMinor),
-            assigned: productAssignedToOutlet(i, o.outletId),
-            ...(access.admin
-              ? {
-                  revision: o.revision,
-                  kitchenStation: o.kitchenStation,
-                  availabilityWindows: o.availabilityWindows,
-                  featured: o.featured,
-                  sortOrder: o.sortOrder,
-                  priceMode:
-                    o.currency === property.baseCurrency ? productPriceMode(i, o) : 'custom',
-                }
-              : {}),
-          })),
+          balances: access.stock
+            ? i.stockBalances.filter((b) => !scope || scope.has(b.locationKey))
+            : [],
+          offers: i.outletMenuItems
+            .filter((o) => !scope || scope.has(o.outletId))
+            .map((o) => ({
+              outletId: o.outletId,
+              currency: o.currency,
+              stockMode: o.stockMode,
+              isAvailable: o.isAvailable,
+              priceMinor: String(o.priceMinor),
+              assigned: productAssignedToOutlet(i, o.outletId),
+              ...(access.admin
+                ? {
+                    revision: o.revision,
+                    kitchenStation: o.kitchenStation,
+                    availabilityWindows: o.availabilityWindows,
+                    featured: o.featured,
+                    sortOrder: o.sortOrder,
+                    priceMode:
+                      o.currency === property.baseCurrency ? productPriceMode(i, o) : 'custom',
+                  }
+                : {}),
+            })),
         })),
     };
   }
@@ -1071,7 +1101,38 @@ export class BarcodeController {
           return { ok: true };
         }
         if (!a.register) throw new ForbiddenException();
+        const scope = scopedOutlets(actor, p);
+        const permitted = scope
+          ? new Set(
+              (
+                await tx.menuItem.findMany({
+                  where: { propertyId: p },
+                  select: {
+                    id: true,
+                    catalogManaged: true,
+                    catalogOutletId: true,
+                    catalogAssignmentMode: true,
+                    catalogOutletIds: true,
+                    outletMenuItems: { select: { outletId: true } },
+                  },
+                })
+              )
+                .filter((i) =>
+                  i.outletMenuItems.some(
+                    (o) => scope.has(o.outletId) && productAssignedToOutlet(i, o.outletId),
+                  ),
+                )
+                .map((i) => i.id),
+            )
+          : null;
         if (b.action === 'stock') {
+          if (
+            scope &&
+            (!permitted?.has(b.item) ||
+              !scope.has(b.operation.source) ||
+              (b.operation.destination && !scope.has(b.operation.destination)))
+          )
+            throw new ForbiddenException('Stock outside assigned outlets');
           if (
             !a.stock ||
             !(await tx.menuItem.findFirst({
@@ -1101,7 +1162,12 @@ export class BarcodeController {
             throw new BadRequestException('Choose a distinct selling unit on a single pack.');
           for (const id of [d.item, d.alternative].filter(Boolean)) {
             const item = catalog.find((i) => i.id === id);
-            if (!item || productCatalogueGroup(item) === 'services' || item.sku.startsWith('PERF-'))
+            if (
+              !item ||
+              (permitted && !permitted.has(item.id)) ||
+              productCatalogueGroup(item) === 'services' ||
+              item.sku.startsWith('PERF-')
+            )
               throw new ForbiddenException('Product outside this catalogue.');
           }
           return k;
@@ -1147,6 +1213,7 @@ export class BarcodeController {
         }
         const row = existing.find((l) => l.id === b.id);
         if (!row) throw new ConflictException('Assignment changed. Refresh.');
+        if (permitted && !permitted.has(row.item_id)) throw new ForbiddenException();
         if (b.action === 'verify') {
           if (row.state !== 'active') throw new ConflictException();
         } else {

@@ -1,0 +1,81 @@
+dialog.payment-batch {
+  margin: auto;
+  width: min(660px, 96vw);
+  max-width: 96vw;
+  max-height: 94dvh;
+  padding: 0;
+  border: 1px solid var(--staff-line);
+  background: var(--staff-paper);
+  color: var(--staff-ink);
+  border-radius: 16px;
+}
+.payment-batch::backdrop {
+  background: rgb(12 24 34/0.58);
+}
+.payment-batch form {
+  display: flex;
+  flex-direction: column;
+  max-height: 90dvh;
+}
+.payment-batch :is(header, footer),
+.payment-batch .batch-line label,
+.batch-confirm {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  justify-content: space-between;
+}
+.payment-batch :is(header, footer) {
+  flex-wrap: wrap;
+  padding: 16px;
+  background: var(--staff-subtle);
+}
+.payment-batch h2 {
+  font-size: 1.2rem;
+  font-weight: 650;
+}
+.payment-batch .batch-lines {
+  overflow: auto;
+  padding: 14px 18px;
+  overscroll-behavior: contain;
+}
+.payment-batch .batch-line {
+  padding: 14px 0;
+  display: grid;
+  gap: 8px;
+  border-bottom: 1px solid var(--staff-line);
+}
+.payment-batch .batch-line span {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.payment-batch .batch-line small {
+  display: block;
+  color: var(--staff-muted);
+}
+.payment-batch input[type='checkbox'] {
+  width: 21px;
+  height: 21px;
+  min-height: 0;
+  flex: none;
+  accent-color: var(--staff-brand);
+}
+.payment-batch input[type='text'] {
+  min-width: 0;
+  width: 55%;
+  min-height: 42px;
+}
+.payment-batch .batch-confirm {
+  padding: 16px 0;
+}
+.payment-batch .ops-button {
+  min-height: 42px;
+}
+@media (max-width: 480px) {
+  .payment-batch .batch-line label {
+    flex-wrap: wrap;
+  }
+  .payment-batch input[type='text'] {
+    width: 100%;
+  }
+}

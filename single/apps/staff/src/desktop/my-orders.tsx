@@ -41,7 +41,8 @@ type Order = {
   tipMinor: number | null;
   items: { quantity: number; name: string; linePriceMinor: number; status: string }[];
 };
-type Results = {
+export type Results = {
+  propertyName:string;
   outlets: { id: string; name: string }[];
   orders: Order[];
   total: number;
@@ -49,15 +50,15 @@ type Results = {
   timeZone: string;
   today: string;
 };
-function label(s: string) {
+export function label(s: string) {
   return s.charAt(0).toUpperCase() + s.slice(1).replaceAll('_', ' ');
 }
-function place(o: Order) {
+export function place(o: Order) {
   if (o.table) return /^table\b/i.test(o.table) ? o.table : 'Table ' + o.table;
   if (o.room) return /^room\b/i.test(o.room) ? o.room : 'Room ' + o.room;
   return 'Pickup';
 }
-function price(o: Order, amount = o.totalMinor) {
+export function price(o: Order, amount = o.totalMinor) {
   return new Intl.NumberFormat('en-NG', { style: 'currency', currency: o.currency }).format(
     amount / 100,
   );

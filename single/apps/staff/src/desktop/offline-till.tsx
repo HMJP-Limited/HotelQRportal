@@ -1,3 +1,4 @@
+import { PaymentFilter } from '../features/payment-filter.js';
 import { useEffect, useState, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { useQueryClient } from '@tanstack/react-query';
@@ -82,7 +83,10 @@ export function OfflineTill({
   const shift = current?.date === selected ? current : undefined;
   const sums = shift && totals(shift);
   const report = view && o ? offlineDay(user, o, selected, zone, history) : null;
-  const bills = view && o && shift && !shift.closed && offline ? candidates(user.id, o.id) : [];
+  const [paymentMethod, pickMethod] = useState('');
+  const bills = (
+    view && o && shift && !shift.closed && offline ? candidates(user.id, o.id) : []
+  ).filter((b) => !paymentMethod || b.method === paymentMethod);
   const bill = bills.find((b) => (b.request || b.order) === target);
   const cash = bill?.method === 'cash_on_delivery';
   let change: number | undefined;
@@ -260,6 +264,14 @@ export function OfflineTill({
                                 });
                               }}
                             >
+                              <PaymentFilter
+                                outstanding
+                                value={paymentMethod}
+                                change={(v) => {
+                                  reset();
+                                  pickMethod(v);
+                                }}
+                              />
                               <label>
                                 Unpaid order
                                 <select

@@ -1,3 +1,4 @@
+import { BulkPayments } from './bulk-payments.js';
 import { useNavigate } from '@tanstack/react-router';
 import { EditUnpaid } from '../assisted-orders/edit-unpaid.js';
 import { SummaryDialog } from '../../desktop/daily-summary.js';
@@ -12,6 +13,7 @@ import { api } from '../../lib/api.js';
 import { currentUser } from '../../lib/auth.js';
 
 type Bill = {
+  revision: number;
   id: string;
   number: string;
   destination?: string;
@@ -303,6 +305,18 @@ export function TillPanel({
             <strong>{data.shift.registerName}</strong>
             {!initialNumber && (
               <>
+                <BulkPayments
+                  outletId={outletId}
+                  bills={data.orders}
+                  currency={currency}
+                  shiftId={data.shift.id}
+                  disabled={busy || query.isFetching || query.isError}
+                  complete={() => {
+                    pick('');
+                    apply('');
+                    tender('');
+                  }}
+                />
                 <div className="cashier-find">
                   <label>
                     Find a cash bill

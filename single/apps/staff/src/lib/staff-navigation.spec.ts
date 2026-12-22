@@ -36,6 +36,7 @@ describe('staff navigation access policy', () => {
         '/assisted-orders/table-checks',
         '/kds',
         '/runner',
+        '/all-orders',
         '/manager',
         '/finance',
         '/reports',

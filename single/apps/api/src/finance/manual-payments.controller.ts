@@ -1,3 +1,4 @@
+import { batchInfo, dueLine, reviewed, lockBatch } from './bulk-collection.js';
 import {
   correctionRoles,
   recordedChange,
@@ -60,10 +61,25 @@ const confirmation = z
   .object({
     expectedMethod: z.enum(['manual_pos', 'manual_transfer']).optional(),
     amountMinor: z.number().int().positive().max(2147483647),
-    reference: manualReference,
+    reference: manualReference.or(z.literal('')).optional(),
   })
   .strict();
 
+const manualBatch = batchInfo
+  .extend({
+    lines: z
+      .array(
+        dueLine
+          .extend({
+            expectedMethod: z.enum(['manual_pos', 'manual_transfer']),
+            reference: manualReference.or(z.literal('')).optional(),
+          })
+          .strict(),
+      )
+      .min(2)
+      .max(25),
+  })
+  .strict();
 @Controller('api/v1/staff/outlets/:outletId/manual-payments')
 @UseGuards(JwtAuthGuard, RolesGuard)
 @Roles(...CASHIER_ROLES)
@@ -116,6 +132,7 @@ export class ManualPaymentsController {
         number: order.number,
         destination: billDestination(order),
         method: order.paymentMethod,
+        revision: order.financialRevision,
         ...(order.paymentMethod === 'cash_on_delivery' ? { alternatives } : {}),
         ...(mobile ? { placedAt: order.placedAt } : {}),
         currency: order.currency,
@@ -536,9 +553,42 @@ export class ManualPaymentsController {
     @Param('outletId', ParseUUIDPipe) outletId: string,
     @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser() actor: StaffUserData,
-    @Body(new ZodValidationPipe(confirmation.required())) body: z.infer<typeof confirmation>,
+    @Body(new ZodValidationPipe(confirmation.required({ expectedMethod: true })))
+    body: z.infer<typeof confirmation>,
   ) {
     return this.record(outletId, id, actor, body, undefined, true);
+  }
+
+  @Post('bulk-confirm')
+  async bulkConfirm(
+    @Param('outletId', ParseUUIDPipe) outletId: string,
+    @CurrentUser() actor: StaffUserData,
+    @Body(new ZodValidationPipe(manualBatch)) input: z.infer<typeof manualBatch>,
+  ) {
+    const lines = reviewed(input.lines, input.totalMinor);
+    if (!actor.roles.some((r) => r.role === 'cashier' && (!r.outletId || r.outletId === outletId)))
+      throw new ForbiddenException();
+    return this.db.$transaction(
+      async (tx) => {
+        await lockBatch(tx, lines, outletId);
+        const payments = [];
+        for (const line of lines) {
+          const result = await this.recordWithin(
+            tx,
+            outletId,
+            line.orderId,
+            actor,
+            line,
+            undefined,
+            false,
+            { batchId: input.batchId, currency: input.currency, revision: line.revision },
+          );
+          payments.push({ orderId: line.orderId, ...result });
+        }
+        return { batchId: input.batchId, payments };
+      },
+      { timeout: 20000 },
+    );
   }
   private record(
     outletId: string,
@@ -548,105 +598,204 @@ export class ManualPaymentsController {
     terminal?: { revision: number; currency: string; target: string },
     breakfastOnly = false,
   ) {
-    return this.db.$transaction(async (tx) => {
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${id}))`;
-      await tx.$queryRaw`SELECT id FROM orders WHERE id=${id} AND "outletId"=${outletId} FOR UPDATE`;
-      const order = await tx.order.findFirst({
-        where: {
-          id,
-          outletId,
-          outlet: breakfastOnly
-            ? { propertyId: { in: actor.roles.map((r) => r.propertyId) }, type: 'in_room_dining' }
-            : assistedOutletScope(actor, true),
-          isSynthetic: false,
-          paymentMethod: { in: methods },
-        },
-        include: { ...billPayments, outlet: true },
-      });
-      if (!order) throw new NotFoundException('Manual payment order unavailable.');
-      if (breakfastOnly || order.idempotencyKey?.startsWith('breakfast:')) {
-        if (actor.lockedStation || !order.idempotencyKey?.startsWith('breakfast:'))
-          throw new ForbiddenException();
-        const linked = await tx.$queryRaw<
-          { id: string }[]
-        >`SELECT "orderId" as id FROM breakfast_actions WHERE "orderId"=${id} AND "propertyId"=${order.propertyId}`;
-        const { rights, roomOutlet, settings } = await breakfastAccess(
-          tx,
-          order.propertyId,
-          actor.id,
-          actor.roles,
-        );
-        if (settings.independentPayment && order.createdByStaff === actor.id)
-          throw new ForbiddenException('A different employee must verify this delivery payment.');
-        if (!linked.length || !rights.payment || roomOutlet?.id !== outletId)
-          throw new ForbiddenException('Breakfast payment access required.');
-      }
+    return this.db.$transaction((tx) =>
+      this.recordWithin(tx, outletId, id, actor, body, terminal, breakfastOnly),
+    );
+  }
+  private async recordWithin(
+    tx: Prisma.TransactionClient,
+    outletId: string,
+    id: string,
+    actor: StaffUserData,
+    body: z.infer<typeof confirmation>,
+    terminal?: { revision: number; currency: string; target: string },
+    breakfastOnly = false,
+    bulk?: { batchId: string; revision: number; currency: string },
+  ) {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${id}))`;
+    await tx.$queryRaw`SELECT id FROM orders WHERE id=${id} AND "outletId"=${outletId} FOR UPDATE`;
+    const order = await tx.order.findFirst({
+      where: {
+        id,
+        outletId,
+        outlet: breakfastOnly
+          ? { propertyId: { in: actor.roles.map((r) => r.propertyId) }, type: 'in_room_dining' }
+          : assistedOutletScope(actor, true),
+        isSynthetic: false,
+        paymentMethod: { in: methods },
+      },
+      include: { ...billPayments, outlet: true },
+    });
+    if (!order) throw new NotFoundException('Manual payment order unavailable.');
+    if (breakfastOnly || order.idempotencyKey?.startsWith('breakfast:')) {
+      if (actor.lockedStation || !order.idempotencyKey?.startsWith('breakfast:'))
+        throw new ForbiddenException();
+      const linked = await tx.$queryRaw<
+        { id: string }[]
+      >`SELECT "orderId" as id FROM breakfast_actions WHERE "orderId"=${id} AND "propertyId"=${order.propertyId}`;
+      const { rights, roomOutlet, settings } = await breakfastAccess(
+        tx,
+        order.propertyId,
+        actor.id,
+        actor.roles,
+      );
+      if (settings.independentPayment && order.createdByStaff === actor.id)
+        throw new ForbiddenException('A different employee must verify this delivery payment.');
+      if (!linked.length || !rights.payment || roomOutlet?.id !== outletId)
+        throw new ForbiddenException('Breakfast payment access required.');
+    }
+    if (
+      terminal &&
+      (order.financialRevision !== terminal.revision ||
+        order.paymentMethod !== 'manual_pos' ||
+        order.currency !== terminal.currency ||
+        readRoutes(order.outlet.printRoutes).terminal !== terminal.target)
+    )
+      throw new ConflictException('Reconcile this payment against the updated bill.');
+    if (
+      bulk &&
+      (order.currency !== bulk.currency ||
+        order.financialRevision !== bulk.revision ||
+        order.diningCheckId)
+    )
+      throw new ConflictException('Review changed or shared bills separately.');
+    const reference =
+      body.reference?.trim().toUpperCase() ||
+      ('HQR-' + id + '-' + order.financialRevision).toUpperCase();
+    if (body.expectedMethod && body.expectedMethod !== order.paymentMethod)
+      throw new ConflictException('Payment method changed. Refresh the order before collecting.');
+    const method = order.paymentMethod;
+    const key = ['manual', order.propertyId, method, reference].join(':');
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${key},1))`;
+    const prior = await tx.payment.findUnique({ where: { providerRef: key } });
+    if (prior) {
       if (
-        terminal &&
-        (order.financialRevision !== terminal.revision ||
-          order.paymentMethod !== 'manual_pos' ||
-          order.currency !== terminal.currency ||
-          readRoutes(order.outlet.printRoutes).terminal !== terminal.target)
+        bulk &&
+        !(await tx.auditLog.findFirst({
+          where: {
+            propertyId: order.propertyId,
+            actorId: actor.id,
+            action: 'manual.payment.confirmed',
+            targetType: 'order',
+            targetId: id,
+            after: { path: ['batchId'], equals: bulk.batchId },
+          },
+        }))
       )
-        throw new ConflictException('Reconcile this payment against the updated bill.');
-      const reference = body.reference.toUpperCase();
-      if (body.expectedMethod && body.expectedMethod !== order.paymentMethod)
-        throw new ConflictException('Payment method changed. Refresh the order before collecting.');
-      const method = order.paymentMethod;
-      const key = ['manual', order.propertyId, method, reference].join(':');
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${key},1))`;
-      const prior = await tx.payment.findUnique({ where: { providerRef: key } });
-      if (prior) {
-        if (
-          prior.orderId === id &&
-          prior.status === 'captured' &&
-          prior.amountMinor === body.amountMinor
-        )
-          return { paymentId: prior.id };
         throw new ConflictException(
-          'This payment reference was already recorded. Check the original receipt.',
+          'A bill was already paid. Refresh and review the remaining orders.',
         );
-      }
-      if (await retiredReference(tx, order.propertyId, key))
-        throw new ConflictException('Reference already used on a corrected payment.');
-      await assertNoPendingCorrection(tx, id);
-      if (dueOnBill(order) !== body.amountMinor)
-        throw new ConflictException('The balance has changed. Check the receipt and amount again.');
-      const paid = await tx.payment.create({
-        data: {
-          orderId: id,
-          provider: 'hotel_manual',
-          method,
-          providerRef: key,
-          providerTransactionId: reference,
-          idempotencyKey: key,
-          status: 'captured',
-          amountMinor: body.amountMinor,
-          currency: order.currency,
-          paidAt: new Date(),
-          capturedAt: new Date(),
-        },
-      });
-      await tx.auditLog.create({
-        data: {
+      if (
+        prior.orderId === id &&
+        prior.status === 'captured' &&
+        prior.amountMinor === body.amountMinor
+      )
+        return { paymentId: prior.id };
+      throw new ConflictException(
+        'This payment reference was already recorded. Check the original receipt.',
+      );
+    }
+    if (await retiredReference(tx, order.propertyId, key))
+      throw new ConflictException('Reference already used on a corrected payment.');
+    if (bulk || !body.reference) {
+      if (
+        await tx.payment.count({
+          where: {
+            orderId: id,
+            status: {
+              in: [
+                'initializing',
+                'pending',
+                'authorised',
+                'refund_unknown',
+                'refund_pending',
+                'refund_initiating',
+              ],
+            },
+          },
+        })
+      )
+        throw new ConflictException('Resolve outstanding provider payments first.');
+      if (
+        await tx.businessDay.findFirst({
+          where: {
+            outletId,
+            status: { not: 'open' },
+            openedAt: { lte: order.placedAt },
+            closedAt: { gte: order.placedAt },
+          },
+          select: { id: true },
+        })
+      )
+        throw new ConflictException('This business day is closed. Contact Finance.');
+      const request = await tx.auditLog.findFirst({
+        where: {
           propertyId: order.propertyId,
-          actorId: actor.id,
-          actorType: 'staff',
-          action: 'manual.payment.confirmed',
           targetType: 'order',
           targetId: id,
-          after: {
-            ...(terminal ? { verifiedBy: 'terminal', target: terminal.target } : {}),
-            paymentId: paid.id,
-            outletId,
-            method,
-            amountMinor: body.amountMinor,
-            currency: order.currency,
-            reference,
-          },
+          action: 'pos.amount.requested',
         },
+        orderBy: { createdAt: 'desc' },
+        select: { after: true },
       });
-      return { paymentId: paid.id };
+      if (request) {
+        const key = (request.after as { key?: string } | null)?.key;
+        if (
+          !key ||
+          !(await tx.auditLog.findFirst({
+            where: {
+              propertyId: order.propertyId,
+              targetType: 'order',
+              targetId: id,
+              action: 'pos.terminal.final',
+              after: { path: ['key'], equals: key },
+            },
+          }))
+        )
+          throw new ConflictException(
+            'Reconcile the outstanding terminal request before changing method.',
+          );
+      }
+    }
+    await assertNoPendingCorrection(tx, id);
+    if (dueOnBill(order) !== body.amountMinor)
+      throw new ConflictException('The balance has changed. Check the receipt and amount again.');
+    const paid = await tx.payment.create({
+      data: {
+        orderId: id,
+        provider: 'hotel_manual',
+        method,
+        providerRef: key,
+        providerTransactionId: reference,
+        idempotencyKey: key,
+        status: 'captured',
+        amountMinor: body.amountMinor,
+        currency: order.currency,
+        paidAt: new Date(),
+        capturedAt: new Date(),
+      },
     });
+    await tx.auditLog.create({
+      data: {
+        propertyId: order.propertyId,
+        actorId: actor.id,
+        actorType: 'staff',
+        action: 'manual.payment.confirmed',
+        targetType: 'order',
+        targetId: id,
+        after: {
+          ...(bulk ? { batchId: bulk.batchId } : {}),
+          ...(!body.reference ? { generatedReference: true } : {}),
+          ...(terminal ? { verifiedBy: 'terminal', target: terminal.target } : {}),
+          paymentId: paid.id,
+          outletId,
+          method,
+          amountMinor: body.amountMinor,
+          currency: order.currency,
+          reference,
+        },
+      },
+    });
+    return { paymentId: paid.id };
   }
 }

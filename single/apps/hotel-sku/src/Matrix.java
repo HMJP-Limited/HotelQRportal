@@ -19,7 +19,8 @@ final class Matrix {
   final Map<String, CheckBox> inherit = new HashMap<>();
   final Map<String, CheckBox> selected = new LinkedHashMap<>();
   final Map<String, CheckBox> chosen = new HashMap<>();
-  EditText when;
+  EditText when, until;
+  int offset = -1;
   CheckBox approval;
 
   Matrix(Catalogue c) {
@@ -31,6 +32,12 @@ final class Matrix {
   }
 
   void show() {
+    if (offset < 0) offset = c.page * c.tools.limit();
+    chosen.clear();
+    cells.clear();
+    inherit.clear();
+    selected.clear();
+    products.clear();
     app.page("Price planner", c.returnHere());
     app.note("Choose up to 100 matching products. Custom amounts override shared prices.");
     List<String> sources =
@@ -105,13 +112,27 @@ final class Matrix {
           }
         });
     app.section("Publication");
-    when = form.field("Schedule · local date and time (optional)", "yyyy-MM-dd HH:mm", "", 1, 16);
+    when =
+        form.field(
+            "Schedule · " + Purchasing.zone(app) + " (optional)", "yyyy-MM-dd HH:mm", "", 1, 16);
+    until = form.field("Restore previous prices at (optional)", "yyyy-MM-dd HH:mm", "", 1, 16);
     approval = form.check("Require another administrator to approve", false);
     app.note(
         "Proposals and scheduled prices are listed in Inventory → Activity. Changes to the product"
             + " or outlet will block stale prices.");
     CheckBox all = form.check("Select all on this page", false);
-    int start = c.page * c.tools.limit();
+    int start = offset;
+    int limit = Math.min(100, c.tools.limit());
+    app.note(
+        "Matches "
+            + (start + 1)
+            + "–"
+            + Math.min(start + limit, c.matches.size())
+            + " of "
+            + c.matches.size()
+            + " · Review one batch at a time.");
+    if (start > 0) app.secondary("Previous batch", () -> move(-limit));
+    if (start + limit < c.matches.size()) app.secondary("Next batch", () -> move(limit));
     for (int i = start;
         i < Math.min(c.matches.size(), start + Math.min(100, c.tools.limit()));
         i++) {
@@ -141,6 +162,18 @@ final class Matrix {
         "Calculations use selected products. Review includes every manually edited cell on this"
             + " page.");
     form.reviewButton("Review all prices", this::review, c.returnHere());
+  }
+
+  void move(int delta) {
+    app.decision(
+        "Change batch?",
+        "Leave this batch without applying edits?",
+        "Change batch",
+        false,
+        () -> {
+          offset = Math.max(0, offset + delta);
+          show();
+        });
   }
 
   static int calculate(int mode, int base, int arg, int cost, int step) {
@@ -215,6 +248,10 @@ final class Matrix {
       return;
     }
     boolean schedule = !value(when).isEmpty();
+    if (!schedule && !value(until).isEmpty()) {
+      invalid(when, "Schedule a start for this promotion");
+      return;
+    }
     if (!schedule && !approval.isChecked()) {
       form.confirm(edits, log.toString(), c.returnHere());
       return;
@@ -223,10 +260,24 @@ final class Matrix {
     if (schedule)
       try {
         java.time.LocalDateTime t = java.time.LocalDateTime.parse(value(when).replace(' ', 'T'));
-        java.time.Instant d = t.atZone(java.time.ZoneId.systemDefault()).toInstant();
+        java.time.Instant d = t.atZone(Purchasing.zone(app)).toInstant();
         if (!d.isAfter(java.time.Instant.now())) throw new IllegalArgumentException();
         put(req, "due", d.toString());
-        log.append("\n").append(t).append(" · ").append(java.time.ZoneId.systemDefault());
+        log.append("\n").append(t).append(" · ").append(Purchasing.zone(app));
+        if (!value(until).isEmpty()) {
+          try {
+            java.time.Instant end =
+                java.time.LocalDateTime.parse(value(until).replace(' ', 'T'))
+                    .atZone(Purchasing.zone(app))
+                    .toInstant();
+            if (!end.isAfter(d)) throw new IllegalArgumentException();
+            put(req, "until", end.toString());
+            log.append("\nRestore on ").append(value(until));
+          } catch (RuntimeException invalidEnd) {
+            invalid(until, "Use a time later than the scheduled start");
+            return;
+          }
+        }
       } catch (RuntimeException ex) {
         invalid(when, "Use a future local time · yyyy-MM-dd HH:mm");
         return;

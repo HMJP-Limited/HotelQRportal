@@ -149,6 +149,14 @@ export const STAFF_PORTAL_PAGES = [
     roles: ['runner', 'waiter', 'manager'],
   },
   {
+    to: '/all-orders',
+    label: 'All orders',
+    description: 'Review guest and staff orders across authorised outlets',
+    icon: 'manager',
+    group: 'Operations',
+    roles: operators,
+  },
+  {
     to: '/manager',
     label: 'Manager',
     description: 'Live service, actions and shifts',

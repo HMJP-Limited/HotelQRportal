@@ -23,6 +23,7 @@ export function mobileWorkspaces(user: StaffIdentity) {
     '/assisted-orders/cashier': 'Till',
     '/kds': 'Kitchen',
     '/runner': 'Delivery',
+    '/all-orders': 'All orders',
     '/manager': 'Manager',
     '/finance': 'Finance',
     '/reports': 'Reports',

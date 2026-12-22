@@ -178,6 +178,26 @@ final class Pricing {
     if (directory.group > 0 && directory.group <= 3) group.setSelection(directory.group);
     EditText title = field("Product name", "Product name", "", InputType.TYPE_CLASS_TEXT, 200);
     EditText sku = field("Internal SKU", "Unique SKU", "", InputType.TYPE_CLASS_TEXT, 80);
+    app.secondary(
+        "Suggest unused SKU",
+        () -> {
+          String generated =
+              "SKU-"
+                  + java.util
+                      .UUID
+                      .randomUUID()
+                      .toString()
+                      .substring(0, 8)
+                      .toUpperCase(java.util.Locale.ROOT);
+          if (value(sku).isEmpty()) sku.setText(generated);
+          else
+            app.decision(
+                "Replace draft SKU?",
+                generated,
+                "Use suggestion",
+                false,
+                () -> sku.setText(generated));
+        });
     app.note("Use a separate internal reference. Link the package barcode after saving.");
     List<JSONObject> categories = rows(app.model, "categories");
     List<String> labels = new ArrayList<>();

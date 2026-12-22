@@ -69,6 +69,14 @@ final class Inventory {
         "Activity · " + pending + " for review",
         "Approvals, purchases, schedules and conflicts",
         this::activity);
+    tile(
+        "Stock value & batches",
+        "On-hand value, lots and expiry dates",
+        () -> new Purchasing(this).valuation());
+    tile(
+        "Report stock loss",
+        "Record damage, spoilage and supplier returns",
+        () -> selectProduct(p -> new Purchasing(this).loss(p)));
     tile("Stocktake", "Scan multiple packs and reconcile variances", this::count);
     tile(
         "Suppliers & purchasing", "Contacts, orders, goods received and batches", this::purchasing);
@@ -84,6 +92,7 @@ final class Inventory {
   void purchasing() {
     a.page("Suppliers & purchasing", this::show);
     a.primary("Create purchase order", () -> selectProduct(this::purchase));
+    a.secondary("Multi-item purchase", () -> new Purchasing(this).create());
     a.secondary("Orders & deliveries", this::activity);
     a.section("Add supplier");
     EditText title = form.field("Supplier name", "Supplier name", "", 1, 120),
@@ -93,16 +102,8 @@ final class Inventory {
         () -> send(obj("kind", "supplier", "name", required(title), "contact", required(details))),
         this::show);
     for (JSONObject s : suppliers)
-      tile(
-          name(data(s)),
-          val(data(s), "contact"),
-          () ->
-              a.decision(
-                  name(data(s)),
-                  val(data(s), "contact"),
-                  "New purchase",
-                  false,
-                  () -> selectProduct(p -> purchase(p, id(s)))));
+      tile(name(data(s)), val(data(s), "contact"), () -> new Purchasing(this).supplier(s));
+    EditGuard.watch(a, "supplier-add");
   }
 
   void selectProduct(java.util.function.Consumer<JSONObject> use) {
@@ -295,7 +296,9 @@ final class Inventory {
     recipe.setSingleLine(false);
     a.note(
         "Use quantities in each ingredient’s stock unit. Cost estimates use current cost prices."
-            + " Recipes do not deduct stock at checkout.");
+            + " Automatic deduction requires whole stock units. For 25 ml portions, track the"
+            + " bottle contents in ml. Tracked parent stock is also reserved.");
+    CheckBox consume = form.check("Deduct ingredients when selling", old.optBoolean("consume"));
     a.secondary(
         "Estimate recipe cost",
         () -> {
@@ -326,6 +329,7 @@ final class Inventory {
                     value(family));
             if (supplier.getSelectedItemPosition() > 0)
               put(request, "supplier", id(suppliers.get(supplier.getSelectedItemPosition() - 1)));
+            put(request, "consume", consume.isChecked());
             put(request, "ingredients", ingredients(p, recipe, false));
             for (JSONObject e : entries)
               if (kind(e).equals("profile") && id(p).equals(val(data(e), "item"))) {
@@ -344,24 +348,15 @@ final class Inventory {
               item,
               summary(item) + " · " + val(item, "size"),
               () -> a.details(item, () -> profile(p, back)));
+    EditGuard.watch(
+        a, "profile." + id(p) + "." + val(p, "revision") + "." + old.toString().hashCode());
   }
 
   void alerts() {
     a.page("Replenishment & expiry", this::show);
-    a.note("Batch dates refer to receipts. Verify remaining units physically before disposal.");
+    new Purchasing(this).lots(true);
+    a.section("Reorder reminders");
     int total = 0;
-    for (JSONObject e : entries)
-      if (kind(e).equals("purchase") && !val(data(e), "expires").isEmpty()) {
-        JSONObject req = data(e);
-        java.time.LocalDate date = java.time.LocalDate.parse(val(req, "expires"));
-        if (!date.isAfter(java.time.LocalDate.now().plusDays(30))) {
-          total++;
-          tile(
-              label(val(req.optJSONObject("line"), "item")) + " · " + val(req, "lot"),
-              "Expiry " + date,
-              () -> detail(e));
-        }
-      }
     for (JSONObject p : a.products()) {
       JSONObject profile = profile(id(p));
       int min = profile.optInt("minimum");
@@ -380,13 +375,13 @@ final class Inventory {
         }
       }
     }
-    if (total == 0) a.note("No low balances or approaching expiry dates.");
+    if (total == 0) a.note("No low balances.");
   }
 
   void sales() {
     a.page("Sales & margins", this::show);
     a.note(
-        "Fulfilled orders · 30 days. Estimated gross profit uses the current cost. Missing costs"
+        "Fulfilled orders · 30 days. Estimated gross profit uses cost at sale. Missing costs"
             + " and different currencies are excluded from estimates.");
     List<JSONObject> sales = rows(a.model.optJSONObject("studio"), "sales");
     sales.sort(Comparator.comparingInt((JSONObject v) -> v.optInt("units")).reversed());
@@ -396,8 +391,8 @@ final class Inventory {
       if (p == null) continue;
       long total = s.optLong("revenue"), units = s.optLong("units");
       String profit =
-          currency.equals(val(s, "currency")) && !p.isNull("costPriceMinor")
-              ? " · Est. profit " + moneyText(total - units * p.optLong("costPriceMinor"))
+          currency.equals(val(s, "currency")) && !s.isNull("cost")
+              ? " · Est. profit " + moneyText(total - s.optLong("cost"))
               : "";
       tile(
           name(p) + " × " + units,
@@ -460,8 +455,15 @@ final class Inventory {
     a.note(val(e, "created") + " · " + id(e));
     if (!e.isNull("reviewer")) a.note("Processed by " + label(val(e, "reviewer")));
     if (kind(e).equals("count")) a.note(val(r, "note") + "\n" + report(r.optJSONArray("lines")));
+    else if (kind(e).equals("procurement")) new Purchasing(this).delivery(e);
+    else if (kind(e).equals("loss") || kind(e).equals("supplierEdit"))
+      a.note(Drafts.describe(a, r));
     else if (kind(e).equals("price"))
-      a.note(PriceReview.describe(a, r.optJSONArray("products")) + "\n" + val(e, "due"));
+      a.note(
+          PriceReview.describe(a, r.optJSONArray("products"))
+              + "\n"
+              + val(e, "due")
+              + (r.has("until") ? " to " + val(r, "until") : ""));
     else {
       JSONObject l = r.optJSONObject("line");
       a.note(
@@ -512,6 +514,7 @@ final class Inventory {
     }
     if (state.equals("pending")
         && !kind(e).equals("purchase")
+        && !kind(e).equals("procurement")
         && !id(a.user).equals(val(e, "actor")))
       a.primary(
           "Approve",
@@ -528,7 +531,7 @@ final class Inventory {
           () ->
               a.decision(
                   "Cancel request?",
-                  "No changes will be applied.",
+                  "Existing receipts remain posted.",
                   "Cancel request",
                   true,
                   () -> send(resolve(e, "cancel"))));

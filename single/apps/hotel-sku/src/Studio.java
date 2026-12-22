@@ -130,6 +130,7 @@ final class Studio {
 
   void button(Runnable validate) {
     form.reviewButton("Review changes", validate, () -> form.open(id(p), editor.previous));
+    EditGuard.watch(app, id(p) + "." + val(p, "revision") + "." + pending.toString().hashCode());
   }
 
   EditText field(String label, String content, int max) {
@@ -216,8 +217,15 @@ final class Studio {
   final Map<String, JSONObject> pending = new LinkedHashMap<>();
   String outletFilter = "All";
 
+  Integer stagedBase;
+
+  JSONObject base() {
+    return stagedBase == null ? p : obj("basePriceMinor", stagedBase);
+  }
+
   JSONObject combined() {
     JSONObject product = patch(p);
+    if (stagedBase != null) put(product, "basePriceMinor", stagedBase);
     List<String> ids = new ArrayList<>();
     for (JSONObject f : rows(p, "offers"))
       if (f.optBoolean("assigned")) ids.add(val(f, "outletId"));
@@ -243,10 +251,35 @@ final class Studio {
 
   void locations() {
     open("Outlets & service");
-    if (pending.isEmpty()) app.primary("Manage prices", () -> form.edit(p, editor.previous));
+    EditText defaultPrice =
+        form.money(
+            "Shared default · " + val(app.model, "currency"),
+            "Price",
+            decimal(base(), "basePriceMinor"));
+    app.secondary(
+        "Stage default price",
+        () -> {
+          try {
+            int n = amount(defaultPrice);
+            stagedBase = p.optInt("basePriceMinor", -1) == n ? null : n;
+            locations();
+          } catch (Pricing.Invalid ignored) {
+          }
+        });
+    if (stagedBase != null)
+      app.secondary(
+          "Undo staged default",
+          () -> {
+            stagedBase = null;
+            locations();
+          });
+    if (pending.isEmpty() && stagedBase == null)
+      app.primary("Manage prices", () -> form.edit(p, editor.previous));
     else {
       app.primary(
-          "Review " + pending.size() + " outlet changes",
+          stagedBase == null
+              ? "Review " + pending.size() + " outlet changes"
+              : "Review default & " + pending.size() + " outlet changes",
           () -> {
             JSONArray entries = new JSONArray().put(combined());
             submit(
@@ -263,6 +296,7 @@ final class Studio {
                   true,
                   () -> {
                     pending.clear();
+                    stagedBase = null;
                     locations();
                   }));
       app.back =
@@ -274,6 +308,7 @@ final class Studio {
                   true,
                   () -> {
                     pending.clear();
+                    stagedBase = null;
                     show();
                   });
     }
@@ -287,8 +322,18 @@ final class Studio {
             outletFilter = k;
             locations();
           });
-    for (JSONObject inactive : rows(config, "inactive"))
-      app.note(text(inactive, "nameI18n") + " · Inactive outlet");
+    for (JSONObject inactive : rows(config, "inactive")) {
+      JSONObject f = Pricing.binding(p, id(inactive));
+      app.note(
+          text(inactive, "nameI18n")
+              + " · Inactive outlet"
+              + (f == null
+                  ? " · Unassigned"
+                  : " · "
+                      + display(f)
+                      + " · "
+                      + (f.optBoolean("assigned") ? "Assigned" : "Unassigned")));
+    }
 
     app.note(
         "Open an outlet to change where and when this product is sold. Pausing or unassigning"
@@ -300,7 +345,9 @@ final class Studio {
         continue;
       if (outletFilter.equals("Custom")
           && (listing == null || !"custom".equals(val(listing, "priceMode")))) continue;
+      JSONObject offer = listing;
       if (pending.containsKey(id(o))) {
+        app.secondary(name(o) + " · Edit draft", () -> location(o, offer));
         app.secondary(
             name(o) + " · Undo draft",
             () -> {
@@ -309,7 +356,7 @@ final class Studio {
             });
         continue;
       }
-      JSONObject offer = listing;
+
       app.tile(
           app.body,
           "box",
@@ -328,13 +375,23 @@ final class Studio {
     }
   }
 
+  JSONObject copyOffer(JSONObject o) {
+    JSONObject result = obj();
+    Iterator<String> keys = o.keys();
+    while (keys.hasNext()) {
+      String k = keys.next();
+      put(result, k, o.opt(k));
+    }
+    return result;
+  }
+
   void location(JSONObject outlet, JSONObject offer) {
     app.page(name(outlet), this::locations);
     app.section(name(p));
     boolean existing = offer != null, assigned = existing && offer.optBoolean("assigned");
     JSONObject f =
         existing
-            ? offer
+            ? copyOffer(offer)
             : obj(
                 "kitchenStation",
                 val(p, "kitchenStation"),
@@ -342,22 +399,44 @@ final class Studio {
                 "shared",
                 "isAvailable",
                 true);
-    CheckBox assign = form.check("Assigned to this outlet", assigned);
+    JSONObject staged = pending.get(id(outlet));
+    if (staged != null)
+      for (JSONObject row : rows(staged, "outlets"))
+        if (id(outlet).equals(val(row, "outletId"))) {
+          Iterator<String> keys = row.keys();
+          while (keys.hasNext()) {
+            String k = keys.next();
+            put(f, k, row.opt(k));
+          }
+        }
+    CheckBox assign =
+        form.check(
+            "Assigned to this outlet",
+            staged != null && staged.has("assignedOutletIds")
+                ? strings(staged, "assignedOutletIds").contains(id(outlet))
+                : assigned);
     CheckBox available = form.check("Available for orders", f.optBoolean("isAvailable"));
     CheckBox custom =
         form.check(
             "Use a custom price",
-            existing ? "custom".equals(val(f, "priceMode")) : p.isNull("basePriceMinor"));
+            existing || staged != null
+                ? "custom".equals(val(f, "priceMode"))
+                : base().isNull("basePriceMinor"));
     app.note(
         "Default price · "
-            + (p.isNull("basePriceMinor")
+            + (base().isNull("basePriceMinor")
                 ? "Not set"
-                : val(app.model, "currency") + " " + decimal(p, "basePriceMinor")));
+                : val(app.model, "currency") + " " + decimal(base(), "basePriceMinor")));
     EditText price =
         form.money(
-            "Outlet price · " + (existing ? val(f, "currency") : val(app.model, "currency")),
+            "Outlet price · "
+                + (existing || staged != null
+                    ? f.optString("currency", val(app.model, "currency"))
+                    : val(app.model, "currency")),
             "Price",
-            existing ? decimal(f, "priceMinor") : decimal(p, "basePriceMinor"));
+            existing || staged != null
+                ? decimal(f, "priceMinor")
+                : decimal(base(), "basePriceMinor"));
     price.setEnabled(custom.isChecked());
     custom.setOnCheckedChangeListener((v, b) -> price.setEnabled(b));
     Spinner station = selection("Preparation station", stations, val(f, "kitchenStation"));
@@ -401,15 +480,15 @@ final class Studio {
               edit = obj("outletId", id(outlet), "expectedRevision", JSONObject.NULL);
               product.optJSONArray("outlets").put(edit);
             }
-            if (!custom.isChecked() && p.isNull("basePriceMinor")) {
+            if (!custom.isChecked() && base().isNull("basePriceMinor")) {
               app.toast("Set a default price or use a custom price");
               return;
             }
-            int amount = custom.isChecked() ? amount(price) : p.optInt("basePriceMinor");
+            int amount = custom.isChecked() ? amount(price) : base().optInt("basePriceMinor");
             String mode = custom.isChecked() ? "custom" : "default";
             if (!existing
-                || !mode.equals(val(f, "priceMode"))
-                || custom.isChecked() && amount != f.optInt("priceMinor")) {
+                || !mode.equals(val(offer, "priceMode"))
+                || custom.isChecked() && amount != offer.optInt("priceMinor")) {
               put(edit, "priceMode", mode);
               if (custom.isChecked()) put(edit, "priceMinor", amount);
             }
@@ -446,7 +525,7 @@ final class Studio {
                     + value(order)
                     + (featured.isChecked() ? " · Featured" : "");
           }
-          if (stage.isChecked() || !pending.isEmpty()) {
+          if (stage.isChecked() || !pending.isEmpty() || stagedBase != null) {
             pending.put(id(outlet), product);
             locations();
             return;

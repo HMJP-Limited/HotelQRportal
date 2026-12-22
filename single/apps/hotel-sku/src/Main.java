@@ -396,6 +396,30 @@ public final class Main extends Activity {
             INK,
             MINT,
             () -> scanMode("count"));
+      tile(
+          panel,
+          "bars",
+          "Update price",
+          "Scan a product to edit prices",
+          INK,
+          MINT,
+          () -> scanMode("price"));
+      tile(
+          panel,
+          "box",
+          "Product photos",
+          "Scan to capture or select a photo",
+          INK,
+          MINT,
+          () -> scanMode("photo"));
+      tile(
+          panel,
+          "stock",
+          "Report stock loss",
+          "Identify damaged goods",
+          INK,
+          MINT,
+          () -> scanMode("loss"));
       if (settings.optBoolean("labels", true))
         tile(
             panel,
@@ -603,12 +627,19 @@ public final class Main extends Activity {
               || !hasWindowFocus()) return;
           if (sheet != null && sheet.isShowing() || tab != Tab.HOME && tab != Tab.QUEUE) return;
           JSONArray a = pending();
-          if (a.length() > 0) submit(a.optJSONObject(0), true);
+          for (int i = 0; i < a.length(); i++) {
+            JSONObject entry = a.optJSONObject(i);
+            if (!needsReview(entry)) {
+              submit(entry, true);
+              break;
+            }
+          }
         }
       };
 
   protected void onResume() {
     super.onResume();
+    QueueReminder.cancel(this);
     stopped = false;
     capture.resume();
     if (afterSettings != null) {
@@ -631,6 +662,7 @@ public final class Main extends Activity {
 
   protected void onStop() {
     stopped = true;
+    if (model != null) QueueReminder.schedule(this);
     api.biometrics.cancel();
     if (user != null && api.biometrics.enabled() && !capture.protect()) lock();
     super.onStop();
@@ -657,6 +689,7 @@ public final class Main extends Activity {
   }
 
   void logout() {
+    QueueReminder.cancel(this);
     Api old = api;
     old.biometrics.forget();
     requests.submit(
@@ -1221,6 +1254,22 @@ public final class Main extends Activity {
         14,
         GRAY,
         false);
+    note(
+        "Hotel SKU "
+            + BuildInfo.VERSION
+            + " · Android "
+            + Build.VERSION.RELEASE
+            + " · "
+            + products().size()
+            + " products · "
+            + pending().length()
+            + " offline scans");
+    note(
+        "Local storage free · "
+            + getFilesDir().getUsableSpace() / 1048576
+            + " MB · "
+            + Purchasing.zone(this));
+    if (settings.optBoolean("offline")) QueueReminder.controls(this);
     secondary("Test feedback", this::feedback);
     primary("Test scan", () -> scanMode("test"));
   }
@@ -1343,6 +1392,16 @@ public final class Main extends Activity {
   }
 
   public void onRequestPermissionsResult(int code, String[] perm, int[] result) {
+    if (code == 810) {
+      if (user != null
+          && model != null
+          && android.os.Build.VERSION.SDK_INT >= 33
+          && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) == 0) {
+        prefs.edit().putBoolean("remind." + scope, true).apply();
+        if ("Scanner test".equals(heading)) device();
+      }
+      return;
+    }
     super.onRequestPermissionsResult(code, perm, result);
     if (code == PhotoCapture.PERMISSION) capture.permission(result.length > 0 && result[0] == 0);
     if (code == 48 && cameraPermission != null) {
@@ -1466,6 +1525,21 @@ public final class Main extends Activity {
                 else toast("Add a reason.");
               });
           return;
+        }
+        if (access.optBoolean("admin")) {
+          Runnable previous = origin == null ? this::home : origin;
+          if ("price".equals(mode)) {
+            new Pricing(this).edit(target, previous);
+            return;
+          }
+          if ("photo".equals(mode)) {
+            new ProductEditor(this, target, previous).photos();
+            return;
+          }
+          if ("loss".equals(mode)) {
+            new Purchasing(new Inventory(this)).loss(target);
+            return;
+          }
         }
         if ("count".equals(mode) && access.optBoolean("admin")) {
           new Inventory(this).record(target, l.optJSONObject("details").optInt("units", 1));
@@ -1662,6 +1736,15 @@ public final class Main extends Activity {
     Vault.write(this, scope, a.toString());
   }
 
+  boolean needsReview(JSONObject entry) {
+    if (entry == null || product(val(entry, "item")) == null) return true;
+    for (JSONObject link : rows(model, "links"))
+      if ("active".equals(val(link, "state"))
+          && key(val(entry, "code")).equals(val(link, "normalized"))
+          && !val(entry, "item").equals(val(link, "item_id"))) return true;
+    return false;
+  }
+
   void queue() {
     page("Offline queue", this::home, Tab.QUEUE);
     Drafts drafts = new Drafts(this);
@@ -1687,8 +1770,17 @@ public final class Main extends Activity {
             + (sync
                 ? " · Retries every 20 seconds here or on Home."
                 : " · Automatic sync is paused by your access settings."));
-    if (access.optBoolean("register"))
-      primary("Sync next capture", () -> submit(a.optJSONObject(0), true));
+    if (sync)
+      primary(
+          "Sync next capture",
+          () -> {
+            for (int i = 0; i < a.length(); i++)
+              if (!needsReview(a.optJSONObject(i))) {
+                submit(a.optJSONObject(i), true);
+                return;
+              }
+            toast("Review the flagged captures before syncing.");
+          });
     for (int i = 0; i < a.length(); i++) {
       JSONObject e = a.optJSONObject(i), p = product(e.optString("item"));
       LinearLayout c = card(Color.WHITE);
@@ -1699,6 +1791,10 @@ public final class Main extends Activity {
           INK,
           true);
       text(c, e.optString("label"), 14, GRAY, false);
+      if (needsReview(e)) {
+        text(c, "Review needed · unavailable item or code linked elsewhere", 14, INK, true);
+        if (p != null) button(c, "View product", MINT, () -> details(p, this::queue));
+      }
       button(
           c,
           "Discard",

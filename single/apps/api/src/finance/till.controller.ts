@@ -1,3 +1,4 @@
+import { batchInfo, dueLine, reviewed, lockBatch } from './bulk-collection.js';
 import { billLocation, billDestination } from './bill-balance.js';
 import { ensureDay, clock } from './pos-day.js';
 import { seal } from './pos-summary.js';
@@ -44,6 +45,15 @@ const collectionSchema = z
   })
   .strict()
   .refine((x) => x.tenderedMinor >= x.amountMinor, 'Cash received must cover the amount applied');
+const cashBatch = batchInfo
+  .extend({
+    shiftId: z.string().uuid(),
+    lines: z
+      .array(dueLine.extend({ requestId: z.string().uuid() }).strict())
+      .min(2)
+      .max(25),
+  })
+  .strict();
 const verification = z.discriminatedUnion('kind', [
   z
     .object({
@@ -234,6 +244,7 @@ export class TillController {
         number: order.number,
         destination: billDestination(order),
         status: order.status,
+        revision: order.financialRevision,
         totalMinor: order.totalMinor,
         dueMinor: dueOnBill(order),
         refundMinor: Math.min(
@@ -284,77 +295,156 @@ export class TillController {
     @Body(new ZodValidationPipe(collectionSchema)) input: z.infer<typeof collectionSchema>,
   ) {
     const outlet = await this.outlet(id, actor);
-    let created = false;
-    const result = await this.db.$transaction(async (tx) => {
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${input.orderId}))`;
-      await tx.$queryRaw`SELECT id FROM orders WHERE id=${input.orderId} AND "outletId"=${id} FOR UPDATE`;
-      const shift = await tx.tillShift.findFirst({
-        where: { id: input.shiftId, cashierId: actor.id, businessDay: { outletId: id } },
-      });
-      if (!shift) throw new NotFoundException('Till unavailable');
-      const existing = await tx.cashCollection.findUnique({
-        where: { requestId: input.requestId },
-      });
-      if (existing) {
-        if (
-          existing.collectorId === actor.id &&
-          existing.orderId === input.orderId &&
-          existing.shiftId === input.shiftId &&
-          existing.amountMinor === input.amountMinor &&
-          existing.tenderedMinor === input.tenderedMinor
-        )
-          return existing;
-        throw new ConflictException('Collection reference already used.');
-      }
-      const day = await this.lockDay(tx, id);
-      const validShift = await tx.tillShift.findFirst({
-        where: { id: shift.id, businessDayId: day.id, closedAt: null },
-      });
-      if (!validShift) throw new ConflictException('Till is closed.');
-      const order = await tx.order.findFirst({
-        where: {
-          id: input.orderId,
-          outletId: id,
-          trackCashCollection: true,
-          isSynthetic: false,
-          paymentMethod: 'cash_on_delivery',
-          status: { in: payable },
-        },
-        include: billPayments,
-      });
-      if (!order) throw new NotFoundException('Bill unavailable for cash collection.');
-      await assertNoPendingCorrection(tx, order.id);
-      const legacy =
-        order.deliveredAt &&
-        (await tx.businessDay.findFirst({
-          where: { outletId: id, collectionMode: 'legacy', closedAt: { gte: order.deliveredAt } },
-        }));
-      if (legacy) throw new ConflictException('This delivery predates explicit cash collection.');
-      if (
-        await tx.payment.count({
-          where: {
-            orderId: order.id,
-            status: {
-              in: [
-                'initializing',
-                'pending',
-                'authorised',
-                'refund_unknown',
-                'refund_pending',
-                'refund_initiating',
-              ],
-            },
-          },
-        })
-      )
-        throw new ConflictException(
-          'Await the outstanding provider payment before collecting cash.',
-        );
-      if (input.amountMinor > dueOnBill(order))
-        throw new ConflictException('The bill balance changed. Refresh before collecting.');
-      created = true;
-      return tx.cashCollection.create({ data: { ...input, collectorId: actor.id } });
+    const { row: result, created } = await this.db.$transaction((tx) =>
+      this.collectWithin(tx, id, actor, input),
+    );
+    return this.drawer(outlet, result, created);
+  }
+  @Post('bulk-collect')
+  async bulkCollect(
+    @Param('outletId', ParseUUIDPipe) id: string,
+    @CurrentUser() actor: StaffUserData,
+    @Body(new ZodValidationPipe(cashBatch)) input: z.infer<typeof cashBatch>,
+  ) {
+    const outlet = await this.outlet(id, actor);
+    const lines = reviewed(input.lines, input.totalMinor);
+    const paid = await this.db.$transaction(
+      async (tx) => {
+        await lockBatch(tx, lines, id);
+        const rows = [];
+        for (const line of lines) {
+          rows.push(
+            await this.collectWithin(
+              tx,
+              id,
+              actor,
+              {
+                requestId: line.requestId,
+                orderId: line.orderId,
+                amountMinor: line.amountMinor,
+                tenderedMinor: line.amountMinor,
+                shiftId: input.shiftId,
+              },
+              { revision: line.revision, currency: input.currency, batchId: input.batchId },
+            ),
+          );
+        }
+        return rows;
+      },
+      { timeout: 20000 },
+    );
+    const created = paid.find((x) => x.created);
+    const drawer = created ? await this.drawer(outlet, created.row, true) : null;
+    return {
+      batchId: input.batchId,
+      collections: paid.map((x) => ({ orderId: x.row.orderId, id: x.row.id })),
+      drawerFailed: !!(drawer && 'drawerFailed' in drawer && drawer.drawerFailed),
+    };
+  }
+  private async collectWithin(
+    tx: Prisma.TransactionClient,
+    id: string,
+    actor: StaffUserData,
+    input: z.infer<typeof collectionSchema>,
+    bulk?: { revision: number; currency: string; batchId: string },
+  ) {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${input.orderId}))`;
+    await tx.$queryRaw`SELECT id FROM orders WHERE id=${input.orderId} AND "outletId"=${id} FOR UPDATE`;
+    const shift = await tx.tillShift.findFirst({
+      where: { id: input.shiftId, cashierId: actor.id, businessDay: { outletId: id } },
     });
+    if (!shift) throw new NotFoundException('Till unavailable');
+    const existing = await tx.cashCollection.findUnique({
+      where: { requestId: input.requestId },
+    });
+    if (existing) {
+      if (
+        existing.collectorId === actor.id &&
+        existing.orderId === input.orderId &&
+        existing.shiftId === input.shiftId &&
+        existing.amountMinor === input.amountMinor &&
+        existing.tenderedMinor === input.tenderedMinor
+      )
+        return { row: existing, created: false };
+      throw new ConflictException('Collection reference already used.');
+    }
+    const day = await this.lockDay(tx, id);
+    const validShift = await tx.tillShift.findFirst({
+      where: { id: shift.id, businessDayId: day.id, closedAt: null },
+    });
+    if (!validShift) throw new ConflictException('Till is closed.');
+    const order = await tx.order.findFirst({
+      where: {
+        id: input.orderId,
+        outletId: id,
+        trackCashCollection: true,
+        isSynthetic: false,
+        paymentMethod: 'cash_on_delivery',
+        status: { in: payable },
+      },
+      include: billPayments,
+    });
+    if (!order) throw new NotFoundException('Bill unavailable for cash collection.');
+    await assertNoPendingCorrection(tx, order.id);
+    const legacy =
+      order.deliveredAt &&
+      (await tx.businessDay.findFirst({
+        where: { outletId: id, collectionMode: 'legacy', closedAt: { gte: order.deliveredAt } },
+      }));
+    if (legacy) throw new ConflictException('This delivery predates explicit cash collection.');
+    if (
+      await tx.payment.count({
+        where: {
+          orderId: order.id,
+          status: {
+            in: [
+              'initializing',
+              'pending',
+              'authorised',
+              'refund_unknown',
+              'refund_pending',
+              'refund_initiating',
+            ],
+          },
+        },
+      })
+    )
+      throw new ConflictException('Await the outstanding provider payment before collecting cash.');
+    if (input.amountMinor > dueOnBill(order))
+      throw new ConflictException('The bill balance changed. Refresh before collecting.');
+    if (
+      bulk &&
+      (order.diningCheckId ||
+        input.amountMinor !== dueOnBill(order) ||
+        bulk.revision !== order.financialRevision ||
+        bulk.currency !== order.currency)
+    )
+      throw new ConflictException('Refresh changed bills and settle shared checks separately.');
+    const row = await tx.cashCollection.create({ data: { ...input, collectorId: actor.id } });
+    if (bulk)
+      await tx.auditLog.create({
+        data: {
+          propertyId: order.propertyId,
+          actorId: actor.id,
+          actorType: 'staff',
+          action: 'cash.batch.collected',
+          targetType: 'order',
+          targetId: order.id,
+          after: {
+            batchId: bulk.batchId,
+            collectionId: row.id,
+            amountMinor: row.amountMinor,
+            outletId: id,
+          },
+        },
+      });
+    return { row, created: true };
+  }
+  private async drawer<T extends { id: string }>(
+    outlet: Awaited<ReturnType<TillController['outlet']>>,
+    result: T,
+    created: boolean,
+  ) {
     if (created && this.config && outlet.printRoutes) {
       try {
         const routes = readRoutes(outlet.printRoutes);

@@ -136,6 +136,20 @@ final class Catalogue {
   }
 
   // Rebuild from the latest model while retaining this visit's menu, filters and position.
+  void browse(JSONObject product) {
+    int index = matches.indexOf(product);
+    if (index >= 0) page = index / tools.limit();
+    app.details(product, returnHere());
+    if (index >= 0 && matches.size() > 1) {
+      app.section("Product " + (index + 1) + " of " + matches.size());
+      LinearLayout bar = app.row(app.body);
+      if (index > 0)
+        app.button(bar, "Previous product", Main.MINT, () -> browse(matches.get(index - 1)));
+      if (index + 1 < matches.size())
+        app.button(bar, "Next product", Main.MINT, () -> browse(matches.get(index + 1)));
+    }
+  }
+
   Runnable returnHere() {
     int y = app.scroll.getScrollY();
     return () -> {
@@ -228,7 +242,7 @@ final class Catalogue {
       JSONObject p = matches.get(i);
       String state =
           !p.optBoolean("active") ? "Hidden" : barcodes.containsKey(id(p)) ? "Linked" : "Unlinked";
-      Runnable open = () -> app.details(p, returnHere());
+      Runnable open = () -> browse(p);
       JSONObject selected = Pricing.binding(p, tools.outlet);
       String price = selected == null ? Pricing.summary(p) : Pricing.display(selected);
       if (!grid) {

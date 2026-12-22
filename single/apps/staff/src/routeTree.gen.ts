@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as ActivateRouteImport } from './routes/activate'
+import { Route as AllOrdersRouteImport } from './routes/all-orders'
 import { Route as AssistedOrdersRouteImport } from './routes/assisted-orders'
 import { Route as AuditRouteImport } from './routes/audit'
 import { Route as CatalogRouteImport } from './routes/catalog'
@@ -58,6 +59,11 @@ const IndexRoute = IndexRouteImport.update({
 const ActivateRoute = ActivateRouteImport.update({
   id: '/activate',
   path: '/activate',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AllOrdersRoute = AllOrdersRouteImport.update({
+  id: '/all-orders',
+  path: '/all-orders',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AssistedOrdersRoute = AssistedOrdersRouteImport.update({
@@ -258,6 +264,7 @@ const ManagementCatalogueSkuRoute = ManagementCatalogueSkuRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/activate': typeof ActivateRoute
+  '/all-orders': typeof AllOrdersRoute
   '/assisted-orders': typeof AssistedOrdersRouteWithChildren
   '/audit': typeof AuditRoute
   '/catalog': typeof CatalogRoute
@@ -300,6 +307,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/activate': typeof ActivateRoute
+  '/all-orders': typeof AllOrdersRoute
   '/assisted-orders': typeof AssistedOrdersRouteWithChildren
   '/audit': typeof AuditRoute
   '/catalog': typeof CatalogRoute
@@ -343,6 +351,7 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/activate': typeof ActivateRoute
+  '/all-orders': typeof AllOrdersRoute
   '/assisted-orders': typeof AssistedOrdersRouteWithChildren
   '/audit': typeof AuditRoute
   '/catalog': typeof CatalogRoute
@@ -387,6 +396,7 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/activate'
+    | '/all-orders'
     | '/assisted-orders'
     | '/audit'
     | '/catalog'
@@ -429,6 +439,7 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/activate'
+    | '/all-orders'
     | '/assisted-orders'
     | '/audit'
     | '/catalog'
@@ -471,6 +482,7 @@ export interface FileRouteTypes {
     | '__root__'
     | '/'
     | '/activate'
+    | '/all-orders'
     | '/assisted-orders'
     | '/audit'
     | '/catalog'
@@ -514,6 +526,7 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   ActivateRoute: typeof ActivateRoute
+  AllOrdersRoute: typeof AllOrdersRoute
   AssistedOrdersRoute: typeof AssistedOrdersRouteWithChildren
   AuditRoute: typeof AuditRoute
   CatalogRoute: typeof CatalogRoute
@@ -566,6 +579,13 @@ declare module '@tanstack/react-router' {
       path: '/activate'
       fullPath: '/activate'
       preLoaderRoute: typeof ActivateRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/all-orders': {
+      id: '/all-orders'
+      path: '/all-orders'
+      fullPath: '/all-orders'
+      preLoaderRoute: typeof AllOrdersRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/assisted-orders': {
@@ -854,6 +874,7 @@ const AssistedOrdersRouteWithChildren = AssistedOrdersRoute._addFileChildren(
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   ActivateRoute: ActivateRoute,
+  AllOrdersRoute: AllOrdersRoute,
   AssistedOrdersRoute: AssistedOrdersRouteWithChildren,
   AuditRoute: AuditRoute,
   CatalogRoute: CatalogRoute,

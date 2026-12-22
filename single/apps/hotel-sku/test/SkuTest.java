@@ -1053,6 +1053,17 @@ public class SkuTest {
     android.graphics.Bitmap b = labels.image(link);
     assertEquals(464, b.getWidth());
     assertTrue(Labels.raster(b).length >= 464 * 280 / 8);
+    byte[] raster = Labels.raster(b);
+    assertSame(raster, DirectPrint.encode(0, raster, b.getWidth(), b.getHeight()));
+    for (int lang = 1; lang <= 3; lang++) {
+      byte[] packet = DirectPrint.encode(lang, raster, b.getWidth(), b.getHeight());
+      assertTrue(packet.length > raster.length);
+      String protocol = new String(packet, java.nio.charset.StandardCharsets.ISO_8859_1);
+      assertTrue(protocol.startsWith(new String[] {"", "^XA", "SIZE ", "! 0 "}[lang]));
+      assertTrue(protocol.endsWith(new String[] {"", "^XZ\r\n", "PRINT 1\r\n", "PRINT\r\n"}[lang]));
+    }
+    assertEquals("750 ml", PackReader.quantity("Drink 750 ml"));
+    assertEquals("", PackReader.quantity("TDH-0001"));
     try (java.io.FileOutputStream out = new java.io.FileOutputStream("sku-A4.pdf")) {
       labels.sheet(out, Collections.singletonList(link), 40);
     }
