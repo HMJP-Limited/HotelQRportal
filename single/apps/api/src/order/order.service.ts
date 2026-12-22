@@ -869,23 +869,43 @@ export class OrderService {
               );
             // A queued order keeps its original product. Recheck the immutable link
             // after the idempotent replay check and before performing any writes.
-            const scans = draft.items.filter((line) => line.scanLinkId);
-            if (scans.length) {
-              const valid = await tx.$queryRaw<{ id: string }[]>`
-                select l.id from jsonb_to_recordset(${JSON.stringify(scans)}::jsonb)
-                  as line("scanLinkId" text,"outletMenuItemId" text)
-                join sku_links l on l.id=line."scanLinkId" and l.property_id=${outlet.propertyId}
-                join sku_options s on s.property_id=l.property_id
+            // Use a server-generated line ID through cart pricing and order creation.
+            // Two scans of different packaging can point to the same outlet item.
+            const lines = draft.items.map((line) => ({ ...line, id: randomUUID() }));
+            const scans = lines.filter((line) => line.scanLinkId || line.scanSku);
+            const verified = scans.length
+              ? await tx.$queryRaw<
+                  {
+                    lineId: string;
+                    code: string;
+                    sku: string;
+                    linkId: string | null;
+                    units: number;
+                  }[]
+                >`
+                select line.id as "lineId", coalesce(l.code,i.sku) as code, i.sku,
+                       l.id as "linkId", coalesce((l.details->>'units')::int,1) as units
+                from jsonb_to_recordset(${JSON.stringify(scans)}::jsonb)
+                  as line(id text,"scanLinkId" text,"scanSku" text,"outletMenuItemId" text)
                 join outlet_menu_items m on m.id=line."outletMenuItemId" and m."outletId"=${outlet.id}
-                where l.state='active' and coalesce(s.settings->>'sales','true')='true'
-                  and coalesce(l.details->>'stockOnly','false')='false'
-                  and (m."menuItemId"=l.item_id or m."menuItemId"=l.details->>'alternative')
-                for share of l, s`;
-              if (valid.length !== scans.length)
-                throw new ConflictException(
-                  'Barcode assignment changed. Refresh the menu and review the saved order.',
-                );
-            }
+                join menu_items i on i.id=m."menuItemId" and i."propertyId"=${outlet.propertyId}
+                left join lateral (
+                  select link.id,link.code,link.details from sku_links link
+                  join sku_options s on s.property_id=link.property_id
+                  where link.id=line."scanLinkId" and link.property_id=i."propertyId"
+                    and link.state='active' and coalesce(s.settings->>'sales','true')='true'
+                    and coalesce(link.details->>'stockOnly','false')='false'
+                    and (i.id=link.item_id or i.id=link.details->>'alternative')
+                  for share of link,s
+                ) l on true
+                where (line."scanLinkId" is null and line."scanSku"=i.sku)
+                   or (line."scanSku" is null and l.id is not null)
+                for share of m, i`
+              : [];
+            if (verified.length !== scans.length)
+              throw new ConflictException(
+                'Barcode assignment changed. Refresh the menu and review the saved order.',
+              );
             const dest = draft.destination;
             const roomId = dest.kind === 'room' ? dest.id : null;
             const tableId = dest.kind === 'table' ? dest.id : null;
@@ -946,7 +966,7 @@ export class OrderService {
                 guestSessionId: context.id,
                 outletId: outlet.id,
                 items: {
-                  create: draft.items.map(({ scanLinkId: _scanLinkId, ...item }) => ({
+                  create: lines.map(({ scanLinkId: _scanLinkId, scanSku: _scanSku, ...item }) => ({
                     ...item,
                     linePriceMinor: item.quantity * item.unitPriceMinor,
                   })),
@@ -977,6 +997,26 @@ export class OrderService {
                 verification: stay?.verification,
               },
             );
+            // The order and its audit records commit together. Idempotent replays
+            // return above. Keep scan data out of customer documents.
+            for (const scan of verified) {
+              const sold = order.items.find((i) => i.id === scan.lineId);
+              if (!sold) throw new ConflictException('Scanned order line missing.');
+              const details = JSON.stringify({
+                device: 'Staff checkout',
+                data: {
+                  ...scan,
+                  orderId: order.id,
+                  number: order.number,
+                  outlet: outlet.id,
+                  outletMenuItemId: sold.outletMenuItemId,
+                  quantity: sold.quantity,
+                  source: scan.linkId ? 'barcode' : 'sku',
+                },
+              });
+              await tx.$executeRaw`insert into sku_events(id,property_id,actor,action,details)
+                values (${randomUUID()},${outlet.propertyId},${actor.id},'sale',${details}::jsonb)`;
+            }
             if (internal) {
               if (!internal.attach) throw new ConflictException('Missing approval');
               await internal.attach(tx, order.id);
@@ -1660,6 +1700,7 @@ export class OrderService {
       );
       const baseName = menuItem.menuItem.baseNameI18n as Record<string, string>;
       orderItems.push({
+        ...(assisted ? { id: cartItem.id } : {}),
         outletMenuItem: { connect: { id: cartItem.outletMenuItemId } },
         menuItemSnapshot: {
           discountMinor: Math.max(0, menuItem.priceMinor - sellingPrice) * cartItem.quantity,

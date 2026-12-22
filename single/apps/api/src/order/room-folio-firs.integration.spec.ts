@@ -242,6 +242,46 @@ describe.sequential('M-2 verified room charge → FIRS clearance → local folio
     ]);
   });
 
+  it('binds SKU and barcode sales to separate lines and rejects stale assignments', async () => {
+    const link = randomUUID(),
+      sku = 'FOLIO-DINNER-' + marker;
+    await prisma.$executeRaw`insert into sku_options(property_id) values (${propertyId})`;
+    await prisma.$executeRaw`insert into sku_links(id,property_id,item_id,code,normalized,details,state,actor)
+      values (${link},${propertyId},${menuItemId},'4006381333931','04006381333931','{"units":1}'::jsonb,'active',${staff().id})`;
+    const base = {
+      outletMenuItemId,
+      quantity: 1,
+      selectedModifiers: [],
+      notes: null,
+      unitPriceMinor: 1075000,
+    };
+    const draft = {
+      outletId,
+      destination: { kind: 'pickup' as const },
+      payment: { method: 'cash_on_delivery' as const },
+      items: [
+        { ...base, scanLinkId: link },
+        { ...base, scanSku: sku },
+      ],
+    };
+    await expect(
+      orders.assistedOrder(staff(), { ...draft, items: [{ ...base, scanSku: 'WRONG' }] }),
+    ).rejects.toThrow(/assignment changed/);
+    const placement = { ...draft, requestId: randomUUID(), expectedTotalMinor: 2150000 };
+    const placed = await orders.assistedOrder(staff(), placement);
+    await prisma.$executeRaw`update sku_links set state='retired' where id=${link}`;
+    await expect(orders.assistedOrder(staff(), placement)).resolves.toEqual(placed);
+    await expect(
+      orders.assistedOrder(staff(), { ...placement, requestId: randomUUID() }),
+    ).rejects.toThrow(/assignment changed/);
+    const events = await prisma.$queryRaw<{ code: string; line: string }[]>`
+      select e.details->'data'->>'code' code, i.id line from sku_events e
+      join order_items i on i.id=e.details->'data'->>'lineId' and i."orderId"=e.details->'data'->>'orderId'
+      where e.property_id=${propertyId} and e.action='sale'`;
+    expect(new Set(events.map((e) => e.line)).size).toBe(2);
+    expect(events.map((e) => e.code).sort()).toEqual(['4006381333931', sku]);
+  });
+
   it('pre-clears a B2B invoice, posts the exact folio total, and replays idempotently', async () => {
     const cart = await createCartItem();
     expect(await carts.getOrCreateCart(guestSessionId, outletId)).toMatchObject({
@@ -650,6 +690,7 @@ describe.sequential('M-2 verified room charge → FIRS clearance → local folio
       await prisma.guestSession.deleteMany({ where: { outletId } });
       await prisma.roomStay.deleteMany({ where: { roomId } });
       await prisma.outletMenuItem.deleteMany({ where: { outletId } });
+      await prisma.$executeRaw`delete from sku_links where property_id=${propertyId}`;
       await prisma.menuItem.deleteMany({ where: { id: menuItemId } });
       await prisma.room.deleteMany({ where: { id: roomId } });
       await prisma.outlet.deleteMany({ where: { propertyId } });

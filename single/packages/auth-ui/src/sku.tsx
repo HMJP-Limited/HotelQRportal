@@ -57,7 +57,10 @@ type State = {
     created: string;
     action: string;
     name: string;
-    details: { device: string; data: { code?: string } };
+    details: {
+      device: string;
+      data: { code?: string; number?: string; quantity?: number; sku?: string };
+    };
   }[];
 };
 type Api = <T>(path: string, init?: RequestInit) => Promise<T>;
@@ -643,7 +646,7 @@ function HotelSku({ propertyId, api }: { propertyId: string; api: Api }) {
             Export latest {eventRows.length} events
           </button>
           <div className="sku-fields">
-            {['matched', 'unknown', 'verify', 'conflict'].map((k) => (
+            {['sale', 'matched', 'unknown', 'verify', 'conflict'].map((k) => (
               <div key={k} className="sku-card">
                 {k} · {events.filter((e) => e.action === k).length}
               </div>
@@ -653,6 +656,13 @@ function HotelSku({ propertyId, api }: { propertyId: string; api: Api }) {
             <details className="sku-card" key={e.id}>
               <summary>
                 {e.action} · {e.name} · {new Date(e.created).toLocaleString()} {e.details.data.code}
+                {e.action === 'sale' && (
+                  <>
+                    {' '}
+                    · Order {e.details.data.number} · {e.details.data.quantity} ×{' '}
+                    {e.details.data.sku}
+                  </>
+                )}
               </summary>
               <pre>{JSON.stringify(e.details, null, 2)}</pre>
             </details>

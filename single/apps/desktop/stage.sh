@@ -36,3 +36,4 @@ lib=$(realpath ../../node_modules/.pnpm/pdf-lib@1.17.1/node_modules/pdf-lib)
 cp "$lib/dist/pdf-lib.min.js" "$target/"
 cp "$lib/LICENSE.md" "$target/LICENSE.pdf-lib"
 cp ../staff/src/desktop/tones/credits.txt "$target/LICENSE.order-tones"
+cp ../staff/node_modules/@zxing/library/LICENSE "$target/LICENSE.zxing"

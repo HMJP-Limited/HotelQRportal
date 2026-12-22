@@ -168,7 +168,7 @@ export function guideTopics(pages?: readonly StaffPage[], incoming = false): Top
         title: 'Place an order',
         icon: ShoppingBasket,
         key: 'F3',
-        keywords: 'menu food add search F2 F8 cart items notes',
+        keywords: 'menu food add search F2 F8 cart items notes barcode SKU scanner camera Alt+B',
         steps: [
           [
             'Choose the destination',
@@ -177,6 +177,10 @@ export function guideTopics(pages?: readonly StaffPage[], incoming = false): Top
           [
             'Add items',
             'Press F2 to search or browse categories. Select a product, adjust quantities and use the pencil to add instructions.',
+          ],
+          [
+            'Scan a product',
+            'Select Scan ready or press Alt+B. Scan a barcode with an Enter suffix, type an exact SKU and press Enter, or select the camera. Choose a selling unit if prompted. Check the quantity after each scan.',
           ],
           [
             'Review with the guest',

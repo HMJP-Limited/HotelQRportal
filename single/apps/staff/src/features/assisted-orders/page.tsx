@@ -1,5 +1,5 @@
 import { OutletBalances } from '../till/outlet-balances.js';
-import { capture, CameraScan, useReader } from './scan.js';
+import { useSalesScanner } from './scan.js';
 import type { LocalShift } from '../../desktop/independent.js';
 import { OwnerRequest } from '@hotelqr/report-ui';
 import { LocalPrint, offlineNumber } from '../../desktop/local-ticket.js';
@@ -420,12 +420,13 @@ export function OrderWorkspace({
   const [category, setCategory] = useState('');
   const perPage = inApp() ? 12 : 6;
   const [search, setSearch] = useState('');
-  const [{ itemId, scanLinkId: editLink }, chooseItem] = useState<{
+  const [{ itemId, scanLinkId: editLink, scanSku: editSku }, chooseItem] = useState<{
     itemId: string;
     scanLinkId?: string;
+    scanSku?: string;
   }>({ itemId: '' });
-  function setItem(itemId: string, scanLinkId?: string) {
-    chooseItem({ itemId, scanLinkId });
+  function setItem(itemId: string, scanLinkId?: string, scanSku?: string) {
+    chooseItem({ itemId, scanLinkId, scanSku });
   }
   const [page, setPage] = useState(0);
   const menuGrid = useRef<HTMLDivElement>(null);
@@ -619,51 +620,15 @@ export function OrderWorkspace({
   }
   const outlet = outlets.data?.find((o) => o.id === outletId);
 
-  function readBarcode(code: string) {
-    if (!menu || menu.paused || !outlet?.open || quote || busy || itemId) return;
-    setSearch('');
-    setError('');
-    capture(
-      code,
-      menu.items,
-      outlet,
-      (hit, units, scanLinkId) => {
-        switchMenu(sectionOf(hit));
-        if (hit.serviceType || hit.allergenTags.length || hit.modifierGroups.length)
-          return setItem(hit.id, scanLinkId);
-        setLines((old) => {
-          const match = old.find(
-            (l) =>
-              l.outletMenuItemId === hit.id &&
-              l.scanLinkId === scanLinkId &&
-              !l.notes &&
-              !l.options &&
-              l.quantity + units <= 99 &&
-              l.unitPriceMinor === Number(hit.priceMinor),
-          );
-          if (match)
-            return old.map((l) => (l === match ? { ...l, quantity: l.quantity + units } : l));
-          return [
-            ...old,
-            {
-              key: crypto.randomUUID(),
-              name: hit.name,
-              quantity: units,
-              scanLinkId,
-              outletMenuItemId: hit.id,
-              selectedModifiers: [],
-              options: '',
-              notes: null,
-              unitPriceMinor: Number(hit.priceMinor),
-            },
-          ];
-        });
-      },
-      setError,
-    );
-  }
-  useReader(
-    !counter &&
+  const scanInput = useRef<HTMLInputElement>(null);
+  const scanner = useSalesScanner({
+    currency: menu?.currency,
+    input: scanInput,
+    items: menu?.items ?? [],
+    outlet,
+    record: connected,
+    enabled:
+      !counter &&
       !receipt &&
       !pending &&
       view === 'order' &&
@@ -673,9 +638,45 @@ export function OrderWorkspace({
       !busy &&
       !itemId &&
       !!menu &&
+      !menu.paused &&
       !!destination,
-    readBarcode,
-  );
+    add(hit, units, scanLinkId, scanSku) {
+      setSearch('');
+      setError('');
+      switchMenu(sectionOf(hit));
+      if (hit.serviceType || hit.allergenTags.length || hit.modifierGroups.length)
+        return setItem(hit.id, scanLinkId, scanSku);
+      setLines((old) => {
+        const match = old.find(
+          (l) =>
+            l.outletMenuItemId === hit.id &&
+            l.scanLinkId === scanLinkId &&
+            l.scanSku === scanSku &&
+            !l.notes &&
+            !l.options &&
+            l.quantity + units <= 99 &&
+            l.unitPriceMinor === Number(hit.priceMinor),
+        );
+        if (match)
+          return old.map((l) => (l === match ? { ...l, quantity: l.quantity + units } : l));
+        return [
+          ...old,
+          {
+            key: crypto.randomUUID(),
+            name: hit.name,
+            quantity: units,
+            scanLinkId,
+            scanSku,
+            outletMenuItemId: hit.id,
+            selectedModifiers: [],
+            options: '',
+            notes: null,
+            unitPriceMinor: Number(hit.priceMinor),
+          },
+        ];
+      });
+    },
+  });
   const item = menu?.items.find((i) => i.id === itemId);
   const activeCategory =
     category && visible.items.some((i) => i.category?.id === category) ? category : '';
@@ -1217,6 +1218,7 @@ export function OrderWorkspace({
                 onClose={() => setItem('')}
                 onAdd={(line) => {
                   if (editLink) line.scanLinkId = editLink;
+                  if (editSku) line.scanSku = editSku;
                   setLines([...lines, line]);
                   setItem('');
                 }}
@@ -1655,12 +1657,14 @@ export function OrderWorkspace({
                             <label>
                               Search products
                               <input
+                                ref={scanInput}
                                 placeholder={inApp() ? 'Find a dish or drink…' : undefined}
                                 type="search"
                                 onKeyDown={(event) => {
                                   if (event.key !== 'Enter' || !search.trim()) return;
                                   event.preventDefault();
-                                  readBarcode(search);
+                                  scanner.scan(search);
+                                  setSearch('');
                                 }}
                                 value={search}
                                 onChange={(e) => {
@@ -1670,7 +1674,7 @@ export function OrderWorkspace({
                                 }}
                               />
                             </label>
-                            <CameraScan key={outletId} read={readBarcode} />
+                            {scanner.controls}
                           </>
                         )}
                         <div ref={menuGrid} className="assisted-choices" aria-label="Products">
@@ -1781,6 +1785,7 @@ export function OrderWorkspace({
                               onClose={() => setItem('')}
                               onAdd={(line) => {
                                 if (editLink) line.scanLinkId = editLink;
+                                if (editSku) line.scanSku = editSku;
                                 setLines((previous) => [...previous, line]);
                                 setItem('');
                                 if (!inApp()) {

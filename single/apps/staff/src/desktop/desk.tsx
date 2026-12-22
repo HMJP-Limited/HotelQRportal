@@ -1,4 +1,4 @@
-import { capture, useReader } from '../features/assisted-orders/scan.js';
+import { useSalesScanner } from '../features/assisted-orders/scan.js';
 import { destinationPricing } from '../features/assisted-orders/destination-pricing.js';
 import { Handoff } from './handoff.js';
 import { ServiceForm } from './service-form.js';
@@ -64,7 +64,7 @@ type Props = {
   quote: Quote | null;
   cancel: () => void;
   place: () => void;
-  edit: (id: string, scanLinkId?: string) => void;
+  edit: (id: string, scanLinkId?: string, scanSku?: string) => void;
   editor: ReactNode;
   error: string;
   extras: ReactNode;
@@ -275,36 +275,33 @@ export function Desk(p: Props) {
     vault.removeItem(key);
     setHeld(held.filter((k) => k !== key));
   }
-  function processScan(code: string) {
-    if (!menu || !outlet || locked || menu.paused || !outlet.open || service) return;
-    capture(
-      code,
-      menu.items.filter((i) => tabs.includes(sectionOf(i))),
-      outlet,
-      (item, units, scanLinkId) => {
-        switchMenu(sectionOf(item));
-        add(item, units, scanLinkId);
-        input.current?.focus();
-      },
-      warn,
-      p.connected && !pos?.practice && p.user !== 'practice',
-    );
-  }
-  useReader(!locked && !service && !!menu, processScan);
-  function add(item: Item, units = 1, scanLinkId?: string) {
+  const scanner = useSalesScanner({
+    currency,
+    input,
+    outlet,
+    items: menu?.items.filter((i) => tabs.includes(sectionOf(i))) ?? [],
+    enabled: !locked && !service && !!menu && !menu.paused,
+    record: p.connected && !pos?.practice && p.user !== 'practice',
+    add(item, units, link, sku) {
+      switchMenu(sectionOf(item));
+      add(item, units, link, sku);
+    },
+  });
+  function add(item: Item, units = 1, scanLinkId?: string, scanSku?: string) {
     if (locked || menu?.paused || !outlet?.open) return;
     if (item.serviceType && Number(item.priceMinor) === 0) {
       setService(item);
       return;
     }
     if (item.modifierGroups.length || item.allergenTags.length) {
-      p.edit(item.id, scanLinkId);
+      p.edit(item.id, scanLinkId, scanSku);
       return;
     }
     const found = lines.find(
       (l) =>
         l.outletMenuItemId === item.id &&
         l.scanLinkId === scanLinkId &&
+        l.scanSku === scanSku &&
         !l.notes &&
         !l.options &&
         l.quantity + units <= 99 &&
@@ -320,6 +317,7 @@ export function Desk(p: Props) {
         key: crypto.randomUUID(),
         outletMenuItemId: item.id,
         scanLinkId,
+        scanSku,
         name: item.name,
         options: '',
         quantity: units,
@@ -416,12 +414,14 @@ export function Desk(p: Props) {
                   return;
                 }
                 if (!scan) return;
-                processScan(scan);
+                e.preventDefault();
+                scanner.scan(scan);
                 search('');
               }}
             />
             <kbd>F2</kbd>
           </label>
+          {scanner.controls}
           <button
             type="button"
             className="pos-view"

@@ -42,6 +42,7 @@ export const AssistedDraftSchema = z
           .object({
             outletMenuItemId: z.string().uuid(),
             scanLinkId: z.string().uuid().optional(),
+            scanSku: z.string().trim().min(1).max(160).optional(),
             quantity: z.number().int().min(1).max(99),
             selectedModifiers: z.array(SelectedModifierSchema).max(50),
             notes: z.string().trim().max(500).nullable(),
