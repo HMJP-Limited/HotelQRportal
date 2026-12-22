@@ -54,6 +54,8 @@ Generated from controller decorators, not an authorization guarantee. Inspect gu
 | `DELETE` | `/api/v1/admin/qr/:id` | [`single/apps/api/src/admin/admin.controller.ts`](../single/apps/api/src/admin/admin.controller.ts) |
 | `GET` | `/api/v1/admin/users` | [`single/apps/api/src/admin/admin.controller.ts`](../single/apps/api/src/admin/admin.controller.ts) |
 | `POST` | `/api/v1/admin/users` | [`single/apps/api/src/admin/admin.controller.ts`](../single/apps/api/src/admin/admin.controller.ts) |
+| `GET` | `/api/v1/admin/properties/:propertyId/breakfast` | [`single/apps/api/src/admin/admin.controller.ts`](../single/apps/api/src/admin/admin.controller.ts) |
+| `PUT` | `/api/v1/admin/properties/:propertyId/breakfast` | [`single/apps/api/src/admin/admin.controller.ts`](../single/apps/api/src/admin/admin.controller.ts) |
 | `GET` | `/api/v1/admin/users/:id/breakfast-permissions/:propertyId` | [`single/apps/api/src/admin/admin.controller.ts`](../single/apps/api/src/admin/admin.controller.ts) |
 | `PUT` | `/api/v1/admin/users/:id/breakfast-permissions/:propertyId` | [`single/apps/api/src/admin/admin.controller.ts`](../single/apps/api/src/admin/admin.controller.ts) |
 | `GET` | `/api/v1/admin/users/:id/roles` | [`single/apps/api/src/admin/admin.controller.ts`](../single/apps/api/src/admin/admin.controller.ts) |
@@ -293,6 +295,9 @@ Generated from controller decorators, not an authorization guarantee. Inspect gu
 | `POST` | `/api/v1/staff/assisted-orders/review` | [`single/apps/api/src/order/assisted.controller.ts`](../single/apps/api/src/order/assisted.controller.ts) |
 | `POST` | `/api/v1/staff/assisted-orders` | [`single/apps/api/src/order/assisted.controller.ts`](../single/apps/api/src/order/assisted.controller.ts) |
 | `GET` | `/api/v1/staff/breakfast/:propertyId/access` | [`single/apps/api/src/order/breakfast.controller.ts`](../single/apps/api/src/order/breakfast.controller.ts) |
+| `POST` | `/api/v1/staff/breakfast/:propertyId/close` | [`single/apps/api/src/order/breakfast.controller.ts`](../single/apps/api/src/order/breakfast.controller.ts) |
+| `GET` | `/api/v1/staff/breakfast/:propertyId/exceptions` | [`single/apps/api/src/order/breakfast.controller.ts`](../single/apps/api/src/order/breakfast.controller.ts) |
+| `GET` | `/api/v1/staff/breakfast/:propertyId/report` | [`single/apps/api/src/order/breakfast.controller.ts`](../single/apps/api/src/order/breakfast.controller.ts) |
 | `GET` | `/api/v1/staff/breakfast/:propertyId` | [`single/apps/api/src/order/breakfast.controller.ts`](../single/apps/api/src/order/breakfast.controller.ts) |
 | `POST` | `/api/v1/staff/breakfast/:propertyId` | [`single/apps/api/src/order/breakfast.controller.ts`](../single/apps/api/src/order/breakfast.controller.ts) |
 | `POST` | `/api/v1/orders` | [`single/apps/api/src/order/order.controller.ts`](../single/apps/api/src/order/order.controller.ts) |
