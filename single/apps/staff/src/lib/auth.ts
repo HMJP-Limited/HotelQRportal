@@ -1,3 +1,4 @@
+import { assistance, endAssistance } from './assistance.js';
 import { clearReportLink } from '@hotelqr/report-ui/report-link';
 export interface StaffIdentity {
   id: string;
@@ -25,14 +26,17 @@ export function updateAccessToken(accessToken: string) {
 }
 
 export function accessToken() {
+  if (assistance) return assistance.token;
   return typeof window === 'undefined' ? null : sessionStorage.getItem(accessKey);
 }
 
 export function hasSessionHint() {
+  if (assistance) return false;
   return typeof window !== 'undefined' && identityStore().getItem(sessionHintKey) === '1';
 }
 
 export function currentUser(): StaffIdentity | null {
+  if (assistance) return assistance.user;
   if (typeof window === 'undefined') return null;
   const value = identityStore().getItem(userKey);
   if (!value) return null;
@@ -57,6 +61,7 @@ export function hasAnyRole(roles: string[]) {
 }
 
 export function clearSession() {
+  if (assistance) return endAssistance();
   if (typeof window === 'undefined') return;
   // Unsent table orders belong to the current sign-in only.
   for (let i = sessionStorage.length - 1; i >= 0; i--) {
@@ -80,6 +85,7 @@ export function clearSession() {
 }
 
 export async function revokeSession() {
+  if (assistance) return endAssistance();
   clearReportLink('staff');
   clearSession();
   await fetch('/api/v1/auth/logout', {

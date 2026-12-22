@@ -1,3 +1,4 @@
+import { passkeyLogin } from './administration/passkeys.js';
 import { PosOperations, StaffSignin } from './administration/pos-operations.js';
 import { TransactionSettings } from './administration/transaction-settings.js';
 import { BreakfastSettings } from './administration/breakfast-settings.js';
@@ -647,6 +648,31 @@ function OwnerLogin({
                 ? 'Verify and sign in'
                 : 'Continue securely'}
         </button>
+        {!needsMfa && !enrollment && (
+          <button
+            type="button"
+            className="owner-secondary"
+            disabled={busy}
+            onClick={async () => {
+              setBusy(true);
+              setMessage('');
+              try {
+                const session = await passkeyLogin();
+                if (!session.accessToken || !isHotelSuperAdmin(session.user))
+                  throw new Error('This portal requires a Hotel Super Admin account.');
+                saveOwnerSession(session);
+                window.history.replaceState({}, '', consumeReportLink('owner') ?? '/');
+                onAuthenticated(session.user);
+              } catch (e) {
+                setMessage(e instanceof Error ? e.message : 'Unable to sign in with a passkey.');
+              } finally {
+                setBusy(false);
+              }
+            }}
+          >
+            Sign in with a passkey
+          </button>
+        )}
         {needsMfa ? (
           <button className="owner-secondary" type="button" disabled={busy} onClick={restartSignIn}>
             Back to sign in

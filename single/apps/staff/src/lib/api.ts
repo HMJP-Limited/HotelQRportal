@@ -1,3 +1,4 @@
+import { assistance, endAssistance } from './assistance.js';
 import { rememberReportLink } from '@hotelqr/report-ui/report-link';
 import { accessToken, clearSession, hasSessionHint, updateAccessToken } from './auth.js';
 
@@ -12,6 +13,7 @@ export class ApiError extends Error {
 
 let refreshInFlight: Promise<string | null> | null = null;
 export function refreshStaffAccessToken(): Promise<string | null> {
+  if (assistance) return Promise.resolve(null);
   if (!refreshInFlight) {
     const refresh = async () => {
       const response = await fetch('/api/v1/auth/refresh', {
@@ -43,6 +45,21 @@ export function refreshStaffAccessToken(): Promise<string | null> {
 }
 
 async function apiResponse(path: string, init: RequestInit = {}): Promise<Response> {
+  if (assistance) {
+    if ((init.method ?? 'GET').toUpperCase() !== 'GET' || !path.startsWith('/api/v1/staff/'))
+      throw new ApiError(403, 'Read-only assistance. Ask the staff member to perform this action.');
+    const headers = new Headers(init.headers);
+    headers.set('Authorization', 'Bearer ' + assistance.token);
+    const response = await fetch(path, {
+      ...init,
+      headers,
+      credentials: 'omit',
+      cache: 'no-store',
+    });
+    if (response.status === 401) endAssistance();
+    if (!response.ok) throw new ApiError(response.status, 'Unavailable in this staff view.');
+    return response;
+  }
   let initialToken = accessToken();
   if (typeof window !== 'undefined' && window.hotelPOS && initialToken && hasSessionHint()) {
     // Only a scheduling hint. Authentication and session expiry stay server-side.

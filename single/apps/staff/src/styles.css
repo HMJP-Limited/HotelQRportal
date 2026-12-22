@@ -3719,3 +3719,11 @@ td > span {
     flex-basis: 48px;
   }
 }
+
+.assist-banner {
+ position:sticky;top:0;z-index:9999;display:flex;flex-wrap:wrap;align-items:center;
+ justify-content:center;gap:1rem;padding:.45rem .8rem;background:#633907;color:white;font-size:14px;
+}
+.assist-banner button {
+ border:1px solid currentColor;background:#fff;color:#633907;padding:.35rem .75rem;border-radius:.45rem;font-weight:700;
+}

@@ -1,3 +1,4 @@
+import { StaffAssistance } from './assistance.js';
 import { InvitationEditor, type InvitationEdit } from './invitation-editor.js';
 import { BreakfastPermissions } from './breakfast-permissions.js';
 import { InvitationQueue } from './invitation-queue.js';
@@ -903,6 +904,17 @@ export function TeamPage({
                   </span>
                 </div>
               </header>
+              {canGrantGroup &&
+                selected.status === 'active' &&
+                selected.id !== signedIn?.id &&
+                !selected.roleAssignments.some((r) => r.role === 'group_admin') &&
+                selected.roleAssignments.some((r) => r.propertyId === propertyId) && (
+                  <StaffAssistance
+                    name={selected.name}
+                    propertyId={propertyId}
+                    staffId={selected.id}
+                  />
+                )}
               {canGrantGroup &&
                 selected.status === 'active' &&
                 (selected.managedEmail ? (
