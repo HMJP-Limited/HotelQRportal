@@ -1,3 +1,9 @@
+import {
+  operations,
+  simulateEntry,
+  type Edit as OperationEdit,
+  type simulate,
+} from '../manager/pos-operations.js';
 import { transactionEdit, configureTransactions } from '../manager/transaction-policy.js';
 import { configure, policyEdit } from '../order/breakfast-policy.js';
 import { breakfastAccess, permissionEdit } from '../order/breakfast-access.js';
@@ -1118,6 +1124,19 @@ export class AdminUserService {
     return created;
   }
 
+  async posOperations(
+    p: string,
+    actor: StaffUserData,
+    edit?: OperationEdit,
+    demo?: BreakfastZod.infer<typeof simulate>,
+  ) {
+    if (!this.isGroupAdmin(actor) || !(await this.visiblePropertyIds(actor)).includes(p))
+      throw new ForbiddenException();
+    return this.prisma.$transaction(async (tx) => {
+      if (demo) await simulateEntry(tx, p, actor.id, demo);
+      return operations(tx, p, actor.id, edit);
+    });
+  }
   async transactionSettings(
     propertyId: string,
     actor: StaffUserData,

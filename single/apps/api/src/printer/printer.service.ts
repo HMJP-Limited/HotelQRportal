@@ -123,6 +123,17 @@ export class PrinterService {
     ) {
       return { skipped: true } as const;
     }
+    // A routed order prints from the receiving queue. Keep independent service requests here.
+    if (
+      (
+        await this.prisma.$queryRaw<
+          unknown[]
+        >`select 1 from prep_tickets where order_id=${orderId} limit 1`
+      ).length
+    ) {
+      order.items = order.items.filter((i) => serviceStation(i.menuItemSnapshot));
+      if (!order.items.length) return { skipped: true } as const;
+    }
     const config = await this.integrations.get(order.propertyId);
     if (
       config.printerProvider === 'none' ||

@@ -1,3 +1,4 @@
+import { PosOperationsController } from './pos-operations.controller.js';
 import { TransactionsController } from './transactions.controller.js';
 import { Module } from '@nestjs/common';
 import { ManagerController } from './manager.controller.js';
@@ -11,7 +12,7 @@ import { LoyaltyModule } from '../loyalty/loyalty.module.js';
 
 @Module({
   imports: [PrismaModule, AuditModule, AuthModule, PaymentModule, PmsModule, LoyaltyModule],
-  controllers: [ManagerController, TransactionsController],
+  controllers: [PosOperationsController, ManagerController, TransactionsController],
   providers: [ManagerService],
   exports: [ManagerService],
 })

@@ -1,3 +1,4 @@
+import { PosOperations } from './administration/pos-operations.js';
 import { TransactionSettings } from './administration/transaction-settings.js';
 import { BreakfastSettings } from './administration/breakfast-settings.js';
 import { ResourceAlert } from './administration/resources.js';
@@ -1028,6 +1029,13 @@ function HotelCommandCenter({
             {section === 'access/privacy' ? (
               <PrivacyPage key={propertyId} initialPropertyId={propertyId} navigate={navigate} />
             ) : null}
+            {(section === 'settings/order-routing' || section === 'payments/moniepoint') && (
+              <PosOperations
+                key={section + propertyId}
+                propertyId={propertyId}
+                bank={section === 'payments/moniepoint'}
+              />
+            )}
             {section === 'settings/transactions' && (
               <TransactionSettings key={propertyId} propertyId={propertyId} />
             )}

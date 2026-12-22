@@ -1,0 +1,179 @@
+import { randomUUID as uid } from 'node:crypto';
+import { it, expect } from 'vitest';
+import { PrismaClient } from '@prisma/client';
+import {
+  operations,
+  routeItems,
+  prepBoard,
+  ticketAction,
+  simulateEntry,
+  operationsEdit,
+} from './pos-operations.js';
+import { ManualPaymentsController } from '../finance/manual-payments.controller.js';
+import { reloadActor } from './transaction-policy.js';
+it('routes mixed bills atomically and matches one payment with separate simulated evidence', async () => {
+  const db = new PrismaClient(),
+    propertyId = uid(),
+    source = uid(),
+    bar = uid(),
+    id = uid(),
+    reason = 'Prepare test',
+    number = 'QA-' + id.slice(0, 6);
+  try {
+    await db.property.create({
+      data: { id: propertyId, name: 'Test hotel', checkoutMethods: ['manual_pos'] },
+    });
+    await db.outlet.createMany({
+      data: [source, bar].map((id) => ({
+        id,
+        propertyId,
+        type: 'restaurant',
+        isAcceptingOrders: true,
+        nameI18n: { en: id === bar ? 'Inner Bar' : 'Restaurant' },
+      })),
+    });
+    async function login(outletId: string, role: string) {
+      const id = uid();
+      await db.user.create({
+        data: {
+          id,
+          propertyId,
+          name: role,
+          email: id + '@example.invalid',
+          status: 'active',
+          roleAssignments: { create: { outletId, role, propertyId } },
+        },
+      });
+      return reloadActor(db, id);
+    }
+    const cashier = await login(source, 'cashier'),
+      cook = await login(source, 'kitchen'),
+      bartender = await login(bar, 'bar');
+    const food = uid(),
+      drink = uid();
+    for (const menuItemId of [food, drink]) {
+      await db.menuItem.create({
+        data: {
+          propertyId,
+          id: menuItemId,
+          sku: (menuItemId === drink ? 'TDH-RED-' : 'TDH-BLUE-') + '123',
+          baseNameI18n: { en: 'Sample' },
+          baseDescI18n: {},
+        },
+      });
+      await db.outletMenuItem.create({
+        data: { id: uid(), menuItemId, outletId: source, priceMinor: 35000 },
+      });
+    }
+    const items = await db.outletMenuItem.findMany({ where: { outletId: source } });
+    await db.order.create({
+      data: {
+        id,
+        number,
+        outletId: source,
+        propertyId,
+        paymentMethod: 'manual_pos',
+        totalMinor: 70000,
+        taxMinor: 0,
+        serviceChargeMinor: 0,
+        subtotalMinor: 70000,
+        events: {
+          create: { toStatus: 'placed', revision: 1, actorType: 'staff', actorId: cashier.id },
+        },
+        items: {
+          create: items.map((i) => ({
+            outletMenuItemId: i.id,
+            quantity: 1,
+            unitPriceMinor: 35000,
+            linePriceMinor: 35000,
+            menuItemSnapshot: {
+              menuSection: i.menuItemId === drink ? 'drinks' : 'food',
+              name: 'Sample',
+            },
+          })),
+        },
+      },
+    });
+    const route = () => db.$transaction((tx) => routeItems(tx, id));
+    await route();
+    const board = () => prepBoard(db, propertyId, cashier);
+    expect((await board()).enabled).toBe(false);
+    const config = operationsEdit.parse({
+      area: 'routing',
+      revision: 0,
+      reason,
+      settings: { enabled: true, rules: [{ source, food: source, drinks: bar, autoPrint: true }] },
+    });
+    await operations(db, propertyId, cashier.id, config);
+    await expect(operations(db, propertyId, cashier.id, config)).rejects.toThrow(/changed/);
+    await expect(route()).rejects.toThrow(/Cannot route/);
+    expect((await board()).tickets).toHaveLength(0);
+    await db.outletMenuItem.create({
+      data: { menuItemId: drink, outletId: bar, priceMinor: 99000 },
+    });
+    await route();
+    expect((await board()).tickets).toHaveLength(2);
+    const foodTicket = (await prepBoard(db, propertyId, cook)).tickets.find((t) => t.work)!;
+    const barView = await prepBoard(db, propertyId, bartender);
+    expect(barView.tickets).toHaveLength(1);
+    const drinkTicket = barView.tickets[0]!;
+    expect(drinkTicket.section).toBe('drinks');
+    const step = (
+      ticket: string,
+      user: typeof cook,
+      action: 'accept' | 'prepare' | 'ready' | 'claim' | 'sent',
+      revision = 1,
+    ) => db.$transaction((tx) => ticketAction(tx, propertyId, ticket, user, { action, revision }));
+    await expect(step(drinkTicket.id, cook, 'accept')).rejects.toThrow();
+    await step(foodTicket.id, cook, 'claim');
+    await expect(step(foodTicket.id, cook, 'claim')).rejects.toThrow();
+    await step(foodTicket.id, cook, 'sent');
+    for (const [ticket, user] of [
+      [foodTicket, cook],
+      [drinkTicket, bartender],
+    ] as const) {
+      for (const action of ['accept', 'prepare', 'ready'] as const)
+        await step(ticket.id, user, action);
+      expect((await db.order.findUniqueOrThrow({ where: { id } })).status).toBe(
+        ticket === foodTicket ? 'preparing' : 'ready',
+      );
+    }
+    const terminal = 'TEST123',
+      terminals = [{ outlet: source, label: 'Test terminal', terminal }],
+      entry = { terminal, channel: 'transfer' as const, amount: 70000, reference: 'REF|123456' };
+    await operations(db, propertyId, cashier.id, {
+      area: 'moniepoint',
+      revision: 0,
+      reason,
+      settings: { mode: 'simulation', terminals },
+    });
+    await simulateEntry(db, propertyId, cashier.id, entry);
+    await expect(
+      simulateEntry(db, propertyId, cashier.id, { ...entry, amount: 1, order: number }),
+    ).rejects.toThrow();
+    await simulateEntry(db, propertyId, cashier.id, { ...entry, order: number });
+    const pay = () =>
+      new ManualPaymentsController(db).confirm(source, id, cashier, {
+        amountMinor: entry.amount,
+        expectedMethod: 'manual_pos',
+        reference: entry.reference,
+        moniepoint: { terminal, channel: 'transfer', checked: true },
+      });
+    await expect(pay()).rejects.toThrow(/Manual matching/);
+    expect(await db.payment.count({ where: { orderId: id } })).toBe(0);
+    await operations(db, propertyId, cashier.id, {
+      area: 'moniepoint',
+      revision: 1,
+      reason,
+      settings: { mode: 'manual', terminals },
+    });
+    const paid = await pay();
+    expect(await pay()).toEqual(paid);
+    expect(await db.payment.count({ where: { orderId: id } })).toBe(1);
+    expect((await operations(db, propertyId, cashier.id)).recent).toHaveLength(2);
+    await db.order.update({ where: { id }, data: { status: 'cancelled' } });
+    expect((await board()).tickets.map((t) => t.stage)).toEqual(['cancelled', 'cancelled']);
+  } finally {
+    await db.$disconnect();
+  }
+});

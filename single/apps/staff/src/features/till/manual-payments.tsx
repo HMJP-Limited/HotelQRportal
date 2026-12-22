@@ -44,6 +44,18 @@ export function ManualPayments({
     [message, notify] = useState('');
   const [confirmed, setConfirmed] = useState<Bill | null>(null);
   const [method, choose] = useState('');
+  const devicesBank = useQuery({
+    queryKey: ['bank-devices', outletId, currentUser()!.id],
+    queryFn: () =>
+      api<{ label: string; terminal: string }[]>('/api/v1/staff/pos-operations/bank/' + outletId),
+    enabled: bill?.method === 'manual_pos',
+    retry: false,
+  });
+  const [terminal, chooseTerminal] = useState('');
+  useEffect(() => {
+    chooseTerminal('');
+    setReference('');
+  }, [bill?.id]);
   const bills = useQuery({
     queryKey: ['manual-bills', outletId, number, 'settlement', currentUser()!.id],
     queryFn: ({ signal }) => loadManualBills(path, number, signal),
@@ -124,16 +136,34 @@ export function ManualPayments({
           onSubmit={async (e) => {
             e.preventDefault();
             if (busy) return;
+            if (
+              terminal &&
+              (!/^[A-Z0-9][A-Z0-9.|/_-]{3,79}$/i.test(reference.trim()) ||
+                /^\d{13,19}$/.test(reference.trim()))
+            ) {
+              notify('Use the complete transaction reference. Never enter a payment card number.');
+              return;
+            }
             if (Math.round(Number(amount) * 100) !== bill.dueMinor) {
               notify('The received amount must match the outstanding balance.');
               return;
             }
+            const fields = new FormData(e.currentTarget);
             setBusy(true);
             notify('');
             try {
               await api(path + '/' + bill.id + '/confirm', {
                 method: 'POST',
                 body: JSON.stringify({
+                  ...(terminal
+                    ? {
+                        moniepoint: {
+                          terminal,
+                          channel: fields.get('channel'),
+                          checked: fields.has('checked'),
+                        },
+                      }
+                    : {}),
                   reference: reference.trim() || undefined,
                   amountMinor: bill.dueMinor,
                   expectedMethod: bill.method,
@@ -208,11 +238,52 @@ export function ManualPayments({
               onChange={(e) => setAmount(e.target.value)}
             />
           </label>
+          {bill.method === 'manual_pos' && !!devicesBank.data?.length && (
+            <label>
+              Bank terminal
+              <select
+                value={terminal}
+                onChange={(e) => {
+                  chooseTerminal(e.target.value);
+                  setReference('');
+                }}
+              >
+                <option value="">Other POS</option>
+                {devicesBank.data.map((d) => (
+                  <option key={d.terminal} value={d.terminal}>
+                    Moniepoint · {d.label} · {d.terminal}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {terminal && (
+            <div key={terminal}>
+              <label>
+                Moniepoint payment
+                <select required name="channel" defaultValue="">
+                  <option value="">Select channel</option>
+                  <option value="card">Card</option>
+                  <option value="transfer">POS transfer</option>
+                </select>
+              </label>
+              <label>
+                <input type="checkbox" required name="checked" /> I checked the bank record and
+                confirmed the amount and reference. Verification is manual.
+              </label>
+            </div>
+          )}
           <label>
-            {bill.method === 'manual_pos'
-              ? 'Approved terminal transaction reference (RRN, optional)'
-              : 'Credited bank transaction reference (optional)'}
+            {terminal
+              ? 'Full Moniepoint transaction reference'
+              : bill.method === 'manual_pos'
+                ? 'Approved terminal transaction reference (RRN, optional)'
+                : 'Credited bank transaction reference (optional)'}
             <input
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') e.preventDefault();
+              }}
+              required={!!terminal}
               minLength={4}
               maxLength={80}
               value={reference}

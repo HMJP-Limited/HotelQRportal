@@ -1,0 +1,50 @@
+import {
+  Controller,
+  Get,
+  Post,
+  Body,
+  Param,
+  UseGuards,
+  ParseUUIDPipe,
+  ForbiddenException,
+} from '@nestjs/common';
+import { PrismaClient } from '@prisma/client';
+import type { z } from 'zod';
+import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
+import { CurrentUser, type StaffUserData } from '../common/decorators/request.decorators.js';
+import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
+import { bankSettings, prepBoard, ticketAction, updateTicket } from './pos-operations.js';
+@Controller('api/v1/staff/pos-operations')
+@UseGuards(JwtAuthGuard)
+export class PosOperationsController {
+  constructor(private db: PrismaClient) {}
+  @Get(':property/tickets')
+  board(@Param('property', ParseUUIDPipe) p: string, @CurrentUser() actor: StaffUserData) {
+    return prepBoard(this.db, p, actor);
+  }
+  @Post(':property/tickets/:ticket')
+  change(
+    @Param('property', ParseUUIDPipe) p: string,
+    @Param('ticket', ParseUUIDPipe) id: string,
+    @CurrentUser() actor: StaffUserData,
+    @Body(new ZodValidationPipe(updateTicket)) input: z.infer<typeof updateTicket>,
+  ) {
+    return this.db.$transaction((tx) => ticketAction(tx, p, id, actor, input));
+  }
+  @Get('bank/:outlet')
+  async devices(@Param('outlet', ParseUUIDPipe) o: string, @CurrentUser() actor: StaffUserData) {
+    const site = await this.db.outlet.findUniqueOrThrow({ where: { id: o } });
+    if (
+      actor.lockedStation ||
+      !actor.roles.some(
+        (r) =>
+          r.propertyId === site.propertyId &&
+          (!r.outletId || r.outletId === o) &&
+          ['cashier', 'manager', 'group_admin', 'property_admin'].includes(r.role),
+      )
+    )
+      throw new ForbiddenException();
+    const b = await bankSettings(this.db, site.propertyId);
+    return b.mode === 'manual' ? b.terminals.filter((t) => t.outlet === o) : [];
+  }
+}

@@ -1,3 +1,4 @@
+import { routing } from '../manager/pos-operations.js';
 import { orderNotes, notesSchema } from './order-links.js';
 import { revisions, revisionTicket } from './revision-log.js';
 import { jobCopies } from '../printer/job-copies.js';
@@ -263,6 +264,7 @@ export class AssistedOrderController {
             },
           }
         : {}),
+      preparationRule: (await routing(this.db, outlet.propertyId, id)).rule,
       pricingRevision: outlet.property.serviceChargeRevision,
       canWaive: canWaive(actor, outlet.propertyId, id),
       pricing: this.pricing.policyFrom(outlet.property, id),

@@ -1,3 +1,4 @@
+import { operationsEdit, simulate } from '../manager/pos-operations.js';
 import { transactionEdit } from '../manager/transaction-policy.js';
 import { policyEdit } from '../order/breakfast-policy.js';
 import { permissionEdit } from '../order/breakfast-access.js';
@@ -601,6 +602,34 @@ export class AdminController {
     return this.userService.create(body, user);
   }
 
+  @Get('properties/:propertyId/pos-operations')
+  @Roles('group_admin')
+  posOperations(
+    @CurrentUser() actor: StaffUserData,
+    @Param('propertyId', ParseUUIDPipe) p: string,
+  ) {
+    return this.userService.posOperations(p, actor);
+  }
+  @Put('properties/:propertyId/pos-operations')
+  @Roles('group_admin')
+  savePosOperations(
+    @CurrentUser() actor: StaffUserData,
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @Headers('x-step-up-token') proof: string | undefined,
+    @Body(new ZodValidationPipe(operationsEdit)) edit: z.infer<typeof operationsEdit>,
+  ) {
+    this.requireStepUp(proof, actor.id);
+    return this.userService.posOperations(p, actor, edit);
+  }
+  @Post('properties/:propertyId/pos-operations/simulate')
+  @Roles('group_admin')
+  simulateBank(
+    @CurrentUser() actor: StaffUserData,
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @Body(new ZodValidationPipe(simulate)) data: z.infer<typeof simulate>,
+  ) {
+    return this.userService.posOperations(p, actor, undefined, data);
+  }
   @Get('properties/:propertyId/transaction-privileges')
   @Roles('group_admin')
   transactionSettings(

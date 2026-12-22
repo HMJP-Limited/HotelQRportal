@@ -1,3 +1,4 @@
+import { routeItems } from '../manager/pos-operations.js';
 import { canWaive, serviceLine, servicePolicy } from './service-count.js';
 import { editableOrder, canReduce, snapshot, type Edit } from './unpaid-edit.js';
 import { reserveStockLine, settleStockReservation } from '../catalog/catalog-inventory.js';
@@ -241,6 +242,15 @@ export class OrderService {
           throw new ConflictException(
             'A payment is confirmed. Contact Finance to reconcile the reversal.',
           );
+        if (
+          ['accepted', 'preparing', 'ready'].includes(newStatus) &&
+          (
+            await tx.$queryRaw<
+              unknown[]
+            >`select 1 from prep_tickets where order_id=${orderId} limit 1`
+          ).length
+        )
+          throw new ConflictException('Advance routed orders from Preparation tickets.');
         if (!isValidOrderTransition(order.status, newStatus)) {
           throw new BadRequestException({
             error: {
@@ -1284,6 +1294,7 @@ export class OrderService {
       },
       include: { items: true },
     });
+    await routeItems(tx, order.id);
     if (assisted?.waiverReason)
       await tx.auditLog.create({
         data: {
@@ -1522,6 +1533,7 @@ export class OrderService {
               note: 'Unpaid order edited',
             },
           });
+          await routeItems(tx, id, { actor, reason: input.reason });
           const items = await tx.orderItem.findMany({ where: { orderId: id } });
           await tx.auditLog.create({
             data: {

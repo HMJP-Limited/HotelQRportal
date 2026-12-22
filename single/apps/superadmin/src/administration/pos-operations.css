@@ -1,0 +1,106 @@
+.pos-config {
+  max-width: 1240px;
+  width: 100%;
+  margin: auto;
+  padding: clamp(12px, 3vw, 40px);
+  color: #183b32;
+}
+.pos-config h1 {
+  font-size: 2rem;
+  letter-spacing: -0.04em;
+  margin: 0.3em 0;
+}
+.pos-config h2 {
+  font-size: 1.1rem;
+  margin: 0 0 16px;
+}
+.pos-config small,
+.pos-config b {
+  font-size: 0.76rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  color: #276451;
+}
+.pos-config p {
+  line-height: 1.6;
+  color: #475c54;
+  margin: 14px 0;
+}
+.pos-config :is(fieldset, article) {
+  background: white;
+  border: 1px solid #d6e4d9;
+  border-radius: 16px;
+  margin: 16px 0;
+  min-width: 0;
+  padding: 20px;
+}
+.pos-config :is(select, input, button) {
+  max-width: 100%;
+  min-width: 0;
+  border: 1px solid #b9cec0;
+  color: inherit;
+  border-radius: 8px;
+  min-height: 42px;
+  padding: 8px;
+  background: #fff;
+  font: inherit;
+}
+.pos-config input[type='checkbox'] {
+  width: 18px;
+  height: 18px;
+  min-height: 0;
+  vertical-align: middle;
+  accent-color: #225742;
+}
+.pos-config button {
+  font-weight: 600;
+  cursor: pointer;
+  padding-inline: 14px;
+}
+.pos-config :disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.pos-config .pc-save {
+  background: #205641;
+  color: white;
+}
+.pc-bar,
+.pc-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 14px 0;
+}
+.pc-bar > :first-child,
+.pc-line > :not(button) {
+  flex: 1 1 145px;
+}
+.pc-table {
+  overflow: auto;
+}
+.pc-table table {
+  width: 100%;
+  font-size: 0.9rem;
+  border-collapse: collapse;
+}
+.pc-table th,
+.pc-table td {
+  padding: 10px;
+  text-align: left;
+  border-bottom: 1px solid #e2e9e3;
+}
+.pc-table th {
+  background: #f2f7f1;
+}
+.pc-table select {
+  width: 100%;
+  min-width: 126px;
+}
+.pos-config [role] {
+  background: #f5f2e6;
+  color: #594212;
+  padding: 12px;
+  border-radius: 10px;
+}

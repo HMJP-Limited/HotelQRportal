@@ -672,11 +672,104 @@ describe.sequential('M-2 verified room charge → FIRS clearance → local folio
     ).resolves.toMatchObject({ order: { totalsMinor: { serviceCharge: '200000' } } });
   });
 
+  it('splits a mixed order from staff, replays, changes the drink quantity and cancels the drink only', async () => {
+    const { operations, prepBoard } = await import('../manager/pos-operations.js');
+    await prisma.property.update({
+      where: { id: propertyId },
+      data: {
+        outletServiceCharges: {
+          outlets: { [outletId]: { enabled: false, percentBps: null, specialRateId: null } },
+          specialRates: [],
+        },
+      },
+    });
+    const bar = await prisma.outlet.create({
+      data: { propertyId, nameI18n: { en: 'Inner Bar' }, type: 'bar' },
+    });
+    const drink = await prisma.menuItem.create({
+      data: { propertyId, sku: 'TDH-RED-123', baseNameI18n: { en: 'Water' }, baseDescI18n: {} },
+    });
+    const local = await prisma.outletMenuItem.create({
+      data: { menuItemId: drink.id, outletId, priceMinor: 100000 },
+    });
+    await prisma.outletMenuItem.create({
+      data: { menuItemId: drink.id, outletId: bar.id, priceMinor: 110000 },
+    });
+    await operations(prisma, propertyId, staff().id, {
+      area: 'routing',
+      revision: 0,
+      reason: 'Test rules',
+      settings: {
+        enabled: true,
+        rules: [{ source: outletId, food: outletId, drinks: bar.id, autoPrint: false }],
+      },
+    });
+    const draft = {
+      outletId,
+      destination: { kind: 'pickup' as const },
+      items: [
+        {
+          outletMenuItemId,
+          quantity: 1,
+          selectedModifiers: [],
+          notes: null,
+          unitPriceMinor: 1075000,
+        },
+        {
+          outletMenuItemId: local.id,
+          quantity: 2,
+          selectedModifiers: [],
+          notes: 'Chilled',
+          unitPriceMinor: 100000,
+        },
+      ],
+      payment: { method: 'cash_on_delivery' as const },
+    };
+    const placement = { ...draft, requestId: randomUUID(), expectedTotalMinor: 1275000 };
+    const sale = await orders.assistedOrder(staff(), placement);
+    expect(await orders.assistedOrder(staff(), placement)).toEqual(sale);
+    const view = async () => (await prepBoard(prisma, propertyId, staff())).tickets;
+    expect(await view()).toHaveLength(2);
+    const original = (await view()).find((t) => t.section === 'drinks')!;
+    expect(original.destination).toBe(bar.id);
+    expect(original.lines[0].notes).toBe('Chilled');
+    await operations(prisma, propertyId, staff().id, {
+      area: 'routing',
+      revision: 1,
+      reason: 'Test pause',
+      settings: { enabled: false, rules: [] },
+    });
+    const change = async (n: number, amount: number) => {
+      const order = await prisma.order.findUniqueOrThrow({
+        where: { id: original.order_id },
+        include: { items: true },
+      });
+      const line = order.items.find((i) => i.outletMenuItemId === local.id)!;
+      await orders.changeUnpaid(staff(), outletId, order.id, {
+        revision: order.revision,
+        reason: 'Wrong quantity',
+        additions: [],
+        reductions: [{ id: line.id, remaining: n }],
+        expectedTotalMinor: amount,
+      });
+    };
+    await change(1, 1175000);
+    expect((await view()).find((t) => t.section === 'drinks')?.delta).toEqual([
+      'REMOVE 1 x Water · Chilled',
+    ]);
+    await change(0, 1075000);
+    expect((await view()).find((t) => t.section === 'drinks')?.stage).toBe('cancelled');
+    expect((await view()).find((t) => t.section === 'food')?.revision).toBe(1);
+  });
+
   afterAll(async () => {
     if (propertyId) {
       const orderIds = (
         await prisma.order.findMany({ where: { propertyId }, select: { id: true } })
       ).map((order) => order.id);
+      await prisma.$executeRaw`delete from prep_tickets where order_id in (select id from orders where "propertyId"=${propertyId})`;
+      await prisma.$executeRaw`delete from prep_orders where order_id in (select id from orders where "propertyId"=${propertyId})`;
+      await prisma.$executeRaw`delete from pos_options where property_id=${propertyId}`;
       await prisma.idempotencyRecord.deleteMany({ where: { resourceId: { in: orderIds } } });
       await prisma.payment.deleteMany({ where: { orderId: { in: orderIds } } });
       await prisma.pmsPosting.deleteMany({ where: { orderId: { in: orderIds } } });
@@ -689,9 +782,9 @@ describe.sequential('M-2 verified room charge → FIRS clearance → local folio
       await prisma.consentRecord.deleteMany({ where: { guestSessionId } });
       await prisma.guestSession.deleteMany({ where: { outletId } });
       await prisma.roomStay.deleteMany({ where: { roomId } });
-      await prisma.outletMenuItem.deleteMany({ where: { outletId } });
+      await prisma.outletMenuItem.deleteMany({ where: { outlet: { propertyId } } });
       await prisma.$executeRaw`delete from sku_links where property_id=${propertyId}`;
-      await prisma.menuItem.deleteMany({ where: { id: menuItemId } });
+      await prisma.menuItem.deleteMany({ where: { propertyId } });
       await prisma.room.deleteMany({ where: { id: roomId } });
       await prisma.outlet.deleteMany({ where: { propertyId } });
       await prisma.property.deleteMany({ where: { id: propertyId } });

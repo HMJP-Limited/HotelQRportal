@@ -16,7 +16,7 @@ export const certExpires = '2028-12-17T00:03:22.000Z';
 export const version = z
   .string()
   .regex(
-    /^(0|[1-9]\d{0,3})\.(0|[1-9]\d{0,3})\.(0|[1-9]\d{0,3})(?:-rc\.[1-9]\d{0,3})?(?:-legacy)?$/,
+    /^(0|[1-9]\d{0,3})\.(0|[1-9]\d{0,3})\.(0|[1-9]\d{0,3})(?:-rc\.(?:[1-9]\d{0,3}|48\.1))?(?:-legacy)?$/,
   );
 export const sameEdition = (a: string, b: string) =>
   a.endsWith('-legacy') === b.endsWith('-legacy');

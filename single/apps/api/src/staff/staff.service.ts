@@ -176,9 +176,13 @@ export class StaffService {
     });
     if (!outlet) throw new BadRequestException('Outlet not found');
     const station = actor ? this.kdsStation(actor, outlet.propertyId, outletId) : undefined;
+    const routed = await this.prisma.$queryRaw<
+      { id: string }[]
+    >`select distinct o.id from orders o join prep_tickets t on t.order_id=o.id where o."outletId"=${outletId} and o.status in ('placed','accepted','preparing')`;
     const rawTickets = await this.prisma.order.findMany({
       where: {
         outletId,
+        id: { notIn: routed.map((t) => t.id) },
         isSynthetic: false,
         status: { in: ['placed', 'accepted', 'preparing'] },
         OR: [{ releaseAt: null }, { releaseAt: { lte: new Date() } }],
@@ -255,7 +259,18 @@ export class StaffService {
   }
 
   /** POST /staff/orders/:id/accept — accept ticket (FR-KT-003). */
+  private async requireLocalTicket(orderId: string) {
+    if (
+      (
+        await this.prisma.$queryRaw<
+          unknown[]
+        >`select 1 from prep_tickets where order_id=${orderId} limit 1`
+      ).length
+    )
+      throw new BadRequestException('Use Preparation tickets for this routed order.');
+  }
   async acceptOrder(orderId: string, actorId: string) {
+    await this.requireLocalTicket(orderId);
     const current = await this.prisma.order.findUnique({ where: { id: orderId } });
     if (
       current &&
@@ -390,6 +405,7 @@ export class StaffService {
     actorId: string,
     items: Array<{ id: string; status: string }> = [],
   ) {
+    await this.requireLocalTicket(orderId);
     if (!['preparing', 'ready'].includes(newStatus)) {
       throw new BadRequestException({
         error: { code: 'INVALID_KDS_STATUS', message: 'Kitchen may advance to preparing or ready' },
@@ -449,6 +465,7 @@ export class StaffService {
   }
 
   async updateItemStatus(orderId: string, itemId: string, status: string, actor: StaffUserData) {
+    await this.requireLocalTicket(orderId);
     if (!['pending', 'preparing', 'done'].includes(status)) {
       throw new BadRequestException('Invalid item status');
     }

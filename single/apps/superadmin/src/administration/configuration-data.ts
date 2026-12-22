@@ -65,6 +65,7 @@ export const configurationGroups = [
     description: 'The essentials guests see and use.',
     icon: Building2,
     items: [
+      setting('settings/order-routing', 'Route food and drink tickets to separate outlets.'),
       setting(
         'settings/transactions',
         'Control adjustments, approvals and individual limits.',
@@ -198,6 +199,7 @@ export const configurationGroups = [
     description: 'Manage payments, scheduled reports and report access.',
     icon: Wallet,
     items: [
+      setting('payments/moniepoint', 'Map payment terminals and review manual or test matches.'),
       setting('payments/providers', 'Choose and configure the hotel payment provider.'),
       setting(
         'payments/vat-service-charges',

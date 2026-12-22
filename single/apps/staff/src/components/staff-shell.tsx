@@ -1,3 +1,4 @@
+import { Preparation } from '../features/preparation.js';
 import { useSkuProperties } from '../lib/sku-properties.js';
 import { hotelSkuRelease } from '@hotelqr/auth-ui/sku-release';
 import { OwnerOrders } from '@hotelqr/report-ui';
@@ -474,6 +475,9 @@ export function StaffShell({ children, user }: { children: ReactNode; user: Staf
                 propertyId={propertyId}
                 save={pos ? (lines) => saveOwnerStatement(lines, user.id) : undefined}
               />
+            )}
+            {!!propertyId && online && !pos?.practice && (
+              <Preparation key={user.id + propertyId} property={propertyId} user={user.id} />
             )}
             {pos && <DesktopBar user={user} />}
             {hasStaffRole(user, 'manager', 'property_admin') && (

@@ -1,3 +1,4 @@
+import { bankRef, evidence, matchSlip } from '../manager/pos-operations.js';
 import { batchInfo, dueLine, reviewed, lockBatch } from './bulk-collection.js';
 import {
   correctionRoles,
@@ -61,7 +62,8 @@ const confirmation = z
   .object({
     expectedMethod: z.enum(['manual_pos', 'manual_transfer']).optional(),
     amountMinor: z.number().int().positive().max(2147483647),
-    reference: manualReference.or(z.literal('')).optional(),
+    reference: bankRef.or(z.literal('')).optional(),
+    moniepoint: evidence.optional(),
   })
   .strict();
 
@@ -665,6 +667,16 @@ export class ManualPaymentsController {
     if (body.expectedMethod && body.expectedMethod !== order.paymentMethod)
       throw new ConflictException('Payment method changed. Refresh the order before collecting.');
     const method = order.paymentMethod;
+    if (
+      body.moniepoint &&
+      (!body.reference ||
+        method !== 'manual_pos' ||
+        breakfastOnly ||
+        terminal ||
+        bulk ||
+        order.currency !== 'NGN')
+    )
+      throw new ConflictException('Select a POS bill and enter the verified reference.');
     const key = ['manual', order.propertyId, method, reference].join(':');
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${key},1))`;
     const prior = await tx.payment.findUnique({ where: { providerRef: key } });
@@ -775,6 +787,18 @@ export class ManualPaymentsController {
         capturedAt: new Date(),
       },
     });
+    if (body.moniepoint)
+      await matchSlip(
+        tx,
+        order.propertyId,
+        outletId,
+        actor.id,
+        paid.id,
+        order.number,
+        body.amountMinor,
+        reference,
+        body.moniepoint,
+      );
     await tx.auditLog.create({
       data: {
         propertyId: order.propertyId,

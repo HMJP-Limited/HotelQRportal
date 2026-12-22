@@ -104,6 +104,7 @@ export type Item = {
   }[];
 };
 export type Context = {
+  preparationRule?: { source: string; food: string; drinks: string; autoPrint: boolean };
   canWaive?: boolean;
   posMenus?: import('../../desktop/menus.js').PosMenus;
   pricing?: PricingPolicy;
@@ -855,6 +856,16 @@ export function OrderWorkspace({
       kind === 'table' || kind === 'room' ? { kind, id: locationId! } : { kind: 'pickup' },
     items: lines.map(({ key: _key, name: _name, options: _options, ...line }) => line),
   });
+  function requireRoute(items: { outletMenuItemId: string }[]) {
+    const rule = menu?.preparationRule;
+    if (!rule || !menu) return;
+    for (const line of items) {
+      const item = menu.items.find((i) => i.id === line.outletMenuItemId);
+      const section = item && sectionOf(item);
+      if (!section || (section !== 'services' && rule[section] !== rule.source))
+        throw Error('This order needs another outlet. Reconnect before placing it.');
+    }
+  }
   async function review() {
     if (!charge.valid) {
       setError('Check the service count or exemption reason.');
@@ -863,6 +874,7 @@ export function OrderWorkspace({
     setBusy(true);
     setError('');
     try {
+      if (!connected) requireRoute(lines);
       reviewLocally(!connected);
       const id = crypto.randomUUID();
       setCheckoutId(id);
@@ -904,6 +916,7 @@ export function OrderWorkspace({
     setBusy(true);
     setError('');
     try {
+      if (!connected || !navigator.onLine) requireRoute(attempt.body.items);
       const cash = attempt.body.payment?.method === 'cash_on_delivery';
       if (
         desktopOrder &&

@@ -80,6 +80,9 @@ export const catalogueSchema = z.object({
   checkoutMethods: z.array(
     z.enum(['manual_transfer', 'manual_pos', 'room_charge', 'cash_on_delivery', 'card']),
   ),
+  preparationRule: z
+    .object({ source: id, food: id, drinks: id, autoPrint: z.boolean() })
+    .optional(),
   posMenus: z
     .object({ order: z.array(section), initial: section, hideEmpty: z.boolean() })
     .optional(),
