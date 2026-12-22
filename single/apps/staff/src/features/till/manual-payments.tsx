@@ -17,6 +17,7 @@ type Bill = {
   revision: number;
   id: string;
   number: string;
+  dailyNumber?: string;
   destination?: string;
   alternatives?: string[];
   currency: string;
@@ -190,8 +191,8 @@ export function ManualPayments({
           }}
         >
           <h3>
+            {bill.destination} · {bill.number} · {checkoutLabels[bill.method]}{' '}
             <SplitLabel bill={bill} />
-            {bill.destination} · {bill.number} · {checkoutLabels[bill.method]}
           </h3>
           <p>
             Outstanding {money(bill)} ·{' '}
@@ -405,9 +406,11 @@ export function ManualPayments({
                 {visible?.map((b) => (
                   <li key={b.id}>
                     <div className="cashier-order-identity">
-                      <strong>{b.number}</strong>
+                      <strong>
+                        {b.number} <SplitLabel bill={b} />
+                      </strong>
+                      {b.dailyNumber && <small>Daily no. {b.dailyNumber}</small>}
                       <small>
-                        <SplitLabel bill={b} />
                         <b>{b.destination}</b> ·{' '}
                         {b.alternatives?.length
                           ? 'Cash disabled'

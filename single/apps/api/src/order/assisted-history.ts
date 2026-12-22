@@ -129,6 +129,8 @@ async function readOrders(
         select: {
           id: true,
           number: true,
+          dailyNumber: true,
+          financialRevision: true,
           outletId: true,
           placedAt: true,
           status: true,
@@ -171,11 +173,11 @@ async function readOrders(
         items,
         table,
         room,
-        cashCollections,
-        cashPayouts,
-        managerActions,
-        pmsPostings,
-        payments,
+        cashCollections: _cashCollections,
+        cashPayouts: _cashPayouts,
+        managerActions: _managerActions,
+        pmsPostings: _pmsPostings,
+        payments: _payments,
         ...order
       } = row;
       return {

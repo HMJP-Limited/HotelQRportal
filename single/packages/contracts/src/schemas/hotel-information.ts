@@ -12,6 +12,7 @@ export const HotelInformationSchema = z
     phone: BrandIdentitySchema.shape.phone,
     address: BrandIdentitySchema.shape.address,
     email: BrandIdentitySchema.shape.email,
+    dailyNumberDigits: z.union([z.literal(4), z.literal(5), z.literal(6)]).optional(),
     receiptEmail: z.boolean().default(true),
     receiptPhone: z.boolean().default(true),
     receiptWebsite: z.boolean().default(true),

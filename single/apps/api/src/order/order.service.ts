@@ -1048,6 +1048,7 @@ export class OrderService {
         return {
           id,
           number,
+          dailyNumber: result.dailyNumber ?? undefined,
           totalMinor,
           currency,
           placedBy: actor.name,
@@ -1910,6 +1911,7 @@ export class OrderService {
         transferAccount: order.transferAccount,
         id: order.id,
         number: order.number,
+        dailyNumber: order.dailyNumber ?? undefined,
         paymentMethod: order.paymentMethod,
         status: order.status,
         revision: order.revision,

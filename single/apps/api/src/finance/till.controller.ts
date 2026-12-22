@@ -244,6 +244,7 @@ export class TillController {
       orders: orders.slice(0, 40).map((order) => ({
         id: order.id,
         number: order.number,
+        dailyNumber: order.dailyNumber,
         split: split.has(order.id),
         destination: billDestination(order),
         status: order.status,

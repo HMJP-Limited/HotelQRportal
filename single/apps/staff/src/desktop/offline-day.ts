@@ -62,6 +62,7 @@ export function offlineDay(
       sum.outstanding += amount;
     return {
       number: r.number || offlineNumber(r),
+      dailyNumber: r.dailyNumber ?? record?.posted?.dailyNumber,
       due: !record?.posted && (!record || record.rejected || record.e.reference) ? amount : 0,
       destination: 'Offline',
       method: record?.e.method ?? r.body.payment?.method,
@@ -95,6 +96,7 @@ export function offlineDay(
     }
     return {
       number: posted?.number || e.number,
+      dailyNumber: posted?.dailyNumber,
       amount: e.amount,
       at: iso(e.at),
       method:

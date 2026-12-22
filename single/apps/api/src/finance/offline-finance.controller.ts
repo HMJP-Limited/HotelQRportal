@@ -444,7 +444,12 @@ export class OfflineFinanceController {
                 collectedAt: new Date(e.at),
               },
             });
-            posted.push({ id: e.id, collectionId: cash.id, number: o.number });
+            posted.push({
+              id: e.id,
+              collectionId: cash.id,
+              number: o.number,
+              dailyNumber: o.dailyNumber,
+            });
           } else {
             const key = ['manual', propertyId, e.method, e.reference].join(':');
             await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${key},1))`;
@@ -488,7 +493,12 @@ export class OfflineFinanceController {
                 },
               },
             });
-            posted.push({ id: e.id, paymentId: payment.id, number: o.number });
+            posted.push({
+              id: e.id,
+              paymentId: payment.id,
+              number: o.number,
+              dailyNumber: o.dailyNumber,
+            });
           }
         }
         const expected = await this.balance(tx, shift);

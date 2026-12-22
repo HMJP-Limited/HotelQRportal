@@ -225,10 +225,10 @@
   background: #64746d;
   cursor: pointer;
 }
-.hotel-info .hi-contacts input:checked {
+.hotel-info .hi-contacts input[type='checkbox']:checked {
   background: #126448;
 }
-.hi-contacts input::before {
+.hi-contacts input[type='checkbox']::before {
   content: '';
   display: block;
   width: 15px;
@@ -236,14 +236,14 @@
   border-radius: 50%;
   background: white;
 }
-.hi-contacts input:checked::before {
+.hi-contacts input[type='checkbox']:checked::before {
   transform: translateX(15px);
 }
 @media (forced-colors: active) {
   .hotel-info .hi-contacts input[type='checkbox'] {
     appearance: auto;
   }
-  .hi-contacts input::before {
+  .hi-contacts input[type='checkbox']::before {
     display: none;
   }
 }
@@ -336,4 +336,10 @@
     width: 100%;
     flex-basis: 100%;
   }
+}
+.hotel-info .hi-contacts input[type='radio'] {
+  accent-color: #126448;
+  width: 17px;
+  height: 17px;
+  margin: 0;
 }

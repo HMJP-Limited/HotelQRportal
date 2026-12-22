@@ -51,6 +51,7 @@ export type Report = {
     method?: string;
     outlet?: string;
     number: string;
+    dailyNumber?: string | null;
     at: string;
     amount: number;
     status: string;
@@ -58,6 +59,7 @@ export type Report = {
   receipts: {
     correctionOutlet?: string;
     number: string;
+    dailyNumber?: string | null;
     at: string;
     method: string;
     amount: number;
@@ -486,7 +488,13 @@ export async function documentPdf(r: Report, detail: boolean | ReportType, paper
     }
     pair(label, money(amount), ['Total sales', 'Net collected', 'Variance'].includes(label));
   }
-  type Entry = { label: string; extra?: string; qty?: number; amount: number };
+  type Entry = {
+    label: string;
+    dailyNumber?: string | null;
+    extra?: string;
+    qty?: number;
+    amount: number;
+  };
   function table(title: string, entries: Entry[], items = false) {
     const amountWidth = entries.reduce(
       (w, e) => Math.max(w, measure(money(e.amount), font, true)),
@@ -516,6 +524,7 @@ export async function documentPdf(r: Report, detail: boolean | ReportType, paper
     }
     for (const e of entries) {
       const parts = wrap(e.label, titleWidth, font, true);
+      if (e.dailyNumber) parts.push(...wrap('Daily no. ' + e.dailyNumber, titleWidth, font, true));
       const notes = e.extra ? wrap(e.extra, width, small) : [];
       const h = (parts.length + Number(wide) + notes.length) * row + 7;
       if (ensure(Math.min(h, bottom - pad - row - 10))) header();
@@ -567,6 +576,7 @@ export async function documentPdf(r: Report, detail: boolean | ReportType, paper
       table(
         'UNPAID · ' + unpaid.length,
         unpaid.map((b) => ({
+          dailyNumber: b.dailyNumber,
           label: b.number + ' · ' + b.destination,
           extra: [b.outlet, stamp(b.at, r.zone), methods[b.method ?? ''] ?? b.method]
             .filter(Boolean)
@@ -579,6 +589,7 @@ export async function documentPdf(r: Report, detail: boolean | ReportType, paper
     table(
       'ORDERS',
       r.bills.map((b) => ({
+        dailyNumber: b.dailyNumber,
         label:
           b.number + (b.outlet && ['mine_all', 'hotel'].includes(r.scope) ? ' · ' + b.outlet : ''),
         extra:
@@ -599,6 +610,7 @@ export async function documentPdf(r: Report, detail: boolean | ReportType, paper
     table(
       'PAYMENTS',
       r.receipts.map((c) => ({
+        dailyNumber: c.dailyNumber,
         label: c.number,
         extra: stamp(c.at, r.zone) + ' · ' + (tender[c.method] ?? c.method),
         amount: c.amount,

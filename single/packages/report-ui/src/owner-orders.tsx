@@ -24,6 +24,7 @@ type Entry = {
   charges: { service: number; vat: number };
   id: string;
   number?: string;
+  dailyNumber?: string;
   status?: string;
   state: string;
   revision: number;
@@ -45,6 +46,7 @@ type Data = {
   hotel: string;
   actor: string;
   methods: string[];
+  canConvert?: boolean;
   people: Person[];
   admin: boolean;
   entries: Entry[];
@@ -135,13 +137,33 @@ function usePost(p: Props, success: () => void) {
   };
 }
 export function OwnerRequest(
-  p: Props & { expected: number; guestOrder?: string; draft?: unknown; done: () => void },
+  p: Props & {
+    expected: number;
+    guestOrder?: string;
+    financialRevision?: number;
+    orderLabel?: string;
+    draft?: unknown;
+    done: () => void;
+  },
 ) {
+  const client = useQueryClient();
   const [id, open] = useState(''),
     [who, choose] = useState(''),
     [purpose, set] = useState('Personal meal');
   const { busy, error, post } = usePost(p, () => {
     open('');
+    if (p.guestOrder) {
+      for (const name of [
+        'manual-bills',
+        'cashier-till',
+        'personal-orders',
+        'balance-manual',
+        'balance-cash',
+        'payment-method',
+        'pos-summary',
+      ])
+        void client.invalidateQueries({ queryKey: [name] });
+    }
     p.done();
   });
   const data = useQuery({
@@ -151,7 +173,7 @@ export function OwnerRequest(
     gcTime: 0,
     retry: false,
   });
-  const qr = !!p.guestOrder,
+  const converting = !!p.guestOrder,
     corrections = data.data?.entries.filter(
       (r) => r.own && r.state === 'correction' && r.beneficiaryId === who,
     );
@@ -165,7 +187,7 @@ export function OwnerRequest(
           open(crypto.randomUUID());
         }}
       >
-        {qr ? 'Convert to owner order' : 'Owner / Director order'}
+        {converting ? 'Convert to owner order' : 'Owner / Director order'}
       </button>
       {id && (
         <WindowBox
@@ -190,8 +212,13 @@ export function OwnerRequest(
                   occasion: f.get('occasion') || '',
                   guests: Number(f.get('guests') || 1),
                   expected: p.expected,
-                  ...(qr
-                    ? { action: 'convert', guestOrder: p.guestOrder, reason: f.get('reason') }
+                  ...(converting
+                    ? {
+                        action: 'convert',
+                        guestOrder: p.guestOrder,
+                        financialRevision: p.financialRevision,
+                        reason: f.get('reason'),
+                      }
                     : {
                         action: 'request',
                         draft: p.draft,
@@ -200,9 +227,10 @@ export function OwnerRequest(
                 });
               }}
             >
+              {p.orderLabel && <strong>{p.orderLabel}</strong>}
               <p>
-                {qr
-                  ? 'The existing QR order stays in service. Conversion requires an exception allowance and removes it from guest collection pending review.'
+                {converting
+                  ? 'The same order stays in service. This uses the hotel’s exception allowance and pauses guest collection until the named person reviews it. No payment will be recorded.'
                   : 'The kitchen will wait for confirmation. This request does not collect payment.'}
               </p>
               <label>
@@ -242,7 +270,7 @@ export function OwnerRequest(
                   </label>
                 </>
               )}
-              {!qr && !!corrections?.length && (
+              {!converting && !!corrections?.length && (
                 <label>
                   Replace a returned request
                   <select name="replaces">
@@ -255,7 +283,7 @@ export function OwnerRequest(
                   </select>
                 </label>
               )}
-              {qr && (
+              {converting && (
                 <label>
                   Reason for conversion
                   <input name="reason" required minLength={3} maxLength={400} />
@@ -263,13 +291,90 @@ export function OwnerRequest(
               )}
               {error && <p role="alert">{error}</p>}
               <button className="oo-green" disabled={busy}>
-                {qr ? 'Confirm conversion' : 'Send for confirmation'}
+                {converting ? 'Confirm conversion' : 'Send for confirmation'}
               </button>
             </form>
           )}
         </WindowBox>
       )}
     </>
+  );
+}
+function ConversionLookup({ p, done }: { p: Props; done: () => void }) {
+  const [number, setNumber] = useState('');
+  const [query, setQuery] = useState('');
+  const lookup = useQuery({
+    queryKey: ['convertible-order', p.propertyId, p.operator, query],
+    enabled: !!query,
+    retry: false,
+    gcTime: 0,
+    queryFn: () =>
+      p.request<{
+        id: string;
+        number: string;
+        dailyNumber?: string;
+        financialRevision: number;
+        location: string;
+        outlet: string;
+        totalMinor: number;
+        items: string[];
+      }>(url(p) + '/convertible?number=' + encodeURIComponent(query)),
+  });
+  const order = lookup.data;
+  return (
+    <details>
+      <summary>Convert a placed order</summary>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (query === number.trim()) void lookup.refetch();
+          else setQuery(number.trim());
+        }}
+      >
+        <label>
+          Full order ID
+          <input
+            required
+            maxLength={80}
+            value={number}
+            placeholder="Enter the full ID printed above the daily number"
+            onChange={(e) => {
+              setNumber(e.target.value);
+              setQuery('');
+            }}
+          />
+        </label>
+        <button disabled={!number.trim() || lookup.isFetching}>Find order</button>
+      </form>
+      {lookup.isError ? (
+        <p role="alert">{note(lookup.error)}</p>
+      ) : (
+        order &&
+        query &&
+        !lookup.isFetching && (
+          <div>
+            <strong>
+              {order.number} · {order.location} · {order.outlet} · {money(order.totalMinor)}
+            </strong>
+            {order.dailyNumber && <div>Daily no. {order.dailyNumber}</div>}
+            <p>{order.items.join(' · ')}</p>
+            <OwnerRequest
+              {...p}
+              key={order.id}
+              guestOrder={order.id}
+              financialRevision={order.financialRevision}
+              orderLabel={order.number + ' · ' + order.location + ' · ' + order.outlet}
+              expected={order.totalMinor}
+              done={() => {
+                setQuery('');
+                setNumber('');
+                done();
+              }}
+            />
+          </div>
+        )
+      )}
+    </details>
   );
 }
 function Settings({ data, p, done }: { data: Data; p: Props; done: () => void }) {
@@ -502,6 +607,7 @@ export function OwnerOrders(p: Props) {
         r.state +
         ' · ' +
         money(r.amount),
+      ...(r.dailyNumber ? ['Daily no. ' + r.dailyNumber] : []),
       (r.closing ? 'Open · ' + age(r) + ' · ' : '') +
         r.destination +
         ' · ' +
@@ -561,6 +667,15 @@ export function OwnerOrders(p: Props) {
             ))}
             <button onClick={() => void current.refetch()}>Refresh</button>
           </div>
+          {view === 'inbox' && inbox.data?.canConvert && (
+            <ConversionLookup
+              p={p}
+              done={() => {
+                say('Converted. Awaiting owner or director review.');
+                void current.refetch();
+              }}
+            />
+          )}
           {msg && <div role="status">{msg}</div>}
           {view !== 'inbox' && view !== 'policy' && (
             <div className="oo-row">

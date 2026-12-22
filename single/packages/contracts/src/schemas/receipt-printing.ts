@@ -133,6 +133,10 @@ export const CustomerReceiptSchema = z.object({
   vatAvailable: z.boolean(),
   order: z.object({
     number: z.string(),
+    dailyNumber: z
+      .string()
+      .regex(/^[0-9]{4,6}$/)
+      .optional(),
     currency: z.string().length(3),
     items: z.array(
       z.object({

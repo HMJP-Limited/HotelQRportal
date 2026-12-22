@@ -134,6 +134,7 @@ export class ManualPaymentsController {
       .map((order) => ({
         id: order.id,
         number: order.number,
+        dailyNumber: order.dailyNumber,
         split: split.has(order.id),
         destination: billDestination(order),
         method: order.paymentMethod,
@@ -233,6 +234,23 @@ export class ManualPaymentsController {
     return {
       id: order.id,
       number,
+      dailyNumber: order.dailyNumber,
+      ...(order.guestSessionId &&
+      !order.diningCheckId &&
+      !order.scheduledFor &&
+      order.currency === 'NGN' &&
+      ['placed', 'accepted', 'preparing'].includes(order.status) &&
+      order.totalMinor > 0 &&
+      dueOnBill(order) === order.totalMinor &&
+      !actor.lockedStation &&
+      actor.roles.some(
+        (r) =>
+          r.propertyId === order.propertyId &&
+          ['manager', 'property_admin', 'group_admin'].includes(r.role) &&
+          (!r.outletId || (r.outletId === outletId && r.role !== 'group_admin')),
+      )
+        ? { ownerConversionProperty: order.propertyId }
+        : {}),
       split: (await splitLabels(this.db, [order])).has(order.id),
       destination: billDestination(order),
       dueMinor: dueOnBill(order),

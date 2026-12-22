@@ -70,6 +70,7 @@ interface TicketInput {
   kind?: 'bot' | 'kot';
   department?: string;
   number: string;
+  dailyNumber?: string | null;
   outletName: string;
   destination: string;
   placedAt: Date;
@@ -183,6 +184,7 @@ export class PrinterService {
         department: serviceStation(lines[0]!.menuItemSnapshot),
         kind: lines[0]!.outletMenuItem.kitchenStation === 'bar' ? 'bot' : 'kot',
         number: order.number,
+        dailyNumber: order.dailyNumber,
         outletName: localized(order.outlet.nameI18n),
         destination: order.room
           ? `Room ${order.room.number}`
@@ -391,6 +393,7 @@ export function renderEscPosTicket(ticket: TicketInput) {
         : 'KITCHEN ORDER TICKET (KOT)',
     ticket.outletName,
     `ORDER #${ticket.number}`,
+    ...(ticket.dailyNumber ? [`Daily no. ${ticket.dailyNumber}`] : []),
     ticket.destination,
     ticket.zone
       ? new Intl.DateTimeFormat('en-GB', {

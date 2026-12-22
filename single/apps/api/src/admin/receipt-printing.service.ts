@@ -150,6 +150,7 @@ export class ReceiptPrintingService {
         name: true,
         branding: true,
         timeZone: true,
+        dailyNumberDigits: true,
         baseCurrency: true,
         brandAssets: { where: { kind: 'logo' }, select: { data: true }, take: 1 },
       },
@@ -172,6 +173,7 @@ export class ReceiptPrintingService {
       order: {
         id: '00000000-0000-4000-8000-000000000001',
         number: 'SAMPLE-RECEIPT-001',
+        dailyNumber: '1'.padStart(property.dailyNumberDigits ?? 4, '0'),
         status: 'delivered',
         revision: 1,
         currency: CurrencyCodeSchema.parse(property.baseCurrency),

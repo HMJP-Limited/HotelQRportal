@@ -29,7 +29,10 @@ const contactOptions = [
   ['receiptPhone', 'Phone number', Phone],
   ['receiptWebsite', 'Website', Globe2],
 ] as const;
-type Key = Exclude<keyof HotelInformation, 'revision' | (typeof contactOptions)[number][0]>;
+type Key = Exclude<
+  keyof HotelInformation,
+  'revision' | 'dailyNumberDigits' | (typeof contactOptions)[number][0]
+>;
 const labels: Record<Key, string> = {
   name: 'Hotel name',
   displayName: 'Trading name',
@@ -104,7 +107,10 @@ function InformationEditor({
   const [failedLogo, setFailedLogo] = useState('');
   const values = draft ?? current;
   const changed = (Object.keys(labels) as Key[]).filter((key) => values[key] !== current[key]);
-  const dirty = changed.length > 0 || contactOptions.some(([key]) => values[key] !== current[key]);
+  const dirty =
+    values.dailyNumberDigits !== current.dailyNumberDigits ||
+    changed.length > 0 ||
+    contactOptions.some(([key]) => values[key] !== current[key]);
   const stale = conflict || (dirty && values.revision !== current.revision);
   const busy = mutate.isPending || reloading;
   useEffect(() => {
@@ -249,6 +255,31 @@ function InformationEditor({
               {field('websiteUrl', 'https://www.example.com', true)}
             </div>
             <fieldset className="hi-contacts" disabled={busy}>
+              <legend>Daily order number</legend>
+              <p>
+                All outlets share one sequence. It starts at 1 at local midnight. Changing the
+                length affects new orders only. Numbers expand if needed to avoid duplicates.
+              </p>
+              <div>
+                {([4, 5, 6] as const).map((digits) => (
+                  <label key={digits}>
+                    <input
+                      type="radio"
+                      name="dailyNumberDigits"
+                      value={digits}
+                      checked={(values.dailyNumberDigits ?? 4) === digits}
+                      onChange={() => {
+                        setDraft({ ...values, dailyNumberDigits: digits });
+                        setSaved(false);
+                        setFailure('');
+                      }}
+                    />
+                    {digits} digits · {'1'.padStart(digits, '0')}
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+            <fieldset className="hi-contacts" disabled={busy}>
               <legend>Show on receipts</legend>
               <p>
                 Choose which saved details appear below the address. These switches leave the guest
@@ -312,6 +343,7 @@ function InformationEditor({
               <div className="hi-reference">
                 SAMPLE-001 <span>Paid</span>
               </div>
+              <div>Daily no. {'1'.padStart(values.dailyNumberDigits ?? 4, '0')}</div>
             </div>
             <p>{dirty ? 'Preview of unsaved details' : 'Saved contact details'}</p>
           </section>

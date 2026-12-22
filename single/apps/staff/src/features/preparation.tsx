@@ -18,6 +18,7 @@ type Ticket = {
   origin: string;
   receiving: string;
   number: string;
+  dailyNumber?: string;
   section: 'food' | 'drinks';
   stage: string;
   incoming?: boolean;
@@ -58,6 +59,7 @@ async function printTicket(t: Ticket, operator: string, repeat: boolean) {
   add('From ' + t.origin);
   add(t.location);
   add(t.number);
+  if (t.dailyNumber) add('Daily no. ' + t.dailyNumber);
   add(new Date(t.placedAt).toLocaleString('en-GB', { timeZone: 'Africa/Lagos' }));
   if (t.delta?.length) {
     add('CHANGES');

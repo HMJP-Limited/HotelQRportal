@@ -411,6 +411,7 @@ type Row = Ticket & {
   auto: boolean;
   order_id: string;
   number: string;
+  dailyNumber: string | null;
   orderStatus: string;
 };
 function right(user: StaffUserData, p: string, o: string, section: string, manage = false) {
@@ -464,7 +465,7 @@ export async function prepBoard(
   const rows = await tx.$queryRaw<
     Row[]
   >`select t.*,r.source, (t.stage='waiting' and greatest(t.updated,o."releaseAt" at time zone 'UTC')<now()-interval '5 minutes') as late,
- case when t.revision>1 and t.stage<>'cancelled' then (select a.before from audit_logs a where a."targetId"=t.id and a.action='pos.ticket.revised' order by "createdAt" desc limit 1) end as prior,(r.rule->>'autoPrint')::boolean as auto,o.number,o.status as "orderStatus",o."placedAt",
+ case when t.revision>1 and t.stage<>'cancelled' then (select a.before from audit_logs a where a."targetId"=t.id and a.action='pos.ticket.revised' order by "createdAt" desc limit 1) end as prior,(r.rule->>'autoPrint')::boolean as auto,o.number,o."dailyNumber",o.status as "orderStatus",o."placedAt",
  coalesce(s."nameI18n"->>'en',s.type) as origin,coalesce(d."nameI18n"->>'en',d.type) as receiving,
  coalesce('Room '||rm.number,'Table '||tb.label,'Pickup') as location
  from prep_tickets t join prep_orders r using(order_id) join orders o on o.id=t.order_id

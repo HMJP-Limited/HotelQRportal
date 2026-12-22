@@ -18,6 +18,7 @@ const sample: PlaceOrderResponse = {
   order: {
     id: 'a5199e3c-5a6e-4f58-a4e2-4dd05ab8f925',
     number: 'SAMPLE-20261201-001',
+    dailyNumber: '000009',
     status: 'delivered',
     revision: 2,
     currency: 'NGN',
@@ -390,6 +391,10 @@ describe('receipt printing', () => {
             spy.mockRestore();
           }
           const pdf = await PDFDocument.load(bytes!);
+          expect(calls).toContain('Daily no. 000009');
+          expect(calls.indexOf('Daily no. 000009')).toBeGreaterThan(
+            calls.indexOf(sample.order.number),
+          );
           const spec = RECEIPT_PAPERS[paper];
           for (const page of pdf.getPages()) {
             expect(page.getWidth()).toBeCloseTo((spec.widthMm * 72) / 25.4, 2);

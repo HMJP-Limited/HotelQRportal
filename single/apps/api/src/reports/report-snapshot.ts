@@ -106,6 +106,7 @@ export async function collectReportSnapshot(
         select: {
           id: true,
           number: true,
+          dailyNumber: true,
           outletId: true,
           status: true,
           placedAt: true,
@@ -219,7 +220,7 @@ export async function collectReportSnapshot(
         status: true,
         capturedAt: true,
         refundedAmountMinor: true,
-        order: { select: { number: true, outletId: true } },
+        order: { select: { number: true, dailyNumber: true, outletId: true } },
       },
       take: LIMIT + 1,
       orderBy: { createdAt: 'asc' },
@@ -324,6 +325,7 @@ export async function collectReportSnapshot(
       title: 'Payment records',
       columns: [
         text('order', 'Order'),
+        text('dailyNumber', 'Daily no.'),
         text('outlet', 'Outlet'),
         text('method', 'Method'),
         text('provider', 'Provider'),
@@ -335,6 +337,7 @@ export async function collectReportSnapshot(
       ],
       rows: payments.map((p) => ({
         order: p.order.number,
+        dailyNumber: p.order.dailyNumber ?? '',
         outlet: outletNames.get(p.order.outletId) ?? '',
         method: p.method,
         provider: p.provider,
@@ -432,7 +435,7 @@ export async function collectReportSnapshot(
     const collections = await db.cashCollection.findMany({
       where: { shift: { businessDay: { ...scope, businessDate: businessDates } } },
       include: {
-        order: { select: { number: true, currency: true, outletId: true } },
+        order: { select: { number: true, dailyNumber: true, currency: true, outletId: true } },
         shift: { select: { registerName: true } },
       },
       orderBy: { collectedAt: 'asc' },
@@ -448,6 +451,7 @@ export async function collectReportSnapshot(
         text('outlet', 'Outlet'),
         text('register', 'Till'),
         text('order', 'Order'),
+        text('dailyNumber', 'Daily no.'),
         text('collector', 'Collector ID'),
         text('currency', 'Currency'),
         cash('applied', 'Applied'),
@@ -459,6 +463,7 @@ export async function collectReportSnapshot(
         outlet: outletNames.get(c.order.outletId) ?? '',
         register: c.shift.registerName,
         order: c.order.number,
+        dailyNumber: c.order.dailyNumber ?? '',
         collector: c.collectorId,
         currency: c.order.currency,
         applied: String(c.amountMinor),
@@ -480,6 +485,7 @@ export async function collectReportSnapshot(
         title: 'Unresolved bills from the business date at report generation',
         columns: [
           text('number', 'Order'),
+          text('dailyNumber', 'Daily no.'),
           text('outlet', 'Outlet'),
           text('service', 'Service status'),
           text('method', 'Original payment method'),
@@ -494,6 +500,7 @@ export async function collectReportSnapshot(
           )
           .map((o) => ({
             number: o.number,
+            dailyNumber: o.dailyNumber ?? '',
             outlet: outletNames.get(o.outletId) ?? '',
             service: o.status,
             method: o.paymentMethod,
@@ -584,6 +591,7 @@ export async function collectReportSnapshot(
       title: 'Orders placed or completed in the period',
       columns: [
         text('number', 'Order'),
+        text('dailyNumber', 'Daily no.'),
         text('outlet', 'Outlet'),
         text('status', 'Current status'),
         text('placedAt', 'Placed at'),
@@ -593,6 +601,7 @@ export async function collectReportSnapshot(
       ],
       rows: orders.map((o) => ({
         number: o.number,
+        dailyNumber: o.dailyNumber ?? '',
         outlet: outletNames.get(o.outletId) ?? '',
         status: o.status,
         placedAt: o.placedAt.toISOString(),
@@ -798,7 +807,7 @@ export async function collectReportSnapshot(
         status: true,
         attempts: true,
         errorCode: true,
-        order: { select: { number: true, outletId: true } },
+        order: { select: { number: true, dailyNumber: true, outletId: true } },
       },
       take: LIMIT + 1,
     });
@@ -809,7 +818,7 @@ export async function collectReportSnapshot(
         status: true,
         attempts: true,
         pmsVendor: true,
-        order: { select: { number: true, currency: true, outletId: true } },
+        order: { select: { number: true, dailyNumber: true, currency: true, outletId: true } },
       },
       take: LIMIT + 1,
     });
@@ -821,7 +830,7 @@ export async function collectReportSnapshot(
         createdAt: true,
         printedAt: true,
         outletId: true,
-        order: { select: { number: true } },
+        order: { select: { number: true, dailyNumber: true } },
       },
       take: LIMIT + 1,
     });
@@ -831,6 +840,7 @@ export async function collectReportSnapshot(
       columns: [
         text('invoice', 'Invoice'),
         text('order', 'Order'),
+        text('dailyNumber', 'Daily no.'),
         text('outlet', 'Outlet'),
         text('status', 'Current status'),
         num('attempts', 'Attempts'),
@@ -839,6 +849,7 @@ export async function collectReportSnapshot(
       rows: firs.map((f) => ({
         invoice: f.invoiceNumber,
         order: f.order.number,
+        dailyNumber: f.order.dailyNumber ?? '',
         outlet: outletNames.get(f.order.outletId) ?? '',
         status: f.status,
         attempts: f.attempts,
@@ -850,6 +861,7 @@ export async function collectReportSnapshot(
       title: 'Room-charge postings',
       columns: [
         text('order', 'Order'),
+        text('dailyNumber', 'Daily no.'),
         text('outlet', 'Outlet'),
         text('provider', 'PMS'),
         text('status', 'Current status'),
@@ -859,6 +871,7 @@ export async function collectReportSnapshot(
       ],
       rows: pms.map((r) => ({
         order: r.order.number,
+        dailyNumber: r.order.dailyNumber ?? '',
         outlet: outletNames.get(r.order.outletId) ?? '',
         provider: r.pmsVendor,
         status: r.status,
@@ -872,6 +885,7 @@ export async function collectReportSnapshot(
       title: 'Kitchen print processing',
       columns: [
         text('order', 'Order'),
+        text('dailyNumber', 'Daily no.'),
         text('outlet', 'Outlet'),
         text('status', 'Current status'),
         num('attempts', 'Attempts'),
@@ -880,6 +894,7 @@ export async function collectReportSnapshot(
       ],
       rows: printing.map((r) => ({
         order: r.order.number,
+        dailyNumber: r.order.dailyNumber ?? '',
         outlet: outletNames.get(r.outletId) ?? '',
         status: r.status,
         attempts: r.attempts,

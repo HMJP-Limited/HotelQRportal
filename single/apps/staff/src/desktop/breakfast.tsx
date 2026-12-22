@@ -96,6 +96,7 @@ export type Board = {
   bills: {
     id: string;
     number: string;
+    dailyNumber?: string;
     ownDelivery: boolean;
     due: number;
     total: number;

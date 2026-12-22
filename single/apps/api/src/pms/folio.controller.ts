@@ -185,6 +185,7 @@ export class FolioController {
                 {
                   date: o.placedAt,
                   order: o.number,
+                  dailyNumber: o.dailyNumber,
                   outlet: (o.outlet.nameI18n as { en?: string }).en ?? 'Room service',
                   amount,
                   currency: o.currency,

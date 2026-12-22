@@ -1,6 +1,11 @@
 .till-split-label {
   display: inline-block;
-  padding: 1px 5px;
+  flex: none;
+  min-width: 0;
+  width: max-content;
+  white-space: nowrap;
+  font-family: Consolas, 'Liberation Mono', monospace;
+  padding: 2px 6px;
   font-size: 11px;
   line-height: 1.2;
   font-weight: 700;
@@ -8,5 +13,5 @@
   background: #dfeefe;
   border-radius: 4px;
   vertical-align: middle;
-  margin-right: 4px;
+  margin-inline-start: 3px;
 }

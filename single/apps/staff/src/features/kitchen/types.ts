@@ -30,6 +30,7 @@ export interface Ticket {
   allergensEnabled?: boolean;
   id: string;
   number: string;
+  dailyNumber?: string;
   status: string;
   revision: number;
   placedAt: string;
