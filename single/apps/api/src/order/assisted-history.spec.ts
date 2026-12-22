@@ -31,3 +31,40 @@ describe('Personal order statistics', () => {
     expect(historyQuery.parse({})).toEqual({ day: 'today', page: 1 });
   });
 });
+
+it('keeps order history within the chosen hotel dates and operator scope', async () => {
+  const { personalOrders } = await import('./assisted-history.js');
+  let filter: unknown;
+  const db = {
+    property: { findFirstOrThrow: async () => ({ timeZone: 'Africa/Lagos' }) },
+    outlet: { findMany: async () => [{ id: 'o', nameI18n: { en: 'Outlet' } }] },
+    order: {
+      count: () => 0,
+      findMany: ({ where }: { where: unknown }) => {
+        filter = where;
+        return [];
+      },
+    },
+    $transaction: async (values: unknown[]) => values,
+  } as unknown as Parameters<typeof personalOrders>[0];
+  const user = { id: 'operator', roles: [{ propertyId: 'p', role: 'waiter' }] } as Parameters<
+    typeof personalOrders
+  >[1];
+  const run = (day: string, through: string) =>
+    personalOrders(
+      db,
+      user,
+      'p',
+      historyQuery.parse({ day, through }),
+      new Date('2026-01-01T23:30:00Z'),
+    );
+  await run('2025-12-28', '2026-01-02');
+  expect(filter).toMatchObject({
+    propertyId: 'p',
+    events: { some: { actorId: 'operator', revision: 1 } },
+    placedAt: { gte: new Date('2025-12-27T23:00Z'), lt: new Date('2026-01-02T23:00Z') },
+  });
+  await expect(run('2026-01-02', '2026-01-01')).rejects.toThrow();
+  await expect(run('all', '2026-01-01')).rejects.toThrow();
+  await expect(run('2026-01-01', '2026-01-03')).rejects.toThrow();
+});

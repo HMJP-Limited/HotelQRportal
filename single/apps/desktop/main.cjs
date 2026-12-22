@@ -595,7 +595,10 @@ async function start() {
       throw Error('Invalid summary');
     const result = await dialog.showSaveDialog(win, {
       defaultPath:
-        format === 'pdf' &&
+        typeof documentName === 'string' &&
+        /^(Daily|Weekly|Monthly|Date-range)-summary-\d{4}-\d{2}-\d{2}-\d{4}-\d{2}-\d{2}$/.test(documentName)
+          ? documentName + '.' + format
+          : format === 'pdf' &&
         typeof documentName === 'string' &&
         /^(guest-folio|digital-|reconciliation-|vat-|refund-)[a-zA-Z0-9_-]{0,80}$/.test(
           documentName,

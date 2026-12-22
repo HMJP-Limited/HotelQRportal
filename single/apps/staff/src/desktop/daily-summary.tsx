@@ -1,3 +1,4 @@
+import { PeriodPicker, bounds, titles, type Selection } from './report-period.js';
 import { createPortal } from 'react-dom';
 import { useState, useRef, useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -44,7 +45,12 @@ export function SummaryButton({ outletId }: { outletId?: string }) {
     return null;
   return (
     <>
-      <button type="button" className="ops-button pos-summary-button" onClick={() => set(true)}>
+      <button
+        type="button"
+        className="ops-button pos-summary-button"
+        title="Daily, weekly and monthly summaries"
+        onClick={() => set(true)}
+      >
         <Printer size={16} /> Daily summary
       </button>
       {open && <SummaryDialog site={outletId} close={() => set(false)} />}
@@ -64,8 +70,7 @@ export function SummaryDialog({
   const dialog = useRef<HTMLDialogElement>(null);
   const [selected, choose] = useState(site ?? ''),
     [mode, scope] = useState(final ? 'archive' : 'mine'),
-    [start, from] = useState(''),
-    [end, to] = useState(''),
+    [selection, selectPeriod] = useState<Selection>({ kind: 'day' }),
     [id, pick] = useState(final ?? ''),
     [busy, setBusy] = useState(false),
     [notice, note] = useState('');
@@ -80,6 +85,11 @@ export function SummaryDialog({
   });
   const o = opts.data?.find((x) => x.id === selected) ?? opts.data?.[0];
   const dates = !['shift', 'archive'].includes(mode);
+  const { start, end, error } = bounds(selection, o?.today ?? '', 31);
+  const invalid = dates && !!o && !!error;
+  const title = dates
+    ? (selection.kind === 'range' ? 'Date range' : titles[selection.kind]) + ' summary'
+    : 'Daily summary';
   const params = new URLSearchParams({
     site: o?.id ?? '',
     print: '1',
@@ -89,13 +99,13 @@ export function SummaryDialog({
   });
   const q = useQuery({
     queryKey: [path, operator, params.toString()],
-    enabled: !!o,
+    enabled: !!o && !invalid,
     queryFn: () => api<Report>(path + '?' + params),
     gcTime: 0,
     retry: false,
   });
   const [detail, expand] = useState(true);
-  const r = q.data;
+  const r = invalid ? undefined : q.data;
   const money = (n: number) =>
     (n / 100).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   async function output(format: 'pdf' | 'xlsx' | 'print', variant: ReportType = 'full') {
@@ -104,10 +114,12 @@ export function SummaryDialog({
     note('');
     try {
       const r = await api<Report>(path + '?' + params + '&issue=' + format + '&variant=' + variant);
+      if (dates) r.title = title;
       const bytes =
         format === 'xlsx'
           ? await sheet(r)
           : await documentPdf(r, variant, format === 'pdf' ? 'a4' : r.paper);
+      const filename = dates ? title.replaceAll(' ', '-') + '-' + start + '-' + end : undefined;
       const ref =
         r.id ?? ['Summary', r.scope, r.from.slice(0, 10), r.to.slice(0, 10), operator].join('-');
       if (!pos) {
@@ -119,7 +131,7 @@ export function SummaryDialog({
                 ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
                 : 'application/pdf',
             }),
-            'Summary-' + r.from.slice(0, 10) + (excel ? '.xlsx' : '.pdf'),
+            (filename ?? 'Summary-' + r.from.slice(0, 10)) + (excel ? '.xlsx' : '.pdf'),
             format === 'print',
           ),
         );
@@ -135,7 +147,7 @@ export function SummaryDialog({
               undefined,
               r.zone,
             )) ?? 'Could not confirm the hotel time zone. Retry the reprint.')
-          : await pos.saveSummary(bytes, format, operator),
+          : await pos.saveSummary(bytes, format, operator, filename),
       );
     } catch (e) {
       note(e instanceof Error ? e.message : 'Check the destination before retrying.');
@@ -147,7 +159,7 @@ export function SummaryDialog({
     <dialog
       ref={dialog}
       className="daily-summary"
-      aria-label="Daily summary"
+      aria-label={title}
       onCancel={(e) => {
         if (busy) e.preventDefault();
       }}
@@ -155,7 +167,7 @@ export function SummaryDialog({
     >
       <header>
         <div>
-          <h2>{final ? 'Till closed · Final summary' : 'Daily summary'}</h2>
+          <h2>{final ? 'Till closed · Final summary' : title}</h2>
           <small>
             {o?.zone} · {r ? heading(r) : 'Loading report'}
           </small>
@@ -183,8 +195,7 @@ export function SummaryDialog({
                 )
                   scope('mine');
                 pick('');
-                from('');
-                to('');
+                selectPeriod({ kind: 'day' });
               }}
             >
               {opts.data?.map((x) => (
@@ -214,30 +225,14 @@ export function SummaryDialog({
             </select>
           </label>
           {dates && (
-            <>
-              <label>
-                From
-                <input
-                  type="date"
-                  max={o.today}
-                  value={start || o.today}
-                  onChange={(e) => {
-                    from(e.target.value);
-                    to(e.target.value);
-                  }}
-                />
-              </label>
-              <label>
-                Through
-                <input
-                  type="date"
-                  min={start || o.today}
-                  max={o.today}
-                  value={end || o.today}
-                  onChange={(e) => to(e.target.value)}
-                />
-              </label>
-            </>
+            <PeriodPicker
+              label="Summary"
+              value={selection}
+              today={o.today}
+              limit={31}
+              options={['day', 'week', 'month', 'range']}
+              change={selectPeriod}
+            />
           )}
           {mode === 'archive' && (
             <label>
@@ -254,7 +249,7 @@ export function SummaryDialog({
         </fieldset>
       )}
       <div className="daily-scroll">
-        {q.isError || opts.isError ? (
+        {invalid ? null : q.isError || opts.isError ? (
           <p role="alert">
             {q.error?.message ?? 'Summary unavailable.'}{' '}
             <button type="button" onClick={() => void (o ? q.refetch() : opts.refetch())}>

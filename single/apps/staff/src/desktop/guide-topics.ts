@@ -157,10 +157,10 @@ export function guideTopics(pages?: readonly StaffPage[], incoming = false): Top
         ],
         [
           'Verify collection',
-          'Restaurant service is free. Select 1 to the number of guests for delivery at ₦1,000 per unit. Confirm the bill, then verify payment in Till or with breakfast payment access. With reports permission, choose the service date and print Summary for all rooms.',
+          'Restaurant service is free. Select 1 to the number of guests for delivery at ₦1,000 per unit. Confirm the bill, then verify payment in Till or with breakfast payment access. With reports permission, choose the service date and print Summary for all rooms. Use Period reports for weekly, monthly, yearly or custom totals.',
         ],
       ],
-      tip: 'Stay online. Check the date, room and latest status before trying again. Only supervisors can reopen unserved requests.',
+      tip: 'Stay online. Check the date, room and latest status before trying again. Reopening unserved requests requires correction access.',
     });
   if (orders)
     topics.push(
@@ -176,7 +176,7 @@ export function guideTopics(pages?: readonly StaffPage[], incoming = false): Top
           ],
           [
             'Add items',
-            'Press F2 to search or browse categories. Select a product, adjust quantities and use the pencil to add instructions.',
+            'Press F2 to search or use the Categories icon on the left to see pictures for the current menu. Select a product, adjust quantities and use the pencil to add instructions.',
           ],
           [
             'Scan a product',
@@ -262,7 +262,7 @@ export function guideTopics(pages?: readonly StaffPage[], incoming = false): Top
         steps: [
           [
             'Find a sale',
-            'Open My orders to see orders you placed today. Pick a date or All dates for earlier sales.',
+            'Open My orders to see orders you placed today. Choose a day, Sunday–Saturday week, month, date range or All dates for earlier sales.',
           ],
           [
             'Check the details',
@@ -366,7 +366,7 @@ export function guideTopics(pages?: readonly StaffPage[], incoming = false): Top
       steps: [
         [
           'Review the day',
-          'Choose Daily summary from Home, My orders or Till. Under Report, choose All my outlets for one personal report across the hotel. Print from selects the outlet for printing. My activity covers one outlet.',
+          'Choose Daily summary from Home, My orders or Till. Select Daily, Weekly, Monthly or Date range. A week starts on Sunday. Under Report, choose All my outlets for one personal report across the hotel. Print from selects the outlet for printing. My activity covers one outlet.',
         ],
         [
           'Check a shift',

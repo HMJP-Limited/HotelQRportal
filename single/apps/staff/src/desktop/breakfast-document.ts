@@ -1,8 +1,41 @@
 import { ReceiptPaperSchema, RECEIPT_PAPERS, receiptPrintWidthMm } from '@hotelqr/contracts';
 import type { Board } from './breakfast.js';
 
-export async function breakfastPdf(data: Board, staff: string) {
-  if (!data.rights.reports) throw Error('Breakfast reports permission required.');
+type Counts = Record<
+  | 'occupied'
+  | 'vacant'
+  | 'guests'
+  | 'waiting'
+  | 'pending'
+  | 'ready'
+  | 'requested'
+  | 'served'
+  | 'declined'
+  | 'missed'
+  | 'dineIn'
+  | 'delivered'
+  | 'deliveries'
+  | 'units'
+  | 'billed'
+  | 'due',
+  number
+>;
+export type BreakfastPeriod = Pick<Board, 'propertyName' | 'paper' | 'zone' | 'reportOutlet'> & {
+  from: string;
+  through: string;
+  calendarDays: number;
+  totals: Counts;
+  days: (Counts & { day: string })[];
+  meals: { name: string; count: number }[];
+  methods: { method: string; billed: number; due: number }[];
+};
+export async function breakfastPdf(
+  data: Board | (BreakfastPeriod & { title: string }),
+  staff: string,
+) {
+  const day = 'day' in data ? data.day : data.from + ' to ' + data.through;
+  if ('rights' in data && !data.rights.reports)
+    throw Error('Breakfast reports permission required.');
   const { PDFDocument, StandardFonts } = await import('pdf-lib');
   const doc = await PDFDocument.create();
   const regular = await doc.embedFont(StandardFonts.Helvetica);
@@ -37,7 +70,7 @@ export async function breakfastPdf(data: Board, staff: string) {
         finish();
         page = doc.addPage([stock.widthMm * mm, height]);
         y = margin;
-        line('Breakfast · ' + data.day, true);
+        line('Breakfast · ' + day, true);
       }
       let n = Math.min(rest.length, Math.floor(width / (pt * 0.2)));
       while (n > 1 && font.widthOfTextAtSize(rest.slice(0, n), pt) > width) n--;
@@ -66,6 +99,60 @@ export async function breakfastPdf(data: Board, staff: string) {
   }
   const money = (v: number) =>
     (v / 100).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  if ('totals' in data) {
+    const t = data.totals;
+    line(data.propertyName, true, true);
+    line(data.title.toUpperCase() + ' BREAKFAST SUMMARY', true, true);
+    line(day + ' · ' + data.zone, false, true);
+    line('Prepared by ' + staff + ' · Internal use only');
+    section('SERVICE TOTALS');
+    line(data.days.length + ' of ' + data.calendarDays + ' days with records');
+    line(t.occupied + ' occupied room-days · ' + t.vacant + ' vacant room-days');
+    line(t.guests + ' guest entries · ' + t.served + ' served', true);
+    line(t.dineIn + ' dine-in · ' + t.delivered + ' served in room');
+    line(t.declined + ' declined · ' + t.missed + ' no-show');
+    line(t.waiting + ' waiting · ' + t.pending + ' pending approval');
+    line(t.requested + ' requested · ' + t.ready + ' ready');
+    section('MEALS SERVED');
+    if (!data.meals.length) line('No meals served');
+    for (const m of data.meals) line(m.count + ' x ' + m.name);
+    section('DELIVERY CHARGES · NGN');
+    line(t.deliveries + ' bills · ' + t.units + ' charge units');
+    for (const m of data.methods)
+      line(
+        (m.method === 'manual_pos'
+          ? 'POS'
+          : m.method === 'manual_transfer'
+            ? 'Transfer'
+            : m.method) +
+          ' · billed ' +
+          money(m.billed) +
+          ' · due ' +
+          money(m.due),
+      );
+    line('Billed · ' + money(t.billed), true);
+    line('Current balance due · ' + money(t.due), true);
+    if (data.days.length) {
+      section('DAILY BREAKDOWN');
+      for (const d of data.days) {
+        line(d.day + ' · ' + d.served + ' of ' + d.guests + ' served', true);
+        line(
+          d.dineIn +
+            ' dine-in · ' +
+            d.delivered +
+            ' in room · ' +
+            d.declined +
+            ' declined · ' +
+            d.missed +
+            ' no-show',
+        );
+        if (d.billed) line('Billed ' + money(d.billed) + ' · due ' + money(d.due));
+      }
+    }
+    line('Only recorded rooms are counted. Missing days are not counted as no-shows.');
+    finish();
+    return (await doc.save()).buffer as ArrayBuffer;
+  }
   const people = data.rooms.flatMap((r) => r.people ?? []);
   const occupied = data.rooms.filter((r) => r.people?.length);
   const bills = data.bills.filter((b) => !['voided', 'expired', 'cancelled'].includes(b.status));

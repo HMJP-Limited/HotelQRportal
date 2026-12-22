@@ -1,0 +1,64 @@
+.report-period {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.report-period :is(input, select) {
+  box-sizing: border-box;
+  color: inherit;
+  background: var(--staff-paper, #fff);
+  border-radius: 8px;
+  border: 1px solid var(--staff-line, #ccdad1);
+  padding: 6px;
+  min-height: 40px;
+  font: inherit;
+}
+.report-period small {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.report-period small[role='alert'] {
+  color: #a33321;
+}
+.pos-history header .report-period {
+  margin-left: auto;
+  justify-content: flex-end;
+}
+.daily-summary fieldset .report-period {
+  flex: 1.7;
+  min-width: min(300px, 100%);
+  align-self: end;
+}
+.daily-summary fieldset .report-period :is(input, select) {
+  flex: 1;
+  min-width: 120px;
+  font-size: 13px;
+}
+.daily-summary fieldset .report-period small {
+  width: 100%;
+}
+@media (max-width: 800px) {
+  .pos-history header .report-period {
+    width: 100%;
+  }
+}
+.pos-history header .report-period select {
+  width: 122px;
+  flex: none;
+  font-size: 14px;
+}
+.pos-history header .report-period {
+  flex: 1 1 290px;
+}
+@media (max-width: 940px) {
+  .pos-history header .report-period {
+    order: 5;
+    flex-basis: 100%;
+    justify-content: center;
+  }
+  .pos-history header .pos-summary-button {
+    margin-left: auto;
+  }
+}

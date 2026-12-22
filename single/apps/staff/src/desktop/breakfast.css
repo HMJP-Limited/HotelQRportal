@@ -257,3 +257,29 @@ dialog.bf {
 .bf .bf-payment input {
   width: 100%;
 }
+.bf header {
+  flex-wrap: wrap;
+}
+.bf fieldset.bf-report-period {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  justify-content: space-between;
+  background: var(--staff-soft, #f2f5ee);
+  border: none;
+  margin: 0;
+  padding: 8px 16px;
+  min-width: 0;
+}
+.bf .bf-report-period .report-period :is(input, select) {
+  width: auto;
+}
+.bf .bf-report-period > button {
+  color: white;
+  background: var(--staff-brand, #20543e);
+}
+.bf .bf-report-period button,
+.bf header button {
+  gap: 5px;
+}

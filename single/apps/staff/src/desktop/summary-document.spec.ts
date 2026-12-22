@@ -158,3 +158,13 @@ describe('Separate daily printouts', () => {
     },
   );
 });
+
+it.each(['58mm', '76mm', '80mm', 'a5', 'a4', 'letter'])(
+  'labels weekly and monthly summaries on %s',
+  async (paper) => {
+    for (const title of ['Weekly summary', 'Monthly summary']) {
+      const pdf = await PDFDocument.load(await documentPdf({ ...report, title }, 'full', paper));
+      expect(pdf.getTitle()).toContain(title.toUpperCase());
+    }
+  },
+);

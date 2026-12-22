@@ -141,6 +141,28 @@ it('tracks one morning, guards room scope, charges only once on delivery and set
     expect(access.bills).toEqual([]);
     await expect(c.list(p, helper, '2000-01-01')).rejects.toThrow(/reports/);
     await expect(c.change(p, helper, action(9, 'vacant'))).rejects.toThrow(/Forbidden/);
+    await expect(c.report(p, helper, day, day)).rejects.toThrow(/reports/);
+    await expect(c.report(p, actor, day, '2099-01-01')).rejects.toThrow();
+    await expect(c.report(p, actor, '2000-01-01', day)).rejects.toThrow();
+    const yesterday = new Date(Date.parse(day) - 86400000).toISOString().slice(0, 10);
+    const rollup = await c.report(p, actor, yesterday, day);
+    expect(rollup.calendarDays).toBe(2);
+    expect(rollup.days).toHaveLength(1);
+    expect(rollup.totals).toMatchObject({
+      occupied: 2,
+      guests: 5,
+      served: 4,
+      delivered: 3,
+      dineIn: 1,
+      missed: 1,
+      deliveries: 2,
+      units: 2,
+      billed: 200000,
+      due: 100000,
+    });
+    expect(rollup.meals).toContainEqual({ name: 'Omelette', count: 2 });
+    expect(rollup.methods).toContainEqual({ method: 'manual_pos', billed: 100000, due: 0 });
+    expect(JSON.stringify(rollup)).not.toContain('Additional');
     const unpaid = later.bills.find((b) => b.due)!;
     const payment = {
       expectedMethod: 'manual_transfer' as const,

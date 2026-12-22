@@ -1,3 +1,4 @@
+import { PeriodPicker, bounds, type Selection } from './report-period.js';
 import { OrderNotes } from '../features/assisted-orders/order-notes.js';
 import { EditUnpaid } from '../features/assisted-orders/edit-unpaid.js';
 import { SummaryButton } from './daily-summary.js';
@@ -74,7 +75,11 @@ export function MyOrders({
   const list = useRef<HTMLDivElement>(null);
   const [selected, select] = useState('');
   const [page, setPage] = useState(1);
-  const [day, setDay] = useState('today');
+  const [dates, setDates] = useState<Selection>({ kind: 'today' });
+  const [today, updateToday] = useState('');
+  const range = bounds(dates, today);
+  const day = dates.kind === 'today' || dates.kind === 'all' ? dates.kind : range.start;
+  const invalid = dates.kind !== 'today' && dates.kind !== 'all' && !!range.error;
   const [search, setSearch] = useState('');
   const [query, setQuery] = useState('');
   const [outlet, setOutlet] = useState('');
@@ -97,11 +102,13 @@ export function MyOrders({
     return () => clearTimeout(timer);
   }, [search, query]);
   const params = new URLSearchParams({ day, page: String(page) });
+  if (['week', 'month', 'range'].includes(dates.kind)) params.set('through', range.end);
   if (query) params.set('q', query);
   if (outlet) params.set('outletId', outlet);
   if (status) params.set('status', status);
   const key = params.toString();
   const result = useQuery({
+    enabled: !invalid,
     queryKey: ['personal-orders', userId, propertyId, key],
     queryFn: ({ signal }) =>
       api<Results>(
@@ -112,10 +119,11 @@ export function MyOrders({
     retry: false,
     refetchInterval: 60000,
   });
-  const data = result.isError ? undefined : result.data;
+  const data = invalid || result.isError ? undefined : result.data;
   useEffect(() => {
     if (!data) return;
     setCatalog(data.outlets);
+    updateToday(data.today);
     if (page > 1 && !data.orders.length)
       setPage(Math.max(1, Math.ceil(data.total / data.pageSize)));
   }, [data, page]);
@@ -150,7 +158,7 @@ export function MyOrders({
         r.propertyId === propertyId &&
         (!r.outletId || r.outletId === order.outletId),
     );
-  const specific = day !== 'all' && day !== 'today';
+
   return (
     <dialog
       ref={dialog}
@@ -167,32 +175,19 @@ export function MyOrders({
           <small>Orders you placed{data ? ' · ' + data.timeZone : ''}</small>
         </div>
         <SummaryButton />
-        <div className="history-days">
-          {['today', 'all'].map((d) => (
-            <button
-              key={d}
-              aria-pressed={day === d}
-              onClick={() => {
-                setDay(d);
-                reset();
-              }}
-            >
-              {d === 'all' ? 'All dates' : 'Today'}
-            </button>
-          ))}
-        </div>
-        <input
-          type="date"
-          aria-label="Specific order date"
-          value={specific ? day : ''}
-          onChange={(e) => {
-            setDay(e.target.value || 'today');
+        <PeriodPicker
+          label="Order"
+          value={dates}
+          today={today}
+          options={['today', 'day', 'week', 'month', 'range', 'all']}
+          change={(v) => {
+            setDates(v);
             reset();
           }}
         />
         <button
           aria-label="Refresh my orders"
-          disabled={result.isFetching}
+          disabled={invalid || result.isFetching}
           onClick={() => void result.refetch()}
         >
           <RefreshCw size={17} />
@@ -241,7 +236,7 @@ export function MyOrders({
           ))}
         </select>
       </div>
-      {result.isError ? (
+      {invalid ? null : result.isError ? (
         <div className="history-empty" role="alert">
           {denied
             ? 'You no longer have access to these orders.'
@@ -262,7 +257,7 @@ export function MyOrders({
           </b>
           <button
             onClick={() => {
-              setDay('all');
+              setDates({ kind: 'all' });
               setSearch('');
               setQuery('');
               setOutlet('');

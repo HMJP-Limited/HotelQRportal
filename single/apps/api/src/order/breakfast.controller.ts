@@ -97,6 +97,115 @@ export class BreakfastController {
     const { rights } = await breakfastAccess(this.db, p, actor.id, actor.roles);
     return { view: rights.view };
   }
+  @Get('report')
+  @Header('Cache-Control', 'no-store')
+  async report(
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @CurrentUser() actor: StaffUserData,
+    @Query('from') from: string,
+    @Query('through') through: string,
+  ) {
+    return this.db.$transaction(
+      async (tx) => {
+        const { property, today, rights, reportOutlet } = await access(tx, p, actor);
+        if (!rights.reports) throw new ForbiddenException('Breakfast reports access required.');
+        const iso = (v: string) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v);
+        if (!iso(from) || !iso(through) || through > today)
+          throw new BadRequestException('Choose valid dates through today.');
+        dateWindow(from, through, property.timeZone);
+        const rows = await tx.$queryRaw<{ day: string; entries: unknown }[]>`
+        SELECT to_char("serviceDate",'YYYY-MM-DD') as day, entries
+        FROM breakfast_register WHERE "propertyId"=${p}
+        AND "serviceDate" BETWEEN ${from}::date AND ${through}::date ORDER BY "serviceDate"`;
+        const blank = () => ({
+          occupied: 0,
+          vacant: 0,
+          guests: 0,
+          waiting: 0,
+          pending: 0,
+          requested: 0,
+          ready: 0,
+          served: 0,
+          declined: 0,
+          missed: 0,
+          dineIn: 0,
+          delivered: 0,
+          deliveries: 0,
+          units: 0,
+          billed: 0,
+          due: 0,
+        });
+        const totals = blank(),
+          days = new Map<string, ReturnType<typeof blank>>();
+        const meals = new Map<string, number>(),
+          orderDay = new Map<string, string>();
+        for (const row of rows) {
+          const people = entries.parse(row.entries);
+          const d = days.get(row.day) ?? blank();
+          days.set(row.day, d);
+          if (people.length) d.occupied++;
+          else d.vacant++;
+          d.guests += people.length;
+          for (const person of people) {
+            d[person.status]++;
+            if (person.status === 'served') {
+              if (person.mode === 'restaurant') d.dineIn++;
+              if (person.mode === 'delivery') d.delivered++;
+              const name = person.meal || 'Unspecified';
+              meals.set(name, (meals.get(name) ?? 0) + 1);
+            }
+            // Several guests can share one delivery bill.
+            if (person.orderId) orderDay.set(person.orderId, row.day);
+          }
+        }
+        const methods = new Map<string, { billed: number; due: number }>();
+        const ids = [...orderDay.keys()];
+        for (let n = 0; n < ids.length; n += 500) {
+          const bills = await tx.order.findMany({
+            where: { propertyId: p, id: { in: ids.slice(n, n + 500) } },
+            select: {
+              id: true,
+              totalMinor: true,
+              status: true,
+              paymentMethod: true,
+              ...billPayments,
+            },
+          });
+          for (const bill of bills) {
+            if (['voided', 'expired', 'cancelled'].includes(bill.status)) continue;
+            const d = days.get(orderDay.get(bill.id)!)!,
+              due = dueOnBill(bill);
+            d.deliveries++;
+            d.units += bill.totalMinor / deliveryMinor;
+            d.billed += bill.totalMinor;
+            d.due += due;
+            const method = methods.get(bill.paymentMethod) ?? { billed: 0, due: 0 };
+            method.billed += bill.totalMinor;
+            method.due += due;
+            methods.set(bill.paymentMethod, method);
+          }
+        }
+        for (const day of days.values())
+          for (const k of Object.keys(totals) as (keyof typeof totals)[]) totals[k] += day[k];
+        return {
+          from,
+          through,
+          propertyName: property.name,
+          zone: property.timeZone,
+          paper: property.receiptPrintPaper,
+          reportOutlet,
+          calendarDays: 1 + (Date.parse(through) - Date.parse(from)) / 86400000,
+          totals,
+          days: Array.from(days, ([day, counts]) => ({ day, ...counts })),
+          meals: Array.from(meals, ([name, count]) => ({ name, count })).sort(
+            (a, b) => b.count - a.count || a.name.localeCompare(b.name),
+          ),
+          methods: Array.from(methods, ([method, amounts]) => ({ method, ...amounts })),
+        };
+      },
+      { isolationLevel: 'RepeatableRead', timeout: 20000 },
+    );
+  }
   @Get()
   @Header('Cache-Control', 'no-store')
   async list(

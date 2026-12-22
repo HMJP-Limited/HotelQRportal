@@ -14,6 +14,7 @@ export const historyQuery = z
     day: z
       .union([z.literal('today'), z.literal('all'), z.string().regex(/^\d{4}-\d{2}-\d{2}$/)])
       .default('today'),
+    through: z.iso.date().optional(),
     q: z.string().trim().max(80).optional(),
     outletId: z.string().uuid().optional(),
     status: OrderStatusSchema.optional(),
@@ -38,7 +39,12 @@ export async function personalOrders(
   const timeZone = property.timeZone;
   const today = localToday(timeZone, now);
   const day = query.day === 'today' ? today : query.day;
-  const period = day === 'all' ? null : dateWindow(day, day, timeZone);
+  if (
+    (day === 'all' && query.through) ||
+    (day !== 'all' && (day > today || (query.through ?? day) > today))
+  )
+    throw new BadRequestException('Choose a date range ending today or earlier.');
+  const period = day === 'all' ? null : dateWindow(day, query.through ?? day, timeZone);
   const outlets = (
     await db.outlet.findMany({
       where: { propertyId, ...scope },

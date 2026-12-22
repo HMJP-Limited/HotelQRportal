@@ -1,3 +1,4 @@
+import { CategoryTab, categoryKey } from './category-tab.js';
 import { OutletBalances } from '../till/outlet-balances.js';
 import { useSalesScanner } from './scan.js';
 import type { LocalShift } from '../../desktop/independent.js';
@@ -679,11 +680,11 @@ export function OrderWorkspace({
   });
   const item = menu?.items.find((i) => i.id === itemId);
   const activeCategory =
-    category && visible.items.some((i) => i.category?.id === category) ? category : '';
+    category && visible.items.some((i) => categoryKey(i) === category) ? category : '';
   const filtered =
     visible.items.filter(
       (i) =>
-        (!activeCategory || i.category?.id === activeCategory) &&
+        (!activeCategory || categoryKey(i) === activeCategory) &&
         [i.name, i.sku].join(' ').toLowerCase().includes(search.trim().toLowerCase()),
     ) ?? [];
   const lastPage = Math.max(0, Math.ceil(filtered.length / perPage) - 1);
@@ -1601,6 +1602,18 @@ export function OrderWorkspace({
                       <p>Ordering is paused at this outlet.</p>
                     ) : (
                       <>
+                        <CategoryTab
+                          key={outletId + visible.active}
+                          items={visible.items}
+                          active={visible.active}
+                          selected={activeCategory}
+                          choose={(id) => {
+                            setCategory(id);
+                            setSearch('');
+                            setItem('');
+                            setPage(0);
+                          }}
+                        />
                         <nav className="assisted-sections" aria-label="Order menus">
                           {visible.tabs.map((id) => (
                             <button

@@ -1,6 +1,7 @@
 import { receiptPrintWidthMm, ReceiptPaperSchema, RECEIPT_PAPERS } from '@hotelqr/contracts';
 
 export type Report = {
+  title?: string;
   offline?: { pending: number; rejected: number };
   logo?: string;
   style?: import('@hotelqr/contracts').PrintStyle;
@@ -117,6 +118,7 @@ export function heading(r: Report) {
 export async function sheet(r: Report) {
   const { zipSync, strToU8 } = await import('fflate');
   const rows = [
+    [r.title ?? 'Daily summary'],
     [r.property, heading(r), r.outlet, r.operator ?? ''],
     [period(r), r.zone, r.currency],
     ['Issued', stamp(r.issued, r.zone), r.id ?? ''],
@@ -178,7 +180,9 @@ export async function sheet(r: Report) {
         ns +
         'spreadsheetml/2006/main" xmlns:r="' +
         ns +
-        'officeDocument/2006/relationships"><sheets><sheet name="Daily summary" sheetId="1" r:id="rId1"/></sheets></workbook>',
+        'officeDocument/2006/relationships"><sheets><sheet name="' +
+        (r.title ?? 'Daily summary').replace(/[^a-z ]/gi, '') +
+        '" sheetId="1" r:id="rId1"/></sheets></workbook>',
     ),
     'xl/_rels/workbook.xml.rels': rel('worksheet', 'worksheets/report.xml'),
     'xl/worksheets/report.xml': strToU8(
@@ -259,7 +263,7 @@ export async function documentPdf(r: Report, detail: boolean | ReportType, paper
       ? 'ORDER REPORT'
       : variant === 'payments'
         ? 'PAYMENT REPORT'
-        : 'DAILY SUMMARY';
+        : (r.title ?? 'Daily summary').toUpperCase();
   pdf.setTitle(clean(r.property) + ' | ' + title);
   function text(
     s: string,

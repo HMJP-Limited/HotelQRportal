@@ -1,3 +1,4 @@
+import { CategoryTab, categoryKey } from '../features/assisted-orders/category-tab.js';
 import { useSalesScanner } from '../features/assisted-orders/scan.js';
 import { destinationPricing } from '../features/assisted-orders/destination-pricing.js';
 import { Handoff } from './handoff.js';
@@ -233,7 +234,7 @@ export function Desk(p: Props) {
   const matches =
     items.filter(
       (i) =>
-        (!category || (category === 'fav' ? favs.includes(i.id) : category === i.category?.id)) &&
+        (!category || (category === 'fav' ? favs.includes(i.id) : category === categoryKey(i))) &&
         [i.name, i.sku, i.category?.name].some((s) =>
           s?.toLowerCase().includes(query.trim().toLowerCase()),
         ),
@@ -479,7 +480,7 @@ export function Desk(p: Props) {
           </div>
           <select
             aria-label="Category"
-            value={category === 'fav' ? '' : category}
+            value={categories.has(category) ? category : ''}
             onChange={(e) => {
               filter(e.target.value);
               move(0);
@@ -494,6 +495,19 @@ export function Desk(p: Props) {
           </select>
         </div>
         <div className="pos-frame" ref={frame}>
+          {outlet && !p.loading && !p.failed && (
+            <CategoryTab
+              key={p.outletId + active}
+              items={items}
+              active={active}
+              selected={category}
+              choose={(id) => {
+                filter(id);
+                search('');
+                move(0);
+              }}
+            />
+          )}
           {p.loading ? (
             <div className="pos-products" aria-label="Loading products">
               {Array.from({ length: size }, (_, i) => (

@@ -1,3 +1,5 @@
+import { PeriodPicker, bounds, titles, type Selection } from './report-period.js';
+import type { BreakfastPeriod } from './breakfast-document.js';
 import { pos } from './bridge.js';
 import { browserDocument } from '../features/assisted-orders/order-document.js';
 import { useEffect, useRef, useState } from 'react';
@@ -201,19 +203,35 @@ export function Breakfast({
   const bills = (data?.bills ?? []).filter(
     (b) => !['voided', 'expired', 'cancelled'].includes(b.status),
   );
-  const printReport = async () => {
+  const [reports, showReports] = useState(false);
+  const [period, changePeriod] = useState<Selection>({ kind: 'week' });
+  const dates = bounds(period, data?.today ?? '');
+  const printReport = async (multi = false) => {
     if (!data?.rights.reports || saving || !online) return;
     busy(true);
     warn('');
     try {
-      const fresh = await api<Board>(url + '&day=' + data.day);
+      if (multi && dates.error) throw Error(dates.error);
+      const fresh = multi
+        ? {
+            ...(await api<BreakfastPeriod>(
+              '/api/v1/staff/breakfast/' +
+                propertyId +
+                '/report?' +
+                new URLSearchParams({ from: dates.start, through: dates.end }),
+            )),
+            title: titles[period.kind],
+          }
+        : await api<Board>(url + '&day=' + data.day);
+      const reference =
+        'day' in fresh ? fresh.day : period.kind + '-' + fresh.from + '-' + fresh.through;
       const { breakfastPdf } = await import('./breakfast-document.js');
       const bytes = await breakfastPdf(fresh, user.name);
       if (!pos) {
         warn(
           browserDocument(
             new Blob([bytes], { type: 'application/pdf' }),
-            'Breakfast-' + fresh.day + '.pdf',
+            'Breakfast-' + reference + '.pdf',
             true,
           ),
         );
@@ -224,7 +242,7 @@ export function Breakfast({
       warn(
         (await pos.print(
           bytes,
-          'Breakfast-' + fresh.day + '-' + fresh.paper,
+          'Breakfast-' + reference + '-' + fresh.paper,
           fresh.reportOutlet,
           user.id,
           undefined,
@@ -254,14 +272,28 @@ export function Breakfast({
           <small>{data?.zone} · One included per occupied room</small>
         </div>
         {data?.rights.reports && (
-          <button
-            aria-label="Print breakfast summary"
-            title="Print breakfast summary for all rooms"
-            disabled={saving || !online}
-            onClick={() => void printReport()}
-          >
-            <Printer size={16} /> Summary
-          </button>
+          <>
+            <button
+              aria-label="Print breakfast summary"
+              title="Print breakfast summary for all rooms"
+              disabled={saving || !online}
+              onClick={() => void printReport()}
+            >
+              <Printer size={16} /> Summary
+            </button>
+            <button
+              type="button"
+              aria-expanded={reports}
+              disabled={saving}
+              onClick={() => {
+                changePeriod({ kind: 'week', anchor: data.day });
+                showReports(!reports);
+                warn('');
+              }}
+            >
+              Period reports
+            </button>
+          </>
         )}
         <input
           aria-label="Service date"
@@ -271,11 +303,18 @@ export function Breakfast({
           disabled={saving || !data?.rights.reports}
           onChange={(e) => {
             date(e.target.value);
+            showReports(false);
             warn('');
             select('');
           }}
         />
-        <button disabled={saving} onClick={() => date('')}>
+        <button
+          disabled={saving}
+          onClick={() => {
+            date('');
+            showReports(false);
+          }}
+        >
           Today
         </button>
         <button
@@ -289,6 +328,24 @@ export function Breakfast({
           <X size={20} />
         </button>
       </header>
+      {data?.rights.reports && reports && (
+        <fieldset className="bf-report-period" disabled={saving || !online}>
+          <PeriodPicker
+            label="Breakfast"
+            today={data.today}
+            options={['week', 'month', 'year', 'range']}
+            value={period}
+            change={(v) => {
+              changePeriod(v);
+              warn('');
+            }}
+          />
+          <button type="button" disabled={!!dates.error} onClick={() => void printReport(true)}>
+            <Printer size={16} />
+            Print report
+          </button>
+        </fieldset>
+      )}
       {(!online || query.isError || error) && (
         <div role="alert">
           {!online
