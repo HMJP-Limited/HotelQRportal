@@ -76,9 +76,8 @@ Cloudflare, the origin request log, or referrer destinations. PostgreSQL stores 
 digest, purpose, expiry, issuer, and consumption state. Invitation lifetime is bounded to 1–168
 hours. QR Admin uses the hotel's invitation timeout.
 
-Submitting the full invitation form again for an unactivated account replaces the profile
-details and initial role grant. To preserve access, use **Resend invitation** for a pending
-link or **Reissue invitation** for a revoked link. Sensitive auth/admin responses are marked
+The QR Admin invitation form creates new records only. For an existing staff member,
+use **Resend invitation** for a pending link or **Reissue invitation** for a revoked link. Sensitive auth/admin responses are marked
 `Cache-Control: no-store` at the API boundary.
 
 The recipient opens `/activate`, reviews the intended account, and sets a password of at least 12
@@ -89,6 +88,29 @@ Administrator-assisted password recovery uses the same hardened mechanism with a
 purpose and a maximum 24-hour lifetime; the UI uses two hours. Issuing or completing a reset
 revokes existing refresh sessions. The public inspect/complete routes are rate limited and use the
 same generic invalid/expired response for unknown, used, revoked, and expired tokens.
+
+### Manage staff email and invitations
+
+In **QR Admin → Staff Management**, select the staff member or find the prepared batch.
+
+- **Before sending**, edit the work email on the form. In a prepared batch choose **Change email**
+  and **Save email**, or **Delete invitation** to remove an unsent row. Neither action sends mail.
+- **Before activation**, choose **Change email**, check the new address and choose **Change email
+  and send**. Pending, expired and revoked invitations are eligible. The address changes on the same
+  staff record and earlier links stop working. Roles and outlet assignments stay the same. If the
+  provider does not accept the message, check delivery history before resending to the updated address.
+- **Delete invitation** permanently removes an unused invitation record and its draft role grants
+  after confirmation. This frees the address and invalidates every link. Audit and delivery history
+  remain available. Active staff cannot be deleted through this action.
+- **After activation**, choose **Change sign-in email**. Enter the new address twice and verify
+  with a fresh MFA code. The staff member must sign in again with the new address. Existing sessions,
+  MCP grants and reset links are revoked. The password, MFA enrolment and access stay the same.
+  No new invitation is sent. Manage linked SSO and SCIM addresses through their identity provider.
+
+For issued invitations, owners with the staff invitations MCP group and property-wide access
+can use `prepare_staff_invitation_correct` with `newEmail`, or `prepare_staff_invitation_delete`.
+Supply the current `email` or `staffId` and a new idempotency key. Review the proposal in QR Admin
+and approve with MFA. Declining an outstanding proposal cancels only that request.
 
 ### Resend a pending invitation
 

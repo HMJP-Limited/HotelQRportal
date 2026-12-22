@@ -107,6 +107,7 @@ export class StaffManagementService {
           department: true,
           employmentType: true,
           photoDataUrl: true,
+          scimExternalId: true,
           ssoIssuer: true,
           status: true,
           invitedAt: true,
@@ -166,24 +167,29 @@ export class StaffManagementService {
       }),
     );
     return {
-      items: items.map(({ staffPhoneEnc, credentialTokens: [latest], ...record }) => ({
-        revokedInvitationAt:
-          record.status === 'invited' && !record.activatedAt && latest && !latest.consumedAt
-            ? latest.revokedAt
-            : null,
-        pendingInvitationExpiresAt:
-          record.status === 'invited' &&
-          !record.activatedAt &&
-          latest &&
-          !latest.consumedAt &&
-          !latest.revokedAt &&
-          latest.expiresAt > new Date()
-            ? latest.expiresAt
-            : null,
-        ...record,
-        intendedRole: intended.get(record.id),
-        phoneNumber: staffPhoneEnc ? this.phones.decrypt(staffPhoneEnc) : null,
-      })),
+      items: items.map(
+        ({ staffPhoneEnc, scimExternalId, credentialTokens: [latest], ...record }) => ({
+          managedEmail: !!scimExternalId || !!record.ssoIssuer,
+          editableInvitation:
+            record.status === 'invited' && !record.activatedAt && !!latest && !latest.consumedAt,
+          revokedInvitationAt:
+            record.status === 'invited' && !record.activatedAt && latest && !latest.consumedAt
+              ? latest.revokedAt
+              : null,
+          pendingInvitationExpiresAt:
+            record.status === 'invited' &&
+            !record.activatedAt &&
+            latest &&
+            !latest.consumedAt &&
+            !latest.revokedAt &&
+            latest.expiresAt > new Date()
+              ? latest.expiresAt
+              : null,
+          ...record,
+          intendedRole: intended.get(record.id),
+          phoneNumber: staffPhoneEnc ? this.phones.decrypt(staffPhoneEnc) : null,
+        }),
+      ),
       nextCursor: hasNextPage ? (items.at(-1)?.id ?? null) : null,
       totals: Object.fromEntries(totals.map((entry) => [entry.status, entry._count._all])),
     };
@@ -191,40 +197,139 @@ export class StaffManagementService {
 
   // Prepared recipients are short-lived, property-bound and carry no credentials.
   // The owner submits each via the normal MFA-protected, create-only invitation endpoint.
-  async invitationQueue(actor: StaffUserData, propertyId: string) {
-    await this.assertPropertyScope(actor, propertyId);
-    const cache = new Redis(this.config.getOrThrow<string>('valkey.url'), {
+  private queueConnection() {
+    return new Redis(this.config.getOrThrow<string>('valkey.url'), {
       maxRetriesPerRequest: 1,
       connectTimeout: 2000,
       commandTimeout: 3000,
       lazyConnect: true,
     });
+  }
+
+  private async parseQueue(propertyId: string, raw: string) {
+    const rows = z
+      .array(CreateStaffInvitationSchema.strict())
+      .min(1)
+      .max(100)
+      .parse(JSON.parse(raw));
+    const { policy } = await readStaffTimeouts(this.prisma, propertyId);
+    if (
+      rows.some(
+        (row) =>
+          row.propertyId !== propertyId ||
+          row.role === 'group_admin' ||
+          row.role === 'property_admin' ||
+          (row.outletId !== null && row.outletId !== 'unassigned') ||
+          row.expiresInHours !== policy.inviteHours,
+      ) ||
+      new Set(rows.map((r) => r.email)).size !== rows.length
+    )
+      throw new ConflictException('Check the prepared invitation scopes and validity.');
+    return rows;
+  }
+
+  async invitationQueue(actor: StaffUserData, propertyId: string) {
+    await this.assertPropertyScope(actor, propertyId);
+    const cache = this.queueConnection();
     try {
       const raw = await cache.get('staff:invitation-queue:v1:' + propertyId);
       if (!raw) return [];
-      const rows = z
-        .array(CreateStaffInvitationSchema.strict())
-        .min(1)
-        .max(100)
-        .parse(JSON.parse(raw));
-      const { policy } = await readStaffTimeouts(this.prisma, propertyId);
-      if (
-        rows.some(
-          (row) =>
-            row.propertyId !== propertyId ||
-            row.role === 'group_admin' ||
-            row.role === 'property_admin' ||
-            (row.outletId !== null && row.outletId !== 'unassigned') ||
-            row.expiresInHours !== policy.inviteHours,
-        ) ||
-        new Set(rows.map((r) => r.email)).size !== rows.length
-      )
-        throw new ConflictException('Check the prepared invitation scopes and validity.');
+      const rows = await this.parseQueue(propertyId, raw);
       const known = await this.prisma.user.findMany({
         where: { propertyId, email: { in: rows.map((r) => r.email), mode: 'insensitive' } },
         select: { email: true },
       });
       return rows.filter((row) => !known.some((u) => u.email.toLowerCase() === row.email));
+    } finally {
+      cache.disconnect();
+    }
+  }
+
+  async sendInvitationDraft(actor: StaffUserData, propertyId: string, row: CreateStaffInvitation) {
+    await this.assertPropertyScope(actor, propertyId);
+    if (
+      !actor.roles.some((r) => r.role === 'group_admin' && !r.outletId) ||
+      row.propertyId !== propertyId
+    )
+      throw new ForbiddenException();
+    // Claim the reviewed version. Old browser tabs must never send a deleted or corrected draft.
+    await this.updateQueue(propertyId, row.email, { row, newEmail: null });
+    const { delivery } = await this.invite(actor, row, true);
+    return { delivery };
+  }
+
+  async editInvitationDraft(
+    actor: StaffUserData,
+    propertyId: string,
+    edit: { row: CreateStaffInvitation; newEmail: string | null },
+  ) {
+    await this.assertPropertyScope(actor, propertyId);
+    if (
+      !actor.roles.some((r) => r.role === 'group_admin' && !r.outletId) ||
+      edit.row.propertyId !== propertyId
+    )
+      throw new ForbiddenException();
+    await this.updateQueue(propertyId, edit.row.email, edit);
+    await this.audit.log({
+      actorId: actor.id,
+      actorType: 'staff',
+      propertyId,
+      action: edit.newEmail ? 'staff.invitation.draft_corrected' : 'staff.invitation.draft_deleted',
+      targetType: 'property',
+      targetId: propertyId,
+      after: { addressHash: digest(edit.newEmail ?? edit.row.email) },
+    });
+    return { updated: true };
+  }
+
+  // A sent batch row is hidden by email. Discard it before releasing its address
+  // so correcting or deleting an issued invitation cannot put it back in the batch.
+  private async updateQueue(
+    propertyId: string,
+    email: string,
+    edit?: { row: CreateStaffInvitation; newEmail: string | null },
+  ) {
+    const cache = this.queueConnection();
+    const key = 'staff:invitation-queue:v1:' + propertyId;
+    const stale = () =>
+      new ConflictException('The invitation batch changed. Refresh Staff Management.');
+    try {
+      await cache.watch(key);
+      const raw = await cache.get(key);
+      if (!raw) {
+        if (edit) throw stale();
+        return;
+      }
+      // Removing a hidden, already issued row must not depend on the current timeout.
+      const rows = edit
+        ? await this.parseQueue(propertyId, raw)
+        : z.array(CreateStaffInvitationSchema.strict()).parse(JSON.parse(raw));
+      const index = rows.findIndex((row) => row.email === email);
+      if (index < 0) {
+        if (edit) throw stale();
+        return;
+      }
+      if (
+        edit &&
+        (JSON.stringify(rows[index]) !== JSON.stringify(edit.row) ||
+          (await this.prisma.user.count({ where: { propertyId, email } })))
+      )
+        throw stale();
+      if (edit?.newEmail) {
+        if (
+          rows.some((row) => row.email === edit.newEmail) ||
+          (await this.prisma.user.count({
+            where: { email: { equals: edit.newEmail, mode: 'insensitive' } },
+          }))
+        )
+          throw new ConflictException('This email is already in use.');
+        rows[index].email = edit.newEmail;
+      } else rows.splice(index, 1);
+      const tx = cache.multi();
+      if (rows.length) tx.set(key, JSON.stringify(rows), 'KEEPTTL');
+      else tx.del(key);
+      const result = await tx.exec();
+      if (!result || result[0][0]) throw stale();
     } finally {
       cache.disconnect();
     }
@@ -330,11 +435,82 @@ export class StaffManagementService {
     };
   }
 
-  async replaceInvitation(
-    operation: 'resend' | 'reissue',
+  async changeSignInEmail(
     actor: StaffUserData,
     userId: string,
-    expected: { propertyId: string; invitedAt: string; email: string },
+    input: { propertyId: string; email: string; newEmail: string; updatedAt: string },
+  ) {
+    const { propertyId, email, newEmail, updatedAt } = input;
+    if (!actor.roles.some((role) => role.role === 'group_admin' && !role.outletId))
+      throw new ForbiddenException();
+    await this.assertPropertyScope(actor, propertyId);
+    const target = await this.assertCanAdministerUser(actor, userId);
+    if (
+      (target.propertyId ??
+        target.staffDirectoryPropertyId ??
+        target.roleAssignments[0]?.propertyId) !== propertyId
+    )
+      throw new ForbiddenException('Staff member outside this property.');
+    if (target.ssoIssuer || target.scimExternalId)
+      throw new ConflictException('Update this address through the connected identity provider.');
+    if (email.toLowerCase() === newEmail)
+      throw new BadRequestException('Enter a different email address.');
+    const now = new Date();
+    await this.prisma
+      .$transaction(async (tx) => {
+        if (await tx.user.count({ where: { email: { equals: newEmail, mode: 'insensitive' } } }))
+          throw new ConflictException('This email is already in use.');
+        const changed = await tx.user.updateMany({
+          where: {
+            id: userId,
+            propertyId: target.propertyId,
+            status: 'active',
+            email,
+            updatedAt: new Date(updatedAt),
+            ssoIssuer: null,
+            scimExternalId: null,
+          },
+          data: { email: newEmail, authVersion: { increment: 1 } },
+        });
+        if (!changed.count)
+          throw new ConflictException(
+            'The account changed or is no longer active. Refresh Staff Management.',
+          );
+        await tx.staffRefreshSession.updateMany({
+          where: { userId, revokedAt: null },
+          data: { revokedAt: now },
+        });
+        await tx.staffCredentialToken.updateMany({
+          where: { userId, consumedAt: null, revokedAt: null },
+          data: { revokedAt: now },
+        });
+        await tx.staffAuthChallenge.deleteMany({ where: { userId } });
+        await tx.mcpGrant.updateMany({
+          where: { userId, revokedAt: null },
+          data: { revokedAt: now },
+        });
+        await tx.auditLog.create({
+          data: {
+            actorId: actor.id,
+            actorType: 'staff',
+            propertyId,
+            action: 'staff.email.changed',
+            targetType: 'user',
+            targetId: userId,
+            before: { addressHash: digest(email) },
+            after: { addressHash: digest(newEmail), sessionsRevoked: true },
+          },
+        });
+      })
+      .catch(handleEmailConflict);
+    return { email: newEmail, sessionsRevoked: true };
+  }
+
+  async replaceInvitation(
+    operation: 'resend' | 'reissue' | 'correct' | 'delete',
+    actor: StaffUserData,
+    userId: string,
+    expected: { propertyId: string; invitedAt: string; email: string; newEmail?: string },
   ) {
     if (!actor.roles.some((role) => role.role === 'group_admin' && !role.outletId))
       throw new ForbiddenException('Only a hotel owner can replace invitations.');
@@ -347,71 +523,151 @@ export class StaffManagementService {
       target.roleAssignments.some((role) => role.propertyId !== propertyId)
     )
       throw new ForbiddenException('Invitation outside this property.');
-    const channel = await this.prisma.reportEmailChannel.findUnique({
-      where: { propertyId },
-      select: { enabled: true, testedAt: true, testedRevision: true, revision: true },
-    });
-    if (!channel?.enabled || !channel.testedAt || channel.testedRevision !== channel.revision)
-      throw new ConflictException('Verify the hotel email channel before sending.');
+    const recipient = operation === 'correct' ? expected.newEmail : expected.email;
+    if (!recipient || (operation === 'correct' && recipient === expected.email.toLowerCase()))
+      throw new BadRequestException('Enter a different email address.');
+    if (operation === 'correct' || operation === 'delete') {
+      if (
+        target.status !== 'invited' ||
+        target.activatedAt ||
+        target.email !== expected.email ||
+        target.invitedAt?.toISOString() !== expected.invitedAt
+      )
+        throw new ConflictException('Invitation changed. Refresh Staff Management.');
+      await this.updateQueue(propertyId, expected.email);
+    }
+    if (operation === 'resend' || operation === 'reissue') {
+      const channel = await this.prisma.reportEmailChannel.findUnique({
+        where: { propertyId },
+        select: { enabled: true, testedAt: true, testedRevision: true, revision: true },
+      });
+      if (!channel?.enabled || !channel.testedAt || channel.testedRevision !== channel.revision)
+        throw new ConflictException('Verify the hotel email channel before sending.');
+    }
     const { policy } = await readStaffTimeouts(this.prisma, propertyId);
-    const credential = await this.prisma.$transaction(async (tx) => {
-      // Claim exactly the version reviewed. Never rebuild the profile or access grants.
-      const now = new Date();
-      const stale = () =>
-        new ConflictException(
-          'This invitation changed or is no longer eligible. Refresh Staff Management.',
-        );
-      const claimed = await tx.user.updateMany({
-        where: {
-          id: userId,
-          propertyId,
-          email: expected.email,
-          status: 'invited',
-          activatedAt: null,
-          invitedAt: new Date(expected.invitedAt),
-        },
-        data: { invitedAt: now },
-      });
-      if (!claimed.count) throw stale();
-      const current = await tx.staffCredentialToken.findFirst({
-        where: { userId, purpose: 'invite' },
-        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-        select: { id: true, consumedAt: true, revokedAt: true },
-      });
-      if (!current || current.consumedAt) throw stale();
-      if (operation === 'reissue') {
-        // A revoked link stays revoked. Only the latest invitation can be replaced.
+    const credential = await this.prisma
+      .$transaction(async (tx) => {
+        // Claim exactly the version reviewed. Never rebuild the profile or access grants.
+        const now = new Date();
+        const stale = () =>
+          new ConflictException(
+            'This invitation changed or is no longer eligible. Refresh Staff Management.',
+          );
         if (
-          !current.revokedAt ||
-          (await tx.staffCredentialToken.count({
-            where: { userId, purpose: 'invite', consumedAt: null, revokedAt: null },
-          }))
+          operation === 'correct' &&
+          (await tx.user.count({ where: { email: { equals: recipient, mode: 'insensitive' } } }))
         )
-          throw stale();
-      } else {
-        const replaced = await tx.staffCredentialToken.updateMany({
-          where: { id: current.id, consumedAt: null, revokedAt: null, expiresAt: { gt: now } },
-          data: { revokedAt: now },
+          throw new ConflictException('This email is already in use.');
+        const claimed = await tx.user.updateMany({
+          where: {
+            id: userId,
+            propertyId,
+            email: expected.email,
+            status: 'invited',
+            roleAssignments: { none: { propertyId: { not: propertyId } } },
+            OR: [{ staffDirectoryPropertyId: null }, { staffDirectoryPropertyId: propertyId }],
+            lastAuthenticatedAt: null,
+            passwordHash: null,
+            scimExternalId: null,
+            ssoSubject: null,
+            credentialTokens: { none: { purpose: 'invite', consumedAt: { not: null } } },
+            activatedAt: null,
+            invitedAt: new Date(expected.invitedAt),
+          },
+          data: { invitedAt: now, email: recipient },
         });
-        if (!replaced.count) throw stale();
-      }
-      const link = await this.storeCredential(tx, userId, 'invite', policy.inviteHours, actor.id);
-      await tx.auditLog.create({
-        data: {
-          actorId: actor.id,
-          actorType: 'staff',
-          propertyId,
-          action: operation === 'reissue' ? 'staff.invitation.reissued' : 'staff.invitation.resent',
-          targetType: 'user',
-          targetId: userId,
-          after: { expiresAt: link.expiresAt.toISOString() },
-        },
+        if (!claimed.count) throw stale();
+        const current = await tx.staffCredentialToken.findFirst({
+          where: { userId, purpose: 'invite' },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+          select: { id: true, consumedAt: true, revokedAt: true },
+        });
+        if (!current || current.consumedAt) throw stale();
+        if (operation === 'delete') {
+          // Only an unused, invitation-only identity can be removed. Keep ledger and audit history.
+          await tx.roleAssignment.deleteMany({ where: { userId, propertyId } });
+          const removed = await tx.user.deleteMany({
+            where: {
+              id: userId,
+              status: 'invited',
+              activatedAt: null,
+              badges: { none: {} },
+              passkeys: { none: {} },
+              refreshSessions: { none: {} },
+              reportRecipients: { none: {} },
+              reportNotifications: { none: {} },
+              staffShifts: { none: {} },
+              mfaSecret: null,
+              credentialTokens: {
+                none: { OR: [{ purpose: { not: 'invite' } }, { consumedAt: { not: null } }] },
+              },
+            },
+          });
+          if (!removed.count) throw stale();
+          await tx.auditLog.create({
+            data: {
+              actorId: actor.id,
+              actorType: 'staff',
+              propertyId,
+              action: 'staff.invitation.deleted',
+              targetType: 'user',
+              targetId: userId,
+              after: { addressHash: digest(expected.email) },
+            },
+          });
+          return null;
+        }
+        if (operation === 'reissue') {
+          // A revoked link stays revoked. Only the latest invitation can be replaced.
+          if (
+            !current.revokedAt ||
+            (await tx.staffCredentialToken.count({
+              where: { userId, purpose: 'invite', consumedAt: null, revokedAt: null },
+            }))
+          )
+            throw stale();
+        } else if (operation === 'resend') {
+          const replaced = await tx.staffCredentialToken.updateMany({
+            where: { id: current.id, consumedAt: null, revokedAt: null, expiresAt: { gt: now } },
+            data: { revokedAt: now },
+          });
+          if (!replaced.count) throw stale();
+        }
+        const link = await this.storeCredential(tx, userId, 'invite', policy.inviteHours, actor.id);
+        await tx.auditLog.create({
+          data: {
+            actorId: actor.id,
+            actorType: 'staff',
+            propertyId,
+            action:
+              operation === 'correct'
+                ? 'staff.invitation.email_corrected'
+                : operation === 'reissue'
+                  ? 'staff.invitation.reissued'
+                  : 'staff.invitation.resent',
+            targetType: 'user',
+            targetId: userId,
+            after: {
+              expiresAt: link.expiresAt.toISOString(),
+              ...(operation === 'correct'
+                ? { previousAddressHash: digest(expected.email), addressHash: digest(recipient) }
+                : {}),
+            },
+          },
+        });
+        return link;
+      })
+      .catch((error) => {
+        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2003')
+          throw new ConflictException(
+            'This staff record has linked activity and cannot be deleted.',
+          );
+        return handleEmailConflict(error);
       });
-      return link;
-    });
+    if (!credential) return { deleted: true };
     const delivery = await this.credentialMail.send(
       propertyId,
-      target.email,
+      recipient,
       target.name,
       credential.url,
       credential.expiresAt,
@@ -1079,6 +1335,12 @@ export class StaffManagementService {
 
 function digest(value: string) {
   return createHash('sha256').update(value).digest('hex');
+}
+
+function handleEmailConflict(error: unknown): never {
+  if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002')
+    throw new ConflictException('This email is already in use.');
+  throw error;
 }
 
 function handleDirectoryAssignmentError(error: unknown): never {

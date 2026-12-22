@@ -1,5 +1,6 @@
 // Run only after migrating a disposable loopback database and starting a disposable Valkey.
 import { Buffer } from 'node:buffer';
+import { Redis } from 'ioredis';
 import { URL, URLSearchParams } from 'node:url';
 import console from 'node:console';
 import process from 'node:process';
@@ -1159,6 +1160,264 @@ try {
   );
   console.log(
     'PASS invitation reissue, corrected recipient, owner approval, concurrency and unchanged access.',
+  );
+  const correctTool = 'prepare_staff_invitation_correct',
+    deleteTool = 'prepare_staff_invitation_delete';
+  const correctUrl = resendUrl.replace('/resend', '/correct'),
+    deleteUrl = resendUrl.replace('/resend', '/delete');
+  const snapshot = (person) => ({
+    propertyId: hotel.id,
+    email: person.email,
+    invitedAt: person.invitedAt.toISOString(),
+  });
+  const revisedEmail = uuid() + '@example.invalid';
+  const correctedRequest = { ...snapshot(afterReissue), newEmail: revisedEmail };
+  const editInput = { staffId: prior.id, newEmail: revisedEmail, idempotencyKey: uuid() };
+  for (const token of [limitedOwner, tokens.waiter, tokens.group_admin]) {
+    await denied(token, correctTool, editInput);
+    await denied(token, deleteTool, { staffId: prior.id, idempotencyKey: uuid() });
+  }
+  for (const action of ['correct', 'delete']) {
+    const path = action === 'delete' ? deleteUrl : correctUrl;
+    const body = action === 'delete' ? snapshot(afterReissue) : correctedRequest;
+    assert.equal((await call('POST', path, waiterSession.headers, body)).statusCode, 403);
+    assert.equal(
+      (await call('POST', path, signedInOwner, { ...body, propertyId: foreign.id })).statusCode,
+      403,
+    );
+    assert.equal(
+      (await call('POST', path, signedInOwner, { ...body, role: 'manager' })).statusCode,
+      400,
+    );
+    assert.equal(
+      (await call('POST', path, signedInOwner, { ...body, email: directEmail })).statusCode,
+      409,
+    );
+    assert.equal(
+      (await call('POST', path.replace(prior.id, invited.id), signedInOwner, body)).statusCode,
+      409,
+    );
+  }
+  for (const [newEmail, status] of [
+    ['invalid', 400],
+    [correctedEmail, 400],
+    [admin.email, 409],
+  ]) {
+    assert.equal(
+      (await call('POST', correctUrl, signedInOwner, { ...correctedRequest, newEmail })).statusCode,
+      status,
+    );
+  }
+  await denied(ownerGrant, correctTool, { ...editInput, newEmail: admin.email });
+  await denied(ownerGrant, deleteTool, editInput);
+  const approveInvite = (command, headers = ownerHeaders) =>
+    call('POST', base + '/invitations/' + command.commandId, headers, { approve: true });
+  const correction = await tool(ownerGrant, correctTool, editInput);
+  assert.equal(correction.preview.newEmail, revisedEmail);
+  assert.equal(correction.preview.email, correctedEmail);
+  assert.match(correction.preview.outlet, /Unassigned/);
+  const staleDelete = await tool(ownerGrant, deleteTool, {
+    staffId: prior.id,
+    idempotencyKey: uuid(),
+  });
+  assert.equal((await approveInvite(correction, signedInOwner)).statusCode, 403);
+  assert.equal(sent, 7);
+  const recipients = [];
+  ReportMail.prototype.send = async (_channel, to, subject, body) => {
+    assert.ok(body.includes('/activate#token='));
+    recipients.push(to);
+    return 'corrected-' + uuid();
+  };
+  for (let i = 0; i < 2; i++)
+    assert.deepEqual(success(await approveInvite(correction)).result, {
+      emailDelivery: 'email_accepted',
+    });
+  assert.deepEqual(recipients, [revisedEmail]);
+  assert.equal((await approveInvite(staleDelete)).statusCode, 409);
+  assert.equal((await call('POST', correctUrl, signedInOwner, correctedRequest)).statusCode, 409);
+  assert.equal((await correctedStatus()).emailDelivery.evidence, 'linked');
+  const revised = await getDirect();
+  assert.equal(revised.email, revisedEmail);
+  assert.deepEqual(revised.roleAssignments, []);
+  assert.ok(
+    (await db.staffCredentialToken.findUniqueOrThrow({ where: { id: credentials[0].id } }))
+      .revokedAt,
+  );
+  const deleteRequest = await tool(ownerGrant, deleteTool, {
+    email: revisedEmail,
+    idempotencyKey: uuid(),
+  });
+  assert.equal((await approveInvite(deleteRequest, signedInOwner)).statusCode, 403);
+  for (let i = 0; i < 2; i++)
+    assert.deepEqual(success(await approveInvite(deleteRequest)).result, { deleted: true });
+  assert.equal(await db.user.count({ where: { id: prior.id } }), 0);
+  assert.equal(await db.staffCredentialToken.count({ where: { userId: prior.id } }), 0);
+  assert.equal(
+    await db.auditLog.count({ where: { targetId: prior.id, action: 'staff.invitation.deleted' } }),
+    1,
+  );
+  assert.deepEqual(recipients, [revisedEmail]);
+  const cache = new Redis(process.env.VALKEY_URL);
+  const batchKey = 'staff:invitation-queue:v1:' + hotel.id;
+  const batchPath = '/api/v1/admin/properties/' + hotel.id + '/staff-invitation-queue';
+  const batchRow = { ...directBody, expiresInHours: 48 };
+  const otherRow = { ...batchRow, email: uuid() + '@example.invalid' };
+  const draftPatch = (row, newEmail) => call('PATCH', batchPath, signedInOwner, { row, newEmail });
+  try {
+    await cache.set(batchKey, JSON.stringify([batchRow, otherRow]), 'EX', 180);
+    const rows = success(await call('GET', batchPath, signedInOwner));
+    assert.equal(rows.length, 2);
+    assert.equal((await draftPatch(rows[0], otherRow.email)).statusCode, 409);
+    success(await draftPatch(rows[0], revisedEmail));
+    assert.ok((await cache.ttl(batchKey)) > 0);
+    assert.equal((await call('POST', batchPath + '/send', signedInOwner, rows[0])).statusCode, 409);
+    const [edited, remove] = success(await call('GET', batchPath, signedInOwner));
+    assert.equal(edited.email, revisedEmail);
+    success(await draftPatch(remove, null));
+    assert.equal((await call('POST', batchPath + '/send', signedInOwner, remove)).statusCode, 409);
+    assert.deepEqual(recipients, [revisedEmail]);
+    success(await call('POST', batchPath + '/send', signedInOwner, edited));
+    assert.equal(await cache.exists(batchKey), 0);
+  } finally {
+    cache.disconnect();
+  }
+  const readAgain = () =>
+    db.user.findUniqueOrThrow({
+      where: { email: revisedEmail },
+      include: { roleAssignments: true },
+    });
+  const issuedAgain = await readAgain();
+  assert.equal(issuedAgain.roleAssignments[0].role, 'manager');
+  const changeAgain = async (person) => {
+    const newEmail = uuid() + '@example.invalid';
+    const answer = success(
+      await call('POST', correctUrl.replace(prior.id, person.id), signedInOwner, {
+        ...snapshot(person),
+        newEmail: newEmail.toUpperCase(),
+      }),
+    );
+    assert.equal(answer.delivery, 'email_accepted');
+    assert.ok(!/token=|activationUrl/.test(JSON.stringify(answer)));
+    const current = await db.user.findUniqueOrThrow({
+      where: { id: person.id },
+      include: { roleAssignments: true },
+    });
+    assert.deepEqual(current.roleAssignments, issuedAgain.roleAssignments);
+    assert.equal(current.email, newEmail);
+    assert.equal(recipients.at(-1), newEmail);
+    return current;
+  };
+  await db.staffCredentialToken.updateMany({
+    where: { userId: issuedAgain.id },
+    data: { expiresAt: new Date(0) },
+  });
+  const afterExpiry = await changeAgain(issuedAgain);
+  await db.staffCredentialToken.updateMany({
+    where: { userId: issuedAgain.id },
+    data: { revokedAt: new Date() },
+  });
+  const afterRevocation = await changeAgain(afterExpiry);
+  success(
+    await call(
+      'POST',
+      deleteUrl.replace(prior.id, issuedAgain.id),
+      signedInOwner,
+      snapshot(afterRevocation),
+    ),
+  );
+  assert.equal(await db.roleAssignment.count({ where: { userId: issuedAgain.id } }), 0);
+  assert.equal(recipients.length, 4);
+  console.log(
+    'PASS invitation corrections and deletions, drafts, linked mail, expiry, revocation, stale actions, access and MFA.',
+  );
+  const signInStaff = await user('waiter', hotel.id, two.id);
+  await db.user.update({
+    where: { id: signInStaff.id },
+    data: { passwordHash: await hashPassword(password), activatedAt: new Date() },
+  });
+  const oldLogin = success(
+    await call('POST', '/api/v1/auth/login', {}, { email: signInStaff.email, password }),
+  );
+  const originalActive = await db.user.findUniqueOrThrow({
+    where: { id: signInStaff.id },
+    include: { roleAssignments: true },
+  });
+  const oldReset = await db.staffCredentialToken.create({
+    data: {
+      userId: signInStaff.id,
+      tokenHash: uuid(),
+      purpose: 'reset',
+      expiresAt: new Date(Date.now() + 60000),
+    },
+  });
+  const activePath = '/api/v1/admin/staff/' + signInStaff.id + '/email';
+  const activeInput = {
+    propertyId: hotel.id,
+    email: signInStaff.email,
+    newEmail: uuid() + '@example.invalid',
+    updatedAt: originalActive.updatedAt.toISOString(),
+  };
+  const noStep = await call('PATCH', activePath, signedInOwner, activeInput);
+  assert.equal(noStep.statusCode, 403);
+  assert.match(noStep.payload, /STEP_UP_REQUIRED/);
+  assert.equal(
+    (await call('PATCH', activePath, waiterSession.headers, activeInput)).statusCode,
+    403,
+  );
+  assert.equal(
+    (await call('PATCH', activePath, ownerHeaders, { ...activeInput, newEmail: admin.email }))
+      .statusCode,
+    409,
+  );
+  assert.equal(
+    (await call('PATCH', activePath, ownerHeaders, { ...activeInput, propertyId: foreign.id }))
+      .statusCode,
+    403,
+  );
+  assert.equal(
+    (
+      await call('PATCH', activePath, ownerHeaders, {
+        ...activeInput,
+        updatedAt: new Date(0).toISOString(),
+      })
+    ).statusCode,
+    409,
+  );
+  assert.equal(
+    success(await call('PATCH', activePath, ownerHeaders, activeInput)).sessionsRevoked,
+    true,
+  );
+  const changedActive = await db.user.findUniqueOrThrow({
+    where: { id: signInStaff.id },
+    include: { roleAssignments: true },
+  });
+  assert.equal(changedActive.email, activeInput.newEmail);
+  assert.equal(changedActive.passwordHash, originalActive.passwordHash);
+  assert.equal(changedActive.authVersion, originalActive.authVersion + 1);
+  assert.deepEqual(changedActive.roleAssignments, originalActive.roleAssignments);
+  assert.equal(
+    await db.staffRefreshSession.count({ where: { userId: signInStaff.id, revokedAt: null } }),
+    0,
+  );
+  assert.ok(
+    (await db.staffCredentialToken.findUniqueOrThrow({ where: { id: oldReset.id } })).revokedAt,
+  );
+  assert.equal(
+    (await call('GET', '/api/v1/auth/sessions', bearer(oldLogin.accessToken))).statusCode,
+    401,
+  );
+  assert.equal(
+    (await call('POST', '/api/v1/auth/login', {}, { email: signInStaff.email, password }))
+      .statusCode,
+    401,
+  );
+  assert.ok(
+    success(await call('POST', '/api/v1/auth/login', {}, { email: activeInput.newEmail, password }))
+      .accessToken,
+  );
+  assert.equal(recipients.length, 4);
+  console.log(
+    'PASS active staff email, fresh MFA, stale and duplicate changes, session revocation, old and new logins, preserved access.',
   );
   ReportMail.prototype.send = originalMail;
   console.log(

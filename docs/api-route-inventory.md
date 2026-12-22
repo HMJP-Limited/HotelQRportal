@@ -54,6 +54,8 @@ Generated from controller decorators, not an authorization guarantee. Inspect gu
 | `DELETE` | `/api/v1/admin/qr/:id` | [`single/apps/api/src/admin/admin.controller.ts`](../single/apps/api/src/admin/admin.controller.ts) |
 | `GET` | `/api/v1/admin/users` | [`single/apps/api/src/admin/admin.controller.ts`](../single/apps/api/src/admin/admin.controller.ts) |
 | `POST` | `/api/v1/admin/users` | [`single/apps/api/src/admin/admin.controller.ts`](../single/apps/api/src/admin/admin.controller.ts) |
+| `GET` | `/api/v1/admin/properties/:propertyId/transaction-privileges` | [`single/apps/api/src/admin/admin.controller.ts`](../single/apps/api/src/admin/admin.controller.ts) |
+| `PUT` | `/api/v1/admin/properties/:propertyId/transaction-privileges` | [`single/apps/api/src/admin/admin.controller.ts`](../single/apps/api/src/admin/admin.controller.ts) |
 | `GET` | `/api/v1/admin/properties/:propertyId/breakfast` | [`single/apps/api/src/admin/admin.controller.ts`](../single/apps/api/src/admin/admin.controller.ts) |
 | `PUT` | `/api/v1/admin/properties/:propertyId/breakfast` | [`single/apps/api/src/admin/admin.controller.ts`](../single/apps/api/src/admin/admin.controller.ts) |
 | `GET` | `/api/v1/admin/users/:id/breakfast-permissions/:propertyId` | [`single/apps/api/src/admin/admin.controller.ts`](../single/apps/api/src/admin/admin.controller.ts) |
@@ -64,9 +66,14 @@ Generated from controller decorators, not an authorization guarantee. Inspect gu
 | `DELETE` | `/api/v1/admin/users/:id/roles/:roleId` | [`single/apps/api/src/admin/admin.controller.ts`](../single/apps/api/src/admin/admin.controller.ts) |
 | `GET` | `/api/v1/admin/staff` | [`single/apps/api/src/admin/admin.controller.ts`](../single/apps/api/src/admin/admin.controller.ts) |
 | `GET` | `/api/v1/admin/properties/:propertyId/staff-invitation-queue` | [`single/apps/api/src/admin/admin.controller.ts`](../single/apps/api/src/admin/admin.controller.ts) |
+| `PATCH` | `/api/v1/admin/properties/:propertyId/staff-invitation-queue` | [`single/apps/api/src/admin/admin.controller.ts`](../single/apps/api/src/admin/admin.controller.ts) |
+| `POST` | `/api/v1/admin/properties/:propertyId/staff-invitation-queue/send` | [`single/apps/api/src/admin/admin.controller.ts`](../single/apps/api/src/admin/admin.controller.ts) |
 | `POST` | `/api/v1/admin/staff/invitations` | [`single/apps/api/src/admin/admin.controller.ts`](../single/apps/api/src/admin/admin.controller.ts) |
 | `POST` | `/api/v1/admin/staff/:id/invitations/resend` | [`single/apps/api/src/admin/admin.controller.ts`](../single/apps/api/src/admin/admin.controller.ts) |
 | `POST` | `/api/v1/admin/staff/:id/invitations/reissue` | [`single/apps/api/src/admin/admin.controller.ts`](../single/apps/api/src/admin/admin.controller.ts) |
+| `POST` | `/api/v1/admin/staff/:id/invitations/delete` | [`single/apps/api/src/admin/admin.controller.ts`](../single/apps/api/src/admin/admin.controller.ts) |
+| `POST` | `/api/v1/admin/staff/:id/invitations/correct` | [`single/apps/api/src/admin/admin.controller.ts`](../single/apps/api/src/admin/admin.controller.ts) |
+| `PATCH` | `/api/v1/admin/staff/:id/email` | [`single/apps/api/src/admin/admin.controller.ts`](../single/apps/api/src/admin/admin.controller.ts) |
 | `PATCH` | `/api/v1/admin/staff/:id/profile` | [`single/apps/api/src/admin/admin.controller.ts`](../single/apps/api/src/admin/admin.controller.ts) |
 | `PATCH` | `/api/v1/admin/staff/:id/status` | [`single/apps/api/src/admin/admin.controller.ts`](../single/apps/api/src/admin/admin.controller.ts) |
 | `POST` | `/api/v1/admin/staff/:id/password-reset` | [`single/apps/api/src/admin/admin.controller.ts`](../single/apps/api/src/admin/admin.controller.ts) |
@@ -259,6 +266,9 @@ Generated from controller decorators, not an authorization guarantee. Inspect gu
 | `PUT` | `/api/v1/staff/shifts/:id` | [`single/apps/api/src/manager/manager.controller.ts`](../single/apps/api/src/manager/manager.controller.ts) |
 | `DELETE` | `/api/v1/staff/shifts/:id` | [`single/apps/api/src/manager/manager.controller.ts`](../single/apps/api/src/manager/manager.controller.ts) |
 | `GET` | `/api/v1/staff/property/:id/analytics` | [`single/apps/api/src/manager/manager.controller.ts`](../single/apps/api/src/manager/manager.controller.ts) |
+| `GET` | `/api/v1/staff/transactions/:outlet` | [`single/apps/api/src/manager/transactions.controller.ts`](../single/apps/api/src/manager/transactions.controller.ts) |
+| `POST` | `/api/v1/staff/transactions/request` | [`single/apps/api/src/manager/transactions.controller.ts`](../single/apps/api/src/manager/transactions.controller.ts) |
+| `POST` | `/api/v1/staff/transactions/review/:id` | [`single/apps/api/src/manager/transactions.controller.ts`](../single/apps/api/src/manager/transactions.controller.ts) |
 | `GET` | `/api/v1/menu` | [`single/apps/api/src/menu/menu.controller.ts`](../single/apps/api/src/menu/menu.controller.ts) |
 | `GET` | `/api/v1/menu/item/:id` | [`single/apps/api/src/menu/menu.controller.ts`](../single/apps/api/src/menu/menu.controller.ts) |
 | `GET` | `/api/v1/admin/properties/:id/notifications/catalogue` | [`single/apps/api/src/notification/notification-centre.controller.ts`](../single/apps/api/src/notification/notification-centre.controller.ts) |
