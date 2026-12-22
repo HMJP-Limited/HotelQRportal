@@ -547,3 +547,106 @@ export function PosOperations({ propertyId, bank }: { propertyId: string; bank: 
     </section>
   );
 }
+
+type SignInPolicy = {
+  signin: { revision: number; settings: { mode: string } };
+  phoneCoverage: { total: number; missing: number };
+};
+export function StaffSignin({ propertyId }: { propertyId: string }) {
+  const path = '/api/v1/admin/properties/' + propertyId + '/pos-operations';
+  const cache = useQueryClient();
+  const q = useQuery({
+    queryKey: [path],
+    queryFn: () => ownerApi<SignInPolicy>(path),
+    retry: false,
+  });
+  const [draft, set] = useState<{ mode: string; revision: number }>();
+  const [reason, explain] = useState('');
+  const save = useMutation({
+    mutationFn: () =>
+      ownerApi<SignInPolicy>(path, {
+        method: 'PUT',
+        body: JSON.stringify({
+          area: 'signin',
+          revision: draft?.revision,
+          settings: { mode: draft?.mode },
+          reason,
+        }),
+      }),
+    onSuccess: (data) => {
+      cache.setQueryData([path], data);
+      set(undefined);
+      explain('');
+    },
+  });
+  const d = q.data;
+  if (!d?.signin || !d.phoneCoverage || q.error)
+    return (
+      <section className="pos-config">
+        {q.isPending ? 'Loading…' : 'Unable to load staff sign-in settings.'}
+        <button onClick={() => void q.refetch()}>Refresh</button>
+      </section>
+    );
+  const { missing, total } = d.phoneCoverage;
+  const current = d.signin.settings.mode;
+  return (
+    <section className="pos-config">
+      <div className="pc-bar">
+        <h1>Staff sign-in</h1>
+        <button onClick={() => void q.refetch()}>Refresh</button>
+      </div>
+      <p>
+        Choose which identifier staff can use with their password. MFA, passkeys, SSO, badges and
+        existing PIN access keep their current rules. Owners retain email access for recovery.
+      </p>
+      <fieldset disabled={save.isPending}>
+        <legend>Password sign-in</legend>
+        <label>
+          Allowed identifier{' '}
+          <select
+            value={draft?.mode ?? current}
+            onChange={(e) => {
+              set({ mode: e.target.value, revision: d.signin.revision });
+              save.reset();
+            }}
+          >
+            <option value="both">Email or phone number</option>
+            <option value="email">Email only</option>
+            <option value="phone" disabled={!!missing || !total}>
+              Phone number only
+            </option>
+          </select>
+        </label>
+        <p>
+          {total - missing} of {total} active staff password accounts have a unique phone number.
+          Update missing or shared numbers in Staff Management before choosing phone only.
+        </p>
+        <div className="pc-bar">
+          <input
+            aria-label="Reason for change"
+            placeholder="Reason for change"
+            maxLength={200}
+            value={reason}
+            onChange={(e) => explain(e.target.value)}
+          />
+          <button
+            className="pc-save"
+            disabled={
+              !draft ||
+              draft.mode === current ||
+              draft.revision !== d.signin.revision ||
+              reason.trim().length < 5
+            }
+            onClick={() => save.mutate()}
+          >
+            Save settings
+          </button>
+        </div>
+        {save.isSuccess && <p role="status">Staff sign-in settings saved.</p>}
+        {(save.error || (draft && draft.revision !== d.signin.revision)) && (
+          <p role="alert">Could not save. Refresh and check staff profiles and approval.</p>
+        )}
+      </fieldset>
+    </section>
+  );
+}

@@ -4,7 +4,7 @@ import { api } from '../lib/api.js';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useRouterState } from '@tanstack/react-router';
 import { Breakfast } from './breakfast.js';
-import { MyOrders } from './my-orders.js';
+import { useNavigate } from '@tanstack/react-router';
 import { ASSISTED_ORDER_ROLES } from '@hotelqr/contracts';
 import {
   BookOpen,
@@ -70,7 +70,8 @@ export function TerminalDock({
     staleTime: 60000,
   });
   const canBreakfast = !!availability.data?.view && !availability.error;
-  const [history, showHistory] = useState(false);
+  const navigate = useNavigate();
+  const historyPage = () => void navigate({ to: '/my-orders', search: { propertyId } });
   const allowed =
     !!propertyId &&
     !pos?.practice &&
@@ -99,7 +100,7 @@ export function TerminalDock({
         return;
       if (e.key === 'F7' && allowed) {
         e.preventDefault();
-        showHistory(true);
+        historyPage();
         return;
       }
       if (e.key === 'F10') {
@@ -172,9 +173,9 @@ export function TerminalDock({
         {allowed && (
           <button
             type="button"
-            aria-haspopup="dialog"
+            aria-current={path === '/my-orders' ? 'page' : undefined}
             aria-keyshortcuts="F7"
-            onClick={() => showHistory(true)}
+            onClick={() => historyPage()}
           >
             <History size={20} />
             My orders
@@ -187,9 +188,6 @@ export function TerminalDock({
           <kbd aria-hidden data-label="F10" />
         </button>
       </nav>
-      {history && allowed && (
-        <MyOrders propertyId={propertyId} user={user} close={() => showHistory(false)} />
-      )}
       {breakfast && canBreakfast && (
         <Breakfast
           key={user.id + propertyId}
@@ -224,6 +222,11 @@ export function TerminalDock({
         <div>
           {'offline till payments shifts reconciliation'.includes(search.trim().toLowerCase()) && (
             <OfflineTill user={user} />
+          )}
+          {canBreakfast && 'breakfast receipts'.includes(search.trim().toLowerCase()) && (
+            <Link className="pos-open-history" to="/breakfast-receipts" search={{ propertyId }}>
+              <ReceiptText /> Breakfast receipts
+            </Link>
           )}
           {matchesBreakfast && (
             <button
@@ -270,7 +273,7 @@ export function TerminalDock({
               type="button"
               onClick={() => {
                 menu.current?.close();
-                showHistory(true);
+                historyPage();
               }}
             >
               <History />

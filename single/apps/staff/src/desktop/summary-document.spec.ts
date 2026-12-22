@@ -191,3 +191,28 @@ it.each(['58mm', '76mm', '80mm', 'a4', 'a5', 'letter'])(
     }
   },
 );
+it.each(['58mm', '76mm', '80mm', 'a4'])('prints pending balances only on %s', async (paper) => {
+  const draw = vi.spyOn(PDFPage.prototype, 'drawText');
+  try {
+    const bill = { ...report.bills[0]!, destination: 'Room 314', method: 'manual_pos' };
+    const bytes = await documentPdf(
+      {
+        ...report,
+        totals: { ...report.totals, outstanding: 50000 },
+        bills: [
+          { ...bill, number: 'PAID-ORDER', due: 0 },
+          { ...bill, number: 'DUE314', due: 50000 },
+        ],
+      },
+      'pending',
+      paper,
+    );
+    expect((await PDFDocument.load(bytes)).getPageCount()).toBeGreaterThan(0);
+    const printed = draw.mock.calls.map(([s]) => s).join(' ');
+    expect(printed).toContain('DUE314');
+    expect(printed).not.toContain('PAID-ORDER');
+    expect(printed).not.toContain('COLLECTIONS');
+  } finally {
+    draw.mockRestore();
+  }
+});

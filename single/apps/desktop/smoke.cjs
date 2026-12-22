@@ -791,7 +791,7 @@ let app, page;
   );
   const ticketBefore = await page.locator('.pos-ticket').innerText();
   await page.keyboard.press('F7');
-  const history = page.getByRole('dialog', { name: 'My orders' });
+  const history = page.getByRole('region', { name: 'My orders' });
   await history.getByText('7 orders').waitFor();
   assert.equal(await app.evaluate(() => globalThis.historyFilter.day), 'today');
   await page.screenshot({ path: dir + '/history.png' });

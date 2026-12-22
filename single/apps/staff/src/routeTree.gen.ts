@@ -14,11 +14,13 @@ import { Route as ActivateRouteImport } from './routes/activate'
 import { Route as AllOrdersRouteImport } from './routes/all-orders'
 import { Route as AssistedOrdersRouteImport } from './routes/assisted-orders'
 import { Route as AuditRouteImport } from './routes/audit'
+import { Route as BreakfastReceiptsRouteImport } from './routes/breakfast-receipts'
 import { Route as CatalogRouteImport } from './routes/catalog'
 import { Route as FinanceRouteImport } from './routes/finance'
 import { Route as KdsRouteImport } from './routes/kds'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as ManagerRouteImport } from './routes/manager'
+import { Route as MyOrdersRouteImport } from './routes/my-orders'
 import { Route as PrivacyRouteImport } from './routes/privacy'
 import { Route as ReportsRouteImport } from './routes/reports'
 import { Route as RestaurantRouteImport } from './routes/restaurant'
@@ -76,6 +78,11 @@ const AuditRoute = AuditRouteImport.update({
   path: '/audit',
   getParentRoute: () => rootRouteImport,
 } as any)
+const BreakfastReceiptsRoute = BreakfastReceiptsRouteImport.update({
+  id: '/breakfast-receipts',
+  path: '/breakfast-receipts',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const CatalogRoute = CatalogRouteImport.update({
   id: '/catalog',
   path: '/catalog',
@@ -99,6 +106,11 @@ const LoginRoute = LoginRouteImport.update({
 const ManagerRoute = ManagerRouteImport.update({
   id: '/manager',
   path: '/manager',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const MyOrdersRoute = MyOrdersRouteImport.update({
+  id: '/my-orders',
+  path: '/my-orders',
   getParentRoute: () => rootRouteImport,
 } as any)
 const PrivacyRoute = PrivacyRouteImport.update({
@@ -267,11 +279,13 @@ export interface FileRoutesByFullPath {
   '/all-orders': typeof AllOrdersRoute
   '/assisted-orders': typeof AssistedOrdersRouteWithChildren
   '/audit': typeof AuditRoute
+  '/breakfast-receipts': typeof BreakfastReceiptsRoute
   '/catalog': typeof CatalogRoute
   '/finance': typeof FinanceRoute
   '/kds': typeof KdsRoute
   '/login': typeof LoginRoute
   '/manager': typeof ManagerRoute
+  '/my-orders': typeof MyOrdersRoute
   '/privacy': typeof PrivacyRoute
   '/reports': typeof ReportsRoute
   '/restaurant': typeof RestaurantRoute
@@ -310,11 +324,13 @@ export interface FileRoutesByTo {
   '/all-orders': typeof AllOrdersRoute
   '/assisted-orders': typeof AssistedOrdersRouteWithChildren
   '/audit': typeof AuditRoute
+  '/breakfast-receipts': typeof BreakfastReceiptsRoute
   '/catalog': typeof CatalogRoute
   '/finance': typeof FinanceRoute
   '/kds': typeof KdsRoute
   '/login': typeof LoginRoute
   '/manager': typeof ManagerRoute
+  '/my-orders': typeof MyOrdersRoute
   '/privacy': typeof PrivacyRoute
   '/reports': typeof ReportsRoute
   '/restaurant': typeof RestaurantRoute
@@ -354,11 +370,13 @@ export interface FileRoutesById {
   '/all-orders': typeof AllOrdersRoute
   '/assisted-orders': typeof AssistedOrdersRouteWithChildren
   '/audit': typeof AuditRoute
+  '/breakfast-receipts': typeof BreakfastReceiptsRoute
   '/catalog': typeof CatalogRoute
   '/finance': typeof FinanceRoute
   '/kds': typeof KdsRoute
   '/login': typeof LoginRoute
   '/manager': typeof ManagerRoute
+  '/my-orders': typeof MyOrdersRoute
   '/privacy': typeof PrivacyRoute
   '/reports': typeof ReportsRoute
   '/restaurant': typeof RestaurantRoute
@@ -399,11 +417,13 @@ export interface FileRouteTypes {
     | '/all-orders'
     | '/assisted-orders'
     | '/audit'
+    | '/breakfast-receipts'
     | '/catalog'
     | '/finance'
     | '/kds'
     | '/login'
     | '/manager'
+    | '/my-orders'
     | '/privacy'
     | '/reports'
     | '/restaurant'
@@ -442,11 +462,13 @@ export interface FileRouteTypes {
     | '/all-orders'
     | '/assisted-orders'
     | '/audit'
+    | '/breakfast-receipts'
     | '/catalog'
     | '/finance'
     | '/kds'
     | '/login'
     | '/manager'
+    | '/my-orders'
     | '/privacy'
     | '/reports'
     | '/restaurant'
@@ -485,11 +507,13 @@ export interface FileRouteTypes {
     | '/all-orders'
     | '/assisted-orders'
     | '/audit'
+    | '/breakfast-receipts'
     | '/catalog'
     | '/finance'
     | '/kds'
     | '/login'
     | '/manager'
+    | '/my-orders'
     | '/privacy'
     | '/reports'
     | '/restaurant'
@@ -529,11 +553,13 @@ export interface RootRouteChildren {
   AllOrdersRoute: typeof AllOrdersRoute
   AssistedOrdersRoute: typeof AssistedOrdersRouteWithChildren
   AuditRoute: typeof AuditRoute
+  BreakfastReceiptsRoute: typeof BreakfastReceiptsRoute
   CatalogRoute: typeof CatalogRoute
   FinanceRoute: typeof FinanceRoute
   KdsRoute: typeof KdsRoute
   LoginRoute: typeof LoginRoute
   ManagerRoute: typeof ManagerRoute
+  MyOrdersRoute: typeof MyOrdersRoute
   PrivacyRoute: typeof PrivacyRoute
   ReportsRoute: typeof ReportsRoute
   RestaurantRoute: typeof RestaurantRoute
@@ -602,6 +628,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuditRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/breakfast-receipts': {
+      id: '/breakfast-receipts'
+      path: '/breakfast-receipts'
+      fullPath: '/breakfast-receipts'
+      preLoaderRoute: typeof BreakfastReceiptsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/catalog': {
       id: '/catalog'
       path: '/catalog'
@@ -635,6 +668,13 @@ declare module '@tanstack/react-router' {
       path: '/manager'
       fullPath: '/manager'
       preLoaderRoute: typeof ManagerRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/my-orders': {
+      id: '/my-orders'
+      path: '/my-orders'
+      fullPath: '/my-orders'
+      preLoaderRoute: typeof MyOrdersRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/privacy': {
@@ -877,11 +917,13 @@ const rootRouteChildren: RootRouteChildren = {
   AllOrdersRoute: AllOrdersRoute,
   AssistedOrdersRoute: AssistedOrdersRouteWithChildren,
   AuditRoute: AuditRoute,
+  BreakfastReceiptsRoute: BreakfastReceiptsRoute,
   CatalogRoute: CatalogRoute,
   FinanceRoute: FinanceRoute,
   KdsRoute: KdsRoute,
   LoginRoute: LoginRoute,
   ManagerRoute: ManagerRoute,
+  MyOrdersRoute: MyOrdersRoute,
   PrivacyRoute: PrivacyRoute,
   ReportsRoute: ReportsRoute,
   RestaurantRoute: RestaurantRoute,

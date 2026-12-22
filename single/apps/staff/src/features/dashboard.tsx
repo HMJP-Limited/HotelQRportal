@@ -1,7 +1,7 @@
 import { Transactions } from './transactions.js';
 import { PaymentFilter } from './payment-filter.js';
 import { PrintCentre } from './assisted-orders/print-centre.js';
-import { MyOrders } from '../desktop/my-orders.js';
+
 import { ASSISTED_ORDER_ROLES } from '@hotelqr/contracts';
 import { SummaryButton } from '../desktop/daily-summary.js';
 import { MyStats } from '../desktop/my-stats.js';
@@ -223,7 +223,7 @@ export function DashboardPage() {
     setFilter(value);
     setLimit(12);
   };
-  const [historyOpen, showHistory] = useState(false);
+
   const [statsRefresh, refreshStats] = useState(0);
   const refresh = () => {
     refreshStats((n) => n + 1);
@@ -332,17 +332,9 @@ export function DashboardPage() {
                 (r.role === 'group_admin' || ASSISTED_ORDER_ROLES.some((role) => role === r.role)),
             ) && (
               <>
-                <button type="button" className="ops-button" onClick={() => showHistory(true)}>
+                <Link className="ops-button" to="/my-orders" search={{ propertyId }}>
                   My orders
-                </button>
-                {historyOpen && (
-                  <MyOrders
-                    key={propertyId + user.id}
-                    user={user}
-                    propertyId={propertyId}
-                    close={() => showHistory(false)}
-                  />
-                )}
+                </Link>
                 <a
                   className="ops-button"
                   href="/?practice=1"
@@ -371,7 +363,7 @@ export function DashboardPage() {
             />
           )}
           <SummaryButton />
-          {propertyId &&  user && (
+          {propertyId && user && (
             <Transactions
               key={user.id + propertyId}
               property={propertyId}

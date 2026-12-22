@@ -55,11 +55,16 @@ export function offlineDay(
     sum.sales += amount;
     sum.vat += Number(quote.ofWhichVat);
     sum.service += Number(quote.serviceCharge);
-    const record = records.find(({ e }) => e.request === r.body.requestId || e.number === r.number);
+    const record = records.find(
+      ({ e }) => e.request === r.body.requestId || (!!r.number && e.number === r.number),
+    );
     if (!record?.posted && (!record || record.rejected || record.e.reference))
       sum.outstanding += amount;
     return {
       number: r.number || offlineNumber(r),
+      due: !record?.posted && (!record || record.rejected || record.e.reference) ? amount : 0,
+      destination: 'Offline',
+      method: record?.e.method ?? r.body.payment?.method,
       at: iso(r.at),
       amount,
       status: record?.posted

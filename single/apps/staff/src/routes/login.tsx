@@ -398,7 +398,7 @@ function LoginForm({ settings }: { settings?: SsoStatus }) {
         : step === 'badge'
           ? 'Start your shift'
           : step === 'email'
-            ? 'What’s your work email?'
+            ? 'Enter your email or phone number'
             : theme === 'quiet_focus' || theme === 'prompt'
               ? 'Enter your password'
               : 'Welcome back';
@@ -422,7 +422,7 @@ function LoginForm({ settings }: { settings?: SsoStatus }) {
       : step === 'choice'
         ? 'Staff portal · Access options'
         : step === 'email'
-          ? 'Step 1 of 3 · Work email'
+          ? 'Step 1 of 3 · Email or phone'
           : theme === 'quiet_focus' || theme === 'prompt'
             ? 'Step 2 of 3 · Password'
             : 'Step 1 of 2 · Sign in';
@@ -653,7 +653,7 @@ function CredentialForm({
         >
           <Mail aria-hidden="true" />
           <span>
-            Work email<small>Your email and account password</small>
+            Email or phone<small>Use your account password</small>
           </span>
           <ArrowRight className="hub-choice-arrow" aria-hidden="true" />
         </button>
@@ -753,19 +753,21 @@ function CredentialForm({
             disabled={busy}
             onClick={returnToEmail}
           >
-            Change email
+            Change sign-in details
           </button>
           <input type="hidden" name="email" value={email} />
         </>
       ) : (
         <label className="staff-auth-field staff-auth-field--email">
-          <span>{t('login.email')}</span>
+          <span>Email or phone number</span>
           <input
             ref={emailInput}
             name="email"
-            type="email"
+            type="text"
+            autoCapitalize="none"
+            spellCheck={false}
             autoComplete="username"
-            placeholder="name@hotel.com"
+            placeholder="Email or phone number"
             required
             value={email}
             onChange={(event) => setEmail(event.target.value)}
@@ -1148,7 +1150,7 @@ function BadgeLoginForm({
       </button>
       {!terminalMode && (
         <button className="staff-auth-method" type="button" disabled={busy} onClick={usePassword}>
-          {hubMode ? 'Choose another sign-in method' : 'Use email and password'}{' '}
+          {hubMode ? 'Choose another sign-in method' : 'Use email or phone and password'}{' '}
           <span aria-hidden="true">→</span>
         </button>
       )}

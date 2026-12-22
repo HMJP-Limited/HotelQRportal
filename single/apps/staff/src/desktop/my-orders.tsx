@@ -24,6 +24,8 @@ import { printPosOrder } from '../features/assisted-orders/order-document.js';
 import './my-orders.css';
 
 type Order = {
+  breakfast?: boolean;
+  split?: boolean;
   id: string;
   number: string;
   outletId: string;
@@ -42,7 +44,7 @@ type Order = {
   items: { quantity: number; name: string; linePriceMinor: number; status: string }[];
 };
 export type Results = {
-  propertyName:string;
+  propertyName: string;
   outlets: { id: string; name: string }[];
   orders: Order[];
   total: number;
@@ -52,6 +54,14 @@ export type Results = {
 };
 export function label(s: string) {
   return s.charAt(0).toUpperCase() + s.slice(1).replaceAll('_', ' ');
+}
+function Indicators({ order }: { order: Order }) {
+  return (
+    <>
+      {order.breakfast && <span className="history-badge">Breakfast</span>}{' '}
+      {order.split && <span className="history-badge">Split order</span>}
+    </>
+  );
 }
 export function place(o: Order) {
   if (o.table) return /^table\b/i.test(o.table) ? o.table : 'Table ' + o.table;
@@ -74,7 +84,7 @@ export function MyOrders({
 }) {
   const userId = user.id;
   const navigate = useNavigate();
-  const dialog = useRef<HTMLDialogElement>(null);
+
   const list = useRef<HTMLDivElement>(null);
   const [selected, select] = useState('');
   const [page, setPage] = useState(1);
@@ -89,9 +99,7 @@ export function MyOrders({
   const [method, setMethod] = useState('');
   const [status, setStatus] = useState('');
   const [catalog, setCatalog] = useState<Results['outlets']>([]);
-  useEffect(() => {
-    dialog.current?.showModal();
-  }, []);
+
   function reset() {
     select('');
     setPage(1);
@@ -165,14 +173,7 @@ export function MyOrders({
     );
 
   return (
-    <dialog
-      ref={dialog}
-      className="pos-history"
-      aria-labelledby="history-title"
-      onClose={(e) => {
-        if (e.target === e.currentTarget) close();
-      }}
-    >
+    <section onKeyDown={e=>{if(e.key==="Escape"&&!document.querySelector("dialog[open]"))close()}} className="pos-history history-page" aria-labelledby="history-title">
       <header>
         <History size={25} />
         <div>
@@ -197,7 +198,7 @@ export function MyOrders({
         >
           <RefreshCw size={17} />
         </button>
-        <button aria-label="Close my orders" onClick={() => dialog.current?.close()}>
+        <button aria-label="Close my orders" onClick={close}>
           <X size={20} />
         </button>
       </header>
@@ -289,7 +290,7 @@ export function MyOrders({
                 <button key={o.id} aria-pressed={o.id === order.id} onClick={() => select(o.id)}>
                   <span>
                     <b>
-                      {place(o)} · {outletName(o)}
+                      {place(o)} · {outletName(o)} <Indicators order={o} />
                     </b>
                     <small>
                       #{o.number} ·{' '}
@@ -337,7 +338,8 @@ export function MyOrders({
                 {outletName(order)} · {format.format(new Date(order.placedAt))}
               </small>
               <h3>
-                {place(order)} <span className="history-badge">{label(order.status)}</span>
+                {place(order)} <Indicators order={order} />{' '}
+                <span className="history-badge">{label(order.status)}</span>
               </h3>
               <strong>#{order.number}</strong>
               <ul>
@@ -386,7 +388,6 @@ export function MyOrders({
                         editMethod: true,
                       },
                     });
-                    dialog.current?.close();
                   }}
                 >
                   Change payment method
@@ -445,7 +446,6 @@ export function MyOrders({
                         collection: order.paymentMethod === 'cash_on_delivery' ? 'cash' : 'manual',
                       },
                     });
-                    dialog.current?.close();
                   }}
                 >
                   Record payment
@@ -455,6 +455,6 @@ export function MyOrders({
           </section>
         </div>
       )}
-    </dialog>
+    </section>
   );
 }

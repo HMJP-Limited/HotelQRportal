@@ -19,7 +19,7 @@ import { RolesGuard } from '../auth/guards/roles.guard.js';
 import { Roles } from '../auth/roles.decorator.js';
 import { CurrentUser, type StaffUserData } from '../common/decorators/request.decorators.js';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
-import { billPayments, dueOnBill } from './bill-balance.js';
+import { billLocation, billDestination, billPayments, dueOnBill } from './bill-balance.js';
 import { clock } from './pos-day.js';
 
 type Tx = Prisma.TransactionClient;
@@ -123,6 +123,7 @@ async function summary(tx: Tx, sites: Site[], w: Window) {
     },
     orderBy: { placedAt: 'asc' },
     select: {
+      ...billLocation,
       ...billPayments,
       id: true,
       outletId: true,
@@ -205,6 +206,9 @@ async function summary(tx: Tx, sites: Site[], w: Window) {
       }
     }
     return {
+      due: cancelled || internal ? 0 : dueOnBill(o),
+      destination: billDestination(o),
+      method: o.paymentMethod,
       number: o.number,
       at: o.placedAt,
       outlet: label(sites.find((s) => s.id === o.outletId) ?? site),
@@ -221,6 +225,9 @@ async function summary(tx: Tx, sites: Site[], w: Window) {
   for (const r of unplaced) {
     if (['requested', 'correction'].includes(r.state)) totals.review += r.amount;
     bills.push({
+      due: 0,
+      destination: '',
+      method: 'owner_internal',
       number: 'Request ' + r.id.slice(-8),
       outlet: r.title,
       at: r.created,
@@ -441,7 +448,7 @@ const params = z
     site: z.string().uuid(),
     print: z.literal('1').optional(),
     issue: z.enum(['print', 'pdf', 'xlsx']).optional(),
-    variant: z.enum(['full', 'main', 'orders', 'payments']).optional(),
+    variant: z.enum(['full', 'main', 'orders', 'payments', 'pending']).optional(),
     mode: z.enum(['mine', 'mine_all', 'shift', 'outlet', 'hotel', 'archive']).default('mine'),
     startTime: localTime.optional(),
     endTime: localTime.optional(),

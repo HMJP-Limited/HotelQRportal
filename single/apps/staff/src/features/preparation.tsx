@@ -15,6 +15,7 @@ type Ticket = {
   number: string;
   section: 'food' | 'drinks';
   stage: string;
+  incoming?: boolean;
   work: boolean;
   auto: boolean;
   manage: boolean;
@@ -87,10 +88,19 @@ async function printTicket(t: Ticket, operator: string, repeat: boolean) {
   if (!result || /cancel|already sent|failed/i.test(result))
     throw Error('Print unconfirmed. Check the printer before reprinting.');
 }
-export function Preparation({ property, user }: { property: string; user: string }) {
+export function Preparation({
+  property,
+  user,
+  playOnce,
+}: {
+  playOnce: (key: string) => void;
+  property: string;
+  user: string;
+}) {
   const path = '/api/v1/staff/pos-operations/' + property + '/tickets';
   const board = useQuery({
     queryKey: ['preparation', property, user],
+    refetchIntervalInBackground: true,
     queryFn: () => api<{ enabled: boolean; tickets: Ticket[] }>(path),
     refetchInterval: (q) => (q.state.data?.enabled ? 5000 : 45000),
     retry: false,
@@ -103,11 +113,24 @@ export function Preparation({ property, user }: { property: string; user: string
   const [reasons, write] = useState<Record<string, string>>({});
   const [receiver, setReceiver] = useState('');
   const tickets = board.data?.tickets ?? [];
+  const [dismissed, dismiss] = useState('');
+  const arrivals = tickets.filter(
+    (t) => t.incoming && (t.stage === 'waiting' || t.stage === 'cancelled'),
+  );
+  const identity = arrivals
+    .map((t) => t.id + ':' + t.revision + ':' + t.stage)
+    .sort()
+    .join('|');
+  const latest = arrivals.at(-1);
+  useEffect(() => {
+    if (!board.error && board.isFetchedAfterMount)
+      for (const t of arrivals) playOnce('prep:' + t.id + ':' + t.revision + ':' + t.stage);
+  }, [identity, board.error, board.isFetchedAfterMount, playOnce]);
   const active = tickets.filter(
     (t) =>
       t.late ||
       t.stage === 'issue' ||
-      (t.work && t.stage === 'waiting') ||
+      ((t.work || t.incoming) && t.stage === 'waiting') ||
       t.print_state === 'failed',
   );
   useEffect(() => {
@@ -165,12 +188,42 @@ export function Preparation({ property, user }: { property: string; user: string
   if (!board.data?.enabled && !open && !receiver) return null;
   return (
     <>
+      {!open &&
+        latest &&
+        identity !== dismissed &&
+        !board.error &&
+        createPortal(
+          <aside className="prep-arrival" role="status">
+            <button
+              onClick={() => {
+                dismiss(identity);
+                show(true);
+              }}
+            >
+              <b>
+                {latest.stage === 'cancelled' ? 'Split ticket cancelled' : 'Incoming split order'} ·{' '}
+                {latest.receiving}
+              </b>
+              <span>
+                #{latest.number} · {latest.origin} · {latest.location}
+              </span>
+              <strong>View tickets ({arrivals.length}) →</strong>
+            </button>
+            <button aria-label="Dismiss ticket alert" onClick={() => dismiss(identity)}>
+              ×
+            </button>
+          </aside>,
+          document.body,
+        )}
       <button
         type="button"
         className="staff-shell-icon prep-trigger"
         aria-label={'Preparation tickets · ' + active.length + ' alerts'}
         title="Preparation tickets"
-        onClick={() => show(true)}
+        onClick={() => {
+          dismiss(identity);
+          show(true);
+        }}
       >
         <ChefHat size={20} />
         {!!active.length && <b>{active.length}</b>}

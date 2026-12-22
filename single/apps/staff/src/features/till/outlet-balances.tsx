@@ -34,7 +34,17 @@ async function cashBalances(base: string, signal: AbortSignal) {
   };
 }
 
-export function OutletBalances({ outlets, actor }: { outlets: Site[]; actor: string }) {
+export function OutletBalances({
+  outlets,
+  actor,
+  handover,
+  back,
+}: {
+  outlets: Site[];
+  actor: string;
+  handover?: boolean;
+  back?: () => void;
+}) {
   const [method, setMethod] = useState('');
   const [term, setTerm] = useState('');
   const navigate = useNavigate();
@@ -76,7 +86,15 @@ export function OutletBalances({ outlets, actor }: { outlets: Site[]; actor: str
   return (
     <div className="outlet-balances">
       <section className="assisted-panel">
-        <h2>Outstanding payments · {rows.length}</h2>
+        <h2>
+          {handover ? 'Pending payments · All dates' : 'Outstanding payments'} · {rows.length}
+        </h2>
+        {handover && (
+          <p>
+            Open a bill to see the items and who took the order. Check for payments waiting to sync
+            before collecting.
+          </p>
+        )}
         <PaymentFilter
           outstanding
           label="Outstanding payment method"
@@ -123,12 +141,29 @@ export function OutletBalances({ outlets, actor }: { outlets: Site[]; actor: str
                 })
               }
             >
-              Review payment
+              {handover ? 'Details & payment' : 'Review payment'}
             </button>
           </div>
         ))}
       </section>
       <section className="assisted-panel">
+        {handover && (
+          <>
+            <h2>Shift handover</h2>
+            <p>
+              Outgoing cashier · Sync local transactions, print your shift summary and pending
+              payments, count and close your till, then sign out.
+            </p>
+            <p>
+              Incoming cashier · Sign in with your own profile. Open your till for cash. Review the
+              outstanding bills here and record each verified payment once.
+            </p>
+            <p>
+              Sales stay with the original staff member. Collections appear against the cashier who
+              records them.
+            </p>
+          </>
+        )}
         <h2>Outlet tills</h2>
         {outlets.map((o, i) => {
           const m = manual[i]!,
@@ -158,9 +193,10 @@ export function OutletBalances({ outlets, actor }: { outlets: Site[]; actor: str
               )}
               <button
                 className="ops-button"
-                onClick={() =>
-                  void navigate({ to: '/assisted-orders/cashier', search: { outletId: o.id } })
-                }
+                onClick={() => {
+                  back?.();
+                  void navigate({ to: '/assisted-orders/cashier', search: { outletId: o.id } });
+                }}
               >
                 View till
               </button>

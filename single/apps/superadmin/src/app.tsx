@@ -1,4 +1,4 @@
-import { PosOperations } from './administration/pos-operations.js';
+import { PosOperations, StaffSignin } from './administration/pos-operations.js';
 import { TransactionSettings } from './administration/transaction-settings.js';
 import { BreakfastSettings } from './administration/breakfast-settings.js';
 import { ResourceAlert } from './administration/resources.js';
@@ -1035,6 +1035,9 @@ function HotelCommandCenter({
                 propertyId={propertyId}
                 bank={section === 'payments/moniepoint'}
               />
+            )}
+            {section === 'settings/staff-signin' && (
+              <StaffSignin key={propertyId} propertyId={propertyId} />
             )}
             {section === 'settings/transactions' && (
               <TransactionSettings key={propertyId} propertyId={propertyId} />

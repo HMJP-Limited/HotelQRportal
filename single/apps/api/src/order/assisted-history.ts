@@ -151,6 +151,14 @@ async function readOrders(
     ],
     { isolationLevel: 'RepeatableRead' },
   );
+  const ids = rows.map((r) => r.id);
+  const tags = ids.length
+    ? await db.$queryRaw<{ id: string; breakfast: boolean; split: boolean }[]>`select o.id,
+   exists(select 1 from breakfast_actions a where a."propertyId"=o."propertyId" and a."orderId"=o.id) as breakfast,
+   exists(select 1 from prep_tickets t where t.order_id=o.id and t.destination<>o."outletId") as split
+   from orders o where o."propertyId"=${propertyId} and o.id=any(${ids}::text[])`
+    : [];
+  const byId = new Map(tags.map((t) => [t.id, t]));
   return {
     today,
     propertyName: property.name,
@@ -173,6 +181,8 @@ async function readOrders(
       return {
         dueMinor: row.paymentMethod === 'owner_internal' ? 0 : dueOnBill(row),
         ...order,
+        breakfast: !!byId.get(row.id)?.breakfast,
+        split: !!byId.get(row.id)?.split,
         table: table?.label ?? null,
         room: room?.number ?? null,
         items: items.map(({ menuItemSnapshot, ...line }) => ({

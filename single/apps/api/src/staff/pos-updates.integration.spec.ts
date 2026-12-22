@@ -31,8 +31,8 @@ it.runIf(process.env.POS_FIXTURE)(
       client.check('Device ' + token, { version: v, status, job });
     const action = (body: unknown) => admin.change(actor, p, 'valid', body);
     const suffix = process.env.POS_LEGACY === '1' ? '-legacy' : '';
-    const a = '1.0.0-rc.48' + suffix,
-      b = '1.0.0-rc.48.1' + suffix;
+    const a = '1.0.0-rc.48.1' + suffix,
+      b = '1.0.0-rc.48.2' + suffix;
     try {
       await db.property.create({ data: { id: p, name: 'POS test ' + p } });
       await db.outlet.create({
@@ -59,7 +59,10 @@ it.runIf(process.env.POS_FIXTURE)(
       });
       for (const v of [a, b]) {
         const payload = readFileSync(
-          process.env.POS_FIXTURE + '/' + v.replace('-legacy', '').split('-rc.')[1] + '/release.json',
+          process.env.POS_FIXTURE +
+            '/' +
+            v.replace('-legacy', '').split('-rc.')[1] +
+            '/release.json',
           'utf8',
         );
         await db.$executeRaw`INSERT INTO pos_releases VALUES (${v},${payload}::jsonb,${p})`;

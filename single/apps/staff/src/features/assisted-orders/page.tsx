@@ -382,6 +382,8 @@ export function OrderWorkspace({
         : tool === 'folios' && receptionAccess
           ? 'folios'
           : 'order';
+  const [handover, setHandover] = useState(false);
+  useEffect(() => setHandover(false), [view, alertOutlet, targetBill, user.id]);
   const [counter, showCounter] = useState(false);
   const draftKey = draftKeyFor(user.id);
   const [restored] = useState<{
@@ -1287,7 +1289,22 @@ export function OrderWorkspace({
               Counter view
             </button>
           )}
-          {view === 'cash' && <SummaryButton outletId={toolOutlet?.id} />}
+          {view === 'cash' && (
+            <>
+              <SummaryButton outletId={toolOutlet?.id} />
+              {!targetBill && (
+                <button
+                  type="button"
+                  className="ops-button"
+                  aria-pressed={handover}
+                  onClick={() => setHandover((v) => !v)}
+                >
+                  <Handshake size={16} />
+                  {handover ? 'Back to till' : 'Handover'}
+                </button>
+              )}
+            </>
+          )}
           <p>
             {view === 'cash'
               ? 'Collect payments and print order bills or receipts for your outlet.'
@@ -2059,13 +2076,22 @@ export function OrderWorkspace({
           transfer={!!menu.bankTransferAvailable}
         />
       )}
-      {multiple && !targetBill && !toolOutlet && (
+      {view === 'cash' && handover && !targetBill && (
+        <OutletBalances
+          handover
+          outlets={toolOutlet ? [toolOutlet] : allowedOutlets}
+          actor={user.id}
+          back={() => setHandover(false)}
+        />
+      )}
+      {!handover && multiple && !targetBill && !toolOutlet && (
         <OutletBalances outlets={allowedOutlets} actor={user.id} />
       )}
       {view === 'cash' && targetBill && !toolOutlet && !outlets.isLoading && (
         <p role="alert">Order unavailable. Check your cashier access for this outlet.</p>
       )}
       {view === 'cash' &&
+        !handover &&
         canSettle(toolOutlet) &&
         toolOutlet &&
         (billNumber ? (

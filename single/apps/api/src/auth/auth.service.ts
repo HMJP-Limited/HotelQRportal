@@ -1,3 +1,6 @@
+import { PhoneEncryptionService } from '../privacy/phone-encryption.service.js';
+import { StaffPhoneNumberSchema } from '@hotelqr/contracts';
+import { phoneDirectory } from './staff-signin.js';
 import { checkSkuAccess, skuPlatform } from './hotel-sku-access.js';
 import { checkVersion, releases } from './staff-release.js';
 import { androidProfile, checkTerminal } from './terminal.js';
@@ -35,6 +38,7 @@ export class AuthService {
     private readonly prisma: PrismaClient,
     private readonly jwtGuard: JwtAuthGuard,
     private readonly mfa: MfaService,
+    private readonly phones?: PhoneEncryptionService,
   ) {}
 
   private async profileDevices(cookie: string) {
@@ -166,15 +170,46 @@ export class AuthService {
     return this.issueSession(user.id, user.mfaSecret ? Date.now() : undefined);
   }
 
-  /** Staff login — validates password and enforces TOTP where required. */
-  async login(email: string, password: string, mfaCode?: string) {
-    const normalizedEmail = email.trim().toLowerCase();
-    const throttleKey = `password:${normalizedEmail}`;
+  private async passwordAccount(value: string) {
+    const input = value.trim().toLowerCase();
+    const phone = !input.includes('@');
+    let id: string | undefined;
+    if (phone) {
+      const parsed = StaffPhoneNumberSchema.safeParse(input);
+      if (!parsed.success || !this.phones) return null;
+      const key = this.phones.blindIndex('staff-login', parsed.data);
+      id = (await phoneDirectory(this.prisma, this.phones)).find(
+        (r) => r.ready && r.key === key,
+      )?.id;
+      if (!id) return null;
+    }
     const user = await this.prisma.user.findUnique({
-      where: { email: normalizedEmail },
+      where: id ? { id } : { email: input },
       include: { roleAssignments: true },
     });
+    if (!user) return null;
+    if (
+      phone &&
+      (!user.staffPhoneEnc ||
+        !this.phones ||
+        StaffPhoneNumberSchema.parse(this.phones.decrypt(user.staffPhoneEnc)) !==
+          StaffPhoneNumberSchema.parse(input))
+    )
+      return null;
+    // Keep owner recovery through the email-only administration portal.
+    if (!phone && user.roleAssignments.some((r) => r.role === 'group_admin')) return user;
+    if (!user.propertyId) return phone ? null : user;
+    const [policy] = await this.prisma.$queryRaw<
+      { mode: string }[]
+    >`SELECT settings->>'mode' AS mode FROM pos_options WHERE property_id=${user.propertyId} AND area='signin'`;
+    const mode = policy?.mode ?? 'both';
+    return mode === 'both' || mode === (phone ? 'phone' : 'email') ? user : null;
+  }
 
+  /** Staff login — validates password and enforces TOTP where required. */
+  async login(email: string, password: string, mfaCode?: string) {
+    const user = await this.passwordAccount(email);
+    const throttleKey = 'password:' + (user?.email ?? email.trim().toLowerCase());
     if (await this.isCredentialLocked(throttleKey)) {
       await verifyPassword(password, user?.passwordHash ?? DUMMY_PASSWORD_HASH);
       return this.invalidCredentials();
@@ -686,7 +721,7 @@ export class AuthService {
 
   private invalidCredentials(): never {
     throw new UnauthorizedException({
-      error: { code: 'INVALID_CREDENTIALS', message: 'Invalid email or password' },
+      error: { code: 'INVALID_CREDENTIALS', message: 'Invalid sign-in details or password' },
     });
   }
 
@@ -814,11 +849,8 @@ export class AuthService {
   }
 
   private async requirePassword(email: string, password: string) {
-    const normalizedEmail = email.trim().toLowerCase();
-    const throttleKey = `password:${normalizedEmail}`;
-    const user = await this.prisma.user.findUnique({
-      where: { email: normalizedEmail },
-    });
+    const user = await this.passwordAccount(email);
+    const throttleKey = 'password:' + (user?.email ?? email.trim().toLowerCase());
     if (await this.isCredentialLocked(throttleKey)) {
       await verifyPassword(password, user?.passwordHash ?? DUMMY_PASSWORD_HASH);
       return this.invalidCredentials();

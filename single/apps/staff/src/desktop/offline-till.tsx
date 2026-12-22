@@ -485,7 +485,7 @@ export function OfflineTill({
                   Only this cashier’s local records. Sales cover offline orders. Collections can
                   include earlier bills. Use Finance for final totals.
                 </p>
-                {(['full', 'main', 'orders', 'payments'] as const).map((variant) => (
+                {(['full', 'main', 'orders', 'payments', 'pending'] as const).map((variant) => (
                   <button
                     key={variant}
                     disabled={busy}
@@ -511,6 +511,7 @@ export function OfflineTill({
                         main: 'Without transactions',
                         orders: 'Orders only',
                         payments: 'Payments only',
+                        pending: 'Pending payments',
                       }[variant]
                     }
                   </button>

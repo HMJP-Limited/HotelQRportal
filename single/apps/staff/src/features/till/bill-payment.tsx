@@ -10,6 +10,13 @@ import { TillPanel } from './panel.js';
 import './bill-payment.css';
 
 type Bill = {
+  details?: {
+    by: string;
+    placedAt: string;
+    zone: string;
+    total: number;
+    items: { quantity: number; name: string; amount: number }[];
+  };
   id: string;
   number: string;
   destination: string;
@@ -76,6 +83,25 @@ export function BillPayment({
           </button>
         )}
       </div>
+      {bill?.details && !paid && !result.isError && result.isFetchedAfterMount && (
+        <details className="payment-details">
+          <summary>
+            View order details · {bill.details.by} ·{' '}
+            {new Date(bill.details.placedAt).toLocaleString('en-GB', {
+              timeZone: bill.details.zone,
+            })}
+          </summary>
+          {bill.details.items.map((i, n) => (
+            <div key={n}>
+              {i.quantity} × {i.name} · {bill.currency} {(i.amount / 100).toFixed(2)}
+            </div>
+          ))}
+          <strong>
+            Order total {bill.currency} {(bill.details.total / 100).toFixed(2)} · Balance{' '}
+            {(bill.dueMinor / 100).toFixed(2)}
+          </strong>
+        </details>
+      )}
       {notice && <p role="status">{notice}</p>}
       {result.isError ? (
         <p role="alert">

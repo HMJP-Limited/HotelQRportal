@@ -344,8 +344,9 @@ export function SummaryDialog({
               {r.timed && new Date(r.to) > new Date(r.issued)
                 ? 'Shift in progress. Figures are current as of issue time. '
                 : ''}
-              Room postings are separate from receipts. Refunds follow the original capture. Item
-              values and taxes are before bill credits.
+              Pending payments shows balances still due for orders placed in this period. For
+              handover across dates, use Till → Handover. Room postings are separate from receipts.
+              Refunds follow the original capture. Item values and taxes are before bill credits.
             </p>
             <table>
               <thead>
@@ -418,7 +419,13 @@ export function SummaryDialog({
             type="button"
             className={'ops-button ' + (variant === 'full' ? 'is-primary' : '')}
             key={variant}
-            disabled={busy || !r || q.isError || q.isFetching}
+            disabled={
+              busy ||
+              !r ||
+              q.isError ||
+              q.isFetching ||
+              (variant === 'pending' && r.bills.some((b) => b.due === undefined))
+            }
             onClick={() => void output('print', variant)}
           >
             <Printer size={16} />

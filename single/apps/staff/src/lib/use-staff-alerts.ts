@@ -229,6 +229,7 @@ export function useStaffAlerts(
   const { seen, localOnly } = useTerminalReads(user, outlets, sorted, readIds);
   const queries = [...(propertyWide && propertyId ? [board] : queues), ...terminal.queries];
   return {
+    playOnce,
     alerts: sorted,
     incoming,
     canHearOrders: incoming.enabled || Boolean(kitchenOutletIds),

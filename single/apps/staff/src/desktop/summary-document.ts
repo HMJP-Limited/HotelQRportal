@@ -45,7 +45,16 @@ export type Report = {
   };
   items: { name: string; qty: number; amount: number }[];
   till?: { name: string; opening: number; expected: number; counted: number | null };
-  bills: { outlet?: string; number: string; at: string; amount: number; status: string }[];
+  bills: {
+    due?: number;
+    destination?: string;
+    method?: string;
+    outlet?: string;
+    number: string;
+    at: string;
+    amount: number;
+    status: string;
+  }[];
   receipts: {
     correctionOutlet?: string;
     number: string;
@@ -208,6 +217,7 @@ export const reportTypes = {
   main: 'Without transactions',
   orders: 'Orders only',
   payments: 'Payments only',
+  pending: 'Pending payments',
 } as const;
 export type ReportType = keyof typeof reportTypes;
 export async function documentPdf(r: Report, detail: boolean | ReportType, paper = r.paper) {
@@ -267,11 +277,13 @@ export async function documentPdf(r: Report, detail: boolean | ReportType, paper
   let page = pdf.addPage([media, height]),
     y = pad;
   const title =
-    variant === 'orders'
-      ? 'ORDER REPORT'
-      : variant === 'payments'
-        ? 'PAYMENT REPORT'
-        : (r.title ?? 'Daily summary').toUpperCase();
+    variant === 'pending'
+      ? 'PENDING PAYMENTS'
+      : variant === 'orders'
+        ? 'ORDER REPORT'
+        : variant === 'payments'
+          ? 'PAYMENT REPORT'
+          : (r.title ?? 'Daily summary').toUpperCase();
   pdf.setTitle(clean(r.property) + ' | ' + title);
   function text(
     s: string,
@@ -448,11 +460,13 @@ export async function documentPdf(r: Report, detail: boolean | ReportType, paper
   const totals = fields(r);
   const collections = totals.findIndex(([name]) => name === 'Cash collected');
   const till = totals.findIndex(([name]) => name === 'Opening float');
-  for (const [label, amount] of variant === 'orders'
-    ? totals.slice(0, collections)
-    : variant === 'payments'
-      ? totals.slice(collections, till === -1 ? undefined : till)
-      : totals) {
+  for (const [label, amount] of variant === 'pending'
+    ? totals.filter(([name]) => name === 'Outstanding')
+    : variant === 'orders'
+      ? totals.slice(0, collections)
+      : variant === 'payments'
+        ? totals.slice(collections, till === -1 ? undefined : till)
+        : totals) {
     const group =
       label === 'Total sales'
         ? 'SALES'
@@ -537,6 +551,30 @@ export async function documentPdf(r: Report, detail: boolean | ReportType, paper
       r.items.map((i) => ({ ...i, label: i.name })),
       true,
     );
+  if (variant === 'pending') {
+    if (r.bills.some((b) => b.due === undefined))
+      throw new Error(
+        'This earlier report has no saved balances. Run a fresh summary for this period.',
+      );
+    const unpaid = r.bills.filter((b) => Number(b.due) > 0);
+    const methods: Record<string, string> = {
+      manual_pos: 'POS',
+      manual_transfer: 'Transfer',
+      cash_on_delivery: 'Cash',
+    };
+    if (!unpaid.length) center('No payments pending', small);
+    else
+      table(
+        'UNPAID · ' + unpaid.length,
+        unpaid.map((b) => ({
+          label: b.number + ' · ' + b.destination,
+          extra: [b.outlet, stamp(b.at, r.zone), methods[b.method ?? ''] ?? b.method]
+            .filter(Boolean)
+            .join(' · '),
+          amount: b.due!,
+        })),
+      );
+  }
   if (variant === 'full' || variant === 'orders') {
     table(
       'ORDERS',
@@ -567,7 +605,7 @@ export async function documentPdf(r: Report, detail: boolean | ReportType, paper
       })),
     );
   }
-  if (variant !== 'orders' && (r.totals.room || r.totals.refunded)) {
+  if (variant !== 'pending' && variant !== 'orders' && (r.totals.room || r.totals.refunded)) {
     ensure(gap + row * 4);
     y += gap;
     if (r.totals.room) center('Room postings excluded from collections.', small);

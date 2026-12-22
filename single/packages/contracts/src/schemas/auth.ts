@@ -1,3 +1,4 @@
+import { StaffPhoneNumberSchema } from './admin.js';
 import { z } from '../zod.js';
 import { StaffAuthThemeSchema } from './staff-auth-theme.js';
 
@@ -23,8 +24,10 @@ export const MfaVerificationCodeSchema = z
   .regex(/^(?:\d{6}|[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4})$/i)
   .transform((value) => value.toUpperCase());
 
+// Retain the wire field for older desktop clients and the MFA challenge.
+const StaffIdentifierSchema = z.union([EmailSchema, StaffPhoneNumberSchema]);
 export const StaffLoginSchema = z.object({
-  email: EmailSchema,
+  email: StaffIdentifierSchema,
   password: PasswordSchema,
   mfaCode: MfaVerificationCodeSchema.optional(),
 });
@@ -54,7 +57,10 @@ export const MobileStaffLoginSchema = StaffLoginSchema.extend({
 });
 export type MobileStaffLogin = z.infer<typeof MobileStaffLoginSchema>;
 
-export const MfaEnrollmentSchema = z.object({ email: EmailSchema, password: PasswordSchema });
+export const MfaEnrollmentSchema = z.object({
+  email: StaffIdentifierSchema,
+  password: PasswordSchema,
+});
 export type MfaEnrollment = z.infer<typeof MfaEnrollmentSchema>;
 
 export const MfaConfirmationSchema = MfaEnrollmentSchema.extend({ code: TotpCodeSchema });

@@ -210,10 +210,23 @@ export class ManualPaymentsController {
       include: {
         ...billPayments,
         ...billLocation,
-        property: { select: { checkoutMethods: true } },
+        items: {
+          where: { status: { notIn: ['cancelled', 'voided'] } },
+          select: { quantity: true, menuItemSnapshot: true, linePriceMinor: true },
+        },
+        events: {
+          where: { revision: 1, fromStatus: null, actorType: 'staff' },
+          select: { actorId: true },
+          take: 1,
+        },
+        property: { select: { checkoutMethods: true, timeZone: true } },
       },
     });
     if (!order) throw new NotFoundException('Order unavailable in this outlet.');
+    const placed = order.events[0]?.actorId;
+    const by = placed
+      ? await this.db.user.findUnique({ where: { id: placed }, select: { name: true } })
+      : null;
     return {
       id: order.id,
       number,
@@ -222,6 +235,21 @@ export class ManualPaymentsController {
       currency: order.currency,
       method: order.paymentMethod,
       revision: order.financialRevision,
+      ...(dueOnBill(order) > 0
+        ? {
+            details: {
+              placedAt: order.placedAt,
+              zone: order.property.timeZone,
+              by: by?.name ?? (placed ? 'Former staff' : 'Guest / system'),
+              total: order.totalMinor,
+              items: order.items.map((i) => ({
+                quantity: i.quantity,
+                amount: i.linePriceMinor,
+                name: String((i.menuItemSnapshot as { name?: string })?.name ?? 'Item'),
+              })),
+            },
+          }
+        : {}),
       enabled: order.property.checkoutMethods.filter((m) => counterMethod.safeParse(m).success),
     };
   }

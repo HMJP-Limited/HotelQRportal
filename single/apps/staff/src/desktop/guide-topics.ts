@@ -374,11 +374,11 @@ export function guideTopics(pages?: readonly StaffPage[], incoming = false): Top
         ],
         [
           'Print or save',
-          'Choose Full report for all transactions, Without transactions for totals and items, Orders only or Payments only. Use the checkbox to control transactions in the preview and PDF. Excel includes all rows.',
+          'Choose Full report for all transactions, Without transactions for totals and items, Orders only, Payments only or Pending payments. Pending payments lists the current balance for your orders in the selected period. Use the checkbox to control transactions in the preview and PDF. Excel includes all rows.',
         ],
         [
           'Finish',
-          'Count and close the till to save a final Z report. Print it before locking, or find it again in Final reports.',
+          'Sync offline entries. Print Pending payments. Count and close the till and print the final Z report. Sign out. The next cashier signs in with their own account and uses Till → Handover → Details & payment to collect verified balances across dates.',
         ],
       ],
       tip: 'The owner can schedule automatic opening under Payment Settings → Business days. Previous days require manual reconciliation.',

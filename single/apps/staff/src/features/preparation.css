@@ -80,3 +80,33 @@ dialog.prep-board {
 .prep-board [role='alert'] {
   color: #952d16;
 }
+.prep-arrival {
+  position: fixed;
+  z-index: 1100;
+  right: 12px;
+  top: 70px;
+  max-width: min(390px, 95vw);
+  display: flex;
+  align-items: start;
+  background: var(--staff-paper, #fff);
+  border: 1px solid var(--staff-brand);
+  border-left: 6px solid var(--staff-brand);
+  border-radius: 12px;
+  box-shadow: 0 8px 25px #102a2033;
+}
+.prep-arrival button {
+  display: grid;
+  gap: 6px;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  padding: 13px;
+  min-width: 44px;
+  min-height: 44px;
+  color: var(--staff-ink);
+  font: inherit;
+  cursor: pointer;
+}
+.prep-arrival strong {
+  color: var(--staff-brand);
+}

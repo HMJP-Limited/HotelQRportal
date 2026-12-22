@@ -8,6 +8,7 @@ import { transactionEdit, configureTransactions } from '../manager/transaction-p
 import { configure, policyEdit } from '../order/breakfast-policy.js';
 import { breakfastAccess, permissionEdit } from '../order/breakfast-access.js';
 import type { z as BreakfastZod } from 'zod';
+import { phoneDirectory } from '../auth/staff-signin.js';
 import { PhoneEncryptionService } from '../privacy/phone-encryption.service.js';
 import { gallery, galleryFields } from '../catalog/gallery.js';
 import {
@@ -1047,6 +1048,7 @@ export class AdminUserService {
   constructor(
     private readonly prisma: PrismaClient,
     @Optional() private readonly audit?: AuditService,
+    @Optional() private readonly directoryPhones?: PhoneEncryptionService,
   ) {}
 
   async list(user: StaffUserData) {
@@ -1134,7 +1136,18 @@ export class AdminUserService {
       throw new ForbiddenException();
     return this.prisma.$transaction(async (tx) => {
       if (demo) await simulateEntry(tx, p, actor.id, demo);
-      return operations(tx, p, actor.id, edit);
+      const staff = this.directoryPhones
+        ? (await phoneDirectory(tx, this.directoryPhones)).filter(
+            (r) => r.propertyId === p && !r.owner,
+          )
+        : [];
+      const missing = staff.filter((r) => !r.ready).length;
+      if (edit?.area === 'signin' && edit.settings.mode === 'phone' && (missing || !staff.length))
+        throw new BadRequestException('Add a unique phone to every active password account first.');
+      return {
+        ...(await operations(tx, p, actor.id, edit)),
+        phoneCoverage: { missing, total: staff.length },
+      };
     });
   }
   async transactionSettings(

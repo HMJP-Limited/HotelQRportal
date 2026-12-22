@@ -477,7 +477,12 @@ export function StaffShell({ children, user }: { children: ReactNode; user: Staf
               />
             )}
             {!!propertyId && online && !pos?.practice && (
-              <Preparation key={user.id + propertyId} property={propertyId} user={user.id} />
+              <Preparation
+                playOnce={alerts.playOnce}
+                key={user.id + propertyId}
+                property={propertyId}
+                user={user.id}
+              />
             )}
             {pos && <DesktopBar user={user} />}
             {hasStaffRole(user, 'manager', 'property_admin') && (

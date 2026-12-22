@@ -36,6 +36,11 @@ const bank = z.strictObject({
 });
 const base = { revision: z.int().nonnegative(), reason };
 export const operationsEdit = z.discriminatedUnion('area', [
+  z.strictObject({
+    ...base,
+    area: z.literal('signin'),
+    settings: z.strictObject({ mode: z.enum(['both', 'email', 'phone']) }),
+  }),
   z.strictObject({ ...base, area: z.literal('routing'), settings: route }),
   z.strictObject({ ...base, area: z.literal('moniepoint'), settings: bank }),
 ]);
@@ -72,7 +77,9 @@ export async function operations(tx: Tx, p: string, actor: string, edit?: Edit) 
     const keys =
       edit.area === 'routing'
         ? edit.settings.rules.map((r) => r.source)
-        : edit.settings.terminals.map((t) => t.terminal);
+        : edit.area === 'moniepoint'
+          ? edit.settings.terminals.map((t) => t.terminal)
+          : [];
     if (new Set(keys).size !== keys.length)
       throw new BadRequestException('Duplicate source or bank terminal.');
     if (edit.area === 'routing') {
@@ -88,8 +95,9 @@ export async function operations(tx: Tx, p: string, actor: string, edit?: Edit) 
           throw new ConflictException('A receiving outlet is paused.');
       }
     } else if (
-      edit.settings.terminals.some((t) => !ids.has(t.outlet)) ||
-      (edit.settings.mode !== 'off' && !keys.length)
+      edit.area === 'moniepoint' &&
+      (edit.settings.terminals.some((t) => !ids.has(t.outlet)) ||
+        (edit.settings.mode !== 'off' && !keys.length))
     )
       throw new BadRequestException('Assign an active outlet and terminal.');
     await tx.$executeRaw`select pg_advisory_xact_lock(hashtextextended(${p + ':' + area},2))`;
@@ -114,6 +122,7 @@ export async function operations(tx: Tx, p: string, actor: string, edit?: Edit) 
       },
     });
   }
+  const login = await config(tx, p, 'signin');
   const coverage = await tx.outletMenuItem.findMany({
     where: {
       outlet: { propertyId: p, status: 'active' },
@@ -146,6 +155,7 @@ export async function operations(tx: Tx, p: string, actor: string, edit?: Edit) 
     outlets,
     items,
     totals,
+    signin: { revision: login.revision, settings: login.settings ?? { mode: 'both' } },
     routing: { revision: a.revision, settings: a.settings ?? { enabled: false, rules: [] } },
     moniepoint: { revision: b.revision, settings: b.settings ?? { mode: 'off', terminals: [] } },
     recent,
@@ -434,7 +444,15 @@ export async function prepBoard(tx: Tx, p: string, user: StaffUserData) {
             'group_admin',
           ].includes(r.role),
       );
-    if (!work && !monitor) return [];
+    const receiving =
+      work ||
+      (!user.lockedStation &&
+        roles.some(
+          (r) =>
+            (!r.outletId || r.outletId === t.destination) &&
+            ['cashier', 'waiter', 'runner', 'front_desk'].includes(r.role),
+        ));
+    if (!work && !monitor && !receiving) return [];
     const { prior, ...publicTicket } = t;
     const delta: string[] = [];
     if (prior) {
@@ -463,6 +481,7 @@ export async function prepBoard(tx: Tx, p: string, user: StaffUserData) {
       {
         ...publicTicket,
         delta,
+        incoming: receiving && t.source !== t.destination,
         work,
         manage: right(user, p, t.destination, t.section, true),
         lines: t.lines.map(({ amount, ...l }) => (monitor ? { ...l, amount } : l)),

@@ -374,6 +374,17 @@ export function Breakfast({
           <h2>Breakfast register</h2>
           <small>{data?.zone} · One included per occupied room</small>
         </div>
+        {(data?.rights.financial || data?.rights.payment) && (
+          <button
+            disabled={saving}
+            onClick={() => {
+              close();
+              void navigate({ to: '/breakfast-receipts', search: { propertyId } });
+            }}
+          >
+            <Printer size={16} /> Receipts
+          </button>
+        )}
         {data?.rights.reports && (
           <>
             <button
@@ -742,7 +753,7 @@ function RoomEditor({
 }) {
   const { rights, methods } = data;
   const people = room.people ?? [];
-  const [guest, name] = useState(''),
+  const [guest, name] = useState(room.people?.length ? '' : room.number),
     [extra, setExtra] = useState(''),
     [reason, explain] = useState(''),
     [instructions, instruct] = useState(''),

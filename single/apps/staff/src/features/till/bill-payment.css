@@ -68,3 +68,14 @@
   display: grid;
   gap: 4px;
 }
+.payment-details {
+  background: var(--staff-paper);
+  padding: 12px;
+  border: 1px solid var(--staff-line);
+  border-radius: 10px;
+  line-height: 1.6;
+}
+.payment-details summary {
+  font-weight: bold;
+  cursor: pointer;
+}
