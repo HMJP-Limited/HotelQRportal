@@ -46,6 +46,7 @@ final class Api {
       con.setConnectTimeout(10000);
       con.setReadTimeout(body != null && "photo".equals(body.optString("action")) ? 60000 : 18000);
       con.setInstanceFollowRedirects(false);
+      con.setRequestProperty("X-Sku-Studio", "1");
       con.setRequestProperty(
           "User-Agent", "HotelSKU/" + BuildInfo.VERSION + " Android " + android.os.Build.MODEL);
       if (!token.isEmpty()) con.setRequestProperty("Authorization", "Bearer " + token);

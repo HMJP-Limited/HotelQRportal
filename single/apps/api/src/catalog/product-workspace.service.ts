@@ -95,6 +95,7 @@ export class ProductWorkspaceService {
     raw: ProductWorkspaceUpdate,
     actor: StaffUserData,
     costs?: ReadonlyMap<string, number | null>,
+    beforeCommit?: (tx: Prisma.TransactionClient) => Promise<void>,
   ) {
     const input = ProductWorkspaceUpdateSchema.parse(raw);
     await this.authorize(input.propertyId, actor);
@@ -130,6 +131,7 @@ export class ProductWorkspaceService {
             include,
             orderBy: { createdAt: 'desc' },
           });
+          await beforeCommit?.(tx);
           return { products, updatedProducts };
         },
         {

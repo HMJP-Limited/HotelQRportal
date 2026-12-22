@@ -43,6 +43,8 @@ final class Documents {
     app.primary("Product summary", () -> print(null, false, 1));
     app.secondary("Detailed sheets", () -> print(null, true, 1));
     if (!app.settings.optBoolean("labels", true)) return;
+    app.secondary(
+        "Label studio · A4, image or thermal", () -> new Labels(this).show(() -> show(back)));
     app.section("Barcode labels · " + width + " × " + height + " mm");
     app.note("Select matching paper and actual size. Test one label before printing a batch.");
     EditText n = app.input("Copies per code", "1", 2);
@@ -194,6 +196,27 @@ final class Documents {
     c.drawText(text, x, y, p);
   }
 
+  Bitmap artwork(String url) {
+    if (url == null || url.isEmpty()) return null;
+    try {
+      android.net.Uri u = android.net.Uri.parse(url);
+      String path = u.getPath();
+      if (path == null || !path.startsWith("/api/v1/") || path.contains("..")) return null;
+      return Photos.read(app.api.root + u.getEncodedPath().substring("/api/v1/".length()));
+    } catch (Exception ex) {
+      return null;
+    }
+  }
+
+  static void picture(Canvas canvas, Bitmap b, float x, float y, float w, float h) {
+    if (b == null) return;
+    float ratio = Math.min(w / b.getWidth(), h / b.getHeight()),
+        dx = b.getWidth() * ratio / 2,
+        dy = b.getHeight() * ratio / 2;
+    canvas.drawBitmap(
+        b, null, new RectF(x - dx, y - dy, x + dx, y + dy), new Paint(Paint.FILTER_BITMAP_FLAG));
+  }
+
   void render(
       OutputStream out,
       JSONObject link,
@@ -231,6 +254,7 @@ final class Documents {
           pdf.finishPage();
         }
       } else {
+        Map<Integer, JSONObject> headings = new HashMap<>();
         List<String> lines = new ArrayList<>();
         for (JSONObject p : items) {
           JSONObject listing = Pricing.binding(p, outlet);
@@ -242,6 +266,7 @@ final class Documents {
                           ? "Unset"
                           : Pricing.decimal(p, "basePriceMinor"))
                   : Pricing.display(listing);
+          headings.put(lines.size(), p);
           lines.add(
               "#"
                   + name(p)
@@ -303,26 +328,72 @@ final class Documents {
                     + b.optInt("onHand")
                     + " on hand · "
                     + b.optInt("reserved")
-                    + " reserved");
+                    + " reserved · "
+                    + (b.optInt("onHand") - b.optInt("reserved"))
+                    + " "
+                    + val(p, "stockUnit")
+                    + " available");
           }
-          for (JSONObject g : rows(p, "modifierGroups"))
-            lines.add(Studio.text(g, "nameI18n") + " · " + rows(g, "options").size() + " choices");
+          for (JSONObject g : rows(p, "modifierGroups")) {
+            lines.add(
+                Studio.text(g, "nameI18n")
+                    + " · "
+                    + val(g, "type")
+                    + " · "
+                    + rows(g, "options").size()
+                    + " choices");
+            for (JSONObject option : rows(g, "options"))
+              lines.add(
+                  "    "
+                      + Studio.text(option, "nameI18n")
+                      + "   ·   "
+                      + val(model, "currency")
+                      + " "
+                      + Pricing.decimal(option, "priceDeltaMinor")
+                      + "   "
+                      + String.join(", ", Studio.strings(option, "allergenTags")));
+          }
         }
         List<String> wrapped = new ArrayList<>();
         paint.setTextSize(11);
+        Map<Integer, JSONObject> starts = new HashMap<>();
+        Set<Integer> titles = new HashSet<>();
+        int index = 0;
         for (String raw : lines) {
+          JSONObject heading = headings.get(index++);
+          if (heading != null) {
+            if (wrapped.size() % 39 > 34) while (wrapped.size() % 39 != 0) wrapped.add("");
+            starts.put(wrapped.size(), heading);
+          }
           String line = raw.replace('\n', ' ');
           while (!line.isEmpty()) {
-            int end = Math.max(1, paint.breakText(line, true, 513, null));
+            int end = Math.max(1, paint.breakText(line, true, heading == null ? 510 : 437, null));
+            if (heading != null) titles.add(wrapped.size());
             wrapped.add(line.substring(0, end));
             line = line.substring(end);
           }
+          if (heading != null) {
+            wrapped.add("");
+            wrapped.add("");
+          }
         }
+        JSONObject studio = model.optJSONObject("studio");
+        Bitmap logo = studio == null ? null : artwork(val(studio, "logoUrl"));
         for (int i = 0; i * 39 < wrapped.size() && !cancel.isCanceled(); i++) {
           if (!included(ranges, i)) continue;
           Canvas c = pdf.startPage(595, 842, 2);
           paint.setColor(INK);
-          fit(c, paint, val(model, "property") + "  /  Product Studio", 35, 43, 524, 17);
+          picture(c, logo, 84, 31, 100, 37);
+          fit(
+              c,
+              paint,
+              val(model, "property") + "  /  Product Studio",
+              logo == null ? 35 : 148,
+              38,
+              logo == null ? 524 : 400,
+              16);
+          paint.setColor(0xff0b7663);
+          c.drawRect(35, 52, 560, 54, paint);
           fit(
               c,
               paint,
@@ -333,15 +404,23 @@ final class Documents {
               10);
           for (int j = 0; j < 39 && i * 39 + j < wrapped.size(); j++) {
             String line = wrapped.get(i * 39 + j);
-            boolean title = line.startsWith("#");
+            JSONObject item = starts.get(i * 39 + j);
+            boolean title = titles.contains(i * 39 + j);
+            if (item != null) {
+              paint.setColor(MINT);
+              c.drawRoundRect(34, 60 + j * 18, 560, 109 + j * 18, 6, 6, paint);
+              Bitmap thumb = artwork(val(item, "image"));
+              picture(c, thumb, 65, 85 + j * 18, 46, 44);
+              if (thumb != null) thumb.recycle();
+            }
             paint.setColor(title ? INK : GRAY);
             fit(
                 c,
                 paint,
-                title ? line.substring(1) : line,
-                title ? 35 : 45,
+                item != null ? line.substring(1) : line,
+                title ? 98 : 45,
                 75 + j * 18,
-                520,
+                title ? 450 : 510,
                 title ? 11 : 10);
           }
           pdf.finishPage();

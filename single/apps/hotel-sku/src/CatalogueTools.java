@@ -125,6 +125,46 @@ final class CatalogueTools {
           c.page = 0;
           c.show();
         });
+    String key = "catalogue.view." + app.scope;
+    app.secondary(
+        "Save preferred filters",
+        () -> {
+          app.prefs
+              .edit()
+              .putString(
+                  key,
+                  obj(
+                          "category",
+                          categories.get(cat.getSelectedItemPosition()),
+                          "outlet",
+                          outlets.get(scope.getSelectedItemPosition()),
+                          "sort",
+                          order.getSelectedItemPosition(),
+                          "size",
+                          count.getSelectedItemPosition(),
+                          "status",
+                          flag.getSelectedItemPosition())
+                      .toString())
+              .apply();
+          app.toast("Filters saved");
+        });
+    if (app.prefs.contains(key))
+      app.secondary(
+          "Use saved filters",
+          () -> {
+            try {
+              JSONObject data = new JSONObject(app.prefs.getString(key, "{}"));
+              category = val(data, "category");
+              outlet = val(data, "outlet");
+              sort = data.optInt("sort");
+              status = data.optInt("status");
+              size = data.optInt("size");
+              c.page = 0;
+              c.show();
+            } catch (JSONException ignored) {
+              app.toast("Save the filters again");
+            }
+          });
     app.secondary(
         "Reset filters",
         () -> {
@@ -142,6 +182,8 @@ final class CatalogueTools {
         "Print or save PDF", () -> new Documents(app, c.matches, outlet).show(c.returnHere()));
     List<JSONObject> outlets = rows(app.model, "outlets");
     if (outlets.isEmpty()) return;
+    app.secondary("Price planner", () -> new Matrix(c).show());
+    app.secondary("Export CSV", () -> Labels.csv(app, c.matches));
     app.section("Bulk outlet changes");
     List<String> names = new ArrayList<>();
     int pos = 0;

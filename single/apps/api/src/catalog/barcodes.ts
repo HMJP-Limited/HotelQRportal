@@ -1,3 +1,4 @@
+import { operations, requestSchema, runPrices, skuOperation } from './sku-operations.js';
 import { readPresets } from './sku-presets.js';
 import {
   BadRequestException,
@@ -9,6 +10,7 @@ import {
   Header,
   Headers,
   Param,
+  NotFoundException,
   ParseUUIDPipe,
   Post,
   Put,
@@ -150,6 +152,17 @@ const amount = z.number().int().min(0).max(2147483647);
 const revision = z.number().int().nonnegative();
 const target = { menuItemId: uuid, expectedRevision: revision };
 const write = z.discriminatedUnion('action', [
+  z.object({ action: z.literal('operation'), request: requestSchema }).strict(),
+  z
+    .object({
+      action: z.literal('reviseModifier'),
+      ...target,
+      groupId: uuid,
+      optionIds: z.array(uuid.nullable()).max(100),
+      group: CreateModifierGroupSchema,
+    })
+    .strict(),
+
   z
     .object({
       action: z.literal('workspace'),
@@ -214,7 +227,7 @@ const write = z.discriminatedUnion('action', [
       })
         .extend({
           name: z.string().trim().min(1).max(200).optional(),
-          description: z.string().trim().max(2000).optional(),
+          description: z.string().trim().max(4000).optional(),
         })
         .strict()
         .refine((c) => Object.keys(c).length > 0),
@@ -250,7 +263,14 @@ const write = z.discriminatedUnion('action', [
       })
         .extend({
           catalogueGroup: z.enum(['red', 'blue', 'other']),
-          basePriceMinor: amount,
+          basePriceMinor: amount.optional(),
+          catalogManaged: z.boolean().default(true),
+          stockTracked: z.boolean().default(false),
+          stockUnit: CreateMenuItemSchema.shape.stockUnit,
+          dietaryTags: CreateMenuItemSchema.shape.dietaryTags,
+          allergenTags: CreateMenuItemSchema.shape.allergenTags,
+          reviewRequired: z.boolean().default(false),
+          reviewNote: CreateMenuItemSchema.shape.reviewNote,
           isActive: z.boolean(),
         })
         .strict(),
@@ -301,6 +321,25 @@ export class BarcodeController {
     private workspace: ProductWorkspaceService,
     private catalog: CatalogService,
   ) {}
+  private scheduler?: NodeJS.Timeout;
+  onModuleInit() {
+    let busy = false;
+    this.scheduler = setInterval(async () => {
+      if (busy) return;
+      busy = true;
+      try {
+        await runPrices(this.db, this.workspace);
+      } catch {
+        console.error('Could not check scheduled SKU prices');
+      } finally {
+        busy = false;
+      }
+    }, 30000);
+    this.scheduler.unref();
+  }
+  onModuleDestroy() {
+    clearInterval(this.scheduler);
+  }
   // Navigation must reflect delegated grants without loading a product catalogue
   // or granting access to the general management workspace.
   @Get('properties')
@@ -324,7 +363,11 @@ export class BarcodeController {
 
   @Get(':property')
   @Header('Cache-Control', 'no-store')
-  async data(@CurrentUser() actor: StaffUserData, @Param('property', ParseUUIDPipe) p: string) {
+  async data(
+    @CurrentUser() actor: StaffUserData,
+    @Param('property', ParseUUIDPipe) p: string,
+    @Headers('x-sku-studio') studio?: string,
+  ) {
     const { settings, revision } = await policy(this.db, p);
     const access = rights(actor, p, settings);
     if (!access.read)
@@ -417,7 +460,13 @@ export class BarcodeController {
       }),
       this.db.property.findUniqueOrThrow({
         where: { id: p },
-        select: { name: true, baseCurrency: true, allergensEnabled: true, allergenTags: true },
+        select: {
+          name: true,
+          branding: true,
+          baseCurrency: true,
+          allergensEnabled: true,
+          allergenTags: true,
+        },
       }),
       this.db.menuCategory.findMany({
         where: { propertyId: p, isActive: true },
@@ -425,11 +474,24 @@ export class BarcodeController {
         orderBy: { sortOrder: 'asc' },
       }),
     ]);
+    const services = products.filter((i) => productCatalogueGroup(i) === 'services');
     return {
       property: property.name,
       ...(access.admin
         ? {
             studio: {
+              logoUrl: (property.branding as { logoUrl?: string } | null)?.logoUrl,
+              inactive: await this.db.outlet.findMany({
+                where: { propertyId: p, status: { not: 'active' } },
+                select: { id: true, nameI18n: true },
+              }),
+              ...(studio === '1'
+                ? {
+                    operations: await operations(this.db, p),
+                    sales: await this.db
+                      .$queryRaw`select m."menuItemId" as item,m."outletId" as outlet, m.currency,sum(i.quantity)::int units,sum(i."linePriceMinor")::text revenue from order_items i join orders o on o.id=i."orderId" join outlet_menu_items m on m.id=i."outletMenuItemId" where o."propertyId"=${p} and o."placedAt">=now()-interval '30 days' and o.status in ('completed','delivered','closed') and not o."isSynthetic" and i.status not in ('voided','cancelled') group by 1,2,3`,
+                  }
+                : {}),
               languages: LanguageTagSchema.options,
               dietary: DietaryTagSchema.options,
               allergens: property.allergensEnabled ? property.allergenTags : [],
@@ -446,57 +508,60 @@ export class BarcodeController {
       outlets: outlets.map((o) => ({ id: o.id, name: (o.nameI18n as { en: string }).en })),
       events,
       links: records,
-      products: products.filter(skuProduct).map((i) => ({
-        id: i.id,
-        sku: i.sku,
-        name: (i.baseNameI18n as { en: string }).en || i.sku,
-        group: productCatalogueGroup(i),
-        categoryId: i.categoryId,
-        ...(access.admin
-          ? {
-              revision: i.revision,
-              createdAt: i.createdAt,
-              description: (i.baseDescI18n as { en?: string } | null)?.en ?? '',
-              brand: i.brand,
-              alcoholic: i.alcoholic,
-              kitchenStation: i.kitchenStation,
-              reviewRequired: i.reviewRequired,
-              reviewNote: i.reviewNote,
-              photos: gallery(i),
-              imageFit: i.imageFit,
-              allergenTags: i.allergenTags,
-              dietaryTags: i.dietaryTags,
-              translations: i.translations,
-              modifierGroups: i.modifierGroups,
-              basePriceMinor: i.basePriceMinor,
-              costPriceMinor: i.costPriceMinor,
-            }
-          : {}),
-        size: i.packageSize,
-        image: i.imageUrl,
-        active: i.isActive,
-        stockUnit: i.stockUnit,
-        tracked: i.stockTracked,
-        balances: access.stock ? i.stockBalances : [],
-        offers: i.outletMenuItems.map((o) => ({
-          outletId: o.outletId,
-          currency: o.currency,
-          stockMode: o.stockMode,
-          isAvailable: o.isAvailable,
-          priceMinor: String(o.priceMinor),
-          assigned: productAssignedToOutlet(i, o.outletId),
+      products: products
+        .filter((i) => skuProduct(i) || (access.admin && studio === '1' && services.includes(i)))
+        .map((i) => ({
+          id: i.id,
+          sku: i.sku,
+          name: (i.baseNameI18n as { en: string }).en || i.sku,
+          group: productCatalogueGroup(i),
+          categoryId: i.categoryId,
           ...(access.admin
             ? {
-                revision: o.revision,
-                kitchenStation: o.kitchenStation,
-                availabilityWindows: o.availabilityWindows,
-                featured: o.featured,
-                sortOrder: o.sortOrder,
-                priceMode: o.currency === property.baseCurrency ? productPriceMode(i, o) : 'custom',
+                revision: i.revision,
+                createdAt: i.createdAt,
+                description: (i.baseDescI18n as { en?: string } | null)?.en ?? '',
+                brand: i.brand,
+                alcoholic: i.alcoholic,
+                kitchenStation: i.kitchenStation,
+                reviewRequired: i.reviewRequired,
+                reviewNote: i.reviewNote,
+                photos: gallery(i),
+                imageFit: i.imageFit,
+                allergenTags: i.allergenTags,
+                dietaryTags: i.dietaryTags,
+                translations: i.translations,
+                modifierGroups: i.modifierGroups,
+                basePriceMinor: i.basePriceMinor,
+                costPriceMinor: i.costPriceMinor,
               }
             : {}),
+          size: i.packageSize,
+          image: i.imageUrl,
+          active: i.isActive,
+          stockUnit: i.stockUnit,
+          tracked: i.stockTracked,
+          balances: access.stock ? i.stockBalances : [],
+          offers: i.outletMenuItems.map((o) => ({
+            outletId: o.outletId,
+            currency: o.currency,
+            stockMode: o.stockMode,
+            isAvailable: o.isAvailable,
+            priceMinor: String(o.priceMinor),
+            assigned: productAssignedToOutlet(i, o.outletId),
+            ...(access.admin
+              ? {
+                  revision: o.revision,
+                  kitchenStation: o.kitchenStation,
+                  availabilityWindows: o.availabilityWindows,
+                  featured: o.featured,
+                  sortOrder: o.sortOrder,
+                  priceMode:
+                    o.currency === property.baseCurrency ? productPriceMode(i, o) : 'custom',
+                }
+              : {}),
+          })),
         })),
-      })),
     };
   }
   @Put(':property')
@@ -508,11 +573,32 @@ export class BarcodeController {
   ) {
     if (!rights(actor, p, { grants: {} }).admin)
       throw new ForbiddenException('Product administration required.');
+    if (input.action === 'operation')
+      return skuOperation(this.db, this.workspace, p, actor, input.request);
     if (input.action === 'create') {
+      if (input.product.catalogManaged && input.product.basePriceMinor === undefined)
+        throw new BadRequestException('Choose a default selling price.');
+      if (
+        input.product.catalogOutletId &&
+        !(await this.db.outlet.findFirst({
+          where: { id: input.product.catalogOutletId, propertyId: p, status: 'active' },
+        }))
+      )
+        throw new BadRequestException('Choose an active outlet.');
+      if (
+        input.product.allergenTags.length &&
+        !(
+          await this.db.property.findUnique({
+            where: { id: p },
+            select: { allergensEnabled: true },
+          })
+        )?.allergensEnabled
+      )
+        throw new BadRequestException('Allergens are disabled.');
+
       const data = CreateMenuItemSchema.parse({
         ...input.product,
         propertyId: p,
-        catalogManaged: true,
       });
       const key = retailCode(data.sku);
       if (data.sku.toUpperCase().startsWith('PERF-'))
@@ -553,7 +639,10 @@ export class BarcodeController {
         where: { propertyId: p, id: { in: input.products.map((o) => o.menuItemId) } },
         select: { sku: true, sourceData: true },
       });
-      if (products.length !== input.products.length || !products.every(skuProduct))
+      if (
+        products.length !== input.products.length ||
+        !products.every((i) => skuProduct(i) || productCatalogueGroup(i) === 'services')
+      )
         throw new ForbiddenException('Product unavailable.');
       const { updatedProducts } = await this.workspace.update(result.data, actor);
       return { updatedProducts };
@@ -561,7 +650,8 @@ export class BarcodeController {
     if (input.action !== 'prices') {
       const { menuItemId: id, expectedRevision } = input;
       const item = await this.db.menuItem.findFirst({ where: { id, propertyId: p } });
-      if (!item || !skuProduct(item)) throw new ForbiddenException('Product unavailable.');
+      if (!item || (!skuProduct(item) && productCatalogueGroup(item) !== 'services'))
+        throw new ForbiddenException('Product unavailable.');
       if (item.revision !== expectedRevision)
         throw new ConflictException('Product changed. Reload the catalogue.');
       if (input.action === 'history')
@@ -576,7 +666,11 @@ export class BarcodeController {
           { expectedRevision, photos: input.photos, imageFit: input.imageFit },
           actor.id,
         );
-      if (input.action === 'modifier' || input.action === 'translation') {
+      if (
+        input.action === 'modifier' ||
+        input.action === 'reviseModifier' ||
+        input.action === 'translation'
+      ) {
         return this.db.$transaction(
           async (tx) => {
             const hotel = await tx.property.findUniqueOrThrow({
@@ -590,7 +684,7 @@ export class BarcodeController {
             if (!updated.count)
               throw new ConflictException('Product changed. Reload the catalogue.');
             let summary;
-            if (input.action === 'modifier') {
+            if (input.action === 'modifier' || input.action === 'reviseModifier') {
               const { options: choices, ...group } = input.group;
               if (
                 choices.length > 100 ||
@@ -608,10 +702,66 @@ export class BarcodeController {
                 throw new BadRequestException(
                   'Check the number of choices, prices and permitted allergens.',
                 );
-              const saved = await tx.modifierGroup.create({
-                data: { ...group, menuItemId: id, options: { create: choices } },
-              });
-              summary = { groupId: saved.id, choices: choices.length };
+              const prior =
+                input.action === 'reviseModifier'
+                  ? await tx.modifierGroup.findFirst({
+                      where: { menuItemId: id, id: input.groupId },
+                      include: { options: true },
+                    })
+                  : null;
+              if (input.action === 'reviseModifier' && !prior)
+                throw new NotFoundException('Group unavailable');
+              if (prior && input.action === 'reviseModifier') {
+                const keys = input.optionIds.filter((k) => k !== null);
+                if (
+                  input.optionIds.length !== choices.length ||
+                  new Set(keys).size !== keys.length ||
+                  keys.some((k) => !prior.options.some((o) => o.id === k))
+                )
+                  throw new ConflictException('Refresh the modifier group');
+                await tx.modifierOption.deleteMany({
+                  where: { modifierGroupId: prior.id, id: { notIn: keys } },
+                });
+                for (const [index, option] of choices.entries()) {
+                  const key = input.optionIds[index],
+                    old = prior.options.find((o) => o.id === key);
+                  if (old)
+                    await tx.modifierOption.update({
+                      where: { id: old.id },
+                      data: {
+                        ...option,
+                        nameI18n: {
+                          ...(old.nameI18n as Record<string, string>),
+                          ...option.nameI18n,
+                        },
+                      },
+                    });
+                  else
+                    await tx.modifierOption.create({
+                      data: { ...option, modifierGroupId: prior.id },
+                    });
+                }
+              }
+              const saved = prior
+                ? await tx.modifierGroup.update({
+                    where: { id: prior.id },
+                    data: {
+                      ...group,
+                      nameI18n: {
+                        ...(prior.nameI18n as Record<string, string>),
+                        ...group.nameI18n,
+                      },
+                    },
+                  })
+                : await tx.modifierGroup.create({
+                    data: { ...group, menuItemId: id, options: { create: choices } },
+                  });
+              summary = {
+                groupId: saved.id,
+                choices: choices.length,
+                previous: prior,
+                options: choices,
+              };
             } else {
               const entry = input.entry;
               const latest = await tx.menuItemTranslation.findFirst({
@@ -811,10 +961,28 @@ export class BarcodeController {
                   : input.active
                     ? 'catalog.product.published'
                     : 'catalog.product.hidden',
-              before: { revision: expectedRevision, isActive: item.isActive },
+              before: {
+                revision: expectedRevision,
+                isActive: item.isActive,
+                ...(input.action === 'edit'
+                  ? {
+                      details: {
+                        name: (item.baseNameI18n as Record<string, string>).en ?? item.sku,
+                        description: (item.baseDescI18n as Record<string, string> | null)?.en ?? '',
+                        categoryId: item.categoryId,
+                        brand: item.brand,
+                        packageSize: item.packageSize,
+                        alcoholic: item.alcoholic,
+                        kitchenStation: item.kitchenStation,
+                        dietaryTags: item.dietaryTags,
+                      },
+                    }
+                  : {}),
+              },
               after: {
                 revision: expectedRevision + 1,
                 changedFields: Object.keys(data),
+                ...(input.action === 'edit' ? { changes: input.changes } : {}),
                 ...(input.action === 'visibility'
                   ? { isActive: input.active, initial: input.initial ?? null }
                   : {}),
@@ -840,7 +1008,10 @@ export class BarcodeController {
       where: { propertyId: p, id: { in: input.products.map((row) => row.menuItemId) } },
       select: { sku: true, sourceData: true },
     });
-    if (products.length !== input.products.length || !products.every(skuProduct))
+    if (
+      products.length !== input.products.length ||
+      !products.every((i) => skuProduct(i) || productCatalogueGroup(i) === 'services')
+    )
       throw new ForbiddenException('Product unavailable.');
     const { updatedProducts } = await this.workspace.update(parsed.data, actor, costs);
     return { updatedProducts };

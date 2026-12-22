@@ -26,25 +26,25 @@ final class Drafts {
 
   JSONObject all() {
     try {
-      return new JSONObject(app.prefs.getString(key, "{}"));
+      return new JSONObject(Vault.read(app, key, "{}"));
     } catch (JSONException e) {
       return obj();
     }
   }
 
-  void store(JSONObject drafts) {
-    app.prefs.edit().putString(key, drafts.toString()).apply();
+  boolean store(JSONObject drafts) {
+    return Vault.write(app, key, drafts.toString());
   }
 
   void offer(JSONObject payload) {
     String action = val(payload, "action");
-    if (!allowed() || action.equals("photo")) {
+    if (!allowed() || action.equals("operation")) {
       app.toast("Connection lost. Reload the catalogue to verify whether the save completed.");
       return;
     }
     app.decision(
         "Keep a local draft?",
-        "The connection dropped. Review server changes before retrying. Drafts are available under"
+        "Review server changes before submitting. Drafts are available under"
             + " Queue after signing back into this hotel.",
         "Keep draft",
         false,
@@ -56,13 +56,12 @@ final class Drafts {
               app.queue();
               return;
             }
-          if (drafts.length() >= 25 || drafts.toString().length() + data.length() > 500000) {
+          if (drafts.length() >= 25 || drafts.toString().length() + data.length() > 8000000) {
             app.toast("Resolve older drafts first.");
             return;
           }
           Pricing.put(drafts, UUID.randomUUID().toString(), payload);
-          store(drafts);
-          app.queue();
+          if (store(drafts)) app.queue();
         });
   }
 
@@ -109,6 +108,7 @@ final class Drafts {
       List<String> details = new ArrayList<>();
       for (Iterator<String> i = o.keys(); i.hasNext(); ) {
         String k = i.next();
+        if (k.equals("data")) continue;
         if (k.equals("url") || k.equals("idempotencyKey")) continue;
         String label = k.replaceAll("([A-Z])", " $1");
         String detail = describe(app, o.opt(k));
@@ -131,7 +131,11 @@ final class Drafts {
 
   void review(String key, JSONObject data, boolean fresh) {
     app.page("Review draft", app::queue);
+    if ("photo".equals(val(data, "action")))
+      app.place(app.card(app.WHITE), new ImageView(app), app.dp(185))
+          .setImageBitmap(PhotoStudio.decode(val(data, "data")));
     app.note(describe(app, data));
+    if (data.has("products")) app.note(PriceReview.describe(app, data.optJSONArray("products")));
     Pricing form = new Pricing(app);
     if (!fresh)
       app.primary(

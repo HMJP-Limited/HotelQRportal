@@ -1,6 +1,16 @@
-# Hotel SKU 1.4.0
+# Hotel SKU 1.5.0
 
 Hotel SKU is a native Android 11+ companion for editing products, photographing items, publishing listings, linking barcodes and managing prices. The staff website, HotelQR Staff 2.8.1 and HotelQR POS RC45 can use the approved links when taking an order. A barcode is a separate identifier. Linking one leaves the internal SKU, product, outlet assignments, prices, stock and service rules intact.
+
+## Using version 1.5.0
+
+- **Home** shows barcode coverage for active physical products and shortcuts to catalogue issues. Select **Products** for the current menu, including Hotel Services for administrators. Services do not need barcodes. Open **Product Studio** on an item to edit its details, outlets, media, inventory, modifiers or translations and inspect its history. Use **Duplicate as new product** to start a separate listing. Verify its unique reference, price, outlets and visibility before saving.
+- **Outlets & service** lets you stage multiple outlet changes. Review all affected outlets before confirming. To work across products, open **Price planner**. Check the selected products and currency, then enter individual amounts, copy prices or apply an adjustment, rounding or minimum margin. Check the cost prices before setting a margin. Scheduling uses the phone’s time zone. If approval is selected, another administrator must approve first. Check **Inventory → Activity** for pending actions or conflicts. Changes to the underlying catalogue can invalidate a pending price. Review it again before resubmitting.
+- **Storage & variants** groups existing sizes and records a shelf, supplier and reorder threshold. For a recipe enter one SKU and quantity per line, for example `TDH-RED-001 = 0.5`. The estimate uses recorded costs in the product stock units. Recipes and family links do not change sale quantities or deduct ingredient stock.
+- **Inventory** includes supplier records, purchase receipts with lot and expiry, stocktake, low balances, expiry reminders and a 30-day sales view. Receiving a purchase credits stock once. Check the balance and the physical delivery first. Submit a counted balance for a second administrator to review. Refresh after a conflict. Expiry reminders use receipt dates and do not track the remaining quantity of each lot.
+- **Product photos** includes local background removal, framing, focus and glare guidance, manual retouching, rotation, centre crop, brightness and contrast. Inspect every label and edge before saving. Retain the original if details are lost.
+- **Print or save PDF → Label studio** supports PNG, JPEG, SVG, A4 sheets and direct ESC/POS raster output. Choose an active code and optionally an outlet price. Print A4 at actual size. For 203 dpi ESC/POS, enter a private network IPv4 address on port 9100 or the address of a paired Bluetooth SPP printer. Choose a width within the printable area. Test one label and scan it back before printing copies. A successful transmission cannot verify physical output. Use Android Print for devices with other drivers.
+- **Drafts** for new products, product details and individual prices can be recovered on the same device if local storage is enabled. Reopen the same form and review the restored values. A changed revision or changed options may prevent restoration. Stored edits remain local until confirmed. Use **Inventory → Offline queue** to review other drafts. Clear drafts before retiring the device. History restoration covers recorded detail fields from eligible edits made since this release. It does not reverse a stock movement, photo, price or order.
 
 ## Manage installations in QR Admin
 
@@ -32,7 +42,7 @@ Use **Home**, **Products**, **Queue** and **Account** to navigate. The centre sc
 
 Open **Products** and choose a **Group / menu**. Search by name, SKU, size or linked barcode. Tap the barcode icon beside search to look up an active code across menus without assigning it. To link a new barcode, open the product first and choose **Scan**. After linking or going back, the app restores the menu, search, filters, layout and list position.
 
-Use **With codes** to see products with an active link or **Without codes** to see active products without one. Tap the selected filter again to clear it. Choose **Hidden** to manage unpublished products. Switch between grid and list at any time. Each staff account has its own view preference per hotel on this phone. Both layouts and **Recent assignments** show the product photo when available.
+Use **With codes** to see products with an active link or **Without codes** to see active products without one. Tap the selected filter again to clear it. Choose **Hidden** to manage unpublished products. Switch between grid and list, or use the table on wider screens. Each staff account has its own view preference per hotel on this phone. Both layouts and **Recent assignments** show the product photo when available.
 
 A property-wide hotel owner or property administrator can make the following changes while online. Barcode registration and inventory grants alone do not permit these changes.
 
@@ -54,7 +64,7 @@ Property-wide administrators can open **Products → select a product → Produc
 - **Dietary & allergens**, **Modifiers** and **Translations** use hotel settings and shared validation. Add options with price differences and allergen tags. Save a pending translation or approve a new version. **Change history** shows current and previous values recorded by the API.
 - **Filter & sort** includes categories, assigned outlets, missing images and costs, review status, tracking, sorting and page size. **More actions** applies reviewed bulk changes to eligible products at one outlet. Bulk pricing remains separate.
 - **Print & PDF** can send a summary, detailed sheets or a Code 128 label to Android Print, or save directly in Downloads. Detailed sheets contain costs. Use a trusted device, verify paper dimensions, and remove sensitive exports when done. Labels require the hotel label setting and an active barcode.
-- When a connection drops after login, keep a local draft of a catalogue change if hotel policy allows it. Photos require an online upload. Open **Queue → Product drafts** and check the server version before submitting. For a conflict, open the current record, verify whether the earlier change arrived, reapply only missing edits, then discard the old draft. Local drafts are per account and property. There is no offline sign-in.
+- When a connection drops after login, keep a local draft of a catalogue change if hotel policy allows it. Use **Keep offline for review** to store a prepared photo until you reconnect. Publishing requires a connection. Open **Queue → Product drafts** and check the server version before submitting. For a conflict, open the current record, verify whether the earlier change arrived, reapply only missing edits, then discard the old draft. Local drafts are per account and property. There is no offline sign-in.
 
 ### Photography
 
@@ -73,7 +83,7 @@ After capture or gallery selection, choose **Remove background & frame**. The bu
 
 ## Build and verification
 
-Hotel SKU 1.4.0 uses the existing 20261221160000_hotel_sku schema. Camera presets live under separate keys in sku_options. No data backfill or new migration is required for a 1.3 upgrade. Release the matching API, both web bundles, versioned APK and checksum. Keep old installers available during the upgrade.
+Apply the additive 20261222074800_sku_operations migration after the original 20261221160000_hotel_sku migration. This creates a property-scoped operations table and two indexes. It requires no product backfill. Deploy the API before publishing the APK. Check the scheduled price worker after starting the API. Camera presets remain under separate keys in sku_options. Release the matching API, both web bundles, versioned APK and checksum. Keep old installers available during the upgrade.
 
 Run bash build.sh from this directory with Android build tools, Java, Python 3 and curl on PATH. Set ANDROID_JAR to android.jar, R8 to the R8 jar, SKU_KEY to a protected keystore and SKU_PASS_FILE to its password file. RES_JAR optionally selects the Android resource jar for aapt2. Use the same signing identity for in-place updates. The build checks the digests for ZXing, the U²-Net model, ONNX Runtime Android and its notices, verifies the signed APK and writes its SHA-256 file in build/.
 

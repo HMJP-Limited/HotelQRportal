@@ -119,7 +119,10 @@ final class Pricing {
                 "Unsaved changes will be discarded.",
                 "Reload",
                 false,
-                () -> reload(refresh)));
+                () -> {
+                  if (app.guard != null) app.guard.clear();
+                  reload(refresh);
+                }));
     return review;
   }
 
@@ -143,6 +146,7 @@ final class Pricing {
     app.job(
         () -> client.save(path, payload),
         result -> {
+          if (app.guard != null) app.guard.clear();
           app.page(message, null);
           app.section(message);
           app.note("Refresh the catalogue to see the latest prices and outlet details.");
@@ -163,6 +167,10 @@ final class Pricing {
   }
 
   void create(Catalogue directory) {
+    create(directory, obj());
+  }
+
+  void create(Catalogue directory, JSONObject source) {
     app.page("New product", directory::show);
     List<String> options = new ArrayList<>(Arrays.asList(Catalogue.menus).subList(1, 4));
     options.add(0, "Choose a menu");
@@ -178,16 +186,65 @@ final class Pricing {
     Spinner category = app.drop("Category", labels);
     EditText brand = field("Brand · optional", "Brand", "", 1, 120);
     EditText size = field("Pack size · optional", "e.g. 330 ml", "", 1, 120);
-    CheckBox alcohol = check("Contains alcohol", false);
+    Spinner alcohol =
+        app.drop(
+            "Alcohol classification",
+            Arrays.asList("Unknown / not applicable", "Alcoholic", "Non-alcoholic"));
     List<String> stations = Arrays.asList("General", "Hot", "Cold", "Bar", "Pastry");
     Spinner station = app.drop("Preparation station", stations);
     app.section("Pricing & availability");
+    boolean copied = source.has("id");
+    CheckBox managed = check("Use shared catalogue pricing", true);
     EditText base = money("Selling price · " + currency, "Default selling price", "");
     EditText cost = money("Cost · " + currency + " · optional", "Cost price", "");
     List<String> scope = new ArrayList<>();
     scope.add("All active outlets");
     for (JSONObject o : outlets) scope.add(name(o));
     Spinner target = app.drop("Available to", scope);
+    managed.setOnCheckedChangeListener(
+        (v, b) -> {
+          target.setEnabled(b);
+          base.setEnabled(b);
+        });
+    EditText description =
+        field(
+            "Description",
+            "Description",
+            "",
+            InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE,
+            4000);
+    CheckBox track = check("Track stock", false);
+    EditText units = field("Stock unit", "Stock unit", "unit", 1, 40);
+    CheckBox review = check("Requires review", false);
+    EditText notes = field("Review notes", "Review notes", "", 1, 2000);
+    JSONObject studio = app.model.optJSONObject("studio");
+    List<String> diet = studio == null ? new ArrayList<>() : Studio.strings(studio, "dietary"),
+        tags = studio == null ? new ArrayList<>() : Studio.strings(studio, "allergens");
+    List<CheckBox> diets = new ArrayList<>(), allergens = new ArrayList<>();
+    if (!diet.isEmpty()) app.section("Dietary labels");
+    for (String k : diet) diets.add(check(k, Studio.strings(source, "dietaryTags").contains(k)));
+    if (!tags.isEmpty()) app.section("Confirmed allergens");
+    for (String k : tags)
+      allergens.add(check(k, Studio.strings(source, "allergenTags").contains(k)));
+    if (copied) {
+      title.setText(name(source) + " · copy");
+      brand.setText(val(source, "brand"));
+      size.setText(val(source, "size"));
+      int g = Arrays.asList(Catalogue.groups).indexOf(val(source, "group"));
+      if (g > 0 && g < 4) group.setSelection(g);
+      for (int j = 0; j < categories.size(); j++)
+        if (id(categories.get(j)).equals(val(source, "categoryId"))) category.setSelection(j + 1);
+      for (int j = 0; j < stations.size(); j++)
+        if (stations.get(j).equalsIgnoreCase(val(source, "kitchenStation")))
+          station.setSelection(j);
+      base.setText(decimal(source, "basePriceMinor"));
+      cost.setText(decimal(source, "costPriceMinor"));
+      description.setText(val(source, "description"));
+      units.setText(val(source, "stockUnit"));
+      alcohol.setSelection(source.isNull("alcoholic") ? 0 : source.optBoolean("alcoholic") ? 1 : 2);
+      app.note(
+          "Enter a new SKU. Stock, photos, barcodes and outlet overrides stay with the original.");
+    }
     CheckBox publish = check("Publish for sale now", false);
     app.note("Leave unchecked to save a hidden product. Add photos and publish from its details.");
     reviewButton(
@@ -202,7 +259,27 @@ final class Pricing {
           for (JSONObject p : app.products())
             if (code.equalsIgnoreCase(val(p, "sku"))) invalid(sku, "SKU already exists");
           int outlet = target.getSelectedItemPosition(), cat = category.getSelectedItemPosition();
-          int price = amount(base);
+          int price = managed.isChecked() ? amount(base) : 0;
+          if (review.isChecked() && publish.isChecked()) {
+            app.toast("Clear review before publishing");
+            return;
+          }
+          if (!managed.isChecked() && publish.isChecked()) {
+            app.toast("Save hidden, then set outlet prices before publishing.");
+            return;
+          }
+          JSONArray selectedDiet = new JSONArray(), selectedTags = new JSONArray();
+          for (int j = 0; j < diet.size(); j++)
+            if (diets.get(j).isChecked()) selectedDiet.put(diet.get(j));
+          for (int j = 0; j < tags.size(); j++)
+            if (allergens.get(j).isChecked()) selectedTags.put(tags.get(j));
+          for (JSONObject similar : app.products())
+            if (name(similar).equalsIgnoreCase(productName)
+                && val(similar, "size").equalsIgnoreCase(value(size))) {
+              invalid(
+                  title, "An item with this name and size exists. Check " + val(similar, "sku"));
+            }
+
           JSONObject product =
               obj(
                   "sku",
@@ -218,15 +295,33 @@ final class Pricing {
                   "packageSize",
                   value(size).isEmpty() ? null : value(size),
                   "alcoholic",
-                  alcohol.isChecked(),
+                  alcohol.getSelectedItemPosition() == 0
+                      ? JSONObject.NULL
+                      : alcohol.getSelectedItemPosition() == 1,
+                  "dietaryTags",
+                  selectedDiet,
+                  "allergenTags",
+                  selectedTags,
+                  "stockTracked",
+                  track.isChecked(),
+                  "stockUnit",
+                  required(units),
+                  "reviewRequired",
+                  review.isChecked(),
+                  "reviewNote",
+                  value(notes),
+                  "baseDescI18n",
+                  obj("en", value(description)),
+                  "catalogManaged",
+                  managed.isChecked(),
                   "kitchenStation",
                   station.getSelectedItem().toString().toLowerCase(Locale.ROOT),
                   "basePriceMinor",
-                  price,
+                  managed.isChecked() ? Integer.valueOf(price) : null,
                   "costPriceMinor",
                   value(cost).isEmpty() ? null : amount(cost),
                   "catalogOutletId",
-                  outlet == 0 ? null : id(outlets.get(outlet - 1)),
+                  !managed.isChecked() || outlet == 0 ? null : id(outlets.get(outlet - 1)),
                   "isActive",
                   publish.isChecked());
           app.decision(
@@ -239,11 +334,21 @@ final class Pricing {
                   + "  ·  "
                   + category.getSelectedItem()
                   + "\n"
-                  + scope.get(outlet)
-                  + "\nSelling price  "
-                  + currency
-                  + " "
-                  + decimal(product, "basePriceMinor")
+                  + (managed.isChecked()
+                      ? scope.get(outlet)
+                          + " · "
+                          + currency
+                          + " "
+                          + decimal(product, "basePriceMinor")
+                      : "Outlet-managed · no price")
+                  + "\nTracking "
+                  + track.isChecked()
+                  + " · "
+                  + value(units)
+                  + "\nDietary "
+                  + selectedDiet
+                  + " · Allergens "
+                  + selectedTags
                   + (value(cost).isEmpty()
                       ? ""
                       : "\nCost  " + currency + " " + decimal(product, "costPriceMinor"))
@@ -262,6 +367,7 @@ final class Pricing {
                       }));
         },
         directory::show);
+    EditGuard.watch(app, id(source));
   }
 
   static JSONObject binding(JSONObject item, String outlet) {
@@ -421,6 +527,7 @@ final class Pricing {
               back);
         },
         back);
+    EditGuard.watch(app, patch(item).toString());
   }
 
   void bulk(Catalogue directory) {

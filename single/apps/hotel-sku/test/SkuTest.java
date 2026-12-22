@@ -18,6 +18,13 @@ import org.robolectric.annotation.Config;
 @Config(qualifiers = "w390dp-h844dp-xhdpi", sdk = 35, manifest = Config.NONE)
 public class SkuTest {
   Main home;
+
+  private Main testHome() {
+    Main a = Robolectric.buildActivity(Main.class).setup().get();
+    a.keys = () -> new javax.crypto.spec.SecretKeySpec(new byte[32], "AES");
+    return a;
+  }
+
   private final List<TextView> labels = new ArrayList<>();
 
   private final List<View> views = new ArrayList<>();
@@ -77,7 +84,7 @@ public class SkuTest {
   @Test
   public void runRegistration() throws Exception {
     JSONObject u = new JSONObject(System.getenv("HV_QA_USER"));
-    home = Robolectric.buildActivity(Main.class).setup().get();
+    home = testHome();
     home.api.root = "http://127.0.0.1:56279/api/v1/";
     waitForScreen();
     shot("login");
@@ -166,7 +173,7 @@ public class SkuTest {
 
   @Test
   public void authenticationBackAndValidation() throws Exception {
-    home = Robolectric.buildActivity(Main.class).setup().get();
+    home = testHome();
     waitForScreen();
     EditText email = (EditText) control("name@hotel.com");
     email.setText("invalid");
@@ -194,7 +201,7 @@ public class SkuTest {
   @Test
   @Config(qualifiers = "w320dp-h640dp-xhdpi", sdk = 35, manifest = Config.NONE)
   public void compactNavigation() throws Exception {
-    home = Robolectric.buildActivity(Main.class).setup().get();
+    home = testHome();
     home.user = Main.obj("name", "Test", "id", "demo");
     home.settings = Main.obj();
     home.access = Main.obj();
@@ -292,7 +299,7 @@ public class SkuTest {
   @Test
   public void biometricSession() throws Exception {
     JSONObject u = new JSONObject(System.getenv("HV_QA_USER"));
-    home = Robolectric.buildActivity(Main.class).setup().get();
+    home = testHome();
     TestPhone phone = new TestPhone(home.prefs);
     home.api = new Api(home.prefs, phone);
     String endpoint = "http://127.0.0.1:56279/api/v1/";
@@ -375,7 +382,7 @@ public class SkuTest {
   @Test
   public void catalogueOperations() throws Exception {
     JSONObject u = new JSONObject(System.getenv("HV_QA_USER"));
-    home = Robolectric.buildActivity(Main.class).setup().get();
+    home = testHome();
     home.api.root = "http://127.0.0.1:56279/api/v1/";
     home.signedIn(
         home.api.call(
@@ -411,7 +418,7 @@ public class SkuTest {
     shot("new");
     ((Spinner) control("Group / menu")).setSelection(2);
     String sku = "QA-" + UUID.randomUUID().toString().substring(0, 8);
-    ((EditText) control("Product name")).setText("Fruit bowl");
+    ((EditText) control("Product name")).setText("Fruit bowl " + sku);
     ((EditText) control("Unique SKU")).setText(sku);
     ((EditText) control("Default selling price")).setText("850.75");
     ((EditText) control("Cost price")).setText("115.50");
@@ -477,6 +484,20 @@ public class SkuTest {
     confirmSheet("Save prices");
     assertEquals(120025, Pricing.binding(home.product(id), first).optInt("priceMinor"));
     assertFalse(home.product(id).optBoolean("active"));
+    for (String shelf : Arrays.asList("Rack A", "Rack B")) {
+      new Inventory(home).profile(home.product(id), home::home);
+      waitForScreen();
+      ((EditText) control("Store · rack · shelf")).setText(shelf);
+      text("Save stock profile").performClick();
+      waitForScreen();
+      assertEquals(shelf, new Inventory(home).profile(id).optString("shelf"));
+    }
+    shot("inventory");
+    Catalogue planner = new Catalogue(home, false);
+    planner.show();
+    new Matrix(planner).show();
+    waitForScreen();
+    shot("planner");
     home.access.put("admin", false);
     home.directory(false);
     waitForScreen();
@@ -533,7 +554,7 @@ public class SkuTest {
   @Test
   public void editPhotographPublish() throws Exception {
     JSONObject u = new JSONObject(System.getenv("HV_QA_USER"));
-    home = Robolectric.buildActivity(Main.class).setup().get();
+    home = testHome();
     home.api.root = "http://127.0.0.1:56279/api/v1/";
     home.signedIn(
         home.api.call(
@@ -721,7 +742,7 @@ public class SkuTest {
   @Test
   public void catalogueScanRoundTrip() throws Exception {
     JSONObject u = new JSONObject(System.getenv("HV_QA_USER"));
-    home = Robolectric.buildActivity(Main.class).setup().get();
+    home = testHome();
     home.api.root = "http://127.0.0.1:56279/api/v1/";
     home.signedIn(
         home.api.call(
@@ -818,7 +839,7 @@ public class SkuTest {
   @Test
   public void studioRoundTrip() throws Exception {
     JSONObject u = new JSONObject(System.getenv("HV_QA_USER"));
-    home = Robolectric.buildActivity(Main.class).setup().get();
+    home = testHome();
     home.api.root = "http://127.0.0.1:56279/api/v1/";
     home.signedIn(
         home.api.call(
@@ -964,7 +985,7 @@ public class SkuTest {
 
   @Test
   public void photoCutoutAndDocuments() throws Exception {
-    home = Robolectric.buildActivity(Main.class).setup().get();
+    home = testHome();
     JSONObject item = Main.obj("id", "1", "name", "Sample drink", "sku", "BOTTLE");
     home.settings = Main.obj("labels", true);
     home.model = Main.obj("property", "Sample hotel");
@@ -994,5 +1015,66 @@ public class SkuTest {
       }
       assertTrue(PhotoCapture.compress(result).length() < 950000);
     }
+  }
+
+  @Test
+  public void priceRules() {
+    assertEquals(170000, Matrix.calculate(4, 100000, 4000, 100000, 10000));
+    assertEquals(9900, Matrix.calculate(2, 11000, 1000, 0, 1));
+    assertEquals(12000, Matrix.calculate(1, 10000, 2000, 0, 1));
+    try {
+      Matrix.calculate(4, 10000, 10000, 10000, 10);
+      fail();
+    } catch (IllegalArgumentException expected) {
+    }
+  }
+
+  @Test
+  public void privateQueues() {
+    home = testHome();
+    assertTrue(Vault.write(home, "staff1", "private draft"));
+    String encrypted = home.prefs.getString("staff1", "");
+    assertFalse(encrypted.contains("private draft"));
+    assertEquals("private draft", Vault.read(home, "staff1", ""));
+    home.prefs.edit().putString("staff2", encrypted).apply();
+    assertEquals("", Vault.read(home, "staff2", ""));
+  }
+
+  @Test
+  public void batchPrinting() throws Exception {
+    home = testHome();
+    JSONObject p = Main.obj("id", "1", "name", "Sample", "sku", "ref");
+    home.settings = Main.obj("labels", true);
+    home.model = Main.obj("property", "Hotel", "products", new org.json.JSONArray().put(p));
+    Labels labels = new Labels(new Documents(home, p));
+    labels.w = 58;
+    labels.h = 35;
+    JSONObject link = Main.obj("code", "1234567890128", "item_id", "1");
+    android.graphics.Bitmap b = labels.image(link);
+    assertEquals(464, b.getWidth());
+    assertTrue(Labels.raster(b).length >= 464 * 280 / 8);
+    try (java.io.FileOutputStream out = new java.io.FileOutputStream("sku-A4.pdf")) {
+      labels.sheet(out, Collections.singletonList(link), 40);
+    }
+  }
+
+  @Test
+  public void interruptedForms() throws Exception {
+    home = testHome();
+    home.access = Main.obj("admin", true);
+    home.scope = "user:property";
+    home.settings = Main.obj("offline", true);
+    home.page("Test form", home::home);
+    EditText first = home.input("Example", "", 1);
+    EditGuard.watch(home, "1");
+    first.setText("Draft");
+    assertTrue(home.guard.checkpoint());
+    home.page("Test form", home::home);
+    EditText next = home.input("Example", "", 1);
+    EditGuard.watch(home, "1");
+    confirmSheet("Restore fields");
+    assertEquals("Draft", next.getText().toString());
+    home.guard.clear();
+    assertFalse(home.prefs.contains(home.guard.key));
   }
 }

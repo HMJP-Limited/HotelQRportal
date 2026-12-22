@@ -252,7 +252,10 @@ final class PhotoCapture {
     ImageView image = app.place(app.card(app.WHITE), new ImageView(app), app.dp(290));
     image.setScaleType(ImageView.ScaleType.FIT_CENTER);
     image.setContentDescription("Selected product photo");
-    image.setImageBitmap(BitmapFactory.decodeByteArray(bytes, 0, bytes.length));
+    Bitmap bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
+    image.setImageBitmap(bitmap);
+    app.note(PhotoTools.quality(bitmap));
+    app.secondary("Crop, rotate or retouch", () -> PhotoTools.edit(target, url, data, data));
     if (app.model.has("studio"))
       app.secondary("Remove background & frame", () -> PhotoStudio.setup(target, url, data));
     EditText credit = target.form.field("Source URL · optional", "https://", "", 1, 2000);
@@ -266,6 +269,17 @@ final class PhotoCapture {
           if (url != null) Pricing.put(payload, "replaceUrl", url);
           target.save(payload, "Photo saved");
         });
+    if (new Drafts(app).allowed())
+      app.secondary(
+          "Keep offline for review",
+          () -> {
+            JSONObject payload = target.request("photo");
+            Pricing.put(payload, "data", data);
+            if (url != null) Pricing.put(payload, "replaceUrl", url);
+            if (!Pricing.value(credit).isEmpty())
+              Pricing.put(payload, "sourceUrl", Pricing.value(credit));
+            new Drafts(app).offer(payload);
+          });
     app.secondary("Discard photo", target::photos);
   }
 }

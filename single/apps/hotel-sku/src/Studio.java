@@ -213,15 +213,102 @@ final class Studio {
   final List<String> stations = Arrays.asList("general", "bar", "hot", "cold", "pastry");
   final List<String> windows = Arrays.asList("breakfast", "lunch", "dinner", "late_night");
 
+  final Map<String, JSONObject> pending = new LinkedHashMap<>();
+  String outletFilter = "All";
+
+  JSONObject combined() {
+    JSONObject product = patch(p);
+    List<String> ids = new ArrayList<>();
+    for (JSONObject f : rows(p, "offers"))
+      if (f.optBoolean("assigned")) ids.add(val(f, "outletId"));
+    List<JSONObject> edits = rows(product, "outlets");
+    for (String key : pending.keySet()) {
+      JSONObject row = pending.get(key);
+      boolean now = strings(row, "assignedOutletIds").contains(key);
+      if (row.has("assignedOutletIds")) {
+        ids.remove(key);
+        if (now) ids.add(key);
+      }
+      for (JSONObject f : rows(row, "outlets"))
+        if (key.equals(val(f, "outletId"))) {
+          edits.removeIf(o -> key.equals(val(o, "outletId")));
+          edits.add(f);
+        }
+    }
+    if (pending.values().stream().anyMatch(o -> o.has("assignedOutletIds")))
+      put(product, "assignedOutletIds", new JSONArray(ids));
+    put(product, "outlets", new JSONArray(edits));
+    return product;
+  }
+
   void locations() {
     open("Outlets & service");
-    app.primary("Manage prices", () -> form.edit(p, editor.previous));
+    if (pending.isEmpty()) app.primary("Manage prices", () -> form.edit(p, editor.previous));
+    else {
+      app.primary(
+          "Review " + pending.size() + " outlet changes",
+          () -> {
+            JSONArray entries = new JSONArray().put(combined());
+            submit(
+                obj("action", "workspace", "products", entries),
+                PriceReview.describe(app, entries));
+          });
+      app.secondary(
+          "Discard outlet draft",
+          () ->
+              app.decision(
+                  "Discard draft?",
+                  "All staged outlet changes will be lost.",
+                  "Discard",
+                  true,
+                  () -> {
+                    pending.clear();
+                    locations();
+                  }));
+      app.back =
+          () ->
+              app.decision(
+                  "Discard draft?",
+                  "All staged outlet changes will be lost.",
+                  "Discard",
+                  true,
+                  () -> {
+                    pending.clear();
+                    show();
+                  });
+    }
+    LinearLayout bar = app.row(app.body);
+    for (String k : Arrays.asList("All", "Assigned", "Custom"))
+      app.button(
+          bar,
+          k,
+          k.equals(outletFilter) ? INK : MINT,
+          () -> {
+            outletFilter = k;
+            locations();
+          });
+    for (JSONObject inactive : rows(config, "inactive"))
+      app.note(text(inactive, "nameI18n") + " · Inactive outlet");
+
     app.note(
         "Open an outlet to change where and when this product is sold. Pausing or unassigning"
             + " preserves prices and stock.");
     for (JSONObject o : outlets) {
       JSONObject listing = null;
       for (JSONObject f : rows(p, "offers")) if (id(o).equals(val(f, "outletId"))) listing = f;
+      if (outletFilter.equals("Assigned") && (listing == null || !listing.optBoolean("assigned")))
+        continue;
+      if (outletFilter.equals("Custom")
+          && (listing == null || !"custom".equals(val(listing, "priceMode")))) continue;
+      if (pending.containsKey(id(o))) {
+        app.secondary(
+            name(o) + " · Undo draft",
+            () -> {
+              pending.remove(id(o));
+              locations();
+            });
+        continue;
+      }
       JSONObject offer = listing;
       app.tile(
           app.body,
@@ -292,6 +379,7 @@ final class Studio {
         (v, b) -> {
           for (CheckBox c : day) c.setEnabled(!b);
         });
+    CheckBox stage = form.check("Keep in draft and edit other outlets", false);
     button(
         () -> {
           JSONObject product = patch(p), edit = null;
@@ -357,6 +445,11 @@ final class Studio {
                     + " stock\nOrder "
                     + value(order)
                     + (featured.isChecked() ? " · Featured" : "");
+          }
+          if (stage.isChecked() || !pending.isEmpty()) {
+            pending.put(id(outlet), product);
+            locations();
+            return;
           }
           submit(obj("action", "workspace", "products", new JSONArray().put(product)), summary);
         });
@@ -458,12 +551,23 @@ final class Studio {
   void tags() {
     open("Dietary & allergens");
     List<String> a = strings(config, "allergens"), d = strings(config, "dietary");
+    List<String> outside = strings(p, "allergenTags");
+    outside.removeAll(a);
+    if (!a.isEmpty() && !outside.isEmpty()) app.note("Outside current hotel policy · " + outside);
+    CheckBox clear =
+        !a.isEmpty() && !outside.isEmpty()
+            ? form.check("I reviewed and want to remove these historical tags", false)
+            : null;
     if (!a.isEmpty()) app.section("Contains");
     List<CheckBox> allergens = choices(a, strings(p, "allergenTags"));
     app.section("Dietary labels");
     List<CheckBox> dietary = choices(d, strings(p, "dietaryTags"));
     button(
         () -> {
+          if (clear != null && !clear.isChecked()) {
+            app.toast("Review historical allergens before saving");
+            return;
+          }
           List<String> ac = checked(allergens, a), dc = checked(dietary, d);
           JSONObject changes = obj();
           if (!a.isEmpty() && !new HashSet<>(ac).equals(new HashSet<>(strings(p, "allergenTags"))))
@@ -477,7 +581,16 @@ final class Studio {
   void modifiers() {
     open("Modifiers");
     app.primary("Add modifier group", this::newModifier);
+    app.secondary(
+        "Copy from another product",
+        () -> {
+          app.page("Choose modifier template", this::modifiers);
+          for (JSONObject item : app.products())
+            for (JSONObject g : rows(item, "modifierGroups"))
+              app.secondary(name(item) + " · " + text(g, "nameI18n"), () -> modifier(g, false));
+        });
     for (JSONObject group : rows(p, "modifierGroups")) {
+      app.secondary("Edit " + text(group, "nameI18n"), () -> modifier(group, true));
       app.section(text(group, "nameI18n"));
       app.note(
           val(group, "type")
@@ -496,12 +609,21 @@ final class Studio {
   }
 
   void newModifier() {
+    modifier(obj(), false);
+  }
+
+  void modifier(JSONObject source, boolean revise) {
     app.page("Add modifier group", this::modifiers);
     EditText label = field("Group name", "", 150);
     Spinner type = app.drop("Selection", Arrays.asList("Single", "Multiple"));
     EditText min = integer("Minimum choices", 0), max = integer("Maximum choices", 1);
     List<String> allergens = strings(config, "allergens");
+    label.setText(text(source, "nameI18n"));
+    type.setSelection("multiple".equals(val(source, "type")) ? 1 : 0);
+    min.setText("" + source.optInt("min"));
+    max.setText("" + source.optInt("max", 1));
     class Option {
+      String key = "";
       EditText title = field("Option name", "", 160);
       EditText price =
           form.field(
@@ -553,7 +675,17 @@ final class Studio {
           options.add(new Option());
           app.body = outer;
         };
-    add.run();
+    List<JSONObject> existing = rows(source, "options");
+    if (existing.isEmpty()) add.run();
+    for (JSONObject entry : existing) {
+      add.run();
+      Option o = options.get(options.size() - 1);
+      o.key = id(entry);
+      o.title.setText(text(entry, "nameI18n"));
+      o.price.setText(decimal(entry, "priceDeltaMinor"));
+      for (int k = 0; k < o.tags.size(); k++)
+        o.tags.get(k).setChecked(strings(entry, "allergenTags").contains(allergens.get(k)));
+    }
     app.secondary("Add choice", add);
     app.note("Leave unwanted option names blank to omit them.");
     button(
@@ -570,7 +702,15 @@ final class Studio {
               || high < low
               || type.getSelectedItemPosition() == 0 && high != 1)
             invalid(max, "Check the minimum, maximum and number of choices");
-          JSONObject req = editor.request("modifier");
+          JSONObject req = editor.request(revise ? "reviseModifier" : "modifier");
+          if (revise) {
+            JSONArray ids = new JSONArray();
+            for (Option o : options)
+              if (!value(o.title).isEmpty()) ids.put(o.key.isEmpty() ? JSONObject.NULL : o.key);
+            put(req, "optionIds", ids);
+            put(req, "groupId", id(source));
+            lines.add("Blank options will be removed from this group.");
+          }
           put(
               req,
               "group",
@@ -619,11 +759,11 @@ final class Studio {
     app.page("Translation · " + lang, this::translations);
     app.note("Original · " + name(p) + "\n" + val(p, "description"));
     EditText title = field("Translated name", name(current), 200),
-        desc = field("Translated description", val(current, "description"), 2000);
+        desc = field("Translated description", val(current, "description"), 4000);
     EditText disclosure =
         strings(config, "allergens").isEmpty()
             ? null
-            : field("Allergen disclosure", val(current, "allergenDisclosure"), 1000);
+            : field("Allergen disclosure", val(current, "allergenDisclosure"), 4000);
     CheckBox approved = form.check("Approve this version", false);
     button(
         () -> {
@@ -654,7 +794,8 @@ final class Studio {
                 + " · "
                 + name(t)
                 + "\n"
-                + val(t, "description"));
+                + val(t, "description")
+                + (disclosure == null ? "" : "\n" + val(t, "allergenDisclosure")));
   }
 
   void history() {
@@ -710,6 +851,26 @@ final class Studio {
                 "Before & after",
                 MINT,
                 () -> details.setVisibility(details.isShown() ? 8 : 0));
+            JSONObject before = e.optJSONObject("before"), after = e.optJSONObject("after");
+            JSONObject saved = before == null ? null : before.optJSONObject("details"),
+                fields = after == null ? null : after.optJSONObject("changes");
+            if (saved != null && fields != null) {
+              JSONObject restore = obj();
+              for (java.util.Iterator<String> keys = fields.keys(); keys.hasNext(); ) {
+                String key = keys.next();
+                if (saved.has(key)) put(restore, key, saved.opt(key));
+              }
+              if (restore.length() > 0)
+                app.button(
+                    card,
+                    "Review restoration",
+                    MINT,
+                    () ->
+                        edit(
+                            restore,
+                            "Replace these fields with their earlier values?\n"
+                                + Drafts.describe(app, restore)));
+            }
           }
         },
         null);

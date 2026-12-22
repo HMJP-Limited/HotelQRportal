@@ -31,6 +31,7 @@ public final class Main extends Activity {
           toast("Session locked. Sign in to continue.");
         }
       };
+  Vault.Keys keys = Vault::deviceKey;
   Api api;
   SharedPreferences prefs;
   JSONObject user, model, settings, access;
@@ -39,6 +40,7 @@ public final class Main extends Activity {
   LinearLayout root, body;
   ScrollView scroll;
   CameraScan camera;
+  EditGuard guard;
   Runnable back, cameraPermission;
   boolean loading = false;
   int generation = 0;
@@ -384,6 +386,26 @@ public final class Main extends Activity {
           0xff434ba2,
           0xffebedff,
           () -> scanMode("stock"));
+    if (access.optBoolean("admin")) {
+      if (settings.optBoolean("offline"))
+        tile(
+            panel,
+            "stock",
+            "Stocktake",
+            "Count packs for approval",
+            INK,
+            MINT,
+            () -> scanMode("count"));
+      if (settings.optBoolean("labels", true))
+        tile(
+            panel,
+            "bars",
+            "Print label",
+            "Check the linked product",
+            INK,
+            MINT,
+            () -> scanMode("label"));
+    }
   }
 
   void scanMode(String mode) {
@@ -396,7 +418,7 @@ public final class Main extends Activity {
     top.setPadding(dp(10), dp(7), dp(10), dp(7));
     top.setGravity(Gravity.CENTER_VERTICAL);
     root.addView(top, -1, -2);
-    if (previous != null) actionIcon(top, "back", "Back", previous);
+    if (previous != null) actionIcon(top, "back", "Back", this::onBackPressed);
     else {
       Art a = icon(top, "scan", GOLD, 42);
       a.setPadding(dp(9), dp(9), dp(9), dp(9));
@@ -466,7 +488,9 @@ public final class Main extends Activity {
     navItem(nav, Tab.HOME, "Home", "home", this::home);
     navItem(nav, Tab.PRODUCTS, "Products", "box", () -> directory(false));
     nav.addView(new View(this), dp(62), dp(64));
-    navItem(nav, Tab.QUEUE, "Queue", "queue", this::queue);
+    if (access != null && access.optBoolean("stock"))
+      navItem(nav, Tab.QUEUE, "Inventory", "stock", () -> new Inventory(this).show());
+    else navItem(nav, Tab.QUEUE, "Queue", "queue", this::queue);
     navItem(nav, Tab.ACCOUNT, "Account", "person", this::account);
     LinearLayout fab = layout(1, GOLD);
     fab.setBackground(box(GOLD, 31));
@@ -484,6 +508,10 @@ public final class Main extends Activity {
   }
 
   void page(String title, Runnable previous, Tab destination) {
+    if (guard != null) {
+      ui.removeCallbacks(guard.tick);
+      guard = null;
+    }
     visibleCatalogue = null;
     photos.invalidate();
     afterSettings = null;
@@ -593,6 +621,7 @@ public final class Main extends Activity {
   }
 
   protected void onPause() {
+    if (guard != null) guard.checkpoint();
     ui.removeCallbacks(replay);
     if (camera != null) camera.stop();
     super.onPause();
@@ -1007,7 +1036,7 @@ public final class Main extends Activity {
 
   JSONArray pending() {
     try {
-      return new JSONArray(prefs.getString(scope, "[]"));
+      return new JSONArray(Vault.read(this, scope, "[]"));
     } catch (Exception e) {
       throw new IllegalStateException(e);
     }
@@ -1020,7 +1049,7 @@ public final class Main extends Activity {
     for (JSONObject l : rows(model, "links"))
       if ("active".equals(val(l, "state"))) linked.add(val(l, "item_id"));
     for (JSONObject p : products())
-      if (p.optBoolean("active")) {
+      if (p.optBoolean("active") && !"services".equals(val(p, "group"))) {
         available++;
         if (linked.contains(id(p))) ready++;
       }
@@ -1051,6 +1080,7 @@ public final class Main extends Activity {
     text(coverage, (available - ready) + " without codes", 14, GOLD, true);
     icon(coverage, "right", GOLD, 17);
     click(coverage, () -> directory(true));
+    if (access.optBoolean("admin") && model.has("studio")) Dashboard.widgets(this);
     section("Quick actions");
     if (access.optBoolean("register"))
       tile(
@@ -1232,26 +1262,47 @@ public final class Main extends Activity {
   void details(JSONObject p, Runnable previous) {
     page("Product details", previous);
     productCard(p);
-    if (access.optBoolean("register"))
+    if (access.optBoolean("register") && !"services".equals(val(p, "group")))
       primary("Scan to link a barcode", () -> scan(p, "", previous));
     if (access.optBoolean("admin") && p.has("photos"))
       new ProductEditor(this, p, previous).actions();
-    section("Barcodes");
-    LinearLayout links = card(WHITE);
-    for (JSONObject l : rows(model, "links")) {
-      if (!val(l, "item_id").equals(id(p))) continue;
-      LinearLayout line = line(links, 0);
-      icon(line, "bars", TEAL, 24);
-      LinearLayout content = place(line, layout(1, 0), -2);
-      text(content, val(l, "code"), 15, INK, true);
-      text(
-          content,
-          l.optJSONObject("details").optString("label") + "  ·  " + val(l, "state"),
-          13,
-          GRAY,
-          false);
+    if (access.optBoolean("admin") && model.has("studio") && !"services".equals(val(p, "group"))) {
+      secondary(
+          "Storage & variants", () -> new Inventory(this).profile(p, () -> details(p, previous)));
+      secondary(
+          "Duplicate as new product",
+          () -> new Pricing(this).create(new Catalogue(this, false), p));
+      if (!p.isNull("costPriceMinor") && !p.isNull("basePriceMinor")) {
+        long cost = p.optLong("costPriceMinor"), sell = p.optLong("basePriceMinor");
+        note(
+            "Gross profit "
+                + Matrix.moneyText(sell - cost)
+                + (sell > 0
+                    ? String.format(Locale.US, "   ·   Margin %.1f%%", (sell - cost) * 100d / sell)
+                    : "")
+                + (cost > 0
+                    ? String.format(Locale.US, "   ·   Markup %.1f%%", (sell - cost) * 100d / cost)
+                    : ""));
+      }
     }
-    if (links.getChildCount() == 0) text(links, "No barcodes linked yet.", 14, GRAY, false);
+    if (!"services".equals(val(p, "group"))) {
+      section("Barcodes");
+      LinearLayout links = card(WHITE);
+      for (JSONObject l : rows(model, "links")) {
+        if (!val(l, "item_id").equals(id(p))) continue;
+        LinearLayout line = line(links, 0);
+        icon(line, "bars", TEAL, 24);
+        LinearLayout content = place(line, layout(1, 0), -2);
+        text(content, val(l, "code"), 15, INK, true);
+        text(
+            content,
+            l.optJSONObject("details").optString("label") + "  ·  " + val(l, "state"),
+            13,
+            GRAY,
+            false);
+      }
+      if (links.getChildCount() == 0) text(links, "No barcodes linked yet.", 14, GRAY, false);
+    }
     section("Outlet prices");
     if (access.optBoolean("admin") && p.has("revision")) {
       secondary("Manage prices", () -> new Pricing(this).edit(p, previous));
@@ -1416,6 +1467,14 @@ public final class Main extends Activity {
               });
           return;
         }
+        if ("count".equals(mode) && access.optBoolean("admin")) {
+          new Inventory(this).record(target, l.optJSONObject("details").optInt("units", 1));
+          return;
+        }
+        if ("label".equals(mode) && access.optBoolean("admin")) {
+          new Documents(this, target).show(this::home);
+          return;
+        }
         if ("stock".equals(mode)) {
           stock(target, l.optJSONObject("details").optInt("units", 1), origin);
           return;
@@ -1456,6 +1515,8 @@ public final class Main extends Activity {
     text(unknown, code, 18, INK, true);
     text(unknown, "No active product matches this barcode.", 14, GRAY, false);
     secondary("Scan again", () -> scan(null, mode, origin));
+    if (access.optBoolean("admin"))
+      secondary("Create product", () -> new Pricing(this).create(new Catalogue(this, false)));
     if ("lookup".equals(mode)) {
       secondary("Back to products", origin);
       return;
@@ -1584,7 +1645,7 @@ public final class Main extends Activity {
               toast("Already in your queue");
               return;
             }
-          prefs.edit().putString(scope, a.put(entry).toString()).apply();
+          if (!Vault.write(this, scope, a.put(entry).toString())) return;
           toast("Saved for synchronization");
           if (origin != null) origin.run();
           else queue();
@@ -1598,7 +1659,7 @@ public final class Main extends Activity {
         a.remove(i);
         break;
       }
-    prefs.edit().putString(scope, a.toString()).apply();
+    Vault.write(this, scope, a.toString());
   }
 
   void queue() {

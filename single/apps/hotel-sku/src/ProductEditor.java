@@ -81,7 +81,7 @@ final class ProductEditor {
             "Product description",
             val(item, "description"),
             InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE,
-            2000);
+            4000);
     desc.setSingleLine(false);
     desc.setMinLines(2);
     desc.setMaxLines(6);
@@ -101,7 +101,12 @@ final class ProductEditor {
     cat.setSelection(ids.indexOf(before));
     EditText brand = form.field("Brand", "Brand", val(item, "brand"), 1, 120);
     EditText size = form.field("Pack size", "Pack size", val(item, "size"), 1, 120);
-    CheckBox alcohol = form.check("Contains alcohol", item.optBoolean("alcoholic"));
+    Spinner alcohol =
+        app.drop(
+            "Alcohol classification",
+            Arrays.asList("Unknown / not applicable", "Alcoholic", "Non-alcoholic"));
+    int initialAlcohol = item.isNull("alcoholic") ? 0 : item.optBoolean("alcoholic") ? 1 : 2;
+    alcohol.setSelection(initialAlcohol);
     List<String> stations = Arrays.asList("General", "Hot", "Cold", "Bar", "Pastry");
     Spinner station = app.drop("Default preparation station", stations);
     for (int i = 0; i < stations.size(); i++)
@@ -136,9 +141,14 @@ final class ProductEditor {
             put(changes, "packageSize", value(size).isEmpty() ? JSONObject.NULL : value(size));
             review.add("Pack size · " + (value(size).isEmpty() ? "Clear" : value(size)));
           }
-          if (alcohol.isChecked() != item.optBoolean("alcoholic")) {
-            put(changes, "alcoholic", alcohol.isChecked());
-            review.add("Alcohol · " + (alcohol.isChecked() ? "Yes" : "No"));
+          if (alcohol.getSelectedItemPosition() != initialAlcohol) {
+            put(
+                changes,
+                "alcoholic",
+                alcohol.getSelectedItemPosition() == 0
+                    ? JSONObject.NULL
+                    : alcohol.getSelectedItemPosition() == 1);
+            review.add("Alcohol · " + alcohol.getSelectedItem());
           }
           String kitchen = station.getSelectedItem().toString().toLowerCase(Locale.ROOT);
           if (!kitchen.equals(val(item, "kitchenStation"))) {
@@ -159,6 +169,7 @@ final class ProductEditor {
               () -> save(payload, "Product updated"));
         },
         () -> form.open(id(item), previous));
+    EditGuard.watch(app, id(item) + "." + item.optInt("revision"));
   }
 
   void visibility() {
@@ -248,8 +259,29 @@ final class ProductEditor {
         () -> form.open(id(item), previous));
   }
 
+  void browse(String address) {
+    try {
+      app.startActivity(
+          new android.content.Intent(
+              android.content.Intent.ACTION_VIEW, android.net.Uri.parse(address)));
+    } catch (RuntimeException e) {
+      app.toast("Browser unavailable");
+    }
+  }
+
   void photos() {
     app.page("Product photos", back);
+    app.secondary(
+        "Find product images",
+        () ->
+            browse(
+                "https://www.google.com/search?tbm=isch&q="
+                    + android.net.Uri.encode(name(item) + " " + val(item, "size"))));
+    for (JSONObject photo : rows(item, "photos"))
+      if (val(photo, "sourceUrl").matches("https?://.+"))
+        app.secondary(
+            "View source · " + android.net.Uri.parse(val(photo, "sourceUrl")).getHost(),
+            () -> browse(val(photo, "sourceUrl")));
     List<JSONObject> photos = rows(item, "photos");
     app.section(name(item));
     app.note(photos.size() + " of 5 photos  ·  The cover appears in the product grid.");

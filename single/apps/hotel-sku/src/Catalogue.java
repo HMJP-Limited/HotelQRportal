@@ -9,13 +9,14 @@ import java.util.*;
 import org.json.*;
 
 final class Catalogue {
-  static final String[] groups = {"all", "red", "blue", "other", "ungrouped"};
+  static final String[] groups = {"all", "red", "blue", "other", "ungrouped", "services"};
   static final String[] menus = {
     "All menus",
     "Red Menu · Drinks & Wine",
     "Blue Menu · Food & Meals",
     "Personal Care & Toiletries",
-    "Ungrouped"
+    "Ungrouped",
+    "Hotel Services"
   };
   final Main app;
   final CatalogueTools tools;
@@ -44,6 +45,10 @@ final class Catalogue {
     grid = app.prefs.getBoolean("grid." + app.scope, true);
   }
 
+  void hidden() {
+    filter = Filter.HIDDEN;
+  }
+
   void show() {
     app.page("Products", app::home, Main.Tab.PRODUCTS);
     app.visibleCatalogue = this;
@@ -68,7 +73,7 @@ final class Catalogue {
             () -> app.scan(null, "lookup", returnHere()));
     lookup.setBackground(app.box(MINT, 14));
     List<String> labels = new ArrayList<>();
-    for (int i = 0; i < groups.length; i++) {
+    for (int i = 0; i < groups.length - (app.access.optBoolean("admin") ? 0 : 1); i++) {
       int size = 0;
       for (JSONObject p : app.products()) if (i == 0 || groups[i].equals(val(p, "group"))) size++;
       labels.add(menus[i] + "  (" + size + ")");
@@ -103,6 +108,16 @@ final class Catalogue {
         tools::show);
     if (app.access.optBoolean("admin") && app.model.has("studio"))
       app.button(toolsBar, "More actions", MINT, tools::operations);
+    if (app.getResources().getConfiguration().screenWidthDp >= 600) {
+      CheckBox table =
+          new Pricing(app)
+              .check("Comparison table", app.prefs.getBoolean("table." + app.scope, false));
+      table.setOnCheckedChangeListener(
+          (v, b) -> {
+            app.prefs.edit().putBoolean("table." + app.scope, b).apply();
+            draw();
+          });
+    }
     count = app.note("");
     list = app.place(app.body, app.layout(1, 0), -2);
     search.addTextChangedListener(
@@ -168,8 +183,10 @@ final class Catalogue {
       if (group != 0 && !groups[group].equals(val(p, "group"))) continue;
       if (filter == Filter.WITH && !barcodes.containsKey(id(p))) continue;
       if (filter == Filter.HIDDEN && p.optBoolean("active")) continue;
-      if (filter == Filter.WITHOUT && (barcodes.containsKey(id(p)) || !p.optBoolean("active")))
-        continue;
+      if (filter == Filter.WITHOUT
+          && ("services".equals(val(p, "group"))
+              || barcodes.containsKey(id(p))
+              || !p.optBoolean("active"))) continue;
       if ((name(p)
               + " "
               + val(p, "sku")
@@ -193,6 +210,19 @@ final class Catalogue {
             ? "No matching products"
             : (start + 1) + "–" + end + " of " + total + (total == 1 ? " product" : " products"));
     int cols = Math.max(2, Math.min(4, app.getResources().getConfiguration().screenWidthDp / 180));
+    if (group == 5)
+      app.text(
+          list,
+          "Zero price is complimentary. Housekeeping, bill requests and team assistance remain"
+              + " free.",
+          14,
+          GRAY,
+          false);
+    if (app.prefs.getBoolean("table." + app.scope, false)
+        && app.getResources().getConfiguration().screenWidthDp >= 600) {
+      Dashboard.table(this, start, end);
+      return;
+    }
     LinearLayout line = null;
     for (int i = start; i < end; i++) {
       JSONObject p = matches.get(i);
