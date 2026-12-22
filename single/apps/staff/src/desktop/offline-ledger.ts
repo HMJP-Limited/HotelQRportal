@@ -209,6 +209,13 @@ export function totals(shift: Shift) {
     variance: shift.counted == null ? null : shift.counted - shift.baseline - cash,
   };
 }
+// Stable across upload retries. Never treat a supplied bank reference as an internal ID.
+function internalReference(id: string) {
+  return 'HQR-OFFLINE-' + id.toUpperCase();
+}
+export function usesInternalReference(entry: Evidence) {
+  return entry.reference === internalReference(entry.id);
+}
 export function recordPayment(user: string, id: string, bill: Bill, input: string) {
   const s = current(user, id),
     at = Date.now();
@@ -224,8 +231,9 @@ export function recordPayment(user: string, id: string, bill: Bill, input: strin
   );
   if (!selected) throw Error('Bill changed or already recorded. Review saved entries.');
   const cash = bill.method === 'cash_on_delivery';
+  const entryId = crypto.randomUUID();
   const tendered = cash ? minor(input) : null,
-    reference = cash ? null : input.trim().toUpperCase();
+    reference = cash ? null : input.trim().toUpperCase() || internalReference(entryId);
   if (cash && (tendered! < bill.amount || totals(s).expected + bill.amount > 2147483647))
     throw Error('Cash must cover the full balance within till limits.');
   if (
@@ -236,7 +244,7 @@ export function recordPayment(user: string, id: string, bill: Bill, input: strin
       ))
   )
     throw Error('Use a unique bank or POS reference of 4–80 characters.');
-  const entry = { ...selected, id: crypto.randomUUID(), at, tendered, reference };
+  const entry = { ...selected, id: entryId, at, tendered, reference };
   store(user, { ...s, entries: [...s.entries, entry] });
   return entry;
 }
@@ -279,6 +287,11 @@ export async function reconcile(user: string, id: string, form: FormData) {
     .filter((e) => e.reference)
     .map((e) => {
       const reject = form.get('reject-' + e.id) === 'on';
+      if (usesInternalReference(e) && !reject) {
+        if (form.get('verified-' + e.id) !== 'on')
+          throw Error('Verify each bank credit or approved terminal receipt, or reject the entry.');
+        return { id: e.id, reference: e.reference, reject: null };
+      }
       return {
         id: e.id,
         reference: reject

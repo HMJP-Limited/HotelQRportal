@@ -15,6 +15,7 @@ import {
   closeShift,
   upload,
   recordPayment,
+  usesInternalReference,
   reconcile,
   candidates,
   money,
@@ -300,9 +301,9 @@ export function OfflineTill({
                                     {bill.number} · {bill.location} · {money(bill.amount)}
                                   </b>
                                   <label>
-                                    {cash ? 'Cash tendered (NGN)' : 'Payment reference'}
+                                    {cash ? 'Cash tendered (NGN)' : 'Payment reference (optional)'}
                                     <input
-                                      required
+                                      required={cash}
                                       autoComplete="off"
                                       maxLength={80}
                                       value={input}
@@ -318,12 +319,13 @@ export function OfflineTill({
                                     )
                                   ) : (
                                     <span>
-                                      Pending until verified online. Never enter card details.
+                                      Blank references use an internal ID. Verify online before
+                                      posting. Never enter card details.
                                     </span>
                                   )}
                                   <label>
                                     <input type="checkbox" required /> I checked the bill and{' '}
-                                    {cash ? 'received cash' : 'recorded the reference'}
+                                    {cash ? 'received cash' : 'checked the payment details'}
                                   </label>
                                   <button disabled={busy}>Record offline payment</button>
                                 </>
@@ -397,8 +399,9 @@ export function OfflineTill({
                                 </button>
                               }
                               <p>
-                                Check the bank statement or approved POS slip. Re-enter each
-                                credited reference, or reject it with a reason.
+                                Check the bank statement or approved POS slip. Re-enter any supplied
+                                reference. For entries without one, verify the amount and order
+                                individually. Reject unmatched payments with a reason.
                               </p>
                               {shift.entries
                                 .filter((e) => e.reference)
@@ -407,13 +410,21 @@ export function OfflineTill({
                                     <legend>
                                       {labels[e.method]} · {money(e.amount)} · {e.number}
                                     </legend>
-                                    <input
-                                      name={e.id}
-                                      maxLength={80}
-                                      autoComplete="off"
-                                      aria-label={'Verify ' + labels[e.method]}
-                                      placeholder="Confirmed reference"
-                                    />
+                                    {usesInternalReference(e) ? (
+                                      <label>
+                                        <input type="checkbox" name={'verified-' + e.id} /> I
+                                        matched this amount and order to the bank credit or approved
+                                        POS slip.
+                                      </label>
+                                    ) : (
+                                      <input
+                                        name={e.id}
+                                        maxLength={80}
+                                        autoComplete="off"
+                                        aria-label={'Verify ' + labels[e.method]}
+                                        placeholder="Confirmed reference"
+                                      />
+                                    )}
                                     <label>
                                       <input name={'reject-' + e.id} type="checkbox" /> Reject and
                                       leave unpaid
@@ -533,7 +544,11 @@ export function OfflineTill({
                           {labels[e.method]} ·{' '}
                           {s.result?.rejected.find((r) => r.id === e.id)?.reason ||
                             s.result?.posted.find((p) => p.id === e.id)?.number ||
-                            (e.reference ? 'Unverified · …' + e.reference.slice(-3) : 'Local cash')}
+                            (usesInternalReference(e)
+                              ? 'Unverified · internal ID'
+                              : e.reference
+                                ? 'Unverified · …' + e.reference.slice(-3)
+                                : 'Local cash')}
                           {e.tendered != null ? ' · Change ' + money(e.tendered - e.amount) : ''}
                         </div>
                       ))}

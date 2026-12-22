@@ -111,3 +111,24 @@ it('requires a fresh snapshot and open business day', () => {
   expect(() => openShift('u', 'bar', '0')).toThrow();
   expect(candidates('u', 'bar')).toEqual([]);
 });
+it('allows blank POS and transfer references and requires individual verification on reconnect', async () => {
+  const s = openShift('u', 'bar', '0');
+  const [, pos, transfer] = candidates('u', 'bar');
+  const a = recordPayment('u', s.id, pos!, '');
+  const b = recordPayment('u', s.id, transfer!, '   ');
+  expect(a.reference).toMatch(/^HQR-OFFLINE-/);
+  expect(b.reference).not.toBe(a.reference);
+  closeShift('u', s.id, '0');
+  const f = new FormData();
+  f.set('checked', 'on');
+  f.set('verified-' + a.id, 'on');
+  await expect(reconcile('u', s.id, f)).rejects.toThrow(/Verify each/);
+  expect(api).not.toHaveBeenCalled();
+  f.set('verified-' + b.id, 'on');
+  vi.mocked(api)
+    .mockResolvedValueOnce({ result: null })
+    .mockResolvedValueOnce({ posted: [a, b], rejected: [] });
+  await reconcile('u', s.id, f);
+  const body = JSON.parse(String(vi.mocked(api).mock.calls[1]![1]!.body));
+  expect(body.checks).toEqual([a, b].map(({ id, reference }) => ({ id, reference, reject: null })));
+});
