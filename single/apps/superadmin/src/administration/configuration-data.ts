@@ -66,6 +66,11 @@ export const configurationGroups = [
     icon: Building2,
     items: [
       setting(
+        'settings/breakfast',
+        'Set breakfast hours, extra approvals, delivery and team permissions.',
+        'meal restaurant kitchen waiter runner',
+      ),
+      setting(
         'settings/hotel-information',
         'Edit hotel names, contact details and invoice identity.',
         'address email phone website registration TIN',

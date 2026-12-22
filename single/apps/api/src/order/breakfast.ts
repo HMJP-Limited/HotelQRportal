@@ -1,3 +1,4 @@
+import type { Policy } from './breakfast-policy.js';
 import type { Rights } from './breakfast-access.js';
 import { BadRequestException, ConflictException, ForbiddenException } from '@nestjs/common';
 import { z } from 'zod';
@@ -8,6 +9,12 @@ const mode = z.enum(['restaurant', 'delivery']);
 const ref = z.string().trim().min(1).max(48);
 const entry = z.object({
   guest: ref,
+  requestedBy: z.string().optional(),
+  decision: z.enum(['automatic', 'approved', 'rejected']).optional(),
+  stage: z.enum(['accepted', 'preparing', 'claimed', 'failed']).optional(),
+  runner: z.string().optional(),
+  instructions: z.string().max(160).optional(),
+  correction: z.object({ by: z.string(), reason: z.string(), at: z.string() }).optional(),
   pending: z.boolean().optional(),
   status,
   mode: mode.optional(),
@@ -24,8 +31,16 @@ export const breakfastInput = z
     day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
     roomId: z.string().uuid(),
     revision: z.int().nonnegative(),
+    policyRevision: z.int().nonnegative().optional(),
     requestId: z.string().uuid(),
     action: z.enum([
+      'accept',
+      'prepare',
+      'claim',
+      'fail',
+      'reject',
+      'confirmReset',
+      'denyReset',
       'register',
       'add',
       'approve',
@@ -40,6 +55,7 @@ export const breakfastInput = z
     guests: z.array(ref).min(1).max(12).optional(),
     slots: z.array(z.int().min(0).max(11)).min(1).max(12).optional(),
     mode: mode.optional(),
+    instructions: z.string().trim().max(160).optional(),
     meal: z.string().trim().max(120).optional(),
     reason: z.string().trim().min(3).max(160).optional(),
     method: method.optional(),
@@ -55,6 +71,8 @@ export function changeBreakfast(
   actor: string,
   stay: string | null,
   now: Date,
+  policy: Policy,
+  approveLimit: number,
 ): { people: Entry[]; delivery: boolean } {
   const { action, guests, slots, reason } = input;
   if (input.quantity !== undefined && action !== 'serve')
@@ -78,9 +96,9 @@ export function changeBreakfast(
     }
     if (!guests || new Set(guests.map((x) => x.toLowerCase())).size !== guests.length)
       throw new BadRequestException('Provide distinct guest references.');
-    if (guests.length > 1 && (!rights.approve || !reason))
+    if (guests.length > 1)
       throw new ForbiddenException(
-        'A supervisor must approve extra complimentary servings with a reason.',
+        'Register one guest first, then add extras for supervisor review.',
       );
     return {
       people: guests.map((guest) => ({ ...audit, guest, status: 'waiting' as const })),
@@ -98,7 +116,17 @@ export function changeBreakfast(
       people.some((p) => p.guest.toLowerCase() === guests[0].toLowerCase())
     )
       throw new BadRequestException('Enter a unique guest reference. Up to 12 guests per room.');
-    people.push({ ...audit, guest: guests[0], pending: true, status: 'pending' });
+    const automatic =
+      policy.extras === 'automatic' &&
+      people.filter((e) => e.decision === 'automatic').length < policy.freeExtras;
+    people.push({
+      ...audit,
+      guest: guests[0],
+      requestedBy: actor,
+      ...(automatic
+        ? { status: 'waiting' as const, decision: 'automatic' as const }
+        : { pending: true, status: 'pending' as const }),
+    });
     return { people, delivery: false };
   }
   if (!slots || slots.length !== new Set(slots).size || slots.some((i) => !people[i]))
@@ -106,40 +134,100 @@ export function changeBreakfast(
   const selected = slots.map((i) => people[i]);
   if (selected.some((p) => p.stay !== stay))
     conflict('Occupancy changed. Ask reception to review this room.');
-  const required =
-    action === 'ready'
-      ? 'prepare'
-      : action === 'approve'
-        ? 'approve'
-        : action === 'reset'
-          ? 'correct'
-          : action === 'serve' && selected[0].mode === 'delivery'
-            ? 'delivery'
-            : 'requests';
+  const required = ['ready', 'accept', 'prepare'].includes(action)
+    ? 'prepare'
+    : action === 'approve' || action === 'reject'
+      ? 'approve'
+      : ['reset', 'confirmReset', 'denyReset'].includes(action)
+        ? 'correct'
+        : ['claim', 'fail'].includes(action) ||
+            (action === 'serve' && selected[0].mode === 'delivery')
+          ? 'delivery'
+          : 'requests';
   if (!rights[required]) throw new ForbiddenException();
   if (
     input.quantity !== undefined &&
     (selected[0].mode !== 'delivery' || input.quantity > selected.length)
   )
     invalid('Choose one charge up to the number of guests on this delivery.');
+  if (
+    action === 'approve' &&
+    people.slice(1).filter((e) => e.decision === 'approved' || (!e.pending && !e.decision)).length +
+      selected.length >
+      approveLimit
+  )
+    throw new ForbiddenException('Approval exceeds your delegated limit for this room.');
+  if (!policy.multiUnit && (input.quantity ?? 1) > 1)
+    invalid('Only one delivery charge is allowed per trip.');
+  if (input.mode === 'delivery' && !policy.delivery) invalid('Room delivery is disabled.');
   for (const person of selected) {
     if (person.status === 'served') conflict('Already served. Contact Finance for corrections.');
-    if (action === 'approve') {
+    if (person.correction && !['confirmReset', 'denyReset'].includes(action))
+      conflict('A second reviewer must resolve this correction first.');
+    if (action === 'approve' || action === 'reject') {
+      if ((person.requestedBy ?? person.by) === actor)
+        throw new ForbiddenException('Another employee must review your request.');
       if (!reason || person.status !== 'pending' || !person.pending)
         invalid('Select a pending guest and give an approval reason.');
-      delete person.pending;
-      person.status = 'waiting';
-    } else if (action === 'reset') {
+      person.decision = action === 'approve' ? 'approved' : 'rejected';
+      person.pending = action === 'reject';
+      person.status = action === 'approve' ? 'waiting' : 'declined';
+    } else if (action === 'reset' && policy.corrections === 'approval') {
+      if (!reason) throw new BadRequestException('Give a correction reason.');
+      person.correction = { by: actor, at: audit.at, reason };
+    } else if (action === 'denyReset') {
+      if (!reason || !person.correction || person.correction.by === actor)
+        throw new ForbiddenException('A different reviewer and reason are required.');
+      delete person.correction;
+    } else if (action === 'reset' || action === 'confirmReset') {
+      if (action === 'confirmReset' && (!person.correction || person.correction.by === actor))
+        throw new ForbiddenException('Another employee must approve this correction.');
+      delete person.correction;
+      delete person.runner;
+      delete person.stage;
+      delete person.instructions;
+      if (person.pending) delete person.decision;
       if (!reason) invalid('Give a reason for reopening breakfast.');
       delete person.mode;
       delete person.meal;
       person.status = person.pending ? 'pending' : 'waiting';
+    } else if (action === 'accept' || action === 'prepare') {
+      if (
+        person.status !== 'requested' ||
+        (action === 'accept' ? !!person.stage : person.stage !== 'accepted')
+      )
+        conflict('Check the kitchen stage.');
+      person.stage = action === 'accept' ? 'accepted' : 'preparing';
+    } else if (action === 'claim' || action === 'fail') {
+      if (person.status !== 'ready' || person.mode !== 'delivery')
+        conflict('Select a ready room delivery.');
+      if (action === 'claim') {
+        if (person.runner) conflict('This trip has already been claimed.');
+        person.stage = 'claimed';
+        person.runner = actor;
+      } else {
+        if (!reason || person.runner !== actor)
+          conflict('Only the assigned runner can record a failed trip with a reason.');
+        person.stage = 'failed';
+        delete person.runner;
+      }
     } else if (action === 'ready') {
+      if (policy.requirePreparation && person.stage !== 'preparing')
+        conflict('Accept and start preparing first.');
+      delete person.stage;
       if (person.status !== 'requested') conflict('Only requested meals can be marked ready.');
       person.status = 'ready';
     } else if (action === 'serve') {
       if (person.status !== 'ready' || !person.mode) conflict('Only ready meals can be served.');
       if (person.mode !== selected[0].mode) invalid('Select one collection method at a time.');
+      if (
+        person.mode === 'delivery' &&
+        (policy.requireClaim || person.runner || person.stage === 'failed') &&
+        person.runner !== actor
+      )
+        conflict('Claim this delivery first.');
+      delete person.stage;
+      delete person.runner;
       person.status = 'served';
     } else {
       if (person.status !== 'waiting' && !(person.status === 'pending' && action !== 'request'))
@@ -150,6 +238,7 @@ export function changeBreakfast(
         person.status = 'requested';
         person.mode = input.mode;
         person.meal = input.meal;
+        person.instructions = input.instructions;
       } else person.status = action === 'decline' ? 'declined' : 'missed';
     }
     Object.assign(person, audit);

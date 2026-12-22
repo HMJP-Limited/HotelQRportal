@@ -20,17 +20,33 @@ type Counts = Record<
   | 'due',
   number
 >;
+export type ExceptionsReport = Pick<Board, 'propertyName' | 'paper' | 'zone' | 'reportOutlet'> & {
+  from: string;
+  through: string;
+  events: {
+    day: string;
+    room?: string;
+    by: string;
+    at: string;
+    action: string;
+    reason?: string;
+    previous?: string;
+    next?: string;
+    positions?: number[];
+  }[];
+};
 export type BreakfastPeriod = Pick<Board, 'propertyName' | 'paper' | 'zone' | 'reportOutlet'> & {
   from: string;
   through: string;
   calendarDays: number;
-  totals: Counts;
+  financial?: boolean;
+  totals: Counts & { automatic?: number; approved?: number; rejected?: number };
   days: (Counts & { day: string })[];
   meals: { name: string; count: number }[];
   methods: { method: string; billed: number; due: number }[];
 };
 export async function breakfastPdf(
-  data: Board | (BreakfastPeriod & { title: string }),
+  data: Board | ExceptionsReport | (BreakfastPeriod & { title: string }),
   staff: string,
 ) {
   const day = 'day' in data ? data.day : data.from + ' to ' + data.through;
@@ -99,6 +115,22 @@ export async function breakfastPdf(
   }
   const money = (v: number) =>
     (v / 100).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  if ('events' in data) {
+    line(data.propertyName, true, true);
+    line('BREAKFAST EXCEPTIONS', true, true);
+    line(day + ' · ' + data.zone, false, true);
+    line('Prepared by ' + staff + ' · Internal use only');
+    if (!data.events.length) line('No exceptions or approval activity.');
+    for (const e of data.events) {
+      section(e.day + ' · ' + (e.room ? 'Room ' + e.room : 'Service') + ' · ' + e.action);
+      line(new Date(e.at).toLocaleTimeString('en-GB', { timeZone: data.zone }) + ' · ' + e.by);
+      if (e.positions?.length) line('Guest ' + e.positions.join(', '));
+      if (e.next || e.previous) line((e.previous || 'New') + ' to ' + (e.next || 'Cleared'));
+      if (e.reason) line(e.reason);
+    }
+    finish();
+    return (await doc.save()).buffer as ArrayBuffer;
+  }
   if ('totals' in data) {
     const t = data.totals;
     line(data.propertyName, true, true);
@@ -113,25 +145,37 @@ export async function breakfastPdf(
     line(t.declined + ' declined · ' + t.missed + ' no-show');
     line(t.waiting + ' waiting · ' + t.pending + ' pending approval');
     line(t.requested + ' requested · ' + t.ready + ' ready');
+    if (t.automatic || t.approved || t.rejected)
+      line(
+        'Extras · ' +
+          (t.automatic ?? 0) +
+          ' automatic · ' +
+          (t.approved ?? 0) +
+          ' approved · ' +
+          (t.rejected ?? 0) +
+          ' rejected',
+      );
     section('MEALS SERVED');
     if (!data.meals.length) line('No meals served');
     for (const m of data.meals) line(m.count + ' x ' + m.name);
-    section('DELIVERY CHARGES · NGN');
-    line(t.deliveries + ' bills · ' + t.units + ' charge units');
-    for (const m of data.methods)
-      line(
-        (m.method === 'manual_pos'
-          ? 'POS'
-          : m.method === 'manual_transfer'
-            ? 'Transfer'
-            : m.method) +
-          ' · billed ' +
-          money(m.billed) +
-          ' · due ' +
-          money(m.due),
-      );
-    line('Billed · ' + money(t.billed), true);
-    line('Current balance due · ' + money(t.due), true);
+    if (data.financial !== false) {
+      section('DELIVERY CHARGES · NGN');
+      line(t.deliveries + ' bills · ' + t.units + ' charge units');
+      for (const m of data.methods)
+        line(
+          (m.method === 'manual_pos'
+            ? 'POS'
+            : m.method === 'manual_transfer'
+              ? 'Transfer'
+              : m.method) +
+            ' · billed ' +
+            money(m.billed) +
+            ' · due ' +
+            money(m.due),
+        );
+      line('Billed · ' + money(t.billed), true);
+      line('Current balance due · ' + money(t.due), true);
+    }
     if (data.days.length) {
       section('DAILY BREAKDOWN');
       for (const d of data.days) {
@@ -146,7 +190,8 @@ export async function breakfastPdf(
             d.missed +
             ' no-show',
         );
-        if (d.billed) line('Billed ' + money(d.billed) + ' · due ' + money(d.due));
+        if (data.financial !== false && d.billed)
+          line('Billed ' + money(d.billed) + ' · due ' + money(d.due));
       }
     }
     line('Only recorded rooms are counted. Missing days are not counted as no-shows.');
@@ -187,8 +232,12 @@ export async function breakfastPdf(
     declined: 'Declined',
     missed: 'No-show',
   })) {
-    const n = people.filter((p) => p.status === key).length;
+    const n = people.filter((p) => p.status === key && p.decision !== 'rejected').length;
     if (n) line(name + ' · ' + n);
+  }
+  for (const kind of ['approved', 'automatic', 'rejected']) {
+    const n = people.filter((p) => p.decision === kind).length;
+    if (n) line('Extras ' + kind + ' · ' + n);
   }
   section('MEALS SERVED');
   const meals = new Map<string, number>();
@@ -199,39 +248,49 @@ export async function breakfastPdf(
     }
   if (!meals.size) line('No meals served');
   for (const [meal, n] of meals) line(n + ' x ' + meal);
-  section('DELIVERY CHARGES · NGN');
-  line(
-    bills.length + ' deliveries · ' + bills.reduce((s, b) => s + b.quantity, 0) + ' charge units',
-  );
-  for (const method of new Set(bills.map((b) => b.method))) {
-    const rows = bills.filter((b) => b.method === method);
+  if (data.rights.financial) {
+    section('DELIVERY CHARGES · NGN');
     line(
-      (method === 'manual_pos' ? 'POS' : method === 'manual_transfer' ? 'Transfer' : method) +
-        ' · ' +
-        money(rows.reduce((s, b) => s + b.total, 0)) +
-        ' billed',
+      bills.length + ' deliveries · ' + bills.reduce((s, b) => s + b.quantity, 0) + ' charge units',
     );
+    for (const method of new Set(bills.map((b) => b.method))) {
+      const rows = bills.filter((b) => b.method === method);
+      line(
+        (method === 'manual_pos' ? 'POS' : method === 'manual_transfer' ? 'Transfer' : method) +
+          ' · ' +
+          money(rows.reduce((s, b) => s + b.total, 0)) +
+          ' billed',
+      );
+    }
+    line('Billed · ' + money(bills.reduce((s, b) => s + b.total, 0)), true);
+    line('Balance due · ' + money(bills.reduce((s, b) => s + b.due, 0)), true);
   }
-  line('Billed · ' + money(bills.reduce((s, b) => s + b.total, 0)), true);
-  line('Balance due · ' + money(bills.reduce((s, b) => s + b.due, 0)), true);
   section('ROOM REGISTER');
   for (const r of occupied) {
     line('Room ' + r.number + (r.changed ? ' · Check stay' : ''), true);
     for (const p of r.people ?? [])
       line(
-        [p.guest, p.status === 'missed' ? 'no-show' : p.status, p.mode, p.meal]
+        [
+          p.guest,
+          p.decision,
+          p.stage,
+          p.decision === 'rejected' ? undefined : p.status === 'missed' ? 'no-show' : p.status,
+          p.mode,
+          p.meal,
+        ]
           .filter(Boolean)
           .join(' · '),
       );
-    for (const b of data.bills.filter((b) => r.people?.some((p) => p.orderId === b.id))) {
-      line(
-        b.number +
-          ' · ' +
-          (bills.includes(b)
-            ? b.quantity + ' units · ' + money(b.total) + ' · due ' + money(b.due)
-            : b.status),
-      );
-    }
+    if (data.rights.financial)
+      for (const b of data.bills.filter((b) => r.people?.some((p) => p.orderId === b.id))) {
+        line(
+          b.number +
+            ' · ' +
+            (bills.includes(b)
+              ? b.quantity + ' units · ' + money(b.total) + ' · due ' + money(b.due)
+              : b.status),
+        );
+      }
   }
   const pending = data.rooms.filter((r) => !r.people).map((r) => r.number);
   if (pending.length) {

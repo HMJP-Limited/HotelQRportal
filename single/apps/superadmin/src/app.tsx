@@ -1,3 +1,4 @@
+import { BreakfastSettings } from './administration/breakfast-settings.js';
 import { ResourceAlert } from './administration/resources.js';
 import { Software } from './administration/software.js';
 import { PosDays } from './administration/pos-days.js';
@@ -1026,6 +1027,9 @@ function HotelCommandCenter({
             {section === 'access/privacy' ? (
               <PrivacyPage key={propertyId} initialPropertyId={propertyId} navigate={navigate} />
             ) : null}
+            {section === 'settings/breakfast' && (
+              <BreakfastSettings key={propertyId} propertyId={propertyId} />
+            )}
             {section === 'payments/business-days' && (
               <PosDays key={propertyId} propertyId={propertyId} navigate={navigate} />
             )}

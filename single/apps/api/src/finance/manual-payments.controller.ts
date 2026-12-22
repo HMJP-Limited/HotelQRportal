@@ -547,12 +547,14 @@ export class ManualPaymentsController {
         const linked = await tx.$queryRaw<
           { id: string }[]
         >`SELECT "orderId" as id FROM breakfast_actions WHERE "orderId"=${id} AND "propertyId"=${order.propertyId}`;
-        const { rights, roomOutlet } = await breakfastAccess(
+        const { rights, roomOutlet, settings } = await breakfastAccess(
           tx,
           order.propertyId,
           actor.id,
           actor.roles,
         );
+        if (settings.independentPayment && order.createdByStaff === actor.id)
+          throw new ForbiddenException('A different employee must verify this delivery payment.');
         if (!linked.length || !rights.payment || roomOutlet?.id !== outletId)
           throw new ForbiddenException('Breakfast payment access required.');
       }

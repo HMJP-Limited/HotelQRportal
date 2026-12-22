@@ -2,7 +2,7 @@
 
 **Decision after RC45 · 22 December 2026 · Standard and Legacy**
 
-RC46 covers barcode sales. RC47 through RC50 are open for other changes. The hotel local server moves from **RC46 to RC51**. Production resilience moves from **RC47 to RC52**. Both are deferred until the hotel is ready. No delivery dates have been set.
+RC46 covers barcode sales. RC47 covers breakfast management, period reports and the category picker. RC48 through RC50 are open for other changes. The hotel local server moves from **RC46 to RC51**. Production resilience moves from **RC47 to RC52**. Both are deferred until the hotel is ready. No delivery dates have been set.
 
 This is the current plan for Windows POS releases. It supersedes the original offline sequence in the RC43 and RC44 guides and the subsequent RC46 and RC47 schedule. Published version numbers, downloads, update assignments and rollback packages stay unchanged.
 
@@ -15,16 +15,16 @@ This is the current plan for Windows POS releases. It supersedes the original of
 | [RC44](RC44.md) | Delivered | Offline payment recording, verification, shifts, daily summaries and reconciliation |
 | [RC45](RC45.md) | Published pilot | SKU and barcode support, incoming order details, multi-outlet Till, daily and breakfast reports, Owner / Director orders |
 | [RC46](RC46.md) | Published pilot | Barcode sales, camera input, selling unit selection and order line audit |
-| RC47 | Open | Scope to be selected |
+| [RC47](RC47.md) | Published pilot | Breakfast management, calendar reports and photo categories |
 | RC48 | Open | Scope to be selected |
 | RC49 | Open | Scope to be selected |
 | RC50 | Open | Scope to be selected |
 | RC51 | Deferred from RC46 | Hotel local server and shared operations during internet outages |
 | RC52 | Deferred from RC47 | Production resilience for shared operations |
 
-## Working through RC47–RC50
+## Working through RC48–RC50
 
-Choose changes for each release independently and update its row when the scope is agreed. Link its release notes when published. The four open numbers carry no commitment to a particular feature or date.
+Choose changes for each release independently and update its row when the scope is agreed. Link its release notes when published. The three open numbers carry no commitment to a particular feature or date.
 
 - Keep both editions usable without a hotel server. Continue testing sign-in, offline orders, local printing, payment reconciliation, updates and rollback as changes ship.
 - During an outage, tills work independently. Designate one collector per bill, use local ticket references to prevent duplicate preparation and reconcile after reconnecting. The multi-outlet Till view does not share disconnected orders.

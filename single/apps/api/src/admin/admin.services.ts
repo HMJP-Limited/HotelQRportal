@@ -1,3 +1,4 @@
+import { configure, policyEdit } from '../order/breakfast-policy.js';
 import { breakfastAccess, permissionEdit } from '../order/breakfast-access.js';
 import type { z as BreakfastZod } from 'zod';
 import { PhoneEncryptionService } from '../privacy/phone-encryption.service.js';
@@ -1116,6 +1117,15 @@ export class AdminUserService {
     return created;
   }
 
+  async breakfastSettings(
+    propertyId: string,
+    actor: StaffUserData,
+    edit?: BreakfastZod.infer<typeof policyEdit>,
+  ) {
+    if (!this.isGroupAdmin(actor) || !(await this.visiblePropertyIds(actor)).includes(propertyId))
+      throw new ForbiddenException();
+    return this.prisma.$transaction((tx) => configure(tx, propertyId, actor.id, edit));
+  }
   async breakfastPermissions(
     userId: string,
     propertyId: string,
@@ -1130,13 +1140,13 @@ export class AdminUserService {
       const roles = await tx.roleAssignment.findMany({ where: { userId, propertyId } });
       const assignments = roles.map((r) => r.id).sort();
       const read = async () => {
-        const { defaults, rights, overrides, revision } = await breakfastAccess(
+        const { defaults, rights, overrides, revision, constraints } = await breakfastAccess(
           tx,
           propertyId,
           userId,
           roles,
         );
-        return { defaults, rights, overrides, revision, assignments };
+        return { defaults, rights, overrides, revision, assignments, constraints };
       };
       const before = await read();
       if (!edit) return before;

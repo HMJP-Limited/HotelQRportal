@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { breakfastAccess } from './breakfast-access.js';
 import { createHash } from 'node:crypto';
 import {
@@ -42,7 +43,12 @@ type Row = {
 };
 async function access(db: Tx, p: string, actor: StaffUserData) {
   if (actor.lockedStation) throw new ForbiddenException();
-  const { rights, roomOutlet } = await breakfastAccess(db, p, actor.id, actor.roles);
+  const { rights, roomOutlet, settings, approveLimit, policyRevision } = await breakfastAccess(
+    db,
+    p,
+    actor.id,
+    actor.roles,
+  );
   if (!rights.view) throw new ForbiddenException('Breakfast access required.');
   const property = await db.property.findFirstOrThrow({
     where: { id: p },
@@ -64,7 +70,17 @@ async function access(db: Tx, p: string, actor: StaffUserData) {
     outlet && property.baseCurrency === 'NGN'
       ? property.checkoutMethods.filter((m) => m === 'manual_pos' || m === 'manual_transfer')
       : [];
+  const clock = new Intl.DateTimeFormat('en-GB', {
+    timeZone: property.timeZone,
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).format(new Date());
   return {
+    settings,
+    approveLimit,
+    policyRevision,
+    inHours: clock >= settings.start && clock <= settings.end,
     outlet,
     property,
     reportOutlet: rights.reports ? roomOutlet?.id : undefined,
@@ -80,6 +96,20 @@ async function access(db: Tx, p: string, actor: StaffUserData) {
   };
 }
 
+const closeInput = z.strictObject({
+  day: z.iso.date(),
+  closed: z.boolean(),
+  reason: z.string().trim().min(3).max(160),
+});
+async function lock(tx: Tx, p: string) {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'breakfast:' + p}))`;
+}
+async function closure(tx: Tx, p: string, day: string) {
+  const [row] = await tx.$queryRaw<
+    { closedAt: Date }[]
+  >`SELECT "closedAt" FROM breakfast_close WHERE "propertyId"=${p} AND "serviceDate"=${day}::date`;
+  return row?.closedAt ?? null;
+}
 @Controller('api/v1/staff/breakfast/:propertyId')
 @UseGuards(JwtAuthGuard, RolesGuard)
 export class BreakfastController {
@@ -96,6 +126,157 @@ export class BreakfastController {
     if (actor.lockedStation || !actor.roles.some((r) => r.propertyId === p)) return { view: false };
     const { rights } = await breakfastAccess(this.db, p, actor.id, actor.roles);
     return { view: rights.view };
+  }
+  @Post('close')
+  async closeService(
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @CurrentUser() actor: StaffUserData,
+    @Body(new ZodValidationPipe(closeInput)) body: z.infer<typeof closeInput>,
+  ) {
+    return this.db.$transaction(async (tx) => {
+      await lock(tx, p);
+      const { today, rights } = await access(tx, p, actor);
+      if (!rights.close) throw new ForbiddenException();
+      if (body.day !== today || !!(await closure(tx, p, today)) === body.closed)
+        throw new ConflictException('Refresh the service day.');
+      const records = await tx.$queryRaw<
+        Row[]
+      >`SELECT * FROM breakfast_register WHERE "propertyId"=${p} AND "serviceDate"=${today}::date`;
+      const snapshot = records.map((r) => ({
+        roomId: r.roomId,
+        revision: r.revision,
+        entries: entries
+          .parse(r.entries)
+          .map((e) => ({
+            status: e.status,
+            decision: e.decision,
+            mode: e.mode,
+            orderId: e.orderId,
+          })),
+      }));
+      if (body.closed) {
+        if (
+          records.some((r) =>
+            entries
+              .parse(r.entries)
+              .some((e) => e.correction || ['requested', 'ready', 'pending'].includes(e.status)),
+          )
+        )
+          throw new ConflictException(
+            'Finish open meals, approvals and corrections before closing.',
+          );
+        await tx.$executeRaw`INSERT INTO breakfast_close ("propertyId","serviceDate","closedBy",snapshot) VALUES (${p},${today}::date,${actor.id},${JSON.stringify(snapshot)}::jsonb)`;
+      } else
+        await tx.$executeRaw`DELETE FROM breakfast_close WHERE "propertyId"=${p} AND "serviceDate"=${today}::date`;
+      await tx.auditLog.create({
+        data: {
+          propertyId: p,
+          actorType: 'staff',
+          actorId: actor.id,
+          targetId: p,
+          targetType: 'property',
+          action: body.closed ? 'breakfast.close' : 'breakfast.reopen',
+          reason: body.reason,
+          after: { day: today, snapshot },
+        },
+      });
+      return { closed: body.closed };
+    });
+  }
+  @Get('exceptions')
+  @Header('Cache-Control', 'no-store')
+  async exceptions(
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @CurrentUser() actor: StaffUserData,
+    @Query('from') from: string,
+    @Query('through') through: string,
+  ) {
+    const { today, rights, property, reportOutlet } = await access(this.db, p, actor);
+    if (!rights.audit || !rights.reports) throw new ForbiddenException();
+    if (
+      !from ||
+      !through ||
+      through > today ||
+      ![from, through].every((v) => z.iso.date().safeParse(v).success)
+    )
+      throw new BadRequestException('Choose valid dates through today.');
+    dateWindow(from, through, property.timeZone);
+    const events = await this.db.auditLog.findMany({
+      where: {
+        propertyId: p,
+        action: {
+          in: [
+            'add',
+            'approve',
+            'reject',
+            'reset',
+            'confirmReset',
+            'denyReset',
+            'fail',
+            'close',
+            'reopen',
+            'register',
+            'vacant',
+          ].map((x) => 'breakfast.' + x),
+        },
+        AND: [{ after: { path: ['day'], gte: from } }, { after: { path: ['day'], lte: through } }],
+      },
+      orderBy: { createdAt: 'asc' },
+      select: {
+        actorId: true,
+        targetId: true,
+        createdAt: true,
+        action: true,
+        reason: true,
+        after: true,
+        before: true,
+      },
+    });
+    const rooms = await this.db.room.findMany({
+      where: { propertyId: p },
+      select: { id: true, number: true },
+    });
+    const staff = await this.db.user.findMany({
+      where: { id: { in: [...new Set(events.flatMap((e) => (e.actorId ? [e.actorId] : [])))] } },
+      select: { name: true, id: true },
+    });
+    return {
+      from,
+      through,
+      propertyName: property.name,
+      zone: property.timeZone,
+      paper: property.receiptPrintPaper,
+      reportOutlet,
+      events: events.flatMap((e) => {
+        const a = e.after as {
+          day: string;
+          slots?: number[];
+          states?: { status: string; decision?: string }[];
+          revision?: number;
+        };
+        if (a.revision === 1 && ['breakfast.register', 'breakfast.vacant'].includes(e.action))
+          return [];
+        const before = (e.before as { states?: { status: string }[] } | null)?.states;
+        const describe = (arr?: { status: string; decision?: string }[]) =>
+          arr
+            ?.filter((_, i) => !a.slots || a.slots.includes(i))
+            .map((s) => s.decision ?? s.status)
+            .join(', ');
+        return [
+          {
+            day: a.day,
+            room: rooms.find((r) => r.id === e.targetId)?.number,
+            by: staff.find((u) => u.id === e.actorId)?.name ?? 'Former employee',
+            at: e.createdAt,
+            action: e.action.slice(10),
+            reason: e.reason,
+            previous: describe(before),
+            next: describe(a.states),
+            positions: a.slots?.map((i) => i + 1),
+          },
+        ];
+      }),
+    };
   }
   @Get('report')
   @Header('Cache-Control', 'no-store')
@@ -118,6 +299,9 @@ export class BreakfastController {
         FROM breakfast_register WHERE "propertyId"=${p}
         AND "serviceDate" BETWEEN ${from}::date AND ${through}::date ORDER BY "serviceDate"`;
         const blank = () => ({
+          automatic: 0,
+          approved: 0,
+          rejected: 0,
           occupied: 0,
           vacant: 0,
           guests: 0,
@@ -147,6 +331,8 @@ export class BreakfastController {
           else d.vacant++;
           d.guests += people.length;
           for (const person of people) {
+            if (person.decision) d[person.decision]++;
+            if (person.decision === 'rejected') continue;
             d[person.status]++;
             if (person.status === 'served') {
               if (person.mode === 'restaurant') d.dineIn++;
@@ -159,7 +345,7 @@ export class BreakfastController {
           }
         }
         const methods = new Map<string, { billed: number; due: number }>();
-        const ids = [...orderDay.keys()];
+        const ids = rights.financial ? [...orderDay.keys()] : [];
         for (let n = 0; n < ids.length; n += 500) {
           const bills = await tx.order.findMany({
             where: { propertyId: p, id: { in: ids.slice(n, n + 500) } },
@@ -194,6 +380,7 @@ export class BreakfastController {
           zone: property.timeZone,
           paper: property.receiptPrintPaper,
           reportOutlet,
+          financial: rights.financial,
           calendarDays: 1 + (Date.parse(through) - Date.parse(from)) / 86400000,
           totals,
           days: Array.from(days, ([day, counts]) => ({ day, ...counts })),
@@ -213,11 +400,18 @@ export class BreakfastController {
     @CurrentUser() actor: StaffUserData,
     @Query('day') date?: string,
   ) {
-    const { property, today, methods, rights, outlet, reportOutlet } = await access(
-      this.db,
-      p,
-      actor,
-    );
+    const {
+      property,
+      today,
+      methods,
+      rights,
+      outlet,
+      reportOutlet,
+      settings,
+      policyRevision,
+      approveLimit,
+      inHours,
+    } = await access(this.db, p, actor);
     const day = date || today;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || day > today)
       throw new BadRequestException('Choose today or an earlier day.');
@@ -254,6 +448,23 @@ export class BreakfastController {
       select: { id: true, name: true },
     });
     return {
+      policy: {
+        extras: settings.extras,
+        freeExtras: settings.freeExtras,
+        start: settings.start,
+        end: settings.end,
+        inHours,
+        delivery: settings.delivery,
+        multiUnit: settings.multiUnit,
+        independentPayment: settings.independentPayment,
+        corrections: settings.corrections,
+        requirePreparation: settings.requirePreparation,
+        requireClaim: settings.requireClaim,
+        alertMinutes: settings.alertMinutes,
+        approveLimit,
+        revision: policyRevision,
+      },
+      closedAt: await closure(this.db, p, day),
       day,
       today,
       zone: property.timeZone,
@@ -264,7 +475,8 @@ export class BreakfastController {
       rights,
       outlet,
       deliveryMinor,
-      bills: (rights.reports || rights.payment || rights.delivery ? bills : []).map((b) => ({
+      bills: (rights.financial || rights.payment || rights.delivery ? bills : []).map((b) => ({
+        ownDelivery: b.createdByStaff === actor.id,
         id: b.id,
         number: b.number,
         total: b.totalMinor,
@@ -285,15 +497,46 @@ export class BreakfastController {
           updatedAt: row?.updatedAt,
           staff: staff.find((s) => s.id === row?.updatedBy)?.name,
           people:
-            row?.people.map(({ guest, pending, status, mode, meal, orderId, at }) => ({
-              guest,
-              pending,
-              status,
-              mode,
-              meal,
-              orderId,
-              at,
-            })) ?? null,
+            row?.people.map(
+              (
+                {
+                  guest,
+                  pending,
+                  status,
+                  mode,
+                  meal,
+                  orderId,
+                  at,
+                  decision,
+                  stage,
+                  runner,
+                  instructions,
+                  correction,
+                  requestedBy,
+                  by,
+                },
+                i,
+              ) => ({
+                guest: rights.identity ? guest : 'Guest ' + (i + 1),
+                decision,
+                stage,
+                instructions,
+                assigned: runner === actor.id,
+                own: (requestedBy ?? by) === actor.id,
+                correction: correction
+                  ? {
+                      own: correction.by === actor.id,
+                      reason: rights.correct ? correction.reason : undefined,
+                    }
+                  : undefined,
+                pending,
+                status,
+                mode,
+                meal,
+                orderId,
+                at,
+              }),
+            ) ?? null,
         };
       }),
     };
@@ -305,7 +548,18 @@ export class BreakfastController {
     @Body(new ZodValidationPipe(breakfastInput)) body: Change,
   ) {
     return this.db.$transaction(async (tx) => {
-      const { property, today, methods, rights, outlet } = await access(tx, p, actor);
+      await lock(tx, p);
+      const {
+        property,
+        today,
+        methods,
+        rights,
+        outlet,
+        settings,
+        approveLimit,
+        inHours,
+        policyRevision,
+      } = await access(tx, p, actor);
       if (body.day !== today)
         throw new ConflictException('The breakfast date changed. Reload the register.');
       const locked = await tx.$queryRaw<
@@ -321,6 +575,12 @@ export class BreakfastController {
           throw new ConflictException('That request has already been used.');
         return { orderId: repeat.orderId };
       }
+      if (await closure(tx, p, today))
+        throw new ConflictException('Breakfast is closed. Ask the lead to reopen it.');
+      if (!inHours && ['add', 'register', 'request'].includes(body.action))
+        throw new ConflictException('Outside breakfast hours.');
+      if (body.policyRevision !== undefined && body.policyRevision !== policyRevision)
+        throw new ConflictException('Breakfast settings changed. Review and retry.');
       const [row] = await tx.$queryRaw<
         Row[]
       >`SELECT * FROM breakfast_register WHERE "propertyId"=${p} AND "roomId"=${body.roomId} AND "serviceDate"=${today}::date`;
@@ -343,6 +603,8 @@ export class BreakfastController {
         actor.id,
         stays[0]?.id ?? null,
         now,
+        settings,
+        approveLimit,
       );
       let orderId: string | null = null;
       if (delivery) {
@@ -357,7 +619,12 @@ export class BreakfastController {
       await tx.$executeRaw`INSERT INTO breakfast_register ("propertyId","roomId","serviceDate",revision,entries,"updatedBy") VALUES (${p},${body.roomId},${today}::date,${revision},${JSON.stringify(people)}::jsonb,${actor.id}) ON CONFLICT ("propertyId","serviceDate","roomId") DO UPDATE SET revision=EXCLUDED.revision,entries=EXCLUDED.entries,"updatedBy"=EXCLUDED."updatedBy","updatedAt"=now()`;
       await tx.$executeRaw`INSERT INTO breakfast_actions ("propertyId","requestId","serviceDate","roomId","actorId",fingerprint,"orderId") VALUES (${p},${body.requestId},${today}::date,${body.roomId},${actor.id},${fingerprint},${orderId})`;
       const states = (rows: Entry[]) =>
-        rows.map((e) => ({ status: e.status, mode: e.mode ?? null }));
+        rows.map((e) => ({
+          status: e.status,
+          mode: e.mode ?? null,
+          decision: e.decision ?? null,
+          stage: e.stage ?? null,
+        }));
       await tx.auditLog.create({
         data: {
           propertyId: p,
@@ -372,6 +639,8 @@ export class BreakfastController {
             day: today,
             revision,
             states: states(people),
+            slots: body.slots ?? (body.action === 'add' ? [people.length - 1] : null),
+            policyRevision,
             ...(delivery
               ? {
                   quantity: body.quantity ?? 1,

@@ -812,12 +812,13 @@ let app, page;
       ),
     );
   }
-  await history.getByText('All dates', { exact: true }).click();
+  await history.getByLabel('Order period').selectOption('all');
   await history.getByText('8 orders').waitFor();
   await history.getByLabel('Search my orders').fill('20261215');
   await history.getByText('1 order', { exact: true }).waitFor();
   await history.getByLabel('Filter by status').selectOption('completed');
-  await history.getByLabel('Specific order date').fill('2026-12-15');
+  await history.getByLabel('Order period').selectOption('day');
+  await history.getByLabel('Order date').fill('2026-12-15');
   await history.getByRole('button', { name: 'Print bill or receipt' }).click();
   await history.getByText(/Submitted to Windows/).waitFor({ timeout: 10000 });
   assert.equal(await app.evaluate(() => globalThis.printRequests.at(-1)), 'older');
@@ -864,12 +865,12 @@ let app, page;
   const screens = [
     [1024, 768, 12],
     [1024, 697, 12],
-    [800, 600, 6],
+    [800, 600, 4],
     [820, 615, 6],
     [720, 510, 4],
-    [1280, 720, 15],
-    [1280, 800, 15],
-    [1280, 1024, 20],
+    [1280, 720, 12],
+    [1280, 800, 12],
+    [1280, 1024, 16],
     [1366, 768, 15],
     [1440, 900, 15],
     [1600, 900, 15],
@@ -892,7 +893,7 @@ let app, page;
       const dock = document.querySelector('.pos-shortcuts').getBoundingClientRect();
       const clipped = [
         ...document.querySelectorAll(
-          '.pos-product,.pos-pages button,.pos-ticket .pos-action,.pos-tools,.pos-filters,.pos-ticket,.pos-shortcuts a,.pos-shortcuts button,.staff-topbar,.pos-mark,.pos-version',
+          '.category-float,.pos-product,.pos-pages button,.pos-ticket .pos-action,.pos-tools,.pos-filters,.pos-ticket,.pos-shortcuts a,.pos-shortcuts button,.staff-topbar,.pos-mark,.pos-version',
         ),
       ]
         .filter((el) => {

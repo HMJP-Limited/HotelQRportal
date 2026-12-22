@@ -1,3 +1,4 @@
+import { configure, policy } from './breakfast-policy.js';
 import { randomUUID } from 'node:crypto';
 import { ConfigService } from '@nestjs/config';
 import { PrismaClient } from '@prisma/client';
@@ -55,20 +56,28 @@ it('tracks one morning, guards room scope, charges only once on delivery and set
     await expect(act(action(0, 'vacant', { day: '2000-01-01' }))).rejects.toThrow(/date changed/);
     await expect(act(action(0, 'vacant', { roomId: randomUUID() }))).rejects.toThrow();
     await expect(act(action(0, 'register', { guests: ['1', '2'] }))).rejects.toThrow(/supervisor/);
-    await act(
-      action(0, 'register', { guests: ['A', 'B', 'C'], reason: 'Approved double and child' }),
-    );
-    await act(action(1, 'decline', { slots: [2] }));
-    await act(action(2, 'request', { slots: [0, 1], mode: 'delivery', meal: 'Omelette' }));
-    await act(action(3, 'ready', { slots: [0, 1] }));
-    const serving = action(4, 'serve', { slots: [0, 1], method: 'manual_pos' });
+    const lead = { ...actor, id: randomUUID() };
+    const review = (v: Change) => c.change(p, lead, v);
+    await expect(
+      act(action(0, 'register', { guests: ['A', 'B'], reason: 'Avoid review' })),
+    ).rejects.toThrow();
+    await act(action(0, 'register', { guests: ['A'] }));
+    await act(action(1, 'add', { guests: ['B'] }));
+    await act(action(2, 'add', { guests: ['C'] }));
+    const accept = action(3, 'approve', { slots: [1, 2], reason: 'Family booking' });
+    await expect(act(accept)).rejects.toThrow(/Another/);
+    await review(accept);
+    await act(action(4, 'decline', { slots: [2] }));
+    await act(action(5, 'request', { slots: [0, 1], mode: 'delivery', meal: 'Omelette' }));
+    await act(action(6, 'ready', { slots: [0, 1] }));
+    const serving = action(7, 'serve', { slots: [0, 1], method: 'manual_pos' });
     await expect(act({ ...serving, quantity: 3 })).rejects.toThrow(/number of guests/);
     expect(() => breakfastInput.parse({ ...serving, quantity: 0 })).toThrow();
     const responses = await Promise.all([act(serving), act(serving)]);
     expect(responses[0].orderId).toBeTruthy();
     expect(responses[0]).toEqual(responses[1]);
     await expect(act({ ...serving, requestId: randomUUID() })).rejects.toThrow(/updated/);
-    await expect(act({ ...serving, revision: 5, requestId: randomUUID() })).rejects.toThrow(
+    await expect(act({ ...serving, revision: 8, requestId: randomUUID() })).rejects.toThrow(
       /served/,
     );
     await act(action(0, 'register', { roomId: other, guests: ['D'] }));
@@ -85,7 +94,7 @@ it('tracks one morning, guards room scope, charges only once on delivery and set
     await expect(
       act(action(5, 'request', { roomId: other, slots: [1], mode: 'restaurant', meal: 'Juice' })),
     ).rejects.toThrow(/Refresh/);
-    await act(approve);
+    await review(approve);
     await act(action(6, 'missed', { roomId: other, slots: [1] }));
     const posted = await board();
     expect(posted.rooms[0].people?.[1].status).toBe('missed');
@@ -97,7 +106,17 @@ it('tracks one morning, guards room scope, charges only once on delivery and set
       destination: 'Room 314',
       dueMinor: 100000,
     });
-    await till.confirm(outletId, bill.id, actor, {
+    const settings = (v: Parameters<typeof policy.parse>[0], revision: number) =>
+      db.$transaction((tx) => configure(tx, p, actor.id, { settings: policy.parse(v), revision }));
+    await settings({ independentPayment: true }, 0);
+    await expect(
+      till.confirm(outletId, bill.id, actor, {
+        expectedMethod: 'manual_pos',
+        amountMinor: 100000,
+        reference: randomUUID(),
+      }),
+    ).rejects.toThrow(/different/);
+    await till.confirm(outletId, bill.id, lead, {
       expectedMethod: 'manual_pos',
       amountMinor: 100000,
       reference: randomUUID(),
@@ -107,11 +126,11 @@ it('tracks one morning, guards room scope, charges only once on delivery and set
       2,
     );
     // A new trip is independently billable even after the first bill is settled.
-    await act(action(5, 'reset', { slots: [2], reason: 'Guest returned before breakfast ended' }));
-    await act(action(6, 'request', { slots: [2], mode: 'delivery', meal: 'Toast' }));
-    await act(action(7, 'ready', { slots: [2] }));
-    await expect(act(action(8, 'serve', { slots: [2] }))).rejects.toThrow(/payment method/);
-    await act(action(8, 'serve', { slots: [2], method: 'manual_transfer' }));
+    await act(action(8, 'reset', { slots: [2], reason: 'Guest returned before breakfast ended' }));
+    await act(action(9, 'request', { slots: [2], mode: 'delivery', meal: 'Toast' }));
+    await act(action(10, 'ready', { slots: [2] }));
+    await expect(act(action(11, 'serve', { slots: [2] }))).rejects.toThrow(/payment method/);
+    await act(action(11, 'serve', { slots: [2], method: 'manual_transfer' }));
     const later = await board();
     expect(later.bills).toHaveLength(2);
     expect(later.bills.reduce((sum, b) => sum + b.total, 0)).toBe(200000);
@@ -140,7 +159,7 @@ it('tracks one morning, guards room scope, charges only once on delivery and set
     });
     expect(access.bills).toEqual([]);
     await expect(c.list(p, helper, '2000-01-01')).rejects.toThrow(/reports/);
-    await expect(c.change(p, helper, action(9, 'vacant'))).rejects.toThrow(/Forbidden/);
+    await expect(c.change(p, helper, action(12, 'vacant'))).rejects.toThrow(/Forbidden/);
     await expect(c.report(p, helper, day, day)).rejects.toThrow(/reports/);
     await expect(c.report(p, actor, day, '2099-01-01')).rejects.toThrow();
     await expect(c.report(p, actor, '2000-01-01', day)).rejects.toThrow();
@@ -177,12 +196,89 @@ it('tracks one morning, guards room scope, charges only once on delivery and set
     expect((await board()).bills.every((b) => !b.due)).toBe(true);
     await db.$executeRaw`UPDATE breakfast_permissions SET overrides='{"payment":true,"view":false}' WHERE "userId"=${helper.id}`;
     await expect(c.list(p, helper)).rejects.toThrow(/access/);
+    const r = await db.roleAssignment.findFirstOrThrow({ where: { userId: helper.id } });
+    const config = {
+      extras: 'automatic',
+      freeExtras: 1,
+      requirePreparation: true,
+      requireClaim: true,
+      corrections: 'approval',
+      delegates: [{ assignment: r.id, start: day, end: day, limit: 1 }],
+    };
+    await settings(config, 1);
+    await expect(settings({}, 1)).rejects.toThrow(/changed/);
+    await db.$executeRaw`UPDATE breakfast_permissions SET overrides='{}' WHERE "userId"=${helper.id}`;
+    expect((await c.list(p, helper)).rights.approve).toBe(true);
+    const testRoom = randomUUID();
+    await db.room.create({ data: { id: testRoom, number: '888', propertyId: p } });
+    const send = (
+      revision: number,
+      key: Change['action'],
+      params: Partial<Change>,
+      staff = actor,
+    ) => c.change(p, staff, action(revision, key, { roomId: testRoom, ...params }));
+    await send(0, 'register', { guests: ['Z'] });
+    await send(1, 'add', { guests: ['Y'] });
+    await send(2, 'add', { guests: ['W'] });
+    await send(3, 'add', { guests: ['V'] });
+    const info = async () => (await board()).rooms.find((r) => r.id === testRoom)!.people!;
+    expect((await info()).map((e) => e.status)).toEqual([
+      'waiting',
+      'waiting',
+      'pending',
+      'pending',
+    ]);
+    const extras = { slots: [2, 3], reason: 'Group stay' };
+    await expect(
+      c.change(p, helper, action(4, 'approve', { ...extras, roomId: testRoom })),
+    ).rejects.toThrow(/limit/);
+    await c.change(p, helper, action(4, 'approve', { ...extras, slots: [2], roomId: testRoom }));
+    await send(5, 'reject', { slots: [3], reason: 'No allowance' }, lead);
+    await send(6, 'request', {
+      mode: 'delivery',
+      meal: 'Toast',
+      slots: [0],
+      instructions: 'No butter',
+    });
+    const one = { slots: [0] };
+    await expect(send(7, 'ready', one)).rejects.toThrow(/preparing/);
+    await send(7, 'accept', one);
+    await send(8, 'prepare', one);
+    await send(9, 'ready', one);
+    await expect(send(10, 'serve', { ...one, method: 'manual_pos' })).rejects.toThrow(/Claim/);
+    await send(10, 'claim', one);
+    await expect(send(11, 'serve', { ...one, method: 'manual_pos' }, lead)).rejects.toThrow(
+      /Claim/,
+    );
+    await send(11, 'fail', { ...one, reason: 'No answer' });
+    expect((await board()).bills).toHaveLength(2);
+    await send(12, 'claim', one, lead);
+    await send(13, 'serve', { ...one, method: 'manual_pos' }, lead);
+    const fix = { slots: [3], reason: 'Booking updated' };
+    await send(14, 'reset', fix);
+    await expect(send(15, 'confirmReset', fix)).rejects.toThrow(/Another/);
+    await send(15, 'denyReset', fix, lead);
+    await c.closeService(p, actor, { day, closed: true, reason: 'Shift end' });
+    await expect(send(16, 'add', { guests: ['guest'] })).rejects.toThrow(/closed/);
+    await c.closeService(p, lead, { day, closed: false, reason: 'Late request' });
+    expect((await c.exceptions(p, actor, day, day)).events.some((e) => e.action === 'fail')).toBe(
+      true,
+    );
+    await settings({ extras: 'blocked' }, 2);
+    await expect(send(16, 'add', { guests: ['guest'] })).rejects.toThrow(/Forbidden/);
+    await settings({ blocked: ['approve'], roles: { kitchen: { occupancy: true } } }, 3);
+    const cook = { ...helper, roles: [{ role: 'kitchen', propertyId: p }] };
+    const kitchen = await c.list(p, cook);
+    expect(kitchen.rights).toMatchObject({ occupancy: true, approve: false, financial: false });
+    expect(kitchen.bills).toEqual([]);
+    expect(kitchen.rooms.find((x) => x.id === testRoom)?.people?.[0].guest).toBe('Guest 1');
+    await expect(c.exceptions(p, cook, day, day)).rejects.toThrow();
     await db.roleAssignment.deleteMany({ where: { userId: helper.id } });
     expect(
       await db.$queryRaw`SELECT 1 FROM breakfast_permissions WHERE "userId"=${helper.id}`,
     ).toEqual([]);
-    await expect(act(action(9, 'vacant', { reason: 'Turnover' }))).rejects.toThrow(/existing/);
-    await expect(act(action(9, 'reset', { slots: [2], reason: 'Invalid reset' }))).rejects.toThrow(
+    await expect(act(action(12, 'vacant', { reason: 'Turnover' }))).rejects.toThrow(/existing/);
+    await expect(act(action(12, 'reset', { slots: [2], reason: 'Invalid reset' }))).rejects.toThrow(
       /served/,
     );
   } finally {

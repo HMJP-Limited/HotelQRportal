@@ -3,7 +3,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { ownerApi } from '../api.js';
 import './breakfast-permissions.css';
 
-const labels = {
+export const labels = {
   view: ['View breakfast register', 'Open today’s room and guest list'],
   occupancy: ['Manage room occupancy', 'Verify or correct the first guest and mark vacant rooms'],
   guests: ['Register breakfast guests', 'Add guests for approval to an occupied room'],
@@ -16,11 +16,19 @@ const labels = {
   delivery: ['Confirm delivery', 'Choose the charge quantity and create a Rooms bill'],
   payment: ['Record delivery payments', 'Confirm POS or transfer payment on breakfast bills only'],
   correct: ['Correct breakfast records', 'Reopen unserved selections with a reason'],
-  reports: ['View breakfast reports', 'Review earlier dates, bills and daily totals'],
+  reports: ['View breakfast reports', 'Review previous days and print summaries'],
+  identity: ['Guest references', 'Show guest names or booking references instead of guest numbers'],
+  financial: [
+    'Financial totals',
+    'Include amounts in breakfast reports. Delivery and collection staff still see the bills needed for service.',
+  ],
+  close: ['Close or reopen service', 'Complete the daily handover or reopen with a reason'],
+  audit: ['Print exceptions', 'Requires breakfast reports permission'],
 };
 type Key = keyof typeof labels;
 type Exceptions = Partial<Record<Key, boolean>>;
 type Data = {
+  constraints: Key[];
   revision: number;
   assignments: string[];
   defaults: Record<Key, boolean>;
@@ -74,7 +82,11 @@ export function BreakfastPermissions({
     );
   const overrides = d.overrides;
   const view = overrides.view ?? (d.defaults.view || Object.values(overrides).includes(true));
-  const active = (k: Key) => view && (k === 'view' || (overrides[k] ?? d.defaults[k]));
+  const active = (k: Key) =>
+    !d.constraints.includes('view') &&
+    !d.constraints.includes(k) &&
+    view &&
+    (k === 'view' || (overrides[k] ?? d.defaults[k]));
   const changed = keys.some((k) => overrides[k] !== query.data?.overrides[k]);
   function modify(next: Exceptions) {
     mutation.reset();
@@ -89,7 +101,9 @@ export function BreakfastPermissions({
             {name} · {hotel}
           </p>
         </div>
-        <strong>{keys.filter(active).length} of 10 enabled</strong>
+        <strong>
+          {keys.filter(active).length} of {keys.length} enabled
+        </strong>
       </div>
       <p>
         Role defaults follow this employee’s assignments. Exceptions apply across this hotel for
@@ -104,7 +118,7 @@ export function BreakfastPermissions({
               <small>{labels[k][1]}</small>
             </span>
             <span className="bf-result" data-enabled={active(k)}>
-              {active(k) ? 'Enabled' : 'Off'}
+              {d.constraints.includes(k) ? 'Hotel block' : active(k) ? 'Enabled' : 'Off'}
             </span>
             <select
               aria-label={labels[k][0]}

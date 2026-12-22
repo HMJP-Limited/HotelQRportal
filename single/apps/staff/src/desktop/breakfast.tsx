@@ -1,5 +1,5 @@
 import { PeriodPicker, bounds, titles, type Selection } from './report-period.js';
-import type { BreakfastPeriod } from './breakfast-document.js';
+import type { BreakfastPeriod, ExceptionsReport } from './breakfast-document.js';
 import { pos } from './bridge.js';
 import { browserDocument } from '../features/assisted-orders/order-document.js';
 import { useEffect, useRef, useState } from 'react';
@@ -25,6 +25,12 @@ type Mode = 'restaurant' | 'delivery';
 type Person = {
   pending?: boolean;
   guest: string;
+  own?: boolean;
+  assigned?: boolean;
+  stage?: string;
+  instructions?: string;
+  decision?: string;
+  correction?: { own: boolean; reason?: string };
   status: Status;
   mode?: Mode;
   meal?: string;
@@ -43,6 +49,23 @@ type Room = {
   updatedAt?: string;
 };
 export type Board = {
+  policy: {
+    revision: number;
+    start: string;
+    end: string;
+    inHours: boolean;
+    extras: string;
+    freeExtras: number;
+    approveLimit: number;
+    corrections: string;
+    multiUnit: boolean;
+    delivery: boolean;
+    independentPayment: boolean;
+    requirePreparation: boolean;
+    requireClaim: boolean;
+    alertMinutes: number;
+  };
+  closedAt: string | null;
   propertyName: string;
   paper: string;
   reportOutlet?: string;
@@ -52,6 +75,10 @@ export type Board = {
   deliveryMinor: number;
   methods: string[];
   rights: Record<
+    | 'identity'
+    | 'financial'
+    | 'close'
+    | 'audit'
     | 'view'
     | 'occupancy'
     | 'guests'
@@ -69,6 +96,7 @@ export type Board = {
   bills: {
     id: string;
     number: string;
+    ownDelivery: boolean;
     due: number;
     total: number;
     quantity: number;
@@ -78,6 +106,13 @@ export type Board = {
 };
 type Command = {
   action:
+    | 'claim'
+    | 'fail'
+    | 'accept'
+    | 'prepare'
+    | 'reject'
+    | 'confirmReset'
+    | 'denyReset'
     | 'register'
     | 'add'
     | 'approve'
@@ -88,6 +123,7 @@ type Command = {
     | 'ready'
     | 'vacant'
     | 'reset';
+  instructions?: string;
   guests?: string[];
   quantity?: number;
   reason?: string;
@@ -129,6 +165,9 @@ export function Breakfast({
     [term, search] = useState(''),
     [filter, show] = useState<Filter>('all'),
     [selected, select] = useState('');
+  const [closing, toggleClose] = useState(false),
+    [note, setNote] = useState(''),
+    [lane, chooseLane] = useState('');
   const [saving, busy] = useState(false),
     [error, warn] = useState('');
   const roles = user.roles.filter((r) => r.propertyId === propertyId);
@@ -149,9 +188,44 @@ export function Breakfast({
       ? undefined
       : query.data;
   const people = data?.rooms.flatMap((r) => r.people ?? []) ?? [];
+  const queue =
+    lane ||
+    (data?.rights.occupancy
+      ? 'all'
+      : data?.rights.payment
+        ? 'unpaid'
+        : data?.rights.requests
+          ? 'all'
+          : data?.rights.prepare
+            ? 'kitchen'
+            : data?.rights.approve
+              ? 'approval'
+              : data?.rights.delivery
+                ? 'runner'
+                : 'all');
+  const pending = people.filter((p) => p.status === 'pending' || p.correction);
+  const overdue = pending.filter(
+    (p) => Date.now() - Date.parse(p.at) >= (data?.policy.alertMinutes ?? 10) * 60000,
+  );
+  function assignedRoom(r: Room) {
+    if (queue === 'all') return true;
+    if (queue === 'changed') return r.changed;
+    return r.people?.some((p) =>
+      queue === 'kitchen'
+        ? p.status === 'requested'
+        : queue === 'runner'
+          ? p.mode === 'delivery' && p.status === 'ready'
+          : queue === 'approval'
+            ? p.status === 'pending' || p.correction
+            : queue === 'unpaid'
+              ? data?.bills.some((b) => b.id === p.orderId && b.due > 0)
+              : p.status === 'waiting' || p.status === 'ready',
+    );
+  }
   const results =
     data?.rooms.filter(
       (r) =>
+        assignedRoom(r) &&
         matches(r, filter) &&
         [r.number, r.floor, ...(r.people ?? []).map((p) => p.guest)]
           .join(' ')
@@ -166,6 +240,24 @@ export function Breakfast({
   const room = selected ? results.find((r) => r.id === selected) : results[0];
   const historical = data?.day !== data?.today;
   const readOnly = historical || !online || query.isError || saving;
+  async function closeDay() {
+    if (!data || readOnly || note.trim().length < 3) return;
+    busy(true);
+    warn('');
+    try {
+      await api('/api/v1/staff/breakfast/' + propertyId + '/close', {
+        method: 'POST',
+        body: JSON.stringify({ day: data.day, closed: !data.closedAt, reason: note }),
+      });
+      toggleClose(false);
+      setNote('');
+    } catch (e) {
+      warn(e instanceof Error ? e.message : 'Refresh the breakfast register.');
+    } finally {
+      await query.refetch();
+      busy(false);
+    }
+  }
   const save = async (command: Command) => {
     if (!room || !data || readOnly) return;
     busy(true);
@@ -177,6 +269,7 @@ export function Breakfast({
           ...command,
           requestId: crypto.randomUUID(),
           roomId: room.id,
+          policyRevision: data.policy.revision,
           revision: room.revision,
           day: data.day,
         }),
@@ -185,6 +278,7 @@ export function Breakfast({
         void client.invalidateQueries({
           predicate: (q) => String(q.queryKey[0]).includes('payment'),
         });
+      chooseLane('all');
       select(room.id);
       show('all');
       search('');
@@ -206,25 +300,34 @@ export function Breakfast({
   const [reports, showReports] = useState(false);
   const [period, changePeriod] = useState<Selection>({ kind: 'week' });
   const dates = bounds(period, data?.today ?? '');
-  const printReport = async (multi = false) => {
+  const printReport = async (multi = false, audit = false) => {
     if (!data?.rights.reports || saving || !online) return;
     busy(true);
     warn('');
     try {
       if (multi && dates.error) throw Error(dates.error);
-      const fresh = multi
-        ? {
-            ...(await api<BreakfastPeriod>(
-              '/api/v1/staff/breakfast/' +
-                propertyId +
-                '/report?' +
-                new URLSearchParams({ from: dates.start, through: dates.end }),
-            )),
-            title: titles[period.kind],
-          }
-        : await api<Board>(url + '&day=' + data.day);
+      const fresh = audit
+        ? await api<ExceptionsReport>(
+            '/api/v1/staff/breakfast/' +
+              propertyId +
+              '/exceptions?' +
+              new URLSearchParams({ from: dates.start, through: dates.end }),
+          )
+        : multi
+          ? {
+              ...(await api<BreakfastPeriod>(
+                '/api/v1/staff/breakfast/' +
+                  propertyId +
+                  '/report?' +
+                  new URLSearchParams({ from: dates.start, through: dates.end }),
+              )),
+              title: titles[period.kind],
+            }
+          : await api<Board>(url + '&day=' + data.day);
       const reference =
-        'day' in fresh ? fresh.day : period.kind + '-' + fresh.from + '-' + fresh.through;
+        'day' in fresh
+          ? fresh.day
+          : (audit ? 'exceptions' : period.kind) + '-' + fresh.from + '-' + fresh.through;
       const { breakfastPdf } = await import('./breakfast-document.js');
       const bytes = await breakfastPdf(fresh, user.name);
       if (!pos) {
@@ -333,7 +436,7 @@ export function Breakfast({
           <PeriodPicker
             label="Breakfast"
             today={data.today}
-            options={['week', 'month', 'year', 'range']}
+            options={['day', 'week', 'month', 'year', 'range']}
             value={period}
             change={(v) => {
               changePeriod(v);
@@ -344,6 +447,15 @@ export function Breakfast({
             <Printer size={16} />
             Print report
           </button>
+          {data.rights.audit && (
+            <button
+              type="button"
+              disabled={!!dates.error}
+              onClick={() => void printReport(true, true)}
+            >
+              Print exceptions
+            </button>
+          )}
         </fieldset>
       )}
       {(!online || query.isError || error) && (
@@ -359,6 +471,89 @@ export function Breakfast({
         <p>{query.isFetching ? 'Loading rooms…' : 'Breakfast records unavailable.'}</p>
       ) : (
         <>
+          <div className="bf-service">
+            <select
+              aria-label="Breakfast queue"
+              value={queue}
+              onChange={(e) => {
+                chooseLane(e.target.value);
+                show('all');
+                select('');
+                search('');
+              }}
+            >
+              <option value="all">All rooms</option>
+              <option value="service">Restaurant service</option>
+              <option value="kitchen">Kitchen queue</option>
+              <option value="runner">Room deliveries</option>
+              <option value="approval">Awaiting review ({pending.length})</option>
+              {(data.rights.payment || data.rights.financial) && (
+                <option value="unpaid">Unpaid deliveries</option>
+              )}
+              <option value="changed">Stay changes</option>
+            </select>
+            <span>
+              <strong>
+                {data.closedAt
+                  ? 'Service closed'
+                  : historical
+                    ? 'History'
+                    : data.policy.inHours
+                      ? 'Open for breakfast'
+                      : 'Outside service hours'}
+              </strong>{' '}
+              · {data.policy.start} – {data.policy.end}
+              <small>
+                {data.policy.extras === 'blocked'
+                  ? 'No extras'
+                  : data.policy.extras === 'automatic'
+                    ? 'Automatic extras per room · ' + data.policy.freeExtras
+                    : 'Extras need independent approval'}
+              </small>
+            </span>
+            {!!overdue.length && !historical && (
+              <button
+                className="bf-urgent"
+                onClick={() => {
+                  chooseLane('approval');
+                  show('all');
+                  select('');
+                  search('');
+                }}
+              >
+                {overdue.length} overdue
+              </button>
+            )}
+            {data.rights.close && !historical && (
+              <button disabled={readOnly} onClick={() => toggleClose(!closing)}>
+                {data.closedAt ? 'Reopen service' : 'Close service'}
+              </button>
+            )}
+          </div>
+          {closing && data.rights.close && !historical && (
+            <div className="bf-service">
+              <span>
+                {data.rooms.filter((r) => !r.people).length} unconfirmed ·{' '}
+                {people.filter((p) => p.status === 'waiting').length} waiting · {pending.length}{' '}
+                awaiting review
+              </span>
+              <input
+                aria-label="Service review reason"
+                placeholder="Reason or handover notes"
+                maxLength={160}
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+              />
+              <button
+                className="bf-main"
+                disabled={readOnly || note.trim().length < 3}
+                onClick={() => void closeDay()}
+              >
+                {data.closedAt ? 'Confirm reopening' : 'Confirm close'}
+              </button>
+              <button onClick={() => toggleClose(false)}>Cancel</button>
+            </div>
+          )}
           <nav aria-label="Filter rooms by breakfast status">
             {(Object.keys(filters) as Filter[]).map((f) => (
               <button
@@ -366,6 +561,7 @@ export function Breakfast({
                 disabled={saving}
                 aria-pressed={f === filter}
                 onClick={() => {
+                  chooseLane('all');
                   show(f);
                   select('');
                   search('');
@@ -389,6 +585,8 @@ export function Breakfast({
                 disabled={saving}
                 value={term}
                 onChange={(e) => {
+                  chooseLane('all');
+                  show('all');
                   search(e.target.value);
                   select('');
                 }}
@@ -441,7 +639,7 @@ export function Breakfast({
                     room={room}
                     data={data}
                     save={save}
-                    readOnly={readOnly}
+                    readOnly={readOnly || !!data.closedAt}
                   />
                   {bills
                     .filter((b) => room.people?.some((p) => p.orderId === b.id))
@@ -454,7 +652,11 @@ export function Breakfast({
                           ? b.quantity + ' × ' + money(data.deliveryMinor) + ' = '
                           : ''}
                         {money(b.total)} · {b.due ? money(b.due) + ' due' : 'Paid'}
+                        {b.due > 0 && b.ownDelivery && data.policy.independentPayment && (
+                          <small>Another employee must verify this payment.</small>
+                        )}
                         {b.due > 0 &&
+                          !(b.ownDelivery && data.policy.independentPayment) &&
                           data.rights.payment &&
                           data.outlet &&
                           !roles.some(
@@ -471,6 +673,7 @@ export function Breakfast({
                             />
                           )}
                         {b.due > 0 &&
+                          !(b.ownDelivery && data.policy.independentPayment) &&
                           data.rights.payment &&
                           data.outlet &&
                           roles.some(
@@ -511,11 +714,13 @@ export function Breakfast({
                 {people.filter((p) => p.status === 'served' && p.mode === 'restaurant').length}{' '}
                 dine-in
               </span>
-              <b>
-                {bills.length} deliveries · {bills.reduce((s, b) => s + b.quantity, 0)} units ·{' '}
-                {money(bills.reduce((s, b) => s + b.total, 0))} billed ·{' '}
-                {money(bills.reduce((s, b) => s + b.due, 0))} due
-              </b>
+              {data.rights.financial && (
+                <b>
+                  {bills.length} deliveries · {bills.reduce((s, b) => s + b.quantity, 0)} units ·{' '}
+                  {money(bills.reduce((s, b) => s + b.total, 0))} billed ·{' '}
+                  {money(bills.reduce((s, b) => s + b.due, 0))} due
+                </b>
+              )}
             </footer>
           )}
         </>
@@ -540,6 +745,7 @@ function RoomEditor({
   const [guest, name] = useState(''),
     [extra, setExtra] = useState(''),
     [reason, explain] = useState(''),
+    [instructions, instruct] = useState(''),
     [meal, choose] = useState(''),
     [mode, setMode] = useState<Mode>('restaurant'),
     [method, setMethod] = useState('');
@@ -569,7 +775,18 @@ function RoomEditor({
     />
   );
   const approval = reason.trim().length >= 3;
-  const editable = data.day === data.today;
+  const editable = data.day === data.today && !data.closedAt;
+  const policy = data.policy;
+  const automatic =
+    policy.extras === 'automatic' &&
+    people.filter((p) => p.decision === 'automatic').length < policy.freeExtras;
+  const own = slots.some((i) => people[i]?.own);
+  const correct = slots.some((i) => people[i]?.correction);
+  const assigned = slots.every((i) => people[i]?.assigned);
+  const claimed = slots.some((i) => people[i]?.stage === 'claimed');
+  const canDeliver =
+    assigned ||
+    (!policy.requireClaim && !claimed && !slots.some((i) => people[i]?.stage === 'failed'));
   return (
     <>
       {room.changed && <p role="alert">Stay changed. Check with reception before service.</p>}
@@ -588,14 +805,30 @@ function RoomEditor({
             />
             <span>
               <b>{p.guest}</b> ·{' '}
-              {i === 0 ? 'Included' : p.pending ? 'Extra requested' : 'Approved extra'}{' '}
+              {i === 0
+                ? 'Included'
+                : p.decision === 'rejected'
+                  ? 'Extra rejected'
+                  : p.decision === 'automatic'
+                    ? 'Automatic extra'
+                    : p.pending
+                      ? 'Extra requested'
+                      : 'Approved extra'}{' '}
+              {p.correction && <small>Correction pending · {p.correction.reason}</small>}
+              {p.instructions && <small>Kitchen · {p.instructions}</small>}
               {p.meal && (
                 <small>
                   {p.meal} · {p.mode === 'delivery' ? 'Room delivery' : 'Restaurant'}
                 </small>
               )}
             </span>
-            <strong>{labels[p.status]}</strong>
+            <strong>
+              {p.decision === 'rejected'
+                ? 'Rejected'
+                : p.assigned
+                  ? 'My trip'
+                  : (p.stage ?? labels[p.status])}
+            </strong>
           </label>
         ))}
         {!people.length && (!editable || !rights.occupancy) && (
@@ -606,9 +839,34 @@ function RoomEditor({
         {editable && !!people.length && !room.changed && (
           <>
             {!same && <p>Select guests at the same stage with the same service method.</p>}
-            {same && first && status !== 'served' && (
+            {correct && (
+              <div>
+                <p>Correction awaiting another reviewer.</p>
+                {rights.correct &&
+                  slots.every((i) => people[i]?.correction && !people[i]?.correction?.own) && (
+                    <>
+                      {reasonInput}
+                      <div className="bf-row">
+                        <button
+                          disabled={!approval}
+                          onClick={() => save({ action: 'confirmReset', slots, reason })}
+                        >
+                          Approve correction
+                        </button>
+                        <button
+                          disabled={!approval}
+                          onClick={() => save({ action: 'denyReset', slots, reason })}
+                        >
+                          Reject correction
+                        </button>
+                      </div>
+                    </>
+                  )}
+              </div>
+            )}
+            {same && !correct && first && status !== 'served' && (
               <>
-                {status === 'waiting' && rights.requests && (
+                {status === 'waiting' && policy.inHours && rights.requests && (
                   <>
                     <div className="bf-row">
                       <button
@@ -618,6 +876,7 @@ function RoomEditor({
                         Restaurant · Free
                       </button>
                       <button
+                        disabled={!policy.delivery}
                         aria-pressed={mode === 'delivery'}
                         onClick={() => setMode('delivery')}
                       >
@@ -631,10 +890,25 @@ function RoomEditor({
                       value={meal}
                       onChange={(e) => choose(e.target.value)}
                     />
+                    <input
+                      aria-label="Preparation instructions"
+                      placeholder="Modifiers or allergy instructions (optional)"
+                      maxLength={160}
+                      value={instructions}
+                      onChange={(e) => instruct(e.target.value)}
+                    />
                     <button
                       className="bf-main"
                       disabled={!meal.trim()}
-                      onClick={() => save({ action: 'request', mode, meal, slots })}
+                      onClick={() =>
+                        save({
+                          action: 'request',
+                          mode,
+                          meal,
+                          slots,
+                          instructions: instructions.trim() || undefined,
+                        })
+                      }
                     >
                       Request breakfast
                     </button>
@@ -646,81 +920,125 @@ function RoomEditor({
                     <button onClick={() => save({ action: 'missed', slots })}>No-show</button>
                   </div>
                 )}
-                {status === 'requested' && rights.prepare && (
-                  <button className="bf-main" onClick={() => save({ action: 'ready', slots })}>
-                    Mark ready
-                  </button>
-                )}
-                {status === 'ready' && (delivery ? rights.delivery : rights.requests) && (
-                  <>
-                    {delivery &&
-                      (methods.length ? (
-                        <>
-                          <small>
-                            Confirm only after delivery. One unpaid bill for {slots.length}{' '}
-                            guest(s). Verify payment separately.
-                          </small>
-                          <div className="bf-row bf-quantity">
-                            <strong>Delivery charge</strong>
-                            <button
-                              aria-label="Decrease delivery quantity"
-                              disabled={quantity <= 1}
-                              onClick={() => setQuantity(quantity - 1)}
-                            >
-                              −
-                            </button>
-                            <output aria-label="Delivery quantity">{quantity}</output>
-                            <button
-                              aria-label="Increase delivery quantity"
-                              disabled={quantity >= slots.length}
-                              onClick={() => setQuantity(quantity + 1)}
-                            >
-                              +
-                            </button>
-                            <b>× {money(data.deliveryMinor)}</b>
-                          </div>
-                          <select
-                            aria-label="Payment method"
-                            value={method}
-                            onChange={(e) => setMethod(e.target.value)}
-                          >
-                            <option value="">Choose payment method</option>
-                            {methods.map((m) => (
-                              <option value={m} key={m}>
-                                {methodName(m)}
-                              </option>
-                            ))}
-                          </select>
-                        </>
-                      ) : (
-                        <p>
-                          Ask staff with Rooms access to confirm delivery. An enabled POS or
-                          transfer method is required.
-                        </p>
-                      ))}
-                    <button
-                      className="bf-main"
-                      disabled={delivery && !methods.includes(method)}
-                      onClick={() =>
-                        save({
-                          action: 'serve',
-                          slots,
-                          quantity: delivery ? quantity : undefined,
-                          method: delivery ? method : undefined,
-                        })
-                      }
-                    >
-                      {delivery
-                        ? 'Confirm delivery · bill ' + money(data.deliveryMinor * quantity)
-                        : 'Confirm served · Free'}
+                {status === 'requested' &&
+                  rights.prepare &&
+                  slots.every((i) => !people[i]?.stage) && (
+                    <button onClick={() => save({ action: 'accept', slots })}>
+                      Accept in kitchen
                     </button>
-                  </>
+                  )}
+                {status === 'requested' &&
+                  rights.prepare &&
+                  slots.every((i) => people[i]?.stage === 'accepted') && (
+                    <button onClick={() => save({ action: 'prepare', slots })}>
+                      Start preparing
+                    </button>
+                  )}
+                {status === 'requested' &&
+                  rights.prepare &&
+                  (!policy.requirePreparation ||
+                    slots.every((i) => people[i]?.stage === 'preparing')) && (
+                    <button className="bf-main" onClick={() => save({ action: 'ready', slots })}>
+                      Mark ready
+                    </button>
+                  )}
+                {status === 'ready' &&
+                  delivery &&
+                  rights.delivery &&
+                  (!claimed ? (
+                    <button onClick={() => save({ action: 'claim', slots })}>Claim delivery</button>
+                  ) : assigned ? (
+                    <details>
+                      <summary>Delivery failed</summary>
+                      {reasonInput}
+                      <button
+                        disabled={!approval}
+                        onClick={() => save({ action: 'fail', slots, reason })}
+                      >
+                        Release trip without charge
+                      </button>
+                    </details>
+                  ) : (
+                    <p>Check the assigned runner for each meal.</p>
+                  ))}
+                {status === 'ready' &&
+                  (delivery ? rights.delivery && canDeliver : rights.requests) && (
+                    <>
+                      {delivery &&
+                        (methods.length ? (
+                          <>
+                            <small>
+                              Confirm only after delivery. One unpaid bill for {slots.length}{' '}
+                              guest(s). Verify payment separately.
+                            </small>
+                            <div className="bf-row bf-quantity">
+                              <strong>Delivery charge</strong>
+                              <button
+                                aria-label="Decrease delivery quantity"
+                                disabled={quantity <= 1}
+                                onClick={() => setQuantity(quantity - 1)}
+                              >
+                                −
+                              </button>
+                              <output aria-label="Delivery quantity">{quantity}</output>
+                              <button
+                                aria-label="Increase delivery quantity"
+                                disabled={!policy.multiUnit || quantity >= slots.length}
+                                onClick={() => setQuantity(quantity + 1)}
+                              >
+                                +
+                              </button>
+                              <b>× {money(data.deliveryMinor)}</b>
+                            </div>
+                            <select
+                              aria-label="Payment method"
+                              value={method}
+                              onChange={(e) => setMethod(e.target.value)}
+                            >
+                              <option value="">Choose payment method</option>
+                              {methods.map((m) => (
+                                <option value={m} key={m}>
+                                  {methodName(m)}
+                                </option>
+                              ))}
+                            </select>
+                          </>
+                        ) : (
+                          <p>
+                            Ask staff with Rooms access to confirm delivery. An enabled POS or
+                            transfer method is required.
+                          </p>
+                        ))}
+                      <button
+                        className="bf-main"
+                        disabled={delivery && !methods.includes(method)}
+                        onClick={() =>
+                          save({
+                            action: 'serve',
+                            slots,
+                            quantity: delivery ? quantity : undefined,
+                            method: delivery ? method : undefined,
+                          })
+                        }
+                      >
+                        {delivery
+                          ? 'Confirm delivery · bill ' + money(data.deliveryMinor * quantity)
+                          : 'Confirm served · Free'}
+                      </button>
+                    </>
+                  )}
+                {status === 'pending' && own && (
+                  <p>Waiting for another authorised employee to review.</p>
                 )}
-                {(status === 'pending' ? rights.approve : rights.correct) &&
+                {(status === 'pending' ? rights.approve && !own : rights.correct) &&
                   status !== 'waiting' && (
                     <details>
                       <summary>
-                        {status === 'pending' ? 'Approve extra' : 'Reopen selection'}
+                        {status === 'pending'
+                          ? 'Approve extra'
+                          : policy.corrections === 'approval'
+                            ? 'Request correction'
+                            : 'Reopen selection'}
                       </summary>
                       {reasonInput}
                       <button
@@ -735,13 +1053,23 @@ function RoomEditor({
                       >
                         {status === 'pending'
                           ? 'Approve complimentary extra'
-                          : 'Return to register'}
+                          : policy.corrections === 'approval'
+                            ? 'Submit for review'
+                            : 'Return to register'}
                       </button>
+                      {status === 'pending' && (
+                        <button
+                          disabled={!approval}
+                          onClick={() => save({ action: 'reject', slots, reason })}
+                        >
+                          Reject extra
+                        </button>
+                      )}
                     </details>
                   )}
               </>
             )}
-            {rights.guests && (
+            {rights.guests && policy.inHours && people.length < 12 && (
               <details>
                 <summary>Add guest</summary>
                 <input
@@ -755,7 +1083,7 @@ function RoomEditor({
                   disabled={!extra.trim()}
                   onClick={() => save({ action: 'add', guests: [extra] })}
                 >
-                  Add for supervisor approval
+                  {automatic ? 'Add complimentary guest' : 'Add for supervisor approval'}
                 </button>
               </details>
             )}
@@ -763,6 +1091,7 @@ function RoomEditor({
         )}
         {editable &&
           rights.occupancy &&
+          policy.inHours &&
           (!people.length || people.every((p) => p.status === 'waiting')) && (
             <details open={!people.length}>
               <summary>{people.length ? 'Correct occupancy' : 'Confirm occupancy'}</summary>

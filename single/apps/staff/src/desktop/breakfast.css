@@ -283,3 +283,31 @@ dialog.bf {
 .bf header button {
   gap: 5px;
 }
+.bf-service {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 15px;
+  border-top: 1px solid var(--staff-line);
+  flex-wrap: wrap;
+}
+.bf-service > span {
+  flex: 1;
+  font-size: 13px;
+}
+.bf-service > input {
+  flex: 1.4;
+}
+.bf .bf-urgent {
+  color: #903809;
+  background: #fff5e4;
+}
+.bf-person strong {
+  text-transform: capitalize;
+}
+.bf .bf-report-period {
+  gap: 6px;
+}
+.bf .bf-report-period > button {
+  padding-inline: 8px;
+}

@@ -56,12 +56,31 @@ it.each(Object.keys(RECEIPT_PAPERS) as ReceiptPaper[])(
         },
         'Breakfast lead',
       );
+      const exceptions = await breakfastPdf(
+        {
+          ...base,
+          from: '2024-02-01',
+          through: '2024-02-29',
+          events: days.map(({ day }) => ({
+            day,
+            at: day + 'T07:00:00Z',
+            room: '314',
+            by: 'Shift supervisor',
+            action: 'approve',
+            previous: 'pending',
+            next: 'approved',
+            reason: 'Confirmed for additional guest. '.repeat(4),
+            positions: [2],
+          })),
+        },
+        'Breakfast lead',
+      );
       const stock = RECEIPT_PAPERS[paper],
         mm = 72 / 25.4,
         margin = stock.thermal ? 12 : 32;
-      for (const bytes of [daily, monthly]) {
+      for (const bytes of [daily, monthly, exceptions]) {
         const pdf = await PDFDocument.load(bytes);
-        if (bytes === monthly) expect(pdf.getPageCount()).toBeGreaterThan(1);
+        if (bytes !== daily) expect(pdf.getPageCount()).toBeGreaterThan(1);
         for (const page of pdf.getPages()) {
           expect(page.getWidth()).toBeCloseTo(stock.widthMm * mm);
           if (stock.heightMm) expect(page.getHeight()).toBeCloseTo(stock.heightMm * mm);

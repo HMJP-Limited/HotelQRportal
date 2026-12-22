@@ -2,19 +2,9 @@ import { ForbiddenException } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { z } from 'zod';
 
-export const capabilities = [
-  'view',
-  'occupancy',
-  'guests',
-  'approve',
-  'requests',
-  'prepare',
-  'delivery',
-  'payment',
-  'correct',
-  'reports',
-] as const;
-export const exceptions = z.partialRecord(z.enum(capabilities), z.boolean());
+import { capabilities, exceptions, getPolicy } from './breakfast-policy.js';
+import { localToday } from '../reports/report-calendar.js';
+export { capabilities, exceptions };
 export const permissionEdit = z
   .object({
     revision: z.int().nonnegative(),
@@ -37,11 +27,15 @@ export async function breakfastAccess(
     where: { propertyId, status: 'active', type: { in: ['restaurant', 'in_room_dining'] } },
     select: { id: true, type: true, isAcceptingOrders: true },
   });
+  const { settings, revision: policyRevision } = await getPolicy(db, propertyId);
+  const eligible = outlets.filter(
+    (o) => o.type === 'in_room_dining' || !settings.outlet || o.id === settings.outlet,
+  );
   const rooms = outlets.filter((o) => o.type === 'in_room_dining');
   const roomOutlet = rooms.length === 1 ? rooms[0] : undefined;
   const has = (...names: string[]) =>
     grants.some(
-      (r) => names.includes(r.role) && (!r.outletId || outlets.some((o) => o.id === r.outletId)),
+      (r) => names.includes(r.role) && (!r.outletId || eligible.some((o) => o.id === r.outletId)),
     );
   const coversRooms = (...names: string[]) =>
     grants.some((r) => names.includes(r.role) && (!r.outletId || r.outletId === roomOutlet?.id));
@@ -72,13 +66,69 @@ export async function breakfastAccess(
     payment: coversRooms('cashier'),
     correct: supervisor,
     reports: kitchen,
+    identity: service,
+    financial: supervisor || coversRooms('cashier'),
+    close: supervisor,
+    audit: supervisor,
   };
+  const roleRules = grants
+    .filter((g) => !g.outletId || eligible.some((o) => o.id === g.outletId))
+    .flatMap((g) =>
+      Object.entries(settings.roles)
+        .filter(([r]) => r === g.role && !(supervisor && r === 'manager'))
+        .map(([, rules]) => rules),
+    );
+  for (const key of capabilities) {
+    if (roleRules.some((r) => r[key] === false)) defaults[key] = false;
+    else if (roleRules.some((r) => r[key])) defaults[key] = true;
+  }
+  let limit = 0;
+  if (settings.delegates.length) {
+    const { timeZone } = await db.property.findUniqueOrThrow({
+      where: { id: propertyId },
+      select: { timeZone: true },
+    });
+    const day = localToday(timeZone);
+    const ids = await db.roleAssignment.findMany({
+      where: { propertyId, userId, id: { in: settings.delegates.map((d) => d.assignment) } },
+      select: { id: true, outletId: true },
+    });
+    for (const d of settings.delegates)
+      if (
+        d.start <= day &&
+        d.end >= day &&
+        ids.some(
+          (a) =>
+            a.id === d.assignment &&
+            (!a.outletId || eligible.some((o) => o.type === 'restaurant' && o.id === a.outletId)),
+        )
+      )
+        limit = Math.max(limit, d.limit);
+  }
   const [saved] = await db.$queryRaw<
     { revision: number; overrides: Overrides }[]
   >`SELECT revision,overrides FROM breakfast_permissions WHERE "propertyId"=${propertyId} AND "userId"=${userId}`;
   const overrides = exceptions.parse(saved?.overrides ?? {});
+  const approveLimit = defaults.approve || overrides.approve ? 11 : limit;
+  if (limit) defaults.approve = true;
+  const constraints = [...settings.blocked];
+  if (!settings.delivery) constraints.push('delivery');
+  if (settings.extras === 'blocked') constraints.push('guests', 'approve');
+  if (settings.corrections === 'blocked') constraints.push('correct');
   const rights = { ...defaults, ...overrides };
-  rights.view = overrides.view ?? (defaults.view || Object.values(overrides).includes(true));
+  rights.view =
+    overrides.view ?? (defaults.view || limit > 0 || Object.values(overrides).includes(true));
+  for (const key of constraints) rights[key] = false;
   if (!rights.view) for (const key of capabilities) rights[key] = false;
-  return { rights, defaults, overrides, revision: saved?.revision ?? 0, roomOutlet };
+  return {
+    settings,
+    policyRevision,
+    approveLimit,
+    constraints: [...new Set(constraints)],
+    rights,
+    defaults,
+    overrides,
+    revision: saved?.revision ?? 0,
+    roomOutlet,
+  };
 }

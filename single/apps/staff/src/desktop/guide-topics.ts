@@ -149,7 +149,7 @@ export function guideTopics(pages?: readonly StaffPage[], incoming = false): Top
         ],
         [
           'Record each guest',
-          'One breakfast is included per occupied room each morning. Add another guest for supervisor approval with a reason. Record declines and no-shows separately.',
+          'One breakfast is included per occupied room each morning. Use Add guest for extras. Hotel policy may allow automatic extras or require another approver. Review overdue requests in Awaiting review. Record declines and no-shows separately.',
         ],
         [
           'Serve or deliver',
@@ -157,7 +157,7 @@ export function guideTopics(pages?: readonly StaffPage[], incoming = false): Top
         ],
         [
           'Verify collection',
-          'Restaurant service is free. Select 1 to the number of guests for delivery at ₦1,000 per unit. Confirm the bill, then verify payment in Till or with breakfast payment access. With reports permission, choose the service date and print Summary for all rooms. Use Period reports for weekly, monthly, yearly or custom totals.',
+          'Use Kitchen queue to accept, prepare and mark meals ready. Runners can claim a delivery or report a failed trip without billing. Restaurant service is free. Select 1 to the number of guests for delivery at ₦1,000 per unit. Confirm the bill, then verify payment in Till or with breakfast payment access. With reports permission, choose the service date and print Summary for all rooms. Use Period reports for weekly, monthly, yearly or custom totals.',
         ],
       ],
       tip: 'Stay online. Check the date, room and latest status before trying again. Reopening unserved requests requires correction access.',

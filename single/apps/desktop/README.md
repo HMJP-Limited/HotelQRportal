@@ -1,5 +1,7 @@
 # HotelQR POS for Windows x64
 
+See the [RC47 breakfast, reporting and category guide](RC47.md).
+
 See the [POS release roadmap](ROADMAP.md) for open and deferred releases, and the [RC46 barcode sales guide](RC46.md). The [RC45 pilot guide](RC45.md) covers reports, orders and SKU setup.
 
 The Windows application provides a dedicated role-based dock, order entry, table checks, cashier controls and an isolated training catalogue. Other workspaces reuse the shared staff portal components. Start and Desktop open staff sign-in. The administrator installer finishes without launching an elevated cashier process. See PILOT.md for migration from RC4. Use the explicit `--practice` argument for no-account training. Its separate user data and bundled sample files keep practice orders out of the hotel.
