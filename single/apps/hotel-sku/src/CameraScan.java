@@ -39,7 +39,13 @@ final class CameraScan extends SurfaceView
     getHolder().addCallback(this);
   }
 
+  void resumePreview() {
+    SurfaceHolder holder = getHolder();
+    if (holder.getSurface().isValid()) surfaceCreated(holder);
+  }
+
   public void surfaceCreated(SurfaceHolder h) {
+    if (camera != null) return;
     try {
       camera = Camera.open();
       camera.setDisplayOrientation(90);

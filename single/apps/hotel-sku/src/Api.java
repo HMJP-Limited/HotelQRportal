@@ -11,11 +11,19 @@ final class Api {
   static final String DEVICE = "__Host-hqr_staff_device";
   String token = "", refresh = "", device = "";
   final SharedPreferences prefs;
+  final BiometricLogin biometrics;
 
   Api(SharedPreferences p) {
+    this(p, new BiometricLogin(p));
+  }
+
+  Api(SharedPreferences p, BiometricLogin biometrics) {
     prefs = p;
+    this.biometrics = biometrics;
     device = p.getString("device", "");
   }
+
+  static class Challenge extends Exception {}
 
   static class Denied extends Exception {
     Denied(String v) {
@@ -33,7 +41,8 @@ final class Api {
       con.setConnectTimeout(10000);
       con.setReadTimeout(18000);
       con.setInstanceFollowRedirects(false);
-      con.setRequestProperty("User-Agent", "HotelSKU/1.0.0 Android " + android.os.Build.MODEL);
+      con.setRequestProperty(
+          "User-Agent", "HotelSKU/" + BuildInfo.VERSION + " Android " + android.os.Build.MODEL);
       if (!token.isEmpty()) con.setRequestProperty("Authorization", "Bearer " + token);
       con.setRequestProperty(
           "Cookie",
@@ -83,9 +92,16 @@ final class Api {
         JSONObject err = res.optJSONObject("error");
         String msg =
             (err == null ? res : err).optString("message", "Request declined (" + status + ")");
-        if (status == 401 || status == 403 && body == null) throw new Denied(msg);
+        if (path.equals("auth/login")
+            && status == 401
+            && err != null
+            && "MFA_REQUIRED".equals(err.optString("code"))
+            && !body.has("mfaCode")) throw new Challenge();
+        if (status == 401 || status == 403 && (body == null || path.equals("auth/refresh")))
+          throw new Denied(msg);
         throw new Exception(msg);
       }
+      if (path.equals("auth/refresh")) biometrics.rotated(refresh);
       if (res.has("accessToken")) token = res.getString("accessToken");
       return res;
     } finally {

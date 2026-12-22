@@ -1,4 +1,4 @@
-# Hotel SKU 1.0
+# Hotel SKU 1.1.0
 
 Hotel SKU is a native Android 11+ companion for linking a physical barcode to an existing property product. The staff website, HotelQR Staff 2.8.1 and HotelQR POS RC45 can use the approved links when taking an order. A barcode is a separate identifier. Linking one leaves the internal SKU, product, outlet assignments, prices, stock and service rules intact.
 
@@ -16,9 +16,17 @@ Open **Software & Devices → Hotel SKU** (`/software/hotel-sku`) as the hotel o
 
 1. In the staff portal, open **Product Catalogue → SKU & Barcodes** (`/management/catalogue/sku`). The page lists only properties for which you hold barcode access. Choose the correct property before working with products. Owners and property administrators can open **Settings** to review registrations, staff grants, offline capture, feedback and labels. Saving settings requires identity verification. The **All Products** shortcut opens the same workspace for the current property.
 2. Download the app from **Software & Devices → Hotel SKU** or the staff profile. Install on an approved Android device, sign in with the hotel account and complete MFA when required. Allow camera access or enter codes manually. Device approval rules still apply.
-3. Choose **Register a barcode** and match the product name, internal SKU, packaging and physical size. Scan the whole barcode and verify the unit before submission. Use **All products** to add another code to an existing item. Check **Approvals** for any pending links. A second manager is required for delegated submissions. Replacing a conflicting live assignment needs a reason and another authorized administrator.
+3. Choose **Link a barcode** and match the product name, internal SKU, packaging and physical size. Scan the whole barcode and verify the unit before submission. Use **Products** to add another code to an existing item. Check **Approvals** for any pending links. A second manager is required for delegated submissions. Replacing a conflicting live assignment needs a reason and another authorized administrator.
 4. Scan each distinct size separately. For Malta Guinness choose the matching bottle size. Link the Olmeca 70 cl bottle to TDH-RED-094 and keep the shot TDH-RED-081 separate. Only set a second selling unit if staff should explicitly choose between two existing listings. A six-pack of the same single item can add six units. A separately priced pack needs its own existing listing. Units are whole numbers. No bottle-to-shot fractional conversion is inferred.
 5. Refresh the outlet menu on every till. Select the actual destination, then use a keyboard scanner with an Enter suffix or type the code in product search and press Enter. In HotelQR Staff use **Scan SKU**. Continuous camera mode suppresses repeated frames. Use **Allow same SKU again** for a second identical bottle. Verify the outlet price, quantity, applicable charges, bill and receipt before general rollout.
+
+## Sign-in and navigation
+
+Enter your work email and password on the first screen. When the server requests two-factor verification, use your authenticator or an unused recovery code within two minutes. Tap **Use a different account** to start over.
+
+On a personal phone with strong biometrics enrolled, choose **Account → Enable biometric sign-in** and confirm with Android. The app protects the rotating session token with Android Keystore. It does not save your password or code. Use **Lock now** or leave the app, then tap **Sign in with biometrics** to reopen your active session. Hotel session limits and device access policies still apply. Sign in again after expiry or revocation. To remove the saved session, disable the feature in Account or sign out. Keep it off on shared phones.
+
+Use **Home**, **Products**, **Queue** and **Account** to navigate. The centre scan button opens the actions allowed for your account. For camera troubleshooting open **Account → Device & scanner test**.
 
 ## Operating rules
 

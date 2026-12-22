@@ -17,18 +17,18 @@ import java.util.concurrent.*;
 import org.json.*;
 
 public final class Main extends Activity {
-  static final int INK = 0xff123d3b,
+  static final int INK = 0xff0d3737,
       MINT = 0xffe2f4ed,
-      GOLD = 0xffffd889,
-      PAPER = 0xfff4f7f5,
-      GRAY = 0xff49635e;
+      GOLD = 0xffffcc73,
+      PAPER = 0xfff2f6f5,
+      GRAY = 0xff526b69;
   final ExecutorService requests = Executors.newSingleThreadExecutor(),
       pictures = Executors.newFixedThreadPool(2);
   final Handler ui = new Handler(Looper.getMainLooper());
   final Runnable timeout =
       () -> {
         if (this.user != null) {
-          logout();
+          lock();
           toast("Session locked. Sign in to continue.");
         }
       };
@@ -131,7 +131,8 @@ public final class Main extends Activity {
     t.setTextSize(size);
     t.setTextColor(color);
     t.setTypeface(Typeface.create("sans-serif", bold ? Typeface.BOLD : Typeface.NORMAL));
-    t.setLineSpacing(dp(1), 1);
+    t.setLineSpacing(dp(2), 1);
+    if (size >= 20) t.setLetterSpacing(-.025f);
     return t;
   }
 
@@ -150,10 +151,8 @@ public final class Main extends Activity {
     b.setTextColor(bg == INK ? Color.WHITE : INK);
     b.setPadding(dp(9), dp(11), dp(9), dp(11));
     b.setBackground(box(bg, 13));
-    b.setOnClickListener(
-        v -> {
-          if (!loading) fn.run();
-        });
+    b.setStateListAnimator(null);
+    click(b, fn);
     return b;
   }
 
@@ -179,6 +178,8 @@ public final class Main extends Activity {
     GradientDrawable d = box(Color.WHITE, 12);
     d.setStroke(dp(1), 0xffbecdca);
     e.setBackground(d);
+    e.setOnFocusChangeListener(
+        (v, focus) -> d.setStroke(dp(focus ? 2 : 1), focus ? TEAL : 0xffbecdca));
     e.setContentDescription(hint);
     return e;
   }
@@ -187,43 +188,332 @@ public final class Main extends Activity {
     Toast.makeText(this, value, Toast.LENGTH_LONG).show();
   }
 
+  Dialog sheet;
+  TextView error;
+
+  enum Tab {
+    HOME,
+    PRODUCTS,
+    QUEUE,
+    ACCOUNT,
+    NONE
+  }
+
+  Tab tab = Tab.NONE;
+  Runnable afterSettings;
+  final int TEAL = 0xff087467, BORDER = 0xffdce6e4, RED = 0xffa33636;
+  final int WHITE = Color.WHITE;
+
+  android.content.res.ColorStateList tint(int color) {
+    return android.content.res.ColorStateList.valueOf(color);
+  }
+
+  void click(View v, Runnable action) {
+    v.setFocusable(true);
+    v.setOnClickListener(
+        x -> {
+          if (!loading) action.run();
+        });
+    v.setForeground(
+        new android.graphics.drawable.RippleDrawable(tint(0x230b685f), null, box(WHITE, 14)));
+  }
+
+  Art icon(LinearLayout parent, String key, int color, int size) {
+    Art art = new Art(this, key, color);
+    parent.addView(art, new LinearLayout.LayoutParams(dp(size), dp(size)));
+    return art;
+  }
+
+  TextView label(LinearLayout parent, String s, int size, int color) {
+    TextView t = text(parent, s, size, color, true);
+    t.setLetterSpacing(.07f);
+    return t;
+  }
+
+  TextView section(String s) {
+    TextView t = text(body, s, 17, INK, true);
+    t.setPadding(0, dp(14), 0, dp(2));
+    return t;
+  }
+
+  LinearLayout line(LinearLayout parent, int color) {
+    LinearLayout l = place(parent, layout(0, color), -2);
+    l.setGravity(Gravity.CENTER_VERTICAL);
+    return l;
+  }
+
+  LinearLayout actionIcon(LinearLayout parent, String glyph, String desc, Runnable action) {
+    LinearLayout l = layout(1, 0);
+    parent.addView(l, dp(46), dp(48));
+    l.setGravity(Gravity.CENTER);
+    icon(l, glyph, TEAL, 22);
+    l.setContentDescription(desc);
+    click(l, action);
+    return l;
+  }
+
+  void tile(
+      LinearLayout parent,
+      String glyph,
+      String title,
+      String sub,
+      int accent,
+      int surface,
+      Runnable run) {
+    LinearLayout l = line(parent, WHITE);
+    l.setPadding(dp(12), dp(8), dp(12), dp(8));
+    LinearLayout emblem = layout(1, surface);
+    l.addView(emblem, dp(42), dp(42));
+    emblem.setGravity(Gravity.CENTER);
+    icon(emblem, glyph, accent, 22);
+    LinearLayout info = place(l, layout(1, 0), -2);
+    info.setPadding(dp(6), 0, dp(3), 0);
+    text(info, title, 15, INK, true);
+    if (!sub.isEmpty()) text(info, sub, 13, GRAY, false);
+    icon(l, "right", GRAY, 17);
+    click(l, run);
+  }
+
+  void itemTile(LinearLayout list, JSONObject item, String sub, Runnable run) {
+    tile(list, "box", name(item), sub, TEAL, MINT, run);
+  }
+
+  void hideKeyboard() {
+    if (getCurrentFocus() != null)
+      ((android.view.inputmethod.InputMethodManager) getSystemService(INPUT_METHOD_SERVICE))
+          .hideSoftInputFromWindow(getCurrentFocus().getWindowToken(), 0);
+  }
+
+  void closeSheet() {
+    if (sheet != null) {
+      sheet.dismiss();
+      sheet = null;
+    }
+  }
+
+  LinearLayout sheet(String title, String description) {
+    closeSheet();
+    Dialog dialog = new Dialog(this);
+    dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+    Window win = dialog.getWindow();
+    win.addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+    win.setGravity(Gravity.BOTTOM);
+    win.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+    win.setDimAmount(.48f);
+    ScrollView scroll = new ScrollView(this);
+    LinearLayout panel = layout(1, WHITE);
+    scroll.addView(panel);
+    panel.setPadding(dp(17), dp(8), dp(17), dp(22));
+    panel.setOnApplyWindowInsetsListener(
+        (v, in) -> {
+          Insets pad = in.getInsets(WindowInsets.Type.systemBars());
+          v.setPadding(dp(17) + pad.left, dp(8), dp(17) + pad.right, dp(22) + pad.bottom);
+          return in;
+        });
+    LinearLayout header = line(panel, 0);
+    text(header, title, 21, INK, true);
+    actionIcon(header, "close", "Close", dialog::dismiss);
+    text(panel, description, 15, GRAY, false).setPadding(0, 0, 0, dp(10));
+    dialog.setContentView(scroll);
+    dialog.setCanceledOnTouchOutside(true);
+    dialog.show();
+    win.setLayout(Math.min(dp(540), getResources().getDisplayMetrics().widthPixels), -2);
+    sheet = dialog;
+    return panel;
+  }
+
+  void decision(String title, String message, String action, boolean caution, Runnable run) {
+    LinearLayout panel = sheet(title, message);
+    Button yes =
+        button(
+            panel,
+            action,
+            INK,
+            () -> {
+              closeSheet();
+              run.run();
+            });
+    if (caution) yes.setBackground(box(RED, 14));
+    button(panel, "Cancel", PAPER, this::closeSheet);
+  }
+
+  void scanMenu() {
+    LinearLayout panel = sheet("Scan a barcode", "Choose what you want to do with the next scan.");
+    tile(
+        panel,
+        "scan",
+        "Look up a product",
+        "Check prices or verify a pack",
+        TEAL,
+        MINT,
+        () -> scanMode(""));
+    if (access.optBoolean("register"))
+      tile(
+          panel,
+          "plus",
+          "Link a barcode",
+          "Select a product before scanning",
+          0xff905100,
+          0xfffff0cf,
+          () -> directory(true));
+    if (access.optBoolean("stock"))
+      tile(
+          panel,
+          "stock",
+          "Update stock",
+          "Receive, count or transfer",
+          0xff434ba2,
+          0xffebedff,
+          () -> scanMode("stock"));
+  }
+
+  void scanMode(String mode) {
+    closeSheet();
+    purpose = mode;
+    scan(null);
+  }
+
+  void chrome(String title, Runnable previous) {
+    LinearLayout top = layout(0, WHITE);
+    top.setPadding(dp(10), dp(7), dp(10), dp(7));
+    top.setGravity(Gravity.CENTER_VERTICAL);
+    root.addView(top, -1, -2);
+    if (previous != null) actionIcon(top, "back", "Back", previous);
+    else {
+      Art a = icon(top, "scan", GOLD, 42);
+      a.setPadding(dp(9), dp(9), dp(9), dp(9));
+      a.setBackground(box(INK, 13));
+    }
+    LinearLayout context = place(top, layout(1, 0), -2);
+    context.setPadding(dp(5), 0, 0, 0);
+    text(context, title, 18, INK, true);
+    if (model == null) return;
+    TextView hotel = text(context, model.optString("property"), 12, GRAY, false);
+    hotel.setSingleLine();
+    hotel.setEllipsize(TextUtils.TruncateAt.END);
+    if (tab == Tab.HOME) actionIcon(top, "refresh", "Refresh data", () -> load(property));
+    if (tab == Tab.HOME || tab == Tab.PRODUCTS) {
+      String full = name(user).trim();
+      TextView avatar = new TextView(this);
+      avatar.setText(full.isEmpty() ? "?" : full.substring(0, 1).toUpperCase(Locale.ROOT));
+      avatar.setGravity(Gravity.CENTER);
+      avatar.setBackground(box(MINT, 24));
+      avatar.setTypeface(Typeface.DEFAULT_BOLD);
+      avatar.setTextColor(TEAL);
+      avatar.setContentDescription("My account");
+      top.addView(avatar, dp(46), dp(46));
+      click(avatar, this::account);
+    }
+  }
+
+  void navItem(LinearLayout nav, Tab destination, String title, String glyph, Runnable run) {
+    boolean selected = destination == tab;
+    LinearLayout l = place(nav, layout(1, 0), -2);
+    l.setGravity(Gravity.CENTER);
+    l.setMinimumHeight(dp(62));
+    int fg = selected ? TEAL : GRAY;
+    LinearLayout pill = layout(0, selected ? MINT : 0);
+    pill.setGravity(Gravity.CENTER);
+    l.addView(pill, dp(50), dp(30));
+    icon(pill, glyph, fg, 21);
+    int count = destination == Tab.QUEUE ? pending().length() : 0;
+    if (count > 0) {
+      TextView n = new TextView(this);
+      n.setBackground(box(GOLD, 10));
+      n.setTextColor(INK);
+      n.setTextSize(10);
+      n.setGravity(Gravity.CENTER);
+      n.setText(count > 99 ? "99+" : "" + count);
+      pill.addView(n, dp(21), dp(19));
+    }
+    TextView text = text(l, title, 11, fg, selected);
+    text.setGravity(Gravity.CENTER);
+    text.setMaxLines(1);
+    text.setAutoSizeTextTypeUniformWithConfiguration(
+        9, 12, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
+    l.setSelected(selected);
+    l.setContentDescription(title + (count > 0 ? ", " + count + " pending" : ""));
+    click(l, run);
+  }
+
+  void dock() {
+    FrameLayout footer = new FrameLayout(this);
+    root.addView(footer, -1, -2);
+    LinearLayout nav = layout(0, WHITE);
+    nav.setBackgroundColor(WHITE);
+    nav.setGravity(Gravity.CENTER);
+    FrameLayout.LayoutParams bottom = new FrameLayout.LayoutParams(-1, -2);
+    bottom.topMargin = dp(12);
+    footer.addView(nav, bottom);
+    navItem(nav, Tab.HOME, "Home", "home", this::home);
+    navItem(nav, Tab.PRODUCTS, "Products", "box", () -> directory(false));
+    nav.addView(new View(this), dp(62), dp(64));
+    navItem(nav, Tab.QUEUE, "Queue", "queue", this::queue);
+    navItem(nav, Tab.ACCOUNT, "Account", "person", this::account);
+    LinearLayout fab = layout(1, GOLD);
+    fab.setBackground(box(GOLD, 31));
+    fab.setGravity(Gravity.CENTER);
+    fab.setElevation(dp(5));
+    fab.setContentDescription("Scan barcode");
+    icon(fab, "scan", INK, 28);
+    footer.addView(
+        fab, new FrameLayout.LayoutParams(dp(60), dp(60), Gravity.TOP | Gravity.CENTER_HORIZONTAL));
+    click(fab, this::scanMenu);
+  }
+
   void page(String title, Runnable previous) {
+    page(title, previous, Tab.NONE);
+  }
+
+  void page(String title, Runnable previous, Tab destination) {
+    afterSettings = null;
+    hideKeyboard();
+    closeSheet();
     if (camera != null) {
       camera.stop();
       camera = null;
     }
+    cameraPermission = null;
+    error = null;
     back = previous;
     heading = title;
+    boolean auth = user == null;
+    tab = destination;
+    boolean showDock = model != null && tab != Tab.NONE;
     root = layout(1, PAPER);
-    root.setBackgroundColor(PAPER);
+    root.setBackgroundColor(auth ? INK : PAPER);
+    getWindow().setDecorFitsSystemWindows(false);
+    if (!auth) chrome(title, previous);
+    scroll = new ScrollView(this);
+    scroll.setFillViewport(true);
+    root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+    body = layout(1, auth ? INK : PAPER);
+    body.setPadding(dp(13), dp(12), dp(13), dp(24));
+    scroll.addView(body);
+    if (showDock) dock();
+    LinearLayout current = root;
     root.setOnApplyWindowInsetsListener(
         (v, in) -> {
-          Insets i = in.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.ime());
+          Insets i =
+              in.getInsets(
+                  WindowInsets.Type.systemBars()
+                      | WindowInsets.Type.displayCutout()
+                      | WindowInsets.Type.ime());
           v.setPadding(i.left, i.top, i.right, i.bottom);
-          return in;
+          if (showDock)
+            current
+                .getChildAt(current.getChildCount() - 1)
+                .setVisibility(in.isVisible(WindowInsets.Type.ime()) ? View.GONE : View.VISIBLE);
+          return WindowInsets.CONSUMED;
         });
-    scroll = new ScrollView(this);
-    root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
-    body = layout(1, PAPER);
-    body.setPadding(dp(16), dp(13), dp(16), dp(20));
-    scroll.addView(body);
-    LinearLayout top = row(body);
-    TextView brand = text(top, "HOTEL   /   SKU", 13, INK, true);
-    brand.setLetterSpacing(.09f);
-    brand.setGravity(Gravity.CENTER_VERTICAL);
-    brand.setMinHeight(dp(46));
-    if (previous != null) button(top, "‹  Back", MINT, previous);
-    else if (model != null) button(top, "Sign out", Color.WHITE, this::logout);
-    text(body, title, 27, INK, true);
-    if (model != null) {
-      note(model.optString("property"));
-      LinearLayout nav = row(root);
-      button(nav, "Home", Color.WHITE, this::home);
-      button(nav, "Products", Color.WHITE, () -> directory(false));
-      button(nav, "Scan", INK, () -> scan(null));
-      button(nav, "Queue", Color.WHITE, this::queue);
-    }
     setContentView(root);
+    WindowInsetsController controller = getWindow().getInsetsController();
+    if (controller != null) {
+      int mask =
+          WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+              | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+      controller.setSystemBarsAppearance(auth ? 0 : mask, mask);
+    }
     root.requestApplyInsets();
   }
 
@@ -262,7 +552,7 @@ public final class Main extends Activity {
               || !settings.optBoolean("offline")
               || !access.optBoolean("register")
               || !hasWindowFocus()) return;
-          if (!heading.startsWith("Good to see you, ") && !heading.equals("Offline queue")) return;
+          if (sheet != null && sheet.isShowing() || tab != Tab.HOME && tab != Tab.QUEUE) return;
           JSONArray a = pending();
           if (a.length() > 0) submit(a.optJSONObject(0), true);
         }
@@ -270,6 +560,12 @@ public final class Main extends Activity {
 
   protected void onResume() {
     super.onResume();
+    stopped = false;
+    if (afterSettings != null) {
+      Runnable resume = afterSettings;
+      afterSettings = null;
+      if (checkSelfPermission(android.Manifest.permission.CAMERA) == 0) resume.run();
+    } else if (camera != null) camera.resumePreview();
     ui.removeCallbacks(replay);
     ui.postDelayed(replay, 20000);
   }
@@ -280,8 +576,28 @@ public final class Main extends Activity {
     super.onPause();
   }
 
+  boolean stopped;
+
+  protected void onStop() {
+    stopped = true;
+    api.biometrics.cancel();
+    if (user != null && api.biometrics.enabled()) lock();
+    super.onStop();
+  }
+
+  void lock() {
+    if (!api.biometrics.enabled()) {
+      logout();
+      return;
+    }
+    api.biometrics.cancel();
+    resetSession();
+  }
+
   protected void onDestroy() {
+    api.biometrics.cancel();
     generation++;
+    closeSheet();
     ui.removeCallbacksAndMessages(null);
     pictures.shutdownNow();
     requests.shutdownNow();
@@ -289,9 +605,8 @@ public final class Main extends Activity {
   }
 
   void logout() {
-    generation++;
-    loading = false;
     Api old = api;
+    old.biometrics.forget();
     requests.submit(
         () -> {
           try {
@@ -299,10 +614,21 @@ public final class Main extends Activity {
           } catch (Exception ignored) {
           }
         });
-    api = new Api(prefs);
+    resetSession();
+  }
+
+  void resetSession() {
+    generation++;
+    ui.removeCallbacks(timeout);
+    loading = false;
+    api = new Api(prefs, api.biometrics);
     model = null;
     user = null;
     property = "";
+    purpose = "";
+    last = "";
+    settings = null;
+    access = null;
     scope = "";
     login();
   }
@@ -321,7 +647,8 @@ public final class Main extends Activity {
     int start = generation;
     ProgressBar progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
     progress.setIndeterminate(true);
-    root.addView(progress, 0, new LinearLayout.LayoutParams(-1, dp(5)));
+    progress.setIndeterminateTintList(tint(GOLD));
+    root.addView(progress, 0, new LinearLayout.LayoutParams(-1, dp(3)));
     requests.submit(
         () -> {
           try {
@@ -344,52 +671,273 @@ public final class Main extends Activity {
                     return;
                   }
                   if (e instanceof Api.Denied && user != null) logout();
-                  toast(
+                  else if (user == null && !api.refresh.isEmpty()) {
+                    api.refresh = "";
+                    if (e instanceof Api.Denied) {
+                      api.biometrics.forget();
+                      login();
+                    }
+                  }
+                  String message =
                       e instanceof IOException
                           ? "Connection unavailable. Check your network."
-                          : e.getMessage() == null ? "Please try again" : e.getMessage());
+                          : e.getMessage() == null ? "Please try again" : e.getMessage();
+                  if (user == null
+                      && heading.equals("Two-step verification")
+                      && !ui.hasCallbacks(expireCode)) {
+                    login();
+                    message = "Verification timed out. Sign in again.";
+                  }
+                  if (error != null) {
+                    error.setText(message);
+                    error.setVisibility(View.VISIBLE);
+                  } else toast(message);
                 });
           }
         });
   }
 
+  final Runnable expireCode =
+      () -> {
+        if (user == null && !loading) {
+          login();
+          toast("Verification timed out. Sign in again.");
+        }
+      };
+
   void login() {
-    page("Sign in", null);
-    LinearLayout welcome = card(INK);
-    ImageView mark = place(welcome, new ImageView(this), dp(72));
-    mark.setImageResource(R.drawable.mark);
-    mark.setScaleType(ImageView.ScaleType.FIT_START);
-    text(welcome, "Product registration", 22, Color.WHITE, true);
-    text(welcome, "Connect the barcode on a pack to an existing hotel product.", 15, MINT, false);
-    note("Use your hotel staff account.");
-    EditText email = input("Work email", "", 33),
-        pass = input("Password", "", 129),
-        otp = input("Authenticator code if required", "", 2);
-    primary(
-        "Continue  →",
+    signIn("", null);
+  }
+
+  void signedIn(JSONObject session, boolean resumed) {
+    if (!resumed && api.biometrics.enabled()) api.biometrics.forget();
+    user = session.optJSONObject("user");
+    if (user == null) {
+      logout();
+      return;
+    }
+    ui.removeCallbacks(expireCode);
+    if (stopped) {
+      lock();
+      return;
+    }
+    arm();
+    choose();
+  }
+
+  void unlock() {
+    Api client = api;
+    client.biometrics.authenticate(
+        this,
+        null,
+        token -> {
+          client.refresh = token;
+          job(() -> client.call("auth/refresh", obj()), session -> signedIn(session, true), null);
+        },
+        message -> {
+          if (!client.biometrics.enabled()) login();
+          toast(message);
+        });
+  }
+
+  void enableBiometrics() {
+    if (api.refresh.isEmpty()) {
+      toast("Sign in again to enable biometric access.");
+      return;
+    }
+    decision(
+        "Enable biometric sign-in?",
+        "Only enable this on your own phone. Anyone with a strong biometric enrolled here can"
+            + " reopen your session. Your hotel’s sign-in limits still apply.",
+        "Enable",
+        false,
         () -> {
-          JSONObject cred =
-              obj(
-                  "email",
-                  email.getText().toString().trim(),
-                  "password",
-                  pass.getText().toString());
-          if (otp.length() > 0)
-            try {
-              cred.put("mfaCode", otp.getText().toString().trim());
-            } catch (Exception ignored) {
-            }
+          Api client = api;
           job(
-              () -> api.call("auth/login", cred),
-              v -> {
-                pass.setText("");
-                user = v.optJSONObject("user");
-                arm();
-                choose();
+              () -> {
+                try {
+                  client.biometrics.generate();
+                } catch (Exception e) {
+                  throw new Exception(
+                      "Unable to set up biometrics. Check your Android security settings.");
+                }
+                return obj();
+              },
+              ignored -> {
+                if (!stopped)
+                  client.biometrics.authenticate(
+                      this,
+                      client.refresh,
+                      token -> {
+                        account();
+                        toast("Biometric sign-in enabled.");
+                      },
+                      this::toast);
               },
               null);
         });
-    note("Hotel SKU   ·   Android 1.0.0");
+  }
+
+  void signIn(String address, JSONObject challenge) {
+    ui.removeCallbacks(expireCode);
+    boolean second = challenge != null;
+    if (second) ui.postDelayed(expireCode, 120000);
+    page(second ? "Two-step verification" : "Sign in", second ? () -> signIn(address, null) : null);
+    LinearLayout brand = line(body, 0);
+    if (second) actionIcon(brand, "back", "Change account", back).setBackground(box(MINT, 18));
+    else icon(brand, "scan", GOLD, 28);
+    TextView title = text(brand, "Hotel SKU", 22, WHITE, true);
+    title.setPadding(dp(6), 0, 0, 0);
+    LinearLayout help =
+        actionIcon(
+            brand,
+            "help",
+            "Sign-in help",
+            () -> {
+              LinearLayout panel =
+                  sheet(
+                      "Signing in",
+                      "Enter your staff email and password. If prompted, use your authenticator or"
+                          + " a recovery code. For a new phone, give the displayed device ID to"
+                          + " your hotel administrator for approval. You can enable biometric"
+                          + " sign-in from Account on your own phone.");
+              button(panel, "Got it", INK, this::closeSheet);
+            });
+    help.setBackground(box(MINT, 24));
+    boolean saved = !second && api.biometrics.enabled();
+    int height = getResources().getConfiguration().screenHeightDp;
+    if (!second && height >= 680)
+      place(body, new Art(this, "parcel", WHITE), dp(height < 770 || saved ? 96 : 150));
+    LinearLayout form = card(WHITE);
+    form.setPadding(dp(18), dp(17), dp(18), dp(19));
+    LinearLayout steps = line(form, 0);
+    label(steps, second ? "STEP 2 OF 2" : "STEP 1 OF 2", 12, TEAL);
+    for (int i = 0; i < 2; i++) {
+      View bar = new View(this);
+      bar.setBackground(box(i == 0 || second ? TEAL : BORDER, 4));
+      LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(33), dp(5));
+      lp.leftMargin = dp(5);
+      steps.addView(bar, lp);
+    }
+    text(form, second ? "Verify your identity" : "Staff sign in", 26, INK, true);
+    text(
+        form,
+        second
+            ? "Enter the code for " + address + " from your authenticator, or use a recovery code."
+            : "Use your hotel staff account.",
+        15,
+        GRAY,
+        false);
+    LinearLayout outer = body;
+    body = form;
+    if (saved) secondary("Sign in with biometrics", this::unlock);
+    EditText email;
+    EditText field;
+    if (!second) {
+      text(form, "Work email", 14, INK, true).setPadding(0, dp(10), 0, 0);
+      email =
+          input(
+              "name@hotel.com",
+              address,
+              InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
+      email.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_NEXT);
+      email.setAutofillHints(View.AUTOFILL_HINT_USERNAME);
+      email.setSaveEnabled(false);
+      text(form, "Password", 14, INK, true).setPadding(0, dp(8), 0, 0);
+      field =
+          input("Password", "", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+      field.setAutofillHints(View.AUTOFILL_HINT_PASSWORD);
+      CheckBox reveal = place(form, new CheckBox(this), -2);
+      reveal.setText("Show password");
+      reveal.setMinHeight(dp(44));
+      reveal.setTextColor(GRAY);
+      reveal.setButtonTintList(tint(TEAL));
+      reveal.setOnCheckedChangeListener(
+          (v, visible) -> {
+            field.setTransformationMethod(
+                visible ? null : android.text.method.PasswordTransformationMethod.getInstance());
+            field.setSelection(field.length());
+          });
+    } else {
+      email = null;
+      text(form, "Verification code", 14, INK, true).setPadding(0, dp(12), 0, 0);
+      field =
+          input(
+              "Authenticator or recovery code",
+              "",
+              InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+      field.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+    }
+    field.setSaveEnabled(false);
+    field.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
+    error = text(form, "", 14, RED, true);
+    error.setVisibility(View.GONE);
+    error.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+    Runnable submit =
+        () -> {
+          if (loading) return;
+          error.setVisibility(View.GONE);
+          String login = second ? address : email.getText().toString().trim();
+          if (!second && !android.util.Patterns.EMAIL_ADDRESS.matcher(login).matches()) {
+            email.setError("Enter a valid work email");
+            email.requestFocus();
+            return;
+          }
+          String entry = field.getText().toString();
+          if (!second && entry.isEmpty()) {
+            field.setError("Enter your password");
+            field.requestFocus();
+            return;
+          }
+          if (second
+              && !entry.trim().matches("(?i)[0-9]{6}|[A-HJ-NP-Z2-9]{4}(-[A-HJ-NP-Z2-9]{4}){2}")) {
+            field.setError("Enter six digits or a recovery code");
+            field.requestFocus();
+            return;
+          }
+          JSONObject cred =
+              obj(
+                  "email",
+                  login,
+                  "password",
+                  second ? challenge.optString("password") : entry,
+                  "mfaCode",
+                  second ? entry.trim() : null);
+          hideKeyboard();
+          Api client = api;
+          client.biometrics.cancel();
+          job(
+              () -> {
+                try {
+                  return client.call("auth/login", cred);
+                } catch (Api.Challenge needed) {
+                  return null;
+                }
+              },
+              session -> {
+                field.setText("");
+                if (session == null) signIn(login, cred);
+                else signedIn(session, false);
+              },
+              null);
+        };
+    field.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
+    field.setOnEditorActionListener(
+        (v, k, e) -> {
+          if (e == null || e.getAction() == KeyEvent.ACTION_UP) submit.run();
+          return true;
+        });
+    Button go = primary(second ? "Verify and sign in" : "Continue", submit);
+    ((LinearLayout.LayoutParams) go.getLayoutParams()).topMargin = dp(12);
+    if (second) secondary("Use a different account", back);
+    body = outer;
+    LinearLayout foot = line(body, 0);
+    foot.setGravity(Gravity.CENTER);
+    foot.setPadding(0, dp(8), 0, 0);
+    icon(foot, "lock", 0xffabd4c9, 15);
+    TextView version =
+        text(foot, " Staff access   ·   v" + BuildInfo.VERSION, 13, 0xffc6e5df, false);
+    version.setLayoutParams(new LinearLayout.LayoutParams(-2, -2));
   }
 
   void choose() {
@@ -420,6 +968,14 @@ public final class Main extends Activity {
           settings = d.optJSONObject("settings");
           access = d.optJSONObject("access");
           home();
+          String offered = "offeredBiometrics." + id(user);
+          if (!stopped
+              && !prefs.getBoolean(offered, false)
+              && !api.biometrics.enabled()
+              && api.biometrics.available(this)) {
+            prefs.edit().putBoolean(offered, true).apply();
+            enableBiometrics();
+          }
         },
         null);
     if (model == null) secondary("Retry", () -> load(p));
@@ -434,103 +990,266 @@ public final class Main extends Activity {
   }
 
   void home() {
-    page("Good to see you, " + name(user).split(" ")[0], null);
+    purpose = "";
+    page("Hotel SKU", null, Tab.HOME);
     int available = 0, ready = 0;
+    Set<String> linked = new HashSet<>();
+    for (JSONObject l : rows(model, "links"))
+      if ("active".equals(val(l, "state"))) linked.add(val(l, "item_id"));
     for (JSONObject p : products())
       if (p.optBoolean("active")) {
         available++;
-        if (active(id(p)) != null) ready++;
+        if (linked.contains(id(p))) ready++;
       }
+    int percent = available == 0 ? 0 : Math.round(100f * ready / available);
+    text(body, "Hello, " + name(user).trim().split("\\s+")[0], 26, INK, true);
     LinearLayout hero = card(INK);
-    text(hero, "ACTIVE PRODUCTS LINKED", 12, GOLD, true);
-    text(hero, ready + "  /  " + available, 34, Color.WHITE, true);
-    ProgressBar bar =
-        place(hero, new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal), dp(12));
-    bar.setMax(Math.max(1, available));
-    bar.setProgress(ready);
-    bar.setProgressTintList(android.content.res.ColorStateList.valueOf(GOLD));
-    text(
-        hero,
-        (available - ready) + " without codes   ·   " + pending().length() + " saved offline",
-        14,
-        MINT,
-        false);
+    hero.setBackground(
+        new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[] {INK, 0xff08685f}));
+    ((GradientDrawable) hero.getBackground()).setCornerRadius(dp(21));
+    LinearLayout strip = line(hero, 0);
+    LinearLayout stats = place(strip, layout(1, 0), -2);
+    label(stats, "BARCODE COVERAGE", 11, 0xffade7d6);
+    text(stats, ready + " of " + available, 29, WHITE, true);
+    text(stats, "Active products linked", 13, WHITE, false);
+    FrameLayout badge = new FrameLayout(this);
+    strip.addView(badge, dp(88), dp(88));
+    badge.addView(new Art(this, "ring", percent));
+    TextView value = new TextView(this);
+    value.setText(percent + "%");
+    value.setTextColor(WHITE);
+    value.setTextSize(18);
+    value.setTypeface(Typeface.DEFAULT_BOLD);
+    value.setGravity(Gravity.CENTER);
+    badge.addView(value);
+    View divider = place(hero, new View(this), dp(1));
+    divider.setBackgroundColor(0x38ffffff);
+    LinearLayout coverage = line(hero, 0);
+    text(coverage, (available - ready) + " without codes", 14, GOLD, true);
+    icon(coverage, "right", GOLD, 17);
+    click(coverage, () -> directory(true));
+    section("Quick actions");
     if (access.optBoolean("register"))
-      button(body, "＋   Register a barcode", GOLD, () -> directory(true));
-    primary("Scan for price or verification", () -> scan(null));
-    LinearLayout actions = row(body);
-    button(actions, "All products", MINT, () -> directory(false));
-    button(actions, "Refresh data", MINT, () -> load(property));
+      tile(
+          body,
+          "plus",
+          "Link a barcode",
+          "Choose an existing product",
+          TEAL,
+          MINT,
+          () -> directory(true));
+    tile(
+        body,
+        "scan",
+        "Scan a product",
+        "Check price and barcode details",
+        0xff875316,
+        0xffffefcb,
+        () -> scanMode(""));
     if (access.optBoolean("stock"))
-      secondary(
-          "Stocktake, receive or transfer",
-          () -> {
-            purpose = "stock";
-            scan(null);
-          });
-    note("Latest assignments");
+      tile(
+          body,
+          "stock",
+          "Update stock",
+          "Receive, count or transfer",
+          0xff5455b3,
+          0xffebedff,
+          () -> scanMode("stock"));
+    if (pending().length() > 0)
+      tile(
+          body,
+          "queue",
+          "Offline queue",
+          pending().length() + " waiting to sync",
+          0xff875316,
+          0xffffefcb,
+          this::queue);
+    section("Recent assignments");
     int i = 0;
     for (JSONObject l : rows(model, "links")) {
-      JSONObject p = product(l.optString("item_id"));
+      JSONObject p = product(val(l, "item_id"));
       if (p == null) continue;
-      button(body, name(p) + "   ·   " + l.optString("state"), Color.WHITE, () -> details(p));
+      itemTile(body, p, val(l, "code") + "  ·  " + val(l, "state"), () -> details(p));
       if (++i == 4) break;
     }
-    if (i == 0) note("Select a product to link its first barcode.");
-    secondary(
-        "Device & scanner test",
-        () -> {
-          page("Scanner test", this::home);
-          note(Build.MANUFACTURER + " " + Build.MODEL + "   ·   Android " + Build.VERSION.RELEASE);
-          note("Last read  ·  " + (last.isEmpty() ? "No scan yet" : last));
-          note(
-              "Sound "
-                  + settings.optBoolean("sound")
-                  + "   ·   Vibration "
-                  + settings.optBoolean("vibrate"));
-          secondary("Test feedback", this::feedback);
-          primary(
-              "Test scan",
-              () -> {
-                purpose = "test";
-                scan(null);
-              });
-        });
+    if (i == 0) note("Your first barcode assignment will appear here.");
+  }
+
+  void account() {
     purpose = "";
+    page("Account", this::home, Tab.ACCOUNT);
+    LinearLayout c = card(INK);
+    label(c, "SIGNED IN", 11, GOLD);
+    text(c, name(user), 22, WHITE, true);
+    text(c, val(user, "email"), 14, MINT, false);
+    section("Your access");
+    LinearLayout scope = card(WHITE);
+    text(scope, model.optString("property"), 16, INK, true);
+    text(
+        scope,
+        "Product lookup"
+            + (access.optBoolean("register") ? "  ·  Registration" : "")
+            + (access.optBoolean("stock") ? "  ·  Stock management" : ""),
+        14,
+        GRAY,
+        false);
+    section("Sign-in security");
+    if (api.biometrics.enabled()) {
+      tile(
+          body,
+          "lock",
+          "Biometric sign-in",
+          "Enabled  ·  Tap to disable",
+          TEAL,
+          MINT,
+          () ->
+              decision(
+                  "Disable biometrics?",
+                  "You’ll need your password the next time you sign in.",
+                  "Disable",
+                  true,
+                  () -> {
+                    api.biometrics.forget();
+                    account();
+                  }));
+      secondary("Lock now", this::lock);
+    } else if (api.biometrics.available(this)) {
+      tile(
+          body,
+          "lock",
+          "Enable biometric sign-in",
+          "Unlock your session on this phone",
+          TEAL,
+          MINT,
+          this::enableBiometrics);
+    } else note("Biometric sign-in requires a strong biometric enrolled in Android settings.");
+    section("Scanner");
+    tile(
+        body,
+        "scan",
+        "Device & scanner test",
+        Build.MANUFACTURER + " " + Build.MODEL,
+        TEAL,
+        MINT,
+        this::device);
+    tile(
+        body,
+        "queue",
+        "Offline queue",
+        pending().length() + " saved on this phone",
+        0xff875316,
+        0xffffefcb,
+        this::queue);
+    secondary(
+        "Sign out",
+        () ->
+            decision(
+                "Sign out?",
+                "Signing out removes biometric access. Saved scans stay on this phone for your next"
+                    + " sign-in.",
+                "Sign out",
+                true,
+                this::logout));
+    note("Hotel SKU   ·   Android " + Build.VERSION.RELEASE + "   ·   v" + BuildInfo.VERSION)
+        .setGravity(Gravity.CENTER);
+  }
+
+  void device() {
+    page("Scanner test", this::account);
+    LinearLayout c = card(WHITE);
+    text(c, Build.MANUFACTURER + " " + Build.MODEL, 18, INK, true);
+    text(c, "Last read  ·  " + (last.isEmpty() ? "No scan yet" : last), 14, GRAY, false);
+    text(
+        c,
+        "Sound "
+            + (settings.optBoolean("sound") ? "on" : "off")
+            + "   ·   Vibration "
+            + (settings.optBoolean("vibrate") ? "on" : "off"),
+        14,
+        GRAY,
+        false);
+    secondary("Test feedback", this::feedback);
+    primary("Test scan", () -> scanMode("test"));
   }
 
   void directory(boolean missing) {
+    directory(missing, "");
+  }
+
+  void directory(boolean missing, String query) {
     purpose = "";
-    page(missing ? "Link products" : "Products", this::home);
-    EditText search = input("Search name, SKU or size", "", 1);
+    page(missing ? "Link products" : "Products", this::home, Tab.PRODUCTS);
+    EditText search = input("Search by name, SKU or barcode", query, 1);
+    LinearLayout filter = row(body);
+    button(
+        filter,
+        "All products",
+        missing ? WHITE : INK,
+        () -> directory(false, search.getText().toString()));
+    button(
+        filter,
+        "Without codes",
+        missing ? INK : WHITE,
+        () -> directory(true, search.getText().toString()));
+    TextView result = note("");
     LinearLayout list = place(body, layout(1, 0), -2);
+    Map<String, String> barcodes = new HashMap<>();
+    for (JSONObject l : rows(model, "links"))
+      if ("active".equals(val(l, "state")))
+        barcodes.merge(val(l, "item_id"), val(l, "code"), (a, b) -> a + " " + b);
+    List<JSONObject> matches = new ArrayList<>();
+    Runnable more =
+        new Runnable() {
+          int drawn = 0;
+
+          public void run() {
+            if (list.getChildCount() == 0) drawn = 0;
+            int end = Math.min(matches.size(), drawn + 24);
+            while (drawn < end) {
+              JSONObject p = matches.get(drawn++);
+              String state =
+                  !p.optBoolean("active")
+                      ? "Hidden"
+                      : barcodes.containsKey(id(p)) ? "Linked" : "Unlinked";
+              itemTile(
+                  list,
+                  p,
+                  p.optString("sku") + "  ·  " + state,
+                  () -> details(p, () -> directory(missing, search.getText().toString())));
+            }
+            if (drawn < matches.size())
+              button(
+                  list,
+                  "Show more",
+                  MINT,
+                  () -> {
+                    list.removeViewAt(list.getChildCount() - 1);
+                    run();
+                  });
+          }
+        };
     Runnable fill =
         () -> {
           list.removeAllViews();
-          String q = search.getText().toString().toLowerCase(Locale.ROOT);
-          int count = 0;
+          matches.clear();
+          String q = search.getText().toString().trim().toLowerCase(Locale.ROOT);
           for (JSONObject p : products()) {
-            boolean skip = missing && (active(id(p)) != null || !p.optBoolean("active"));
-            if (skip
-                || !(name(p) + " " + p.optString("sku") + " " + val(p, "size"))
-                    .toLowerCase(Locale.ROOT)
-                    .contains(q)) continue;
-            Button b =
-                button(
-                    list,
-                    name(p)
-                        + "\n"
-                        + p.optString("sku")
-                        + "   ·   "
-                        + (p.optBoolean("active")
-                            ? active(id(p)) == null ? "Unlinked" : "Linked"
-                            : "Hidden"),
-                    Color.WHITE,
-                    () -> details(p));
-            b.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-            count++;
+            if (missing && (barcodes.containsKey(id(p)) || !p.optBoolean("active"))) continue;
+            if ((name(p)
+                    + " "
+                    + val(p, "sku")
+                    + " "
+                    + val(p, "size")
+                    + " "
+                    + barcodes.getOrDefault(id(p), ""))
+                .toLowerCase(Locale.ROOT)
+                .contains(q)) matches.add(p);
           }
-          if (count == 0) text(list, "No matching products", 15, GRAY, false);
+          result.setText(
+              matches.isEmpty()
+                  ? "No matching products"
+                  : matches.size() + (matches.size() == 1 ? " product" : " products"));
+          more.run();
         };
     search.addTextChangedListener(
         new TextWatcher() {
@@ -589,22 +1308,35 @@ public final class Main extends Activity {
   }
 
   void details(JSONObject p) {
-    page("Product details", () -> directory(false));
+    details(p, () -> directory(false));
+  }
+
+  void details(JSONObject p, Runnable previous) {
+    page("Product details", previous);
     productCard(p);
     if (access.optBoolean("register")) primary("Scan to link a barcode", () -> scan(p));
-    for (JSONObject l : rows(model, "links"))
-      if (l.optString("item_id").equals(id(p)))
-        note(
-            l.optString("code")
-                + "   ·   "
-                + l.optString("state")
-                + "   ·   "
-                + l.optJSONObject("details").optString("label"));
-    text(body, "Outlet prices", 18, INK, true);
+    section("Barcodes");
+    LinearLayout links = card(WHITE);
+    for (JSONObject l : rows(model, "links")) {
+      if (!val(l, "item_id").equals(id(p))) continue;
+      LinearLayout line = line(links, 0);
+      icon(line, "bars", TEAL, 24);
+      LinearLayout content = place(line, layout(1, 0), -2);
+      text(content, val(l, "code"), 15, INK, true);
+      text(
+          content,
+          l.optJSONObject("details").optString("label") + "  ·  " + val(l, "state"),
+          13,
+          GRAY,
+          false);
+    }
+    if (links.getChildCount() == 0) text(links, "No barcodes linked yet.", 14, GRAY, false);
+    section("Outlet prices");
+    LinearLayout prices = card(WHITE);
     for (JSONObject o : rows(model, "outlets"))
       for (JSONObject f : rows(p, "offers"))
         if (id(o).equals(f.optString("outletId"))) {
-          LinearLayout r = row(body);
+          LinearLayout r = row(prices);
           text(r, name(o), 15, GRAY, false);
           text(
                   r,
@@ -620,6 +1352,7 @@ public final class Main extends Activity {
                   true)
               .setGravity(Gravity.END);
         }
+    if (prices.getChildCount() == 0) text(prices, "No outlets assigned", 14, GRAY, false);
     if (access.optBoolean("stock") && p.optBoolean("tracked"))
       secondary("Manage tracked stock", () -> stock(p, 1));
   }
@@ -656,15 +1389,40 @@ public final class Main extends Activity {
     }
     page(
         p == null ? "Scan product" : "Register barcode", p == null ? this::home : () -> details(p));
-    if (p != null) note(name(p) + "   ·   " + val(p, "size"));
+    if (p != null) {
+      LinearLayout selected = card(WHITE);
+      text(selected, name(p), 18, INK, true);
+      text(
+          selected,
+          val(p, "sku") + (val(p, "size").isEmpty() ? "" : "  ·  " + val(p, "size")),
+          14,
+          GRAY,
+          false);
+    }
     if (ok) {
-      camera = place(body, new CameraScan(this, v -> capture(p, v)), dp(256));
+      FrameLayout preview = place(body, new FrameLayout(this), dp(262));
+      preview.setBackground(box(INK, 20));
+      preview.setClipToOutline(true);
+      camera = new CameraScan(this, v -> capture(p, v));
+      preview.addView(camera);
+      preview.addView(new Art(this, "finder", WHITE));
       secondary(
           "Toggle torch",
           () -> {
             if (camera != null) camera.torch();
           });
-    } else note("Allow camera access in Android settings or enter the code below.");
+    } else {
+      note("Allow camera access in Android settings or enter a code manually.");
+      secondary(
+          "Open camera permissions",
+          () -> {
+            afterSettings = () -> scan(p);
+            startActivity(
+                new Intent(
+                    android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    android.net.Uri.parse("package:" + getPackageName())));
+          });
+    }
     EditText manual =
         input(
             "Scan or type the barcode",
@@ -677,7 +1435,7 @@ public final class Main extends Activity {
           return true;
         });
     primary("Use this code", () -> capture(p, manual.getText().toString().trim()));
-    note("Place the barcode inside the camera area. Keep the digits and both ends visible.");
+    if (ok) note("Keep the digits and both ends of the barcode inside the frame.");
   }
 
   static String key(String c) {
@@ -693,7 +1451,7 @@ public final class Main extends Activity {
   }
 
   void capture(JSONObject p, String code) {
-    if (loading) return;
+    if (loading || model == null) return;
     if (code.isEmpty()
         || code.length() > 160
         || key(code).isEmpty()
@@ -707,8 +1465,8 @@ public final class Main extends Activity {
     String mode = purpose;
     purpose = "";
     if ("test".equals(mode)) {
-      page("Scan complete", this::home);
-      note(code);
+      device();
+      toast("Test scan complete");
       return;
     }
     for (JSONObject l : rows(model, "links"))
@@ -758,29 +1516,43 @@ public final class Main extends Activity {
       return;
     }
     page("Code not linked", this::home);
-    note(code);
+    LinearLayout unknown = card(WHITE);
+    text(unknown, code, 18, INK, true);
+    text(unknown, "No active product matches this barcode.", 14, GRAY, false);
+    secondary("Scan again", () -> scanMode(mode));
     if (!access.optBoolean("register")) return;
     EditText search = input("Find the existing product", "", 1);
     primary(
         "Search products",
         () -> {
           String q = search.getText().toString().toLowerCase(Locale.ROOT);
-          page("Select product", this::home);
+          page("Select product", () -> capture(null, code));
+          int count = 0;
           for (JSONObject x : products())
-            if ((name(x) + " " + x.optString("sku")).toLowerCase(Locale.ROOT).contains(q))
-              secondary(name(x) + " · " + x.optString("sku"), () -> confirm(x, code, null, ""));
+            if ((name(x) + " " + x.optString("sku")).toLowerCase(Locale.ROOT).contains(q)) {
+              itemTile(body, x, x.optString("sku"), () -> confirm(x, code, null, ""));
+              count++;
+            }
+          if (count == 0) note("No products found. Go back and try another name or SKU.");
         });
   }
 
   void confirm(JSONObject p, String code, JSONObject old, String why) {
     page("Check the pack", () -> details(p));
     productCard(p);
-    note("Barcode   ·   " + code);
+    LinearLayout capture = line(body, MINT);
+    capture.setPadding(dp(12), dp(10), dp(12), dp(10));
+    icon(capture, "bars", TEAL, 23);
+    text(capture, "  " + code, 16, INK, true);
+    text(body, "Package size", 14, INK, true);
     EditText pack = input("Verified size and package", val(p, "size"), 1);
+    text(body, "Units per scan", 14, INK, true);
     EditText units = input("Units per scan", "1", 2);
     CheckBox stock = place(body, new CheckBox(this), -2);
     stock.setText("Inventory only");
     stock.setTextColor(INK);
+    stock.setButtonTintList(tint(TEAL));
+    stock.setMinHeight(dp(48));
     Runnable save =
         () -> {
           String label = pack.getText().toString().trim();
@@ -881,10 +1653,26 @@ public final class Main extends Activity {
   }
 
   void queue() {
-    page("Offline queue", this::home);
+    page("Offline queue", this::home, Tab.QUEUE);
     JSONArray a = pending();
-    note(a.length() + " pending · Retries every 20 seconds here or on Home.");
-    if (a.length() > 0) primary("Sync next capture", () -> submit(a.optJSONObject(0), true));
+    if (a.length() == 0) {
+      LinearLayout empty = card(MINT);
+      empty.setGravity(Gravity.CENTER);
+      icon(empty, "check", TEAL, 44);
+      text(empty, "All caught up", 20, INK, true).setGravity(Gravity.CENTER);
+      text(empty, "There are no scans waiting to sync on this phone.", 14, GRAY, false)
+          .setGravity(Gravity.CENTER);
+      return;
+    }
+    boolean sync = access.optBoolean("register") && settings.optBoolean("offline");
+    note(
+        a.length()
+            + " pending"
+            + (sync
+                ? " · Retries every 20 seconds here or on Home."
+                : " · Automatic sync is paused by your access settings."));
+    if (access.optBoolean("register"))
+      primary("Sync next capture", () -> submit(a.optJSONObject(0), true));
     for (int i = 0; i < a.length(); i++) {
       JSONObject e = a.optJSONObject(i), p = product(e.optString("item"));
       LinearLayout c = card(Color.WHITE);
@@ -900,22 +1688,23 @@ public final class Main extends Activity {
           "Discard",
           MINT,
           () ->
-              new AlertDialog.Builder(this)
-                  .setMessage("Discard this saved capture?")
-                  .setPositiveButton(
-                      "Discard",
-                      (d, k) -> {
-                        remove(e);
-                        queue();
-                      })
-                  .setNegativeButton("Keep", null)
-                  .show());
+              decision(
+                  "Discard saved scan?",
+                  e.optString("code") + " will be removed from this phone. This cannot be undone.",
+                  "Discard",
+                  true,
+                  () -> {
+                    remove(e);
+                    queue();
+                  }));
     }
   }
 
   Spinner drop(String label, List<String> values) {
     note(label);
     Spinner s = place(body, new Spinner(this), dp(50));
+    s.setBackground(box(WHITE, 12));
+    s.setContentDescription(label);
     s.setAdapter(
         new ArrayAdapter<String>(this, android.R.layout.simple_spinner_dropdown_item, values));
     return s;
@@ -946,6 +1735,20 @@ public final class Main extends Activity {
     Spinner action = drop("Action", Arrays.asList("Receive", "Count", "Transfer")),
         source = drop("Location", names),
         dest = drop("Destination for transfers", names);
+    View destinationTitle = body.getChildAt(body.indexOfChild(dest) - 1);
+    dest.setVisibility(View.GONE);
+    destinationTitle.setVisibility(View.GONE);
+    action.setOnItemSelectedListener(
+        new AdapterView.OnItemSelectedListener() {
+          public void onItemSelected(AdapterView<?> a, View v, int pos, long id) {
+            int visible = pos == 2 ? View.VISIBLE : View.GONE;
+            dest.setVisibility(visible);
+            destinationTitle.setVisibility(visible);
+          }
+
+          public void onNothingSelected(AdapterView<?> a) {}
+        });
+    text(body, "Number of packs", 14, INK, true);
     EditText qty = input("Number of packs", "1", 2);
     note(units + " stock units per pack");
     EditText reason = input("Movement reason or reference", "", 1);
@@ -964,6 +1767,14 @@ public final class Main extends Activity {
           for (JSONObject b : rows(p, "balances"))
             if (src.equals(b.optString("locationKey"))) rev = b.optInt("revision");
           int count = Integer.parseInt(qty.getText().toString());
+          if (kind.equals("transfer") && src.equals(to)) {
+            toast("Select a different destination.");
+            return;
+          }
+          if (count == 0 && !kind.equals("count")) {
+            toast("Enter at least one pack.");
+            return;
+          }
           JSONObject change =
               obj(
                   "kind",
@@ -985,31 +1796,30 @@ public final class Main extends Activity {
               change.put("destination", to);
             } catch (Exception ignored) {
             }
-          new AlertDialog.Builder(this)
-              .setTitle(name(p))
-              .setMessage(
-                  action.getSelectedItem()
-                      + " "
-                      + (count * units)
-                      + " units at "
-                      + source.getSelectedItem()
-                      + (kind.equals("transfer") ? " → " + dest.getSelectedItem() : "")
-                      + "?")
-              .setNegativeButton("Cancel", null)
-              .setPositiveButton(
-                  "Confirm",
-                  (d, k) ->
-                      job(
-                          () ->
-                              api.call(
-                                  path(),
-                                  obj("action", "stock", "item", id(p), "operation", change)),
-                          v -> {
-                            toast("Stock movement recorded");
-                            load(property);
-                          },
-                          null))
-              .show();
+          decision(
+              "Review stock movement",
+              name(p)
+                  + "\n"
+                  + action.getSelectedItem()
+                  + " "
+                  + (count * units)
+                  + " units at "
+                  + source.getSelectedItem()
+                  + (kind.equals("transfer") ? " → " + dest.getSelectedItem() : "")
+                  + "\n"
+                  + reason.getText(),
+              "Confirm",
+              false,
+              () ->
+                  job(
+                      () ->
+                          api.call(
+                              path(), obj("action", "stock", "item", id(p), "operation", change)),
+                      v -> {
+                        toast("Stock movement recorded");
+                        load(property);
+                      },
+                      null));
         });
   }
 }

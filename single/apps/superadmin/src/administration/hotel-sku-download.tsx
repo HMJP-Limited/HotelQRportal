@@ -64,9 +64,14 @@ export function HotelSkuDownload({ propertyId }: { propertyId: string }) {
             off again afterwards.
           </li>
           <li>
-            Sign in with a staff account for the selected property. If approval is required, match
-            the device code shown on the phone with the entry above. Approve the phone and sign in
-            again.
+            Enter your staff email and password together. If prompted, enter your authenticator code
+            or an unused recovery code on the next screen. If the phone needs approval, match its
+            device code with the entry above, approve it and sign in again.
+          </li>
+          <li>
+            On a personal phone, open Account → Enable biometric sign-in. Verify with Android to
+            unlock the current session on return. Use your password again after expiry or sign-out.
+            Leave biometrics off on shared devices.
           </li>
           <li>Allow camera access on the phone when scanning for the first time.</li>
           <li>
