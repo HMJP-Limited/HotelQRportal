@@ -1,3 +1,5 @@
+import { defaultDestination } from './default-destination.js';
+import { orderStation } from '../split-receiver.js';
 import { CategoryTab, categoryKey } from './category-tab.js';
 import { OutletBalances } from '../till/outlet-balances.js';
 import { useSalesScanner } from './scan.js';
@@ -566,10 +568,19 @@ export function OrderWorkspace({
       view === 'order' &&
       !outletId &&
       outlets.data?.some((o) => o.id === deskSetting('outlet') && o.open)
-    )
-      setOutlet(deskSetting('outlet'));
-    else if (view === 'order' && !outletId && outlets.data?.length === 1 && outlets.data[0]?.open)
+    ) {
+      const configured = outlets.data.find((o) => o.id === deskSetting('outlet'))!;
+      setOutlet(configured.id);
+      setDestination(defaultDestination(configured.name));
+    } else if (
+      view === 'order' &&
+      !outletId &&
+      outlets.data?.length === 1 &&
+      outlets.data[0]?.open
+    ) {
       setOutlet(outlets.data[0]!.id);
+      setDestination(defaultDestination(outlets.data[0]!.name));
+    }
   }, [outlets.data, outletId, view]);
   const [section, pick] = useState<Section>();
   const [sent, notice] = useState('');
@@ -807,7 +818,9 @@ export function OrderWorkspace({
     setViewTicket(false);
     setToolOutlets({});
     setOutlet(id);
-    setDestination('');
+    const site = outlets.data?.find((o) => o.id === id);
+    if (site && !local) orderStation(site.propertyId, user.id, site.id);
+    setDestination(defaultDestination(site?.name));
     setCategory('');
     setItem('');
     setSearch('');
@@ -971,7 +984,7 @@ export function OrderWorkspace({
         );
         enqueueLocal(user.id, row);
         setLines([]);
-        setDestination('');
+        setDestination(defaultDestination(outlet?.name));
         setQuote(null);
         resetPayment();
         setItem('');
@@ -987,7 +1000,7 @@ export function OrderWorkspace({
       if (cash && (inApp() || offlineCash) && !navigator.onLine && menu) {
         enqueueCash(user.id, { ...attempt, currency: menu.currency, at: Date.now() });
         setLines([]);
-        setDestination('');
+        setDestination(defaultDestination(outlet?.name));
         setQuote(null);
         resetPayment();
         setViewTicket(false);
@@ -1019,7 +1032,7 @@ export function OrderWorkspace({
       setLines([]);
       setViewTicket(false);
       setItem('');
-      setDestination('');
+      setDestination(defaultDestination(outlet?.name));
       void client.invalidateQueries();
     } catch (e) {
       if (e instanceof ApiError && [400, 403, 404, 409, 422].includes(e.status)) {
@@ -1199,7 +1212,7 @@ export function OrderWorkspace({
                 done={() => {
                   setQuote(null);
                   setLines([]);
-                  setDestination('');
+                  setDestination(defaultDestination(outlet?.name));
                   resetPayment();
                   setError('');
                   notice('Owner order sent for confirmation.');
@@ -1665,7 +1678,7 @@ export function OrderWorkspace({
                             lines={lines}
                             receive={(v) => {
                               setLines(v);
-                              setDestination('');
+                              setDestination(defaultDestination(outlet?.name));
                               resetPayment();
                               setItem('');
                             }}

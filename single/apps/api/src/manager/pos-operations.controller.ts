@@ -1,6 +1,7 @@
 import {
   Controller,
   Get,
+  Query,
   Post,
   Body,
   Param,
@@ -19,8 +20,13 @@ import { bankSettings, prepBoard, ticketAction, updateTicket } from './pos-opera
 export class PosOperationsController {
   constructor(private db: PrismaClient) {}
   @Get(':property/tickets')
-  board(@Param('property', ParseUUIDPipe) p: string, @CurrentUser() actor: StaffUserData) {
-    return prepBoard(this.db, p, actor);
+  board(
+    @Param('property', ParseUUIDPipe) p: string,
+    @CurrentUser() actor: StaffUserData,
+    @Query('receiver') receiver?: string,
+    @Query('day') day?: string,
+  ) {
+    return prepBoard(this.db, p, actor, receiver, day);
   }
   @Post(':property/tickets/:ticket')
   change(

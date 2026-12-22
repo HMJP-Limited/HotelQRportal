@@ -126,7 +126,9 @@ function BreakfastReceipts() {
       <header>
         <Coffee />
         <h1>Breakfast receipts</h1>
-        <Link to="/">Home</Link>
+        <Link to="/breakfast" search={{ propertyId }}>
+          Breakfast register
+        </Link>
       </header>
       <p>
         Room delivery charges · One bill per delivery. Complimentary meals without charges appear in

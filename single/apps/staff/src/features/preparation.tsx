@@ -1,3 +1,5 @@
+import { useNavigate, useRouterState, useRouter } from '@tanstack/react-router';
+import { useSplitStation } from './split-receiver.js';
 import { useState, useEffect, useRef } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { createPortal } from 'react-dom';
@@ -6,6 +8,9 @@ import { api } from '../lib/api.js';
 import { pos } from '../desktop/bridge.js';
 import './preparation.css';
 type Ticket = {
+  source: string;
+  order_id: string;
+  orderStatus: string;
   delta?: string[];
   late?: boolean;
   id: string;
@@ -92,50 +97,82 @@ export function Preparation({
   property,
   user,
   playOnce,
+  page = false,
 }: {
-  playOnce: (key: string) => void;
   property: string;
   user: string;
+  playOnce?: (key: string) => void;
+  page?: boolean;
 }) {
+  const navigate = useNavigate();
+  const router = useRouter();
+  const onPage = useRouterState({ select: (s) => s.location.pathname === '/split-orders' });
+  const { fixed, station, choose, auto, printAt } = useSplitStation(property, user);
+  const [mode, changeMode] = useState('all'),
+    [search, find] = useState(''),
+    [day, date] = useState('');
   const path = '/api/v1/staff/pos-operations/' + property + '/tickets';
+  const params = new URLSearchParams();
+  if (station) params.set('receiver', station);
+  if (day) params.set('day', day);
   const board = useQuery({
-    queryKey: ['preparation', property, user],
+    queryKey: ['preparation', property, user, station, day],
     refetchIntervalInBackground: true,
-    queryFn: () => api<{ enabled: boolean; tickets: Ticket[] }>(path),
-    refetchInterval: (q) => (q.state.data?.enabled ? 5000 : 45000),
+    queryFn: ({ signal }) =>
+      api<{ enabled: boolean; tickets: Ticket[]; outlets: { id: string; name: string }[] }>(
+        path + '?' + params,
+        { signal },
+      ),
+    refetchInterval: (q) => (day ? false : q.state.data?.enabled ? 5000 : 45000),
     retry: false,
+    gcTime: 0,
   });
-  const [open, show] = useState(false),
-    dialog = useRef<HTMLDialogElement>(null);
+  const sites = board.data?.outlets ?? [];
+  const target = station || (sites.length === 1 ? sites[0]?.id : '');
+  const configured = sites.some((s) => s.id === target);
+  const receiver = auto === target ? auto : '';
   const [message, tell] = useState(''),
     [busy, lock] = useState(false),
     working = useRef(false);
   const [reasons, write] = useState<Record<string, string>>({});
-  const [receiver, setReceiver] = useState('');
   const tickets = board.data?.tickets ?? [];
-  const [dismissed, dismiss] = useState('');
-  const arrivals = tickets.filter(
-    (t) => t.incoming && (t.stage === 'waiting' || t.stage === 'cancelled'),
+  const cross = tickets.filter((t) => t.source !== t.destination);
+  const arrivals = cross.filter(
+    (t) =>
+      configured &&
+      t.destination === target &&
+      t.incoming &&
+      (t.stage === 'waiting' || t.stage === 'cancelled'),
   );
+  const [dismissed, dismiss] = useState('');
   const identity = arrivals
     .map((t) => t.id + ':' + t.revision + ':' + t.stage)
     .sort()
     .join('|');
   const latest = arrivals.at(-1);
   useEffect(() => {
-    if (!board.error && board.isFetchedAfterMount)
+    if (!page && !board.error && board.isFetchedAfterMount && playOnce)
       for (const t of arrivals) playOnce('prep:' + t.id + ':' + t.revision + ':' + t.stage);
-  }, [identity, board.error, board.isFetchedAfterMount, playOnce]);
-  const active = tickets.filter(
-    (t) =>
-      t.late ||
-      t.stage === 'issue' ||
-      ((t.work || t.incoming) && t.stage === 'waiting') ||
-      t.print_state === 'failed',
-  );
-  useEffect(() => {
-    if (open) dialog.current?.showModal();
-  }, [open]);
+  }, [identity, board.error, board.isFetchedAfterMount, playOnce, page]);
+  const view = () => {
+    dismiss(identity);
+    void navigate({ to: '/split-orders', search: { propertyId: property } });
+  };
+  const shown = tickets
+    .filter((t) => {
+      if (mode === 'local') return t.source === t.destination;
+      if (t.source === t.destination) return false;
+      if (mode === 'incoming') return t.destination === target;
+      if (mode === 'outgoing') return t.source === target;
+      return true;
+    })
+    .filter((t) =>
+      [t.number, t.location, t.origin, t.receiving, t.stage, ...t.lines.map((l) => l.name)]
+        .join(' ')
+        .toLowerCase()
+        .includes(search.trim().toLowerCase()),
+    )
+    .reverse();
   async function act(t: Ticket, action: string, reason?: string) {
     if (working.current) return;
     if (['reprint', 'reset', 'issue'].includes(action)) {
@@ -175,98 +212,163 @@ export function Preparation({
     }
   }
   useEffect(() => {
-    if (!pos || !receiver || busy || board.isError || (message && !message.startsWith('Submitted')))
+    if (
+      page ||
+      !pos ||
+      !receiver ||
+      busy ||
+      board.isError ||
+      (message && !message.startsWith('Submitted'))
+    )
       return;
-    const t = tickets.find(
+    const t = cross.find(
       (t) => t.work && t.auto && t.destination === receiver && t.print_state === 'pending',
     );
     if (t) void act(t, 'claim');
-  }, [receiver, board.dataUpdatedAt, busy]);
-  const available = new Map(
-    tickets.filter((t) => t.auto && t.work).map((t) => [t.destination, t.receiving]),
-  );
-  if (!board.data?.enabled && !open && !receiver) return null;
+  }, [receiver, board.dataUpdatedAt, busy, page]);
+  if (!page) {
+    if (!board.data?.enabled) return null;
+    return (
+      <>
+        {!onPage &&
+          latest &&
+          identity !== dismissed &&
+          !board.error &&
+          createPortal(
+            <aside className="prep-arrival" role="status">
+              <button onClick={view}>
+                <b>
+                  {latest.stage === 'cancelled' ? 'Split ticket cancelled' : 'Incoming split order'}{' '}
+                  · {latest.receiving}
+                </b>
+                <span>
+                  #{latest.number} · {latest.origin} · {latest.location}
+                </span>
+                <strong>View split orders ({arrivals.length}) →</strong>
+              </button>
+              <button aria-label="Dismiss ticket alert" onClick={() => dismiss(identity)}>
+                ×
+              </button>
+            </aside>,
+            document.body,
+          )}
+        <button
+          type="button"
+          className="staff-shell-icon prep-trigger"
+          aria-label={'Split orders · ' + arrivals.length + ' alerts'}
+          title={
+            configured
+              ? 'Split orders · ' + sites.find((s) => s.id === target)?.name
+              : 'Split orders · Choose a receiving outlet'
+          }
+          onClick={view}
+        >
+          <ChefHat size={20} />
+          {!!arrivals.length && <b>{arrivals.length}</b>}
+        </button>
+      </>
+    );
+  }
   return (
-    <>
-      {!open &&
-        latest &&
-        identity !== dismissed &&
-        !board.error &&
-        createPortal(
-          <aside className="prep-arrival" role="status">
-            <button
-              onClick={() => {
-                dismiss(identity);
-                show(true);
-              }}
-            >
-              <b>
-                {latest.stage === 'cancelled' ? 'Split ticket cancelled' : 'Incoming split order'} ·{' '}
-                {latest.receiving}
-              </b>
-              <span>
-                #{latest.number} · {latest.origin} · {latest.location}
-              </span>
-              <strong>View tickets ({arrivals.length}) →</strong>
-            </button>
-            <button aria-label="Dismiss ticket alert" onClick={() => dismiss(identity)}>
-              ×
-            </button>
-          </aside>,
-          document.body,
-        )}
-      <button
-        type="button"
-        className="staff-shell-icon prep-trigger"
-        aria-label={'Preparation tickets · ' + active.length + ' alerts'}
-        title="Preparation tickets"
-        onClick={() => {
-          dismiss(identity);
-          show(true);
-        }}
-      >
-        <ChefHat size={20} />
-        {!!active.length && <b>{active.length}</b>}
-      </button>
-      {open &&
-        createPortal(
-          <dialog
-            ref={dialog}
-            className="prep-board"
-            aria-label="Preparation tickets"
-            onClose={() => show(false)}
+    <main className="prep-board" aria-label="Split orders">
+      <header>
+        <ChefHat />
+        <h2>Split orders</h2>
+        <button onClick={() => void board.refetch()}>Refresh</button>
+        <button
+          onClick={() =>
+            router.history.canGoBack() ? router.history.back() : void navigate({ to: '/' })
+          }
+        >
+          Back
+        </button>
+      </header>
+      <div className="split-controls">
+        <label>
+          Receive alerts here
+          <select
+            disabled={!!fixed || sites.length < 2}
+            value={configured ? target : ''}
+            onChange={(e) => {
+              choose(e.target.value);
+              tell('');
+            }}
           >
-            <header>
-              <h2>Preparation tickets</h2>
-              <button onClick={() => void board.refetch()}>Refresh</button>
-              <button onClick={() => dialog.current?.close()}>Close</button>
-            </header>
-            {pos && (available.size > 0 || receiver) && (
+            <option value="" disabled>
+              Choose an outlet
+            </option>
+            {sites.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Show
+          <select value={mode} onChange={(e) => changeMode(e.target.value)}>
+            <option value="all">All splits ({cross.length})</option>
+            <option disabled={!configured} value="incoming">
+              Received here
+            </option>
+            <option disabled={!configured} value="outgoing">
+              Sent from here
+            </option>
+            <option value="local">Local preparation</option>
+          </select>
+        </label>
+        <label>
+          Find a ticket
+          <input
+            type="search"
+            placeholder="Order, location or item"
+            value={search}
+            onChange={(e) => find(e.target.value)}
+          />
+        </label>
+        <label>
+          Order date
+          <input type="date" value={day} onChange={(e) => date(e.target.value)} />
+        </label>
+        {day && <button onClick={() => date('')}>Live queue</button>}
+      </div>
+      {board.isPending ? (
+        <p>Loading tickets…</p>
+      ) : board.isError ? (
+        <p role="alert">Queue unavailable. Refresh before preparing food or drinks.</p>
+      ) : (
+        <>
+          {!configured && sites.length > 0 && (
+            <p className="split-notice">
+              Choose the receiving outlet for this device to enable alerts. Viewing other outlets
+              does not change where alerts go.
+            </p>
+          )}
+          <p>
+            {day
+              ? 'History · Read only'
+              : 'Live queue · Choose an order date to review earlier tickets.'}
+          </p>
+          {pos &&
+            !day &&
+            configured &&
+            (receiver || cross.some((t) => t.work && t.auto && t.destination === target)) && (
               <label>
-                Automatic printing on this POS for this session{' '}
-                <select
-                  value={receiver}
+                <input
+                  type="checkbox"
+                  checked={!!receiver}
                   onChange={(e) => {
                     tell('');
-                    setReceiver(e.target.value);
+                    printAt(e.target.checked ? target || '' : '');
                   }}
-                >
-                  <option value="">Off</option>
-                  {[...available].map(([id, label]) => (
-                    <option key={id} value={id}>
-                      {label}
-                    </option>
-                  ))}
-                </select>
+                />{' '}
+                Automatically print incoming split tickets here for this session
               </label>
             )}
-            {board.isError ? (
-              <p role="alert">Queue unavailable. Refresh before preparing food or drinks.</p>
-            ) : (
-              message && <p role="status">{message}</p>
-            )}
-            {!tickets.length && <p>No active routed orders.</p>}
-            {tickets.map((t) => (
+          {message && <p role="status">{message}</p>}
+          {!shown.length && <p>No matching tickets.</p>}
+          <div className="split-tickets">
+            {shown.map((t) => (
               <article key={t.id}>
                 <strong>
                   {t.location} · {t.origin} → {t.receiving} /{' '}
@@ -280,7 +382,9 @@ export function Preparation({
                 <b>
                   {t.stage.toUpperCase()} {t.issue} · Print {t.print_state}
                 </b>
-                {t.late && <strong role="alert"> · Awaiting acceptance for over 5 minutes</strong>}
+                {!day && t.late && (
+                  <strong role="alert"> · Awaiting acceptance for over 5 minutes</strong>
+                )}
                 {t.delta?.map((item, i) => (
                   <div key={i}>
                     <b>{item}</b>
@@ -292,7 +396,7 @@ export function Preparation({
                     {l.allergens.length ? ' · Allergens ' + l.allergens.join(', ') : ''}
                   </div>
                 ))}
-                {t.work && (
+                {!day && t.work && (
                   <fieldset disabled={busy || board.isError}>
                     {next[t.stage] && (
                       <>
@@ -330,9 +434,9 @@ export function Preparation({
                 )}
               </article>
             ))}
-          </dialog>,
-          document.body,
-        )}
-    </>
+          </div>
+        </>
+      )}
+    </main>
   );
 }

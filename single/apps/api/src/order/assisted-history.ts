@@ -155,7 +155,7 @@ async function readOrders(
   const tags = ids.length
     ? await db.$queryRaw<{ id: string; breakfast: boolean; split: boolean }[]>`select o.id,
    exists(select 1 from breakfast_actions a where a."propertyId"=o."propertyId" and a."orderId"=o.id) as breakfast,
-   exists(select 1 from prep_tickets t where t.order_id=o.id and t.destination<>o."outletId") as split
+   exists(select 1 from prep_tickets t where t.order_id=o.id and t.destination<>o."outletId" and t.stage<>'cancelled') as split
    from orders o where o."propertyId"=${propertyId} and o.id=any(${ids}::text[])`
     : [];
   const byId = new Map(tags.map((t) => [t.id, t]));

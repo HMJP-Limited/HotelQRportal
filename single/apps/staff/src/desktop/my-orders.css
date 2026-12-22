@@ -323,3 +323,12 @@ section.pos-history.history-page {
   background: var(--staff-soft, #edf4ee);
   color: var(--staff-brand);
 }
+
+.history-page .history-badge.payment-paid {
+  color: #15583a;
+  background: #d9f3e1;
+}
+.history-page .history-badge.payment-pending {
+  color: #804206;
+  background: #ffedcc;
+}

@@ -1,3 +1,4 @@
+import { SplitLabel } from './split-label.js';
 import { BulkPayments } from './bulk-payments.js';
 import { PaymentFilter } from '../payment-filter.js';
 import { currentUser } from '../../lib/auth.js';
@@ -12,6 +13,7 @@ import { useQuery } from '@tanstack/react-query';
 import { api } from '../../lib/api.js';
 import { checkoutLabels, type PaymentMethod } from '@hotelqr/contracts';
 type Bill = {
+  split?: boolean;
   revision: number;
   id: string;
   number: string;
@@ -184,6 +186,7 @@ export function ManualPayments({
           }}
         >
           <h3>
+            <SplitLabel bill={bill} />
             {bill.destination} · {bill.number} · {checkoutLabels[bill.method]}
           </h3>
           <p>Outstanding {money(bill)}</p>
@@ -366,6 +369,7 @@ export function ManualPayments({
                     <div className="cashier-order-identity">
                       <strong>{b.number}</strong>
                       <small>
+                        <SplitLabel bill={b} />
                         <b>{b.destination}</b> ·{' '}
                         {b.alternatives?.length
                           ? 'Cash disabled'

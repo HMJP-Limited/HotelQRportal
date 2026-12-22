@@ -1,3 +1,4 @@
+import { SplitLabel } from './split-label.js';
 import { useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useQueryClient } from '@tanstack/react-query';
@@ -7,6 +8,7 @@ import { automaticReceipt, PrintOrder } from '../assisted-orders/print-order.js'
 import './bulk-payments.css';
 
 type Bill = {
+  split?: boolean;
   id: string;
   number: string;
   destination?: string;
@@ -220,7 +222,9 @@ export function BulkPayments({ outletId, bills, shiftId, currency, disabled, com
                         />
                       )}
                       <span>
-                        <strong>#{b.number}</strong>
+                        <strong>
+                          <SplitLabel bill={b} />#{b.number}
+                        </strong>
                         <small>
                           {b.destination} ·{' '}
                           {shiftId ? 'Cash' : paymentLabels[b.method as keyof typeof paymentLabels]}

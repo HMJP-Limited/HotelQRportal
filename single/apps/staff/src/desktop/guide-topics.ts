@@ -172,7 +172,11 @@ export function guideTopics(pages?: readonly StaffPage[], incoming = false): Top
         steps: [
           [
             'Choose the destination',
-            'Open Order and check the service outlet. Select a table, room or pickup under Current order.',
+            'Inner Bar and both Pool Bars start with Outlet pickup. Check the destination under Current order and select a room or table when needed.',
+          ],
+          [
+            'Split orders',
+            'Open More → Split orders. On a shared terminal choose the outlet under Receive alerts here. Only items sent to another outlet create a split. Select Sent from here to track them, or Received here to review incoming work. Local preparation shows tasks kept at this outlet. Choose a date to review past tickets.',
           ],
           [
             'Add items',

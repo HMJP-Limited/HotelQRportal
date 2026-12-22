@@ -2,7 +2,7 @@ import { PeriodPicker, bounds, titles, type Selection } from './report-period.js
 import type { BreakfastPeriod, ExceptionsReport } from './breakfast-document.js';
 import { pos } from './bridge.js';
 import { browserDocument } from '../features/assisted-orders/order-document.js';
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { Printer, Coffee, RefreshCw, X } from 'lucide-react';
@@ -157,8 +157,8 @@ export function Breakfast({
   user: StaffIdentity;
   close: () => void;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const online = usePosConnection()?.state === 'online';
+  const connection = usePosConnection();
+  const online = connection ? connection.state === 'online' : navigator.onLine;
   const client = useQueryClient();
   const navigate = useNavigate();
   const [day, date] = useState(''),
@@ -180,9 +180,7 @@ export function Breakfast({
     refetchInterval: saving ? false : 15000,
     gcTime: 0,
   });
-  useEffect(() => {
-    dialog.current?.showModal();
-  }, []);
+
   const data =
     query.error instanceof ApiError && [401, 403].includes(query.error.status)
       ? undefined
@@ -359,15 +357,7 @@ export function Breakfast({
     }
   };
   return (
-    <dialog
-      ref={dialog}
-      className="bf"
-      aria-label="Breakfast register"
-      onCancel={(e) => {
-        if (saving) e.preventDefault();
-      }}
-      onClose={close}
-    >
+    <main className="bf" aria-label="Breakfast register">
       <header>
         <Coffee size={25} />
         <div>
@@ -378,7 +368,6 @@ export function Breakfast({
           <button
             disabled={saving}
             onClick={() => {
-              close();
               void navigate({ to: '/breakfast-receipts', search: { propertyId } });
             }}
           >
@@ -438,7 +427,7 @@ export function Breakfast({
         >
           <RefreshCw size={17} />
         </button>
-        <button aria-label="Close breakfast" disabled={saving} onClick={close}>
+        <button aria-label="Back from breakfast register" disabled={saving} onClick={close}>
           <X size={20} />
         </button>
       </header>
@@ -703,7 +692,6 @@ export function Breakfast({
                                     collection: 'manual',
                                   },
                                 });
-                                close();
                               }}
                             >
                               Open in till
@@ -736,7 +724,7 @@ export function Breakfast({
           )}
         </>
       )}
-    </dialog>
+    </main>
   );
 }
 

@@ -14,6 +14,7 @@ import { Route as ActivateRouteImport } from './routes/activate'
 import { Route as AllOrdersRouteImport } from './routes/all-orders'
 import { Route as AssistedOrdersRouteImport } from './routes/assisted-orders'
 import { Route as AuditRouteImport } from './routes/audit'
+import { Route as BreakfastRouteImport } from './routes/breakfast'
 import { Route as BreakfastReceiptsRouteImport } from './routes/breakfast-receipts'
 import { Route as CatalogRouteImport } from './routes/catalog'
 import { Route as FinanceRouteImport } from './routes/finance'
@@ -27,6 +28,7 @@ import { Route as RestaurantRouteImport } from './routes/restaurant'
 import { Route as RunnerRouteImport } from './routes/runner'
 import { Route as SecurityRouteImport } from './routes/security'
 import { Route as SetupRouteImport } from './routes/setup'
+import { Route as SplitOrdersRouteImport } from './routes/split-orders'
 import { Route as TeamRouteImport } from './routes/team'
 import { Route as AssistedOrdersCashierRouteImport } from './routes/assisted-orders.cashier'
 import { Route as AssistedOrdersTableChecksRouteImport } from './routes/assisted-orders.table-checks'
@@ -76,6 +78,11 @@ const AssistedOrdersRoute = AssistedOrdersRouteImport.update({
 const AuditRoute = AuditRouteImport.update({
   id: '/audit',
   path: '/audit',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const BreakfastRoute = BreakfastRouteImport.update({
+  id: '/breakfast',
+  path: '/breakfast',
   getParentRoute: () => rootRouteImport,
 } as any)
 const BreakfastReceiptsRoute = BreakfastReceiptsRouteImport.update({
@@ -141,6 +148,11 @@ const SecurityRoute = SecurityRouteImport.update({
 const SetupRoute = SetupRouteImport.update({
   id: '/setup',
   path: '/setup',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SplitOrdersRoute = SplitOrdersRouteImport.update({
+  id: '/split-orders',
+  path: '/split-orders',
   getParentRoute: () => rootRouteImport,
 } as any)
 const TeamRoute = TeamRouteImport.update({
@@ -279,6 +291,7 @@ export interface FileRoutesByFullPath {
   '/all-orders': typeof AllOrdersRoute
   '/assisted-orders': typeof AssistedOrdersRouteWithChildren
   '/audit': typeof AuditRoute
+  '/breakfast': typeof BreakfastRoute
   '/breakfast-receipts': typeof BreakfastReceiptsRoute
   '/catalog': typeof CatalogRoute
   '/finance': typeof FinanceRoute
@@ -292,6 +305,7 @@ export interface FileRoutesByFullPath {
   '/runner': typeof RunnerRoute
   '/security': typeof SecurityRoute
   '/setup': typeof SetupRoute
+  '/split-orders': typeof SplitOrdersRoute
   '/team': typeof TeamRoute
   '/assisted-orders/cashier': typeof AssistedOrdersCashierRoute
   '/assisted-orders/table-checks': typeof AssistedOrdersTableChecksRoute
@@ -324,6 +338,7 @@ export interface FileRoutesByTo {
   '/all-orders': typeof AllOrdersRoute
   '/assisted-orders': typeof AssistedOrdersRouteWithChildren
   '/audit': typeof AuditRoute
+  '/breakfast': typeof BreakfastRoute
   '/breakfast-receipts': typeof BreakfastReceiptsRoute
   '/catalog': typeof CatalogRoute
   '/finance': typeof FinanceRoute
@@ -337,6 +352,7 @@ export interface FileRoutesByTo {
   '/runner': typeof RunnerRoute
   '/security': typeof SecurityRoute
   '/setup': typeof SetupRoute
+  '/split-orders': typeof SplitOrdersRoute
   '/team': typeof TeamRoute
   '/assisted-orders/cashier': typeof AssistedOrdersCashierRoute
   '/assisted-orders/table-checks': typeof AssistedOrdersTableChecksRoute
@@ -370,6 +386,7 @@ export interface FileRoutesById {
   '/all-orders': typeof AllOrdersRoute
   '/assisted-orders': typeof AssistedOrdersRouteWithChildren
   '/audit': typeof AuditRoute
+  '/breakfast': typeof BreakfastRoute
   '/breakfast-receipts': typeof BreakfastReceiptsRoute
   '/catalog': typeof CatalogRoute
   '/finance': typeof FinanceRoute
@@ -383,6 +400,7 @@ export interface FileRoutesById {
   '/runner': typeof RunnerRoute
   '/security': typeof SecurityRoute
   '/setup': typeof SetupRoute
+  '/split-orders': typeof SplitOrdersRoute
   '/team': typeof TeamRoute
   '/assisted-orders/cashier': typeof AssistedOrdersCashierRoute
   '/assisted-orders/table-checks': typeof AssistedOrdersTableChecksRoute
@@ -417,6 +435,7 @@ export interface FileRouteTypes {
     | '/all-orders'
     | '/assisted-orders'
     | '/audit'
+    | '/breakfast'
     | '/breakfast-receipts'
     | '/catalog'
     | '/finance'
@@ -430,6 +449,7 @@ export interface FileRouteTypes {
     | '/runner'
     | '/security'
     | '/setup'
+    | '/split-orders'
     | '/team'
     | '/assisted-orders/cashier'
     | '/assisted-orders/table-checks'
@@ -462,6 +482,7 @@ export interface FileRouteTypes {
     | '/all-orders'
     | '/assisted-orders'
     | '/audit'
+    | '/breakfast'
     | '/breakfast-receipts'
     | '/catalog'
     | '/finance'
@@ -475,6 +496,7 @@ export interface FileRouteTypes {
     | '/runner'
     | '/security'
     | '/setup'
+    | '/split-orders'
     | '/team'
     | '/assisted-orders/cashier'
     | '/assisted-orders/table-checks'
@@ -507,6 +529,7 @@ export interface FileRouteTypes {
     | '/all-orders'
     | '/assisted-orders'
     | '/audit'
+    | '/breakfast'
     | '/breakfast-receipts'
     | '/catalog'
     | '/finance'
@@ -520,6 +543,7 @@ export interface FileRouteTypes {
     | '/runner'
     | '/security'
     | '/setup'
+    | '/split-orders'
     | '/team'
     | '/assisted-orders/cashier'
     | '/assisted-orders/table-checks'
@@ -553,6 +577,7 @@ export interface RootRouteChildren {
   AllOrdersRoute: typeof AllOrdersRoute
   AssistedOrdersRoute: typeof AssistedOrdersRouteWithChildren
   AuditRoute: typeof AuditRoute
+  BreakfastRoute: typeof BreakfastRoute
   BreakfastReceiptsRoute: typeof BreakfastReceiptsRoute
   CatalogRoute: typeof CatalogRoute
   FinanceRoute: typeof FinanceRoute
@@ -566,6 +591,7 @@ export interface RootRouteChildren {
   RunnerRoute: typeof RunnerRoute
   SecurityRoute: typeof SecurityRoute
   SetupRoute: typeof SetupRoute
+  SplitOrdersRoute: typeof SplitOrdersRoute
   TeamRoute: typeof TeamRoute
   ManagementBrandRoute: typeof ManagementBrandRoute
   ManagementDestinationsRoute: typeof ManagementDestinationsRoute
@@ -626,6 +652,13 @@ declare module '@tanstack/react-router' {
       path: '/audit'
       fullPath: '/audit'
       preLoaderRoute: typeof AuditRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/breakfast': {
+      id: '/breakfast'
+      path: '/breakfast'
+      fullPath: '/breakfast'
+      preLoaderRoute: typeof BreakfastRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/breakfast-receipts': {
@@ -717,6 +750,13 @@ declare module '@tanstack/react-router' {
       path: '/setup'
       fullPath: '/setup'
       preLoaderRoute: typeof SetupRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/split-orders': {
+      id: '/split-orders'
+      path: '/split-orders'
+      fullPath: '/split-orders'
+      preLoaderRoute: typeof SplitOrdersRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/team': {
@@ -917,6 +957,7 @@ const rootRouteChildren: RootRouteChildren = {
   AllOrdersRoute: AllOrdersRoute,
   AssistedOrdersRoute: AssistedOrdersRouteWithChildren,
   AuditRoute: AuditRoute,
+  BreakfastRoute: BreakfastRoute,
   BreakfastReceiptsRoute: BreakfastReceiptsRoute,
   CatalogRoute: CatalogRoute,
   FinanceRoute: FinanceRoute,
@@ -930,6 +971,7 @@ const rootRouteChildren: RootRouteChildren = {
   RunnerRoute: RunnerRoute,
   SecurityRoute: SecurityRoute,
   SetupRoute: SetupRoute,
+  SplitOrdersRoute: SplitOrdersRoute,
   TeamRoute: TeamRoute,
   ManagementBrandRoute: ManagementBrandRoute,
   ManagementDestinationsRoute: ManagementDestinationsRoute,

@@ -1,3 +1,4 @@
+import { SplitLabel } from './split-label.js';
 import { ChangeReason } from '../change-reason.js';
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -10,6 +11,7 @@ import { TillPanel } from './panel.js';
 import './bill-payment.css';
 
 type Bill = {
+  split?: boolean;
   details?: {
     by: string;
     placedAt: string;
@@ -67,6 +69,7 @@ export function BillPayment({
           All payments
         </button>
         <strong>
+          <SplitLabel bill={bill} />
           {bill?.destination} · {number}
         </strong>
         {bill && <span>{methodNames[bill.method]}</span>}

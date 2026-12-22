@@ -60,6 +60,16 @@ function Indicators({ order }: { order: Order }) {
     <>
       {order.breakfast && <span className="history-badge">Breakfast</span>}{' '}
       {order.split && <span className="history-badge">Split order</span>}
+      {!['cancelled', 'voided', 'expired', 'refunded'].includes(order.status) &&
+        (order.paymentMethod === 'owner_internal' ? (
+          <span className="history-badge">Owner order</span>
+        ) : (
+          <span
+            className={'history-badge ' + (order.dueMinor > 0 ? 'payment-pending' : 'payment-paid')}
+          >
+            {order.dueMinor > 0 ? 'Pending' : 'Paid'}
+          </span>
+        ))}
     </>
   );
 }
@@ -173,7 +183,13 @@ export function MyOrders({
     );
 
   return (
-    <section onKeyDown={e=>{if(e.key==="Escape"&&!document.querySelector("dialog[open]"))close()}} className="pos-history history-page" aria-labelledby="history-title">
+    <section
+      onKeyDown={(e) => {
+        if (e.key === 'Escape' && !document.querySelector('dialog[open]')) close();
+      }}
+      className="pos-history history-page"
+      aria-labelledby="history-title"
+    >
       <header>
         <History size={25} />
         <div>

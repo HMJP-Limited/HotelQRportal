@@ -1,3 +1,4 @@
+import { splitLabels } from '../order/split-labels.js';
 import { bankRef, evidence, matchSlip } from '../manager/pos-operations.js';
 import { batchInfo, dueLine, reviewed, lockBatch } from './bulk-collection.js';
 import {
@@ -127,11 +128,13 @@ export class ManualPaymentsController {
       ...(cursor?.success ? { cursor: { id: cursor.data }, skip: 1 } : {}),
       include: { ...billPayments, ...billLocation },
     });
+    const split = await splitLabels(this.db, rows);
     const orders = rows
       .slice(0, limit)
       .map((order) => ({
         id: order.id,
         number: order.number,
+        split: split.has(order.id),
         destination: billDestination(order),
         method: order.paymentMethod,
         revision: order.financialRevision,
@@ -230,6 +233,7 @@ export class ManualPaymentsController {
     return {
       id: order.id,
       number,
+      split: (await splitLabels(this.db, [order])).has(order.id),
       destination: billDestination(order),
       dueMinor: dueOnBill(order),
       currency: order.currency,

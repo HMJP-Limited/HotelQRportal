@@ -108,6 +108,34 @@ it('routes mixed bills atomically and matches one payment with separate simulate
     });
     await operations(db, propertyId, cashier.id, config);
     await expect(operations(db, propertyId, cashier.id, config)).rejects.toThrow(/changed/);
+    // Food stays at the ordering restaurant, even with split preparation enabled.
+    const local = await db.order.create({
+      data: {
+        number: 'L-' + uid().slice(0, 12),
+        outletId: source,
+        propertyId,
+        paymentMethod: 'manual_pos',
+        totalMinor: 35000,
+        taxMinor: 0,
+        serviceChargeMinor: 0,
+        subtotalMinor: 35000,
+        items: {
+          create: {
+            outletMenuItemId: items.find((i) => i.menuItemId === food)!.id,
+            quantity: 1,
+            unitPriceMinor: 35000,
+            linePriceMinor: 35000,
+            menuItemSnapshot: { menuSection: 'food', name: 'Local dish' },
+          },
+        },
+      },
+    });
+    await db.$transaction((tx) => routeItems(tx, local.id));
+    expect((await board()).tickets).toHaveLength(0);
+    expect((await prepBoard(db, propertyId, bartender)).tickets).toHaveLength(0);
+    expect(
+      await new ManualPaymentsController(db).paymentMethod(source, cashier, local.number),
+    ).toMatchObject({ split: false });
     await expect(route()).rejects.toThrow(/Cannot route/);
     expect((await board()).tickets).toHaveLength(0);
     await db.outletMenuItem.create({
@@ -122,6 +150,22 @@ it('routes mixed bills atomically and matches one payment with separate simulate
     expect(drinkTicket.section).toBe('drinks');
     expect(drinkTicket.incoming).toBe(true);
     expect(foodTicket.incoming).toBe(false);
+    const multi = { ...cashier, roles: [...cashier.roles, ...bartender.roles] };
+    for (const receiver of [undefined, source, uid()]) {
+      expect(
+        (await prepBoard(db, propertyId, multi, receiver)).tickets.some((t) => t.incoming),
+      ).toBe(false);
+    }
+    expect(
+      (await prepBoard(db, propertyId, multi, bar)).tickets
+        .filter((t) => t.incoming)
+        .map((t) => t.id),
+    ).toEqual([drinkTicket.id]);
+    expect((await prepBoard(db, propertyId, cashier, bar)).tickets.some((t) => t.incoming)).toBe(
+      false,
+    );
+    await expect(prepBoard(db, propertyId, cashier, bar, 'invalid')).rejects.toThrow();
+
     const next = await login(source, 'cashier');
     const register = new SummaryController(db);
     const own = { site: source, mode: 'mine' as const };
@@ -133,6 +177,7 @@ it('routes mixed bills atomically and matches one payment with separate simulate
     expect((await personalOrders(db, next, propertyId, history)).orders).toHaveLength(0);
     const reader = new ManualPaymentsController(db);
     expect(await reader.paymentMethod(source, next, number)).toMatchObject({
+      split: true,
       dueMinor: 70000,
       details: { by: 'cashier', items: [{ quantity: 1 }, { quantity: 1 }] },
     });
@@ -140,6 +185,9 @@ it('routes mixed bills atomically and matches one payment with separate simulate
       reader.paymentMethod(source, await login(bar, 'cashier'), number),
     ).rejects.toThrow();
     const today = (await register.options(cashier))[0]!.today;
+    const historyBoard = await prepBoard(db, propertyId, multi, bar, today);
+    expect(historyBoard.tickets).toHaveLength(2);
+    expect(historyBoard.tickets.some((t) => t.incoming)).toBe(false);
     for (const days of [1, 7, 31]) {
       const start = new Date(Date.parse(today) - (days - 1) * 86400000).toISOString().slice(0, 10);
       const q = { ...own, start, end: today, variant: 'pending' as const };

@@ -263,6 +263,21 @@ export async function routeItems(
   const old = await tx.$queryRaw<
     Ticket[]
   >`select * from prep_tickets where order_id=${orderId} for update`;
+  // Keep the policy snapshot for later additions. A purely local sale stays on the
+  // normal KDS and printer path. Existing tickets must still get revisions/cancellations.
+  if (
+    !old.length &&
+    !items.some((i) => {
+      const s = i.menuItemSnapshot as Record<string, unknown>;
+      if (s.serviceType || s.menuSection === 'services') return false;
+      if (s.menuSection !== 'food' && s.menuSection !== 'drinks')
+        throw new ConflictException('Unclassified menu item. Review the catalogue.');
+      if (!edit && menuSection(i.outletMenuItem.menuItem) !== s.menuSection)
+        throw new ConflictException('Menu classification changed.');
+      return rule[s.menuSection] !== order.outletId;
+    })
+  )
+    return;
   for (const section of ['food', 'drinks'] as const) {
     const previous = old.find((t) => t.section === section);
     const dest = rule[section];
@@ -409,11 +424,43 @@ function right(user: StaffUserData, p: string, o: string, section: string, manag
         (!manage && (r.role === 'kitchen' || (section === 'drinks' && r.role === 'bar')))),
   );
 }
-export async function prepBoard(tx: Tx, p: string, user: StaffUserData) {
+export async function prepBoard(
+  tx: Tx,
+  p: string,
+  user: StaffUserData,
+  receiver?: string,
+  day?: string,
+) {
+  if (
+    day &&
+    (!/^\d{4}-\d{2}-\d{2}$/.test(day) ||
+      !Number.isFinite(Date.parse(day)) ||
+      new Date(day).toISOString().slice(0, 10) !== day)
+  )
+    throw new BadRequestException('Invalid date.');
   const roles = user.roles.filter((r) => r.propertyId === p);
   if (!roles.length) throw new ForbiddenException();
   const ids = roles.map((r) => r.outletId).filter(Boolean) as string[];
   const all = roles.some((r) => !r.outletId);
+  const allowed = (id: string) =>
+    right(user, p, id, 'food') ||
+    right(user, p, id, 'drinks') ||
+    (!user.lockedStation &&
+      roles.some(
+        (r) =>
+          (!r.outletId || r.outletId === id) &&
+          ['cashier', 'waiter', 'runner', 'front_desk'].includes(r.role),
+      ));
+  const outlets = (
+    await tx.outlet.findMany({
+      where: { propertyId: p, status: 'active' },
+      select: { id: true, nameI18n: true, type: true },
+    })
+  )
+    .filter((o) => allowed(o.id))
+    .map((o) => ({ id: o.id, name: String((o.nameI18n as { en?: string }).en || o.type) }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  const listening = receiver || (outlets.length === 1 ? outlets[0]?.id : undefined);
   const rows = await tx.$queryRaw<
     Row[]
   >`select t.*,r.source, (t.stage='waiting' and greatest(t.updated,o."releaseAt" at time zone 'UTC')<now()-interval '5 minutes') as late,
@@ -425,7 +472,9 @@ export async function prepBoard(tx: Tx, p: string, user: StaffUserData) {
  left join rooms rm on rm.id=o."roomId" left join tables tb on tb.id=o."tableId"
  where o."propertyId"=${p} and (o."releaseAt" is null or o."releaseAt"<=now())
  and (${all} or r.source=any(${ids}::text[]) or t.destination=any(${ids}::text[]))
- and (o.status in ('placed','accepted','preparing','ready') or (o.status in ('cancelled','voided','expired') and t.updated>now()-interval '8 hours'))
+ and (case when ${day || null}::text is null then
+ (o.status in ('placed','accepted','preparing','ready') or (o.status in ('cancelled','voided','expired') and t.updated>now()-interval '8 hours'))
+ else (o."placedAt" at time zone 'UTC' at time zone (select "timeZone" from properties where id=o."propertyId"))::date=${day || null}::date end)
  order by t.updated asc`;
   const tickets = rows.flatMap((t) => {
     const work = right(user, p, t.destination, t.section);
@@ -481,7 +530,7 @@ export async function prepBoard(tx: Tx, p: string, user: StaffUserData) {
       {
         ...publicTicket,
         delta,
-        incoming: receiving && t.source !== t.destination,
+        incoming: !day && receiving && t.source !== t.destination && t.destination === listening,
         work,
         manage: right(user, p, t.destination, t.section, true),
         lines: t.lines.map(({ amount, ...l }) => (monitor ? { ...l, amount } : l)),
@@ -489,7 +538,11 @@ export async function prepBoard(tx: Tx, p: string, user: StaffUserData) {
     ];
   });
   const { settings } = await config(tx, p, 'routing');
-  return { enabled: !!tickets.length || !!(settings && route.parse(settings).enabled), tickets };
+  return {
+    enabled: !!tickets.length || !!(settings && route.parse(settings).enabled),
+    tickets,
+    outlets,
+  };
 }
 export async function ticketAction(
   tx: Tx,

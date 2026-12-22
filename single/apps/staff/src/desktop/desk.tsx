@@ -1,3 +1,4 @@
+import { defaultDestination } from '../features/assisted-orders/default-destination.js';
 import { CategoryTab, categoryKey } from '../features/assisted-orders/category-tab.js';
 import { useSalesScanner } from '../features/assisted-orders/scan.js';
 import { destinationPricing } from '../features/assisted-orders/destination-pricing.js';
@@ -266,7 +267,7 @@ export function Desk(p: Props) {
       );
       setHeld([...held, key]);
       p.setLines([]);
-      p.setDestination('');
+      p.setDestination(defaultDestination(p.outlets.find((o) => o.id === p.outletId)?.name));
       reset();
     } catch {
       warn('Unable to hold this order. Check disk space.');
@@ -815,7 +816,9 @@ export function Desk(p: Props) {
                 lines={lines}
                 receive={(v) => {
                   p.setLines(v);
-                  p.setDestination('');
+                  p.setDestination(
+                    defaultDestination(p.outlets.find((o) => o.id === p.outletId)?.name),
+                  );
                   reset();
                 }}
               />

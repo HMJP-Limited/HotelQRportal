@@ -3,12 +3,13 @@ import { useQuery } from '@tanstack/react-query';
 import { api } from '../lib/api.js';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useRouterState } from '@tanstack/react-router';
-import { Breakfast } from './breakfast.js';
+
 import { useNavigate } from '@tanstack/react-router';
 import { ASSISTED_ORDER_ROLES } from '@hotelqr/contracts';
 import {
   BookOpen,
   Coffee,
+  GitFork,
   History,
   Grid2X2,
   ReceiptText,
@@ -61,7 +62,6 @@ export function TerminalDock({
   user: StaffIdentity;
   propertyId: string;
 }) {
-  const [breakfast, showBreakfast] = useState(false);
   const availability = useQuery({
     queryKey: ['breakfast-access', user.id, propertyId],
     queryFn: () => api<{ view: boolean }>('/api/v1/staff/breakfast/' + propertyId + '/access'),
@@ -139,6 +139,25 @@ export function TerminalDock({
       ),
     },
   ] as const;
+  const matchesSplit =
+    !!propertyId &&
+    !pos?.practice &&
+    'split orders preparation tickets kitchen bar'.includes(search.trim().toLowerCase()) &&
+    user.roles.some(
+      (r) =>
+        r.propertyId === propertyId &&
+        [
+          'group_admin',
+          'property_admin',
+          'manager',
+          'cashier',
+          'front_desk',
+          'runner',
+          'waiter',
+          'kitchen',
+          'bar',
+        ].includes(r.role),
+    );
   const matchesBreakfast =
     canBreakfast && 'breakfast register room service morning'.includes(search.trim().toLowerCase());
   const matchesGuide = 'staff guide help instructions getting started'.includes(
@@ -188,14 +207,6 @@ export function TerminalDock({
           <kbd aria-hidden data-label="F10" />
         </button>
       </nav>
-      {breakfast && canBreakfast && (
-        <Breakfast
-          key={user.id + propertyId}
-          propertyId={propertyId}
-          user={user}
-          close={() => showBreakfast(false)}
-        />
-      )}
       <dialog
         ref={menu}
         className="pos-launcher"
@@ -229,18 +240,16 @@ export function TerminalDock({
             </Link>
           )}
           {matchesBreakfast && (
-            <button
-              className="pos-open-history"
-              type="button"
-              aria-haspopup="dialog"
-              onClick={() => {
-                menu.current?.close();
-                showBreakfast(true);
-              }}
-            >
+            <Link className="pos-open-history" to="/breakfast" search={{ propertyId }}>
               <Coffee />
               Breakfast register
-            </button>
+            </Link>
+          )}
+          {matchesSplit && (
+            <Link className="pos-open-history" to="/split-orders" search={{ propertyId }}>
+              <GitFork />
+              Split orders
+            </Link>
           )}
           {matchesGuide && (
             <button
@@ -299,6 +308,7 @@ export function TerminalDock({
           {!visible.length &&
             !matchesGuide &&
             !matchesBreakfast &&
+            !matchesSplit &&
             !matchesHistory &&
             !extra.some(
               (i) =>

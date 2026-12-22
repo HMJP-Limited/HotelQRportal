@@ -68,11 +68,12 @@ let app, page;
     roles: ['waiter', 'cashier'].map((role) => ({ role, propertyId, outletId })),
     email: 'tester@example.invalid',
   };
+  const testOutlet = process.env.POS_TEST_BAR || 'Restaurant';
   const outlet = {
     id: outletId,
     propertyId,
-    name: 'Restaurant',
-    nameI18n: { en: 'Restaurant' },
+    name: testOutlet,
+    nameI18n: { en: testOutlet },
     open: true,
     isAcceptingOrders: true,
   };
@@ -500,7 +501,24 @@ let app, page;
   await page.locator('.pos-ticket').waitFor();
   assert.equal(await page.locator('.pos-mark .pos-version').textContent(), 'v' + version);
   await page.setViewportSize({ width: 1024, height: 768 });
-  await page.getByLabel('Destination', { exact: true }).selectOption('table/4');
+  const destination = page.getByLabel('Destination', { exact: true });
+  await destination.waitFor();
+  assert.equal(await destination.inputValue(), process.env.POS_TEST_BAR ? 'pickup' : '');
+  await destination.selectOption('table/4');
+  if (process.env.POS_TEST_BAR) {
+    await button('Add Jollof Rice').click();
+    await button('Hold').click();
+    assert.equal(await destination.inputValue(), 'pickup');
+    await page.getByText('Saved (1)').click();
+    await button('Resume').click();
+    assert.equal(await destination.inputValue(), 'table/4');
+    await destination.selectOption('room/6');
+    assert.equal(await destination.inputValue(), 'room/6');
+    await destination.selectOption('pickup');
+    await page.screenshot({path:dir+'/pickup-'+testOutlet+'.png'});
+    console.log('PASS pickup, hold, table resume and room selection', testOutlet);
+    return;
+  }
   await button('Add Jollof Rice').click();
   await button('Add Chicken in Sauce').click();
   await button('Increase Jollof Rice').click();

@@ -157,6 +157,13 @@ export function DashboardPage() {
   const propertyId = propertyOptions.some((p) => p.id === selection)
     ? selection
     : (propertyOptions[0]?.id ?? '');
+  const breakfast = useQuery({
+    queryKey: ['breakfast-access', user?.id, propertyId],
+    queryFn: () => api<{ view: boolean }>('/api/v1/staff/breakfast/' + propertyId + '/access'),
+    enabled: !pos && !!propertyId && !!user,
+    retry: false,
+    staleTime: 60000,
+  });
   const propertyName = propertyOptions.find((p) => p.id === propertyId)?.name;
   const timeZone = propertyOptions.find((p) => p.id === propertyId)?.timeZone;
   useEffect(() => setSelectedOrder(null), [propertyId]);
@@ -323,6 +330,11 @@ export function DashboardPage() {
           </p>
         </div>
         <div className="dashboard-header-actions">
+          {!pos && propertyId && breakfast.data?.view && !breakfast.error && (
+            <Link className="ops-button" to="/breakfast" search={{ propertyId }}>
+              Breakfast register
+            </Link>
+          )}
           {!pos &&
             user &&
             propertyId &&

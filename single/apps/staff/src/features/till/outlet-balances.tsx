@@ -1,3 +1,4 @@
+import { SplitLabel } from './split-label.js';
 import { PaymentFilter } from '../payment-filter.js';
 import { useQueries } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
@@ -117,6 +118,7 @@ export function OutletBalances({
           <div key={o.id}>
             <span>
               <strong>
+                <SplitLabel bill={o} />
                 {o.destination || 'Pickup'} · {o.site.name}
               </strong>
               <small>

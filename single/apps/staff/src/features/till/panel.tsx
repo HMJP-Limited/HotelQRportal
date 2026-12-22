@@ -1,3 +1,4 @@
+import { SplitLabel } from './split-label.js';
 import { BulkPayments } from './bulk-payments.js';
 import { useNavigate } from '@tanstack/react-router';
 import { EditUnpaid } from '../assisted-orders/edit-unpaid.js';
@@ -13,6 +14,7 @@ import { api } from '../../lib/api.js';
 import { currentUser } from '../../lib/auth.js';
 
 type Bill = {
+  split?: boolean;
   revision: number;
   id: string;
   number: string;
@@ -162,6 +164,7 @@ export function TillPanel({
         !lastCollection &&
         (bill ? (
           <p>
+            <SplitLabel bill={bill} />
             {bill.destination} · {bill.number} · {money(bill.dueMinor)} due
             {!data.shift ? ' · Open your till to collect cash.' : ''}
           </p>
@@ -355,6 +358,7 @@ export function TillPanel({
                           key={row.id}
                           value={row.id}
                         >
+                          {row.split ? '[Split] ' : ''}
                           {row.destination} · {row.number} · {row.status} ·{' '}
                           {row.refundMinor
                             ? money(row.refundMinor) + ' refund due'

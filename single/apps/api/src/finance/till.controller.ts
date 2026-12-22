@@ -1,3 +1,4 @@
+import { splitLabels } from '../order/split-labels.js';
 import { batchInfo, dueLine, reviewed, lockBatch } from './bulk-collection.js';
 import { billLocation, billDestination } from './bill-balance.js';
 import { ensureDay, clock } from './pos-day.js';
@@ -232,6 +233,7 @@ export class TillController {
       ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
       include: { ...billPayments, ...billLocation },
     });
+    const split = await splitLabels(this.db, orders);
     return {
       day,
       today: clock(outlet.property.timeZone).date,
@@ -242,6 +244,7 @@ export class TillController {
       orders: orders.slice(0, 40).map((order) => ({
         id: order.id,
         number: order.number,
+        split: split.has(order.id),
         destination: billDestination(order),
         status: order.status,
         revision: order.financialRevision,

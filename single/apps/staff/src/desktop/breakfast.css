@@ -1,25 +1,24 @@
-dialog.bf {
-  width: min(1060px, 97vw);
-  height: min(750px, 95vh);
-  max-width: 97vw;
-  max-height: 95vh;
-  padding: 0;
+main.bf {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-height: 0;
+  height: calc(100dvh - 150px);
+  overflow: auto;
   border: 1px solid var(--staff-line);
-  border-radius: 16px;
-  color: var(--staff-text, #163629);
-  background: var(--staff-panel, #fff);
-  box-shadow: 0 20px 72px #071d2850;
+  border-radius: 12px;
+  color: var(--staff-ink);
+  background: var(--staff-paper);
   font:
     14px/1.4 'Inter Variable',
     Arial,
     sans-serif;
 }
-.bf::backdrop {
-  background: #0b1d2966;
+main.bf .bf-work {
+  min-height: 230px;
 }
-.bf[open] {
-  display: flex;
-  flex-direction: column;
+main.bf > header {
+  flex-wrap: wrap;
 }
 .bf * {
   box-sizing: border-box;

@@ -1,0 +1,12 @@
+.till-split-label {
+  display: inline-block;
+  padding: 1px 5px;
+  font-size: 11px;
+  line-height: 1.2;
+  font-weight: 700;
+  color: #214e78;
+  background: #dfeefe;
+  border-radius: 4px;
+  vertical-align: middle;
+  margin-right: 4px;
+}
