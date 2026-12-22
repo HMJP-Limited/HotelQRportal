@@ -361,4 +361,155 @@ public class SkuTest {
     assertFalse(phone.enabled());
     assertNotNull(text("Continue"));
   }
+
+  private void confirmSheet(String label) throws Exception {
+    assertNotNull(home.sheet);
+    assertTrue(home.sheet.isShowing());
+    scan(home.sheet.getWindow().getDecorView());
+    text(label).performClick();
+    waitForScreen();
+    if (home.error != null && home.error.getVisibility() == View.VISIBLE)
+      fail(home.error.getText().toString());
+  }
+
+  @Test
+  public void catalogueOperations() throws Exception {
+    JSONObject u = new JSONObject(System.getenv("HV_QA_USER"));
+    home = Robolectric.buildActivity(Main.class).setup().get();
+    home.api.root = "http://127.0.0.1:56279/api/v1/";
+    home.signedIn(
+        home.api.call(
+            "auth/login",
+            Main.obj(
+                "email",
+                u.getString("email"),
+                "password",
+                u.getString("password"),
+                "mfaCode",
+                u.getString("code"))),
+        false);
+    waitForScreen();
+    home.directory(false);
+    waitForScreen();
+    ((Spinner) control("Group / menu")).setSelection(1);
+    Shadows.shadowOf(Looper.getMainLooper()).idle();
+    waitForScreen();
+    for (int i = 0; i < 2; i++) home.pictures.submit(() -> {}).get();
+    Shadows.shadowOf(Looper.getMainLooper()).idle();
+    waitForScreen();
+    shot("grid");
+    control("List view").performClick();
+    waitForScreen();
+    shot("list");
+    home.directory(false);
+    waitForScreen();
+    assertTrue(control("List view").isSelected());
+    control("Grid view").performClick();
+    waitForScreen();
+    text("+  New product").performClick();
+    waitForScreen();
+    shot("new");
+    ((Spinner) control("Group / menu")).setSelection(2);
+    String sku = "QA-" + UUID.randomUUID().toString().substring(0, 8);
+    ((EditText) control("Product name")).setText("Fruit bowl");
+    ((EditText) control("Unique SKU")).setText(sku);
+    ((EditText) control("Default selling price")).setText("850.75");
+    ((EditText) control("Cost price")).setText("115.50");
+    text("Review product").performClick();
+    confirmSheet("Create product");
+    JSONObject item =
+        home.products().stream()
+            .filter(p -> sku.equals(p.optString("sku")))
+            .findFirst()
+            .orElseThrow();
+    String id = Main.id(item);
+    assertEquals("blue", item.optString("group"));
+    assertFalse(item.optBoolean("active"));
+    assertEquals(85075, item.optInt("basePriceMinor"));
+    assertEquals(11550, item.optInt("costPriceMinor"));
+    text("Manage prices").performClick();
+    waitForScreen();
+    ((EditText) control("Default selling price")).setText("932.25");
+    ((EditText) control("Cost price")).setText("200");
+    text("Custom price").performClick();
+    String outlet = Main.name(Main.rows(home.model, "outlets").get(0));
+    ((EditText) control(outlet + " price")).setText("1100");
+    Shadows.shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(450));
+    shot("price");
+    text("Review prices").performClick();
+    confirmSheet("Save prices");
+    JSONObject updated = home.product(id);
+    assertEquals(93225, updated.optInt("basePriceMinor"));
+    assertEquals(20000, updated.optInt("costPriceMinor"));
+    String first = Main.id(Main.rows(home.model, "outlets").get(0));
+    assertEquals(110000, Pricing.binding(updated, first).optInt("priceMinor"));
+    for (JSONObject f : Main.rows(updated, "offers"))
+      if (!first.equals(f.optString("outletId"))) assertEquals(93225, f.optInt("priceMinor"));
+    JSONObject stale = Pricing.patch(item);
+    Pricing.put(stale, "basePriceMinor", 1);
+    try {
+      home.api.save(
+          home.path(),
+          Main.obj("action", "prices", "products", new org.json.JSONArray().put(stale)));
+      fail("Expected conflict");
+    } catch (Exception conflict) {
+      assertTrue(conflict.getMessage().contains("changed"));
+    }
+    home.directory(false);
+    waitForScreen();
+    ((EditText) control("Search by")).setText(sku);
+    text("Bulk pricing").performClick();
+    Shadows.shadowOf(Looper.getMainLooper()).idle();
+    waitForScreen();
+    ((EditText) control("New price")).setText("1200.25");
+    checksAll();
+    shot("bulk");
+    text("Review batch").performClick();
+    confirmSheet("Save prices");
+    assertEquals(120025, home.product(id).optInt("basePriceMinor"));
+    assertEquals(110000, Pricing.binding(home.product(id), first).optInt("priceMinor"));
+    home.details(home.product(id));
+    waitForScreen();
+    text("Manage prices").performClick();
+    waitForScreen();
+    text("Custom price").performClick();
+    text("Review prices").performClick();
+    confirmSheet("Save prices");
+    assertEquals(120025, Pricing.binding(home.product(id), first).optInt("priceMinor"));
+    assertFalse(home.product(id).optBoolean("active"));
+    home.access.put("admin", false);
+    home.directory(false);
+    waitForScreen();
+    assertTrue(
+        labels.stream()
+            .noneMatch(
+                v ->
+                    v.getText().toString().equals("Bulk pricing")
+                        || v.getText().toString().equals("+  New product")));
+    home.details(home.product(id));
+    waitForScreen();
+    assertTrue(labels.stream().noneMatch(v -> v.getText().toString().equals("Manage prices")));
+    home.logout();
+  }
+
+  private void checksAll() {
+    labels.stream()
+        .filter(v -> v.getText().toString().startsWith("Select all eligible"))
+        .findFirst()
+        .orElseThrow()
+        .performClick();
+  }
+
+  @Test
+  public void moneyAndLimits() {
+    assertEquals(2147483647, Pricing.minor("21474836.47"));
+    assertEquals(1, Pricing.minor("0.01"));
+    for (String s : new String[] {"", "0.111", "-1", "1e5", "21474836.48", "2,000", "NaN"}) {
+      try {
+        Pricing.minor(s);
+        fail("Invalid number");
+      } catch (ArithmeticException | IllegalArgumentException expected) {
+      }
+    }
+  }
 }

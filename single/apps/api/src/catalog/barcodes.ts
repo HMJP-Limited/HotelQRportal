@@ -10,10 +10,21 @@ import {
   Param,
   ParseUUIDPipe,
   Post,
+  Put,
   UseGuards,
 } from '@nestjs/common';
 import { PrismaClient, type Prisma } from '@prisma/client';
-import { productCatalogueGroup, retailCode, type ScanLink } from '@hotelqr/contracts';
+import { Throttle } from '@nestjs/throttler';
+import { AdminMenuItemService } from '../admin/admin.services.js';
+import { ProductWorkspaceService } from './product-workspace.service.js';
+import { productAssignedToOutlet, productPriceMode } from './catalog-inventory.js';
+import {
+  CreateMenuItemSchema,
+  ProductWorkspaceUpdateSchema,
+  productCatalogueGroup,
+  retailCode,
+  type ScanLink,
+} from '@hotelqr/contracts';
 import { z } from 'zod';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
 import { AuthService } from '../auth/auth.service.js';
@@ -116,12 +127,79 @@ function rights(actor: StaffUserData, p: string, s: Pick<z.infer<typeof options>
     read: manager || !!grant || has('accountant'),
   };
 }
+
+// The device stays confined to /staff/sku/:property. Never accept property, stock,
+// availability or outlet assignment changes in a pricing request.
+const amount = z.number().int().min(0).max(2147483647);
+const revision = z.number().int().nonnegative();
+const write = z.discriminatedUnion('action', [
+  z
+    .object({
+      action: z.literal('create'),
+      product: CreateMenuItemSchema.pick({
+        sku: true,
+        baseNameI18n: true,
+        baseDescI18n: true,
+        categoryId: true,
+        brand: true,
+        packageSize: true,
+        alcoholic: true,
+        catalogOutletId: true,
+        kitchenStation: true,
+        isActive: true,
+        costPriceMinor: true,
+      })
+        .extend({
+          catalogueGroup: z.enum(['red', 'blue', 'other']),
+          basePriceMinor: amount,
+          isActive: z.boolean(),
+        })
+        .strict(),
+    })
+    .strict(),
+  z
+    .object({
+      action: z.literal('prices'),
+      products: z
+        .array(
+          z
+            .object({
+              menuItemId: uuid,
+              expectedRevision: revision,
+              basePriceMinor: amount.optional(),
+              costPriceMinor: amount.nullable().optional(),
+              outlets: z
+                .array(
+                  z
+                    .object({
+                      outletId: uuid,
+                      expectedRevision: revision,
+                      priceMode: z.enum(['default', 'custom']).optional(),
+                      priceMinor: amount.optional(),
+                    })
+                    .strict(),
+                )
+                .max(250),
+            })
+            .strict(),
+        )
+        .min(1)
+        .max(100),
+    })
+    .strict(),
+]);
+function skuProduct(i: { sku: string; sourceData: unknown }) {
+  const group = productCatalogueGroup(i);
+  return group !== 'services' && !(group === 'ungrouped' && i.sku.startsWith('PERF-'));
+}
 @Controller('api/v1/staff/sku')
 @UseGuards(JwtAuthGuard)
 export class BarcodeController {
   constructor(
     private db: PrismaClient,
     private auth: AuthService,
+    private items: AdminMenuItemService,
+    private workspace: ProductWorkspaceService,
   ) {}
   // Navigation must reflect delegated grants without loading a product catalogue
   // or granting access to the general management workspace.
@@ -151,12 +229,20 @@ export class BarcodeController {
     const access = rights(actor, p, settings);
     if (!access.read)
       throw new ForbiddenException('Hotel SKU registration or reporting access required.');
-    const [products, records, people, events, outlets, property] = await Promise.all([
+    const [products, records, people, events, outlets, property, categories] = await Promise.all([
       this.db.menuItem.findMany({
         where: { propertyId: p },
         select: {
           id: true,
           sku: true,
+          categoryId: true,
+          revision: true,
+          basePriceMinor: true,
+          costPriceMinor: true,
+          catalogManaged: true,
+          catalogOutletId: true,
+          catalogAssignmentMode: true,
+          catalogOutletIds: true,
           baseNameI18n: true,
           sourceData: true,
           packageSize: true,
@@ -171,6 +257,9 @@ export class BarcodeController {
             select: {
               outletId: true,
               priceMinor: true,
+              revision: true,
+              priceSource: true,
+              priceOverrideMinor: true,
               currency: true,
               isAvailable: true,
               stockMode: true,
@@ -195,10 +284,20 @@ export class BarcodeController {
         where: { propertyId: p, status: 'active' },
         select: { id: true, nameI18n: true },
       }),
-      this.db.property.findUniqueOrThrow({ where: { id: p }, select: { name: true } }),
+      this.db.property.findUniqueOrThrow({
+        where: { id: p },
+        select: { name: true, baseCurrency: true },
+      }),
+      this.db.menuCategory.findMany({
+        where: { propertyId: p, isActive: true },
+        select: { id: true, nameI18n: true },
+        orderBy: { sortOrder: 'asc' },
+      }),
     ]);
     return {
       property: property.name,
+      currency: property.baseCurrency,
+      categories: categories.map((c) => ({ id: c.id, name: (c.nameI18n as { en: string }).en })),
       access,
       settings: { ...settings, grants: access.admin ? settings.grants : {} },
       revision,
@@ -206,26 +305,104 @@ export class BarcodeController {
       outlets: outlets.map((o) => ({ id: o.id, name: (o.nameI18n as { en: string }).en })),
       events,
       links: records,
-      products: products
-        .filter(
-          (i) =>
-            !['services', 'ungrouped'].includes(productCatalogueGroup(i)) ||
-            (!i.sku.startsWith('PERF-') && productCatalogueGroup(i) === 'ungrouped'),
-        )
-        .map((i) => ({
-          id: i.id,
-          sku: i.sku,
-          name: (i.baseNameI18n as { en: string }).en || i.sku,
-          group: productCatalogueGroup(i),
-          size: i.packageSize,
-          image: i.imageUrl,
-          active: i.isActive,
-          stockUnit: i.stockUnit,
-          tracked: i.stockTracked,
-          balances: access.stock ? i.stockBalances : [],
-          offers: i.outletMenuItems.map((o) => ({ ...o, priceMinor: String(o.priceMinor) })),
+      products: products.filter(skuProduct).map((i) => ({
+        id: i.id,
+        sku: i.sku,
+        name: (i.baseNameI18n as { en: string }).en || i.sku,
+        group: productCatalogueGroup(i),
+        categoryId: i.categoryId,
+        ...(access.admin
+          ? {
+              revision: i.revision,
+              basePriceMinor: i.basePriceMinor,
+              costPriceMinor: i.costPriceMinor,
+            }
+          : {}),
+        size: i.packageSize,
+        image: i.imageUrl,
+        active: i.isActive,
+        stockUnit: i.stockUnit,
+        tracked: i.stockTracked,
+        balances: access.stock ? i.stockBalances : [],
+        offers: i.outletMenuItems.map((o) => ({
+          outletId: o.outletId,
+          currency: o.currency,
+          stockMode: o.stockMode,
+          isAvailable: o.isAvailable,
+          priceMinor: String(o.priceMinor),
+          assigned: productAssignedToOutlet(i, o.outletId),
+          ...(access.admin
+            ? {
+                revision: o.revision,
+                priceMode: o.currency === property.baseCurrency ? productPriceMode(i, o) : 'custom',
+              }
+            : {}),
         })),
+      })),
     };
+  }
+  @Put(':property')
+  @Throttle({ default: { limit: 30, ttl: 60000 } })
+  async saveCatalogue(
+    @CurrentUser() actor: StaffUserData,
+    @Param('property', ParseUUIDPipe) p: string,
+    @Body(new ZodValidationPipe(write)) input: z.infer<typeof write>,
+  ) {
+    if (!rights(actor, p, { grants: {} }).admin)
+      throw new ForbiddenException('Product administration required.');
+    if (input.action === 'create') {
+      const data = CreateMenuItemSchema.parse({
+        ...input.product,
+        propertyId: p,
+        catalogManaged: true,
+      });
+      const key = retailCode(data.sku);
+      if (data.sku.toUpperCase().startsWith('PERF-'))
+        throw new BadRequestException('Choose a different SKU prefix.');
+      const [existing, codes] = await Promise.all([
+        this.db.menuItem.findMany({ where: { propertyId: p }, select: { sku: true } }),
+        links(this.db, p),
+      ]);
+      if (
+        existing.some(
+          (i) =>
+            i.sku.toUpperCase() === data.sku.toUpperCase() || (key && retailCode(i.sku) === key),
+        )
+      )
+        throw new ConflictException('This SKU already exists. Open the existing product.');
+      if (
+        codes.some(
+          (l) => l.code.toUpperCase() === data.sku.toUpperCase() || (key && l.normalized === key),
+        )
+      )
+        throw new ConflictException('This code is already a barcode. Choose a separate SKU.');
+      try {
+        const item = await this.items.create(data, actor.id);
+        return { id: item.id };
+      } catch (e) {
+        if ((e as { code?: string }).code === 'P2002')
+          throw new ConflictException('SKU already exists.');
+        throw e;
+      }
+    }
+    const costs = new Map<string, number | null>();
+    const parsed = ProductWorkspaceUpdateSchema.safeParse({
+      propertyId: p,
+      products: input.products.map(({ costPriceMinor, ...product }) => {
+        if (costPriceMinor !== undefined) costs.set(product.menuItemId, costPriceMinor);
+        return product;
+      }),
+    });
+    if (!parsed.success)
+      throw new BadRequestException('Review product prices, outlet selections and batch size.');
+    const products = await this.db.menuItem.findMany({
+      where: { propertyId: p, id: { in: input.products.map((row) => row.menuItemId) } },
+      select: { sku: true, sourceData: true },
+    });
+    if (products.length !== input.products.length || !products.every(skuProduct))
+      throw new ForbiddenException('Product unavailable.');
+    const { updatedProducts } = await this.workspace.update(parsed.data, actor, costs);
+    return { updatedProducts };
   }
   @Post(':property')
   async change(

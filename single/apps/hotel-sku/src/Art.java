@@ -162,6 +162,16 @@ final class Art extends View {
         line(c, 12, 4, 12, 20);
         line(c, 4, 12, 20, 12);
         break;
+      case "grid":
+        for (int x : new int[] {3, 14})
+          for (int y : new int[] {3, 14}) c.drawRoundRect(x, y, x + 7, y + 7, 1, 1, p);
+        break;
+      case "list":
+        for (int y : new int[] {5, 12, 19}) {
+          line(c, 3, y, 5, y);
+          line(c, 9, y, 21, y);
+        }
+        break;
       case "mail":
         c.drawRoundRect(2, 4, 22, 20, 3, 3, p);
         line(c, 3, 6, 12, 13, 21, 6);

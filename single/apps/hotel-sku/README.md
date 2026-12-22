@@ -1,6 +1,6 @@
-# Hotel SKU 1.1.0
+# Hotel SKU 1.2.0
 
-Hotel SKU is a native Android 11+ companion for linking a physical barcode to an existing property product. The staff website, HotelQR Staff 2.8.1 and HotelQR POS RC45 can use the approved links when taking an order. A barcode is a separate identifier. Linking one leaves the internal SKU, product, outlet assignments, prices, stock and service rules intact.
+Hotel SKU is a native Android 11+ companion for finding products, linking barcodes and managing catalogue prices. The staff website, HotelQR Staff 2.8.1 and HotelQR POS RC45 can use the approved links when taking an order. A barcode is a separate identifier. Linking one leaves the internal SKU, product, outlet assignments, prices, stock and service rules intact.
 
 ## Manage installations in QR Admin
 
@@ -27,6 +27,17 @@ Enter your work email and password on the first screen. When the server requests
 On a personal phone with strong biometrics enrolled, choose **Account → Enable biometric sign-in** and confirm with Android. The app protects the rotating session token with Android Keystore. It does not save your password or code. Use **Lock now** or leave the app, then tap **Sign in with biometrics** to reopen your active session. Hotel session limits and device access policies still apply. Sign in again after expiry or revocation. To remove the saved session, disable the feature in Account or sign out. Keep it off on shared phones.
 
 Use **Home**, **Products**, **Queue** and **Account** to navigate. The centre scan button opens the actions allowed for your account. For camera troubleshooting open **Account → Device & scanner test**.
+
+## Products and pricing
+
+Open **Products** and choose a **Group / menu**. Search by name, SKU, size or linked barcode. **Without codes** limits results to active products without an active link. Switch between the photo grid and the list at any time. Each staff account has its own view preference per hotel on this phone. Grid cards use existing hotel photos or a package icon when no preview is available.
+
+A property-wide hotel owner or property administrator can make the following changes while online. Barcode registration and inventory grants alone do not permit these changes.
+
+- **New product** creates a catalogue record. Choose the group, category, preparation station, internal SKU, name, optional brand and size, pricing and either one active outlet or all active outlets. Leave **Publish for sale now** off to save the item hidden. Review the details and confirm, then link its barcode. Use Staff Portal → Product Studio for photos, additional assignments and publishing hidden drafts.
+- **Products → product → Manage prices** edits cost, default selling price and custom outlet prices together. Uncheck **Custom price** to restore inheritance at an outlet. Prices use the displayed currency and up to two decimal places. Pausing an outlet, changing its stock mode and assigning products are separate operations.
+- **Bulk pricing** starts with the current search and menu filters. Choose the hotel default or one outlet, select the products, and review the old and new amounts before saving. An outlet can take a new fixed amount or return to each product’s default. Only assigned outlets in the hotel currency are eligible for bulk outlet edits. Work in batches of up to 100 products and 1,000 outlet entries.
+- A stale price or outlet revision rejects the entire batch. Reload the catalogue, check the latest amounts and make a fresh selection. After a network interruption, reload before retrying. The offline capture queue only stores barcode links.
 
 ## Operating rules
 

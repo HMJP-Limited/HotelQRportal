@@ -32,10 +32,15 @@ final class Api {
   }
 
   JSONObject call(String path, JSONObject body) throws Exception {
-    return request(path, body, true);
+    return request(path, body, true, "POST");
   }
 
-  private JSONObject request(String path, JSONObject body, boolean retry) throws Exception {
+  JSONObject save(String path, JSONObject body) throws Exception {
+    return request(path, body, true, "PUT");
+  }
+
+  private JSONObject request(String path, JSONObject body, boolean retry, String method)
+      throws Exception {
     HttpURLConnection con = (HttpURLConnection) new URL(root + path).openConnection();
     try {
       con.setConnectTimeout(10000);
@@ -51,7 +56,7 @@ final class Api {
               + device
               + (path.startsWith("auth/") ? "; hqr_staff_refresh=" + refresh : ""));
       if (body != null) {
-        con.setRequestMethod("POST");
+        con.setRequestMethod(method);
         con.setDoOutput(true);
         con.setRequestProperty("Content-Type", "application/json");
         try (OutputStream out = con.getOutputStream()) {
@@ -71,8 +76,8 @@ final class Api {
           }
         }
       if (status == 401 && retry && !refresh.isEmpty() && !path.startsWith("auth/")) {
-        request("auth/refresh", new JSONObject(), false);
-        return request(path, body, false);
+        request("auth/refresh", new JSONObject(), false, "POST");
+        return request(path, body, false, method);
       }
       InputStream in = status >= 400 ? con.getErrorStream() : con.getInputStream();
       StringBuilder b = new StringBuilder();

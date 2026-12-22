@@ -27,8 +27,9 @@ export function HotelSkuDownload({ propertyId }: { propertyId: string }) {
           <h2>Hotel SKU for Android</h2>
           <strong>Version {app.version} · Android 11 or newer</strong>
           <p>
-            Scan product barcodes with a staff phone. To update an existing installation, sync
-            queued scans first, then install the APK over the current version.
+            Browse menus in grid or list view and scan barcodes. Administrators can also add
+            products and update prices. Sync queued scans before installing over your current
+            version.
           </p>
           <div className="sw-sku-actions">
             <a

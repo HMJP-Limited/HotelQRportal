@@ -60,7 +60,12 @@ it('lists only properties with a matching barcode role or grant and excludes loc
     grant: id === '4' ? 'registrar' : id === '5' ? 'inventory' : null,
   }));
   const query = vi.fn().mockResolvedValue(rows);
-  const controller = new BarcodeController({ $queryRaw: query } as never, {} as never);
+  const controller = new BarcodeController(
+    { $queryRaw: query } as never,
+    {} as never,
+    {} as never,
+    {} as never,
+  );
   expect(await controller.properties({ ...actor, lockedStation: 'bar' })).toEqual([]);
   expect(await controller.properties({ ...actor, roles: [] })).toEqual([]);
   expect(query).not.toHaveBeenCalled();
@@ -72,4 +77,30 @@ it('lists only properties with a matching barcode role or grant and excludes loc
     actor.id,
     roles.map((r) => r.propertyId),
   );
+});
+
+it('rejects price changes without property-wide product administration', async () => {
+  const { BarcodeController } = await import('./barcodes.js');
+  const controller = new BarcodeController({} as never, {} as never, {} as never, {} as never);
+  for (const role of [
+    'manager',
+    'accountant',
+    'waiter',
+    'runner',
+    'property_admin',
+    'group_admin',
+  ]) {
+    const actor = {
+      id: 'staff',
+      name: 'Test',
+      email: 'qa@example.invalid',
+      propertyId: 'hotel',
+      roles: [
+        { role, propertyId: 'hotel', outletId: role.endsWith('admin') ? 'outlet' : undefined },
+      ],
+    };
+    await expect(
+      controller.saveCatalogue(actor, 'hotel', { action: 'prices', products: [] }),
+    ).rejects.toMatchObject({ status: 403 });
+  }
 });

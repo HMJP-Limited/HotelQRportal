@@ -10,7 +10,6 @@ import android.text.*;
 import android.view.*;
 import android.widget.*;
 import java.io.*;
-import java.math.BigDecimal;
 import java.net.*;
 import java.util.*;
 import java.util.concurrent.*;
@@ -466,6 +465,7 @@ public final class Main extends Activity {
   }
 
   void page(String title, Runnable previous, Tab destination) {
+    photos.invalidate();
     afterSettings = null;
     hideKeyboard();
     closeSheet();
@@ -619,6 +619,7 @@ public final class Main extends Activity {
 
   void resetSession() {
     generation++;
+    photos.clear();
     ui.removeCallbacks(timeout);
     loading = false;
     api = new Api(prefs, api.biometrics);
@@ -1089,7 +1090,8 @@ public final class Main extends Activity {
         scope,
         "Product lookup"
             + (access.optBoolean("register") ? "  ·  Registration" : "")
-            + (access.optBoolean("stock") ? "  ·  Stock management" : ""),
+            + (access.optBoolean("stock") ? "  ·  Stock management" : "")
+            + (access.optBoolean("admin") ? "  ·  Products & pricing" : ""),
         14,
         GRAY,
         false);
@@ -1172,129 +1174,15 @@ public final class Main extends Activity {
     primary("Test scan", () -> scanMode("test"));
   }
 
+  final Photos photos = new Photos(this);
+
   void directory(boolean missing) {
-    directory(missing, "");
-  }
-
-  void directory(boolean missing, String query) {
-    purpose = "";
-    page(missing ? "Link products" : "Products", this::home, Tab.PRODUCTS);
-    EditText search = input("Search by name, SKU or barcode", query, 1);
-    LinearLayout filter = row(body);
-    button(
-        filter,
-        "All products",
-        missing ? WHITE : INK,
-        () -> directory(false, search.getText().toString()));
-    button(
-        filter,
-        "Without codes",
-        missing ? INK : WHITE,
-        () -> directory(true, search.getText().toString()));
-    TextView result = note("");
-    LinearLayout list = place(body, layout(1, 0), -2);
-    Map<String, String> barcodes = new HashMap<>();
-    for (JSONObject l : rows(model, "links"))
-      if ("active".equals(val(l, "state")))
-        barcodes.merge(val(l, "item_id"), val(l, "code"), (a, b) -> a + " " + b);
-    List<JSONObject> matches = new ArrayList<>();
-    Runnable more =
-        new Runnable() {
-          int drawn = 0;
-
-          public void run() {
-            if (list.getChildCount() == 0) drawn = 0;
-            int end = Math.min(matches.size(), drawn + 24);
-            while (drawn < end) {
-              JSONObject p = matches.get(drawn++);
-              String state =
-                  !p.optBoolean("active")
-                      ? "Hidden"
-                      : barcodes.containsKey(id(p)) ? "Linked" : "Unlinked";
-              itemTile(
-                  list,
-                  p,
-                  p.optString("sku") + "  ·  " + state,
-                  () -> details(p, () -> directory(missing, search.getText().toString())));
-            }
-            if (drawn < matches.size())
-              button(
-                  list,
-                  "Show more",
-                  MINT,
-                  () -> {
-                    list.removeViewAt(list.getChildCount() - 1);
-                    run();
-                  });
-          }
-        };
-    Runnable fill =
-        () -> {
-          list.removeAllViews();
-          matches.clear();
-          String q = search.getText().toString().trim().toLowerCase(Locale.ROOT);
-          for (JSONObject p : products()) {
-            if (missing && (barcodes.containsKey(id(p)) || !p.optBoolean("active"))) continue;
-            if ((name(p)
-                    + " "
-                    + val(p, "sku")
-                    + " "
-                    + val(p, "size")
-                    + " "
-                    + barcodes.getOrDefault(id(p), ""))
-                .toLowerCase(Locale.ROOT)
-                .contains(q)) matches.add(p);
-          }
-          result.setText(
-              matches.isEmpty()
-                  ? "No matching products"
-                  : matches.size() + (matches.size() == 1 ? " product" : " products"));
-          more.run();
-        };
-    search.addTextChangedListener(
-        new TextWatcher() {
-          public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
-
-          public void onTextChanged(CharSequence s, int a, int b, int c) {
-            fill.run();
-          }
-
-          public void afterTextChanged(Editable e) {}
-        });
-    fill.run();
+    new Catalogue(this, missing).show();
   }
 
   void productCard(JSONObject p) {
-    LinearLayout c = card(Color.WHITE);
-    String src = val(p, "image");
-    if (src.startsWith("/")) src = "https://staff.ternopildew.ltd.ng" + src;
-    if (src.startsWith("https://staff.ternopildew.ltd.ng/")
-        || src.startsWith("https://order.ternopildew.com/")) {
-      String address = src;
-      ImageView view = place(c, new ImageView(this), dp(132));
-      view.setVisibility(View.GONE);
-      pictures.submit(
-          () -> {
-            try {
-              HttpURLConnection conn = (HttpURLConnection) new URL(address).openConnection();
-              conn.setInstanceFollowRedirects(false);
-              conn.setConnectTimeout(4000);
-              conn.setReadTimeout(5000);
-              try (InputStream in = conn.getInputStream()) {
-                BitmapFactory.Options opts = new BitmapFactory.Options();
-                opts.inSampleSize = 3;
-                Bitmap bitmap = BitmapFactory.decodeStream(in, null, opts);
-                if (bitmap != null)
-                  ui.post(
-                      () -> {
-                        view.setImageBitmap(bitmap);
-                        view.setVisibility(View.VISIBLE);
-                      });
-              }
-            } catch (Exception ignored) {
-            }
-          });
-    }
+    LinearLayout c = card(WHITE);
+    if (!val(p, "image").isEmpty()) photos.show(c, p, 152);
     text(c, p.optString("sku"), 13, GRAY, true);
     text(c, name(p), 22, INK, true);
     text(
@@ -1332,21 +1220,21 @@ public final class Main extends Activity {
     }
     if (links.getChildCount() == 0) text(links, "No barcodes linked yet.", 14, GRAY, false);
     section("Outlet prices");
+    if (access.optBoolean("admin") && p.has("revision")) {
+      secondary("Manage prices", () -> new Pricing(this).edit(p, previous));
+    }
     LinearLayout prices = card(WHITE);
     for (JSONObject o : rows(model, "outlets"))
       for (JSONObject f : rows(p, "offers"))
-        if (id(o).equals(f.optString("outletId"))) {
+        if (id(o).equals(f.optString("outletId")) && f.optBoolean("assigned", true)) {
           LinearLayout r = row(prices);
           text(r, name(o), 15, GRAY, false);
           text(
                   r,
-                  (f.optBoolean("isAvailable") && p.optBoolean("active")
-                      ? f.optString("currency")
-                          + " "
-                          + new BigDecimal(f.optString("priceMinor"))
-                              .movePointLeft(2)
-                              .toPlainString()
-                      : "Unavailable"),
+                  Pricing.display(f)
+                      + (f.optBoolean("isAvailable") && p.optBoolean("active")
+                          ? ""
+                          : "\nUnavailable"),
                   15,
                   INK,
                   true)
@@ -1705,8 +1593,38 @@ public final class Main extends Activity {
     Spinner s = place(body, new Spinner(this), dp(50));
     s.setBackground(box(WHITE, 12));
     s.setContentDescription(label);
+    s.setPopupBackgroundDrawable(box(WHITE, 12));
     s.setAdapter(
-        new ArrayAdapter<String>(this, android.R.layout.simple_spinner_dropdown_item, values));
+        new ArrayAdapter<String>(this, android.R.layout.simple_spinner_item, values) {
+          TextView choice(int position, boolean collapsed) {
+            TextView v = new TextView(Main.this);
+            v.setText(getItem(position));
+            v.setTextSize(15);
+            v.setTextColor(INK);
+            v.setGravity(Gravity.CENTER_VERTICAL);
+            v.setPadding(dp(14), dp(8), dp(12), dp(8));
+            v.setMinHeight(dp(48));
+            if (collapsed) {
+              v.setSingleLine();
+              v.setEllipsize(TextUtils.TruncateAt.END);
+              android.graphics.drawable.Drawable arrow =
+                  getDrawable(android.R.drawable.arrow_down_float).mutate();
+              arrow.setTint(TEAL);
+              v.setCompoundDrawablesRelativeWithIntrinsicBounds(null, null, arrow, null);
+            }
+            return v;
+          }
+
+          @Override
+          public View getView(int i, View old, ViewGroup parent) {
+            return choice(i, true);
+          }
+
+          @Override
+          public View getDropDownView(int i, View old, ViewGroup parent) {
+            return choice(i, false);
+          }
+        });
     return s;
   }
 

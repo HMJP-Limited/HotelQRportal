@@ -35,6 +35,7 @@ function snapshot(item: MenuItem, outlets: OutletMenuItem[]) {
   return {
     revision: item.revision,
     basePriceMinor: item.basePriceMinor,
+    costPriceMinor: item.costPriceMinor,
     catalogAssignmentMode: item.catalogAssignmentMode,
     catalogOutletIds: item.catalogOutletIds,
     outlets: outlets.map((entry) => ({
@@ -90,7 +91,11 @@ export class ProductWorkspaceService {
     });
   }
 
-  async update(raw: ProductWorkspaceUpdate, actor: StaffUserData) {
+  async update(
+    raw: ProductWorkspaceUpdate,
+    actor: StaffUserData,
+    costs?: ReadonlyMap<string, number | null>,
+  ) {
     const input = ProductWorkspaceUpdateSchema.parse(raw);
     await this.authorize(input.propertyId, actor);
     try {
@@ -106,7 +111,14 @@ export class ProductWorkspaceService {
             a.menuItemId.localeCompare(b.menuItemId),
           )) {
             if (
-              await this.updateProduct(tx, input.propertyId, property.baseCurrency, patch, actor.id)
+              await this.updateProduct(
+                tx,
+                input.propertyId,
+                property.baseCurrency,
+                patch,
+                actor.id,
+                costs?.get(patch.menuItemId),
+              )
             )
               updatedProducts++;
           }
@@ -142,6 +154,7 @@ export class ProductWorkspaceService {
     currency: string,
     patch: ProductWorkspaceProduct,
     actorId: string,
+    costPriceMinor?: number | null,
   ) {
     const item = await tx.menuItem.findFirst({
       where: { id: patch.menuItemId, propertyId },
@@ -270,6 +283,8 @@ export class ProductWorkspaceService {
       changed = true;
     }
     const productData: Prisma.MenuItemUpdateManyMutationInput = {};
+    if (costPriceMinor !== undefined && costPriceMinor !== item.costPriceMinor)
+      productData.costPriceMinor = costPriceMinor;
     if (patch.basePriceMinor !== undefined && patch.basePriceMinor !== item.basePriceMinor)
       productData.basePriceMinor = patch.basePriceMinor;
     if (
