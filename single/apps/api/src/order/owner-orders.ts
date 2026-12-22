@@ -117,6 +117,7 @@ type RecordRow = {
     outlet: string;
     name: string;
     creatorName: string;
+    adminCreator?: string;
     source?: string;
   };
 };
@@ -342,7 +343,7 @@ export class OwnerOrdersController {
     const admin = role(a, p, ['group_admin']);
     const config = await policy(this.db, p);
     const people = await directory(this.db, p, config);
-    const selectable = people.filter((u) => u.id !== a.id);
+    const selectable = admin ? people : people.filter((u) => u.id !== a.id);
     const creator = a.roles.some(
       (r) =>
         r.propertyId === p &&
@@ -380,8 +381,9 @@ export class OwnerOrdersController {
     const entries = rows.map((r) => {
       const mine = r.beneficiary === a.id,
         own = r.creator === a.id;
-      const manager = role(a, p, supervisor, r.outlet_id) && !mine && !own;
-      const review = role(a, p, finance, r.outlet_id) && !mine && !own && a.id !== r.exception_by;
+      const manager = admin || (role(a, p, supervisor, r.outlet_id) && !mine && !own);
+      const review =
+        admin || (role(a, p, finance, r.outlet_id) && !mine && !own && a.id !== r.exception_by);
       const elapsed = Date.now() - r.changed.getTime();
       const cancelled = closed.includes(r.status ?? '');
       const fulfilled = ['delivered', 'completed', 'completed_with_comp'].includes(r.status ?? '');
@@ -391,13 +393,26 @@ export class OwnerOrdersController {
           ? 'covered'
           : r.state;
       const actions: string[] = [];
+      const reassignTo =
+        manager && !r.order_id && ['requested', 'correction'].includes(state)
+          ? selectable
+              .filter(
+                (u) =>
+                  u.id !== r.beneficiary &&
+                  (u.id !== r.creator || (admin && r.snapshot.adminCreator === r.creator)),
+              )
+              .map((u) => u.id)
+          : [];
       if (!cancelled) {
-        if (mine && ['requested', 'released'].includes(state))
+        if (
+          (mine || admin) &&
+          people.some((u) => u.id === r.beneficiary) &&
+          ['requested', 'released'].includes(state)
+        )
           actions.push('confirm', 'personal', 'correct', 'reject');
         if (manager && state === 'requested' && config.daily && r.amount <= config.perOrder)
           actions.push('release');
-        if (manager && !r.order_id && ['requested', 'correction'].includes(state))
-          actions.push('reassign');
+        if (reassignTo.length) actions.push('reassign');
         if (review && state === 'disputed') actions.push('cover', 'waste');
         if (manager && state === 'disputed' && r.status === 'placed') actions.push('stop');
       }
@@ -438,6 +453,7 @@ export class OwnerOrdersController {
         created: r.created,
         amount: r.amount,
         actions,
+        reassignTo,
         mine,
         own,
         history: r.history,
@@ -546,7 +562,7 @@ export class OwnerOrdersController {
     }
     if (b.action === 'decide') return this.decide(p, a, b);
     const converting = b.action === 'convert';
-    check(b.beneficiary !== a.id, 'Another member of staff must enter your order.');
+    check(admin || b.beneficiary !== a.id, 'Another member of staff must enter your order.');
     check(
       b.purpose !== 'Business hospitality' || b.occasion.length >= 3,
       'Enter the hospitality occasion.',
@@ -571,6 +587,7 @@ export class OwnerOrdersController {
     return this.db.$transaction(
       async (tx) => {
         await lock(tx, p);
+        if (admin) allowed(role(await subject(tx, p, a.id), p, ['group_admin']));
         const [prior] = await tx.$queryRaw<
           RecordRow[]
         >`SELECT * FROM owner_orders WHERE id=${b.id}`;
@@ -621,12 +638,14 @@ export class OwnerOrdersController {
               after: {
                 method: 'owner_internal',
                 ownerOrderId: b.id,
+                authorizedByAdmin: admin,
                 beneficiary: b.beneficiary,
                 amount: q.totalMinor,
               },
             },
           });
-          await cap(tx, p, b.expected);
+          // An explicit owner authorization does not spend a supervisor's emergency allowance.
+          if (!admin) await cap(tx, p, b.expected);
           site = q.outletId;
           order = q.id;
           source = q.number;
@@ -689,13 +708,23 @@ export class OwnerOrdersController {
           destination,
           name: person.name,
           creatorName: a.name,
+          adminCreator: admin ? a.id : undefined,
           outlet: (outlet.nameI18n as { en: string }).en || 'Outlet',
           purpose: b.purpose,
           occasion: b.occasion,
           guests: b.guests,
         };
         const action = converting ? 'convert' : 'request';
-        await tx.$executeRaw`INSERT INTO owner_orders(id,property_id,outlet_id,creator,beneficiary,order_id,state,amount,snapshot,history,exception_at,exception_by) VALUES(${b.id},${p},${site},${a.id},${person.id},${order},${converting ? 'released' : 'requested'},${b.expected},${JSON.stringify(snapshot)}::jsonb,${JSON.stringify([event(a, action, b.action === 'convert' ? b.reason : b.replaces)])}::jsonb,${converting ? new Date() : null},${converting ? a.id : null})`;
+        const exception = converting && !admin;
+        const reason = b.action === 'convert' ? b.reason : b.replaces;
+        const history = [
+          {
+            ...event(a, action, reason),
+            state: converting ? 'released' : 'requested',
+            ...(admin ? { authority: 'group_admin' } : {}),
+          },
+        ];
+        await tx.$executeRaw`INSERT INTO owner_orders(id,property_id,outlet_id,creator,beneficiary,order_id,state,amount,snapshot,history,exception_at,exception_by) VALUES(${b.id},${p},${site},${a.id},${person.id},${order},${converting ? 'released' : 'requested'},${b.expected},${JSON.stringify(snapshot)}::jsonb,${JSON.stringify(history)}::jsonb,${exception ? new Date() : null},${exception ? a.id : null})`;
         await record(tx, p, a, b.id, action, b.action === 'convert' ? b.reason : undefined);
         return { id: b.id };
       },
@@ -705,6 +734,7 @@ export class OwnerOrdersController {
 
   private async decide(p: string, a: Actor, b: Extract<Input, { action: 'decide' }>) {
     const choice = b.decision;
+    const admin = role(a, p, ['group_admin']);
     const before = await find(this.db, p, b.id);
     check(before.revision === b.revision, 'This request changed. Refresh before deciding.');
     if (!['confirm', 'personal'].includes(choice) && !b.reason)
@@ -713,11 +743,12 @@ export class OwnerOrdersController {
       await lock(tx, p);
       const r = await find(tx, p, b.id);
       check(r.revision === b.revision, 'This request was already reviewed.');
+      if (admin) allowed(role(await subject(tx, p, a.id), p, ['group_admin']));
       const name = r.snapshot.name;
       const eligible = await directory(tx, p, await policy(tx, p));
       const self = a.id === r.beneficiary;
       const independent = !self && a.id !== r.creator;
-      const manager = independent && role(a, p, supervisor, r.outlet_id);
+      const manager = admin || (independent && role(a, p, supervisor, r.outlet_id));
       const linked = r.order_id ?? placed;
       const order = linked
         ? await tx.order.findFirstOrThrow({
@@ -740,7 +771,12 @@ export class OwnerOrdersController {
       if (choice === 'reassign') {
         allowed(manager && !r.order_id && ['requested', 'correction'].includes(r.state));
         const next = eligible.find((u) => u.id === b.beneficiary);
-        allowed(next && next.id !== a.id && next.id !== r.creator && next.id !== r.beneficiary);
+        allowed(
+          next &&
+            next.id !== r.beneficiary &&
+            (admin || next.id !== a.id) &&
+            (next.id !== r.creator || (admin && r.snapshot.adminCreator === r.creator)),
+        );
         await tx.$executeRaw`UPDATE owner_orders SET beneficiary=${next.id},snapshot=jsonb_set(snapshot,'{name}',${JSON.stringify(next.name)}::jsonb) WHERE id=${r.id}`;
         b.reason += ' · ' + name + ' to ' + next.name;
         state = 'requested';
@@ -779,9 +815,7 @@ export class OwnerOrdersController {
         state = 'rejected';
       } else if (choice === 'cover' || choice === 'waste') {
         allowed(
-          independent &&
-            a.id !== r.exception_by &&
-            role(a, p, finance, r.outlet_id) &&
+          (admin || (independent && a.id !== r.exception_by && role(a, p, finance, r.outlet_id))) &&
             r.state === 'disputed' &&
             order,
         );
@@ -810,8 +844,8 @@ export class OwnerOrdersController {
         state = choice === 'cover' ? 'approved' : 'waste';
       } else {
         allowed(
-          self &&
-            eligible.some((u) => u.id === a.id) &&
+          (self || admin) &&
+            eligible.some((u) => u.id === r.beneficiary) &&
             ['requested', 'released'].includes(r.state),
         );
         if (choice === 'personal') {
@@ -839,7 +873,13 @@ export class OwnerOrdersController {
           state = 'approved';
         } else state = order ? 'disputed' : choice === 'correct' ? 'correction' : 'rejected';
       }
-      const history = [{ ...event(a, choice, b.reason ?? b.method), state }];
+      const history = [
+        {
+          ...event(a, choice, b.reason ?? b.method),
+          ...(admin ? { authority: 'group_admin' } : {}),
+          state,
+        },
+      ];
       await tx.$executeRaw`UPDATE owner_orders SET state=${state},revision=revision+1,order_id=${linked ?? null},changed=now(),history=history||${JSON.stringify(history)}::jsonb WHERE id=${b.id}`;
       if (choice === 'release')
         await tx.$executeRaw`UPDATE owner_orders SET exception_at=now(),exception_by=${a.id} WHERE id=${b.id}`;
@@ -850,7 +890,7 @@ export class OwnerOrdersController {
       allowed(
         choice === 'release'
           ? role(a, p, supervisor, before.outlet_id)
-          : before.beneficiary === a.id,
+          : admin || before.beneficiary === a.id,
       );
       const creator = await subject(this.db, p, before.creator);
       await this.orders.assistedOrder(

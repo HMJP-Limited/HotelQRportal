@@ -31,9 +31,10 @@ type Entry = {
   created: string;
   amount: number;
   actions: string[];
+  reassignTo?: string[];
   mine: boolean;
   own: boolean;
-  history: { at: string; name: string; action: string; reason?: string }[];
+  history: { at: string; name: string; action: string; authority?: string; reason?: string }[];
   reminder: string;
   attention: boolean;
   opening?: boolean;
@@ -199,7 +200,7 @@ export function OwnerRequest(
           ) : !data.data ? (
             'Loading accounts…'
           ) : !data.data.people.length ? (
-            'No other active owner or director. Ask the hotel owner to check Finance.'
+            'No eligible account is available. Check active owners and director assignments under Finance.'
           ) : (
             <form
               onSubmit={(e) => {
@@ -230,7 +231,9 @@ export function OwnerRequest(
               {p.orderLabel && <strong>{p.orderLabel}</strong>}
               <p>
                 {converting
-                  ? 'The same order stays in service. This uses the hotel’s exception allowance and pauses guest collection until the named person reviews it. No payment will be recorded.'
+                  ? data.data.admin
+                    ? 'You are authorizing this conversion as super admin. The order stays in service and guest collection pauses. Confirm coverage under To review. No payment will be recorded.'
+                    : 'The same order stays in service. This uses the hotel’s exception allowance and pauses guest collection until the named person reviews it. No payment will be recorded.'
                   : 'The kitchen will wait for confirmation. This request does not collect payment.'}
               </p>
               <label>
@@ -240,6 +243,7 @@ export function OwnerRequest(
                   {data.data.people.map((u) => (
                     <option key={u.id} value={u.id}>
                       {person(u)}
+                      {u.id === data.data?.actor ? ' (you)' : ''}
                     </option>
                   ))}
                 </select>
@@ -396,8 +400,9 @@ function Settings({ data, p, done }: { data: Data; p: Props; done: () => void })
     >
       <h3>Urgent verbal instructions</h3>
       <p>
-        Only a different supervisor can release a request early. Set both limits to zero to require
-        confirmation every time. The daily limit covers all outlets including QR conversions.
+        These limits cover urgent releases and supervisor conversions across all outlets. Set both
+        to zero to disable those exceptions. Super admins can authorize conversions directly. Each
+        decision records who made it.
       </p>
       <div className="oo-row">
         {(['perOrder', 'daily'] as const).map((k) => (
@@ -446,7 +451,7 @@ function Decision({ data, p, r, done }: { data: Data; p: Props; r: Entry; done: 
       <div className="oo-row">
         {r.actions.map((a) => (
           <button key={a} type="button" aria-pressed={decision === a} onClick={() => select(a)}>
-            {labels[a]}
+            {a === 'personal' && !r.mine ? 'Return to till' : labels[a]}
           </button>
         ))}
       </div>
@@ -465,6 +470,9 @@ function Decision({ data, p, r, done }: { data: Data; p: Props; r: Entry; done: 
           }}
           key={decision}
         >
+          {data.admin && !r.mine && (
+            <p>Acting as super admin for {r.name}. Your name will appear in the history.</p>
+          )}
           {decision === 'personal' ? (
             <label>
               Return to the till for collection
@@ -486,11 +494,17 @@ function Decision({ data, p, r, done }: { data: Data; p: Props; r: Entry; done: 
                   New recipient
                   <select name="beneficiary" required>
                     <option value="">Select recipient</option>
-                    {data.people.map((u) => (
-                      <option key={u.id} value={u.id}>
-                        {person(u)}
-                      </option>
-                    ))}
+                    {data.people
+                      .filter(
+                        (u) =>
+                          u.id !== r.beneficiaryId &&
+                          (!r.reassignTo || r.reassignTo.includes(u.id)),
+                      )
+                      .map((u) => (
+                        <option key={u.id} value={u.id}>
+                          {person(u)}
+                        </option>
+                      ))}
                   </select>
                 </label>
               )}
@@ -508,7 +522,7 @@ function Decision({ data, p, r, done }: { data: Data; p: Props; r: Entry; done: 
           )}
           {error && <p role="alert">{error}</p>}
           <button disabled={busy} className="oo-green">
-            Apply · {labels[decision]}
+            Apply · {decision === 'personal' && !r.mine ? 'Return to till' : labels[decision]}
           </button>
         </form>
       )}
@@ -621,7 +635,15 @@ export function OwnerOrders(p: Props) {
       ),
       'VAT ' + money(r.charges.vat) + ' · Service ' + money(r.charges.service),
       ...r.history.map(
-        (h) => stamp(h.at) + ' · ' + h.name + ' · ' + h.action + ' ' + (h.reason || ''),
+        (h) =>
+          stamp(h.at) +
+          ' · ' +
+          h.name +
+          (h.authority === 'group_admin' ? ' (super admin)' : '') +
+          ' · ' +
+          h.action +
+          ' ' +
+          (h.reason || ''),
       ),
     ]),
   ];
@@ -783,7 +805,8 @@ export function OwnerOrders(p: Props) {
                   </p>
                   {r.history.map((h, i) => (
                     <small key={i}>
-                      {stamp(h.at)} · {h.name} · {h.action} {h.reason}
+                      {stamp(h.at)} · {h.name}
+                      {h.authority === 'group_admin' && ' (super admin)'} · {h.action} {h.reason}
                     </small>
                   ))}
                   {r.state === 'correction' && r.own && (

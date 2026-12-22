@@ -5,9 +5,14 @@ import { OwnerOrdersController } from './owner-orders.js';
 import type { OrderService } from './order.service.js';
 import type { AuthService } from '../auth/auth.service.js';
 
-it.each([false, true])(
-  'keeps conversions, limits and dispute resolution scoped to the named people (staff order: %s)',
-  async (staff) => {
+it.each([
+  { staff: false, direct: false },
+  { staff: true, direct: false },
+  { staff: false, direct: true },
+  { staff: true, direct: true },
+])(
+  'keeps conversions, limits and dispute resolution scoped to the named people (staff order: $staff, admin conversion: $direct)',
+  async ({ staff, direct }) => {
     const db = new PrismaClient(),
       p = randomUUID(),
       site = randomUUID();
@@ -88,6 +93,101 @@ it.each([false, true])(
         guests: 1,
       };
       await expect(service.change(p, manager, convert)).rejects.toThrow(/disabled/);
+      if (direct) {
+        expect((await service.list(p, owner, undefined, undefined, 'directory')).people).toEqual([
+          expect.objectContaining({ id: owner.id }),
+        ]);
+        const scoped = {
+          ...owner,
+          roles: [{ role: 'group_admin', propertyId: p, outletId: site }],
+        };
+        expect((await service.list(p, scoped, undefined, undefined, 'directory')).people).toEqual(
+          [],
+        );
+        await expect(service.change(p, scoped, convert)).rejects.toThrow();
+        await expect(
+          service.change(p, { ...other, roles: owner.roles }, convert),
+        ).rejects.toThrow();
+        await expect(service.change(p, owner, { ...convert, expected: 1 })).rejects.toThrow(
+          /changed/,
+        );
+        await expect(
+          service.change(p, owner, { ...convert, beneficiary: other.id }),
+        ).rejects.toThrow();
+        await db.payment.create({
+          data: {
+            orderId: order.id,
+            provider: 'hotel_manual',
+            method: 'manual_pos',
+            providerRef: randomUUID(),
+            idempotencyKey: randomUUID(),
+            status: 'captured',
+            amountMinor: 1,
+            currency: 'NGN',
+          },
+        });
+        await expect(service.change(p, owner, convert)).rejects.toThrow(/unpaid/);
+        await db.payment.deleteMany({ where: { orderId: order.id } });
+        await service.change(p, owner, convert);
+        await service.change(p, owner, convert);
+        const inbox = (await service.list(p, owner, undefined, undefined, 'inbox')).entries;
+        expect(inbox).toHaveLength(1);
+        expect(inbox[0]).toMatchObject({
+          mine: true,
+          own: true,
+          state: 'released',
+          order: order.id,
+          actions: expect.arrayContaining(['confirm', 'personal', 'reject']),
+        });
+        expect(inbox[0]!.history).toEqual([
+          expect.objectContaining({
+            actor: owner.id,
+            authority: 'group_admin',
+            reason: convert.reason,
+          }),
+        ]);
+        await expect(
+          db.$executeRaw`UPDATE owner_orders SET snapshot=snapshot - 'adminCreator' WHERE id=${id}`,
+        ).rejects.toThrow(/owner_orders_creator_check/);
+        const decision = {
+          action: 'decide' as const,
+          id,
+          revision: 1,
+          decision: 'confirm' as const,
+        };
+        await expect(service.change(p, manager, decision)).rejects.toThrow();
+        if (staff) {
+          await service.change(p, owner, {
+            ...decision,
+            decision: 'reject',
+            reason: 'Wrong person',
+          });
+          expect((await service.list(p, owner)).entries[0]!.actions).toEqual(
+            expect.arrayContaining(['stop', 'cover', 'waste']),
+          );
+          await service.change(p, owner, {
+            ...decision,
+            decision: 'cover',
+            revision: 2,
+            reason: 'Checked with kitchen',
+          });
+        } else await service.change(p, owner, decision);
+        await expect(service.change(p, owner, decision)).rejects.toThrow(/changed/);
+        expect((await service.list(p, owner)).entries[0]).toMatchObject({
+          state: 'approved',
+          closing: false,
+        });
+        expect(await db.payment.count({ where: { orderId: order.id } })).toBe(0);
+        expect(
+          await db.auditLog.findFirstOrThrow({
+            where: { targetId: order.id, action: 'order.converted_to_owner' },
+          }),
+        ).toMatchObject({
+          actorId: owner.id,
+          after: { authorizedByAdmin: true, beneficiary: owner.id },
+        });
+        return;
+      }
       await expect(service.change(p, manager, policy, 'verified')).rejects.toThrow();
       await expect(service.change(p, owner, policy)).rejects.toThrow();
       await service.change(p, owner, policy, 'verified');
@@ -198,7 +298,9 @@ it.each([false, true])(
         reason: 'Wrong table',
       };
       await expect(service.change(p, other, decision)).rejects.toThrow();
-      await service.change(p, director, decision);
+      expect((await service.list(p, owner)).entries[0]!.actions).toContain('reject');
+      expect((await service.list(p, manager)).entries[0]!.actions).not.toContain('reject');
+      await service.change(p, staff ? director : owner, decision);
       await expect(service.change(p, director, decision)).rejects.toThrow(/changed/);
       expect((await service.list(p, director)).entries[0]).toMatchObject({
         state: 'disputed',
