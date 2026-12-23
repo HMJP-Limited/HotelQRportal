@@ -79,6 +79,39 @@ async function fixture() {
   };
 }
 
+it('uses Lagos midnight for pending orders, exceptions and currency checks', async () => {
+  const { p, outlet, owner, get } = await fixture();
+  const place = (instant: string, currency: string) =>
+    db.order.create({
+      data: {
+        propertyId: p,
+        outletId: outlet,
+        number: uuid(),
+        placedAt: new Date(instant),
+        subtotalMinor: 10000,
+        taxMinor: 0,
+        serviceChargeMinor: 0,
+        totalMinor: 10000,
+        paymentMethod: 'manual_pos',
+        currency,
+      },
+    });
+  const before = await place('2026-12-20T22:59:59.999Z', 'NGN');
+  const midnight = await place('2026-12-20T23:00:00.000Z', 'USD');
+  const after = await place('2026-12-21T00:15:00.000Z', 'NGN');
+  const first = (await get(owner, '2026-12-20')).finance!;
+  expect(first.days[6].outlets[0].pending).toBe(1);
+  expect(first.exceptions.map((o) => o.number)).toEqual([before.number]);
+  expect(first.checks.currency).toBe(0);
+
+  const second = (await get(owner, '2026-12-21')).finance!;
+  expect(second.days.slice(-2).map((d) => d.outlets[0].pending)).toEqual([1, 2]);
+  expect(second.exceptions.map((o) => o.number).sort()).toEqual(
+    [before.number, midnight.number, after.number].sort(),
+  );
+  expect(second.checks.currency).toBe(1);
+});
+
 it('enforces duty boundaries, reviewed employment records, routing, retention and revocation', async () => {
   const { owner, department, outlet, worker, scoped, admin, finance, post, get, today, p } =
     await fixture();

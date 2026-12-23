@@ -34,6 +34,7 @@ export async function lock(tx: Tx, p: string) {
   await tx.$queryRaw`select 1 from pg_advisory_xact_lock(hashtextextended(${'hotel-controls/' + p},0))`;
 }
 // Calendar dates are property-local throughout, just like the combined journal.
+// Orders store UTC without an offset. Interpret as UTC before converting to the hotel clock.
 // Join the tender by event id. Never infer a payment from a fulfilled order.
 export async function activity(c: Scope, end: string) {
   const { tx, p, zone } = c;
@@ -58,7 +59,7 @@ export async function activity(c: Scope, end: string) {
  encode(sha256(convert_to(string_agg(to_jsonb(ledger)::text,',' order by event),'UTF8')),'hex') fingerprint
  from ledger group by location,d),
  open_orders as (
- select "outletId" outlet,("placedAt" at time zone ${zone})::date d,count(*)::int n
+ select "outletId" outlet,("placedAt" at time zone 'UTC' at time zone ${zone})::date d,count(*)::int n
  from orders where "propertyId"=${p} and not "isSynthetic" and "paymentMethod"<>'owner_internal' and status not in ('completed','delivered','completed_with_comp','cancelled','voided','cart_pending')
  group by 1,2)
  select d.d::text as day,o.id outlet,coalesce(o."nameI18n"->>'en',o.id) name,coalesce(b.status,'Missing') status,
@@ -123,7 +124,7 @@ export async function overview(c: Scope, day: string) {
   const [checks] = await tx.$queryRaw<{ missing: number; currency: number; unposted: number }[]>`
   select
   (select count(*)::int from store_effective24 e where e.property_id=${p} and (e.created at time zone ${zone})::date<=${day}::date and e.amount is null) missing,
-  (select count(*)::int from orders o join properties h on h.id=o."propertyId" where o."propertyId"=${p} and not o."isSynthetic" and o."paymentMethod"<>'owner_internal' and o.currency<>h."baseCurrency" and (o."placedAt" at time zone ${zone})::date<=${day}::date) currency,
+  (select count(*)::int from orders o join properties h on h.id=o."propertyId" where o."propertyId"=${p} and not o."isSynthetic" and o."paymentMethod"<>'owner_internal' and o.currency<>h."baseCurrency" and (o."placedAt" at time zone 'UTC' at time zone ${zone})::date<=${day}::date) currency,
   (select count(*)::int from expenses e where e."propertyId"=${p} and e."incurredOn"<=${day}::date and
     (e.status='submitted' or (e.status='approved' and not exists(select from store_finance f where f.expense=e.id)
     and not exists(select from store_effective24 s where s.property_id=${p} and s.event='expense/'||e.id)))) unposted`;
@@ -136,7 +137,7 @@ export async function overview(c: Scope, day: string) {
   >`select event,previous,current_entry from hotel_close_drift where property_id=${p}`;
   const exceptions = await tx.$queryRaw<
     { number: string; outlet: string; total: number; paid: string }[]
-  >`select o.number,o."outletId" outlet,o."totalMinor" total,coalesce(sum(t."amountMinor"-coalesce(t."refundedAmountMinor",0)),0)::text paid from orders o left join payments t on t."orderId"=o.id and t.status='captured' where o."propertyId"=${p} and o.status not in ('completed','delivered','completed_with_comp','cancelled','voided','cart_pending') and not o."isSynthetic" and o."paymentMethod"<>'owner_internal' and (o."placedAt" at time zone ${zone})::date<=${day}::date group by o.id order by paid desc,o.id`;
+  >`select o.number,o."outletId" outlet,o."totalMinor" total,coalesce(sum(t."amountMinor"-coalesce(t."refundedAmountMinor",0)),0)::text paid from orders o left join payments t on t."orderId"=o.id and t.status='captured' where o."propertyId"=${p} and o.status not in ('completed','delivered','completed_with_comp','cancelled','voided','cart_pending') and not o."isSynthetic" and o."paymentMethod"<>'owner_internal' and (o."placedAt" at time zone 'UTC' at time zone ${zone})::date<=${day}::date group by o.id order by paid desc,o.id`;
   const statement = accounts.map((a) => ({
     ...a,
     category: names.find((x) => x.account === a.account)?.category ?? 'Unclassified',
