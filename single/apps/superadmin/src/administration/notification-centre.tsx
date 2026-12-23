@@ -45,9 +45,14 @@ const eventName = (id: string) =>
       ? 'Staff invitation'
       : id === 'staff.password_reset'
         ? 'Staff password reset'
-        : id === 'system.email_verification'
-          ? 'Email verification'
-          : id);
+        : ((
+            {
+              'staff.badge_pin': 'Staff badge PIN setup',
+              'staff.welcome': 'Staff welcome',
+              'staff.badge_issued': 'Staff badge issued',
+              'system.email_verification': 'Email verification',
+            } as Record<string, string>
+          )[id] ?? id));
 const channelName = (id: string) => ({ email: 'Email', sms: 'SMS', push: 'Push' })[id] ?? id;
 const statusName = (id: string) =>
   ({
@@ -731,6 +736,9 @@ export function NotificationHistoryPage({ propertyId, navigate }: Props) {
                 'system.sms_verification',
                 'staff.invitation',
                 'staff.password_reset',
+                'staff.badge_pin',
+                'staff.welcome',
+                'staff.badge_issued',
               ].map((e) => (
                 <option key={e} value={e}>
                   {eventName(e)}

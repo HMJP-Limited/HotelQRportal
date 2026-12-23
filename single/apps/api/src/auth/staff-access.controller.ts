@@ -157,6 +157,16 @@ export class StaffAccessController {
     this.step(token, actor);
     return this.cards.issue(actor, id, input);
   }
+  @Post('cards/:id/email')
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  emailCard(
+    @CurrentUser() actor: StaffUserData,
+    @Param('id') id: string,
+    @Headers('x-step-up-token') token: string | undefined,
+  ) {
+    this.step(token, actor);
+    return this.cards.emailBadge(actor, id);
+  }
   @Delete('cards/:id') revoke(
     @CurrentUser() actor: StaffUserData,
     @Param('id') id: string,

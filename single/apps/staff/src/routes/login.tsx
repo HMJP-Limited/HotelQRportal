@@ -7,6 +7,7 @@ import { ProfilePicker } from '../desktop/profiles.js';
 import { PosGuide } from '../desktop/guide.js';
 import { activateTerminal } from '../desktop/policy.js';
 import { returnToNative } from '../lib/native-transfer.js';
+import { badgeSection, consumeBadgeLink } from '../lib/badge-link.js';
 import { consumeReportLink } from '@hotelqr/report-ui/report-link';
 import { SignInSkeleton } from '@hotelqr/auth-ui/loading-skeleton';
 import { RecoveryCodesPanel } from '../components/recovery-codes-panel.js';
@@ -80,7 +81,9 @@ function LoginForm({ settings }: { settings?: SsoStatus }) {
     }
     if (await returnToNative()) return;
     const report = consumeReportLink('staff');
-    if (report) window.location.assign(report);
+    const badge = consumeBadgeLink();
+    if (badge) await navigate({ to: '/security', hash: badgeSection, replace: true });
+    else if (report) window.location.assign(report);
     else await navigate({ to: mobileStart(currentUser()), replace: true });
   };
   const queryTheme = previewTheme();
@@ -1151,8 +1154,9 @@ function BadgeLoginForm({
       )}
       <label className="staff-auth-field">
         <span>Six-digit staff PIN</span>
-        <span className={embedded ? 'auth-password-field' : undefined}>
+        <span className="auth-password-field">
           <input
+            id="staff-badge-login-pin"
             name="pin"
             type={showPin ? 'text' : 'password'}
             disabled={busy}
@@ -1163,16 +1167,16 @@ function BadgeLoginForm({
             placeholder="000000"
             required
           />
-          {embedded && (
-            <button
-              type="button"
-              disabled={busy}
-              aria-label={showPin ? 'Hide staff PIN' : 'Show staff PIN'}
-              onClick={() => setShowPin((value) => !value)}
-            >
-              {showPin ? 'Hide' : 'Show'}
-            </button>
-          )}
+          <button
+            type="button"
+            disabled={busy}
+            aria-label={showPin ? 'Hide staff PIN' : 'Show staff PIN'}
+            aria-controls="staff-badge-login-pin"
+            aria-pressed={showPin}
+            onClick={() => setShowPin((value) => !value)}
+          >
+            {showPin ? 'Hide' : 'Show'}
+          </button>
         </span>
       </label>
       {scanNotice ? <p className="staff-auth-notice">{scanNotice}</p> : null}

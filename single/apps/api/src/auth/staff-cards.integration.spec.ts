@@ -142,6 +142,12 @@ describe('production staff ID card lifecycle', () => {
     });
     firstId = card.id;
     expect(card).not.toHaveProperty('credential');
+    expect(card.delivery).toBe('email_unavailable');
+    const ownPdf = await cards.ownBadgePdf(staffId, firstId);
+    expect(ownPdf.mime).toBe('application/pdf');
+    expect(Buffer.from(ownPdf.data).subarray(0, 5).toString()).toBe('%PDF-');
+    await expect(cards.ownBadgePdf(ownerId, firstId)).rejects.toMatchObject({ status: 404 });
+
     const stored = await prisma.staffBadge.findUniqueOrThrow({ where: { id: firstId } });
     firstCredential = encryption.decrypt(stored.credentialEncrypted!);
     expect(firstCredential).toMatch(/^hqr_badge_v1_/);

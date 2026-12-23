@@ -36,7 +36,14 @@ test('badge setup enrolls a privileged staff authenticator and shows recovery co
   await expect(page.locator('main')).toHaveAttribute('data-auth-theme', 'slate_access');
   await page.getByRole('button', { name: 'Use staff badge and PIN' }).click();
   await page.getByLabel('Badge code').fill('fixture-badge');
-  await page.getByLabel('Six-digit staff PIN').fill('482795');
+  const pin = page.getByLabel('Six-digit staff PIN');
+  await pin.fill('482795');
+  await expect(pin).toHaveAttribute('type', 'password');
+  await page.getByRole('button', { name: 'Show staff PIN' }).click();
+  await expect(pin).toHaveAttribute('type', 'text');
+  await expect(pin).toHaveValue('482795');
+  await page.getByRole('button', { name: 'Hide staff PIN' }).click();
+  await expect(pin).toHaveAttribute('type', 'password');
   await page.getByRole('button', { name: 'Start shift' }).click();
   await expect(
     page.getByRole('heading', { name: 'Set up your authenticator', exact: true }),

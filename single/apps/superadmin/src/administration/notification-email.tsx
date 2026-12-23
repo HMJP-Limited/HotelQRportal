@@ -13,6 +13,7 @@ import {
 import type { ReportEmailView } from '@hotelqr/contracts';
 import { ownerApi as api } from '../api.js';
 import { ownerIdentity } from '../auth.js';
+import { EmailTemplates } from './email-templates.js';
 import { AdminDialog } from './dialog.js';
 import { useSettingsGuard } from './settings-studio.js';
 import type { OwnerSection } from './navigation-data.js';
@@ -303,6 +304,7 @@ export function EmailSettingsPage({
           <NotificationSetup connected={connected} verified={verified} enabled={row.enabled} />
           <div className="ntf-settings-layout">
             <div className="ntf-main-column">
+              <EmailTemplates propertyId={propertyId} />
               <NotificationPanel
                 title="Provider connection"
                 description="This connection and sender apply to all hotel email, including invitations, password resets, reports and order notifications."

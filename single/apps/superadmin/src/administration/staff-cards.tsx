@@ -135,6 +135,15 @@ export function StaffCardManager({
         await download([input.id!], 'pdf', 'both');
         return;
       }
+      if (input.kind === 'email') {
+        const result = await ownerApi<{ delivery: string }>(`${base}/cards/${input.id}/email`, {
+          method: 'POST',
+          body: '{}',
+        });
+        if (result.delivery !== 'email_accepted')
+          throw new Error('Badge email was not confirmed. Check Notifications → Delivery History.');
+        return result;
+      }
       if (input.kind === 'pin') {
         const result = await ownerApi<{ delivery: string }>(`${base}/staff/${userId}/badge-pin`, {
           method: 'POST',
@@ -146,7 +155,7 @@ export function StaffCardManager({
           );
         return;
       }
-      return ownerApi(
+      return ownerApi<{ delivery?: string }>(
         input.kind === 'issue' ? `${base}/staff/${userId}/cards` : `${base}/cards/${input.id}`,
         {
           method: input.kind === 'revoke' ? 'DELETE' : 'POST',
@@ -154,16 +163,20 @@ export function StaffCardManager({
         },
       );
     },
-    async (_, input) => {
+    async (result, input) => {
       if (input.kind !== 'export') setDialog(null);
       setNotice(
         input.kind === 'issue'
-          ? 'Card issued. Print both sides at actual size. The staff member already chose their PIN.'
-          : input.kind === 'pin'
-            ? 'Email accepted. The staff member has one hour to set a new badge PIN.'
-            : input.kind === 'revoke'
-              ? 'Card revoked. Existing staff sessions have been signed out.'
-              : 'Card downloaded. Print at 100% actual size.',
+          ? result?.delivery === 'email_accepted'
+            ? 'Card issued and badge email accepted by the provider.'
+            : 'Card issued. Email delivery was not confirmed. Check Delivery History and use Email badge to resend.'
+          : input.kind === 'email'
+            ? 'Badge email accepted by the provider.'
+            : input.kind === 'pin'
+              ? 'Email accepted. The staff member has one hour to set a new badge PIN.'
+              : input.kind === 'revoke'
+                ? 'Card revoked. Existing staff sessions have been signed out.'
+                : 'Card downloaded. Print at 100% actual size.',
       );
       await client.invalidateQueries({ queryKey: ['staff-badge-pin'] });
       await client.invalidateQueries({ queryKey: ['staff-id-cards'] });
@@ -273,6 +286,15 @@ export function StaffCardManager({
                     onClick={() => mutation.run({ kind: 'export', id: card.id })}
                   >
                     Download ID
+                  </button>
+                  <button
+                    type="button"
+                    disabled={
+                      mutation.isPending || status !== 'active' || !policy.data?.badgeEnabled
+                    }
+                    onClick={() => mutation.run({ kind: 'email', id: card.id })}
+                  >
+                    Email badge
                   </button>
                   <button
                     disabled={!ready || mutation.isPending || status !== 'active'}

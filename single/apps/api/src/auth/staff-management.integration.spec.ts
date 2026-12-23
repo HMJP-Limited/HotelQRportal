@@ -7,6 +7,7 @@ import { StaffDirectoryOptionsController } from '../admin/staff-directory-option
 import { StaffInvitationMail } from './staff-invitation-mail.js';
 import { NotificationLedgerService } from '../notification/notification-ledger.service.js';
 import { ReportMail, ReportEmailError } from '../reports/report-mail.js';
+import { staffWelcomeVersion } from '../reports/email-template.js';
 import { ReportCrypto } from '../reports/report-storage.js';
 import { PhoneEncryptionService } from '../privacy/phone-encryption.service.js';
 import { AuditService } from '../audit/audit.service.js';
@@ -576,6 +577,69 @@ describe('production staff lifecycle', () => {
     } finally {
       await prisma.staffRefreshSession.deleteMany({ where: { userId: id } });
       await prisma.outlet.deleteMany({ where: { id: { in: [selected.id, other.id] } } });
+    }
+  });
+
+  it('sends the approved welcome once after acceptance and sends badge notices separately', async () => {
+    const transport = vi.spyOn(mail, 'send').mockResolvedValue('staff-notice-receipt');
+    await prisma.reportEmailChannel.create({
+      data: {
+        propertyId,
+        enabled: true,
+        testedAt: new Date(),
+        testedRevision: 0,
+        fromEmail: 'hotel@example.invalid',
+      },
+    });
+    const invite = async (suffix: string) => {
+      const email = `notice-${suffix}-${marker}@example.invalid`;
+      const result = await service.invite(actor(), {
+        email,
+        propertyId,
+        role: 'runner',
+        employmentType: 'employee',
+        name: 'Alex Bell',
+      });
+      userIds.push(result.user.id);
+      return { email, token: new URL(result.activationUrl).hash.slice('#token='.length) };
+    };
+    try {
+      const draft = await invite('draft');
+      transport.mockClear();
+      await service.acceptCredential(draft.token, 'A very strong example passphrase!');
+      expect(transport).not.toHaveBeenCalled();
+      await prisma.propertyEmailTemplate.create({
+        data: { propertyId, design: 'sage', welcomeVersion: staffWelcomeVersion },
+      });
+      const approved = await invite('approved');
+      transport.mockClear();
+      await service.acceptCredential(approved.token, 'A very strong example passphrase!');
+      expect(transport).toHaveBeenCalledTimes(1);
+      const [, recipient, subject, text] = transport.mock.calls[0]!;
+      expect(recipient).toBe(approved.email);
+      expect(subject).toMatch(/^Welcome to the team at /);
+      expect(text).toContain('https://staff.example.invalid/login');
+      expect(text).not.toContain(approved.token);
+      await expect(
+        service.acceptCredential(approved.token, 'Second long example passphrase!'),
+      ).rejects.toMatchObject({ status: 401 });
+      expect(transport).toHaveBeenCalledTimes(1);
+      await expect(
+        service.sendStaffNotice(propertyId, approved.email, 'Alex Bell', 'staff.badge_issued'),
+      ).resolves.toBe('email_accepted');
+      expect(transport.mock.calls[1]?.[3]).toContain('/security#security-cards');
+      const deliveries = await prisma.notificationDelivery.findMany({
+        where: { propertyId, event: { in: ['staff.welcome', 'staff.badge_issued'] } },
+      });
+      expect(deliveries.map((row) => row.event).sort()).toEqual([
+        'staff.badge_issued',
+        'staff.welcome',
+      ]);
+      expect(deliveries.every((row) => row.status === 'accepted')).toBe(true);
+    } finally {
+      transport.mockRestore();
+      await prisma.propertyEmailTemplate.deleteMany({ where: { propertyId } });
+      await prisma.reportEmailChannel.deleteMany({ where: { propertyId } });
     }
   });
 

@@ -170,7 +170,17 @@ test('native credentials require the same device and survive expiry but never lo
     },
   });
   const cookie = 'a'.repeat(43);
-  const controller = new AuthController(auth, null!, null!, staff, null!, config, null!, null!);
+  const controller = new AuthController(
+    auth,
+    null!,
+    null!,
+    staff,
+    null!,
+    config,
+    null!,
+    null!,
+    null!,
+  );
   const cookies: Record<string, string> = { [deviceCookie]: cookie };
   const request = { headers: { 'user-agent': 'HotelQRStaff/3.1.0 Android' }, cookies } as never;
   const reply = {

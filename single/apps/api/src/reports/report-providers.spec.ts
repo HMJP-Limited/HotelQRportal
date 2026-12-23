@@ -10,7 +10,14 @@ const crypto = new ReportCrypto(
 );
 const propertyId = randomUUID(),
   deliveryId = randomUUID(),
-  mail = new ReportMail({} as PrismaClient, crypto);
+  mail = new ReportMail(
+    {
+      property: {
+        findUnique: async () => ({ name: 'Test Hotel', emailTemplate: { design: 'navy' } }),
+      },
+    } as unknown as PrismaClient,
+    crypto,
+  );
 const channel = (provider: 'resend' | 'brevo') =>
   ({
     propertyId,
@@ -23,6 +30,31 @@ const channel = (provider: 'resend' | 'brevo') =>
   }) as unknown as ReportEmailChannel;
 afterEach(() => vi.unstubAllGlobals());
 describe('native report email providers', () => {
+  it('passes the active design and plain-text fallback through the SMTP relay', async () => {
+    const sendMail = vi.fn().mockResolvedValue({
+      accepted: ['staff@example.test'],
+      messageId: '<receipt@example.test>',
+    });
+    const transport = vi.spyOn(mail, 'transporter').mockResolvedValue({
+      sendMail,
+      close: vi.fn(),
+    } as unknown as Awaited<ReturnType<ReportMail['transporter']>>);
+    try {
+      const smtp = { ...channel('brevo'), provider: 'smtp' };
+      await expect(
+        mail.send(smtp, 'staff@example.test', 'Staff notice', 'Hello staff'),
+      ).resolves.toBe('<receipt@example.test>');
+      expect(sendMail).toHaveBeenCalledWith(
+        expect.objectContaining({
+          text: 'Hello staff',
+          html: expect.stringContaining('#253b5e'),
+        }),
+      );
+    } finally {
+      transport.mockRestore();
+    }
+  });
+
   it.each(['resend', 'brevo'] as const)(
     'sends %s using only its fixed HTTPS endpoint with stable idempotency',
     async (provider) => {
@@ -66,6 +98,8 @@ describe('native report email providers', () => {
       expect(init.redirect).toBe('error');
       expect(init.body).not.toContain('provider-test-api-key');
       const body = JSON.parse(init.body);
+      expect(provider === 'resend' ? body.html : body.htmlContent).toContain('#253b5e');
+      expect(provider === 'resend' ? body.text : body.textContent).toBe('Private sign-in link');
       if (provider === 'resend') {
         expect(init.headers.authorization).toBe('Bearer provider-test-api-key');
         expect(init.headers['idempotency-key']).toBe(

@@ -37,6 +37,16 @@ import {
 import { nextOccurrences, dateWindow, localToday } from './report-calendar.js';
 import { reportMime } from './report-renderer.js';
 import { AuditService } from '../audit/audit.service.js';
+import {
+  defaultEmailDesign,
+  EmailDesignSchema,
+  emailDesigns,
+  renderEmail,
+  staffBadgeNotice,
+  staffWelcome,
+  staffWelcomeVersion,
+  type EmailDesign,
+} from './email-template.js';
 const hashBuffer = (value: Buffer) => createHash('sha256').update(value).digest('hex');
 const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 export const asJson = (value: unknown) =>
@@ -812,6 +822,75 @@ export class ReportsService {
     });
     return { suppressed: suppress };
   }
+  async emailTemplate(actor: StaffUserData, propertyId: string) {
+    await this.permissions.owner(actor, propertyId);
+    const row = await this.db.propertyEmailTemplate.findUnique({ where: { propertyId } });
+    return {
+      design: EmailDesignSchema.catch(defaultEmailDesign).parse(row?.design),
+      revision: row?.revision ?? 0,
+      approvedWelcomeVersion: row?.welcomeVersion === staffWelcomeVersion ? staffWelcomeVersion : 0,
+      welcomeVersion: staffWelcomeVersion,
+      designs: emailDesigns,
+    };
+  }
+
+  async saveEmailTemplate(
+    actor: StaffUserData,
+    propertyId: string,
+    input: { design: EmailDesign; approvedWelcomeVersion: number; revision: number },
+  ) {
+    await this.permissions.owner(actor, propertyId);
+    if (input.approvedWelcomeVersion !== 0 && input.approvedWelcomeVersion !== staffWelcomeVersion)
+      throw new ConflictException('The welcome message changed. Review the current draft.');
+    await this.db.$transaction(async (tx) => {
+      await tx.propertyEmailTemplate.createMany({ data: { propertyId }, skipDuplicates: true });
+      const updated = await tx.propertyEmailTemplate.updateMany({
+        where: { propertyId, revision: input.revision },
+        data: {
+          design: input.design,
+          welcomeVersion: input.approvedWelcomeVersion,
+          revision: { increment: 1 },
+        },
+      });
+      if (!updated.count)
+        throw new ConflictException('Email designs changed. Reload before saving.');
+      await tx.auditLog.create({
+        data: {
+          actorId: actor.id,
+          actorType: 'staff',
+          propertyId,
+          action: 'report_email.template_saved',
+          targetType: 'property_email_template',
+          targetId: propertyId,
+          after: { design: input.design, approvedWelcomeVersion: input.approvedWelcomeVersion },
+        },
+      });
+    });
+    return this.emailTemplate(actor, propertyId);
+  }
+
+  async previewEmailTemplate(
+    actor: StaffUserData,
+    propertyId: string,
+    design: EmailDesign,
+    sample: 'welcome' | 'badge',
+  ) {
+    await this.permissions.owner(actor, propertyId);
+    const property = await this.db.property.findUniqueOrThrow({
+      where: { id: propertyId },
+      select: { name: true },
+    });
+    const origin = this.publicOrigin(false);
+    const message =
+      sample === 'welcome'
+        ? staffWelcome(property.name, 'Alex Morgan', origin + '/login')
+        : staffBadgeNotice(property.name, 'Alex Morgan', origin + '/security#security-cards');
+    return {
+      subject: message.subject,
+      html: renderEmail(design, property.name, message.subject, message.text),
+    };
+  }
+
   async emailChannel(actor: StaffUserData, propertyId: string) {
     await this.permissions.owner(actor, propertyId);
     const row = await this.db.reportEmailChannel.findUnique({ where: { propertyId } });

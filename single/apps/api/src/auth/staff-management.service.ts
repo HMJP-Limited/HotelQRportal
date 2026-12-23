@@ -945,12 +945,43 @@ export class StaffManagementService {
       targetType: 'user',
       targetId: credential.userId,
     });
+    if (credential.purpose === 'invite' && credential.user.propertyId)
+      await this.sendStaffNotice(
+        credential.user.propertyId,
+        credential.user.email,
+        profile?.name ?? credential.user.name,
+        'staff.welcome',
+        credential.id,
+      );
     return {
       completed: true,
       purpose: credential.purpose,
       mfaEnrollmentRequired: privileged,
       ...(credential.user.roleAssignments.length ? {} : { awaitingAssignment: true }),
     };
+  }
+
+  async sendStaffNotice(
+    propertyId: string,
+    email: string,
+    name: string,
+    event: 'staff.welcome' | 'staff.badge_issued',
+    invitationId?: string,
+  ) {
+    try {
+      const path = event === 'staff.welcome' ? '/login' : '/security#security-cards';
+      return await this.credentialMail.send(
+        propertyId,
+        email,
+        name,
+        this.staffOrigin() + path,
+        new Date(),
+        event,
+        invitationId,
+      );
+    } catch {
+      return 'email_unavailable' as const;
+    }
   }
 
   async updateProfile(actor: StaffUserData, userId: string, input: UpdateStaffProfile) {

@@ -1,10 +1,11 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
 import { NotificationLedgerService } from '../notification/notification-ledger.service.js';
+import { staffBadgeNotice, staffWelcome, staffWelcomeVersion } from '../reports/email-template.js';
 import { ReportEmailError, ReportMail } from '../reports/report-mail.js';
 
 type CredentialDelivery =
-  'email_accepted' | 'email_unavailable' | 'email_failed' | 'email_unconfirmed';
+  'email_accepted' | 'email_unavailable' | 'email_failed' | 'email_unconfirmed' | 'email_disabled';
 
 @Injectable()
 export class StaffInvitationMail {
@@ -22,12 +23,27 @@ export class StaffInvitationMail {
     name: string,
     url: string,
     expiresAt: Date,
-    event: 'staff.invitation' | 'staff.password_reset' | 'staff.badge_pin' = 'staff.invitation',
+    event:
+      | 'staff.invitation'
+      | 'staff.password_reset'
+      | 'staff.badge_pin'
+      | 'staff.welcome'
+      | 'staff.badge_issued' = 'staff.invitation',
     invitationId?: string,
   ): Promise<CredentialDelivery> {
     const reset = event === 'staff.password_reset';
     const pin = event === 'staff.badge_pin';
-    const kind = pin ? 'badge PIN setup' : reset ? 'password reset' : 'invitation';
+    const welcome = event === 'staff.welcome';
+    const badge = event === 'staff.badge_issued';
+    const kind = welcome
+      ? 'welcome'
+      : badge
+        ? 'staff badge'
+        : pin
+          ? 'badge PIN setup'
+          : reset
+            ? 'password reset'
+            : 'invitation';
     let deliveryId: string | undefined;
     let providerId: string | undefined;
     let attempted = false;
@@ -37,8 +53,12 @@ export class StaffInvitationMail {
     try {
       const channel = await this.db.reportEmailChannel.findUnique({
         where: { propertyId },
-        include: { property: { select: { name: true } } },
+        include: {
+          property: { select: { name: true, emailTemplate: { select: { welcomeVersion: true } } } },
+        },
       });
+      if (welcome && channel?.property.emailTemplate?.welcomeVersion !== staffWelcomeVersion)
+        return 'email_disabled';
       const row = await this.ledger.observeStart(
         propertyId,
         event,
@@ -54,48 +74,56 @@ export class StaffInvitationMail {
         reason = 'Enable and verify the property email channel before sending staff emails.';
       } else {
         const hotel = channel.property.name.replace(/[\r\n]+/g, ' ');
-        const text = pin
-          ? [
-              'Hello ' + name + ',',
-              'Your administrator at ' +
-                hotel +
-                ' has requested a new six-digit PIN for your staff ID. Badge sign-in is paused until you set it.',
-              'Choose your PIN using this one-time link. Only your latest link works.',
-              url,
-              'This link expires on ' +
-                expiresAt.toUTCString() +
-                '. Your password and POS profile PIN stay the same.',
-              'Never share your PIN or this email. If you did not expect this request, contact your hotel administrator.',
-            ].join('\n\n')
-          : reset
+        const message = welcome
+          ? staffWelcome(hotel, name, url)
+          : badge
+            ? staffBadgeNotice(hotel, name, url)
+            : null;
+        const text =
+          message?.text ??
+          (pin
             ? [
                 'Hello ' + name + ',',
-                'A password reset was requested for your staff account at ' + hotel + '.',
-                'Use this one-time link to choose a new password.',
-                url,
-                'The link expires on ' +
-                  expiresAt.toUTCString() +
-                  '. Earlier reset links no longer work.',
-                'Do not forward this link. If you did not expect this reset, contact your hotel administrator.',
-              ].join('\n\n')
-            : [
-                'Hello ' + name + ',',
-                'You have been invited to join the staff portal for ' +
+                'Your administrator at ' +
                   hotel +
-                  '. Use this one-time link to finish setting up your staff account:',
+                  ' has requested a new six-digit PIN for your staff ID. Badge sign-in is paused until you set it.',
+                'Choose your PIN using this one-time link. Only your latest link works.',
                 url,
-                'This invitation expires on ' + expiresAt.toUTCString() + '.',
-                'If you were not expecting this invitation, contact the hotel directly.',
-              ].join('\n\n');
+                'This link expires on ' +
+                  expiresAt.toUTCString() +
+                  '. Your password and POS profile PIN stay the same.',
+                'Never share your PIN or this email. If you did not expect this request, contact your hotel administrator.',
+              ].join('\n\n')
+            : reset
+              ? [
+                  'Hello ' + name + ',',
+                  'A password reset was requested for your staff account at ' + hotel + '.',
+                  'Use this one-time link to choose a new password.',
+                  url,
+                  'The link expires on ' +
+                    expiresAt.toUTCString() +
+                    '. Earlier reset links no longer work.',
+                  'Do not forward this link. If you did not expect this reset, contact your hotel administrator.',
+                ].join('\n\n')
+              : [
+                  'Hello ' + name + ',',
+                  'You have been invited to join the staff portal for ' +
+                    hotel +
+                    '. Use this one-time link to finish setting up your staff account:',
+                  url,
+                  'This invitation expires on ' + expiresAt.toUTCString() + '.',
+                  'If you were not expecting this invitation, contact the hotel directly.',
+                ].join('\n\n'));
         attempted = true;
         providerId = await this.mail.send(
           channel,
           to,
-          pin
-            ? 'Set your staff badge PIN for ' + hotel
-            : reset
-              ? 'Reset your staff password for ' + hotel
-              : 'Your staff invitation to ' + hotel,
+          message?.subject ??
+            (pin
+              ? 'Set your staff badge PIN for ' + hotel
+              : reset
+                ? 'Reset your staff password for ' + hotel
+                : 'Your staff invitation to ' + hotel),
           text,
           '<hotelqr-notification-' + row.id + '@' + channel.fromEmail.split('@')[1] + '>',
         );

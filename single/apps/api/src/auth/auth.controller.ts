@@ -6,6 +6,7 @@ import {
   Delete,
   ForbiddenException,
   Param,
+  ParseUUIDPipe,
   Post,
   Body,
   Get,
@@ -65,6 +66,7 @@ import type { AuthenticationResponseJSON, RegistrationResponseJSON } from '@simp
 import { StaffManagementService } from './staff-management.service.js';
 import { StaffSetupService } from './staff-setup.service.js';
 import { StaffAuthThemeService } from './staff-auth-theme.service.js';
+import { StaffCardsService } from './staff-cards.service.js';
 import { AuthBrandingService } from './auth-branding.service.js';
 
 @Controller('api/v1/auth')
@@ -78,6 +80,7 @@ export class AuthController {
     private readonly config: ConfigService,
     private readonly authThemes: StaffAuthThemeService,
     private readonly authBranding: AuthBrandingService,
+    private readonly staffCards: StaffCardsService,
   ) {}
 
   @UseGuards(JwtAuthGuard)
@@ -552,6 +555,22 @@ export class AuthController {
   @Get('badges')
   ownBadges(@CurrentUser() user: StaffUserData) {
     return this.modernAuth.listOwnBadges(user.id);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Get('badges/:id/pdf')
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  async ownBadgePdf(
+    @CurrentUser() user: StaffUserData,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Res() reply: FastifyReply,
+  ) {
+    const file = await this.staffCards.ownBadgePdf(user.id, id);
+    return reply
+      .header('Cache-Control', 'private, no-store')
+      .header('Content-Disposition', 'attachment; filename="hotelqr-staff-badge.pdf"')
+      .type('application/pdf')
+      .send(Buffer.from(file.data));
   }
 
   @UseGuards(JwtAuthGuard)

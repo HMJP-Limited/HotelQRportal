@@ -42,6 +42,7 @@ model Property {
   reportDeliveries ReportDelivery[]
   reportNotifications ReportNotification[]
   reportEmailChannel ReportEmailChannel?
+  emailTemplate PropertyEmailTemplate?
   smsChannel SmsChannelConfig?
   reportWebhookReceipts ReportWebhookReceipt[]
   id                  String   @id @default(uuid())
@@ -2004,6 +2005,16 @@ model ReportNotification {
 
   @@index([userId, readAt, createdAt])
   @@map("report_notifications")
+}
+
+model PropertyEmailTemplate {
+  propertyId     String   @id
+  design         String   @default("signature")
+  welcomeVersion Int      @default(0)
+  revision       Int      @default(0)
+  property       Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+
+  @@map("property_email_templates")
 }
 
 model ReportEmailChannel {

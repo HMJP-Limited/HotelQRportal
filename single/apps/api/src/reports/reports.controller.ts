@@ -37,12 +37,23 @@ import { RolesGuard } from '../auth/guards/roles.guard.js';
 import { CurrentUser, type StaffUserData } from '../common/decorators/request.decorators.js';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
 import { Public } from '../auth/public.decorator.js';
+import { EmailDesignSchema } from './email-template.js';
 import { ReportsService } from './reports.service.js';
 const uuid = new ParseUUIDPipe();
 const reason = z.object({ reason: z.string().trim().min(8).max(500) }).strict();
 const hold = reason.extend({ hold: z.boolean() });
 const retry = z.object({ acknowledgeUnknown: z.boolean().default(false) }).strict();
 const revision = z.object({ revision: z.number().int().min(0) }).strict();
+const emailTemplateSettings = revision.extend({
+  design: EmailDesignSchema,
+  approvedWelcomeVersion: z.number().int().min(0),
+});
+const emailTemplatePreview = z
+  .object({
+    design: EmailDesignSchema,
+    sample: z.enum(['welcome', 'badge']),
+  })
+  .strict();
 const preference = z.object({ emailEnabled: z.boolean(), inAppEnabled: z.boolean() }).strict();
 @Controller('api/v1/reports')
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -228,6 +239,27 @@ export class ReportsController {
     @Body(new ZodValidationPipe(preference)) body: z.infer<typeof preference>,
   ) {
     return this.reports.preferences(actor, id, body);
+  }
+  @Get('properties/:propertyId/email-template') template(
+    @CurrentUser() actor: StaffUserData,
+    @Param('propertyId', uuid) id: string,
+  ) {
+    return this.reports.emailTemplate(actor, id);
+  }
+  @Put('properties/:propertyId/email-template') saveTemplate(
+    @CurrentUser() actor: StaffUserData,
+    @Param('propertyId', uuid) id: string,
+    @Body(new ZodValidationPipe(emailTemplateSettings))
+    input: z.infer<typeof emailTemplateSettings>,
+  ) {
+    return this.reports.saveEmailTemplate(actor, id, input);
+  }
+  @Get('properties/:propertyId/email-template/preview') previewTemplate(
+    @CurrentUser() actor: StaffUserData,
+    @Param('propertyId', uuid) id: string,
+    @Query(new ZodValidationPipe(emailTemplatePreview)) query: z.infer<typeof emailTemplatePreview>,
+  ) {
+    return this.reports.previewEmailTemplate(actor, id, query.design, query.sample);
   }
   @Get('properties/:propertyId/channel') channel(
     @CurrentUser() actor: StaffUserData,

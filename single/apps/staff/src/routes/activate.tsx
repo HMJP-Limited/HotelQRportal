@@ -45,7 +45,15 @@ async function credentialResponse<T>(response: Response, fallback: string): Prom
   return body as T;
 }
 
-function ActivationPassword({ name, label }: { name: 'password' | 'confirmation'; label: string }) {
+function ActivationSecret({
+  name,
+  label,
+  pin = false,
+}: {
+  name: 'password' | 'confirmation' | 'badgePin' | 'confirmPin';
+  label: string;
+  pin?: boolean;
+}) {
   const [visible, setVisible] = useState(false);
   const id = 'activation-' + name;
   const action = visible ? 'Hide' : 'Show';
@@ -60,16 +68,19 @@ function ActivationPassword({ name, label }: { name: 'password' | 'confirmation'
           autoComplete="new-password"
           spellCheck={false}
           autoCapitalize="none"
-          minLength={12}
-          maxLength={256}
+          inputMode={pin ? 'numeric' : undefined}
+          pattern={pin ? '[0-9]{6}' : undefined}
+          minLength={pin ? 6 : 12}
+          maxLength={pin ? 6 : 256}
           required
         />
         <button
           type="button"
           aria-controls={id}
           aria-label={
-            action + (name === 'confirmation' ? ' password confirmation' : ' new password')
+            action + ' ' + (name === 'confirmation' ? 'password confirmation' : label.toLowerCase())
           }
+          aria-pressed={visible}
           onClick={() => setVisible((value) => !value)}
         >
           {action}
@@ -307,8 +318,8 @@ function ActivatePage() {
             {!pinOnly && (
               <>
                 {' '}
-                <ActivationPassword name="password" label="New password" />
-                <ActivationPassword name="confirmation" label="Confirm password" />
+                <ActivationSecret name="password" label="New password" />
+                <ActivationSecret name="confirmation" label="Confirm password" />
                 <p className="staff-activation__guidance">
                   Use at least 12 characters. A memorable multi-word passphrase works well.
                 </p>
@@ -316,30 +327,8 @@ function ActivatePage() {
             )}
             {needsPin && (
               <>
-                <label>
-                  Six-digit badge PIN
-                  <input
-                    name="badgePin"
-                    type="password"
-                    inputMode="numeric"
-                    pattern="[0-9]{6}"
-                    maxLength={6}
-                    autoComplete="new-password"
-                    required
-                  />
-                </label>
-                <label>
-                  Confirm badge PIN
-                  <input
-                    name="confirmPin"
-                    type="password"
-                    inputMode="numeric"
-                    pattern="[0-9]{6}"
-                    maxLength={6}
-                    autoComplete="new-password"
-                    required
-                  />
-                </label>
+                <ActivationSecret name="badgePin" label="Six-digit badge PIN" pin />
+                <ActivationSecret name="confirmPin" label="Confirm badge PIN" pin />
                 <p className="staff-activation__guidance">
                   Choose six private digits. Avoid repeated or sequential numbers. Never write your
                   PIN on your ID.

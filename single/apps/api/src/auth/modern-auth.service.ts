@@ -241,8 +241,8 @@ export class ModernAuthService {
     });
   }
 
-  listOwnBadges(userId: string) {
-    return this.prisma.staffBadge.findMany({
+  async listOwnBadges(userId: string) {
+    const badges = await this.prisma.staffBadge.findMany({
       where: { userId },
       select: {
         id: true,
@@ -251,9 +251,14 @@ export class ModernAuthService {
         revokedAt: true,
         lastUsedAt: true,
         createdAt: true,
+        credentialEncrypted: true,
       },
       orderBy: { createdAt: 'desc' },
     });
+    return badges.map(({ credentialEncrypted, ...badge }) => ({
+      ...badge,
+      downloadable: Boolean(credentialEncrypted),
+    }));
   }
 
   async changeOwnBadgePin(userId: string, id: string, currentPin: string, newPin: string) {

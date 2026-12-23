@@ -5,6 +5,7 @@ import { lookup } from 'node:dns/promises';
 import { createHash, randomInt, randomBytes, timingSafeEqual, randomUUID } from 'node:crypto';
 import { isPrivateAddress } from '../webhook/webhook-security.js';
 import { NotificationLedgerService } from '../notification/notification-ledger.service.js';
+import { defaultEmailDesign, EmailDesignSchema, renderEmail } from './email-template.js';
 import { ReportCrypto } from './report-storage.js';
 export const verificationCode = () => String(randomInt(10_000_000, 100_000_000));
 export const tokenHash = (value: string) => createHash('sha256').update(value).digest('hex');
@@ -105,8 +106,16 @@ export class ReportMail {
     text: string,
     messageId?: string,
   ) {
+    const property = await this.db.property.findUnique({
+      where: { id: channel.propertyId },
+      select: { name: true, emailTemplate: { select: { design: true } } },
+    });
+    const design = EmailDesignSchema.catch(defaultEmailDesign).parse(
+      property?.emailTemplate?.design,
+    );
+    const html = renderEmail(design, property?.name ?? 'HotelQR', subject, text);
     if (channel.provider === 'resend' || channel.provider === 'brevo')
-      return this.sendApi(channel, to, subject, text, messageId);
+      return this.sendApi(channel, to, subject, text, html, messageId);
     const transport = await this.transporter(channel);
     try {
       const info = await transport.sendMail({
@@ -114,6 +123,7 @@ export class ReportMail {
         to: { address: to, name: '' },
         subject,
         text,
+        html,
         messageId,
         ...(messageId ? { headers: { 'X-HotelQR-Delivery': messageId } } : {}),
       });
@@ -128,6 +138,7 @@ export class ReportMail {
     to: string,
     subject: string,
     text: string,
+    html: string,
     messageId?: string,
   ) {
     const provider = channel.provider;
@@ -143,6 +154,7 @@ export class ReportMail {
             to: [to],
             subject,
             text,
+            html,
             ...(deliveryId ? { tags: [{ name: 'hotelqr_delivery_id', value: deliveryId }] } : {}),
           }
         : {
@@ -150,6 +162,7 @@ export class ReportMail {
             to: [{ email: to }],
             subject,
             textContent: text,
+            htmlContent: html,
             headers: {
               IdempotencyKey: idempotency,
               ...(deliveryId ? { 'X-Mailin-custom': `hotelqr_delivery_id:${deliveryId}` } : {}),

@@ -61,7 +61,10 @@ export class NotificationLedgerService {
         channel,
         provider,
         dedupKey: invitationId
-          ? 'system:staff.invitation:' + invitationId
+          ? 'system:' +
+            (event === 'staff.welcome' ? event : 'staff.invitation') +
+            ':' +
+            invitationId
           : 'system:' + randomUUID(),
         recipientKind: 'system',
         recipientLabel: maskNotificationRecipient(recipient),
