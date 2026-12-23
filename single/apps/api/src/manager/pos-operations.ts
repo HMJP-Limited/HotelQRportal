@@ -1,3 +1,4 @@
+import { automatic, profiles } from '../printer/profiles.js';
 import { reloadActor, scopedRoles } from './transaction-policy.js';
 import {
   acceptSale,
@@ -437,6 +438,7 @@ export const updateTicket = z.strictObject({
     'issue',
     'reset',
     'claim',
+    'auto_claim',
     'reprint',
     'sent',
     'failed',
@@ -527,6 +529,7 @@ export async function prepBoard(
  (o.status in ('placed','accepted','preparing','ready') or (o.status in ('cancelled','voided','expired') and t.updated>now()-interval '8 hours'))
  else (o."placedAt" at time zone 'UTC' at time zone (select "timeZone" from properties where id=o."propertyId"))::date=${day || null}::date end)
  order by t.updated asc`;
+  const print = rows.length ? automatic(await profiles(tx, p)) : null;
   const tickets = rows.flatMap((t) => {
     const work = right(user, p, t.destination, t.section);
     const monitor =
@@ -580,6 +583,7 @@ export async function prepBoard(
     return [
       {
         ...publicTicket,
+        auto: t.auto && print?.[t.section === 'drinks' ? 'bar' : 'kitchen'] === true,
         delta,
         incoming: !day && receiving && t.source !== t.destination && t.destination === listening,
         work,
@@ -621,17 +625,29 @@ export async function ticketAction(
   )
     throw new ConflictException('Ticket changed. Refresh the queue.');
   const action = input.action;
-  if (['claim', 'sent', 'failed', 'reprint'].includes(action)) {
+  if (['claim', 'auto_claim', 'sent', 'failed', 'reprint'].includes(action)) {
+    const claim = action === 'claim' || action === 'auto_claim';
+    if (action === 'auto_claim') {
+      const [source] = await tx.$queryRaw<{ auto: boolean; source: string }[]>`
+        SELECT source,(rule->>'autoPrint')::boolean AS auto FROM prep_orders WHERE order_id=${order.id}`;
+      const print = automatic(await profiles(tx, p));
+      if (
+        !source?.auto ||
+        source.source === ticket.destination ||
+        !print[ticket.section === 'drinks' ? 'bar' : 'kitchen']
+      )
+        throw new ConflictException('Automatic printing is disabled for this ticket.');
+    }
     const print = ticket.print_state;
     if (
-      action === 'claim'
+      claim
         ? print !== 'pending'
         : action === 'reprint'
           ? print === 'pending' || !input.reason
           : print !== 'claimed' || ticket.printed_by !== user.id
     )
       throw new ConflictException('Check the current print job.');
-    const next = action === 'claim' || action === 'reprint' ? 'claimed' : action;
+    const next = claim || action === 'reprint' ? 'claimed' : action;
     await tx.$executeRaw`update prep_tickets set print_state=${next},printed_by=${user.id} where id=${id}`;
   } else {
     const next = {

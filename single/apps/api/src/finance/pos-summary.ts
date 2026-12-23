@@ -1,3 +1,4 @@
+import { dailyReporting, offset } from '../manager/shift-plan.js';
 import { saleScope } from '../manager/settlement.js';
 import { creditedOrders } from '../order/order-attribution.js';
 import { ScopedTask } from '../staff/tasks.js';
@@ -496,6 +497,7 @@ const params = z
     issue: z.enum(['print', 'pdf', 'xlsx']).optional(),
     variant: z.enum(['full', 'main', 'orders', 'payments', 'pending']).optional(),
     mode: z.enum(['mine', 'mine_all', 'shift', 'outlet', 'hotel', 'archive']).default('mine'),
+    reporting: z.literal('1').optional(),
     startTime: localTime.optional(),
     endTime: localTime.optional(),
     start: z.string().date().optional(),
@@ -532,11 +534,22 @@ export class SummaryController {
           where: { cashierId: a.id, closedAt: null, businessDay: { outletId: o.id } },
           select: { id: true },
         });
+        const now = new Date();
+        const today = clock(o.property.timeZone, now).date;
+        const period = await dailyReporting(this.db, o.propertyId, a.id, today);
         return {
+          ...(period
+            ? {
+                reportingDay:
+                  now < instant(today, period.from, o.property.timeZone) && period.endDays
+                    ? offset(today, -1)
+                    : today,
+              }
+            : {}),
           id: o.id,
           propertyId: o.propertyId,
           name: label(o),
-          today: clock(o.property.timeZone).date,
+          today,
           zone: o.property.timeZone,
           finance,
           hotel: can(a, o, leaders, true),
@@ -564,6 +577,15 @@ export class SummaryController {
         ['shift', 'archive'].includes(q.mode))
     )
       throw new BadRequestException('Select one date and both shift times.');
+    if (
+      q.reporting &&
+      (!['mine', 'mine_all'].includes(q.mode) ||
+        !q.start ||
+        q.start !== (q.end ?? q.start) ||
+        q.startTime ||
+        q.endTime)
+    )
+      throw new BadRequestException('Select one date for your Daily Summary period.');
     if (q.id && q.mode !== 'archive')
       throw new BadRequestException('Choose Final reports for a closeout.');
     const report = await this.authorizedReport(a, q, all, o);
@@ -585,6 +607,7 @@ export class SummaryController {
                 q.mode,
                 q.start,
                 q.end,
+                ...(q.reporting ? ['reporting'] : []),
                 ...(q.startTime ? [q.startTime, q.endTime] : []),
                 ['mine', 'mine_all', 'shift'].includes(q.mode) ? a.id : '',
               ].join('-'),
@@ -642,11 +665,23 @@ export class SummaryController {
         if (start > end || end > today || Date.parse(end) - Date.parse(start) > 30 * 86400000)
           throw new BadRequestException('Choose up to 31 calendar days ending today or earlier.');
         const tomorrow = new Date(Date.parse(end) + 86400000).toISOString().slice(0, 10);
-        const span =
-          q.startTime && q.endTime
+        const reporting = q.reporting
+          ? await dailyReporting(tx, o.propertyId, a.id, start)
+          : undefined;
+        if (q.reporting && !reporting)
+          throw new BadRequestException(
+            'No reporting period is configured for this date. Choose Full day.',
+          );
+        const span = reporting
+          ? {
+              start: instant(start, reporting.from, zone),
+              end: instant(offset(start, reporting.endDays), reporting.to, zone),
+              timed: true,
+            }
+          : q.startTime && q.endTime
             ? shiftPeriod(start, q.startTime, q.endTime, zone)
             : { start: localMidnight(start, zone), end: localMidnight(tomorrow, zone) };
-        if (q.startTime && +span.start > Date.now())
+        if ((reporting || q.startTime) && +span.start > Date.now())
           throw new BadRequestException('This shift has not started yet.');
         return summary(
           tx,

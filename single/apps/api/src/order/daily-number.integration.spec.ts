@@ -57,6 +57,38 @@ it('allocates one stable daily reference across outlets, resetting at hotel midn
     await db.property.update({ where: { id: propertyId }, data: { dailyNumberDigits: 4 } });
     await db.orderDailyCounter.updateMany({ where: { propertyId }, data: { value: 9999 } });
     expect((await create(outlets[1]!)).dailyNumber).toBe('10000');
+
+    await db.property.update({
+      where: { id: propertyId },
+      data: { dailyNumberDigits: 12, branding: { recordIdReset: 'weekly' } },
+    });
+    const afterMidnight = new Date('2026-12-25T00:00:00+01:00');
+    const concurrent = await Promise.all(
+      [outlets[0]!, outlets[1]!].map((outlet, i) =>
+        create(outlet, new Date(+afterMidnight + i * 86400000)),
+      ),
+    );
+    expect(concurrent.map((r) => r.dailyNumber).sort()).toEqual(['000000010001', '000000010002']);
+    expect((await create(outlets[0]!, new Date('2026-12-28T00:00:00+01:00'))).dailyNumber).toBe(
+      '000000000001',
+    );
+    for (const [interval, within, reset] of [
+      ['monthly', '2027-01-02', '2027-02-01'],
+      ['quarterly', '2027-06-01', '2027-07-01'],
+      ['yearly', '2028-12-01', '2029-01-01'],
+    ] as const) {
+      await db.property.update({
+        where: { id: propertyId },
+        data: { branding: { recordIdReset: interval } },
+      });
+      const day = (value: string) => new Date(value + 'T00:00:00+01:00');
+      expect((await create(outlets[0]!, day(within))).dailyNumber).toBe('000000000001');
+      expect((await create(outlets[1]!, day(within))).dailyNumber).toBe('000000000002');
+      expect((await create(outlets[1]!, day(reset))).dailyNumber).toBe('000000000001');
+    }
+    expect((await db.order.findUniqueOrThrow({ where: { id: first.id } })).dailyNumber).toBe(
+      '0001',
+    );
   } finally {
     await db.order.deleteMany({ where: { propertyId } });
     await db.outlet.deleteMany({ where: { propertyId } });

@@ -29,6 +29,7 @@ import { OrderService } from './order.service.js';
 import { settleOrderStock } from '../catalog/catalog-inventory.js';
 
 type Tx = Prisma.TransactionClient;
+type CheckoutVat = { taxMinor: number; appliedVatRate: string | null };
 const uuid = z.string().uuid();
 const money = z.number().int().min(0).max(2147483647);
 const purpose = {
@@ -109,6 +110,8 @@ type RecordRow = {
   history: unknown[];
   snapshot: {
     draft?: AssistedDraft;
+    charges?: { service: number; vat: number };
+    checkoutVat?: CheckoutVat;
     purpose: string;
     occasion: string;
     guests: number;
@@ -567,7 +570,8 @@ export class OwnerOrdersController {
       b.purpose !== 'Business hospitality' || b.occasion.length >= 3,
       'Enter the hospitality occasion.',
     );
-    let lines: unknown, charges: unknown;
+    let lines: unknown;
+    let charges: RecordRow['snapshot']['charges'];
     if (b.action === 'request') {
       allowed(
         role(a, p, [...ASSISTED_ORDER_ROLES, 'group_admin'], b.draft.outletId) && !b.draft.payment,
@@ -611,6 +615,7 @@ export class OwnerOrdersController {
           (u) => u.id === b.beneficiary,
         );
         allowed(person);
+        let checkoutVat: CheckoutVat | undefined;
         let site: string,
           destination: string,
           order: string | null = null,
@@ -625,6 +630,7 @@ export class OwnerOrdersController {
                 : q.financialRevision === b.financialRevision),
             'The order changed. Reopen it and check the amount.',
           );
+          checkoutVat = { taxMinor: q.taxMinor, appliedVatRate: q.appliedVatRate };
           await tx.auditLog.create({
             data: {
               propertyId: p,
@@ -634,10 +640,15 @@ export class OwnerOrdersController {
               targetType: 'order',
               targetId: q.id,
               reason: b.reason,
-              before: { method: q.paymentMethod, financialRevision: q.financialRevision },
+              before: {
+                method: q.paymentMethod,
+                financialRevision: q.financialRevision,
+                ...checkoutVat,
+              },
               after: {
                 method: 'owner_internal',
                 ownerOrderId: b.id,
+                taxMinor: 0,
                 authorizedByAdmin: admin,
                 beneficiary: b.beneficiary,
                 amount: q.totalMinor,
@@ -661,11 +672,13 @@ export class OwnerOrdersController {
             options: (i.menuItemSnapshot as { modifierDescriptions?: string[] })
               .modifierDescriptions,
           }));
-          charges = { service: q.serviceChargeMinor, vat: q.taxMinor };
+          charges = { service: q.serviceChargeMinor, vat: 0 };
           await tx.order.update({
             where: { id: q.id },
             data: {
               paymentMethod: 'owner_internal',
+              taxMinor: 0,
+              appliedVatRate: '0',
               trackCashCollection: false,
               transferAccount: Prisma.DbNull,
               posCollection: null,
@@ -704,6 +717,7 @@ export class OwnerOrdersController {
           draft: b.action === 'request' ? b.draft : undefined,
           lines,
           charges,
+          checkoutVat,
           source,
           destination,
           name: person.name,
@@ -739,7 +753,7 @@ export class OwnerOrdersController {
     check(before.revision === b.revision, 'This request changed. Refresh before deciding.');
     if (!['confirm', 'personal'].includes(choice) && !b.reason)
       throw new BadRequestException('Provide a reason.');
-    const apply = async (tx: Tx, placed?: string) => {
+    const apply = async (tx: Tx, placed?: string, checkoutVat?: CheckoutVat) => {
       await lock(tx, p);
       const r = await find(tx, p, b.id);
       check(r.revision === b.revision, 'This request was already reviewed.');
@@ -767,6 +781,11 @@ export class OwnerOrdersController {
             order.totalMinor === r.amount),
         'Fulfilment or amount changed. Refresh before deciding.',
       );
+      // Historical executive orders already store their original VAT on the order.
+      // Newly created or converted orders store the personal-payment tax separately.
+      let charges = r.snapshot.charges;
+      if (placed && order) charges = { service: order.serviceChargeMinor, vat: order.taxMinor };
+      checkoutVat ??= r.snapshot.checkoutVat;
       let state: string;
       if (choice === 'reassign') {
         allowed(manager && !r.order_id && ['requested', 'correction'].includes(r.state));
@@ -857,6 +876,7 @@ export class OwnerOrdersController {
             where: { id: order.id },
             data: {
               paymentMethod: b.method,
+              ...checkoutVat,
               trackCashCollection: true,
               financialRevision: { increment: 1 },
               revision: { increment: 1 },
@@ -867,6 +887,10 @@ export class OwnerOrdersController {
                   : Prisma.DbNull,
             },
           });
+          charges = {
+            service: order.serviceChargeMinor,
+            vat: checkoutVat?.taxMinor ?? order.taxMinor,
+          };
           state = 'personal';
         } else if (choice === 'confirm') {
           allowed(order);
@@ -880,7 +904,8 @@ export class OwnerOrdersController {
           state,
         },
       ];
-      await tx.$executeRaw`UPDATE owner_orders SET state=${state},revision=revision+1,order_id=${linked ?? null},changed=now(),history=history||${JSON.stringify(history)}::jsonb WHERE id=${b.id}`;
+      const taxSnapshot = JSON.stringify({ charges, checkoutVat });
+      await tx.$executeRaw`UPDATE owner_orders SET snapshot=snapshot||${taxSnapshot}::jsonb,state=${state},revision=revision+1,order_id=${linked ?? null},changed=now(),history=history||${JSON.stringify(history)}::jsonb WHERE id=${b.id}`;
       if (choice === 'release')
         await tx.$executeRaw`UPDATE owner_orders SET exception_at=now(),exception_by=${a.id} WHERE id=${b.id}`;
       await record(tx, p, a, b.id, choice, b.reason);

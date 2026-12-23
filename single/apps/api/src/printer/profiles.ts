@@ -9,7 +9,7 @@ import {
 import type { PrismaClient } from '@prisma/client';
 import { PDFDocument } from 'pdf-lib';
 
-export async function profiles(db: PrismaClient, propertyId: string) {
+export async function profiles(db: Pick<PrismaClient, '$queryRaw'>, propertyId: string) {
   if (!db.$queryRaw) return [];
   return db.$queryRaw<
     { kind: string; settings: unknown; revision: number; changedAt: Date }[]

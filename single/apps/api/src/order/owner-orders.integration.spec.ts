@@ -69,7 +69,8 @@ it.each([
           paymentMethod: 'manual_pos',
           subtotalMinor: 50000,
           totalMinor: 50000,
-          taxMinor: 0,
+          taxMinor: 3488,
+          appliedVatRate: '0.075',
           serviceChargeMinor: 0,
         },
       });
@@ -272,6 +273,8 @@ it.each([
         dailyNumber: order.dailyNumber,
         paymentMethod: 'owner_internal',
         trackCashCollection: false,
+        taxMinor: 0,
+        appliedVatRate: '0',
       });
       expect(
         await db.auditLog.findFirstOrThrow({
@@ -280,8 +283,8 @@ it.each([
       ).toMatchObject({
         actorId: manager.id,
         reason: linked.reason,
-        before: { method: 'manual_pos' },
-        after: { method: 'owner_internal', beneficiary: director.id },
+        before: { method: 'manual_pos', taxMinor: 3488, appliedVatRate: '0.075' },
+        after: { method: 'owner_internal', beneficiary: director.id, taxMinor: 0 },
       });
       expect(await db.order.count({ where: { propertyId: p } })).toBe(1);
       await expect(service.convertible(p, manager, order.number)).rejects.toThrow();

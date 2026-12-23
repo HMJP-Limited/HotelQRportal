@@ -135,7 +135,7 @@ export const CustomerReceiptSchema = z.object({
     number: z.string(),
     dailyNumber: z
       .string()
-      .regex(/^[0-9]{4,6}$/)
+      .regex(/^[0-9]{4,12}$/)
       .optional(),
     currency: z.string().length(3),
     items: z.array(

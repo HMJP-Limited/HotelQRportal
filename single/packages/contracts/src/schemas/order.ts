@@ -93,7 +93,7 @@ export const OrderSchema = z.object({
   number: z.string().min(1),
   dailyNumber: z
     .string()
-    .regex(/^[0-9]{4,6}$/)
+    .regex(/^[0-9]{4,12}$/)
     .optional(),
   paymentMethod: PaymentMethodSchema.optional(),
   posCollection: z.enum(['at_delivery', 'at_cashier']).nullable().optional(),

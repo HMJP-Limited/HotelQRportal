@@ -776,7 +776,11 @@ function OrderDetails({
           <dd>{price(order, order.subtotalMinor)}</dd>
         </div>
         <div>
-          <dt>VAT included</dt>
+          <dt>
+            {order.paymentMethod === 'owner_internal' && !order.taxMinor
+              ? 'VAT not charged'
+              : 'VAT included'}
+          </dt>
           <dd>{price(order, order.taxMinor)}</dd>
         </div>
         <div>

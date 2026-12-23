@@ -54,17 +54,25 @@ function fixture() {
 }
 
 describe('Hotel information', () => {
-  it('limits daily numbering to four, five or six digits and audits changes', async () => {
+  it('validates Record ID widths and reset policy and audits changes', async () => {
     const { controller, tx } = fixture();
     const values = await controller.read('hotel', actor);
     expect(values.dailyNumberDigits).toBe(4);
-    for (const digits of [3, 4, 5, 6, 7, 4.5]) {
+    for (const digits of [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 4.5]) {
       expect(
         HotelInformationSchema.safeParse({ ...values, dailyNumberDigits: digits }).success,
-      ).toBe([4, 5, 6].includes(digits));
+      ).toBe([4, 5, 6, 7, 8, 9, 10, 12].includes(digits));
     }
-    await controller.update('hotel', actor, undefined, { ...values, dailyNumberDigits: 6 });
-    expect(tx.property.update.mock.calls[0]![0].data.dailyNumberDigits).toBe(6);
+    expect(values.recordIdReset).toBe('daily');
+    await controller.update('hotel', actor, undefined, {
+      ...values,
+      dailyNumberDigits: 12,
+      recordIdReset: 'quarterly',
+    });
+    expect(tx.property.update.mock.calls[0]![0].data).toMatchObject({
+      dailyNumberDigits: 12,
+      branding: { recordIdReset: 'quarterly' },
+    });
     expect(tx.auditLog.create.mock.calls[0]![0].data.after.changed).toContain('dailyNumberDigits');
   });
   it('combines existing contact and styling without exposing the private supplier name to guests', () => {

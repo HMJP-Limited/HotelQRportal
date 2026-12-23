@@ -64,6 +64,7 @@ export class FirsService {
   /** Create the immutable compliance record; B2B/B2G immediately attempts pre-clearance. */
   async prepareOrder(orderId: string) {
     const order = await this.requireOrder(orderId);
+    if (order.paymentMethod === 'owner_internal') return { skipped: true, reason: 'internal' };
     const providerConfig = await this.providerConfig(order.propertyId);
     if (providerConfig.mode === 'disabled') return { skipped: true };
     if (order.isSynthetic) return { skipped: true, reason: 'synthetic' };

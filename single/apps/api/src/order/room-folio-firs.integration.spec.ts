@@ -17,6 +17,8 @@ import { PmsService } from '../pms/pms.service.js';
 import { RoomChargeService } from '../pms/room-charge.service.js';
 import { PhoneEncryptionService } from '../privacy/phone-encryption.service.js';
 import { OrderService } from './order.service.js';
+import { OwnerOrdersController } from './owner-orders.js';
+import type { AuthService } from '../auth/auth.service.js';
 
 const prisma = new PrismaClient();
 const marker = randomUUID().slice(0, 8);
@@ -166,6 +168,78 @@ describe.sequential('M-2 verified room charge → FIRS clearance → local folio
       },
     });
     guestSessionId = session.id;
+  });
+
+  it('records customer VAT only when the executive elects personal payment', async () => {
+    const manager = staff();
+    const owner = {
+      ...staff(),
+      id: randomUUID(),
+      name: 'Executive QA',
+      email: randomUUID() + '@example.invalid',
+      roles: [{ role: 'group_admin', propertyId }],
+    };
+    for (const account of [manager, owner])
+      await prisma.user.create({
+        data: {
+          id: account.id,
+          propertyId,
+          name: account.name,
+          email: account.email,
+          passwordHash: 'disabled',
+          roleAssignments: { create: { propertyId, role: account.roles[0]!.role, scope: 'hotel' } },
+        },
+      });
+    const controller = new OwnerOrdersController(prisma, orders, {} as AuthService);
+    const draft = {
+      outletId,
+      destination: { kind: 'pickup' as const },
+      items: [
+        {
+          outletMenuItemId,
+          quantity: 1,
+          selectedModifiers: [],
+          notes: null,
+          unitPriceMinor: 1075000,
+        },
+      ],
+    };
+    for (const decision of ['confirm', 'personal'] as const) {
+      const id = randomUUID();
+      await controller.change(propertyId, manager, {
+        action: 'request',
+        id,
+        beneficiary: owner.id,
+        purpose: 'Personal meal',
+        occasion: '',
+        guests: 1,
+        expected: 1075000,
+        draft,
+      });
+      await controller.change(propertyId, owner, {
+        action: 'decide',
+        id,
+        revision: 1,
+        decision,
+        ...(decision === 'personal' ? { method: 'cash_on_delivery' } : {}),
+      });
+      const order = await prisma.order.findUniqueOrThrow({
+        where: { idempotencyKey: 'director:' + id },
+      });
+      expect(order).toMatchObject({
+        taxMinor: decision === 'confirm' ? 0 : 75000,
+        appliedVatRate: decision === 'confirm' ? '0' : '0.075',
+        paymentMethod: decision === 'confirm' ? 'owner_internal' : 'cash_on_delivery',
+        totalMinor: 1075000,
+      });
+      if (decision === 'confirm') {
+        expect(await firs.prepareOrder(order.id)).toMatchObject({
+          skipped: true,
+          reason: 'internal',
+        });
+        expect(await prisma.firsInvoiceRecord.count({ where: { orderId: order.id } })).toBe(0);
+      }
+    }
   });
 
   it('stores only a keyed guest-name digest and exposes a non-sensitive stay response', async () => {
@@ -821,6 +895,7 @@ describe.sequential('M-2 verified room charge → FIRS clearance → local folio
       await prisma.firsInvoiceRecord.deleteMany({ where: { orderId: { in: orderIds } } });
       await prisma.orderEvent.deleteMany({ where: { orderId: { in: orderIds } } });
       await prisma.orderItem.deleteMany({ where: { orderId: { in: orderIds } } });
+      await prisma.$executeRaw`DELETE FROM owner_orders WHERE property_id=${propertyId}`;
       await prisma.order.deleteMany({ where: { id: { in: orderIds } } });
       await prisma.cartItem.deleteMany({ where: { cart: { outletId } } });
       await prisma.cart.deleteMany({ where: { outletId } });
@@ -832,6 +907,8 @@ describe.sequential('M-2 verified room charge → FIRS clearance → local folio
       await prisma.menuItem.deleteMany({ where: { propertyId } });
       await prisma.room.deleteMany({ where: { id: roomId } });
       await prisma.outlet.deleteMany({ where: { propertyId } });
+      await prisma.roleAssignment.deleteMany({ where: { propertyId } });
+      await prisma.user.deleteMany({ where: { propertyId } });
       await prisma.property.deleteMany({ where: { id: propertyId } });
     }
     await prisma.$disconnect();

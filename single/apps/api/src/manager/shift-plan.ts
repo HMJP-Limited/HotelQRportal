@@ -15,9 +15,48 @@ const date = z
   });
 const id = z.string().uuid();
 const key = z.string().regex(/^[a-zA-Z0-9_-]{1,48}$/);
+const reportPeriod = z
+  .object({
+    from: hm,
+    to: hm,
+    endDays: z.number().int().min(0).max(3),
+  })
+  .strict()
+  .refine(({ from, to, endDays }) => {
+    const duration = minutes(to) - minutes(from) + endDays * 1440;
+    return duration >= 15 && duration <= 72 * 60;
+  }, 'Reporting periods must be between 15 minutes and 72 hours.');
+const reportingSchema = z
+  .object({
+    baseline: reportPeriod,
+    staff: z.array(z.object({ user: id, period: reportPeriod }).strict()).max(500),
+  })
+  .strict();
+type Reporting = z.infer<typeof reportingSchema>;
+
+export function defaultDailyReporting(property: string): Reporting | undefined {
+  return property === process.env.STAFF_DAILY_REPORT_PROPERTY
+    ? { baseline: { from: '08:00', to: '11:00', endDays: 1 }, staff: [] }
+    : undefined;
+}
+
+export async function dailyReporting(
+  db: Pick<import('@prisma/client').Prisma.TransactionClient, '$queryRaw'>,
+  property: string,
+  user: string,
+  day: string,
+) {
+  const [row] = await db.$queryRaw<{ reporting: Reporting | null }[]>`
+    SELECT settings->'reporting' AS reporting FROM shift_plans
+    WHERE property_id=${property} AND effective<=${day}::date ORDER BY revision DESC LIMIT 1`;
+  const settings = row?.reporting ?? defaultDailyReporting(property);
+  return settings?.staff.find((r) => r.user === user)?.period ?? settings?.baseline;
+}
+
 export const planSchema = z
   .object({
     enabled: z.boolean(),
+    reporting: reportingSchema.optional(),
     templates: z
       .array(
         z.object({ id: key, name: z.string().trim().min(1).max(48), from: hm, to: hm }).strict(),
@@ -136,6 +175,11 @@ export function validatePlan(
   prior?: Plan,
   preview = false,
 ) {
+  if (p.reporting) {
+    const ids = new Set(p.reporting.staff.map(({ user }) => user));
+    if (ids.size !== p.reporting.staff.length)
+      reject('Use one Daily Summary override per employee.');
+  }
   const ids = new Set(p.templates.map((x) => x.id));
   if (
     ids.size !== p.templates.length ||

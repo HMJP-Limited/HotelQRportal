@@ -155,6 +155,15 @@ it('routes mixed bills atomically and matches one payment with separate simulate
     const drinkTicket = barView.tickets[0]!;
     expect(drinkTicket.section).toBe('drinks');
     expect(drinkTicket.incoming).toBe(true);
+    expect(drinkTicket.auto).toBe(true);
+    await db.$executeRaw`INSERT INTO print_profiles ("propertyId",kind,settings)
+      VALUES (${propertyId},'automatic','{"sales":false,"kitchen":true,"bar":false}'::jsonb)`;
+    expect((await prepBoard(db, propertyId, bartender)).tickets[0]?.auto).toBe(false);
+    const print = { action: 'auto_claim' as const, revision: drinkTicket.revision };
+    await expect(
+      db.$transaction((tx) => ticketAction(tx, propertyId, drinkTicket.id, bartender, print)),
+    ).rejects.toThrow(/Automatic printing is disabled/);
+    await db.$executeRaw`DELETE FROM print_profiles WHERE "propertyId"=${propertyId} AND kind='automatic'`;
     expect(foodTicket.incoming).toBe(false);
     const multi = { ...cashier, roles: [...cashier.roles, ...bartender.roles] };
     for (const receiver of [undefined, source, uid()]) {

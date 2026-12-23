@@ -237,6 +237,6 @@ it('keeps unavailable, internal and cancelled balances distinct from paid orders
   expect(billState({ ...bill, due: bill.amount })).toBe('Pending');
   expect(billState({ ...bill, due: undefined })).toBe('');
   expect(billState({ ...bill, status: 'voided' })).toBe('');
-  expect(billState({ ...bill, method: 'owner_internal' })).toBe('Owner');
+  expect(billState({ ...bill, method: 'owner_internal' })).toBe('Executive / Management order');
   expect(billState({ ...bill, amount: 0 })).toBe('No charge');
 });

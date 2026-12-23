@@ -204,8 +204,8 @@ export class OrderService {
     const maxAttempts = 5;
     for (let attempt = 1; ; attempt += 1) {
       try {
-        return await this.prisma.$transaction(
-          async (tx) =>
+        const { order } = await this.prisma.$transaction(
+          (tx) =>
             this.createOrder(
               tx,
               guestSessionId,
@@ -216,6 +216,7 @@ export class OrderService {
             ),
           { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
         );
+        return order;
       } catch (error) {
         const retryable =
           error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2034';
@@ -705,6 +706,10 @@ export class OrderService {
       }
     }
     if (kind === 'vat') {
+      if (order.paymentMethod === 'owner_internal')
+        throw new ConflictException(
+          'Executive / Management orders use an internal order document.',
+        );
       if (
         !order.buyerName?.trim() ||
         !details.address?.trim() ||
@@ -847,7 +852,11 @@ export class OrderService {
     draft: (AssistedDraft | AssistedPlacement) & { pricingRevision?: number },
     internal?: {
       reference: string;
-      attach?: (tx: Prisma.TransactionClient, id: string) => Promise<void>;
+      attach?: (
+        tx: Prisma.TransactionClient,
+        id: string,
+        checkoutVat: { taxMinor: number; appliedVatRate: string | null },
+      ) => Promise<void>;
     },
   ) {
     const placement = 'requestId' in draft ? draft : null;
@@ -990,7 +999,7 @@ export class OrderService {
                 },
               },
             });
-            const order = await this.createOrder(
+            const { order, checkoutVat } = await this.createOrder(
               tx,
               context.id,
               {
@@ -1036,7 +1045,7 @@ export class OrderService {
             }
             if (internal) {
               if (!internal.attach) throw new ConflictException('Missing approval');
-              await internal.attach(tx, order.id);
+              await internal.attach(tx, order.id, checkoutVat);
             }
             return order;
           },
@@ -1096,7 +1105,10 @@ export class OrderService {
     });
     if (duplicate) {
       await this.assertIdempotentOrder(duplicate, guestSessionId, requestHash);
-      return duplicate;
+      return {
+        order: duplicate,
+        checkoutVat: { taxMinor: duplicate.taxMinor, appliedVatRate: duplicate.appliedVatRate },
+      };
     }
 
     const cart = await tx.cart.findUnique({
@@ -1221,6 +1233,7 @@ export class OrderService {
       if (assisted.expectedTotal === undefined)
         throw new AssistedReview({
           ...totals,
+          ...(assisted.internal ? { ofWhichVat: '0' } : {}),
           currency: cart.outlet.property.baseCurrency,
           verification: assisted.verification,
           ...(assisted.internal
@@ -1268,6 +1281,12 @@ export class OrderService {
       });
       diningCheckId = check?.id ?? null;
     }
+    // Keep the menu valuation and the service charge. Save the customer VAT basis
+    // separately so a decision to pay personally can restore the original tax.
+    const checkoutVat = {
+      appliedVatRate: String(chargePolicy.vatRate),
+      taxMinor: Number(totals.ofWhichVat),
+    };
     const order = await tx.order.create({
       data: {
         propertyId: cart.outlet.propertyId,
@@ -1285,8 +1304,7 @@ export class OrderService {
           ? new Date(fulfilmentAt.getTime() - cart.outlet.leadTimeMinutes * 60_000)
           : null,
         subtotalMinor: subtotal,
-        appliedVatRate: String(chargePolicy.vatRate),
-        taxMinor: Number(totals.ofWhichVat),
+        ...(assisted?.internal ? { appliedVatRate: '0', taxMinor: 0 } : checkoutVat),
         serviceChargeMinor: Number(totals.serviceCharge),
         posCollection:
           input.paymentMethod === 'manual_pos' ? cart.outlet.property.posCollection : null,
@@ -1353,7 +1371,7 @@ export class OrderService {
       data: { status: 'placed', scheduledFor: input.scheduledFor ? fulfilmentAt : null },
     });
     if (cartUpdate.count !== 1) this.revisionConflict();
-    return order;
+    return { order, checkoutVat };
   }
 
   async announceTransfer(orderId: string, source: string, revision: number) {

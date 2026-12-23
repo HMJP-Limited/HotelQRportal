@@ -231,6 +231,9 @@ export function OwnerRequest(
             >
               {p.orderLabel && <strong>{p.orderLabel}</strong>}
               <p>
+                Hotel-covered orders carry no customer VAT. Personal payments use the original VAT.
+              </p>
+              <p>
                 {converting
                   ? data.data.admin
                     ? 'You are authorizing this conversion as super admin. The order stays in service and guest collection pauses. Confirm coverage under To review. No payment will be recorded.'

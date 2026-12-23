@@ -464,7 +464,11 @@ export function MyOrders({
               <dl>
                 <dt>Subtotal</dt>
                 <dd>{price(order, order.subtotalMinor)}</dd>
-                <dt>VAT included</dt>
+                <dt>
+                  {order.paymentMethod === 'owner_internal' && !order.taxMinor
+                    ? 'VAT not charged'
+                    : 'VAT included'}
+                </dt>
                 <dd>{price(order, order.taxMinor)}</dd>
                 <dt>Service charge</dt>
                 <dd>{price(order, order.serviceChargeMinor)}</dd>

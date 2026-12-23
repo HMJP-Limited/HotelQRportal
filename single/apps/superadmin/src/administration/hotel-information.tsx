@@ -15,6 +15,7 @@ import {
 import { LoadingSkeleton } from '@hotelqr/auth-ui/loading-skeleton';
 import {
   HotelInformationSchema,
+  recordIdDigits,
   type HotelInformation,
   type BrandSettings,
 } from '@hotelqr/contracts';
@@ -31,7 +32,7 @@ const contactOptions = [
 ] as const;
 type Key = Exclude<
   keyof HotelInformation,
-  'revision' | 'dailyNumberDigits' | (typeof contactOptions)[number][0]
+  'revision' | 'dailyNumberDigits' | 'recordIdReset' | (typeof contactOptions)[number][0]
 >;
 const labels: Record<Key, string> = {
   name: 'Hotel name',
@@ -109,6 +110,7 @@ function InformationEditor({
   const changed = (Object.keys(labels) as Key[]).filter((key) => values[key] !== current[key]);
   const dirty =
     values.dailyNumberDigits !== current.dailyNumberDigits ||
+    values.recordIdReset !== current.recordIdReset ||
     changed.length > 0 ||
     contactOptions.some(([key]) => values[key] !== current[key]);
   const stale = conflict || (dirty && values.revision !== current.revision);
@@ -257,11 +259,37 @@ function InformationEditor({
             <fieldset className="hi-contacts" disabled={busy}>
               <legend>Record ID</legend>
               <p>
-                All outlets share one sequence. It starts at 1 at local midnight. Changing the
-                length affects new orders only. Numbers expand if needed to avoid duplicates.
+                All outlets share one sequence. Each cycle starts at hotel midnight. Changing the
+                cycle continues above the highest ID already issued in that cycle. Existing IDs are
+                kept.
+              </p>
+              <div className="hi-fields">
+                <label>
+                  Reset interval
+                  <select
+                    value={values.recordIdReset ?? 'daily'}
+                    onChange={(e) => {
+                      setDraft({
+                        ...values,
+                        recordIdReset: e.target.value as HotelInformation['recordIdReset'],
+                      });
+                      setSaved(false);
+                      setFailure('');
+                    }}
+                  >
+                    <option value="daily">Daily</option>
+                    <option value="weekly">Weekly · Monday</option>
+                    <option value="monthly">Monthly · First day</option>
+                    <option value="quarterly">Quarterly · Jan, Apr, Jul, Oct</option>
+                    <option value="yearly">Yearly · 1 January</option>
+                  </select>
+                </label>
+              </div>
+              <p>
+                Choose the minimum number of digits. Longer IDs appear when the sequence needs them.
               </p>
               <div>
-                {([4, 5, 6] as const).map((digits) => (
+                {recordIdDigits.map((digits) => (
                   <label key={digits}>
                     <input
                       type="radio"

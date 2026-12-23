@@ -139,7 +139,7 @@ export function DesktopBar({ user }: { user: StaffIdentity }) {
               </details>
               <small>
                 {usesXp80()
-                  ? 'Bills print directly. Confirmed cashier payments print automatically. Paper size and design come from QR Admin.'
+                  ? 'Bills print directly. Confirmed payments print automatically when enabled in QR Admin. Paper size and design come from QR Admin.'
                   : /^Microsoft Print to PDF/i.test(config.printer)
                     ? 'Choose where to save the receipt PDF.'
                     : 'Use Print to send the receipt to your selected printer.'}{' '}

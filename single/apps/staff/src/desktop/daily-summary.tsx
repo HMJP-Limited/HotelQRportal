@@ -40,6 +40,7 @@ type Option = {
   id: string;
   name: string;
   today: string;
+  reportingDay?: string;
   zone: string;
   shift: boolean;
   finance: boolean;
@@ -131,8 +132,9 @@ export function SummaryReport({
   const current = siteSchedule?.current;
   const previous = siteSchedule?.previous;
   const options = personal && selection.kind === 'day';
+  const reporting = options && !!o?.reportingDay && (choice === 'auto' || choice === 'reporting');
   const selectedShift =
-    options && !roster.isError
+    options && !reporting && !roster.isError
       ? choice === 'auto'
         ? current
         : choice === 'previous'
@@ -142,12 +144,16 @@ export function SummaryReport({
   const from = selectedShift?.from ?? customFrom,
     until = selectedShift?.to ?? customUntil;
   const timed = !!selectedShift || choice === 'times';
-  const shown = selectedShift ? { kind: 'day' as const, anchor: selectedShift.day } : selection;
+  const shown = selectedShift
+    ? { kind: 'day' as const, anchor: selectedShift.day }
+    : reporting && !selection.anchor
+      ? { ...selection, anchor: o.reportingDay }
+      : selection;
   const { start, end, error } = bounds(shown, roster.data?.today ?? o?.today ?? '', 31);
   const shift = dates && selection.kind === 'day' && timed;
   const timeError = shift && (!from || !until || from === until);
   const invalid =
-    (options && choice === 'auto' && roster.isLoading) ||
+    (options && !reporting && choice === 'auto' && roster.isLoading) ||
     (options && choice === 'previous' && !selectedShift) ||
     (dates && !!o && !!error) ||
     timeError;
@@ -161,6 +167,7 @@ export function SummaryReport({
     print: '1',
     mode,
     ...(dates ? { start: start || o?.today || '', end: end || start || o?.today || '' } : {}),
+    ...(reporting ? { reporting: '1' } : {}),
     ...(shift ? { startTime: from, endTime: until } : {}),
     ...(mode === 'archive' ? { id: id || o?.archive[0]?.id || '' } : {}),
   });
@@ -183,7 +190,8 @@ export function SummaryReport({
     note('');
     try {
       const r = await api<Report>(path + '?' + params + '&issue=' + format + '&variant=' + variant);
-      if (shift && !r.timed) throw new Error('Shift reporting requires the updated server.');
+      if ((shift || reporting) && !r.timed)
+        throw new Error('Shift reporting requires the updated server.');
       if (dates) r.title = title;
       const bytes =
         format === 'xlsx'
@@ -204,6 +212,7 @@ export function SummaryReport({
           r.from.slice(0, 10),
           r.to.slice(0, 10),
           ...(shift ? [from.replace(':', ''), until.replace(':', '')] : []),
+          ...(reporting ? [r.from, r.to] : []),
           operator,
         ].join('-');
       if (!pos) {
@@ -319,7 +328,7 @@ export function SummaryReport({
               options={['day', 'week', 'month', 'range']}
               change={(s) => {
                 selectPeriod(s);
-                setChoice('day');
+                setChoice(s.kind === 'day' && personal && o.reportingDay ? 'reporting' : 'day');
               }}
             />
           )}
@@ -328,8 +337,17 @@ export function SummaryReport({
               <label>
                 Shift period
                 <select
-                  value={selectedShift ? choice : choice === 'times' ? 'times' : 'day'}
+                  value={
+                    reporting
+                      ? 'reporting'
+                      : selectedShift
+                        ? choice
+                        : choice === 'times'
+                          ? 'times'
+                          : 'day'
+                  }
                   onChange={(e) => {
+                    if (reporting) selectPeriod(shown);
                     if (selectedShift) {
                       selectPeriod(shown);
                       setFrom(from);
@@ -338,7 +356,10 @@ export function SummaryReport({
                     setChoice(e.target.value);
                   }}
                 >
-                  {options && current && !roster.isError && (
+                  {options && o.reportingDay && (
+                    <option value="reporting">Daily Summary period</option>
+                  )}
+                  {options && !o.reportingDay && current && !roster.isError && (
                     <option value="auto">My current shift</option>
                   )}
                   {options && previous && !roster.isError && (
@@ -348,6 +369,12 @@ export function SummaryReport({
                   <option value="times">Choose shift times</option>
                 </select>
               </label>
+              {reporting && r && (
+                <small>
+                  {stamp(r.from, r.zone)} – {stamp(r.to, r.zone)}
+                  {mode === 'mine_all' ? ' · Same period across all my outlets' : ''}
+                </small>
+              )}
               {selectedShift && (
                 <small>
                   {periodLabel(selectedShift)} · {selectedShift.source}

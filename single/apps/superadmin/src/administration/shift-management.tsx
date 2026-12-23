@@ -17,7 +17,15 @@ type Rule = {
   alternate: boolean;
   slots: string[];
 };
-type Plan = { enabled: boolean; templates: Template[]; baseline: string; rules: Rule[] };
+type ReportPeriod = { from: string; to: string; endDays: number };
+type Reporting = { baseline: ReportPeriod; staff: { user: string; period: ReportPeriod }[] };
+type Plan = {
+  enabled: boolean;
+  templates: Template[];
+  baseline: string;
+  rules: Rule[];
+  reporting?: Reporting;
+};
 type Data = {
   today: string;
   zone: string;
@@ -36,6 +44,10 @@ type Data = {
     publisher: string;
     settings: Plan;
   }[];
+};
+const defaultReporting: Reporting = {
+  baseline: { from: '08:00', to: '11:00', endDays: 1 },
+  staff: [],
 };
 const week = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const blank: Rule = {
@@ -71,7 +83,7 @@ export function ShiftManagement({
       title="Shift Management"
       section="access/shifts"
       navigate={navigate}
-      description="Set working hours for the hotel, individual outlets and staff. Personal summaries use the scheduled period."
+      description="Set working hours and Daily Summary periods for the hotel and its staff."
     >
       {q.data ? (
         <Editor
@@ -203,8 +215,8 @@ function Editor({ data: d, path, saved }: { data: Data; path: string; saved: (d:
           </small>
         </section>
         <nav>
-          {['Templates', 'Schedules', 'Preview', 'History'].map((name, i) => {
-            const Icon = [Clock3, CalendarDays, CalendarClock, History][i]!;
+          {['Templates', 'Schedules', 'Daily Summary', 'Preview', 'History'].map((name, i) => {
+            const Icon = [Clock3, CalendarDays, Clock3, CalendarClock, History][i]!;
             return (
               <button
                 key={name}
@@ -512,6 +524,13 @@ function Editor({ data: d, path, saved }: { data: Data; path: string; saved: (d:
             ))}
           </section>
         )}
+        {tab === 'Daily Summary' && (
+          <DailyReporting
+            value={p.reporting}
+            people={people}
+            change={(reporting) => set({ ...p, reporting })}
+          />
+        )}
         {tab === 'Preview' && <SchedulePreview data={d} plan={p} path={path} effective={date} />}
         {tab === 'History' && (
           <section>
@@ -694,6 +713,114 @@ function SchedulePreview({
           </div>
         </div>
       ))}
+    </section>
+  );
+}
+
+function DailyReporting({
+  value,
+  people,
+  change,
+}: {
+  value: Reporting | undefined;
+  people: Map<string, string>;
+  change: (value: Reporting) => void;
+}) {
+  const [staff, select] = useState('');
+  const fields = (period: ReportPeriod, update: (value: ReportPeriod) => void) => (
+    <>
+      <label>
+        Start
+        <input
+          type="time"
+          value={period.from}
+          onChange={(e) => update({ ...period, from: e.target.value })}
+        />
+      </label>
+      <label>
+        End
+        <input
+          type="time"
+          value={period.to}
+          onChange={(e) => update({ ...period, to: e.target.value })}
+        />
+      </label>
+      <label>
+        End date
+        <select
+          value={period.endDays}
+          onChange={(e) => update({ ...period, endDays: Number(e.target.value) })}
+        >
+          <option value={0}>Same day</option>
+          <option value={1}>Next day</option>
+          <option value={2}>Two days later</option>
+          <option value={3}>Three days later</option>
+        </select>
+      </label>
+    </>
+  );
+  const reporting = value ?? defaultReporting;
+  return (
+    <section>
+      <h2>Daily Summary periods</h2>
+      <p>Times use the hotel time zone. Overlapping reports can include the same transaction.</p>
+      <div className="hq-roster-grid">
+        {fields(reporting.baseline, (baseline) => change({ ...reporting, baseline }))}
+      </div>
+      <h3>Staff overrides</h3>
+      {reporting.staff.map((row) => (
+        <div className="hq-roster-template" key={row.user}>
+          <strong>{people.get(row.user) ?? 'Former staff member'}</strong>
+          {fields(row.period, (period) =>
+            change({
+              ...reporting,
+              staff: reporting.staff.map((item) =>
+                item.user === row.user ? { ...row, period } : item,
+              ),
+            }),
+          )}
+          <button
+            type="button"
+            aria-label={'Remove override for ' + (people.get(row.user) ?? 'former staff member')}
+            onClick={() =>
+              change({
+                ...reporting,
+                staff: reporting.staff.filter((item) => item.user !== row.user),
+              })
+            }
+          >
+            <Trash2 size={16} />
+          </button>
+        </div>
+      ))}
+      <div className="hq-roster-grid">
+        <label>
+          Employee
+          <select value={staff} onChange={(e) => select(e.target.value)}>
+            <option value="">Select employee</option>
+            {[...people]
+              .filter(([id]) => !reporting.staff.some((row) => row.user === id))
+              .map(([id, name]) => (
+                <option key={id} value={id}>
+                  {name}
+                </option>
+              ))}
+          </select>
+        </label>
+        <button
+          type="button"
+          disabled={!staff}
+          onClick={() => {
+            change({
+              ...reporting,
+              staff: [...reporting.staff, { user: staff, period: reporting.baseline }],
+            });
+            select('');
+          }}
+        >
+          <Plus size={16} /> Add staff override
+        </button>
+      </div>
     </section>
   );
 }

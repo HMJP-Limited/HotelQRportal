@@ -25,6 +25,7 @@ import {
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
 import { clock } from '../finance/pos-day.js';
 import {
+  defaultDailyReporting,
   initial,
   offset,
   publication,
@@ -102,13 +103,11 @@ async function versions(db: Tx, p: string, min: string) {
  ORDER BY revision DESC`;
 }
 
-const preview = publication
-  .omit({ reason: true })
-  .extend({
-    user: z.string().uuid(),
-    outlet: z.string().uuid(),
-    week: publication.shape.effective,
-  });
+const preview = publication.omit({ reason: true }).extend({
+  user: z.string().uuid(),
+  outlet: z.string().uuid(),
+  week: publication.shape.effective,
+});
 async function roster(db: Tx, p: string, userId: string, day: string, zone: string) {
   const at = (n: number) =>
     new Date(Temporal.PlainDate.from(offset(day, n)).toZonedDateTime(zone).epochMilliseconds);
@@ -139,11 +138,13 @@ export class ShiftPlanController {
       (Edition & { publisher: string; reason: string; published: Date })[]
     >`SELECT s.revision,s.effective::text,s.settings,u.name as publisher,s.reason,s.published FROM shift_plans s JOIN users u ON u.id=s.publisher WHERE s.property_id=${p} ORDER BY s.revision DESC LIMIT 12`;
     const active = (await versions(this.db, p, info.today)).find((x) => x.effective <= info.today);
+    const settings = history[0]?.settings ?? initial;
+    const reporting = settings.reporting ?? defaultDailyReporting(p);
     return {
       ...info,
       ...(await targets(this.db, p)),
       revision: history[0]?.revision ?? 0,
-      settings: history[0]?.settings ?? initial,
+      settings: { ...settings, reporting },
       effective: history[0]?.effective,
       active: active?.settings.enabled ?? false,
       history,
@@ -227,6 +228,14 @@ export class ShiftPlanController {
       if ((editions[0]?.revision ?? 0) !== b.revision)
         throw new ConflictException('The schedule changed. Reload before publishing.');
       const { rows } = await targets(tx, p);
+      const activeUsers = new Set(rows.map((r) => r.user));
+      const priorOverrides = new Set(editions[0]?.settings.reporting?.staff.map((r) => r.user));
+      if (
+        b.settings.reporting?.staff.some(
+          (r) => !activeUsers.has(r.user) && !priorOverrides.has(r.user),
+        )
+      )
+        throw new BadRequestException('Select active staff for Daily Summary overrides.');
       validatePlan(
         b.settings,
         rows,

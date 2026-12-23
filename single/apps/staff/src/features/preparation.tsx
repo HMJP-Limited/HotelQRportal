@@ -215,7 +215,7 @@ export function Preparation({
     try {
       await send(action);
       if (reason) write((prev) => ({ ...prev, [t.id]: '' }));
-      if (action === 'claim' || action === 'reprint') {
+      if (action === 'claim' || action === 'auto_claim' || action === 'reprint') {
         try {
           await printTicket(t, user, action === 'reprint');
         } catch (e) {
@@ -237,6 +237,7 @@ export function Preparation({
     if (
       page ||
       !pos ||
+      pos.practice ||
       !receiver ||
       busy ||
       board.isError ||
@@ -246,7 +247,7 @@ export function Preparation({
     const t = cross.find(
       (t) => t.work && t.auto && t.destination === receiver && t.print_state === 'pending',
     );
-    if (t) void act(t, 'claim');
+    if (t) void act(t, 'auto_claim');
   }, [receiver, board.dataUpdatedAt, busy, page]);
   if (!page) {
     if (!board.data?.enabled) return null;

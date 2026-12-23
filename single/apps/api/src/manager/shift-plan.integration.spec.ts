@@ -4,6 +4,8 @@ import { expect, it } from 'vitest';
 import type { AuthService } from '../auth/auth.service.js';
 import { ShiftPlanController } from './shift-plan.controller.js';
 import { offset } from './shift-plan.js';
+import { SummaryController } from '../finance/pos-summary.js';
+import { Temporal } from '@js-temporal/polyfill';
 
 it('authorizes, versions and audits a property plan and limits personal shifts to the signed-in staff member', async () => {
   const db = new PrismaClient(),
@@ -49,6 +51,10 @@ it('authorizes, versions and audits a property plan and limits personal shifts t
       settings: {
         ...settings,
         enabled: true,
+        reporting: {
+          baseline: { from: '08:00', to: '11:00', endDays: 1 },
+          staff: [{ user: staff.id, period: { from: '08:00', to: '14:00', endDays: 2 } }],
+        },
         rules: [
           {
             outlet: site,
@@ -74,6 +80,26 @@ it('authorizes, versions and audits a property plan and limits personal shifts t
     ]);
     expect(result.filter((x) => x.status === 'fulfilled')).toHaveLength(1);
     expect(result.find((x) => x.status === 'rejected')).toMatchObject({ reason: { status: 409 } });
+    const summary = new SummaryController(db);
+    if (Temporal.Now.zonedDateTimeISO('Africa/Lagos').hour >= 8) {
+      const at = (day: string, time: string) =>
+        new Date(
+          Temporal.PlainDateTime.from(day + 'T' + time).toZonedDateTime('Africa/Lagos')
+            .epochMilliseconds,
+        );
+      const input = { site, mode: 'mine' as const, reporting: '1' as const, start: today };
+      await expect(summary.read(staff, input)).resolves.toMatchObject({
+        from: at(today, '08:00'),
+        to: at(offset(today, 2), '14:00'),
+        timed: true,
+      });
+      await expect(summary.read(owner, input)).resolves.toMatchObject({
+        from: at(today, '08:00'),
+        to: at(offset(today, 1), '11:00'),
+        timed: true,
+      });
+      await expect(summary.read(owner, { ...input, mode: 'hotel' })).rejects.toThrow();
+    }
     const mine = await service.mine(p, staff);
     expect(mine.outlets[0]?.periods.slice(0, 2).map((w) => w.name)).toEqual(['Afternoon', 'Day']);
     expect(JSON.stringify(mine)).not.toContain(owner.id);
