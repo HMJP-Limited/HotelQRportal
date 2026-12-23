@@ -210,6 +210,12 @@ export class Client {
       : '';
   }
   private storeFeed(path: string, result: any) {
+    if (path.startsWith('/staff/hotel-information/') && result?.displayName) {
+      for (const o of this.outlets)
+        if (path === '/staff/hotel-information/' + o.propertyId)
+          this.save(o, 'offline-hotel', { displayName: result.displayName });
+      return;
+    }
     if (path.startsWith('/staff/mobile/activity/')) {
       const o = this.outlets.find((v) => path === '/staff/mobile/activity/' + v.id);
       if (o && result?.zone)
@@ -353,12 +359,26 @@ export class Client {
     if (!r.idleUntil || !r.expiresAt) throw Error('Session limits unavailable');
     this.deadline = Math.min(r.idleUntil, r.expiresAt);
   }
+  private grantSequence = 0;
+  async refreshGrants() {
+    if (this.localOnly || this.closed) return;
+    const sequence = ++this.grantSequence;
+    const data = await this.api('/staff/my-page-access').catch(() => null);
+    if (sequence !== this.grantSequence || this.closed) return;
+    const grants = Array.isArray(data?.grants) ? data.grants : [];
+    if (JSON.stringify(this.user.grants ?? []) === JSON.stringify(grants)) return;
+    this.user = { ...this.user, grants };
+    this.queues.clear();
+    this.menus.clear();
+    this.onChange();
+  }
   async access() {
     if (this.profile === undefined) {
       const config = await this.api('/staff/mobile/profile');
       if (!config || !('profile' in config)) throw Error('Check device approval');
       this.profile = config.profile;
     }
+    await this.refreshGrants();
     const list: Outlet[] = await this.api('/staff/outlets');
     this.outlets = list.filter(
       (o) =>
@@ -374,7 +394,7 @@ export class Client {
     this.token = s.accessToken;
     this.queues.clear();
     this.menus.clear();
-    this.user = s.user;
+    this.user = { ...s.user, grants: this.user.grants };
     this.outlets = this.outlets.filter((o) => scope(this.user, o).roles.length);
     this.onChange();
   }
@@ -633,7 +653,8 @@ export class Client {
     }
   }
   async syncDeliveries(o: Outlet) {
-    if (!scope(this.user, o).pages.some((p) => p.to === '/runner')) return;
+    const rights = scope(this.user, o);
+    if (!(rights.basic('/runner') || rights.task('runner.deliver'))) return;
     await this.syncPhotos(o);
     for (const { ref, value, created } of this.records(o, 'delivery:')) {
       if (this.read(o, 'proof:' + value.ticket)) continue;
@@ -660,14 +681,22 @@ export class Client {
   }
   async syncKitchen(o: Outlet) {
     const pending = this.records(o, 'kds:').filter((r) => !r.value.problem);
-    const { has } = scope(this.user, o);
-    if (!pending.length || !has('kitchen', 'bar', 'manager')) return;
+    const { has, task } = scope(this.user, o);
+    if (
+      !pending.length ||
+      !(has('kitchen', 'bar', 'manager') || task('kitchen.items', 'kitchen.advance'))
+    )
+      return;
     for (const { ref, value, created } of pending) {
       try {
         const rows = await this.api('/staff/outlet/' + o.id + '/kds');
         if (
           Date.now() - created > 30 * 60000 ||
-          !kitchenMatch(value, rows, !has('kitchen', 'manager'))
+          !kitchenMatch(
+            value,
+            rows,
+            !has('kitchen', 'manager') && !task('kitchen.items', 'kitchen.advance'),
+          )
         ) {
           this.save(o, ref, {
             ...value,
@@ -737,6 +766,29 @@ export class Client {
       }
       throw e;
     }
+  }
+  async saveTasks(o: Outlet, change: unknown) {
+    if (
+      this.localOnly ||
+      this.closed ||
+      Date.now() >= this.deadline ||
+      this.profile?.lockStation ||
+      !this.user.roles.some(
+        (r) => r.role === 'group_admin' && r.propertyId === o.propertyId && !r.outletId,
+      )
+    )
+      throw Error('Hotel owner access required');
+    return this.verify((proof) => {
+      if (this.closed || Date.now() >= this.deadline) throw Error('Sign in again');
+      return send(
+        '/admin/properties/' + o.propertyId + '/page-access',
+        this.token,
+        change,
+        'PUT',
+        false,
+        proof,
+      );
+    });
   }
   private async verify(run: (proof: string) => Promise<any>) {
     let proof;
@@ -958,13 +1010,52 @@ export class Client {
       return result;
     });
   }
+  private localSite(o: Outlet) {
+    return {
+      operator: this.user.name,
+      terminal: this.profile?.name || 'Android',
+      hotel: this.read(o, 'offline-hotel')?.displayName,
+      zone: this.read(o, 'finance-cache')?.zone || this.hotelZone(o),
+    };
+  }
+  async collectionTicket(o: Outlet, id: string) {
+    if (!scope(this.user, o).has('cashier')) throw Error('Cashier access required');
+    const row = () => this.read(o, 'finance-shift')?.batch?.entries?.find((e: any) => e.id === id);
+    const entry = row();
+    if (!entry) throw Error('Refresh the till');
+    if (entry.request && this.jobs(o).some((j) => j.id === entry.request))
+      return this.savedTicket(o, entry.request, 'receipt');
+    return this.stationOutput(o, 'receipt', 'Collection ' + id, async (width, copy) => {
+      const e = row();
+      if (!e) throw Error('Refresh the till');
+      const n = e.request
+        ? 'Local ' + e.request.slice(0, 8)
+        : this.read(o, 'finance-cache')?.orders?.find((v: any) => v.order === e.order)?.number;
+      if (!n) throw Error('Check the linked bill');
+      const { provisionalSlip } = await import('./pilot32');
+      return (await import('./roll31')).roll31(
+        provisionalSlip(e, n, this.localSite(o), o.nameI18n.en, copy),
+        width,
+      );
+    });
+  }
   async savedTicket(o: Outlet, id: string, route: import('./printing').Route) {
     return this.stationOutput(o, route, 'Saved ' + id, async (width, copy) => {
       const job = this.jobs(o).find((j) => j.id === id);
       if (!job || !replayable(job, this.user, o) || this.read(o, 'replaying:' + id) || this.syncing)
         throw Error('Check order status');
       const { ticketLines } = await import('./pilot32');
-      return (await import('./roll31')).roll31(ticketLines(job, route, o.nameI18n.en, copy), width);
+      return (await import('./roll31')).roll31(
+        ticketLines(
+          job,
+          route,
+          o.nameI18n.en,
+          copy,
+          this.localSite(o),
+          this.pendingCollection(o, id),
+        ),
+        width,
+      );
     });
   }
   async splitPrint(o: Outlet, t: import('./pilot31').SplitTicket, auto = false, reason?: string) {
@@ -1847,7 +1938,7 @@ export class Client {
             : r.problem,
       }));
   }
-  async reprice(o: Outlet, id: string, draft: any, expectedTotalMinor: number) {
+  async reprice(o: Outlet, id: string, draft: any, expectedTotalMinor: number, quoted?: any) {
     const row = this.jobs(o).find((v) => v.id === id);
     if (
       !row?.problem ||
@@ -1865,9 +1956,7 @@ export class Client {
       throw Error('Reopen this order to review changes.');
     const collection = this.pendingCollection(o, id);
     if (collection && collection.amount !== expectedTotalMinor)
-      throw Error(
-        'Review the provisional cash collection with Finance before changing this amount.',
-      );
+      throw Error('Review the provisional collection with Finance before changing this amount.');
     const {
       user,
       outlet,
@@ -1876,7 +1965,27 @@ export class Client {
       problem: _problem,
       ...original
     } = row;
-    const payload = { ...original, body: { ...draft, requestId: id, expectedTotalMinor } };
+    if (
+      quoted &&
+      (Number(quoted.total) !== expectedTotalMinor ||
+        draft.items.length !== row.body.items.length ||
+        draft.items.some(
+          (item: any, i: number) =>
+            item.outletMenuItemId !== row.body.items[i].outletMenuItemId ||
+            item.quantity !== row.body.items[i].quantity,
+        ))
+    )
+      throw Error('Refresh the price review');
+    const payload = {
+      ...original,
+      ...(quoted
+        ? {
+            totals: quoted,
+            lines: original.lines?.map((l: any, i: number) => ({ ...l, entry: draft.items[i] })),
+          }
+        : {}),
+      body: { ...draft, requestId: id, expectedTotalMinor },
+    };
     const change = store.runSync(
       'UPDATE jobs SET payload=?,problem=NULL WHERE id=? AND actor=? AND outlet=? AND problem IS NOT NULL',
       JSON.stringify(payload),
@@ -1894,7 +2003,7 @@ export class Client {
   }
   discard(o: Outlet, id: string) {
     if (this.pendingCollection(o, id))
-      throw Error('This order has a provisional cash collection. Review it with Finance.');
+      throw Error('This order has a provisional collection. Review it with Finance.');
     if (this.syncing) throw Error('Wait for synchronization to finish.');
     const dropped = this.jobs(o).find((j) => j.id === id);
     store.withTransactionSync(() => {

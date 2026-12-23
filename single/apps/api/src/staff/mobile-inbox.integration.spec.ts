@@ -108,7 +108,6 @@ describe('Staff mobile queue', () => {
         { guestSessionId: guest.id, createdByStaff: actor.id },
         { createdByStaff: null, releaseAt: new Date(Date.now() + 3600000) },
         { releaseAt: null, status: 'accepted' },
-        { status: 'placed', isSynthetic: true },
       ]) {
         await db.order.update({ where: { id }, data });
         await expect(a.incomingDetails(propertyId, id, actor)).rejects.toMatchObject({
@@ -116,7 +115,20 @@ describe('Staff mobile queue', () => {
         });
         expect((await a.incoming(propertyId, actor)).some((t) => t.id === id)).toBe(false);
       }
-      await db.order.update({ where: { id }, data: { isSynthetic: false } });
+      // Daily numbers belong only to real orders. Create synthetic data separately.
+      const synthetic = await db.order.create({
+        data: {
+          ...entries[0]!,
+          id: randomUUID(),
+          number: marker.slice(0, 8) + '-qa',
+          isSynthetic: true,
+        },
+      });
+      await expect(a.incomingDetails(propertyId, synthetic.id, actor)).rejects.toMatchObject({
+        status: 403,
+      });
+      expect((await a.incoming(propertyId, actor)).some((t) => t.id === synthetic.id)).toBe(false);
+      await db.order.update({ where: { id }, data: { status: 'placed' } });
       // Personal reports follow the staff placement event, never a guest alert read.
       await db.orderEvent.createMany({
         data: [1, 2, 108].map((i) => ({

@@ -63,3 +63,11 @@ it('limits activity links to the two order events', () => {
   expect(ticketTarget('placed:' + id)).toBeUndefined();
   expect(ticketTarget('amended:../orders')).toBeUndefined();
 });
+it.each(['manual_transfer', 'manual_pos'])(
+  'preserves %s when obtaining a fresh quote',
+  (method) => {
+    expect(conflictDraft({ ...body, payment: { method } }, menu, '2')).toMatchObject({
+      payment: { method },
+    });
+  },
+);

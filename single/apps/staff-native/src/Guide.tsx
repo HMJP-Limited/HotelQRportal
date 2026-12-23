@@ -19,7 +19,7 @@ const topics = [
   [
     '/assisted-orders',
     'Offline orders',
-    'Use the saved catalogue for eligible cash orders. Review the outbox when connected. Resolve price or availability changes before retrying. An unsynced order cannot issue a paid receipt.',
+    'Use the saved catalogue for eligible cash, POS and transfer orders. Print a provisional check. Verify bank or terminal evidence before final settlement. Review the outbox when connected. Resolve price or availability changes before retrying. An unsynced order cannot issue a paid receipt.',
   ],
   [
     '/assisted-orders/cashier',
@@ -375,6 +375,11 @@ function Training({ close }: { close: () => void }) {
             Balance {fmt(0)} · Change {fmt(change)}
           </Text>
           <Text style={s.small}>Training receipt · No financial value</Text>
+          <Text style={s.small}>
+            {method === 'Cash'
+              ? 'Tendered ' + fmt(total + change)
+              : 'Reference ending ' + tender.slice(-4)}
+          </Text>
           {paper === 'empty' ? (
             <>
               <Text style={s.text}>Paper out · Job held</Text>

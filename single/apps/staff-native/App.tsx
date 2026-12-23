@@ -100,13 +100,11 @@ function Home({ directory = false }: { directory?: boolean }) {
     arrange(next);
   };
   const kitchen = useFeed(
-    access.has('kitchen', 'bar', 'manager', 'property_admin')
-      ? '/staff/outlet/' + o.id + '/kds'
-      : '',
+    access.pages.some((p) => p.to === '/kds') ? '/staff/outlet/' + o.id + '/kds' : '',
     15000,
   );
   const delivery = useFeed(
-    access.has('runner', 'waiter', 'manager') ? '/staff/outlet/' + o.id + '/ready-queue' : '',
+    access.pages.some((p) => p.to === '/runner') ? '/staff/outlet/' + o.id + '/ready-queue' : '',
     15000,
   );
   const [query, search] = useState('');
@@ -510,6 +508,7 @@ function Portal({ client: c }: { client: Client }) {
       running = true;
       if (!c.closed && Date.now() < c.deadline && (AppState.currentState === 'active' || !lock))
         void (async () => {
+          if (authorized) await c.refreshGrants();
           if (!authorized) {
             await c.access();
             if (!active || !c.outlets.some((v) => v.id === o.id && v.propertyId === o.propertyId))
@@ -681,7 +680,7 @@ function Portal({ client: c }: { client: Client }) {
         initialValue: intent?.value,
       }}
     >
-      <StationReceiver key={o.id}>
+      <StationReceiver key={o.id + '|' + access.tasks.join(',')}>
         <View
           style={[s.fill, { direction: locale === 'ar' ? 'rtl' : 'ltr' }]}
           onTouchStart={() => {

@@ -361,7 +361,7 @@ export const useWork = () => useContext(Workspace);
 export function useFeed(path: string, interval = 0) {
   const { t } = useLanguage();
   const { client, online, tick, o, access } = useWork();
-  const identity = JSON.stringify([o.id, access.roles, path]);
+  const identity = JSON.stringify([o.id, access.roles, access.tasks, path]);
   const [state, set] = useState<{ path: string; data?: any; error?: string }>({ path });
   useEffect(() => {
     if (!path || !online) return;

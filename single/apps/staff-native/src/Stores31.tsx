@@ -1,3 +1,5 @@
+import { BarcodeDesk } from './BarcodeDesk';
+import { Linking } from 'react-native';
 import { Photo, StockTools } from './Inventory32';
 import React, { useState } from 'react';
 import { View } from 'react-native';
@@ -14,13 +16,14 @@ export function Stores({ inventory }: { inventory: boolean }) {
   const { data: d, status } = useFeed(path);
   if (!d) return status;
   const matches = (r: any) => JSON.stringify(r).toLowerCase().includes(q.trim().toLowerCase());
-  const form = (f: any, doc?: any) => (
+  const form = (f: any, doc?: any, initial?: Record<string, string>) => (
     <Action
       key={f.action}
-      title={f.label}
+      title={initial ? 'Review draft' : f.label}
       path={path}
       fields={f.fields.map((i: any) => ({
         key: i.key,
+        initial: initial?.[i.key],
         label: i.label,
         items: i.options,
         optional: i.optional,
@@ -45,6 +48,7 @@ export function Stores({ inventory }: { inventory: boolean }) {
   const result = rows.filter(matches);
   return (
     <>
+      {!inventory && <BarcodeDesk d={d} path={path} />}
       <Field
         label="Search by reference, product or location"
         value={q}
@@ -74,6 +78,37 @@ export function Stores({ inventory }: { inventory: boolean }) {
               ...new Set<string>(d.rows.map((r: any) => r.section)),
             ].map((id) => ({ id, name: pretty(id) }))}
           />
+          {tab === 'records' && (
+            <>
+              <Text style={s.h}>Replenishment</Text>
+              {d.forms.some((f: any) => f.action === 'Transfer') &&
+                d.redistributions?.map((r: any, i: number) => (
+                  <View key={'transfer' + i} style={s.card}>
+                    <Text style={s.h}>Transfer surplus</Text>
+                    <Details data={r} />
+                    {form(
+                      d.forms.find((f: any) => f.action === 'Transfer'),
+                      undefined,
+                      r,
+                    )}
+                  </View>
+                ))}
+              {d.forms.some((f: any) => f.action === 'Order') &&
+                d.proposals?.map((p: any, i: number) => (
+                  <View key={'order' + i} style={s.card}>
+                    <Text style={s.h}>
+                      {p.name} · {d.currency} {(p.cost / 100).toFixed(2)}
+                    </Text>
+                    <Text style={s.text}>{p.lines}</Text>
+                    {form(
+                      d.forms.find((f: any) => f.action === 'Order'),
+                      undefined,
+                      { ...p, note: 'Replenishment review ' + d.today },
+                    )}
+                  </View>
+                ))}
+            </>
+          )}
           <StockTools key={q + tab} d={d} rows={result} q={q} path={path} />
           <View style={s.row}>{d.forms.map((f: any) => form(f))}</View>
         </>
@@ -133,6 +168,24 @@ export function Stores({ inventory }: { inventory: boolean }) {
               </Text>
               <Details data={r.details} />
               <Details data={r.audit} />
+              {r.kind === 'Order' && r.state === 'Ordered' && d.valuation != null && (
+                <Button
+                  light
+                  small
+                  title="Draft supplier email"
+                  onPress={async () => {
+                    const note = [d.property, r.ref, r.location, r.details.lines, r.details.note]
+                      .filter(Boolean)
+                      .join('\n');
+                    await Linking.openURL(
+                      'mailto:?subject=' +
+                        encodeURIComponent(d.property + ' · Purchase order ' + r.ref) +
+                        '&body=' +
+                        encodeURIComponent(note),
+                    );
+                  }}
+                />
+              )}
               {r.evidence?.map((id: string) => (
                 <Photo key={id} path={path + '?photo=' + encodeURIComponent(id)} />
               ))}

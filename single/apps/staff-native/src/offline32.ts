@@ -28,7 +28,15 @@ export function clearGrant() {
 export function offlineProfile() {
   try {
     const grant = read();
-    return grant && { id: grant.id, name: grant.user.name };
+    return (
+      grant && {
+        id: grant.id,
+        name: grant.user.name,
+        operator: grant.user.id,
+        outlet: grant.o.id,
+        until: grant.at + pinWindow,
+      }
+    );
   } catch {
     return;
   }
@@ -39,13 +47,7 @@ export async function prepare(c: Client, id: string, pin: string) {
   clearGrant();
   const p = c.profile,
     o = c.outlets.find((v) => v.id === p?.outletId);
-  if (
-    !o ||
-    !p?.cash ||
-    !id ||
-    !/^\d{6}$/.test(pin) ||
-    !scope(c.user, o).pages.some((v) => v.to === '/assisted-orders')
-  )
+  if (!o || !p?.cash || !id || !/^\d{6}$/.test(pin) || !scope(c.user, o).basic('/assisted-orders'))
     return;
   const salt = Crypto.randomUUID(),
     at = Date.now();

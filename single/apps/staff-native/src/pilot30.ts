@@ -18,8 +18,12 @@ export function ticketTarget(event: string) {
   return /^(?:amended|cancelled):([a-f0-9-]{36})$/.exec(event)?.[1];
 }
 export function conflictDraft(body: any, menu: any, count: string) {
-  if (body.payment.method !== 'cash_on_delivery' || body.waiverReason)
-    throw Error('Cash orders only');
+  if (
+    !['cash_on_delivery', 'manual_transfer', 'manual_pos'].includes(body.payment.method) ||
+    Object.keys(body.payment).length !== 1 ||
+    body.waiverReason
+  )
+    throw Error('Review this payment online');
   const items = body.items.map((line: any) => {
     const product = menu.items.find((p: any) => p.id === line.outletMenuItemId);
     if (!product) throw Error('Product unavailable. Review the basket with your supervisor.');

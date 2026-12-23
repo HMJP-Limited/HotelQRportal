@@ -37,13 +37,14 @@ export function MyWork() {
   const unread = data?.filter(
     (r: any) => outlets.some((x) => x.id === r.outletId) && !r.seen,
   ).length;
-  if (!sales && !access.has('runner', 'bar', 'kitchen')) return null;
+  const history = sales || access.task('orders.history');
+  if (!history && !access.has('runner', 'bar', 'kitchen')) return null;
   return (
     <View style={s.row}>
       <Button flex small light title="My activity" onPress={() => show('My activity')} />
+      {history && <Button flex small light title="My orders" onPress={() => show('My orders')} />}
       {sales && (
         <>
-          <Button flex small light title="My orders" onPress={() => show('My orders')} />
           <Button
             flex
             small
@@ -59,7 +60,7 @@ export function MyWork() {
           {page === 'My activity' ? (
             <Activity />
           ) : (
-            sales && <History incoming={page === 'Incoming'} />
+            history && <History incoming={page === 'Incoming'} />
           )}
         </Sheet>
       )}
@@ -73,7 +74,8 @@ function assigned(client: Work['client'], o: Work['o']) {
   return client.outlets.filter(
     (x) =>
       x.propertyId === o.propertyId &&
-      scope(client.user, x).pages.some((p) => p.to === '/assisted-orders'),
+      (scope(client.user, x).task('orders.history') ||
+        scope(client.user, x).pages.some((p) => p.to === '/assisted-orders')),
   );
 }
 

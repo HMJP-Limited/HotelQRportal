@@ -111,6 +111,31 @@ export function OfflineTill() {
             <Text style={s.h}>
               {v.date} · {v.entries.length} · {money(v.expected)}
             </Text>
+            {entries
+              .slice()
+              .reverse()
+              .map((e) => (
+                <View key={e.id} style={s.card}>
+                  <Text style={s.h}>
+                    {number(e)} · {money(e.amount)}
+                  </Text>
+                  <Text style={s.small}>
+                    {e.tendered != null
+                      ? 'Cash received · Change ' + money(e.tendered - e.amount)
+                      : paymentNames[e.method] + ' · Pending verification'}
+                  </Text>
+                  <Button
+                    small
+                    light
+                    title="Print provisional record"
+                    onPress={() =>
+                      client.print(o, async () => {
+                        Alert.alert(await client.collectionTicket(o, e.id));
+                      })
+                    }
+                  />
+                </View>
+              ))}
             <ReportSlip
               lines={[
                 'RECONCILED • COPY',
@@ -259,6 +284,31 @@ export function OfflineTill() {
               )}
             </>
           )}
+          {entries
+            .slice()
+            .reverse()
+            .map((e) => (
+              <View key={e.id} style={s.card}>
+                <Text style={s.h}>
+                  {number(e)} · {money(e.amount)}
+                </Text>
+                <Text style={s.small}>
+                  {e.tendered != null
+                    ? 'Cash received · Change ' + money(e.tendered - e.amount)
+                    : paymentNames[e.method] + ' · Pending verification'}
+                </Text>
+                <Button
+                  small
+                  light
+                  title="Print provisional record"
+                  onPress={() =>
+                    client.print(o, async () => {
+                      Alert.alert(await client.collectionTicket(o, e.id));
+                    })
+                  }
+                />
+              </View>
+            ))}
           <ReportSlip
             lines={[
               'OFFLINE - PROVISIONAL',

@@ -281,9 +281,15 @@ export function ResolvePrice({ job }: { job: any }) {
             the guest and check for a previous order before continuing.
           </Text>
           <Button
-            title="Accept revised cash order"
+            title="Accept revised order"
             onPress={async () => {
-              await client.reprice(o, job.id, proposal.draft, Number(proposal.totals.total));
+              await client.reprice(
+                o,
+                job.id,
+                proposal.draft,
+                Number(proposal.totals.total),
+                proposal.totals,
+              );
               refresh();
             }}
           />

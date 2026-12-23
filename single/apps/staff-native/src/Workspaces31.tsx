@@ -1,3 +1,5 @@
+import { HotelControls } from './HotelControls';
+import { PageTasks } from './PageTasks';
 import { reportTypes, fields, type ReportType } from '../../staff/src/desktop/summary-document';
 import { fromByteArray } from 'base64-js';
 import React, { useState, useContext, createContext } from 'react';
@@ -22,6 +24,14 @@ export function Workspaces({ search }: { search: string }) {
     [tab, show] = useState('');
   const b = useContext(Receiver)!;
   const hotel = o.propertyId;
+  const controls = useFeed(
+    online &&
+      !client.profile?.lockStation &&
+      access.roles.some((r) => r.propertyId === hotel && !r.outletId)
+      ? '/staff/hotel-controls'
+      : '',
+    60000,
+  ).data?.some((p: any) => p.id === hotel);
   const breakfast = useFeed(online ? '/staff/breakfast/' + hotel + '/access' : '', 60000);
   const sku = useFeed(online ? '/staff/sku/properties' : '', 60000).data?.find(
     (p: any) => p.id === hotel,
@@ -54,6 +64,12 @@ export function Workspaces({ search }: { search: string }) {
         )}
       </>
     ),
+    'Hotel controls': controls && <HotelControls key={hotel} />,
+    'Page access': online &&
+      !client.profile?.lockStation &&
+      access.roles.some(
+        (r) => r.propertyId === o.propertyId && r.role === 'group_admin' && !r.outletId,
+      ) && <PageTasks />,
     'My shifts': online && <Schedules />,
     Breakfast: breakfast.data?.view && <Breakfast />,
     'Split orders': b.enabled && <SplitBoard board={b} />,

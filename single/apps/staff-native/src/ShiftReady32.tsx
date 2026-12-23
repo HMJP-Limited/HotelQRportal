@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { View } from 'react-native';
-import { useWork, Button, s, money } from './ui';
+import { useWork, Button, Field, s, money } from './ui';
 import { Text } from './locale';
 import { orders } from './client';
 import { ReportSlip } from './Breakfast31';
@@ -9,6 +9,9 @@ import { paymentNames } from './pilot31';
 export function ShiftReady({ open }: { open: (v: string) => void }) {
   const { client: c, o, online, access, refresh } = useWork();
   const [filter, change] = useState('all');
+  const [query, search] = useState('');
+  const grant = offlineProfile();
+  const ready = grant?.operator === c.user.id && grant?.outlet === o.id;
   const cashier = access.has('cashier');
   const jobs = c.jobs(o);
   const menu = orders + '/outlets/' + o.id + '?posMenus=1';
@@ -36,7 +39,14 @@ export function ShiftReady({ open }: { open: (v: string) => void }) {
       number: '',
     })),
     ...log,
-  ].filter((r) => filter === 'all' || r.state === filter);
+  ].filter(
+    (r) =>
+      (filter === 'all' || r.state === filter) &&
+      [r.number, r.location, r.method, r.id, r.state]
+        .join(' ')
+        .toLowerCase()
+        .includes(query.trim().toLowerCase()),
+  );
   const stamp = (at: number) => new Date(at).toLocaleString();
   return (
     <>
@@ -50,7 +60,11 @@ export function ShiftReady({ open }: { open: (v: string) => void }) {
             : 'Menu sync required'}
         </Text>
         <Text style={s.text}>
-          {offlineProfile() ? 'Offline PIN ready' : 'Offline PIN unavailable'}
+          {ready && grant
+            ? 'Offline PIN ready · ' +
+              Math.max(0, Math.ceil((grant.until - Date.now()) / 60000)) +
+              ' min remaining'
+            : 'Offline PIN unavailable'}
         </Text>
         {cashier && (
           <Text style={s.text}>
@@ -70,7 +84,11 @@ export function ShiftReady({ open }: { open: (v: string) => void }) {
             disabled={!online}
             title="Prepare for offline service"
             onPress={async () => {
-              await c.api(menu);
+              await Promise.all([
+                c.api(menu),
+                c.api('/staff/hotel-information/' + o.propertyId).catch(() => null),
+              ]);
+              c.save(o, 'last-confirmed', Date.now());
               if (cashier && !batch) {
                 const data = await c.api('/staff/outlets/' + o.id + '/offline-finance');
                 if (!data?.day) throw Error('Open the business day first');
@@ -102,6 +120,11 @@ export function ShiftReady({ open }: { open: (v: string) => void }) {
           onPress={() => c.sync(o)}
         />
       </View>
+      <Field
+        label="Find local number, destination or payment"
+        value={query}
+        onChangeText={search}
+      />
       <Text style={s.h}>Offline history · {rows.length}</Text>
       <View style={s.row}>
         {['all', 'Queued', 'Review', 'Synced', 'Discarded'].map((k) => (

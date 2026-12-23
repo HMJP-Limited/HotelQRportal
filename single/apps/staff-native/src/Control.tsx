@@ -3,6 +3,8 @@ import { canRetryRequest } from './pilot27';
 import * as SecureStore from 'expo-secure-store';
 import { Station, station } from './Station';
 import { recoveryHint } from './release';
+import { ShiftReady } from './ShiftReady32';
+import { OfflineTill } from './Till31';
 import { cashButtons, queueAge } from './release';
 import { Field } from './ui';
 import { File, Paths } from 'expo-file-system';
@@ -102,6 +104,7 @@ export function Control({ close }: { close: () => void }) {
   const { spool, jobs, reviews, actions, reports, receipts, seen, selling, count } =
     outstanding(context);
   const [tab, set] = useState(count ? 'incidents' : 'work');
+  const [detail, choose] = useState('');
   const [paymentsOnly, payments] = useState(false);
   const isPayment = (a: { ref: string }) =>
     /^(cash|manual|split|terminal|checkout|pending-card):/.test(a.ref);
@@ -136,6 +139,7 @@ export function Control({ close }: { close: () => void }) {
       </Text>
       <Tabs
         items={{
+          ...(selling ? { readiness: 'Offline readiness' } : {}),
           work: 'Pending work',
           print: 'Printing',
           devices: 'Equipment',
@@ -146,6 +150,16 @@ export function Control({ close }: { close: () => void }) {
         value={tab}
         set={set}
       />
+      {selling &&
+        tab === 'readiness' &&
+        (detail === 'Offline till' && access.has('cashier') ? (
+          <>
+            <Button small light title="Back to readiness" onPress={() => choose('')} />
+            <OfflineTill />
+          </>
+        ) : (
+          <ShiftReady open={choose} />
+        ))}
       {tab === 'team' && <Station key={o.id} />}
       {tab === 'incidents' && (
         <View style={s.card}>
@@ -261,7 +275,7 @@ export function Control({ close }: { close: () => void }) {
               ) : null;
             })}
           {client.profile?.cash === false && (
-            <Text style={s.small}>Offline cash orders disabled on this device.</Text>
+            <Text style={s.small}>Offline orders disabled on this device.</Text>
           )}
           {count === 0 && <Text style={s.text}>No local work waiting for this outlet.</Text>}
           {actions

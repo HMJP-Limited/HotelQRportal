@@ -1012,7 +1012,16 @@ export function InboxSheet({
   const [only, filter] = useState(false);
   const [limit, more] = useState(15);
   const [category, choose] = useState('');
-  const entries = a.entries.filter((e) => (!only || !e.read) && (!category || category === e.type));
+  const [query, findAlert] = useState('');
+  const entries = a.entries.filter(
+    (e) =>
+      [e.number, t(titles[e.type]), e.resolved ? t('No longer in queue') : '']
+        .join(' ')
+        .toLowerCase()
+        .includes(query.trim().replace(/^#/, '').toLowerCase()) &&
+      (!only || !e.read) &&
+      (!category || category === e.type),
+  );
   function alertRow(e: Entry) {
     const Icon = e.type === 'ready' ? PackageCheck : e.type === 'payment' ? Wallet : Utensils;
     const target = !e.resolved && a.feeds.find((f) => f.type === e.type)?.workspace;
@@ -1076,6 +1085,14 @@ export function InboxSheet({
         {t('Supervisor alerts')} {a.escalated}
       </Text>
       <Supervisor key={o.id} alerts={a} />
+      <Field
+        label="Search notifications"
+        value={query}
+        onChangeText={(v) => {
+          findAlert(v);
+          more(15);
+        }}
+      />
       <View style={css.row}>
         <View style={s.fill}>
           <Text style={s.h}>

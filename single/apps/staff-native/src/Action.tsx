@@ -10,6 +10,7 @@ import React, { useState } from 'react';
 import { View } from 'react-native';
 import { randomUUID } from 'expo-crypto';
 import { Button, Field, Choice, Sheet, s, useWork, money, pretty } from './ui';
+export const ReadOnly = React.createContext(false);
 type Values = Record<string, any>;
 export type Input =
   | string
@@ -77,6 +78,8 @@ export function Action({
     [image, attach] = useState('');
   const lines = inputsForStock(fields);
   const [batches, selectBatches] = useState<string[]>([]);
+  const locked = React.useContext(ReadOnly);
+  if (locked) return null;
   const inputs = fields.map((f) => (typeof f === 'string' ? { key: f } : f));
   return (
     <>

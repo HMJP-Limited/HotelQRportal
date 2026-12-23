@@ -11,16 +11,17 @@ export function useReceiver() {
   const root = '/staff/pos-operations/' + o.propertyId + '/tickets';
   const feed = useFeed(
     online &&
-      access.has(
-        'manager',
-        'kitchen',
-        'bar',
-        'property_admin',
-        'waiter',
-        'cashier',
-        'runner',
-        'front_desk',
-      )
+      (access.task('split.food', 'split.drinks') ||
+        access.has(
+          'manager',
+          'kitchen',
+          'bar',
+          'property_admin',
+          'waiter',
+          'cashier',
+          'runner',
+          'front_desk',
+        ))
       ? root + '?receiver=' + o.id
       : '',
     10000,

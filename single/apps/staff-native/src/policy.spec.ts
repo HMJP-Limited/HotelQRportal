@@ -27,7 +27,9 @@ describe('Access boundary', () => {
   it.each(STAFF_ACCESS_GROUPS)('matches staff page policy for $role', ({ role: r }) => {
     const u = { ...user, roles: [role(r, null)] };
     expect(scope(u, outlet).pages).toEqual(
-      STAFF_PORTAL_PAGES.filter((p) => canOpenStaffPage(u, p)),
+      STAFF_PORTAL_PAGES.filter(
+        (p) => canOpenStaffPage(u, p) || (r === 'manager' && p.to === '/restaurant'),
+      ),
     );
     if (r !== 'group_admin')
       expect(scope(u, { ...outlet, propertyId: 'another' }).pages).toHaveLength(0);

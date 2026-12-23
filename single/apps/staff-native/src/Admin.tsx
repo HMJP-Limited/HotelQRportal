@@ -19,7 +19,7 @@ import {
   tags,
 } from './Products';
 import { origin } from './client';
-import { Action, Details, minor } from './Action';
+import { Action, Details, minor, ReadOnly } from './Action';
 import { s, Button, Choice, Field, Tabs, useFeed, useWork, name, money } from './ui';
 import { Manager, Finance, Reports } from './BackOffice';
 
@@ -807,6 +807,9 @@ function Catalogue({ path }: { path: string }) {
           <Text style={s.text}>
             {item.sku} · {item.isActive ? 'Published' : 'Hidden'}
           </Text>
+          {access.task('catalogue.edit') && !access.propertyWide && !bindings && (
+            <ReadOnly.Provider value={false}>{product(item)}</ReadOnly.Provider>
+          )}
           {access.propertyWide && (
             <>
               {product(item)}
@@ -1065,7 +1068,11 @@ function Catalogue({ path }: { path: string }) {
             )}
             <Tabs value={layout} set={view} items={{ grid: 'Grid', table: 'Table' }} />
             <Text style={s.small}>{rows.length} products</Text>
-            {access.propertyWide && !bindings && group !== 'services' && product()}
+            {(access.propertyWide || access.task('catalogue.edit')) &&
+              !bindings &&
+              group !== 'services' && (
+                <ReadOnly.Provider value={false}>{product()}</ReadOnly.Provider>
+              )}
           </View>
           <Tabs
             value={String(limit)}
@@ -1156,6 +1163,22 @@ function Catalogue({ path }: { path: string }) {
   );
 }
 export function Admin({ path }: { path: string }) {
+  const { access } = useWork();
+  const readonly =
+    !access.basic(path) &&
+    !(
+      (path === '/finance' && access.task('finance.expenses')) ||
+      path === '/reports' ||
+      path === '/management/guest-information' ||
+      path === '/management/qr-cards'
+    );
+  return (
+    <ReadOnly.Provider value={readonly}>
+      <Workspace path={path} />
+    </ReadOnly.Provider>
+  );
+}
+function Workspace({ path }: { path: string }) {
   switch (path) {
     case '/reports':
       return <Reports />;

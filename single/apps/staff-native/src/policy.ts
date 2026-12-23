@@ -6,7 +6,21 @@ import {
   type StaffRoleAssignment,
 } from '../../../packages/contracts/src/staff-permissions';
 export { orderTotals } from '../../../packages/contracts/src/pricing';
-export type User = { id: string; name: string; email: string; roles: StaffRoleAssignment[] };
+import {
+  grantCovers,
+  grantedPage,
+  propertyTask,
+  staffTaskKeys,
+  type StaffTask,
+  type StaffGrant,
+} from '../../../packages/contracts/src/staff-tasks';
+export type User = {
+  grants?: StaffGrant[];
+  id: string;
+  name: string;
+  email: string;
+  roles: StaffRoleAssignment[];
+};
 export type Outlet = {
   id: string;
   propertyId: string;
@@ -22,8 +36,39 @@ export function scope(user: User, outlet: Outlet) {
   const has = (...keys: string[]) => hasStaffAccessRole({ roles }, ...keys);
   const propertyWide =
     isStaffHotelOwner({ roles }) || roles.some((r) => !r.outletId && r.role === 'property_admin');
-  const pages = STAFF_PORTAL_PAGES.filter((p) => roles.length && canOpenStaffPage({ roles }, p));
-  return { roles, has, pages, propertyWide };
+  const grants = (user.grants ?? [])
+    .filter(
+      (g) =>
+        grantCovers(g, outlet.propertyId, outlet.id) &&
+        Array.isArray(g.tasks) &&
+        roles.some(
+          (r) => r.propertyId === g.propertyId && (r.outletId || null) === (g.outletId || null),
+        ),
+    )
+    .map((g) => ({
+      ...g,
+      tasks: g.tasks.filter((t) => staffTaskKeys.includes(t) && (!propertyTask(t) || !g.outletId)),
+    }));
+  const task = (...keys: StaffTask[]) => grants.some((g) => keys.some((k) => g.tasks.includes(k)));
+  const basic = (path: string) =>
+    STAFF_PORTAL_PAGES.some(
+      (p) => p.to === path && !!roles.length && canOpenStaffPage({ roles }, p),
+    );
+  const pages = STAFF_PORTAL_PAGES.filter(
+    (p) =>
+      basic(p.to) ||
+      (p.to === '/restaurant' && has('manager')) ||
+      grants.some((g) => grantedPage(g, p.to)),
+  );
+  return {
+    roles,
+    has,
+    pages,
+    propertyWide,
+    task,
+    basic,
+    tasks: [...new Set(grants.flatMap((g) => g.tasks))].sort(),
+  };
 }
 import { localMethod } from './pilot32';
 export const cash = 'cash_on_delivery';

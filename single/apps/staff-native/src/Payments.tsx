@@ -172,6 +172,7 @@ export function Cashier() {
   const [reviewOnly, changeView] = useState(false);
   const { t } = useLanguage();
   const [offset, setOffset] = useState(0);
+  const [channel, chooseChannel] = useState('all');
   const work = useWork();
   const waiting = outstanding(work);
   const { o, initialValue, client } = work,
@@ -186,6 +187,7 @@ export function Cashier() {
     if (!target) return;
     client.save(o, 'collect-target');
     if (Date.now() - target.at > 60000) return;
+    chooseChannel('all');
     set(target.method === 'cash_on_delivery' ? 'till' : 'manual-payments');
     search(target.number);
     print(target.number);
@@ -204,19 +206,29 @@ export function Cashier() {
   const bank = useFeed('/staff/pos-operations/bank/' + o.id);
   const manual = tab === 'manual-payments';
   const matching = manual
-    ? (data?.orders ?? []).filter((b: any) =>
-        [
-          b.number,
-          b.dailyNumber,
-          b.room,
-          b.table,
-          b.location,
-          b.reference,
-          ...(b.items || []).map((i: any) => i.name),
-        ]
-          .join(' ')
-          .toLowerCase()
-          .includes(q.trim().replace(/^#/, '').toLowerCase()),
+    ? (data?.orders ?? []).filter(
+        (b: any) =>
+          (channel === 'all' || channel === b.method) &&
+          [
+            b.number,
+            b.dailyNumber,
+            b.recordId,
+            b.id,
+            b.method,
+            b.method === 'manual_pos' ? 'POS' : 'Bank transfer',
+            b.guestName,
+            b.outletName,
+            b.currency,
+            (b.dueMinor / 100).toFixed(2),
+            b.room,
+            b.table,
+            b.location,
+            b.reference,
+            ...(b.items || []).map((i: any) => i.name),
+          ]
+            .join(' ')
+            .toLowerCase()
+            .includes(q.trim().replace(/^#/, '').toLowerCase()),
       )
     : [];
   const start = offset >= matching.length ? 0 : offset;
@@ -362,6 +374,16 @@ export function Cashier() {
               search(v);
             }}
           />
+          {manual && (
+            <Tabs
+              items={{ all: 'All methods', manual_pos: 'POS', manual_transfer: 'Transfer' }}
+              value={channel}
+              set={(v) => {
+                chooseChannel(v);
+                setOffset(0);
+              }}
+            />
+          )}
           {manual && data && (
             <View style={[s.card, { backgroundColor: tint('#e4eee6') }]}>
               <Text style={s.cap}>

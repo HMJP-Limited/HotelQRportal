@@ -134,9 +134,11 @@ export function Manager() {
   const [person, findPerson] = useState(''),
     [phase, setPhase] = useState('all');
   const [whole, all] = useState(false);
-  const wide = access.roles.some(
-    (a) => !a.outletId && ['group_admin', 'property_admin', 'manager'].includes(a.role),
-  );
+  const wide =
+    access.task('manager.review') ||
+    access.roles.some(
+      (a) => !a.outletId && ['group_admin', 'property_admin', 'manager'].includes(a.role),
+    );
   const [tab, set] = useState(wide ? 'live' : 'report'),
     [from, start] = useState(today),
     [to, end] = useState(today);
@@ -452,10 +454,12 @@ export function Finance() {
     }
   }, [meta?.timeZone]);
   const [whole, all] = useState(false);
-  const wide = access.roles.some(
-    (r) =>
-      !r.outletId && ['accountant', 'group_admin', 'property_admin', 'manager'].includes(r.role),
-  );
+  const wide =
+    access.task('finance.read', 'finance.expenses') ||
+    access.roles.some(
+      (r) =>
+        !r.outletId && ['accountant', 'group_admin', 'property_admin', 'manager'].includes(r.role),
+    );
   const allowWhole = wide && ['report', 'expenses', 'budgets', 'recurring-expenses'].includes(tab);
   const aggregate = allowWhole && whole;
   const root = '/admin/finance/',

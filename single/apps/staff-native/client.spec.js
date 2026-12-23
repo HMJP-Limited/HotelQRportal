@@ -807,3 +807,78 @@ it.each(['manual_transfer', 'manual_pos'])(
     expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual(body);
   },
 );
+it.each(['cash_on_delivery', 'manual_pos', 'manual_transfer'])(
+  'keeps a linked %s collection after restart and blocks discard and cross-user print',
+  async (method) => {
+    const user = 'pilot33-' + method,
+      site = { ...o, nameI18n: { en: 'Pool' } };
+    const c = client(user, 'cashier');
+    c.profile = { cash: true, outletId: o.id, routes: [] };
+    c.outlets = [site];
+    const body = {
+      outletId: o.id,
+      requestId: user,
+      payment: { method },
+      expectedTotalMinor: 10000,
+    };
+    c.enqueue(site, {
+      body,
+      totals: { ofWhichVat: 0, serviceCharge: 0 },
+      label: 'Table 4',
+      currency: 'NGN',
+      lines: [{ name: 'Rice', route: 'kitchen', entry: { quantity: 1, unitPriceMinor: 10000 } }],
+    });
+    const cash = method === 'cash_on_delivery';
+    c.save(site, 'finance-shift', {
+      batch: {
+        entries: [
+          {
+            id: 'e1',
+            request: user,
+            order: null,
+            method,
+            amount: 10000,
+            tendered: cash ? 15000 : null,
+            reference: cash ? null : 'PAY-9088',
+            at: Date.now(),
+          },
+        ],
+      },
+    });
+    const cold = new Client({ user: c.user, localOnly: true });
+    cold.profile = c.profile;
+    cold.outlets = [site];
+    cold.output = vi.fn().mockResolvedValue('Sent to printer');
+    expect(() => cold.discard(site, user)).toThrow('provisional collection');
+    await cold.collectionTicket(site, 'e1');
+    await cold.collectionTicket(site, 'e1');
+    expect(cold.read(site, 'local-print:Saved ' + user + ':receipt').attempt).toBe(2);
+    expect(cold.output).toHaveBeenCalledTimes(2);
+    await expect(client('different', 'cashier').collectionTicket(site, 'e1')).rejects.toThrow();
+    await expect(cold.collectionTicket(other, 'e1')).rejects.toThrow();
+    expect(cold.jobs(site)).toHaveLength(1);
+  },
+);
+it('applies the newest assignment response and clears extra tasks on a failed recheck', async () => {
+  const c = client('grant-test');
+  let send;
+  c.api = vi
+    .fn()
+    .mockImplementationOnce(
+      () =>
+        new Promise((r) => {
+          send = r;
+        }),
+    )
+    .mockResolvedValueOnce({
+      grants: [{ propertyId: 'hotel', outletId: 'a', tasks: ['orders.history'] }],
+    })
+    .mockRejectedValueOnce(Error('offline'));
+  const slow = c.refreshGrants();
+  await c.refreshGrants();
+  send({ grants: [{ propertyId: 'hotel', outletId: 'a', tasks: ['kitchen.advance'] }] });
+  await slow;
+  expect(c.user.grants[0].tasks).toEqual(['orders.history']);
+  await c.refreshGrants();
+  expect(c.user.grants).toEqual([]);
+});

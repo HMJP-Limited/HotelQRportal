@@ -111,7 +111,7 @@ function Ticket({ ticket: t, kitchen }: { ticket: any; kitchen: boolean }) {
     client,
     o,
     online,
-    access: { has },
+    access: { has, task, basic },
     refresh,
   } = useWork();
   const [chat, talk] = useState(false),
@@ -120,8 +120,9 @@ function Ticket({ ticket: t, kitchen }: { ticket: any; kitchen: boolean }) {
     mine = t.claimedByStaff === client.user.id;
   const queued = { revision: t.revision, ticket: t.id, number: t.number, before: t.status };
   const location = t.room ?? t.table;
-  const full = has('kitchen', 'manager'),
-    items = has('kitchen', 'bar', 'manager');
+  const full = has('kitchen', 'manager') || task('kitchen.advance'),
+    items = has('kitchen', 'bar', 'manager') || task('kitchen.items');
+  const deliver = has('runner', 'waiter', 'manager', 'group_admin') || task('runner.deliver');
   async function proof() {
     if (!(await Picker.requestCameraPermissionsAsync()).granted)
       throw Error('Camera permission required');
@@ -234,45 +235,48 @@ function Ticket({ ticket: t, kitchen }: { ticket: any; kitchen: boolean }) {
                   ].join(', ')}
                 </Text>
               )}
-            {kitchen && items && !a.serviceType && (full || station === 'bar') && (
-              <View style={s.row}>
-                {['accepted', 'preparing'].includes(t.status) &&
-                  !['done', 'void'].includes(i.status) && (
-                    <Action
-                      queued={{ ...queued, item: i.id, itemBefore: i.status }}
-                      title={i.status === 'preparing' ? 'Item done' : 'Start item'}
-                      path={root + '/items/' + i.id + '/status'}
-                      method="PATCH"
-                      body={{ status: i.status === 'preparing' ? 'done' : 'preparing' }}
-                    />
-                  )}
-                <Action
-                  title={unavailable ? 'Restore item' : 'Mark sold out'}
-                  path={'/staff/outlet-menu/' + i.outletMenuItemId + '/86'}
-                  method={unavailable ? 'DELETE' : 'POST'}
-                  fields={
-                    unavailable
-                      ? []
-                      : [
-                          'reason',
-                          {
-                            key: 'expiresAt',
-                            label: 'Optional expiry · ISO date and time',
-                            optional: true,
-                          },
-                        ]
-                  }
-                  body={(v) => {
-                    if (v.expiresAt && !(Date.parse(v.expiresAt) > Date.now()))
-                      throw Error('Use a future date and time');
-                    return {
-                      reason: v.reason,
-                      ...(v.expiresAt ? { expiresAt: new Date(v.expiresAt).toISOString() } : {}),
-                    };
-                  }}
-                />
-              </View>
-            )}
+            {kitchen &&
+              items &&
+              !a.serviceType &&
+              (has('kitchen', 'manager') || task('kitchen.items') || station === 'bar') && (
+                <View style={s.row}>
+                  {['accepted', 'preparing'].includes(t.status) &&
+                    !['done', 'void'].includes(i.status) && (
+                      <Action
+                        queued={{ ...queued, item: i.id, itemBefore: i.status }}
+                        title={i.status === 'preparing' ? 'Item done' : 'Start item'}
+                        path={root + '/items/' + i.id + '/status'}
+                        method="PATCH"
+                        body={{ status: i.status === 'preparing' ? 'done' : 'preparing' }}
+                      />
+                    )}
+                  <Action
+                    title={unavailable ? 'Restore item' : 'Mark sold out'}
+                    path={'/staff/outlet-menu/' + i.outletMenuItemId + '/86'}
+                    method={unavailable ? 'DELETE' : 'POST'}
+                    fields={
+                      unavailable
+                        ? []
+                        : [
+                            'reason',
+                            {
+                              key: 'expiresAt',
+                              label: 'Optional expiry · ISO date and time',
+                              optional: true,
+                            },
+                          ]
+                    }
+                    body={(v) => {
+                      if (v.expiresAt && !(Date.parse(v.expiresAt) > Date.now()))
+                        throw Error('Use a future date and time');
+                      return {
+                        reason: v.reason,
+                        ...(v.expiresAt ? { expiresAt: new Date(v.expiresAt).toISOString() } : {}),
+                      };
+                    }}
+                  />
+                </View>
+              )}
             {!kitchen && mine && has('runner', 'manager') && (
               <>
                 <Button
@@ -294,7 +298,9 @@ function Ticket({ ticket: t, kitchen }: { ticket: any; kitchen: boolean }) {
             {full && !t.mixedStation && t.status === 'placed' && (
               <>
                 <Action queued={queued} title="Accept" path={root + '/accept'} />
-                <Action title="Reject" danger fields={['reason']} path={root + '/reject'} />
+                {has('kitchen', 'manager') && (
+                  <Action title="Reject" danger fields={['reason']} path={root + '/reject'} />
+                )}
               </>
             )}
             {full && !t.mixedStation && ['accepted', 'preparing'].includes(t.status) && (
@@ -306,7 +312,7 @@ function Ticket({ ticket: t, kitchen }: { ticket: any; kitchen: boolean }) {
                 body={{ status: t.status === 'accepted' ? 'preparing' : 'ready' }}
               />
             )}
-            {t.allergensEnabled !== false && (
+            {basic('/kds') && t.allergensEnabled !== false && (
               <Button
                 small
                 title={client.unread.has(t.id) ? 'New allergy message' : 'Allergy chat'}
@@ -317,15 +323,17 @@ function Ticket({ ticket: t, kitchen }: { ticket: any; kitchen: boolean }) {
                 }}
               />
             )}
-            {t.items.some(
-              (i: any) =>
-                !i.menuItemSnapshot?.serviceType && i.outletMenuItem?.kitchenStation !== 'bar',
-            ) && <StationTicket number={t.number} kind="kot" />}
-            {t.items.some(
-              (i: any) =>
-                !i.menuItemSnapshot?.serviceType && i.outletMenuItem?.kitchenStation === 'bar',
-            ) && <StationTicket number={t.number} kind="bot" />}
-            {['failed', 'dlq'].includes(t.printJob?.status) && (
+            {basic('/kds') &&
+              t.items.some(
+                (i: any) =>
+                  !i.menuItemSnapshot?.serviceType && i.outletMenuItem?.kitchenStation !== 'bar',
+              ) && <StationTicket number={t.number} kind="kot" />}
+            {basic('/kds') &&
+              t.items.some(
+                (i: any) =>
+                  !i.menuItemSnapshot?.serviceType && i.outletMenuItem?.kitchenStation === 'bar',
+              ) && <StationTicket number={t.number} kind="bot" />}
+            {basic('/kds') && ['failed', 'dlq'].includes(t.printJob?.status) && (
               <Action title="Retry print" path={root + '/print/retry'} />
             )}
           </View>
@@ -333,21 +341,21 @@ function Ticket({ ticket: t, kitchen }: { ticket: any; kitchen: boolean }) {
         </>
       ) : (
         <>
-          {!t.claimedByStaff && t.status === 'ready' && (
+          {deliver && !t.claimedByStaff && t.status === 'ready' && (
             <Action
               queued={{ ...queued, delivery: true }}
               title="Claim delivery"
               path={root + '/claim'}
             />
           )}
-          {mine && ['ready', 'partial_void'].includes(t.status) && (
+          {deliver && mine && ['ready', 'partial_void'].includes(t.status) && (
             <Action
               queued={{ ...queued, delivery: true }}
               title="On the way"
               path={root + '/out'}
             />
           )}
-          {mine && t.status === 'out_for_delivery' && (
+          {deliver && mine && t.status === 'out_for_delivery' && (
             <>
               {has('runner', 'manager') && (
                 <Button
@@ -489,7 +497,7 @@ export function Service({
   const [board, layout] = useState(true);
   const {
       o,
-      access: { has },
+      access: { has, task, basic },
       initialValue,
       online,
       client,
@@ -504,6 +512,7 @@ export function Service({
   const [picked, pick] = useState<string>();
   const ref = requestId || picked;
   const [history, archive] = useState(false);
+  const awake = !!client.read(o, 'awake') || !!client.profile?.kiosk;
   const requests = tab === 'requests';
   const groups = useFeed(requests ? '/staff/outlets/' + o.id + '/departments' : '', 60000);
   const summaryFeed = useFeed(
@@ -519,7 +528,9 @@ export function Service({
     15000,
   );
   const enabled =
-    kitchen && client.profile?.routes.some((r) => r.outletId === o.id && r.prep && r.silent);
+    kitchen &&
+    basic('/kds') &&
+    client.profile?.routes.some((r) => r.outletId === o.id && r.prep && r.silent);
   const [review, setReview] = useState(false);
   const [after, setAfter] = useState('');
   const missed = useFeed(
@@ -583,8 +594,22 @@ export function Service({
       data={kitchen && wide && board ? [] : results}
       header={
         <>
-          {kitchen && <Changes key={'changes' + o.id} />}
-          {kitchen && <Review29 key={o.id} />}
+          {kitchen && (
+            <View style={s.row}>
+              <Button
+                small
+                light={!awake}
+                title={awake ? 'Keep screen on · On' : 'Keep screen on'}
+                disabled={!!client.profile?.kiosk}
+                onPress={() => {
+                  client.save(o, 'awake', !awake);
+                  client.onChange();
+                }}
+              />
+            </View>
+          )}
+          {kitchen && basic('/kds') && <Changes key={'changes' + o.id} />}
+          {kitchen && basic('/kds') && <Review29 key={o.id} />}
           {previewTicket?.outlet === o.id && (
             <Preview uri={previewTicket.uri} close={() => showTicket(undefined)} />
           )}
@@ -797,7 +822,9 @@ export function Service({
                         accepted: 'Accepted',
                         preparing: 'Preparing',
                       }
-                    : { all: 'Delivery', mine: 'Mine', requests: 'Requests' }
+                    : basic('/runner')
+                      ? { all: 'Delivery', mine: 'Mine', requests: 'Requests' }
+                      : { all: 'Delivery', mine: 'Mine' }
                 }
                 value={tab}
                 set={set}
@@ -892,7 +919,8 @@ export function Service({
                         after={() => void client.access().catch(() => {})}
                       />
                     )}
-                    {has('kitchen', 'manager', 'property_admin') && (
+                    {(has('kitchen', 'bar', 'manager', 'property_admin') ||
+                      task('kitchen.availability')) && (
                       <>
                         <Action
                           title="Override menu"
