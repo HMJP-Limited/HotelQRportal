@@ -7,6 +7,10 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import {
   ArrowLeft,
+  Square,
+  SquareCheck,
+  ListChecks,
+  X,
   CalendarDays,
   ChevronRight,
   Coffee,
@@ -187,6 +191,11 @@ export function Breakfast({
     [term, search] = useState(''),
     [filter, show] = useState<Filter>('all'),
     [selected, select] = useState('');
+  const [selection, setSelection] = useState<{
+    key: string;
+    policy: number;
+    picks: PickedRoom[];
+  }>();
   const [amend, setAmend] = useState(false);
   const [inspectRoom, setInspectRoom] = useState(false);
   const roomTrigger = useRef<HTMLButtonElement>(null);
@@ -285,11 +294,22 @@ export function Breakfast({
     ) ?? [];
   const room = results.find((record) => record.id === selected) ?? results[0];
   const historical = !!data && data.day !== data.today;
+  const batchKey = propertyId + ':' + data?.day;
+  const batch =
+    data?.canAmendHistory && data.day < data.today && selection?.key === batchKey
+      ? selection
+      : undefined;
+  const picks = batch?.picks ?? [];
+  const updatePicks = (updated: PickedRoom[]) => {
+    if (batch) setSelection({ ...batch, picks: updated });
+    setRoomError('');
+  };
   const editingPast = historical && !!data.canAmendHistory && amend;
   const readOnly = !online || query.isError || saving;
   const roomReadOnly = readOnly || (historical ? !editingPast : !!data?.closedAt);
   const switchDay = (value: string) => {
     date(value);
+    setSelection(undefined);
     setAmend(false);
     setInspectRoom(false);
     toggleClose(false);
@@ -300,6 +320,49 @@ export function Breakfast({
     setSuccess('');
     select('');
   };
+  async function recordRooms(meal: string, reason: string) {
+    if (!data || !batch || !picks.length || readOnly) return;
+    busy(true);
+    setRoomError('');
+    try {
+      await api('/api/v1/staff/breakfast/' + propertyId + '/past-rooms?propertyId=' + propertyId, {
+        method: 'POST',
+        body: JSON.stringify({
+          day: data.day,
+          policyRevision: batch.policy,
+          meal: meal.trim() || undefined,
+          reason: reason.trim(),
+          rooms: picks.map(({ room, requestId, guest, slots }) => ({
+            roomId: room.id,
+            revision: room.revision,
+            requestId,
+            ...(room.people?.length ? { slots } : { guests: [guest.trim()] }),
+          })),
+        }),
+      });
+      setSuccess(
+        'Breakfast recorded for ' +
+          picks.length +
+          (picks.length === 1 ? ' room' : ' rooms') +
+          ' on ' +
+          data.day +
+          '.',
+      );
+      setSelection(undefined);
+      setInspectRoom(false);
+      chooseLane('all');
+      show('all');
+      search('');
+      select(picks[0]!.room.id);
+    } catch (e) {
+      setRoomError(
+        e instanceof ApiError ? e.message : 'Check the refreshed register before trying again.',
+      );
+    } finally {
+      await query.refetch();
+      busy(false);
+    }
+  }
   async function closeDay() {
     if (!data || historical || readOnly || note.trim().length < 3) return;
     busy(true);
@@ -577,7 +640,9 @@ export function Breakfast({
                     ? editingPast
                       ? 'A reason is saved in the audit log for each correction.'
                       : data.canAmendHistory
-                        ? 'Select a room to record breakfast served on this date.'
+                        ? batch
+                          ? 'Choose the rooms served in the restaurant. Delivery charges are excluded.'
+                          : 'Select a room to record breakfast served on this date.'
                         : 'Review the selected day’s records, receipts, and summary.'
                     : `${data.policy.start} – ${data.policy.end} · One included breakfast per occupied room`}
                 </small>
@@ -607,9 +672,28 @@ export function Breakfast({
                   {overdue.length} overdue
                 </button>
               )}
-              {data.canAmendHistory && historical && (
+              {data.canAmendHistory && data.day < data.today && !editingPast && (
                 <button
-                  className={editingPast ? undefined : 'bf-main'}
+                  className={batch ? undefined : 'bf-main'}
+                  aria-pressed={!!batch}
+                  disabled={saving || (!batch && readOnly)}
+                  onClick={() => {
+                    setSelection(
+                      batch
+                        ? undefined
+                        : { key: batchKey, policy: data.policy.revision, picks: [] },
+                    );
+                    setInspectRoom(false);
+                    setRoomError('');
+                    setSuccess('');
+                  }}
+                >
+                  <ListChecks size={17} aria-hidden />
+                  {batch ? 'Cancel selection' : 'Select multiple rooms'}
+                </button>
+              )}
+              {data.canAmendHistory && historical && !batch && (
+                <button
                   aria-pressed={editingPast}
                   disabled={readOnly}
                   onClick={() => {
@@ -683,7 +767,11 @@ export function Breakfast({
               </button>
             ))}
           </nav>
-          <div className="bf-work" data-room-open={inspectRoom && !!room}>
+          <div
+            className="bf-work"
+            data-room-open={inspectRoom && (!!batch || !!room)}
+            data-batch={!!batch}
+          >
             <section className="bf-directory" aria-labelledby="bf-rooms-heading">
               <header className="bf-directory-heading">
                 <div>
@@ -732,14 +820,54 @@ export function Breakfast({
                   }}
                 />
               </div>
+              {batch && (
+                <div className="bf-selection">
+                  <strong aria-live="polite">{picks.length} selected</strong>
+                  <button disabled={saving || !picks.length} onClick={() => updatePicks([])}>
+                    Clear
+                  </button>
+                  <button
+                    className="bf-main bf-review"
+                    disabled={!picks.length}
+                    onClick={() => {
+                      setInspectRoom(true);
+                      requestAnimationFrame(() => document.getElementById('bf-review')?.focus());
+                    }}
+                  >
+                    Review <ChevronRight size={15} />
+                  </button>
+                </div>
+              )}
               <div className="bf-rooms">
                 {results.map((r) => (
                   <button
                     key={r.id}
-                    disabled={saving}
-                    aria-pressed={room?.id === r.id}
+                    disabled={
+                      saving ||
+                      (!!batch &&
+                        !picks.some((p) => p.room.id === r.id) &&
+                        (picks.length >= 100 || (r.people !== null && !eligibleDiners(r).length)))
+                    }
+                    aria-pressed={batch ? picks.some((p) => p.room.id === r.id) : room?.id === r.id}
                     onClick={(event) => {
                       roomTrigger.current = event.currentTarget;
+                      if (batch) {
+                        const diners = eligibleDiners(r);
+                        updatePicks(
+                          picks.some((p) => p.room.id === r.id)
+                            ? picks.filter((p) => p.room.id !== r.id)
+                            : [
+                                ...picks,
+                                {
+                                  room: r,
+                                  requestId: crypto.randomUUID(),
+                                  guest: ('Room ' + r.number).slice(0, 48),
+                                  slots: diners.length === 1 ? [diners[0]!.index] : [],
+                                },
+                              ],
+                        );
+                        return;
+                      }
                       select(r.id);
                       setInspectRoom(true);
                       setRoomError('');
@@ -763,14 +891,49 @@ export function Breakfast({
                         {summary(r)}
                       </span>
                     </span>
-                    <ChevronRight size={15} aria-hidden />
+                    {batch ? (
+                      picks.some((p) => p.room.id === r.id) ? (
+                        <SquareCheck size={18} aria-hidden />
+                      ) : (
+                        <Square size={18} aria-hidden />
+                      )
+                    ) : (
+                      <ChevronRight size={15} aria-hidden />
+                    )}
                   </button>
                 ))}
                 {!results.length && <p>No matching rooms</p>}
               </div>
             </section>
             <section className="bf-room-detail" aria-label="Room details">
-              {room ? (
+              {batch ? (
+                <>
+                  <button
+                    className="bf-back-rooms"
+                    onClick={() => {
+                      setInspectRoom(false);
+                      requestAnimationFrame(() => roomTrigger.current?.focus());
+                    }}
+                  >
+                    <ArrowLeft size={16} /> Back to rooms
+                  </button>
+                  <div className="bf-room-heading">
+                    <h2 tabIndex={-1} id="bf-review">
+                      Record breakfast served
+                    </h2>
+                    <small>{data.day}</small>
+                  </div>
+                  <PastGroup
+                    picks={picks}
+                    data={data}
+                    update={updatePicks}
+                    save={recordRooms}
+                    disabled={readOnly}
+                    error={roomError}
+                    policy={batch.policy}
+                  />
+                </>
+              ) : room ? (
                 <>
                   <button
                     className="bf-back-rooms"
@@ -917,6 +1080,140 @@ export function Breakfast({
   );
 }
 
+function eligibleDiners(room: Room) {
+  return (room.people ?? []).flatMap((person, index) =>
+    !person.pending &&
+    !person.correction &&
+    !person.orderId &&
+    person.mode !== 'delivery' &&
+    ['waiting', 'requested', 'ready'].includes(person.status)
+      ? [{ person, index }]
+      : [],
+  );
+}
+type PickedRoom = { room: Room; requestId: string; guest: string; slots: number[] };
+function PastGroup({
+  picks,
+  data,
+  policy,
+  update,
+  save,
+  disabled,
+  error,
+}: {
+  picks: PickedRoom[];
+  data: Board;
+  policy: number;
+  update: (picks: PickedRoom[]) => void;
+  save: (meal: string, reason: string) => void;
+  disabled: boolean;
+  error: string;
+}) {
+  const [meal, setMeal] = useState('');
+  const [reason, setReason] = useState('');
+  const stale = (pick: PickedRoom) =>
+    data.rooms.find((r) => r.id === pick.room.id)?.revision !== pick.room.revision;
+  const valid =
+    policy === data.policy.revision &&
+    picks.length > 0 &&
+    reason.trim().length >= 3 &&
+    picks.every(
+      (p) => !stale(p) && (p.room.people?.length ? p.slots.length > 0 : !!p.guest.trim()),
+    );
+  const guests = picks.reduce((n, p) => n + (p.room.people?.length ? p.slots.length : 1), 0);
+  return (
+    <form
+      className="bf-past-entry"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (valid && !disabled) void save(meal, reason);
+      }}
+    >
+      <fieldset disabled={disabled}>
+        <legend>
+          {picks.length} rooms · {guests} guests
+        </legend>
+        <p>
+          Select unconfirmed rooms or eligible guests. For unconfirmed rooms, the room number serves
+          as the reference for one guest unless you replace it.
+        </p>
+        {!!picks.length && (
+          <div className="bf-picked">
+            {picks.map((p) => {
+              const replace = (props: Partial<PickedRoom>) =>
+                update(picks.map((item) => (item === p ? { ...p, ...props } : item)));
+              return (
+                <div key={p.room.id}>
+                  <b>Room {p.room.number}</b>
+                  {stale(p) ? (
+                    <strong role="alert">Room updated. Remove and select again.</strong>
+                  ) : p.room.people?.length ? (
+                    <div className="bf-past-guests">
+                      {eligibleDiners(p.room).map(({ person, index }) => (
+                        <label key={index}>
+                          <input
+                            type="checkbox"
+                            checked={p.slots.includes(index)}
+                            onChange={(e) =>
+                              replace({
+                                slots: e.target.checked
+                                  ? [...p.slots, index]
+                                  : p.slots.filter((s) => s !== index),
+                              })
+                            }
+                          />
+                          {person.guest}
+                        </label>
+                      ))}
+                    </div>
+                  ) : (
+                    <input
+                      aria-label={'Reference for Room ' + p.room.number}
+                      required
+                      maxLength={48}
+                      value={p.guest}
+                      onChange={(e) => replace({ guest: e.target.value })}
+                    />
+                  )}
+                  <button
+                    type="button"
+                    aria-label={'Remove Room ' + p.room.number}
+                    onClick={() => update(picks.filter((item) => item !== p))}
+                  >
+                    <X size={16} />
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        )}
+        <label>
+          Meal for all (optional)
+          <input value={meal} maxLength={120} onChange={(e) => setMeal(e.target.value)} />
+        </label>
+        <label>
+          Reason for recording
+          <input
+            required
+            minLength={3}
+            maxLength={160}
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+          />
+        </label>
+        {policy !== data.policy.revision && (
+          <strong role="alert">Settings changed. Cancel and select rooms again.</strong>
+        )}
+        {error && <strong role="alert">{error}</strong>}
+        <button className="bf-main" type="submit" disabled={!valid || disabled}>
+          <CheckCircle2 size={16} />
+          Confirm breakfast served ({picks.length})
+        </button>
+      </fieldset>
+    </form>
+  );
+}
+
 function PastBreakfast({
   room,
   day,
@@ -928,15 +1225,7 @@ function PastBreakfast({
   readOnly: boolean;
   save: (command: Command) => void;
 }) {
-  const eligible = (room.people ?? []).flatMap((person, index) =>
-    !person.pending &&
-    !person.correction &&
-    !person.orderId &&
-    person.mode !== 'delivery' &&
-    ['waiting', 'requested', 'ready'].includes(person.status)
-      ? [{ person, index }]
-      : [],
-  );
+  const eligible = eligibleDiners(room);
   const needsGuest = !room.people?.length;
   const [guest, setGuest] = useState('');
   const [meal, setMeal] = useState('');

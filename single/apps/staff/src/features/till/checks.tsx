@@ -2,6 +2,7 @@ import { submitDocument, browserDocument } from '../assisted-orders/order-docume
 import { fetchPrintPdf } from '../../lib/api.js';
 import { pos } from '../../desktop/bridge.js';
 import { PrintOrder, PrintLookup } from '../assisted-orders/print-order.js';
+import { Armchair, ReceiptText, RefreshCw, Search, ArrowLeft, Printer } from 'lucide-react';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../../lib/api.js';
@@ -64,7 +65,36 @@ export function TableChecks({
   const due = current?.rounds.reduce((sum, r) => sum + r.dueMinor, 0) ?? 0;
   const money = (n: number) =>
     new Intl.NumberFormat(undefined, { style: 'currency', currency }).format(n / 100);
+  const [find, setFind] = useState(''),
+    [state, setState] = useState('all');
+  const [inspect, setInspect] = useState(false);
+  const tableName = (label: string) => 'Table ' + label.replace(/^table\s+/i, '');
+  const roundCount = (c: Check) => c.rounds.length + (c.rounds.length === 1 ? ' round' : ' rounds');
+  const seats = tables.map((t) => {
+    const check = query.data?.find((c) => c.tableId === t.id);
+    const balance = check?.rounds.reduce((total, r) => total + r.dueMinor, 0) ?? 0;
+    return { ...t, check, balance };
+  });
+  const matches = seats.filter(
+    (t) =>
+      (state === 'all' ||
+        (state === 'due' && t.balance > 0) ||
+        (state === 'open' && !!t.check) ||
+        (state === 'free' && !t.check)) &&
+      [tableName(t.label), ...(t.check?.rounds.map((r) => r.number) ?? [])].some((value) =>
+        value.toLowerCase().includes(find.trim().toLowerCase()),
+      ),
+  );
+  const selected = seats.find((t) => t.id === table);
+  const selectTable = (id: string) => {
+    select(id);
+    say('');
+    setInspect(!!id);
+    requestAnimationFrame(() => document.getElementById('check-details')?.focus());
+  };
+  const canWrite = !!selected && query.isSuccess && !busy;
   async function submit() {
+    if (!canWrite || due > 0) return;
     working(true);
     say('');
     try {
@@ -81,7 +111,103 @@ export function TableChecks({
     }
   }
   return (
-    <section className={pos ? 'assisted-panel pos-tables' : 'assisted-panel'}>
+    <section className={pos ? 'assisted-panel pos-tables' : 'check-space'} data-inspect={inspect}>
+      {!pos && (
+        <section className="desk-panel check-tables" aria-label="Table directory">
+          <header>
+            <h2>Tables</h2>
+            <button
+              className="ops-button"
+              disabled={query.isFetching || busy}
+              onClick={() => void query.refetch()}
+            >
+              <RefreshCw /> Refresh
+            </button>
+          </header>
+          <div className="check-counts" role="group" aria-label="Check status">
+            {[
+              { key: 'all', label: 'All tables', count: seats.length },
+              { key: 'open', label: 'Open', count: seats.filter((t) => t.check).length },
+              {
+                key: 'due',
+                label: 'Balance due',
+                count: seats.filter((t) => t.balance > 0).length,
+              },
+              { key: 'free', label: 'No check', count: seats.filter((t) => !t.check).length },
+            ].map((stat) => (
+              <button
+                key={stat.key}
+                aria-pressed={state === stat.key}
+                onClick={() => setState(stat.key)}
+              >
+                <b>{query.isSuccess ? stat.count : '—'}</b>
+                {stat.label}
+              </button>
+            ))}
+          </div>
+          <div className="check-search">
+            <Search size={17} />
+            <input
+              type="search"
+              placeholder="Find table or order number"
+              aria-label="Find table or order number"
+              value={find}
+              onChange={(e) => setFind(e.target.value)}
+            />
+          </div>
+          {query.isError ? (
+            <p role="alert">Could not load open checks. Refresh to retry.</p>
+          ) : !query.data ? (
+            <p>Checking tables…</p>
+          ) : (
+            <>
+              <div className="check-grid">
+                {matches.map((t) => (
+                  <button
+                    key={t.id}
+                    aria-pressed={t.id === table}
+                    disabled={busy}
+                    data-check={t.balance ? 'due' : t.check ? 'open' : 'free'}
+                    onClick={() => selectTable(t.id)}
+                  >
+                    <span>
+                      <Armchair size={17} />
+                      {tableName(t.label)}
+                    </span>
+                    <small>
+                      {!t.check
+                        ? 'No open check'
+                        : t.balance
+                          ? 'Balance due'
+                          : t.check.rounds.length
+                            ? 'Settled'
+                            : 'Awaiting order'}
+                    </small>
+                    <strong>
+                      {t.balance
+                        ? money(t.balance)
+                        : t.check
+                          ? roundCount(t.check)
+                          : 'Open a check'}
+                    </strong>
+                  </button>
+                ))}
+              </div>
+              {!matches.length && (
+                <p>
+                  {tables.length
+                    ? 'No tables match these filters.'
+                    : 'No tables assigned to this outlet.'}
+                </p>
+              )}
+              <div className="check-total">
+                <span>Outstanding across all tables</span>
+                <strong>{money(seats.reduce((sum, t) => sum + t.balance, 0))}</strong>
+              </div>
+            </>
+          )}
+        </section>
+      )}
       {pos && (
         <div className="pos-table-grid">
           {tables.map((t) => {
@@ -118,33 +244,72 @@ export function TableChecks({
         </div>
       )}
       <div
-        className={pos ? 'pos-check-panel' : undefined}
-        style={!pos ? { display: 'contents' } : undefined}
+        className={pos ? 'pos-check-panel' : 'check-details desk-panel'}
+        id="check-details"
+        tabIndex={-1}
       >
-        <h2>Table checks</h2>
+        {pos ? (
+          <h2>Table checks</h2>
+        ) : (
+          <>
+            <button
+              className="ops-button check-back"
+              disabled={busy}
+              onClick={() => {
+                setInspect(false);
+                select('');
+                say('');
+                requestAnimationFrame(() =>
+                  document.querySelector<HTMLButtonElement>('.check-grid button')?.focus(),
+                );
+              }}
+            >
+              <ArrowLeft />
+              All tables
+            </button>
+            <header>
+              <h2>{selected ? tableName(selected.label) : 'Guest check'}</h2>
+              {current && <b>{roundCount(current)}</b>}
+            </header>
+            {!selected && (
+              <div className="check-intro">
+                <ReceiptText size={32} />
+                <strong>Select a table</strong>
+                <p>Open a check or review orders and payments.</p>
+              </div>
+            )}
+            {selected && !current && query.isSuccess && (
+              <p>Opening a check groups new table orders into rounds.</p>
+            )}
+          </>
+        )}
         <details>
-          <summary className="ops-button">Print order documents</summary>
+          <summary className="ops-button">
+            <Printer /> Print order documents
+          </summary>
           <PrintLookup key={outletId} outletId={outletId} />
         </details>
-        <label>
-          Table
-          <select
-            value={table}
-            onChange={(e) => {
-              select(e.target.value);
-              say('');
-            }}
-          >
-            <option value="">Select a table</option>
-            {tables.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.label}
-                {query.data?.some((c) => c.tableId === t.id) ? ' · open' : ''}
-              </option>
-            ))}
-          </select>
-        </label>
-        {query.isError && <p role="alert">Could not load open checks.</p>}
+        {pos && (
+          <label>
+            Table
+            <select
+              value={table}
+              onChange={(e) => {
+                select(e.target.value);
+                say('');
+              }}
+            >
+              <option value="">Select a table</option>
+              {tables.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.label}
+                  {query.data?.some((c) => c.tableId === t.id) ? ' · open' : ''}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {query.isError && (pos || inspect) && <p role="alert">Could not load open checks.</p>}
         {notice && <p role="status">{notice}</p>}
         {current && (
           <article className="dining-check-print">
@@ -206,9 +371,10 @@ export function TableChecks({
           </article>
         )}
         {canSettle &&
+          query.isSuccess &&
           current &&
           current.rounds.some((r) => r.dueMinor > 0 && r.paymentMethod === 'cash_on_delivery') &&
-          (card || rooms.length > 0) && (
+          (card || transfer || rooms.length > 0) && (
             <CheckPayment
               key={current.id}
               check={current}
@@ -220,52 +386,54 @@ export function TableChecks({
               refresh={() => query.refetch()}
             />
           )}
-        <div>
-          {current && (
-            <button
-              className="ops-button"
-              disabled={busy}
-              onClick={async () => {
-                working(true);
-                say('');
-                try {
-                  const op = currentUser()!.id;
-                  const { blob, name } = await fetchPrintPdf(
-                    base + '/' + current.id + '/print.pdf',
-                  );
-                  if (!pos) {
-                    browserDocument(blob, 'combined.pdf', true);
-                    return;
+        {(pos || selected) && (
+          <div className="ops-actions">
+            {current && (
+              <button
+                className="ops-button"
+                disabled={busy || !current.rounds.length || !query.isSuccess}
+                onClick={async () => {
+                  working(true);
+                  say('');
+                  try {
+                    const op = currentUser()!.id;
+                    const { blob, name } = await fetchPrintPdf(
+                      base + '/' + current.id + '/print.pdf',
+                    );
+                    if (!pos) {
+                      browserDocument(blob, 'combined.pdf', true);
+                      return;
+                    }
+                    const ref = current.rounds[0]!.number;
+                    say(
+                      await submitDocument(
+                        blob,
+                        (name ?? 'combined') + '-' + ref + '-' + current.rounds.length,
+                        outletId,
+                        op,
+                        ref,
+                        'combined',
+                      ),
+                    );
+                  } catch {
+                    say('Bill not confirmed. Check the receipt printer before retrying.');
+                  } finally {
+                    working(false);
                   }
-                  const ref = current.rounds[0]!.number;
-                  say(
-                    await submitDocument(
-                      blob,
-                      (name ?? 'combined') + '-' + ref + '-' + current.rounds.length,
-                      outletId,
-                      op,
-                      ref,
-                      'combined',
-                    ),
-                  );
-                } catch {
-                  say('Bill not confirmed. Check the receipt printer before retrying.');
-                } finally {
-                  working(false);
-                }
-              }}
+                }}
+              >
+                Print guest check
+              </button>
+            )}{' '}
+            <button
+              className="ops-button is-primary"
+              disabled={!canWrite || due > 0}
+              onClick={() => void submit()}
             >
-              Print guest check
+              {current ? 'Close settled check' : 'Open table check'}
             </button>
-          )}{' '}
-          <button
-            className="ops-button"
-            disabled={!table || !query.isSuccess || busy || due > 0}
-            onClick={() => void submit()}
-          >
-            {current ? 'Close settled check' : 'Open table check'}
-          </button>
-        </div>
+          </div>
+        )}
       </div>
     </section>
   );
@@ -290,7 +458,7 @@ function CheckPayment({
 }) {
   const [id, choose] = useState(''),
     [amount, apply] = useState(''),
-    [method, payWith] = useState(card ? 'card' : 'room'),
+    [method, payWith] = useState(card ? 'card' : transfer ? 'bank_transfer' : 'room'),
     [link, setLink] = useState(''),
     [notice, say] = useState(''),
     [busy, working] = useState(false);
@@ -301,9 +469,13 @@ function CheckPayment({
   return (
     <form
       className="assisted-editor"
+      onChange={() => {
+        setLink('');
+        say('');
+      }}
       onSubmit={async (e) => {
         e.preventDefault();
-        if (!round) return;
+        if (!round || busy) return;
         const f = new FormData(e.currentTarget),
           value = Math.round(Number(amount) * 100);
         if (!Number.isSafeInteger(value) || value <= 0 || value > round.dueMinor) {
@@ -359,10 +531,19 @@ function CheckPayment({
       }}
     >
       <h3>Split payment</h3>
+      {round && (
+        <p>
+          Available balance ·{' '}
+          {new Intl.NumberFormat(undefined, { style: 'currency', currency }).format(
+            round.dueMinor / 100,
+          )}
+        </p>
+      )}
       <label>
         Round
         <select
           required
+          aria-label="Round"
           value={id}
           onChange={(e) => {
             choose(e.target.value);
@@ -412,6 +593,7 @@ function CheckPayment({
           <label>
             Payment method
             <select
+              aria-label="Payment method"
               value={method}
               onChange={(e) => {
                 payWith(e.target.value);

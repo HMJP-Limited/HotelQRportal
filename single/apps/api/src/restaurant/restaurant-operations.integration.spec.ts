@@ -198,7 +198,7 @@ describe.sequential('restaurant operations, finance, and immutable closeout', ()
         items: {
           create: {
             outletMenuItemId: binding.id,
-            menuItemSnapshot: { name: 'Costed dish', costPriceMinor: 2_000 },
+            menuItemSnapshot: { name: 'Costed dish', costPriceMinor: 2_000, costCurrency: 'NGN' },
             quantity: 1,
             unitPriceMinor: 5_000,
             linePriceMinor: 5_000,

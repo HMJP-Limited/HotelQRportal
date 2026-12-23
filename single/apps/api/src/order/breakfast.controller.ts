@@ -27,6 +27,8 @@ import { billPayments, dueOnBill } from '../finance/bill-balance.js';
 import { localToday, dateWindow } from '../reports/report-calendar.js';
 import {
   breakfastInput,
+  pastRoomsInput,
+  type PastRooms,
   changeBreakfast,
   deliveryMinor,
   entries,
@@ -563,6 +565,31 @@ export class BreakfastController {
       }),
     };
   }
+  @Post('past-rooms')
+  async recordPastRooms(
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @CurrentUser() actor: StaffUserData,
+    @Body(new ZodValidationPipe(pastRoomsInput)) body: PastRooms,
+  ) {
+    return this.db.$transaction(
+      async (tx) => {
+        await lock(tx, p);
+        const context = await access(tx, p, actor);
+        const { rooms, ...common } = body;
+        for (const room of rooms) {
+          await this.applyChange(
+            tx,
+            p,
+            actor,
+            { ...common, ...room, action: 'recordPastService', amendHistory: true },
+            context,
+          );
+        }
+        return { count: rooms.length };
+      },
+      { timeout: 15000 },
+    );
+  }
   @Post()
   async change(
     @Param('propertyId', ParseUUIDPipe) p: string,
@@ -571,134 +598,143 @@ export class BreakfastController {
   ) {
     return this.db.$transaction(async (tx) => {
       await lock(tx, p);
-      const {
-        property,
-        today,
-        methods,
-        rights,
-        outlet,
-        settings,
-        approveLimit,
-        inHours,
-        policyRevision,
-        superAdmin,
-      } = await access(tx, p, actor);
-      if ((body.day !== today || body.action === 'recordPastService') && !body.amendHistory)
-        throw new ConflictException('The breakfast date changed. Reload the register.');
-      const historical = body.day < today;
-      if (body.amendHistory) {
-        if (!superAdmin)
-          throw new ForbiddenException('Super Admin access required for past corrections.');
-        if (!historical || !historyActions.has(body.action) || !body.reason)
-          throw new BadRequestException('Choose a past service date, a correction, and a reason.');
-      }
-      const day = historical ? body.day : today;
-      const locked = await tx.$queryRaw<
-        { id: string }[]
-      >`SELECT id FROM rooms WHERE "propertyId"=${p} AND id=${body.roomId} FOR UPDATE`;
-      if (!locked.length) throw new ForbiddenException();
-      const fingerprint = createHash('sha256').update(JSON.stringify(body)).digest('hex');
-      const [repeat] = await tx.$queryRaw<
-        { fingerprint: string; actorId: string; orderId: string | null }[]
-      >`SELECT fingerprint,"actorId","orderId" FROM breakfast_actions WHERE "propertyId"=${p} AND "requestId"=${body.requestId}`;
-      if (repeat) {
-        if (repeat.actorId !== actor.id || repeat.fingerprint !== fingerprint)
-          throw new ConflictException('That request has already been used.');
-        return { orderId: repeat.orderId };
-      }
-      if (!historical && (await closure(tx, p, day)))
-        throw new ConflictException('Breakfast is closed. Ask the lead to reopen it.');
-      const outsideHours =
-        !historical && !inHours && ['add', 'register', 'request'].includes(body.action);
-      if (outsideHours && (!rights.afterHours || !body.reason))
-        throw new ConflictException(
-          'Outside breakfast hours. An authorised override and reason are required.',
-        );
-      if (body.policyRevision !== undefined && body.policyRevision !== policyRevision)
-        throw new ConflictException('Breakfast settings changed. Review and retry.');
-      const [row] = await tx.$queryRaw<
-        Row[]
-      >`SELECT * FROM breakfast_register WHERE "propertyId"=${p} AND "roomId"=${body.roomId} AND "serviceDate"=${day}::date`;
-      if ((row?.revision ?? 0) !== body.revision)
-        throw new ConflictException(
-          'Another employee updated this room. Refresh and check the latest status.',
-        );
-      const before = row ? entries.parse(row.entries) : undefined;
-      // A past correction belongs to the stay recorded in that service day.
-      // A guest currently occupying the room is unrelated to that record.
-      const stays = historical
-        ? [...new Set((before ?? []).map((entry) => entry.stay))]
-        : (
-            await tx.roomStay.findMany({
-              where: { roomId: body.roomId, checkedOutAt: null },
-              select: { id: true },
-            })
-          ).map((stay) => stay.id);
-      if (stays.length > 1)
-        throw new ConflictException('Reconcile conflicting stays before service.');
-      const now = new Date();
-      const { people, delivery } = changeBreakfast(
-        before,
-        body,
-        rights,
-        actor.id,
-        historical && body.action === 'vacant' ? null : (stays[0] ?? null),
-        now,
-        settings,
-        approveLimit,
-      );
-      let orderId: string | null = null;
-      if (delivery) {
-        if (!outlet || !body.method || !methods.includes(body.method))
-          throw new ConflictException(
-            'Use a cashier with Rooms access and an enabled payment method.',
-          );
-        orderId = await this.bill(tx, p, outlet, property, actor, body, now);
-        for (const index of body.slots!) people[index].orderId = orderId;
-      }
-      const revision = body.revision + 1;
-      await tx.$executeRaw`INSERT INTO breakfast_register ("propertyId","roomId","serviceDate",revision,entries,"updatedBy") VALUES (${p},${body.roomId},${day}::date,${revision},${JSON.stringify(people)}::jsonb,${actor.id}) ON CONFLICT ("propertyId","serviceDate","roomId") DO UPDATE SET revision=EXCLUDED.revision,entries=EXCLUDED.entries,"updatedBy"=EXCLUDED."updatedBy","updatedAt"=now()`;
-      await tx.$executeRaw`INSERT INTO breakfast_actions ("propertyId","requestId","serviceDate","roomId","actorId",fingerprint,"orderId") VALUES (${p},${body.requestId},${day}::date,${body.roomId},${actor.id},${fingerprint},${orderId})`;
-      const states = (rows: Entry[]) =>
-        rows.map((e) => ({
-          status: e.status,
-          mode: e.mode ?? null,
-          decision: e.decision ?? null,
-          stage: e.stage ?? null,
-        }));
-      await tx.auditLog.create({
-        data: {
-          propertyId: p,
-          actorId: actor.id,
-          actorType: 'staff',
-          action: 'breakfast.' + body.action,
-          targetType: 'room',
-          targetId: body.roomId,
-          reason: body.reason,
-          before: { revision: body.revision, states: states(before ?? []) },
-          after: {
-            day,
-            ...(historical && { historicalCorrection: true }),
-            revision,
-            states: states(people),
-            slots: body.slots ?? (body.action === 'add' ? [people.length - 1] : null),
-            policyRevision,
-            outsideHours,
-            ...(delivery
-              ? {
-                  quantity: body.quantity ?? 1,
-                  unitMinor: deliveryMinor,
-                  totalMinor: deliveryMinor * (body.quantity ?? 1),
-                  slots: body.slots,
-                }
-              : {}),
-            orderId,
-            requestId: body.requestId,
-          },
-        },
-      });
-      return { orderId };
+      return this.applyChange(tx, p, actor, body, await access(tx, p, actor));
     });
+  }
+  private async applyChange(
+    tx: Tx,
+    p: string,
+    actor: StaffUserData,
+    body: Change,
+    context: Awaited<ReturnType<typeof access>>,
+  ) {
+    const {
+      property,
+      today,
+      methods,
+      rights,
+      outlet,
+      settings,
+      approveLimit,
+      inHours,
+      policyRevision,
+      superAdmin,
+    } = context;
+    if ((body.day !== today || body.action === 'recordPastService') && !body.amendHistory)
+      throw new ConflictException('The breakfast date changed. Reload the register.');
+    const historical = body.day < today;
+    if (body.amendHistory) {
+      if (!superAdmin)
+        throw new ForbiddenException('Super Admin access required for past corrections.');
+      if (!historical || !historyActions.has(body.action) || !body.reason)
+        throw new BadRequestException('Choose a past service date, a correction, and a reason.');
+    }
+    const day = historical ? body.day : today;
+    const locked = await tx.$queryRaw<
+      { id: string }[]
+    >`SELECT id FROM rooms WHERE "propertyId"=${p} AND id=${body.roomId} FOR UPDATE`;
+    if (!locked.length) throw new ForbiddenException();
+    const fingerprint = createHash('sha256').update(JSON.stringify(body)).digest('hex');
+    const [repeat] = await tx.$queryRaw<
+      { fingerprint: string; actorId: string; orderId: string | null }[]
+    >`SELECT fingerprint,"actorId","orderId" FROM breakfast_actions WHERE "propertyId"=${p} AND "requestId"=${body.requestId}`;
+    if (repeat) {
+      if (repeat.actorId !== actor.id || repeat.fingerprint !== fingerprint)
+        throw new ConflictException('That request has already been used.');
+      return { orderId: repeat.orderId };
+    }
+    if (!historical && (await closure(tx, p, day)))
+      throw new ConflictException('Breakfast is closed. Ask the lead to reopen it.');
+    const outsideHours =
+      !historical && !inHours && ['add', 'register', 'request'].includes(body.action);
+    if (outsideHours && (!rights.afterHours || !body.reason))
+      throw new ConflictException(
+        'Outside breakfast hours. An authorised override and reason are required.',
+      );
+    if (body.policyRevision !== undefined && body.policyRevision !== policyRevision)
+      throw new ConflictException('Breakfast settings changed. Review and retry.');
+    const [row] = await tx.$queryRaw<
+      Row[]
+    >`SELECT * FROM breakfast_register WHERE "propertyId"=${p} AND "roomId"=${body.roomId} AND "serviceDate"=${day}::date`;
+    if ((row?.revision ?? 0) !== body.revision)
+      throw new ConflictException(
+        'Another employee updated this room. Refresh and check the latest status.',
+      );
+    const before = row ? entries.parse(row.entries) : undefined;
+    // A past correction belongs to the stay recorded in that service day.
+    // A guest currently occupying the room is unrelated to that record.
+    const stays = historical
+      ? [...new Set((before ?? []).map((entry) => entry.stay))]
+      : (
+          await tx.roomStay.findMany({
+            where: { roomId: body.roomId, checkedOutAt: null },
+            select: { id: true },
+          })
+        ).map((stay) => stay.id);
+    if (stays.length > 1)
+      throw new ConflictException('Reconcile conflicting stays before service.');
+    const now = new Date();
+    const { people, delivery } = changeBreakfast(
+      before,
+      body,
+      rights,
+      actor.id,
+      historical && body.action === 'vacant' ? null : (stays[0] ?? null),
+      now,
+      settings,
+      approveLimit,
+    );
+    let orderId: string | null = null;
+    if (delivery) {
+      if (!outlet || !body.method || !methods.includes(body.method))
+        throw new ConflictException(
+          'Use a cashier with Rooms access and an enabled payment method.',
+        );
+      orderId = await this.bill(tx, p, outlet, property, actor, body, now);
+      for (const index of body.slots!) people[index].orderId = orderId;
+    }
+    const revision = body.revision + 1;
+    await tx.$executeRaw`INSERT INTO breakfast_register ("propertyId","roomId","serviceDate",revision,entries,"updatedBy") VALUES (${p},${body.roomId},${day}::date,${revision},${JSON.stringify(people)}::jsonb,${actor.id}) ON CONFLICT ("propertyId","serviceDate","roomId") DO UPDATE SET revision=EXCLUDED.revision,entries=EXCLUDED.entries,"updatedBy"=EXCLUDED."updatedBy","updatedAt"=now()`;
+    await tx.$executeRaw`INSERT INTO breakfast_actions ("propertyId","requestId","serviceDate","roomId","actorId",fingerprint,"orderId") VALUES (${p},${body.requestId},${day}::date,${body.roomId},${actor.id},${fingerprint},${orderId})`;
+    const states = (rows: Entry[]) =>
+      rows.map((e) => ({
+        status: e.status,
+        mode: e.mode ?? null,
+        decision: e.decision ?? null,
+        stage: e.stage ?? null,
+      }));
+    await tx.auditLog.create({
+      data: {
+        propertyId: p,
+        actorId: actor.id,
+        actorType: 'staff',
+        action: 'breakfast.' + body.action,
+        targetType: 'room',
+        targetId: body.roomId,
+        reason: body.reason,
+        before: { revision: body.revision, states: states(before ?? []) },
+        after: {
+          day,
+          ...(historical && { historicalCorrection: true }),
+          revision,
+          states: states(people),
+          slots: body.slots ?? (body.action === 'add' ? [people.length - 1] : null),
+          policyRevision,
+          outsideHours,
+          ...(delivery
+            ? {
+                quantity: body.quantity ?? 1,
+                unitMinor: deliveryMinor,
+                totalMinor: deliveryMinor * (body.quantity ?? 1),
+                slots: body.slots,
+              }
+            : {}),
+          orderId,
+          requestId: body.requestId,
+        },
+      },
+    });
+    return { orderId };
   }
   private async bill(
     tx: Tx,

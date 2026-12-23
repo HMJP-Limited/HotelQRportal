@@ -59,7 +59,7 @@ const stages = [
   },
   { id: 'preparing', title: 'Preparing', description: 'Finish and hand off', icon: ChefHat },
 ];
-type Focus = 'all' | 'allergy' | 'printer';
+type Focus = 'older' | 'all' | 'allergy' | 'printer';
 export function KitchenPage() {
   const account = currentUser()!.id;
   const configuredStation = deskSetting('station');
@@ -261,9 +261,13 @@ export function KitchenPage() {
       (stage === 'all' ||
         (stage === 'in_progress' ? ticket.status !== 'placed' : ticket.status === stage)) &&
       (focus === 'all' ||
-        (focus === 'allergy' ? hasAllergy({ ...ticket, items }) : hasPrintIssue(ticket))) &&
+        (focus === 'older'
+          ? (ageMinutes(ticket, now) ?? 0) >= 30
+          : focus === 'allergy'
+            ? hasAllergy({ ...ticket, items })
+            : hasPrintIssue(ticket))) &&
       (!search.trim() ||
-        `${ticket.number} ${ticket.notes ?? ''} ${items.map((item) => `${item.menuItemSnapshot.name ?? ''} ${item.menuItemSnapshot.notes ?? ''}`).join(' ')}`
+        `${ticket.number} ${ticket.dailyNumber ?? ''} ${ticket.notes ?? ''} ${items.map((item) => `${item.menuItemSnapshot.name ?? ''} ${item.menuItemSnapshot.notes ?? ''}`).join(' ')}`
           .toLocaleLowerCase()
           .includes(search.trim().toLocaleLowerCase())),
   );
@@ -272,6 +276,18 @@ export function KitchenPage() {
       (sort === 'newest' ? -1 : 1) *
       (new Date(a.ticket.placedAt).getTime() - new Date(b.ticket.placedAt).getTime()),
   );
+  const outstanding = new Map<string, number>();
+  for (const entry of matching)
+    for (const item of entry.items) {
+      if (
+        item.status === 'done' ||
+        item.status === 'cancelled' ||
+        item.menuItemSnapshot.serviceType
+      )
+        continue;
+      const label = item.menuItemSnapshot.name || 'Unnamed item';
+      outstanding.set(label, (outstanding.get(label) ?? 0) + item.quantity);
+    }
   const oldCount = stationTickets.filter(
     ({ ticket }) => (ageMinutes(ticket, now) ?? 0) >= 1440,
   ).length;
@@ -299,12 +315,12 @@ export function KitchenPage() {
     if (outletId) void tickets.refetch();
   };
   return (
-    <main className="staff-page kitchen-page">
+    <main className="staff-page kitchen-page service-desk">
       <header className="staff-page__header">
         <div>
-          <span className="staff-eyebrow">Kitchen workspace</span>
+          <span className="staff-eyebrow">Kitchen</span>
           <h1>Kitchen display</h1>
-          <p>A clear queue for every station, from acceptance to handoff.</p>
+          <p>Review incoming tickets and track preparation by station.</p>
         </div>
         <div className="kitchen-header-actions">
           <span className={`kitchen-connection${!online || tickets.isError ? ' is-warning' : ''}`}>
@@ -591,12 +607,24 @@ export function KitchenPage() {
                   setStage('all');
                 },
               },
-            ].map((metric) => (
+            ].map((metric, index) => (
               <button
                 key={metric.title}
                 className="kitchen-metric"
                 disabled={!hasSnapshot}
-                onClick={metric.select}
+                aria-pressed={
+                  !!hasSnapshot &&
+                  [
+                    focus === 'all' && stage === 'all',
+                    focus === 'all' && stage === 'placed',
+                    focus === 'all' && stage === 'in_progress',
+                    focus === 'allergy',
+                  ][index]
+                }
+                onClick={() => {
+                  setSearch('');
+                  metric.select();
+                }}
               >
                 <span>
                   {metric.title}
@@ -654,7 +682,7 @@ export function KitchenPage() {
                 <input
                   type="search"
                   value={search}
-                  placeholder="Search ticket, item or note…"
+                  placeholder="Ticket, Record ID, item or note…"
                   onChange={(event) => setSearch(event.target.value)}
                 />
               </label>
@@ -692,6 +720,12 @@ export function KitchenPage() {
                 ['all', 'All tickets', stationTickets.length],
                 ['allergy', 'Allergy flagged', allergyCount],
                 ['printer', 'Print issues', printCount],
+                [
+                  'older',
+                  '30+ min',
+                  stationTickets.filter(({ ticket }) => (ageMinutes(ticket, now) ?? 0) >= 30)
+                    .length,
+                ],
               ].map(([id, label, count]) => (
                 <button
                   key={id}
@@ -710,11 +744,31 @@ export function KitchenPage() {
                 </button>
               )}
             </div>
+            {hasSnapshot && outstanding.size > 0 && (
+              <details className="desk-prep">
+                <summary>
+                  <ChefHat size={18} /> Prep totals{' '}
+                  <span>
+                    {Array.from(outstanding.values()).reduce((a, b) => a + b, 0)} units remaining
+                  </span>
+                </summary>
+                <p>Across matching tickets. Check each ticket for allergies, options and notes.</p>
+                <ul>
+                  {Array.from(outstanding)
+                    .sort((a, b) => b[1] - a[1])
+                    .map(([name, quantity]) => (
+                      <li key={name}>
+                        <strong>{quantity}×</strong> {name}
+                      </li>
+                    ))}
+                </ul>
+              </details>
+            )}
             <p className="kitchen-result-count" role="status">
               {hasSnapshot
                 ? `${matching.length} matching ticket${matching.length === 1 ? '' : 's'}${stationTickets.length ? ` · Oldest ticket ${duration(Math.max(0, ...stationTickets.map(({ ticket }) => ageMinutes(ticket, now) ?? 0)))}` : ''}`
                 : 'Ticket data unavailable'}{' '}
-              · Refreshes every 15 seconds. Ready tickets leave this queue.
+              · Ready tickets leave the queue.
             </p>
             {hasSnapshot && !matching.length ? (
               <div className="kitchen-empty">
