@@ -21,9 +21,40 @@ export function OfflineTill() {
     entries: Entry31[] = batch?.entries || [],
     expected =
       batch?.baseline + entries.reduce((n, e) => n + (e.tendered !== null ? e.amount : 0), 0);
-  const available =
-      snapshot?.orders.filter((r: any) => !entries.some((e) => e.order === r.order)) ?? [],
-    bill = available.find((r: any) => r.order === id);
+  const jobs = client.jobs(o),
+    local = jobs
+      .filter(
+        (j) =>
+          !j.problem &&
+          !j.expired &&
+          j.currency === 'NGN' &&
+          j.body?.outletId === o.id &&
+          j.body?.payment?.method === 'cash_on_delivery' &&
+          j.body.requestId === j.id &&
+          !client.read(o, 'replaying:' + j.id) &&
+          j.created >= snapshot?.at,
+      )
+      .map((j) => ({
+        order: null,
+        request: j.id,
+        amount: j.body.expectedTotalMinor,
+        method: 'cash_on_delivery',
+        revision: 1,
+        number: 'Local ' + j.id.slice(0, 8),
+        location: j.label,
+      })),
+    pending = entries.some((e) => e.request && jobs.some((j) => j.id === e.request)),
+    available = [...local, ...(snapshot?.orders ?? [])].filter(
+      (r: any) =>
+        r.amount > 0 &&
+        snapshot.methods.includes(r.method) &&
+        !entries.some((e) => (r.request ? e.request === r.request : e.order === r.order)),
+    ),
+    bill = available.find((r: any) => (r.request || r.order) === id);
+  const number = (e: Entry31) =>
+    e.request
+      ? 'Local ' + e.request.slice(0, 8)
+      : snapshot.orders.find((v: any) => v.order === e.order)?.number;
   function valid() {
     const t = Date.now();
     if (
@@ -128,7 +159,7 @@ export function OfflineTill() {
               <Choice
                 label="Unpaid bill"
                 items={available.map((r: any) => ({
-                  id: r.order,
+                  id: r.request || r.order,
                   name: r.number + ' · ' + r.location + ' · ' + money(r.amount),
                 }))}
                 value={id}
@@ -207,20 +238,21 @@ export function OfflineTill() {
               batch.id,
               'Opening ' + money(batch.opening),
               ...entries.map(
-                (e) =>
-                  snapshot.orders.find((v: any) => v.order === e.order)?.number +
-                  ' ' +
-                  paymentNames[e.method] +
-                  ' ' +
-                  money(e.amount),
+                (e) => number(e) + ' ' + paymentNames[e.method] + ' ' + money(e.amount),
               ),
               'Expected ' + money(expected),
               batch.closed ? 'Counted ' + money(batch.counted) : 'OPEN',
             ]}
           />
+          {pending && (
+            <Text style={s.small}>
+              Sync the linked local orders before uploading the shift. Review any failed order with
+              Finance.
+            </Text>
+          )}
           {batch.closed && !shift.sent && (
             <Button
-              disabled={!online}
+              disabled={!online || pending}
               title="Upload for review"
               onPress={async () => {
                 const r = await client.api(root + '/submit', batch);
@@ -241,7 +273,7 @@ export function OfflineTill() {
                       ' · ' +
                       money(e.amount) +
                       ' · ' +
-                      snapshot.orders.find((v: any) => v.order === e.order)?.number +
+                      number(e) +
                       ' · re-enter bank reference or REJECT with reason'
                     }
                     value={checks[e.id] || ''}

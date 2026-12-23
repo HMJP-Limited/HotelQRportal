@@ -156,12 +156,25 @@ export type Entry31 = {
 };
 export function record31(
   entries: Entry31[],
-  bill: { order: string; amount: number; method: string; revision: number },
+  bill: {
+    order: string | null;
+    request?: string;
+    amount: number;
+    method: string;
+    revision: number;
+  },
   value: string,
   at: number,
   id: string,
 ): Entry31 {
-  if (entries.length >= 250 || entries.some((e) => e.order === bill.order) || bill.amount <= 0)
+  if (
+    !!bill.order === !!bill.request ||
+    (bill.request && (bill.method !== 'cash_on_delivery' || bill.revision !== 1)) ||
+    entries.length >= 250 ||
+    entries.some((e) => (bill.request ? e.request === bill.request : e.order === bill.order)) ||
+    !Number.isSafeInteger(bill.amount) ||
+    bill.amount <= 0
+  )
     throw Error('Check the outstanding bill and shift');
   const cash = bill.method === 'cash_on_delivery',
     tendered = cash ? amount31(value) : null,
@@ -180,7 +193,7 @@ export function record31(
     at,
     amount: bill.amount,
     order: bill.order,
-    request: null,
+    request: bill.request ?? null,
     revision: bill.revision,
     method: bill.method,
     tendered,

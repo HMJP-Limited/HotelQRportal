@@ -887,7 +887,7 @@ export class Client {
         this.syncing ||
         has('SELECT 1 FROM jobs LIMIT 1') ||
         has(
-          `SELECT 1 FROM records WHERE ref='placing' OR (ref='held' AND payload<>'[]') OR ref='draft' OR ref GLOB 'kds:*' OR ref GLOB 'delivery:*' OR ref GLOB 'proof:*'
+          `SELECT 1 FROM records WHERE ref='finance-shift' OR ref='placing' OR (ref='held' AND payload<>'[]') OR ref='draft' OR ref GLOB 'kds:*' OR ref GLOB 'delivery:*' OR ref GLOB 'proof:*'
        OR ref GLOB 'manual:*' OR ref GLOB 'cash:*' OR ref GLOB 'split:*' OR ref GLOB 'correction:*'
        OR ref GLOB 'checkout:*' OR ref GLOB 'pending-card:*' OR ref GLOB 'terminal:*' LIMIT 1`,
         ),
@@ -895,7 +895,7 @@ export class Client {
         this.printing ||
         this.reporting.size > 0 ||
         has(
-          "SELECT 1 FROM records WHERE ref GLOB 'spool:*' OR ref GLOB 'review-print:*' OR ref GLOB 'receipt-queue:*' OR ref GLOB 'seen-pending:*' LIMIT 1",
+          "SELECT 1 FROM records WHERE ref GLOB 'split-output:*' OR ref GLOB 'spool:*' OR ref GLOB 'review-print:*' OR ref GLOB 'receipt-queue:*' OR ref GLOB 'seen-pending:*' LIMIT 1",
         ) ||
         has("SELECT 1 FROM records WHERE ref='print-results'  AND payload <> '[]' LIMIT 1"),
     };
@@ -1793,7 +1793,19 @@ export class Client {
       !Number.isSafeInteger(expectedTotalMinor)
     )
       throw Error('Reopen this order to review changes.');
-    const { user, outlet, created, expired, problem, ...original } = row;
+    const collection = this.pendingCollection(o, id);
+    if (collection && collection.amount !== expectedTotalMinor)
+      throw Error(
+        'Review the provisional cash collection with Finance before changing this amount.',
+      );
+    const {
+      user,
+      outlet,
+      created: _created,
+      expired: _expired,
+      problem: _problem,
+      ...original
+    } = row;
     const payload = { ...original, body: { ...draft, requestId: id, expectedTotalMinor } };
     const change = store.runSync(
       'UPDATE jobs SET payload=?,problem=NULL WHERE id=? AND actor=? AND outlet=? AND problem IS NOT NULL',
@@ -1805,7 +1817,14 @@ export class Client {
     if (!change.changes) throw Error('Reopen the order');
     await this.sync(o, id);
   }
+  private pendingCollection(o: Outlet, id: string) {
+    return this.read(o, 'finance-shift')?.batch?.entries?.find(
+      (e: { request: string | null }) => e.request === id,
+    );
+  }
   discard(o: Outlet, id: string) {
+    if (this.pendingCollection(o, id))
+      throw Error('This order has a provisional cash collection. Review it with Finance.');
     if (this.syncing) throw Error('Wait for synchronization to finish.');
     store.runSync('DELETE FROM jobs WHERE id=? AND actor=? AND outlet=?', id, this.user.id, o.id);
     this.onChange();
