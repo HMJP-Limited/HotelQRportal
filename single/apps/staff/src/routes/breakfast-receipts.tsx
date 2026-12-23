@@ -1,3 +1,4 @@
+import { BulkMove, AssignmentRow } from '../features/assisted-orders/reassign.js';
 import { createFileRoute, redirect, Link } from '@tanstack/react-router';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -400,6 +401,17 @@ function BreakfastReceipts() {
                   {bills.length} {bills.length === 1 ? 'document' : 'documents'} · {data.zone}
                 </small>
               </div>
+              <BulkMove
+                key={day}
+                propertyId={propertyId}
+                disabled={printDisabled}
+                onSuccess={(message) => say({ message })}
+                orders={bills.map((order) => ({
+                  order,
+                  amount: money(order.total),
+                  location: 'Room ' + (order.room ?? '—'),
+                }))}
+              />
               <button
                 className="ops-button is-primary"
                 disabled={!paid.length || printDisabled}
@@ -443,6 +455,14 @@ function BreakfastReceipts() {
                   </strong>
                   <small>{b.number}</small>
                   {b.dailyNumber && <small>Record ID {b.dailyNumber}</small>}
+                  <AssignmentRow
+                    order={b}
+                    propertyId={propertyId}
+                    location={'Breakfast · Room ' + (b.room ?? '—')}
+                    amount={money(b.total)}
+                    disabled={busy || q.isError}
+                    onSuccess={(message) => say({ message })}
+                  />
                 </div>
                 <div className="bf-receipt-amount">
                   <strong>{money(b.total)}</strong>

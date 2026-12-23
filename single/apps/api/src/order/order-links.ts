@@ -1,3 +1,4 @@
+import { creditedOrders } from '../order/order-attribution.js';
 import { ConflictException, NotFoundException, ForbiddenException } from '@nestjs/common';
 import type { PrismaClient } from '@prisma/client';
 import { randomUUID, createHash } from 'node:crypto';
@@ -78,14 +79,9 @@ export function orderNotes(
             (!r.outletId || r.outletId === outletId) &&
             ['cashier', 'front_desk'].includes(r.role),
         ) &&
-        !(await tx.orderEvent.findFirst({
-          where: {
-            orderId: order.id,
-            revision: 1,
-            actorId: actor.id,
-            actorType: 'staff',
-            fromStatus: null,
-          },
+        !(await tx.order.findFirst({
+          where: { id: order.id, ...creditedOrders(actor.id) },
+          select: { id: true },
         }))
       )
         throw new ForbiddenException(

@@ -1,3 +1,4 @@
+import type { Assignment } from '../features/assisted-orders/reassign.js';
 import { PeriodPicker, bounds, titles, type Selection } from './report-period.js';
 import type { BreakfastPeriod, ExceptionsReport } from './breakfast-document.js';
 import { pos } from './bridge.js';
@@ -117,7 +118,7 @@ export type Board = {
   >;
   outlet: string | null;
   rooms: Room[];
-  bills: {
+  bills: (Assignment & {
     id: string;
     number: string;
     dailyNumber?: string;
@@ -128,7 +129,7 @@ export type Board = {
     quantity: number;
     status: string;
     method: string;
-  }[];
+  })[];
 };
 export type Command = {
   action:

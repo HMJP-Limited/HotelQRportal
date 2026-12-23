@@ -63,7 +63,10 @@ it('keeps order history within the chosen hotel dates and operator scope', async
   expect(filter).toMatchObject({
     propertyId: 'p',
     paymentMethod: 'manual_transfer',
-    events: { some: { actorId: 'operator', revision: 1 } },
+    OR: [
+      { attribution: { is: { staffId: 'operator' } } },
+      { attribution: null, events: { some: { actorId: 'operator', revision: 1 } } },
+    ],
     placedAt: { gte: new Date('2025-12-27T23:00Z'), lt: new Date('2026-01-02T23:00Z') },
   });
   await expect(run('2026-01-02', '2026-01-01')).rejects.toThrow();

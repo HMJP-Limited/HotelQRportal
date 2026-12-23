@@ -1,3 +1,5 @@
+import { createPortal } from 'react-dom';
+import { BulkMove, AssignmentRow, type Assignment } from '../features/assisted-orders/reassign.js';
 import { OwnerRequest } from '@hotelqr/report-ui';
 import { CorrectRecordedPayment } from '../features/till/recorded-method.js';
 import { PaymentFilter, paymentLabels } from '../features/payment-filter.js';
@@ -24,7 +26,7 @@ import { api, ApiError } from '../lib/api.js';
 import { printPosOrder } from '../features/assisted-orders/order-document.js';
 import './my-orders.css';
 
-type Order = {
+type Order = Assignment & {
   breakfast?: boolean;
   split?: boolean;
   id: string;
@@ -96,6 +98,12 @@ export function MyOrders({
   user: StaffIdentity;
   close: () => void;
 }) {
+  const [notice, notify] = useState('');
+  useEffect(() => {
+    if (!notice) return;
+    const t = setTimeout(() => notify(''), 6000);
+    return () => clearTimeout(t);
+  }, [notice]);
   const userId = user.id;
   const navigate = useNavigate();
 
@@ -198,7 +206,7 @@ export function MyOrders({
         <History size={25} />
         <div>
           <h2 id="history-title">My orders</h2>
-          <small>Orders you placed{data ? ' · ' + data.timeZone : ''}</small>
+          <small>Your assigned orders{data ? ' · ' + data.timeZone : ''}</small>
         </div>
         <SummaryButton />
         <PeriodPicker
@@ -222,6 +230,14 @@ export function MyOrders({
           <X size={20} />
         </button>
       </header>
+      {notice &&
+        createPortal(
+          <button type="button" className="ops-button assignment-notice" onClick={() => notify('')}>
+            <span role="status">{notice}</span>
+            <X size={16} />
+          </button>,
+          document.body,
+        )}
       <div className="history-filters">
         <input
           type="search"
@@ -329,6 +345,18 @@ export function MyOrders({
               <span>
                 {data.total} {data.total === 1 ? 'order' : 'orders'}
               </span>
+              <BulkMove
+                key={key}
+                mine
+                propertyId={propertyId}
+                disabled={result.isFetching || search.trim() !== query}
+                onSuccess={notify}
+                orders={data.orders.map((order) => ({
+                  order,
+                  amount: price(order),
+                  location: place(order) + ' · ' + outletName(order),
+                }))}
+              />
               <button
                 aria-label="Previous orders"
                 disabled={page === 1}
@@ -367,6 +395,15 @@ export function MyOrders({
                   <span className="record-label">Record ID:</span> {order.dailyNumber}
                 </div>
               )}
+              <AssignmentRow
+                propertyId={propertyId}
+                order={order}
+                location={place(order) + ' · ' + outletName(order)}
+                amount={price(order)}
+                mine
+                disabled={search.trim() !== query || result.isFetching}
+                onSuccess={notify}
+              />
               <ul>
                 {order.items.map((item, i) => (
                   <li key={i}>

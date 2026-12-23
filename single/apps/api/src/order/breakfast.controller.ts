@@ -1,7 +1,8 @@
 import { AllowTask } from '../staff/tasks.js';
 import { nextOrderNumber } from './order-number.js';
 import { z } from 'zod';
-import { breakfastAccess } from './breakfast-access.js';
+import { firstOperator, transferable } from './order-attribution.js';
+import { breakfastAccess, breakfastLead } from './breakfast-access.js';
 import { createHash } from 'node:crypto';
 import {
   BadRequestException,
@@ -57,10 +58,11 @@ async function access(db: Tx, p: string, actor: StaffUserData, date?: string) {
   const { rights, roomOutlet, settings, approveLimit, policyRevision, managesBreakfast } =
     await breakfastAccess(db, p, actor.id, actor.roles);
   const delegated = breakfastTask(actor, p, 'breakfast.record');
-  const lead =
-    managesBreakfast ||
-    breakfastTask(actor, p, 'breakfast.supervise') ||
-    (rights.correct && rights.approve && rights.requests && rights.occupancy);
+  const lead = breakfastLead(
+    managesBreakfast,
+    rights,
+    breakfastTask(actor, p, 'breakfast.supervise'),
+  );
   const dated = lead || delegated;
   if (dated) rights.view = true;
   if (managesBreakfast || breakfastTask(actor, p, 'breakfast.supervise')) {
@@ -515,11 +517,22 @@ export class BreakfastController {
     const bills = ids.length
       ? await this.db.order.findMany({
           where: { id: { in: ids }, propertyId: p },
-          include: billPayments,
+          include: { ...billPayments, attribution: true, events: firstOperator },
         })
       : [];
     const staff = await this.db.user.findMany({
-      where: { id: { in: [...new Set(records.map((r) => r.updatedBy))] } },
+      where: {
+        id: {
+          in: [
+            ...new Set([
+              ...records.map((r) => r.updatedBy),
+              ...bills
+                .map((b) => b.attribution?.staffId ?? b.events[0]?.actorId)
+                .filter((id): id is string => !!id),
+            ]),
+          ],
+        },
+      },
       select: { id: true, name: true },
     });
     return {
@@ -555,7 +568,13 @@ export class BreakfastController {
       outlet,
       deliveryMinor,
       bills: (rights.financial || rights.payment || rights.delivery ? bills : []).map((b) => ({
-        ownDelivery: b.createdByStaff === actor.id,
+        ownDelivery: b.createdByStaff === actor.id || b.attribution?.staffId === actor.id,
+        staffName: staff.find((u) => u.id === (b.attribution?.staffId ?? b.events[0]?.actorId))
+          ?.name,
+        reassigned: !!b.attribution,
+        canSupervise: lead,
+        assignmentVersion:
+          b.events[0]?.actorId && transferable(b.status) ? (b.attribution?.version ?? 0) : null,
         id: b.id,
         number: b.number,
         outletId: b.outletId,

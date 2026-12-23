@@ -10,6 +10,7 @@ export const STAFF_TASKS = {
     'Take and review guest orders, place service requests and see own history',
   ],
   'orders.history': ['/my-orders', 'Review own order history in scope'],
+  'orders.reassign': ['/my-orders', 'Reassign own orders to another order taker in scope'],
   'reports.operations': ['/reports', 'Open shared operations and product reports'],
   'reports.finance': ['/reports', 'Open shared finance and payment reports'],
   'qr.print': [

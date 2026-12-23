@@ -1,3 +1,4 @@
+import { creditedOrders } from '../order/order-attribution.js';
 import { AssistedDraftSchema, serviceUnitsSchema, waiverSchema } from '@hotelqr/contracts';
 import { ConflictException, NotFoundException } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
@@ -75,18 +76,13 @@ export async function editableOrder(
         (!r.outletId || r.outletId === outletId) &&
         ['group_admin', 'property_admin', 'manager', 'cashier', 'front_desk'].includes(r.role),
     ) &&
-      !(await db.orderEvent.findFirst({
-        where: {
-          orderId: order.id,
-          revision: 1,
-          actorType: 'staff',
-          actorId: actor.id,
-          fromStatus: null,
-        },
+      !(await db.order.findFirst({
+        where: { id: order.id, ...creditedOrders(actor.id) },
+        select: { id: true },
       })))
   )
     throw new NotFoundException(
-      'Only the original order taker, front desk, cashier or manager can edit this order.',
+      'Only the assigned order taker, front desk, cashier or manager can edit this order.',
     );
   if (
     !['placed', 'accepted', 'preparing'].includes(order.status) ||

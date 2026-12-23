@@ -29,9 +29,9 @@ for (const group of Resource.IconGroupEntry.fromEntries(res.entries))
 const { version } = JSON.parse(fs.readFileSync('app/package.json', 'utf8'));
 const [major, minor, patch] = version.split('-')[0].split('.').map(Number);
 // Keep the Windows build sequence monotonic after RC7 (1.0.0.8).
-const build = version.includes('-rc.')
-  ? parseInt(version.split('-rc.')[1], 10) +
-    (parseInt(version.split('-rc.')[1], 10) > 48 || version.includes('-rc.48.10') ? 11 : version.includes('-rc.48.9') ? 10 : version.includes('-rc.48.8') ? 9 : version.includes('-rc.48.7') ? 8 : version.includes('-rc.48.6') ? 7 : version.includes('-rc.48.5') ? 6 : version.includes('-rc.48.4') ? 5 : version.includes('-rc.48.3') ? 4 : version.includes('-rc.48.2') ? 3 : version.includes('-rc.48.1') ? 2 : 1)
+const rc = /-rc\.(\d+)(?:\.(\d+))?/.exec(version);
+const build = rc
+  ? Number(rc[1]) + 1 + (Number(rc[1]) > 48 ? 11 : Number(rc[2] || 0))
   : 65535;
 for (const vi of Resource.VersionInfo.fromEntries(res.entries)) {
   vi.setFileVersion(major, minor, patch, build, 1033);

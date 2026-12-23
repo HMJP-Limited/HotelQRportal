@@ -1,3 +1,4 @@
+import { BulkMove, AssignmentRow } from './assisted-orders/reassign.js';
 import { useWorkspaceScope } from '../lib/workspace-scope.js';
 import { TransactionPanel } from './transactions.js';
 import { CorrectRecordedPayment } from './till/recorded-method.js';
@@ -364,6 +365,18 @@ function Register({
               </p>
             </div>
             <div className="register-results-tools">
+              {data && (
+                <BulkMove
+                  key={key}
+                  propertyId={property}
+                  disabled={result.isFetching}
+                  orders={data.orders.map((order) => ({
+                    order,
+                    amount: price(order),
+                    location: place(order) + ' · ' + outletName(order),
+                  }))}
+                />
+              )}
               {options && (
                 <span
                   className="register-time-zone"
@@ -651,6 +664,13 @@ function OrderDetails({
           </div>
         )}
       </dl>
+      <AssignmentRow
+        key={order.id}
+        order={order}
+        propertyId={property}
+        amount={price(order)}
+        location={place(order) + ' · ' + outlet}
+      />
       {currentUser()?.roles.some(
         (r) =>
           r.propertyId === property &&

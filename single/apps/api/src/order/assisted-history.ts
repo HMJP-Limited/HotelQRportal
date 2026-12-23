@@ -1,3 +1,4 @@
+import { creditedOrders, firstOperator, transferable } from '../order/order-attribution.js';
 import { chargeSummary } from '../order/charge-report.js';
 import { orderSearch } from '../order/order-search.js';
 import { billPayments, billPaymentState, dueOnBill } from '../finance/bill-balance.js';
@@ -129,6 +130,8 @@ async function readOrders(
           number: true,
           dailyNumber: true,
           financialRevision: true,
+          events: firstOperator,
+          attribution: true,
           outletId: true,
           placedAt: true,
           status: true,
@@ -158,6 +161,26 @@ async function readOrders(
    exists(select 1 from prep_tickets t where t.order_id=o.id and t.destination<>o."outletId" and t.stage<>'cancelled') as split
    from orders o where o."propertyId"=${propertyId} and o.id=any(${ids}::text[])`
     : [];
+  const staffIds = [
+    ...new Set(
+      rows
+        .map((r) => r.attribution?.staffId ?? r.events?.[0]?.actorId)
+        .filter((id): id is string => !!id),
+    ),
+  ];
+  const names = new Map(
+    staffIds.length
+      ? (
+          await db.user.findMany({
+            where: {
+              id: { in: staffIds },
+              OR: [{ propertyId }, { roleAssignments: { some: { propertyId } } }],
+            },
+            select: { id: true, name: true },
+          })
+        ).map((u) => [u.id, u.name])
+      : [],
+  );
   const byId = new Map(tags.map((t) => [t.id, t]));
   return {
     today,
@@ -176,10 +199,16 @@ async function readOrders(
         managerActions: _managerActions,
         pmsPostings: _pmsPostings,
         payments: _payments,
+        attribution,
+        events,
         ...order
       } = row;
       const dueMinor = row.paymentMethod === 'owner_internal' ? 0 : dueOnBill(row);
       return {
+        staffName: names.get(attribution?.staffId ?? events?.[0]?.actorId ?? '') ?? null,
+        reassigned: !!attribution,
+        assignmentVersion:
+          events?.[0]?.actorId && transferable(row.status) ? (attribution?.version ?? 0) : null,
         dueMinor,
         paymentState: billPaymentState(row, dueMinor),
         ...order,
@@ -210,7 +239,7 @@ function myOrdersWhere(
     outlet: { propertyId, ...scope },
     isSynthetic: false,
     // Later acceptance, collection or delivery does not make the actor the order taker.
-    events: { some: { revision: 1, actorType: 'staff', actorId: actor.id, fromStatus: null } },
+    ...creditedOrders(actor.id),
   };
 }
 export const statsQuery = z

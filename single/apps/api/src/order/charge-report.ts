@@ -85,6 +85,7 @@ export async function chargeReport(
       number: true,
       currency: true,
       createdByStaff: true,
+      attribution: true,
       events: { where: { revision: 1, actorType: 'staff' }, take: 1, select: { actorId: true } },
       acceptedAt: true,
       readyAt: true,
@@ -114,7 +115,7 @@ export async function chargeReport(
     list
       .flatMap((r) => [
         r.createdByStaff,
-        r.events[0]?.actorId ?? null,
+        r.attribution?.staffId ?? r.events[0]?.actorId ?? null,
         ...r.cashCollections.map((x) => x.collectorId),
       ])
       .concat(audits.map((r) => r.actorId)),
@@ -145,7 +146,8 @@ export async function chargeReport(
           r.deliveredAt && r.readyAt ? Math.round((+r.deliveredAt - +r.readyAt) / 60000) : null,
         currency: r.currency,
         status: r.status,
-        waiter: names.get(r.events[0]?.actorId ?? r.createdByStaff ?? '') || '',
+        waiter:
+          names.get(r.attribution?.staffId ?? r.events[0]?.actorId ?? r.createdByStaff ?? '') || '',
         cashier: [...new Set(r.cashCollections.map((x) => names.get(x.collectorId)))].join(', '),
         shift: [...new Set(r.cashCollections.map((x) => x.shiftId))].join(', '),
         unit: c?.unit,

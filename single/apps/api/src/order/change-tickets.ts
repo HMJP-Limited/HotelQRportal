@@ -95,10 +95,10 @@ export async function changeQueue(
     Job[]
   >`SELECT j.id,j."orderId",j.station,j.revision,j."createdAt",j.delivery,j."ackAt",j.reminders,o.number,o.status,
  CASE WHEN o.status IN ('cancelled','expired','voided') THEN '[]'::jsonb ELSE j.delta END delta
- FROM change_tickets j JOIN orders o ON o.id=j."orderId"
+ FROM change_tickets j JOIN orders o ON o.id=j."orderId" LEFT JOIN order_attributions oa ON oa."orderId"=o.id
  WHERE j.outlet=${outlet} AND o."outletId"=${outlet} AND o."propertyId"=${p.propertyId}
  AND (${station}='' OR j.station=${station})
- AND ((${p.kitchen} AND j.station!='bar') OR (${p.bar} AND j.station='bar') OR (${p.operator} AND (o."createdByStaff"=${user.id} OR EXISTS (SELECT 1 FROM order_events e WHERE e."orderId"=o.id AND e."actorType"='staff' AND e.revision=1 AND e."actorId"=${user.id}))))
+ AND ((${p.kitchen} AND j.station!='bar') OR (${p.bar} AND j.station='bar') OR (${p.operator} AND (oa."staffId"=${user.id} OR (oa."orderId" IS NULL AND (o."createdByStaff"=${user.id} OR EXISTS (SELECT 1 FROM order_events e WHERE e."orderId"=o.id AND e."actorType"='staff' AND e.revision=1 AND e."actorId"=${user.id}))))))
  AND (${order ?? ''}='' OR j."orderId"=${order ?? ''})
  AND (j."createdAt">now()-interval '24 hours' OR ${order ?? ''}!='' OR (j."ackAt" IS NULL AND o.status IN ('placed','accepted','preparing','ready')))
  ORDER BY (j."ackAt" IS NULL) DESC,j."createdAt" DESC LIMIT 250`;
@@ -114,8 +114,12 @@ export async function changeQueue(
                 OR: [
                   ...(p.operator
                     ? [
-                        { createdByStaff: user.id },
-                        { events: { some: { actorId: user.id, actorType: 'staff', revision: 1 } } },
+                        { attribution: { is: { staffId: user.id } } },
+                        { attribution: null, createdByStaff: user.id },
+                        {
+                          attribution: null,
+                          events: { some: { actorId: user.id, actorType: 'staff', revision: 1 } },
+                        },
                       ]
                     : []),
                   ...(p.kitchen || p.bar
@@ -150,7 +154,7 @@ export async function changeQueue(
       ? await db.$queryRaw<{ at: Date; actor: string; event: string }[]>`
  SELECT e.at,coalesce(u.name,e.source) actor,e.event FROM (
  SELECT "createdAt" AS at,"actorId","actorType" AS source,"toStatus" AS event FROM order_events WHERE "orderId"=${order}
- UNION ALL SELECT "createdAt","actorId","actorType",action FROM audit_logs WHERE "propertyId"=${p.propertyId} AND ("targetId"=${order} OR ("targetId"=${selected.number} AND action LIKE 'document.%' AND after->>'outletId'=${outlet})) AND (action LIKE 'document.%' OR action LIKE 'change.%' OR action IN ('order.unpaid_edited','order.service_charge_waived'))
+ UNION ALL SELECT "createdAt","actorId","actorType",action FROM audit_logs WHERE "propertyId"=${p.propertyId} AND ("targetId"=${order} OR ("targetId"=${selected.number} AND action LIKE 'document.%' AND after->>'outletId'=${outlet})) AND (action LIKE 'document.%' OR action LIKE 'change.%' OR action IN ('order.reassigned','order.unpaid_edited','order.service_charge_waived'))
  UNION ALL SELECT "collectedAt","collectorId",'cashier','Cash received' FROM cash_collections WHERE "orderId"=${order}
  UNION ALL SELECT coalesce("capturedAt","paidAt","updatedAt"),NULL,'payment',method||' · '||status FROM payments WHERE "orderId"=${order}
  ) e LEFT JOIN users u ON u.id=e."actorId" AND e.source IN ('staff','cashier')

@@ -1983,6 +1983,10 @@ export class AdminPrivacyService {
           where: { claimedByStaff: userId },
           data: { claimedByStaff: pseudonym },
         }),
+        tx.orderAttribution.updateMany({
+          where: { staffId: userId },
+          data: { staffId: pseudonym },
+        }),
         tx.order.updateMany({
           where: { createdByStaff: userId },
           data: { createdByStaff: pseudonym },

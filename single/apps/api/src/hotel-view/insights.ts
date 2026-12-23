@@ -1,3 +1,4 @@
+import { attributedStaff } from './dashboard.js';
 import { series, project, safeChanges, type AuditRow } from './executive.js';
 import { productCatalogueGroup } from '@hotelqr/contracts';
 const str = (s: string) => '%' + s + '%';
@@ -85,7 +86,7 @@ export async function insights(
       if (!opts.highBill) return { orders: [] };
       return {
         orders:
-          await db.$queryRaw`SELECT o.number,o.id AS "orderId",o."placedAt",o.status,o."totalMinor",u.name AS staff FROM orders o LEFT JOIN users u ON u.id=o."createdByStaff" WHERE ${placed} AND o."totalMinor">=${opts.highBill * 100} ORDER BY o."totalMinor" DESC,o.id ${limit}`,
+          await db.$queryRaw`SELECT o.number,o.id AS "orderId",o."placedAt",o.status,o."totalMinor",u.name AS staff FROM orders o LEFT JOIN users u ON u.id=${attributedStaff} WHERE ${placed} AND o."totalMinor">=${opts.highBill * 100} ORDER BY o."totalMinor" DESC,o.id ${limit}`,
       };
     }
     case 'hospitality': {
@@ -97,7 +98,7 @@ export async function insights(
     }
     case 'scores': {
       const staff =
-        await db.$queryRaw`WITH activity AS (SELECT o."createdByStaff" uid, 'Order entry' task,o.* FROM orders o WHERE ${placed} UNION ALL SELECT o."claimedByStaff",'Delivery',o.* FROM orders o WHERE ${sql} AND o."claimedAt">=${w.start} AND o."claimedAt"<${w.end}) SELECT u.name staff,a.task,count(*)::int orders,count(a."deliveredAt")::int delivered,count(a."cancelledAt")::int cancelled,round(avg(extract(epoch from (a."deliveredAt"-case when task='Delivery' then a."claimedAt" else a."placedAt" end))/60),1)::float8 AS "averageMinutes",sum(a."totalMinor") filter(where a."deliveredAt" IS NOT NULL)::float8 AS "completedMinor" FROM activity a JOIN users u ON u.id=a.uid GROUP BY u.id,u.name,a.task ORDER BY 3 DESC,u.id,a.task ${limit}`;
+        await db.$queryRaw`WITH activity AS (SELECT ${attributedStaff} uid, 'Order taker' task,o.* FROM orders o WHERE ${placed} UNION ALL SELECT o."claimedByStaff",'Delivery',o.* FROM orders o WHERE ${sql} AND o."claimedAt">=${w.start} AND o."claimedAt"<${w.end}) SELECT u.name staff,a.task,count(*)::int orders,count(a."deliveredAt")::int delivered,count(a."cancelledAt")::int cancelled,round(avg(extract(epoch from (a."deliveredAt"-case when task='Delivery' then a."claimedAt" else a."placedAt" end))/60),1)::float8 AS "averageMinutes",sum(a."totalMinor") filter(where a."deliveredAt" IS NOT NULL)::float8 AS "completedMinor" FROM activity a JOIN users u ON u.id=a.uid GROUP BY u.id,u.name,a.task ORDER BY 3 DESC,u.id,a.task ${limit}`;
       const interventions =
         await db.$queryRaw`SELECT u.name staff,a.action,count(*)::int events,count(distinct o.id)::int bills,sum(abs((a.after->>'totalMinor')::numeric-(a.before->>'totalMinor')::numeric))::float8 AS "absoluteChangeMinor" FROM audit_logs a JOIN orders o ON o.id=a."targetId" JOIN users u ON u.id=a."actorId" WHERE ${sql} AND a."propertyId"=${p} AND a.action IN ('order.unpaid_edited','order.service_charge_waived') AND a."createdAt">=${w.start} AND a."createdAt"<${w.end} GROUP BY u.id,u.name,a.action ORDER BY 3 DESC,u.id,a.action ${limit}`;
       return { staff, interventions };
@@ -158,7 +159,7 @@ export async function insights(
       return manager.getShiftReport(outletId, q.to);
     case 'people': {
       const activity =
-        await db.$queryRaw`SELECT coalesce(u.name,'Guest / unassigned') AS name, count(*)::int AS orders,count(*) FILTER(WHERE o."cancelledAt" IS NOT NULL)::int AS cancellations,coalesce(sum(o."totalMinor") FILTER(WHERE o.status IN (${Prisma.join(COMPLETED)})),0)::float8 AS "completedMinor",round(avg(o."totalMinor") FILTER(WHERE o.status IN (${Prisma.join(COMPLETED)})))::float8 AS "averageMinor", round(avg(extract(epoch FROM (o."deliveredAt"-o."placedAt"))/60),1)::float8 AS "serviceMinutes",count(*) FILTER(WHERE EXISTS(SELECT 1 FROM order_items i WHERE i."orderId"=o.id AND i."menuItemSnapshot"->'serviceCount'->>'waived'='true'))::int AS waived FROM orders o LEFT JOIN users u ON u.id=o."createdByStaff" WHERE ${placed} GROUP BY u.id,u.name ORDER BY 4 DESC`;
+        await db.$queryRaw`SELECT coalesce(u.name,'Guest / unassigned') AS name, count(*)::int AS orders,count(*) FILTER(WHERE o."cancelledAt" IS NOT NULL)::int AS cancellations,coalesce(sum(o."totalMinor") FILTER(WHERE o.status IN (${Prisma.join(COMPLETED)})),0)::float8 AS "completedMinor",round(avg(o."totalMinor") FILTER(WHERE o.status IN (${Prisma.join(COMPLETED)})))::float8 AS "averageMinor", round(avg(extract(epoch FROM (o."deliveredAt"-o."placedAt"))/60),1)::float8 AS "serviceMinutes",count(*) FILTER(WHERE EXISTS(SELECT 1 FROM order_items i WHERE i."orderId"=o.id AND i."menuItemSnapshot"->'serviceCount'->>'waived'='true'))::int AS waived FROM orders o LEFT JOIN users u ON u.id=${attributedStaff} WHERE ${placed} GROUP BY u.id,u.name ORDER BY 4 DESC`;
       const approvals =
         await db.$queryRaw`SELECT u.name AS staff,m.action,m.status,count(*)::int AS count,sum(m."amountMinor")::float8 AS "amountMinor" FROM manager_action_requests m JOIN orders o ON o.id=m."orderId" LEFT JOIN users u ON u.id=m."requestedBy" WHERE ${sql} AND m."requestedAt">=${w.start} AND m."requestedAt"<${w.end} GROUP BY u.id,u.name,m.action,m.status ORDER BY 4 DESC`;
       const shifts = await db.staffShift.findMany({

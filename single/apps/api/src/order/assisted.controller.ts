@@ -1,4 +1,5 @@
-import { ScopedTask } from '../staff/tasks.js';
+import { orderAttribution, transferInput, creditedOrders } from '../order/order-attribution.js';
+import { AllowTask, ScopedTask } from '../staff/tasks.js';
 import { changeRoles, changeQueue, act, interval } from './change-tickets.js';
 import { chargeQuery, chargeReport } from './charge-report.js';
 import { routing } from '../manager/pos-operations.js';
@@ -83,6 +84,20 @@ export class AssistedOrderController {
     private readonly pricing: PricingService,
     private readonly calls: ServiceCallService,
   ) {}
+
+  // Validate every selected order in the service. No synthetic manager role for page grants.
+  @Roles()
+  @AllowTask('orders.reassign', 'breakfast.supervise')
+  @Post('assignment/:propertyId')
+  @HttpCode(200)
+  @Header('Cache-Control', 'private, no-store')
+  reassign(
+    @CurrentUser() actor: StaffUserData,
+    @Param('propertyId', ParseUUIDPipe) propertyId: string,
+    @Body(new ZodValidationPipe(transferInput)) body: z.infer<typeof transferInput>,
+  ) {
+    return orderAttribution(this.db, actor, propertyId, body);
+  }
   @Post('outlets/:id/notes')
   @ScopedTask('waiter', 'orders.take')
   @Header('Cache-Control', 'no-store')
@@ -583,7 +598,7 @@ export class AssistedOrderController {
     return allOrders(this.db, actor, propertyId, query);
   }
   @Get('history/:propertyId')
-  @ScopedTask('waiter', 'orders.take', 'orders.history')
+  @ScopedTask('waiter', 'orders.take', 'orders.history', 'orders.reassign')
   @Header('Cache-Control', 'private, no-store')
   history(
     @CurrentUser() actor: StaffUserData,
@@ -643,7 +658,7 @@ export class AssistedOrderController {
       where: {
         id,
         outlet: assistedOutletScope(actor),
-        events: { some: { revision: 1, fromStatus: null, actorType: 'staff', actorId: actor.id } },
+        ...creditedOrders(actor.id),
       },
       select: {
         id: true,

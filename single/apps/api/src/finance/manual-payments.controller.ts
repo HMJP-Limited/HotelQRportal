@@ -227,6 +227,7 @@ export class ManualPaymentsController {
           where: { status: { notIn: ['cancelled', 'voided'] } },
           select: { quantity: true, menuItemSnapshot: true, linePriceMinor: true },
         },
+        attribution: true,
         events: {
           where: { revision: 1, fromStatus: null, actorType: 'staff' },
           select: { actorId: true },
@@ -236,7 +237,7 @@ export class ManualPaymentsController {
       },
     });
     if (!order) throw new NotFoundException('Order unavailable in this outlet.');
-    const placed = order.events[0]?.actorId;
+    const placed = order.attribution?.staffId ?? order.events[0]?.actorId;
     const by = placed
       ? await this.db.user.findUnique({ where: { id: placed }, select: { name: true } })
       : null;
@@ -477,7 +478,7 @@ export class ManualPaymentsController {
         isSynthetic: false,
         paymentMethod: 'manual_pos',
       },
-      include: { ...billPayments, outlet: true },
+      include: { ...billPayments, outlet: true, attribution: true },
     });
     if (!bill) throw new NotFoundException();
     const dueMinor = dueOnBill(bill);
@@ -530,7 +531,7 @@ export class ManualPaymentsController {
         isSynthetic: false,
         paymentMethod: 'manual_pos',
       },
-      include: { ...billPayments, outlet: true },
+      include: { ...billPayments, outlet: true, attribution: true },
     });
     if (!order) throw new NotFoundException();
     const routes = readRoutes(order.outlet.printRoutes);
@@ -685,7 +686,7 @@ export class ManualPaymentsController {
         isSynthetic: false,
         paymentMethod: { in: methods },
       },
-      include: { ...billPayments, outlet: true },
+      include: { ...billPayments, outlet: true, attribution: true },
     });
     if (!order) throw new NotFoundException('Manual payment order unavailable.');
     if (breakfastOnly || order.idempotencyKey?.startsWith('breakfast:')) {
@@ -700,7 +701,10 @@ export class ManualPaymentsController {
         actor.id,
         actor.roles,
       );
-      if (settings.independentPayment && order.createdByStaff === actor.id)
+      if (
+        settings.independentPayment &&
+        (order.createdByStaff === actor.id || order.attribution?.staffId === actor.id)
+      )
         throw new ForbiddenException('A different employee must verify this delivery payment.');
       if (!linked.length || !rights.payment || roomOutlet?.id !== outletId)
         throw new ForbiddenException('Breakfast payment access required.');
