@@ -1,5 +1,6 @@
 import {
   inventoryArchive,
+  inventoryHistory,
   evidencePhoto,
   runDigests,
   storeRead,
@@ -392,12 +393,24 @@ export class BarcodeController {
   async inventory(
     @CurrentUser() actor: StaffUserData,
     @Param('property', ParseUUIDPipe) p: string,
+    @Query('history') history?: string,
+    @Query('page') page?: string,
     @Query('archive') archive?: string,
     @Query('search') search?: string,
     @Query('photo') photo?: string,
     @Query('start') start?: string,
     @Query('end') end?: string,
   ) {
+    if (history)
+      return inventoryHistory(
+        this.db,
+        p,
+        actor,
+        rights(actor, p, (await policy(this.db, p)).settings).stock,
+        history,
+        page || '0',
+        search || '',
+      );
     if (archive) return inventoryArchive(this.db, p, actor, archive, search);
     if (photo)
       return evidencePhoto(

@@ -529,3 +529,28 @@
     display: none;
   }
 }
+
+.stock-board .shift-desk {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.shift-signals {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(auto-fit, minmax(min(185px, 100%), 1fr));
+}
+.stock-board .shift-signals button {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  border-inline-start: 3px solid currentColor;
+}
+.shift-line {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));
+  padding: 12px 0;
+  border-bottom: 1px solid color-mix(in srgb, currentColor 16%, transparent);
+  font-size: 0.9rem;
+}

@@ -4,7 +4,15 @@ import * as messaging from '../realtime/firebase.js';
 import { randomUUID } from 'node:crypto';
 import { afterAll, expect, it, vi } from 'vitest';
 import { PrismaClient } from '@prisma/client';
-import { inventoryArchive, storeRead, storeWrite, runStorePlans, runDigests } from './stores.js';
+import {
+  inventoryHistory,
+  inventoryArchive,
+  storeRead,
+  storeWrite,
+  runStorePlans,
+  sendPurchaseOrders,
+  runDigests,
+} from './stores.js';
 
 const db = new PrismaClient();
 afterAll(() => db.$disconnect());
@@ -137,6 +145,85 @@ it('keeps a shortage in transit until review and does not post a receipt twice',
   await post(receiver, 'Approve', {}, bank.id, 1);
   const repeat = await post(sender, 'MatchBank', credit);
   await expect(post(receiver, 'Approve', {}, repeat.id, 1)).rejects.toThrow('already reconciled');
+  const roster = { source: 'shared', signature: sender.name, lines: 'STORE-1,6', note: 'Shelf A' };
+  const shift = await post(sender, 'Roster', roster);
+  await expect(post(sender, 'Roster', roster)).rejects.toThrow();
+  await post(
+    sender,
+    'EndRoster',
+    { signature: sender.name, lines: 'STORE-1,5', note: 'Missing bottle' },
+    shift.id,
+    1,
+  );
+  const reason = { reason: 'Count checked against ledger', signature: receiver.name };
+  await expect(post(sender, 'ReviewRoster', reason, shift.id, 2)).rejects.toThrow();
+  await post(receiver, 'ReviewRoster', reason, shift.id, 2);
+  expect((await inventoryHistory(db, p, scoped, true, 'stock', '0', 'STORE-1')).rows).toHaveLength(
+    0,
+  );
+  expect(
+    (await inventoryHistory(db, p, sender, true, 'stock', '0', 'STORE-1')).rows.length,
+  ).toBeGreaterThan(0);
+  await expect(inventoryHistory(db, p, scoped, true, 'journal', '0', '')).rejects.toThrow();
+  const part = await db.payment.create({
+    data: {
+      orderId: ticket.id,
+      amountMinor: 1200,
+      currency: 'NGN',
+      status: 'captured',
+      provider: 'manual',
+      method: 'manual_pos',
+      idempotencyKey: randomUUID(),
+      capturedAt: new Date(),
+    },
+  });
+  const settle = {
+    source: outlet,
+    credit: 'B101',
+    allocation: part.id + ',7',
+    fees: '0.50',
+    net: '6.50',
+    note: 'QA',
+  };
+  const batch = await post(sender, 'BankBatch', settle);
+  await post(receiver, 'Approve', {}, batch.id, 1);
+  await expect(post(sender, 'BankBatch', { ...settle, credit: 'B102' })).rejects.toThrow('exceeds');
+  const rest = await post(sender, 'BankBatch', {
+    ...settle,
+    credit: 'B103',
+    allocation: part.id + ',5',
+    net: '4.50',
+  });
+  await post(receiver, 'Approve', {}, rest.id, 1);
+  await db.payment.update({
+    where: { id: part.id },
+    data: { status: 'refunded', refundedAmountMinor: 300 },
+  });
+  const refund = await post(sender, 'BankBatch', {
+    ...settle,
+    credit: 'B104',
+    allocation: part.id + ',-3',
+    net: '-3.50',
+  });
+  await post(receiver, 'Approve', {}, refund.id, 1);
+  const suppliers = [];
+  for (const name of ['S1', 'S2']) {
+    const { id: supplier } = await db.supplier.create({ data: { propertyId: p, name } });
+    suppliers.push(supplier);
+    await post(sender, 'Quote', { supplier, item, cost: '1', due: '2035-01-01', note: 'Offer' });
+  }
+  const award = await post(sender, 'Award', { ...common, supplier: suppliers[0], qty: '2' });
+  await post(receiver, 'Approve', {}, award.id, 1);
+  await db.menuItem.update({ where: { id: item }, data: { costPriceMinor: 500 } });
+  const buffet = await post(sender, 'Buffet', {
+    ...common,
+    prepared: '3',
+    returned: '1',
+    topup: '0',
+    discarded: '1',
+    covers: '2',
+  });
+  await post(receiver, 'Approve', {}, buffet.id, 1);
   const entries = await storeRead(db, p, sender, true);
   expect(
     entries.rows.some((r) => r.section === 'Bank reconciliation' && r.detail.includes('bank0001')),
@@ -297,6 +384,37 @@ it('runs a two-item stock cycle and rolls back simulations and invalid receipts'
   if (!('body' in command)) throw new Error('Expected a purchase decision');
   await storeWrite(db, p, other, true, command.body as Parameters<typeof storeWrite>[4]);
   await expect(decide.prepare!(context(other), decision)).rejects.toMatchObject({ status: 404 });
+  const recipient = 'qa@example.invalid';
+  await db.supplier.update({ where: { id: supplier }, data: { email: recipient } });
+  await db.roleAssignment.create({
+    data: { userId: third.id, propertyId: p, role: 'property_admin' },
+  });
+  await db.reportEmailChannel.create({ data: { propertyId: p, enabled: true, revision: 1, testedRevision: 1 } });
+  await expect(
+    submit(
+      third,
+      'EmailOrder',
+      { recipient: 'wrong@example.invalid', signature: third.name },
+      po.id,
+    ),
+  ).rejects.toThrow('exact active supplier');
+  const mail = vi.fn(async () => 'test-id');
+  await submit(third, 'EmailOrder', { recipient, signature: third.name }, po.id);
+  await Promise.all([
+    sendPurchaseOrders(db, { send: mail }),
+    sendPurchaseOrders(db, { send: mail }),
+  ]);
+  expect(mail).toHaveBeenCalledTimes(1);
+  expect(mail).toHaveBeenCalledWith(
+    expect.anything(),
+    recipient,
+    expect.stringContaining('Purchase order ST-'),
+    expect.stringContaining('A1'),
+    expect.any(String),
+  );
+  await expect(
+    submit(third, 'EmailOrder', { recipient, signature: third.name }, po.id),
+  ).rejects.toThrow();
   await submit(lead, 'Unload', { note, lines: 'A1,4,2,LOT' }, po.id);
   const bill = { due: today, expense, lines: 'A1,4', invoice: 'INV', total: '8' };
   await expect(submit(lead, 'Bill', { ...bill, total: '9' }, po.id)).rejects.toMatchObject({
@@ -403,7 +521,15 @@ it('runs a two-item stock cycle and rolls back simulations and invalid receipts'
       (r) => r.section === 'Recipes' && r.detail.includes('B2 × 4'),
     ),
   ).toBe(true);
-  await submit(lead, 'Recipe', { item, recipe: 'B2=3', yield: '1', mode: 'Estimate only', note });
+  await approve('RecipeChange', {
+    source,
+    item,
+    recipe: 'B2=3',
+    yield: '1',
+    mode: 'Estimate only',
+    allergy: 'Confirmed',
+    note,
+  });
   expect(
     (await storeRead(db, p, lead, true)).rows.some(
       (r) => r.section === 'Recipes' && r.detail.includes('B2 × 6'),
@@ -457,6 +583,30 @@ it('runs a two-item stock cycle and rolls back simulations and invalid receipts'
   await db.roleAssignment.create({
     data: { userId: lead.id, propertyId: p, role: 'property_admin' },
   });
+  await db.roleAssignment.create({
+    data: { userId: other.id, propertyId: p, role: 'property_admin' },
+  });
+  await approve('Breakdown', {
+    source,
+    asset: asset.id,
+    technician: 'Maintenance',
+    minutes: '60',
+    repair: '25.25',
+    due: today,
+    note,
+  });
+  await approve('Depreciate', { source, asset: asset.id, cost: '120', months: '12', note });
+  await db.$executeRaw`update store_documents set updated=now()-interval '1 month' where property_id=${p} and kind='Depreciate'`;
+  await db.$executeRaw`update store_settings21 set data=jsonb_set(data,'{start}',to_jsonb((current_date-interval '1 month')::date::text)) where property_id=${p} and kind like 'Depreciate:%'`;
+  await approve('AutoDep', { source, asset: asset.id, cadence: 'Monthly', note });
+  await runStorePlans(db);
+  await runStorePlans(db);
+  expect(
+    await db.$queryRaw`select result from store_settings21 where property_id=${p} and kind like 'AutoDep:%'`,
+  ).toEqual([{ result: expect.stringContaining('Depreciation created') }]);
+  expect(
+    await db.$queryRaw`select amount::integer amount from store_postings where property_id=${p} and event like 'dep/%'`,
+  ).toEqual([{ amount: 1000 }]);
   await approve('Cycle', { source, cadence: 'Weekly', note });
   await runStorePlans(db);
   await runStorePlans(db);
@@ -600,6 +750,9 @@ it('runs a two-item stock cycle and rolls back simulations and invalid receipts'
   await backdate('before-close');
   const cutoff = '2020-01-31';
   await approve('ClosePeriod', { cutoff, note });
+  expect(
+    await db.$queryRaw`select event from store_closed24 where property_id=${p} and reference='PERIOD-TEST'`,
+  ).toEqual([{ event: 'before-close' }]);
   await expect(backdate('after-close')).rejects.toThrow('Inventory accounting period is closed');
   await approve('ReopenPeriod', { cutoff, note });
   await backdate('after-reopen');
