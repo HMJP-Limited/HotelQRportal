@@ -37,6 +37,7 @@ type Order = {
   placedAt: string;
   status: string;
   dueMinor: number;
+  paymentState?: 'owner' | 'paid' | 'pending' | 'partial' | 'no_charge' | null;
   paymentMethod: string;
   currency: string;
   totalMinor: number;

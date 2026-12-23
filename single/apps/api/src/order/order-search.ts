@@ -1,5 +1,5 @@
 import type { Prisma } from '@prisma/client';
-import { billPayments, dueOnBill } from '../finance/bill-balance.js';
+import { billPayments, billPaymentState } from '../finance/bill-balance.js';
 
 // Search the purchased name, even when the live menu has since changed.
 // Always combine with the caller's authorisation and collection predicates.
@@ -64,23 +64,31 @@ export async function orderSearch(
           >`SELECT DISTINCT o.id FROM orders o JOIN prep_tickets t ON t.order_id=o.id WHERE o."outletId"=ANY(${outlets}::text[]) AND t.destination<>o."outletId" AND t.stage<>'cancelled'`;
     or.push({ id: { in: ids.map((r) => r.id) } });
   }
-  if (['paid', 'pending', 'pending payment', 'unpaid'].includes(key)) {
+  const paymentStates = {
+    paid: ['paid'],
+    pending: ['pending', 'partial'],
+    'pending payment': ['pending', 'partial'],
+    unpaid: ['pending', 'partial'],
+    'partially paid': ['partial'],
+    'no charge': ['no_charge'],
+  };
+  const states = paymentStates[key as keyof typeof paymentStates];
+  if (Object.hasOwn(paymentStates, key)) {
     // Use the same balance as the displayed badge, including credits and partial payments.
     const rows = await db.order.findMany({
       where: {
         AND: [
           scope,
           {
-            status: { notIn: ['cancelled', 'voided', 'expired', 'refunded'] },
+            status: { notIn: ['cart_pending', 'cancelled', 'voided', 'expired', 'refunded'] },
             paymentMethod: { not: 'owner_internal' },
           },
         ],
       },
-      select: { id: true, totalMinor: true, status: true, ...billPayments },
+      select: { id: true, totalMinor: true, status: true, paymentMethod: true, ...billPayments },
     });
-    or.push({
-      id: { in: rows.filter((r) => dueOnBill(r) > 0 === (key !== 'paid')).map((r) => r.id) },
-    });
+    const matches = rows.filter((row) => states.includes(billPaymentState(row) ?? ''));
+    or.push({ id: { in: matches.map((row) => row.id) } });
   }
   return { OR: or };
 }

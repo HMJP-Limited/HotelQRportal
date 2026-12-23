@@ -80,6 +80,7 @@ export function AllOrders() {
 }
 
 type Order = Results['orders'][number];
+const pageSizes = [10, 20, 50, 100] as const;
 type OrderSelection = { number: string; site: { id: string; name: string } };
 
 function Register({
@@ -120,13 +121,14 @@ function Register({
     [outlet, setOutlet] = useState(''),
     [status, setStatus] = useState(''),
     [page, move] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
   const [dates, period] = useState<Selection>({ kind: 'all' });
   const [options, remember] =
     useState<Pick<Results, 'today' | 'timeZone' | 'outlets' | 'propertyName'>>();
   const range = bounds(dates, options?.today ?? '');
   const day = dates.kind === 'today' || dates.kind === 'all' ? dates.kind : range.start;
   const invalid = dates.kind !== 'today' && dates.kind !== 'all' && !!range.error;
-  const params = new URLSearchParams({ day, page: String(page) });
+  const params = new URLSearchParams({ day, page: String(page), pageSize: String(pageSize) });
   if (q) params.set('q', q);
   if (method) params.set('paymentMethod', method);
   if (outlet) params.set('outletId', outlet);
@@ -354,14 +356,35 @@ function Register({
                   : null}
               </p>
             </div>
-            {options && (
-              <span
-                className="register-time-zone"
-                title="Orders are shown in the hotel’s local time"
-              >
-                {options.timeZone}
-              </span>
-            )}
+            <div className="register-results-tools">
+              {options && (
+                <span
+                  className="register-time-zone"
+                  title="Orders are shown in the hotel’s local time"
+                >
+                  {options.timeZone}
+                </span>
+              )}
+              <label className="register-field register-page-size">
+                <span>Orders per page</span>
+                <select
+                  aria-label="Orders per page"
+                  value={pageSize}
+                  onChange={(event) => {
+                    setPageSize(Number(event.target.value));
+                    setShowDetail(false);
+                    selectOrder(undefined);
+                    move(1);
+                  }}
+                >
+                  {pageSizes.map((size) => (
+                    <option key={size} value={size}>
+                      {size}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
           </header>
 
           {invalid ? (
@@ -438,7 +461,14 @@ function Register({
                         <span>
                           {outletName(order)} <span aria-hidden>·</span> {place(order)}
                         </span>
-                        <time dateTime={order.placedAt}>{orderTime(order, data.timeZone)}</time>
+                        <span className="register-order-reference">
+                          {order.dailyNumber && (
+                            <span className="register-record-id">
+                              Record ID <b>{order.dailyNumber}</b>
+                            </span>
+                          )}
+                          <time dateTime={order.placedAt}>{orderTime(order, data.timeZone)}</time>
+                        </span>
                       </span>
                       <span className="register-order-state">
                         <OrderStatus status={order.status} />
@@ -446,6 +476,7 @@ function Register({
                       </span>
                       <strong className="register-amount">{price(order)}</strong>
                       <ChevronRight className="register-row-chevron" size={17} aria-hidden />
+                      <OrderLabels order={order} />
                     </button>
                   </li>
                 ))}
@@ -542,6 +573,26 @@ function OrderStatus({ status }: { status: string }) {
   );
 }
 
+const paymentLabelsByState = {
+  paid: ['Paid', 'good'],
+  pending: ['Pending payment', 'warning'],
+  partial: ['Partially paid', 'warning'],
+  owner: ['Owner order', 'neutral'],
+  no_charge: ['No charge', 'neutral'],
+} as const;
+
+function OrderLabels({ order }: { order: Order }) {
+  const payment = order.paymentState && paymentLabelsByState[order.paymentState];
+  if (!payment && !order.split && !order.breakfast) return null;
+  return (
+    <span className="register-order-labels">
+      {payment && <span data-tone={payment[1]}>{payment[0]}</span>}
+      {order.split && <span data-tone="brand">Split</span>}
+      {order.breakfast && <span>Breakfast</span>}
+    </span>
+  );
+}
+
 function OrderDetails({
   order,
   property,
@@ -588,7 +639,7 @@ function OrderDetails({
         </div>
         {order.dailyNumber && (
           <div>
-            <dt>Daily order number</dt>
+            <dt>Record ID</dt>
             <dd>{order.dailyNumber}</dd>
           </div>
         )}

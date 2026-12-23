@@ -721,3 +721,65 @@ dialog.register-dialog {
     align-self: start;
   }
 }
+
+.register-results-tools,
+.register-order-reference,
+.register-order-labels {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.register-results-tools {
+  gap: 0.75rem;
+}
+
+.register-page-size {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.register-page-size select {
+  width: auto;
+}
+
+.register-record-id {
+  padding: 0.08rem 0.35rem;
+  background: var(--staff-subtle);
+  border: 1px solid var(--staff-line);
+  border-radius: 5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.register-order-labels {
+  grid-column: 1 / -1;
+  margin-top: -0.12rem;
+}
+
+.register-order-labels > span {
+  border-radius: 5px;
+  padding: 0.13rem 0.4rem;
+  background: var(--staff-neutral-bg);
+  color: var(--staff-neutral-ink);
+  font-size: 0.65rem;
+  font-weight: 700;
+  letter-spacing: 0.025em;
+  text-transform: uppercase;
+}
+
+.register-order-labels > [data-tone='good'] {
+  background: var(--staff-good-bg);
+  color: var(--staff-good);
+}
+
+.register-order-labels > [data-tone='warning'] {
+  background: var(--staff-warning-bg);
+  color: var(--staff-warning);
+}
+
+.register-order-labels > [data-tone='brand'] {
+  background: var(--staff-soft);
+  color: var(--staff-brand);
+}
