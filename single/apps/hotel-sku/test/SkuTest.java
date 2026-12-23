@@ -1129,6 +1129,14 @@ public class SkuTest {
     for (int n = 0; n < Stores.workspaces.length; n++) stores.centre(n);
     for (String action :
         Arrays.asList(
+            "Classify",
+            "SupplyRoute",
+            "Escalation",
+            "VendorImport",
+            "Loan",
+            "Urgent",
+            "PurposeIssue",
+            "ServingPlan",
             "BinRound",
             "UsageShift",
             "BottleRound",
@@ -1156,7 +1164,7 @@ public class SkuTest {
     for (JSONObject form : Main.rows(home.storeDraftForms, "forms"))
       assertTrue(
           Arrays.asList(
-                  "Count",
+                  "Loan","Urgent","PurposeIssue","Count",
                   "Loss",
                   "Handover",
                   "Incident",
@@ -1304,5 +1312,20 @@ public class SkuTest {
     }
     assertTrue(Stores.priceCheck(new String[] {"AA", "3", "5.50"}, "AA,3,5").contains("differs"));
     assertTrue(Stores.priceCheck(new String[] {"AA", "3", "5.00"}, "AA,3,5").contains("matches"));
+  }
+
+  @Test
+  public void stockRouteScansAndOfflineLimits() throws Exception {
+    for (String type : Arrays.asList("Classify", "SupplyRoute")) {
+      assertEquals("SKU1\nSKU2", Stores.addLine("SKU1", "SKU2", 3, type));
+      assertEquals("SKU1", Stores.addLine("SKU1", "SKU1", 1, type));
+    }
+    for (String type : Arrays.asList("Loan", "PurposeIssue", "Urgent")) {
+      JSONObject request = Main.obj("action", type);
+      JSONObject draft = Main.obj("approvedForSync", true, "body", request);
+      assertTrue(Stores.eligible(draft));
+      request.put("id", "existing");
+      assertFalse(Stores.eligible(draft));
+    }
   }
 }

@@ -919,3 +919,34 @@
     }
   }
 }
+.desk27 .tiles27 {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: 12px;
+  margin: 12px 0;
+  align-items: start;
+}
+.desk27 .tiles27 > :is(article, details) {
+  border: 1px solid var(--staff-line);
+  border-radius: 12px;
+  padding: 14px;
+  min-width: 0;
+}
+.desk27 progress {
+  display: block;
+  width: 100%;
+  margin: 12px 0;
+  accent-color: var(--staff-accent);
+}
+.desk27 summary,
+.shift-desk summary {
+  cursor: pointer;
+  padding: 6px 0;
+  font-weight: 600;
+}
+.desk27 ul {
+  max-height: 240px;
+  overflow: auto;
+  padding-left: 16px;
+  font-size: 14px;
+}

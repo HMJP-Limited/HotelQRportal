@@ -334,7 +334,9 @@ async function context(tx: Tx, p: string, user: StaffUserData, grant: boolean) {
         stockUnit: true,
         stockTracked: true,
         costPriceMinor: true,
-        outletMenuItems: { select: { outletId: true, stockMode: true } },
+        outletMenuItems: {
+          select: { outletId: true, stockMode: true, supplyLocation: true, isAvailable: true },
+        },
       },
       orderBy: { sku: 'asc' },
     })
@@ -388,8 +390,19 @@ async function context(tx: Tx, p: string, user: StaffUserData, grant: boolean) {
       'Linen',
       'Minibar',
       'Finished product',
+      'Prepared meal',
+      'Beverage',
+      'Non-stock',
     ),
-    purpose: choices('Housekeeping', 'Minibar', 'Staff consumption', 'Maintenance'),
+    purpose: choices(
+      'Housekeeping',
+      'Minibar',
+      'Staff consumption',
+      'Maintenance',
+      'Staff meal',
+      'Complimentary',
+      'Management use',
+    ),
     direction: choices('Increase', 'Decrease'),
     mode: choices('On sale', 'During production', 'Estimate only'),
     loss: choices('Damage', 'Spillage', 'Expiry', 'Breakage', 'Spoilage', 'Missing'),
@@ -773,6 +786,7 @@ async function requestControl(tx: Tx, p: string, c: Context, d: Doc) {
     loc = d.source!,
     k = d.kind;
   d.state = 'Requested';
+  if (Object.hasOwn(workflows27, k)) await controls27(tx, p, c, d);
   if (Object.hasOwn(workflows26, k)) await request26(tx, p, c, d);
   if (Object.hasOwn(workflows25, k)) await prepare25(tx, p, c, d);
   if (Object.hasOwn(workflows24, k)) await request24(tx, p, c, d);
@@ -929,6 +943,58 @@ async function postControl(tx: Tx, p: string, c: Context, d: Doc, user: string, 
   }
   d.state = 'Closed';
   v.approver = user;
+  if (Object.hasOwn(workflows27, k)) await controls27(tx, p, c, d, b);
+  if (a === 'RequestRecount') {
+    const bal = await shiftBalance(tx, p, d);
+    check(!v.firstReport, 'A second recount requires a separate investigation');
+    v.firstReport = v.report;
+    v.recountReason = x.reason;
+    v.originalCounters = v.counters;
+    v.startRevision = String(bal.rev);
+    v.binOptions = JSON.stringify(names26(v.bins, /,/, 2, 60));
+    delete v.report;
+    delete v.gap;
+    delete v.counters;
+    delete v.approver;
+    await tx.$executeRaw`update store_bins26 set staff=null,quantity=null,submitted=null where property_id=${p} and document=${d.id}`;
+    d.state = 'Counting bins';
+    return;
+  }
+  if (a === 'ContinueBottle') {
+    check(
+      !c.list.some(
+        (r) =>
+          r.kind === 'BottleRound' &&
+          r.source === loc &&
+          r.item === d.item &&
+          r.data.tag === v.tag &&
+          r.created > d.created &&
+          r.state !== 'Cancelled',
+      ),
+      'Use the latest signed register',
+    );
+    const next = randomUUID();
+    await openDoc(tx, p, c, {
+      ...d,
+      id: next,
+      ref: '',
+      author: user,
+      revision: 1,
+      data: {
+        item: d.item!,
+        source: loc,
+        tag: v.tag,
+        alternate: v.alternate,
+        capacity: v.capacity,
+        measure: v.measure,
+        count: v.actual,
+        note: 'From ' + d.ref + ' · ' + x.note,
+        signature: x.signature,
+      },
+    });
+    v.nextRound = next;
+    return;
+  }
   if (Object.hasOwn(workflows26, k)) await apply26(tx, p, c, d, b);
   if (Object.hasOwn(workflows25, k)) await apply25(tx, p, c, d, b);
   if (Object.hasOwn(workflows24, k)) await post24(tx, p, c, d, b, user);
@@ -1153,7 +1219,7 @@ async function postControl(tx: Tx, p: string, c: Context, d: Doc, user: string, 
       );
       const updated = await tx.outletMenuItem.updateMany({
         where: { menuItemId: l.item, outletId: loc, stockMode: 'shared' },
-        data: { stockMode: 'outlet', revision: { increment: 1 } },
+        data: { stockMode: 'outlet', supplyLocation: null, revision: { increment: 1 } },
       });
       check(updated.count === 1, 'Select an assigned outlet using shared stock');
     } else if (k === 'VendorReturn' || k === 'Minibar' || k === 'GuestCharge') {
@@ -1206,6 +1272,277 @@ const financial26 = [
   'CompanyReceipt',
   'SpreadCost',
 ];
+
+const workflows27: Record<string, [string, string[]]> = {
+  Classify: ['Classify products', ['category', 'lines', 'note']],
+  SupplyRoute: ['Route sales to supplying location', ['source', 'destination', 'lines', 'note']],
+  VendorImport: ['Register suppliers in bulk', ['lines', 'note']],
+  Loan: [
+    'Borrow stock between locations',
+    ['source', 'destination', 'item', 'qty', 'due', 'signature', 'note'],
+  ],
+  PurposeIssue: [
+    'Issue complimentary items or staff meals',
+    ['source', 'item', 'qty', 'purpose', 'tag', 'signature', 'note'],
+  ],
+  ServingPlan: [
+    'Set bottle and pour standard',
+    ['source', 'item', 'capacity', 'measure', 'percent', 'note'],
+  ],
+  Urgent: [
+    'Request emergency stock release',
+    ['source', 'destination', 'item', 'qty', 'reason', 'signature'],
+  ],
+  Escalation: ['Set escalation deadline', ['source', 'threshold', 'note']],
+};
+Object.assign(actions, {
+  ReturnLoan: ['qty', 'signature', 'note'],
+  ConfirmLoan: ['signature', 'note'],
+  RecallLoan: ['reason'],
+  RequestRecount: ['reason'],
+  ContinueBottle: ['signature', 'note'],
+});
+Object.assign(commandNames, {
+  ReturnLoan: 'Return borrowed stock',
+  ConfirmLoan: 'Confirm returned units',
+  RecallLoan: 'Dispute return',
+  RequestRecount: 'Request fresh blind count',
+  ContinueBottle: 'Open next bottle shift',
+});
+function access27(c: Context, d: Doc, who: string) {
+  if (d.kind === 'Loan' && ['On loan', 'Awaiting return'].includes(d.state)) {
+    if (!c.admin) return [];
+    if (d.state === 'On loan') return ['ReturnLoan'];
+    return who !== d.data.returnedBy ? ['ConfirmLoan', 'RecallLoan'] : [];
+  }
+  if (
+    d.kind === 'BottleRound' &&
+    d.state === 'Closed' &&
+    Number(d.data.actual) > 0 &&
+    !d.data.nextRound &&
+    c.admin
+  )
+    return ['ContinueBottle'];
+  if (
+    d.kind === 'BinRound' &&
+    d.state === 'Review usage' &&
+    !d.data.firstReport &&
+    c.admin &&
+    who !== d.author &&
+    !JSON.parse(d.data.counters || '[]').includes(who)
+  )
+    return ['ReviewUsage', 'RequestRecount', 'Reject'];
+}
+async function controls27(tx: Tx, p: string, c: Context, d: Doc, cmd?: Command) {
+  const { kind: k, data: v } = d,
+    loc = d.source!,
+    dest = d.destination!,
+    who = c.staffId;
+  const post = !!cmd;
+  if (k === 'VendorImport') {
+    const names = new Set<string>(),
+      addresses = new Set<string>();
+    const parsed = v.lines.split(/\r?\n/).map((line) => {
+      const [name, email, contactName, ...extra] = line.split(/[,;\t]/).map((t) => t.trim());
+      check(
+        !extra.length &&
+          name &&
+          name.length <= 120 &&
+          !names.has(name.toLowerCase()) &&
+          email &&
+          z.string().email().safeParse(email).success &&
+          !addresses.has(email.toLowerCase()) &&
+          (contactName || '').length <= 120,
+        'Use distinct supplier name, email and optional contact person per row',
+      );
+      names.add(name.toLowerCase());
+      addresses.add(email.toLowerCase());
+      return { name, email: email.toLowerCase(), contactName: contactName || null, propertyId: p };
+    });
+    check(parsed.length <= 100, 'Limit imports to 100 suppliers');
+    const existing = await tx.supplier.findMany({
+      where: { propertyId: p },
+      select: { name: true, email: true },
+    });
+    check(
+      existing.every(
+        (e) => !names.has(e.name.toLowerCase()) && !addresses.has(e.email?.toLowerCase() || ''),
+      ),
+      'Supplier name or email already registered',
+    );
+    if (post) await tx.supplier.createMany({ data: parsed });
+    v.summary = parsed.length + ' new suppliers';
+  }
+  if (k === 'Classify' || k === 'SupplyRoute') {
+    const skus = names26(v.lines, /\r?\n/, 1, 500);
+    const selected = skus.map((sku) => {
+      const i = c.products.find((i) => i.sku === sku);
+      check(i, 'Unknown SKU ' + sku);
+      return i;
+    });
+    if (k === 'Classify') {
+      for (const i of selected)
+        if (post)
+          await tx.$executeRaw`insert into store_policy27(property_id,item,category,document) values(${p},${i.id},${v.category},${d.id}) on conflict(property_id,item) do update set category=excluded.category,document=excluded.document`;
+      v.summary =
+        selected.length + ' classifications only. Existing tracking and prices stay unchanged.';
+      return;
+    }
+    check(
+      await tx.outlet.count({ where: { propertyId: p, id: loc, status: 'active' } }),
+      'Choose the selling outlet first',
+    );
+    const routes = await tx.outletMenuItem.findMany({
+      where: { outletId: loc, menuItemId: { in: selected.map((i) => i.id) } },
+      orderBy: { id: 'asc' },
+    });
+    check(routes.length === selected.length, 'Select only products listed in the selling outlet');
+    const details = [];
+    for (const r of routes) {
+      const i = selected.find((i) => i.id === r.menuItemId)!;
+      const [profile] = await tx.$queryRaw<
+        { payload: { consume: boolean; ingredients: { item: string; unit: string }[] } }[]
+      >`select payload from store_recipe_for25(${p},${i.id})`;
+      const items = profile?.payload.consume
+        ? profile.payload.ingredients.map((part) => part.item)
+        : [];
+      if (i.stockTracked) items.push(i.id);
+      check(
+        items.length && !(profile?.payload.consume && i.stockTracked),
+        'Use a tracked product or a recipe with ingredient consumption, not both: ' + i.sku,
+      );
+      const balances = await tx.stockBalance.findMany({
+        where: { propertyId: p, menuItemId: { in: items } },
+      });
+      check(
+        items.every((item) =>
+          balances.some((b) => b.menuItemId === item && b.locationKey === dest),
+        ),
+        'Open all required balances at this source first: ' + i.sku,
+      );
+      check(
+        balances.every((b) => !b.reserved),
+        'Finish reserved orders before changing the source: ' + i.sku,
+      );
+      details.push([r.id, r.revision, i.revision, ...items]);
+      if (post) {
+        const update = await tx.outletMenuItem.updateMany({
+          where: { id: r.id, revision: r.revision },
+          data: {
+            supplyLocation:
+              i.stockTracked && dest === (r.stockMode === 'outlet' ? r.outletId : 'shared')
+                ? null
+                : dest,
+            revision: { increment: 1 },
+          },
+        });
+        if (!update.count) stale();
+      }
+    }
+    const stamp = JSON.stringify(details);
+    if (post && v.routeStamp !== stamp) stale();
+    v.routeStamp = stamp;
+    v.summary =
+      routes.length +
+      ' products · sales stay with the selling outlet. Future deductions use the destination.';
+  }
+  if (k === 'ServingPlan') {
+    check(
+      units(v.measure) <= units(v.capacity) &&
+        units(v.percent) <= 100 &&
+        c.products.find((i) => i.id === d.item)?.stockUnit.toLowerCase() === 'ml',
+      'Use an ml ingredient, a valid serving size and a percentage from 1 to 100',
+    );
+    v.standard =
+      Math.floor(+v.capacity / +v.measure) +
+      ' full servings · ' +
+      (+v.capacity % +v.measure) +
+      ' ml remaining';
+  }
+  if (k === 'Escalation') check(units(v.threshold) <= 720, 'Use 1 to 720 hours');
+  if (k === 'PurposeIssue') {
+    check(
+      [
+        'Staff meal',
+        'Complimentary',
+        'Management use',
+        'Housekeeping',
+        'Staff consumption',
+        'Maintenance',
+        'Minibar',
+      ].includes(v.purpose),
+      'Check issue purpose',
+    );
+    const bal = await shiftBalance(tx, p, d);
+    check(bal.n >= units(v.qty), 'Check stock before issuing');
+    if (post)
+      await movement(
+        tx,
+        p,
+        who,
+        d.item!,
+        loc,
+        -units(v.qty),
+        'department_issue',
+        'issue/' + d.id,
+        v.purpose + ' · ' + v.tag + ' · ' + v.note,
+      );
+  }
+  if (k === 'Loan' || k === 'Urgent') {
+    const x = cmd?.values;
+    check(loc !== dest, 'Use different locations');
+    check(c.products.find((i) => i.id === d.item)?.stockTracked, 'Use a tracked product');
+    if (!post || cmd?.action === 'Approve') {
+      check(k !== 'Loan' || v.due >= c.today, 'Check return date');
+      const bal = await shiftBalance(tx, p, d);
+      check(bal.n >= units(v.qty), 'Insufficient stock at lender');
+      if (!post) return;
+      await movement(
+        tx,
+        p,
+        who,
+        d.item!,
+        loc,
+        -units(v.qty),
+        'transfer',
+        'release/' + d.id,
+        v.note || v.reason,
+        dest,
+      );
+      if (k === 'Loan') {
+        v.remaining = v.qty;
+        d.state = 'On loan';
+      }
+      return;
+    }
+    if (x && cmd.action === 'ReturnLoan') {
+      check(units(x.qty) <= +v.remaining, 'Return no more than the outstanding units');
+      v.pending = x.qty;
+      v.returnedBy = who;
+      v.returnNote = x.note;
+      d.state = 'Awaiting return';
+    } else {
+      if (cmd?.action === 'ConfirmLoan') {
+        await movement(
+          tx,
+          p,
+          who,
+          d.item!,
+          dest,
+          -units(v.pending),
+          'transfer',
+          'repay/' + d.id + '/' + d.revision,
+          cmd.values.note,
+          loc,
+        );
+        v.remaining = String(+v.remaining - +v.pending);
+      } else v.dispute = cmd!.values.reason;
+      delete v.pending;
+      delete v.returnedBy;
+      if (+v.remaining) d.state = 'On loan';
+    }
+  }
+}
 
 const workflows26: Record<string, [string, string[]]> = {
   BinRound: ['Count one SKU across bins', ['source', 'item', 'bins', 'due', 'note']],
@@ -1277,6 +1614,17 @@ Object.assign(commandNames, {
 });
 function field26(action: string, key: string, input: ReturnType<typeof field>) {
   const custom: Record<string, string> = {
+    'Classify.lines': 'Product codes · one SKU per line',
+    'SupplyRoute.lines': 'Products sold here · one SKU per line',
+    'SupplyRoute.source': 'Selling outlet',
+    'SupplyRoute.destination': 'Supplying location for future sales',
+    'VendorImport.lines': 'Supplier name, email, contact person · one per line',
+    'Loan.source': 'Lending store',
+    'Loan.destination': 'Borrowing store',
+    'PurposeIssue.tag': 'Employee, room or authorisation reference',
+    'ServingPlan.measure': 'Serving volume (ml)',
+    'ServingPlan.capacity': 'Bottle volume (ml)',
+    'Escalation.threshold': 'Escalate after (hours)',
     'CashAllocation.allocation': 'Closed till ID, amount (one per line)',
     'InviteBids.lines': 'SKU, quantity (one per line)',
     'BottleRound.item': 'Stock ingredient (ml)',
@@ -1302,7 +1650,8 @@ function access26(c: Context, d: Doc, who: string) {
   if (d.kind === 'BinRound' && d.state === 'Counting bins') {
     const canCount =
       canAt(c, d.source, 'Counter', 'Custodian', 'Storekeeper', 'Store manager') &&
-      who !== d.author;
+      who !== d.author &&
+      !JSON.parse(d.data.originalCounters || '[]').includes(who);
     return [...(canCount ? ['SubmitBin'] : []), ...(c.admin ? ['Cancel'] : [])];
   }
   if (['UsageShift', 'BottleRound'].includes(d.kind) && d.state === 'Measuring') {
@@ -1313,7 +1662,9 @@ function access26(c: Context, d: Doc, who: string) {
         : [];
   }
   if (d.state === 'Review usage' && ['UsageShift', 'BottleRound', 'BinRound'].includes(d.kind)) {
-    return independent && !JSON.parse(d.data.counters || '[]').includes(who)
+    return independent &&
+      !JSON.parse(d.data.originalCounters || '[]').includes(who) &&
+      !JSON.parse(d.data.counters || '[]').includes(who)
       ? ['ReviewUsage', 'Reject']
       : [];
   }
@@ -1360,6 +1711,14 @@ async function request26(tx: Tx, p: string, c: Context, d: Doc) {
         'Select a selling outlet',
       );
       if (k === 'BottleRound') {
+        const [standard] = await tx.$queryRaw<
+          { data: Values }[]
+        >`select data from store_documents where property_id=${p} and source=${loc} and item=${item} and kind='ServingPlan' and state='Closed' order by updated desc limit 1`;
+        if (standard)
+          check(
+            +v.capacity === +standard.data.capacity && +v.measure === +standard.data.measure,
+            'Use approved bottle and pour sizes: ' + standard.data.standard,
+          );
         check(
           c.products.find((i) => i.id === item)?.stockUnit?.toLowerCase() === 'ml' &&
             v.alternate !== item &&
@@ -2614,6 +2973,7 @@ for (const [key, [label, keys]] of Object.entries({
   ...workflows24,
   ...workflows25,
   ...workflows26,
+  ...workflows27,
 })) {
   controls[key] = keys;
   commandNames[key] = label;
@@ -2763,7 +3123,7 @@ async function postExtra(tx: Tx, p: string, c: Context, d: Doc, b: Command, user
         stockMode: 'outlet',
         revision: +v.listingRevision,
       },
-      data: { stockMode: 'shared', revision: { increment: 1 } },
+      data: { stockMode: 'shared', supplyLocation: null, revision: { increment: 1 } },
     });
     if (!changed.count) stale();
   }
@@ -3603,6 +3963,7 @@ function highValue(c: Context, loc: string, item: string, delta: number) {
 }
 function allowed(c: Context, d: Doc, who: string) {
   return (
+    access27(c, d, who) ??
     access26(c, d, who) ??
     access25(c, d, who) ??
     controlAccess(c, d, who) ??
@@ -4333,6 +4694,13 @@ async function progress(tx: Tx, p: string, c: Context, d: Doc, user: string, b: 
   } else throw new ForbiddenException();
   await tx.$executeRaw`update store_documents set state=${d.state},revision=revision+1,updated=now(),data=${JSON.stringify(v)}::jsonb where property_id=${p} and id=${d.id}`;
 }
+async function escalations27(db: Tx, p: string, c: Context) {
+  const rows = await db.$queryRaw<
+    { source: string; hours: number }[]
+  >`select distinct on(source) source,(data->>'threshold')::int hours from store_documents where property_id=${p} and kind='Escalation' and state='Closed' order by source,updated desc`;
+  const byPlace = new Map(rows.map((x) => [x.source, x.hours]));
+  return (d: Doc) => (byPlace.get(d.source || '') || +(c.policy?.notice || 24)) * 3600000;
+}
 export async function storeWrite(
   db: PrismaClient,
   p: string,
@@ -4419,6 +4787,10 @@ export async function storeWrite(
           >`select *, 'ST-'||number as ref from store_documents where id=${b.id} and property_id=${p} for update`;
           if (!target || !visible(c, target)) throw new NotFoundException();
           if (b.revision !== target.revision) stale();
+          if (b.action === 'MarkSeen' && !b.preview) {
+            await tx.$executeRaw`insert into store_alerts27(property_id,staff,document,revision) values(${p},${user.id},${target.id},${target.revision}) on conflict(property_id,staff,document) do update set revision=excluded.revision,acknowledged=now()`;
+            return { id: target.id, state: target.state };
+          }
           if (!allowed(c, target, user.id).includes(b.action)) throw new ForbiddenException();
           d = target;
           validateFields(actions[b.action], b.values, c);
@@ -4565,14 +4937,21 @@ export async function storeRead(
   const itemMap = new Map(c.products.map((i) => [i.id, i]));
   const namesByItem = new Map(c.options.item.map((i) => [i.id, i.name]));
   const product = (id: string | null) => (id ? namesByItem.get(id) || '' : '');
-  const risk = +(c.policy?.notice || 24);
+  const deadlines = await escalations27(db, p, c);
+  const seen = new Set(
+    (
+      await db.$queryRaw<
+        { document: string }[]
+      >`select a.document from store_alerts27 a join store_documents d on a.document=d.id and a.revision=d.revision where a.property_id=${p} and a.staff=${user.id}`
+    ).map((r) => r.document),
+  );
   const documents = c.list.filter((d) => visible(c, d));
   const history = await db.$queryRaw<
     { document: string; action: string; name: string; created: Date; info: Values }[]
   >`select a.document,a.payload->>'action' action,u.name,a.created,a.payload->'values' info from store_actions a join users u on u.id=a.actor where a.property_id=${p} and a.document=any(${documents.map((d) => d.id)}::text[]) order by a.created`;
   const evidence = await db.$queryRaw<
     { document: string; request: string }[]
-  >`select document,request from store_evidence where document=any(${documents.map((d) => d.id)}::text[])`;
+  >`select document,request from store_evidence where document=any(${documents.map((d) => d.id)}::text[]) union all select document,id as request from store_portal25 where property_id=${p} and document=any(${documents.map((d) => d.id)}::text[]) and response ? 'image' and ${costing}`;
   const active = new Set(['Counting', 'Recount']);
   const records = documents.map((d) => {
     const blind = active.has(d.state) || d.state === 'Counting bins';
@@ -4582,6 +4961,9 @@ export async function storeRead(
           ([k]) =>
             ![
               'binOptions',
+              'routeStamp',
+              'originalCounters',
+              ...(blind ? ['firstReport', 'recountReason'] : []),
               'basket',
               'batch',
               'balance',
@@ -4663,11 +5045,11 @@ export async function storeRead(
       details: data,
       audit,
       evidence: evidence.filter((e) => e.document === d.id).map((e) => e.request),
+      seen: seen.has(d.id),
       open: !terminal.includes(d.state),
       late:
         !terminal.includes(d.state) &&
-        (Date.now() - d.updated.getTime() > risk * 3600000 ||
-          (!!d.data.due && d.data.due < c.today)),
+        (Date.now() - d.updated.getTime() > deadlines(d) || (!!d.data.due && d.data.due < c.today)),
       actions: allowed(c, d, user.id).map((action) => ({
         action,
         label: commandNames[action] || action,
@@ -5006,7 +5388,9 @@ export async function storeRead(
       !item.stockTracked && 'tracking',
       !bindings.length && 'outlet',
     ].filter(Boolean);
-    const routes = new Set(bindings.map((m) => (m.stockMode === 'outlet' ? m.outletId : 'shared')));
+    const routes = new Set(
+      bindings.map((m) => m.supplyLocation ?? (m.stockMode === 'outlet' ? m.outletId : 'shared')),
+    );
     for (const loc of routes) {
       if (c.scope && !c.scope.has(loc)) continue;
       if (!balances.some((b) => b.locationKey === loc && b.menuItemId === item.id))
@@ -5026,7 +5410,11 @@ export async function storeRead(
         'Outlet matrix',
         item.id,
         m.outletId,
-        (m.stockMode === 'outlet' ? 'Outlet stock' : 'Shared stock') +
+        (m.supplyLocation
+          ? 'Supplied by ' + location(m.supplyLocation)
+          : m.stockMode === 'outlet'
+            ? 'Outlet stock'
+            : 'Shared stock') +
           ' · ' +
           (item.stockTracked ? 'Tracking' : 'Untracked'),
       );
@@ -6199,6 +6587,212 @@ export async function storeRead(
   await reports23(db, p, c, row, cash, documents, range);
   await insights24(db, p, c, row, cash);
   await reports25(db, p, c, row, cash);
+
+  const activation: {
+    id: string;
+    name: string;
+    total: number;
+    ready: number;
+    gaps: string[];
+    shared: number;
+  }[] = [];
+  if (costing) {
+    const policy = await db.$queryRaw<
+      { item: string; category: string }[]
+    >`select item,category from store_policy27 where property_id=${p}`;
+    const categories = new Map(policy.map((i) => [i.item, i.category]));
+    const profiles = await db.$queryRaw<
+      {
+        item: string;
+        payload: { consume?: boolean; ingredients?: { item: string; quantity: number }[] };
+      }[]
+    >`select i.id item,x.payload from menu_items i cross join lateral store_recipe_for25(${p},i.id) x where i."propertyId"=${p}`;
+    const profileById = new Map(profiles.map((o) => [o.item, o.payload]));
+    const openings = new Set(balances.map((b) => b.menuItemId + '/' + b.locationKey));
+    const rules = new Set(c.rules.map((b) => b.item + '/' + b.location));
+    for (const outlet of await db.outlet.findMany({
+      where: { propertyId: p, status: 'active' },
+      orderBy: { id: 'asc' },
+    })) {
+      const stat = {
+        id: outlet.id,
+        name: location(outlet.id),
+        total: 0,
+        ready: 0,
+        shared: 0,
+        gaps: [] as string[],
+      };
+      for (const i of live) {
+        const binding = i.outletMenuItems.find((m) => m.outletId === outlet.id && m.isAvailable);
+        if (!binding) continue;
+        const category = categories.get(i.id),
+          profile = profileById.get(i.id);
+        if (category === 'Non-stock' && !i.stockTracked && !profile?.consume) continue;
+        stat.total++;
+        const issues = new Set<string>();
+        if (!category) issues.add('classification');
+        if (category === 'Non-stock') issues.add('tracking still active');
+        if (category === 'Prepared meal' && !profile?.ingredients?.length) issues.add('recipe');
+        if (
+          ['Retail', 'Beverage', 'Returnable', 'Minibar'].includes(category || '') &&
+          !coded.has(i.id)
+        )
+          issues.add('barcode');
+        const parts = profile?.consume ? profile.ingredients || [] : [{ item: i.id, quantity: 1 }];
+        if (!parts.length) issues.add('recipe');
+        let usesShared = false;
+        for (const part of parts) {
+          const raw = itemMap.get(part.item);
+          const stock = raw?.outletMenuItems.find((m) => m.outletId === outlet.id);
+          const source =
+            binding.supplyLocation ??
+            stock?.supplyLocation ??
+            (stock?.stockMode === 'outlet' ? outlet.id : 'shared');
+          if (source === 'shared') usesShared = true;
+          if (!raw?.stockTracked) issues.add('tracking');
+          if (raw?.costPriceMinor == null) issues.add('cost');
+          if (!openings.has(part.item + '/' + source)) issues.add('balance');
+          if (!rules.has(part.item + '/' + source)) issues.add('reorder rule');
+        }
+        if (usesShared) stat.shared++;
+        if (issues.size) stat.gaps.push(i.sku + ' · ' + Array.from(issues).join(', '));
+        else stat.ready++;
+      }
+      row(
+        'Outlet readiness',
+        '',
+        outlet.id,
+        stat.ready + ' / ' + stat.total + ' ready · ' + stat.shared + ' drawing shared stock',
+        stat.gaps.length ? 'Review ' + stat.gaps.length + ' products' : '',
+      );
+      if (stat.gaps.length)
+        row('Activation gaps', '', outlet.id, stat.gaps.join('\n'), 'Review before rollout');
+      activation.push(stat);
+    }
+    const periods = await db.$queryRaw<
+      { name: string; location: string; total: number; used: string; committed: string }[]
+    >`select b.name, coalesce(b."outletId",'shared') location,b."amountMinor" total,
+    coalesce((select sum(e."amountMinor") from expenses e where e."propertyId"=b."propertyId" and e.currency=b.currency and e.status not in ('rejected','cancelled') and (b."outletId" is null or e."outletId"=b."outletId") and (b."categoryId" is null or b."categoryId"=e."categoryId") and e."incurredOn" between b."periodStart" and b."periodEnd"),0)::text used,
+    coalesce((select sum(case when kind='Order' then (data->>'amount')::numeric-coalesce((data->>'posted')::numeric,0) else (data->>'qty')::numeric*(data->>'cost')::numeric*100 end) from store_documents where property_id=${p} and kind in ('Purchase','Order') and data->>'budget'=b.id and state in ('Ordered','Part received','Received','Matched')),0)::text committed
+    from budgets b where b."propertyId"=${p} and b.currency=${c.property.baseCurrency} and ${c.today}::date between b."periodStart" and b."periodEnd"`;
+    for (const budget of periods) {
+      const left = budget.total - Number(budget.used) - Number(budget.committed);
+      row(
+        'Budget position',
+        '',
+        budget.location,
+        budget.name +
+          ' · Budget ' +
+          cash(budget.total) +
+          ' · Expenses incl. drafts ' +
+          cash(+budget.used) +
+          ' · Committed ' +
+          cash(+budget.committed) +
+          ' · Remaining ' +
+          cash(left),
+        left < 0 ? 'Over budget' : left <= budget.total * 0.1 ? 'At least 90% committed' : '',
+      );
+    }
+    const standards = await db.$queryRaw<
+      { item: string; source: string; data: Values }[]
+    >`select distinct on(item,source) item,source,data from store_documents where property_id=${p} and kind='ServingPlan' and state='Closed' order by item,source,updated desc`;
+    for (const h of standards) {
+      const cost = itemMap.get(h.item)?.costPriceMinor;
+      row(
+        'Bottle targets',
+        h.item,
+        h.source,
+        h.data.standard +
+          (cost != null
+            ? ' · Unit pour cost ' +
+              cash(cost * +h.data.measure) +
+              ' · Target selling price ' +
+              cash(Math.ceil((cost * +h.data.measure * 100) / +h.data.percent))
+            : ' · Cost per ml needed'),
+      );
+    }
+    const uses = await db.$queryRaw<
+      { source: string; item: string; kind: string; ref: string; data: Values; day: string }[]
+    >`select source,item,kind,'ST-'||number ref,data,(updated at time zone ${c.property.timeZone})::date::text as day from store_documents where property_id=${p} and state='Closed' and kind in ('Loss','PurposeIssue','Issue','Urgent','GuestCharge','Refill') and updated>now()-interval '90 days' order by updated desc limit 2000`;
+    for (const h of uses) {
+      row(
+        h.kind === 'Loss'
+          ? 'Loss register'
+          : h.kind === 'Urgent'
+            ? 'Emergency releases'
+            : h.data.room || h.kind === 'GuestCharge'
+              ? 'Room consumption'
+              : 'Department issues',
+        h.item,
+        h.source,
+        [
+          h.ref,
+          h.data.purpose || h.data.loss || h.kind,
+          h.data.qty,
+          h.data.room,
+          h.data.tag,
+          h.data.note || h.data.reason,
+        ]
+          .filter(Boolean)
+          .join(' · '),
+        '',
+        h.day,
+      );
+    }
+    const costs = await db.$queryRaw<
+      { item: string; unit_cost: number; previous: number; location: string }[]
+    >`select * from (select b."menuItemId" item,b."locationKey" location,l.unit_cost,lead(l.unit_cost) over w previous,row_number() over w pos from sku_lots l join stock_balances b on b.id=l.balance_id where l.property_id=${p} window w as(partition by l.balance_id order by l.created desc,l.id desc)) c where pos=1 and unit_cost>previous`;
+    for (const q of costs)
+      row(
+        'Price watch',
+        q.item,
+        q.location,
+        cash(q.previous) + ' → ' + cash(q.unit_cost),
+        'Higher batch cost',
+      );
+  }
+  for (const d of documents)
+    if (d.kind === 'Loan' && !terminal.includes(d.state))
+      row(
+        'Stock loans',
+        d.item || '',
+        d.source || '',
+        d.ref +
+          ' → ' +
+          location(d.destination) +
+          ' · ' +
+          (d.data.remaining || d.data.qty) +
+          ' units · ' +
+          d.state,
+        d.data.due < c.today ? 'Return overdue' : '',
+        d.data.due,
+      );
+  for (const d of records)
+    if (d.late)
+      rows.push({
+        section: 'Escalated actions',
+        location: d.location,
+        product: d.product,
+        detail: d.ref + ' · ' + d.state + ' · ' + (d.seen ? 'Seen' : 'Unseen'),
+        alert: 'Follow up',
+        date: d.date.slice(0, 10),
+      });
+  for (const b of balances) {
+    if (!itemMap.has(b.menuItemId)) continue;
+    const usage = demand.find((t) => t.id === b.id);
+    if (usage && usage.units > 0) {
+      const days = Math.floor(((b.onHand - b.reserved) * 30) / usage.units);
+      if (days <= 7)
+        row(
+          'Stockout risk',
+          b.menuItemId,
+          b.locationKey,
+          b.onHand - b.reserved + ' available · ' + usage.units + ' consumed in 30 days',
+          days + ' days estimated cover',
+        );
+    }
+  }
+
   const outstanding = await reports26(db, p, c, row, cash);
   const supplierNames = c.admin
     ? (
@@ -6214,7 +6808,7 @@ export async function storeRead(
     const items = live.filter((i) =>
       i.outletMenuItems.some(
         (m) =>
-          (m.stockMode === 'outlet' ? m.outletId : 'shared') === place.id &&
+          (m.supplyLocation ?? (m.stockMode === 'outlet' ? m.outletId : 'shared')) === place.id &&
           (!c.scope || c.scope.has(m.outletId)),
       ),
     );
@@ -6272,6 +6866,9 @@ export async function storeRead(
   return {
     proposals,
     redistributions,
+    activation,
+    reportStart: range?.start ?? c.today.slice(0, 4) + '-01-01',
+    reportEnd: range?.end ?? c.today,
     outstanding,
     supplierNames,
     readiness,
@@ -6557,7 +7154,7 @@ export async function evidencePhoto(
   const c = await context(db, p, user, grant);
   const [e] = await db.$queryRaw<
     { document: string; image: string }[]
-  >`select document,image from store_evidence where request=${request}`;
+  >`select document,image from store_evidence where request=${request} union all select document,response->>'image' from store_portal25 where property_id=${p} and id=${request} and response ? 'image' and ${c.admin || c.accounts}`;
   if (!e || !c.list.some((d) => d.id === e.document && visible(c, d)))
     throw new NotFoundException();
   return { image: e.image };
@@ -6572,7 +7169,7 @@ async function alertDevices(db: PrismaClient) {
     { token: string; staff: string; property_id: string; checked: Date; until: Date }[]
   >`select d.*,now() until from store_devices d join users u on u.id=d.staff and u.status='active'
  where exists(select from staff_refresh_sessions s where s."userId"=d.staff and s."familyId"=d.family and s."revokedAt" is null and s."expiresAt">now() and (s."idleUntil" is null or s."idleUntil">now()))
- and (current_date>d.checked::date or exists(select from stock_movements m where m."propertyId"=d.property_id and m."createdAt">d.checked) or exists(select from store_documents r where r.property_id=d.property_id and r.updated>d.checked and r.state not in ('Closed','Cancelled','Rejected'))
+ and (d.checked<now()-interval '15 minutes' or current_date>d.checked::date or exists(select from stock_movements m where m."propertyId"=d.property_id and m."createdAt">d.checked) or exists(select from store_documents r where r.property_id=d.property_id and r.updated>d.checked and r.state not in ('Closed','Cancelled','Rejected'))
  or exists(select from store_subscriptions h where h.property_id=d.property_id and h.staff=d.staff and (h.last_report->>'time')::timestamptz>d.checked))
  order by checked limit 30`;
   for (const device of devices) {
@@ -6614,12 +7211,22 @@ async function alertDevices(db: PrismaClient) {
  where b."propertyId"=${p} and b."menuItemId"=any(${c.products.map((i) => i.id)}::text[]) and b."locationKey"=any(${c.options.source.map((l) => l.id)}::text[]) and
  ((b."onHand"-b.reserved<=r.minimum and exists(select from stock_movements m where m."balanceId"=b.id and m."createdAt">${checked} and m.quantity<0))
  or exists(select from sku_lots l where l.balance_id=b.id and l.remaining>0 and l.expires<=${c.today}::date+r.days and (l.created>${checked} or (${checked}::timestamptz at time zone ${c.property.timeZone})::date<l.expires-r.days)))) alert`;
-    const escalate =
-      (c.admin || c.accounts) &&
-      checked.toLocaleDateString('sv-SE', { timeZone: c.property.timeZone }) !== c.today &&
+    const deadlines = await escalations27(db, p, c);
+    const overdue =
+      c.admin &&
       c.list.some(
-        (d) => ['Assigned', 'Awaiting decision'].includes(d.state) && d.data.due < c.today,
+        (d) =>
+          !terminal.includes(d.state) &&
+          d.updated.getTime() + deadlines(d) > checked.getTime() &&
+          d.updated.getTime() + deadlines(d) <= until.getTime(),
       );
+    const escalate =
+      overdue ||
+      ((c.admin || c.accounts) &&
+        checked.toLocaleDateString('sv-SE', { timeZone: c.property.timeZone }) !== c.today &&
+        c.list.some(
+          (d) => ['Assigned', 'Awaiting decision'].includes(d.state) && d.data.due < c.today,
+        ));
     if (escalate || actionable || warning.alert || ((c.admin || c.accounts) && setting.digest)) {
       const result = await send
         .send(token, { event: 'inventory', outletId: '' }, false, 'com.hotelqr.sku')
@@ -7303,8 +7910,17 @@ export async function inventoryHistory(
   kind: string,
   page: string,
   search: string,
+  period?: { start: string; end: string; account?: string },
 ) {
   const c = await context(db, p, user, grant);
+  if (period)
+    check(
+      z.string().date().safeParse(period.start).success &&
+        z.string().date().safeParse(period.end).success &&
+        period.start <= period.end &&
+        (!period.account || period.account.length <= 100),
+      'Choose valid journal dates',
+    );
   check(
     ['stock', 'journal', 'settlements'].includes(kind) &&
       /^\d{1,6}$/.test(page) &&
@@ -7358,7 +7974,7 @@ export async function inventoryHistory(
         debit: string;
         credit: string;
       }[]
-    >`select reference,location,event,created,amount::text,debit,credit from store_effective24 where property_id=${p} and strpos(lower(concat_ws(' ',reference,event,debit,credit)),${term})>0 order by created desc,event,reference,location,debit,credit limit 101 offset ${offset}`;
+    >`select reference,location,event,created,amount::text,debit,credit from store_effective24 where property_id=${p} and (${period?.start || null}::date is null or (created>=${period?.start || null}::date::timestamp at time zone ${c.property.timeZone} and created<(${period?.end || null}::date+1)::timestamp at time zone ${c.property.timeZone})) and (${period?.account || null}::text is null or debit=${period?.account || null} or credit=${period?.account || null}) and strpos(lower(concat_ws(' ',reference,event,debit,credit)),${term})>0 order by created desc,event,reference,location,debit,credit limit 101 offset ${offset}`;
     for (const l of lines)
       rows.push({
         section: 'Journal',

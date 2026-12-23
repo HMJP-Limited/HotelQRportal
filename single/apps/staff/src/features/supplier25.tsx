@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import './store-board.css';
+import { stockPhoto } from './stock-import.js';
 type Invitation = {
   hotel: string;
   supplier: string;
@@ -58,14 +59,27 @@ export function SupplierReply({ token }: { token: string }) {
                 e.preventDefault();
                 if (busy) return;
                 const form = new FormData(e.currentTarget);
+                const file = form.get('proof');
+                form.delete('proof');
                 wait(true);
                 warn('');
                 try {
+                  if (file instanceof File && file.size) {
+                    try {
+                      form.set('image', await stockPhoto(file));
+                    } catch {
+                      warn(
+                        'Choose a readable JPG, PNG or WebP below 12 MB, or remove the optional attachment. Your response has not been submitted.',
+                      );
+                      return;
+                    }
+                  }
                   await request(
                     token,
                     'submit',
                     invite.items
                       ? {
+                          ...(form.has('image') ? { image: String(form.get('image')) } : {}),
                           prices: form.getAll('price').map(String),
                           reference: String(form.get('reference')),
                           date: String(form.get('date')),
@@ -117,6 +131,10 @@ export function SupplierReply({ token }: { token: string }) {
               <label>
                 {quote ? 'Quotation valid through' : 'Expected delivery'}
                 <input required name="date" type="date" min={invite.today} />
+              </label>
+              <label>
+                Attach a quotation, invoice or delivery note photo (optional, under 12 MB)
+                <input type="file" accept="image/jpeg,image/png,image/webp" name="proof" />
               </label>
               <small>Check the details before submitting. This link accepts one response.</small>
               <button type="submit" disabled={busy}>

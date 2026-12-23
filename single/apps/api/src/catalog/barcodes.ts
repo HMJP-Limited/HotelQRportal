@@ -408,6 +408,7 @@ export class BarcodeController {
     @Query('photo') photo?: string,
     @Query('start') start?: string,
     @Query('end') end?: string,
+    @Query('account') account?: string,
   ) {
     if (history)
       return inventoryHistory(
@@ -418,6 +419,7 @@ export class BarcodeController {
         history,
         page || '0',
         search || '',
+        start || end ? { start: start || '', end: end || '', account } : undefined,
       );
     if (archive) return inventoryArchive(this.db, p, actor, archive, search);
     if (photo)

@@ -1,9 +1,10 @@
-# Hotel SKU 2.5.0
+# Hotel SKU 2.6.0
 
 Hotel SKU is a native Android 11+ companion for editing products, photographing items, publishing listings, linking barcodes and managing prices. The staff website, HotelQR Staff and HotelQR POS can use the approved links when taking an order. A barcode is a separate identifier. Linking one leaves the internal SKU, product, outlet assignments, prices, stock and service rules intact.
 
-## Using version 2.5.0
+## Using version 2.6.0
 
+- **Store & Inventory 2.7** adds outlet readiness, supply routing, loans, fresh blind counts, pour standards, supplier imports, payment matching and shared read status. [Print the shift guide](docs/Hotel-SKU-2.6.0-Staff-Guide.pdf) and [review the operating procedure](STORE.md).
 - **Store & Inventory 2.6** brings a [control centre](STORE.md) for guided stock activation, multi-bin counting, measured bottles, recipe planning, competitive bids, deposits, guest advances, company accounts and shared expenses.
 - **Store & Inventory 2.5** adds shelf assignments, supplier response links, temporary ingredients, settlement history, department results and daily briefing emails. It includes the [Shift desk](STORE.md), multi-product handovers, settlement imports, purchase order email, asset schedules and paged history. It retains counted handovers, supplier order drafts, location and equipment scanning, manual bank matching, provisional statements, offline form choices and filtered Excel exports. It connects opening balances, replenishment, deliveries, recipes, counts and supplier invoices to the staff register. Follow the [store setup and daily workflow](STORE.md) before turning on tracking.
 - **Home** shows barcode coverage for active physical products and shortcuts to catalogue issues. Select **Products** for the current menu, including Hotel Services for administrators. Services do not need barcodes. Open **Product Studio** on an item to edit its details, outlets, media, inventory, modifiers or translations and inspect its history. Use **Duplicate as new product** to start a separate listing. Verify its unique reference, price, outlets and visibility before saving.

@@ -800,6 +800,7 @@ model OutletMenuItem {
   priceOverrideMinor  Int?
   priceSource         String @default("legacy")
   stockMode           String @default("shared")
+  supplyLocation      String?
   revision            Int @default(0)
 
   outlet                Outlet               @relation(fields: [outletId], references: [id])
