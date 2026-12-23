@@ -273,6 +273,17 @@ function Editor({
   const [preview, train] = useState(false),
     [evidence, photo] = useState(''),
     [fileBusy, reading] = useState(false);
+  const amounts = (values.allocation || '')
+    .trim()
+    .split(/\r?\n/)
+    .map((line) => line.split(/[,;\t]/)[1]?.trim());
+  const net =
+    amounts.every((x) => x && /^-?\d+(\.\d{1,2})?$/.test(x)) &&
+    /^\d+(\.\d{1,2})?$/.test(values.fees || '')
+      ? (amounts.reduce((sum, x) => sum + Math.round(Number(x) * 100), 0) -
+          Math.round(Number(values.fees) * 100)) /
+        100
+      : null;
   const receipt = ['Intake', 'Unload'].includes(form.action);
   const cols = receipt
     ? 'SKU,quantity,cost,batch,expiry'
@@ -409,6 +420,72 @@ function Editor({
             </label>
           </div>
         )}
+        {form.action === 'EmailOrder' && (
+          <p>
+            Confirm the supplier email against the approved order. Signing and submitting queues a
+            real email. If the delivery status is uncertain, contact the supplier before sending a
+            copy.
+          </p>
+        )}
+        {form.action === 'BankBatch' && net !== null && Number.isFinite(net) && (
+          <p role="status">
+            Expected net deposit · {data.currency} {net.toFixed(2)} · {amounts.length} allocations{' '}
+            {values.net && Number(values.net) !== net && ' · Check statement amount'}
+          </p>
+        )}
+        {form.action === 'BankBatch' && (
+          <div className="stock-import">
+            <label>
+              Statement CSV · payment reference, amount
+              <input
+                type="file"
+                accept=".csv,.tsv,text/csv"
+                disabled={busy || fileBusy}
+                onChange={async (e) => {
+                  const file = e.target.files?.[0];
+                  if (!file) return;
+                  e.target.value = '';
+                  reading(true);
+                  try {
+                    if (file.size > 100000) throw Error();
+                    const lines = (await file.text()).trim().split(/\r?\n/);
+                    if (/^(payment( id| reference)?|reference|id)[,;\t]/i.test(lines[0]))
+                      lines.shift();
+                    if (
+                      !lines.length ||
+                      lines.length > 200 ||
+                      lines.some((l) => !/^([^,;\t]+)[,;\t]\s*-?\d+(\.\d{1,2})?\s*$/.test(l))
+                    )
+                      throw Error();
+                    change('allocation', lines.join('\n'));
+                  } catch {
+                    fail(
+                      'Check your statement. Use up to 200 rows with two columns and negative amounts for refunds.',
+                    );
+                  } finally {
+                    reading(false);
+                  }
+                }}
+              />
+            </label>
+            <small>
+              Review each payment and enter the bank fees and net deposit from the statement. Use
+              negative amounts for refunds. A second reviewer must approve.
+            </small>
+          </div>
+        )}
+        {form.action === 'Roster' && (
+          <p>
+            Count in base units. Each product can belong to one active shift at this location. Sign
+            again at handover.
+          </p>
+        )}
+        {form.action === 'Award' && (
+          <p>
+            Compare at least two current supplier quotes. Approval records the choice. Create the
+            purchase order separately.
+          </p>
+        )}
         {form.fields.map((f) => {
           const props = {
             required: !f.optional,
@@ -433,7 +510,13 @@ function Editor({
                 <textarea
                   {...props}
                   rows={6}
-                  placeholder={f.key === 'recipe' ? 'SUGAR = 100 g' : cols}
+                  placeholder={
+                    f.key === 'allocation'
+                      ? 'Payment reference,amount'
+                      : f.key === 'recipe'
+                        ? 'SUGAR = 100 g'
+                        : cols
+                  }
                 />
               ) : (
                 <input
@@ -822,6 +905,170 @@ function InventoryDesk({
   );
 }
 
+function ShiftDesk({
+  user,
+  data,
+  path,
+  launch,
+  choose,
+}: {
+  data: Data;
+  path: string;
+  user: string;
+  launch: (form: Form) => void;
+  choose: (section: string) => void;
+}) {
+  const [mode, setMode] = useState(''),
+    [page, turn] = useState(0),
+    [text, type] = useState(''),
+    [term, search] = useState('');
+  const journal = data.forms.some((f) => f.action === 'BankBatch');
+  const history = useQuery({
+    queryKey: ['movement', user, path, mode, page, term],
+    queryFn: () =>
+      api<{ rows: Row[]; more: boolean }>(
+        path + '?history=' + mode + '&page=' + page + '&search=' + encodeURIComponent(term),
+      ),
+    enabled: !!mode && (mode === 'stock' || journal),
+    retry: false,
+    gcTime: 0,
+    staleTime: 0,
+  });
+  const changes = history.data?.rows || [];
+  const focus = [
+    'Demand outlook',
+    'Usage exceptions',
+    'Settlement queue',
+    'Department ledger',
+    'Period exceptions',
+    'Recipe demand',
+    'Ingredient comparison',
+    'Shift sheets',
+  ];
+  const reports = focus
+    .map((name) => ({ name, count: data.rows.filter((r) => r.section === name).length }))
+    .filter((r) => r.count);
+  return (
+    <section className="stock-panel shift-desk">
+      <header>
+        <h3>Shift desk</h3>
+        <small>
+          {data.products.filter((i) => i.tracked).length} of {data.products.length} products tracked
+        </small>
+      </header>
+      <div className="stock-tools">
+        {data.forms
+          .filter((f) =>
+            [
+              'Roster',
+              'Emergency',
+              'Award',
+              'RecipeChange',
+              'Buffet',
+              'Breakdown',
+              'Replacement',
+              'AutoDep',
+              'BankBatch',
+              'Claim',
+            ].includes(f.action),
+          )
+          .map((f) => (
+            <button key={f.action} onClick={() => launch(f)}>
+              {f.label}
+            </button>
+          ))}
+      </div>
+      {!!reports.length && (
+        <div className="shift-signals">
+          {reports.map((r) => (
+            <button key={r.name} onClick={() => choose(r.name)}>
+              {r.name}
+              <strong>{r.count}</strong>
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="stock-tools">
+        {(journal ? ['stock', 'journal'] : ['stock']).map((m) => (
+          <button
+            key={m}
+            aria-expanded={mode === m}
+            onClick={() => {
+              setMode(mode === m ? '' : m);
+              turn(0);
+              type('');
+              search('');
+            }}
+          >
+            {m === 'stock' ? 'Stock movement history' : 'Accounting journal history'}
+          </button>
+        ))}
+      </div>
+      {mode && (journal || mode === 'stock') && (
+        <div>
+          <form
+            className="stock-tools"
+            onSubmit={(e) => {
+              e.preventDefault();
+              turn(0);
+              search(text.trim());
+            }}
+          >
+            <input
+              aria-label="Search movement history"
+              maxLength={100}
+              placeholder={mode === 'stock' ? 'Product or SKU' : 'Account, event or reference'}
+              value={text}
+              onChange={(e) => type(e.target.value)}
+            />
+            <button>Search history</button>
+          </form>
+          {history.isError ? (
+            <QueryNotice query={history} label="Movement history" />
+          ) : history.isFetching ? (
+            <p role="status">Retrieving records…</p>
+          ) : (
+            <>
+              <div className="stock-tools">
+                <button disabled={!page} onClick={() => turn(page - 1)}>
+                  Previous 100
+                </button>
+                Page {page + 1}
+                <button disabled={!history.data?.more} onClick={() => turn(page + 1)}>
+                  Next 100
+                </button>
+                <button
+                  disabled={!changes.length}
+                  onClick={() =>
+                    download(
+                      [
+                        ['Date', 'Location', 'Reference', 'Details'],
+                        ...changes.map((r) => [r.date, r.location, r.product, r.detail]),
+                      ],
+                      mode + '-page-' + (page + 1),
+                      true,
+                    )
+                  }
+                >
+                  Export page
+                </button>
+              </div>
+              {!changes.length && <p>No matching records.</p>}
+              {changes.map((r, n) => (
+                <div key={n} className="shift-line">
+                  <time>{new Date(r.date).toLocaleString()}</time>
+                  <span>{r.location}</span>
+                  <strong>{r.product}</strong>
+                  <span>{r.detail}</span>
+                </div>
+              ))}
+            </>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
 export function StoreBoard({ id, user }: { id: string; user: string }) {
   const [audit, setAudit] = useState({ scope: '', cursor: 'first', batch: 1, busy: false });
   const [archiveQuery, setArchiveQuery] = useState('');
@@ -1149,6 +1396,19 @@ export function StoreBoard({ id, user }: { id: string; user: string }) {
           </button>
         )}
       </div>
+      {!period && (
+        <ShiftDesk
+          user={user}
+          key={id + user}
+          path={path}
+          data={d}
+          launch={(form) => open({ form })}
+          choose={(s) => {
+            tab(s);
+            document.getElementById('inventory-register')?.scrollIntoView();
+          }}
+        />
+      )}
       <InventoryDesk
         key={id + user}
         data={d}
@@ -1201,7 +1461,7 @@ export function StoreBoard({ id, user }: { id: string; user: string }) {
       )}
       <div className="stock-start">
         <div>
-          <small>Store &amp; Inventory 2.2</small>
+          <small>Store &amp; Inventory 2.4</small>
           <strong>Catalogue coverage · {d.readiness}%</strong>
           <progress max="100" value={d.readiness} aria-label="Catalogue coverage" />
         </div>

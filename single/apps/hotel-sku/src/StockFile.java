@@ -13,8 +13,14 @@ import org.xmlpull.v1.XmlPullParser;
 final class StockFile {
   static final int REQUEST = 7315;
   Consumer<String> callback;
+  boolean statement;
 
   void open(Main a, Consumer<String> accept) {
+    open(a, accept, false);
+  }
+
+  void open(Main a, Consumer<String> accept, boolean payments) {
+    statement = payments;
     callback = accept;
     Intent intent =
         new Intent(Intent.ACTION_OPEN_DOCUMENT)
@@ -30,6 +36,7 @@ final class StockFile {
 
   void finish(Main a, int status, Intent data) {
     Consumer<String> apply = callback;
+    boolean payments = statement;
     callback = null;
     if (status != Main.RESULT_OK
         || apply == null
@@ -39,7 +46,7 @@ final class StockFile {
     new Thread(
             () -> {
               try (InputStream in = a.getContentResolver().openInputStream(data.getData())) {
-                String imported = parse(read(in, 1048576));
+                String imported = parse(read(in, 1048576), payments);
                 a.runOnUiThread(
                     () -> {
                       if (!a.isDestroyed()) apply.accept(imported);
@@ -67,6 +74,10 @@ final class StockFile {
   }
 
   static String parse(byte[] file) throws Exception {
+    return parse(file, false);
+  }
+
+  static String parse(byte[] file, boolean payments) throws Exception {
     List<String> lines = new ArrayList<>();
     if (file.length >= 2 && file[0] == 'P' && file[1] == 'K') {
       List<String> strings = new ArrayList<>();
@@ -94,6 +105,18 @@ final class StockFile {
           values[i] = values[i].trim().replaceAll("^\"|\"$", "");
         lines.add(String.join(",", values));
       }
+    }
+    if (payments) {
+      if (!lines.isEmpty()
+          && lines.get(0).matches("(?i)(payment( id| reference)?|reference|id),amount"))
+        lines.remove(0);
+      if (lines.isEmpty() || lines.size() > 200) throw new IOException();
+      for (String line : lines)
+        if (!line.matches("[^=+@,;\\t\\r\\n][^,;\\t\\r\\n]*,-?[0-9]+(\\.[0-9]{1,2})?"))
+          throw new IOException();
+      String all = String.join("\n", lines);
+      if (all.length() > 50000) throw new IOException();
+      return all;
     }
     if (!lines.isEmpty()
         && lines.get(0).toLowerCase(Locale.ROOT).startsWith("sku,")

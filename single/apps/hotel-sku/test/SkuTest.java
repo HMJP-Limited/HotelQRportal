@@ -1129,7 +1129,7 @@ public class SkuTest {
     assertTrue(stores.allowLocalForms());
     for (JSONObject form : Main.rows(home.storeDraftForms, "forms"))
       assertTrue(
-          Arrays.asList("Count", "Loss", "Handover", "Incident", "Keg", "LinenLife")
+          Arrays.asList("Count", "Loss", "Handover", "Incident", "Keg", "LinenLife", "Roster")
               .contains(form.getString("action")));
     String scope = home.scope;
     home.scope = "different";
@@ -1214,6 +1214,11 @@ public class SkuTest {
 
   @Test
   public void rapidCountsAndCsv() throws Exception {
+    assertEquals("B1,5", Stores.addLine("B1,2", "B1", 3, "EndRoster"));
+    assertEquals(
+        "B1,2.50\nB2,-1", StockFile.parse("reference,amount\nB1,2.50\nB2,-1".getBytes(), true));
+    assertThrows(java.io.IOException.class, () -> StockFile.parse("B1,3.111".getBytes(), true));
+    assertThrows(java.io.IOException.class, () -> StockFile.parse("B2,-1".getBytes()));
     byte[] workbook =
         StockWorkbook.write(Arrays.asList(Arrays.asList("=1+1", "Test & <sku>", "001")));
     boolean verified = false;

@@ -41,7 +41,7 @@ final class Stores {
     if (!a.settings.optBoolean("offline")) return;
     JSONArray forms = new JSONArray();
     for (JSONObject form : rows(data, "forms"))
-      if (Arrays.asList("Count", "Incident", "Handover", "Loss", "Keg", "LinenLife")
+      if (Arrays.asList("Roster", "Count", "Incident", "Handover", "Loss", "Keg", "LinenLife")
           .contains(val(form, "action"))) forms.put(form);
     a.storeDraftForms = obj("scope", a.scope, "forms", forms);
     a.storeDraftTime = android.os.SystemClock.elapsedRealtime();
@@ -393,6 +393,76 @@ final class Stores {
         });
   }
 
+  void history(String mode, int page, String term) {
+    a.job(
+        () ->
+            a.api.call(
+                path
+                    + "?history="
+                    + mode
+                    + "&page="
+                    + page
+                    + "&search="
+                    + android.net.Uri.encode(term),
+                null),
+        result -> {
+          if (!draftKey.equals("store-drafts:" + a.scope) || a.user == null) return;
+          a.page(mode.equals("stock") ? "Stock movements" : "Accounting journal", this::home);
+          EditText field =
+              a.input(mode.equals("stock") ? "Product or SKU" : "Account or reference", term, 1);
+          a.primary("Search history", () -> history(mode, 0, value(field)));
+          a.note("Page " + (page + 1) + " · " + rows(result, "rows").size() + " records");
+          if (page > 0) a.secondary("Previous 100", () -> history(mode, page - 1, term));
+          for (JSONObject r : rows(result, "rows")) {
+            a.section(val(r, "product"));
+            a.note(val(r, "location") + " · " + val(r, "date"));
+            a.note(val(r, "detail"));
+          }
+          if (result.optBoolean("more"))
+            a.secondary("Next 100", () -> history(mode, page + 1, term));
+        },
+        null);
+  }
+
+  void shiftDesk() {
+    a.page("Shift desk", this::home);
+    a.note(val(data, "property") + " · " + val(data, "today"));
+    for (JSONObject form : rows(data, "forms")) {
+      String action = val(form, "action");
+      if (Arrays.asList(
+              "Roster",
+              "Emergency",
+              "Award",
+              "Buffet",
+              "Breakdown",
+              "Claim",
+              "BankBatch",
+              "RecipeChange",
+              "Replacement",
+              "AutoDep")
+          .contains(action))
+        a.secondary(val(form, "label"), () -> edit(form, null, new JSONObject(), this::shiftDesk));
+    }
+    a.section("Review");
+    for (String name :
+        Arrays.asList(
+            "Shift sheets",
+            "Demand outlook",
+            "Usage exceptions",
+            "Settlement queue",
+            "Ingredient comparison",
+            "Department ledger",
+            "Period exceptions")) {
+      int n = 0;
+      for (JSONObject r : rows(data, "rows")) if (name.equals(val(r, "section"))) n++;
+      if (n > 0) a.secondary(name + " · " + n, () -> list(name, "", 0));
+    }
+    a.secondary("Stock movement history", () -> history("stock", 0, ""));
+    for (JSONObject form : rows(data, "forms"))
+      if ("BankBatch".equals(val(form, "action")))
+        a.secondary("Journal history", () -> history("journal", 0, ""));
+  }
+
   void home() {
     a.storeScan = null;
     a.page("Store & Inventory", back, Main.Tab.QUEUE);
@@ -408,6 +478,7 @@ final class Stores {
       a.note("Moving-average stock value · " + data.optInt("missing") + " missing costs");
     }
     a.primary("New document", this::actions);
+    a.secondary("Shift desk", this::shiftDesk);
     if (!rows(data, "proposals").isEmpty())
       for (JSONObject form : rows(data, "forms"))
         if ("Order".equals(val(form, "action")))
@@ -990,6 +1061,16 @@ final class Stores {
         String value = val(doc.optJSONObject("details"), key);
         if (!value.isEmpty()) a.note(value);
       }
+    if (action.equals("Roster") || action.equals("EndRoster"))
+      a.note(
+          "Count all products in base units. Use one row per SKU. A second person signs off at"
+              + " handover.");
+    if (action.equals("BankBatch"))
+      a.note(
+          "Enter payment references and signed amounts. Use negatives for refunds. Check fees and"
+              + " net against the statement.");
+    if (action.equals("Award"))
+      a.note("Requires current quotes from two suppliers. Order separately after approval.");
     if (action.equals("Custody"))
       a.note(
           "Count physical units before accepting responsibility. A second person must investigate a"
@@ -1194,7 +1275,23 @@ final class Stores {
         }
         textFields.put(k, input);
         read.put(k, () -> value(input));
-        if (k.equals("lines")) {
+        if (k.equals("allocation"))
+          a.secondary(
+              "Import settlement CSV or XLSX",
+              () ->
+                  a.stockFile.open(
+                      a,
+                      lines ->
+                          a.decision(
+                              "Review payments",
+                              lines,
+                              "Use these lines",
+                              false,
+                              () -> input.setText(lines)),
+                      true));
+        if (k.equals("lines") && draftingOnly)
+          a.note("Enter SKU,quantity on each line. Reconnect for product lookup.");
+        if (k.equals("lines") && !draftingOnly) {
           boolean receipt = Arrays.asList("Intake", "Unload").contains(action);
           a.note(
               receipt
@@ -1215,7 +1312,15 @@ final class Stores {
                               false,
                               () -> input.setText(lines))));
           a.secondary("Scan products", () -> scanLines(form, doc, values(read), previous));
-          if (Arrays.asList("Enter", "ReviewCount", "Shipment", "Issue", "Gift", "Linen")
+          if (Arrays.asList(
+                  "Roster",
+                  "EndRoster",
+                  "Enter",
+                  "ReviewCount",
+                  "Shipment",
+                  "Issue",
+                  "Gift",
+                  "Linen")
               .contains(action)) {
             a.secondary(
                 "Rapid scan · back to review", () -> rapid(form, doc, values(read), previous));

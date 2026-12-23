@@ -1,4 +1,4 @@
-# Hotel SKU 2.2.0 and Store & Inventory Management 2.3
+# Hotel SKU 2.3.0 and Store & Inventory Management 2.4
 
 Use **Staff portal → Management → Store & Inventory** or **Hotel SKU → Inventory → Store & Inventory**. The release download and device controls stay in **QR Admin → Software & Devices → Hotel SKU**. Both clients read the same property register. Reload after granting access or changing a product.
 
@@ -11,9 +11,40 @@ Use **Staff portal → Management → Store & Inventory** or **Hotel SKU → Inv
 5. Set **Approval policy** for the count tolerance and age at which open documents appear overdue. Select **Require reviewed documents** to block direct unreviewed adjustments, receiving, transfers, counts and loss entries. This setting initially preserves the existing workflows. It does not turn the older receiving and transfer tools into approval workflows.
 6. Compare balances, expiry and usage to physical counts for a full service period. Review alerts daily before introducing more locations.
 
+## Shift desk in 2.3.0
+
+Install [Hotel SKU 2.3.0](https://staff.ternopildew.ltd.ng/downloads/Hotel-SKU-2.3.0.apk) over the previous pilot on Android 11 or newer. Finish pending work before switching phones. Use the same hotel account. Open **Store & Inventory → Shift desk** on Android or in the staff portal. The available actions depend on your role, inventory grant, assigned outlets and delegated duties.
+
+### Count a shelf and hand it over
+
+1. Select **Start multi-item shift**, then select the stock location. Enter one row per product using the internal SKU and quantity in base units. For example, `COLA330,24` means 24 bottles if bottle is the base unit. Use **Rapid scan** on Android to accumulate units, then use Back to review the rows. Check pack sizes before signing.
+2. Record the shelf or handover note and sign with your full account name. An opening mismatch requires a recount. An active shift blocks a second opening for any of its products at that location.
+3. Open the shift document to sign the closing counts. Include every opening SKU exactly once. A different authorized reviewer checks the opening, ledger, counted quantity and difference before signing. A signature records responsibility. Post any necessary inventory correction separately with the appropriate approval.
+4. If offline drafts are enabled, the same user can draft an opening sheet during the 15 minutes following a successful register load. Use manual rows when disconnected. Reconnect and check for conflicting activity before submitting. An offline sheet does not reserve stock.
+5. For an urgent transfer, choose both locations, enter the affected SKUs, sign and explain the urgency. Follow the linked transfer through normal approval, dispatch, receipt and any shortage review.
+
+### Purchasing and kitchen
+
+- Record quotes from at least two current suppliers for one item. **Award supplier quotation** records the comparison and selected offer. Review the chosen supplier and prices before submitting a separate order against the appropriate budget.
+- An administrator can open an approved order awaiting acknowledgement and choose **Email approved order to supplier**. Confirm the exact active supplier email address and sign. This uses the property's enabled, tested hotel email channel. Practice mode rolls back the request. Normal submission queues an actual supplier email.
+- Refresh the order for delivery status. **Accepted by email provider** still requires supplier confirmation. If the status is **Check delivery**, contact the supplier before sending another copy. A worker claims each request once. It does not automatically retry an uncertain send. Record the acknowledgement and delivery date separately.
+- Review recipe revisions with the appropriate ingredient quantities, yield, stock mode and allergen review. Check dependent recipes after approval. Review the ingredient comparison against physical counts. The comparison uses current recipes and recorded activity, so it is an estimate when recipes changed during the period.
+- For buffet service, enter covers, prepared portions, top-ups, returns and discards. Use a tracked, costed finished product. Approval issues served units and posts discarded units as waste. Avoid counting the same servings again as direct POS deductions.
+
+### Accounts and facilities
+
+- Review the settlement queue by outlet. Enter one unique bank reference for the deposit. Import CSV or TSV on the web or CSV, TSV or XLSX on Android. Use a header of `reference,amount` or omit the header. Use exact payment IDs or unique provider references. Enter figures in the property's major currency units with a decimal point and no thousands separators.
+- A deposit with `PAY01,1000.00` and `PAY02,-100.00` and a fee of 10.00 must have a net of 890.00. A negative amount needs a recorded refund against an already settled payment. A split payment may continue on a later deposit with a different bank reference. Check every row before a second person approves. The batch records settlement and fees. It never initiates a bank transfer or refund.
+- Log till differences for review. No automatic staff pay deductions occur. Use **Accounting journal history** to trace postings by event, reference or account. **Stock movement history** searches by product or SKU. Each page holds up to 100 rows. Export one page at a time on the web.
+- Confirm the asset cost and life first. To automate depreciation, separately authorize the monthly schedule for that asset. It covers completed months, checks both administrators again and skips posted months. Choose **Off** to discontinue future runs. Record downtime, repair costs and replacement plans against the correct registered asset.
+- Review department activity, cash flow and discrepancies before closing. New closes snapshot ledger entries. Investigate post-close exceptions and use the approved reopen process if needed. Earlier periods are not retroactively rebuilt by the upgrade.
+- Review **Demand outlook** against supplier lead time and scheduled events. It blends the last seven days with the preceding three weeks. Suggested quantities round to packs. **Usage exceptions** identifies items for investigation. Neither report changes stock or submits a purchase automatically.
+
+## Earlier 2.2.0 workflows
+
 ## New in 2.2.0
 
-Install [Hotel SKU 2.2.0](https://staff.ternopildew.ltd.ng/downloads/Hotel-SKU-2.2.0.apk) over the existing pilot on Android 11 or newer. The same hotel signing identity is required. Finish pending drafts before changing devices. The system will never infer an opening count from sales history.
+The system will never infer an opening count from sales history.
 
 ### First shift
 
