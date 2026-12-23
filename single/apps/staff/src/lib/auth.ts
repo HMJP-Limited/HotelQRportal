@@ -1,13 +1,28 @@
 import { assistance, endAssistance } from './assistance.js';
 import { clearReportLink } from '@hotelqr/report-ui/report-link';
-type Additional = {grants:import('@hotelqr/contracts').StaffGrant[]; properties:{id:string;name:string;baseCurrency:string;timeZone:string;locale:string;allergenStandard:import('@hotelqr/contracts').AllergenStandard;allergensEnabled:boolean;allergenTags:import('@hotelqr/contracts').AllergenTag[]}[]};
-let extra: (Additional & {id:string}) | undefined;
-export function setPageTasks(id:string,data?:Additional){
- extra=data && Array.isArray(data.grants) ? {id,grants:data.grants,properties:data.properties??[]} : undefined;
+type Additional = {
+  grants: import('@hotelqr/contracts').StaffGrant[];
+  properties: {
+    id: string;
+    name: string;
+    baseCurrency: string;
+    timeZone: string;
+    locale: string;
+    allergenStandard: import('@hotelqr/contracts').AllergenStandard;
+    allergensEnabled: boolean;
+    allergenTags: import('@hotelqr/contracts').AllergenTag[];
+  }[];
+};
+let extra: (Additional & { id: string }) | undefined;
+export function setPageTasks(id: string, data?: Additional) {
+  extra =
+    data && Array.isArray(data.grants)
+      ? { id, grants: data.grants, properties: data.properties ?? [] }
+      : undefined;
 }
 export interface StaffIdentity {
-  grants?:Additional['grants'];
-  grantProperties?:Additional['properties'];
+  grants?: Additional['grants'];
+  grantProperties?: Additional['properties'];
   id: string;
   email: string;
   name: string;
@@ -48,8 +63,12 @@ export function currentUser(): StaffIdentity | null {
   const value = identityStore().getItem(userKey);
   if (!value) return null;
   try {
-    const user=JSON.parse(value) as StaffIdentity;
-    return {...user,grants:extra?.id===user.id?extra.grants:undefined,grantProperties:extra?.id===user.id?extra.properties:undefined};
+    const user = JSON.parse(value) as StaffIdentity;
+    return {
+      ...user,
+      grants: extra?.id === user.id ? extra.grants : undefined,
+      grantProperties: extra?.id === user.id ? extra.properties : undefined,
+    };
   } catch {
     clearSession();
     return null;
@@ -62,14 +81,14 @@ export function isAuthenticated() {
 
 export function hasAnyRole(roles: string[]) {
   return Boolean(
-    currentUser()?.roles.some(
-      (assignment) => assignment.role === 'group_admin' ? !assignment.outletId : roles.includes(assignment.role),
+    currentUser()?.roles.some((assignment) =>
+      assignment.role === 'group_admin' ? !assignment.outletId : roles.includes(assignment.role),
     ),
   );
 }
 
 export function clearSession() {
-  extra=undefined;
+  extra = undefined;
   if (assistance) return endAssistance();
   if (typeof window === 'undefined') return;
   // Unsent table orders belong to the current sign-in only.

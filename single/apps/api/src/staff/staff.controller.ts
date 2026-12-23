@@ -1,5 +1,17 @@
 import { AllowTask } from './tasks.js';
-import { Controller, Get, Post, Patch, Delete, Body, Param, ParseUUIDPipe, Query, Header, UseGuards } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Post,
+  Patch,
+  Delete,
+  Body,
+  Param,
+  ParseUUIDPipe,
+  Query,
+  Header,
+  UseGuards,
+} from '@nestjs/common';
 import { StaffService } from './staff.service.js';
 import { Roles } from '../auth/roles.decorator.js';
 import { CurrentUser } from '../common/decorators/request.decorators.js';
@@ -27,14 +39,21 @@ export class StaffController {
   ) {}
 
   @Get('my-page-access')
-  @Header('Cache-Control','private, no-store')
-  myPageAccess(@CurrentUser() user:StaffUserData){return this.staffService.myPageAccess(user);}
+  @Header('Cache-Control', 'private, no-store')
+  myPageAccess(@CurrentUser() user: StaffUserData) {
+    return this.staffService.myPageAccess(user);
+  }
 
   @Get('page-access/:propertyId')
   @Roles('group_admin')
   @Header('Cache-Control', 'private, no-store')
-  pageAccess(@CurrentUser() user: StaffUserData, @Param('propertyId',ParseUUIDPipe) propertyId: string, @Query('view') view?:string,@Query('path') path?:string) {
-    return this.staffService.pageAccess(user,propertyId,view,path);
+  pageAccess(
+    @CurrentUser() user: StaffUserData,
+    @Param('propertyId', ParseUUIDPipe) propertyId: string,
+    @Query('view') view?: string,
+    @Query('path') path?: string,
+  ) {
+    return this.staffService.pageAccess(user, propertyId, view, path);
   }
 
   @Get('hotel-information/:propertyId')
@@ -56,7 +75,7 @@ export class StaffController {
   // ─── Kitchen KDS ───
 
   @Get('outlet/:id/kds')
-  @AllowTask('kitchen.read','kitchen.items','kitchen.advance','kitchen.availability')
+  @AllowTask('kitchen.read', 'kitchen.items', 'kitchen.advance', 'kitchen.availability')
   @Roles('kitchen', 'bar', 'manager', 'property_admin')
   getKds(@Param('id') outletId: string, @CurrentUser() user: StaffUserData) {
     return this.staffService.getKdsTickets(outletId, user);
@@ -158,7 +177,7 @@ export class StaffController {
   // ─── Runner ───
 
   @Get('outlet/:id/ready-queue')
-  @AllowTask('runner.read','runner.deliver')
+  @AllowTask('runner.read', 'runner.deliver')
   @Roles('runner', 'waiter', 'manager')
   getReadyQueue(@Param('id') outletId: string, @CurrentUser() user: StaffUserData) {
     return this.staffService.getReadyQueue(outletId, user.id);

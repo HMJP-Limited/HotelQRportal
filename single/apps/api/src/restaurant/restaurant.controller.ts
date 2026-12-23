@@ -29,7 +29,7 @@ export class RestaurantAdminController {
   ) {}
 
   @Get('menu-categories')
-  @ScopedTask('manager','catalogue.read','catalogue.edit','restaurant.read')
+  @ScopedTask('manager', 'catalogue.read', 'catalogue.edit', 'restaurant.read')
   @Roles('group_admin', 'property_admin', 'manager')
   listCategories(@Query('propertyId') propertyId: string, @CurrentUser() actor: StaffUserData) {
     return this.categories.list(propertyId, actor);
@@ -55,7 +55,7 @@ export class RestaurantAdminController {
   }
 
   @Get('table-merges')
-  @ScopedTask('manager','restaurant.read')
+  @ScopedTask('manager', 'restaurant.read')
   @Roles('group_admin', 'property_admin', 'manager')
   listTableMerges(@Query('outletId') outletId: string, @CurrentUser() actor: StaffUserData) {
     return this.tables.listMerges(outletId, actor);

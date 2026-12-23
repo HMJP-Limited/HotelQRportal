@@ -1,4 +1,4 @@
-import {task} from '../../lib/portal-policy.js';
+import { task } from '../../lib/portal-policy.js';
 import { Settlements } from '../till/settlements.js';
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -89,14 +89,16 @@ export function FinancePage() {
     ...workspace,
     data: workspace.data?.outlets.filter((o) => o.propertyId === propertyId),
   };
-  const delegated=task(currentUser(),propertyId,undefined,'finance.read','finance.expenses');
-  const propertyWide = delegated||roles.some(
-    (r) =>
-      !r.outletId &&
-      (r.role === 'group_admin' ||
-        (r.propertyId === propertyId &&
-          ['manager', 'accountant', 'property_admin'].includes(r.role))),
-  );
+  const delegated = task(currentUser(), propertyId, undefined, 'finance.read', 'finance.expenses');
+  const propertyWide =
+    delegated ||
+    roles.some(
+      (r) =>
+        !r.outletId &&
+        (r.role === 'group_admin' ||
+          (r.propertyId === propertyId &&
+            ['manager', 'accountant', 'property_admin'].includes(r.role))),
+    );
   const selectedOutlet = outlets.data?.some((o) => o.id === scopeOutlet)
       ? scopeOutlet
       : propertyWide
@@ -123,8 +125,9 @@ export function FinancePage() {
         (r.propertyId === propertyId &&
           ['accountant', 'manager', 'property_admin'].includes(r.role)),
     );
-  const canFinance=nativeFinance||delegated;
-  const canExpense=nativeFinance||task(currentUser(),propertyId,undefined,'finance.expenses');
+  const canFinance = nativeFinance || delegated;
+  const canExpense =
+    nativeFinance || task(currentUser(), propertyId, undefined, 'finance.expenses');
   const today = localDay(property?.timeZone);
   const from = rangeStart ?? today.slice(0, 7) + '-01',
     to = rangeEnd ?? today;
@@ -362,7 +365,7 @@ export function FinancePage() {
   const tabs = [
     { id: 'overview', label: 'Financial overview' },
     { id: 'expenses', label: 'Expenses & approvals' },
-    ...(nativeFinance?[{ id: 'cash', label: 'Cash & closeout' }]:[]),
+    ...(nativeFinance ? [{ id: 'cash', label: 'Cash & closeout' }] : []),
     { id: 'planning', label: 'Budgets & recurring' },
     ...(isAdmin ? [{ id: 'setup', label: 'Categories & suppliers' }] : []),
   ];
@@ -647,14 +650,16 @@ export function FinancePage() {
                         >
                           Review submitted expenses <ArrowUpRight size={15} />
                         </button>
-                        {nativeFinance && <button
-                          onClick={() => {
-                            setCashSelection(selectedOutlet);
-                            setTab('cash');
-                          }}
-                        >
-                          Check outlet cash <ArrowUpRight size={15} />
-                        </button>}
+                        {nativeFinance && (
+                          <button
+                            onClick={() => {
+                              setCashSelection(selectedOutlet);
+                              setTab('cash');
+                            }}
+                          >
+                            Check outlet cash <ArrowUpRight size={15} />
+                          </button>
+                        )}
                       </div>
                       {expenses.data && expenses.data.length >= 1000 && (
                         <p className="ops-feedback is-warning">
@@ -836,7 +841,7 @@ export function FinancePage() {
                   )}
                 </Panel>
               </TabPanel>
-              <TabPanel id="cash" active={nativeFinance?tab:""}>
+              <TabPanel id="cash" active={nativeFinance ? tab : ''}>
                 <Panel
                   title="Outlet cash & business days"
                   description="Cash records are managed per outlet. Closing a business day creates an immutable reconciliation."

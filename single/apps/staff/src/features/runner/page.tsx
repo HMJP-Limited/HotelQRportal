@@ -1,4 +1,4 @@
-import {canSee,task} from '../../lib/portal-policy.js';
+import { canSee, task } from '../../lib/portal-policy.js';
 import { ServiceConsole } from './service-console.js';
 import { team } from './departments.js';
 import { OfflineDeliveries } from './offline-deliveries.js';
@@ -71,7 +71,7 @@ export function RunnerPage() {
   );
   const outlets = useQuery({
     queryKey: ['staff-outlets'],
-    select: rows=>rows.filter(o=>canSee(currentUser()!,'/runner',o.propertyId,o.id)),
+    select: (rows) => rows.filter((o) => canSee(currentUser()!, '/runner', o.propertyId, o.id)),
     queryFn: () => api<Outlet[]>('/api/v1/staff/outlets'),
   });
   useEffect(() => {
@@ -87,8 +87,10 @@ export function RunnerPage() {
         (r.propertyId === selected?.propertyId && (!r.outletId || r.outletId === outletId)),
     );
   const allowed = (...roles: string[]) => assignments.some((r) => roles.includes(r.role));
-  const canDeliver = task(user,selected?.propertyId,outletId,'runner.deliver')|| allowed('runner', 'waiter', 'manager', 'group_admin'),
-    canReview=canDeliver||task(user,selected?.propertyId,outletId,'runner.read'),
+  const canDeliver =
+      task(user, selected?.propertyId, outletId, 'runner.deliver') ||
+      allowed('runner', 'waiter', 'manager', 'group_admin'),
+    canReview = canDeliver || task(user, selected?.propertyId, outletId, 'runner.read'),
     canSupport = allowed('runner', 'manager', 'property_admin', 'group_admin'),
     canReadRequests = allowed(
       'runner',
@@ -265,7 +267,8 @@ export function RunnerPage() {
   const submitting = action.isPending || photo.isPending,
     hasQueue = Array.isArray(queue.data),
     hasRequests = Array.isArray(requests.data),
-    queueBusy = !canDeliver || submitting || !online || outlets.isError || queue.isError || !hasQueue,
+    queueBusy =
+      !canDeliver || submitting || !online || outlets.isError || queue.isError || !hasQueue,
     requestsBusy = submitting || !online || outlets.isError || requests.isError || !hasRequests;
   const tickets = queue.data ?? [],
     activeRequests = (requests.data ?? []).filter((r) => ['open', 'claimed'].includes(r.status)),
@@ -595,7 +598,7 @@ export function RunnerPage() {
             >
               <header className="runner-section-heading">
                 <div>
-                  <h2>{canDeliver?'Deliveries to move':'Delivery queue · read only'}</h2>
+                  <h2>{canDeliver ? 'Deliveries to move' : 'Delivery queue · read only'}</h2>
                   <p>
                     {available.length} available · {mine.length} assigned to me · {onWay.length} on
                     the way

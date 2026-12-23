@@ -1,9 +1,9 @@
-import { ShieldCheck,ExternalLink } from 'lucide-react';
-import {Link,useRouterState} from '@tanstack/react-router';
-import {handoffs} from '../lib/portal-policy.js';
+import { ShieldCheck, ExternalLink } from 'lucide-react';
+import { Link, useRouterState } from '@tanstack/react-router';
+import { handoffs } from '../lib/portal-policy.js';
 import { useQuery } from '@tanstack/react-query';
 export function MovedToQrAdmin({ path }: { path: string }) {
-  const title=useRouterState({select:s=>handoffs[s.location.pathname]});
+  const title = useRouterState({ select: (s) => handoffs[s.location.pathname] });
   const status = useQuery({
     queryKey: ['admin-portal-location'],
     queryFn: async () => {
@@ -31,9 +31,11 @@ export function MovedToQrAdmin({ path }: { path: string }) {
           </p>
         </div>
       </header>
-      <section className="staff-panel"><ShieldCheck size={32} aria-hidden/>
+      <section className="staff-panel">
+        <ShieldCheck size={32} aria-hidden />
         {target ? (
-          <a className="ops-button is-primary" href={target}><ExternalLink size={16}/>
+          <a className="ops-button is-primary" href={target}>
+            <ExternalLink size={16} />
             Open QR Admin
           </a>
         ) : (
@@ -43,9 +45,17 @@ export function MovedToQrAdmin({ path }: { path: string }) {
               : 'Loading the QR Admin address…'}
           </p>
         )}
-        {!target&&!status.isPending&&<button className="ops-button" onClick={()=>void status.refetch()}>Retry</button>}
-        <Link className="ops-button" to="/">Staff overview</Link>
-        <Link className="ops-button" to="/security">My account security</Link>
+        {!target && !status.isPending && (
+          <button className="ops-button" onClick={() => void status.refetch()}>
+            Retry
+          </button>
+        )}
+        <Link className="ops-button" to="/">
+          Staff overview
+        </Link>
+        <Link className="ops-button" to="/security">
+          My account security
+        </Link>
       </section>
     </main>
   );

@@ -33,7 +33,7 @@ export interface GuestSessionData {
 }
 
 export interface StaffUserData {
-  grants?:import('@hotelqr/contracts').StaffGrant[];
+  grants?: import('@hotelqr/contracts').StaffGrant[];
   lockedStation?: 'hot' | 'cold' | 'general' | 'bar' | 'pastry';
   id: string;
   email: string;

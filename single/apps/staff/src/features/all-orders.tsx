@@ -1,4 +1,4 @@
-import {useWorkspaceScope} from '../lib/workspace-scope.js';
+import { useWorkspaceScope } from '../lib/workspace-scope.js';
 import { TransactionPanel } from './transactions.js';
 import { CorrectRecordedPayment } from './till/recorded-method.js';
 import { LoadingSkeleton } from '@hotelqr/auth-ui/loading-skeleton';
@@ -30,7 +30,12 @@ import './all-orders.css';
 export function managedProperties(user: StaffIdentity | null | undefined) {
   return [
     ...new Set(
-      [...(user?.roles??[]),...(user?.grants??[]).filter(g=>g.tasks.includes('orders.read')).map(g=>({role:'manager',propertyId:g.propertyId,outletId:g.outletId}))]
+      [
+        ...(user?.roles ?? []),
+        ...(user?.grants ?? [])
+          .filter((g) => g.tasks.includes('orders.read'))
+          .map((g) => ({ role: 'manager', propertyId: g.propertyId, outletId: g.outletId })),
+      ]
         .filter(
           (r) =>
             r.role === 'manager' ||
@@ -46,7 +51,7 @@ export function AllOrders() {
   const properties = managedProperties(user);
   const [selection, pick] = useState('');
   const id = properties.includes(selection) ? selection : properties[0];
-  useWorkspaceScope({propertyId:id});
+  useWorkspaceScope({ propertyId: id });
   const names = useQuery({
     queryKey: ['order-property-names', user?.id],
     queryFn: () => api<{ id: string; name: string }[]>('/api/v1/admin/properties'),
@@ -646,17 +651,24 @@ function OrderDetails({
           </div>
         )}
       </dl>
-       {currentUser()?.roles.some(r=>r.propertyId===property && (!r.outletId||r.outletId===order.outletId)&&['manager','property_admin','group_admin'].includes(r.role)) && <div className="register-detail-actions">
-        <button type="button" className="ops-button register-primary" onClick={manage}>
-          <Settings2 size={16} aria-hidden /> Manage order
-        </button>
-        <CorrectRecordedPayment
-          propertyId={property}
-          outletId={order.outletId}
-          number={order.number}
-          buttonLabel="Correct payment method"
-        />
-      </div>}
+      {currentUser()?.roles.some(
+        (r) =>
+          r.propertyId === property &&
+          (!r.outletId || r.outletId === order.outletId) &&
+          ['manager', 'property_admin', 'group_admin'].includes(r.role),
+      ) && (
+        <div className="register-detail-actions">
+          <button type="button" className="ops-button register-primary" onClick={manage}>
+            <Settings2 size={16} aria-hidden /> Manage order
+          </button>
+          <CorrectRecordedPayment
+            propertyId={property}
+            outletId={order.outletId}
+            number={order.number}
+            buttonLabel="Correct payment method"
+          />
+        </div>
+      )}
       <section className="register-items" aria-label="Order items">
         <h3>
           Order items <span>{order.items.reduce((total, line) => total + line.quantity, 0)}</span>

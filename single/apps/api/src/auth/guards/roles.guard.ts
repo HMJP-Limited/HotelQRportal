@@ -1,6 +1,6 @@
 import { CanActivate, ExecutionContext, Injectable, ForbiddenException } from '@nestjs/common';
-import {taskMetadata,type TaskRule} from '../../staff/tasks.js';
-import { requiresCashier,grantCovers } from '@hotelqr/contracts';
+import { taskMetadata, type TaskRule } from '../../staff/tasks.js';
+import { requiresCashier, grantCovers } from '@hotelqr/contracts';
 import { Reflector } from '@nestjs/core';
 import { PrismaClient } from '@prisma/client';
 import { ROLES_KEY } from '../roles.decorator.js';
@@ -61,21 +61,54 @@ export class RolesGuard implements CanActivate {
     }
     // These short-lived scopes apply to one explicitly annotated HTTP handler.
     // They never enter the session, the token, a staff record or any other handler.
-    const rule:TaskRule|undefined=typeof context.getHandler() === "function" ? Reflect.getMetadata(taskMetadata,context.getHandler()) : undefined;
-    if(rule && user.grants?.length && !user.lockedStation && !requiresCashier(requiredRoles) && !request.headers?.authorization?.startsWith('Bearer assist_')){
-      const available=user.grants.filter(g=>rule.tasks.some(k=>g.tasks.includes(k)));
-      const serviceRole=rule.serviceScope;
-      if(serviceRole && available.length && requiredRoles.includes(serviceRole)){
+    const rule: TaskRule | undefined =
+      typeof context.getHandler() === 'function'
+        ? Reflect.getMetadata(taskMetadata, context.getHandler())
+        : undefined;
+    if (
+      rule &&
+      user.grants?.length &&
+      !user.lockedStation &&
+      !requiresCashier(requiredRoles) &&
+      !request.headers?.authorization?.startsWith('Bearer assist_')
+    ) {
+      const available = user.grants.filter((g) => rule.tasks.some((k) => g.tasks.includes(k)));
+      // A native station role can coexist with a read-only task. Never let that
+      // read grant widen a write which was authorised by the native role alone.
+      request.user = { ...user, grants: [] };
+      const serviceRole = rule.serviceScope;
+      if (
+        serviceRole &&
+        available.length &&
+        requiredRoles.includes(serviceRole) &&
+        (!scope || available.some((g) => grantCovers(g, scope.propertyId, scope.outletId)))
+      ) {
         // Each of these services independently intersects the target with the supplied scopes.
-        request.user={...user,roles:[...user.roles,...available.map(g=>({role:serviceRole,propertyId:g.propertyId,outletId:g.outletId??undefined}))]};
-        hasRole=true;
-      } else if(!serviceRole && scope &&
+        request.user = {
+          ...user,
+          grants: [],
+          roles: [
+            ...user.roles,
+            ...available.map((g) => ({
+              role: serviceRole,
+              propertyId: g.propertyId,
+              outletId: g.outletId ?? undefined,
+            })),
+          ],
+        };
+        hasRole = true;
+      } else if (
+        !serviceRole &&
+        scope &&
         // A filter cannot stand in for the actual property or outlet a list reads.
-        (!['listOutlets','listRooms','listMenuItems'].includes(context.getHandler().name) || request.query?.propertyId===scope.propertyId)
-        && (!['listTables','listOutletMenu'].includes(context.getHandler().name) || (!!scope.outletId&&request.query?.outletId===scope.outletId))
-        && available.some(g=>grantCovers(g,scope.propertyId,scope.outletId))){
-        request.user={...user,grants:available};
-        hasRole=true;
+        (!['listOutlets', 'listRooms', 'listMenuItems'].includes(context.getHandler().name) ||
+          request.query?.propertyId === scope.propertyId) &&
+        (!['listTables', 'listOutletMenu'].includes(context.getHandler().name) ||
+          (!!scope.outletId && request.query?.outletId === scope.outletId)) &&
+        available.some((g) => grantCovers(g, scope.propertyId, scope.outletId))
+      ) {
+        request.user = { ...user, grants: available };
+        hasRole = true;
       }
     }
     if (!hasRole) {
@@ -185,7 +218,8 @@ export class RolesGuard implements CanActivate {
         request.method === 'POST' &&
         body.outletId === 'unassigned' &&
         query.outletId == null
-      ) return { propertyId: String(explicitPropertyId) };
+      )
+        return { propertyId: String(explicitPropertyId) };
       if (suppliedOutletId) {
         const outlet = await this.prisma.outlet.findUnique({
           where: { id: String(suppliedOutletId) },

@@ -33,7 +33,9 @@ export function KitchenTicket({
   run,
   prompt,
   print,
-  canReject,canAvailability,canAdvance,
+  canReject,
+  canAvailability,
+  canAdvance,
   canPrepare,
   canSupport,
 }: {
@@ -45,7 +47,9 @@ export function KitchenTicket({
   run: (command: KitchenCommand) => void;
   prompt: (prompt: KitchenPrompt) => void;
   print: () => void;
-  canReject:boolean;canAvailability:boolean;canAdvance:boolean;
+  canReject: boolean;
+  canAvailability: boolean;
+  canAdvance: boolean;
   canPrepare: boolean;
   canSupport: boolean;
 }) {

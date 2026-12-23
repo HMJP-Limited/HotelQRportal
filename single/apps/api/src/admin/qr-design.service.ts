@@ -16,7 +16,12 @@ export class QrDesignService {
   constructor(private readonly prisma: PrismaClient) {}
 
   async authorize(propertyId: string, actor: StaffUserData, outletId?: string) {
-    if(actor.grants?.some(g=>g.propertyId===propertyId&&!g.outletId&&g.tasks.includes('qr.print')))return;
+    if (
+      actor.grants?.some(
+        (g) => g.propertyId === propertyId && !g.outletId && g.tasks.includes('qr.print'),
+      )
+    )
+      return;
     if (
       actor.roles.some(
         (role) =>

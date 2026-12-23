@@ -59,9 +59,8 @@ export async function breakfastAccess(
   const [saved] = await db.$queryRaw<
     { revision: number; overrides: Overrides }[]
   >`SELECT revision,overrides FROM breakfast_permissions WHERE "propertyId"=${propertyId} AND "userId"=${userId}`;
-  const {superAdmin, approveLimit, constraints, rights, defaults, overrides} = breakfastRoleRights(
-    settings, grants, eligible, roomOutlet, saved?.overrides, limit,
-  );
+  const { superAdmin, approveLimit, constraints, rights, defaults, overrides } =
+    breakfastRoleRights(settings, grants, eligible, roomOutlet, saved?.overrides, limit);
   return {
     settings,
     superAdmin,
@@ -81,8 +80,8 @@ export async function breakfastAccess(
 export function breakfastRoleRights(
   settings: Awaited<ReturnType<typeof getPolicy>>['settings'],
   grants: Grant[],
-  eligible: {id: string}[],
-  roomOutlet?: {id: string},
+  eligible: { id: string }[],
+  roomOutlet?: { id: string },
   savedOverrides: Overrides = {},
   limit = 0,
 ) {
@@ -137,7 +136,7 @@ export function breakfastRoleRights(
     else if (roleRules.some((r) => r[key])) defaults[key] = true;
   }
   const superAdmin = grants.some((r) => r.role === 'group_admin' && !r.outletId);
-  const overrides = exceptions.parse(superAdmin ? {} : (savedOverrides));
+  const overrides = exceptions.parse(superAdmin ? {} : savedOverrides);
   if (superAdmin) for (const k of capabilities) defaults[k] = true;
   const approveLimit = defaults.approve || overrides.approve ? 11 : limit;
   if (limit) defaults.approve = true;
@@ -154,5 +153,5 @@ export function breakfastRoleRights(
     overrides.view ?? (defaults.view || limit > 0 || Object.values(overrides).includes(true));
   for (const key of constraints) rights[key] = false;
   if (!rights.view) for (const key of capabilities) rights[key] = false;
-  return {superAdmin, approveLimit, constraints, rights, defaults, overrides};
+  return { superAdmin, approveLimit, constraints, rights, defaults, overrides };
 }

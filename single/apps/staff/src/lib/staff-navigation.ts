@@ -1,4 +1,4 @@
-import {canSee} from './portal-policy.js';
+import { canSee } from './portal-policy.js';
 import {
   Barcode,
   LayoutDashboard,
@@ -22,7 +22,6 @@ import type { StaffIdentity } from './auth.js';
 import {
   STAFF_PORTAL_PAGES,
   STAFF_ACCESS_GROUPS,
-
   isStaffHotelOwner,
   hasStaffAccessRole,
   type StaffPortalPage,
@@ -30,7 +29,9 @@ import {
 
 export type StaffPage =
   | StaffPortalPage['to']
-  | '/summary' | '/my-orders' | '/split-orders'
+  | '/summary'
+  | '/my-orders'
+  | '/split-orders'
   | '/breakfast'
   | '/breakfast-receipts'
   | '/management/brand'
@@ -67,15 +68,15 @@ export function staffNavigation(
   hasSkuAccess = false,
   inventory = false,
 ): StaffNavItem[] {
-  const items: StaffNavItem[] = STAFF_PORTAL_PAGES.filter((page) =>
-    canSee(user,page.to),
-  ).map((page) => ({
-    to: page.to,
-    label: page.label,
-    description: page.description,
-    group: page.group,
-    icon: icons[page.icon],
-  }));
+  const items: StaffNavItem[] = STAFF_PORTAL_PAGES.filter((page) => canSee(user, page.to)).map(
+    (page) => ({
+      to: page.to,
+      label: page.label,
+      description: page.description,
+      group: page.group,
+      icon: icons[page.icon],
+    }),
+  );
   if (hasSkuAccess)
     items.push({
       to: '/management/catalogue/sku',

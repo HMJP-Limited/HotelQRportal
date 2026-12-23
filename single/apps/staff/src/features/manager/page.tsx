@@ -1,4 +1,4 @@
-import {canSee,task} from '../../lib/portal-policy.js';
+import { canSee, task } from '../../lib/portal-policy.js';
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -93,7 +93,7 @@ export function ManagerPage() {
   const opener = useRef<HTMLElement | null>(null);
   const outlets = useQuery({
     queryKey: ['staff-outlets'],
-    select: rows=>rows.filter(o=>canSee(currentUser()!,'/manager',o.propertyId,o.id)),
+    select: (rows) => rows.filter((o) => canSee(currentUser()!, '/manager', o.propertyId, o.id)),
     queryFn: () => api<Outlet[]>('/api/v1/staff/outlets'),
   });
   useEffect(() => {
@@ -111,8 +111,11 @@ export function ManagerPage() {
         (r.role === 'group_admin' && !r.outletId) ||
         (r.propertyId === propertyId && (!r.outletId || r.outletId === outletId)),
     ),
-    reviewing=task(user,propertyId,outletId,'manager.review')&&!roles.some(r=>['manager','group_admin','property_admin'].includes(r.role)),
-    canManage = reviewing|| roles.some((r) => ['manager', 'property_admin', 'group_admin'].includes(r.role));
+    reviewing =
+      task(user, propertyId, outletId, 'manager.review') &&
+      !roles.some((r) => ['manager', 'group_admin', 'property_admin'].includes(r.role)),
+    canManage =
+      reviewing || roles.some((r) => ['manager', 'property_admin', 'group_admin'].includes(r.role));
   const canDecide = (action: ManagerAction) =>
     (user?.roles ?? []).some(
       (r) =>
@@ -172,7 +175,9 @@ export function ManagerPage() {
     queryKey: ['staff-directory', propertyId],
     queryFn: () =>
       api<StaffDirectoryEntry[]>(`/api/v1/staff/property/${propertyId}/staff-directory`),
-    enabled: Boolean(!reviewing && propertyId && canManage && (tab === 'schedule' || dialog?.type === 'shift')),
+    enabled: Boolean(
+      !reviewing && propertyId && canManage && (tab === 'schedule' || dialog?.type === 'shift'),
+    ),
     refetchOnWindowFocus: true,
     staleTime: 0,
   });
@@ -450,7 +455,9 @@ export function ManagerPage() {
     : null;
   return (
     <main className="staff-page manager-workspace service-desk">
-      {reviewing&&<p className="ops-feedback">Review access · Changes and approvals are restricted.</p>}
+      {reviewing && (
+        <p className="ops-feedback">Review access · Changes and approvals are restricted.</p>
+      )}
       <header className="staff-page__header">
         <div>
           <span className="staff-eyebrow">Manager</span>

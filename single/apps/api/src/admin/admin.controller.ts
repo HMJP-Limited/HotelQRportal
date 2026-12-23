@@ -1,5 +1,5 @@
 import { AllowTask } from '../staff/tasks.js';
-import {taskEdit,type TaskEdit} from '../staff/tasks.js';
+import { taskEdit, type TaskEdit } from '../staff/tasks.js';
 import { operationsEdit, simulate } from '../manager/pos-operations.js';
 import { transactionEdit } from '../manager/transaction-policy.js';
 import { policyEdit } from '../order/breakfast-policy.js';
@@ -268,7 +268,14 @@ export class AdminController {
 
   // ─── Outlets ───
   @Get('outlets')
-  @AllowTask('outlets.read','qr.print','destinations.read','menus.read','catalogue.read','catalogue.edit')
+  @AllowTask(
+    'outlets.read',
+    'qr.print',
+    'destinations.read',
+    'menus.read',
+    'catalogue.read',
+    'catalogue.edit',
+  )
   @Roles('group_admin', 'property_admin', 'manager')
   listOutlets(@Query('propertyId') propertyId: string) {
     return this.outletService.list(propertyId);
@@ -303,7 +310,7 @@ export class AdminController {
 
   // ─── Room/table destinations ───
   @Get('rooms')
-  @AllowTask('qr.print','destinations.read')
+  @AllowTask('qr.print', 'destinations.read')
   @Roles('group_admin', 'property_admin', 'manager')
   listRooms(@Query('propertyId') propertyId: string) {
     return this.locationService.listRooms(propertyId);
@@ -331,7 +338,7 @@ export class AdminController {
   }
 
   @Get('tables')
-  @AllowTask('qr.print','destinations.read','restaurant.read')
+  @AllowTask('qr.print', 'destinations.read', 'restaurant.read')
   @Roles('group_admin', 'property_admin', 'manager')
   listTables(@Query('outletId') outletId: string) {
     return this.locationService.listTables(outletId);
@@ -360,7 +367,7 @@ export class AdminController {
 
   // ─── Menu Items (shared dish database) ───
   @Get('menu-items')
-  @AllowTask('catalogue.read','catalogue.edit','menus.read')
+  @AllowTask('catalogue.read', 'catalogue.edit', 'menus.read')
   @Roles('group_admin', 'property_admin', 'manager')
   listMenuItems(@Query('propertyId') propertyId: string) {
     return this.menuItemService.list(propertyId);
@@ -665,10 +672,14 @@ export class AdminController {
   }
   @Put('properties/:propertyId/page-access')
   @Roles('group_admin')
-  savePageAccess(@CurrentUser() actor:StaffUserData,@Param('propertyId',ParseUUIDPipe) p:string,
-      @Headers('x-step-up-token') proof:string|undefined,@Body(new ZodValidationPipe(taskEdit)) edit:TaskEdit){
-    this.requireStepUp(proof,actor.id);
-    return this.userService.savePageAccess(p,actor,edit);
+  savePageAccess(
+    @CurrentUser() actor: StaffUserData,
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @Headers('x-step-up-token') proof: string | undefined,
+    @Body(new ZodValidationPipe(taskEdit)) edit: TaskEdit,
+  ) {
+    this.requireStepUp(proof, actor.id);
+    return this.userService.savePageAccess(p, actor, edit);
   }
 
   @Get('properties/:propertyId/breakfast')

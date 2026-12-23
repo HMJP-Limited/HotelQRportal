@@ -1,4 +1,4 @@
-import {saveTasks,type TaskEdit} from '../staff/tasks.js';
+import { saveTasks, type TaskEdit } from '../staff/tasks.js';
 import {
   operations,
   simulateEntry,
@@ -1160,8 +1160,8 @@ export class AdminUserService {
       throw new ForbiddenException();
     return this.prisma.$transaction((tx) => configureTransactions(tx, propertyId, actor.id, edit));
   }
-  savePageAccess(p:string, actor:StaffUserData, edit:TaskEdit){
-    return this.prisma.$transaction(tx=>saveTasks(tx,actor,p,edit));
+  savePageAccess(p: string, actor: StaffUserData, edit: TaskEdit) {
+    return this.prisma.$transaction((tx) => saveTasks(tx, actor, p, edit));
   }
   async breakfastSettings(
     propertyId: string,

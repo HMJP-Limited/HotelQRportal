@@ -24,7 +24,7 @@ export const Route = createFileRoute('/assisted-orders')({
       : {}),
     ...(typeof input.outletId === 'string' ? { outletId: input.outletId } : {}),
   }),
-  beforeLoad: ({location}) => {
+  beforeLoad: ({ location }) => {
     if (!isAuthenticated()) throw redirect({ to: '/login' });
     if (!staffNavigation(currentUser()!).some((page) => page.to === location.pathname))
       throw redirect({ to: '/' });

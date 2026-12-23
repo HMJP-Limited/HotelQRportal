@@ -47,14 +47,14 @@ export class FinanceController {
   constructor(private readonly finance: FinanceService) {}
 
   @Get('workspace')
-  @ScopedTask('accountant','finance.read','finance.expenses')
+  @ScopedTask('accountant', 'finance.read', 'finance.expenses')
   @Roles('accountant', 'manager', 'property_admin', 'group_admin')
   workspace(@CurrentUser() actor: StaffUserData) {
     return this.finance.workspace(actor);
   }
 
   @Get('expense-categories')
-  @ScopedTask('accountant','finance.read','finance.expenses')
+  @ScopedTask('accountant', 'finance.read', 'finance.expenses')
   @Roles('accountant', 'manager', 'property_admin', 'group_admin')
   categories(
     @Query('propertyId') propertyId: string,
@@ -84,7 +84,7 @@ export class FinanceController {
   }
 
   @Get('suppliers')
-  @ScopedTask('accountant','finance.read','finance.expenses')
+  @ScopedTask('accountant', 'finance.read', 'finance.expenses')
   @Roles('accountant', 'manager', 'property_admin', 'group_admin')
   suppliers(
     @Query('propertyId') propertyId: string,
@@ -114,7 +114,7 @@ export class FinanceController {
   }
 
   @Get('expenses')
-  @ScopedTask('accountant','finance.read','finance.expenses')
+  @ScopedTask('accountant', 'finance.read', 'finance.expenses')
   @Roles('accountant', 'manager', 'property_admin', 'group_admin')
   expenses(
     @Query(new ZodValidationPipe(ExpenseRangeSchema)) query: ExpenseRange,
@@ -124,7 +124,7 @@ export class FinanceController {
   }
 
   @Post('expenses')
-  @ScopedTask('accountant','finance.expenses')
+  @ScopedTask('accountant', 'finance.expenses')
   @Roles('accountant', 'manager', 'property_admin', 'group_admin')
   createExpense(
     @Body(new ZodValidationPipe(CreateExpenseSchema)) body: CreateExpense,
@@ -134,7 +134,7 @@ export class FinanceController {
   }
 
   @Put('expenses/:id')
-  @ScopedTask('accountant','finance.expenses')
+  @ScopedTask('accountant', 'finance.expenses')
   @Roles('accountant', 'manager', 'property_admin', 'group_admin')
   updateExpense(
     @Param('id') id: string,
@@ -145,7 +145,7 @@ export class FinanceController {
   }
 
   @Post('expenses/:id/submit')
-  @ScopedTask('accountant','finance.expenses')
+  @ScopedTask('accountant', 'finance.expenses')
   @Roles('accountant', 'manager', 'property_admin', 'group_admin')
   submitExpense(@Param('id') id: string, @CurrentUser() actor: StaffUserData) {
     return this.finance.submitExpense(id, actor);
@@ -162,7 +162,7 @@ export class FinanceController {
   }
 
   @Get('recurring-expenses')
-  @ScopedTask('accountant','finance.read','finance.expenses')
+  @ScopedTask('accountant', 'finance.read', 'finance.expenses')
   @Roles('accountant', 'manager', 'property_admin', 'group_admin')
   recurring(
     @Query('propertyId') propertyId: string,
@@ -202,7 +202,7 @@ export class FinanceController {
   }
 
   @Get('budgets')
-  @ScopedTask('accountant','finance.read','finance.expenses')
+  @ScopedTask('accountant', 'finance.read', 'finance.expenses')
   @Roles('accountant', 'manager', 'property_admin', 'group_admin')
   budgets(
     @Query('propertyId') propertyId: string,
@@ -232,7 +232,7 @@ export class FinanceController {
   }
 
   @Get('report')
-  @ScopedTask('accountant','finance.read','finance.expenses')
+  @ScopedTask('accountant', 'finance.read', 'finance.expenses')
   @Roles('accountant', 'manager', 'property_admin', 'group_admin')
   report(
     @Query(new ZodValidationPipe(ExpenseRangeSchema)) query: ExpenseRange,
@@ -242,7 +242,7 @@ export class FinanceController {
   }
 
   @Get('business-days')
-  @ScopedTask('accountant','finance.read','finance.expenses')
+  @ScopedTask('accountant', 'finance.read', 'finance.expenses')
   @Roles('front_desk', 'waiter', 'accountant', 'manager', 'property_admin', 'group_admin')
   businessDays(
     @Query(new ZodValidationPipe(BusinessDayQuerySchema)) query: BusinessDayQuery,

@@ -42,7 +42,13 @@ import { guestCardLogo, guestCardPages, exportGuestCard, paperPreview } from './
 export class GuestInformationController {
   constructor(private readonly db: PrismaClient) {}
   private async authorize(id: string, actor: StaffUserData, write = false) {
-    if(!write && actor.grants?.some(g=>!g.outletId && g.propertyId===id && g.tasks.includes('information.print')))return;
+    if (
+      !write &&
+      actor.grants?.some(
+        (g) => !g.outletId && g.propertyId === id && g.tasks.includes('information.print'),
+      )
+    )
+      return;
     const roles = actor.roles.filter(
       (r) => (r.role === 'group_admin' && !r.outletId) || (!write && r.role === 'property_admin'),
     );

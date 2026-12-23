@@ -1,4 +1,4 @@
-import {canSee} from '../lib/portal-policy.js';
+import { canSee } from '../lib/portal-policy.js';
 import { createFileRoute, redirect, useNavigate, useRouter } from '@tanstack/react-router';
 
 import { currentUser } from '../lib/auth.js';
@@ -9,7 +9,17 @@ export const Route = createFileRoute('/my-orders')({
   beforeLoad: ({ search }) => {
     const user = currentUser();
     if (!user) throw redirect({ to: '/login' });
-    if(!canSee(user,'/my-orders',search.propertyId)||!search.propertyId)throw redirect({to:'/'});
+    if (!search.propertyId) {
+      const match = user.roles.find((r) => canSee(user, '/my-orders', r.propertyId));
+      if (match)
+        throw redirect({
+          to: '/my-orders',
+          search: { propertyId: match.propertyId },
+          replace: true,
+        });
+    }
+    if (!canSee(user, '/my-orders', search.propertyId) || !search.propertyId)
+      throw redirect({ to: '/' });
   },
   component: HistoryPage,
 });
@@ -23,7 +33,9 @@ function HistoryPage() {
       key={user.id + propertyId}
       propertyId={propertyId}
       user={user}
-      close={() => router.history.canGoBack() ? router.history.back() : void navigate({ to: '/' })}
+      close={() =>
+        router.history.canGoBack() ? router.history.back() : void navigate({ to: '/' })
+      }
     />
   );
 }

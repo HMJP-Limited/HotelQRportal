@@ -49,11 +49,16 @@ type Option = {
 export function canViewSummary() {
   return (
     !pos?.practice &&
-    (!!currentUser()?.grants?.some(g=>g.tasks.includes('summary.read'))||!!currentUser()?.roles.some((r) =>
-      [...ASSISTED_ORDER_ROLES, 'accountant', 'manager', 'property_admin', 'group_admin'].includes(
-        r.role,
-      ),
-    ))
+    (!!currentUser()?.grants?.some((g) => g.tasks.includes('summary.read')) ||
+      !!currentUser()?.roles.some((r) =>
+        [
+          ...ASSISTED_ORDER_ROLES,
+          'accountant',
+          'manager',
+          'property_admin',
+          'group_admin',
+        ].includes(r.role),
+      ))
   );
 }
 export function SummaryButton({ outletId }: { outletId?: string }) {

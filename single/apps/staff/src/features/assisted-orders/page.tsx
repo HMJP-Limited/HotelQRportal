@@ -1,4 +1,4 @@
-import {canSee,task} from '../../lib/portal-policy.js';
+import { canSee, task } from '../../lib/portal-policy.js';
 import { defaultDestination } from './default-destination.js';
 import { orderStation } from '../split-receiver.js';
 import { CategoryTab, categoryKey } from './category-tab.js';
@@ -496,7 +496,21 @@ export function OrderWorkspace({
     initialData: localOutlets,
     queryKey: local ? ['independent-outlets', user.id] : ['assisted-outlets', user.id],
     queryFn: () => api<Outlet[]>(endpoint + '/outlets'),
-    select:rows=>local?rows:rows.filter(o=>canSee(user,view==='checks'?'/assisted-orders/table-checks':view==='cash'?'/assisted-orders/cashier':'/assisted-orders',o.propertyId,o.id)),
+    select: (rows) =>
+      local
+        ? rows
+        : rows.filter((o) =>
+            canSee(
+              user,
+              view === 'checks'
+                ? '/assisted-orders/table-checks'
+                : view === 'cash'
+                  ? '/assisted-orders/cashier'
+                  : '/assisted-orders',
+              o.propertyId,
+              o.id,
+            ),
+          ),
   });
   // Other tools can inspect a different outlet without redirecting the draft or its payment.
   const [toolOutlets, setToolOutlets] = useState<Record<string, string>>({});
@@ -1299,9 +1313,10 @@ export function OrderWorkspace({
                 (r.role === 'group_admin' && !r.outletId) ||
                 (r.propertyId === outlet.propertyId &&
                   (!r.outletId || r.outletId === outlet.id) &&
-                  (task(user,outlet.propertyId,outlet.id,'orders.take')|| ['property_admin', 'manager', 'front_desk', 'waiter', 'cashier'].includes(
-                    r.role,
-                  ))),
+                  (task(user, outlet.propertyId, outlet.id, 'orders.take') ||
+                    ['property_admin', 'manager', 'front_desk', 'waiter', 'cashier'].includes(
+                      r.role,
+                    ))),
             ) && <OrderServices key={outlet.id} user={user.id} outlet={outlet.id} />}
           {!pos && !inApp() && view === 'order' && !receipt && !pending && (
             <button className="ops-button" onClick={() => showCounter(true)}>
@@ -1365,9 +1380,9 @@ export function OrderWorkspace({
       {(!inApp() || handoverAccess || receptionAccess || cashierRoles.length > 0) && (
         <nav className="assisted-tabs" aria-label="Staff ordering tools">
           {[
-            ...(canSee(user,'/assisted-orders')?[['order','Place an order']]:[]),
+            ...(canSee(user, '/assisted-orders') ? [['order', 'Place an order']] : []),
             ...(cashierRoles.length ? [['cash', 'Cashier & payments']] : []),
-            ...(canSee(user,'/assisted-orders/table-checks')?[['checks','Table checks']]:[]),
+            ...(canSee(user, '/assisted-orders/table-checks') ? [['checks', 'Table checks']] : []),
             ...(handoverAccess ? [['handover', 'Service handover']] : []),
             ...(receptionAccess ? [['folios', 'Reception folios']] : []),
           ].map(([value, label]) => {

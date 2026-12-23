@@ -1,4 +1,4 @@
-import { myTasks,taskMetadata } from '../../staff/tasks.js';
+import { myTasks, taskMetadata } from '../../staff/tasks.js';
 import { assistanceActor } from '../staff-assistance.js';
 import { assertMobileDevice, deviceCookie } from '../mobile-device.js';
 import { nativeActor } from '../../mcp/native-context.js';
@@ -130,9 +130,16 @@ export class JwtAuthGuard implements CanActivate {
       };
 
       // Load assignments only on handlers which explicitly support delegating a task.
-      const endpoint=String(request.routeOptions?.url??'');
-      if(!lockedStation && ((typeof context.getHandler()==='function' && Reflect.hasMetadata(taskMetadata,context.getHandler())) || endpoint.startsWith('/api/v1/reports/') || endpoint.startsWith('/api/v1/staff/sku/') || endpoint.startsWith('/api/v1/staff/pos-operations/'))) {
-        request.user.grants=await myTasks(this.prisma,request.user);
+      const endpoint = String(request.routeOptions?.url ?? '');
+      if (
+        !lockedStation &&
+        ((typeof context.getHandler() === 'function' &&
+          Reflect.hasMetadata(taskMetadata, context.getHandler())) ||
+          endpoint.startsWith('/api/v1/reports/') ||
+          endpoint.startsWith('/api/v1/staff/sku/') ||
+          endpoint.startsWith('/api/v1/staff/pos-operations/'))
+      ) {
+        request.user.grants = await myTasks(this.prisma, request.user);
       }
       return true;
     } catch (err) {

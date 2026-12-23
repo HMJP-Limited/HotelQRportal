@@ -1,35 +1,65 @@
 /// <reference types="vite/client" />
-import {describe,expect,it} from 'vitest';
-import {staffTaskKeys,STAFF_TASKS,STAFF_ACCESS_GROUPS} from '@hotelqr/contracts';
-import {ownerAt,canSee,groupActions,accessPages,handoffs,task} from './portal-policy.js';
-import type {StaffIdentity} from './auth.js';
-const runner:StaffIdentity={id:'1',name:'Runner',email:'test@example.test',roles:[{propertyId:'A',role:'runner',outletId:'bar'}],grants:[{propertyId:'A',outletId:'bar',tasks:['kitchen.items']}]};
-describe('page permission coverage',()=>{
- it('accounts for every staff route, excluding redirects and sign-in',()=>{
-   const routes=Object.keys(import.meta.glob('../routes/*.tsx')).map(f=>f.split('/').pop()!.slice(0,-4)).filter(name=>!['__root','login','sso.callback','setup','activate','catalog'].includes(name)).map(name=>name==='index'?'/':'/'+name.replaceAll('.','/'));
-   expect(Object.keys(accessPages).sort()).toEqual(routes.sort());
- });
- it.each(staffTaskKeys)('%s is tied to a known staff page and cannot grant cashier or hotel administration',k=>{
-   const user={...runner,grants:[{propertyId:'A',tasks:[k]}]};
-   const page=STAFF_TASKS[k][0];
-   expect(accessPages[page]).toBeTruthy();
-   expect(canSee(user,page,'A')).toBe(true);
-   expect(canSee(user,page,'B')).toBe(false);
-   expect(canSee(user,'/assisted-orders/cashier','A')).toBe(false);
-   expect(ownerAt(user,'A')).toBe(false);
- });
- it('keeps limited tasks and access inspection scoped to the right location',()=>{
-   expect(task(runner,'A','bar','kitchen.items')).toBe(true);
-   expect(task(runner,'A','bar','kitchen.advance')).toBe(false);
-   expect(canSee(runner,'/kds','A','rooms')).toBe(false);
-   expect(ownerAt({...runner,roles:[{propertyId:'B',role:'group_admin'}]},'A')).toBe(false);
-   expect(ownerAt({...runner,roles:[{propertyId:'A',outletId:'bar',role:'group_admin'}]},'A')).toBe(false);
- });
- it('describes each group and distinguishes administrative handoffs',()=>{
-   for(const path of Object.keys(accessPages)){
-    const actions=STAFF_ACCESS_GROUPS.flatMap(g=>groupActions(path,g.role,{role:g.role,members:1,propertyWide:1,exceptions:0,rights:{view:true}}));
-    expect(actions.length,path).toBeGreaterThan(0);
-    if(handoffs[path])expect(actions).toHaveLength(1);
-   }
- });
+import { describe, expect, it } from 'vitest';
+import { staffTaskKeys, STAFF_TASKS, STAFF_ACCESS_GROUPS } from '@hotelqr/contracts';
+import { ownerAt, canSee, groupActions, accessPages, handoffs, task } from './portal-policy.js';
+import type { StaffIdentity } from './auth.js';
+const runner: StaffIdentity = {
+  id: '1',
+  name: 'Runner',
+  email: 'test@example.test',
+  roles: [{ propertyId: 'A', role: 'runner', outletId: 'bar' }],
+  grants: [{ propertyId: 'A', outletId: 'bar', tasks: ['kitchen.items'] }],
+};
+describe('page permission coverage', () => {
+  it('accounts for every staff route, excluding redirects and sign-in', () => {
+    const routes = Object.keys(import.meta.glob('../routes/*.tsx'))
+      .map((f) => f.split('/').pop()!.slice(0, -4))
+      .filter(
+        (name) =>
+          !['__root', 'login', 'sso.callback', 'setup', 'activate', 'catalog'].includes(name),
+      )
+      .map((name) => (name === 'index' ? '/' : '/' + name.replaceAll('.', '/')));
+    expect(Object.keys(accessPages).sort()).toEqual(routes.sort());
+  });
+  it.each(staffTaskKeys)(
+    '%s is tied to a known staff page and cannot grant cashier or hotel administration',
+    (k) => {
+      const user = { ...runner, grants: [{ propertyId: 'A', tasks: [k] }] };
+      const page = STAFF_TASKS[k][0];
+      expect(accessPages[page]).toBeTruthy();
+      expect(canSee(user, page, 'A')).toBe(true);
+      expect(canSee(user, page, 'B')).toBe(false);
+      expect(canSee(user, '/assisted-orders/cashier', 'A')).toBe(false);
+      expect(ownerAt(user, 'A')).toBe(false);
+    },
+  );
+  it('keeps limited tasks and access inspection scoped to the right location', () => {
+    expect(task(runner, 'A', 'bar', 'kitchen.items')).toBe(true);
+    expect(task(runner, 'A', 'bar', 'kitchen.advance')).toBe(false);
+    expect(canSee(runner, '/kds', 'A', 'rooms')).toBe(false);
+    expect(ownerAt({ ...runner, roles: [{ propertyId: 'B', role: 'group_admin' }] }, 'A')).toBe(
+      false,
+    );
+    expect(
+      ownerAt(
+        { ...runner, roles: [{ propertyId: 'A', outletId: 'bar', role: 'group_admin' }] },
+        'A',
+      ),
+    ).toBe(false);
+  });
+  it('describes each group and distinguishes administrative handoffs', () => {
+    for (const path of Object.keys(accessPages)) {
+      const actions = STAFF_ACCESS_GROUPS.flatMap((g) =>
+        groupActions(path, g.role, {
+          role: g.role,
+          members: 1,
+          propertyWide: 1,
+          exceptions: 0,
+          rights: { view: true },
+        }),
+      );
+      expect(actions.length, path).toBeGreaterThan(0);
+      if (handoffs[path]) expect(actions).toHaveLength(1);
+    }
+  });
 });

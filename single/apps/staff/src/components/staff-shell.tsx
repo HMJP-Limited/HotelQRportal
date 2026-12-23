@@ -1,6 +1,13 @@
-import {PageAccessMenu} from './page-access.js';
-import {accessPages,ownerAt,canSee} from '../lib/portal-policy.js';
-import { Receipt, ChartNoAxesCombined,Split,Coffee, ReceiptText as BreakfastReceipt } from 'lucide-react';
+import { Pin } from 'lucide-react';
+import { PageAccessMenu } from './page-access.js';
+import { accessPages, ownerAt, canSee } from '../lib/portal-policy.js';
+import {
+  Receipt,
+  ChartNoAxesCombined,
+  Split,
+  Coffee,
+  ReceiptText as BreakfastReceipt,
+} from 'lucide-react';
 import { MyShifts } from '../desktop/my-shifts.js';
 import { assistance } from '../lib/assistance.js';
 import { Preparation } from '../features/preparation.js';
@@ -179,9 +186,18 @@ function StaffWorkspace({
   const requestedHotel = useRouterState({
     select: (s) => String((s.location.search as { propertyId?: string }).propertyId ?? ''),
   });
-  const breakfastHotel = ["/breakfast","/breakfast-receipts","/management/inventory","/management/catalogue/sku","/split-orders","/my-orders","/summary"].includes(pathname)&&user.roles.some((r) => r.propertyId === requestedHotel)
-    ? requestedHotel
-    : propertyId;
+  const breakfastHotel =
+    [
+      '/breakfast',
+      '/breakfast-receipts',
+      '/management/inventory',
+      '/management/catalogue/sku',
+      '/split-orders',
+      '/my-orders',
+      '/summary',
+    ].includes(pathname) && user.roles.some((r) => r.propertyId === requestedHotel)
+      ? requestedHotel
+      : propertyId;
   const availability = useQuery({
     queryKey: ['breakfast-access', user.id, breakfastHotel],
     queryFn: () =>
@@ -212,10 +228,48 @@ function StaffWorkspace({
         icon: BreakfastReceipt,
       });
   }
-  if(!pos && breakfastHotel){
-    if(canSee(user,'/my-orders',breakfastHotel))items.push({to:'/my-orders',propertyId:breakfastHotel,label:'My orders',description:'Your orders, receipts and history',group:'Operations',icon:Receipt});
-    if(canSee(user,'/summary')) items.push({to:'/summary',label:'Sales summaries',description:'Review and print period summaries',group:'Operations',icon:ChartNoAxesCombined});
-    if(canSee(user,'/split-orders',breakfastHotel))items.push({to:'/split-orders',propertyId:breakfastHotel,label:'Split orders',description:'Routed food and drink tickets',group:'Operations',icon:Split});
+  if (!pos && breakfastHotel) {
+    if (canSee(user, '/my-orders', breakfastHotel))
+      items.push({
+        to: '/my-orders',
+        propertyId: breakfastHotel,
+        label: 'My orders',
+        description: 'Your orders, receipts and history',
+        group: 'Operations',
+        icon: Receipt,
+      });
+    if (canSee(user, '/summary'))
+      items.push({
+        to: '/summary',
+        label: 'Sales summaries',
+        description: 'Review and print period summaries',
+        group: 'Operations',
+        icon: ChartNoAxesCombined,
+      });
+    if (canSee(user, '/split-orders', breakfastHotel))
+      items.push({
+        to: '/split-orders',
+        propertyId: breakfastHotel,
+        label: 'Split orders',
+        description: 'Routed food and drink tickets',
+        group: 'Operations',
+        icon: Split,
+      });
+  }
+  const pinKey = 'hotelqr.staff.pins.' + user.id + '.' + breakfastHotel;
+  const [pinState, setPinState] = useState<{ key: string; paths: string[] }>();
+  const pins = pinState?.key === pinKey ? pinState.paths : readPins(pinKey);
+  const pinned = items.filter((i) => pins.includes(i.to));
+  function togglePin(path: string) {
+    const paths = pins.includes(path)
+      ? pins.filter((p) => p !== path)
+      : [path, ...pins].slice(0, 5);
+    setPinState({ key: pinKey, paths });
+    try {
+      localStorage.setItem(pinKey, JSON.stringify(paths));
+    } catch {
+      /* Private mode keeps shortcuts in memory. */
+    }
   }
   const currentPage =
     items.find((item) => item.to === pathname)?.label ??
@@ -422,6 +476,7 @@ function StaffWorkspace({
           if ((event.target as HTMLElement).closest('a')) setDrawerOpen(false);
         }}
       >
+        {!!pinned.length && <NavGroup title="Pinned" items={pinned} fixed />}
         <NavGroup title="Operations" items={items.filter((i) => i.group === 'Operations')} fixed />
         {items.some((i) => i.group === 'Management') && (
           <NavGroup title="Management" items={items.filter((i) => i.group === 'Management')} />
@@ -542,6 +597,7 @@ function StaffWorkspace({
                 )}
               </button>
               <div className="staff-topbar__context">
+                <strong className="portal-compact-page">{currentPage}</strong>
                 <div className="staff-topbar__property">
                   <Building2 aria-hidden="true" />
                   <span title={propertyName}>{propertyName}</span>
@@ -587,9 +643,7 @@ function StaffWorkspace({
               />
             )}
             {pos && <DesktopBar user={user} />}
-            {hasStaffRole(user, 'manager', 'property_admin') && (
-              <ReportInbox request={api} hrefBase="/reports" />
-            )}
+            {canSee(user, '/reports') && <ReportInbox request={api} hrefBase="/reports" />}
             {connection && items.some((item) => item.to === '/assisted-orders') ? (
               <SyncCentre key={user.id} user={user} online={online} />
             ) : connection && !online ? (
@@ -942,7 +996,12 @@ function StaffWorkspace({
             </div>
           )}
         </header>
-        <div data-workspace={pathname} className="staff-route-content" id="staff-page-content" tabIndex={-1}>
+        <div
+          data-workspace={pathname}
+          className="staff-route-content"
+          id="staff-page-content"
+          tabIndex={-1}
+        >
           <StaffAppearanceSync />
           {children}
         </div>
@@ -963,8 +1022,23 @@ function StaffWorkspace({
           openMenu={() => setDrawerOpen(true)}
         />
       )}
-      {!assistance && ownerAt(user,breakfastHotel) && <PageAccessMenu key={pathname+':'+breakfastHotel} user={user.id} path={pathname} property={breakfastHotel} hotel={properties.data?.find(p=>p.id===breakfastHotel)?.name??propertyName} adminOrigin={adminOrigin}/>}
-      <PageSearch open={searchOpen} onClose={() => setSearchOpen(false)} items={items} />
+      {!assistance && ownerAt(user, breakfastHotel) && (
+        <PageAccessMenu
+          key={pathname + ':' + breakfastHotel}
+          user={user.id}
+          path={pathname}
+          property={breakfastHotel}
+          hotel={properties.data?.find((p) => p.id === breakfastHotel)?.name ?? propertyName}
+          adminOrigin={adminOrigin}
+        />
+      )}
+      <PageSearch
+        pins={pins}
+        togglePin={togglePin}
+        open={searchOpen}
+        onClose={() => setSearchOpen(false)}
+        items={items}
+      />
     </div>
   );
 }
@@ -1017,11 +1091,24 @@ function NavGroup({
     </section>
   );
 }
+function readPins(key: string): string[] {
+  try {
+    const data: unknown = JSON.parse(localStorage.getItem(key) ?? '[]');
+    if (Array.isArray(data)) return data.filter((x: unknown) => typeof x === 'string').slice(0, 5);
+  } catch {
+    /* Ignore unavailable browser storage. */
+  }
+  return [];
+}
 function PageSearch({
   open,
   onClose,
   items,
+  pins,
+  togglePin,
 }: {
+  pins: string[];
+  togglePin: (path: string) => void;
   open: boolean;
   onClose: () => void;
   items: StaffNavItem[];
@@ -1101,11 +1188,14 @@ function PageSearch({
           <X aria-hidden="true" />
         </button>
       </div>
+      <div className="portal-pin-hint">
+        <Pin size={14} aria-hidden /> Pin up to five pages to the sidebar for this hotel.
+      </div>
       <div className="staff-page-search__results">
         {filtered.length ? (
           <ul>
             {filtered.map((item) => (
-              <li key={item.to}>
+              <li className="portal-result" key={item.to}>
                 <Link
                   to={item.to}
                   search={item.propertyId ? { propertyId: item.propertyId } : undefined}
@@ -1118,6 +1208,15 @@ function PageSearch({
                   </span>
                   <span className="staff-search-group">{item.group}</span>
                 </Link>
+                <button
+                  type="button"
+                  aria-pressed={pins.includes(item.to)}
+                  aria-label={(pins.includes(item.to) ? 'Unpin ' : 'Pin ') + item.label}
+                  title={pins.includes(item.to) ? 'Unpin from sidebar' : 'Pin to sidebar'}
+                  onClick={() => togglePin(item.to)}
+                >
+                  <Pin size={16} aria-hidden />
+                </button>
               </li>
             ))}
           </ul>
