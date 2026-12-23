@@ -82,6 +82,13 @@ dialog.bulk-outlet-dialog {
   margin: 0;
   min-height: 46px;
 }
+.bulk-outlet-review-help {
+  margin: 0 0 8px;
+  color: var(--staff-muted);
+}
+.bulk-outlet-row[data-excluded] {
+  background: var(--staff-subtle, var(--staff-soft));
+}
 .bulk-outlet-row + .bulk-outlet-row {
   border-top: 1px solid var(--staff-line);
 }
