@@ -131,6 +131,8 @@ export type Board = {
     ownDelivery: boolean;
     financialRevision: number;
     due: number;
+    paymentState?: 'paid' | 'pending' | 'partial' | 'no_charge' | 'owner' | null;
+    collected?: Record<'pos' | 'cash' | 'transfer' | 'online' | 'room' | 'credits', number>;
     total: number;
     quantity: number;
     status: string;
@@ -586,9 +588,47 @@ export function Breakfast({
               reportSections(preview, user.name)
                 .slice(1)
                 .map((group, index) => (
-                  <section key={index}>
+                  <section key={index} className={'day' in preview ? 'bf-wide' : undefined}>
                     <h3>{group.title}</h3>
-                    {group.lines.length === 0 && <p>No entries</p>}
+                    {group.tiles && (
+                      <dl
+                        className={group.tiles.length < 12 ? 'bf-metrics bf-money' : 'bf-metrics'}
+                      >
+                        {group.tiles.map(([label, value]) => (
+                          <div key={label}>
+                            <dt>{label}</dt>
+                            <dd>{value}</dd>
+                          </div>
+                        ))}
+                      </dl>
+                    )}
+                    {group.deliveries && (
+                      <table className="bf-delivered" aria-label={group.title}>
+                        <thead>
+                          <tr>
+                            <th scope="col">Room</th>
+                            <th scope="col">Order ID</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {group.deliveries.map(({ room, order, record, status }, i) => (
+                            <tr key={i}>
+                              <th scope="row">{room}</th>
+                              <td>
+                                <div>
+                                  <span>
+                                    {order}
+                                    {record && <small>Record ID: {record}</small>}
+                                  </span>
+                                  <strong data-status={status}>{status}</strong>
+                                </div>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    )}
+                    {!group.tiles && !group.deliveries && !group.lines.length && <p>No entries</p>}
                     {group.lines.map((line, i) => (
                       <p key={i} className={line.strong ? 'bf-emphasis' : ''}>
                         {line.text}

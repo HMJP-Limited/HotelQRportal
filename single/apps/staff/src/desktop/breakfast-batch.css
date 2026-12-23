@@ -208,6 +208,87 @@ dialog.bf-batch {
   padding-top: 8px;
   margin-top: 10px;
 }
+.bf-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(120px, 100%), 1fr));
+  gap: 8px;
+  margin: 0;
+}
+.bf-metrics.bf-money {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+@media (max-width: 700px) {
+  .bf-metrics.bf-money {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.bf-metrics div {
+  display: flex;
+  flex-direction: column-reverse;
+  align-items: center;
+  justify-content: center;
+  padding: 9px 3px;
+  border: 1px solid var(--staff-line);
+  border-radius: 8px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.bf-metrics dt,
+.bf-delivered thead,
+.bf-delivered strong {
+  font-size: 11px;
+  text-transform: uppercase;
+  font-weight: 700;
+}
+.bf-metrics dd {
+  font-size: 17px;
+  font-weight: 750;
+  margin: 0 0 4px;
+}
+.bf-delivered {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+}
+.bf-delivered th,
+.bf-delivered td {
+  text-align: left;
+  padding: 7px 8px;
+}
+.bf-delivered th:first-child {
+  width: 22%;
+  background: transparent;
+}
+.bf-delivered tbody tr:nth-child(odd) {
+  background: var(--staff-bg);
+}
+.bf-delivered td div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.bf-delivered small {
+  display: block;
+  margin-top: 3px;
+}
+.bf-delivered strong {
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: #e8edf0;
+  color: #263945;
+}
+.bf-delivered [data-status='PAID'] {
+  background: #def3e6;
+  color: #135638;
+}
+.bf-delivered [data-status='NOT PAID'] {
+  background: #ffead2;
+  color: #893900;
+}
+.bf-preview-body .bf-wide,
 .bf-preview-body section:nth-child(n + 4) {
   grid-column: 1/-1;
 }

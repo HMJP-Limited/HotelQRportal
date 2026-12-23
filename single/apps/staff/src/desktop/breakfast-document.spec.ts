@@ -56,8 +56,59 @@ it.each(Object.keys(RECEIPT_PAPERS) as ReceiptPaper[])(
       expect(printed).toContain('CONFIRMED ROOMS 003, 105, 211, 314');
       expect(printed).toContain('ROOM DELIVERED TO 314');
       expect(printed).toContain('UNCONFIRMED ROOMS (NO SHOW)');
-      expect(printed).toContain('Unconfirmed: 078 No show: 105');
-      expect(printed).not.toMatch(/ROOM REGISTER|PRIVATE|115|DELIVERY CHARGES/);
+      expect(printed).toContain('UNCONFIRMED ROOMS (NO SHOW) 078, 105');
+      expect(printed).not.toMatch(/Unconfirmed:|No show:/);
+      expect(printed).not.toMatch(/ROOM REGISTER|PRIVATE|115|DELIVERY CHARGES|Example Hotel/);
+      draw.mockClear();
+      const rooms = Array.from({ length: 48 }, (_, i) => ({
+        number: String(i + 1).padStart(3, '0'),
+        people: [{ mode: 'delivery', status: 'served', orderId: String(i) }],
+      }));
+      const bills = rooms.map((room, i) => ({
+        id: String(i),
+        number: '3E57-20261220-' + String(i + 1).padStart(4, '0'),
+        dailyNumber: room.number.padStart(6, '0'),
+        status: 'placed',
+        total: 100000,
+        quantity: 1,
+        due: i % 2 ? 0 : 25000,
+        collected: {
+          pos: i % 2 ? 100000 : 0,
+          cash: i % 2 ? 0 : 75000,
+          transfer: 0,
+          online: 0,
+          credits: 0,
+          room: 0,
+        },
+      }));
+      const served = await breakfastPdf(
+        {
+          ...base,
+          day: '2026-12-20',
+          rooms,
+          bills,
+          rights: { financial: true, reports: true },
+        } as unknown as Board,
+        'Staff',
+      );
+      const content = draw.mock.calls.map(([str]) => str);
+      expect(content.filter((s) => s === 'PAID')).toHaveLength(24);
+      expect(content.filter((s) => s === 'NOT PAID')).toHaveLength(24);
+      expect(content).toEqual(
+        expect.arrayContaining([
+          'Billed',
+          '48,000.00',
+          'Balance due',
+          '6,000.00',
+          'POS',
+          '24,000.00',
+          'Cash',
+          '18,000.00',
+          'Record ID: 000048',
+        ]),
+      );
+      expect(content.filter((s) => s === 'ORDER ID').length).toBeGreaterThan(1);
+      expect((await PDFDocument.load(served)).getPageCount()).toBeGreaterThan(1);
       const days = Array.from({ length: 29 }, (_, idx) => ({
         ...totals,
         day: '2024-02-' + String(idx + 1).padStart(2, '0'),
@@ -192,12 +243,46 @@ it('separates occupancy from service and counts each delivery room once', async 
     missed: ['101'],
   });
   const empty = reportSections({ ...day, rooms: [] }, 'Staff').slice(-3);
-  expect(empty.map((g) => g.lines.map((l) => l.text))).toEqual([
-    ['None'],
-    ['None'],
-    ['Unconfirmed: None', 'No show: None'],
-  ]);
+  expect(empty.map((g) => g.lines.map((l) => l.text))).toEqual([['None'], ['None'], ['None']]);
   await expect(
     breakfastPdf({ ...day, rights: { ...day.rights, reports: false } }, 'Staff'),
   ).rejects.toThrow(/permission/);
+});
+
+it('groups shared delivery orders once and keeps separate trips and partial payments visible', async () => {
+  const { reportSections } = await import('./breakfast-summary.js');
+  const day = {
+    day: '2026-12-23',
+    propertyName: 'Hotel',
+    zone: 'Africa/Lagos',
+    rights: { reports: true, financial: true },
+    rooms: [
+      {
+        number: '007',
+        people: ['a', 'a', 'b', 'c', 'd'].map((orderId) => ({
+          status: 'served',
+          mode: 'delivery',
+          orderId,
+        })),
+      },
+    ],
+    bills: [
+      { id: 'a', number: 'AAA', total: 100000, due: 0, quantity: 1, status: 'paid' },
+      { id: 'b', number: 'BBB', total: 100000, due: 50000, quantity: 1, status: 'placed' },
+      { id: 'c', number: 'CCC', total: 100000, due: 0, quantity: 1, status: 'voided' },
+    ],
+  } as unknown as Board;
+  const groups = reportSections(day, 'Staff');
+  expect(
+    groups.find((g) => g.deliveries)?.deliveries?.map((r) => [r.room, r.order, r.status]),
+  ).toEqual([
+    ['007', 'AAA', 'PAID'],
+    ['007', 'BBB', 'NOT PAID'],
+    ['007', 'CCC', 'VOIDED'],
+    ['007', 'Unavailable', 'CHECK'],
+  ]);
+  expect(groups.find((g) => g.title.startsWith('DELIVERY CHARGES'))?.tiles).toContainEqual([
+    'Billed',
+    '2,000.00',
+  ]);
 });

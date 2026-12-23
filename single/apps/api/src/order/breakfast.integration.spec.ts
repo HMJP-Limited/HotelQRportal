@@ -138,6 +138,21 @@ it('tracks one morning, guards room scope, charges only once on delivery and set
     await act(action(11, 'serve', { slots: [2], method: 'manual_transfer' }));
     const later = await board();
     expect(later.bills).toHaveLength(2);
+    expect(later.bills[0]).not.toHaveProperty('collected');
+    const deliveryReport = await c.list(p, owner, day, '1');
+    expect(deliveryReport.bills).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: bill.id,
+          paymentState: 'paid',
+          collected: expect.objectContaining({ pos: 100000, cash: 0 }),
+        }),
+        expect.objectContaining({
+          paymentState: 'pending',
+          collected: expect.objectContaining({ transfer: 0, pos: 0 }),
+        }),
+      ]),
+    );
     expect(later.bills.reduce((sum, b) => sum + b.total, 0)).toBe(200000);
     expect(later.bills.reduce((sum, b) => sum + b.due, 0)).toBe(100000);
     expect((await c.list(p, actor, '2000-01-01')).rooms.every((r) => r.people === null)).toBe(true);

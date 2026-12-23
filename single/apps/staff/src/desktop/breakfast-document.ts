@@ -1,4 +1,4 @@
-import { dailyRooms, reportSections } from './breakfast-summary.js';
+import { reportSections } from './breakfast-summary.js';
 import { ReceiptPaperSchema, RECEIPT_PAPERS, receiptPrintWidthMm } from '@hotelqr/contracts';
 import type { Board } from './breakfast.js';
 
@@ -55,16 +55,9 @@ export async function breakfastPdf(
     throw Error('Breakfast reports permission required.');
   if ('rights' in data) {
     const { documentPdf } = await import('./summary-document.js');
-    const rooms = dailyRooms(data);
     return documentPdf(
       {
         breakfast: reportSections(data, staff).slice(1),
-        counts: [
-          ['Confirmed', rooms.confirmed.length],
-          ['Delivered', rooms.delivered.length],
-          ['Unconfirmed', rooms.unconfirmed.length],
-          ['No show', rooms.missed.length],
-        ],
         day: data.day,
         property: data.propertyName,
         operator: staff,

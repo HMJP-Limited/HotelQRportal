@@ -26,7 +26,7 @@ import { RolesGuard } from '../auth/guards/roles.guard.js';
 import { CurrentUser, type StaffUserData } from '../common/decorators/request.decorators.js';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
 import { PricingService } from '../cart/pricing.service.js';
-import { billPayments, dueOnBill } from '../finance/bill-balance.js';
+import { billPayments, billPaymentState, dueOnBill } from '../finance/bill-balance.js';
 import { localToday, dateWindow } from '../reports/report-calendar.js';
 import {
   breakfastInput,
@@ -520,7 +520,15 @@ export class BreakfastController {
     const bills = ids.length
       ? await this.db.order.findMany({
           where: { id: { in: ids }, propertyId: p },
-          include: { ...billPayments, attribution: true, events: firstOperator },
+          include: {
+            ...billPayments,
+            payments: {
+              ...billPayments.payments,
+              select: { ...billPayments.payments.select, method: true },
+            },
+            attribution: true,
+            events: firstOperator,
+          },
         })
       : [];
     const staff = await this.db.user.findMany({
@@ -595,6 +603,34 @@ export class BreakfastController {
         due: dueOnBill(b),
         status: b.status,
         method: b.paymentMethod,
+        ...(summary === '1' && rights.reports && rights.financial
+          ? {
+              paymentState: billPaymentState(b),
+              // Use actual receipts, including corrected methods and partial refunds.
+              collected: b.payments.reduce(
+                (totals, payment) => {
+                  const key =
+                    payment.method === 'manual_pos'
+                      ? 'pos'
+                      : payment.method === 'manual_transfer'
+                        ? 'transfer'
+                        : 'online';
+                  totals[key] += payment.amountMinor - (payment.refundedAmountMinor ?? 0);
+                  return totals;
+                },
+                {
+                  pos: 0,
+                  transfer: 0,
+                  online: 0,
+                  cash:
+                    b.cashCollections.reduce((sum, c) => sum + c.amountMinor, 0) -
+                    b.cashPayouts.reduce((sum, c) => sum + c.amountMinor, 0),
+                  room: b.pmsPostings.reduce((sum, c) => sum + c.amountMinor, 0),
+                  credits: b.managerActions.reduce((sum, c) => sum + c.amountMinor, 0),
+                },
+              ),
+            }
+          : {}),
       })),
       rooms: rooms.map((r) => {
         const row = byRoom.get(r.id);

@@ -4,6 +4,12 @@ type Release = { version: string; sha256: string; size: number; expires: number 
 // bootstrap to the update service or associate it with a different payload.
 const autoSetups = [
   {
+    version: '1.0.0-rc.48.15-legacy',
+    payload: '0982bb9f315b171acb4767e19d8b670c20ebc4f33f0208508604de4be3dcd614',
+    sha256: '5f318ce83477cae2b02c3e5ef07e4d764298ab3e073333de38f632c828171617',
+    size: 377200656,
+  },
+  {
     version: '1.0.0-rc.48.14-legacy',
     payload: 'ba93548ff82a8220f0832cce68edff747274cb01eb257cb3e562c370bd6df365',
     sha256: '9251fb5aac6ed7ac800b2b1ebe42de8abd4c052726e9bd72667c9bb6483fae5b',
@@ -228,7 +234,7 @@ export function available(release: Release) {
 // Match the filenames approved by desktop/updates/origin.cjs. The setup
 // wrapper and the unattended payload share a version but never a digest.
 export function installerName({ version, sha256 }: Release) {
-  const match = /^(\d+\.\d+\.\d+)(?:-rc\.(\d+|48\.(?:[1-9]|10|11|12|13|14)))?(-legacy)?$/.exec(
+  const match = /^(\d+\.\d+\.\d+)(?:-rc\.(\d+|48\.(?:[1-9]|10|11|12|13|14|15)))?(-legacy)?$/.exec(
     version,
   );
   if (!match) return null;

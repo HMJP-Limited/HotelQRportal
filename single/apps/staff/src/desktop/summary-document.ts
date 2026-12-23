@@ -255,7 +255,6 @@ type BreakfastPrint = Pick<
   'property' | 'logo' | 'design' | 'style' | 'operator' | 'paper' | 'zone' | 'issued'
 > & {
   day: string;
-  counts: [string, number][];
   breakfast: ReturnType<typeof import('./breakfast-summary.js').reportSections>;
 };
 
@@ -282,7 +281,8 @@ export async function documentPdf(
   const width = (roll ? receiptPrintWidthMm(format) * mm : media) - pad * 2;
   const font = (roll ? (narrow ? 7.5 : 8.5) : 10.5) + (r.style?.font === 'large' ? 0.75 : 0);
   const small = font - (narrow ? 0.5 : 1);
-  const gap = roll ? 12 : 17;
+  const breakfast = 'breakfast' in r;
+  const gap = breakfast ? 10 : roll ? 12 : 17;
   const row = font + (r.style?.spacing === 'tight' ? 4 : r.style?.spacing === 'relaxed' ? 7 : 5);
   const ink = grayscale(0),
     white = grayscale(1);
@@ -319,7 +319,6 @@ export async function documentPdf(
   };
   let page = pdf.addPage([media, height]),
     y = pad;
-  const breakfast = 'breakfast' in r;
   const title = breakfast
     ? 'DAILY SUMMARY'
     : variant === 'pending'
@@ -408,10 +407,10 @@ export async function documentPdf(
       page.drawImage(image, { x: pad + (width - w) / 2, y: height - y - h, width: w, height: h });
       y += h + 5;
     } catch {
-      /* The hotel name remains visible when artwork is damaged. */
+      /* A damaged image must not prevent printing. */
     }
   }
-  center(r.property, roll ? font + 1 : 14, true);
+  if (!breakfast) center(r.property, roll ? font + 1 : 14, true);
   y += 5;
   rule(y, 1);
   y += gap;
@@ -466,11 +465,13 @@ export async function documentPdf(
     }
   }
   if (r.style?.staff !== false) pair('Staff', (r.operator || 'All staff').toUpperCase());
-  function tiles(counts: readonly (readonly [string, number])[]) {
-    const cols = roll ? 2 : 4,
-      tile = (width - 5 * (cols - 1)) / cols,
-      tileH = roll ? 32 : 42;
-    ensure(gap + ((tileH + 5) * 4) / cols);
+  const tileH = roll ? 32 : breakfast ? 36 : 42;
+  const tileColumns = (n: number) => (roll ? 2 : breakfast && n >= 12 && width >= 510 ? 6 : 4);
+  const tileSpace = (n: number) => 5 + (tileH + 5) * Math.ceil(n / tileColumns(n));
+  function tiles(counts: readonly (readonly [string, number | string])[]) {
+    const cols = tileColumns(counts.length),
+      tile = (width - 5 * (cols - 1)) / cols;
+    ensure(tileSpace(counts.length));
     y += 5;
     counts.forEach(([label, n], i) => {
       const x = (tile + 5) * (i % cols);
@@ -486,7 +487,7 @@ export async function documentPdf(
         true,
         'center',
       );
-      if ((i + 1) % cols === 0) y += tileH + 5;
+      if ((i + 1) % cols === 0 || i === counts.length - 1) y += tileH + 5;
     });
   }
 
@@ -494,10 +495,14 @@ export async function documentPdf(
     pair('Service date', r.day);
     pair('Issued', stamp(r.issued, r.zone), false, small);
     pair('Time zone', r.zone, false, small);
-    tiles(r.counts);
     for (const group of r.breakfast) {
       const headings = wrap(group.title, width, font + 1, true);
-      ensure(gap + row * (headings.length + 1) + 6);
+      const firstBlock = group.tiles
+        ? tileSpace(group.tiles.length)
+        : group.deliveries
+          ? row * 4 + 10
+          : row;
+      ensure(gap + row * headings.length + firstBlock + 6);
       if (headings.length === 1) section(group.title);
       else {
         y += gap;
@@ -507,6 +512,50 @@ export async function documentPdf(
         }
         rule(y, 1);
         y += 4;
+      }
+      if (group.tiles) tiles(group.tiles);
+      if (group.deliveries) {
+        const orderX = Math.max(measure('ROOM', small, true) + 6, width * (roll ? 0.23 : 0.28));
+        const header = () => {
+          text('ROOM', 0, y, small, true);
+          text('ORDER ID', orderX, y, small, true);
+          y += row + 2;
+        };
+        header();
+        for (const entry of group.deliveries) {
+          const number = wrap(entry.room, orderX - 5, font, true);
+          const order = wrap(entry.order, width - orderX, font, true);
+          const badgeSize = Math.min(small, (width - orderX - 9) / measure(entry.status, 1, true));
+          const badgeWidth = measure(entry.status, badgeSize, true) + 8;
+          const record = entry.record ? 'Record ID: ' + entry.record : '';
+          const stack = record && measure(record, small) + badgeWidth + 4 > width - orderX;
+          const recordX = orderX + measure(entry.order, font, true) + 12;
+          const inline = !roll && recordX + measure(record, small) + badgeWidth + 8 <= width;
+          const height =
+            row * Math.max(number.length, inline ? 1 : order.length + 1 + Number(!!stack)) + 8;
+          if (ensure(height)) {
+            section(group.title);
+            header();
+          }
+          number.forEach((part, i) => text(part, 0, y + i * row, font, true));
+          order.forEach((part, i) => text(part, orderX, y + i * row, font, true));
+          const top = inline ? y : y + order.length * row;
+          if (record) text(record, inline ? recordX : orderX, top + 1, small);
+          const badgeTop = top + (stack ? row : 0);
+          const x = stack ? orderX : width - badgeWidth;
+          const outstanding = entry.status === 'NOT PAID';
+          box(x, badgeWidth, badgeSize + 5, badgeTop, outstanding);
+          text(
+            entry.status,
+            x + badgeWidth / 2,
+            badgeTop + 1,
+            badgeSize,
+            true,
+            'center',
+            outstanding,
+          );
+          y += height;
+        }
       }
       for (const line of group.lines) {
         for (const part of wrap(line.text, width, font, line.strong)) {
