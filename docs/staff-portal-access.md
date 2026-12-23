@@ -145,6 +145,13 @@ For breakfast, use the service date and the room revision from the register. Sel
 
 Follow the confirmation link for any proposed change. Breakfast changes and transfers require fresh identity verification. Check `get_command_status` for the outcome and reuse the same request key if a response was lost. Access revocation takes effect before approval. A transfer leaves payment collection and the original order entry intact.
 
+### Refresh and verify a connection
+
+1. Run `get_my_scope` and check the hotel, outlet and groups. Its `tools` list reflects the signed-in staff member’s current permissions. Compare that list with the tool names offered by your client. If available, `explain_my_access` accepts the client’s unprefixed names as `visibleTools` and returns the differences.
+2. A compatible MCP client receives a list-change notification on a read when its grant has no current discovery record. On receipt it should call `tools/list` again. The server limits repeated notices for an ignored revision to one per hour. The `discovery.schemaRevision` value includes tool definitions. A matching `lastListedSchemaRevision` means this connection fetched that version. The client or workspace may still filter it.
+3. For a [custom ChatGPT connection](https://developers.openai.com/plugins/deploy/connect-chatgpt), open the connection in Plugins, choose **Refresh** and start a new conversation. For a [managed workspace](https://learn.chatgpt.com/docs/enterprise/apps-and-connectors), an admin can refresh under **Plugins → App → Tools** and review the allowed actions. Keep staff permissions and approval requirements in place.
+4. Verify the refreshed client by comparing names again. Use `list_staff_supervisors` and `preview_order_reassignment` for read-only transfer checks. Verification requires no proposal or approval.
+
 ## Verification
 
 The staff route coverage test compares the permission directory with every route module. The API integration test exercises grants, revision conflicts, assignment scope, report shares, role checks and audit entries in a rolled-back transaction. Browser tests should use isolated responses for edits. Validate real hotel access through read-only service calls.

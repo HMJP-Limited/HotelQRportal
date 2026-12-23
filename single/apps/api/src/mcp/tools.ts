@@ -1,3 +1,4 @@
+import { catalogue } from './discovery.js';
 import { registerStaffWorkflows, workflowGrant } from './staff-workflows.js';
 import { creditedOrders } from '../order/order-attribution.js';
 import { storeRead } from '../catalog/stores.js';
@@ -575,6 +576,8 @@ read(
       tools: names,
       discovery: {
         count: names.length,
+        schemaRevision: catalogue(toolsFor(c.access)).revision,
+        lastListedSchemaRevision: await c.authority.listedCatalogue(c.access.grant.id),
         revision: createHash('sha256').update(names.join('\n')).digest('hex').slice(0, 16),
       },
       ...(names.includes('list_staff_invitations')

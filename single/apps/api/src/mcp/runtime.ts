@@ -1,3 +1,4 @@
+import { catalogue } from './discovery.js';
 import { workflowAccess } from './staff-workflows.js';
 import { approvalUrl, invitationTools } from './invitations.js';
 import {
@@ -136,7 +137,10 @@ export class McpRuntime {
       const { idempotencyKey, ...data } = args;
       const input = tool.schema.parse(data);
       const key = tool.prepare ? z.uuid().parse(idempotencyKey) : '';
-      const ctx = this.ctx(workflowAccess(a, name), key);
+      // Discovery describes every authorised workflow. Execution sees only the
+      // page grants required for the named operation.
+      const discovery = name === 'get_my_scope' || name === 'explain_my_access';
+      const ctx = this.ctx(discovery ? a : workflowAccess(a, name), key);
       if (typeof data.outletId === 'string') await ctx.outlet(data.outletId);
       try {
         if (tool.read) {
@@ -314,47 +318,25 @@ export class McpRuntime {
   }
   async rpc(a: McpAccess, headers: Headers, body: unknown) {
     const server = new Server(
-      { name: 'hotelqr-staff', version: '1.2.0' },
-      { capabilities: { tools: {}, resources: {}, prompts: {} } },
+      { name: 'hotelqr-staff', version: '1.3.0' },
+      { capabilities: { tools: { listChanged: true }, resources: {}, prompts: {} } },
     );
     const allowed = toolsFor(a);
-    server.setRequestHandler(ListToolsRequestSchema, async () => ({
-      tools: [
-        ...allowed.map((t) => {
-          const base = z.toJSONSchema(t.schema, { io: 'input', unrepresentable: 'any' }) as Record<
-            string,
-            unknown
-          >;
-          if (t.prepare) {
-            base.properties = {
-              ...(base.properties as object),
-              idempotencyKey: { type: 'string', format: 'uuid' },
-            };
-            base.required = [...((base.required as string[]) ?? []), 'idempotencyKey'];
-          }
-          return {
-            name: t.name,
-            description:
-              t.description +
-              (t.prepare ? ' Returns a confirmation link for the staff member.' : ''),
-            inputSchema: { ...base, type: 'object' as const },
-            outputSchema: { type: 'object' as const, properties: { data: {} }, required: ['data'] },
-            annotations: { readOnlyHint: !t.prepare, openWorldHint: false },
-          };
-        }),
-        {
-          name: 'get_command_status',
-          description: 'Read the outcome of an action on this grant.',
-          inputSchema: {
-            type: 'object',
-            properties: { commandId: { type: 'string', format: 'uuid' } },
-            required: ['commandId'],
-          },
-        },
-      ],
-    }));
-    server.setRequestHandler(CallToolRequestSchema, async (request) => {
+    const current = catalogue(allowed);
+    // This transport is stateless. Deliver the change hint on the next read
+    // response, scoped to this grant, without starting a persistent GET stream.
+    const call = CallToolRequestSchema.safeParse(body);
+    const notify =
+      call.success &&
+      current.tools.some((t) => t.name === call.data.params.name && t.annotations?.readOnlyHint) &&
+      (await this.access.needsCatalogueRefresh(a.grant.id, current.revision));
+    server.setRequestHandler(ListToolsRequestSchema, async () => {
+      await this.access.rememberCatalogue(a.grant.id, current.revision);
+      return { tools: current.tools };
+    });
+    server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
       try {
+        if (notify) await extra.sendNotification({ method: 'notifications/tools/list_changed' });
         const result = await this.invoke(a, request.params.name, request.params.arguments ?? {});
         if (result instanceof McpAttachment)
           return {
@@ -449,7 +431,7 @@ export class McpRuntime {
     });
     const transport = new WebStandardStreamableHTTPServerTransport({
       sessionIdGenerator: undefined,
-      enableJsonResponse: true,
+      enableJsonResponse: !notify,
     });
     await server.connect(transport);
     try {

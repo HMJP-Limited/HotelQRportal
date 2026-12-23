@@ -155,6 +155,25 @@ export class McpAccessService {
     if (counts[0]! > 600 || counts[1]! > 120)
       throw new HttpException('MCP request limit reached. Retry in one minute.', 429);
   }
+  // Metadata only. Live authentication, permissions and throttling are always
+  // checked independently. A missed notification must not prevent a tool call.
+  async rememberCatalogue(grantId: string, revision: string) {
+    await this.cache
+      .set('mcp:catalogue:' + grantId, revision, 'EX', 7 * 86400)
+      .catch(() => Logger.warn('MCP discovery tracking unavailable', 'McpAccessService'));
+  }
+  async listedCatalogue(grantId: string) {
+    return this.cache.get('mcp:catalogue:' + grantId).catch(() => null);
+  }
+  async needsCatalogueRefresh(grantId: string, revision: string) {
+    if ((await this.listedCatalogue(grantId)) === revision) return false;
+    // A client with a frozen snapshot may ignore the hint. Avoid a refresh loop.
+    return (
+      (await this.cache
+        .set('mcp:notice:' + grantId + ':' + revision, '1', 'EX', 3600, 'NX')
+        .catch(() => null)) === 'OK'
+    );
+  }
   async cacheActionLinks(command: string, values: Record<string, unknown>) {
     await this.cache.set('mcp:action-link:' + command, JSON.stringify(values), 'EX', 300);
   }
