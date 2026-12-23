@@ -48,3 +48,23 @@ test('missing or corrupt machine registration fails closed', async () => {
     assert.equal(calls, 0);
   }
 });
+
+test('repairs a lost device cookie without restoring a signed-out session', async () => {
+  const { ensureComputer } = require('./machine.cjs');
+  const identity = randomBytes(32);
+  const expected = identity.toString('base64url');
+  const origin = 'https://staff.example.test';
+  const jar = new Map();
+  const cookies = {
+    get: async ({ name }) => [{ value: jar.get(name) }],
+    set: async ({ name, value }) => jar.set(name, value),
+  };
+  for (const event of ['login', 'signout', 'restart', 'update']) {
+    jar.clear();
+    await ensureComputer(cookies, origin, expected, () => Buffer.from(identity));
+    assert.deepEqual([...jar], [['__Host-hqr_staff_device', expected]], event);
+    await ensureComputer(cookies, origin, expected, () => assert.fail('unneeded machine read'));
+  }
+  jar.clear();
+  await assert.rejects(ensureComputer(cookies, origin, expected, () => randomBytes(32)));
+});

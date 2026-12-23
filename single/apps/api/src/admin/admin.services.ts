@@ -1177,6 +1177,28 @@ export class AdminUserService {
       throw new ForbiddenException();
     return this.prisma.$transaction((tx) => configure(tx, propertyId, actor.id, edit));
   }
+  // Permission edits end sessions, but are not credential resets. Rotate the
+  // public profile ID so the next profile sync drops any offline role snapshot.
+  private async refreshPermissions(tx: Prisma.TransactionClient, userId: string) {
+    const { authVersion, propertyId } = await tx.user.update({
+      where: { id: userId },
+      data: { authVersion: { increment: 1 } },
+      select: { authVersion: true, propertyId: true },
+    });
+    await tx.staffRefreshSession.updateMany({
+      where: { userId, revokedAt: null },
+      data: { revokedAt: new Date() },
+    });
+    // Never revive a profile previously invalidated by a security action.
+    await tx.$executeRaw`
+      UPDATE pos_profiles p SET "authVersion"=${authVersion}, id=gen_random_uuid()::text
+      FROM staff_devices d JOIN users u ON u."propertyId"=d."propertyId"
+      WHERE p."deviceId"=d.id AND p."userId"=u.id AND u.id=${userId}
+        AND d."propertyId"=${propertyId} AND d.status='approved' AND d.platform='windows'
+        AND p."authVersion"=${authVersion - 1} AND u.status='active' AND u."passwordHash" IS NOT NULL
+        AND EXISTS (SELECT 1 FROM role_assignments a WHERE a."userId"=u.id AND a."propertyId"=d."propertyId")`;
+  }
+
   async breakfastPermissions(
     userId: string,
     propertyId: string,
@@ -1220,11 +1242,7 @@ export class AdminUserService {
         throw new ConflictException('Access changed. Refresh the employee before editing.');
       const changes = JSON.stringify(edit.overrides);
       await tx.$executeRaw`INSERT INTO breakfast_permissions ("propertyId","userId",overrides,revision,"updatedBy") VALUES (${propertyId},${userId},${changes}::jsonb,1,${actor.id}) ON CONFLICT ("propertyId","userId") DO UPDATE SET overrides=EXCLUDED.overrides,revision=breakfast_permissions.revision+1,"updatedBy"=EXCLUDED."updatedBy","updatedAt"=now()`;
-      await tx.user.update({ where: { id: userId }, data: { authVersion: { increment: 1 } } });
-      await tx.staffRefreshSession.updateMany({
-        where: { userId, revokedAt: null },
-        data: { revokedAt: new Date() },
-      });
+      await this.refreshPermissions(tx, userId);
       const after = await read();
       await tx.auditLog.create({
         data: {
@@ -1276,11 +1294,7 @@ export class AdminUserService {
       });
       if (existing) return { assignment: existing, created: false };
       const role = await tx.roleAssignment.create({ data: { userId, ...data } });
-      await tx.user.update({ where: { id: userId }, data: { authVersion: { increment: 1 } } });
-      await tx.staffRefreshSession.updateMany({
-        where: { userId, revokedAt: null },
-        data: { revokedAt: new Date() },
-      });
+      await this.refreshPermissions(tx, userId);
       return { assignment: role, created: true };
     });
     const { assignment } = result;
@@ -1369,11 +1383,7 @@ export class AdminUserService {
         where: { id },
         data: { role, outletId, scope: outletId ? 'outlet' : 'property' },
       });
-      await tx.user.update({ where: { id: userId }, data: { authVersion: { increment: 1 } } });
-      await tx.staffRefreshSession.updateMany({
-        where: { userId, revokedAt: null },
-        data: { revokedAt: new Date() },
-      });
+      await this.refreshPermissions(tx, userId);
       await tx.auditLog.create({
         data: {
           actorType: 'staff',
@@ -1410,14 +1420,7 @@ export class AdminUserService {
         throw new ConflictException('This assignment has changed. Refresh and try again.');
       await this.requireReplacement(tx, existing);
       const role = await tx.roleAssignment.delete({ where: { id: roleAssignmentId } });
-      await tx.user.update({
-        where: { id: existing.userId },
-        data: { authVersion: { increment: 1 } },
-      });
-      await tx.staffRefreshSession.updateMany({
-        where: { userId: existing.userId, revokedAt: null },
-        data: { revokedAt: new Date() },
-      });
+      await this.refreshPermissions(tx, existing.userId);
       return role;
     });
     await this.audit?.log({

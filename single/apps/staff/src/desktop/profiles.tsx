@@ -87,6 +87,13 @@ export function ProfilePicker({
   return (
     <section className="pos-profiles" aria-label="Saved profiles">
       <strong>Sign in with your PIN</strong>
+      <button
+        type="button"
+        disabled={disabled || pending || status === 'loading'}
+        onClick={() => refresh((n) => n + 1)}
+      >
+        Refresh profiles
+      </button>
       <div>
         {list.map((p) => (
           <button
@@ -113,7 +120,10 @@ export function ProfilePicker({
           onCancel={(e) => {
             if (pending) e.preventDefault();
           }}
-          onClose={() => select(undefined)}
+          onClose={() => {
+            select(undefined);
+            refresh((n) => n + 1);
+          }}
         >
           {selected && (
             <form

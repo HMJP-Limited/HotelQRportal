@@ -31,7 +31,7 @@ const [major, minor, patch] = version.split('-')[0].split('.').map(Number);
 // Keep the Windows build sequence monotonic after RC7 (1.0.0.8).
 const rc = /-rc\.(\d+)(?:\.(\d+))?/.exec(version);
 const build = rc
-  ? Number(rc[1]) + 1 + (Number(rc[1]) > 48 ? 13 : Number(rc[2] || 0))
+  ? Number(rc[1]) + 1 + (Number(rc[1]) > 48 ? 14 : Number(rc[2] || 0))
   : 65535;
 for (const vi of Resource.VersionInfo.fromEntries(res.entries)) {
   vi.setFileVersion(major, minor, patch, build, 1033);

@@ -250,7 +250,20 @@ export const reportTypes = {
   pending: 'Pending payments',
 } as const;
 export type ReportType = keyof typeof reportTypes;
-export async function documentPdf(r: Report, detail: boolean | ReportType, paper = r.paper) {
+type BreakfastPrint = Pick<
+  Report,
+  'property' | 'logo' | 'design' | 'style' | 'operator' | 'paper' | 'zone' | 'issued'
+> & {
+  day: string;
+  counts: [string, number][];
+  breakfast: ReturnType<typeof import('./breakfast-summary.js').reportSections>;
+};
+
+export async function documentPdf(
+  r: Report | BreakfastPrint,
+  detail: boolean | ReportType,
+  paper = r.paper,
+) {
   const variant = typeof detail === 'boolean' ? (detail ? 'full' : 'main') : detail;
   const main = variant === 'full' || variant === 'main';
   const { PDFDocument, StandardFonts, grayscale } = await import('pdf-lib');
@@ -306,8 +319,10 @@ export async function documentPdf(r: Report, detail: boolean | ReportType, paper
   };
   let page = pdf.addPage([media, height]),
     y = pad;
-  const title =
-    variant === 'pending'
+  const breakfast = 'breakfast' in r;
+  const title = breakfast
+    ? 'DAILY SUMMARY'
+    : variant === 'pending'
       ? 'PENDING PAYMENTS'
       : variant === 'orders'
         ? 'ORDER REPORT'
@@ -368,7 +383,14 @@ export async function documentPdf(r: Report, detail: boolean | ReportType, paper
     page = pdf.addPage([media, height]);
     y = pad;
     text(title, 0, y, small, true);
-    text(r.kind === 'Z' ? 'Z · Final' : 'X · Interim', width, y, small, true, 'right');
+    text(
+      breakfast ? 'Breakfast' : r.kind === 'Z' ? 'Z · Final' : 'X · Interim',
+      width,
+      y,
+      small,
+      true,
+      'right',
+    );
     y += row;
     rule(y);
     y += 6;
@@ -405,8 +427,14 @@ export async function documentPdf(r: Report, detail: boolean | ReportType, paper
   }
   center(title, titleSize, true);
   y += 4;
-  const ref = heading(r).split(' · ').slice(2).join(' · ');
-  const badge = r.marked ? 'REPRINT · ' + r.kind : r.kind === 'Z' ? 'Z · Final' : 'X · Interim';
+  const ref = breakfast ? 'Breakfast' : heading(r).split(' · ').slice(2).join(' · ');
+  const badge = breakfast
+    ? 'Internal'
+    : r.marked
+      ? 'REPRINT · ' + r.kind
+      : r.kind === 'Z'
+        ? 'Z · Final'
+        : 'X · Interim';
   const bw = measure(badge, small, true) + 13,
     rw = measure(clean(ref), small, true);
   const grouped = !['signature', 'ledger'].includes(design);
@@ -414,7 +442,7 @@ export async function documentPdf(r: Report, detail: boolean | ReportType, paper
   if (stack) center(ref, small, true);
   const left = grouped ? (width - rw - bw - 9) / 2 : 0;
   const bx = stack ? (width - bw) / 2 : grouped ? left + rw + 9 : width - bw;
-  const solid = r.kind === 'Z' && design !== 'minimal';
+  const solid = !breakfast && r.kind === 'Z' && design !== 'minimal';
   if (!stack) text(ref, left, y + 2, small, true);
   box(bx, bw, small + 7, y, solid);
   text(badge, bx + bw / 2, y + 2, small, true, 'center', solid);
@@ -438,6 +466,58 @@ export async function documentPdf(r: Report, detail: boolean | ReportType, paper
     }
   }
   if (r.style?.staff !== false) pair('Staff', (r.operator || 'All staff').toUpperCase());
+  function tiles(counts: readonly (readonly [string, number])[]) {
+    const cols = roll ? 2 : 4,
+      tile = (width - 5 * (cols - 1)) / cols,
+      tileH = roll ? 32 : 42;
+    ensure(gap + ((tileH + 5) * 4) / cols);
+    y += 5;
+    counts.forEach(([label, n], i) => {
+      const x = (tile + 5) * (i % cols);
+      box(x, tile, tileH, y);
+      const number = String(n);
+      const size = Math.min(font + 5, (tile - 6) / measure(number, 1, true));
+      text(number, x + tile / 2, y + (roll ? 2 : 4), size, true, 'center');
+      text(
+        label,
+        x + tile / 2,
+        y + tileH - small - 5,
+        Math.min(small, (tile - 5) / measure(label, 1, true)),
+        true,
+        'center',
+      );
+      if ((i + 1) % cols === 0) y += tileH + 5;
+    });
+  }
+
+  if (breakfast) {
+    pair('Service date', r.day);
+    pair('Issued', stamp(r.issued, r.zone), false, small);
+    pair('Time zone', r.zone, false, small);
+    tiles(r.counts);
+    for (const group of r.breakfast) {
+      const headings = wrap(group.title, width, font + 1, true);
+      ensure(gap + row * (headings.length + 1) + 6);
+      if (headings.length === 1) section(group.title);
+      else {
+        y += gap;
+        for (const part of headings) {
+          text(part, 0, y, font + 1, true);
+          y += row;
+        }
+        rule(y, 1);
+        y += 4;
+      }
+      for (const line of group.lines) {
+        for (const part of wrap(line.text, width, font, line.strong)) {
+          ensure(row);
+          text(part, 0, y, font, line.strong);
+          y += row;
+        }
+      }
+    }
+    return finish();
+  }
   if (r.style?.staff !== false && r.preparedBy && r.preparedBy !== r.operator)
     pair('Prepared by', r.preparedBy.toUpperCase(), false, small);
   pair('Outlet', r.outlet);
@@ -464,25 +544,12 @@ export async function documentPdf(r: Report, detail: boolean | ReportType, paper
       ['Payments', payments],
       ['Cancelled / void', r.totals.cancelled],
     ] as const;
-    const cols = roll ? 2 : 4,
-      tile = (width - 5 * (cols - 1)) / cols,
-      tileH = roll ? 32 : 42;
-    ensure(gap + ((tileH + 5) * 4) / cols);
-    y += 5;
-    counts.forEach(([label, n], i) => {
-      const x = (tile + 5) * (i % cols);
-      box(x, tile, tileH, y);
-      const number = String(n);
-      const size = Math.min(font + 5, (tile - 6) / measure(number, 1, true));
-      text(number, x + tile / 2, y + (roll ? 2 : 4), size, true, 'center');
-      text(label, x + tile / 2, y + tileH - small - 5, small, true, 'center');
-      if ((i + 1) % cols === 0) y += tileH + 5;
-    });
+    tiles(counts);
   }
   function section(label: string) {
     y += gap;
     text(label, 0, y, font + 1, true);
-    text(r.currency, width, y, font, true, 'right');
+    if (!breakfast) text(r.currency, width, y, font, true, 'right');
     y += row + 1;
     rule(y, 1);
     y += 4;
@@ -654,41 +721,46 @@ export async function documentPdf(r: Report, detail: boolean | ReportType, paper
     if (r.totals.room) center('Room postings excluded from collections.', small);
     if (r.totals.refunded) center('Refunds follow the original capture.', small);
   }
-  if (r.style?.footer) {
-    ensure(gap + row * 6);
-    y += gap;
-    center(r.style.footer, small);
-  }
-  used.push(y);
-  pdf.getPages().forEach((p, i) => {
-    page = p;
-    const end = used[i]!;
-    if (used.length > 1)
-      text(
-        (r.marked ? 'REPRINT ' : '') +
-          (r.kind === 'Z' ? 'Final' : 'Interim') +
-          ' · ' +
-          (i + 1) +
-          ' / ' +
-          used.length,
-        width / 2,
-        end + 3,
-        small,
-        true,
-        'center',
-      );
-    if (roll) {
-      const h = Math.min(height, end + pad + (used.length > 1 ? 16 : 0));
-      page.translateContent(0, h - height);
-      page.setHeight(h);
+  return finish();
+
+  async function finish() {
+    if (r.style?.footer) {
+      ensure(gap + row * 6);
+      y += gap;
+      center(r.style.footer, small);
     }
-  });
-  if (roll && r.style && r.style.copies > 1) {
-    const source = await PDFDocument.load(await pdf.save());
-    const output = await PDFDocument.create();
-    for (let i = 0; i < r.style.copies; i++)
-      for (const p of await output.copyPages(source, source.getPageIndices())) output.addPage(p);
-    return (await output.save()).slice().buffer;
+    used.push(y);
+    pdf.getPages().forEach((p, i) => {
+      page = p;
+      const end = used[i]!;
+      if (used.length > 1)
+        text(
+          (breakfast
+            ? 'Breakfast'
+            : (r.marked ? 'REPRINT ' : '') + (r.kind === 'Z' ? 'Final' : 'Interim')) +
+            ' · ' +
+            (i + 1) +
+            ' / ' +
+            used.length,
+          width / 2,
+          end + 3,
+          small,
+          true,
+          'center',
+        );
+      if (roll) {
+        const h = Math.min(height, end + pad + (used.length > 1 ? 16 : 0));
+        page.translateContent(0, h - height);
+        page.setHeight(h);
+      }
+    });
+    if (roll && r.style && r.style.copies > 1) {
+      const source = await PDFDocument.load(await pdf.save());
+      const output = await PDFDocument.create();
+      for (let i = 0; i < r.style.copies; i++)
+        for (const p of await output.copyPages(source, source.getPageIndices())) output.addPage(p);
+      return (await output.save()).slice().buffer;
+    }
+    return (await pdf.save()).slice().buffer;
   }
-  return (await pdf.save()).slice().buffer;
 }

@@ -27,4 +27,15 @@ async function bindComputer(cookies, origin, read = windowsIdentity) {
     bytes.fill(0);
   }
 }
-module.exports = { bindComputer };
+// The refresh cookie may be cleared at sign-out. Restore only the machine
+// identity if the device cookie was lost, never a staff session.
+async function ensureComputer(cookies, origin, expected, read = windowsIdentity) {
+  const current = async () => {
+    const [device] = await cookies.get({ url: origin, name: '__Host-hqr_staff_device' });
+    return device?.value;
+  };
+  if (expected && (await current()) === expected) return;
+  await bindComputer(cookies, origin, read);
+  if (!expected || (await current()) !== expected) throw Error('Terminal registration changed');
+}
+module.exports = { bindComputer, ensureComputer };

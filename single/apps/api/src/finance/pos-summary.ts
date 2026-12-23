@@ -3,7 +3,7 @@ import { creditedOrders } from '../order/order-attribution.js';
 import { ScopedTask } from '../staff/tasks.js';
 import { Temporal } from '@js-temporal/polyfill';
 import { registerSnapshot } from '../printer/register.js';
-import { profiles, profile, recordDocument } from '../printer/profiles.js';
+import { summaryBranding, recordDocument } from '../printer/profiles.js';
 import {
   BadRequestException,
   Controller,
@@ -15,7 +15,6 @@ import {
 } from '@nestjs/common';
 import { Prisma, PrismaClient, type BusinessDay, type TillShift } from '@prisma/client';
 import { z } from 'zod';
-import sharp from 'sharp';
 import { ASSISTED_ORDER_ROLES } from '@hotelqr/contracts';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
 import { RolesGuard } from '../auth/guards/roles.guard.js';
@@ -568,25 +567,7 @@ export class SummaryController {
       throw new BadRequestException('Choose Final reports for a closeout.');
     const report = await this.authorizedReport(a, q, all, o);
     if (!q.print) return report;
-    // Keep artwork out of immutable accounting snapshots and MCP totals.
-    const asset = await this.db.brandAsset.findFirst({
-      where: { propertyId: o.propertyId, kind: 'logo', sizeBytes: { lte: 2_000_000 } },
-      select: { data: true },
-    });
-    let logo: string | undefined;
-    if (asset) {
-      try {
-        const image = await sharp(asset.data, { limitInputPixels: 16_000_000 })
-          .resize({ width: 650, height: 240, fit: 'inside', withoutEnlargement: true })
-          .flatten({ background: 'white' })
-          .png()
-          .toBuffer();
-        logo = image.toString('base64');
-      } catch {
-        // Still issue a named statement when an uploaded logo cannot be decoded.
-      }
-    }
-    const style = profile(await profiles(this.db, o.propertyId), 'summary');
+    const branding = await summaryBranding(this.db, o.propertyId);
     await recordDocument(this.db, o.propertyId, a.id, 'summary', o.id, false, 'document.prepared');
     return {
       ...(report as object),
@@ -613,9 +594,7 @@ export class SummaryController {
             },
           )
         : false,
-      style,
-      ...(style.paper ? { paper: style.paper } : {}),
-      logo: style.logo ? logo : undefined,
+      ...branding,
       design: o.property.receiptPrintDesign,
       preparedBy: a.name,
     };

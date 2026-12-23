@@ -2,6 +2,26 @@ import type { BreakfastPeriod, ExceptionsReport } from './breakfast-document.js'
 import type { Board } from './breakfast.js';
 
 export type BreakfastReport = Board | ExceptionsReport | (BreakfastPeriod & { title: string });
+export function dailyRooms(data: Board) {
+  const numbers = (matches: (room: Board['rooms'][number]) => boolean) =>
+    [...new Set(data.rooms.filter(matches).map((room) => room.number))].sort((a, b) =>
+      a.localeCompare(b, 'en', { numeric: true }),
+    );
+  return {
+    confirmed: numbers((r) => !!r.people?.length),
+    delivered: numbers(
+      (r) =>
+        !!r.people?.some(
+          (p) => p.status === 'served' && p.mode === 'delivery' && p.decision !== 'rejected',
+        ),
+    ),
+    unconfirmed: numbers((r) => !r.people),
+    missed: numbers((r) => {
+      const guests = r.people?.filter((p) => p.decision !== 'rejected');
+      return !!guests?.length && guests.every((p) => p.status === 'missed');
+    }),
+  };
+}
 export function reportSections(data: BreakfastReport, staff: string) {
   const day = 'day' in data ? data.day : data.from + ' to ' + data.through;
   const money = (v: number) =>
@@ -159,39 +179,14 @@ export function reportSections(data: BreakfastReport, staff: string) {
     line('Billed · ' + money(bills.reduce((s, b) => s + b.total, 0)), true);
     line('Balance due · ' + money(bills.reduce((s, b) => s + b.due, 0)), true);
   }
-  section('ROOM REGISTER');
-  for (const r of occupied) {
-    line('Room ' + r.number + (r.changed ? ' · Check stay' : ''), true);
-    for (const p of r.people ?? [])
-      line(
-        [
-          p.guest,
-          p.decision,
-          p.stage,
-          p.decision === 'rejected' ? undefined : p.status === 'missed' ? 'no-show' : p.status,
-          p.mode,
-          p.meal,
-        ]
-          .filter(Boolean)
-          .join(' · '),
-      );
-    if (data.rights.financial)
-      for (const b of data.bills.filter((b) => r.people?.some((p) => p.orderId === b.id))) {
-        line(
-          b.number +
-            ' · ' +
-            (bills.includes(b)
-              ? b.quantity + ' units · ' + money(b.total) + ' · due ' + money(b.due)
-              : b.status),
-        );
-        if (b.dailyNumber) line('Record ID: ' + b.dailyNumber, true);
-      }
-  }
-  const pending = data.rooms.filter((r) => !r.people).map((r) => r.number);
-  if (pending.length) {
-    section('UNCONFIRMED ROOMS');
-    line(pending.join(', '));
-  }
-
+  const rooms = dailyRooms(data);
+  const list = (numbers: string[]) => numbers.join(', ') || 'None';
+  section('CONFIRMED ROOMS');
+  line(list(rooms.confirmed));
+  section('ROOM DELIVERED TO');
+  line(list(rooms.delivered));
+  section('UNCONFIRMED ROOMS (NO SHOW)');
+  line('Unconfirmed: ' + list(rooms.unconfirmed));
+  line('No show: ' + list(rooms.missed));
   return groups;
 }

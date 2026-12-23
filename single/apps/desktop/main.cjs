@@ -12,7 +12,7 @@ const {
 const path = require('node:path');
 const fs = require('node:fs');
 const { randomBytes, createHash } = require('node:crypto');
-const { bindComputer } = require('./machine.cjs');
+const { bindComputer, ensureComputer } = require('./machine.cjs');
 const legacy = require('./package.json').legacy === true;
 const { openVault } = require('./vault.cjs');
 const { receiptQueue, receiptOptions, reprintStamp } = require('./printer.cjs');
@@ -271,9 +271,11 @@ async function start() {
     ses.webRequest.onBeforeRequest((details, done) => done({ cancel: /^wss?:/.test(details.url) }));
   // Always require fresh sign-in at launch. Preserve only the device cookie and UI preferences.
   await ses.cookies.remove(origin + '/api/v1/auth', 'hqr_staff_refresh');
+  let machineIdentity;
   if (shared) await bindComputer(ses.cookies, origin);
   if(!practice){
     const [device]=await ses.cookies.get({url:origin,name:'__Host-hqr_staff_device'});
+    if (shared) machineIdentity = device?.value;
     if(device?.value)access.bind(require('./independent.cjs').independent(store,createHash('sha256').update(device.value).digest('hex')));
   }
   ses.setUserAgent(
@@ -338,6 +340,13 @@ async function start() {
     }
     if (url.origin !== origin && req.destination !== 'image')
       return new Response(null, { status: 403 });
+    if (shared && url.origin === origin && url.pathname.startsWith('/api/v1/auth/profiles')) {
+      try {
+        await ensureComputer(ses.cookies, origin, machineIdentity);
+      } catch {
+        return new Response(null, { status: 503 });
+      }
+    }
     const send = () => ses.fetch(req, { bypassCustomProtocolHandlers: true });
     if (url.origin === origin && req.method === 'GET' && url.pathname.startsWith('/api/v1/catalog/images/')) return photo(url.pathname, send);
     return url.origin === origin ? access.request(req, send) : send();

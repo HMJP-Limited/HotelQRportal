@@ -1,3 +1,4 @@
+import { summaryBranding } from '../printer/profiles.js';
 import { AllowTask } from '../staff/tasks.js';
 import { nextOrderNumber } from './order-number.js';
 import { z } from 'zod';
@@ -75,6 +76,7 @@ async function access(db: Tx, p: string, actor: StaffUserData, date?: string) {
       timeZone: true,
       name: true,
       receiptPrintPaper: true,
+      receiptPrintDesign: true,
       baseCurrency: true,
       taxConfig: true,
       serviceChargePolicy: true,
@@ -473,6 +475,7 @@ export class BreakfastController {
     @Param('propertyId', ParseUUIDPipe) p: string,
     @CurrentUser() actor: StaffUserData,
     @Query('day') date?: string,
+    @Query('summary') summary?: string,
   ) {
     const {
       property,
@@ -563,6 +566,9 @@ export class BreakfastController {
       canCorrect: lead && rights.correct,
       propertyName: property.name,
       paper: property.receiptPrintPaper,
+      ...(summary === '1' && rights.reports
+        ? { design: property.receiptPrintDesign, ...(await summaryBranding(this.db, p)) }
+        : {}),
       methods,
       rights,
       outlet,

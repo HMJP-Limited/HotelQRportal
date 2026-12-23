@@ -89,6 +89,9 @@ export type Board = {
   };
   closedAt: string | null;
   propertyName: string;
+  logo?: string;
+  design?: string;
+  style?: import('@hotelqr/contracts').PrintStyle;
   paper: string;
   reportOutlet?: string;
   paymentOutlet?: string;
@@ -484,7 +487,7 @@ export function Breakfast({
               )),
               title: titles[period.kind],
             }
-          : await api<Board>(url + '&day=' + (multi ? dates.start : data.day));
+          : await api<Board>(url + '&summary=1&day=' + (multi ? dates.start : data.day));
       if ('day' in fresh && !fresh.rights.reports)
         throw Error('Breakfast reporting access required.');
       if (

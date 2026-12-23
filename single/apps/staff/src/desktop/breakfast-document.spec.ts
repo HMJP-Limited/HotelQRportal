@@ -33,11 +33,31 @@ it.each(Object.keys(RECEIPT_PAPERS) as ReceiptPaper[])(
           ...base,
           day: '2024-02-01',
           rights: { reports: true },
-          rooms: [],
+          rooms: [
+            {
+              number: '314',
+              people: [
+                { guest: 'PRIVATE', mode: 'delivery', status: 'served', meal: 'Omelette' },
+                { mode: 'delivery', status: 'served', meal: 'Tea' },
+              ],
+            },
+            { number: '003', people: [{ mode: 'restaurant', status: 'served' }] },
+            { number: '105', people: [{ status: 'missed' }] },
+            { number: '211', people: [{ mode: 'delivery', status: 'ready' }] },
+            { number: '115', people: [] },
+            { number: '078', people: null },
+          ],
           bills: [],
         } as unknown as Board,
         'Breakfast lead',
       );
+      const printed = draw.mock.calls.map(([text]) => text).join(' ');
+      expect(printed).toContain('DAILY SUMMARY');
+      expect(printed).toContain('CONFIRMED ROOMS 003, 105, 211, 314');
+      expect(printed).toContain('ROOM DELIVERED TO 314');
+      expect(printed).toContain('UNCONFIRMED ROOMS (NO SHOW)');
+      expect(printed).toContain('Unconfirmed: 078 No show: 105');
+      expect(printed).not.toMatch(/ROOM REGISTER|PRIVATE|115|DELIVERY CHARGES/);
       const days = Array.from({ length: 29 }, (_, idx) => ({
         ...totals,
         day: '2024-02-' + String(idx + 1).padStart(2, '0'),
@@ -137,4 +157,47 @@ it('hides financial details in daily and period previews without reporting right
     expect(text).toContain('served');
     expect(text).not.toMatch(/private-bill|billed|balance due|delivery charges|1,000/);
   }
+});
+
+it('separates occupancy from service and counts each delivery room once', async () => {
+  const { dailyRooms, reportSections } = await import('./breakfast-summary.js');
+  const day = {
+    day: '2026-12-23',
+    propertyName: 'Hotel',
+    zone: 'Africa/Lagos',
+    rights: { reports: true, financial: true },
+    rooms: [
+      {
+        number: '102',
+        people: [
+          { mode: 'delivery', status: 'served' },
+          { mode: 'delivery', status: 'served' },
+          { status: 'missed' },
+        ],
+      },
+      {
+        number: '101',
+        people: [{ status: 'missed' }, { decision: 'rejected', status: 'waiting' }],
+      },
+      { number: '001', people: [{ mode: 'delivery', status: 'requested' }] },
+      { number: '201', people: [] },
+      { number: '305', people: null },
+    ],
+    bills: [],
+  } as unknown as Board;
+  expect(dailyRooms(day)).toEqual({
+    confirmed: ['001', '101', '102'],
+    delivered: ['102'],
+    unconfirmed: ['305'],
+    missed: ['101'],
+  });
+  const empty = reportSections({ ...day, rooms: [] }, 'Staff').slice(-3);
+  expect(empty.map((g) => g.lines.map((l) => l.text))).toEqual([
+    ['None'],
+    ['None'],
+    ['Unconfirmed: None', 'No show: None'],
+  ]);
+  await expect(
+    breakfastPdf({ ...day, rights: { ...day.rights, reports: false } }, 'Staff'),
+  ).rejects.toThrow(/permission/);
 });

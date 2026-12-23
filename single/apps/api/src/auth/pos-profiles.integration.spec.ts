@@ -3,6 +3,7 @@ import { Reflector } from '@nestjs/core';
 import { PrismaClient } from '@prisma/client';
 import { randomUUID, randomBytes } from 'node:crypto';
 import { expect, it } from 'vitest';
+import { AdminUserService } from '../admin/admin.services.js';
 import { AuthService } from './auth.service.js';
 import { hashPassword } from './password.js';
 import { MfaService } from './mfa.service.js';
@@ -92,11 +93,40 @@ it.each(['windows', 'android'] as const)(
       await expect(auth.profileLogin(cookie, profile!.id, pin)).rejects.toMatchObject({
         status: 401,
       });
+      const admin = new AdminUserService(db);
+      const owner = {
+        id: randomUUID(),
+        name: 'Owner',
+        email: 'owner@example.invalid',
+        propertyId,
+        roles: [{ propertyId, role: 'group_admin' }],
+      };
+      if (platform === 'windows') {
+        const [previous] = await auth.profiles(cookie);
+        await admin.assignRole(id, { propertyId, role: 'waiter', scope: 'property' }, owner);
+        const [updated] = await auth.profiles(cookie);
+        expect(updated!.name).toBe(previous!.name);
+        expect(updated!.id).not.toBe(previous!.id);
+        expect(await db.staffRefreshSession.count({ where: { userId: id, revokedAt: null } })).toBe(
+          0,
+        );
+        const login = await auth.profileLogin(cookie, updated!.id, pin);
+        expect(login.user.roles.some((r) => r.role === 'waiter')).toBe(true);
+        await auth.logout(login.refreshToken);
+        expect(await auth.profiles(cookie)).toEqual([updated]);
+      }
       const [active] = await auth.profiles(cookie);
       await db.user.update({ where: { id }, data: { authVersion: { increment: 1 } } });
       await expect(auth.profileLogin(cookie, active!.id, pin)).rejects.toMatchObject({
         status: 401,
       });
+      if (platform === 'windows') {
+        const role = await db.roleAssignment.findFirstOrThrow({
+          where: { userId: id, role: 'waiter' },
+        });
+        await admin.removeRole(role.id, owner);
+        expect(await auth.profiles(cookie)).toEqual([]);
+      }
       await db.staffDevice.update({ where: { id: device.id }, data: { status: 'blocked' } });
       expect(await auth.profiles(cookie)).toEqual([]);
     } finally {

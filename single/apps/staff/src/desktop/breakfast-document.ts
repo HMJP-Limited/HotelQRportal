@@ -1,4 +1,4 @@
-import { reportSections } from './breakfast-summary.js';
+import { dailyRooms, reportSections } from './breakfast-summary.js';
 import { ReceiptPaperSchema, RECEIPT_PAPERS, receiptPrintWidthMm } from '@hotelqr/contracts';
 import type { Board } from './breakfast.js';
 
@@ -53,6 +53,31 @@ export async function breakfastPdf(
   const day = 'day' in data ? data.day : data.from + ' to ' + data.through;
   if ('rights' in data && !data.rights.reports)
     throw Error('Breakfast reports permission required.');
+  if ('rights' in data) {
+    const { documentPdf } = await import('./summary-document.js');
+    const rooms = dailyRooms(data);
+    return documentPdf(
+      {
+        breakfast: reportSections(data, staff).slice(1),
+        counts: [
+          ['Confirmed', rooms.confirmed.length],
+          ['Delivered', rooms.delivered.length],
+          ['Unconfirmed', rooms.unconfirmed.length],
+          ['No show', rooms.missed.length],
+        ],
+        day: data.day,
+        property: data.propertyName,
+        operator: staff,
+        paper: data.paper,
+        zone: data.zone,
+        issued: new Date().toISOString(),
+        style: data.style,
+        logo: data.logo,
+        design: data.design,
+      },
+      'main',
+    );
+  }
   const { PDFDocument, StandardFonts } = await import('pdf-lib');
   const doc = await PDFDocument.create();
   const regular = await doc.embedFont(StandardFonts.Helvetica);

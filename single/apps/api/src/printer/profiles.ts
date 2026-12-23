@@ -1,3 +1,4 @@
+import sharp from 'sharp';
 import {
   PrintStyleSchema,
   AutomaticPrintSchema,
@@ -17,6 +18,32 @@ export async function profiles(db: PrismaClient, propertyId: string) {
 export function profile(rows: Awaited<ReturnType<typeof profiles>>, kind: PrintKind) {
   const row = rows.find((r) => r.kind === kind);
   return row ? PrintStyleSchema.parse(row.settings) : standardStyle(kind);
+}
+export async function summaryBranding(db: PrismaClient, propertyId: string) {
+  // Keep artwork out of immutable accounting snapshots and MCP totals.
+  const asset = await db.brandAsset.findFirst({
+    where: { propertyId: propertyId, kind: 'logo', sizeBytes: { lte: 2_000_000 } },
+    select: { data: true },
+  });
+  let logo: string | undefined;
+  if (asset) {
+    try {
+      const image = await sharp(asset.data, { limitInputPixels: 16_000_000 })
+        .resize({ width: 650, height: 240, fit: 'inside', withoutEnlargement: true })
+        .flatten({ background: 'white' })
+        .png()
+        .toBuffer();
+      logo = image.toString('base64');
+    } catch {
+      // Still issue a named statement when an uploaded logo cannot be decoded.
+    }
+  }
+  const style = profile(await profiles(db, propertyId), 'summary');
+  return {
+    style,
+    ...(style.paper ? { paper: style.paper } : {}),
+    logo: style.logo ? logo : undefined,
+  };
 }
 export function automatic(rows: Awaited<ReturnType<typeof profiles>>) {
   const row = rows.find((r) => r.kind === 'automatic');
