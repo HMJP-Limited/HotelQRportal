@@ -6,7 +6,7 @@ import { AccessPage, type AccessNavigation } from './access-ui.js';
 import { useSettingsGuard } from './settings-studio.js';
 import './shift-management.css';
 
-type Template = { id: string; name: string; from: string; to: string };
+type Template = { id: string; name: string; from: string; to: string; endDays?: number };
 type Rule = {
   person: string | null;
   outlet: string | null;
@@ -18,7 +18,11 @@ type Rule = {
   slots: string[];
 };
 type ReportPeriod = { from: string; to: string; endDays: number };
-type Reporting = { baseline: ReportPeriod; staff: { user: string; period: ReportPeriod }[] };
+type Reporting = {
+  baseline: ReportPeriod;
+  template?: string;
+  staff: { user: string; period: ReportPeriod; template?: string }[];
+};
 type Plan = {
   enabled: boolean;
   templates: Template[];
@@ -34,6 +38,7 @@ type Data = {
   settings: Plan;
   effective?: string;
   active: boolean;
+  systemTemplateIds: string[];
   rows: { user: string; outlet: string; name: string; roles: string[] }[];
   outlets: { id: string; name: string }[];
   history: {
@@ -61,7 +66,20 @@ const blank: Rule = {
   slots: [],
 };
 const flip = <T,>(xs: T[], x: T) => (xs.includes(x) ? xs.filter((v) => v !== x) : [...xs, x]);
-const time = (t: Template) => t.from + ' – ' + t.to + (t.to < t.from ? ' (+1 day)' : '');
+const periodFor = (t: Pick<Template, 'from' | 'to' | 'endDays'>) => ({
+  from: t.from,
+  to: t.to,
+  endDays: t.endDays ?? Number(t.to < t.from),
+});
+const endLabel = (days: number) =>
+  days === 0 ? 'Same day' : days === 1 ? 'Next day' : days + ' days later';
+const time = (t: Pick<Template, 'from' | 'to' | 'endDays'>) => {
+  const { from, to, endDays } = periodFor(t);
+  return (
+    from + ' – ' + to + (endDays ? ' (+' + endDays + (endDays === 1 ? ' day)' : ' days)') : '')
+  );
+};
+const minutes = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3));
 export function ShiftManagement({
   propertyId,
   navigate,
@@ -130,7 +148,22 @@ function Editor({ data: d, path, saved }: { data: Data; path: string; saved: (d:
     ),
   ].sort();
   function alter(id: string, v: Partial<Template>) {
-    set({ ...p, templates: p.templates.map((t) => (t.id === id ? { ...t, ...v } : t)) });
+    const templates = p.templates.map((t) => (t.id === id ? { ...t, ...v } : t));
+    const period = periodFor(templates.find((t) => t.id === id)!);
+    const reporting = p.reporting && {
+      ...p.reporting,
+      baseline: p.reporting.template === id ? period : p.reporting.baseline,
+      staff: p.reporting.staff.map((row) => (row.template === id ? { ...row, period } : row)),
+    };
+    set({ ...p, templates, reporting });
+  }
+  function selectDefault(id: string) {
+    const baseline = periodFor(p.templates.find((t) => t.id === id)!);
+    set({
+      ...p,
+      baseline: id,
+      reporting: { ...(p.reporting ?? defaultReporting), baseline, template: id },
+    });
   }
   const pool = [...people].filter(([id]) =>
     d.rows.some(
@@ -154,7 +187,11 @@ function Editor({ data: d, path, saved }: { data: Data; path: string; saved: (d:
     set({ ...p, rules });
     clear();
   }
-  const invalid = p.templates.some((t) => !t.name.trim() || !t.from || !t.to || t.from === t.to);
+  const invalid = p.templates.some((t) => {
+    const { from, to, endDays } = periodFor(t);
+    const duration = minutes(to) - minutes(from) + endDays * 1440;
+    return !t.name.trim() || !t.from || !t.to || duration < 15 || duration > 4320;
+  });
   const label = (r: Rule) =>
     [
       r.person ? (people.get(r.person) ?? 'Former staff member') : '',
@@ -191,7 +228,7 @@ function Editor({ data: d, path, saved }: { data: Data; path: string; saved: (d:
             </label>
             <label>
               Hotel default
-              <select value={p.baseline} onChange={(e) => set({ ...p, baseline: e.target.value })}>
+              <select value={p.baseline} onChange={(e) => selectDefault(e.target.value)}>
                 {p.templates.map((t) => (
                   <option key={t.id} value={t.id}>
                     {t.name} · {time(t)}
@@ -210,8 +247,8 @@ function Editor({ data: d, path, saved }: { data: Data; path: string; saved: (d:
             </label>
           </div>
           <small>
-            Shift dates follow the start time. A night shift stays together after midnight. Manager
-            roster entries take priority over these rules.
+            The hotel default applies to scheduled shifts and Daily Summary. Dates follow the shift
+            start. Extended shifts repeat every two or three days to avoid overlapping themselves.
           </small>
         </section>
         <nav>
@@ -235,7 +272,7 @@ function Editor({ data: d, path, saved }: { data: Data; path: string; saved: (d:
             <div className="hq-roster-line">
               <h2>Shift templates</h2>
               <button
-                disabled={p.templates.length >= 40}
+                disabled={p.templates.length >= 60}
                 onClick={() =>
                   set({
                     ...p,
@@ -251,7 +288,12 @@ function Editor({ data: d, path, saved }: { data: Data; path: string; saved: (d:
               </button>
             </div>
             {p.templates.map((t, i) => {
-              const used = p.baseline === t.id || p.rules.some((r) => r.slots.includes(t.id));
+              const locked = d.systemTemplateIds?.includes(t.id);
+              const used =
+                p.baseline === t.id ||
+                p.reporting?.template === t.id ||
+                p.reporting?.staff.some((r) => r.template === t.id) ||
+                p.rules.some((r) => r.slots.includes(t.id));
               return (
                 <div className="hq-roster-template" key={t.id}>
                   <label>
@@ -259,6 +301,7 @@ function Editor({ data: d, path, saved }: { data: Data; path: string; saved: (d:
                     <input
                       maxLength={48}
                       value={t.name}
+                      readOnly={locked}
                       onChange={(e) => alter(t.id, { name: e.target.value })}
                     />
                   </label>
@@ -267,6 +310,7 @@ function Editor({ data: d, path, saved }: { data: Data; path: string; saved: (d:
                     <input
                       type="time"
                       value={t.from}
+                      readOnly={locked}
                       onChange={(e) => alter(t.id, { from: e.target.value })}
                     />
                   </label>
@@ -275,21 +319,38 @@ function Editor({ data: d, path, saved }: { data: Data; path: string; saved: (d:
                     <input
                       type="time"
                       value={t.to}
+                      readOnly={locked}
                       onChange={(e) => alter(t.id, { to: e.target.value })}
                     />
                   </label>
+                  <label>
+                    End date
+                    <select
+                      disabled={locked}
+                      value={periodFor(t).endDays}
+                      onChange={(e) => alter(t.id, { endDays: Number(e.target.value) })}
+                    >
+                      {[0, 1, 2, 3].map((days) => (
+                        <option key={days} value={days}>
+                          {endLabel(days)}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
                   <small>
-                    {t.to < t.from ? 'Next day' : 'Same day'}
+                    {locked ? 'System template' : 'Custom template'}
                     {p.baseline === t.id ? ' · Default' : used ? ' · In use' : ''}
                   </small>
-                  <button
-                    disabled={used}
-                    aria-label={'Remove shift ' + (i + 1)}
-                    title={used ? 'Change assignments before removing' : 'Remove template'}
-                    onClick={() => set({ ...p, templates: p.templates.filter((x) => x !== t) })}
-                  >
-                    <Trash2 size={16} />
-                  </button>
+                  {!locked && (
+                    <button
+                      disabled={used}
+                      aria-label={'Remove shift ' + (i + 1)}
+                      title={used ? 'Change assignments before removing' : 'Remove template'}
+                      onClick={() => set({ ...p, templates: p.templates.filter((x) => x !== t) })}
+                    >
+                      <Trash2 size={16} />
+                    </button>
+                  )}
                 </div>
               );
             })}
@@ -528,6 +589,7 @@ function Editor({ data: d, path, saved }: { data: Data; path: string; saved: (d:
           <DailyReporting
             value={p.reporting}
             people={people}
+            templates={p.templates}
             change={(reporting) => set({ ...p, reporting })}
           />
         )}
@@ -720,10 +782,12 @@ function SchedulePreview({
 function DailyReporting({
   value,
   people,
+  templates,
   change,
 }: {
   value: Reporting | undefined;
   people: Map<string, string>;
+  templates: Template[];
   change: (value: Reporting) => void;
 }) {
   const [staff, select] = useState('');
@@ -764,20 +828,52 @@ function DailyReporting({
     <section>
       <h2>Daily Summary periods</h2>
       <p>Times use the hotel time zone. Overlapping reports can include the same transaction.</p>
-      <div className="hq-roster-grid">
-        {fields(reporting.baseline, (baseline) => change({ ...reporting, baseline }))}
-      </div>
+      <p>
+        <strong>Hotel default</strong> · {time(reporting.baseline)}. Select the default above.
+      </p>
       <h3>Staff overrides</h3>
       {reporting.staff.map((row) => (
         <div className="hq-roster-template" key={row.user}>
           <strong>{people.get(row.user) ?? 'Former staff member'}</strong>
-          {fields(row.period, (period) =>
-            change({
-              ...reporting,
-              staff: reporting.staff.map((item) =>
-                item.user === row.user ? { ...row, period } : item,
-              ),
-            }),
+          <label>
+            Override template
+            <select
+              value={row.template ?? ''}
+              onChange={(e) => {
+                const template = templates.find((t) => t.id === e.target.value);
+                change({
+                  ...reporting,
+                  staff: reporting.staff.map((item) =>
+                    item.user === row.user
+                      ? {
+                          ...row,
+                          template: template?.id,
+                          period: template ? periodFor(template) : row.period,
+                        }
+                      : item,
+                  ),
+                });
+              }}
+            >
+              <option value="">Enter times manually</option>
+              {templates.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name} · {time(t)}
+                </option>
+              ))}
+            </select>
+          </label>
+          {row.template ? (
+            <small>{time(row.period)}</small>
+          ) : (
+            fields(row.period, (period) =>
+              change({
+                ...reporting,
+                staff: reporting.staff.map((item) =>
+                  item.user === row.user ? { ...row, period } : item,
+                ),
+              }),
+            )
           )}
           <button
             type="button"

@@ -262,6 +262,10 @@ async function readOrders(
           tipMinor: true,
           totalMinor: true,
           ...billPayments,
+          managerActions: {
+            ...billPayments.managerActions,
+            select: { amountMinor: true, action: true },
+          },
           table: { select: { label: true } },
           room: { select: { number: true } },
           items: {
@@ -345,6 +349,15 @@ async function readOrders(
             ? (attribution?.version ?? 0)
             : null,
         dueMinor,
+        ...(share
+          ? {}
+          : {
+              discountMinor: row.managerActions.reduce(
+                (sum, adjustment) =>
+                  sum + (adjustment.action === 'discount' ? adjustment.amountMinor : 0),
+                0,
+              ),
+            }),
         paymentState:
           share && dueMinor === share.totalMinor && dueMinor > 0
             ? 'pending'

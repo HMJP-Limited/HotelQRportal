@@ -9,6 +9,7 @@ type Period = {
   source: string;
   start: number;
   end: number;
+  endDays?: number;
 };
 type Schedule = {
   today: string;
@@ -35,8 +36,16 @@ export function useMyShifts(property: string | undefined, user: string) {
   });
 }
 export function periodLabel(w: Period) {
+  const days = w.endDays ?? Number(w.to < w.from);
   return (
-    w.name + ' · ' + w.day + ' · ' + w.from + ' – ' + w.to + (w.to < w.from ? ' (+1 day)' : '')
+    w.name +
+    ' · ' +
+    w.day +
+    ' · ' +
+    w.from +
+    ' – ' +
+    w.to +
+    (days ? ' (+' + days + (days === 1 ? ' day)' : ' days)') : '')
   );
 }
 export function MyShifts({ property, user }: { property: string; user: string }) {

@@ -26,6 +26,10 @@ import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
 import { clock } from '../finance/pos-day.js';
 import {
   defaultDailyReporting,
+  defaultShiftStart,
+  editablePlan,
+  protectTemplates,
+  systemTemplates,
   initial,
   offset,
   publication,
@@ -117,7 +121,7 @@ async function roster(db: Tx, p: string, userId: string, day: string, zone: stri
       userId,
       status: { not: 'cancelled' },
       startsAt: { lt: at(9) },
-      endsAt: { gt: at(-2) },
+      endsAt: { gt: at(-3) },
     },
     select: { startsAt: true, endsAt: true, role: true, outletId: true },
   });
@@ -138,13 +142,18 @@ export class ShiftPlanController {
       (Edition & { publisher: string; reason: string; published: Date })[]
     >`SELECT s.revision,s.effective::text,s.settings,u.name as publisher,s.reason,s.published FROM shift_plans s JOIN users u ON u.id=s.publisher WHERE s.property_id=${p} ORDER BY s.revision DESC LIMIT 12`;
     const active = (await versions(this.db, p, info.today)).find((x) => x.effective <= info.today);
-    const settings = history[0]?.settings ?? initial;
+    const settings = editablePlan(history[0]?.settings ?? initial);
     const reporting = settings.reporting ?? defaultDailyReporting(p);
     return {
       ...info,
       ...(await targets(this.db, p)),
       revision: history[0]?.revision ?? 0,
-      settings: { ...settings, reporting },
+      settings: {
+        ...settings,
+        baseline: history.length ? settings.baseline : (reporting?.template ?? settings.baseline),
+        reporting,
+      },
+      systemTemplateIds: systemTemplates.map((t) => t.id),
       effective: history[0]?.effective,
       active: active?.settings.enabled ?? false,
       history,
@@ -175,16 +184,18 @@ export class ShiftPlanController {
     const editions = await versions(
       this.db,
       p,
-      offset(b.week < b.effective ? b.week : b.effective, -2),
+      offset(b.week < b.effective ? b.week : b.effective, -3),
     );
     if ((editions[0]?.revision ?? 0) !== b.revision)
       throw new ConflictException('The schedule changed. Reload before previewing.');
+    protectTemplates(b.settings);
     validatePlan(
       b.settings,
       [t],
       b.effective,
       editions.find((e) => e.effective < b.effective)?.settings,
       true,
+      editions.find((e) => e.effective < b.effective)?.effective,
     );
     const result = schedule(
       [{ ...b, revision: b.revision + 1 }, ...editions],
@@ -236,11 +247,14 @@ export class ShiftPlanController {
         )
       )
         throw new BadRequestException('Select active staff for Daily Summary overrides.');
+      protectTemplates(b.settings);
       validatePlan(
         b.settings,
         rows,
         b.effective,
         editions.find((e) => e.effective < b.effective)?.settings,
+        false,
+        editions.find((e) => e.effective < b.effective)?.effective,
       );
       const revision = b.revision + 1;
       await tx.$executeRaw`INSERT INTO shift_plans(property_id,revision,effective,settings,publisher,reason) VALUES(${p},${revision},${b.effective}::date,${JSON.stringify(b.settings)}::jsonb,${a.id},${b.reason})`;
@@ -266,10 +280,34 @@ export class ShiftPlanController {
     const info = await hotel(this.db, p),
       { today, zone, now } = info;
     const [editions, outlets, manual] = await Promise.all([
-      versions(this.db, p, offset(today, -2)),
+      versions(this.db, p, offset(today, -3)),
       directory(this.db, p),
       roster(this.db, p, a.id, today, zone),
     ]);
+    const defaultReporting = defaultDailyReporting(p);
+    const fallback: Edition[] =
+      defaultReporting?.template && !editions.length
+        ? [
+            {
+              revision: 0,
+              effective: defaultShiftStart,
+              settings: {
+                ...initial,
+                enabled: true,
+                baseline: defaultReporting.template,
+                reporting: defaultReporting,
+              },
+            },
+          ]
+        : [];
+    const workEditions = (editions.length ? editions : fallback).map((edition) => {
+      const { settings } = edition;
+      if (settings.enabled || !settings.reporting?.template) return edition;
+      return {
+        ...edition,
+        settings: { ...settings, enabled: true, rules: [], baseline: settings.reporting.template },
+      };
+    });
     return {
       ...info,
       outlets: outlets.flatMap((o) => {
@@ -281,7 +319,7 @@ export class ShiftPlanController {
           {
             ...o,
             ...schedule(
-              editions,
+              workEditions,
               { outlet: o.id, user: a.id, roles, name: a.name },
               today,
               zone,

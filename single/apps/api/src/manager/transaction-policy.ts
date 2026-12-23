@@ -5,16 +5,25 @@ import { z } from 'zod';
 import type { StaffUserData } from '../common/decorators/request.decorators.js';
 
 type Tx = Prisma.TransactionClient;
-export const actions = ['cancel', 'void', 'partial_void', 'refund', 'comp', 'correction'] as const;
+export const actions = [
+  'cancel',
+  'void',
+  'partial_void',
+  'refund',
+  'comp',
+  'correction',
+  'discount',
+] as const;
 type Action = (typeof actions)[number];
 const leaders = ['group_admin', 'property_admin', 'manager'];
 const defaults: Record<Action, string[]> = {
-  cancel: ['kitchen', 'manager', 'group_admin'],
+  cancel: [...leaders, 'kitchen'],
   void: leaders,
   partial_void: leaders,
   refund: leaders,
   comp: leaders,
   correction: [...leaders, 'cashier'],
+  discount: leaders,
 };
 const limit = z.int().positive().max(2147483647).nullable();
 const exception = z.strictObject({
@@ -142,7 +151,11 @@ export async function rights(tx: Tx, user: StaffUserData, p: string, o: string) 
     return {
       action,
       allowed,
-      review: !!rule?.review || match.some((x) => x.review),
+      direct: roles.some((r) => leaders.includes(r)),
+      review:
+        action !== 'discount' &&
+        !roles.some((r) => leaders.includes(r)) &&
+        (!!rule?.review || match.some((x) => x.review)),
       limit: Number.isFinite(cap) ? cap : null,
       delivery:
         action === 'partial_void' &&

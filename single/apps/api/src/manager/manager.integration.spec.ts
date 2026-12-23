@@ -182,7 +182,7 @@ describe('M-4 manager dual control, live board, and shift analytics', () => {
     );
   });
 
-  it('requires an independent property administrator above the authority threshold', async () => {
+  it('allows managers to act directly above the threshold after verifying their own MFA', async () => {
     await expect(
       managerService.requestAction(
         highOrderId,
@@ -191,26 +191,14 @@ describe('M-4 manager dual control, live board, and shift analytics', () => {
         manager,
       ),
     ).rejects.toMatchObject({ status: 403 });
-    const pending = await managerService.requestAction(
+    const completed = await managerService.requestAction(
       highOrderId,
       { action: 'comp', reason: 'Service recovery approved for late delivery' },
       `high-${marker}`,
       manager,
       true,
     );
-    expect(pending.status).toBe('pending');
-    await expect(
-      managerService.approve(pending.id, 'Self approval attempt', manager, true),
-    ).rejects.toMatchObject({
-      status: 403,
-    });
-
-    const completed = await managerService.approve(
-      pending.id,
-      'Approved service recovery',
-      admin,
-      true,
-    );
+    expect(completed.approvedBy).toBe(manager.id);
     expect(completed.status).toBe('completed');
     await expect(
       prisma.order.findUniqueOrThrow({ where: { id: highOrderId } }),

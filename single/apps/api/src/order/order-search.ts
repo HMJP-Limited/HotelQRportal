@@ -53,7 +53,8 @@ export async function orderSearch(
     manual_pos: 'pay by pos terminal',
     manual_transfer: 'bank transfer to the hotel',
     cash_on_delivery: 'cash on delivery',
-    owner_internal: 'owner order director executive management executive / management order',
+    owner_internal:
+      'owner order owner account director executive account executive management executive / management order',
     room_charge: 'charge to my room',
   }))
     if (label.includes(key)) or.push({ paymentMethod: method });

@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { initial, schedule, validatePlan, type Plan, type Target } from './shift-plan.js';
+import {
+  initial,
+  protectTemplates,
+  systemTemplates,
+  schedule,
+  validatePlan,
+  type Plan,
+  type Target,
+} from './shift-plan.js';
 
 const today = '2026-12-21';
 const t: Target = { user: 'a', outlet: 'bar', roles: ['waiter'], name: 'A' };
@@ -103,6 +111,51 @@ describe('Staff shift planning', () => {
       /Overlapping/,
     );
   });
+  it('keeps 27- and 51-hour system shifts together and protects their definitions', () => {
+    expect(systemTemplates).toHaveLength(11);
+    for (const [baseline, day, hours] of [
+      ['extended-27', '2026-12-24', 27],
+      ['extended-51', '2026-12-25', 51],
+    ] as const) {
+      const active = { ...p, baseline };
+      validatePlan(active, [t], '2026-12-23');
+      const result = schedule(
+        [{ revision: 1, effective: '2026-12-23', settings: active }],
+        t,
+        day,
+        'Africa/Lagos',
+        [],
+        new Date(day + 'T09:00:00Z'),
+      );
+      expect(result.current?.day).toBe('2026-12-23');
+      expect((result.current!.end - result.current!.start) / 3600000).toBe(hours);
+      expect(result.off).not.toContain(day);
+    }
+    expect(() => protectTemplates({ ...p, templates: p.templates.slice(1) })).toThrow(
+      /cannot be edited or removed/,
+    );
+    expect(() =>
+      protectTemplates({
+        ...p,
+        templates: p.templates.map((s) => (s.id === 'extended-51' ? { ...s, to: '10:00' } : s)),
+      }),
+    ).toThrow(/cannot be edited or removed/);
+    expect(() =>
+      protectTemplates({
+        ...p,
+        templates: [
+          ...p.templates,
+          {
+            id: 'reservation-desk',
+            name: 'Reservation desk',
+            from: '10:00',
+            to: '16:00',
+          },
+        ],
+      }),
+    ).not.toThrow();
+  });
+
   it('flags a daylight saving gap for review', () => {
     const settings = {
       ...p,

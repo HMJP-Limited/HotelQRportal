@@ -10,6 +10,7 @@ const labels = {
   refund: 'Refund',
   comp: 'Complimentary orders',
   correction: 'Correct payment method',
+  discount: 'Apply discounts',
 };
 type Action = keyof typeof labels;
 type Override = { assignment: string; allow: boolean; review: boolean; limit: number | null };
@@ -108,7 +109,7 @@ export function TransactionSettings({ propertyId }: { propertyId: string }) {
               <ShieldCheck size={21} /> {labels[key]}
             </h2>
             <p>
-              Default access · {d.defaults[key].map(title).join(', ')}
+              Default access · {(d.defaults[key] ?? []).map(title).join(', ')}
               {key === 'correction'
                 ? ' · Cashiers can correct only their own collections.'
                 : key === 'partial_void'
@@ -121,6 +122,12 @@ export function TransactionSettings({ propertyId }: { propertyId: string }) {
                 unchanged. Closed periods, bulk collections and settled payments stay protected.
               </p>
             )}
+            {key === 'discount' && (
+              <p>
+                Apply a fixed amount or percentage to an eligible unpaid bill. The maximum is the
+                amount of the discount.
+              </p>
+            )}
             <div className="tx-rule">
               <label>
                 <input
@@ -130,19 +137,22 @@ export function TransactionSettings({ propertyId }: { propertyId: string }) {
                 />{' '}
                 Enable this action
               </label>
-              <label>
-                <input
-                  type="checkbox"
-                  checked={rule.review}
-                  onChange={(e) => change({ review: e.target.checked })}
-                />{' '}
-                Require another administrator
-              </label>
+              {key !== 'discount' && (
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={rule.review}
+                    onChange={(e) => change({ review: e.target.checked })}
+                  />{' '}
+                  Require administrator approval for delegated staff
+                </label>
+              )}
               <Amount value={rule.limit} change={(limit) => change({ limit })} />
             </div>
             <p>
-              Disabling blocks everyone. The lowest applicable limit wins. Existing financial
-              approvals and MFA still apply.
+              Managers, supervisors with manager access, and administrators can act directly within
+              their scope. Disabled actions and the lowest applicable limit apply to everyone.
+              Sensitive financial actions can still require the acting user's MFA.
             </p>
             <h3>Individual staff</h3>
             <p>
@@ -178,14 +188,16 @@ export function TransactionSettings({ propertyId }: { propertyId: string }) {
                   </select>
                   {x.allow && (
                     <>
-                      <label>
-                        <input
-                          type="checkbox"
-                          checked={x.review}
-                          onChange={(e) => update({ review: e.target.checked })}
-                        />{' '}
-                        Require approval
-                      </label>
+                      {key !== 'discount' && (
+                        <label>
+                          <input
+                            type="checkbox"
+                            checked={x.review}
+                            onChange={(e) => update({ review: e.target.checked })}
+                          />{' '}
+                          Require approval for delegated staff
+                        </label>
+                      )}
                       <Amount value={x.limit} change={(limit) => update({ limit })} />
                     </>
                   )}

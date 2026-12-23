@@ -1,4 +1,4 @@
-import { dailyReporting, offset } from '../manager/shift-plan.js';
+import { dailyReporting, offset, startsOn } from '../manager/shift-plan.js';
 import { saleScope } from '../manager/settlement.js';
 import { creditedOrders } from '../order/order-attribution.js';
 import { ScopedTask } from '../staff/tasks.js';
@@ -537,15 +537,25 @@ export class SummaryController {
         const now = new Date();
         const today = clock(o.property.timeZone, now).date;
         const period = await dailyReporting(this.db, o.propertyId, a.id, today);
+        let reportingDay = period ? today : undefined;
+        if (period?.anchor) {
+          for (let n = 0; n <= 3; n++) {
+            const day = offset(today, -n);
+            const choice = n ? await dailyReporting(this.db, o.propertyId, a.id, day) : period;
+            if (
+              choice &&
+              (!choice.anchor || startsOn(day, choice.anchor, choice)) &&
+              (n > 0 || now >= instant(day, choice.from, o.property.timeZone))
+            ) {
+              reportingDay = day;
+              break;
+            }
+          }
+        } else if (period?.endDays && now < instant(today, period.from, o.property.timeZone)) {
+          reportingDay = offset(today, -1);
+        }
         return {
-          ...(period
-            ? {
-                reportingDay:
-                  now < instant(today, period.from, o.property.timeZone) && period.endDays
-                    ? offset(today, -1)
-                    : today,
-              }
-            : {}),
+          ...(reportingDay && { reportingDay }),
           id: o.id,
           propertyId: o.propertyId,
           name: label(o),

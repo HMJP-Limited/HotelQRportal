@@ -22,6 +22,7 @@ import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
 import { settleOrderStock } from '../catalog/catalog-inventory.js';
 import { enqueueOrderNotification } from '../notification/notification-outbox.js';
 import { recordedMethod, recordedChange } from '../finance/recorded-method.js';
+import { applyOrderDiscount, discountOffer, discountRequest } from './order-discount.js';
 import { ManagerService } from './manager.service.js';
 import {
   authorize,
@@ -69,26 +70,50 @@ export class TransactionsController {
     const owner = await ownsProperty(this.db, user, p);
     if ((!options.length && !owner) || typeof number !== 'string' || number.length > 80)
       throw new ForbiddenException();
-    if (owner) return { options, reviews, ...(await deletionPreview(this.db, o, number)) };
-    if (!options.some((a) => a.action !== 'correction'))
+    if (!owner && !options.some((a) => a.action !== 'correction'))
       await recordedMethod(this.db, o, user, number);
-    const order = await this.db.order.findFirst({
-      where: { number, outletId: o, isSynthetic: false },
-      select: {
-        id: true,
-        number: true,
-        financialRevision: true,
-        totalMinor: true,
-        status: true,
-        currency: true,
-      },
-    });
+    const preview = owner ? await deletionPreview(this.db, o, number) : null;
+    const order =
+      preview?.order ??
+      (await this.db.order.findFirst({
+        where: { number, outletId: o, isSynthetic: false },
+        select: {
+          id: true,
+          number: true,
+          financialRevision: true,
+          totalMinor: true,
+          status: true,
+          currency: true,
+        },
+      }));
     if (!order) throw new NotFoundException('No such order at this outlet.');
+    const privilege = options.find((item) => item.action === 'discount');
+    const offer = privilege ? await discountOffer(this.db, order.id) : null;
+    const discount = await this.db.managerActionRequest.aggregate({
+      where: { orderId: order.id, action: 'discount', status: 'completed' },
+      _sum: { amountMinor: true },
+    });
     return {
-      options,
+      options: offer ? options : options.filter((item) => item.action !== 'discount'),
       reviews,
-      order,
+      order: { ...order, totalMinor: order.totalMinor - (discount._sum.amountMinor ?? 0) },
+      deletion: preview?.deletion,
+      discount:
+        offer && privilege
+          ? {
+              subtotalMinor: offer.order.subtotalMinor,
+              maximumMinor: Math.min(offer.maximum, privilege.limit ?? offer.maximum),
+            }
+          : null,
     };
+  }
+  @Post('discount')
+  async discount(
+    @Body(new ZodValidationPipe(discountRequest)) body: z.infer<typeof discountRequest>,
+    @Headers('idempotency-key') key: string,
+    @CurrentUser() user: StaffUserData,
+  ) {
+    return applyOrderDiscount(this.db, user, body, key);
   }
   @Post('delete')
   async deleteOrder(
@@ -107,9 +132,14 @@ export class TransactionsController {
   ) {
     const o = await this.db.order.findUniqueOrThrow({ where: { id: b.orderId } });
     await authorize(this.db, user, o, b.action, b.amountMinor);
+    const credits = await this.db.managerActionRequest.aggregate({
+      where: { orderId: o.id, action: 'discount', status: 'completed' },
+      _sum: { amountMinor: true },
+    });
+    const effective = o.totalMinor - (credits._sum.amountMinor ?? 0);
     if (
       o.financialRevision !== b.revision ||
-      (b.action === 'partial_void' ? b.amountMinor >= o.totalMinor : b.amountMinor !== o.totalMinor)
+      (b.action === 'partial_void' ? b.amountMinor >= effective : b.amountMinor !== effective)
     )
       throw new ConflictException('Check the bill and adjustment amount.');
     if (b.action === 'cancel') return this.cancel(user, b);
@@ -119,6 +149,7 @@ export class TransactionsController {
         action: b.action === 'partial_void' ? 'void' : b.action,
         reason: b.reason,
         amountMinor: b.amountMinor,
+        financialRevision: b.revision,
       },
       key,
       user,
@@ -175,15 +206,25 @@ export class TransactionsController {
               cashCollections: true,
               pmsPostings: true,
               firsRecords: true,
-              managerActions: { where: { status: { not: 'rejected' } } },
+              managerActions: {
+                where: {
+                  status: { not: 'rejected' },
+                  NOT: { action: 'discount', status: 'completed' },
+                },
+              },
             },
+          },
+          managerActions: {
+            where: { action: 'discount', status: 'completed' },
+            select: { amountMinor: true },
           },
         },
       });
-      const perm = await authorize(tx, user, o, 'cancel', o.totalMinor);
+      const amount = o.totalMinor - o.managerActions.reduce((sum, a) => sum + a.amountMinor, 0);
+      const perm = await authorize(tx, user, o, 'cancel', amount);
       if (
         o.status !== 'placed' ||
-        o.totalMinor !== b.amountMinor ||
+        amount !== b.amountMinor ||
         o.financialRevision !== b.revision ||
         o.isSynthetic ||
         o.diningCheckId ||
@@ -226,7 +267,7 @@ export class TransactionsController {
           targetType: 'order',
           targetId: id,
           reason: b.reason,
-          after: { revision, amountMinor: o.totalMinor },
+          after: { revision, amountMinor: amount },
         },
       });
       return { status: 'cancelled' };

@@ -1,3 +1,4 @@
+import { OrderTransactionButton } from '../features/transactions.js';
 import { BulkOutletMove } from '../features/assisted-orders/bulk-outlet-move.js';
 import { MoveOutlet } from '../features/assisted-orders/move-outlet.js';
 import { SplitSales } from '../features/split-sales.js';
@@ -49,6 +50,7 @@ type Order = Assignment & {
   placedAt: string;
   status: string;
   dueMinor: number;
+  discountMinor?: number;
   paymentState?: 'owner' | 'paid' | 'pending' | 'partial' | 'no_charge' | null;
   paymentMethod: string;
   currency: string;
@@ -94,7 +96,10 @@ export function place(o: Pick<Order, 'table' | 'room'>) {
   if (o.room) return /^room\b/i.test(o.room) ? o.room : 'Room ' + o.room;
   return 'Pickup';
 }
-export function price(o: Pick<Order, 'currency' | 'totalMinor'>, amount = o.totalMinor) {
+export function price(
+  o: Pick<Order, 'currency' | 'totalMinor' | 'discountMinor'>,
+  amount = o.totalMinor - (o.discountMinor ?? 0),
+) {
   return new Intl.NumberFormat('en-NG', { style: 'currency', currency: o.currency }).format(
     amount / 100,
   );
@@ -478,12 +483,20 @@ export function MyOrders({
                     <dd>{price(order, order.tipMinor)}</dd>
                   </>
                 )}
+                {!!order.discountMinor && (
+                  <>
+                    <dt>Discount</dt>
+                    <dd>{price(order, -order.discountMinor)}</dd>
+                  </>
+                )}
                 <dt>{order.portion ? 'My portion' : 'Order total'}</dt>
                 <dd>{price(order)}</dd>
               </dl>
               <small>
                 Payment method ·{' '}
-                {methodNames[order.paymentMethod as Method] ?? label(order.paymentMethod)}
+                {order.paymentMethod === 'owner_internal'
+                  ? paymentLabels.owner_internal
+                  : (methodNames[order.paymentMethod as Method] ?? label(order.paymentMethod))}
               </small>
               {collect &&
                 !order.breakfast &&
@@ -567,6 +580,16 @@ export function MyOrders({
                     disabled={print.isPending || search.trim() !== query}
                   />
                 )}
+              {!order.portion && (
+                <OrderTransactionButton
+                  key={order.id}
+                  property={propertyId}
+                  operator={userId}
+                  site={{ id: order.outletId, name: outletName(order) }}
+                  number={order.number}
+                  disabled={print.isPending || search.trim() !== query}
+                />
+              )}
               {print.variables?.id === order.id && (print.isError || print.isSuccess) && (
                 <small role={print.isError ? 'alert' : 'status'}>
                   {print.error?.message ?? print.data}

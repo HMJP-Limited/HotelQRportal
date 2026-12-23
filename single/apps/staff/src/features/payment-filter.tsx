@@ -6,7 +6,7 @@ export const paymentLabels: Record<PaymentMethod | 'owner_internal', string> = {
   manual_transfer: 'Bank transfer',
   card: 'Online card',
   room_charge: 'Room charge',
-  owner_internal: 'Owner account',
+  owner_internal: 'Executive Account',
 };
 
 export function PaymentFilter({

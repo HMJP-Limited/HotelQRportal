@@ -13,6 +13,7 @@ const labels = {
   refund: 'Refund',
   comp: 'Complimentary order',
   correction: 'Correct payment method',
+  discount: 'Apply discount',
 };
 type Action = keyof typeof labels;
 type Entry = { id: string; number: string; currency: string };
@@ -25,6 +26,7 @@ type Deletion = {
 };
 type Data = {
   deletion?: Deletion;
+  discount?: { subtotalMinor: number; maximumMinor: number } | null;
   options: { action: Action; review: boolean; limit: number | null }[];
   reviews: (Entry & {
     action: Action;
@@ -50,13 +52,126 @@ export function Transactions(props: Props) {
     </>
   );
 }
+export function OrderTransactionButton({
+  site,
+  property,
+  operator,
+  number,
+  disabled,
+  onSaved,
+}: {
+  site: Props['sites'][number];
+  property: string;
+  operator: string;
+  number: string;
+  disabled?: boolean;
+  onSaved?: (status: string) => void;
+}) {
+  const [open, set] = useState(false);
+  const permissions = useQuery({
+    queryKey: ['transaction-actions', operator, site.id],
+    queryFn: () => api<Data>(base + site.id),
+    staleTime: 60000,
+    retry: false,
+  });
+  if (!permissions.data?.options.some((item) => item.action !== 'correction')) return null;
+  return (
+    <>
+      <button className="ops-button" type="button" disabled={disabled} onClick={() => set(true)}>
+        <ReceiptText size={16} aria-hidden /> Manage order
+      </button>
+      {open && (
+        <TransactionPanel
+          operator={operator}
+          property={property}
+          sites={[site]}
+          initialNumber={number}
+          close={() => set(false)}
+          onSaved={onSaved}
+        />
+      )}
+    </>
+  );
+}
+
+function DiscountForm({
+  order,
+  terms,
+  submit,
+}: {
+  order: NonNullable<Data['order']>;
+  terms: NonNullable<Data['discount']>;
+  submit: (body: object) => void;
+}) {
+  const [kind, setKind] = useState<'fixed' | 'percent'>('fixed');
+  const [entry, setEntry] = useState('');
+  const value = /^\d+(?:\.\d{1,2})?$/.test(entry) ? Math.round(Number(entry) * 100) : 0;
+  const amount = kind === 'fixed' ? value : Math.round((terms.subtotalMinor * value) / 10000);
+  const valid =
+    value > 0 && (kind === 'fixed' || value <= 10000) && amount > 0 && amount <= terms.maximumMinor;
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (valid)
+          submit({
+            orderId: order.id,
+            revision: order.financialRevision,
+            kind,
+            value,
+            reason: new FormData(e.currentTarget).get('reason'),
+          });
+      }}
+    >
+      <label>
+        Discount type
+        <select
+          value={kind}
+          onChange={(e) => {
+            setKind(e.target.value as typeof kind);
+            setEntry('');
+          }}
+        >
+          <option value="fixed">Fixed amount</option>
+          <option value="percent">Percentage of item subtotal</option>
+        </select>
+      </label>
+      <label>
+        {kind === 'fixed' ? 'Discount amount (' + order.currency + ')' : 'Discount (%)'}
+        <input
+          type="number"
+          required
+          min=".01"
+          step=".01"
+          max={kind === 'fixed' ? terms.maximumMinor / 100 : 100}
+          value={entry}
+          onChange={(e) => setEntry(e.target.value)}
+        />
+      </label>
+      <small>
+        Item subtotal {money(terms.subtotalMinor, order.currency)} · Maximum discount{' '}
+        {money(terms.maximumMinor, order.currency)}
+      </small>
+      {valid && <strong>New balance due {money(order.totalMinor - amount, order.currency)}</strong>}
+      <label>
+        Reason
+        <input name="reason" required minLength={5} maxLength={200} />
+      </label>
+      <button className="ops-button is-primary" disabled={!valid}>
+        Apply discount
+      </button>
+    </form>
+  );
+}
+
 export function TransactionPanel({
   property,
   operator,
   sites,
   close,
   initialNumber = '',
-}: Props & { close: () => void; initialNumber?: string }) {
+  onSaved,
+}: Props & { close: () => void; initialNumber?: string; onSaved?: (status: string) => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     dialog.current?.showModal();
@@ -89,15 +204,18 @@ export function TransactionPanel({
         body: JSON.stringify(payload),
       });
       show(
-        result.status === 'deleted'
-          ? 'Order ' + number + ' permanently deleted. The audit record was saved.'
-          : result.pending || result.status === 'pending'
-            ? 'Awaiting a different administrator. Review cancellations and corrections here, and other adjustments in Manager approvals.'
-            : 'Transaction status · ' + result.status,
+        result.status === 'discounted'
+          ? 'Discount applied. Use the updated balance for payment.'
+          : result.status === 'deleted'
+            ? 'Order ' + number + ' permanently deleted. The audit record was saved.'
+            : result.pending || result.status === 'pending'
+              ? 'Awaiting a different administrator. Review cancellations and corrections here, and other adjustments in Manager approvals.'
+              : 'Transaction status · ' + result.status,
       );
       lookup(initialNumber && result.status !== 'deleted' ? initialNumber : '');
       choose(undefined);
       await cache.invalidateQueries();
+      if (result.status) onSaved?.(result.status);
     } catch (e) {
       dialog.current?.scrollTo({ top: 0 });
       fail(e instanceof Error ? e.message : 'Check the order before retrying.');
@@ -236,7 +354,15 @@ export function TransactionPanel({
                 ))}
               </select>
             </label>
-            {option && (
+            {option?.action === 'discount' && query.data?.discount && (
+              <DiscountForm
+                key={o.id + o.financialRevision}
+                order={o}
+                terms={query.data.discount}
+                submit={(body) => void send('discount', body)}
+              />
+            )}
+            {option && option.action !== 'discount' && (
               <form
                 key={o.id + action + o.financialRevision}
                 onSubmit={(e) => {

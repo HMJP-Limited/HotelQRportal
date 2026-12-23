@@ -96,7 +96,9 @@ function supervise({ win, session, origin, version, folder, home, local, install
   const wc = win.webContents;
   let job = '',
     meta = null,
-    draft = false;
+    draft = false,
+    offered = null,
+    countdown = null;
   function stage() {
     try {
       return fs.readFileSync(path.join(home, 'pending.txt'), 'utf8').trim();
@@ -104,58 +106,73 @@ function supervise({ win, session, origin, version, folder, home, local, install
       return '';
     }
   }
+  function announce() {
+    if (!wc.isDestroyed()) wc.send('pos:maintenance', countdown ?? offered);
+  }
   const controller = automatic({
     local,
     notice: (value) => {
-      if (!wc.isDestroyed()) wc.send('pos:maintenance', value);
+      countdown = value;
+      announce();
     },
     install: async (target, safe) => {
       if (stage() === target && safe()) await install(target, safe);
     },
     async check(blocker) {
-      const url = origin + '/api/v1/staff/pos-updates';
-      const [cookie] = await session.cookies.get({ url, name: '__Host-hqr_staff_device' });
-      if (!cookie) return;
-      const body = {
-        version,
-        status: 'observe',
-        job,
-        blocker: draft && blocker === 'idle' ? 'draft' : blocker,
-      };
-      if (meta && /^[a-f0-9]{64}$/.test(meta.sha256) && meta.size > 0) {
-        const file = path.join(home, meta.sha256 + '.exe');
-        if (fs.existsSync(file + '.part'))
-          body.percent = Math.min(
-            99,
-            Math.floor((fs.statSync(file + '.part').size * 100) / meta.size),
-          );
-        else if (stage() === meta.target) body.percent = 100;
+      // Only a current, server-authorized assignment may be displayed.
+      offered = null;
+      try {
+        return await observe(blocker);
+      } finally {
+        if (!offered || countdown?.job !== offered.job) countdown = null;
+        announce();
       }
-      const res = await session.fetch(url, {
-        method: 'POST',
-        credentials: 'omit',
-        redirect: 'error',
-        bypassCustomProtocolHandlers: true,
-        signal: AbortSignal.timeout(8000),
-        headers: { 'content-type': 'application/json', authorization: 'Device ' + cookie.value },
-        body: JSON.stringify(body),
-      });
-      if (!res.ok) return;
-      meta = await res.json();
-      job = meta.job || '';
-      if (!meta.ready || !job || !meta.target || meta.target !== stage() || meta.target === version)
-        return;
-      const safe = await wc.executeJavaScript(`(() => {
-        if(document.readyState!=='complete'||document.querySelector('dialog[open], [aria-busy=true], [role=dialog], [contenteditable=true]'))return false;
-        if([...document.querySelectorAll('input:not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=range]), textarea')].some(x=>x.value && x.offsetWidth))return false;
-        return location.pathname==='/' || location.pathname==='/login' ||
-          !!document.querySelector('.pos-desk[data-pos-clean=yes]');
-      })()`);
-      draft = !safe;
-      if (!safe) return;
-      return meta;
     },
   });
+  async function observe(blocker) {
+    const url = origin + '/api/v1/staff/pos-updates';
+    const [cookie] = await session.cookies.get({ url, name: '__Host-hqr_staff_device' });
+    if (!cookie) return;
+    const body = {
+      version,
+      status: 'observe',
+      job,
+      blocker: draft && blocker === 'idle' ? 'draft' : blocker,
+    };
+    if (meta && /^[a-f0-9]{64}$/.test(meta.sha256) && meta.size > 0) {
+      const file = path.join(home, meta.sha256 + '.exe');
+      if (fs.existsSync(file + '.part'))
+        body.percent = Math.min(
+          99,
+          Math.floor((fs.statSync(file + '.part').size * 100) / meta.size),
+        );
+      else if (stage() === meta.target) body.percent = 100;
+    }
+    const res = await session.fetch(url, {
+      method: 'POST',
+      credentials: 'omit',
+      redirect: 'error',
+      bypassCustomProtocolHandlers: true,
+      signal: AbortSignal.timeout(8000),
+      headers: { 'content-type': 'application/json', authorization: 'Device ' + cookie.value },
+      body: JSON.stringify(body),
+    });
+    if (!res.ok) return;
+    meta = await res.json();
+    job = meta.job || '';
+    if (!job || !meta.target || meta.target === version) return;
+    offered = { job, target: meta.target };
+    if (!meta.ready || meta.target !== stage()) return;
+    const safe = await wc.executeJavaScript(`(() => {
+      if(document.readyState!=='complete'||document.querySelector('dialog[open], [aria-busy=true], [role=dialog], [contenteditable=true]'))return false;
+      if([...document.querySelectorAll('input:not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=range]), textarea')].some(x=>x.value && x.offsetWidth))return false;
+      return location.pathname==='/' || location.pathname==='/login' ||
+        !!document.querySelector('.pos-desk[data-pos-clean=yes]');
+    })()`);
+    draft = !safe;
+    if (!safe) return;
+    return meta;
+  }
   ipc('postpone', controller.postpone);
   ipc('activity', controller.input);
   wc.on('before-input-event', controller.input);

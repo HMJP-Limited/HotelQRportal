@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { it, expect } from 'vitest';
 import { PrismaClient } from '@prisma/client';
+import { documentData, documentInclude } from '../order/document-data.js';
 import { configureTransactions, reloadActor, authorize } from './transaction-policy.js';
 import { TransactionsController } from './transactions.controller.js';
 import { ManualPaymentsController } from '../finance/manual-payments.controller.js';
@@ -49,10 +50,16 @@ it('enforces scoped limits, independent approval, revocation and single capture 
     const cashier = await user('cashier'),
       admin = await user('property_admin'),
       staff = await user('waiter');
+    const manager = await user('manager');
     const a = await db.roleAssignment.findFirstOrThrow({ where: { userId: staff.id } });
     const rule = { enabled: true, review: true, limit: 1200000, exceptions: [] };
     const settings = {
       correction: rule,
+      discount: {
+        ...rule,
+        limit: 15000,
+        exceptions: [{ assignment: a.id, allow: true, limit: 11000, review: false }],
+      },
       void: { ...rule, enabled: false },
       cancel: {
         ...rule,
@@ -115,6 +122,89 @@ it('enforces scoped limits, independent approval, revocation and single capture 
     await controller.submit(cancel, randomUUID(), 'valid', staff);
     await controller.review(await pending(), decision, 'valid', admin);
     expect((await db.order.findUniqueOrThrow({ where: { id: o.id } })).status).toBe('cancelled');
+    const directlyCancelled = await db.order.create({ data: { ...data, number: 'DIRECT' } });
+    await expect(
+      controller.submit({ ...cancel, orderId: directlyCancelled.id }, randomUUID(), '', manager),
+    ).resolves.toEqual({ status: 'cancelled' });
+
+    const discounted = await db.order.create({
+      data: {
+        ...data,
+        number: 'DISCOUNT',
+        totalMinor: 110000,
+        subtotalMinor: 100000,
+        serviceChargeMinor: 10000,
+        appliedVatRate: '0.075',
+        taxMinor: 6977,
+      },
+    });
+    const percent = {
+      orderId: discounted.id,
+      revision: 1,
+      kind: 'percent' as const,
+      value: 1000,
+      reason: 'Approved service recovery',
+    };
+    await expect(controller.discount(percent, randomUUID(), cashier)).rejects.toMatchObject({
+      status: 403,
+    });
+    await expect(
+      controller.discount({ ...percent, value: 1200 }, randomUUID(), staff),
+    ).rejects.toMatchObject({ status: 403 });
+    expect((await controller.options(outletId, manager, discounted.number)).discount).toMatchObject(
+      {
+        subtotalMinor: 100000,
+        maximumMinor: 15000,
+      },
+    );
+    const key = randomUUID();
+    const applied = { status: 'discounted', amountMinor: 10000 };
+    await expect(controller.discount(percent, key, staff)).resolves.toEqual(applied);
+    await expect(controller.discount(percent, key, staff)).resolves.toEqual(applied);
+    await expect(controller.discount(percent, randomUUID(), manager)).rejects.toMatchObject({
+      status: 409,
+    });
+    const updated = await db.order.findUniqueOrThrow({
+      where: { id: discounted.id },
+      include: documentInclude,
+    });
+    expect(updated).toMatchObject({ taxMinor: 6279, subtotalMinor: 100000, financialRevision: 2 });
+    expect(documentData(updated, 'Africa/Lagos', '0.075').discountMinor).toEqual('10000');
+    await expect(
+      bills.confirm(outletId, discounted.id, cashier, {
+        amountMinor: 110000,
+        reference: 'ORIGINAL-AMOUNT',
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+    await bills.confirm(outletId, discounted.id, cashier, {
+      amountMinor: 100000,
+      reference: 'DISCOUNTED-POS',
+    });
+    expect(await db.payment.count({ where: { orderId: discounted.id, amountMinor: 100000 } })).toBe(
+      1,
+    );
+    const fixed = await db.order.create({ data: { ...data, number: 'FIXED' } });
+    await expect(
+      controller.discount(
+        { ...percent, orderId: fixed.id, kind: 'fixed', value: 100 },
+        randomUUID(),
+        manager,
+      ),
+    ).resolves.toEqual({ status: 'discounted', amountMinor: 100 });
+    await expect(
+      controller.submit(
+        {
+          ...cancel,
+          orderId: fixed.id,
+          revision: 2,
+          amountMinor: fixed.totalMinor - 100,
+        },
+        randomUUID(),
+        '',
+        manager,
+      ),
+    ).resolves.toEqual({ status: 'cancelled' });
+
     const paid = await db.order.create({ data: { ...data, number: 'TABLE-1' } });
     const { paymentId } = await bills.confirm(outletId, paid.id, cashier, {
       amountMinor: data.totalMinor,
@@ -158,6 +248,7 @@ it('enforces scoped limits, independent approval, revocation and single capture 
     await db.$executeRaw`delete from transaction_reviews where "outletId"=${outletId}`;
     await db.orderEvent.deleteMany({ where: { order: { propertyId } } });
     await db.payment.deleteMany({ where: { order: { propertyId } } });
+    await db.managerActionRequest.deleteMany({ where: { propertyId } });
     await db.order.deleteMany({ where: { propertyId } });
     await db.roleAssignment.deleteMany({ where: { propertyId } });
     await db.user.deleteMany({ where: { propertyId } });

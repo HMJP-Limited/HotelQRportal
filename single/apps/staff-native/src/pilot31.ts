@@ -4,7 +4,7 @@ export const paymentNames: Record<string, string> = {
   cash_on_delivery: 'Cash',
   room_charge: 'Room charge',
   card: 'Online card',
-  owner_internal: 'Owner account',
+  owner_internal: 'Executive Account',
 };
 export function registerPath(
   o: { id: string; propertyId: string },

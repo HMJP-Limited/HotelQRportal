@@ -45,6 +45,7 @@ export class ManagerService {
       reason: string;
       amountMinor?: number;
       correctionLineId?: string;
+      financialRevision?: number;
       stockDisposition?: string;
     },
     idempotencyKey: string,
@@ -71,6 +72,11 @@ export class ManagerService {
 
     const order = await this.prisma.order.findUnique({ where: { id: orderId } });
     if (!order) throw new NotFoundException('Order not found');
+    if (
+      input.financialRevision !== undefined &&
+      order.financialRevision !== input.financialRevision
+    )
+      throw new ConflictException('The bill has changed. Check the balance again.');
     if (order.paymentMethod === 'owner_internal')
       throw new ConflictException('Resolve this order through Executive / Management Orders.');
     if (
@@ -97,8 +103,13 @@ export class ManagerService {
     if (input.stockDisposition && !line) throw new BadRequestException('Select a receipt item.');
     if (line && input.amountMinor !== undefined && input.amountMinor !== line.linePriceMinor)
       throw new BadRequestException('The item amount has changed.');
-    const amountMinor = line?.linePriceMinor ?? input.amountMinor ?? order.totalMinor;
-    if (!Number.isSafeInteger(amountMinor) || amountMinor <= 0 || amountMinor > order.totalMinor) {
+    const discount = await this.prisma.managerActionRequest.aggregate({
+      where: { orderId, action: 'discount', status: 'completed' },
+      _sum: { amountMinor: true },
+    });
+    const billAmount = order.totalMinor - (discount._sum.amountMinor ?? 0);
+    const amountMinor = line?.linePriceMinor ?? input.amountMinor ?? billAmount;
+    if (!Number.isSafeInteger(amountMinor) || amountMinor <= 0 || amountMinor > billAmount) {
       throw new BadRequestException({
         error: { code: 'INVALID_AMOUNT', message: 'Amount must be a positive order amount' },
       });
@@ -129,7 +140,7 @@ export class ManagerService {
       });
     }
 
-    const kind = action === 'void' && amountMinor < order.totalMinor ? 'partial_void' : action;
+    const kind = action === 'void' && amountMinor < billAmount ? 'partial_void' : action;
     await authorize(this.prisma, user, order, kind, amountMinor);
     const prior = await this.prisma.managerActionRequest.findUnique({
       where: { idempotencyKey },
@@ -150,10 +161,6 @@ export class ManagerService {
       return prior;
     }
 
-    const canSelfAuthorize = (
-      await scopedRoles(this.prisma, user, order.propertyId, order.outletId)
-    ).some((r) => r === 'group_admin' || r === 'property_admin');
-
     const request = await this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM orders WHERE id=${orderId} FOR UPDATE`;
       const fresh = await tx.order.findUniqueOrThrow({ where: { id: orderId } });
@@ -166,7 +173,7 @@ export class ManagerService {
         throw new ConflictException('Check the current order before continuing.');
       const permission = await authorize(tx, user, fresh, kind, amountMinor);
       let needsSecondApproval =
-        permission.review || (amountMinor >= this.approvalThresholdMinor && !canSelfAuthorize);
+        permission.review || (amountMinor >= this.approvalThresholdMinor && !permission.direct);
       const replay = await tx.managerActionRequest.findUnique({ where: { idempotencyKey } });
       if (replay) {
         if (
@@ -195,10 +202,11 @@ export class ManagerService {
       });
       if (amountMinor + (allocated._sum.amountMinor ?? 0) > order.totalMinor)
         throw new ConflictException('Correction exceeds the remaining bill value.');
-      const total = amountMinor + (allocated._sum.amountMinor ?? 0);
+      const total =
+        amountMinor + (allocated._sum.amountMinor ?? 0) - (discount._sum.amountMinor ?? 0);
       if (permission.limit !== null && total > permission.limit)
         throw new ForbiddenException('Cumulative adjustments exceed your limit.');
-      if (total >= this.approvalThresholdMinor && !canSelfAuthorize) needsSecondApproval = true;
+      if (total >= this.approvalThresholdMinor && !permission.direct) needsSecondApproval = true;
       const collected =
         (await tx.payment.count({ where: { orderId, status: 'captured' } })) ||
         (await tx.cashCollection.count({ where: { orderId } })) ||
@@ -279,21 +287,28 @@ export class ManagerService {
       throw new ForbiddenException();
     const actor = await reloadActor(this.prisma, request.requestedBy);
     const action = request.action as ManagerAction;
-    const total =
-      (
-        await this.prisma.managerActionRequest.aggregate({
-          where: { orderId: order.id, status: { not: 'rejected' } },
-          _sum: { amountMinor: true },
-        })
-      )._sum.amountMinor ?? 0;
+    const [allocation, discount] = await Promise.all([
+      this.prisma.managerActionRequest.aggregate({
+        where: { orderId: order.id, status: { not: 'rejected' } },
+        _sum: { amountMinor: true },
+      }),
+      this.prisma.managerActionRequest.aggregate({
+        where: { orderId: order.id, action: 'discount', status: 'completed' },
+        _sum: { amountMinor: true },
+      }),
+    ]);
+    const total = allocation._sum.amountMinor ?? 0;
+    const discountAmount = discount._sum.amountMinor ?? 0;
     if (total > order.totalMinor || order.status === 'cancelled')
       throw new ConflictException('Order changed. Reject this request.');
     await authorize(
       this.prisma,
       actor,
       order,
-      action === 'void' && request.amountMinor < order.totalMinor ? 'partial_void' : action,
-      total,
+      action === 'void' && request.amountMinor < order.totalMinor - discountAmount
+        ? 'partial_void'
+        : action,
+      total - discountAmount,
     );
     if (
       action !== 'refund' &&
@@ -1048,7 +1063,11 @@ export class ManagerService {
         }
       }
 
-      const full = request.amountMinor === order.totalMinor;
+      const discount = await this.prisma.managerActionRequest.aggregate({
+        where: { orderId: order.id, action: 'discount', status: 'completed' },
+        _sum: { amountMinor: true },
+      });
+      const full = request.amountMinor === order.totalMinor - (discount._sum.amountMinor ?? 0);
       if (full && order.paymentMethod !== 'card' && this.loyalty) {
         await this.prisma.$transaction((tx) =>
           this.loyalty!.reverseOrderRedemption(

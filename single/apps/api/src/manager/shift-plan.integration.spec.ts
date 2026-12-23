@@ -74,6 +74,20 @@ it('authorizes, versions and audits a property plan and limits personal shifts t
     await expect(
       service.publish(p, owner, { ...draft, effective: offset(today, -1) }, 'verified'),
     ).rejects.toThrow(/today/);
+    await expect(
+      service.publish(
+        p,
+        owner,
+        {
+          ...draft,
+          settings: {
+            ...draft.settings,
+            templates: settings.templates.filter((t) => t.id !== 'extended-51'),
+          },
+        },
+        'verified',
+      ),
+    ).rejects.toThrow(/System shift templates/);
     const result = await Promise.allSettled([
       service.publish(p, owner, draft, 'verified'),
       service.publish(p, owner, draft, 'verified'),

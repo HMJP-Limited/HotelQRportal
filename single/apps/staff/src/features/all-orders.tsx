@@ -791,6 +791,12 @@ function OrderDetails({
           <dt>Tip</dt>
           <dd>{price(order, order.tipMinor ?? 0)}</dd>
         </div>
+        {!!order.discountMinor && (
+          <div>
+            <dt>Discount</dt>
+            <dd>{price(order, -order.discountMinor)}</dd>
+          </div>
+        )}
         <div className="register-total">
           <dt>Order total</dt>
           <dd>{price(order)}</dd>

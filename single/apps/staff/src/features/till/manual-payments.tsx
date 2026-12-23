@@ -1,3 +1,4 @@
+import { OrderTransactionButton } from '../transactions.js';
 import { SplitLabel } from './split-label.js';
 import { BulkPayments } from './bulk-payments.js';
 import { PaymentFilter } from '../payment-filter.js';
@@ -38,6 +39,10 @@ export function ManualPayments({
   onConfirmed?: () => void;
 }) {
   const navigate = useNavigate();
+  const operator = currentUser();
+  const assignment =
+    operator?.roles.find((role) => role.outletId === outletId) ??
+    operator?.roles.find((role) => !role.outletId);
   const devices = useEquipment(outletId);
   const path = '/api/v1/staff/outlets/' + outletId + '/manual-payments';
   const [number, search] = useState(initialNumber),
@@ -140,217 +145,241 @@ export function ManualPayments({
         </div>
       </header>
       {bill ? (
-        <form
-          onSubmit={async (e) => {
-            e.preventDefault();
-            if (busy) return;
-            if (
-              terminal &&
-              (!/^[A-Z0-9][A-Z0-9.|/_-]{3,79}$/i.test(reference.trim()) ||
-                /^\d{13,19}$/.test(reference.trim()))
-            ) {
-              notify('Use the complete transaction reference. Never enter a payment card number.');
-              return;
-            }
-            if (!fullAmount && !amountMatches) {
-              notify('The received amount must match the outstanding balance.');
-              return;
-            }
-            const fields = new FormData(e.currentTarget);
-            setBusy(true);
-            notify('');
-            try {
-              await api(path + '/' + bill.id + '/confirm', {
-                method: 'POST',
-                body: JSON.stringify({
-                  ...(terminal
-                    ? {
-                        moniepoint: {
-                          terminal,
-                          channel: fields.get('channel'),
-                          checked: fields.has('checked'),
-                        },
-                      }
-                    : {}),
-                  reference: reference.trim() || undefined,
-                  amountMinor: bill.dueMinor,
-                  expectedMethod: bill.method,
-                }),
-              });
-              onConfirmed?.();
-              notify('Payment confirmed.');
-              const printed = await automaticReceipt(outletId, bill.id, 'manual:' + bill.id);
-              setConfirmed(bill);
-              notify('Payment confirmed for ' + bill.number + '.' + printed);
-              select(null);
-              await bills.refetch();
-            } catch (error) {
-              notify(error instanceof Error ? error.message : 'Could not confirm payment.');
-            } finally {
-              setBusy(false);
-            }
-          }}
-        >
-          <h3>
-            {bill.destination} · {bill.number} · {checkoutLabels[bill.method]}{' '}
-            <SplitLabel bill={bill} />
-          </h3>
-          <p>
-            Outstanding {money(bill)} ·{' '}
-            {bill.method === 'manual_pos'
-              ? 'Confirm only after POS approval.'
-              : 'Confirm only after verifying the hotel’s bank credit.'}
-          </p>
-          <EditUnpaid
-            outletId={outletId}
-            reference={bill.id}
-            disabled={busy}
-            onSaved={() => {
-              setAmount('');
-              setReference('');
-              opened.current = false;
-              select(null);
-              notify('Order updated. Review the new balance before collecting payment.');
-              void bills.refetch();
-            }}
-          />
-          {bill.method === 'manual_pos' && devices.data?.terminal && (
-            <button
-              type="button"
-              className="ops-button"
+        <>
+          {operator && assignment && (
+            <OrderTransactionButton
+              key={bill.id}
+              operator={operator.id}
+              property={assignment.propertyId}
+              site={{ id: outletId, name: 'Service outlet' }}
+              number={bill.number}
               disabled={busy}
-              onClick={async () => {
-                setBusy(true);
-                notify('');
-                try {
-                  await api(
-                    '/api/v1/staff/outlets/' + outletId + '/equipment/' + bill.id + '/terminal',
-                    {
-                      method: 'POST',
-                      body: JSON.stringify({ amountMinor: bill.dueMinor, currency: bill.currency }),
-                    },
-                  );
-                  notify('Amount sent. Confirm only after the terminal approves the payment.');
-                } catch (e) {
-                  notify(e instanceof Error ? e.message : 'Check the terminal.');
-                } finally {
-                  setBusy(false);
-                }
-              }}
-            >
-              Send {money(bill)} to POS
-            </button>
-          )}
-          <label>
-            Amount received ({bill.currency})
-            <input
-              type="number"
-              step="0.01"
-              min="0.01"
-              required
-              value={fullAmount ? (bill.dueMinor / 100).toFixed(2) : amount}
-              readOnly={fullAmount}
-              disabled={busy}
-              onChange={(e) => {
-                setAmount(e.target.value);
-                notify('');
+              onSaved={(status) => {
+                if (!['discounted', 'cancelled', 'completed', 'deleted'].includes(status)) return;
+                opened.current = false;
+                select(null);
+                notify('Order updated. Review the current balance before collecting payment.');
+                void bills.refetch();
               }}
             />
-          </label>
-          {bill.method === 'manual_pos' && !!devicesBank.data?.length && (
-            <label>
-              Bank terminal
-              <select
-                value={terminal}
-                onChange={(e) => {
-                  setFullAmount(false);
-                  chooseTerminal(e.target.value);
-                  setReference('');
+          )}
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (busy) return;
+              if (
+                terminal &&
+                (!/^[A-Z0-9][A-Z0-9.|/_-]{3,79}$/i.test(reference.trim()) ||
+                  /^\d{13,19}$/.test(reference.trim()))
+              ) {
+                notify(
+                  'Use the complete transaction reference. Never enter a payment card number.',
+                );
+                return;
+              }
+              if (!fullAmount && !amountMatches) {
+                notify('The received amount must match the outstanding balance.');
+                return;
+              }
+              const fields = new FormData(e.currentTarget);
+              setBusy(true);
+              notify('');
+              try {
+                await api(path + '/' + bill.id + '/confirm', {
+                  method: 'POST',
+                  body: JSON.stringify({
+                    ...(terminal
+                      ? {
+                          moniepoint: {
+                            terminal,
+                            channel: fields.get('channel'),
+                            checked: fields.has('checked'),
+                          },
+                        }
+                      : {}),
+                    reference: reference.trim() || undefined,
+                    amountMinor: bill.dueMinor,
+                    expectedMethod: bill.method,
+                  }),
+                });
+                onConfirmed?.();
+                notify('Payment confirmed.');
+                const printed = await automaticReceipt(outletId, bill.id, 'manual:' + bill.id);
+                setConfirmed(bill);
+                notify('Payment confirmed for ' + bill.number + '.' + printed);
+                select(null);
+                await bills.refetch();
+              } catch (error) {
+                notify(error instanceof Error ? error.message : 'Could not confirm payment.');
+              } finally {
+                setBusy(false);
+              }
+            }}
+          >
+            <h3>
+              {bill.destination} · {bill.number} · {checkoutLabels[bill.method]}{' '}
+              <SplitLabel bill={bill} />
+            </h3>
+            <p>
+              Outstanding {money(bill)} ·{' '}
+              {bill.method === 'manual_pos'
+                ? 'Confirm only after POS approval.'
+                : 'Confirm only after verifying the hotel’s bank credit.'}
+            </p>
+            <EditUnpaid
+              outletId={outletId}
+              reference={bill.id}
+              disabled={busy}
+              onSaved={() => {
+                setAmount('');
+                setReference('');
+                opened.current = false;
+                select(null);
+                notify('Order updated. Review the new balance before collecting payment.');
+                void bills.refetch();
+              }}
+            />
+            {bill.method === 'manual_pos' && devices.data?.terminal && (
+              <button
+                type="button"
+                className="ops-button"
+                disabled={busy}
+                onClick={async () => {
+                  setBusy(true);
+                  notify('');
+                  try {
+                    await api(
+                      '/api/v1/staff/outlets/' + outletId + '/equipment/' + bill.id + '/terminal',
+                      {
+                        method: 'POST',
+                        body: JSON.stringify({
+                          amountMinor: bill.dueMinor,
+                          currency: bill.currency,
+                        }),
+                      },
+                    );
+                    notify('Amount sent. Confirm only after the terminal approves the payment.');
+                  } catch (e) {
+                    notify(e instanceof Error ? e.message : 'Check the terminal.');
+                  } finally {
+                    setBusy(false);
+                  }
                 }}
               >
-                <option value="">Other POS</option>
-                {devicesBank.data.map((d) => (
-                  <option key={d.terminal} value={d.terminal}>
-                    Moniepoint · {d.label} · {d.terminal}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
-          {terminal && (
-            <div key={terminal}>
-              <label>
-                Moniepoint payment
-                <select required name="channel" defaultValue="">
-                  <option value="">Select channel</option>
-                  <option value="card">Card</option>
-                  <option value="transfer">POS transfer</option>
-                </select>
-              </label>
-              <label>
-                <input type="checkbox" required name="checked" /> I checked the bank record and
-                confirmed the amount and reference. Verification is manual.
-              </label>
-            </div>
-          )}
-          <label>
-            {terminal
-              ? 'Full Moniepoint transaction reference'
-              : bill.method === 'manual_pos'
-                ? 'Approved terminal transaction reference (RRN, optional)'
-                : 'Credited bank transaction reference (optional)'}
-            <input
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') e.preventDefault();
-              }}
-              required={!!terminal}
-              minLength={4}
-              maxLength={80}
-              value={reference}
-              onChange={(e) => setReference(e.target.value)}
-              autoComplete="off"
-            />
-          </label>
-          <div className="payment-confirmation">
+                Send {money(bill)} to POS
+              </button>
+            )}
             <label>
+              Amount received ({bill.currency})
               <input
-                type="checkbox"
-                checked={fullAmount}
-                disabled={busy || (!!amount && !amountMatches)}
+                type="number"
+                step="0.01"
+                min="0.01"
+                required
+                value={fullAmount ? (bill.dueMinor / 100).toFixed(2) : amount}
+                readOnly={fullAmount}
+                disabled={busy}
                 onChange={(e) => {
-                  setFullAmount(e.target.checked);
+                  setAmount(e.target.value);
                   notify('');
                 }}
               />
-              Use full balance · {money(bill)}
             </label>
-            <button
-              type="submit"
-              className="ops-button is-primary"
-              disabled={busy || (!fullAmount && !amountMatches)}
-            >
-              {busy ? 'Processing…' : 'Mark paid'}
-            </button>
-          </div>
-          {amount && !amountMatches && (
-            <p role="alert">
-              The amount must match the outstanding balance. Check the payment before continuing.
-            </p>
-          )}
-          {!initialNumber && (
-            <button
-              type="button"
-              className="ops-button"
-              disabled={busy}
-              onClick={() => {
-                select(null);
-                notify('');
-              }}
-            >
-              Back to orders
-            </button>
-          )}
-        </form>
+            {bill.method === 'manual_pos' && !!devicesBank.data?.length && (
+              <label>
+                Bank terminal
+                <select
+                  value={terminal}
+                  onChange={(e) => {
+                    setFullAmount(false);
+                    chooseTerminal(e.target.value);
+                    setReference('');
+                  }}
+                >
+                  <option value="">Other POS</option>
+                  {devicesBank.data.map((d) => (
+                    <option key={d.terminal} value={d.terminal}>
+                      Moniepoint · {d.label} · {d.terminal}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            {terminal && (
+              <div key={terminal}>
+                <label>
+                  Moniepoint payment
+                  <select required name="channel" defaultValue="">
+                    <option value="">Select channel</option>
+                    <option value="card">Card</option>
+                    <option value="transfer">POS transfer</option>
+                  </select>
+                </label>
+                <label>
+                  <input type="checkbox" required name="checked" /> I checked the bank record and
+                  confirmed the amount and reference. Verification is manual.
+                </label>
+              </div>
+            )}
+            <label>
+              {terminal
+                ? 'Full Moniepoint transaction reference'
+                : bill.method === 'manual_pos'
+                  ? 'Approved terminal transaction reference (RRN, optional)'
+                  : 'Credited bank transaction reference (optional)'}
+              <input
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') e.preventDefault();
+                }}
+                required={!!terminal}
+                minLength={4}
+                maxLength={80}
+                value={reference}
+                onChange={(e) => setReference(e.target.value)}
+                autoComplete="off"
+              />
+            </label>
+            <div className="payment-confirmation">
+              <label>
+                <input
+                  type="checkbox"
+                  checked={fullAmount}
+                  disabled={busy || (!!amount && !amountMatches)}
+                  onChange={(e) => {
+                    setFullAmount(e.target.checked);
+                    notify('');
+                  }}
+                />
+                Use full balance · {money(bill)}
+              </label>
+              <button
+                type="submit"
+                className="ops-button is-primary"
+                disabled={busy || (!fullAmount && !amountMatches)}
+              >
+                {busy ? 'Processing…' : 'Mark paid'}
+              </button>
+            </div>
+            {amount && !amountMatches && (
+              <p role="alert">
+                The amount must match the outstanding balance. Check the payment before continuing.
+              </p>
+            )}
+            {!initialNumber && (
+              <button
+                type="button"
+                className="ops-button"
+                disabled={busy}
+                onClick={() => {
+                  select(null);
+                  notify('');
+                }}
+              >
+                Back to orders
+              </button>
+            )}
+          </form>
+        </>
       ) : initialNumber ? (
         !confirmed &&
         (bills.isFetching ? (
