@@ -870,7 +870,10 @@ export class OrderService {
             if (!outlet) throw new NotFoundException('Outlet unavailable');
             const prior = await tx.order.findUnique({ where: { idempotencyKey: key } });
             if (prior) {
-              if (internal) throw new ConflictException('Already reviewed. Refresh owner orders.');
+              if (internal)
+                throw new ConflictException(
+                  'Already reviewed. Refresh Executive / Management Orders.',
+                );
               this.assertRequestHash(prior.idempotencyRequestHash, hash);
               return prior;
             }
@@ -1338,7 +1341,7 @@ export class OrderService {
         actorType: assisted ? 'staff' : 'guest',
         actorId: assisted?.actor.id ?? guestSessionId,
         note: assisted?.internal
-          ? 'Owner order requested by ' + assisted.actor.name
+          ? 'Executive / Management order requested by ' + assisted.actor.name
           : assisted
             ? 'Placed on behalf of guest by ' + assisted.actor.name
             : undefined,

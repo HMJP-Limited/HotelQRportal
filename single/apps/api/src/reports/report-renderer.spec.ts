@@ -46,6 +46,18 @@ export const snapshot: ReportSnapshot = {
   ],
 };
 describe('report artifacts', () => {
+  it('includes print, reporting and shift metadata in report downloads', () => {
+    const csv = reportCsv(snapshot).toString('utf8');
+    const xlsx = strFromU8(unzipSync(reportXlsx(snapshot))['xl/worksheets/sheet1.xml']!);
+    for (const output of [csv, xlsx]) {
+      expect(output).toContain('Date Printed');
+      expect(output).toContain('Report Date');
+      expect(output).toContain('01 Oct 2026 – 31 Oct 2026');
+      expect(output).toContain('Shift');
+      expect(output).toContain('All shifts');
+    }
+  });
+
   it('renders a readable PDF, spreadsheet and complete CSV from the same snapshot', async () => {
     const files = await new ReportRenderer().render(snapshot, [
       'pdf',

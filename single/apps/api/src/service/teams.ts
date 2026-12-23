@@ -3,6 +3,7 @@ import { PrismaClient, Prisma } from '@prisma/client';
 import { z } from 'zod';
 import type { StaffUserData } from '../common/decorators/request.decorators.js';
 import { profile, profiles } from '../printer/profiles.js';
+import { reportDay, reportPrintDates } from '../reports/print-dates.js';
 import { letterhead, sheet, type SheetRow } from '../printer/sheet.js';
 import { readRoutes } from '../printer/routes.js';
 
@@ -488,7 +489,18 @@ export class Departments {
     )
       throw new ConflictException('Not eligible for automatic printing');
     const head = await letterhead(this.db, c.pid);
-    const rows: SheetRow[] = [];
+    const printedAt = new Date();
+    const reportStart = days
+      ? new Date(+printedAt - days * 86400000)
+      : Math.min(...tasks.map((task) => +task.createdAt));
+    const rows: SheetRow[] = id
+      ? []
+      : reportPrintDates({
+          zone: head.zone,
+          day: reportDay(reportStart, head.zone),
+          through: reportDay(printedAt, head.zone),
+          printedAt,
+        });
     const date = (d: Date) => d.toLocaleString('en-GB', { timeZone: head.zone });
     for (const t of tasks) {
       rows.push(

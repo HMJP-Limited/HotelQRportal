@@ -1,3 +1,4 @@
+import { reportPrintDates } from './print-dates.js';
 import { createHash } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import { PDFDocument, rgb, type PDFFont, type PDFPage } from 'pdf-lib';
@@ -30,11 +31,16 @@ function xml(value: unknown) {
     .replaceAll('"', '&quot;')
     .replaceAll("'", '&apos;');
 }
+function reportDates(snapshot: ReportSnapshot) {
+  const { from, to, timeZone } = snapshot.period;
+  return reportPrintDates({ day: from, through: to, zone: timeZone });
+}
 export function reportCsv(snapshot: ReportSnapshot) {
   const rows: Array<unknown[]> = [['Dataset', 'Record', 'Field', 'Value', 'Type']];
   const metadata: Array<[string, string | number]> = [
     ['Report', snapshot.title],
     ['Property', snapshot.property.name],
+    ...reportDates(snapshot),
     ['From', snapshot.period.from],
     ['To', snapshot.period.to],
     ['Timezone', snapshot.period.timeZone],
@@ -94,6 +100,7 @@ export function reportXlsx(snapshot: ReportSnapshot) {
         ['Field', 'Value', 'Currency'],
         ['Report', snapshot.title, ''],
         ['Property', snapshot.property.name, ''],
+        ...reportDates(snapshot),
         ['From', snapshot.period.from, ''],
         ['Through', snapshot.period.to, ''],
         ['Timezone', snapshot.period.timeZone, ''],
@@ -228,6 +235,7 @@ export class ReportRenderer {
       if (line) lines.push(line);
       return lines.slice(0, maxLines);
     };
+    const dates = reportDates(snapshot);
     function next() {
       page = document.addPage([W, H]);
       y = H - 44;
@@ -238,11 +246,17 @@ export class ReportRenderer {
         size: 11,
         color: rgb(0.09, 0.28, 0.21),
       });
-      page.drawText(
-        `${snapshot.period.from} — ${snapshot.period.to} · ${snapshot.period.timeZone}`,
-        { x: left, y: y - 17, font, size: 8, color: rgb(0.3, 0.38, 0.34) },
-      );
-      y -= 42;
+      for (const [label, value] of dates) {
+        y -= 13;
+        page.drawText(`${label}: ${value}`, {
+          x: left,
+          y,
+          font,
+          size: 8,
+          color: rgb(0.3, 0.38, 0.34),
+        });
+      }
+      y -= 20;
     }
     function text(value: string, size = 9, weight: PDFFont = font) {
       for (const line of wrap(value, size, width)) {

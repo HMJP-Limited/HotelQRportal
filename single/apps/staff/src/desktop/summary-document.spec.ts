@@ -190,11 +190,14 @@ it.each(['58mm', '76mm', '80mm', 'a4', 'a5', 'letter'])(
         title: 'Shift summary',
         from: '2025-12-31T21:00:00Z',
         to: '2026-01-01T05:00:00Z',
+        printedAt: '2026-01-03T12:30:00Z',
       };
       await documentPdf(timed, 'payments', paper);
       const text = draw.mock.calls.map(([value]) => value).join(' ');
-      expect(text).toContain('22:00');
-      expect(text).toContain('06:00');
+      expect(text).toContain('Date Printed');
+      expect(text).toContain('03 Jan 2026 13:30');
+      expect(text).toContain('Report Date 31 Dec 2025');
+      expect(text).toContain('Shift 31 Dec 2025 22:00 – 01 Jan 2026 06:00');
       expect(text).toContain('End time excluded');
     } finally {
       draw.mockRestore();

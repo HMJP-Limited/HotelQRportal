@@ -1,3 +1,4 @@
+import { reportPrintDates } from '../../../api/src/reports/print-dates.js';
 import { reportSections } from './breakfast-summary.js';
 import { ReceiptPaperSchema, RECEIPT_PAPERS, receiptPrintWidthMm } from '@hotelqr/contracts';
 import type { Board } from './breakfast.js';
@@ -132,7 +133,15 @@ export async function breakfastPdf(
     y += 5;
     line(label, true);
   }
-  for (const group of reportSections(data, staff)) {
+  const [header, ...groups] = reportSections(data, staff);
+  for (const row of header!.lines) line(row.text, row.strong, row.center);
+  for (const [label, value] of reportPrintDates({
+    zone: data.zone,
+    day: data.from,
+    through: data.through,
+  }))
+    line(label + ': ' + value);
+  for (const group of groups) {
     if (group.title) section(group.title);
     for (const row of group.lines) line(row.text, row.strong, row.center);
   }

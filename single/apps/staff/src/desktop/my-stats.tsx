@@ -104,7 +104,7 @@ export function MyStats({
           {
             name: 'Total orders',
             value: data.total,
-            detail: 'Excludes owner orders',
+            detail: 'Excludes Executive / Management orders',
             Icon: ClipboardList,
           },
           {

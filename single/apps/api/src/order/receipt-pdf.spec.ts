@@ -125,6 +125,40 @@ describe('receipt printing', () => {
       words.mockRestore();
     }
   });
+  it.each(['58mm', '76mm', '80mm', 'a5', 'a4', 'letter'] as const)(
+    'leaves two writable signature boxes on internal checks on %s only',
+    async (paper) => {
+      const draw = vi.spyOn(PDFPage.prototype, 'drawText');
+      const rectangle = vi.spyOn(PDFPage.prototype, 'drawRectangle');
+      try {
+        const settings = { ...context, paper, kind: 'check' as const };
+        const ordinary = await buildReceiptPdf(sample, 'Hotel', settings);
+        expect(draw.mock.calls.map(([text]) => text)).not.toContain('Responsible person signature');
+        const ordinaryBoxes = rectangle.mock.calls.length;
+        draw.mockClear();
+        rectangle.mockClear();
+        const internal = await buildReceiptPdf(sample, 'Hotel', {
+          ...settings,
+          paymentMethod: 'owner_internal',
+        });
+        const labels = draw.mock.calls.map(([text]) => text);
+        expect(labels).toContain('Responsible person signature');
+        expect(labels).toContain('Staff signature');
+        expect(rectangle.mock.calls).toHaveLength(ordinaryBoxes + 2);
+        const boxes = rectangle.mock.calls.slice(-2).map(([options]) => options!);
+        expect(boxes.every((box) => box.width! > 90 && box.height! >= 30 && box.y! >= 0)).toBe(
+          true,
+        );
+        expect((await PDFDocument.load(internal)).getPageCount()).toBe(
+          (await PDFDocument.load(ordinary)).getPageCount(),
+        );
+      } finally {
+        draw.mockRestore();
+        rectangle.mockRestore();
+      }
+    },
+  );
+
   it('formats money losslessly and includes an unambiguous currency code', () => {
     expect(receiptMoney('999999999999999999', 'NGN')).toBe('NGN 9,999,999,999,999,999.99');
     expect(receiptMoney('-1', 'USD')).toBe('USD -0.01');

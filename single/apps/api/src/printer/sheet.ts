@@ -39,7 +39,7 @@ export async function letterhead(db: PrismaClient, id: string) {
   };
 }
 export type Head = Partial<Awaited<ReturnType<typeof letterhead>>> & { hotel: string };
-export type SheetRow = [string, string?, ('heading' | 'total' | 'note')?];
+export type SheetRow = [string, string?, ('heading' | 'total' | 'note' | 'signature')?];
 export async function sheet(
   head: Head,
   kind: PrintKind,
@@ -168,6 +168,25 @@ export async function sheet(
   line();
   for (const [label, value, mode] of rows) {
     if (!label && !value) continue;
+    if (mode === 'signature') {
+      const boxHeight = roll ? 30 : 42;
+      const labels = wrap(label, w, bold, size);
+      ensure(boxHeight + (labels.length + 1) * lh);
+      for (const part of labels) {
+        draw(part, m, bold);
+        y -= lh;
+      }
+      page.drawRectangle({
+        x: m,
+        y: y - boxHeight,
+        width: w,
+        height: boxHeight,
+        borderColor: ink,
+        borderWidth: 0.65,
+      });
+      y -= boxHeight + lh;
+      continue;
+    }
     const heading = mode === 'heading',
       strong = heading || mode === 'total',
       f = strong ? bold : regular,

@@ -2,6 +2,7 @@ import type { PrintStyle } from '@hotelqr/contracts';
 import { receiptFont, thermalLogo, receiptCode, invoiceImage } from './receipt-platform.js';
 import { PDFDocument, rgb, type PDFFont, type PDFImage, type PDFPage } from 'pdf-lib';
 import fontkit from '@pdf-lib/fontkit';
+import { reportDay, reportPrintDates } from '../reports/print-dates.js';
 import {
   RECEIPT_PAPERS,
   receiptPrintWidthMm,
@@ -11,6 +12,7 @@ import {
 } from '@hotelqr/contracts';
 
 export type { ReceiptPaper } from '@hotelqr/contracts';
+export const internalOrderSignatures = ['Responsible person signature', 'Staff signature'] as const;
 export const documentNames = {
   sales: 'Sales receipt',
   check: 'Guest check',
@@ -570,7 +572,8 @@ async function renderReceipt(
   if (context.synthetic || context.reprint) y -= thermal ? 5 : 8;
   const ref =
     kind === 'vat' ? (receipt.firs?.invoiceNumber ?? receipt.order.number) : receipt.order.number;
-  const title = ownerMeal && kind === 'check' ? 'INTERNAL CHECK' : documentType.toUpperCase();
+  const title =
+    ownerMeal && kind === 'check' ? 'EXECUTIVE / MANAGEMENT ORDER' : documentType.toUpperCase();
   if (ticket || internal) {
     aligned(title, 'left', true, thermal ? 10 : 15);
     aligned(ref, 'left', true, thermal ? 10 : 12);
@@ -718,6 +721,13 @@ async function renderReceipt(
     ['Supplier', kind === 'vat' && logo ? propertyName : null],
     ['Supplier TIN', kind === 'vat' ? receipt.firs?.merchantTin : null],
     ['Registration', kind === 'vat' ? context.registration : null],
+    ...(internal
+      ? reportPrintDates({
+          zone,
+          day: reportDay(context.placedAt ?? new Date(), zone),
+          printedAt: context.printedAt,
+        })
+      : []),
   ];
   const metadata = (fields: Detail[]) => {
     const valid = fields.filter((field): field is [string, string] => Boolean(field[1]));
@@ -944,6 +954,30 @@ async function renderReceipt(
     page!.drawImage(lookup, { x: (pageWidth - 72) / 2, y: y - 72, width: 72, height: 72 });
     y -= 74;
     aligned('Staff receipt lookup', 'center', false, 7, grey);
+  }
+  if (ownerMeal) {
+    const stacked = thermal;
+    const gap = stacked ? 8 : 14;
+    const height = stacked ? 32 : 42;
+    const boxWidth = stacked ? content : (content - gap) / 2;
+    const labelHeight = lineHeight + 4;
+    const block = height + labelHeight;
+    ensure(stacked ? block * 2 + gap + 8 : block + 8);
+    y -= 6;
+    for (const [index, label] of internalOrderSignatures.entries()) {
+      const x = margin + (stacked ? 0 : index * (boxWidth + gap));
+      const top = y - (stacked ? index * (block + gap) : 0);
+      draw(label, x, top, bold, size, ink);
+      page!.drawRectangle({
+        x,
+        y: top - labelHeight - height,
+        width: boxWidth,
+        height,
+        borderColor: ink,
+        borderWidth: 0.65,
+      });
+    }
+    y -= stacked ? block * 2 + gap : block;
   }
   const closing = style?.footer ?? (!ticket && !internal ? 'Thank you for choosing us.' : '');
   if (closing) {

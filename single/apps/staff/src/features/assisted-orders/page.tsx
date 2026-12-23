@@ -1238,7 +1238,7 @@ export function OrderWorkspace({
                   setDestination(defaultDestination(outlet?.name));
                   resetPayment();
                   setError('');
-                  notice('Owner order sent for confirmation.');
+                  notice('Executive / Management order sent for confirmation.');
                 }}
               />
             )

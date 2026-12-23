@@ -321,7 +321,8 @@ async function render(report: ProductDocument) {
     else listCards(group);
   }
   const pages = doc.getPages();
-  for (const p of pages) p.drawText(report.date, { x: margin, y: 23, size: 8, color: grey });
+  const dates = report.dates.map(([label, value]) => label + ': ' + value).join('   |   ');
+  for (const p of pages) p.drawText(dates, { x: margin, y: 23, size: 8, color: grey });
   pages.forEach((p, i) =>
     p.drawText(title + '   ·   ' + (i + 1) + ' / ' + pages.length, {
       x:

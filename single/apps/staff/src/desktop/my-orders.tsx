@@ -78,7 +78,7 @@ function Indicators({ order }: { order: Order }) {
       {order.split && <span className="history-badge">Split order</span>}
       {!['cancelled', 'voided', 'expired', 'refunded'].includes(order.status) &&
         (order.paymentMethod === 'owner_internal' ? (
-          <span className="history-badge">Owner order</span>
+          <span className="history-badge">EXECUTIVE / MANAGEMENT ORDER</span>
         ) : (
           <span
             className={'history-badge ' + (order.dueMinor > 0 ? 'payment-pending' : 'payment-paid')}

@@ -1,8 +1,16 @@
+import {
+  reportDay,
+  reportPrintDates,
+  type ReportShift,
+} from '../../../api/src/reports/print-dates.js';
 import { receiptPrintWidthMm, ReceiptPaperSchema, RECEIPT_PAPERS } from '@hotelqr/contracts';
 
 export type Report = {
   title?: string;
   timed?: boolean;
+  reportDate?: string;
+  printShifts?: ReportShift[];
+  printedAt?: string;
   offline?: { pending: number; rejected: number };
   logo?: string;
   style?: import('@hotelqr/contracts').PrintStyle;
@@ -68,7 +76,8 @@ export type Report = {
   }[];
 };
 export function billState(c: Report['bills'][number]) {
-  if (c.method === 'owner_internal' || c.status.startsWith('Internal')) return 'Owner';
+  if (c.method === 'owner_internal' || c.status.startsWith('Internal'))
+    return 'Executive / Management order';
   if (['cancelled', 'voided', 'expired'].includes(c.status) || c.due === undefined) return '';
   if (c.due > 0) return c.due < c.amount ? 'Partial' : 'Pending';
   return c.amount ? 'Paid' : 'No charge';
@@ -149,12 +158,24 @@ export function heading(r: Report) {
     }[r.scope] ?? r.scope)
   );
 }
+function summaryDates(r: Report) {
+  const selectedShift = r.timed || r.scope === 'shift';
+  const day = r.reportDate ?? reportDay(r.from, r.zone);
+  return reportPrintDates({
+    zone: r.zone,
+    day,
+    printedAt: r.printedAt,
+    through: r.reportDate || selectedShift ? day : reportDay(Date.parse(r.to) - 1, r.zone),
+    shifts: r.printShifts ?? (selectedShift ? [{ from: r.from, to: r.to }] : []),
+  });
+}
 export async function sheet(r: Report) {
   const { zipSync, strToU8 } = await import('fflate');
   const rows = [
     [r.title ?? 'Daily summary'],
     [r.property, heading(r), r.outlet, r.operator ?? ''],
-    [period(r), r.zone, r.currency],
+    ...summaryDates(r),
+    ['Time zone', r.zone, r.currency],
     ['Issued', stamp(r.issued, r.zone), r.id ?? ''],
     ['Orders', r.totals.orders],
     ['Cancelled or void', r.totals.cancelled],
@@ -272,6 +293,8 @@ type StationReport = Pick<
   | 'title'
 > & {
   stationLines: string[];
+  reportDate?: string;
+  printShifts?: ReportShift[];
   kind: 'X';
   marked?: boolean;
 };
@@ -520,7 +543,13 @@ export async function documentPdf(
 
   if (station) {
     pair('Outlet', r.outlet);
-    pair('Issued', stamp(r.issued, r.zone), false, small);
+    for (const [label, value] of reportPrintDates({
+      zone: r.zone,
+      day: r.reportDate ?? reportDay(r.issued, r.zone),
+      shifts: r.printShifts,
+    }))
+      pair(label, value, false, small);
+    pair('Time zone', r.zone, false, small);
     y += gap;
     rule(y);
     y += gap;
@@ -540,8 +569,8 @@ export async function documentPdf(
     return finish();
   }
   if (breakfast) {
-    pair('Service date', r.day);
-    pair('Issued', stamp(r.issued, r.zone), false, small);
+    for (const [label, value] of reportPrintDates({ zone: r.zone, day: r.day }))
+      pair(label, value, false, small);
     pair('Time zone', r.zone, false, small);
     for (const group of r.breakfast) {
       const headings = wrap(group.title, width, font + 1, true);
@@ -618,17 +647,8 @@ export async function documentPdf(
     pair('Prepared by', r.preparedBy.toUpperCase(), false, small);
   pair('Outlet', r.outlet);
   if (r.till) pair('Till', r.till.name);
-  const first = stamp(r.from, r.zone),
-    last = stamp(r.timed ? r.to : new Date(Date.parse(r.to) - 1).toISOString(), r.zone);
-  if (first.split(',')[0] === last.split(',')[0]) {
-    pair('Date', first.split(',')[0]!);
-    pair('Time', first.slice(-5) + ' – ' + last.slice(-5));
-  } else {
-    pair('From', first);
-    pair(r.timed ? 'Until' : 'Through', last);
-  }
+  for (const [label, value] of summaryDates(r)) pair(label, value, false, small);
   if (r.timed) center('End time excluded', small);
-  pair('Issued', stamp(r.issued, r.zone), false, small);
   pair('Time zone', r.zone, false, small);
   if (r.id) pair('Report', r.id, false, small);
   const units = r.items.reduce((n, i) => n + i.qty, 0);

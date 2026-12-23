@@ -458,6 +458,7 @@ async function summary(tx: Tx, sites: Site[], w: Window) {
     currency,
     zone,
     paper: p.receiptPrintPaper,
+    ...(d ? { reportDate: d.businessDate.toISOString().slice(0, 10) } : {}),
     from: w.start,
     to: w.end,
     issued: new Date(),
@@ -571,6 +572,7 @@ export class SummaryController {
     await recordDocument(this.db, o.propertyId, a.id, 'summary', o.id, false, 'document.prepared');
     return {
       ...(report as object),
+      ...(q.issue ? { printedAt: new Date() } : {}),
       marked: q.issue
         ? await registerSnapshot(
             this.db,
@@ -621,6 +623,7 @@ export class SummaryController {
         if (scope === 'shift') {
           const shift = await tx.tillShift.findFirst({
             where: { cashierId: a.id, closedAt: null, businessDay: { outletId: o.id } },
+            include: { businessDay: true },
           });
           if (!shift) throw new BadRequestException('Open your shift first.');
           return summary(tx, [o], {
@@ -628,6 +631,7 @@ export class SummaryController {
             end: new Date(),
             operator: a.id,
             shift,
+            day: shift.businessDay,
             scope,
           });
         }

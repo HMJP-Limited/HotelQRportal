@@ -55,7 +55,7 @@ export function printProductDocument(report: ProductDocument) {
     'p',
     report.scope + ' · ' + report.count + ' ' + (report.count === 1 ? 'product' : 'products'),
   );
-  add(header, 'p', report.date);
+  for (const [label, value] of report.dates) add(header, 'p', label + ': ' + value);
   for (const group of report.categories) {
     add(doc.body, 'h2', group.name);
     if (!report.detailed) {

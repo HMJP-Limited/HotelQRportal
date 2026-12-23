@@ -123,6 +123,11 @@ export function offlineDay(
     from: iso(times.length ? Math.min(...times) : Date.now()),
     to: iso((times.length ? Math.max(...times) : Date.now()) + 1),
     issued: iso(Date.now()),
+    reportDate: day,
+    printShifts: shifts.map((shift) => ({
+      from: iso(shift.opened),
+      to: iso(shift.closed ?? Date.now()),
+    })),
     totals: sum,
     offline,
     items: Array.from(lines.values()),

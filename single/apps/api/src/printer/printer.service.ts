@@ -1,3 +1,4 @@
+import { internalOrderSignatures } from '../order/receipt-pdf.js';
 import { automatic, profiles, profile } from './profiles.js';
 import type { PrintStyle } from '@hotelqr/contracts';
 import { gatewayAuth } from './gateway-auth.js';
@@ -65,6 +66,7 @@ export class HttpPrinterGatewayAdapter implements PrinterAdapter {
 
 interface TicketInput {
   zone?: string;
+  internal?: boolean;
   style?: PrintStyle;
   paper?: string;
   kind?: 'bot' | 'kot';
@@ -179,6 +181,7 @@ export class PrinterService {
       printer,
       payload: renderEscPosTicket({
         zone: order.property?.timeZone,
+        internal: order.paymentMethod === 'owner_internal',
         paper: order.property?.receiptPrintPaper,
         style: profile(settings, lines[0]!.outletMenuItem.kitchenStation === 'bar' ? 'bot' : 'kot'),
         department: serviceStation(lines[0]!.menuItemSnapshot),
@@ -416,10 +419,14 @@ export function renderEscPosTicket(ticket: TicketInput) {
       ...(item.notes ? [`  SPECIAL: ${item.notes}`] : []),
     ]),
     ...(ticket.notes ? ['-'.repeat(columns), `SPECIAL: ${ticket.notes}`] : []),
-    ...(style?.footer ? [style.footer] : []),
-    '',
-    '',
   ].flatMap((line) => wrap(sanitize(line), columns));
+  if (ticket.internal) {
+    const border = '+' + '-'.repeat(columns - 2) + '+';
+    const blank = '|' + ' '.repeat(columns - 2) + '|';
+    for (const label of internalOrderSignatures) lines.push(label, border, blank, blank, border);
+  }
+  if (style?.footer) lines.push(...wrap(sanitize(style.footer), columns));
+  lines.push('', '');
   const body = Buffer.concat([
     Buffer.from([0x1b, 0x40, 0x1b, 0x61, 0x01, 0x1b, 0x45, 0x01]),
     Buffer.from(`${lines.slice(0, 2).join('\n')}\n`, 'utf8'),

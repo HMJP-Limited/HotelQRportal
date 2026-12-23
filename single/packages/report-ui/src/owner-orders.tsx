@@ -1,3 +1,4 @@
+import { reportPrintDates } from '../../../apps/api/src/reports/print-dates.js';
 import { useState, useEffect, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -105,7 +106,7 @@ function WindowBox({
     >
       <header>
         <strong>{title}</strong>
-        <button type="button" onClick={close} aria-label="Close owner orders">
+        <button type="button" onClick={close} aria-label="Close Executive / Management Orders">
           <X size={18} />
         </button>
       </header>
@@ -188,11 +189,11 @@ export function OwnerRequest(
           open(crypto.randomUUID());
         }}
       >
-        {converting ? 'Convert to owner order' : 'Owner / Director order'}
+        {converting ? 'Convert to Executive / Management order' : 'Executive / Management order'}
       </button>
       {id && (
         <WindowBox
-          title={'Owner / Director · ' + money(p.expected)}
+          title={'Executive / Management order · ' + money(p.expected)}
           close={() => !busy && open('')}
         >
           {data.isError ? (
@@ -598,14 +599,19 @@ export function OwnerOrders(p: Props) {
   ];
   const age = (r: Entry) =>
     Math.max(0, Math.floor((Date.now() - Date.parse(r.created)) / 60000)) + ' min';
-  const lines = [
+  const statementLines = () => [
     d?.hotel || '',
-    'Owner / Director statement · ' +
+    'Executive / Management statement · ' +
       (range[0] || d?.today) +
       ' – ' +
       (range[1] || d?.today) +
       ' · ' +
       d?.zone,
+    ...reportPrintDates({
+      zone: d?.zone ?? 'UTC',
+      day: range[0] || d!.today,
+      through: range[1] || d!.today,
+    }).map(([label, value]) => label + ': ' + value),
     ...totals,
     ...rows.flatMap((r) => [
       stamp(r.created) +
@@ -652,8 +658,8 @@ export function OwnerOrders(p: Props) {
       <button
         type="button"
         className={'oo-launch ' + (p.admin ? 'oo-admin' : '')}
-        aria-label="Owner / Director orders"
-        title="Owner / Director orders"
+        aria-label="Executive / Management orders"
+        title="Executive / Management orders"
         onClick={() => {
           toggle(true);
           change('inbox');
@@ -663,11 +669,11 @@ export function OwnerOrders(p: Props) {
         }}
       >
         <BookUser size={19} />
-        {p.admin && 'Owner / Director orders'}
+        {p.admin && 'Executive / Management orders'}
         {!!count && <b>{count}</b>}
       </button>
       {open && (
-        <WindowBox title="Owner / Director orders" close={() => toggle(false)}>
+        <WindowBox title="Executive / Management orders" close={() => toggle(false)}>
           <div className="oo-row">
             {Object.entries({
               inbox: 'To review',
@@ -758,6 +764,7 @@ export function OwnerOrders(p: Props) {
                   <button
                     onClick={async () => {
                       try {
+                        const lines = statementLines();
                         if (p.save) say(await p.save(lines));
                         else {
                           const a = document.createElement('a');

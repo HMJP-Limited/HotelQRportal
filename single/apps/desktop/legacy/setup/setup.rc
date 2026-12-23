@@ -11,10 +11,10 @@ BEGIN
   BLOCK "040904b0"
   BEGIN
    VALUE "CompanyName", "Ternopil Dew Hotel and Suite"
-   VALUE "FileDescription", "HotelQR POS RC48.16 Legacy - Windows 7 SP1 Setup"
-   VALUE "FileVersion", "1.0.48.16"
+   VALUE "FileDescription", "HotelQR POS RC48.17 Legacy - Windows 7 SP1 Setup"
+   VALUE "FileVersion", "1.0.48.17"
    VALUE "ProductName", "HotelQR POS Legacy Setup"
-   VALUE "ProductVersion", "1.0.0-rc.48.16-legacy"
+   VALUE "ProductVersion", "1.0.0-rc.48.17-legacy"
   END
  END
  BLOCK "VarFileInfo"

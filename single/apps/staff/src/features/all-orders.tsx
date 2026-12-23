@@ -645,7 +645,7 @@ const paymentLabelsByState = {
   paid: ['Paid', 'good'],
   pending: ['Pending payment', 'warning'],
   partial: ['Partially paid', 'warning'],
-  owner: ['Owner order', 'neutral'],
+  owner: ['EXECUTIVE / MANAGEMENT ORDER', 'neutral'],
   no_charge: ['No charge', 'neutral'],
 } as const;
 
