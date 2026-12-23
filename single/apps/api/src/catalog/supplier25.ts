@@ -15,6 +15,12 @@ const schema = z
   .object({
     token: z.string().regex(/^[\w-]{43}$/),
     action: z.enum(['read', 'submit']),
+    image: z
+      .string()
+      .min(20)
+      .max(350000)
+      .regex(/^\/9j\/[a-zA-Z0-9+/=]+$/)
+      .optional(),
     cost: z
       .string()
       .regex(/^\d{1,7}(\.\d{1,2})?$/)
@@ -91,7 +97,7 @@ export class SupplierReplyController {
           : !!prices || (quote ? !cost || Number(cost) <= 0 : cost !== undefined))
       )
         throw new BadRequestException('Enter a current date, reference and the requested price');
-      const response = { date, reference, cost, prices };
+      const response = { date, reference, cost, prices, image: parsed.data.image };
       if (items && prices) {
         for (const [index, line] of items.entries()) {
           await tx.$executeRaw`insert into store_documents(id,property_id,kind,state,item,source,author,data) values(${randomUUID()},${j.property_id},'Quote','Closed',${line.item},${j.source},${j.author},${JSON.stringify({ supplier: j.supplier, item: line.item, cost: prices[index], due: date, note: 'Supplier response ST-' + j.number + ' · ' + reference, reply: j.id })}::jsonb)`;

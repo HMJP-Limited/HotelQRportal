@@ -32,11 +32,13 @@ export function productPriceMode(
 
 export function availableStock(
   item: Pick<MenuItem, 'stockTracked'> & { stockBalances: StockBalance[] },
-  binding: Pick<OutletMenuItem, 'outletId' | 'stockMode'>,
+  binding: Pick<OutletMenuItem, 'outletId' | 'stockMode'> & { supplyLocation?: string | null },
 ): number | null {
   if (!item.stockTracked) return null;
   const balance = item.stockBalances.find(
-    (entry) => entry.locationKey === (binding.stockMode === 'outlet' ? binding.outletId : 'shared'),
+    (entry) =>
+      entry.locationKey ===
+      (binding.supplyLocation ?? (binding.stockMode === 'outlet' ? binding.outletId : 'shared')),
   );
   return balance ? balance.onHand - balance.reserved : 0;
 }
@@ -137,7 +139,10 @@ export async function reserveStockLine(
         where: { propertyId: order.propertyId, id: part.item, stockTracked: true },
         select: {
           stockUnit: true,
-          outletMenuItems: { where: { outletId: order.outletId }, select: { stockMode: true } },
+          outletMenuItems: {
+            where: { outletId: order.outletId },
+            select: { stockMode: true, supplyLocation: true },
+          },
         },
       });
       if (!ingredient || ingredient.stockUnit !== part.unit)
@@ -146,7 +151,9 @@ export async function reserveStockLine(
         tx,
         order,
         part.item,
-        ingredient.outletMenuItems[0]?.stockMode === 'outlet' ? order.outletId : 'shared',
+        binding.supplyLocation ??
+          ingredient.outletMenuItems[0]?.supplyLocation ??
+          (ingredient.outletMenuItems[0]?.stockMode === 'outlet' ? order.outletId : 'shared'),
         reservationKey + '#ingredient#' + part.item,
         part.quantity * quantity,
       );
@@ -157,7 +164,7 @@ export async function reserveStockLine(
     tx,
     order,
     binding.menuItemId,
-    binding.stockMode === 'outlet' ? order.outletId : 'shared',
+    binding.supplyLocation ?? (binding.stockMode === 'outlet' ? order.outletId : 'shared'),
     reservationKey,
     quantity,
   );

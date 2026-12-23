@@ -26,6 +26,7 @@ type Form = {
   fields: { key: string; label: string; type: string; optional: boolean; options?: Choice[] }[];
 };
 type Doc = {
+  seen?: boolean;
   id: string;
   revision: number;
   ref: string;
@@ -52,6 +53,16 @@ type Row = {
   date: string;
 };
 type Data = {
+  activation?: {
+    id: string;
+    name: string;
+    total: number;
+    ready: number;
+    shared: number;
+    gaps: string[];
+  }[];
+  reportStart?: string;
+  reportEnd?: string;
   redistributions?: Values[];
   outstanding?: { id: string; loc: string; label: string; amount: string; day: string }[];
   supplierNames?: string[];
@@ -339,11 +350,16 @@ function Editor({
         100
       : null;
   const receipt = ['Intake', 'Unload'].includes(form.action);
-  const cols = receipt
-    ? 'SKU,quantity,cost,batch,expiry'
-    : ['Offer', 'Order', 'CostSheet', 'Amend'].includes(form.action)
-      ? 'SKU,quantity,cost'
-      : 'SKU,quantity';
+  const cols =
+    form.action === 'VendorImport'
+      ? 'Supplier,email,contact'
+      : ['Classify', 'SupplyRoute'].includes(form.action)
+        ? 'SKU'
+        : receipt
+          ? 'SKU,quantity,cost,batch,expiry'
+          : ['Offer', 'Order', 'CostSheet', 'Amend'].includes(form.action)
+            ? 'SKU,quantity,cost'
+            : 'SKU,quantity';
   async function submit() {
     if (busy) return;
     wait(true);
@@ -456,7 +472,11 @@ function Editor({
             <strong>{cols}</strong>
             <small>
               Paste spreadsheet rows or upload CSV or Excel (.xlsx). Use the first sheet, one line
-              per SKU and prices per base unit.{' '}
+              {form.action === 'VendorImport'
+                ? 'per supplier, up to 100 unique names and email addresses.'
+                : cols === 'SKU'
+                  ? 'per SKU. Classification does not start tracking. For routing choose the selling outlet first, then the stock source.'
+                  : 'per SKU and prices per base unit.'}{' '}
               {receipt ? 'Expiry is optional. Use YYYY-MM-DD.' : ''}
             </small>
             <button
@@ -479,7 +499,12 @@ function Editor({
                   try {
                     change(
                       'lines',
-                      [values.lines, await stockFile(file)].filter(Boolean).join('\n'),
+                      [
+                        values.lines,
+                        (await stockFile(file)).replace(/^(SKU|Supplier,email,contact)\r?\n/i, ''),
+                      ]
+                        .filter(Boolean)
+                        .join('\n'),
                     );
                   } catch {
                     fail(
@@ -1074,13 +1099,28 @@ function ShiftDesk({
   const [mode, setMode] = useState(''),
     [page, turn] = useState(0),
     [text, type] = useState(''),
-    [term, search] = useState('');
+    [term, search] = useState(''),
+    [account, exact] = useState('');
   const journal = data.forms.some((f) => f.action === 'BankBatch');
   const history = useQuery({
-    queryKey: ['movement', user, path, mode, page, term],
+    queryKey: ['movement', user, path, mode, page, term, account, data.reportStart, data.reportEnd],
     queryFn: () =>
       api<{ rows: Row[]; more: boolean }>(
-        path + '?history=' + mode + '&page=' + page + '&search=' + encodeURIComponent(term),
+        path +
+          '?history=' +
+          mode +
+          '&page=' +
+          page +
+          '&search=' +
+          encodeURIComponent(term) +
+          (mode === 'journal' && data.reportStart
+            ? '&start=' +
+              data.reportStart +
+              '&end=' +
+              data.reportEnd +
+              '&account=' +
+              encodeURIComponent(account)
+            : ''),
       ),
     enabled: !!mode && (mode === 'stock' || journal),
     retry: false,
@@ -1170,6 +1210,7 @@ function ShiftDesk({
             key={m}
             aria-expanded={mode === m}
             onClick={() => {
+              exact('');
               setMode(mode === m ? '' : m);
               turn(0);
               type('');
@@ -1196,8 +1237,9 @@ function ShiftDesk({
                   onClick={() => {
                     const acc = r.detail.split(' · Debit ')[0];
                     setMode('journal');
-                    type(acc);
-                    search(acc);
+                    type('');
+                    search('');
+                    exact(acc);
                     turn(0);
                   }}
                 >
@@ -1206,9 +1248,16 @@ function ShiftDesk({
               ))}
           </div>
           <small>
-            Totals follow the chosen period. Search opens matching journal records across all dates.
+            Totals follow the chosen period. Journal entries follow the selected dates. Search
+            clears the account filter.
           </small>
         </details>
+      )}
+      {batch && <Statement path={path} batch={batch} launch={launch} />}
+      {account && (
+        <strong>
+          {account} · {data.reportStart} – {data.reportEnd}
+        </strong>
       )}
       {mode && (journal || mode === 'stock') && (
         <div>
@@ -1217,6 +1266,7 @@ function ShiftDesk({
             onSubmit={(e) => {
               e.preventDefault();
               turn(0);
+              exact('');
               search(text.trim());
             }}
           >
@@ -1571,6 +1621,30 @@ export function StoreBoard({ id, user }: { id: string; user: string }) {
           </button>
         ))}
       </div>
+      {!period && (
+        <LaunchDesk
+          key={id + user}
+          data={d}
+          review={(doc, form) => open({ form, doc })}
+          read={async (doc) => {
+            try {
+              await api(path, {
+                method: 'POST',
+                body: JSON.stringify({
+                  action: 'MarkSeen',
+                  id: doc.id,
+                  revision: doc.revision,
+                  values: {},
+                  request: crypto.randomUUID(),
+                }),
+              });
+              await query.refetch();
+            } catch (e) {
+              tell((e as Error).message);
+            }
+          }}
+        />
+      )}
       <ControlCentre
         key={id + user}
         data={d}
@@ -1633,19 +1707,17 @@ export function StoreBoard({ id, user }: { id: string; user: string }) {
           </button>
         )}
       </div>
-      {!period && (
-        <ShiftDesk
-          user={user}
-          key={id + user}
-          path={path}
-          data={d}
-          launch={(form, initial) => open({ form, initial })}
-          choose={(s) => {
-            tab(s);
-            document.getElementById('inventory-register')?.scrollIntoView();
-          }}
-        />
-      )}
+      <ShiftDesk
+        user={user}
+        key={id + user + period}
+        path={path}
+        data={d}
+        launch={(form, initial) => open({ form, initial })}
+        choose={(s) => {
+          tab(s);
+          document.getElementById('inventory-register')?.scrollIntoView();
+        }}
+      />
       <InventoryDesk
         key={id + user}
         data={d}
@@ -2097,8 +2169,22 @@ export function StoreBoard({ id, user }: { id: string; user: string }) {
 }
 
 const stations: Record<string, string[]> = {
-  Activate: ['Location', 'Material', 'Delegate', 'Opening', 'Intake', 'Rule', 'Policy'],
+  Activate: [
+    'Classify',
+    'SupplyRoute',
+    'Escalation',
+    'Location',
+    'Material',
+    'Delegate',
+    'Opening',
+    'Intake',
+    'Rule',
+    'Policy',
+  ],
   'Stock & shifts': [
+    'Loan',
+    'Urgent',
+    'PurposeIssue',
     'Transfer',
     'Shipment',
     'BinRound',
@@ -2109,6 +2195,7 @@ const stations: Record<string, string[]> = {
     'Loss',
   ],
   'Kitchen & bar': [
+    'ServingPlan',
     'UsageShift',
     'BottleRound',
     'EventPlan',
@@ -2117,7 +2204,15 @@ const stations: Record<string, string[]> = {
     'MenuTarget',
     'Simulation',
   ],
-  Purchasing: ['Supplier', 'InviteBids', 'Award', 'Order', 'TenderReview', 'VendorBalance'],
+  Purchasing: [
+    'VendorImport',
+    'Supplier',
+    'InviteBids',
+    'Award',
+    'Order',
+    'TenderReview',
+    'VendorBalance',
+  ],
   Finance: [
     'CashAllocation',
     'BankBatch',
@@ -2372,5 +2467,233 @@ function Ingredients26({
         </small>
       )}
     </div>
+  );
+}
+
+function Statement({
+  path,
+  batch,
+  launch,
+}: {
+  path: string;
+  batch: Form;
+  launch: (f: Form, v: Values) => void;
+}) {
+  const [csv, setCsv] = useState<string[][]>([]),
+    [ref, setRef] = useState(0),
+    [amount, setAmount] = useState(1),
+    [msg, setMsg] = useState(''),
+    [busy, setBusy] = useState(false);
+  async function match() {
+    setBusy(true);
+    try {
+      if (ref === amount) throw Error('Choose two different columns.');
+      const rows: Row[] = [];
+      for (let i = 0; i < 20; i++) {
+        const result = await api<{ rows: Row[]; more: boolean }>(
+          path + '?history=settlements&search=&page=' + i,
+        );
+        rows.push(...result.rows);
+        if (!result.more) break;
+        if (i === 19) throw Error('Over 2,000 open payments. Use the manual settlement queue.');
+      }
+      const ids = new Set<string>(),
+        allocation: string[] = [];
+      let source = '',
+        sum = 0;
+      for (const [i, line] of csv.slice(1).entries()) {
+        const key = line[ref],
+          value = line[amount];
+        const found = rows.filter((r) => r.product === key || r.allocation?.split(',')[0] === key);
+        const item = found[0],
+          id = item?.allocation?.split(',')[0];
+        if (
+          !key ||
+          found.length !== 1 ||
+          !id ||
+          !item.source ||
+          ids.has(id) ||
+          !/^[-]?\d+(\.\d{1,2})?$/.test(value) ||
+          !Number(value) ||
+          Number(value) !== Number(item.allocation?.split(',')[1])
+        )
+          throw Error(
+            'Row ' +
+              (i + 2) +
+              ' needs a unique unsettled reference and the exact signed amount. Check refunds, duplicates and partial settlements.',
+          );
+        if (source && source !== item.source) throw Error('Separate the statement by outlet.');
+        ids.add(id);
+        source = item.source;
+        sum += Math.round(Number(value) * 100);
+        allocation.push(id + ',' + value);
+      }
+      setMsg(
+        'Matched ' + ids.size + ' payments. Verify fees and net bank credit before submitting.',
+      );
+      launch(batch, {
+        source,
+        allocation: allocation.join('\n'),
+        fees: '0',
+        net: (sum / 100).toFixed(2),
+      });
+    } catch (e) {
+      setMsg((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <details>
+      <summary>Match a bank statement</summary>
+      <p>
+        Use one outlet per CSV, with column headings and up to 200 payments. Use negative amounts
+        for refunds. Only selected columns are matched in this browser. Review the draft before
+        submitting.
+      </p>
+      <div className="stock-tools">
+        <input
+          aria-label="Bank statement CSV"
+          disabled={busy}
+          type="file"
+          accept=".csv,.tsv"
+          onChange={async (e) => {
+            const file = e.target.files?.[0];
+            setMsg('');
+            setCsv([]);
+            if (!file) return;
+            try {
+              if (file.size > 1000000) throw Error();
+              const raw = (await file.text()).trim(),
+                separator = raw.split(/\r?\n/)[0].match(/[,;\t]/)?.[0];
+              if (!separator) throw Error();
+              const lines = raw
+                .split(/\r?\n/)
+                .map((r) => r.split(separator).map((v) => v.trim().replace(/^"(.*)"$/, '$1')));
+              if (
+                lines.length < 2 ||
+                lines.length > 201 ||
+                lines.some((r) => r.length !== lines[0].length || r.some((c) => c.includes('"')))
+              )
+                throw Error();
+              setRef(0);
+              setAmount(1);
+              setCsv(lines);
+            } catch {
+              setMsg('Use a simple delimited statement up to 1 MB, without embedded delimiters.');
+            }
+          }}
+        />
+        {!!csv.length && (
+          <>
+            {['Reference', 'Signed amount'].map((label, i) => (
+              <label key={label}>
+                {label}
+                <select
+                  disabled={busy}
+                  value={i ? amount : ref}
+                  onChange={(e) => (i ? setAmount : setRef)(Number(e.target.value))}
+                >
+                  {csv[0].map((v, j) => (
+                    <option key={j} value={j}>
+                      {v}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ))}
+            <button disabled={busy} onClick={match}>
+              {busy ? 'Checking…' : 'Review ' + (csv.length - 1) + ' rows'}
+            </button>
+          </>
+        )}
+      </div>
+      <p role="status">{msg}</p>
+    </details>
+  );
+}
+function LaunchDesk({
+  data,
+  read,
+  review,
+}: {
+  data: Data;
+  read: (doc: Doc) => Promise<void>;
+  review: (doc: Doc, form: Form) => void;
+}) {
+  const work = data.records
+    .filter((d) => d.open && d.actions.length)
+    .sort((a, b) => Number(a.seen) - Number(b.seen) || Number(b.late) - Number(a.late));
+  const [limit, more] = useState(6);
+  return (
+    <section className="stock-panel desk27">
+      {data.activation?.length ? (
+        <>
+          <header>
+            <h3>Outlet readiness</h3>
+            <button
+              onClick={() =>
+                download(
+                  [
+                    ['Outlet', 'SKU', 'Missing checks'],
+                    ...(data.activation || []).flatMap((o) =>
+                      o.gaps.map((g) => [o.name, ...g.split(' · ')]),
+                    ),
+                  ],
+                  'outlet-readiness',
+                )
+              }
+            >
+              Export gaps
+            </button>
+          </header>
+          <div className="tiles27">
+            {data.activation.map((o) => (
+              <details key={o.id}>
+                <summary>
+                  {o.name} · {o.ready}/{o.total} ready
+                </summary>
+                <progress value={o.ready} max={o.total || 1} />
+                <small>
+                  {o.shared} use shared stock · {o.gaps.length} to review
+                </small>
+                <ul>
+                  {o.gaps.map((g) => (
+                    <li key={g}>{g}</li>
+                  ))}
+                </ul>
+              </details>
+            ))}
+          </div>
+        </>
+      ) : null}
+      <details>
+        <summary>
+          My action inbox · {work.filter((d) => !d.seen).length} unread of {work.length}
+        </summary>
+        <p>Read status is personal. Open a document to check details before deciding.</p>
+        <div className="tiles27">
+          {work.slice(0, limit).map((o) => (
+            <article key={o.id}>
+              <strong>
+                {o.ref} · {o.kind} · {o.state}
+              </strong>
+              <p>
+                {o.location} · {o.product} {o.late ? ' · Overdue' : ''}
+              </p>
+              <div className="stock-tools">
+                {!o.seen && <button onClick={() => read(o)}>Mark read</button>}
+                {o.actions.map((f) => (
+                  <button key={f.action} onClick={() => review(o, f)}>
+                    {f.label}
+                  </button>
+                ))}
+              </div>
+            </article>
+          ))}
+        </div>
+        {work.length > limit && <button onClick={() => more(limit + 12)}>Show more</button>}
+      </details>
+    </section>
   );
 }

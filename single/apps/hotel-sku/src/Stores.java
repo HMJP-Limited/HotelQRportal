@@ -51,6 +51,9 @@ final class Stores {
               "LinenLife",
               "EventPlan",
               "AcknowledgeRisk",
+              "PurposeIssue",
+              "Loan",
+              "Urgent",
               "InviteBids")
           .contains(val(form, "action"))) forms.put(form);
     a.storeDraftForms = obj("scope", a.scope, "forms", forms);
@@ -301,6 +304,11 @@ final class Stores {
                 "Incident",
                 "Handover",
                 "Linen",
+                "Loan",
+                "Urgent",
+                "PurposeIssue",
+                "AcknowledgeRisk",
+                "EventPlan",
                 "RoomTask",
                 "Issue",
                 "Order")
@@ -587,6 +595,9 @@ final class Stores {
     {
       "Activate",
       "Mise en service",
+      "Classify",
+      "SupplyRoute",
+      "Escalation",
       "Location",
       "Delegate",
       "Intake",
@@ -600,6 +611,9 @@ final class Stores {
     {
       "Stock & shifts",
       "Stock et équipes",
+      "Loan",
+      "Urgent",
+      "PurposeIssue",
       "Transfer",
       "Shipment",
       "BinRound",
@@ -613,6 +627,7 @@ final class Stores {
     {
       "Kitchen & bar",
       "Cuisine et bar",
+      "ServingPlan",
       "UsageShift",
       "BottleRound",
       "EventPlan",
@@ -626,6 +641,7 @@ final class Stores {
     {
       "Purchasing",
       "Achats",
+      "VendorImport",
       "Supplier",
       "InviteBids",
       "Award",
@@ -659,6 +675,15 @@ final class Stores {
         index < 0 ? this::home : () -> centre(-1));
     a.note(val(data, "property") + " · " + val(data, "today"));
     if (index < 0) {
+      int unread = 0;
+      for (JSONObject r : rows(data, "records"))
+        if (r.optBoolean("open") && !r.optBoolean("seen") && !rows(r, "actions").isEmpty())
+          unread++;
+      a.secondary(
+          (french() ? "Boîte de réception · " : "Inventory inbox · ") + unread, this::inbox);
+      if (!rows(data, "activation").isEmpty())
+        a.secondary(
+            french() ? "État des points de vente" : "Outlet readiness", this::outletReadiness);
       if (lookupForm("Opening") != null) {
         tile(
             french() ? "Mise en service" : "Activation checklist",
@@ -1174,6 +1199,30 @@ final class Stores {
   void detail(JSONObject d, Runnable previous) {
     a.page(val(d, "ref"), previous);
     a.note(summary(d));
+    if (!d.optBoolean("seen") && d.optBoolean("open"))
+      a.secondary(
+          french() ? "Marquer comme lu" : "Mark read",
+          () ->
+              a.job(
+                  () ->
+                      a.api.call(
+                          path,
+                          obj(
+                              "action",
+                              "MarkSeen",
+                              "request",
+                              UUID.randomUUID().toString(),
+                              "values",
+                              new JSONObject(),
+                              "id",
+                              id(d),
+                              "revision",
+                              d.optInt("revision"))),
+                  r -> {
+                    put(d, "seen", true);
+                    detail(d, previous);
+                  },
+                  null));
     if ("Order".equals(val(d, "kind")) && "Ordered".equals(val(d, "state"))) {
       String lines = val(d.optJSONObject("details"), "lines");
       if (!lines.isEmpty())
@@ -1293,6 +1342,10 @@ final class Stores {
   }
 
   static String addLine(String raw, String sku, int qty, String action) {
+    if (action.equals("Classify") || action.equals("SupplyRoute")) {
+      for (String line : raw.split("\\r?\\n")) if (line.trim().equalsIgnoreCase(sku)) return raw;
+      return raw.isEmpty() ? sku : raw + "\n" + sku;
+    }
     String[] lines = raw.isEmpty() ? new String[0] : raw.split("\\r?\\n");
     for (int i = 0; i < lines.length; i++) {
       String[] cols = lines[i].split("[,;\\t]", -1);
@@ -1454,25 +1507,43 @@ final class Stores {
     for (String line : history) a.note(line);
   }
 
+  void outletReadiness() {
+    a.page(french() ? "État des points de vente" : "Outlet readiness", () -> centre(-1));
+    for (JSONObject o : rows(data, "activation")) {
+      tile(
+          name(o),
+          o.optInt("ready")
+              + "/"
+              + o.optInt("total")
+              + (french() ? " prêts · " : " ready · ")
+              + o.optInt("shared")
+              + (french() ? " partagés" : " using shared stock"),
+          () -> {
+            a.page(name(o), this::outletReadiness);
+            JSONArray gaps = o.optJSONArray("gaps");
+            if (gaps != null) for (int i = 0; i < gaps.length(); i++) a.note(gaps.optString(i));
+            if (gaps == null || gaps.length() == 0)
+              a.note(french() ? "Aucun écart" : "No outstanding checks");
+          });
+    }
+  }
+
   void inbox() {
     a.page("Inventory inbox", this::home);
-    String prefix = "seen." + a.scope + ".";
+
     int count = 0;
     for (JSONObject record : rows(data, "records")) {
       if (!record.optBoolean("open") || rows(record, "actions").isEmpty()) continue;
-      String k = prefix + id(record);
-      int rev = record.optInt("revision");
-      boolean unseen = a.prefs.getInt(k, -1) != rev;
+      boolean unseen = !record.optBoolean("seen");
       if (unseen) count++;
       tile(
           (unseen ? "● " : "") + val(record, "ref") + " · " + val(record, "kind"),
           val(record, "state") + " · " + val(record, "location"),
           () -> {
-            a.prefs.edit().putInt(k, rev).apply();
             detail(record, this::inbox);
           });
     }
-    a.note(count + " unread · Opening a document acknowledges only this revision on this device.");
+    a.note(count + " unread · Mark read to acknowledge this revision across your devices.");
     a.secondary(
         "Sound & notification settings",
         () -> {
@@ -1850,11 +1921,18 @@ final class Stores {
         if (k.equals("lines") && !draftingOnly) {
           boolean receipt = Arrays.asList("Intake", "Unload").contains(action);
           a.note(
-              receipt
-                  ? "SKU,quantity,cost,batch,expiry · YYYY-MM-DD · expiry optional"
-                  : Arrays.asList("Offer", "Order", "CostSheet", "Amend").contains(action)
-                      ? "SKU,quantity,cost"
-                      : "SKU,quantity · base units");
+              action.equals("VendorImport")
+                  ? "Supplier,email,contact · 100 maximum"
+                  : action.equals("Classify")
+                      ? "One SKU per line · tracking stays unchanged"
+                      : action.equals("SupplyRoute")
+                          ? "Selling outlet first, supplying location second · one SKU per line"
+                          : receipt
+                              ? "SKU,quantity,cost,batch,expiry · YYYY-MM-DD · expiry optional"
+                              : Arrays.asList("Offer", "Order", "CostSheet", "Amend")
+                                      .contains(action)
+                                  ? "SKU,quantity,cost"
+                                  : "SKU,quantity · base units");
           a.secondary(
               "Import CSV or XLSX",
               () ->
@@ -1866,81 +1944,91 @@ final class Stores {
                               lines,
                               "Use these lines",
                               false,
-                              () -> input.setText(lines))));
-          a.secondary("Scan products", () -> scanLines(form, doc, values(read), previous));
-          if (Arrays.asList(
-                  "Roster",
-                  "EndRoster",
-                  "Count25",
-                  "Enter",
-                  "ReviewCount",
-                  "Shipment",
-                  "Issue",
-                  "Gift",
-                  "Linen")
-              .contains(action)) {
-            a.secondary(
-                "Rapid scan · back to review", () -> rapid(form, doc, values(read), previous));
-            if (doc != null) {
-              String checkpoint = draftKey + ":count:" + id(doc) + ":" + doc.optInt("revision");
-              String counted = Vault.read(a, checkpoint, "");
-              if (!counted.isEmpty())
-                a.secondary("Restore last rapid count", () -> input.setText(counted));
+                              () ->
+                                  input.setText(
+                                      lines.replaceFirst(
+                                          "(?i)^(sku|supplier,email,contact)\\r?\\n", "")))));
+          if (!action.equals("VendorImport")) {
+            a.secondary("Scan products", () -> scanLines(form, doc, values(read), previous));
+            if (Arrays.asList(
+                    "Classify",
+                    "SupplyRoute",
+                    "Roster",
+                    "EndRoster",
+                    "Count25",
+                    "Enter",
+                    "ReviewCount",
+                    "Shipment",
+                    "Issue",
+                    "Gift",
+                    "Linen")
+                .contains(action)) {
+              a.secondary(
+                  "Rapid scan · back to review", () -> rapid(form, doc, values(read), previous));
+              if (doc != null) {
+                String checkpoint = draftKey + ":count:" + id(doc) + ":" + doc.optInt("revision");
+                String counted = Vault.read(a, checkpoint, "");
+                if (!counted.isEmpty())
+                  a.secondary("Restore last rapid count", () -> input.setText(counted));
+              }
             }
-          }
-          ArrayList<String> names = new ArrayList<>();
-          names.add("Choose a product");
-          List<JSONObject> items = rows(data, "products");
-          for (JSONObject p : items)
-            names.add(val(p, "name") + " · " + val(p, "sku") + " · " + val(p, "unit"));
-          Spinner picker = a.drop("Product", names);
-          if (Arrays.asList("Enter", "ReviewCount", "Count25", "Roster", "EndRoster")
-              .contains(action)) {
-            EditText weight = a.input("Scale reading · g or kg", "", InputType.TYPE_CLASS_TEXT);
+            ArrayList<String> names = new ArrayList<>();
+            names.add("Choose a product");
+            List<JSONObject> items = rows(data, "products");
+            for (JSONObject p : items)
+              names.add(val(p, "name") + " · " + val(p, "sku") + " · " + val(p, "unit"));
+            Spinner picker = a.drop("Product", names);
+            if (Arrays.asList("Enter", "ReviewCount", "Count25", "Roster", "EndRoster")
+                .contains(action)) {
+              EditText weight = a.input("Scale reading · g or kg", "", InputType.TYPE_CLASS_TEXT);
+              a.secondary(
+                  "Use scale reading",
+                  () -> {
+                    try {
+                      JSONObject product = items.get(picker.getSelectedItemPosition() - 1);
+                      int grams = scaleGrams(value(weight), val(product, "unit"));
+                      input.setText(replaceCount(value(input), val(product, "sku"), grams));
+                      weight.setText("");
+                    } catch (RuntimeException ex) {
+                      a.toast(
+                          "Choose a gram-based product. Use a whole gram value or kg with up to"
+                              + " three decimals.");
+                    }
+                  });
+              EditText packs = a.input("Full packs", "0", InputType.TYPE_CLASS_NUMBER);
+              EditText pack = a.input("Units per pack", "1", InputType.TYPE_CLASS_NUMBER);
+              EditText loose = a.input("Loose units", "0", InputType.TYPE_CLASS_NUMBER);
+              a.secondary(
+                  "Set product count",
+                  () -> {
+                    try {
+                      String sku = val(items.get(picker.getSelectedItemPosition() - 1), "sku");
+                      int n =
+                          countedUnits(value(packs), value(loose), Integer.parseInt(value(pack)));
+                      input.setText(replaceCount(value(input), sku, n));
+                      a.toast(sku + " · " + n + " units");
+                    } catch (Exception e) {
+                      a.toast("Choose a product and check units");
+                    }
+                  });
+            }
             a.secondary(
-                "Use scale reading",
+                action.equals("Classify") || action.equals("SupplyRoute")
+                    ? "Add SKU"
+                    : "Add one unit",
                 () -> {
+                  int index = picker.getSelectedItemPosition() - 1;
+                  if (index < 0) {
+                    a.toast("Choose a product");
+                    return;
+                  }
                   try {
-                    JSONObject product = items.get(picker.getSelectedItemPosition() - 1);
-                    int grams = scaleGrams(value(weight), val(product, "unit"));
-                    input.setText(replaceCount(value(input), val(product, "sku"), grams));
-                    weight.setText("");
-                  } catch (RuntimeException ex) {
-                    a.toast(
-                        "Choose a gram-based product. Use a whole gram value or kg with up to three"
-                            + " decimals.");
+                    input.setText(addLine(value(input), val(items.get(index), "sku"), 1, action));
+                  } catch (IllegalArgumentException ex) {
+                    a.toast("Check existing quantity");
                   }
                 });
-            EditText packs = a.input("Full packs", "0", InputType.TYPE_CLASS_NUMBER);
-            EditText pack = a.input("Units per pack", "1", InputType.TYPE_CLASS_NUMBER);
-            EditText loose = a.input("Loose units", "0", InputType.TYPE_CLASS_NUMBER);
-            a.secondary(
-                "Set product count",
-                () -> {
-                  try {
-                    String sku = val(items.get(picker.getSelectedItemPosition() - 1), "sku");
-                    int n = countedUnits(value(packs), value(loose), Integer.parseInt(value(pack)));
-                    input.setText(replaceCount(value(input), sku, n));
-                    a.toast(sku + " · " + n + " units");
-                  } catch (Exception e) {
-                    a.toast("Choose a product and check units");
-                  }
-                });
           }
-          a.secondary(
-              "Add one unit",
-              () -> {
-                int index = picker.getSelectedItemPosition() - 1;
-                if (index < 0) {
-                  a.toast("Choose a product");
-                  return;
-                }
-                try {
-                  input.setText(addLine(value(input), val(items.get(index), "sku"), 1, action));
-                } catch (IllegalArgumentException ex) {
-                  a.toast("Check existing quantity");
-                }
-              });
         }
         if (k.equals("invoice")) {
           java.util.function.Consumer<String> accept =
@@ -2111,6 +2199,9 @@ final class Stores {
     if (a.settings.optBoolean("offline")
         && (doc == null || action.equals("Enter") || action.equals("Count25"))
         && Arrays.asList(
+                "Loan",
+                "Urgent",
+                "PurposeIssue",
                 "Count25",
                 "EventPlan",
                 "AcknowledgeRisk",

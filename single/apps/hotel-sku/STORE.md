@@ -1,10 +1,26 @@
-# Hotel SKU 2.5.0 and Store & Inventory Management 2.6
+# Hotel SKU 2.6.0 and Store & Inventory Management 2.7
 
 Use **Staff portal → Management → Store & Inventory** or **Hotel SKU → Inventory → Store & Inventory**. The release download and device controls stay in **QR Admin → Software & Devices → Hotel SKU**. Both clients read the same property register. Reload after granting access or changing a product.
 
-## Release 2.5.0 with Store & Inventory 2.6
+## Release 2.6.0 with Store & Inventory 2.7
 
-Install [Hotel SKU 2.5.0](https://staff.ternopildew.ltd.ng/downloads/Hotel-SKU-2.5.0.apk) on Android 11 or newer. Complete pending uploads before updating. Install over the existing pilot and keep its app data. The APK uses the same pilot signing identity as 2.4.0.
+[Download the Android app](https://staff.ternopildew.ltd.ng/downloads/Hotel-SKU-2.6.0.apk) and [print the six-page staff guide](docs/Hotel-SKU-2.6.0-Staff-Guide.pdf). Finish outstanding uploads before updating. Use the existing pilot installation and do not clear its data.
+
+1. **Activation** — Use **Outlet readiness** and export the missing checks. In **Classify products**, enter one existing SKU per line. This records the stock type only. Physical openings change sale availability, so check shared stock and all active selling outlets before approving.
+2. **Stock control** — Use **Stock & shifts** for loans, emergency releases and non-sale issues. Approve a loan before dispatch. Record a return of some or all units, then have another person confirm it. A separate reviewer can request one new blind count. Assign a fresh counter and keep an independent reviewer available for both rounds.
+3. **Kitchen and bar** — Approve a bottle size, serving volume and target for the ml ingredient at each location. Reconcile a measured bottle, have it reviewed and carry the remaining volume into the next register. A size standard does not create a recipe.
+4. **Purchasing** — Register up to 100 suppliers using one name, email and optional contact person per row. Review before approval. A supplier can include a photo with a quotation or delivery reply. Check the original document before relying on the entered amounts.
+5. **Payments** — In the web **Shift desk**, match one outlet's statement by exact payment reference and signed amount. Supply column headings, use plain decimals and review fees and bank credit before submitting. Investigate partial or ambiguous matches individually.
+6. **Finance** — Select a report period and trace an account into the journal. A general search clears the account filter. Check opening entries and external transactions separately before relying on the statements.
+7. **Device operations** — Scan a list of SKUs to classify or route products. Repeated scans of the same code add only one row. Review pending requests on reconnect. Never repeat an uncertain submission until you have checked the register.
+8. **Supervision** — Open **My action inbox** or **Inventory inbox**. Mark read acknowledges only the displayed revision across devices. Set an escalation deadline in hours for each location. Check overdue loans, demand, loss and cost reports. A deadline never approves or rejects a request.
+
+### Supplying outlet
+
+Select **Route sales to supplying location**. The first field is the selling outlet. The second is the physical stock location. Choose only products listed at the selling outlet. For tracked products open the correct balance first. For recipes that consume ingredients ensure every ingredient has a balance at the intended location. Complete all reserved orders first. A second person approves each route. Revenue stays with the selling outlet. The approved route applies to future deductions and does not move current stock. To return a tracked item to its default, choose its current default location as the supplier. Verify the result in **Stock movement history** before rolling out to other outlets.
+
+## Earlier workflows from 2.5.0 with Store & Inventory 2.6
+
 
 ### First shift
 

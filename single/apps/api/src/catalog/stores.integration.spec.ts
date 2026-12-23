@@ -1390,3 +1390,182 @@ it('only wakes a subscribed staff session with current permissions and never sen
     vi.restoreAllMocks();
   }
 });
+
+it('routes room sales to the lending outlet and protects partial returns and imports', async () => {
+  const { id: p } = await db.property.create({ data: { name: 'Loan integration' } });
+  const { id: outlet } = await db.outlet.create({
+    data: { propertyId: p, nameI18n: { en: 'Bar' }, type: 'restaurant' },
+  });
+  async function staff() {
+    const user = await db.user.create({
+      data: { name: 'Store test', email: randomUUID() + '@example.invalid', propertyId: p },
+    });
+    return {
+      id: user.id,
+      name: user.name,
+      email: user.email,
+      propertyId: p,
+      roles: [{ role: 'property_admin', propertyId: p }],
+    };
+  }
+  const sender = await staff(),
+    receiver = await staff();
+  const { id: item } = await db.menuItem.create({
+    data: {
+      propertyId: p,
+      sku: 'STORE-1',
+      baseNameI18n: { en: 'Test bottle' },
+      baseDescI18n: {},
+      isActive: true,
+      stockTracked: true,
+      stockUnit: 'bottle',
+      dietaryTags: [],
+      allergenTags: [],
+    },
+  });
+  const post = (
+    actor: typeof sender,
+    action: string,
+    values: Record<string, string>,
+    id?: string,
+    revision?: number,
+    request = randomUUID(),
+  ) => storeWrite(db, p, actor, true, { action, values, id, revision, request });
+  const common = { item, source: 'shared', note: 'Integration' };
+  const o = await post(sender, 'Opening', { ...common, qty: '10', cost: '12', lot: '001' });
+  await expect(post(sender, 'Approve', {}, o.id, 1)).rejects.toMatchObject({ status: 403 });
+  await post(receiver, 'Approve', {}, o.id, 1);
+  const { id: rooms } = await db.outlet.create({
+    data: { propertyId: p, nameI18n: { en: 'Rooms' }, type: 'restaurant' },
+  });
+  const { id: listing } = await db.outletMenuItem.create({
+    data: { outletId: rooms, menuItemId: item, priceMinor: 1200 },
+  });
+  const route = {
+    source: rooms,
+    destination: outlet,
+    lines: 'STORE-1',
+    note: 'Room service from bar',
+  };
+  await expect(post(sender, 'SupplyRoute', route)).rejects.toThrow(/Open all/);
+  const loan = await post(sender, 'Loan', {
+    ...common,
+    qty: '4',
+    signature: sender.name,
+    due: '2099-10-10',
+    destination: outlet,
+  });
+  await post(receiver, 'MarkSeen', {}, loan.id, 1);
+  await post(receiver, 'Approve', {}, loan.id, 1);
+  await post(
+    sender,
+    'ReturnLoan',
+    { signature: sender.name, qty: '1', note: 'Unused' },
+    loan.id,
+    2,
+  );
+  await expect(
+    post(sender, 'ConfirmLoan', { signature: sender.name, note: 'Return' }, loan.id, 3),
+  ).rejects.toMatchObject({ status: 403 });
+  await post(receiver, 'ConfirmLoan', { signature: receiver.name, note: 'Return' }, loan.id, 3);
+  const move = await post(sender, 'SupplyRoute', route);
+  await post(receiver, 'Approve', {}, move.id, 1);
+  const binding = await db.outletMenuItem.findUniqueOrThrow({ where: { id: listing } });
+  const { availableStock, reserveOrderStock, settleOrderStock } =
+    await import('./catalog-inventory.js');
+  const balances = () => db.stockBalance.findMany({ where: { propertyId: p, menuItemId: item } });
+  expect(availableStock({ stockTracked: true, stockBalances: await balances() }, binding)).toBe(3);
+  const sale = await db.order.create({
+    data: {
+      propertyId: p,
+      outletId: rooms,
+      number: randomUUID(),
+      status: 'completed',
+      currency: 'NGN',
+      paymentMethod: 'manual_pos',
+      subtotalMinor: 1200,
+      totalMinor: 1200,
+      taxMinor: 0,
+      serviceChargeMinor: 0,
+    },
+  });
+  await db.orderItem.create({
+    data: {
+      orderId: sale.id,
+      outletMenuItemId: binding.id,
+      menuItemSnapshot: {},
+      quantity: 1,
+      unitPriceMinor: 1200,
+      linePriceMinor: 1200,
+    },
+  });
+  await db.$transaction((tx) => reserveOrderStock(tx, sale.id));
+  await expect(post(sender, 'SupplyRoute', route)).rejects.toThrow(/reserved orders/);
+  await db.$transaction((tx) => settleOrderStock(tx, sale.id, 'fulfill', sender.id));
+  expect(Object.fromEntries((await balances()).map((b) => [b.locationKey, b.onHand]))).toEqual({
+    shared: 7,
+    [outlet]: 2,
+  });
+  const vendor = { lines: 'Partner,test@example.invalid,Sue', note: 'Local supplier' };
+  const imported = await post(sender, 'VendorImport', vendor);
+  await post(receiver, 'Approve', {}, imported.id, 1);
+  await expect(post(sender, 'VendorImport', vendor)).rejects.toThrow(/already registered/);
+  const classify = await post(sender, 'Classify', {
+    lines: 'STORE-1',
+    category: 'Beverage',
+    note: 'Setup',
+  });
+  await post(receiver, 'Approve', {}, classify.id, 1);
+  expect((await db.menuItem.findUniqueOrThrow({ where: { id: item } })).stockTracked).toBe(true);
+  const release = await post(sender, 'Urgent', {
+    item,
+    source: 'shared',
+    destination: outlet,
+    qty: '2',
+    reason: 'Restock bar',
+    signature: sender.name,
+  });
+  await post(receiver, 'Approve', {}, release.id, 1);
+  const issue = await post(sender, 'PurposeIssue', {
+    ...common,
+    qty: '1',
+    purpose: 'Complimentary',
+    tag: 'Event 23',
+    signature: sender.name,
+  });
+  await post(receiver, 'Approve', {}, issue.id, 1);
+  expect(Object.fromEntries((await balances()).map((b) => [b.locationKey, b.onHand]))).toEqual({
+    shared: 4,
+    [outlet]: 4,
+  });
+  const reset = await post(sender, 'SupplyRoute', { ...route, destination: 'shared' });
+  await post(receiver, 'Approve', {}, reset.id, 1);
+  expect(
+    (await db.outletMenuItem.findUniqueOrThrow({ where: { id: listing } })).supplyLocation,
+  ).toBeNull();
+  const reviewer = await staff(),
+    counter = await staff();
+  const count = await post(sender, 'BinRound', {
+    ...common,
+    bins: 'Shelf,Drawer',
+    due: '2099-10-10',
+  });
+  const bin = (user: typeof sender, binChoice: string, revision: number) =>
+    post(user, 'SubmitBin', { signature: user.name, binChoice, count: '1' }, count.id, revision);
+  await bin(receiver, 'Shelf', 1);
+  await bin(receiver, 'Drawer', 2);
+  await post(reviewer, 'RequestRecount', { reason: 'Check difference' }, count.id, 3);
+  await expect(bin(receiver, 'Shelf', 4)).rejects.toMatchObject({ status: 403 });
+  await bin(counter, 'Shelf', 4);
+  await bin(counter, 'Drawer', 5);
+  await expect(
+    post(receiver, 'ReviewUsage', { reason: 'Reviewed', signature: receiver.name }, count.id, 6),
+  ).rejects.toMatchObject({ status: 403 });
+  await post(
+    reviewer,
+    'ReviewUsage',
+    { reason: 'Confirmed gap', signature: reviewer.name },
+    count.id,
+    6,
+  );
+});

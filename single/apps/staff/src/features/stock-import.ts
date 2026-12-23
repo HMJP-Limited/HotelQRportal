@@ -54,12 +54,28 @@ export async function stockPhoto(file: File) {
   if (file.size > 12000000) throw Error('Use an image below 12 MB');
   const b = await createImageBitmap(file);
   const canvas = document.createElement('canvas');
-  const scale = Math.min(1, 1000 / Math.max(b.width, b.height));
-  canvas.width = b.width * scale;
-  canvas.height = b.height * scale;
-  canvas.getContext('2d')!.drawImage(b, 0, 0, canvas.width, canvas.height);
-  b.close();
-  const encoded = canvas.toDataURL('image/jpeg', 0.72).split(',')[1];
-  if (encoded.length > 350000) throw Error('Use a smaller image');
-  return encoded;
+  try {
+    for (const [side, quality] of [
+      [1200, 0.82],
+      [1000, 0.72],
+      [900, 0.64],
+      [768, 0.62],
+      [600, 0.58],
+      [480, 0.55],
+    ]) {
+      const scale = Math.min(1, side / Math.max(b.width, b.height));
+      canvas.width = Math.max(1, Math.round(b.width * scale));
+      canvas.height = Math.max(1, Math.round(b.height * scale));
+      const ctx = canvas.getContext('2d');
+      if (!ctx) break;
+      ctx.fillStyle = 'white';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(b, 0, 0, canvas.width, canvas.height);
+      const encoded = canvas.toDataURL('image/jpeg', quality).split(',')[1];
+      if (encoded && encoded.length <= 350000) return encoded;
+    }
+    throw Error('Use a smaller image');
+  } finally {
+    b.close();
+  }
 }

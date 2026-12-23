@@ -241,6 +241,14 @@ export class ProductWorkspaceService {
       }
       if (edit.isAvailable === true && !assigned)
         throw new BadRequestException('An unassigned outlet cannot be made available');
+      if (
+        binding.supplyLocation &&
+        edit.stockMode !== undefined &&
+        edit.stockMode !== binding.stockMode
+      )
+        throw new BadRequestException(
+          'Restore the default stock source in Store & Inventory before switching stock mode.',
+        );
       const data: Prisma.OutletMenuItemUpdateManyMutationInput = {};
       for (const key of [
         'isAvailable',

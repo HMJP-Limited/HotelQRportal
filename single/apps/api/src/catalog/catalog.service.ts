@@ -199,6 +199,10 @@ export class CatalogService {
             },
           });
           if (!binding) throw new NotFoundException('Product is not assigned to this outlet');
+          if (binding.supplyLocation && input.stockMode !== binding.stockMode)
+            throw new BadRequestException(
+              'Restore the default stock source in Store & Inventory before switching stock mode.',
+            );
           const property = await tx.property.findUniqueOrThrow({
             where: { id: item.propertyId },
             select: { baseCurrency: true },
