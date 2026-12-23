@@ -88,6 +88,7 @@ export function ReportLibrary({
   outlets?: Array<{ id: string; nameI18n: Record<string, string> }>;
 }) {
   const client = useQueryClient();
+  const [limit, setLimit] = useState('20');
   const [filters, updateFilters] = useState(defaultFilters);
   const [cursor, setCursor] = useState<string | undefined>();
   const [history, setHistory] = useState<Array<string | undefined>>([]);
@@ -155,10 +156,10 @@ export function ReportLibrary({
     ),
     ...(propertyId ? { propertyId } : {}),
     ...(cursor ? { cursor } : {}),
-    limit: '20',
+    limit,
   });
   const list = useQuery({
-    queryKey: ['report-library', staff, propertyId, filters, cursor],
+    queryKey: ['report-library', staff, propertyId, filters, cursor, limit, savedViewKey],
     queryFn: () =>
       request<{ items: ReportRunView[]; nextCursor: string | null }>(
         `/api/v1/reports/${staff ? 'my' : 'runs'}?${params}`,
@@ -167,7 +168,7 @@ export function ReportLibrary({
     refetchInterval: 15_000,
   });
   const detail = useQuery({
-    queryKey: ['report-detail', selected],
+    queryKey: ['report-detail', selected, savedViewKey],
     queryFn: () => request<ReportRunView>(`/api/v1/reports/runs/${selected}`),
     enabled: !!selected,
     refetchInterval: (q) =>
@@ -244,6 +245,42 @@ export function ReportLibrary({
             </strong>
             <small>Failed or preliminary reports</small>
           </section>
+        </div>
+      )}
+      {staff && (
+        <div className="rpt-frequencies" aria-label="Report frequency" role="group">
+          {[
+            { id: '', name: 'All frequencies' },
+            ...REPORT_FREQUENCIES.slice(0, 3),
+            { id: 'on_demand', name: 'On demand' },
+          ].map((f) => (
+            <button
+              key={f.id}
+              aria-pressed={filters.frequency === f.id}
+              onClick={() => setFilters({ ...filters, frequency: f.id })}
+            >
+              {f.name}
+            </button>
+          ))}
+          {savedViews.length > 0 && (
+            <select
+              aria-label="Apply saved view"
+              value={
+                savedViews.find((v) => JSON.stringify(v.filters) === JSON.stringify(filters))
+                  ?.name ?? ''
+              }
+              onChange={(e) => {
+                const view = savedViews.find((v) => v.name === e.target.value);
+                setSelectedView(view?.name ?? '');
+                setFilters(view ? { ...view.filters } : defaultFilters);
+              }}
+            >
+              <option value="">Saved filters</option>
+              {savedViews.map((v) => (
+                <option key={v.name}>{v.name}</option>
+              ))}
+            </select>
+          )}
         </div>
       )}
       <div className="rpt-controls">
@@ -441,6 +478,39 @@ export function ReportLibrary({
           </details>
         )}
       </div>
+      {staff && hasFilters && (
+        <div className="rpt-chips" role="group" aria-label="Applied filters">
+          {Object.entries(filters)
+            .filter(([, v]) => v)
+            .map(([key, value]) => {
+              const outlet = outlets.find((o) => o.id === value);
+              const label =
+                key === 'outletId'
+                  ? (outlet?.nameI18n.en ?? 'Outlet')
+                  : key === 'pack'
+                    ? packLabel(value)
+                    : key === 'from'
+                      ? 'From ' + value
+                      : key === 'to'
+                        ? 'To ' + value
+                        : value.replaceAll('_', ' ');
+              return (
+                <button
+                  type="button"
+                  key={key}
+                  aria-label={'Remove ' + key + ' filter'}
+                  onClick={() => {
+                    setFilters({ ...filters, [key]: '' });
+                    setSelectedView('');
+                  }}
+                >
+                  {label}
+                  <X aria-hidden="true" />
+                </button>
+              );
+            })}
+        </div>
+      )}
       {staff && (
         <div className="rpt-results-heading">
           <div>
@@ -453,6 +523,21 @@ export function ReportLibrary({
               </p>
             )}
           </div>
+          <label className="rpt-page-size">
+            Per page
+            <select
+              value={limit}
+              onChange={(e) => {
+                setLimit(e.target.value);
+                setHistory([]);
+                setCursor(undefined);
+              }}
+            >
+              {[10, 20, 50].map((n) => (
+                <option key={n}>{n}</option>
+              ))}
+            </select>
+          </label>
           <button
             type="button"
             disabled={list.isFetching || invalidDates}
@@ -485,14 +570,36 @@ export function ReportLibrary({
           !list.isError && (
             <div className="rpt-library-empty">
               <FileText aria-hidden="true" />
-              <h3>{hasFilters ? 'No reports match these filters' : 'No reports on this page'}</h3>
+              <h3>
+                {hasFilters
+                  ? 'No reports match these filters'
+                  : history.length
+                    ? 'No reports on this page'
+                    : 'No shared reports yet'}
+              </h3>
               <p>
                 {list.data?.nextCursor
                   ? 'Check the next page for more shared reports.'
                   : hasFilters
                     ? 'Try a different report title, pack or date range.'
-                    : 'Reports shared with your account will appear here.'}
+                    : 'Shared reports appear here when they are ready. Check your notification settings for delivery options.'}
               </p>
+              {!hasFilters && !list.data?.nextCursor && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const prefs = document.getElementById('report-notifications');
+                    if (prefs instanceof HTMLDetailsElement) {
+                      prefs.open = true;
+                      prefs.scrollIntoView({ block: 'center' });
+                      prefs.querySelector('summary')?.focus();
+                    }
+                  }}
+                >
+                  <Bell />
+                  Manage alerts
+                </button>
+              )}
               {hasFilters && (
                 <button
                   type="button"
@@ -538,6 +645,10 @@ export function ReportLibrary({
                           {r.title}
                           <small>
                             {packLabel(r.pack)} · v{r.revision}
+                            {staff &&
+                              ' · ' +
+                                (REPORT_FREQUENCIES.find((f) => f.id === r.frequency)?.name ??
+                                  'On demand')}
                           </small>
                         </div>
                       </div>
@@ -558,7 +669,15 @@ export function ReportLibrary({
                         {r.status === 'ready' && <ReportStatus value={r.quality} />}
                       </div>
                     </td>
-                    <td data-label="Generated">{reportDate(r.generatedAt)}</td>
+                    <td data-label="Generated">
+                      {reportDate(r.generatedAt)}
+                      {staff && r.status === 'ready' && (
+                        <small>
+                          {new Date(r.expiresAt) <= new Date() ? 'Expired' : 'Expires'}{' '}
+                          {reportDate(r.expiresAt)}
+                        </small>
+                      )}
+                    </td>
                     <td data-label="Actions">
                       <button
                         onClick={() => {
@@ -570,6 +689,9 @@ export function ReportLibrary({
                         View report
                         <ArrowUpRight aria-hidden="true" />
                       </button>
+                      {staff && r.status === 'ready' && new Date(r.expiresAt) > new Date() && (
+                        <small className="rpt-kinds">{r.formats.join(' · ').toUpperCase()}</small>
+                      )}
                     </td>
                   </tr>
                 ))}

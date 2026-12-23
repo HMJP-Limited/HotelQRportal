@@ -445,11 +445,24 @@
   gap: 0.35rem 1rem;
 }
 
-.bf-past-guests label {
+.bf .bf-past-guests label {
+  width: 100%;
   display: flex;
+  gap: 0.55rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  text-transform: none;
   align-items: center;
 }
 
+.bf .bf-past-guests input[type='checkbox'] {
+  flex: 0 0 18px;
+  width: 18px;
+  min-width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--staff-brand);
+}
 .bf-past-entry button {
   justify-self: start;
 }
@@ -668,5 +681,69 @@
 
   .bf .bf-zone {
     margin-inline-start: 0;
+  }
+}
+
+.bf-selection {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  padding: 0.4rem 0.55rem;
+  background: var(--bf-tint);
+  border-radius: 0.65rem;
+}
+.bf-selection strong {
+  margin-inline-end: auto;
+}
+.bf .bf-review {
+  display: none;
+}
+.bf-picked {
+  grid-auto-rows: max-content;
+  max-height: min(38vh, 25rem);
+  overflow: auto;
+  display: grid;
+  gap: 0.35rem;
+}
+.bf-picked > div {
+  padding: 0.35rem;
+  display: grid;
+  align-items: center;
+  gap: 0.55rem;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  border-block-end: 1px solid var(--staff-line);
+}
+.bf-picked input:not([type='checkbox']) {
+  min-width: 0;
+  width: 100%;
+}
+.bf .bf-picked button {
+  padding: 0.5rem;
+}
+.bf .bf-work[data-batch='true'] .bf-rooms button:disabled {
+  opacity: 0.53;
+}
+@container breakfast (max-width:660px) {
+  .bf .bf-review {
+    display: inline-flex;
+  }
+  .bf-selection {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background: var(--staff-paper);
+    border: 1px solid var(--staff-line);
+    flex-wrap: wrap;
+  }
+  .bf-work[data-batch='true'] .bf-rooms {
+    overflow: auto;
+    max-height: 54vh;
+  }
+  .bf-picked > div {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .bf-picked > div > button {
+    grid-column: 2;
+    grid-row: 1 / 3;
   }
 }

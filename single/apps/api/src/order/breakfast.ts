@@ -65,6 +65,30 @@ export const breakfastInput = z
   })
   .strict();
 export type Change = z.infer<typeof breakfastInput>;
+export const pastRoomsInput = breakfastInput
+  .pick({ day: true, reason: true, meal: true, policyRevision: true })
+  .required({ reason: true, policyRevision: true })
+  .extend({
+    rooms: z
+      .array(
+        breakfastInput.pick({
+          roomId: true,
+          requestId: true,
+          revision: true,
+          guests: true,
+          slots: true,
+        }),
+      )
+      .min(1)
+      .max(100),
+  })
+  .refine(
+    ({ rooms }) =>
+      new Set(rooms.map((r) => r.roomId)).size === rooms.length &&
+      new Set(rooms.map((r) => r.requestId)).size === rooms.length,
+    'Select each room only once.',
+  );
+export type PastRooms = z.infer<typeof pastRoomsInput>;
 export const deliveryMinor = 100000;
 export function changeBreakfast(
   previous: Entry[] | undefined,

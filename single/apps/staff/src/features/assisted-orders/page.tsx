@@ -1265,7 +1265,10 @@ export function OrderWorkspace({
     );
   return (
     <main
-      className="staff-page ops-workspace assisted-page"
+      className={
+        'staff-page ops-workspace assisted-page' +
+        (view === 'checks' && !pos ? ' service-desk' : '')
+      }
       data-workspace={view}
       data-ticket={
         inApp() && view === 'order' && !!quantity && (viewTicket || !!quote) && !pending && !receipt
@@ -1273,6 +1276,7 @@ export function OrderWorkspace({
     >
       <header className="staff-page__header">
         <div>
+          {view === 'checks' && !pos && <span className="staff-eyebrow">Dining room</span>}
           <h1>
             {view === 'cash'
               ? 'Cashier & payments'

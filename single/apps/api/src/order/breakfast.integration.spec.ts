@@ -6,7 +6,7 @@ import { expect, it } from 'vitest';
 import { PricingService } from '../cart/pricing.service.js';
 import { ManualPaymentsController } from '../finance/manual-payments.controller.js';
 import { BreakfastController } from './breakfast.controller.js';
-import { breakfastInput, type Change } from './breakfast.js';
+import { pastRoomsInput, breakfastInput, type Change } from './breakfast.js';
 it('tracks one morning, guards room scope, charges only once on delivery and settles through the till', async () => {
   const db = new PrismaClient();
   const p = randomUUID(),
@@ -413,6 +413,50 @@ it('tracks one morning, guards room scope, charges only once on delivery and set
     expect((await board()).rooms.find((room) => room.id === roomId)?.people).not.toEqual(
       amendedRoom?.people,
     );
+    const batchDay = '2000-01-03';
+    await c.change(p, owner, { ...amendment, day: batchDay, requestId: randomUUID() });
+    const batch = pastRoomsInput.parse({
+      day: batchDay,
+      reason: 'Verified against guest register',
+      policyRevision: (await c.list(p, owner, batchDay)).policy.revision,
+      rooms: [
+        { roomId: other, revision: 0, requestId: randomUUID(), guests: ['Room B'] },
+        { roomId, revision: 1, requestId: randomUUID(), slots: [0] },
+      ],
+    });
+    expect(
+      pastRoomsInput.safeParse({ ...batch, rooms: [batch.rooms[0], batch.rooms[0]] }).success,
+    ).toBe(false);
+    expect(pastRoomsInput.safeParse({ ...batch, method: 'manual_pos' }).success).toBe(false);
+    await expect(c.recordPastRooms(p, actor, batch)).rejects.toThrow(/Super Admin/);
+    await expect(c.recordPastRooms(p, owner, { ...batch, day })).rejects.toThrow(
+      /past service date/,
+    );
+    await expect(
+      c.recordPastRooms(p, owner, {
+        ...batch,
+        rooms: [batch.rooms[0]!, { ...batch.rooms[1]!, revision: 0 }],
+      }),
+    ).rejects.toThrow(/updated/);
+    expect((await c.list(p, owner, batchDay)).rooms.find((r) => r.id === other)?.people).toBeNull();
+    await expect(
+      c.recordPastRooms(p, owner, {
+        ...batch,
+        rooms: [batch.rooms[0]!, { ...batch.rooms[1]!, slots: [1] }],
+      }),
+    ).rejects.toThrow(/approved guests/);
+    expect(await c.recordPastRooms(p, owner, batch)).toEqual({ count: 2 });
+    expect(await c.recordPastRooms(p, owner, batch)).toEqual({ count: 2 });
+    const recorded = (await c.list(p, owner, batchDay)).rooms.filter((r) =>
+      [other, roomId].includes(r.id),
+    );
+    expect(recorded.map((r) => r.people?.[0]?.status)).toEqual(['served', 'served']);
+    expect(
+      (await c.exceptions(p, owner, batchDay, batchDay)).events.filter(
+        (e) => e.action === 'recordPastService',
+      ),
+    ).toHaveLength(2);
+    expect(await db.order.count({ where: { propertyId: p } })).toBe(previousOrderCount);
   } finally {
     await db.roleAssignment.deleteMany({ where: { userId: helper.id } });
     await db.user.deleteMany({ where: { id: helper.id } });

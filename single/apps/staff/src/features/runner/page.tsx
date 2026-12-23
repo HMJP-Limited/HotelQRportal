@@ -51,6 +51,7 @@ export function RunnerPage() {
     [tab, setTab] = useState<'deliveries' | 'requests'>('deliveries'),
     [filter, setFilter] = useState<Filter>('all');
   const [search, setSearch] = useState(''),
+    [stopFilter, setStopFilter] = useState(''),
     [destinationType, setDestinationType] = useState('all'),
     [sort, setSort] = useState('route'),
     [limit, setLimit] = useState(12);
@@ -105,7 +106,9 @@ export function RunnerPage() {
     setNotice('');
     setProofProgress(null);
     setFilter('all');
+    setSort('route');
     setSearch('');
+    setStopFilter('');
     setDestinationType('all');
     setLimit(12);
     setRequestSearch('');
@@ -119,10 +122,10 @@ export function RunnerPage() {
   }, [selected?.id, canDeliver, canReadRequests]);
   useEffect(() => {
     setLimit(12);
-  }, [filter, search, destinationType, sort]);
+  }, [filter, search, destinationType, sort, stopFilter]);
   useEffect(() => {
     setRequestLimit(12);
-  }, [requestSearch, requestType, requestScope]);
+  }, [requestSearch, requestType, requestScope, department]);
   useEffect(() => {
     const network = () => setOnline(navigator.onLine),
       timer = window.setInterval(() => setNow(Date.now()), 30_000);
@@ -266,7 +269,7 @@ export function RunnerPage() {
     mine = tickets.filter((t) => t.claimedByStaff === user?.id),
     available = tickets.filter((t) => !t.claimedByStaff && t.status === 'ready'),
     onWay = mine.filter((t) => t.status === 'out_for_delivery');
-  const matching = tickets.filter(
+  const destinations = tickets.filter(
     (t) =>
       (filter === 'all' ||
         (filter === 'mine' && t.claimedByStaff === user?.id) ||
@@ -282,6 +285,7 @@ export function RunnerPage() {
           .toLocaleLowerCase()
           .includes(search.trim().toLocaleLowerCase())),
   );
+  const matching = destinations.filter((t) => !stopFilter || destination(t) === stopFilter);
   matching.sort((a, b) => {
     if (sort === 'route')
       return (a.routeRank ?? Number.MAX_SAFE_INTEGER) - (b.routeRank ?? Number.MAX_SAFE_INTEGER);
@@ -310,13 +314,19 @@ export function RunnerPage() {
       opened && hasQueue && !queue.isError && !tickets.some((t) => t.id === opened.ticket.id),
     );
   const nextStops = (
-    mine.length ? mine : tickets.filter((t) => !t.claimedByStaff && t.recommendedForCurrentRunner)
-  ).slice(0, 4);
+    mine.length
+      ? [...mine]
+      : tickets.filter((t) => !t.claimedByStaff && t.recommendedForCurrentRunner)
+  )
+    .sort((a, b) => (a.routeRank ?? Infinity) - (b.routeRank ?? Infinity))
+    .slice(0, 4);
   const stale = tab === 'deliveries' ? queue.isError : requests.isError,
     updatedAt = tab === 'deliveries' ? queue.dataUpdatedAt : requests.dataUpdatedAt;
   const clear = () => {
     setFilter('all');
+    setSort('route');
     setSearch('');
+    setStopFilter('');
     setDestinationType('all');
     setLimit(12);
   };
@@ -335,12 +345,12 @@ export function RunnerPage() {
     action.mutate(op);
   };
   return (
-    <main className="staff-page runner-workspace">
+    <main className="staff-page runner-workspace service-desk">
       <header className="staff-page__header">
         <div>
-          <span className="staff-eyebrow">Runner workspace</span>
+          <span className="staff-eyebrow">Runner</span>
           <h1>Delivery queue</h1>
-          <p>See the next stop, claim responsibility, and keep every handoff clear.</p>
+          <p>Claim ready orders, plan your route and resolve guest requests.</p>
         </div>
         <div className="runner-header-actions">
           <span className={`runner-connection${!online || stale ? ' is-warning' : ''}`}>
@@ -505,11 +515,23 @@ export function RunnerPage() {
                 icon: BellRing,
                 select: () => setTab('requests'),
               },
-            ].map((metric) => (
+            ].map((metric, index) => (
               <button
                 className="runner-metric"
                 key={metric.title}
-                onClick={metric.select}
+                aria-pressed={
+                  tab === 'requests' ? index === 3 : ['all', 'available', 'mine'][index] === filter
+                }
+                onClick={() => {
+                  if (index !== 3) clear();
+                  else {
+                    setRequestSearch('');
+                    chooseDepartment('all');
+                    setRequestType('all');
+                    setRequestScope('all');
+                  }
+                  metric.select();
+                }}
                 disabled={metric.value === null}
               >
                 <span>
@@ -538,7 +560,7 @@ export function RunnerPage() {
               requestAnimationFrame(() => document.getElementById(`runner-${target}-tab`)?.focus());
             }}
             role="tablist"
-            aria-label="Runner workspace views"
+            aria-label="Runner views"
           >
             <button
               id="runner-deliveries-tab"
@@ -572,8 +594,8 @@ export function RunnerPage() {
                 <div>
                   <h2>Deliveries to move</h2>
                   <p>
-                    Shared ready orders and your assigned deliveries, across all destinations in
-                    this outlet.
+                    {available.length} available · {mine.length} assigned to me · {onWay.length} on
+                    the way
                   </p>
                 </div>
                 <span>{hasQueue ? `${matching.length} matching` : 'Data unavailable'}</span>
@@ -603,7 +625,10 @@ export function RunnerPage() {
                       <input
                         type="search"
                         value={search}
-                        onChange={(e) => setSearch(e.target.value)}
+                        onChange={(e) => {
+                          setStopFilter('');
+                          setSearch(e.target.value);
+                        }}
                         placeholder="Search order, room, table or item…"
                       />
                     </label>
@@ -612,12 +637,19 @@ export function RunnerPage() {
                       <select
                         aria-label="Destination type"
                         value={destinationType}
-                        onChange={(e) => setDestinationType(e.target.value)}
+                        onChange={(e) => {
+                          setStopFilter('');
+                          setDestinationType(e.target.value);
+                        }}
                       >
                         <option value="all">All destinations</option>
-                        <option value="room">Rooms</option>
-                        <option value="table">Tables</option>
-                        <option value="pickup">Outlet pickup</option>
+                        <option value="room">Rooms ({tickets.filter((t) => t.room).length})</option>
+                        <option value="table">
+                          Tables ({tickets.filter((t) => t.table).length})
+                        </option>
+                        <option value="pickup">
+                          Outlet pickup ({tickets.filter((t) => !t.room && !t.table).length})
+                        </option>
                       </select>
                     </label>
                     <label>
@@ -646,19 +678,50 @@ export function RunnerPage() {
                         className="runner-button"
                         key={id}
                         aria-pressed={filter === id}
-                        onClick={() => setFilter(id as Filter)}
+                        onClick={() => {
+                          setStopFilter('');
+                          setFilter(id as Filter);
+                        }}
                       >
                         {label}
                         <span>{hasQueue ? count : '—'}</span>
                       </button>
                     ))}
-                    {(filter !== 'all' || search || destinationType !== 'all') && (
+                    {(filter !== 'all' ||
+                      search ||
+                      stopFilter ||
+                      destinationType !== 'all' ||
+                      sort !== 'route') && (
                       <button className="runner-button runner-clear" onClick={clear}>
                         <X aria-hidden="true" />
                         Clear filters
                       </button>
                     )}
                   </div>
+                  {hasQueue && (destinations.length > 0 || stopFilter) && (
+                    <div className="desk-stops" aria-label="Matching destinations" role="group">
+                      <MapPin size={16} aria-hidden />
+                      {Array.from(
+                        new Set([
+                          ...(stopFilter ? [stopFilter] : []),
+                          ...destinations.map(destination),
+                        ]),
+                      )
+                        .slice(0, 8)
+                        .map((stop) => (
+                          <button
+                            key={stop}
+                            aria-pressed={stopFilter === stop}
+                            onClick={() => setStopFilter(stopFilter === stop ? '' : stop)}
+                          >
+                            {stop}
+                          </button>
+                        ))}
+                      <span>
+                        {matching.length} orders · {new Set(matching.map(destination)).size} stops
+                      </span>
+                    </div>
+                  )}
                   {queue.isPending ? (
                     <LoadingSkeleton label="Loading deliveries…" />
                   ) : (

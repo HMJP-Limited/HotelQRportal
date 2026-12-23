@@ -3,6 +3,8 @@ import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Banknote,
+  CalendarDays,
+  ArrowUpRight,
   ChartNoAxesCombined,
   CircleDollarSign,
   Plus,
@@ -66,8 +68,8 @@ export function FinancePage() {
   const [selectedProperty, setProperty] = useState(''),
     [scopeOutlet, setScopeOutlet] = useState(''),
     [cashSelection, setCashSelection] = useState(''),
-    [from, setFrom] = useState(() => `${localDay().slice(0, 7)}-01`),
-    [to, setTo] = useState(() => localDay()),
+    [rangeStart, setFrom] = useState<string>(),
+    [rangeEnd, setTo] = useState<string>(),
     [tab, setTab] = useState('overview'),
     [edit, setEdit] = useState<Edit | null>(null),
     [notice, setNotice] = useState(''),
@@ -119,6 +121,12 @@ export function FinancePage() {
         (r.propertyId === propertyId &&
           ['accountant', 'manager', 'property_admin'].includes(r.role)),
     );
+  const today = localDay(property?.timeZone);
+  const from = rangeStart ?? today.slice(0, 7) + '-01',
+    to = rangeEnd ?? today;
+  const offset = (days: number) =>
+    new Date(Date.parse(today + 'T00:00:00Z') - days * 86400000).toISOString().slice(0, 10);
+  const periodTab = tab === 'overview' || tab === 'expenses';
   const validRange =
     /^\d{4}-\d{2}-\d{2}$/.test(from) && /^\d{4}-\d{2}-\d{2}$/.test(to) && from <= to;
   const range = new URLSearchParams({
@@ -171,8 +179,7 @@ export function FinancePage() {
     refetchOnWindowFocus: true,
     refetchInterval: tab === 'cash' ? 30000 : false,
   });
-  const today = localDay(property?.timeZone),
-    currency = property?.baseCurrency;
+  const currency = property?.baseCurrency;
   const mutate = useMutation({
     networkMode: 'always',
     retry: 0,
@@ -215,6 +222,9 @@ export function FinancePage() {
   };
   useEffect(() => {
     setScopeOutlet('');
+    setTab('overview');
+    setFrom(undefined);
+    setTo(undefined);
     setCashSelection('');
     setEdit(null);
     setNotice('');
@@ -353,14 +363,15 @@ export function FinancePage() {
     ...(isAdmin ? [{ id: 'setup', label: 'Categories & suppliers' }] : []),
   ];
   return (
-    <main className="staff-page ops-workspace finance-workspace">
+    <main className="staff-page ops-workspace finance-workspace service-desk" data-finance={tab}>
       <header className="staff-page__header">
         <div>
-          <span className="staff-eyebrow">Financial workspace</span>
+          <span className="staff-eyebrow">Accounts</span>
           <h1>Finance & closeout</h1>
           <p>
-            Track operating performance, review expenses and reconcile outlet cash with clear
-            financial controls.
+            {property
+              ? property.name + ' · ' + property.timeZone + ' · ' + property.baseCurrency
+              : 'Revenue, expenses and outlet cash'}
           </p>
         </div>
         <div className="ops-actions">
@@ -378,26 +389,38 @@ export function FinancePage() {
             <RefreshCw aria-hidden="true" />
             Refresh
           </button>
-          <button
-            className="ops-button is-primary"
-            disabled={
-              !property ||
-              !online ||
-              !setupReady ||
-              !hasExpenseCategory ||
-              !canFinance ||
-              mutate.isPending
-            }
-            onClick={() => open({ kind: 'expense' })}
-          >
-            <Plus aria-hidden="true" />
-            Record expense
-          </button>
+          {canFinance && setupReady && !hasExpenseCategory && isAdmin ? (
+            <button
+              className="ops-button is-primary"
+              disabled={!online || mutate.isPending}
+              onClick={() => open({ kind: 'category' })}
+            >
+              <Plus />
+              Add expense category
+            </button>
+          ) : (
+            <button
+              className="ops-button is-primary"
+              disabled={
+                !property ||
+                !online ||
+                !setupReady ||
+                !hasExpenseCategory ||
+                !canFinance ||
+                mutate.isPending
+              }
+              onClick={() => open({ kind: 'expense' })}
+            >
+              <Plus aria-hidden="true" />
+              Record expense
+            </button>
+          )}
         </div>
       </header>
       <QueryNotice query={properties} label="Properties" />
       {property && (
         <>
+          {canFinance && <Tabs items={tabs} active={tab} onChange={setTab} label="Finance views" />}
           <div className="ops-scope">
             <label>
               Property
@@ -413,46 +436,83 @@ export function FinancePage() {
                 ))}
               </select>
             </label>
-            <label>
-              Reporting scope
-              <select
-                value={selectedOutlet}
-                disabled={outlets.isPending || outlets.isError || mutate.isPending || !!edit}
-                onChange={(e) => setScopeOutlet(e.target.value)}
-              >
-                {propertyWide && <option value="">Entire property · all outlets</option>}
-                {outlets.data?.map((o) => (
-                  <option key={o.id} value={o.id}>
-                    {outletName(o)}
-                    {o.status === 'inactive' ? ' (inactive)' : ''}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              From
-              <input
-                type="date"
-                value={from}
-                disabled={!!edit}
-                onChange={(e) => setFrom(e.target.value)}
-              />
-            </label>
-            <label>
-              To
-              <input
-                type="date"
-                value={to}
-                disabled={!!edit}
-                onChange={(e) => setTo(e.target.value)}
-              />
-            </label>
-            <p>
-              {property.baseCurrency} · {property.timeZone}
-              <br />
-              Reports use the selected dates and outlet scope. Cash operations have their own outlet
-              and business day.
-            </p>
+            {tab !== 'cash' && (
+              <label>
+                Reporting scope
+                <select
+                  value={selectedOutlet}
+                  disabled={outlets.isPending || outlets.isError || mutate.isPending || !!edit}
+                  onChange={(e) => setScopeOutlet(e.target.value)}
+                >
+                  {propertyWide && <option value="">All outlets</option>}
+                  {outlets.data?.map((o) => (
+                    <option key={o.id} value={o.id}>
+                      {outletName(o)}
+                      {o.status === 'inactive' ? ' (inactive)' : ''}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            {periodTab && (
+              <>
+                <label>
+                  From
+                  <input
+                    type="date"
+                    value={from}
+                    disabled={!!edit}
+                    onChange={(e) => setFrom(e.target.value)}
+                  />
+                </label>
+                <label>
+                  To
+                  <input
+                    type="date"
+                    value={to}
+                    disabled={!!edit}
+                    onChange={(e) => setTo(e.target.value)}
+                  />
+                </label>
+                <div className="desk-period" aria-label="Quick date ranges" role="group">
+                  <CalendarDays size={16} aria-hidden />
+                  {[
+                    { label: 'Today', start: today },
+                    { label: 'Last 7 days', start: offset(6) },
+                    { label: 'This month', start: today.slice(0, 7) + '-01' },
+                  ].map((range) => (
+                    <button
+                      key={range.label}
+                      disabled={!!edit}
+                      aria-pressed={from === range.start && to === today}
+                      onClick={() => {
+                        setFrom(range.start);
+                        setTo(today);
+                      }}
+                    >
+                      {range.label}
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
+            {tab === 'cash' && (
+              <label>
+                Cash outlet
+                <select
+                  value={cashOutlet}
+                  disabled={days.isFetching || !!edit}
+                  onChange={(e) => setCashSelection(e.target.value)}
+                >
+                  {outlets.data?.map((o) => (
+                    <option value={o.id} key={o.id}>
+                      {outletName(o)}
+                      {o.status === 'inactive' ? ' (inactive)' : ''}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
           </div>
           {!online && (
             <div className="ops-feedback is-warning" role="status">
@@ -467,72 +527,80 @@ export function FinancePage() {
           <QueryNotice query={outlets} label="Outlets" />
           {categories.isError && <QueryNotice query={categories} label="Categories" />}
           {suppliers.isError && <QueryNotice query={suppliers} label="Suppliers" />}
-          {!categories.isPending && !categories.isError && canFinance && !hasExpenseCategory && (
-            <div className="ops-feedback is-warning" role="status">
-              <span>
-                No active expense categories. An administrator must add or activate a category
-                before expenses or recurring schedules can be recorded.
-              </span>
-              {isAdmin && (
-                <button className="ops-button" onClick={() => setTab('setup')}>
-                  Set up categories
-                </button>
-              )}
-            </div>
-          )}
+          {tab !== 'cash' &&
+            tab !== 'setup' &&
+            !categories.isPending &&
+            !categories.isError &&
+            canFinance &&
+            !hasExpenseCategory && (
+              <div className="ops-feedback is-warning" role="status">
+                <span>
+                  Add or activate an expense category before recording expenses or schedules.
+                </span>
+                {isAdmin && (
+                  <button className="ops-button" onClick={() => setTab('setup')}>
+                    Set up categories
+                  </button>
+                )}
+              </div>
+            )}
           {!canFinance ? (
             <Empty title="Finance assignment required">
               Select a property where you have finance access.
             </Empty>
           ) : (
             <>
-              {!validRange ? (
+              {periodTab && !validRange ? (
                 <div className="ops-feedback is-error" role="alert">
                   Choose a valid date range. The end date must follow the start date.
                 </div>
               ) : null}
-              <Summary
-                items={[
-                  {
-                    label: 'Net revenue',
-                    value:
-                      validRange && report.data
-                        ? money(report.data.revenueMinor, report.data.currency)
-                        : '—',
-                    detail: 'Delivered sales less VAT, service and tips',
-                    icon: <CircleDollarSign />,
-                  },
-                  {
-                    label: 'Gross profit',
-                    value:
-                      validRange && report.data?.grossProfitMinor != null
-                        ? money(report.data.grossProfitMinor, report.data.currency)
-                        : '—',
-                    detail: 'Revenue less recorded cost of goods',
-                    icon: <ChartNoAxesCombined />,
-                  },
-                  {
-                    label: 'Operating expenses',
-                    value:
-                      validRange && report.data
-                        ? money(report.data.operatingExpenseMinor, report.data.currency)
-                        : '—',
-                    detail: 'Approved expenses in selected period',
-                    icon: <ReceiptText />,
-                  },
-                  {
-                    label: 'Operating contribution',
-                    value:
-                      validRange && report.data?.operatingContributionMinor != null
-                        ? money(report.data.operatingContributionMinor, report.data.currency)
-                        : '—',
-                    detail: 'Gross profit less operating expenses',
-                    icon: <Banknote />,
-                  },
-                ]}
-              />
-              {validRange && <QueryNotice query={report} label="Financial report" />}
-              <Tabs items={tabs} active={tab} onChange={setTab} label="Finance views" />
+              {tab === 'overview' && (
+                <Summary
+                  items={[
+                    {
+                      label: 'Net revenue',
+                      value:
+                        validRange && report.data
+                          ? money(report.data.revenueMinor, report.data.currency)
+                          : '—',
+                      detail: 'Delivered sales less VAT, service and tips',
+                      icon: <CircleDollarSign />,
+                    },
+                    {
+                      label: 'Gross profit',
+                      value:
+                        validRange && report.data?.grossProfitMinor != null
+                          ? money(report.data.grossProfitMinor, report.data.currency)
+                          : '—',
+                      detail: 'Revenue less recorded cost of goods',
+                      icon: <ChartNoAxesCombined />,
+                    },
+                    {
+                      label: 'Operating expenses',
+                      value:
+                        validRange && report.data
+                          ? money(report.data.operatingExpenseMinor, report.data.currency)
+                          : '—',
+                      detail: 'Approved expenses in selected period',
+                      icon: <ReceiptText />,
+                    },
+                    {
+                      label: 'Operating contribution',
+                      value:
+                        validRange && report.data?.operatingContributionMinor != null
+                          ? money(report.data.operatingContributionMinor, report.data.currency)
+                          : '—',
+                      detail: 'Gross profit less operating expenses',
+                      icon: <Banknote />,
+                    },
+                  ]}
+                />
+              )}
+              {tab === 'overview' && validRange && (
+                <QueryNotice query={report} label="Financial report" />
+              )}
+
               <TabPanel id="overview" active={tab}>
                 <Panel
                   title="Financial performance"
@@ -540,7 +608,7 @@ export function FinancePage() {
                 >
                   {validRange && report.data ? (
                     <>
-                      <dl className="ops-detail-grid">
+                      <dl className="ops-detail-grid desk-ledger">
                         <div>
                           <dt>Cost of goods</dt>
                           <dd>{money(report.data.costOfGoodsMinor, report.data.currency)}</dd>
@@ -564,6 +632,26 @@ export function FinancePage() {
                           <dd>{expenses.isError ? 'Unavailable' : (pending ?? 'Loading…')}</dd>
                         </div>
                       </dl>
+                      <div className="desk-pivots">
+                        <button
+                          onClick={() => {
+                            setStatus('submitted');
+                            list.setSearch('');
+                            list.reset();
+                            setTab('expenses');
+                          }}
+                        >
+                          Review submitted expenses <ArrowUpRight size={15} />
+                        </button>
+                        <button
+                          onClick={() => {
+                            setCashSelection(selectedOutlet);
+                            setTab('cash');
+                          }}
+                        >
+                          Check outlet cash <ArrowUpRight size={15} />
+                        </button>
+                      </div>
                       {expenses.data && expenses.data.length >= 1000 && (
                         <p className="ops-feedback is-warning">
                           The review count covers up to 1,000 loaded expenses. Narrow the date range
@@ -612,7 +700,7 @@ export function FinancePage() {
                   </Panel>
                   <Panel
                     title="Daily approved spending"
-                    description="Expense dates, rather than cash payment dates."
+                    description="Grouped by the date of each expense."
                   >
                     {validRange && report.data?.daily.length ? (
                       <ul className="ops-records">
@@ -633,16 +721,7 @@ export function FinancePage() {
                 <Panel
                   title="Expenses & approvals"
                   description="Draft → submitted → approved or rejected. Only approved expenses contribute to the financial report."
-                  actions={
-                    <button
-                      className="ops-button is-primary"
-                      disabled={!online || !setupReady || !hasExpenseCategory}
-                      onClick={() => open({ kind: 'expense' })}
-                    >
-                      <Plus aria-hidden="true" />
-                      Record expense
-                    </button>
-                  }
+                  actions={<span className="desk-count">{pending ?? '—'} awaiting review</span>}
                 >
                   {validRange && <QueryNotice query={expenses} label="Expenses" />}
                   {validRange && expenses.data && (
@@ -758,23 +837,6 @@ export function FinancePage() {
                   title="Outlet cash & business days"
                   description="Cash records are managed per outlet. Closing a business day creates an immutable reconciliation."
                 >
-                  <div className="ops-toolbar">
-                    <label>
-                      Cash outlet
-                      <select
-                        value={cashOutlet}
-                        onChange={(e) => setCashSelection(e.target.value)}
-                        disabled={days.isFetching || !!edit}
-                      >
-                        {outlets.data?.map((o) => (
-                          <option key={o.id} value={o.id}>
-                            {outletName(o)}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    <span>{outletName(outlets.data?.find((o) => o.id === cashOutlet))}</span>
-                  </div>
                   {cashOutlet && <Settlements key={cashOutlet} outletId={cashOutlet} />}
                   {!cashOutlet ? (
                     <Empty title="No cash outlet available">
@@ -984,7 +1046,9 @@ export function FinancePage() {
                     outlets={outlets.data ?? []}
                     categories={categories.data ?? []}
                     suppliers={suppliers.data ?? []}
-                    defaultOutlet={edit?.kind === 'open' ? cashOutlet : selectedOutlet}
+                    defaultOutlet={
+                      edit?.kind === 'open' || tab === 'cash' ? cashOutlet : selectedOutlet
+                    }
                     today={today}
                     busy={mutate.isPending}
                     blocked={blocked}

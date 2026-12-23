@@ -374,6 +374,7 @@ export function ManagerPage() {
     breached = serviceOrders.filter((o) => o.sla === 'breached').length,
     atRisk = serviceOrders.filter((o) => o.sla === 'at_risk').length,
     pending = (actions.data ?? []).filter((a) => a.status === 'pending');
+  const stages = ['placed', 'accepted', 'preparing', 'ready', 'out_for_delivery'];
   const orders = serviceOrders
     .filter(
       (o) =>
@@ -445,15 +446,12 @@ export function ManagerPage() {
     ? new Date(board.dataUpdatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
     : null;
   return (
-    <main className="staff-page manager-workspace">
+    <main className="staff-page manager-workspace service-desk">
       <header className="staff-page__header">
         <div>
-          <span className="staff-eyebrow">Manager workspace</span>
-          <h1>Service command</h1>
-          <p>
-            Manage service, controlled adjustments and staff coverage with a clear view of
-            performance.
-          </p>
+          <span className="staff-eyebrow">Manager</span>
+          <h1>Service management</h1>
+          <p>Track orders, review adjustments and plan staff coverage.</p>
         </div>
         <div className="manager-header-actions">
           <span className={`manager-connection${!online || board.isError ? ' is-warning' : ''}`}>
@@ -590,6 +588,7 @@ export function ManagerPage() {
                 detail: scope === 'property' ? 'Across the current property' : 'Selected outlet',
                 icon: ClipboardList,
                 click: () => {
+                  setSearch('');
                   setTab('live');
                   setServiceFilter('all');
                 },
@@ -600,6 +599,7 @@ export function ManagerPage() {
                 detail: `${hasBoard ? breached : '—'} breached · ${hasBoard ? atRisk : '—'} at risk`,
                 icon: AlertTriangle,
                 click: () => {
+                  setSearch('');
                   setTab('live');
                   setServiceFilter('attention');
                 },
@@ -613,6 +613,7 @@ export function ManagerPage() {
                     : 'Property adjustment requests',
                 icon: ShieldCheck,
                 click: () => {
+                  setActionSearch('');
                   setTab('adjustments');
                   setActionFilter('pending');
                 },
@@ -624,13 +625,25 @@ export function ManagerPage() {
                   : null,
                 detail: 'Scheduled in the selected date range',
                 icon: Users,
-                click: () => setTab('schedule'),
+                click: () => {
+                  setShiftSearch('');
+                  setShiftStatus('scheduled');
+                  setTab('schedule');
+                },
               },
-            ].map((tile) => (
+            ].map((tile, index) => (
               <button
                 className="manager-summary-card"
                 key={tile.label}
                 disabled={tile.value === null && tile.label !== 'Scheduled shifts'}
+                aria-pressed={
+                  [
+                    tab === 'live' && serviceFilter === 'all',
+                    tab === 'live' && serviceFilter === 'attention',
+                    tab === 'adjustments' && actionFilter === 'pending',
+                    tab === 'schedule' && shiftStatus === 'scheduled',
+                  ][index]
+                }
                 onClick={tile.click}
               >
                 <span>
@@ -689,7 +702,9 @@ export function ManagerPage() {
             <header className="manager-section-heading">
               <div>
                 <h2>Live service board</h2>
-                <p>Order stages and SLA urgency, with full order details one click away.</p>
+                <p>
+                  {orders.length} matching · {breached} overdue · {atRisk} at risk
+                </p>
               </div>
               <label>
                 Live board scope
@@ -705,6 +720,31 @@ export function ManagerPage() {
                 stale={hasBoard}
                 retry={() => void board.refetch()}
               />
+            )}
+            {hasBoard && (
+              <div className="desk-pipeline" role="group" aria-label="Service stages">
+                {stages.map((stage) => {
+                  const count = serviceOrders.filter((o) => o.status === stage).length;
+                  return (
+                    <button
+                      key={stage}
+                      aria-pressed={serviceFilter === stage}
+                      onClick={() => {
+                        setSearch('');
+                        setServiceFilter(serviceFilter === stage ? 'all' : stage);
+                      }}
+                    >
+                      <span>{human(stage)}</span>
+                      <b>{count}</b>
+                      <progress
+                        aria-label={human(stage) + ' share'}
+                        max={Math.max(serviceOrders.length, 1)}
+                        value={count}
+                      />
+                    </button>
+                  );
+                })}
+              </div>
             )}
             <div className="manager-toolbar">
               <label className="manager-search">
@@ -726,7 +766,7 @@ export function ManagerPage() {
                 >
                   <option value="all">All stages</option>
                   <option value="attention">Needs attention</option>
-                  {['placed', 'accepted', 'preparing', 'ready', 'out_for_delivery'].map((s) => (
+                  {stages.map((s) => (
                     <option value={s} key={s}>
                       {human(s)}
                     </option>
