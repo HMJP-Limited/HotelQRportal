@@ -47,6 +47,11 @@ it('tracks one morning, guards room scope, charges only once on delivery and set
     });
     const board = () => c.list(p, actor);
     const { day, rooms } = await board();
+    const owner = { ...actor, roles: [{ role: 'group_admin', propertyId: p }] };
+    expect(await c.available(p, owner)).toEqual({ view: true, receipts: true });
+    const ownerBoard = await c.list(p, owner);
+    expect(Object.values(ownerBoard.rights).every(Boolean)).toBe(true);
+    expect(ownerBoard.paymentOutlet).toEqual(outletId);
     expect(rooms).toHaveLength(2);
     expect(rooms[0].people).toBeNull();
     await expect(c.list(randomUUID(), actor)).rejects.toThrow();
@@ -288,6 +293,71 @@ it('tracks one morning, guards room scope, charges only once on delivery and set
     await expect(act(action(12, 'vacant', { reason: 'Turnover' }))).rejects.toThrow(/existing/);
     await expect(act(action(12, 'reset', { slots: [2], reason: 'Invalid reset' }))).rejects.toThrow(
       /served/,
+    );
+    const past = '2000-01-02';
+    const amendment = action(0, 'register', {
+      day: past,
+      amendHistory: true,
+      guests: ['Booking verified'],
+      reason: 'Verified against the reception register',
+    });
+    expect((await c.list(p, owner, past)).canAmendHistory).toBe(true);
+    expect((await c.list(p, actor, past)).canAmendHistory).toBe(false);
+    await expect(c.change(p, actor, amendment)).rejects.toThrow(/Super Admin/);
+    await expect(
+      c.change(p, { ...owner, roles: [{ ...owner.roles[0]!, outletId }] }, amendment),
+    ).rejects.toThrow();
+    await expect(c.change(p, owner, { ...amendment, amendHistory: undefined })).rejects.toThrow(
+      /date changed/,
+    );
+    await expect(c.change(p, owner, { ...amendment, day })).rejects.toThrow(/past service date/);
+    await expect(c.change(p, owner, { ...amendment, reason: undefined })).rejects.toThrow(/reason/);
+    await expect(c.change(p, owner, { ...amendment, action: 'serve', slots: [0] })).rejects.toThrow(
+      /correction/,
+    );
+    const previousOrderCount = await db.order.count({ where: { propertyId: p } });
+    expect(await c.change(p, owner, amendment)).toEqual({ orderId: null });
+    await expect(c.change(p, owner, { ...amendment, requestId: randomUUID() })).rejects.toThrow(
+      /updated/,
+    );
+    const amendedRoom = (await c.list(p, owner, past)).rooms.find((room) => room.id === roomId);
+    expect(amendedRoom?.people).toMatchObject([{ guest: 'Booking verified', status: 'waiting' }]);
+    expect(
+      await db.auditLog.findFirst({
+        where: {
+          propertyId: p,
+          actorId: owner.id,
+          action: 'breakfast.register',
+          after: { path: ['historicalCorrection'], equals: true },
+        },
+      }),
+    ).toMatchObject({ reason: amendment.reason, after: { day: past, revision: 1 } });
+    expect((await c.exceptions(p, owner, past, past)).events).toMatchObject([
+      { day: past, action: 'register', reason: amendment.reason },
+    ]);
+    const diner = {
+      guest: 'Diner',
+      status: 'served',
+      mode: 'restaurant',
+      by: actor.id,
+      at: past + 'T08:00:00Z',
+      stay: null,
+    };
+    await db.$executeRaw`UPDATE breakfast_register SET entries=${JSON.stringify([diner])}::jsonb
+      WHERE "propertyId"=${p} AND "roomId"=${roomId} AND "serviceDate"=${past}::date`;
+    const fixPast = action(1, 'reset', {
+      day: past,
+      amendHistory: true,
+      slots: [0],
+      reason: 'Verified with restaurant',
+    });
+    expect(await c.change(p, owner, fixPast)).toEqual({ orderId: null });
+    expect(
+      (await c.list(p, owner, past)).rooms.find((record) => record.id === roomId)?.people,
+    ).toMatchObject([{ status: 'waiting', guest: 'Diner' }]);
+    expect(await db.order.count({ where: { propertyId: p } })).toBe(previousOrderCount);
+    expect((await board()).rooms.find((room) => room.id === roomId)?.people).not.toEqual(
+      amendedRoom?.people,
     );
   } finally {
     await db.roleAssignment.deleteMany({ where: { userId: helper.id } });

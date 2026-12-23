@@ -44,12 +44,8 @@ type Row = {
 };
 async function access(db: Tx, p: string, actor: StaffUserData) {
   if (actor.lockedStation) throw new ForbiddenException();
-  const { rights, roomOutlet, settings, approveLimit, policyRevision } = await breakfastAccess(
-    db,
-    p,
-    actor.id,
-    actor.roles,
-  );
+  const { rights, roomOutlet, settings, approveLimit, policyRevision, superAdmin } =
+    await breakfastAccess(db, p, actor.id, actor.roles);
   if (!rights.view) throw new ForbiddenException('Breakfast access required.');
   const property = await db.property.findFirstOrThrow({
     where: { id: p },
@@ -85,6 +81,8 @@ async function access(db: Tx, p: string, actor: StaffUserData) {
     outlet,
     property,
     reportOutlet: rights.reports ? roomOutlet?.id : undefined,
+    paymentOutlet: rights.payment ? roomOutlet?.id : undefined,
+    superAdmin,
     today: localToday(property.timeZone),
     methods,
     rights: {
@@ -97,6 +95,18 @@ async function access(db: Tx, p: string, actor: StaffUserData) {
   };
 }
 
+const historyActions = new Set<Change['action']>([
+  'register',
+  'vacant',
+  'add',
+  'approve',
+  'reject',
+  'reset',
+  'confirmReset',
+  'denyReset',
+  'decline',
+  'missed',
+]);
 const closeInput = z.strictObject({
   day: z.iso.date(),
   closed: z.boolean(),
@@ -252,8 +262,13 @@ export class BreakfastController {
           slots?: number[];
           states?: { status: string; decision?: string }[];
           revision?: number;
+          historicalCorrection?: boolean;
         };
-        if (a.revision === 1 && ['breakfast.register', 'breakfast.vacant'].includes(e.action))
+        if (
+          !a.historicalCorrection &&
+          a.revision === 1 &&
+          ['breakfast.register', 'breakfast.vacant'].includes(e.action)
+        )
           return [];
         const before = (e.before as { states?: { status: string }[] } | null)?.states;
         const describe = (arr?: { status: string; decision?: string }[]) =>
@@ -406,6 +421,8 @@ export class BreakfastController {
       rights,
       outlet,
       reportOutlet,
+      paymentOutlet,
+      superAdmin,
       settings,
       policyRevision,
       approveLimit,
@@ -468,6 +485,8 @@ export class BreakfastController {
       today,
       zone: property.timeZone,
       reportOutlet,
+      paymentOutlet,
+      canAmendHistory: superAdmin && day !== today,
       propertyName: property.name,
       paper: property.receiptPrintPaper,
       methods,
@@ -478,6 +497,7 @@ export class BreakfastController {
         ownDelivery: b.createdByStaff === actor.id,
         id: b.id,
         number: b.number,
+        outletId: b.outletId,
         dailyNumber: b.dailyNumber,
         total: b.totalMinor,
         quantity: b.totalMinor / deliveryMinor,
@@ -559,9 +579,18 @@ export class BreakfastController {
         approveLimit,
         inHours,
         policyRevision,
+        superAdmin,
       } = await access(tx, p, actor);
-      if (body.day !== today)
+      if (body.day !== today && !body.amendHistory)
         throw new ConflictException('The breakfast date changed. Reload the register.');
+      const historical = body.day < today;
+      if (body.amendHistory) {
+        if (!superAdmin)
+          throw new ForbiddenException('Super Admin access required for past corrections.');
+        if (!historical || !historyActions.has(body.action) || !body.reason)
+          throw new BadRequestException('Choose a past service date, a correction, and a reason.');
+      }
+      const day = historical ? body.day : today;
       const locked = await tx.$queryRaw<
         { id: string }[]
       >`SELECT id FROM rooms WHERE "propertyId"=${p} AND id=${body.roomId} FOR UPDATE`;
@@ -575,9 +604,10 @@ export class BreakfastController {
           throw new ConflictException('That request has already been used.');
         return { orderId: repeat.orderId };
       }
-      if (await closure(tx, p, today))
+      if (!historical && (await closure(tx, p, day)))
         throw new ConflictException('Breakfast is closed. Ask the lead to reopen it.');
-      const outsideHours = !inHours && ['add', 'register', 'request'].includes(body.action);
+      const outsideHours =
+        !historical && !inHours && ['add', 'register', 'request'].includes(body.action);
       if (outsideHours && (!rights.afterHours || !body.reason))
         throw new ConflictException(
           'Outside breakfast hours. An authorised override and reason are required.',
@@ -586,25 +616,31 @@ export class BreakfastController {
         throw new ConflictException('Breakfast settings changed. Review and retry.');
       const [row] = await tx.$queryRaw<
         Row[]
-      >`SELECT * FROM breakfast_register WHERE "propertyId"=${p} AND "roomId"=${body.roomId} AND "serviceDate"=${today}::date`;
+      >`SELECT * FROM breakfast_register WHERE "propertyId"=${p} AND "roomId"=${body.roomId} AND "serviceDate"=${day}::date`;
       if ((row?.revision ?? 0) !== body.revision)
         throw new ConflictException(
           'Another employee updated this room. Refresh and check the latest status.',
         );
-      const stays = await tx.roomStay.findMany({
-        where: { roomId: body.roomId, checkedOutAt: null },
-        select: { id: true },
-      });
+      const before = row ? entries.parse(row.entries) : undefined;
+      // A past correction belongs to the stay recorded in that service day.
+      // A guest currently occupying the room is unrelated to that record.
+      const stays = historical
+        ? [...new Set((before ?? []).map((entry) => entry.stay))]
+        : (
+            await tx.roomStay.findMany({
+              where: { roomId: body.roomId, checkedOutAt: null },
+              select: { id: true },
+            })
+          ).map((stay) => stay.id);
       if (stays.length > 1)
         throw new ConflictException('Reconcile conflicting stays before service.');
-      const before = row ? entries.parse(row.entries) : undefined;
       const now = new Date();
       const { people, delivery } = changeBreakfast(
         before,
         body,
         rights,
         actor.id,
-        stays[0]?.id ?? null,
+        historical && body.action === 'vacant' ? null : (stays[0] ?? null),
         now,
         settings,
         approveLimit,
@@ -619,8 +655,8 @@ export class BreakfastController {
         for (const index of body.slots!) people[index].orderId = orderId;
       }
       const revision = body.revision + 1;
-      await tx.$executeRaw`INSERT INTO breakfast_register ("propertyId","roomId","serviceDate",revision,entries,"updatedBy") VALUES (${p},${body.roomId},${today}::date,${revision},${JSON.stringify(people)}::jsonb,${actor.id}) ON CONFLICT ("propertyId","serviceDate","roomId") DO UPDATE SET revision=EXCLUDED.revision,entries=EXCLUDED.entries,"updatedBy"=EXCLUDED."updatedBy","updatedAt"=now()`;
-      await tx.$executeRaw`INSERT INTO breakfast_actions ("propertyId","requestId","serviceDate","roomId","actorId",fingerprint,"orderId") VALUES (${p},${body.requestId},${today}::date,${body.roomId},${actor.id},${fingerprint},${orderId})`;
+      await tx.$executeRaw`INSERT INTO breakfast_register ("propertyId","roomId","serviceDate",revision,entries,"updatedBy") VALUES (${p},${body.roomId},${day}::date,${revision},${JSON.stringify(people)}::jsonb,${actor.id}) ON CONFLICT ("propertyId","serviceDate","roomId") DO UPDATE SET revision=EXCLUDED.revision,entries=EXCLUDED.entries,"updatedBy"=EXCLUDED."updatedBy","updatedAt"=now()`;
+      await tx.$executeRaw`INSERT INTO breakfast_actions ("propertyId","requestId","serviceDate","roomId","actorId",fingerprint,"orderId") VALUES (${p},${body.requestId},${day}::date,${body.roomId},${actor.id},${fingerprint},${orderId})`;
       const states = (rows: Entry[]) =>
         rows.map((e) => ({
           status: e.status,
@@ -639,7 +675,8 @@ export class BreakfastController {
           reason: body.reason,
           before: { revision: body.revision, states: states(before ?? []) },
           after: {
-            day: today,
+            day,
+            ...(historical && { historicalCorrection: true }),
             revision,
             states: states(people),
             slots: body.slots ?? (body.action === 'add' ? [people.length - 1] : null),

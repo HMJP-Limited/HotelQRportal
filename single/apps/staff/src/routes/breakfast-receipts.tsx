@@ -1,7 +1,7 @@
 import { createFileRoute, redirect, Link } from '@tanstack/react-router';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Coffee, Printer } from 'lucide-react';
+import { ArrowLeft, ReceiptText, Printer } from 'lucide-react';
 import { ASSISTED_ORDER_ROLES } from '@hotelqr/contracts';
 import type { Board } from '../desktop/breakfast.js';
 import { currentUser } from '../lib/auth.js';
@@ -15,7 +15,10 @@ import {
 import '../desktop/breakfast.css';
 
 export const Route = createFileRoute('/breakfast-receipts')({
-  validateSearch: (s: Record<string, unknown>) => ({ propertyId: String(s.propertyId ?? '') }),
+  validateSearch: (s: Record<string, unknown>): { propertyId: string; day?: string } => ({
+    propertyId: String(s.propertyId ?? ''),
+    day: typeof s.day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s.day) ? s.day : undefined,
+  }),
   beforeLoad: ({ search }) => {
     const user = currentUser();
     if (!user) throw redirect({ to: '/login' });
@@ -24,9 +27,9 @@ export const Route = createFileRoute('/breakfast-receipts')({
   component: BreakfastReceipts,
 });
 function BreakfastReceipts() {
-  const { propertyId } = Route.useSearch();
+  const { propertyId, day } = Route.useSearch();
   const user = currentUser()!;
-  const [date, select] = useState(''),
+  const [date, select] = useState(day ?? ''),
     [term, search] = useState(''),
     [notice, say] = useState(''),
     [busy, lock] = useState(false);
@@ -53,9 +56,8 @@ function BreakfastReceipts() {
       </p>
     );
   if (!data) return <p>Loading breakfast receipts…</p>;
-  const outlet = data.outlet;
-  const permitted =
-    outlet &&
+  const canPrint = (outlet: string | null | undefined) =>
+    !!outlet &&
     user.roles.some(
       (r) =>
         r.propertyId === propertyId &&
@@ -66,16 +68,19 @@ function BreakfastReceipts() {
   const bills = data.bills
     .map((b) => ({
       ...b,
+      outlet: b.outletId ?? data.reportOutlet ?? data.outlet,
       room: data.rooms.find((r) => r.people?.some((g) => g.orderId === b.id))?.number ?? '—',
     }))
     .filter((b) =>
-      ('Room ' + b.room + ' ' + b.number).toLowerCase().includes(term.trim().toLowerCase()),
+      ['Room ' + b.room, b.number, 'Record ID ' + (b.dailyNumber ?? '')].some((value) =>
+        value.toLowerCase().includes(term.trim().toLowerCase()),
+      ),
     );
   const cancelled = (b: Board['bills'][number]) =>
     ['cancelled', 'expired', 'voided'].includes(b.status);
-  const paid = bills.filter((b) => !b.due && !cancelled(b));
+  const paid = bills.filter((b) => !b.due && !cancelled(b) && canPrint(b.outlet));
   async function print(rows: typeof bills) {
-    if (!outlet || !permitted || busy || !rows.length) return;
+    if (busy || !rows.length || rows.some((row) => !canPrint(row.outlet))) return;
     lock(true);
     say('');
     let submitted = 0;
@@ -85,7 +90,7 @@ function BreakfastReceipts() {
         const batch = await PDFDocument.create();
         for (const b of rows) {
           if (currentUser()?.id !== user.id) throw Error();
-          const { blob } = await orderDocument(outlet, b.id, 'document=sales&print=1');
+          const { blob } = await orderDocument(b.outlet!, b.id, 'document=sales&print=1');
           const doc = await PDFDocument.load(await blob.arrayBuffer());
           for (const page of await batch.copyPages(doc, doc.getPageIndices())) batch.addPage(page);
         }
@@ -100,7 +105,7 @@ function BreakfastReceipts() {
         for (const b of rows) {
           if (currentUser()?.id !== user.id) throw Error();
           const result = await printPosOrder(
-            outlet,
+            b.outlet!,
             b.id,
             'document=' + (b.due ? 'check' : 'sales'),
           );
@@ -123,17 +128,20 @@ function BreakfastReceipts() {
   }
   return (
     <section className="bf-receipts">
-      <header>
-        <Coffee />
-        <h1>Breakfast receipts</h1>
-        <Link to="/breakfast" search={{ propertyId }}>
-          Breakfast register
+      <header className="bf-heading">
+        <div className="bf-title">
+          <span className="bf-mark">
+            <ReceiptText size={23} aria-hidden />
+          </span>
+          <div>
+            <h1>Breakfast receipts</h1>
+            <p>Review and print room delivery bills and receipts.</p>
+          </div>
+        </div>
+        <Link className="ops-button" to="/breakfast" search={{ propertyId, day: date || data.day }}>
+          <ArrowLeft size={16} aria-hidden /> Breakfast register
         </Link>
       </header>
-      <p>
-        Room delivery charges · One bill per delivery. Complimentary meals without charges appear in
-        the breakfast register.
-      </p>
       <fieldset disabled={busy}>
         <label>
           Service date
@@ -151,7 +159,7 @@ function BreakfastReceipts() {
           Find a receipt
           <input
             type="search"
-            placeholder="Room or order number"
+            placeholder="Room, order number or Record ID"
             value={term}
             onChange={(e) => {
               search(e.target.value);
@@ -161,38 +169,46 @@ function BreakfastReceipts() {
         </label>
         <button
           className="ops-button is-primary"
-          disabled={!paid.length || !permitted || q.isFetching}
+          disabled={!paid.length || q.isFetching}
           onClick={() => void print(paid)}
         >
           <Printer size={16} /> Print all paid ({paid.length})
         </button>
       </fieldset>
-      {!permitted && <p>Printing requires order access at the Rooms outlet.</p>}
-      <p role="status">{notice}</p>
-      {!bills.length && <p>No matching breakfast charges for this day.</p>}
-      {bills.map((b) => (
-        <article key={b.id}>
-          <b>Room {b.room}</b>
-          <span>{b.number}</span>
-          <span>
-            {b.quantity} × delivery · ₦{(b.total / 100).toLocaleString('en-NG')}
-          </span>
-          <span>
-            {cancelled(b)
-              ? b.status
-              : b.due
-                ? '₦' + (b.due / 100).toLocaleString('en-NG') + ' due'
-                : 'Paid'}
-          </span>
-          <button
-            className="ops-button"
-            disabled={busy || !permitted || cancelled(b)}
-            onClick={() => void print([b])}
-          >
-            {b.due ? 'Print guest check' : 'Print receipt'}
-          </button>
-        </article>
-      ))}
+      {notice && <p role="status">{notice}</p>}
+      <section className="bf-receipt-list" aria-label="Breakfast delivery receipts">
+        {!bills.length && <p>No matching breakfast charges for this day.</p>}
+        {bills.map((b) => (
+          <article key={b.id}>
+            <b>Room {b.room}</b>
+            <div>
+              <strong>{b.number}</strong>
+              {b.dailyNumber && <small>Record ID {b.dailyNumber}</small>}
+            </div>
+            <span>
+              {b.quantity} × delivery · ₦{(b.total / 100).toLocaleString('en-NG')}
+            </span>
+            <span
+              className="bf-chip"
+              data-tone={cancelled(b) ? 'neutral' : b.due ? 'warning' : 'good'}
+            >
+              {cancelled(b)
+                ? b.status
+                : b.due
+                  ? '₦' + (b.due / 100).toLocaleString('en-NG') + ' due'
+                  : 'Paid'}
+            </span>
+            <button
+              className="ops-button"
+              disabled={busy || !canPrint(b.outlet) || cancelled(b)}
+              title={canPrint(b.outlet) ? undefined : 'Order access at this outlet is required'}
+              onClick={() => void print([b])}
+            >
+              {b.due ? 'Print guest check' : 'Print receipt'}
+            </button>
+          </article>
+        ))}
+      </section>
     </section>
   );
 }

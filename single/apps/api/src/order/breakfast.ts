@@ -28,7 +28,8 @@ export const entries = z.array(entry).max(12);
 export type Entry = z.infer<typeof entry>;
 export const breakfastInput = z
   .object({
-    day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    day: z.iso.date(),
+    amendHistory: z.literal(true).optional(),
     roomId: z.string().uuid(),
     revision: z.int().nonnegative(),
     policyRevision: z.int().nonnegative().optional(),
@@ -161,7 +162,13 @@ export function changeBreakfast(
     invalid('Only one delivery charge is allowed per trip.');
   if (input.mode === 'delivery' && !policy.delivery) invalid('Room delivery is disabled.');
   for (const person of selected) {
-    if (person.status === 'served') conflict('Already served. Contact Finance for corrections.');
+    const correctingDineInHistory =
+      input.amendHistory &&
+      person.mode === 'restaurant' &&
+      !person.orderId &&
+      ['reset', 'confirmReset', 'denyReset'].includes(action);
+    if (person.status === 'served' && !correctingDineInHistory)
+      conflict('Already served. Review delivery bills with Finance.');
     if (person.correction && !['confirmReset', 'denyReset'].includes(action))
       conflict('A second reviewer must resolve this correction first.');
     if (action === 'approve' || action === 'reject') {
