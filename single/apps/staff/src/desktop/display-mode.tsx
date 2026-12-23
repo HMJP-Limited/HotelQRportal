@@ -16,7 +16,8 @@ export function DisplayMode({ floating = false }: { floating?: boolean }) {
       aria-label={title}
       onClick={() => chooseDisplayMode(dark ? 'light' : 'dark')}
     >
-      {dark ? <Sun size={19} /> : <Moon size={19} />}
+      {dark ? <Sun aria-hidden /> : <Moon aria-hidden />}
+      {!floating && <span>{title}</span>}
     </button>
   );
 }

@@ -30,6 +30,15 @@ const contactOptions = [
   ['receiptPhone', 'Phone number', Phone],
   ['receiptWebsite', 'Website', Globe2],
 ] as const;
+const recordIdIntervals = [
+  ['daily', 'Daily'],
+  ['weekly', 'Weekly · Monday'],
+  ['monthly', 'Monthly · First day'],
+  ['quarterly', 'Quarterly · Jan, Apr, Jul, Oct'],
+  ['yearly', 'Yearly · 1 January'],
+] as const satisfies ReadonlyArray<
+  readonly [NonNullable<HotelInformation['recordIdReset']>, string]
+>;
 type Key = Exclude<
   keyof HotelInformation,
   'revision' | 'dailyNumberDigits' | 'recordIdReset' | (typeof contactOptions)[number][0]
@@ -263,49 +272,53 @@ function InformationEditor({
                 cycle continues above the highest ID already issued in that cycle. Existing IDs are
                 kept.
               </p>
-              <div className="hi-fields">
-                <label>
-                  Reset interval
-                  <select
-                    value={values.recordIdReset ?? 'daily'}
-                    onChange={(e) => {
-                      setDraft({
-                        ...values,
-                        recordIdReset: e.target.value as HotelInformation['recordIdReset'],
-                      });
-                      setSaved(false);
-                      setFailure('');
-                    }}
-                  >
-                    <option value="daily">Daily</option>
-                    <option value="weekly">Weekly · Monday</option>
-                    <option value="monthly">Monthly · First day</option>
-                    <option value="quarterly">Quarterly · Jan, Apr, Jul, Oct</option>
-                    <option value="yearly">Yearly · 1 January</option>
-                  </select>
-                </label>
-              </div>
+              <fieldset className="hi-record-options">
+                <legend>Reset interval</legend>
+                <div>
+                  {recordIdIntervals.map(([interval, label]) => (
+                    <label key={interval}>
+                      <input
+                        type="radio"
+                        name="recordIdReset"
+                        value={interval}
+                        checked={(values.recordIdReset ?? 'daily') === interval}
+                        onChange={() => {
+                          setDraft({ ...values, recordIdReset: interval });
+                          setSaved(false);
+                          setFailure('');
+                        }}
+                      />
+                      <span>{label}</span>
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
               <p>
                 Choose the minimum number of digits. Longer IDs appear when the sequence needs them.
               </p>
-              <div>
-                {recordIdDigits.map((digits) => (
-                  <label key={digits}>
-                    <input
-                      type="radio"
-                      name="dailyNumberDigits"
-                      value={digits}
-                      checked={(values.dailyNumberDigits ?? 4) === digits}
-                      onChange={() => {
-                        setDraft({ ...values, dailyNumberDigits: digits });
-                        setSaved(false);
-                        setFailure('');
-                      }}
-                    />
-                    {digits} digits · {'1'.padStart(digits, '0')}
-                  </label>
-                ))}
-              </div>
+              <fieldset className="hi-record-options">
+                <legend>Minimum digits</legend>
+                <div>
+                  {recordIdDigits.map((digits) => (
+                    <label key={digits}>
+                      <input
+                        type="radio"
+                        name="dailyNumberDigits"
+                        value={digits}
+                        checked={(values.dailyNumberDigits ?? 4) === digits}
+                        onChange={() => {
+                          setDraft({ ...values, dailyNumberDigits: digits });
+                          setSaved(false);
+                          setFailure('');
+                        }}
+                      />
+                      <span>
+                        {digits} digits · {'1'.padStart(digits, '0')}
+                      </span>
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
             </fieldset>
             <fieldset className="hi-contacts" disabled={busy}>
               <legend>Show on receipts</legend>

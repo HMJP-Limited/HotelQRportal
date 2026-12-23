@@ -10,6 +10,7 @@ import {
   ArrowLeft,
   LockKeyhole,
   ClipboardList,
+  ShoppingBasket,
   FileText,
   CreditCard,
   Hourglass,
@@ -81,6 +82,7 @@ const icons = {
   main: FileText,
   orders: ClipboardList,
   payments: CreditCard,
+  items: ShoppingBasket,
   pending: Hourglass,
 };
 function methodName(method: string) {

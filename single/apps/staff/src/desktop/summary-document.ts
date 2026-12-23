@@ -268,6 +268,7 @@ export const reportTypes = {
   main: 'Without transactions',
   orders: 'Orders only',
   payments: 'Payments only',
+  items: 'Items sold only',
   pending: 'Pending payments',
 } as const;
 export type ReportType = keyof typeof reportTypes;
@@ -368,7 +369,9 @@ export async function documentPdf(
         ? 'ORDER REPORT'
         : variant === 'payments'
           ? 'PAYMENT REPORT'
-          : (r.title ?? 'Daily summary').toUpperCase();
+          : variant === 'items'
+            ? 'ITEMS SOLD REPORT'
+            : (r.title ?? 'Daily summary').toUpperCase();
   pdf.setTitle(clean(r.property) + ' | ' + title);
   function text(
     s: string,
@@ -646,12 +649,14 @@ export async function documentPdf(
   if (r.style?.staff !== false && r.preparedBy && r.preparedBy !== r.operator)
     pair('Prepared by', r.preparedBy.toUpperCase(), false, small);
   pair('Outlet', r.outlet);
-  if (r.till) pair('Till', r.till.name);
+  if (r.till && variant !== 'items') pair('Till', r.till.name);
   for (const [label, value] of summaryDates(r)) pair(label, value, false, small);
   if (r.timed) center('End time excluded', small);
   pair('Time zone', r.zone, false, small);
   if (r.id) pair('Report', r.id, false, small);
-  const units = r.items.reduce((n, i) => n + i.qty, 0);
+  const items =
+    variant === 'items' ? r.items.filter((i) => !i.name.startsWith('Internal · ')) : r.items;
+  const units = items.reduce((n, i) => n + i.qty, 0);
   if (main) {
     const payments = r.receipts.filter((c) => c.amount > 0 && c.method !== 'Room').length;
     const counts = [
@@ -661,6 +666,9 @@ export async function documentPdf(
       ['Cancelled / void', r.totals.cancelled],
     ] as const;
     tiles(counts);
+  } else if (variant === 'items') {
+    pair('Units sold', String(units), true);
+    pair('Item value', money(items.reduce((total, item) => total + item.amount, 0)), true);
   }
   function section(label: string) {
     y += gap;
@@ -673,13 +681,15 @@ export async function documentPdf(
   const totals = fields(r);
   const collections = totals.findIndex(([name]) => name === 'Cash collected');
   const till = totals.findIndex(([name]) => name === 'Opening float');
-  for (const [label, amount] of variant === 'pending'
-    ? totals.filter(([name]) => name === 'Outstanding')
-    : variant === 'orders'
-      ? totals.slice(0, collections)
-      : variant === 'payments'
-        ? totals.slice(collections, till === -1 ? undefined : till)
-        : totals) {
+  for (const [label, amount] of variant === 'items'
+    ? []
+    : variant === 'pending'
+      ? totals.filter(([name]) => name === 'Outstanding')
+      : variant === 'orders'
+        ? totals.slice(0, collections)
+        : variant === 'payments'
+          ? totals.slice(collections, till === -1 ? undefined : till)
+          : totals) {
     const group =
       label === 'Total sales'
         ? 'SALES'
@@ -763,12 +773,12 @@ export async function documentPdf(
       y += 5;
     }
   }
-  if (main)
+  if (variant === 'full' || variant === 'items')
     table(
-      r.items.some((i) => i.name.startsWith('Internal · '))
+      items.some((i) => i.name.startsWith('Internal · '))
         ? 'ITEMS · SALES AND INTERNAL'
         : 'ITEMS SOLD',
-      r.items.map((i) => ({ ...i, label: i.name })),
+      items.map((i) => ({ ...i, label: i.name })),
       true,
     );
   if (variant === 'pending') {
@@ -831,7 +841,10 @@ export async function documentPdf(
       })),
     );
   }
-  if (variant !== 'pending' && variant !== 'orders' && (r.totals.room || r.totals.refunded)) {
+  if (
+    (variant === 'full' || variant === 'main' || variant === 'payments') &&
+    (r.totals.room || r.totals.refunded)
+  ) {
     ensure(gap + row * 4);
     y += gap;
     if (r.totals.room) center('Room postings excluded from collections.', small);

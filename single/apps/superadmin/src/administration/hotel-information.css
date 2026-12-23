@@ -190,10 +190,25 @@
   line-height: 1.55;
   margin: 5px 0 12px;
 }
-.hi-contacts > div {
+.hi-contacts > div,
+.hi-record-options > div {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
   gap: 10px;
+}
+.hi-record-options {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+.hotel-info .hi-record-options legend {
+  font-size: 12px;
+  margin-bottom: 7px;
+}
+.hi-record-options label > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .hotel-info .hi-contacts label {
   display: flex;

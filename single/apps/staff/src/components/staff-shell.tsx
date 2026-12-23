@@ -23,7 +23,9 @@ import { PosGuide } from '../desktop/guide.js';
 import { TonePicker } from '../desktop/tone-picker.js';
 import { IncomingOrders } from '../desktop/incoming.js';
 import { TerminalInfo, TerminalDock } from '../desktop/dock.js';
-import { DesktopBar } from '../desktop/toolbar.js';
+import { DesktopActions, LockTerminal, TerminalSettings } from '../desktop/toolbar.js';
+import { DisplayMode } from '../desktop/display-mode.js';
+import { ProfileSettings } from '../desktop/profiles.js';
 import { pos } from '../desktop/bridge.js';
 import { MobileDock } from './mobile-dock.js';
 import { inApp } from '../lib/mobile.js';
@@ -533,6 +535,40 @@ function StaffWorkspace({
       </div>
     </>
   );
+  const guide = (
+    <PosGuide
+      trigger={guideButton}
+      pages={items.map((item) => item.to)}
+      incoming={alerts.incoming.enabled}
+    />
+  );
+  const searchPages = (
+    <button
+      className="staff-shell-search"
+      aria-label="Search pages"
+      aria-haspopup="dialog"
+      onClick={() => {
+        setPanel(null);
+        setSearchOpen(true);
+      }}
+    >
+      <Search aria-hidden="true" />
+      <span>Search pages</span>
+      <kbd>Ctrl K</kbd>
+    </button>
+  );
+  const refreshWorkspace = (
+    <button
+      className="staff-shell-icon staff-header-refresh"
+      aria-label="Refresh workspace"
+      title="Refresh workspace"
+      disabled={refreshing || !online}
+      onClick={() => void refresh()}
+    >
+      <RefreshCw className={refreshing ? 'is-spinning' : ''} aria-hidden="true" />
+      {pos && <span>Refresh workspace</span>}
+    </button>
+  );
   return (
     <div
       className="staff-shell staff-shell--fixed"
@@ -630,13 +666,7 @@ function StaffWorkspace({
             />
           )}
           <div className="staff-topbar__actions">
-            {
-              <PosGuide
-                trigger={guideButton}
-                pages={items.map((item) => item.to)}
-                incoming={alerts.incoming.enabled}
-              />
-            }
+            {!pos && guide}
             {!!propertyId && online && !pos?.practice && (
               <OwnerOrders
                 key={'owner:' + user.id + ':' + propertyId}
@@ -654,8 +684,23 @@ function StaffWorkspace({
                 user={user.id}
               />
             )}
-            {pos && <DesktopBar user={user} />}
-            {canSee(user, '/reports') && <ReportInbox request={api} hrefBase="/reports" />}
+            {pos && (
+              <>
+                <LockTerminal />
+                <DesktopActions>
+                  {guide}
+                  <TerminalSettings user={user} />
+                  {!pos.practice && <ProfileSettings name={user.name} />}
+                  <DisplayMode />
+                  {searchPages}
+                  {refreshWorkspace}
+                  {canSee(user, '/reports') && (
+                    <ReportInbox request={api} hrefBase="/reports" inline />
+                  )}
+                </DesktopActions>
+              </>
+            )}
+            {!pos && canSee(user, '/reports') && <ReportInbox request={api} hrefBase="/reports" />}
             {connection && items.some((item) => item.to === '/assisted-orders') ? (
               <SyncCentre key={user.id} user={user} online={online} />
             ) : connection && !online ? (
@@ -675,28 +720,8 @@ function StaffWorkspace({
                 {online ? 'Online' : 'Offline'}
               </span>
             )}
-            <button
-              className="staff-shell-search"
-              aria-label="Search pages"
-              aria-haspopup="dialog"
-              onClick={() => {
-                setPanel(null);
-                setSearchOpen(true);
-              }}
-            >
-              <Search aria-hidden="true" />
-              <span>Search pages</span>
-              <kbd>Ctrl K</kbd>
-            </button>
-            <button
-              className="staff-shell-icon staff-header-refresh"
-              aria-label="Refresh workspace"
-              title="Refresh workspace"
-              disabled={refreshing || !online}
-              onClick={() => void refresh()}
-            >
-              <RefreshCw className={refreshing ? 'is-spinning' : ''} aria-hidden="true" />
-            </button>
+            {!pos && searchPages}
+            {!pos && refreshWorkspace}
             <button
               ref={notificationsTrigger}
               className="staff-shell-icon staff-notifications-trigger"

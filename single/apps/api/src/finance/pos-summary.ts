@@ -495,7 +495,7 @@ const params = z
     site: z.string().uuid(),
     print: z.literal('1').optional(),
     issue: z.enum(['print', 'pdf', 'xlsx']).optional(),
-    variant: z.enum(['full', 'main', 'orders', 'payments', 'pending']).optional(),
+    variant: z.enum(['full', 'main', 'orders', 'payments', 'items', 'pending']).optional(),
     mode: z.enum(['mine', 'mine_all', 'shift', 'outlet', 'hotel', 'archive']).default('mine'),
     reporting: z.literal('1').optional(),
     startTime: localTime.optional(),

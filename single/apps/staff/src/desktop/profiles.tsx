@@ -214,6 +214,7 @@ export function ProfileSettings({ name }: { name: string }) {
         }}
       >
         <KeyRound aria-hidden />
+        <span>My PIN &amp; profile</span>
       </button>
       {createPortal(
         <dialog

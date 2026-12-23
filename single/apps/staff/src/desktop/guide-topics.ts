@@ -378,7 +378,7 @@ export function guideTopics(pages?: readonly StaffPage[], incoming = false): Top
         ],
         [
           'Print or save',
-          'Choose Full report for all transactions, Without transactions for totals and items, Orders only, Payments only or Pending payments. Pending payments lists the current balance for your orders in the selected period. Use the checkbox to control transactions in the preview and PDF. Excel includes all rows.',
+          'Choose Full report for totals, items and transactions. Without transactions prints totals. Items sold only prints the sales item breakdown. Orders only, Payments only and Pending payments print their respective lists. Pending payments lists the current balance for your orders in the selected period. Use the checkbox to choose the full or totals-only PDF. Excel includes all rows.',
         ],
         [
           'Finish',
@@ -475,7 +475,7 @@ export function guideTopics(pages?: readonly StaffPage[], incoming = false): Top
       steps: [
         [
           'Check the printer',
-          'Open POS terminal using the monitor settings icon. Check the receipt printer name and Installed printers.',
+          'In the desktop header, open More header actions, then POS terminal. Check the receipt printer name and Installed printers.',
         ],
         [
           'Check the output',

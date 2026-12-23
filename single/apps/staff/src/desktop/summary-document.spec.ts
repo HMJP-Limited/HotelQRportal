@@ -136,7 +136,7 @@ describe('Daily summary layout', () => {
       await documentPdf(report, false);
       const values = draw.mock.calls.map(([s]) => s);
       expect(values).toContain(report.property);
-      expect(values).toContain('ITEMS SOLD');
+      expect(values).not.toContain('ITEMS SOLD');
       expect(values).not.toContain('ORDERS');
       expect(values).not.toContain('PAYMENTS');
     } finally {
@@ -146,7 +146,7 @@ describe('Daily summary layout', () => {
 });
 
 describe('Separate daily printouts', () => {
-  it.each(['full', 'main', 'orders', 'payments'] as const)(
+  it.each(['full', 'main', 'orders', 'payments', 'items'] as const)(
     'includes only the requested sections for %s',
     async (variant) => {
       const draw = vi.spyOn(PDFPage.prototype, 'drawText');
@@ -157,17 +157,47 @@ describe('Separate daily printouts', () => {
           '58mm',
         );
         const lines = draw.mock.calls.map(([line]) => line);
-        expect(lines.includes('ITEMS SOLD')).toBe(['full', 'main'].includes(variant));
+        expect(lines.includes('ITEMS SOLD')).toBe(['full', 'items'].includes(variant));
         expect(lines.includes('ORDERS')).toBe(['full', 'orders'].includes(variant));
         expect(lines.includes('PAYMENTS')).toBe(['full', 'payments'].includes(variant));
-        expect(lines.includes('SALES')).toBe(variant !== 'payments');
-        expect(lines.includes('COLLECTIONS')).toBe(variant !== 'orders');
+        expect(lines.includes('SALES')).toBe(!['payments', 'items'].includes(variant));
+        expect(lines.includes('COLLECTIONS')).toBe(!['orders', 'items'].includes(variant));
       } finally {
         draw.mockRestore();
       }
     },
   );
 });
+
+it.each(['58mm', '76mm', '80mm', 'a5', 'a4', 'letter'])(
+  'prints item quantities and values without internal consumption on %s',
+  async (paper) => {
+    const draw = vi.spyOn(PDFPage.prototype, 'drawText');
+    try {
+      const pdf = await PDFDocument.load(
+        await documentPdf(
+          {
+            ...report,
+            items: [
+              { name: 'Grilled fish', qty: 2, amount: 420000 },
+              { name: 'Internal · Dinner', qty: 3, amount: 600000 },
+            ],
+          },
+          'items',
+          paper,
+        ),
+      );
+      expect(pdf.getTitle()).toContain('ITEMS SOLD REPORT');
+      const values = draw.mock.calls.map(([line]) => line);
+      expect(values).toEqual(
+        expect.arrayContaining(['Grilled fish', 'Units sold', '2', '4,200.00']),
+      );
+      expect(values.join(' ')).not.toMatch(/Internal|ORDERS|PAYMENTS|COLLECTIONS/);
+    } finally {
+      draw.mockRestore();
+    }
+  },
+);
 
 it.each(['58mm', '76mm', '80mm', 'a5', 'a4', 'letter'])(
   'labels weekly and monthly summaries on %s',

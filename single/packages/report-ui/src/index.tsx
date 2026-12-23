@@ -169,7 +169,15 @@ export function ReportPreview({
     </div>
   );
 }
-export function ReportInbox({ request, hrefBase }: { request: ReportRequest; hrefBase: string }) {
+export function ReportInbox({
+  request,
+  hrefBase,
+  inline = false,
+}: {
+  request: ReportRequest;
+  hrefBase: string;
+  inline?: boolean;
+}) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null),
     root = useRef<HTMLDivElement>(null);
@@ -206,7 +214,7 @@ export function ReportInbox({ request, hrefBase }: { request: ReportRequest; hre
   const count = query.data?.unread ?? 0;
   return (
     <div
-      className="rpt-inbox"
+      className={inline ? 'rpt-inbox rpt-inbox--inline' : 'rpt-inbox'}
       ref={root}
       onBlur={(event) => {
         if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget as Node))
@@ -228,6 +236,7 @@ export function ReportInbox({ request, hrefBase }: { request: ReportRequest; hre
         }}
       >
         <FileBarChart2 aria-hidden="true" />
+        {inline && <span>Report notifications</span>}
         {count > 0 && (
           <span className="rpt-inbox-count">
             {count}
