@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useRouterState } from '@tanstack/react-router';
 
 import { useNavigate } from '@tanstack/react-router';
-import { ASSISTED_ORDER_ROLES } from '@hotelqr/contracts';
+import { canSee } from '../lib/portal-policy.js';
 import {
   BookOpen,
   Coffee,
@@ -65,7 +65,10 @@ export function TerminalDock({
 }) {
   const availability = useQuery({
     queryKey: ['breakfast-access', user.id, propertyId],
-    queryFn: () => api<{ view: boolean }>('/api/v1/staff/breakfast/' + propertyId + '/access'),
+    queryFn: () =>
+      api<{ view: boolean; receipts?: boolean }>(
+        '/api/v1/staff/breakfast/' + propertyId + '/access',
+      ),
     enabled: !!propertyId && !pos?.practice && user.roles.some((r) => r.propertyId === propertyId),
     retry: false,
     staleTime: 60000,
@@ -73,15 +76,7 @@ export function TerminalDock({
   const canBreakfast = !!availability.data?.view && !availability.error;
   const navigate = useNavigate();
   const historyPage = () => void navigate({ to: '/my-orders', search: { propertyId } });
-  const allowed =
-    !!propertyId &&
-    !pos?.practice &&
-    user.roles.some(
-      (r) =>
-        r.propertyId === propertyId &&
-        ((r.role === 'group_admin' && !r.outletId) ||
-          ASSISTED_ORDER_ROLES.some((role) => role === r.role)),
-    );
+  const allowed = !!propertyId && !pos?.practice && canSee(user, '/my-orders', propertyId);
   const items = staffNavigation(user);
   const tools = mobileWorkspaces(user);
   const home = preferred(user, deskSetting('start'));
@@ -144,21 +139,7 @@ export function TerminalDock({
     !!propertyId &&
     !pos?.practice &&
     'split orders preparation tickets kitchen bar'.includes(search.trim().toLowerCase()) &&
-    user.roles.some(
-      (r) =>
-        r.propertyId === propertyId &&
-        [
-          'group_admin',
-          'property_admin',
-          'manager',
-          'cashier',
-          'front_desk',
-          'runner',
-          'waiter',
-          'kitchen',
-          'bar',
-        ].includes(r.role),
-    );
+    canSee(user, '/split-orders', propertyId);
   const matchesBreakfast =
     canBreakfast && 'breakfast register room service morning'.includes(search.trim().toLowerCase());
   const matchesGuide = 'staff guide help instructions getting started'.includes(
@@ -235,11 +216,13 @@ export function TerminalDock({
           {'offline till payments shifts reconciliation'.includes(search.trim().toLowerCase()) && (
             <OfflineTill user={user} />
           )}
-          {canBreakfast && 'breakfast receipts'.includes(search.trim().toLowerCase()) && (
-            <Link className="pos-open-history" to="/breakfast-receipts" search={{ propertyId }}>
-              <ReceiptText /> Breakfast receipts
-            </Link>
-          )}
+          {canBreakfast &&
+            availability.data?.receipts &&
+            'breakfast receipts'.includes(search.trim().toLowerCase()) && (
+              <Link className="pos-open-history" to="/breakfast-receipts" search={{ propertyId }}>
+                <ReceiptText /> Breakfast receipts
+              </Link>
+            )}
           {matchesBreakfast && (
             <Link className="pos-open-history" to="/breakfast" search={{ propertyId }}>
               <Coffee />

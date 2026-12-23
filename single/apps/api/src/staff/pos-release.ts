@@ -16,7 +16,7 @@ export const certExpires = '2028-12-17T00:03:22.000Z';
 export const version = z
   .string()
   .regex(
-    /^(0|[1-9]\d{0,3})\.(0|[1-9]\d{0,3})\.(0|[1-9]\d{0,3})(?:-rc\.(?:[1-9]\d{0,3}|48\.[123456789]))?(?:-legacy)?$/,
+    /^(0|[1-9]\d{0,3})\.(0|[1-9]\d{0,3})\.(0|[1-9]\d{0,3})(?:-rc\.(?:[1-9]\d{0,3}|48\.(?:[1-9]|10)))?(?:-legacy)?$/,
   );
 export const sameEdition = (a: string, b: string) =>
   a.endsWith('-legacy') === b.endsWith('-legacy');
@@ -25,7 +25,10 @@ export const rank = (v: string) => {
     .parse(v)
     .replace(/-legacy$/, '')
     .split('-rc.');
-  return [...base.split('.'), rc ?? '10000'].reduce((n, x) => n * 10001 + Number(x), 0);
+  // 48.10 follows 48.9. Reserve consecutive integer slots for the RC48 patches.
+  const [series, patch] = (rc ?? '10000').split('.').map(Number);
+  const ordinal = series + (series > 48 ? 10 : (patch ?? 0));
+  return base.split('.').reduce((n, x) => n * 10000 + Number(x), 0) * 10011 + ordinal;
 };
 const hash = z.string().regex(/^[a-f0-9]{64}$/);
 const metadata = z

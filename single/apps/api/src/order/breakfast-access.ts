@@ -63,6 +63,11 @@ export async function breakfastAccess(
     breakfastRoleRights(settings, grants, eligible, roomOutlet, saved?.overrides, limit);
   return {
     settings,
+    managesBreakfast: grants.some(
+      (g) =>
+        (g.role === 'manager' && (!g.outletId || eligible.some((o) => o.id === g.outletId))) ||
+        (!g.outletId && ['property_admin', 'group_admin'].includes(g.role)),
+    ),
     superAdmin,
     policyRevision,
     approveLimit,

@@ -180,7 +180,7 @@ export const notes: Record<string, string> = {
     'Property-wide defaults. Separate registrar and inventory assignments can extend access.',
   '/restaurant': 'Category changes need property-wide administrative access.',
   '/breakfast':
-    'Property-wide defaults. Outlet coverage, individual overrides and temporary approvals can change these rights. Past service requires Super Admin.',
+    'Property-wide defaults. Outlet coverage, individual overrides and temporary approvals can change these rights. Hotel managers, supervisors and administrators can record past and future service.',
   '/breakfast-receipts':
     'Financial or payment access is required. Printing also needs ordering access at the billing outlet.',
   '/split-orders': 'Routing must be enabled. Receiving outlet and station rules apply.',
@@ -212,7 +212,14 @@ export function groupActions(path: string, role: StaffAccessRole, live?: AccessG
       return ['Review bills', 'Print eligible checks and receipts'];
     return [
       ...Object.entries(breakfastRights).flatMap(([k, label]) => (live.rights?.[k] ? [label] : [])),
-      ...(owner ? ['Record and correct past service'] : []),
+      ...(admin ||
+      role === 'manager' ||
+      (live.rights?.approve &&
+        live.rights?.correct &&
+        live.rights?.requests &&
+        live.rights?.occupancy)
+        ? ['Record service and bill room delivery on any date']
+        : []),
     ];
   }
   if (path === '/management/catalogue/sku')

@@ -9,6 +9,7 @@ const mode = z.enum(['restaurant', 'delivery']);
 const ref = z.string().trim().min(1).max(48);
 const entry = z.object({
   guest: ref,
+  scheduled: z.boolean().optional(),
   requestedBy: z.string().optional(),
   decision: z.enum(['automatic', 'approved', 'rejected']).optional(),
   stage: z.enum(['accepted', 'preparing', 'claimed', 'failed']).optional(),
@@ -50,6 +51,7 @@ export const breakfastInput = z
       'ready',
       'serve',
       'recordPastService',
+      'amendGuest',
       'decline',
       'missed',
       'reset',
@@ -66,7 +68,15 @@ export const breakfastInput = z
   .strict();
 export type Change = z.infer<typeof breakfastInput>;
 export const pastRoomsInput = breakfastInput
-  .pick({ day: true, reason: true, meal: true, policyRevision: true })
+  .pick({
+    day: true,
+    reason: true,
+    meal: true,
+    policyRevision: true,
+    mode: true,
+    method: true,
+    quantity: true,
+  })
   .required({ reason: true, policyRevision: true })
   .extend({
     rooms: z
@@ -77,6 +87,9 @@ export const pastRoomsInput = breakfastInput
           revision: true,
           guests: true,
           slots: true,
+          mode: true,
+          method: true,
+          quantity: true,
         }),
       )
       .min(1)
@@ -99,9 +112,10 @@ export function changeBreakfast(
   now: Date,
   policy: Policy,
   approveLimit: number,
+  future = false,
 ): { people: Entry[]; delivery: boolean } {
   const { action, guests, slots, reason } = input;
-  if (input.quantity !== undefined && action !== 'serve')
+  if (input.quantity !== undefined && action !== 'serve' && action !== 'recordPastService')
     throw new BadRequestException('Quantity applies only to delivery.');
   const audit = { by: actor, at: now.toISOString(), stay };
   const people = previous?.map((p) => ({ ...p })) ?? [];
@@ -111,50 +125,88 @@ export function changeBreakfast(
   const invalid = (why: string): never => {
     throw new BadRequestException(why);
   };
+  if (action === 'amendGuest') {
+    if (!input.amendHistory || !rights.correct || !rights.identity) throw new ForbiddenException();
+    if (
+      !reason ||
+      input.method ||
+      input.mode ||
+      !slots ||
+      slots.length !== 1 ||
+      !guests ||
+      guests.length !== 1
+    )
+      throw new BadRequestException('Choose one guest and give a correction reason.');
+    const person = people[slots[0]!];
+    if (
+      !person ||
+      people.some(
+        (other) => other !== person && other.guest.toLowerCase() === guests[0]!.toLowerCase(),
+      )
+    )
+      throw new ConflictException('Choose a valid guest and a distinct reference.');
+    person.guest = guests[0]!;
+    if (input.meal !== undefined) person.meal = input.meal;
+    // Preserve service time, stay, approval, original bill and payment evidence.
+    return { people, delivery: false };
+  }
   if (action === 'recordPastService') {
-    if (!input.amendHistory || !reason) invalid('Choose a past service date and give a reason.');
+    if (!input.amendHistory || !reason) invalid('Confirm the service date and give a reason.');
     if (!rights.requests || !rights.correct) throw new ForbiddenException();
-    if (input.mode || input.method || input.instructions)
-      invalid('Only restaurant breakfast can be recorded here.');
+    const mode = input.mode ?? 'restaurant';
+    const charged = mode === 'delivery';
+    if (charged && (!rights.delivery || !policy.delivery))
+      throw new ForbiddenException('Room delivery is disabled.');
+    if (!charged && (input.method || input.quantity)) invalid('Choose delivery to add a charge.');
+    if (input.instructions) invalid('Use the meal field for this entry.');
     if (!people.length) {
       if (!rights.occupancy) throw new ForbiddenException();
-      if (guests?.length !== 1 || slots) {
+      if (guests?.length !== 1 || slots)
         throw new BadRequestException('Enter one guest or booking reference.');
-      }
-      people.push({
-        ...audit,
-        guest: guests[0],
-        status: 'served',
-        mode: 'restaurant',
-        meal: input.meal,
-      });
-      return { people, delivery: false };
+      people.push({ ...audit, guest: guests[0], status: 'waiting' });
+    } else if (guests || !slots?.length || new Set(slots).size !== slots.length) {
+      throw new BadRequestException('Select the guests for breakfast.');
     }
-    if (guests || !slots?.length || new Set(slots).size !== slots.length)
-      throw new BadRequestException('Select the guests who were served.');
-    for (const index of slots) {
+    const chosen = slots ?? [0];
+    const booked = people[chosen[0]]?.orderId;
+    if (charged && !booked && !input.method)
+      invalid('Choose a payment method for the delivery bill.');
+    if (
+      booked &&
+      (future ||
+        !charged ||
+        input.method ||
+        input.quantity ||
+        people.filter((p) => p.orderId === booked).length !== chosen.length)
+    )
+      conflict('Select the whole scheduled delivery to use the existing bill.');
+    if ((input.quantity ?? 1) > chosen.length || (!policy.multiUnit && (input.quantity ?? 1) > 1))
+      invalid('Check the number of delivery units.');
+    for (const index of chosen) {
       const person = people[index];
       if (
         !person ||
         person.stay !== stay ||
         person.pending ||
         person.correction ||
-        person.orderId ||
-        person.mode === 'delivery' ||
-        !['waiting', 'requested', 'ready'].includes(person.status)
+        person.orderId !== booked ||
+        (booked && !person.scheduled) ||
+        (person.mode === 'delivery' && !charged) ||
+        (!['waiting', 'requested', 'ready'].includes(person.status) &&
+          !(charged && person.status === 'served' && person.mode === 'restaurant' && !booked))
       )
-        conflict(
-          'Only approved guests without a delivery or an outstanding correction can be recorded.',
-        );
+        conflict('Select approved guests without a conflicting bill or correction.');
       delete person.stage;
       delete person.runner;
+      if (future) person.scheduled = true;
+      else delete person.scheduled;
       Object.assign(person, audit, {
-        status: 'served',
-        mode: 'restaurant',
+        status: future ? 'requested' : 'served',
+        mode,
         meal: input.meal || person.meal,
       });
     }
-    return { people, delivery: false };
+    return { people, delivery: charged && !booked };
   }
   if (action === 'register' || action === 'vacant') {
     if (!rights.occupancy) throw new ForbiddenException();
@@ -232,6 +284,12 @@ export function changeBreakfast(
     invalid('Only one delivery charge is allowed per trip.');
   if (input.mode === 'delivery' && !policy.delivery) invalid('Room delivery is disabled.');
   for (const person of selected) {
+    if (
+      person.status !== 'served' &&
+      person.orderId &&
+      ['reset', 'confirmReset', 'request', 'decline', 'missed'].includes(action)
+    )
+      conflict('Review the existing delivery bill first.');
     const correctingDineInHistory =
       input.amendHistory &&
       person.mode === 'restaurant' &&
@@ -305,6 +363,7 @@ export function changeBreakfast(
         conflict('Claim this delivery first.');
       delete person.stage;
       delete person.runner;
+      delete person.scheduled;
       person.status = 'served';
     } else {
       if (person.status !== 'waiting' && !(person.status === 'pending' && action !== 'request'))
@@ -320,7 +379,15 @@ export function changeBreakfast(
     }
     Object.assign(person, audit);
   }
-  const delivery = action === 'serve' && selected[0].mode === 'delivery';
+  const booked = selected[0].orderId;
+  if (
+    action === 'serve' &&
+    (selected.some((e) => e.orderId !== booked) ||
+      (booked &&
+        (input.quantity || people.filter((e) => e.orderId === booked).length !== slots.length)))
+  )
+    conflict('Select the whole delivery and use its existing bill.');
+  const delivery = action === 'serve' && selected[0].mode === 'delivery' && !booked;
   if (delivery !== !!input.method)
     invalid('Select the payment method only when confirming delivery.');
   return { people, delivery };

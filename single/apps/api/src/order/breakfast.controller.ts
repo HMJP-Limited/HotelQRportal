@@ -1,3 +1,4 @@
+import { AllowTask } from '../staff/tasks.js';
 import { nextOrderNumber } from './order-number.js';
 import { z } from 'zod';
 import { breakfastAccess } from './breakfast-access.js';
@@ -44,10 +45,27 @@ type Row = {
   updatedAt: Date;
   updatedBy: string;
 };
-async function access(db: Tx, p: string, actor: StaffUserData) {
+function breakfastTask(
+  actor: StaffUserData,
+  p: string,
+  task: 'breakfast.record' | 'breakfast.supervise',
+) {
+  return !!actor.grants?.some((g) => g.propertyId === p && !g.outletId && g.tasks.includes(task));
+}
+async function access(db: Tx, p: string, actor: StaffUserData, date?: string) {
   if (actor.lockedStation) throw new ForbiddenException();
-  const { rights, roomOutlet, settings, approveLimit, policyRevision, superAdmin } =
+  const { rights, roomOutlet, settings, approveLimit, policyRevision, managesBreakfast } =
     await breakfastAccess(db, p, actor.id, actor.roles);
+  const delegated = breakfastTask(actor, p, 'breakfast.record');
+  const lead =
+    managesBreakfast ||
+    breakfastTask(actor, p, 'breakfast.supervise') ||
+    (rights.correct && rights.approve && rights.requests && rights.occupancy);
+  const dated = lead || delegated;
+  if (dated) rights.view = true;
+  if (managesBreakfast || breakfastTask(actor, p, 'breakfast.supervise')) {
+    Object.assign(rights, { reports: true, audit: true, financial: true });
+  }
   if (!rights.view) throw new ForbiddenException('Breakfast access required.');
   const property = await db.property.findFirstOrThrow({
     where: { id: p },
@@ -63,8 +81,28 @@ async function access(db: Tx, p: string, actor: StaffUserData) {
       transferAccount: true,
     },
   });
+  const today = localToday(property.timeZone);
+  // Historical register management does not confer cashier or till access.
+  if (lead && date && date < today) {
+    Object.assign(rights, {
+      occupancy: true,
+      guests: true,
+      approve: true,
+      requests: true,
+      correct: true,
+      identity: true,
+      reports: true,
+      delivery: true,
+    });
+    settings.corrections = 'allowed';
+    settings.delivery = true;
+    settings.extras = 'automatic';
+    settings.freeExtras = 11;
+  }
   const outlet =
-    roomOutlet?.isAcceptingOrders && (rights.delivery || rights.payment) ? roomOutlet.id : null;
+    roomOutlet && ((roomOutlet.isAcceptingOrders && (rights.delivery || rights.payment)) || dated)
+      ? roomOutlet.id
+      : null;
   const methods =
     outlet && property.baseCurrency === 'NGN'
       ? property.checkoutMethods.filter((m) => m === 'manual_pos' || m === 'manual_transfer')
@@ -77,15 +115,16 @@ async function access(db: Tx, p: string, actor: StaffUserData) {
   }).format(new Date());
   return {
     settings,
-    approveLimit,
+    approveLimit: lead && date && date < today ? 11 : approveLimit,
     policyRevision,
     inHours: clock >= settings.start && clock <= settings.end,
     outlet,
     property,
     reportOutlet: rights.reports ? roomOutlet?.id : undefined,
     paymentOutlet: rights.payment ? roomOutlet?.id : undefined,
-    superAdmin,
-    today: localToday(property.timeZone),
+    dated,
+    lead,
+    today,
     methods,
     rights: {
       ...rights,
@@ -109,6 +148,7 @@ const historyActions = new Set<Change['action']>([
   'decline',
   'missed',
   'recordPastService',
+  'amendGuest',
 ]);
 const closeInput = z.strictObject({
   day: z.iso.date(),
@@ -131,6 +171,7 @@ export class BreakfastController {
     private db: PrismaClient,
     private pricing: PricingService,
   ) {}
+  @AllowTask('breakfast.record', 'breakfast.supervise')
   @Get('access')
   @Header('Cache-Control', 'no-store')
   async available(
@@ -138,8 +179,18 @@ export class BreakfastController {
     @CurrentUser() actor: StaffUserData,
   ) {
     if (actor.lockedStation || !actor.roles.some((r) => r.propertyId === p)) return { view: false };
-    const { rights } = await breakfastAccess(this.db, p, actor.id, actor.roles);
-    return { view: rights.view, receipts: rights.view && (rights.financial || rights.payment) };
+    const { rights, managesBreakfast } = await breakfastAccess(this.db, p, actor.id, actor.roles);
+    return {
+      view:
+        rights.view ||
+        managesBreakfast ||
+        breakfastTask(actor, p, 'breakfast.record') ||
+        breakfastTask(actor, p, 'breakfast.supervise'),
+      receipts:
+        managesBreakfast ||
+        breakfastTask(actor, p, 'breakfast.supervise') ||
+        (rights.view && (rights.financial || rights.payment)),
+    };
   }
   @Post('close')
   async closeService(
@@ -195,6 +246,7 @@ export class BreakfastController {
       return { closed: body.closed };
     });
   }
+  @AllowTask('breakfast.supervise')
   @Get('exceptions')
   @Header('Cache-Control', 'no-store')
   async exceptions(
@@ -296,6 +348,7 @@ export class BreakfastController {
       }),
     };
   }
+  @AllowTask('breakfast.supervise')
   @Get('report')
   @Header('Cache-Control', 'no-store')
   async report(
@@ -411,6 +464,7 @@ export class BreakfastController {
       { isolationLevel: 'RepeatableRead', timeout: 20000 },
     );
   }
+  @AllowTask('breakfast.record', 'breakfast.supervise')
   @Get()
   @Header('Cache-Control', 'no-store')
   async list(
@@ -426,16 +480,17 @@ export class BreakfastController {
       outlet,
       reportOutlet,
       paymentOutlet,
-      superAdmin,
+      dated,
+      lead,
       settings,
       policyRevision,
       approveLimit,
       inHours,
-    } = await access(this.db, p, actor);
+    } = await access(this.db, p, actor, date);
     const day = date || today;
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || day > today)
+    if (!z.iso.date().safeParse(day).success || (day > today && !dated))
       throw new BadRequestException('Choose today or an earlier day.');
-    if (day !== today && !rights.reports)
+    if (day !== today && !dated && !rights.reports)
       throw new ForbiddenException('Breakfast reports access required.');
     dateWindow(day, day, property.timeZone);
     const rooms = await this.db.room.findMany({
@@ -490,7 +545,9 @@ export class BreakfastController {
       zone: property.timeZone,
       reportOutlet,
       paymentOutlet,
-      canAmendHistory: superAdmin && day !== today,
+      canRecord: dated,
+      canAmendHistory: dated && day !== today,
+      canCorrect: lead && rights.correct,
       propertyName: property.name,
       paper: property.receiptPrintPaper,
       methods,
@@ -525,6 +582,7 @@ export class BreakfastController {
               (
                 {
                   guest,
+                  scheduled,
                   pending,
                   status,
                   mode,
@@ -541,6 +599,7 @@ export class BreakfastController {
                 },
                 i,
               ) => ({
+                scheduled,
                 guest: rights.identity ? guest : 'Guest ' + (i + 1),
                 decision,
                 stage,
@@ -565,6 +624,7 @@ export class BreakfastController {
       }),
     };
   }
+  @AllowTask('breakfast.record', 'breakfast.supervise')
   @Post('past-rooms')
   async recordPastRooms(
     @Param('propertyId', ParseUUIDPipe) p: string,
@@ -574,22 +634,29 @@ export class BreakfastController {
     return this.db.$transaction(
       async (tx) => {
         await lock(tx, p);
-        const context = await access(tx, p, actor);
+        const context = await access(tx, p, actor, body.day);
         const { rooms, ...common } = body;
         for (const room of rooms) {
           await this.applyChange(
             tx,
             p,
             actor,
-            { ...common, ...room, action: 'recordPastService', amendHistory: true },
+            {
+              ...common,
+              ...room,
+              ...(room.mode === 'restaurant' ? { method: undefined, quantity: undefined } : {}),
+              action: 'recordPastService',
+              amendHistory: true,
+            },
             context,
           );
         }
         return { count: rooms.length };
       },
-      { timeout: 15000 },
+      { timeout: 45000 },
     );
   }
+  @AllowTask('breakfast.record', 'breakfast.supervise')
   @Post()
   async change(
     @Param('propertyId', ParseUUIDPipe) p: string,
@@ -598,7 +665,7 @@ export class BreakfastController {
   ) {
     return this.db.$transaction(async (tx) => {
       await lock(tx, p);
-      return this.applyChange(tx, p, actor, body, await access(tx, p, actor));
+      return this.applyChange(tx, p, actor, body, await access(tx, p, actor, body.day));
     });
   }
   private async applyChange(
@@ -618,18 +685,24 @@ export class BreakfastController {
       approveLimit,
       inHours,
       policyRevision,
-      superAdmin,
+      dated,
+      lead,
     } = context;
     if ((body.day !== today || body.action === 'recordPastService') && !body.amendHistory)
       throw new ConflictException('The breakfast date changed. Reload the register.');
-    const historical = body.day < today;
+    const historical = body.day < today,
+      future = body.day > today,
+      otherDate = body.day !== today;
+    const direct = body.action === 'recordPastService';
     if (body.amendHistory) {
-      if (!superAdmin)
-        throw new ForbiddenException('Super Admin access required for past corrections.');
-      if (!historical || !historyActions.has(body.action) || !body.reason)
-        throw new BadRequestException('Choose a past service date, a correction, and a reason.');
+      if (!dated || (!direct && (!lead || !rights.correct)))
+        throw new ForbiddenException('A breakfast supervisor is required.');
+      if ((!otherDate && !direct) || !historyActions.has(body.action) || !body.reason)
+        throw new BadRequestException(
+          'Choose a different service date, a correction, and a reason.',
+        );
     }
-    const day = historical ? body.day : today;
+    const day = body.day;
     const locked = await tx.$queryRaw<
       { id: string }[]
     >`SELECT id FROM rooms WHERE "propertyId"=${p} AND id=${body.roomId} FOR UPDATE`;
@@ -643,10 +716,12 @@ export class BreakfastController {
         throw new ConflictException('That request has already been used.');
       return { orderId: repeat.orderId };
     }
-    if (!historical && (await closure(tx, p, day)))
+    if (body.action === 'amendGuest' && (!historical || !lead))
+      throw new ForbiddenException('Historical supervisor correction required.');
+    if (!otherDate && !direct && (await closure(tx, p, day)))
       throw new ConflictException('Breakfast is closed. Ask the lead to reopen it.');
     const outsideHours =
-      !historical && !inHours && ['add', 'register', 'request'].includes(body.action);
+      !otherDate && !inHours && ['add', 'register', 'request'].includes(body.action);
     if (outsideHours && (!rights.afterHours || !body.reason))
       throw new ConflictException(
         'Outside breakfast hours. An authorised override and reason are required.',
@@ -663,35 +738,78 @@ export class BreakfastController {
     const before = row ? entries.parse(row.entries) : undefined;
     // A past correction belongs to the stay recorded in that service day.
     // A guest currently occupying the room is unrelated to that record.
-    const stays = historical
-      ? [...new Set((before ?? []).map((entry) => entry.stay))]
-      : (
-          await tx.roomStay.findMany({
-            where: { roomId: body.roomId, checkedOutAt: null },
-            select: { id: true },
-          })
-        ).map((stay) => stay.id);
+    const stays =
+      otherDate || (before?.length && before.every((e) => e.scheduled) && direct)
+        ? [...new Set((before ?? []).map((entry) => entry.stay))]
+        : (
+            await tx.roomStay.findMany({
+              where: { roomId: body.roomId, checkedOutAt: null },
+              select: { id: true },
+            })
+          ).map((stay) => stay.id);
     if (stays.length > 1)
       throw new ConflictException('Reconcile conflicting stays before service.');
     const now = new Date();
     const { people, delivery } = changeBreakfast(
       before,
       body,
-      rights,
+      direct
+        ? { ...rights, requests: true, occupancy: true, correct: true, delivery: settings.delivery }
+        : rights,
       actor.id,
-      historical && body.action === 'vacant' ? null : (stays[0] ?? null),
+      otherDate && body.action === 'vacant' ? null : (stays[0] ?? null),
       now,
       settings,
       approveLimit,
+      future,
     );
     let orderId: string | null = null;
+    const serviceTime = otherDate
+      ? new Date(dateWindow(day, day, property.timeZone).start.getTime() + 8 * 3600000)
+      : now;
+    const existing = before?.[body.slots?.[0] ?? -1]?.orderId;
+    if (!future && existing && (direct || body.action === 'serve')) {
+      const bill = await tx.order.findFirst({
+        where: {
+          id: existing,
+          propertyId: p,
+          roomId: body.roomId,
+          idempotencyKey: { startsWith: 'breakfast:' + p + ':' },
+          scheduledFor: { not: null },
+        },
+      });
+      if (!bill || ['cancelled', 'expired', 'voided'].includes(bill.status))
+        throw new ConflictException('Review the original breakfast bill.');
+      if (bill.status !== 'completed') {
+        await tx.order.update({
+          where: { id: existing, revision: bill.revision },
+          data: {
+            status: 'completed',
+            deliveredAt: serviceTime,
+            revision: { increment: 1 },
+            items: { updateMany: { where: {}, data: { status: 'delivered' } } },
+            events: {
+              create: {
+                revision: bill.revision + 1,
+                fromStatus: bill.status,
+                toStatus: 'completed',
+                actorId: actor.id,
+                actorType: 'staff',
+                note: 'Scheduled breakfast delivered.',
+              },
+            },
+          },
+        });
+      }
+      // The original action owns the unique bill link. Never insert a second charge.
+    }
     if (delivery) {
       if (!outlet || !body.method || !methods.includes(body.method))
         throw new ConflictException(
           'Use a cashier with Rooms access and an enabled payment method.',
         );
-      orderId = await this.bill(tx, p, outlet, property, actor, body, now);
-      for (const index of body.slots!) people[index].orderId = orderId;
+      orderId = await this.bill(tx, p, outlet, property, actor, body, serviceTime, future);
+      for (const index of body.slots ?? [0]) people[index].orderId = orderId;
     }
     const revision = body.revision + 1;
     await tx.$executeRaw`INSERT INTO breakfast_register ("propertyId","roomId","serviceDate",revision,entries,"updatedBy") VALUES (${p},${body.roomId},${day}::date,${revision},${JSON.stringify(people)}::jsonb,${actor.id}) ON CONFLICT ("propertyId","serviceDate","roomId") DO UPDATE SET revision=EXCLUDED.revision,entries=EXCLUDED.entries,"updatedBy"=EXCLUDED."updatedBy","updatedAt"=now()`;
@@ -716,6 +834,7 @@ export class BreakfastController {
         after: {
           day,
           ...(historical && { historicalCorrection: true }),
+          ...(future && { scheduled: true }),
           revision,
           states: states(people),
           slots: body.slots ?? (body.action === 'add' ? [people.length - 1] : null),
@@ -726,10 +845,10 @@ export class BreakfastController {
                 quantity: body.quantity ?? 1,
                 unitMinor: deliveryMinor,
                 totalMinor: deliveryMinor * (body.quantity ?? 1),
-                slots: body.slots,
+                slots: body.slots ?? [0],
               }
             : {}),
-          orderId,
+          orderId: orderId ?? existing ?? null,
           requestId: body.requestId,
         },
       },
@@ -744,6 +863,7 @@ export class BreakfastController {
     actor: StaffUserData,
     body: Change,
     now: Date,
+    future: boolean,
   ) {
     const sku = 'HQR-BREAKFAST-DELIVERY';
     const name = 'Complimentary breakfast · room delivery';
@@ -784,9 +904,11 @@ export class BreakfastController {
         outletId,
         roomId: body.roomId,
         number: orderNumber,
-        status: 'completed',
+        status: future ? 'placed' : 'completed',
         placedAt: now,
-        deliveredAt: now,
+        scheduledFor: future ? now : null,
+        releaseAt: future ? now : null,
+        deliveredAt: future ? null : now,
         createdByStaff: actor.id,
         trackCashCollection: true,
         paymentMethod: body.method!,
@@ -806,7 +928,7 @@ export class BreakfastController {
           create: {
             outletMenuItemId: line.id,
             quantity,
-            status: 'delivered',
+            status: future ? 'pending' : 'delivered',
             unitPriceMinor: deliveryMinor,
             linePriceMinor: total,
             menuItemSnapshot: {
@@ -825,8 +947,10 @@ export class BreakfastController {
             revision: 1,
             actorType: 'staff',
             actorId: actor.id,
-            toStatus: 'completed',
-            note: 'Breakfast delivered. Payment must be verified separately.',
+            toStatus: future ? 'placed' : 'completed',
+            note: future
+              ? 'Scheduled breakfast. Payment must be verified separately.'
+              : 'Breakfast delivered. Payment must be verified separately.',
           },
         },
       },

@@ -1,3 +1,4 @@
+import { canSee } from '../lib/portal-policy.js';
 import { Transactions } from './transactions.js';
 import { PaymentFilter } from './payment-filter.js';
 import { PrintCentre } from './assisted-orders/print-centre.js';
@@ -147,27 +148,42 @@ export function DashboardPage() {
   const [limit, setLimit] = useState(12);
   const [sort, setSort] = useState<'oldest' | 'priority' | 'newest'>('oldest');
   const [selectedOrder, setSelectedOrder] = useState<LiveOrder | null>(null);
-  const propertyOptions = admin
+  const propertyOptions: { id: string; name: string; timeZone?: string }[] = admin
     ? (properties.data ?? [])
     : [...new Set((outlets.data ?? []).map((o) => o.propertyId))].map((id) => ({
         id,
         name: `Assigned property ${id.slice(0, 8)}`,
         timeZone: undefined as string | undefined,
       }));
+  for (const property of user?.grantProperties ?? []) {
+    if (
+      !propertyOptions.some((item) => item.id === property.id) &&
+      roles.some((r) => r.propertyId === property.id)
+    ) {
+      if (!admin) propertyOptions.push(property);
+    }
+  }
   const propertyId = propertyOptions.some((p) => p.id === selection)
     ? selection
     : (propertyOptions[0]?.id ?? '');
   const breakfast = useQuery({
     queryKey: ['breakfast-access', user?.id, propertyId],
-    queryFn: () => api<{ view: boolean }>('/api/v1/staff/breakfast/' + propertyId + '/access'),
-    enabled: !pos && !!propertyId && !!user,
+    queryFn: () =>
+      api<{ view: boolean; receipts?: boolean }>(
+        '/api/v1/staff/breakfast/' + propertyId + '/access',
+      ),
+    enabled: !pos?.practice && !!propertyId && !!user,
     retry: false,
     staleTime: 60000,
   });
   const propertyName = propertyOptions.find((p) => p.id === propertyId)?.name;
   const timeZone = propertyOptions.find((p) => p.id === propertyId)?.timeZone;
   useEffect(() => setSelectedOrder(null), [propertyId]);
-  const canReadLive = Boolean(propertyId && (owner || operationalPropertyIds.has(propertyId)));
+  const canReadLive = Boolean(
+    propertyId &&
+    (roles.some((r) => r.propertyId === propertyId && !r.outletId && r.role === 'group_admin') ||
+      operationalPropertyIds.has(propertyId)),
+  );
   const board = useQuery({
     queryKey: ['dashboard-live', user?.id, propertyId],
     queryFn: () => api<LiveBoard>(`/api/v1/staff/property/${propertyId}/live`),
@@ -334,23 +350,29 @@ export function DashboardPage() {
           </p>
         </div>
         <div className="dashboard-header-actions">
-          {!pos && propertyId && breakfast.data?.view && !breakfast.error && (
-            <Link className="ops-button" to="/breakfast" search={{ propertyId }}>
-              Breakfast register
+          {!pos?.practice && propertyId && breakfast.data?.view && !breakfast.error && (
+            <>
+              <Link className="ops-button" to="/breakfast" search={{ propertyId }}>
+                Breakfast register
+              </Link>
+              {breakfast.data.receipts && (
+                <Link className="ops-button" to="/breakfast-receipts" search={{ propertyId }}>
+                  Breakfast receipts
+                </Link>
+              )}
+            </>
+          )}
+          {!pos?.practice && user && propertyId && canSee(user, '/split-orders', propertyId) && (
+            <Link className="ops-button" to="/split-orders" search={{ propertyId }}>
+              Split orders
             </Link>
           )}
-          {!pos &&
-            user &&
-            propertyId &&
-            user.roles.some(
-              (r) =>
-                r.propertyId === propertyId &&
-                (r.role === 'group_admin' || ASSISTED_ORDER_ROLES.some((role) => role === r.role)),
-            ) && (
-              <>
-                <Link className="ops-button" to="/my-orders" search={{ propertyId }}>
-                  My orders
-                </Link>
+          {!pos?.practice && user && propertyId && canSee(user, '/my-orders', propertyId) && (
+            <>
+              <Link className="ops-button" to="/my-orders" search={{ propertyId }}>
+                My orders
+              </Link>
+              {!pos && (
                 <a
                   className="ops-button"
                   href="/?practice=1"
@@ -359,8 +381,9 @@ export function DashboardPage() {
                 >
                   Practice
                 </a>
-              </>
-            )}
+              )}
+            </>
+          )}
           {user && propertyId && (
             <PrintCentre
               key={user.id + propertyId}

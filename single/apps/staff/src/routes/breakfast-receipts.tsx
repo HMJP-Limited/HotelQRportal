@@ -6,12 +6,18 @@ import {
   CalendarDays,
   ReceiptText,
   Printer,
+  Plus,
   DoorOpen,
   RefreshCw,
   Search,
 } from 'lucide-react';
 import { ASSISTED_ORDER_ROLES } from '@hotelqr/contracts';
-import type { Board } from '../desktop/breakfast.js';
+import {
+  type Board,
+  type Command,
+  PastBreakfast,
+  BreakfastSettlement,
+} from '../desktop/breakfast.js';
 import { currentUser } from '../lib/auth.js';
 import { api } from '../lib/api.js';
 import { pos } from '../desktop/bridge.js';
@@ -47,6 +53,9 @@ export const Route = createFileRoute('/breakfast-receipts')({
 function BreakfastReceipts() {
   const { propertyId, day } = Route.useSearch();
   const navigate = Route.useNavigate();
+  const [creating, create] = useState(false);
+  const [target, selectRoom] = useState('');
+  const [created, showCreated] = useState('');
   const user = currentUser()!;
   const [term, search] = useState(''),
     [status, filter] = useState<(typeof statusViews)[number]['id']>('all'),
@@ -68,6 +77,50 @@ function BreakfastReceipts() {
     refetchInterval: busy ? false : 15000,
   });
   const data = q.data?.rights.financial || q.data?.rights.payment ? q.data : undefined;
+  const room = data?.rooms.find((r) => r.id === target);
+  async function makeOrder(command: Command) {
+    if (!room || !data?.canRecord || busy || command.mode !== 'delivery') return;
+    lock(true);
+    say(undefined);
+    try {
+      const result = await api<{ orderId: string }>(
+        '/api/v1/staff/breakfast/' + propertyId + '?propertyId=' + propertyId,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            ...command,
+            amendHistory: true,
+            requestId: crypto.randomUUID(),
+            roomId: room.id,
+            day: data.day,
+            revision: room.revision,
+            policyRevision: data.policy.revision,
+          }),
+        },
+      );
+      showCreated(result.orderId);
+      create(false);
+      selectRoom('');
+      filter('all');
+      search('');
+      say({
+        message:
+          'Room ' +
+          room.number +
+          ' · Unpaid order created for ' +
+          data.day +
+          '. Print the guest check now or verify payment for a receipt.',
+      });
+    } catch (error) {
+      say({
+        error: true,
+        message: error instanceof Error ? error.message : 'Check the bill before retrying.',
+      });
+    } finally {
+      await q.refetch();
+      lock(false);
+    }
+  }
   const canPrint = (outlet: string | null | undefined) =>
     !!outlet &&
     user.roles.some(
@@ -81,12 +134,13 @@ function BreakfastReceipts() {
     ...b,
     outlet: b.outletId ?? data?.reportOutlet ?? data?.outlet,
     room: data?.rooms.find((r) => r.people?.some((g) => g.orderId === b.id))?.number,
-    group: ['cancelled', 'expired', 'voided'].includes(b.status)
+    group: ['cancelled', 'expired', 'voided', 'refunded'].includes(b.status)
       ? ('inactive' as const)
       : b.due
         ? ('due' as const)
         : ('paid' as const),
   }));
+  documents.sort((a, b) => Number(b.id === created) - Number(a.id === created));
   const counts = { all: documents.length, paid: 0, due: 0, inactive: 0 };
   let dueTotal = 0;
   let paidTotal = 0;
@@ -180,9 +234,30 @@ function BreakfastReceipts() {
             <p>Find and print guest checks and paid receipts for room breakfast deliveries.</p>
           </div>
         </div>
-        <Link className="ops-button" to="/breakfast" search={{ propertyId, day: day || data?.day }}>
-          <ArrowLeft size={16} aria-hidden /> Breakfast register
-        </Link>
+        <div className="bf-heading-actions">
+          {data?.canRecord && (
+            <button
+              className="ops-button bf-main"
+              disabled={busy || q.isError}
+              aria-expanded={creating}
+              onClick={() => {
+                create(!creating);
+                say(undefined);
+                selectRoom(data.rooms.find((r) => r.number === term.trim())?.id ?? '');
+              }}
+            >
+              <Plus size={16} />
+              {creating ? 'Cancel order' : 'New delivery order'}
+            </button>
+          )}
+          <Link
+            className="ops-button"
+            to="/breakfast"
+            search={{ propertyId, day: day || data?.day }}
+          >
+            <ArrowLeft size={16} aria-hidden /> Breakfast register
+          </Link>
+        </div>
       </header>
       <fieldset className="bf-receipt-controls" disabled={busy}>
         <label>
@@ -192,8 +267,10 @@ function BreakfastReceipts() {
             <input
               type="date"
               value={day || data?.day || ''}
-              max={data?.today}
+              max={data?.canRecord ? undefined : data?.today}
               onChange={(e) => {
+                selectRoom('');
+                showCreated('');
                 void navigate({ search: { propertyId, day: e.target.value || undefined } });
                 say(undefined);
               }}
@@ -204,6 +281,8 @@ function BreakfastReceipts() {
           className="ops-button"
           disabled={!day || day === data?.today}
           onClick={() => {
+            selectRoom('');
+            showCreated('');
             void navigate({ search: { propertyId } });
             say(undefined);
           }}
@@ -229,6 +308,46 @@ function BreakfastReceipts() {
           <RefreshCw size={16} aria-hidden /> Refresh
         </button>
       </fieldset>
+      {creating && data?.canRecord && (
+        <section className="bf-quick bf" aria-label="New delivery order">
+          <div>
+            <h2>Room delivery</h2>
+            <small>Service date · {data.day}</small>
+            <label>
+              Room
+              <select
+                aria-label="Delivery room"
+                value={target}
+                disabled={busy}
+                onChange={(e) => selectRoom(e.target.value)}
+              >
+                <option value="">Choose a room</option>
+                {data.rooms.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    Room {r.number}
+                    {r.people?.some((g) => g.orderId) ? ' · Existing bill' : ''}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <small>
+              Each delivery unit costs {money(data.deliveryMinor)}. Use the register for
+              complimentary dine-in service.
+            </small>
+          </div>
+          {room && (
+            <PastBreakfast
+              key={data.day + room.id + room.revision}
+              deliveryOnly
+              room={room}
+              data={data}
+              day={data.day}
+              readOnly={busy || q.isError}
+              save={makeOrder}
+            />
+          )}
+        </section>
+      )}
       {q.isError && (
         <p role="alert" className="bf-receipt-notice" data-error="true">
           Breakfast receipts could not load. Check your connection or refresh the page.
@@ -316,7 +435,7 @@ function BreakfastReceipts() {
               </div>
             )}
             {bills.map((b) => (
-              <article key={b.id}>
+              <article key={b.id} data-created={created === b.id}>
                 <div>
                   <strong className="bf-receipt-room">
                     <DoorOpen size={16} aria-hidden />{' '}
@@ -355,6 +474,33 @@ function BreakfastReceipts() {
                 >
                   <Printer size={16} aria-hidden /> {b.due ? 'Print guest check' : 'Print receipt'}
                 </button>
+                {b.group === 'due' &&
+                  data.rights.payment &&
+                  !!b.outlet &&
+                  data.paymentOutlet === b.outlet &&
+                  (data.policy.independentPayment && b.ownDelivery ? (
+                    <small>Another employee must verify payment.</small>
+                  ) : (
+                    <div className="bf-quick-pay bf">
+                      <BreakfastSettlement
+                        bill={b}
+                        outlet={b.outlet}
+                        disabled={busy || q.isError}
+                        busy={lock}
+                        refresh={async () => {
+                          const result = await q.refetch();
+                          if (result.data?.bills.some((x) => x.id === b.id && !x.due)) {
+                            showCreated(b.id);
+                            filter('all');
+                            say({
+                              message:
+                                'Payment confirmed for ' + b.number + '. Select Print receipt.',
+                            });
+                          }
+                        }}
+                      />
+                    </div>
+                  ))}
               </article>
             ))}
           </section>

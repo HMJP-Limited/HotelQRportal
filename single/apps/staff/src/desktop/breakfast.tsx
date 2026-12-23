@@ -41,6 +41,7 @@ const labels = {
 type Status = keyof typeof labels;
 type Mode = 'restaurant' | 'delivery';
 type Person = {
+  scheduled?: boolean;
   pending?: boolean;
   guest: string;
   own?: boolean;
@@ -89,6 +90,8 @@ export type Board = {
   reportOutlet?: string;
   paymentOutlet?: string;
   canAmendHistory?: boolean;
+  canRecord?: boolean;
+  canCorrect?: boolean;
   day: string;
   today: string;
   zone: string;
@@ -127,7 +130,7 @@ export type Board = {
     method: string;
   }[];
 };
-type Command = {
+export type Command = {
   action:
     | 'claim'
     | 'fail'
@@ -142,6 +145,7 @@ type Command = {
     | 'request'
     | 'serve'
     | 'recordPastService'
+    | 'amendGuest'
     | 'decline'
     | 'missed'
     | 'ready'
@@ -170,7 +174,13 @@ function matches(room: Room, filter: Filter) {
 function summary(room: Room) {
   if (!room.people) return room.activeStay ? 'Check guest' : 'Unconfirmed';
   if (!room.people.length) return 'Vacant';
-  return [...new Set(room.people.map((p) => labels[p.status]))].join(' · ');
+  return [
+    ...new Set(
+      room.people.map((p) =>
+        p.scheduled && p.status === 'requested' ? 'Scheduled' : labels[p.status],
+      ),
+    ),
+  ].join(' · ');
 }
 export function Breakfast({
   propertyId,
@@ -294,11 +304,10 @@ export function Breakfast({
     ) ?? [];
   const room = results.find((record) => record.id === selected) ?? results[0];
   const historical = !!data && data.day !== data.today;
+  const future = !!data && data.day > data.today;
+  const canRecord = data?.canRecord ?? data?.canAmendHistory;
   const batchKey = propertyId + ':' + data?.day;
-  const batch =
-    data?.canAmendHistory && data.day < data.today && selection?.key === batchKey
-      ? selection
-      : undefined;
+  const batch = canRecord && selection?.key === batchKey ? selection : undefined;
   const picks = batch?.picks ?? [];
   const updatePicks = (updated: PickedRoom[]) => {
     if (batch) setSelection({ ...batch, picks: updated });
@@ -320,7 +329,7 @@ export function Breakfast({
     setSuccess('');
     select('');
   };
-  async function recordRooms(meal: string, reason: string) {
+  async function recordRooms(meal: string, reason: string, choices: DeliveryChoice[]) {
     if (!data || !batch || !picks.length || readOnly) return;
     busy(true);
     setRoomError('');
@@ -332,7 +341,8 @@ export function Breakfast({
           policyRevision: batch.policy,
           meal: meal.trim() || undefined,
           reason: reason.trim(),
-          rooms: picks.map(({ room, requestId, guest, slots }) => ({
+          rooms: picks.map(({ room, requestId, guest, slots }, index) => ({
+            ...choices[index],
             roomId: room.id,
             revision: room.revision,
             requestId,
@@ -341,12 +351,16 @@ export function Breakfast({
         }),
       });
       setSuccess(
-        'Breakfast recorded for ' +
+        (future ? 'Breakfast scheduled for ' : 'Breakfast recorded for ') +
           picks.length +
           (picks.length === 1 ? ' room' : ' rooms') +
           ' on ' +
           data.day +
-          '.',
+          (choices.some((c) => c.method)
+            ? ' · ' +
+              money(data.deliveryMinor * choices.reduce((sum, c) => sum + (c.quantity ?? 0), 0)) +
+              ' billed, unpaid.'
+            : '.'),
       );
       setSelection(undefined);
       setInspectRoom(false);
@@ -383,7 +397,7 @@ export function Breakfast({
   }
   const save = async (command: Command) => {
     const recordPast = command.action === 'recordPastService';
-    if (!room || !data || (recordPast ? readOnly || !data.canAmendHistory : roomReadOnly)) return;
+    if (!room || !data || (recordPast ? readOnly || !canRecord : roomReadOnly)) return;
     busy(true);
     setRoomError('');
     setSuccess('');
@@ -405,7 +419,15 @@ export function Breakfast({
           predicate: (q) => String(q.queryKey[0]).includes('payment'),
         });
       if (recordPast)
-        setSuccess('Breakfast recorded for Room ' + room.number + ' on ' + data.day + '.');
+        setSuccess(
+          (future ? 'Breakfast scheduled for Room ' : 'Breakfast recorded for Room ') +
+            room.number +
+            ' on ' +
+            data.day +
+            (response.orderId
+              ? ' · ' + money(data.deliveryMinor * (command.quantity ?? 1)) + ' billed, unpaid.'
+              : '.'),
+        );
       else {
         chooseLane('all');
         select(room.id);
@@ -551,7 +573,7 @@ export function Breakfast({
           <input
             aria-label="Service date"
             type="date"
-            max={data?.today}
+            max={canRecord ? undefined : data?.today}
             value={day || data?.day || ''}
             disabled={saving || !data?.rights.reports}
             onChange={(e) => switchDay(e.target.value)}
@@ -627,8 +649,12 @@ export function Breakfast({
                 <strong>
                   {historical
                     ? editingPast
-                      ? 'Correcting past records'
-                      : 'Past service day'
+                      ? future
+                        ? 'Editing future records'
+                        : 'Correcting past records'
+                      : future
+                        ? 'Scheduled service day'
+                        : 'Past service day'
                     : data.closedAt
                       ? 'Service closed'
                       : data.policy.inHours
@@ -641,8 +667,10 @@ export function Breakfast({
                       ? 'A reason is saved in the audit log for each correction.'
                       : data.canAmendHistory
                         ? batch
-                          ? 'Choose the rooms served in the restaurant. Delivery charges are excluded.'
-                          : 'Select a room to record breakfast served on this date.'
+                          ? 'Choose rooms, then select restaurant or room delivery for each room.'
+                          : future
+                            ? 'Select a room to schedule breakfast. Delivery bills are created now.'
+                            : 'Select a room to record a restaurant breakfast or bill a room delivery.'
                         : 'Review the selected day’s records, receipts, and summary.'
                     : `${data.policy.start} – ${data.policy.end} · One included breakfast per occupied room`}
                 </small>
@@ -672,7 +700,7 @@ export function Breakfast({
                   {overdue.length} overdue
                 </button>
               )}
-              {data.canAmendHistory && data.day < data.today && !editingPast && (
+              {canRecord && !editingPast && (
                 <button
                   className={batch ? undefined : 'bf-main'}
                   aria-pressed={!!batch}
@@ -692,7 +720,7 @@ export function Breakfast({
                   {batch ? 'Cancel selection' : 'Select multiple rooms'}
                 </button>
               )}
-              {data.canAmendHistory && historical && !batch && (
+              {data.canAmendHistory && data.canCorrect !== false && historical && !batch && (
                 <button
                   aria-pressed={editingPast}
                   disabled={readOnly}
@@ -702,7 +730,11 @@ export function Breakfast({
                   }}
                 >
                   <PencilLine size={16} aria-hidden />{' '}
-                  {editingPast ? 'Finish corrections' : 'Correct past records'}
+                  {editingPast
+                    ? 'Finish corrections'
+                    : future
+                      ? 'Edit scheduled records'
+                      : 'Correct past records'}
                 </button>
               )}
               {data.rights.close && !historical && (
@@ -919,7 +951,7 @@ export function Breakfast({
                   </button>
                   <div className="bf-room-heading">
                     <h2 tabIndex={-1} id="bf-review">
-                      Record breakfast served
+                      {future ? 'Schedule breakfast' : 'Record breakfast served'}
                     </h2>
                     <small>{data.day}</small>
                   </div>
@@ -951,8 +983,12 @@ export function Breakfast({
                     <small>
                       {historical
                         ? editingPast
-                          ? 'Past correction'
-                          : 'Past service day'
+                          ? future
+                            ? 'Edit scheduled breakfast'
+                            : 'Past correction'
+                          : future
+                            ? 'Scheduled service day'
+                            : 'Past service day'
                         : room.activeStay
                           ? 'Active stay'
                           : room.people?.length
@@ -971,17 +1007,30 @@ export function Breakfast({
                     </small>
                   )}
                   {roomError && <p role="alert">{roomError}</p>}
-                  {historical && data.canAmendHistory && !editingPast && (
-                    <PastBreakfast
-                      key={'past:' + data.day + ':' + room.id + ':' + room.revision}
-                      room={room}
-                      day={data.day}
-                      readOnly={readOnly}
-                      save={save}
-                    />
-                  )}
+                  {canRecord &&
+                    !editingPast &&
+                    (!future || !room.people?.some((p) => p.orderId)) && (
+                      <details
+                        className="bf-direct"
+                        key={data.day + room.id + room.revision}
+                        open={historical || !!data.closedAt}
+                      >
+                        <summary>
+                          {future ? 'Schedule breakfast' : 'Record breakfast'} · Restaurant or room
+                          delivery
+                        </summary>
+                        <PastBreakfast
+                          data={data}
+                          key={'past:' + data.day + ':' + room.id + ':' + room.revision}
+                          room={room}
+                          day={data.day}
+                          readOnly={readOnly}
+                          save={save}
+                        />
+                      </details>
+                    )}
                   <RoomEditor
-                    key={data.day + room.id + ':' + room.revision}
+                    key={data.day + room.id + ':' + room.revision + ':' + editingPast}
                     room={room}
                     data={data}
                     save={save}
@@ -1085,13 +1134,102 @@ function eligibleDiners(room: Room) {
     !person.pending &&
     !person.correction &&
     !person.orderId &&
-    person.mode !== 'delivery' &&
     ['waiting', 'requested', 'ready'].includes(person.status)
       ? [{ person, index }]
       : [],
   );
 }
-type PickedRoom = { room: Room; requestId: string; guest: string; slots: number[] };
+type PickedRoom = {
+  room: Room;
+  requestId: string;
+  guest: string;
+  slots: number[];
+  choice?: DeliveryChoice;
+};
+type DeliveryChoice = Pick<Command, 'mode' | 'method' | 'quantity'>;
+function ServiceType({
+  data,
+  choice,
+  change,
+  units,
+  count,
+  required,
+  billed,
+}: {
+  data: Board;
+  choice: DeliveryChoice;
+  change: (v: DeliveryChoice) => void;
+  units: number;
+  count: number;
+  required: boolean;
+  billed?: boolean;
+}) {
+  const delivery = required || choice.mode === 'delivery';
+  if (billed) return <p>Delivery already billed. Confirm service using the existing bill.</p>;
+  return (
+    <div className="bf-mode">
+      <div className="bf-row">
+        <button
+          type="button"
+          disabled={required}
+          aria-pressed={!delivery}
+          onClick={() => change({ mode: 'restaurant' })}
+        >
+          Restaurant · Included
+        </button>
+        <button
+          type="button"
+          disabled={!data.policy.delivery}
+          aria-pressed={delivery}
+          onClick={() => change({ mode: 'delivery', method: data.methods[0], quantity: 1 })}
+        >
+          Room delivery · {money(data.deliveryMinor)}
+        </button>
+      </div>
+      {delivery &&
+        (!data.methods.length || !data.policy.delivery ? (
+          <strong role="alert">
+            Enable room delivery, an active Rooms outlet and POS or transfer in hotel settings.
+          </strong>
+        ) : (
+          <>
+            <label>
+              Payment method
+              <select
+                required
+                value={choice.method ?? data.methods[0]}
+                onChange={(e) => change({ ...choice, mode: 'delivery', method: e.target.value })}
+              >
+                {data.methods.map((m) => (
+                  <option key={m} value={m}>
+                    {methodName(m)}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {units > 1 && data.policy.multiUnit && (
+              <label>
+                Delivery units per room
+                <select
+                  value={choice.quantity ?? 1}
+                  onChange={(e) => change({ ...choice, quantity: Number(e.target.value) })}
+                >
+                  {Array.from({ length: units }, (_, i) => (
+                    <option key={i}>{i + 1}</option>
+                  ))}
+                </select>
+              </label>
+            )}
+            <strong>
+              {count} × {money(data.deliveryMinor * (choice.quantity ?? 1))} ·{' '}
+              {money(data.deliveryMinor * (choice.quantity ?? 1) * count)} due
+            </strong>
+            <small>One unpaid bill per room, created immediately. Verify payment separately.</small>
+          </>
+        ))}
+    </div>
+  );
+}
 function PastGroup({
   picks,
   data,
@@ -1105,15 +1243,28 @@ function PastGroup({
   data: Board;
   policy: number;
   update: (picks: PickedRoom[]) => void;
-  save: (meal: string, reason: string) => void;
+  save: (meal: string, reason: string, choices: DeliveryChoice[]) => void;
   disabled: boolean;
   error: string;
 }) {
   const [meal, setMeal] = useState('');
   const [reason, setReason] = useState('');
+  const needsDelivery = (p: PickedRoom) =>
+    p.slots.some((i) => p.room.people?.[i]?.mode === 'delivery');
+  const choices: DeliveryChoice[] = picks.map((p) =>
+    needsDelivery(p) || p.choice?.mode === 'delivery'
+      ? {
+          mode: 'delivery',
+          method: p.choice?.method ?? data.methods[0],
+          quantity: Math.min(Math.max(1, p.slots.length), p.choice?.quantity ?? 1),
+        }
+      : { mode: 'restaurant' },
+  );
+  const due = choices.reduce((sum, c) => sum + (c.quantity ?? 0) * data.deliveryMinor, 0);
   const stale = (pick: PickedRoom) =>
     data.rooms.find((r) => r.id === pick.room.id)?.revision !== pick.room.revision;
   const valid =
+    choices.every((c) => c.mode !== 'delivery' || (data.policy.delivery && !!c.method)) &&
     policy === data.policy.revision &&
     picks.length > 0 &&
     reason.trim().length >= 3 &&
@@ -1126,7 +1277,7 @@ function PastGroup({
       className="bf-past-entry"
       onSubmit={(event) => {
         event.preventDefault();
-        if (valid && !disabled) void save(meal, reason);
+        if (valid && !disabled) void save(meal, reason, choices);
       }}
     >
       <fieldset disabled={disabled}>
@@ -1139,7 +1290,7 @@ function PastGroup({
         </p>
         {!!picks.length && (
           <div className="bf-picked">
-            {picks.map((p) => {
+            {picks.map((p, index) => {
               const replace = (props: Partial<PickedRoom>) =>
                 update(picks.map((item) => (item === p ? { ...p, ...props } : item)));
               return (
@@ -1175,6 +1326,14 @@ function PastGroup({
                       onChange={(e) => replace({ guest: e.target.value })}
                     />
                   )}
+                  <ServiceType
+                    data={data}
+                    choice={choices[index]!}
+                    change={(choice) => replace({ choice })}
+                    units={Math.max(1, p.slots.length)}
+                    count={1}
+                    required={needsDelivery(p)}
+                  />
                   <button
                     type="button"
                     aria-label={'Remove Room ' + p.room.number}
@@ -1187,6 +1346,7 @@ function PastGroup({
             })}
           </div>
         )}
+        <strong>Delivery total · {money(due)}</strong>
         <label>
           Meal for all (optional)
           <input value={meal} maxLength={120} onChange={(e) => setMeal(e.target.value)} />
@@ -1207,32 +1367,69 @@ function PastGroup({
         {error && <strong role="alert">{error}</strong>}
         <button className="bf-main" type="submit" disabled={!valid || disabled}>
           <CheckCircle2 size={16} />
-          Confirm breakfast served ({picks.length})
+          {data.day > data.today ? 'Schedule breakfast' : 'Confirm breakfast served'} (
+          {picks.length})
         </button>
       </fieldset>
     </form>
   );
 }
 
-function PastBreakfast({
+export function PastBreakfast({
+  deliveryOnly = false,
+  data,
   room,
   day,
   readOnly,
   save,
 }: {
+  deliveryOnly?: boolean;
+  data: Board;
   room: Room;
   day: string;
   readOnly: boolean;
   save: (command: Command) => void;
 }) {
-  const eligible = eligibleDiners(room);
+  const future = day > data.today;
+  const eligible = (room.people ?? []).flatMap((person, index) =>
+    !person.pending &&
+    !person.correction &&
+    (!person.orderId || (!deliveryOnly && !future && person.scheduled)) &&
+    (['waiting', 'requested', 'ready'].includes(person.status) ||
+      (person.status === 'served' && person.mode === 'restaurant' && !future))
+      ? [{ person, index }]
+      : [],
+  );
+  const [choice, change] = useState<DeliveryChoice>({});
   const needsGuest = !room.people?.length;
-  const [guest, setGuest] = useState('');
+  const [guest, setGuest] = useState('Room ' + room.number);
   const [meal, setMeal] = useState('');
-  const [reason, setReason] = useState('');
+  const [reason, setReason] = useState(
+    deliveryOnly && day === data.today ? 'Room delivery from Breakfast Receipts' : '',
+  );
   const [slots, setSlots] = useState(() => (eligible.length === 1 ? [eligible[0]!.index] : []));
-  if (!needsGuest && !eligible.length) return null;
-  const valid = reason.trim().length >= 3 && (needsGuest ? !!guest.trim() : slots.length > 0);
+  if (!needsGuest && !eligible.length)
+    return <p>No eligible guests. Check existing bills or correct the register first.</p>;
+  const required =
+    deliveryOnly ||
+    slots.some(
+      (i) => room.people?.[i]?.mode === 'delivery' || room.people?.[i]?.status === 'served',
+    );
+  const billed = slots.some((i) => !!room.people?.[i]?.orderId);
+  const units = Math.max(1, slots.length);
+  const service: DeliveryChoice = billed
+    ? { mode: 'delivery' }
+    : required || choice.mode === 'delivery'
+      ? {
+          mode: 'delivery',
+          method: choice.method ?? data.methods[0],
+          quantity: Math.min(units, choice.quantity ?? 1),
+        }
+      : { mode: 'restaurant' };
+  const valid =
+    (billed || service.mode !== 'delivery' || (data.policy.delivery && !!service.method)) &&
+    reason.trim().length >= 3 &&
+    (needsGuest ? !!guest.trim() : slots.length > 0);
   return (
     <form
       className="bf-past-entry"
@@ -1241,6 +1438,7 @@ function PastBreakfast({
         if (valid && !readOnly) {
           save({
             action: 'recordPastService',
+            ...service,
             ...(needsGuest ? { guests: [guest.trim()] } : { slots }),
             meal: meal.trim() || undefined,
             reason: reason.trim(),
@@ -1249,9 +1447,9 @@ function PastBreakfast({
       }}
     >
       <fieldset disabled={readOnly}>
-        <legend>Record breakfast served</legend>
+        <legend>{future ? 'Schedule breakfast' : 'Record breakfast served'}</legend>
         <p>
-          Restaurant breakfast for Room {room.number} on {day}.
+          Room {room.number} · {day}
         </p>
         {needsGuest ? (
           <label>
@@ -1283,8 +1481,17 @@ function PastBreakfast({
             ))}
           </div>
         )}
+        <ServiceType
+          data={data}
+          choice={service}
+          change={change}
+          units={units}
+          count={1}
+          required={required}
+          billed={billed}
+        />
         <label>
-          Meal served (optional)
+          Meal (optional)
           <input value={meal} onChange={(event) => setMeal(event.target.value)} maxLength={120} />
         </label>
         <label>
@@ -1298,7 +1505,14 @@ function PastBreakfast({
           />
         </label>
         <button type="submit" className="bf-main" disabled={!valid || readOnly}>
-          <CheckCircle2 size={16} aria-hidden /> Confirm breakfast served
+          <CheckCircle2 size={16} aria-hidden />{' '}
+          {deliveryOnly
+            ? future
+              ? 'Schedule and create bill'
+              : 'Confirm delivery and create bill'
+            : future
+              ? 'Schedule breakfast'
+              : 'Confirm breakfast served'}
         </button>
       </fieldset>
     </form>
@@ -1320,6 +1534,7 @@ function RoomEditor({
 }) {
   const { rights, methods } = data;
   const people = room.people ?? [];
+  const [updatedGuest, setUpdatedGuest] = useState('');
   const [guest, name] = useState(room.people?.length ? '' : room.number),
     [extra, setExtra] = useState(''),
     [reason, explain] = useState(''),
@@ -1401,6 +1616,8 @@ function RoomEditor({
               checked={slots.includes(i)}
               onChange={() => {
                 setQuantity(1);
+                setUpdatedGuest('');
+                choose('');
                 setMethod('');
                 pick(slots.includes(i) ? slots.filter((x) => x !== i) : [...slots, i]);
               }}
@@ -1438,7 +1655,8 @@ function RoomEditor({
                 ? 'Rejected'
                 : p.assigned
                   ? 'My trip'
-                  : (p.stage ?? labels[p.status])}
+                  : (p.stage ??
+                    (p.scheduled && p.status === 'requested' ? 'Scheduled' : labels[p.status]))}
             </strong>
           </label>
         ))}
@@ -1453,6 +1671,52 @@ function RoomEditor({
         )}
         {editable && !!people.length && !room.changed && (
           <>
+            {historyMode &&
+              data.day < data.today &&
+              rights.identity &&
+              data.canCorrect &&
+              first &&
+              slots.length === 1 && (
+                <details key={slots[0]} className="bf-direct">
+                  <summary>Correct guest or meal</summary>
+                  <label>
+                    Guest or booking reference
+                    <input
+                      maxLength={48}
+                      placeholder={first.guest}
+                      value={updatedGuest}
+                      onChange={(e) => setUpdatedGuest(e.target.value)}
+                    />
+                  </label>
+                  <label>
+                    Meal
+                    <input
+                      maxLength={120}
+                      placeholder={first.meal || 'Keep current meal'}
+                      value={meal}
+                      onChange={(e) => choose(e.target.value)}
+                    />
+                  </label>
+                  {first.orderId && (
+                    <small>The original delivery bill and payment will stay linked.</small>
+                  )}
+                  <button
+                    type="button"
+                    disabled={!approval || (!updatedGuest.trim() && !meal.trim())}
+                    onClick={() =>
+                      save({
+                        action: 'amendGuest',
+                        slots,
+                        reason,
+                        guests: [updatedGuest.trim() || first.guest],
+                        meal: meal.trim() || undefined,
+                      })
+                    }
+                  >
+                    Save guest correction
+                  </button>
+                </details>
+              )}
             {!same && <p>Select guests at the same stage with the same service method.</p>}
             {correct && (
               <div>
@@ -1600,6 +1864,7 @@ function RoomEditor({
                   (delivery ? rights.delivery && canDeliver : rights.requests) && (
                     <>
                       {delivery &&
+                        !first.orderId &&
                         (methods.length ? (
                           <>
                             <small>
@@ -1646,18 +1911,20 @@ function RoomEditor({
                         ))}
                       <button
                         className="bf-main"
-                        disabled={delivery && !methods.includes(method)}
+                        disabled={delivery && !first.orderId && !methods.includes(method)}
                         onClick={() =>
                           save({
                             action: 'serve',
                             slots,
-                            quantity: delivery ? quantity : undefined,
-                            method: delivery ? method : undefined,
+                            quantity: delivery && !first.orderId ? quantity : undefined,
+                            method: delivery && !first.orderId ? method : undefined,
                           })
                         }
                       >
                         {delivery
-                          ? 'Confirm delivery · bill ' + money(data.deliveryMinor * quantity)
+                          ? first.orderId
+                            ? 'Confirm delivery · already billed'
+                            : 'Confirm delivery · bill ' + money(data.deliveryMinor * quantity)
                           : 'Confirm served · Free'}
                       </button>
                     </>
@@ -1770,7 +2037,7 @@ function RoomEditor({
   );
 }
 
-function BreakfastSettlement({
+export function BreakfastSettlement({
   bill,
   outlet,
   refresh,

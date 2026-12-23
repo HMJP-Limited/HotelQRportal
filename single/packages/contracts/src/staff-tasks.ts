@@ -1,5 +1,10 @@
 /** Additive tasks. Each server handler must explicitly opt in. */
 export const STAFF_TASKS = {
+  'breakfast.supervise': [
+    '/breakfast',
+    'Supervise breakfast and correct guest records on any service date',
+  ],
+  'breakfast.record': ['/breakfast', 'Enter breakfast and in-room charges on any service date'],
   'orders.take': [
     '/assisted-orders',
     'Take and review guest orders, place service requests and see own history',
@@ -51,7 +56,7 @@ export type StaffTask = keyof typeof STAFF_TASKS;
 export type StaffGrant = { propertyId: string; outletId?: string | null; tasks: StaffTask[] };
 export const staffTaskKeys = Object.keys(STAFF_TASKS) as StaffTask[];
 export const propertyTask = (id: StaffTask) =>
-  /^(manager|finance|qr|reports|restaurant|catalogue|outlets|destinations|menus|information|sku|stock)\./.test(
+  /^(breakfast|manager|finance|qr|reports|restaurant|catalogue|outlets|destinations|menus|information|sku|stock)\./.test(
     id,
   );
 export function tasksForPath(path: string) {

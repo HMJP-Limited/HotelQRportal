@@ -294,6 +294,7 @@ it('tracks one morning, guards room scope, charges only once on delivery and set
     await expect(act(action(12, 'reset', { slots: [2], reason: 'Invalid reset' }))).rejects.toThrow(
       /served/,
     );
+    const limited = { ...actor, roles: [{ role: 'front_desk', propertyId: p }] };
     const past = '2000-01-02';
     const amendment = action(0, 'register', {
       day: past,
@@ -302,15 +303,17 @@ it('tracks one morning, guards room scope, charges only once on delivery and set
       reason: 'Verified against the reception register',
     });
     expect((await c.list(p, owner, past)).canAmendHistory).toBe(true);
-    expect((await c.list(p, actor, past)).canAmendHistory).toBe(false);
-    await expect(c.change(p, actor, amendment)).rejects.toThrow(/Super Admin/);
+    expect((await c.list(p, actor, past)).canAmendHistory).toBe(true);
+    await expect(c.change(p, limited, amendment)).rejects.toThrow(/supervisor/);
     await expect(
       c.change(p, { ...owner, roles: [{ ...owner.roles[0]!, outletId }] }, amendment),
     ).rejects.toThrow();
     await expect(c.change(p, owner, { ...amendment, amendHistory: undefined })).rejects.toThrow(
       /date changed/,
     );
-    await expect(c.change(p, owner, { ...amendment, day })).rejects.toThrow(/past service date/);
+    await expect(c.change(p, owner, { ...amendment, day })).rejects.toThrow(
+      /different service date/,
+    );
     await expect(c.change(p, owner, { ...amendment, reason: undefined })).rejects.toThrow(/reason/);
     await expect(c.change(p, owner, { ...amendment, action: 'serve', slots: [0] })).rejects.toThrow(
       /correction/,
@@ -363,12 +366,9 @@ it('tracks one morning, guards room scope, charges only once on delivery and set
       meal: 'Omelette',
       reason: 'Verified against the restaurant record',
     });
-    await expect(c.change(p, actor, historicService)).rejects.toThrow(/Super Admin/);
-    await expect(c.change(p, owner, { ...historicService, day })).rejects.toThrow(
-      /past service date/,
-    );
+    await expect(c.change(p, limited, historicService)).rejects.toThrow(/supervisor/);
     await expect(c.change(p, owner, { ...historicService, mode: 'delivery' })).rejects.toThrow(
-      /restaurant/,
+      /payment method/,
     );
     const confirmed = await Promise.all([
       c.change(p, owner, historicService),
@@ -427,11 +427,10 @@ it('tracks one morning, guards room scope, charges only once on delivery and set
     expect(
       pastRoomsInput.safeParse({ ...batch, rooms: [batch.rooms[0], batch.rooms[0]] }).success,
     ).toBe(false);
-    expect(pastRoomsInput.safeParse({ ...batch, method: 'manual_pos' }).success).toBe(false);
-    await expect(c.recordPastRooms(p, actor, batch)).rejects.toThrow(/Super Admin/);
-    await expect(c.recordPastRooms(p, owner, { ...batch, day })).rejects.toThrow(
-      /past service date/,
+    await expect(c.recordPastRooms(p, owner, { ...batch, method: 'manual_pos' })).rejects.toThrow(
+      /delivery/,
     );
+    await expect(c.recordPastRooms(p, limited, batch)).rejects.toThrow(/supervisor/);
     await expect(
       c.recordPastRooms(p, owner, {
         ...batch,
@@ -457,6 +456,128 @@ it('tracks one morning, guards room scope, charges only once on delivery and set
       ),
     ).toHaveLength(2);
     expect(await db.order.count({ where: { propertyId: p } })).toBe(previousOrderCount);
+    const manager = { ...actor, roles: [{ role: 'manager', propertyId: p }] };
+    const future = '2099-03-20';
+    await expect(c.list(p, limited, future)).rejects.toThrow();
+    const upcoming = {
+      ...batch,
+      day: future,
+      mode: 'delivery' as const,
+      method: 'manual_pos' as const,
+      rooms: [roomId, other].map((roomId) => ({
+        roomId,
+        revision: 0,
+        requestId: randomUUID(),
+        guests: ['Booking'],
+      })),
+    };
+    await expect(c.recordPastRooms(p, manager, upcoming)).resolves.toEqual({ count: 2 });
+    await c.recordPastRooms(p, manager, upcoming);
+    const scheduled = await c.list(p, manager, future);
+    expect(scheduled.bills).toHaveLength(2);
+    expect(scheduled.bills.every((b) => b.due === 100000 && b.status === 'placed')).toBe(true);
+    expect(scheduled.rooms.filter((r) => r.people?.[0]?.scheduled).length === 2).toBe(true);
+    const earlier = action(1, 'recordPastService', {
+      ...historicService,
+      requestId: randomUUID(),
+      revision: 1,
+      slots: [0],
+      guests: undefined,
+      mode: 'delivery',
+      method: 'manual_pos',
+    });
+    const charge = await c.change(p, owner, earlier);
+    expect((await c.change(p, owner, earlier)).orderId).toBe(charge.orderId);
+    expect((await c.list(p, owner, past)).bills).toMatchObject([
+      { status: 'completed', due: 100000 },
+    ]);
+    await expect(
+      c.change(p, owner, { ...earlier, requestId: randomUUID(), revision: 2 }),
+    ).rejects.toThrow();
+    const delegated = {
+      ...limited,
+      grants: [{ propertyId: p, tasks: ['breakfast.record' as const] }],
+    };
+    expect((await c.list(p, delegated, future)).canRecord).toBe(true);
+    expect((await c.list(p, delegated, future)).rights.payment).toBe(false);
+    await expect(
+      c.list(
+        p,
+        { ...delegated, grants: [{ propertyId: randomUUID(), tasks: ['breakfast.record'] }] },
+        future,
+      ),
+    ).rejects.toThrow();
+    const supervisor = {
+      ...limited,
+      grants: [{ propertyId: p, tasks: ['breakfast.supervise' as const] }],
+    };
+    const edit = action(2, 'amendGuest', {
+      roomId: other,
+      day: past,
+      amendHistory: true,
+      guests: ['Booking corrected'],
+      slots: [0],
+      reason: 'Verified room ledger',
+      meal: 'Eggs',
+    });
+    await expect(c.change(p, delegated, edit)).rejects.toThrow(/supervisor/);
+    await expect(
+      c.change(p, { ...supervisor, lockedStation: true } as typeof supervisor, edit),
+    ).rejects.toThrow();
+    await c.change(p, supervisor, edit);
+    const revised = await c.list(p, supervisor, past);
+    expect(revised.rooms.find((r) => r.id === other)?.people?.[0]).toMatchObject({
+      guest: 'Booking corrected',
+      meal: 'Eggs',
+      orderId: charge.orderId,
+      status: 'served',
+    });
+    expect(revised.rights.payment).toBe(false);
+    expect(revised.bills).toHaveLength(1);
+    const mixedDay = '2000-01-06';
+    const mixed = pastRoomsInput.parse({
+      day: mixedDay,
+      reason: 'Checked delivery slips',
+      policyRevision: revised.policy.revision,
+      rooms: [
+        {
+          roomId,
+          guests: ['Restaurant guest'],
+          mode: 'restaurant',
+          revision: 0,
+          requestId: randomUUID(),
+        },
+        {
+          roomId: other,
+          guests: ['Delivery guest'],
+          mode: 'delivery',
+          method: 'manual_pos',
+          quantity: 1,
+          revision: 0,
+          requestId: randomUUID(),
+        },
+      ],
+    });
+    await c.recordPastRooms(p, manager, mixed);
+    await c.recordPastRooms(p, manager, mixed);
+    const summary = await c.list(p, manager, mixedDay);
+    expect(summary.bills).toHaveLength(1);
+    expect(summary.bills[0]?.due).toBe(100000);
+    expect(summary.rooms.find((r) => r.id === other)?.people?.[0]?.orderId).toBe(
+      summary.bills[0]?.id,
+    );
+    expect(summary.rooms.find((r) => r.id === roomId)?.people?.[0]?.orderId).toBeUndefined();
+    expect(
+      (await c.list(p, { ...manager, roles: [{ propertyId: p, outletId, role: 'manager' }] }, past))
+        .canCorrect,
+    ).toBe(true);
+    await expect(
+      c.list(
+        p,
+        { ...manager, roles: [{ propertyId: p, outletId: randomUUID(), role: 'manager' }] },
+        past,
+      ),
+    ).rejects.toThrow();
   } finally {
     await db.roleAssignment.deleteMany({ where: { userId: helper.id } });
     await db.user.deleteMany({ where: { id: helper.id } });
