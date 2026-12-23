@@ -39,3 +39,24 @@ export function documentScope(actor: StaffUserData, kind?: string): Prisma.Outle
       .map((r) => ({ propertyId: r.propertyId, ...(r.outletId ? { id: r.outletId } : {}) })),
   };
 }
+
+// An authorised receiving cashier may issue the one guest document for a
+// specific linked order. No additional catalogue, refund or tax permissions.
+export async function guestDocumentScope(
+  tx: Prisma.TransactionClient,
+  actor: StaffUserData,
+  outletId: string,
+  reference: string,
+  kind?: string,
+): Promise<Prisma.OrderWhereInput> {
+  const base = { outletId, outlet: documentScope(actor, kind), isSynthetic: false };
+  if (actor.lockedStation || (kind && !['sales', 'check', 'combined'].includes(kind))) return base;
+  const properties = actor.roles
+    .filter((r) => r.role === 'cashier' && (!r.outletId || r.outletId === outletId))
+    .map((r) => r.propertyId);
+  if (!properties.length) return base;
+  const [linked] = await tx.$queryRaw<
+    { id: string }[]
+  >`select o.id from orders o join split_sales s on s.order_id=o.id join pos_options c on c.property_id=o."propertyId" and c.area='routing' where o."propertyId"=any(${properties}::text[]) and o.id=${reference} and s.destination=${outletId} and o."outletId"<>s.destination and not o."isSynthetic" and coalesce((c.settings->'settlement'->>'crossOutlet')::boolean,true) limit 1`;
+  return linked ? { id: linked.id, isSynthetic: false, propertyId: { in: properties } } : base;
+}

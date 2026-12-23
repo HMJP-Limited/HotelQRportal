@@ -184,14 +184,25 @@ export async function recordedMethod(
         throw new ForbiddenException('Breakfast payment restrictions apply to corrections.');
     }
     const at = payment.paidAt ?? payment.capturedAt;
+    const [split] = await tx.$queryRaw<
+      { collector: string }[]
+    >`select collector from split_receipts where payment_id=${payment.id}`;
+    const sites = split ? [outletId, split.collector] : [outletId];
+    if (split && change)
+      await tx.$queryRaw`select id from business_days where "outletId"=${split.collector} and status='open' for update`;
     if (
       (await tx.businessDay.count({
-        where: { propertyId, outletId, openedAt: { lte: at }, closedAt: { gte: at } },
+        where: {
+          propertyId,
+          outletId: { in: sites },
+          openedAt: { lte: at },
+          closedAt: { gte: at },
+        },
       })) ||
       (await tx.tillShift.count({
         where: {
           cashierId: original.actorId,
-          businessDay: { propertyId, outletId },
+          businessDay: { propertyId, outletId: { in: sites } },
           openedAt: { lte: at },
           closedAt: { gte: at },
         },

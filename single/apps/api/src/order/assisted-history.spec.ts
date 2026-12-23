@@ -37,6 +37,7 @@ it('keeps order history within the chosen hotel dates and operator scope', async
   const { personalOrders } = await import('./assisted-history.js');
   let filter: unknown;
   const db = {
+    $queryRaw: async () => [],
     property: { findFirstOrThrow: async () => ({ timeZone: 'Africa/Lagos' }) },
     outlet: { findMany: async () => [{ id: 'o', nameI18n: { en: 'Outlet' } }] },
     order: {
@@ -79,6 +80,7 @@ it('restricts management history to the property and outlets of qualifying roles
   const filters: unknown[] = [];
   const id = '75619f15-c02b-494c-b570-d9466ef795db';
   const db = {
+    $queryRaw: async () => [],
     property: { findFirstOrThrow: async () => ({ name: 'Test', timeZone: 'UTC' }) },
     outlet: { findMany: async () => [{ id, nameI18n: { en: 'Test' } }] },
     order: {

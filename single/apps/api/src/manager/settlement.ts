@@ -1,0 +1,545 @@
+import { ConflictException, ForbiddenException } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
+import { z } from 'zod';
+import type { Prisma } from '@prisma/client';
+import type { StaffUserData } from '../common/decorators/request.decorators.js';
+import { billPayments, billLocation, billDestination, dueOnBill } from '../finance/bill-balance.js';
+import { recipients } from '../order/order-attribution.js';
+
+type Tx = Prisma.TransactionClient;
+export const settlementPolicy = z.strictObject({
+  enabled: z.boolean().default(true),
+  crossOutlet: z.boolean().default(true),
+  portions: z.boolean().default(true),
+  partial: z.boolean().default(true),
+  autoAssign: z.boolean().default(true),
+  claimOnAccept: z.boolean().default(true),
+});
+export async function policy(tx: Tx, p: string) {
+  const [row] = await tx.$queryRaw<
+    { config: unknown }[]
+  >`select settings->'settlement' as config from pos_options where property_id=${p} and area='routing'`;
+  return settlementPolicy.parse(row?.config ?? {});
+}
+type Sale = {
+  id: string;
+  order_id: string;
+  destination: string;
+  staff_id: string | null;
+  section: string;
+  line_ids: string[];
+  version: number;
+  name: string | null;
+  outlet: string;
+};
+export function allowed(
+  a: StaffUserData,
+  p: string,
+  o: string,
+  action: 'manage' | 'collect' | 'claim' | 'read',
+) {
+  if (a.lockedStation) return false;
+  return (
+    a.roles.some(
+      (r) =>
+        r.propertyId === p &&
+        (!r.outletId || r.outletId === o) &&
+        (action === 'collect'
+          ? r.role === 'cashier'
+          : ['manager', 'property_admin', 'group_admin'].includes(r.role) ||
+            (action !== 'manage' &&
+              (['waiter', 'front_desk', 'cashier'].includes(r.role) ||
+                (action === 'read' && r.role === 'accountant')))),
+    ) ||
+    ((action === 'claim' || action === 'read') &&
+      !!a.grants?.some(
+        (g) =>
+          g.propertyId === p &&
+          (!g.outletId || g.outletId === o) &&
+          g.tasks.includes('orders.take'),
+      ))
+  );
+}
+export async function registerSales(tx: Tx, id: string, entry?: string, legacy = false) {
+  const o = await tx.order.findUniqueOrThrow({
+    where: { id },
+    include: {
+      attribution: true,
+      events: { where: { revision: 1, actorType: 'staff' }, take: 1 },
+      items: { select: { id: true } },
+    },
+  });
+  const p = o.propertyId;
+  const tickets = await tx.$queryRaw<
+    { section: string; destination: string; lines: { id: string }[] }[]
+  >`select * from prep_tickets where order_id=${id} and stage<>'cancelled'`;
+  const config = await policy(tx, p);
+  const existing = await tx.$queryRaw<Sale[]>`select * from split_sales where order_id=${id}`;
+  if (!existing.length && !config.enabled) return;
+  const groups = tickets.some((t) => t.destination !== o.outletId) ? tickets : [];
+  const extra = o.items.filter((i) => !groups.some((t) => t.lines.some((l) => l.id === i.id)));
+  if (groups.length && extra.length)
+    groups.push({ section: 'services', destination: o.outletId, lines: extra });
+  for (const prior of existing)
+    if (!groups.some((t) => t.section === prior.section))
+      await tx.$executeRaw`delete from split_sales where id=${prior.id}`;
+  for (const t of groups) {
+    const dest = t.destination;
+    const prior = existing.find((s) => s.section === t.section);
+    let staff = prior?.staff_id ?? null;
+    if (!prior) {
+      if (dest === o.outletId)
+        staff = o.attribution?.staffId ?? entry ?? o.events[0]?.actorId ?? null;
+      else if (config.autoAssign && !legacy) {
+        const shifts = await tx.tillShift.findMany({
+          where: { businessDay: { outletId: dest, status: 'open' }, closedAt: null },
+          select: { cashierId: true },
+        });
+        const duty = new Set(shifts.map((s) => s.cashierId));
+        if (duty.size === 1)
+          staff = (await recipients(tx, p, [dest], [], shifts[0]!.cashierId))[0]?.id ?? null;
+      }
+    }
+    const lines = t.lines.map((l) => l.id);
+    const saleId = prior?.id ?? randomUUID();
+    await tx.$executeRaw`insert into split_sales(id,order_id,destination,staff_id,section,line_ids) values(${saleId},${id},${dest},${staff},${t.section},${lines}::text[]) on conflict(order_id,section) do update set line_ids=excluded.line_ids,version=split_sales.version+1`;
+    if (!prior)
+      await tx.auditLog.create({
+        data: {
+          propertyId: p,
+          actorType: 'system',
+          action: 'split.open',
+          targetType: 'split_sale',
+          targetId: saleId,
+          after: { order: id, staff, dest, section: t.section, legacy },
+        },
+      });
+  }
+}
+
+// Hamilton allocation in integer minor units. Ties always follow section order.
+export function divide(total: number, weights: number[]) {
+  const sum = weights.reduce((a, b) => a + BigInt(b), 0n);
+  if (!sum) return weights.map((_, i) => (i ? 0 : total));
+  const nums = weights.map((w) => BigInt(w) * BigInt(total));
+  const result = nums.map((n) => Number(n / sum));
+  const rank = nums
+    .map((n, i) => ({ i, r: n % sum }))
+    .sort((a, b) => Number(b.r - a.r) || a.i - b.i);
+  for (let left = total - result.reduce((a, b) => a + b, 0); left > 0; left--) {
+    const i = rank[left - 1]!.i;
+    result[i] = result[i]! + 1;
+  }
+  return result;
+}
+const sum = (a: number[]) => a.reduce((x, y) => x + y, 0);
+export async function balances(tx: Tx, ids: string[]) {
+  if (!ids.length) return [];
+  const sales = await tx.$queryRaw<
+    Sale[]
+  >`select s.*,u.name,d."nameI18n"->>'en' as outlet from split_sales s left join users u on u.id=s.staff_id join outlets d on d.id=s.destination where s.order_id=any(${ids}::text[]) order by s.order_id,case s.section when 'food' then 1 when 'drinks' then 2 else 3 end`;
+  if (!sales.length) return [];
+  const receipts = await tx.$queryRaw<
+    { payment_id: string; collector: string; allocations: Record<string, number> }[]
+  >`select * from split_receipts where order_id=any(${ids}::text[])`;
+  const orders = await tx.order.findMany({
+    where: { id: { in: [...new Set(sales.map((s) => s.order_id))] } },
+    include: {
+      ...billPayments,
+      ...billLocation,
+      payments: { ...billPayments.payments, select: { ...billPayments.payments.select, id: true } },
+      items: { select: { id: true, linePriceMinor: true, menuItemSnapshot: true, quantity: true } },
+      outlet: { select: { nameI18n: true } },
+    },
+    orderBy: { placedAt: 'desc' },
+  });
+  return orders.flatMap((o) => {
+    const parts = sales.filter((s) => s.order_id === o.id);
+    const items = parts.map((s) => o.items.filter((i) => s.line_ids.includes(i.id)));
+    const weights = items.map((g) => sum(g.map((i) => i.linePriceMinor)));
+    const sub = divide(o.subtotalMinor, weights),
+      tax = divide(o.taxMinor, weights),
+      tip = divide(o.tipMinor ?? 0, weights);
+    const service = parts.map((_, i) => (i ? 0 : o.serviceChargeMinor));
+    const base = divide(
+      Math.max(0, o.totalMinor - o.serviceChargeMinor - (o.tipMinor ?? 0)),
+      weights,
+    );
+    const gross = base.map((v, i) => v + service[i]! + tip[i]!);
+    const inactive = ['voided', 'expired', 'cancelled', 'cart_pending'].includes(o.status);
+    const credit = divide(
+      inactive
+        ? o.totalMinor
+        : Math.min(o.totalMinor, sum(o.managerActions.map((a) => a.amountMinor))),
+      gross,
+    );
+    const net = gross.map((v, i) => v - credit[i]!);
+    const due = inactive || o.paymentMethod === 'owner_internal' ? 0 : dueOnBill(o);
+    const paid = net.map(() => 0);
+    const sources = parts.map(() => new Map<string, number>());
+    function apply(amount: number, allocation: number[], collector: string) {
+      const remaining = net.map((n, i) => n - paid[i]!);
+      const applied = divide(Math.min(amount, sum(remaining)), allocation).map((v, i) =>
+        Math.min(v, remaining[i]!),
+      );
+      const spill = divide(
+        Math.min(amount, sum(remaining)) - sum(applied),
+        remaining.map((r, i) => r - applied[i]!),
+      );
+      applied.forEach((v, i) => {
+        const m = sources[i]!,
+          n = v + spill[i]!;
+        paid[i] = paid[i]! + n;
+        if (n) m.set(collector, (m.get(collector) ?? 0) + n);
+      });
+    }
+    const covered = Math.max(0, sum(net) - due);
+    for (const pay of o.payments) {
+      const receipt = receipts.find((r) => r.payment_id === pay.id);
+      if (receipt)
+        apply(
+          Math.min(covered - sum(paid), pay.amountMinor - (pay.refundedAmountMinor ?? 0)),
+          parts.map((s) => receipt.allocations[s.id] ?? 0),
+          receipt.collector,
+        );
+    }
+    apply(
+      covered - sum(paid),
+      net.map((v, i) => v - paid[i]!),
+      o.outletId,
+    );
+    return parts.map((s, i) => ({
+      ...s,
+      code:
+        (o.dailyNumber ?? o.number) + '-' + { food: 'A', drinks: 'B', services: 'C' }[s.section],
+      source: o.outletId,
+      sourceName: (o.outlet.nameI18n as { en?: string }).en,
+      number: o.number,
+      placedAt: o.placedAt,
+      location: billDestination(o),
+      currency: o.currency,
+      method: o.paymentMethod,
+      revision: o.financialRevision,
+      status: o.status,
+      total: o.totalMinor,
+      remaining: due,
+      shared: !!o.diningCheckId,
+      active: !inactive && o.paymentMethod !== 'owner_internal',
+      gross: gross[i]!,
+      credit: credit[i]!,
+      net: net[i]!,
+      due: net[i]! - paid[i]!,
+      paid: paid[i]!,
+      sub: sub[i]!,
+      tax: tax[i]!,
+      service: service[i]!,
+      tip: tip[i]!,
+      collected: Object.fromEntries(sources[i]!),
+      items: items[i]!.map((l) => ({
+        name: String((l.menuItemSnapshot as { name?: string }).name ?? 'Item'),
+        qty: l.quantity,
+        amount: l.linePriceMinor,
+      })),
+    }));
+  });
+}
+export type Share = Awaited<ReturnType<typeof balances>>[number];
+export function projection(parts: Share[]) {
+  if (!parts.length) return;
+  const total = (key: 'gross' | 'due' | 'service' | 'tax' | 'sub' | 'tip' | 'credit') =>
+    sum(parts.map((s) => s[key]));
+  return {
+    outletId: parts[0]!.destination,
+    totalMinor: total('gross'),
+    dueMinor: total('due'),
+    taxMinor: total('tax'),
+    serviceChargeMinor: total('service'),
+    subtotalMinor: total('sub'),
+    tipMinor: total('tip'),
+    credit: total('credit'),
+    codes: parts.map((s) => s.code).join(', '),
+    lines: new Set(parts.flatMap((s) => s.line_ids)),
+  };
+}
+export async function saleScope(
+  tx: Tx,
+  p: string,
+  sites: string[],
+  staff?: string,
+  from?: Date,
+  to?: Date,
+) {
+  const rows = await tx.$queryRaw<
+    { order_id: string; mine: boolean }[]
+  >`select distinct s.order_id, (s.destination=any(${sites}::text[]) and (${staff ?? null}::text is null or s.staff_id=${staff ?? null})) as mine from split_sales s join orders o on o.id=s.order_id where o."propertyId"=${p} and not o."isSynthetic" and (o."outletId"=any(${sites}::text[]) or s.destination=any(${sites}::text[])) and (${from ?? null}::timestamptz is null or o."placedAt">=${from ?? null}) and (${to ?? null}::timestamptz is null or o."placedAt"<${to ?? null})`;
+  const mine = rows.filter((r) => r.mine).map((r) => r.order_id);
+  return {
+    includes: (id: string) => mine.includes(id),
+    where: (original: Prisma.OrderWhereInput): Prisma.OrderWhereInput =>
+      rows.length
+        ? {
+            OR: [
+              { ...original, id: { notIn: rows.map((r) => r.order_id) } },
+              { id: { in: mine }, propertyId: p, isSynthetic: false },
+            ],
+          }
+        : original,
+    load: async (ids: string[]) => {
+      const parts = (
+        await balances(
+          tx,
+          ids.filter((id) => mine.includes(id)),
+        )
+      ).filter((s) => sites.includes(s.destination) && (!staff || s.staff_id === staff));
+      return (id: string) => projection(parts.filter((s) => s.order_id === id));
+    },
+  };
+}
+
+export const assignInput = z.strictObject({
+  version: z.int().positive(),
+  staffId: z.uuid().optional(),
+  reason: z.string().trim().min(5).max(200).optional(),
+});
+async function closed(tx: Tx, o: string, date: Date) {
+  return tx.businessDay.findFirst({
+    where: {
+      outletId: o,
+      status: { not: 'open' },
+      openedAt: { lte: date },
+      closedAt: { gte: date },
+    },
+    select: { id: true },
+  });
+}
+export async function assign(
+  tx: Tx,
+  p: string,
+  a: StaffUserData,
+  id: string,
+  input: z.infer<typeof assignInput>,
+  onAccept = false,
+) {
+  const [s] = await tx.$queryRaw<
+    Sale[]
+  >`select s.* from split_sales s join orders o on o.id=s.order_id where s.id=${id} and o."propertyId"=${p} for update of o,s`;
+  if (!s || !allowed(a, p, s.destination, input.staffId ? 'manage' : 'claim'))
+    throw new ForbiddenException();
+  const staff = input.staffId ?? a.id;
+  if (
+    (!input.staffId && s.staff_id) ||
+    s.staff_id === staff ||
+    s.version !== input.version ||
+    (input.staffId && !input.reason)
+  )
+    throw new ConflictException('Refresh the sale and check the reason and assignee.');
+  const order = await tx.order.findUniqueOrThrow({ where: { id: s.order_id } });
+  if (
+    ['cancelled', 'expired', 'voided', 'refunded'].includes(order.status) ||
+    (await closed(tx, s.destination, order.placedAt)) ||
+    (await closed(tx, order.outletId, order.placedAt))
+  ) {
+    if (onAccept) return;
+    throw new ConflictException('This order or business day is closed.');
+  }
+  if (!(await recipients(tx, p, [s.destination], [], staff)).length)
+    throw new ForbiddenException('Active sales access at this outlet is required.');
+  await tx.$executeRaw`update split_sales set staff_id=${staff},version=version+1 where id=${id}`;
+  await tx.auditLog.create({
+    data: {
+      propertyId: p,
+      actorId: a.id,
+      actorType: 'staff',
+      action: input.staffId ? 'split.transfer' : 'split.claim',
+      targetType: 'split_sale',
+      targetId: id,
+      reason: input.reason,
+      before: { staff: s.staff_id },
+      after: { staff, order: s.order_id, onAccept },
+    },
+  });
+  return { assigned: true };
+}
+export async function acceptSale(
+  tx: Tx,
+  p: string,
+  a: StaffUserData,
+  id: string,
+  section: string,
+  dest: string,
+) {
+  if (!allowed(a, p, dest, 'claim')) return;
+  const [s] = await tx.$queryRaw<
+    Sale[]
+  >`select * from split_sales where order_id=${id} and section=${section} and staff_id is null`;
+  if (s && (await policy(tx, p)).claimOnAccept)
+    await assign(tx, p, a, s.id, { version: s.version }, true);
+}
+export async function ledger(
+  tx: Tx,
+  p: string,
+  a: StaffUserData,
+  day?: string,
+  id?: string,
+  site?: string,
+) {
+  const sites = await tx.outlet.findMany({
+    where: { propertyId: p },
+    select: { id: true, nameI18n: true },
+  });
+  const visible = sites
+    .filter((o) => allowed(a, p, o.id, 'read') && (!site || o.id === site))
+    .map((o) => o.id);
+  if (!visible.length) return { rows: [], operators: {}, policy: null };
+  const config = await policy(tx, p);
+  const ids = await tx.$queryRaw<
+    { id: string }[]
+  >`select distinct o.id,o."placedAt" from split_sales s join orders o on o.id=s.order_id join properties p on p.id=o."propertyId"
+ where p.id=${p} and not o."isSynthetic" and (o."outletId"=any(${visible}::text[]) or s.destination=any(${visible}::text[]))
+ and (${id ?? null}::text is null or o.id=${id ?? null}) and (${day ?? null}::text is null or to_char(o."placedAt" at time zone 'UTC' at time zone p."timeZone",'YYYY-MM-DD')=${day ?? null}) order by o."placedAt" desc`;
+  const parts = await balances(
+    tx,
+    ids.map((r) => r.id),
+  );
+  const operators: Record<string, { id: string; name: string }[]> = {};
+  const rows = [];
+  for (const s of parts) {
+    if (!day && !id && (!s.active || (!s.remaining && s.staff_id))) continue;
+    const local = visible.includes(s.destination);
+    const source = visible.includes(s.source);
+    if (!local && !source) continue;
+    if (
+      s.staff_id &&
+      s.staff_id !== a.id &&
+      ![s.destination, s.source].some(
+        (o) =>
+          visible.includes(o) &&
+          (allowed(a, p, o, 'manage') ||
+            allowed(a, p, o, 'collect') ||
+            a.roles.some(
+              (r) =>
+                r.role === 'accountant' && r.propertyId === p && (!r.outletId || r.outletId === o),
+            )),
+      )
+    )
+      continue;
+    const manage = local && allowed(a, p, s.destination, 'manage');
+    const collect =
+      local &&
+      allowed(a, p, s.destination, 'collect') &&
+      (config.crossOutlet || s.source === s.destination);
+    const origin = source && allowed(a, p, s.source, 'collect');
+    if (manage && !operators[s.destination])
+      operators[s.destination] = await recipients(tx, p, [s.destination], []);
+    rows.push({
+      ...s,
+      manage,
+      claim: local && !s.staff_id && allowed(a, p, s.destination, 'claim'),
+      collectors: [
+        ...new Set([...(collect ? [s.destination] : []), ...(origin ? [s.source] : [])]),
+      ],
+      collected: Object.entries(s.collected).map(([k, n]) => ({
+        name: (sites.find((o) => o.id === k)?.nameI18n as { en: string })?.en,
+        amount: n,
+      })),
+    });
+  }
+  return { rows, operators, policy: config };
+}
+export const splitReview = z.strictObject({
+  sale: z.uuid(),
+  mode: z.enum(['full', 'portion', 'partial']),
+  remaining: z.int().positive(),
+  due: z.int().nonnegative(),
+  revision: z.int().nonnegative(),
+  verified: z.literal(true),
+});
+export async function allocate(
+  tx: Tx,
+  p: string,
+  id: string,
+  a: StaffUserData,
+  collector: string,
+  amount: number,
+  review: z.infer<typeof splitReview>,
+) {
+  const parts = await balances(tx, [id]),
+    s = parts.find((v) => v.id === review.sale),
+    config = await policy(tx, p);
+  if (
+    !s ||
+    !allowed(a, p, collector, 'collect') ||
+    (collector !== s.source && (!config.crossOutlet || collector !== s.destination))
+  )
+    throw new ForbiddenException();
+  if (
+    !s.active ||
+    s.shared ||
+    review.remaining !== s.remaining ||
+    review.due !== s.due ||
+    review.revision !== s.revision ||
+    amount > s.remaining ||
+    (review.mode === 'full'
+      ? amount !== s.remaining
+      : review.mode === 'portion'
+        ? !config.portions || amount !== s.due
+        : !config.partial || amount >= s.remaining)
+  )
+    throw new ConflictException('Refresh the split bill. Check the balance and collection policy.');
+  await tx.$queryRaw`select id from business_days where "outletId"=any(${[s.source, collector]}::text[]) and status='open' order by id for update`;
+  if (await closed(tx, collector, s.placedAt))
+    throw new ConflictException('The collecting business day is closed.');
+  const amounts = divide(
+    amount,
+    parts.map((v) => (review.mode === 'portion' && v.id !== s.id ? 0 : v.due)),
+  );
+  return Object.fromEntries(parts.map((v, i) => [v.id, amounts[i]!]));
+}
+
+export async function adminSales(tx: Tx, p: string) {
+  const recent = await tx.$queryRaw<
+    { id: string }[]
+  >`select o.id from orders o where o."propertyId"=${p} and not o."isSynthetic" and exists(select from split_sales s where s.order_id=o.id) order by o."placedAt" desc limit 100`;
+  const history = await tx.$queryRaw<
+    { id: string; number: string }[]
+  >`select o.id,o.number from orders o join prep_orders r on r.order_id=o.id where o."propertyId"=${p} and not o."isSynthetic" and o.status in ('placed','accepted','preparing','ready','delivered') and o."paymentMethod" in ('manual_pos','manual_transfer') and o."diningCheckId" is null
+ and not exists(select from split_sales s where s.order_id=o.id)
+ and not exists(select from payments x where x."orderId"=o.id)
+ and exists(select from prep_tickets t where t.order_id=o.id and t.destination<>o."outletId" and t.stage<>'cancelled')
+ and not exists(select from business_days d where d."propertyId"=o."propertyId" and d.status<>'open' and d."openedAt"<=o."placedAt" and d."closedAt">=o."placedAt" and (d."outletId"=o."outletId" or exists(select from prep_tickets t where t.order_id=o.id and t.destination=d."outletId")))
+ order by o."placedAt" desc limit 50`;
+  const parts = await balances(
+    tx,
+    recent.map((r) => r.id),
+  );
+  const operators: Record<string, { name: string; id: string }[]> = {};
+  for (const s of parts)
+    if (!operators[s.destination])
+      operators[s.destination] = await recipients(tx, p, [s.destination], []);
+  return { history, parts, operators, policy: await policy(tx, p) };
+}
+
+export async function adopt(tx: Tx, p: string, ids: string[], actor: string, reason: string) {
+  if (!(await policy(tx, p)).enabled) throw new ConflictException('Enable split sales first.');
+  await tx.$queryRaw`select id from orders where "propertyId"=${p} and id=any(${ids}::text[]) order by id for update`;
+  const eligible = (await adminSales(tx, p)).history;
+  for (const id of ids) {
+    if (!eligible.some((o) => o.id === id))
+      throw new ConflictException('Eligibility changed. Refresh before importing.');
+    const o = await tx.order.findUniqueOrThrow({ where: { id }, include: billPayments });
+    if (dueOnBill(o) !== o.totalMinor || !o.totalMinor)
+      throw new ConflictException('Only untouched unpaid bills can be imported.');
+    await registerSales(tx, id, undefined, true);
+    await tx.auditLog.create({
+      data: {
+        propertyId: p,
+        actorId: actor,
+        actorType: 'staff',
+        action: 'split.import',
+        targetType: 'order',
+        targetId: id,
+        reason,
+      },
+    });
+  }
+}

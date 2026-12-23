@@ -290,7 +290,7 @@ export function guideTopics(pages?: readonly StaffPage[], incoming = false): Top
                 'Choose Print bill or receipt. Ask the outlet cashier to record any outstanding payment.',
               ],
         ],
-        tip: 'For orders placed by guests through a QR code, use Incoming orders. My orders only lists sales you entered.',
+        tip: 'For orders placed by guests through a QR code, use Incoming orders. My orders shows your credited sales. For routed items, open Split sales from Till to take an unassigned portion or review payment.',
       },
     );
   if (pages.includes('/finance'))

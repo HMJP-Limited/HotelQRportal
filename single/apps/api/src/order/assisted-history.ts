@@ -1,3 +1,4 @@
+import { saleScope } from '../manager/settlement.js';
 import { creditedOrders, firstOperator, transferable } from '../order/order-attribution.js';
 import { chargeSummary } from '../order/charge-report.js';
 import { orderSearch } from '../order/order-search.js';
@@ -100,11 +101,19 @@ async function readOrders(
     .sort((a, b) => a.name.localeCompare(b.name));
   if (query.outletId && !outlets.some((o) => o.id === query.outletId))
     throw new ForbiddenException();
+  const sites = query.outletId ? [query.outletId] : outlets.map((o) => o.id);
+  const sales = managed
+    ? null
+    : await saleScope(db, propertyId, sites, actor.id, period?.start, period?.end);
   const where: Prisma.OrderWhereInput = {
-    ...(managed
-      ? { propertyId, outlet: { propertyId, ...scope }, isSynthetic: false }
-      : myOrdersWhere(actor, propertyId, scope)),
-    outletId: query.outletId,
+    ...(sales
+      ? sales.where({ ...myOrdersWhere(actor, propertyId, scope), outletId: query.outletId })
+      : {
+          propertyId,
+          outlet: { propertyId, ...scope },
+          outletId: query.outletId,
+          isSynthetic: false,
+        }),
     status: query.status,
     paymentMethod: query.paymentMethod,
     ...(period && { placedAt: { gte: period.start, lt: period.end } }),
@@ -115,6 +124,7 @@ async function readOrders(
       query.q,
       query.outletId ? [query.outletId] : outlets.map((o) => o.id),
       where,
+      sales ?? undefined,
     );
   const pageSize = query.pageSize ?? 20;
   const [total, rows] = await db.$transaction(
@@ -147,7 +157,13 @@ async function readOrders(
           table: { select: { label: true } },
           room: { select: { number: true } },
           items: {
-            select: { quantity: true, menuItemSnapshot: true, linePriceMinor: true, status: true },
+            select: {
+              id: true,
+              quantity: true,
+              menuItemSnapshot: true,
+              linePriceMinor: true,
+              status: true,
+            },
             orderBy: { id: 'asc' },
           },
         },
@@ -156,6 +172,7 @@ async function readOrders(
     { isolationLevel: 'RepeatableRead' },
   );
   const ids = rows.map((r) => r.id);
+  const project = await sales?.load(ids);
   const tags = ids.length
     ? await db.$queryRaw<{ id: string; breakfast: boolean; split: boolean }[]>`select o.id,
    exists(select 1 from breakfast_actions a where a."propertyId"=o."propertyId" and a."orderId"=o.id) as breakfast,
@@ -190,7 +207,9 @@ async function readOrders(
     outlets,
     total,
     pageSize,
-    orders: rows.map((row) => {
+    orders: rows.flatMap((row) => {
+      const share = project?.(row.id);
+      if (sales?.includes(row.id) && !share) return [];
       const {
         items,
         table,
@@ -204,28 +223,51 @@ async function readOrders(
         events,
         ...order
       } = row;
-      const dueMinor = row.paymentMethod === 'owner_internal' ? 0 : dueOnBill(row);
+      const dueMinor =
+        row.paymentMethod === 'owner_internal' ? 0 : (share?.dueMinor ?? dueOnBill(row));
       return {
-        staffName: names.get(attribution?.staffId ?? events?.[0]?.actorId ?? '') ?? null,
+        staffName: share
+          ? (names.get(actor.id) ?? null)
+          : (names.get(attribution?.staffId ?? events?.[0]?.actorId ?? '') ?? null),
         originalName: managed && attribution ? names.get(events?.[0]?.actorId ?? '') : undefined,
         reassigned: !!attribution,
         assignmentVersion:
-          events?.[0]?.actorId && transferable(row.status) ? (attribution?.version ?? 0) : null,
+          !share && events?.[0]?.actorId && transferable(row.status)
+            ? (attribution?.version ?? 0)
+            : null,
         dueMinor,
-        paymentState: billPaymentState(row, dueMinor),
+        paymentState:
+          share && dueMinor === share.totalMinor && dueMinor > 0
+            ? 'pending'
+            : billPaymentState(row, dueMinor),
         ...order,
         ...chargeSummary(row),
+        ...(share
+          ? {
+              portion: share.codes,
+              sourceOutlet: row.outletId,
+              masterTotal: row.totalMinor,
+              totalMinor: share.totalMinor,
+              subtotalMinor: share.subtotalMinor,
+              serviceChargeMinor: share.serviceChargeMinor,
+              tipMinor: share.tipMinor,
+              taxMinor: share.taxMinor,
+              outletId: share.outletId,
+            }
+          : {}),
         breakfast: !!byId.get(row.id)?.breakfast,
         split: !!byId.get(row.id)?.split,
         table: table?.label ?? null,
         room: room?.number ?? null,
-        items: items.map(({ menuItemSnapshot, ...line }) => ({
-          ...line,
-          name: String((menuItemSnapshot as { name?: string } | null)?.name || 'Item').slice(
-            0,
-            160,
-          ),
-        })),
+        items: items
+          .filter((i) => !share || share.lines.has(i.id))
+          .map(({ id: _id, menuItemSnapshot, ...line }) => ({
+            ...line,
+            name: String((menuItemSnapshot as { name?: string } | null)?.name || 'Item').slice(
+              0,
+              160,
+            ),
+          })),
       };
     }),
   };
@@ -328,10 +370,15 @@ export async function personalStats(
       actions: Object.fromEntries(actions.map((a) => [a.toStatus, a._count._all])),
     };
   }
+  const sites = query.outletId
+    ? [query.outletId]
+    : (await db.outlet.findMany({ where: { propertyId, ...scope }, select: { id: true } })).map(
+        (o) => o.id,
+      );
+  const sales = await saleScope(db, propertyId, sites, actor.id, start, end);
   const where = {
     paymentMethod: { not: 'owner_internal' as const },
-    ...myOrdersWhere(actor, propertyId, scope),
-    outletId: query.outletId,
+    ...sales.where({ ...myOrdersWhere(actor, propertyId, scope), outletId: query.outletId }),
     placedAt: interval,
   };
   let total = 0,
@@ -352,7 +399,10 @@ export async function personalStats(
       take: 500,
       select: { id: true, currency: true, status: true, totalMinor: true, ...billPayments },
     });
+    const project = await sales.load(batch.map((o) => o.id));
     for (const row of batch) {
+      const share = project(row.id);
+      if (sales.includes(row.id) && !share) continue;
       total++;
       if (['cancelled', 'voided', 'expired'].includes(row.status)) {
         cancelled++;
@@ -360,11 +410,13 @@ export async function personalStats(
       }
       const value = amounts.get(row.currency) ?? { minor: 0, sales: 0, outstanding: 0 };
       amounts.set(row.currency, value);
-      const sale = Math.max(
-        0,
-        row.totalMinor - row.managerActions.reduce((sum, a) => sum + a.amountMinor, 0),
-      );
-      const due = dueOnBill(row);
+      const sale = share
+        ? share.totalMinor - share.credit
+        : Math.max(
+            0,
+            row.totalMinor - row.managerActions.reduce((sum, a) => sum + a.amountMinor, 0),
+          );
+      const due = share?.dueMinor ?? dueOnBill(row);
       value.sales += sale;
       value.outstanding += due;
       if (due > 0) {

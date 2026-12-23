@@ -4,7 +4,37 @@ import { ownerApi } from '../api.js';
 import './pos-operations.css';
 type Rule = { source: string; food: string; drinks: string; autoPrint: boolean };
 type Terminal = { outlet: string; terminal: string; label: string };
+const controls = {
+  enabled: 'Allocate routed sales to their receiving outlets',
+  crossOutlet: 'Allow destination cashiers to collect the guest bill',
+  portions: 'Allow payment of one portion',
+  partial: 'Allow proportional part payments',
+  autoAssign: 'Assign to the sole eligible cashier with an open shift',
+  claimOnAccept: 'Assign on ticket acceptance when the staff member can take sales',
+};
+type Policy = Record<keyof typeof controls, boolean>;
 type Options = {
+  sales: {
+    policy: Policy;
+    history: { id: string; number: string }[];
+    operators: Record<string, { id: string; name: string }[]>;
+    parts: {
+      id: string;
+      code: string;
+      number: string;
+      version: number;
+      name: string | null;
+      destination: string;
+      outlet: string;
+      section: string;
+      sourceName: string;
+      net: number;
+      due: number;
+      currency: string;
+      active: boolean;
+      collected: Record<string, number>;
+    }[];
+  };
   items: { id: string; outlet: string; section: string }[];
   totals: {
     source: string;
@@ -15,7 +45,7 @@ type Options = {
     amount: number;
   }[];
   outlets: { id: string; name: string; open: boolean }[];
-  routing: { revision: number; settings: { enabled: boolean; rules: Rule[] } };
+  routing: { revision: number; settings: { enabled: boolean; rules: Rule[]; settlement?: Policy } };
   moniepoint: { revision: number; settings: { mode: string; terminals: Terminal[] } };
   recent: {
     id: string;
@@ -41,12 +71,16 @@ export function PosOperations({ propertyId, bank }: { propertyId: string; bank: 
   const [draft, set] = useState<Options>(),
     [reason, explain] = useState(''),
     [message, tell] = useState('');
+  const [imports, selectImports] = useState<string[]>([]);
+  const [move, selectMove] = useState<{ id: string; version: number; staffId: string }>();
   const save = useMutation({
     mutationFn: async (payload: unknown) =>
       ownerApi<Options>(path, { method: 'PUT', body: JSON.stringify(payload) }),
     onSuccess: (data) => {
       cache.setQueryData([path], data);
       set(undefined);
+      selectImports([]);
+      selectMove(undefined);
       explain('');
       tell('Settings saved.');
     },
@@ -78,6 +112,7 @@ export function PosOperations({ propertyId, bank }: { propertyId: string; bank: 
   };
   const routes = (patch: Partial<typeof routing.settings>) =>
     edit({ ...data, routing: { ...routing, settings: { ...routing.settings, ...patch } } });
+  const policy = routing.settings.settlement ?? data.sales?.policy;
   const devices = (next: Terminal[], m = mode) =>
     edit({ ...data, moniepoint: { ...moniepoint, settings: { terminals: next, mode: m } } });
   const update = (i: number, p: Partial<Terminal>) =>
@@ -154,13 +189,19 @@ export function PosOperations({ propertyId, bank }: { propertyId: string; bank: 
       <p>
         {bank
           ? 'Record a checked receipt against a POS payment, or practise with test references. No live bank connection or automatic verification.'
-          : 'Keep one guest bill and one sale at the ordering outlet. Only preparation tickets travel to the assigned kitchen and bar. Services stay local.'}
+          : 'Keep one guest bill. Route preparation and sales credit by menu. Services stay local.'}
       </p>
       <form
         onSubmit={(e) => {
           e.preventDefault();
           tell('');
-          save.mutate({ ...data[area], area, reason });
+          save.mutate({
+            ...data[area],
+            area,
+            reason,
+            ...(!bank && imports.length ? { adopt: imports } : {}),
+            ...(!bank && move ? { move: { ...move, reason } } : {}),
+          });
         }}
       >
         <fieldset disabled={busy}>
@@ -217,6 +258,143 @@ export function PosOperations({ propertyId, bank }: { propertyId: string; bank: 
             </>
           ) : (
             <>
+              {policy && (
+                <article>
+                  <h2>Split sales & settlement</h2>
+                  <p>
+                    New routed orders keep one guest bill. The food portion carries the service
+                    charge, and the cashier records a collection once. Existing allocations stay in
+                    place when you disable new ones.
+                  </p>
+                  {Object.entries(controls).map(([k, label]) => (
+                    <div key={k} className="pc-bar">
+                      <label>
+                        <input
+                          type="checkbox"
+                          checked={policy[k as keyof Policy]}
+                          onChange={(e) =>
+                            routes({ settlement: { ...policy, [k]: e.target.checked } })
+                          }
+                        />
+                        {label}
+                      </label>
+                    </div>
+                  ))}
+                  <p>
+                    Source portions stay with the order taker. Unassigned portions can be claimed in
+                    Staff Portal → Split orders → Split sales. Only supervisors and above may move
+                    credit. Payment and preparation permissions remain separate.
+                  </p>
+                  {!!data.sales.history.length && (
+                    <details>
+                      <summary>Review earlier unpaid bills ({data.sales.history.length})</summary>
+                      <p>
+                        Only select bills you want to allocate. This leaves earlier stock movements
+                        intact. Closed days and paid orders are excluded.
+                      </p>
+                      {data.sales.history.map((o) => (
+                        <label key={o.id}>
+                          <input
+                            type="checkbox"
+                            checked={imports.includes(o.id)}
+                            onChange={(e) => {
+                              selectImports(
+                                e.target.checked
+                                  ? [...imports, o.id]
+                                  : imports.filter((id) => id !== o.id),
+                              );
+                              routes({});
+                            }}
+                          />
+                          {o.number}
+                        </label>
+                      ))}
+                    </details>
+                  )}
+                  <details>
+                    <summary>Reconcile and assign · latest 100 split bills</summary>
+                    <p>
+                      Choose one new assignee, enter a reason below and save. The original
+                      collection remains with the cashier.
+                    </p>
+                    <div className="pc-table">
+                      <table>
+                        <thead>
+                          <tr>
+                            {[
+                              'Bill / portion',
+                              'From → To',
+                              'Sales credit',
+                              'Balance',
+                              'Settled via',
+                              'Staff / change',
+                            ].map((v) => (
+                              <th key={v}>{v}</th>
+                            ))}
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {data.sales.parts.map((s) => {
+                            const money = (v: number) =>
+                              new Intl.NumberFormat('en-NG', {
+                                style: 'currency',
+                                currency: s.currency,
+                              }).format(v / 100);
+                            return (
+                              <tr key={s.id}>
+                                <td>
+                                  {s.number}
+                                  <br />
+                                  {s.code} · {s.section}
+                                </td>
+                                <td>
+                                  {s.sourceName} → {s.outlet}
+                                </td>
+                                <td>{s.active ? money(s.net) : 'Excluded'}</td>
+                                <td>{money(s.due)}</td>
+                                <td>
+                                  {s.active &&
+                                    Object.entries(s.collected).map(([k, v]) => (
+                                      <div key={k}>
+                                        {name(k)} · {money(v)}
+                                      </div>
+                                    ))}
+                                </td>
+                                <td>
+                                  <select
+                                    disabled={!s.active}
+                                    aria-label={'Assign ' + s.code}
+                                    value={move?.id === s.id ? move.staffId : ''}
+                                    onChange={(e) => {
+                                      selectMove(
+                                        e.target.value
+                                          ? {
+                                              id: s.id,
+                                              version: s.version,
+                                              staffId: e.target.value,
+                                            }
+                                          : undefined,
+                                      );
+                                      routes({});
+                                    }}
+                                  >
+                                    <option value="">{s.name || 'Unassigned'}</option>
+                                    {data.sales.operators[s.destination]?.map((u) => (
+                                      <option key={u.id} value={u.id}>
+                                        {u.name}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  </details>
+                </article>
+              )}
               <div className="pc-bar">
                 <label>
                   <input

@@ -1,0 +1,129 @@
+.sales-dialog {
+  width: min(880px, 96vw);
+  max-height: 92vh;
+  border: 1px solid #d6daca;
+  background: #faf9f3;
+  color: #183a30;
+  padding: 0;
+  border-radius: 16px;
+  margin: auto;
+  box-shadow: 0 16px 64px #10281f44;
+  font-size: 14px;
+}
+.sales-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+.sales-dialog::backdrop {
+  background: #0c211f80;
+}
+.sales-dialog > header,
+.sales-filter,
+.sales-dialog .sale-line,
+.sales-dialog form {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.sales-dialog > header {
+  background: white;
+  border-bottom: 1px solid #d6daca;
+  padding: 10px 16px;
+}
+.sales-dialog h2,
+.sales-dialog .sale-line > :first-child {
+  margin-right: auto;
+}
+.sales-filter {
+  padding: 12px 16px 0;
+}
+.sales-filter input[type='search'] {
+  flex: 1;
+  min-width: 185px;
+}
+.sales-dialog > section {
+  min-height: 0;
+  overflow: auto;
+  padding: 0 16px 12px;
+}
+.sales-dialog > p {
+  margin: 10px 16px;
+  color: #376255;
+}
+.sales-dialog article {
+  margin: 0 0 10px;
+  border-radius: 12px;
+  border: 1px solid #d7dbca;
+  background: white;
+  padding: 14px;
+}
+.sales-dialog small {
+  display: block;
+  font-size: 13px;
+  color: #49655d;
+  margin: 4px 0;
+}
+.sales-dialog .sale-line:first-child strong {
+  font-size: 17px;
+}
+.sales-dialog .sale-line b {
+  background: #e0ebf8;
+  color: #184370;
+  border-radius: 4px;
+  padding: 3px 6px;
+  text-transform: uppercase;
+  font-size: 11px;
+}
+.sales-dialog :is(button, select, input:not([type='checkbox'])) {
+  border: 1px solid #ccd6ce;
+  border-radius: 9px;
+  padding: 7px 10px;
+  min-height: 40px;
+  background: white;
+  color: inherit;
+  font: inherit;
+  width: auto;
+  max-width: 100%;
+}
+.sales-dialog button {
+  font-weight: 650;
+  cursor: pointer;
+}
+.sales-dialog button[aria-pressed='true'],
+.sales-dialog form button {
+  background: #215c48;
+  color: white;
+}
+.sales-dialog button:disabled {
+  opacity: 0.6;
+}
+.sales-dialog form {
+  background: #edf3eb;
+  padding: 12px;
+  border-radius: 8px;
+  margin-top: 8px;
+  align-items: end;
+}
+.sales-dialog form label {
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+}
+.sales-dialog form label:has(input[type='checkbox']) {
+  display: flex;
+  align-items: center;
+  min-height: 40px;
+  flex: 1;
+  min-width: 200px;
+}
+.sales-dialog input[type='checkbox'] {
+  width: 20px;
+  height: 20px;
+}
+.sales-dialog form button.confirm-collection {
+  background: #215c48;
+  color: white;
+  font-weight: 700;
+  border-color: #215c48;
+}

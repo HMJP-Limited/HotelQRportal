@@ -157,6 +157,13 @@ export async function reserveStockLine(
   reservationKey: string,
   quantity: number,
 ) {
+  const [routed] = await tx.$queryRaw<
+    { destination: string; binding: string }[]
+  >`select s.destination,d.id as binding from split_sales s join outlet_menu_items b on b.id=${bindingId} join outlet_menu_items d on d."menuItemId"=b."menuItemId" and d."outletId"=s.destination where s.order_id=${order.id} and ${reservationKey}=any(s.line_ids)`;
+  if (routed) {
+    order = { ...order, outletId: routed.destination };
+    bindingId = routed.binding;
+  }
   const binding = await tx.outletMenuItem.findFirst({
     where: { id: bindingId, outletId: order.outletId, outlet: { propertyId: order.propertyId } },
     include: { menuItem: true },

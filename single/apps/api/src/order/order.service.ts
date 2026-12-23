@@ -54,7 +54,7 @@ import { DEFAULT_RECEIPT_PRINT, ReceiptPrintValuesSchema } from '@hotelqr/contra
 import sharp from 'sharp';
 import { createHash, randomUUID } from 'node:crypto';
 import { AssistedPaymentPolicy } from './assisted-payment-policy.js';
-import { assistedOutletScope, documentScope } from './assisted-scope.js';
+import { assistedOutletScope, guestDocumentScope } from './assisted-scope.js';
 import { CartService } from '../cart/cart.service.js';
 import { PricingService, roomPricingOutlets } from '../cart/pricing.service.js';
 import { ConsentService } from '../consent/consent.service.js';
@@ -569,10 +569,10 @@ export class OrderService {
     reprint = false,
     reserve?: (kind: OrderDocument) => Promise<boolean>,
   ) {
-    const outlet = documentScope(actor, kind);
+    const scope = await guestDocumentScope(this.prisma, actor, outletId, orderId, kind);
     return this.renderAuthorizedReceipt(
       orderId,
-      { outletId, outlet, isSynthetic: false },
+      scope,
       paper,
       true,
       kind,
@@ -1304,7 +1304,7 @@ export class OrderService {
       },
       include: { items: true },
     });
-    await routeItems(tx, order.id);
+    await routeItems(tx, order.id, undefined, assisted?.actor.id);
     if (assisted?.waiverReason)
       await tx.auditLog.create({
         data: {
@@ -1536,6 +1536,7 @@ export class OrderService {
                 },
               });
             }
+          const addedLines = [];
           for (const data of orderItems) {
             if (detail || prior)
               data.menuItemSnapshot = {
@@ -1545,7 +1546,7 @@ export class OrderService {
             const line = await tx.orderItem.create({
               data: { ...data, order: { connect: { id } } },
             });
-            await reserveStockLine(tx, order, line.outletMenuItemId, line.id, line.quantity);
+            addedLines.push(line);
           }
           await tx.orderEvent.create({
             data: {
@@ -1559,6 +1560,8 @@ export class OrderService {
             },
           });
           await routeItems(tx, id, { actor, reason: input.reason });
+          for (const line of addedLines)
+            await reserveStockLine(tx, order, line.outletMenuItemId, line.id, line.quantity);
           const items = await tx.orderItem.findMany({ where: { orderId: id } });
           const audit = await tx.auditLog.create({
             data: {

@@ -55,7 +55,7 @@ export const firstOperator = {
 export const transferable = (status: string) =>
   !['cart_pending', 'cancelled', 'voided', 'expired', 'refunded'].includes(status);
 
-async function recipients(
+export async function recipients(
   tx: Prisma.TransactionClient,
   propertyId: string,
   outlets: string[],
@@ -119,6 +119,14 @@ export async function orderAttribution(
     });
     if (rows.length !== ids.length)
       throw new NotFoundException('One or more orders are unavailable.');
+    if (
+      (
+        await tx.$queryRaw<
+          { id: string }[]
+        >`select id from split_sales where order_id=any(${ids}::text[]) limit 1`
+      ).length
+    )
+      throw new ConflictException('Reassign each portion in Split sales.');
     const pending = rows.map((r) => ({
       ...r,
       creator: r.events[0]?.actorId,

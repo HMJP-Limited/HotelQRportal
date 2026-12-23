@@ -1,3 +1,4 @@
+import { assign, balances, ledger, divide } from './settlement.js';
 import { SummaryController } from '../finance/pos-summary.js';
 import {
   personalOrders,
@@ -101,7 +102,7 @@ it('routes mixed bills atomically and matches one payment with separate simulate
         },
       },
     });
-    const route = () => db.$transaction((tx) => routeItems(tx, id));
+    const route = () => db.$transaction((tx) => routeItems(tx, id, undefined, cashier.id));
     await route();
     const board = () => prepBoard(db, propertyId, cashier);
     expect((await board()).enabled).toBe(false);
@@ -187,7 +188,7 @@ it('routes mixed bills atomically and matches one payment with separate simulate
         total: 1,
         paid: 0,
         pending: 1,
-        values: [{ outstanding: 70000, sales: 70000 }],
+        values: [{ outstanding: 35000, sales: 35000 }],
       });
       expect(await stats(next, period)).toMatchObject({ total: 0, pending: 0, paid: 0 });
     }
@@ -208,7 +209,7 @@ it('routes mixed bills atomically and matches one payment with separate simulate
       const start = new Date(Date.parse(today) - (days - 1) * 86400000).toISOString().slice(0, 10);
       const q = { ...own, start, end: today, variant: 'pending' as const };
       expect(await register.read(cashier, q)).toMatchObject({
-        bills: [{ number, due: 70000, split: true, breakfast: false }],
+        bills: [{ number, due: 35000, split: true, breakfast: false }],
       });
       expect(await register.read(next, q)).toMatchObject({ bills: [], receipts: [] });
       expect(await register.read(next, { ...q, mode: 'mine_all' })).toMatchObject({ bills: [] });
@@ -234,6 +235,35 @@ it('routes mixed bills atomically and matches one payment with separate simulate
         ticket === foodTicket ? 'preparing' : 'ready',
       );
     }
+    const barCash = await login(bar, 'cashier');
+    const supervisor = await login(bar, 'manager');
+    const other = await login(bar, 'waiter');
+    const billParts = () => balances(db, [id]);
+    const drinkPart = (await billParts())[1]!;
+    expect(drinkPart.staff_id).toBeNull();
+    expect((await ledger(db, propertyId, cook)).rows).toEqual([]);
+    await expect(
+      db.$transaction((tx) => assign(tx, propertyId, cashier, drinkPart.id, { version: 1 })),
+    ).rejects.toThrow();
+    const claim = () =>
+      db.$transaction((tx) => assign(tx, propertyId, barCash, drinkPart.id, { version: 1 }));
+    const race = await Promise.allSettled([claim(), claim()]);
+    expect(race.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+    expect((await personalOrders(db, barCash, propertyId, history)).orders[0]).toMatchObject({
+      totalMinor: 35000,
+      outletId: bar,
+      items: [{ quantity: 1 }],
+    });
+    const change = { version: 2, staffId: other.id, reason: 'Shift handover' };
+    await expect(
+      db.$transaction((tx) => assign(tx, propertyId, barCash, drinkPart.id, change)),
+    ).rejects.toThrow();
+    await db.$transaction((tx) => assign(tx, propertyId, supervisor, drinkPart.id, change));
+    expect(await stats(barCash)).toMatchObject({ total: 0 });
+    expect(await stats(other)).toMatchObject({
+      total: 1,
+      values: [{ sales: 35000, outstanding: 35000 }],
+    });
     const terminal = 'TEST123',
       terminals = [{ outlet: source, label: 'Test terminal', terminal }],
       entry = { terminal, channel: 'transfer' as const, amount: 70000, reference: 'REF|123456' };
@@ -282,9 +312,118 @@ it('routes mixed bills atomically and matches one payment with separate simulate
     expect(await pay()).toEqual(paid);
     expect(await db.payment.count({ where: { orderId: id } })).toBe(1);
     expect((await operations(db, propertyId, cashier.id)).recent).toHaveLength(2);
+    expect((await billParts()).map((s) => [s.net, s.due])).toEqual([
+      [35000, 0],
+      [35000, 0],
+    ]);
+    expect(await register.read(other, { site: bar, mode: 'mine' })).toMatchObject({
+      bills: [{ amount: 35000, due: 0 }],
+      receipts: [],
+    });
+    const rooms = uid();
+    await db.outlet.create({
+      data: { id: rooms, propertyId, type: 'in_room_dining', nameI18n: { en: 'Rooms' } },
+    });
+    const products = await Promise.all(
+      [food, drink].map((menuItemId) =>
+        db.outletMenuItem.create({ data: { outletId: rooms, menuItemId, priceMinor: 100 } }),
+      ),
+    );
+    await operations(db, propertyId, cashier.id, {
+      area: 'routing',
+      revision: 1,
+      reason,
+      settings: {
+        enabled: true,
+        rules: [{ source: rooms, food: source, drinks: bar, autoPrint: false }],
+      },
+    });
+    const createBill = async () => {
+      const sale = await db.order.create({
+        data: {
+          number: 'R-' + uid().slice(0, 8),
+          propertyId,
+          outletId: rooms,
+          paymentMethod: 'manual_pos',
+          totalMinor: 2400000,
+          serviceChargeMinor: 0,
+          taxMinor: 167442,
+          subtotalMinor: 2400000,
+          items: {
+            create: products.map((i, k) => ({
+              outletMenuItemId: i.id,
+              quantity: 1,
+              unitPriceMinor: k ? 900000 : 1500000,
+              linePriceMinor: k ? 900000 : 1500000,
+              menuItemSnapshot: { menuSection: k ? 'drinks' : 'food', name: k ? 'Juice' : 'Pasta' },
+            })),
+          },
+        },
+      });
+      await db.$transaction((tx) => routeItems(tx, sale.id));
+      const [meal, beverage] = await balances(db, [sale.id]);
+      for (const [s, user] of [
+        [meal!, cashier],
+        [beverage!, barCash],
+      ] as const)
+        await db.$transaction((tx) => assign(tx, propertyId, user, s.id, { version: s.version }));
+      return sale.id;
+    };
+    const post = async (
+      order: string,
+      mode: 'full' | 'portion' | 'partial',
+      amount: number,
+      index = 0,
+      ref = uid(),
+    ) => {
+      const s = (await balances(db, [order]))[index]!;
+      return reader.splitConfirm(s.destination, order, index ? barCash : cashier, {
+        amountMinor: amount,
+        expectedMethod: 'manual_pos',
+        reference: ref,
+        review: {
+          mode,
+          sale: s.id,
+          revision: s.revision,
+          remaining: s.remaining,
+          due: s.due,
+          verified: true,
+        },
+      });
+    };
+    const full = await createBill();
+    const results = await Promise.allSettled([
+      post(full, 'full', 2400000),
+      post(full, 'full', 2400000, 1),
+    ]);
+    expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+    expect(await db.payment.count({ where: { orderId: full } })).toBe(1);
+    expect((await balances(db, [full])).map((s) => s.due)).toEqual([0, 0]);
+    const second = await createBill();
+    await post(second, 'portion', 900000, 1);
+    expect((await balances(db, [second])).map((s) => s.due)).toEqual([1500000, 0]);
+    await expect(post(second, 'full', 2400000)).rejects.toThrow();
+    await post(second, 'full', 1500000);
+    const third = await createBill();
+    await post(third, 'partial', 800001);
+    expect((await balances(db, [third])).map((s) => s.due)).toEqual([999999, 600000]);
+    await post(third, 'full', 1599999);
+    expect((await balances(db, [third])).map((s) => s.collected)).toEqual([
+      { [source]: 1500000 },
+      { [source]: 900000 },
+    ]);
+    const report = await register.read(cashier, own);
+    expect(report).toMatchObject({ totals: { sales: 4535000, outstanding: 0 } });
+    expect(await register.read(barCash, { site: bar, mode: 'mine' })).toMatchObject({
+      totals: { sales: 2700000, outstanding: 0 },
+    });
+    expect(divide(1, [1, 1])).toEqual([1, 0]);
     await db.order.update({ where: { id }, data: { status: 'cancelled' } });
-    expect(await stats(cashier)).toMatchObject({ total: 1, paid: 0, pending: 0, cancelled: 1 });
-    expect((await board()).tickets.map((t) => t.stage)).toEqual(['cancelled', 'cancelled']);
+    expect(await stats(cashier)).toMatchObject({ total: 4, paid: 3, pending: 0, cancelled: 1 });
+    expect((await board()).tickets.filter((t) => t.order_id === id).map((t) => t.stage)).toEqual([
+      'cancelled',
+      'cancelled',
+    ]);
   } finally {
     await db.$disconnect();
   }

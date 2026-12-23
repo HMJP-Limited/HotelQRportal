@@ -1,3 +1,4 @@
+import { SplitSales } from './split-sales.js';
 import { useNavigate, useRouterState, useRouter } from '@tanstack/react-router';
 import { useSplitStation } from './split-receiver.js';
 import { useState, useEffect, useRef } from 'react';
@@ -295,6 +296,7 @@ export function Preparation({
       <header>
         <ChefHat />
         <h2>Split orders</h2>
+        <SplitSales property={property} initialDay={day} />
         <span className="split-tag">{day ? 'History · Read only' : 'Live queue'}</span>
         <div className="ticket-display" role="group" aria-label="Ticket layout">
           {(['list', 'grid'] as const).map((view) => (

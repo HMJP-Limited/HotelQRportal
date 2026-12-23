@@ -1,3 +1,4 @@
+import { saleScope } from '../manager/settlement.js';
 import { creditedOrders } from '../order/order-attribution.js';
 import { ScopedTask } from '../staff/tasks.js';
 import { Temporal } from '@js-temporal/polyfill';
@@ -115,11 +116,12 @@ async function summary(tx: Tx, sites: Site[], w: Window) {
   const operator = who
     ? (await tx.user.findUnique({ where: { id: who }, select: { name: true } }))?.name
     : null;
+  const sales = await saleScope(tx, propertyId, base.outletId.in, who, w.start, w.end);
   const orders = await tx.order.findMany({
     where: {
-      ...base,
+      ...sales.where({ ...base, ...(who ? creditedOrders(who) : {}) }),
+      currency,
       placedAt: span,
-      ...(who ? creditedOrders(who) : {}),
     },
     orderBy: { placedAt: 'asc' },
     select: {
@@ -136,7 +138,13 @@ async function summary(tx: Tx, sites: Site[], w: Window) {
       taxMinor: true,
       serviceChargeMinor: true,
       items: {
-        select: { menuItemSnapshot: true, quantity: true, linePriceMinor: true, status: true },
+        select: {
+          id: true,
+          menuItemSnapshot: true,
+          quantity: true,
+          linePriceMinor: true,
+          status: true,
+        },
       },
     },
   });
@@ -177,7 +185,10 @@ async function summary(tx: Tx, sites: Site[], w: Window) {
     refunded: 0,
     net: 0,
   };
+  const project = await sales.load(ids);
   const bills = orders.map((o) => {
+    const share = project(o.id);
+    const due = share?.dueMinor ?? dueOnBill(o);
     const cancelled = ['voided', 'cancelled', 'expired'].includes(o.status);
     const internal = o.paymentMethod === 'owner_internal';
     const link = byOrder.get(o.id);
@@ -190,8 +201,8 @@ async function summary(tx: Tx, sites: Site[], w: Window) {
     if (cancelled) totals.cancelled++;
     else {
       totals.orders++;
-      const credit = o.managerActions.reduce((s, a) => s + a.amountMinor, 0);
-      amount = Math.max(0, o.totalMinor - credit);
+      const credit = share?.credit ?? o.managerActions.reduce((s, a) => s + a.amountMinor, 0);
+      amount = Math.max(0, (share?.totalMinor ?? o.totalMinor) - credit);
       if (internal) {
         totals[
           state === 'covered' || state === 'disputed' || state === 'waste' ? state : 'review'
@@ -199,11 +210,12 @@ async function summary(tx: Tx, sites: Site[], w: Window) {
       } else {
         totals.credits += credit;
         totals.sales += amount;
-        totals.vat += o.taxMinor;
-        totals.service += o.serviceChargeMinor;
-        totals.outstanding += dueOnBill(o);
+        totals.vat += share?.taxMinor ?? o.taxMinor;
+        totals.service += share?.serviceChargeMinor ?? o.serviceChargeMinor;
+        totals.outstanding += due;
       }
       for (const i of o.items) {
+        if (share && !share.lines.has(i.id)) continue;
         if (['cancelled', 'voided'].includes(i.status)) continue;
         const name =
           (internal ? 'Internal · ' : '') +
@@ -216,13 +228,13 @@ async function summary(tx: Tx, sites: Site[], w: Window) {
     }
     return {
       ...tags.get(o.id),
-      due: cancelled || internal ? 0 : dueOnBill(o),
+      due: cancelled || internal ? 0 : due,
       destination: billDestination(o),
       method: o.paymentMethod,
       number: o.number,
-      dailyNumber: o.dailyNumber,
+      dailyNumber: share?.codes ?? o.dailyNumber,
       at: o.placedAt,
-      outlet: label(sites.find((s) => s.id === o.outletId) ?? site),
+      outlet: label(sites.find((s) => s.id === (share?.outletId ?? o.outletId)) ?? site),
       status: internal
         ? 'Internal · ' + (cancelled ? o.status : state) + ' · ' + (link?.purpose ?? '')
         : o.status,
@@ -294,9 +306,25 @@ async function summary(tx: Tx, sites: Site[], w: Window) {
   }
   // Offline receipts can sync much later. Select by payment time and obtain
   // the original cashier from the confirmation, independent of later edits.
+  const cross = await tx.$queryRaw<
+    { payment_id: string; collector: string }[]
+  >`select r.payment_id,r.collector from split_receipts r join orders o on r.order_id=o.id join payments p on p.id=r.payment_id where o."propertyId"=${propertyId} and not o."isSynthetic" and p."paidAt">=${w.start} and p."paidAt"<${w.end}`;
   const payments = await tx.payment.findMany({
     where: {
-      order: base,
+      AND: [
+        {
+          OR: [
+            { order: base, id: { notIn: cross.map((r) => r.payment_id) } },
+            {
+              id: {
+                in: cross
+                  .filter((r) => base.outletId.in.includes(r.collector))
+                  .map((r) => r.payment_id),
+              },
+            },
+          ],
+        },
+      ],
       currency,
       status: billPayments.payments.where.status,
       ...(who ? { provider: 'hotel_manual' } : {}),

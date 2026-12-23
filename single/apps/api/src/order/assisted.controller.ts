@@ -60,7 +60,7 @@ import {
   personalStats,
   statsQuery,
 } from './assisted-history.js';
-import { assistedOutletScope, documentScope } from './assisted-scope.js';
+import { assistedOutletScope, documentScope, guestDocumentScope } from './assisted-scope.js';
 
 const requestSchema = z
   .object({
@@ -482,9 +482,7 @@ export class AssistedOrderController {
   ) {
     const order = await this.db.order.findFirst({
       where: {
-        outletId,
-        outlet: documentScope(actor, result.kind === 'combined' ? 'check' : result.kind),
-        isSynthetic: false,
+        ...(await guestDocumentScope(this.db, actor, outletId, result.reference, result.kind)),
         OR: [{ id: result.reference }, { number: result.reference }],
       },
       select: { propertyId: true, number: true },
@@ -534,9 +532,7 @@ export class AssistedOrderController {
   ) {
     const order = await this.db.order.findFirst({
       where: {
-        outletId,
-        outlet: documentScope(actor, query.document),
-        isSynthetic: false,
+        ...(await guestDocumentScope(this.db, actor, outletId, reference, query.document)),
         OR: [{ id: reference }, { number: reference }],
       },
       select: { id: true, propertyId: true, number: true },

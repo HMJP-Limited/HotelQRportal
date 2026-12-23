@@ -8,6 +8,7 @@ export async function orderSearch(
   text: string | undefined,
   outlets: string[],
   scope: Prisma.OrderWhereInput,
+  sales?: Awaited<ReturnType<typeof import('../manager/settlement.js').saleScope>>,
 ): Promise<Prisma.OrderWhereInput> {
   const q = text?.trim().slice(0, 80);
   if (!q) return {};
@@ -17,10 +18,10 @@ export async function orderSearch(
   const pattern = '%' + escape(q) + '%';
   const matches = await db.$queryRaw<{ id: string }[]>`
     SELECT o.id FROM orders o JOIN outlets s ON s.id=o."outletId"
-    WHERE o."outletId"=ANY(${outlets}::text[]) AND NOT o."isSynthetic" AND
+    WHERE NOT o."isSynthetic" AND ((exists(select 1 from split_sales ss join outlets d on d.id=ss.destination where ss.order_id=o.id and ss.destination=any(${outlets}::text[]) and (d."nameI18n"->>'en' ilike ${pattern} or exists(select 1 from order_items i where i.id=any(ss.line_ids) and i."menuItemSnapshot"->>'name' ilike ${pattern})))) or (o."outletId"=ANY(${outlets}::text[]) AND
     (s."nameI18n"->>'en' ILIKE ${pattern} OR EXISTS (
       SELECT 1 FROM order_items i WHERE i."orderId"=o.id AND i."menuItemSnapshot"->>'name' ILIKE ${pattern}
-    ))`;
+    ))))`;
   const or: Prisma.OrderWhereInput[] = [
     { id: { in: matches.map((m) => m.id) } },
     { number: match(q.replace(/^#(?=.)/, '')) },
@@ -61,7 +62,7 @@ export async function orderSearch(
           >`SELECT DISTINCT o.id FROM orders o JOIN breakfast_actions a ON a."orderId"=o.id AND a."propertyId"=o."propertyId" WHERE o."outletId"=ANY(${outlets}::text[])`
         : await db.$queryRaw<
             { id: string }[]
-          >`SELECT DISTINCT o.id FROM orders o JOIN prep_tickets t ON t.order_id=o.id WHERE o."outletId"=ANY(${outlets}::text[]) AND t.destination<>o."outletId" AND t.stage<>'cancelled'`;
+          >`SELECT DISTINCT o.id FROM orders o JOIN prep_tickets t ON t.order_id=o.id WHERE (o."outletId"=ANY(${outlets}::text[]) OR t.destination=ANY(${outlets}::text[])) AND t.destination<>o."outletId" AND t.stage<>'cancelled'`;
     or.push({ id: { in: ids.map((r) => r.id) } });
   }
   const paymentStates = {
@@ -87,7 +88,20 @@ export async function orderSearch(
       },
       select: { id: true, totalMinor: true, status: true, paymentMethod: true, ...billPayments },
     });
-    const matches = rows.filter((row) => states.includes(billPaymentState(row) ?? ''));
+    const project = await sales?.load(rows.map((r) => r.id));
+    const matches = rows.filter((row) => {
+      const share = project?.(row.id);
+      if (!share) return states.includes(billPaymentState(row) ?? '');
+      return states.includes(
+        share.dueMinor > 0
+          ? share.dueMinor < share.totalMinor - share.credit
+            ? 'partial'
+            : 'pending'
+          : share.totalMinor > share.credit
+            ? 'paid'
+            : 'no_charge',
+      );
+    });
     or.push({ id: { in: matches.map((row) => row.id) } });
   }
   return { OR: or };

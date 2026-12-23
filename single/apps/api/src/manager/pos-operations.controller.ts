@@ -10,15 +10,44 @@ import {
   ForbiddenException,
 } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
-import type { z } from 'zod';
+import { z } from 'zod';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
 import { CurrentUser, type StaffUserData } from '../common/decorators/request.decorators.js';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
+import { assign, assignInput, ledger } from './settlement.js';
 import { bankSettings, prepBoard, ticketAction, updateTicket } from './pos-operations.js';
 @Controller('api/v1/staff/pos-operations')
 @UseGuards(JwtAuthGuard)
 export class PosOperationsController {
   constructor(private db: PrismaClient) {}
+  @Get(':property/sales')
+  sales(
+    @Param('property', ParseUUIDPipe) p: string,
+    @CurrentUser() a: StaffUserData,
+    @Query(
+      new ZodValidationPipe(
+        z.object({
+          day: z.iso.date().optional(),
+          order: z.uuid().optional(),
+          site: z.uuid().optional(),
+        }),
+      ),
+    )
+    q: { day?: string; order?: string; site?: string },
+  ) {
+    return this.db.$transaction((tx) => ledger(tx, p, a, q.day, q.order, q.site), {
+      isolationLevel: 'RepeatableRead',
+    });
+  }
+  @Post(':property/sales/:id')
+  assignSale(
+    @Param('property', ParseUUIDPipe) p: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() a: StaffUserData,
+    @Body(new ZodValidationPipe(assignInput)) input: z.infer<typeof assignInput>,
+  ) {
+    return this.db.$transaction((tx) => assign(tx, p, a, id, input));
+  }
   @Get(':property/tickets')
   board(
     @Param('property', ParseUUIDPipe) p: string,

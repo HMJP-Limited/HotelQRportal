@@ -1,3 +1,4 @@
+import { SplitSales } from '../split-sales.js';
 import { canSee, task } from '../../lib/portal-policy.js';
 import { defaultDestination } from './default-destination.js';
 import { orderStation } from '../split-receiver.js';
@@ -1326,6 +1327,12 @@ export function OrderWorkspace({
           {view === 'cash' && (
             <>
               <SummaryButton outletId={toolOutlet?.id} />
+              {!local && allowedOutlets[0] && (
+                <SplitSales
+                  property={(toolOutlet ?? allowedOutlets[0]).propertyId}
+                  site={toolOutlet?.id}
+                />
+              )}
               {!targetBill && (
                 <button
                   type="button"

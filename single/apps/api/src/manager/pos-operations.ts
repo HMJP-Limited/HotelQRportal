@@ -1,3 +1,13 @@
+import { reloadActor, scopedRoles } from './transaction-policy.js';
+import {
+  acceptSale,
+  registerSales,
+  settlementPolicy,
+  adminSales,
+  assignInput,
+  assign,
+  adopt,
+} from './settlement.js';
 import { BadRequestException, ConflictException, ForbiddenException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import type { Prisma } from '@prisma/client';
@@ -25,7 +35,11 @@ export const slipReference = bankRef.refine(
 );
 const unit = z.strictObject({ source: uuid, food: uuid, drinks: uuid, autoPrint: z.boolean() });
 type Unit = z.infer<typeof unit>;
-const route = z.strictObject({ enabled: z.boolean(), rules: z.array(unit).max(150) });
+const route = z.strictObject({
+  enabled: z.boolean(),
+  rules: z.array(unit).max(150),
+  settlement: settlementPolicy.optional(),
+});
 const bank = z.strictObject({
   mode: z.enum(['off', 'simulation', 'manual']),
   terminals: z
@@ -41,7 +55,13 @@ export const operationsEdit = z.discriminatedUnion('area', [
     area: z.literal('signin'),
     settings: z.strictObject({ mode: z.enum(['both', 'email', 'phone']) }),
   }),
-  z.strictObject({ ...base, area: z.literal('routing'), settings: route }),
+  z.strictObject({
+    ...base,
+    area: z.literal('routing'),
+    settings: route,
+    adopt: z.array(z.uuid()).min(1).max(50).optional(),
+    move: assignInput.required({ staffId: true, reason: true }).extend({ id: z.uuid() }).optional(),
+  }),
   z.strictObject({ ...base, area: z.literal('moniepoint'), settings: bank }),
 ]);
 export type Edit = z.infer<typeof operationsEdit>;
@@ -122,6 +142,21 @@ export async function operations(tx: Tx, p: string, actor: string, edit?: Edit) 
       },
     });
   }
+  if (edit?.area === 'routing') {
+    if (edit.adopt) await adopt(tx, p, edit.adopt, actor, edit.reason);
+    if (edit.move) {
+      const admin = await reloadActor(tx, actor);
+      if (!(await scopedRoles(tx, admin, p, '')).includes('group_admin'))
+        throw new ForbiddenException();
+      await assign(
+        tx,
+        p,
+        { ...admin, roles: [{ role: 'group_admin', propertyId: p }] },
+        edit.move.id,
+        edit.move,
+      );
+    }
+  }
   const login = await config(tx, p, 'signin');
   const coverage = await tx.outletMenuItem.findMany({
     where: {
@@ -155,6 +190,7 @@ export async function operations(tx: Tx, p: string, actor: string, edit?: Edit) 
     outlets,
     items,
     totals,
+    sales: await adminSales(tx, p),
     signin: { revision: login.revision, settings: login.settings ?? { mode: 'both' } },
     routing: { revision: a.revision, settings: a.settings ?? { enabled: false, rules: [] } },
     moniepoint: { revision: b.revision, settings: b.settings ?? { mode: 'off', terminals: [] } },
@@ -235,6 +271,7 @@ export async function routeItems(
   tx: Tx,
   orderId: string,
   edit?: { reason: string; actor: StaffUserData },
+  entry?: string,
 ) {
   const order = await tx.order.findUniqueOrThrow({
     where: { id: orderId },
@@ -389,6 +426,7 @@ export async function routeItems(
         },
       });
   }
+  await registerSales(tx, orderId, entry);
 }
 export const updateTicket = z.strictObject({
   revision: z.int().positive(),
@@ -622,6 +660,8 @@ export async function ticketAction(
             )[ticket.stage] !== next)
     )
       throw new ConflictException('Invalid preparation step. Check the ticket and permissions.');
+    if (action === 'accept')
+      await acceptSale(tx, p, user, o.id, ticket.section, ticket.destination);
     await tx.$executeRaw`update prep_tickets set stage=${next},issue=${action === 'issue' ? input.reason : null},updated=now() where id=${id}`;
     const stages = await tx.$queryRaw<
       { stage: string }[]

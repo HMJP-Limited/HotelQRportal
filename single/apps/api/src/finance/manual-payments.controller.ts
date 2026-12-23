@@ -1,3 +1,4 @@
+import { allocate, splitReview } from '../manager/settlement.js';
 import { chargeSummary } from '../order/charge-report.js';
 import { orderSearch } from '../order/order-search.js';
 import { splitLabels } from '../order/split-labels.js';
@@ -70,6 +71,11 @@ const confirmation = z
   })
   .strict();
 
+const splitConfirmation = confirmation
+  .omit({ moniepoint: true })
+  .required({ expectedMethod: true })
+  .extend({ review: splitReview })
+  .strict();
 const manualBatch = batchInfo
   .extend({
     lines: z
@@ -114,13 +120,24 @@ export class ManualPaymentsController {
     const alternatives = enabled.includes('cash_on_delivery')
       ? []
       : methods.filter((m) => enabled.includes(m));
+    const partial = await this.db.$queryRaw<
+      { id: string }[]
+    >`select o.id from orders o join payments p on p."orderId"=o.id and p.status='captured' where o."outletId"=${outletId} and exists(select from split_receipts r where r.order_id=o.id) group by o.id having sum(p."amountMinor"-coalesce(p."refundedAmountMinor",0))<o."totalMinor"`;
     const where: Prisma.OrderWhereInput = {
       outletId,
       outlet: assistedOutletScope(actor, true),
       isSynthetic: false,
-      OR: [{ paymentMethod: { in: methods } }, ...(alternatives.length ? [unpaidCash] : [])],
-      status: { notIn: ['cancelled', 'voided', 'expired'] },
-      payments: { none: { provider: 'hotel_manual', status: 'captured' } },
+      OR: [
+        {
+          paymentMethod: { in: methods },
+          OR: [
+            { payments: { none: { provider: 'hotel_manual', status: 'captured' } } },
+            { id: { in: partial.map((r) => r.id) } },
+          ],
+        },
+        ...(alternatives.length ? [unpaidCash] : []),
+      ],
+      status: { notIn: ['cancelled', 'voided', 'expired', 'refunded'] },
     };
     if (typeof number === 'string' && number.trim())
       where.AND = await orderSearch(this.db, number, [outletId], where);
@@ -599,6 +616,32 @@ export class ManualPaymentsController {
       { revision: order.financialRevision, currency: order.currency, target: bridge.target },
     );
   }
+  @Post(':id/split-confirm')
+  splitConfirm(
+    @Param('outletId', ParseUUIDPipe) collector: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() actor: StaffUserData,
+    @Body(new ZodValidationPipe(splitConfirmation)) input: z.infer<typeof splitConfirmation>,
+  ) {
+    return this.db.$transaction(async (tx) => {
+      const source = await tx.order.findFirst({
+        where: {
+          id,
+          propertyId: {
+            in: actor.roles
+              .filter((r) => r.role === 'cashier' && (!r.outletId || r.outletId === collector))
+              .map((r) => r.propertyId),
+          },
+        },
+        select: { outletId: true },
+      });
+      if (!source) throw new ForbiddenException();
+      return this.recordWithin(tx, source.outletId, id, actor, input, undefined, false, undefined, {
+        collector,
+        review: input.review,
+      });
+    });
+  }
   @Post(':id/confirm')
   confirm(
     @Param('outletId', ParseUUIDPipe) outletId: string,
@@ -696,6 +739,7 @@ export class ManualPaymentsController {
     terminal?: { revision: number; currency: string; target: string },
     breakfastOnly = false,
     bulk?: { batchId: string; revision: number; currency: string },
+    split?: { collector: string; review: z.infer<typeof splitReview> },
   ) {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${id}))`;
     await tx.$queryRaw`SELECT id FROM orders WHERE id=${id} AND "outletId"=${outletId} FOR UPDATE`;
@@ -703,15 +747,30 @@ export class ManualPaymentsController {
       where: {
         id,
         outletId,
-        outlet: breakfastOnly
-          ? { propertyId: { in: actor.roles.map((r) => r.propertyId) }, type: 'in_room_dining' }
-          : assistedOutletScope(actor, true),
+        outlet: split
+          ? { propertyId: { in: actor.roles.map((r) => r.propertyId) } }
+          : breakfastOnly
+            ? { propertyId: { in: actor.roles.map((r) => r.propertyId) }, type: 'in_room_dining' }
+            : assistedOutletScope(actor, true),
         isSynthetic: false,
         paymentMethod: { in: methods },
       },
       include: { ...billPayments, outlet: true, attribution: true },
     });
     if (!order) throw new NotFoundException('Manual payment order unavailable.');
+    const allocation = split
+      ? await allocate(
+          tx,
+          order.propertyId,
+          id,
+          actor,
+          split.collector,
+          body.amountMinor,
+          split.review,
+        )
+      : undefined;
+    if (split && !body.reference && split.review.mode !== 'full')
+      throw new ConflictException('Enter the verified transaction reference for a part payment.');
     if (breakfastOnly || order.idempotencyKey?.startsWith('breakfast:')) {
       if (actor.lockedStation || !order.idempotencyKey?.startsWith('breakfast:'))
         throw new ForbiddenException();
@@ -767,6 +826,8 @@ export class ManualPaymentsController {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${key},1))`;
     const prior = await tx.payment.findUnique({ where: { providerRef: key } });
     if (prior) {
+      if (split)
+        throw new ConflictException('Reference already recorded. Refresh before collecting.');
       if (
         bulk &&
         !(await tx.auditLog.findFirst({
@@ -795,7 +856,7 @@ export class ManualPaymentsController {
     }
     if (await retiredReference(tx, order.propertyId, key))
       throw new ConflictException('Reference already used on a corrected or deleted order.');
-    if (bulk || !body.reference) {
+    if (split || bulk || !body.reference) {
       if (
         await tx.payment.count({
           where: {
@@ -856,7 +917,7 @@ export class ManualPaymentsController {
       }
     }
     await assertNoPendingCorrection(tx, id);
-    if (dueOnBill(order) !== body.amountMinor)
+    if (!split && dueOnBill(order) !== body.amountMinor)
       throw new ConflictException('The balance has changed. Check the receipt and amount again.');
     const paid = await tx.payment.create({
       data: {
@@ -873,6 +934,8 @@ export class ManualPaymentsController {
         capturedAt: new Date(),
       },
     });
+    if (split)
+      await tx.$executeRaw`insert into split_receipts(payment_id,order_id,collector,staff_id,target,allocations) values(${paid.id},${id},${split.collector},${actor.id},${split.review.mode === 'portion' ? split.review.sale : null},${JSON.stringify(allocation)}::jsonb)`;
     if (body.moniepoint)
       await matchSlip(
         tx,
@@ -894,6 +957,7 @@ export class ManualPaymentsController {
         targetType: 'order',
         targetId: id,
         after: {
+          ...(split ? { collector: split.collector, mode: split.review.mode, allocation } : {}),
           ...(bulk ? { batchId: bulk.batchId } : {}),
           ...(!body.reference ? { generatedReference: true } : {}),
           ...(terminal ? { verifiedBy: 'terminal', target: terminal.target } : {}),

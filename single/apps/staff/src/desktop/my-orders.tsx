@@ -1,3 +1,4 @@
+import { SplitSales } from '../features/split-sales.js';
 import { OrderBatch } from '../features/till/order-batch.js';
 import { createPortal } from 'react-dom';
 import { BulkMove, AssignmentRow, type Assignment } from '../features/assisted-orders/reassign.js';
@@ -28,6 +29,9 @@ import { printPosOrder } from '../features/assisted-orders/order-document.js';
 import './my-orders.css';
 
 type Order = Assignment & {
+  portion?: string;
+  masterTotal?: number;
+  sourceOutlet?: string;
   breakfast?: boolean;
   split?: boolean;
   id: string;
@@ -185,6 +189,7 @@ export function MyOrders({
   const denied = result.error instanceof ApiError && [401, 403].includes(result.error.status);
   const collect =
     order &&
+    !order.portion &&
     order.dueMinor > 0 &&
     ['cash_on_delivery', 'manual_pos', 'manual_transfer'].includes(order.paymentMethod);
   const cashier =
@@ -303,7 +308,7 @@ export function MyOrders({
           <ReceiptText size={38} />
           <b>
             {day === 'today' && !query && !status && !method && !outlet
-              ? 'You have not placed any orders today.'
+              ? 'No sales credited to you today.'
               : 'No matching orders'}
           </b>
           <button
@@ -331,7 +336,7 @@ export function MyOrders({
                       {place(o)} · {outletName(o)} <Indicators order={o} />
                     </b>
                     <small>
-                      #{o.number} ·{' '}
+                      {o.portion && <b>{o.portion} · </b>}#{o.number} ·{' '}
                       {paymentLabels[o.paymentMethod as Method] ?? label(o.paymentMethod)}
                     </small>
                     <small>{format.format(new Date(o.placedAt))}</small>
@@ -349,7 +354,7 @@ export function MyOrders({
               </span>
               <OrderBatch
                 propertyId={propertyId}
-                data={data}
+                data={{ ...data, orders: data.orders.filter((o) => !o.portion) }}
                 disabled={result.isFetching || search.trim() !== query}
               />
               <BulkMove
@@ -397,6 +402,11 @@ export function MyOrders({
                 <span className="history-badge">{label(order.status)}</span>
               </h3>
               <strong>#{order.number}</strong>
+              {order.portion && (
+                <small>
+                  Portion {order.portion} · Guest bill {price(order, order.masterTotal)}
+                </small>
+              )}
               {order.dailyNumber && (
                 <div>
                   <span className="record-label">Record ID:</span> {order.dailyNumber}
@@ -435,7 +445,7 @@ export function MyOrders({
                     <dd>{price(order, order.tipMinor)}</dd>
                   </>
                 )}
-                <dt>Order total</dt>
+                <dt>{order.portion ? 'My portion' : 'Order total'}</dt>
                 <dd>{price(order)}</dd>
               </dl>
               <small>
@@ -484,7 +494,8 @@ export function MyOrders({
                   Change payment method
                 </button>
               )}
-              {order.dueMinor === 0 &&
+              {!order.portion &&
+                order.dueMinor === 0 &&
                 ['manual_pos', 'manual_transfer'].includes(order.paymentMethod) &&
                 !['cancelled', 'voided', 'expired'].includes(order.status) && (
                   <CorrectRecordedPayment
@@ -503,8 +514,18 @@ export function MyOrders({
               )}
             </div>
             <footer>
-              <OrderNotes outletId={order.outletId} reference={order.id} />
-              {order.totalMinor > 0 &&
+              {order.portion ? (
+                <SplitSales
+                  key={order.id}
+                  property={propertyId}
+                  order={order.id}
+                  site={order.outletId}
+                />
+              ) : (
+                <OrderNotes outletId={order.outletId} reference={order.id} />
+              )}
+              {!order.portion &&
+                order.totalMinor > 0 &&
                 order.dueMinor === order.totalMinor &&
                 ['placed', 'accepted', 'preparing'].includes(order.status) && (
                   <EditUnpaid
@@ -518,13 +539,15 @@ export function MyOrders({
                   {print.error?.message ?? print.data}
                 </small>
               )}
-              <button
-                disabled={print.isPending || search.trim() !== query}
-                onClick={() => print.mutate(order)}
-              >
-                <Printer size={18} />
-                {print.isPending ? 'Printing…' : 'Print bill or receipt'}
-              </button>
+              {!order.portion && (
+                <button
+                  disabled={print.isPending || search.trim() !== query}
+                  onClick={() => print.mutate(order)}
+                >
+                  <Printer size={18} />
+                  {print.isPending ? 'Printing…' : 'Print bill or receipt'}
+                </button>
+              )}
               {collect && cashier && (
                 <button
                   disabled={print.isPending || search.trim() !== query}
