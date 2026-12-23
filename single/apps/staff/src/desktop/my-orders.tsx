@@ -41,6 +41,8 @@ type Order = Assignment & {
   financialRevision: number;
   diningCheckId?: string | null;
   outletId: string;
+  registerOutletId?: string;
+  registerOutletName?: string;
   table: string | null;
   room: string | null;
   placedAt: string;
@@ -185,7 +187,8 @@ export function MyOrders({
     hour: '2-digit',
     minute: '2-digit',
   });
-  const outletName = (o: Order) => data?.outlets.find((a) => a.id === o.outletId)?.name ?? 'Outlet';
+  const outletName = (o: Order) =>
+    o.registerOutletName ?? data?.outlets.find((a) => a.id === o.outletId)?.name ?? 'Outlet';
   const pages = data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1;
   const denied = result.error instanceof ApiError && [401, 403].includes(result.error.status);
   const collect =
@@ -418,7 +421,7 @@ export function MyOrders({
                 </div>
               )}
               <MoveOutlet
-                key={order.id + order.outletId}
+                key={order.id + (order.registerOutletId ?? order.outletId)}
                 propertyId={propertyId}
                 order={order}
                 onSuccess={notify}

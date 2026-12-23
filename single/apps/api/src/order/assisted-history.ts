@@ -1,3 +1,5 @@
+import { outletMoveScope } from './outlet-transfer.js';
+import { myTasks } from '../staff/tasks.js';
 import { saleScope } from '../manager/settlement.js';
 import { creditedOrders, firstOperator, transferable } from '../order/order-attribution.js';
 import { chargeSummary } from '../order/charge-report.js';
@@ -59,20 +61,27 @@ async function readOrders(
 ) {
   const managed = view === 'management';
   if (managed && actor.lockedStation) throw new ForbiddenException();
-  const scope = assistedOutletScope(
-    managed
-      ? {
-          ...actor,
-          roles: actor.roles.filter(
-            (r) =>
-              r.propertyId === propertyId &&
-              (r.role === 'manager' ||
-                r.role === 'property_admin' ||
-                (r.role === 'group_admin' && !r.outletId)),
-          ),
-        }
-      : actor,
-  );
+  const managementRoles = managed
+    ? actor.roles.filter(
+        (role) =>
+          role.propertyId === propertyId &&
+          ['property_admin', 'manager', 'group_admin'].includes(role.role) &&
+          (role.role !== 'group_admin' || !role.outletId),
+      )
+    : [];
+  if (managed) {
+    const transfer = await outletMoveScope(db, actor, propertyId);
+    const readGrants = (await myTasks(db, actor)).filter(
+      (grant) => grant.propertyId === propertyId && grant.tasks.includes('orders.read'),
+    );
+    if (transfer.all) managementRoles.push({ role: 'manager', propertyId });
+    else
+      for (const outletId of transfer.outlets)
+        managementRoles.push({ role: 'manager', propertyId, outletId });
+    for (const grant of readGrants)
+      managementRoles.push({ role: 'manager', propertyId, outletId: grant.outletId ?? undefined });
+  }
+  const scope = assistedOutletScope(managed ? { ...actor, roles: managementRoles } : actor);
   if (!actor.id || !scope.OR?.some((o) => o.propertyId === propertyId))
     throw new ForbiddenException();
   const property = await db.property.findFirstOrThrow({
@@ -105,15 +114,40 @@ async function readOrders(
   const sales = managed
     ? null
     : await saleScope(db, propertyId, sites, actor.id, period?.start, period?.end);
+  const moves = await db.$queryRaw<
+    { id: string; outletId: string; name: string; matched: boolean }[]
+  >`
+    SELECT o.id, m.outlet_id AS "outletId", d."nameI18n"->>'en' AS name,
+      m.outlet_id = ANY(${sites}::text[]) AS matched
+    FROM paid_order_outlets m
+    JOIN orders o ON o.id=m.order_id
+    JOIN outlets d ON d.id=m.outlet_id
+    WHERE o."propertyId"=${propertyId} AND d."propertyId"=${propertyId}
+      AND (m.outlet_id=ANY(${sites}::text[]) OR o."outletId"=ANY(${sites}::text[]))
+      AND (${period?.start ?? null}::timestamp IS NULL OR o."placedAt">=${period?.start ?? null})
+      AND (${period?.end ?? null}::timestamp IS NULL OR o."placedAt"<${period?.end ?? null})
+  `;
+  const moved = new Map(moves.map((move) => [move.id, move]));
+  const ordinary = sales
+    ? sales.where({ ...myOrdersWhere(actor, propertyId, scope), outletId: query.outletId })
+    : {
+        propertyId,
+        outlet: { propertyId, ...scope },
+        outletId: query.outletId,
+        isSynthetic: false,
+      };
+  const moveScope: Prisma.OrderWhereInput = {
+    id: {
+      in: moves
+        .filter((move) => move.matched || (!managed && !query.outletId))
+        .map((move) => move.id),
+    },
+    propertyId,
+    isSynthetic: false,
+    ...(managed ? {} : creditedOrders(actor.id)),
+  };
   const where: Prisma.OrderWhereInput = {
-    ...(sales
-      ? sales.where({ ...myOrdersWhere(actor, propertyId, scope), outletId: query.outletId })
-      : {
-          propertyId,
-          outlet: { propertyId, ...scope },
-          outletId: query.outletId,
-          isSynthetic: false,
-        }),
+    OR: [{ AND: [ordinary, { id: { notIn: [...moved.keys()] } }] }, moveScope],
     status: query.status,
     paymentMethod: query.paymentMethod,
     ...(period && { placedAt: { gte: period.start, lt: period.end } }),
@@ -125,6 +159,7 @@ async function readOrders(
       query.outletId ? [query.outletId] : outlets.map((o) => o.id),
       where,
       sales ?? undefined,
+      [...moved.keys()],
     );
   const pageSize = query.pageSize ?? 20;
   const [total, rows] = await db.$transaction(
@@ -208,8 +243,9 @@ async function readOrders(
     total,
     pageSize,
     orders: rows.flatMap((row) => {
-      const share = project?.(row.id);
-      if (sales?.includes(row.id) && !share) return [];
+      const move = moved.get(row.id);
+      const share = move ? undefined : project?.(row.id);
+      if (sales?.includes(row.id) && !share && !move) return [];
       const {
         items,
         table,
@@ -241,6 +277,7 @@ async function readOrders(
             ? 'pending'
             : billPaymentState(row, dueMinor),
         ...order,
+        ...(move && { registerOutletId: move.outletId, registerOutletName: move.name }),
         ...chargeSummary(row),
         ...(share
           ? {

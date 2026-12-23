@@ -16,32 +16,32 @@ type Props = {
 type Choice = { id: string; name: string };
 type Preview = {
   outlets: Choice[];
-  staff: Choice[];
   revision: number;
   assignment: number;
   total: number;
   table: boolean;
   room: boolean;
   tickets: number;
+  paid?: boolean;
 };
 export function MoveOutlet(props: Props) {
   const [open, set] = useState(false);
   const { order: o, propertyId } = props;
+  const user = currentUser();
+  const access = useQuery({
+    queryKey: ['move-outlet-access', propertyId, user?.id],
+    enabled: !!user?.id,
+    staleTime: 15_000,
+    queryFn: ({ signal }) =>
+      api<{ all: boolean; outlets: string[] }>(
+        '/api/v1/staff/assisted-orders/move-outlet/' + propertyId + '/access',
+        { signal },
+      ),
+    retry: false,
+  });
   if (
-    o.status !== 'placed' ||
-    o.diningCheckId ||
     o.portion ||
-    o.breakfast ||
-    o.totalMinor !== o.dueMinor ||
-    !o.dueMinor ||
-    !['manual_pos', 'manual_transfer', 'cash_on_delivery'].includes(o.paymentMethod) ||
-    !currentUser()?.roles.some(
-      (r) =>
-        r.propertyId === propertyId &&
-        (!r.outletId || r.outletId === o.outletId) &&
-        (['property_admin', 'manager'].includes(r.role) ||
-          (r.role === 'group_admin' && !r.outletId)),
-    )
+    (!open && !access.data?.all && !access.data?.outlets.includes(o.registerOutletId ?? o.outletId))
   )
     return null;
   return (
@@ -63,9 +63,8 @@ export function MoveOutlet(props: Props) {
 function MoveDialog({ order, propertyId, close, onSuccess }: Props & { close: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
   const client = useQueryClient();
-  const [destination, pick] = useState(''),
-    [staffId, assign] = useState(''),
-    [reason, edit] = useState('');
+  const [destination, pick] = useState('');
+  const [reason, edit] = useState('');
   const [saving, busy] = useState(false),
     [error, warn] = useState('');
   useEffect(() => {
@@ -74,7 +73,11 @@ function MoveDialog({ order, propertyId, close, onSuccess }: Props & { close: ()
     return () => dialog.close();
   }, []);
   const path = '/api/v1/staff/assisted-orders/move-outlet/' + propertyId;
-  const request = { id: order.id, source: order.outletId, destination: destination || undefined };
+  const request = {
+    id: order.id,
+    source: order.registerOutletId ?? order.outletId,
+    destination: destination || undefined,
+  };
   const query = useQuery({
     queryKey: ['move-outlet', propertyId, currentUser()?.id, request],
     queryFn: ({ signal }) =>
@@ -89,7 +92,7 @@ function MoveDialog({ order, propertyId, close, onSuccess }: Props & { close: ()
     !query.isError &&
     !query.isFetching &&
     info.total === order.totalMinor &&
-    info.staff.some((s) => s.id === staffId) &&
+    !!destination &&
     reason.trim().length >= 5 &&
     !saving;
   async function submit() {
@@ -102,10 +105,10 @@ function MoveDialog({ order, propertyId, close, onSuccess }: Props & { close: ()
         body: JSON.stringify({
           ...request,
           change: {
-            staffId,
             reason: reason.trim(),
             revision: info.revision,
             total: info.total,
+            paid: info.paid ?? false,
             assignment: info.assignment,
           },
         }),
@@ -154,13 +157,10 @@ function MoveDialog({ order, propertyId, close, onSuccess }: Props & { close: ()
           })}
         </p>
         <p>
-          The whole order moves with its original prices, fees and IDs.{' '}
-          {order.room
-            ? 'Room ' + order.room + ' stays attached.'
-            : order.table
-              ? 'The old table is released. This will be an outlet pickup.'
-              : 'The order remains a pickup.'}{' '}
-          The receiving outlet’s routing rules apply.
+          The order keeps its original order taker, details, prices and IDs.
+          {info?.paid
+            ? ' The receiving outlet will see it in its order register. The payment, till and fulfillment records stay with the original outlet.'
+            : info && ' The receiving outlet’s routing rules apply.'}
         </p>
         {destination && !info && (
           <button
@@ -168,7 +168,6 @@ function MoveDialog({ order, propertyId, close, onSuccess }: Props & { close: ()
             type="button"
             onClick={() => {
               pick('');
-              assign('');
             }}
           >
             Choose another outlet
@@ -189,7 +188,7 @@ function MoveDialog({ order, propertyId, close, onSuccess }: Props & { close: ()
             )}
             {info.tickets > 0 && <p>Unstarted split tickets will be replaced.</p>}
             {!info.outlets.length ? (
-              <p>No other open outlet is within your management scope.</p>
+              <p>No other open outlet is within your transfer scope.</p>
             ) : (
               <label>
                 Receiving outlet
@@ -199,7 +198,6 @@ function MoveDialog({ order, propertyId, close, onSuccess }: Props & { close: ()
                   value={destination}
                   onChange={(e) => {
                     pick(e.target.value);
-                    assign('');
                     warn('');
                   }}
                 >
@@ -214,24 +212,6 @@ function MoveDialog({ order, propertyId, close, onSuccess }: Props & { close: ()
             )}
             {destination && (
               <>
-                <label>
-                  Receiving staff
-                  <select
-                    required
-                    disabled={saving}
-                    value={staffId}
-                    onChange={(e) => assign(e.target.value)}
-                  >
-                    <option value="">
-                      {info.staff.length ? 'Choose order taker' : 'No eligible order takers'}
-                    </option>
-                    {info.staff.map((o) => (
-                      <option value={o.id} key={o.id}>
-                        {o.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
                 <label>
                   Transfer reason
                   <input

@@ -64,7 +64,7 @@ export function runWithTenantScope<T>(
 }
 
 export async function resolveStaffTenantScope(
-  prisma: PrismaClient,
+  prisma: Pick<PrismaClient, 'property'>,
   assignments: Array<{ propertyId: string; role: string; outletId?: string | null }>,
 ) {
   const propertyIds = new Set(assignments.map(({ propertyId }) => propertyId));

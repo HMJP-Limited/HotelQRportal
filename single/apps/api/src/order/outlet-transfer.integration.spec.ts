@@ -2,10 +2,11 @@ import { randomUUID } from 'node:crypto';
 import { PrismaClient } from '@prisma/client';
 import { expect, it } from 'vitest';
 import { routeItems } from '../manager/pos-operations.js';
+import { allOrders, personalOrders } from './assisted-history.js';
 import { moveOutlet } from './outlet-transfer.js';
 import type { StaffUserData } from '../common/decorators/request.decorators.js';
 
-it('transfers an unpaid room order once and requires active management at both outlets', async () => {
+it('transfers an unpaid room order once and preserves order details and enforces delegated outlet scope', async () => {
   const db = new PrismaClient(),
     p = randomUUID(),
     a = randomUUID(),
@@ -84,6 +85,10 @@ it('transfers an unpaid room order once and requires active management at both o
         },
       },
     });
+    const originalLine = await db.orderItem.findFirstOrThrow({ where: { orderId: o.id } });
+    await db.orderAttribution.create({
+      data: { orderId: o.id, staffId: src.id, propertyId: p, version: 1 },
+    });
     const request = {
       id: o.id,
       source: a,
@@ -93,11 +98,11 @@ it('transfers an unpaid room order once and requires active management at both o
         reason: 'Wrong ordering outlet',
         revision: o.revision,
         total: 60000,
-        assignment: 0,
+        assignment: 1,
       },
     };
     const move = (actor: StaffUserData) => moveOutlet(db, actor, p, request);
-    for (const who of [manager, local, src, inactive])
+    for (const who of [local, src, inactive])
       await expect(move(who)).rejects.toMatchObject({ status: 403 });
     await expect(move(owner)).rejects.toThrow(/unavailable/);
     const target = await bind(b);
@@ -108,16 +113,37 @@ it('transfers an unpaid room order once and requires active management at both o
     await expect(
       moveOutlet(db, admin, randomUUID(), { id: o.id, source: a }),
     ).rejects.toMatchObject({ status: 403 });
-    await db.roleAssignment.create({
-      data: { userId: manager.id, propertyId: p, role: 'manager', outletId: b },
-    });
+    const grant = async (outletId: string) => {
+      const assignment = await db.roleAssignment.upsert({
+        where: {
+          id:
+            (
+              await db.roleAssignment.findFirst({
+                where: { userId: local.id, outletId },
+                select: { id: true },
+              })
+            )?.id ?? randomUUID(),
+        },
+        update: {},
+        create: { userId: local.id, propertyId: p, outletId, role: 'front_desk' },
+      });
+      await db.$executeRaw`INSERT INTO staff_page_grants
+        (assignment_id,property_id,outlet_id,user_id,role,tasks)
+        VALUES (${assignment.id},${p},${outletId},${local.id},'front_desk',ARRAY['orders.move_outlet'])`;
+      return assignment.id;
+    };
+    await grant(a);
+    await expect(move(local)).rejects.toMatchObject({ status: 403 });
+    const secondGrant = await grant(b);
+    await expect(
+      moveOutlet(db, local, p, { id: o.id, source: a, destination: b }),
+    ).resolves.toMatchObject({ total: 60000 });
+    await db.$executeRaw`DELETE FROM staff_page_grants WHERE assignment_id=${secondGrant}`;
+    await expect(move(local)).rejects.toMatchObject({ status: 403 });
     await expect(
       moveOutlet(db, manager, p, { id: o.id, source: a, destination: b }),
     ).resolves.toMatchObject({ total: 60000 });
 
-    await expect(
-      moveOutlet(db, owner, p, { ...request, change: { ...request.change, staffId: inactive.id } }),
-    ).rejects.toMatchObject({ status: 403 });
     await expect(
       moveOutlet(db, owner, p, { ...request, change: { ...request.change, revision: 9 } }),
     ).rejects.toMatchObject({ status: 409 });
@@ -136,7 +162,7 @@ it('transfers an unpaid room order once and requires active management at both o
     await db.$executeRaw`update prep_tickets set print_state='printed' where order_id=${o.id}`;
     await expect(move(owner)).rejects.toThrow(/kitchen ticket/);
     await db.$executeRaw`update prep_tickets set print_state='pending' where order_id=${o.id}`;
-    const outcomes = await Promise.allSettled([move(owner), move(owner)]);
+    const outcomes = await Promise.allSettled([move(owner), move(manager)]);
     if (outcomes.every((o) => o.status === 'rejected')) throw outcomes[0]!.reason;
     expect(outcomes.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
     expect(await db.$queryRaw`select source from prep_orders where order_id=${o.id}`).toEqual([
@@ -146,7 +172,7 @@ it('transfers an unpaid room order once and requires active management at both o
     expect(await db.$queryRaw`select id from prep_tickets where order_id=${o.id}`).toHaveLength(0);
     const result = await db.order.findUniqueOrThrow({
       where: { id: o.id },
-      include: { items: true, attribution: true },
+      include: { items: true, attribution: true, events: { orderBy: { revision: 'asc' } } },
     });
     expect(result).toMatchObject({
       outletId: b,
@@ -155,8 +181,13 @@ it('transfers an unpaid room order once and requires active management at both o
       roomId: o.roomId,
       totalMinor: 60000,
       serviceChargeMinor: 10000,
-      attribution: { staffId: dest.id },
-      items: [{ outletMenuItemId: target.id }],
+      attribution: { staffId: src.id, version: 1 },
+      placedAt: o.placedAt,
+      items: [{ ...originalLine, outletMenuItemId: target.id }],
+      events: [
+        { actorId: src.id, revision: 1 },
+        { note: 'Outlet transferred', revision: 2 },
+      ],
     });
     expect(
       await db.auditLog.count({ where: { propertyId: p, action: 'order.outlet_transferred' } }),
@@ -182,10 +213,51 @@ it('transfers an unpaid room order once and requires active management at both o
       destination: a,
       change: { ...request.change, revision: result.revision, assignment: 1 },
     };
-    await expect(moveOutlet(db, manager, p, back)).rejects.toThrow(/unpaid/);
-    await db.payment.update({ where: { id: payment.id }, data: { amountMinor: 60000 } });
-    await expect(moveOutlet(db, admin, p, back)).rejects.toThrow(/unpaid/);
+    await expect(moveOutlet(db, manager, p, back)).rejects.toThrow(/settlement/);
+    const captured = await db.payment.update({
+      where: { id: payment.id },
+      data: { amountMinor: 60000, paidAt: new Date(), capturedAt: new Date() },
+    });
+    await db.order.update({ where: { id: o.id }, data: { status: 'closed' } });
+    const destinationManager = await make('manager', a);
+    await expect(
+      moveOutlet(db, destinationManager, p, {
+        id: o.id,
+        source: b,
+        destination: a,
+      }),
+    ).resolves.toMatchObject({ paid: true, outlets: [{ id: a }] });
+    await expect(moveOutlet(db, admin, p, back)).resolves.toMatchObject({
+      moved: true,
+      paid: true,
+    });
+    await expect(db.payment.findMany({ where: { orderId: o.id } })).resolves.toEqual([captured]);
     expect((await db.order.findUniqueOrThrow({ where: { id: o.id } })).outletId).toBe(b);
+    const destination = await allOrders(db, destinationManager, p, {
+      day: 'all',
+      outletId: a,
+      page: 1,
+      q: 'Tea',
+    });
+    expect(destination.orders).toMatchObject([
+      {
+        id: o.id,
+        dueMinor: 0,
+        paymentState: 'paid',
+        outletId: b,
+        registerOutletId: a,
+        staffName: src.name,
+        room: '301',
+        status: 'closed',
+      },
+    ]);
+    await expect(
+      allOrders(db, admin, p, { day: 'all', outletId: b, page: 1 }),
+    ).resolves.toMatchObject({ orders: [] });
+    await expect(personalOrders(db, src, p, { day: 'all', page: 1 })).resolves.toMatchObject({
+      orders: [{ id: o.id, registerOutletId: a, staffName: src.name }],
+    });
+    await expect(moveOutlet(db, admin, p, back)).rejects.toMatchObject({ status: 404 });
   } finally {
     await db.$disconnect();
   }

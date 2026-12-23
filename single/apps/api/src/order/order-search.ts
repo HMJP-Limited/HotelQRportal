@@ -9,6 +9,7 @@ export async function orderSearch(
   outlets: string[],
   scope: Prisma.OrderWhereInput,
   sales?: Awaited<ReturnType<typeof import('../manager/settlement.js').saleScope>>,
+  registered: string[] = [],
 ): Promise<Prisma.OrderWhereInput> {
   const q = text?.trim().slice(0, 80);
   if (!q) return {};
@@ -18,8 +19,10 @@ export async function orderSearch(
   const pattern = '%' + escape(q) + '%';
   const matches = await db.$queryRaw<{ id: string }[]>`
     SELECT o.id FROM orders o JOIN outlets s ON s.id=o."outletId"
-    WHERE NOT o."isSynthetic" AND ((exists(select 1 from split_sales ss join outlets d on d.id=ss.destination where ss.order_id=o.id and ss.destination=any(${outlets}::text[]) and (d."nameI18n"->>'en' ilike ${pattern} or exists(select 1 from order_items i where i.id=any(ss.line_ids) and i."menuItemSnapshot"->>'name' ilike ${pattern})))) or (o."outletId"=ANY(${outlets}::text[]) AND
-    (s."nameI18n"->>'en' ILIKE ${pattern} OR EXISTS (
+    LEFT JOIN paid_order_outlets m ON m.order_id=o.id AND o.id=ANY(${registered}::text[])
+    LEFT JOIN outlets r ON r.id=m.outlet_id
+    WHERE NOT o."isSynthetic" AND ((exists(select 1 from split_sales ss join outlets d on d.id=ss.destination where ss.order_id=o.id and ss.destination=any(${outlets}::text[]) and (d."nameI18n"->>'en' ilike ${pattern} or exists(select 1 from order_items i where i.id=any(ss.line_ids) and i."menuItemSnapshot"->>'name' ilike ${pattern})))) or ( (o."outletId"=ANY(${outlets}::text[]) OR m.order_id IS NOT NULL) AND
+    (COALESCE(r."nameI18n"->>'en', s."nameI18n"->>'en') ILIKE ${pattern} OR EXISTS (
       SELECT 1 FROM order_items i WHERE i."orderId"=o.id AND i."menuItemSnapshot"->>'name' ILIKE ${pattern}
     ))))`;
   const or: Prisma.OrderWhereInput[] = [

@@ -188,9 +188,18 @@ function Register({
     data?.orders.find((order) => order.id === selectedId) ?? (wide ? data?.orders[0] : undefined);
   const filtersApplied = !!(search || outlet || method || status || dates.kind !== 'all');
   const outletName = (order: Order) =>
-    options?.outlets.find((item) => item.id === order.outletId)?.name ?? 'Outlet';
+    order.registerOutletName ??
+    options?.outlets.find((item) => item.id === order.outletId)?.name ??
+    'Outlet';
   const manageOrder = (order: Order) => {
-    manage({ number: order.number, site: { id: order.outletId, name: outletName(order) } });
+    manage({
+      number: order.number,
+      site: {
+        id: order.outletId,
+        name:
+          options?.outlets.find((item) => item.id === order.outletId)?.name ?? 'Original outlet',
+      },
+    });
   };
   const focusResults = () => heading.current?.focus();
   const changePage = (next: number) => {
@@ -674,6 +683,9 @@ function OrderDetails({
             <Building2 size={15} aria-hidden /> Outlet
           </dt>
           <dd>{outlet}</dd>
+          {order.registerOutletId && order.registerOutletId !== order.outletId && (
+            <small>Payment recorded at the original outlet</small>
+          )}
         </div>
         <div>
           <dt>
@@ -693,7 +705,7 @@ function OrderDetails({
         )}
       </dl>
       <MoveOutlet
-        key={order.id + order.outletId}
+        key={order.id + (order.registerOutletId ?? order.outletId)}
         propertyId={property}
         order={order}
         onSuccess={onSuccess}

@@ -346,6 +346,7 @@ export function groupActions(path: string, role: StaffAccessRole, live?: AccessG
       return [
         'Search orders and review bills',
         'Reassign staff sales credit within the outlet',
+        'Move eligible orders between outlets and preserve staff credit',
         'Request eligible adjustments',
         ...actions('changeRecorded'),
         ...(owner ? ['Permanently delete with confirmation and audit'] : []),

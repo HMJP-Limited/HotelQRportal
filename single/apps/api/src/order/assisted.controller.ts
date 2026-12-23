@@ -1,4 +1,4 @@
-import { moveOutlet, outletMoveInput } from './outlet-transfer.js';
+import { moveOutlet, outletMoveInput, outletMoveScope } from './outlet-transfer.js';
 import { orderAttribution, transferInput, creditedOrders } from '../order/order-attribution.js';
 import { ScopedTask } from '../staff/tasks.js';
 import { changeRoles, changeQueue, act, interval } from './change-tickets.js';
@@ -98,7 +98,17 @@ export class AssistedOrderController {
   ) {
     return orderAttribution(this.db, actor, propertyId, body);
   }
-  @Roles('group_admin', 'property_admin', 'manager')
+  @Roles()
+  @Get('move-outlet/:propertyId/access')
+  @Header('Cache-Control', 'private, no-store')
+  outletTransferAccess(
+    @CurrentUser() actor: StaffUserData,
+    @Param('propertyId', ParseUUIDPipe) propertyId: string,
+  ) {
+    return outletMoveScope(this.db, actor, propertyId);
+  }
+
+  @Roles()
   @Post('move-outlet/:propertyId')
   @HttpCode(200)
   @Header('Cache-Control', 'private, no-store')
@@ -108,7 +118,7 @@ export class AssistedOrderController {
     @Body(new ZodValidationPipe(outletMoveInput)) body: z.infer<typeof outletMoveInput>,
   ) {
     const result = await moveOutlet(this.db, actor, propertyId, body);
-    if ('moved' in result)
+    if ('moved' in result && !result.paid)
       await this.orders.announceTransfer(body.id, body.source, result.revision);
     return result;
   }
@@ -597,9 +607,9 @@ export class AssistedOrderController {
       .header('X-Content-Type-Options', 'nosniff')
       .send(Buffer.from(await copies(pdf.bytes, count)));
   }
-  @Roles('property_admin', 'manager', 'group_admin')
+  // The register resolves management and delegated read scopes for the requested hotel.
+  @Roles()
   @Get('all/:propertyId')
-  @ScopedTask('manager', 'orders.read')
   @Header('Cache-Control', 'private, no-store')
   all(
     @CurrentUser() actor: StaffUserData,
