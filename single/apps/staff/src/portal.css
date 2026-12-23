@@ -721,14 +721,66 @@
       margin-bottom: 10px;
     }
   }
-  @media (max-width: 430px) {
-    .staff-shell .staff-topbar__context .portal-compact-page {
-      font-size: 11px;
-      overflow-wrap: normal;
+
+  @media (max-width: 800px) {
+    .staff-shell:has(.page-key) .staff-topbar {
+      padding-right: 52px;
+    }
+    .staff-shell .page-key {
+      top: calc((var(--staff-topbar-height, 72px) - 44px) / 2);
+      width: 42px;
+      z-index: 41;
+      box-shadow: none;
+    }
+    .staff-shell .staff-topbar__leading {
+      container: page-title / inline-size;
+      min-width: 40px;
+    }
+    .staff-shell .staff-topbar__context {
+      flex: 1;
     }
     .staff-shell .staff-topbar__context .portal-compact-page {
       overflow: hidden;
-      max-height: 2.5em;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+    }
+    @container page-title (max-width: 145px) {
+      .staff-shell .staff-topbar__context {
+        display: none;
+      }
+    }
+  }
+  @media (max-width: 425px) {
+    /* Search also lives inside the navigation drawer. */
+    .staff-shell .staff-topbar .staff-topbar__actions .staff-shell-search {
+      display: none;
+    }
+  }
+  @media (max-width: 365px) {
+    .staff-shell .staff-topbar .staff-topbar__actions {
+      gap: 0;
+    }
+    .staff-shell
+      .staff-topbar
+      .staff-topbar__actions
+      > :is(
+        .pos-guide-trigger,
+        .oo-launch,
+        .rpt-inbox,
+        .staff-notifications-trigger,
+        .staff-profile-trigger
+      ),
+    .staff-shell .staff-topbar .staff-topbar__actions .rpt-inbox > button {
+      width: 34px;
+      min-width: 34px;
+      padding-inline: 0;
+    }
+    .staff-shell .staff-topbar {
+      padding-left: 4px;
+      gap: 3px;
+    }
+    .staff-shell:has(.page-key) .staff-topbar {
+      padding-right: 46px;
     }
   }
 }
