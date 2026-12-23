@@ -21,6 +21,18 @@ describe('page permission coverage', () => {
       .map((name) => (name === 'index' ? '/' : '/' + name.replaceAll('.', '/')));
     expect(Object.keys(accessPages).sort()).toEqual(routes.sort());
   });
+  it('limits hotel control defaults to hotel-wide roles and keeps page grants separate', () => {
+    const path = '/management/hotel-controls';
+    for (const role of ['group_admin', 'property_admin', 'accountant', 'front_desk'] as const) {
+      expect(canSee({ roles: [{ role, propertyId: 'A' }] }, path, 'A')).toBe(true);
+      expect(canSee({ roles: [{ role, propertyId: 'A', outletId: 'bar' }] }, path, 'A')).toBe(
+        false,
+      );
+      expect(canSee({ roles: [{ role, propertyId: 'A' }] }, path, 'B')).toBe(false);
+    }
+    expect(canSee(runner, path, 'A')).toBe(false);
+    expect(groupActions(path, 'runner')).toEqual([]);
+  });
   it.each(staffTaskKeys)(
     '%s is tied to a known staff page and cannot grant cashier or hotel administration',
     (k) => {
