@@ -5,7 +5,13 @@ import { Client } from './src/client';
 vi.mock('expo', () => ({ reloadAppAsync: vi.fn() }));
 
 vi.mock('expo-secure-store', () => ({ getItem: () => 'a'.repeat(64) }));
-const printer = vi.hoisted(() => ({ direct: vi.fn(), systemPrint: vi.fn(), cleanup: vi.fn() }));
+const printer = vi.hoisted(() => ({
+  direct: vi.fn(),
+  systemPrint: vi.fn(),
+  cleanup: vi.fn(),
+  automaticReady: vi.fn(),
+  directFor: vi.fn(),
+}));
 vi.mock('react-native', () => ({
   Platform: { OS: 'android' },
   NativeModules: { HotelPrinter: printer },
@@ -159,6 +165,36 @@ describe('Local recovery and replay', () => {
     expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual(row.body);
     expect(c.jobs(o)).toHaveLength(0);
   });
+  it('keeps a rejected offline sale until the operator accepts the new total for that outlet', async () => {
+    const c = client('reprice');
+    const row = order('original-id');
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response('{"error":{"code":"CONFLICT","message":"Price changed"}}', { status: 409 }),
+      )
+      .mockResolvedValueOnce(new Response('{"number":"A"}'));
+    vi.stubGlobal('fetch', fetch);
+    c.enqueue(o, row);
+    await c.sync(o);
+    await c.sync(o);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(c.jobs(o)[0].problem).toBeTruthy();
+    const draft = { ...row.body, requestId: 'new-id', serviceUnits: 2, pricingRevision: 4 };
+    await expect(c.reprice(other, row.body.requestId, draft, 250000)).rejects.toThrow();
+    await expect(
+      c.reprice(o, row.body.requestId, { ...draft, waiverReason: 'override' }, 250000),
+    ).rejects.toThrow();
+    expect(fetch).toHaveBeenCalledTimes(1);
+    await c.reprice(o, row.body.requestId, draft, 250000);
+    expect(JSON.parse(fetch.mock.calls[1][1].body)).toMatchObject({
+      requestId: row.body.requestId,
+      serviceUnits: 2,
+      expectedTotalMinor: 250000,
+      pricingRevision: 4,
+    });
+    expect(c.jobs(o)).toHaveLength(0);
+  });
   it('retains expired cash orders for reconciliation without automatic replay', async () => {
     vi.useFakeTimers();
     const c = client('expired');
@@ -194,6 +230,41 @@ describe('Receipt printing', () => {
     vi.spyOn(c, 'api').mockResolvedValue(new Blob([]));
     return c.document('/test/print/receipt');
   }
+  it.each([true, false])(
+    'tracks the outcome of automatic amendment printing, printer returned %s',
+    async (accepted) => {
+      const c = client('change-' + accepted, 'kitchen');
+      c.outlets = [o];
+      printer.automaticReady.mockResolvedValue(true);
+      printer.directFor.mockReset().mockResolvedValue(accepted);
+      vi.stubGlobal(
+        'FileReader',
+        class {
+          readAsDataURL() {
+            this.result = uri;
+            this.onload();
+          }
+        },
+      );
+      const api = vi.spyOn(c, 'api').mockResolvedValue(new Blob([]));
+      const ticket = { id: 'job', station: 'hot' };
+      await expect(c.changePrint(other, ticket, true)).rejects.toThrow();
+      expect(api).not.toHaveBeenCalled();
+      const work = c.changePrint(o, ticket, true);
+      if (accepted) await work;
+      else await expect(work).rejects.toThrow();
+      expect(printer.directFor).toHaveBeenCalledTimes(1);
+      expect(printer.directFor).toHaveBeenCalledWith(c.printerKey(o, 'kitchen'), uri);
+      expect(api).toHaveBeenCalledTimes(2);
+      const [url, claim] = api.mock.calls[0];
+      expect(url).toBe('/staff/assisted-orders/outlets/a/changes/job');
+      expect(claim.action).toBe('original');
+      expect(api).toHaveBeenLastCalledWith(url, {
+        attempt: claim.attempt,
+        action: accepted ? 'submitted' : 'uncertain',
+      });
+    },
+  );
   it('previews a department PDF without a print and reports the system job against its request', async () => {
     vi.stubGlobal(
       'FileReader',
