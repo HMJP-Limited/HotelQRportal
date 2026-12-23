@@ -1,3 +1,4 @@
+import { storePages, storePage } from './store-pages.js';
 import {
   STAFF_ACCESS_GROUPS,
   STAFF_PORTAL_PAGES,
@@ -34,7 +35,7 @@ export const secondary: Record<string, string> = {
   '/split-orders': 'Split orders',
   '/breakfast': 'Breakfast register',
   '/breakfast-receipts': 'Breakfast receipts',
-  '/management/inventory': 'Store & Inventory',
+  ...Object.fromEntries(storePages.map((p) => [p.to, p.label])),
   '/management/catalogue/sku': 'SKU & Barcodes',
 };
 export const accessPages: Record<string, string> = {
@@ -49,13 +50,14 @@ export const groupName = (role: string) =>
   role === 'group_admin'
     ? 'Super Admin'
     : (STAFF_ACCESS_GROUPS.find((g) => g.role === role)?.name ?? 'Staff');
+export const policyPath = (path: string) => (storePage(path) ? '/management/inventory' : path);
 export const viewFor = (path: string) =>
   ({
     '/breakfast': 'breakfast',
     '/breakfast-receipts': 'receipts',
     '/management/inventory': 'inventory',
     '/management/catalogue/sku': 'sku',
-  })[path] ?? 'standard';
+  })[policyPath(path)] ?? 'standard';
 export function canSee(
   user: Pick<StaffIdentity, 'roles' | 'grants'>,
   path: string,
@@ -69,7 +71,7 @@ export function canSee(
   if (
     user.grants?.some(
       (g) =>
-        grantedPage(g, path) &&
+        grantedPage(g, policyPath(path)) &&
         (!property || g.propertyId === property) &&
         (!outlet || !g.outletId || g.outletId === outlet),
     )
@@ -165,7 +167,7 @@ export const notes: Record<string, string> = {
     'Reporting and cash scope are separate. Expense approvals require a different authorised person.',
   '/summary': 'The selected period and assignment limit the available reports.',
   '/management/inventory':
-    'Inventory assignments and store duties can grant extra stock actions. Review and approval rules still apply.',
+    'Inventory access covers the whole Store & Inventory group. Store duties and independent approvals still apply.',
   '/management/catalogue/sku':
     'Property-wide defaults. Separate registrar and inventory assignments can extend access.',
   '/restaurant': 'Category changes need property-wide administrative access.',
@@ -206,7 +208,7 @@ export function groupActions(path: string, role: StaffAccessRole, live?: AccessG
       : role === 'accountant'
         ? ['Look up products and codes']
         : [];
-  if (path === '/management/inventory')
+  if (storePage(path))
     return admin
       ? ['Manage stores, stock and purchases', 'Review transfers, counts and production']
       : role === 'accountant'

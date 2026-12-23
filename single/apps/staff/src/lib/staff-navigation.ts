@@ -1,3 +1,4 @@
+import { storePages, type StorePage } from './store-pages.js';
 import { canSee } from './portal-policy.js';
 import {
   Barcode,
@@ -36,14 +37,27 @@ export type StaffPage =
   | '/breakfast-receipts'
   | '/management/brand'
   | '/management/catalogue/sku'
-  | '/management/inventory';
+  | StorePage['to'];
 export interface StaffNavItem {
   to: StaffPage;
   propertyId?: string;
   label: string;
   description: string;
   icon: LucideIcon;
-  group: StaffPortalPage['group'];
+  group: StaffPortalPage['group'] | 'Store & Inventory';
+}
+// Sidebar headings are independent from the operating roles used by the mobile dock and Overview.
+export function sidebarGroup({ to, group }: StaffNavItem) {
+  if (to === '/breakfast' || to === '/breakfast-receipts') return 'Breakfast';
+  if (to === '/finance' || to === '/reports' || to === '/summary') return 'Finance & reports';
+  if (
+    to.startsWith('/assisted-orders') ||
+    to === '/all-orders' ||
+    to === '/my-orders' ||
+    to === '/split-orders'
+  )
+    return 'Orders & payments';
+  return group;
 }
 export const isHotelOwner = isStaffHotelOwner;
 export const hasStaffRole = hasStaffAccessRole;
@@ -85,14 +99,7 @@ export function staffNavigation(
       group: 'Product Catalogue',
       icon: Barcode,
     });
-  if (inventory)
-    items.push({
-      to: '/management/inventory',
-      label: 'Store & Inventory',
-      description: 'Stock cards, transfers, purchases, counts and production',
-      icon: Store,
-      group: 'Management',
-    });
+  if (inventory) for (const page of storePages) items.push({ ...page, group: 'Store & Inventory' });
   return items;
 }
 export function staffRoleLabel(user: StaffIdentity) {

@@ -1,3 +1,5 @@
+import { Link } from '@tanstack/react-router';
+import { storePages, type StorePage } from '../lib/store-pages.js';
 import { zipSync, strToU8 } from 'fflate';
 import { stockWorkbook } from './stock-workbook.js';
 import QRCode from 'qrcode';
@@ -374,7 +376,7 @@ function Editor({
   }
   return (
     <dialog
-      className="store-editor"
+      className="stock-editor"
       ref={ref}
       onCancel={(e) => {
         e.preventDefault();
@@ -732,10 +734,12 @@ function download(lines: string[][], title: string, excel = false) {
 }
 const reportCols = ['section', 'location', 'product', 'detail', 'alert', 'date'] as const;
 function InventoryDesk({
+  page,
   data,
   launch,
   choose,
 }: {
+  page: StorePage['id'];
   data: Data;
   launch: (form: Form, initial?: Values) => void;
   choose: (report: string, location?: string) => void;
@@ -789,51 +793,58 @@ function InventoryDesk({
       'Bank reconciliation',
     ],
   ];
+  if ((page === 'purchasing' && !purchase) || (page === 'setup' && !opening)) return null;
   return (
     <section className="stock-panel stock23">
-      <header>
-        <div>
-          <small>Daily operations</small>
-          <h2>Stock by location</h2>
-        </div>
-        <div className="stock-tools">
-          {['Custody', 'Refill', 'Keg', 'MatchBank', 'Equipment'].map(submit).map(
-            (o) =>
-              o && (
-                <button key={o.action} onClick={() => launch(o)}>
-                  {o.label}
+      {page === 'levels' && (
+        <>
+          <header>
+            <div>
+              <small>Daily operations</small>
+              <h2>Stock by location</h2>
+            </div>
+            <div className="stock-tools">
+              {['Custody', 'Refill', 'Keg', 'MatchBank', 'Equipment'].map(submit).map(
+                (o) =>
+                  o && (
+                    <button key={o.action} onClick={() => launch(o)}>
+                      {o.label}
+                    </button>
+                  ),
+              )}
+            </div>
+          </header>
+          <div className="stock23-locations">
+            {data.locations.map((o) => {
+              const balances = data.rows.filter(
+                  (r) => r.section === 'Stock' && r.location === o.name,
+                ),
+                low = balances.filter((r) => r.alert).length;
+              return (
+                <button
+                  type="button"
+                  key={o.id}
+                  onClick={() => {
+                    choose('Stock', o.name);
+                    setWhere(o.name);
+                  }}
+                >
+                  <strong>{o.name}</strong>
+                  <small>
+                    {balances.length
+                      ? balances.length + ' balances · ' + low + ' low'
+                      : 'No balance recorded'}
+                  </small>
+                  <span>
+                    <i style={{ width: (balances.length / width) * 100 + '%' }} />
+                  </span>
                 </button>
-              ),
-          )}
-        </div>
-      </header>
-      <div className="stock23-locations">
-        {data.locations.map((o) => {
-          const balances = data.rows.filter((r) => r.section === 'Stock' && r.location === o.name),
-            low = balances.filter((r) => r.alert).length;
-          return (
-            <button
-              type="button"
-              key={o.id}
-              onClick={() => {
-                choose('Stock', o.name);
-                setWhere(o.name);
-              }}
-            >
-              <strong>{o.name}</strong>
-              <small>
-                {balances.length
-                  ? balances.length + ' balances · ' + low + ' low'
-                  : 'No balance recorded'}
-              </small>
-              <span>
-                <i style={{ width: (balances.length / width) * 100 + '%' }} />
-              </span>
-            </button>
-          );
-        })}
-      </div>
-      {opening && (
+              );
+            })}
+          </div>
+        </>
+      )}
+      {page === 'setup' && opening && (
         <details>
           <summary>Prepare opening count · {filtered.length} matching products</summary>
           <p>
@@ -912,13 +923,14 @@ function InventoryDesk({
           </small>
         </details>
       )}
-      {purchase && (
-        <details>
+      {page === 'purchasing' && purchase && (
+        <details open>
           <summary>Supplier order drafts · {data.proposals?.length || 0}</summary>
           <p>
             Review suggested transfers first. Quantities use full packs and active supplier
             contracts. Check pending orders and select a budget before submitting.
           </p>
+          {!data.proposals?.length && <small>No replenishment drafts are ready.</small>}
           {(data.proposals || []).map((p, i) => (
             <div className="stock-tools" key={i}>
               <b>{p.name}</b>
@@ -940,7 +952,7 @@ function InventoryDesk({
           ))}
         </details>
       )}
-      {data.valuation != null && (
+      {page === 'reports' && data.valuation != null && (
         <details>
           <summary>Finance and profitability</summary>
           <p>
@@ -989,71 +1001,73 @@ function InventoryDesk({
           </output>
         </details>
       )}
-      <details>
-        <summary>Report builder and stock cards</summary>
-        <div className="stock-tools">
-          {groups[0]
-            .filter((name) => data.extraReports?.includes(name))
-            .map((name) => (
-              <button key={name} onClick={() => choose(name)}>
-                {name}
-              </button>
-            ))}
-        </div>
-        <div className="stock-tools">
-          <select
-            aria-label="Report to export"
-            value={focus}
-            onChange={(e) => setFocus(e.target.value)}
-          >
-            {Array.from(new Set(['Stock', ...(data.extraReports || [])]))
-              .sort()
-              .map((x) => (
-                <option key={x}>{x}</option>
+      {page === 'reports' && (
+        <details>
+          <summary>Report builder and stock cards</summary>
+          <div className="stock-tools">
+            {groups[0]
+              .filter((name) => data.extraReports?.includes(name))
+              .map((name) => (
+                <button key={name} onClick={() => choose(name)}>
+                  {name}
+                </button>
               ))}
-          </select>
-          <select
-            aria-label="Export location"
-            value={where}
-            onChange={(e) => setWhere(e.target.value)}
-          >
-            <option value="">All accessible locations</option>
-            {data.locations.map((l) => (
-              <option key={l.id}>{l.name}</option>
+          </div>
+          <div className="stock-tools">
+            <select
+              aria-label="Report to export"
+              value={focus}
+              onChange={(e) => setFocus(e.target.value)}
+            >
+              {Array.from(new Set(['Stock', ...(data.extraReports || [])]))
+                .sort()
+                .map((x) => (
+                  <option key={x}>{x}</option>
+                ))}
+            </select>
+            <select
+              aria-label="Export location"
+              value={where}
+              onChange={(e) => setWhere(e.target.value)}
+            >
+              <option value="">All accessible locations</option>
+              {data.locations.map((l) => (
+                <option key={l.id}>{l.name}</option>
+              ))}
+            </select>
+          </div>
+          <div className="stock-tools">
+            {reportCols.map((x) => (
+              <label key={x}>
+                <input
+                  type="checkbox"
+                  checked={columns.includes(x)}
+                  onChange={(e) =>
+                    setColumns(e.target.checked ? [...columns, x] : columns.filter((c) => c !== x))
+                  }
+                />
+                {x}
+              </label>
             ))}
-          </select>
-        </div>
-        <div className="stock-tools">
-          {reportCols.map((x) => (
-            <label key={x}>
-              <input
-                type="checkbox"
-                checked={columns.includes(x)}
-                onChange={(e) =>
-                  setColumns(e.target.checked ? [...columns, x] : columns.filter((c) => c !== x))
-                }
-              />
-              {x}
-            </label>
-          ))}
-          <button
-            disabled={!selected.length || !report.length}
-            onClick={() =>
-              download(
-                [selected, ...report.map((r) => selected.map((k) => r[k]))],
-                focus + '-' + data.today,
-                true,
-              )
-            }
-          >
-            Export {report.length} rows
-          </button>
-        </div>
-        <small>
-          Exports the loaded report. Stock cards show the latest 1,000 movements in the selected
-          period.
-        </small>
-      </details>
+            <button
+              disabled={!selected.length || !report.length}
+              onClick={() =>
+                download(
+                  [selected, ...report.map((r) => selected.map((k) => r[k]))],
+                  focus + '-' + data.today,
+                  true,
+                )
+              }
+            >
+              Export {report.length} rows
+            </button>
+          </div>
+          <small>
+            Exports the loaded report. Stock cards show the latest 1,000 movements in the selected
+            period.
+          </small>
+        </details>
+      )}
     </section>
   );
 }
@@ -1297,7 +1311,27 @@ function ShiftDesk({
     </section>
   );
 }
-export function StoreBoard({ id, user }: { id: string; user: string }) {
+const primaryReports: Record<StorePage['id'], string[]> = {
+  overview: ['Alerts', 'To do', 'Pending', 'Stock'],
+  levels: ['Stock', 'Alerts', 'Batches', 'Bins', 'Stock cover', 'Expiry centre'],
+  documents: ['Documents', 'To do', 'Pending', 'Exceptions'],
+  movements: ['Movements', 'Consumption', 'Loss analysis', 'Picking list', 'Work orders', 'Routes'],
+  purchasing: [
+    'Reorder',
+    'Suggestions',
+    'Transfer first',
+    'Supplier costs',
+    'Purchase prices',
+    'Quotes',
+  ],
+  shifts: ['Daily close', 'Handovers', 'Closings', 'Bar checks', 'Incidents', 'Briefing'],
+  reports: ['Stock', 'Movements', 'Consumption', 'Valuation', 'Journal', 'Period comparison'],
+  setup: ['Setup', 'Product readiness', 'Outlet matrix', 'Access', 'Activation checks'],
+};
+export function StoreBoard({ id, user, page }: { id: string; user: string; page: StorePage }) {
+  const area = page.id;
+  const home = area === 'overview';
+  const primary = primaryReports[area];
   const [audit, setAudit] = useState({ scope: '', cursor: 'first', batch: 1, busy: false });
   const [archiveQuery, setArchiveQuery] = useState('');
   const scope = user + '/' + id + '/' + archiveQuery;
@@ -1317,7 +1351,7 @@ export function StoreBoard({ id, user }: { id: string; user: string }) {
     retry: false,
   });
   const [step, go] = useState(0);
-  const [section, set] = useState('Stock'),
+  const [section, set] = useState(primary[0]),
     [search, find] = useState(''),
     [location, select] = useState(''),
     [limit, more] = useState(30),
@@ -1402,6 +1436,8 @@ export function StoreBoard({ id, user }: { id: string; user: string }) {
   ];
   for (const s of [...(d.extraReports ?? []), ...(period ? ['Period comparison'] : [])])
     if (!sections.includes(s)) sections.push(s);
+  const tabs = primary.filter((name) => sections.includes(name));
+  const reports = sections.filter((name) => !tabs.includes(name)).sort();
   const docs = ['To do', 'Pending', 'Documents'].includes(section);
   function tab(s: string) {
     set(s);
@@ -1409,6 +1445,13 @@ export function StoreBoard({ id, user }: { id: string; user: string }) {
     find('');
     select('');
     tell('');
+  }
+  function review(name: string, place?: string) {
+    tab(name);
+    if (place) select(place);
+    requestAnimationFrame(() =>
+      document.getElementById('inventory-register')?.scrollIntoView({ block: 'start' }),
+    );
   }
   function matches(r: Row | Doc) {
     return (
@@ -1505,16 +1548,17 @@ export function StoreBoard({ id, user }: { id: string; user: string }) {
   }
   return (
     <>
-      <header>
+      <header className="staff-page__header store-heading">
         <div>
-          <small>
+          <span className="staff-eyebrow">Store &amp; Inventory</span>
+          <h1>{page.label}</h1>
+          <p>
             {d.property} · {d.today}
-          </small>
-          <h1>Store &amp; Inventory</h1>
+          </p>
         </div>
         <div className="stock-tools">
           <button type="button" aria-label="Refresh inventory" onClick={() => void query.refetch()}>
-            <RefreshCw size={16} />
+            <RefreshCw size={16} /> Refresh
           </button>
           {d.forms.length > 0 && (
             <>
@@ -1542,372 +1586,364 @@ export function StoreBoard({ id, user }: { id: string; user: string }) {
           )}
         </div>
       </header>
-      <div className="stock-stats">
-        {(
-          [
-            [
-              'Stock',
-              d.valuation ? 'Stock value · moving average' : 'Stock balances',
-              d.valuation ?? d.rows.filter((r) => r.section === 'Stock').length,
-              Wallet,
-              d.missing ? d.missing + ' without cost' : 'All permitted locations',
-            ],
-            ['To do', 'Your actions', actions.length, ClipboardList, 'Review and process'],
-            [
-              'Pending',
-              'Open documents',
-              pending.length,
-              AlarmClock,
-              pending.filter((r) => r.late).length + ' overdue',
-            ],
-            ['Alerts', 'Stock alerts', alerts.length, Boxes, 'Supply, expiry and usage'],
-          ] as const
-        ).map(([s, label, n, Icon, hint]) => (
-          <button key={s} onClick={() => tab(s)}>
-            <Icon size={18} />
-            {label}
-            <strong>{n}</strong>
-            <small>{hint}</small>
-          </button>
-        ))}
-      </div>
-      <ControlCentre
-        key={id + user}
-        data={d}
-        launch={(form, initial) => open({ form, initial })}
-        choose={(name) => {
-          tab(name);
-          document.getElementById('inventory-register')?.scrollIntoView({ block: 'start' });
-        }}
-      />
-      <div className="stock-tools">
-        {[
-          'Exceptions',
-          'Picking list',
-          'Work orders',
-          'Suggestions',
-          ...(d.valuation ? ['At risk', 'Schedules', 'Trial balance'] : []),
-        ].map((name) => (
-          <button key={name} aria-pressed={section === name} onClick={() => tab(name)}>
-            {name} · {d.rows.filter((r) => r.section === name).length}
-          </button>
-        ))}
-        {d.valuation && (
-          <button
-            onClick={() =>
-              download(
+      {home && (
+        <>
+          <div className="stock-stats">
+            {(
+              [
                 [
-                  [
-                    'Report',
-                    'Reference or product',
-                    'Location',
-                    'Details',
-                    'Status',
-                    'Date',
-                    'History',
-                  ],
-                  ...d.records.map((r) => [
-                    'Document',
-                    r.ref,
-                    r.location,
-                    JSON.stringify(r.details),
-                    r.state,
-                    r.date,
-                    r.audit.join(' / '),
-                  ]),
-                  ...d.rows.map((r) => [
-                    r.section,
-                    r.product,
-                    r.location,
-                    r.detail,
-                    r.alert,
-                    r.date,
-                    '',
-                  ]),
+                  'Stock',
+                  d.valuation ? 'Stock value · moving average' : 'Stock balances',
+                  d.valuation ?? d.rows.filter((r) => r.section === 'Stock').length,
+                  Wallet,
+                  d.missing ? d.missing + ' without cost' : 'All permitted locations',
                 ],
-                'inventory-review-' + d.today,
-              )
-            }
-          >
-            Export register and reports
-          </button>
-        )}
-      </div>
-      {!period && (
+                ['To do', 'Your actions', actions.length, ClipboardList, 'Review and process'],
+                [
+                  'Pending',
+                  'Open documents',
+                  pending.length,
+                  AlarmClock,
+                  pending.filter((r) => r.late).length + ' overdue',
+                ],
+                ['Alerts', 'Stock alerts', alerts.length, Boxes, 'Supply, expiry and usage'],
+              ] as const
+            ).map(([s, label, n, Icon, hint]) => (
+              <button key={s} onClick={() => review(s)}>
+                <Icon size={18} />
+                {label}
+                <strong>{n}</strong>
+                <small>{hint}</small>
+              </button>
+            ))}
+          </div>
+          <div className="store-directory">
+            {storePages.slice(1).map(({ to, icon: Icon, label, description }) => (
+              <Link key={to} to={to}>
+                <span>
+                  <Icon size={19} aria-hidden />
+                </span>
+                <strong>{label}</strong>
+                <small>{description}</small>
+              </Link>
+            ))}
+          </div>
+        </>
+      )}
+      {['overview', 'movements', 'purchasing', 'setup'].includes(area) && (
+        <ControlCentre
+          page={area}
+          data={d}
+          launch={(form, initial) => open({ form, initial })}
+          choose={review}
+        />
+      )}
+      {area === 'reports' && d.valuation != null && (
+        <div className="stock-tools">
+          {d.valuation && (
+            <button
+              onClick={() =>
+                download(
+                  [
+                    [
+                      'Report',
+                      'Reference or product',
+                      'Location',
+                      'Details',
+                      'Status',
+                      'Date',
+                      'History',
+                    ],
+                    ...d.records.map((r) => [
+                      'Document',
+                      r.ref,
+                      r.location,
+                      JSON.stringify(r.details),
+                      r.state,
+                      r.date,
+                      r.audit.join(' / '),
+                    ]),
+                    ...d.rows.map((r) => [
+                      r.section,
+                      r.product,
+                      r.location,
+                      r.detail,
+                      r.alert,
+                      r.date,
+                      '',
+                    ]),
+                  ],
+                  'inventory-review-' + d.today,
+                )
+              }
+            >
+              Export register and reports
+            </button>
+          )}
+        </div>
+      )}
+      {area === 'shifts' && (
         <ShiftDesk
           user={user}
           key={id + user}
           path={path}
           data={d}
           launch={(form, initial) => open({ form, initial })}
-          choose={(s) => {
-            tab(s);
-            document.getElementById('inventory-register')?.scrollIntoView();
-          }}
+          choose={review}
         />
       )}
-      <InventoryDesk
-        key={id + user}
-        data={d}
-        choose={(s, place) => {
-          tab(s);
-          if (place) select(place);
-          document.getElementById('inventory-register')?.scrollIntoView({ block: 'start' });
-        }}
-        launch={(form, initial) => open({ form, initial })}
-      />
-      {stage && currentForm && d.forms.some((f) => f.action === 'Intake') && (
-        <details className="stock-panel stock-rollout">
-          <summary>Guided activation · {stage[1]}</summary>
-          <div>
-            <nav aria-label="Activation steps">
-              {stages.map(([key, title], i) => (
-                <button
-                  key={key}
-                  aria-current={key === stage[0] ? 'step' : undefined}
-                  onClick={() => go(i)}
-                >
-                  {i + 1}. {title}
-                </button>
-              ))}
-            </nav>
-            <section>
-              <small>
-                Step {step + 1} of {stages.length}
-              </small>
-              <h2>{stage[1]}</h2>
-              <p>{stage[2]}</p>
-              <p>Navigation does not submit changes. Check pending approvals before proceeding.</p>
-              <div className="stock-tools">
-                <button className="stock-primary" onClick={() => open({ form: currentForm })}>
-                  Open step
-                </button>
-                <button onClick={() => tab('Pending')}>View pending</button>
-                <button disabled={step === 0} onClick={() => go(step - 1)}>
-                  Back
-                </button>
-                {step < stages.length - 1 ? (
-                  <button onClick={() => go(step + 1)}>Next step</button>
-                ) : (
-                  <button onClick={() => tab('Daily close')}>Review close</button>
-                )}
-              </div>
-            </section>
-          </div>
-        </details>
+      {['levels', 'purchasing', 'setup', 'reports'].includes(area) && (
+        <InventoryDesk
+          page={area}
+          data={d}
+          choose={review}
+          launch={(form, initial) => open({ form, initial })}
+        />
       )}
-      <div className="stock-start">
-        <div>
-          <small>Store &amp; Inventory 2.5</small>
-          <strong>Catalogue coverage · {d.readiness}%</strong>
-          <progress max="100" value={d.readiness} aria-label="Catalogue coverage" />
-        </div>
-        <div>
-          {d.rows
-            .filter(
-              (r) => (r.section === 'Setup' || r.section === 'Activation checks') && !r.product,
-            )
-            .map((r) => (
-              <small key={r.detail}>{r.detail}</small>
-            ))}
-        </div>
-        <div className="stock-tools">
-          <button onClick={() => tab('Setup')}>Review setup</button>
-          <button onClick={() => tab('Briefing')}>Daily briefing</button>
-          {['Intake', 'Stocktake', 'Shipment', 'Order', 'Handover']
-            .map((k) => d.forms.find((o) => o.action === k))
-            .map(
-              (o) =>
-                o && (
-                  <button key={o.action} onClick={() => open({ form: o })}>
-                    {o.label}
-                  </button>
-                ),
-            )}
-        </div>
-      </div>
-      <section className="stock-panel">
-        <details className="stock-locations">
-          <summary>Location QR labels</summary>
-          <small>
-            Print a code for each location. Scan the code inside a source or destination field in
-            Hotel SKU.
-          </small>
-          <div>
-            {d.locations
-              .filter((l) => l.id !== 'shared')
-              .map((l) => (
-                <div key={l.id}>
-                  <article>
-                    <Reference value={'HS-LOC-' + l.id} />
-                    <strong>{l.name}</strong>
-                    <small>{d.property}</small>
-                  </article>
+      {area === 'setup' && (
+        <>
+          {stage && currentForm && d.forms.some((f) => f.action === 'Intake') && (
+            <details className="stock-panel stock-rollout">
+              <summary>Guided activation · {stage[1]}</summary>
+              <div>
+                <nav aria-label="Activation steps">
+                  {stages.map(([key, title], i) => (
+                    <button
+                      key={key}
+                      aria-current={key === stage[0] ? 'step' : undefined}
+                      onClick={() => go(i)}
+                    >
+                      {i + 1}. {title}
+                    </button>
+                  ))}
+                </nav>
+                <section>
+                  <small>
+                    Step {step + 1} of {stages.length}
+                  </small>
+                  <h2>{stage[1]}</h2>
+                  <p>{stage[2]}</p>
+                  <p>
+                    Navigation does not submit changes. Check pending approvals before proceeding.
+                  </p>
+                  <div className="stock-tools">
+                    <button className="stock-primary" onClick={() => open({ form: currentForm })}>
+                      Open step
+                    </button>
+                    <button onClick={() => tab('Pending')}>View pending</button>
+                    <button disabled={step === 0} onClick={() => go(step - 1)}>
+                      Back
+                    </button>
+                    {step < stages.length - 1 ? (
+                      <button onClick={() => go(step + 1)}>Next step</button>
+                    ) : (
+                      <button onClick={() => tab('Daily close')}>Review close</button>
+                    )}
+                  </div>
+                </section>
+              </div>
+            </details>
+          )}
+          <div className="stock-start">
+            <div>
+              <small>Store setup</small>
+              <strong>Catalogue coverage · {d.readiness}%</strong>
+              <progress max="100" value={d.readiness} aria-label="Catalogue coverage" />
+            </div>
+            <div>
+              {d.rows
+                .filter(
+                  (r) => (r.section === 'Setup' || r.section === 'Activation checks') && !r.product,
+                )
+                .map((r) => (
+                  <small key={r.detail}>{r.detail}</small>
+                ))}
+            </div>
+            <div className="stock-tools">
+              <button onClick={() => tab('Setup')}>Review setup</button>
+              <button onClick={() => tab('Briefing')}>Daily briefing</button>
+              {['Intake', 'Stocktake', 'Shipment', 'Order', 'Handover']
+                .map((k) => d.forms.find((o) => o.action === k))
+                .map(
+                  (o) =>
+                    o && (
+                      <button key={o.action} onClick={() => open({ form: o })}>
+                        {o.label}
+                      </button>
+                    ),
+                )}
+            </div>
+          </div>
+        </>
+      )}
+      <section className="stock-panel stock-register">
+        {area === 'setup' && (
+          <details className="stock-locations">
+            <summary>Location QR labels</summary>
+            <small>
+              Print a code for each location. Scan the code inside a source or destination field in
+              Hotel SKU.
+            </small>
+            <div>
+              {d.locations
+                .filter((l) => l.id !== 'shared')
+                .map((l) => (
+                  <div key={l.id}>
+                    <article>
+                      <Reference value={'HS-LOC-' + l.id} />
+                      <strong>{l.name}</strong>
+                      <small>{d.property}</small>
+                    </article>
+                    <button
+                      onClick={(e) => {
+                        const el = e.currentTarget.parentElement!;
+                        el.classList.add('stock-print');
+                        window.print();
+                        el.classList.remove('stock-print');
+                      }}
+                    >
+                      Print label
+                    </button>
+                  </div>
+                ))}
+            </div>
+          </details>
+        )}
+        {area === 'reports' && (
+          <details className="stock22-range" open={!!period}>
+            <summary>Stock reconciliation by date</summary>
+            <p>
+              Compare movements with the preceding period of equal length. Closing values use the
+              last recorded average cost. Dates follow the hotel clock.
+            </p>
+            <form
+              className="stock-tools"
+              onSubmit={(e) => {
+                e.preventDefault();
+                setPeriod('?start=' + start + '&end=' + end);
+                tab('Period comparison');
+              }}
+            >
+              <label>
+                From
+                <input
+                  type="date"
+                  required
+                  max={end || d.today}
+                  value={start}
+                  onChange={(e) => setStart(e.target.value)}
+                />
+              </label>
+              <label>
+                Through
+                <input
+                  type="date"
+                  required
+                  min={start}
+                  max={d.today}
+                  value={end}
+                  onChange={(e) => setEnd(e.target.value)}
+                />
+              </label>
+              <button className="stock-primary">Compare periods</button>
+              {period && (
+                <>
                   <button
-                    onClick={(e) => {
-                      const el = e.currentTarget.parentElement!;
-                      el.classList.add('stock-print');
-                      window.print();
-                      el.classList.remove('stock-print');
+                    type="button"
+                    onClick={() => {
+                      setPeriod('');
+                      tab('Stock');
                     }}
                   >
-                    Print label
+                    Clear dates
                   </button>
-                </div>
+                  {d.valuation && (
+                    <button type="button" onClick={() => tab('Period ledger')}>
+                      Period ledger
+                    </button>
+                  )}
+                </>
+              )}
+            </form>
+          </details>
+        )}
+        {area === 'setup' && (
+          <details className="stock22-range">
+            <summary>Practice a shift</summary>
+            <p>
+              Training only. Receive, sell and count sample units without changing the hotel
+              register.
+            </p>
+            <strong>Practice balance · {training.reduce((s, r) => s + r.delta, 0)} units</strong>
+            <div className="stock-tools">
+              <label>
+                Units
+                <input
+                  type="number"
+                  min="0"
+                  step="1"
+                  value={qty}
+                  onChange={(e) => setQty(e.target.value)}
+                />
+              </label>
+              {['Receive', 'Sell', 'Waste', 'Count'].map((k) => {
+                const balance = training.reduce((s, r) => s + r.delta, 0);
+                const n = Number(qty);
+                const delta = k === 'Count' ? n - balance : k === 'Receive' ? n : -n;
+                return (
+                  <button
+                    key={k}
+                    disabled={
+                      !qty ||
+                      !Number.isSafeInteger(n) ||
+                      n < 0 ||
+                      n > 1000000 ||
+                      (n === 0 && k !== 'Count') ||
+                      balance + delta < 0
+                    }
+                    onClick={() => setTraining([...training, { label: k + ' ' + n, delta }])}
+                  >
+                    {k}
+                  </button>
+                );
+              })}
+              <button onClick={() => setTraining([])}>Reset practice</button>
+            </div>
+            <ol>
+              {training.map((r, i) => (
+                <li key={i}>
+                  {r.label} · Change {r.delta}
+                </li>
               ))}
+            </ol>
+          </details>
+        )}
+        <header id="inventory-register" style={{ scrollMarginTop: 112 }}>
+          <div>
+            <small>Inventory register</small>
+            <h2>
+              {section} <span>{total}</span>
+            </h2>
           </div>
-        </details>
-        <div className="stock22-links">
-          {[
-            'Product readiness',
-            'Outlet matrix',
-            'Transfer first',
-            'Stock cover',
-            'Expiry centre',
-            'Calendar',
-            ...(d.valuation ? ['Purchase planner', 'ABC analysis'] : []),
-          ].map((label) => {
-            const entries = d.rows.filter((r) => r.section === label);
-            return (
-              <button key={label} aria-pressed={section === label} onClick={() => tab(label)}>
-                <strong>{label}</strong>
-                <span>
-                  {entries.length} {entries.length === 1 ? 'record' : 'records'}
-                  {entries.some((r) => r.alert)
-                    ? ' · ' + entries.filter((r) => r.alert).length + ' flagged'
-                    : ''}
-                </span>
+          <nav aria-label="Inventory reports">
+            {tabs.map((s) => (
+              <button key={s} aria-pressed={s === section} onClick={() => tab(s)}>
+                {s}
               </button>
-            );
-          })}
-        </div>
-        <details className="stock22-range" open={!!period}>
-          <summary>Stock reconciliation by date</summary>
-          <p>
-            Compare movements with the preceding period of equal length. Closing values use the last
-            recorded average cost. Dates follow the hotel clock.
-          </p>
-          <form
-            className="stock-tools"
-            onSubmit={(e) => {
-              e.preventDefault();
-              setPeriod('?start=' + start + '&end=' + end);
-              tab('Period comparison');
-            }}
-          >
-            <label>
-              From
-              <input
-                type="date"
-                required
-                max={end || d.today}
-                value={start}
-                onChange={(e) => setStart(e.target.value)}
-              />
-            </label>
-            <label>
-              Through
-              <input
-                type="date"
-                required
-                min={start}
-                max={d.today}
-                value={end}
-                onChange={(e) => setEnd(e.target.value)}
-              />
-            </label>
-            <button className="stock-primary">Compare periods</button>
-            {period && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPeriod('');
-                    tab('Stock');
-                  }}
-                >
-                  Clear dates
-                </button>
-                {d.valuation && (
-                  <button type="button" onClick={() => tab('Period ledger')}>
-                    Period ledger
-                  </button>
-                )}
-              </>
-            )}
-          </form>
-        </details>
-        <details className="stock22-range">
-          <summary>Practice a shift</summary>
-          <p>
-            Training only. Receive, sell and count sample units without changing the hotel register.
-          </p>
-          <strong>Practice balance · {training.reduce((s, r) => s + r.delta, 0)} units</strong>
-          <div className="stock-tools">
-            <label>
-              Units
-              <input
-                type="number"
-                min="0"
-                step="1"
-                value={qty}
-                onChange={(e) => setQty(e.target.value)}
-              />
-            </label>
-            {['Receive', 'Sell', 'Waste', 'Count'].map((k) => {
-              const balance = training.reduce((s, r) => s + r.delta, 0);
-              const n = Number(qty);
-              const delta = k === 'Count' ? n - balance : k === 'Receive' ? n : -n;
-              return (
-                <button
-                  key={k}
-                  disabled={
-                    !qty ||
-                    !Number.isSafeInteger(n) ||
-                    n < 0 ||
-                    n > 1000000 ||
-                    (n === 0 && k !== 'Count') ||
-                    balance + delta < 0
-                  }
-                  onClick={() => setTraining([...training, { label: k + ' ' + n, delta }])}
-                >
-                  {k}
-                </button>
-              );
-            })}
-            <button onClick={() => setTraining([])}>Reset practice</button>
-          </div>
-          <ol>
-            {training.map((r, i) => (
-              <li key={i}>
-                {r.label} · Change {r.delta}
-              </li>
             ))}
-          </ol>
-        </details>
-
-        <nav aria-label="Inventory reports">
-          <span id="inventory-register" style={{ scrollMarginTop: 120 }} />
-          {sections.slice(0, 7).map((s) => (
-            <button key={s} aria-pressed={s === section} onClick={() => tab(s)}>
-              {s}
-            </button>
-          ))}
-          <select
-            value={sections.slice(7).includes(section) ? section : ''}
-            aria-label="More inventory reports"
-            onChange={(e) => e.target.value && tab(e.target.value)}
-          >
-            <option value="">More reports &amp; registers</option>
-            {sections
-              .slice(7)
-              .sort()
-              .map((s) => (
+            <select
+              value={reports.includes(section) ? section : ''}
+              aria-label="More inventory reports"
+              onChange={(e) => e.target.value && tab(e.target.value)}
+            >
+              <option value="">All other reports</option>
+              {reports.map((s) => (
                 <option key={s}>{s}</option>
               ))}
-          </select>
-        </nav>
-        <div className="stock-tools">
+            </select>
+          </nav>
+        </header>
+        <div className="stock-tools register-tools">
           <input
             type="search"
             aria-label="Search inventory"
@@ -1939,11 +1975,8 @@ export function StoreBoard({ id, user }: { id: string; user: string }) {
             Excel
           </button>
         </div>
-        <small>
-          {section} · {total} results{' '}
-          {section === 'Movements' ? ' · Last 90 days, up to 5,000 movements' : ''}
-        </small>
-        {d.forms.some((form) => form.action === 'ApprovalRule') && (
+        {section === 'Movements' && <small>Last 90 days, up to 5,000 movements</small>}
+        {area === 'reports' && d.forms.some((form) => form.action === 'ApprovalRule') && (
           <details>
             <summary>Property audit archive</summary>
             <p>
@@ -1990,7 +2023,7 @@ export function StoreBoard({ id, user }: { id: string; user: string }) {
                   <strong>
                     {o.ref} · {o.kind}
                   </strong>{' '}
-                  · {o.product || o.details.name} {o.location}
+                  · {o.product || o.details.name} · {o.location}
                   <b>
                     {o.late ? 'Overdue · ' : ''}
                     {o.state}
@@ -2067,7 +2100,7 @@ export function StoreBoard({ id, user }: { id: string; user: string }) {
                 <div>
                   <strong>{r.product}</strong>
                   <small>
-                    {r.location} {r.date && new Date(r.date).toLocaleString()}
+                    {r.location} {r.date && ' · ' + new Date(r.date).toLocaleString()}
                   </small>
                 </div>
                 <span>{r.detail}</span>
@@ -2086,7 +2119,7 @@ export function StoreBoard({ id, user }: { id: string; user: string }) {
           close={() => open(undefined)}
           saved={() => {
             open(undefined);
-            tab('Documents');
+            review('Documents');
             tell('Saved. Open a document to check its history and next steps.');
             void query.refetch();
           }}
@@ -2130,16 +2163,24 @@ const stations: Record<string, string[]> = {
   ],
 };
 function ControlCentre({
+  page,
   data,
   launch,
   choose,
 }: {
   data: Data;
   launch: (f: Form, v?: Values) => void;
+  page: StorePage['id'];
   choose: (name: string) => void;
 }) {
-  const available = Object.keys(stations).filter((key) =>
-    data.forms.some((f) => stations[key].includes(f.action)),
+  const available = Object.keys(stations).filter(
+    (key) =>
+      (page === 'movements'
+        ? !['Activate', 'Purchasing'].includes(key)
+        : page === 'setup'
+          ? key === 'Activate'
+          : page === 'purchasing' && key === 'Purchasing') &&
+      data.forms.some((f) => stations[key].includes(f.action)),
   );
   const [tab, pick] = useState(''),
     [search, filter] = useState(''),
@@ -2172,42 +2213,58 @@ function ControlCentre({
     'Ingredient shifts',
     'Paid services',
   ];
+  if (page === 'overview' ? !data.rows.some((r) => summary.includes(r.section)) : !active)
+    return null;
   return (
     <section className="stock-panel centre26">
-      <header>
-        <div>
-          <small>Store & inventory · {data.today}</small>
-          <h3>Control centre</h3>
-        </div>
-        {!!form('Opening') && (
-          <button onClick={() => choose('Setup')}>Setup coverage · {data.readiness}%</button>
-        )}
-      </header>
-      <div className="signals26">
-        {summary.map((section) => {
-          const rows = data.rows.filter((r) => r.section === section);
-          if (!rows.length) return null;
-          const flagged = rows.filter((r) => r.alert).length;
-          return (
-            <button key={section} onClick={() => choose(section)}>
-              <span>
-                {section}
-                <small>{flagged ? flagged + ' to review' : 'View records'}</small>
-              </span>
-              <strong>{rows.length}</strong>
-            </button>
-          );
-        })}
-      </div>
+      {page === 'overview' && (
+        <>
+          <header>
+            <div>
+              <small>Store & inventory · {data.today}</small>
+              <h3>Activity by report</h3>
+            </div>
+            {!!form('Opening') && (
+              <button onClick={() => choose('Setup')}>Setup coverage · {data.readiness}%</button>
+            )}
+          </header>
+          <div className="signals26">
+            {summary.map((section) => {
+              const rows = data.rows.filter((r) => r.section === section);
+              if (!rows.length) return null;
+              const flagged = rows.filter((r) => r.alert).length;
+              return (
+                <button key={section} onClick={() => choose(section)}>
+                  <span>
+                    {section}
+                    <small>{flagged ? flagged + ' to review' : 'View records'}</small>
+                  </span>
+                  <strong>{rows.length}</strong>
+                </button>
+              );
+            })}
+          </div>
+        </>
+      )}
       {!!active && (
         <>
-          <nav aria-label="Inventory workflows">
-            {available.map((name) => (
-              <button key={name} aria-pressed={name === active} onClick={() => pick(name)}>
-                {name}
-              </button>
-            ))}
-          </nav>
+          {available.length > 1 ? (
+            <nav aria-label="Inventory workflows">
+              {available.map((name) => (
+                <button key={name} aria-pressed={name === active} onClick={() => pick(name)}>
+                  {name}
+                </button>
+              ))}
+            </nav>
+          ) : (
+            <h2>
+              {page === 'setup'
+                ? 'Setup actions'
+                : page === 'purchasing'
+                  ? 'Supplier actions'
+                  : active}
+            </h2>
+          )}
           <div className="stock-tools">
             {stations[active].map((action) => {
               const f = form(action);

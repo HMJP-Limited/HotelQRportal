@@ -282,29 +282,33 @@ export function DashboardPage() {
   const ticket = (order: LiveOrder) => (
     <article className="dashboard-order" key={order.id} data-priority={order.sla}>
       <header>
-        <strong>#{order.number}</strong>
+        <strong>{destination(order)}</strong>
         <Status order={order} />
       </header>
-      <p>{destination(order)}</p>
-      <small>{outletName(order.outlet)}</small>
-      <span className="overview-stage">{stageName(order.status)}</span>
-      {(graphite || design.layout !== 'table') && (
-        <div className="graphite-order-items">
-          {order.items.slice(0, 2).map((item) => (
-            <p key={item.id}>
-              <span>{item.quantity}×</span> {item.menuItemSnapshot.name ?? 'Menu item'}
-            </p>
-          ))}
-          {order.items.length > 2 && (
-            <small>
-              +{order.items.length - 2} more {order.items.length === 3 ? 'item' : 'items'}
-            </small>
-          )}
-        </div>
-      )}
+      <div className="ticket-origin">
+        <span>{outletName(order.outlet)}</span>
+        <span className="overview-stage">{stageName(order.status)}</span>
+      </div>
+      <span className="ticket-number">#{order.number}</span>
+      <div className="ticket-items">
+        {order.items.slice(0, 2).map((item) => (
+          <div key={item.id}>
+            <b>{item.quantity}×</b>
+            <span title={item.menuItemSnapshot.name}>
+              {item.menuItemSnapshot.name || 'Menu item'}
+            </span>
+          </div>
+        ))}
+        {order.items.length > 2 && (
+          <small>
+            +{order.items.length - 2} more {order.items.length === 3 ? 'item' : 'items'}
+          </small>
+        )}
+      </div>
       <footer>
         <span>
-          {itemSummary(order)} · {orderDuration(order.ageSeconds)}
+          <Clock3 size={14} aria-hidden />
+          {orderDuration(order.ageSeconds)} · {itemSummary(order)}
         </span>
         {orderButton(order)}
       </footer>

@@ -41,6 +41,13 @@ import { Route as ManagementInventoryRouteImport } from './routes/management.inv
 import { Route as ManagementOutletMenuRouteImport } from './routes/management.outlet-menu'
 import { Route as ManagementOutletsRouteImport } from './routes/management.outlets'
 import { Route as ManagementQrCardsRouteImport } from './routes/management.qr-cards'
+import { Route as ManagementStockDocumentsRouteImport } from './routes/management.stock-documents'
+import { Route as ManagementStockLevelsRouteImport } from './routes/management.stock-levels'
+import { Route as ManagementStockMovementsRouteImport } from './routes/management.stock-movements'
+import { Route as ManagementStockPurchasingRouteImport } from './routes/management.stock-purchasing'
+import { Route as ManagementStockReportsRouteImport } from './routes/management.stock-reports'
+import { Route as ManagementStockSetupRouteImport } from './routes/management.stock-setup'
+import { Route as ManagementStockShiftsRouteImport } from './routes/management.stock-shifts'
 import { Route as PaymentsFirsRouteImport } from './routes/payments.firs'
 import { Route as PaymentsProvidersRouteImport } from './routes/payments.providers'
 import { Route as PaymentsRoomChargesRouteImport } from './routes/payments.room-charges'
@@ -219,6 +226,44 @@ const ManagementQrCardsRoute = ManagementQrCardsRouteImport.update({
   path: '/management/qr-cards',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ManagementStockDocumentsRoute =
+  ManagementStockDocumentsRouteImport.update({
+    id: '/management/stock-documents',
+    path: '/management/stock-documents',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ManagementStockLevelsRoute = ManagementStockLevelsRouteImport.update({
+  id: '/management/stock-levels',
+  path: '/management/stock-levels',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ManagementStockMovementsRoute =
+  ManagementStockMovementsRouteImport.update({
+    id: '/management/stock-movements',
+    path: '/management/stock-movements',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ManagementStockPurchasingRoute =
+  ManagementStockPurchasingRouteImport.update({
+    id: '/management/stock-purchasing',
+    path: '/management/stock-purchasing',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ManagementStockReportsRoute = ManagementStockReportsRouteImport.update({
+  id: '/management/stock-reports',
+  path: '/management/stock-reports',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ManagementStockSetupRoute = ManagementStockSetupRouteImport.update({
+  id: '/management/stock-setup',
+  path: '/management/stock-setup',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ManagementStockShiftsRoute = ManagementStockShiftsRouteImport.update({
+  id: '/management/stock-shifts',
+  path: '/management/stock-shifts',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const PaymentsFirsRoute = PaymentsFirsRouteImport.update({
   id: '/payments/firs',
   path: '/payments/firs',
@@ -330,6 +375,13 @@ export interface FileRoutesByFullPath {
   '/management/outlet-menu': typeof ManagementOutletMenuRoute
   '/management/outlets': typeof ManagementOutletsRoute
   '/management/qr-cards': typeof ManagementQrCardsRoute
+  '/management/stock-documents': typeof ManagementStockDocumentsRoute
+  '/management/stock-levels': typeof ManagementStockLevelsRoute
+  '/management/stock-movements': typeof ManagementStockMovementsRoute
+  '/management/stock-purchasing': typeof ManagementStockPurchasingRoute
+  '/management/stock-reports': typeof ManagementStockReportsRoute
+  '/management/stock-setup': typeof ManagementStockSetupRoute
+  '/management/stock-shifts': typeof ManagementStockShiftsRoute
   '/payments/firs': typeof PaymentsFirsRoute
   '/payments/providers': typeof PaymentsProvidersRoute
   '/payments/room-charges': typeof PaymentsRoomChargesRoute
@@ -379,6 +431,13 @@ export interface FileRoutesByTo {
   '/management/outlet-menu': typeof ManagementOutletMenuRoute
   '/management/outlets': typeof ManagementOutletsRoute
   '/management/qr-cards': typeof ManagementQrCardsRoute
+  '/management/stock-documents': typeof ManagementStockDocumentsRoute
+  '/management/stock-levels': typeof ManagementStockLevelsRoute
+  '/management/stock-movements': typeof ManagementStockMovementsRoute
+  '/management/stock-purchasing': typeof ManagementStockPurchasingRoute
+  '/management/stock-reports': typeof ManagementStockReportsRoute
+  '/management/stock-setup': typeof ManagementStockSetupRoute
+  '/management/stock-shifts': typeof ManagementStockShiftsRoute
   '/payments/firs': typeof PaymentsFirsRoute
   '/payments/providers': typeof PaymentsProvidersRoute
   '/payments/room-charges': typeof PaymentsRoomChargesRoute
@@ -429,6 +488,13 @@ export interface FileRoutesById {
   '/management/outlet-menu': typeof ManagementOutletMenuRoute
   '/management/outlets': typeof ManagementOutletsRoute
   '/management/qr-cards': typeof ManagementQrCardsRoute
+  '/management/stock-documents': typeof ManagementStockDocumentsRoute
+  '/management/stock-levels': typeof ManagementStockLevelsRoute
+  '/management/stock-movements': typeof ManagementStockMovementsRoute
+  '/management/stock-purchasing': typeof ManagementStockPurchasingRoute
+  '/management/stock-reports': typeof ManagementStockReportsRoute
+  '/management/stock-setup': typeof ManagementStockSetupRoute
+  '/management/stock-shifts': typeof ManagementStockShiftsRoute
   '/payments/firs': typeof PaymentsFirsRoute
   '/payments/providers': typeof PaymentsProvidersRoute
   '/payments/room-charges': typeof PaymentsRoomChargesRoute
@@ -480,6 +546,13 @@ export interface FileRouteTypes {
     | '/management/outlet-menu'
     | '/management/outlets'
     | '/management/qr-cards'
+    | '/management/stock-documents'
+    | '/management/stock-levels'
+    | '/management/stock-movements'
+    | '/management/stock-purchasing'
+    | '/management/stock-reports'
+    | '/management/stock-setup'
+    | '/management/stock-shifts'
     | '/payments/firs'
     | '/payments/providers'
     | '/payments/room-charges'
@@ -529,6 +602,13 @@ export interface FileRouteTypes {
     | '/management/outlet-menu'
     | '/management/outlets'
     | '/management/qr-cards'
+    | '/management/stock-documents'
+    | '/management/stock-levels'
+    | '/management/stock-movements'
+    | '/management/stock-purchasing'
+    | '/management/stock-reports'
+    | '/management/stock-setup'
+    | '/management/stock-shifts'
     | '/payments/firs'
     | '/payments/providers'
     | '/payments/room-charges'
@@ -578,6 +658,13 @@ export interface FileRouteTypes {
     | '/management/outlet-menu'
     | '/management/outlets'
     | '/management/qr-cards'
+    | '/management/stock-documents'
+    | '/management/stock-levels'
+    | '/management/stock-movements'
+    | '/management/stock-purchasing'
+    | '/management/stock-reports'
+    | '/management/stock-setup'
+    | '/management/stock-shifts'
     | '/payments/firs'
     | '/payments/providers'
     | '/payments/room-charges'
@@ -626,6 +713,13 @@ export interface RootRouteChildren {
   ManagementOutletMenuRoute: typeof ManagementOutletMenuRoute
   ManagementOutletsRoute: typeof ManagementOutletsRoute
   ManagementQrCardsRoute: typeof ManagementQrCardsRoute
+  ManagementStockDocumentsRoute: typeof ManagementStockDocumentsRoute
+  ManagementStockLevelsRoute: typeof ManagementStockLevelsRoute
+  ManagementStockMovementsRoute: typeof ManagementStockMovementsRoute
+  ManagementStockPurchasingRoute: typeof ManagementStockPurchasingRoute
+  ManagementStockReportsRoute: typeof ManagementStockReportsRoute
+  ManagementStockSetupRoute: typeof ManagementStockSetupRoute
+  ManagementStockShiftsRoute: typeof ManagementStockShiftsRoute
   PaymentsFirsRoute: typeof PaymentsFirsRoute
   PaymentsProvidersRoute: typeof PaymentsProvidersRoute
   PaymentsRoomChargesRoute: typeof PaymentsRoomChargesRoute
@@ -869,6 +963,55 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ManagementQrCardsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/management/stock-documents': {
+      id: '/management/stock-documents'
+      path: '/management/stock-documents'
+      fullPath: '/management/stock-documents'
+      preLoaderRoute: typeof ManagementStockDocumentsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/management/stock-levels': {
+      id: '/management/stock-levels'
+      path: '/management/stock-levels'
+      fullPath: '/management/stock-levels'
+      preLoaderRoute: typeof ManagementStockLevelsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/management/stock-movements': {
+      id: '/management/stock-movements'
+      path: '/management/stock-movements'
+      fullPath: '/management/stock-movements'
+      preLoaderRoute: typeof ManagementStockMovementsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/management/stock-purchasing': {
+      id: '/management/stock-purchasing'
+      path: '/management/stock-purchasing'
+      fullPath: '/management/stock-purchasing'
+      preLoaderRoute: typeof ManagementStockPurchasingRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/management/stock-reports': {
+      id: '/management/stock-reports'
+      path: '/management/stock-reports'
+      fullPath: '/management/stock-reports'
+      preLoaderRoute: typeof ManagementStockReportsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/management/stock-setup': {
+      id: '/management/stock-setup'
+      path: '/management/stock-setup'
+      fullPath: '/management/stock-setup'
+      preLoaderRoute: typeof ManagementStockSetupRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/management/stock-shifts': {
+      id: '/management/stock-shifts'
+      path: '/management/stock-shifts'
+      fullPath: '/management/stock-shifts'
+      preLoaderRoute: typeof ManagementStockShiftsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/payments/firs': {
       id: '/payments/firs'
       path: '/payments/firs'
@@ -1022,6 +1165,13 @@ const rootRouteChildren: RootRouteChildren = {
   ManagementOutletMenuRoute: ManagementOutletMenuRoute,
   ManagementOutletsRoute: ManagementOutletsRoute,
   ManagementQrCardsRoute: ManagementQrCardsRoute,
+  ManagementStockDocumentsRoute: ManagementStockDocumentsRoute,
+  ManagementStockLevelsRoute: ManagementStockLevelsRoute,
+  ManagementStockMovementsRoute: ManagementStockMovementsRoute,
+  ManagementStockPurchasingRoute: ManagementStockPurchasingRoute,
+  ManagementStockReportsRoute: ManagementStockReportsRoute,
+  ManagementStockSetupRoute: ManagementStockSetupRoute,
+  ManagementStockShiftsRoute: ManagementStockShiftsRoute,
   PaymentsFirsRoute: PaymentsFirsRoute,
   PaymentsProvidersRoute: PaymentsProvidersRoute,
   PaymentsRoomChargesRoute: PaymentsRoomChargesRoute,

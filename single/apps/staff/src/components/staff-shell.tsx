@@ -44,7 +44,6 @@ import {
   Download,
   ExternalLink,
   LogOut,
-  Globe,
   Menu,
   PanelLeftClose,
   PanelLeftOpen,
@@ -62,6 +61,7 @@ import {
   isHotelOwner,
   hasStaffRole,
   staffNavigation,
+  sidebarGroup,
   staffRoleLabel,
   type StaffNavItem,
 } from '../lib/staff-navigation.js';
@@ -190,7 +190,6 @@ function StaffWorkspace({
     [
       '/breakfast',
       '/breakfast-receipts',
-      '/management/inventory',
       '/management/catalogue/sku',
       '/split-orders',
       '/my-orders',
@@ -476,17 +475,22 @@ function StaffWorkspace({
           if ((event.target as HTMLElement).closest('a')) setDrawerOpen(false);
         }}
       >
-        {!!pinned.length && <NavGroup title="Pinned" items={pinned} fixed />}
-        <NavGroup title="Operations" items={items.filter((i) => i.group === 'Operations')} fixed />
-        {items.some((i) => i.group === 'Management') && (
-          <NavGroup title="Management" items={items.filter((i) => i.group === 'Management')} />
-        )}
-        {items.some((i) => i.group === 'Product Catalogue') && (
+        {!!pinned.length && <NavGroup title="Pinned" items={pinned} />}
+        {[
+          'Operations',
+          'Orders & payments',
+          'Breakfast',
+          'Finance & reports',
+          'Product Catalogue',
+          'Store & Inventory',
+          'Management',
+        ].map((title) => (
           <NavGroup
-            title="Product Catalogue"
-            items={items.filter((i) => i.group === 'Product Catalogue')}
+            key={title}
+            title={title}
+            items={items.filter((i) => sidebarGroup(i) === title)}
           />
-        )}
+        ))}
       </nav>
       <div className="staff-sidebar__footer">
         {!pos && (
@@ -510,10 +514,6 @@ function StaffWorkspace({
           <ShieldCheck aria-hidden="true" />
           <span>My account security</span>
         </Link>
-        <div className="staff-sidebar-locale">
-          <Globe className="staff-sidebar-locale__icon" aria-hidden="true" />
-          <StaffLocaleSelect />
-        </div>
         <p>
           <span className="staff-sidebar__dot" aria-hidden="true" />
           {role}
@@ -1042,37 +1042,12 @@ function StaffWorkspace({
     </div>
   );
 }
-function NavGroup({
-  title,
-  items,
-  fixed = false,
-}: {
-  title: string;
-  items: StaffNavItem[];
-  fixed?: boolean;
-}) {
-  const id = useId();
-  const [open, setOpen] = useState(true);
-  const path = useRouterState({ select: (state) => state.location.pathname });
-  useEffect(() => {
-    if (items.some((item) => item.to === path)) setOpen(true);
-  }, [path]);
+function NavGroup({ title, items }: { title: string; items: StaffNavItem[] }) {
+  if (!items.length) return null;
   return (
-    <section className={`staff-nav-group${fixed ? ' staff-nav-group--fixed' : ''}`}>
-      {fixed ? (
-        <h2 className="staff-nav-title">{title}</h2>
-      ) : (
-        <button
-          className="staff-nav-group__toggle"
-          aria-expanded={open}
-          aria-controls={id}
-          onClick={() => setOpen((value) => !value)}
-        >
-          <span>{title}</span>
-          <ChevronDown aria-hidden="true" />
-        </button>
-      )}
-      <div id={id} hidden={!fixed && !open}>
+    <section className="staff-nav-group staff-nav-group--fixed" aria-label={title}>
+      <h2 className="staff-nav-title">{title}</h2>
+      <div>
         {items.map((item) => (
           <Link
             key={item.to}
@@ -1116,7 +1091,7 @@ function PageSearch({
   const ref = useRef<HTMLDialogElement>(null),
     [search, setSearch] = useState('');
   const filtered = items.filter((item) =>
-    `${item.label} ${item.description} ${item.group}`
+    `${item.label} ${item.description} ${sidebarGroup(item)}`
       .toLowerCase()
       .includes(search.toLowerCase().trim()),
   );
@@ -1206,7 +1181,7 @@ function PageSearch({
                     <strong>{item.label}</strong>
                     <small>{item.description}</small>
                   </span>
-                  <span className="staff-search-group">{item.group}</span>
+                  <span className="staff-search-group">{sidebarGroup(item)}</span>
                 </Link>
                 <button
                   type="button"

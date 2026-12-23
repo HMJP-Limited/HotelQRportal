@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
+import { SkuBrowser } from './sku-browser.js';
 import { retailCode } from '@hotelqr/contracts';
 import { labelFile, readRows, csv } from './sku-files.js';
 import './sku.css';
+import './sku-browser.css';
 const flags = {
   sales: 'Enable barcode sales',
   approval: 'Require a second manager for all registrations',
@@ -19,7 +21,7 @@ type Product = {
   active: boolean;
   size: string;
   group: string;
-  image: string;
+  image: string | null;
   offers: { outletId: string; currency: string; priceMinor: string; isAvailable: boolean }[];
 };
 type Entry = {
@@ -32,7 +34,7 @@ type Entry = {
   reason?: string;
   replacement?: string;
 };
-type State = {
+export type State = {
   property: string;
   products: Product[];
   outlets: { id: string; name: string }[];
@@ -64,15 +66,19 @@ type State = {
   }[];
 };
 type Api = <T>(path: string, init?: RequestInit) => Promise<T>;
-export function SkuPanel(props: { propertyId: string; api: Api }) {
+type Props = {
+  propertyId: string;
+  api: Api;
+  imageUrl?: (value: string | null) => string | undefined;
+};
+export function SkuPanel(props: Props) {
   return <HotelSku key={props.propertyId} {...props} />;
 }
-function HotelSku({ propertyId, api }: { propertyId: string; api: Api }) {
+function HotelSku({ propertyId, api, imageUrl }: Props) {
   const path = '/api/v1/staff/sku/' + propertyId;
   const [data, set] = useState<State>(),
     [tab, page] = useState('Products'),
-    [query, find] = useState(''),
-    [mode, filter] = useState('All'),
+    [linking, link] = useState(false),
     [msg, tell] = useState(''),
     [busy, lock] = useState(false),
     [selected, select] = useState(''),
@@ -127,19 +133,6 @@ function HotelSku({ propertyId, api }: { propertyId: string; api: Api }) {
   const active = links.filter((l) => l.state === 'active'),
     pending = links.filter((l) => l.state === 'pending');
   const mapped = new Set(active.map((l) => l.item_id));
-  const matches = products.filter(
-    (p) =>
-      (mode === 'All' ||
-        (mode === 'Unregistered'
-          ? !mapped.has(p.id)
-          : mode === 'Registered'
-            ? mapped.has(p.id)
-            : p.group === mode)) &&
-      [p.name, p.sku, ...links.filter((l) => l.item_id === p.id).map((l) => l.code)]
-        .join(' ')
-        .toLowerCase()
-        .includes(query.trim().toLowerCase()),
-  );
   const item = products.find((p) => p.id === selected),
     byId = (id: string) => products.find((p) => p.id === id);
   const owned = active.find((l) => l.normalized === retailCode(code));
@@ -156,6 +149,7 @@ function HotelSku({ propertyId, api }: { propertyId: string; api: Api }) {
       pick('');
       outlet('');
     }
+    link(false);
     page(name);
     tell('');
   };
@@ -168,21 +162,28 @@ function HotelSku({ propertyId, api }: { propertyId: string; api: Api }) {
   const activeCount = eligible.filter((p) => mapped.has(p.id)).length;
   return (
     <section className="sku-panel">
-      <div className="sku-row">
+      <div className="sku-row sku-summary">
         <div>
-          <h3>Barcode coverage</h3>
-          <small>{data.property} · Barcode management</small>
+          <strong>{data.property}</strong>
+          <span>
+            {eligible.length ? Math.round((activeCount / eligible.length) * 100) : 0}% linked
+          </span>
+          <progress
+            aria-label="Active products with barcodes"
+            max={eligible.length || 1}
+            value={activeCount}
+          />
         </div>
         <button disabled={busy} onClick={() => work(refresh)}>
           Refresh
         </button>
       </div>
-      <div className="sku-fields">
+      <div className="sku-fields sku-metrics">
         {[
           [activeCount, 'Active products linked'],
           [eligible.length - activeCount, 'Active without codes'],
           [pending.length, 'Awaiting approval'],
-          [events.filter((e) => e.action === 'unknown').length, 'Unknown scans in recent history'],
+          [events.filter((e) => e.action === 'unknown').length, 'Recent unknown scans'],
         ].map(([n, label]) => (
           <div key={label} className="sku-card">
             <strong className="sku-kpi">{n}</strong>
@@ -190,7 +191,7 @@ function HotelSku({ propertyId, api }: { propertyId: string; api: Api }) {
           </div>
         ))}
       </div>
-      <nav className="sku-row">
+      <nav className="sku-row sku-tabs" aria-label="Barcode tools">
         {[
           'Products',
           'Assignments',
@@ -212,159 +213,133 @@ function HotelSku({ propertyId, api }: { propertyId: string; api: Api }) {
       )}
       {tab === 'Products' && (
         <>
-          <div className="sku-row">
-            <input
-              type="search"
-              placeholder="Name, SKU or barcode"
-              aria-label="Search products"
-              value={query}
-              onChange={(e) => find(e.target.value)}
-            />
-            <select
-              aria-label="Filter products"
-              value={mode}
-              onChange={(e) => filter(e.target.value)}
-            >
-              {['All', 'Unregistered', 'Registered', 'red', 'blue', 'other'].map((t) => (
-                <option key={t}>{t}</option>
-              ))}
-            </select>
-            <span>{matches.length} results</span>
-          </div>
-          {item && access.register && (
-            <form
-              key={item.id}
-              className="sku-card"
-              onSubmit={(e) => {
-                e.preventDefault();
-                const f = new FormData(e.currentTarget);
-                const replacement = owned && owned.item_id !== item.id ? owned.id : undefined;
-                void work(async () => {
-                  await send({
-                    action: 'register',
-                    entries: [
-                      {
-                        code,
-                        item: item.id,
-                        label: f.get('label'),
-                        units: Number(f.get('units')),
-                        alternative: f.get('alt') || undefined,
-                        stockOnly: f.has('stockOnly'),
-                        replacement,
-                        reason: f.get('reason') || undefined,
-                      },
-                    ],
-                  });
-                  select('');
-                  scan('');
-                });
+          <SkuBrowser
+            key={propertyId}
+            products={products}
+            links={links}
+            propertyId={propertyId}
+            imageUrl={imageUrl}
+            busy={busy}
+            onLink={
+              access.register
+                ? (product) => {
+                    select(product);
+                    scan('');
+                    tell('');
+                    link(true);
+                  }
+                : undefined
+            }
+          />
+          {linking && item && access.register && (
+            <dialog
+              className="sku-editor"
+              aria-labelledby="sku-editor-title"
+              ref={(node) => {
+                if (node && !node.open) node.showModal();
+              }}
+              onCancel={(e) => {
+                if (busy) e.preventDefault();
+                else link(false);
               }}
             >
-              <h3>
-                {item.name} · {item.sku}
-              </h3>
-              <div className="sku-fields">
-                <label>
-                  Barcode
-                  <input required autoFocus value={code} onChange={(e) => scan(e.target.value)} />
-                </label>
-                <label>
-                  Verified size or selling unit
-                  <input required name="label" defaultValue={item.size || ''} minLength={2} />
-                </label>
-                <label>
-                  Units per scan
-                  <input type="number" required name="units" defaultValue={1} min={1} max={99} />
-                </label>
-                <label>
-                  Offer another selling unit
-                  <select name="alt">
-                    <option value="">No choice</option>
-                    {products
-                      .filter((p) => p.id !== item.id && p.active)
-                      .map((p) => (
-                        <option key={p.id} value={p.id}>
-                          {p.name}
-                        </option>
-                      ))}
-                  </select>
-                </label>
-                <label>
-                  <input type="checkbox" name="stockOnly" />
-                  Inventory only
-                </label>
-              </div>
-              {owned && owned.item_id !== item.id && (
-                <label>
-                  Assigned to {byId(owned.item_id)?.name}. A second administrator must approve
-                  replacement.
-                  <input
-                    required
-                    minLength={3}
-                    name="reason"
-                    placeholder="Reason for reassignment"
-                  />
-                </label>
-              )}
-              <div className="sku-row">
-                <button
-                  type="button"
-                  onClick={() => scan('HS-' + crypto.randomUUID().slice(0, 8).toUpperCase())}
-                >
-                  Generate hotel code
-                </button>
-                <button type="button" onClick={() => select('')}>
-                  Cancel
-                </button>
-                <button className="sku-primary" disabled={busy || !retailCode(code)}>
-                  Submit barcode
-                </button>
-              </div>
-            </form>
+              <form
+                key={item.id}
+                className="sku-card"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const f = new FormData(e.currentTarget);
+                  const replacement = owned && owned.item_id !== item.id ? owned.id : undefined;
+                  void work(async () => {
+                    await send({
+                      action: 'register',
+                      entries: [
+                        {
+                          code,
+                          item: item.id,
+                          label: f.get('label'),
+                          units: Number(f.get('units')),
+                          alternative: f.get('alt') || undefined,
+                          stockOnly: f.has('stockOnly'),
+                          replacement,
+                          reason: f.get('reason') || undefined,
+                        },
+                      ],
+                    });
+                    link(false);
+                    select('');
+                    scan('');
+                  });
+                }}
+              >
+                <h3 id="sku-editor-title">
+                  {item.name} · {item.sku}
+                </h3>
+                <div className="sku-fields">
+                  <label>
+                    Barcode
+                    <input required autoFocus value={code} onChange={(e) => scan(e.target.value)} />
+                  </label>
+                  <label>
+                    Verified size or selling unit
+                    <input required name="label" defaultValue={item.size || ''} minLength={2} />
+                  </label>
+                  <label>
+                    Units per scan
+                    <input type="number" required name="units" defaultValue={1} min={1} max={99} />
+                  </label>
+                  <label>
+                    Offer another selling unit
+                    <select name="alt">
+                      <option value="">No choice</option>
+                      {products
+                        .filter((p) => p.id !== item.id && p.active)
+                        .map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.name}
+                          </option>
+                        ))}
+                    </select>
+                  </label>
+                  <label>
+                    <input type="checkbox" name="stockOnly" />
+                    Inventory only
+                  </label>
+                </div>
+                {owned && owned.item_id !== item.id && (
+                  <label>
+                    Assigned to {byId(owned.item_id)?.name}. A second administrator must approve
+                    replacement.
+                    <input
+                      required
+                      minLength={3}
+                      name="reason"
+                      placeholder="Reason for reassignment"
+                    />
+                  </label>
+                )}
+                <div className="sku-row">
+                  <button
+                    type="button"
+                    onClick={() => scan('HS-' + crypto.randomUUID().slice(0, 8).toUpperCase())}
+                  >
+                    Generate hotel code
+                  </button>
+                  <button type="button" disabled={busy} onClick={() => link(false)}>
+                    Cancel
+                  </button>
+                  <button className="sku-primary" disabled={busy || !retailCode(code)}>
+                    Submit barcode
+                  </button>
+                </div>
+                {msg && (
+                  <p role="status" className="sku-msg">
+                    {msg}
+                  </p>
+                )}
+              </form>
+            </dialog>
           )}
-          <div className="sku-table">
-            <table>
-              <thead>
-                <tr>
-                  <th>Product</th>
-                  <th>Internal SKU</th>
-                  <th>Size</th>
-                  <th>Active barcodes</th>
-                  <th>Action</th>
-                </tr>
-              </thead>
-              <tbody>
-                {matches.map((p) => (
-                  <tr key={p.id}>
-                    <td>
-                      {p.name}
-                      {!p.active && ' · Hidden'}
-                    </td>
-                    <td>{p.sku}</td>
-                    <td>{p.size || 'Check pack'}</td>
-                    <td>
-                      {active
-                        .filter((l) => l.item_id === p.id)
-                        .map((l) => l.code)
-                        .join(', ') || '—'}
-                    </td>
-                    <td>
-                      {access.register && (
-                        <button
-                          onClick={() => {
-                            select(p.id);
-                            scan('');
-                          }}
-                        >
-                          Link code
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
         </>
       )}
       {['Assignments', 'Approvals'].includes(tab) && (

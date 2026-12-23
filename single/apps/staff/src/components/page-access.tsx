@@ -25,6 +25,7 @@ import {
   groupName,
   handoffs,
   notes,
+  policyPath,
   viewFor,
   type PageAccess,
   type AccessAssignment,
@@ -81,7 +82,7 @@ function AccessContent({
   const [person, pick] = useState<AccessAssignment>();
   const [message, say] = useState('');
   const view = viewFor(path);
-  const choices = tasksForPath(path);
+  const choices = tasksForPath(policyPath(path));
   const query = useQuery({
     queryKey: ['page-access', user, property, path],
     queryFn: ({ signal }) =>
@@ -89,7 +90,7 @@ function AccessContent({
         '/api/v1/staff/page-access/' +
           encodeURIComponent(property) +
           '?' +
-          new URLSearchParams({ view, path }),
+          new URLSearchParams({ view, path: policyPath(path) }),
         { signal },
       ),
     retry: false,
@@ -171,10 +172,12 @@ function AccessContent({
           <>
             <p className="access-note">
               {people
-                ? 'Add specific tasks to an active assignment. Fixed role permissions stay in place.'
+                ? view === 'inventory'
+                  ? 'A stock operator grant applies across Store & Inventory. Independent approvals still apply.'
+                  : 'Add specific tasks to an active assignment. Fixed role permissions stay in place.'
                 : handoffs[path]
                   ? 'This feature is managed in QR Admin. Staff can only open the signpost here.'
-                  : (notes[path] ??
+                  : (notes[policyPath(path)] ??
                     'Group defaults apply within each assignment. Additional permissions are listed separately.')}
             </p>
             <label className="access-search">
@@ -294,7 +297,7 @@ function AccessContent({
         {people && person && (
           <EditTasks
             key={person.id}
-            {...{ person, path, property }}
+            {...{ person, path: policyPath(path), property }}
             back={() => pick(undefined)}
             saved={() => {
               pick(undefined);
@@ -329,7 +332,7 @@ function EditTasks({
     [code, setCode] = useState(''),
     [busy, wait] = useState(false),
     [error, fail] = useState('');
-  const choices = tasksForPath(path);
+  const choices = tasksForPath(policyPath(path));
   const changed = choices.some((t) => checked.includes(t) !== person.tasks.includes(t));
   const apply = async () => {
     if (busy || !changed) return;

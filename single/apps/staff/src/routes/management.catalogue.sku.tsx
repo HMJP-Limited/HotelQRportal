@@ -1,3 +1,4 @@
+import { productImageUrl } from '../features/management/product-image-url.js';
 import { createFileRoute, redirect } from '@tanstack/react-router';
 import { SkuPanel } from '@hotelqr/auth-ui/sku';
 import { api } from '../lib/api.js';
@@ -27,7 +28,7 @@ function SkuWorkspace() {
       : undefined;
   useWorkspaceScope({ propertyId: property?.id, propertyName: property?.name });
   return (
-    <main className="staff-page management-page ops-workspace">
+    <main className="staff-page management-page ops-workspace sku-workspace">
       <header className="staff-page__header">
         <div>
           <span className="staff-eyebrow">Product Catalogue</span>
@@ -59,7 +60,9 @@ function SkuWorkspace() {
           </label>
         </div>
       )}
-      {property && <SkuPanel key={property.id} propertyId={property.id} api={api} />}
+      {property && (
+        <SkuPanel key={property.id} propertyId={property.id} api={api} imageUrl={productImageUrl} />
+      )}
     </main>
   );
 }

@@ -31,8 +31,15 @@ Assignments use the existing hotel and outlet boundaries. A hotel-wide task need
 | `/management/catalogue/other` | Personal Care & Toiletries | Manage toiletries, personal care products and outlet availability. | Same shared catalogue scope as All Products. |
 | `/management/catalogue/services` | Hotel Services | Review service products, availability, prices and published details. | Service requests are handled via Runner. Catalogue grants span all product groups. |
 | `/management/outlet-menu` | Outlet Menus | Choose an outlet, check product assignments and prices, configure availability and offers. | Individual menu review does not include changing promotions or prices. |
-| `/management/catalogue/sku` | SKU & Barcodes | Search products and codes, register barcodes and review submissions. | Hotel registrar and inventory assignments can supplement the defaults. Policy remains administrative. |
-| `/management/inventory` | Store & Inventory | Inspect stores, receipts, transfers, stock counts, purchasing, reconciliation and planning. | Inventory operator permission is broad. Existing inventory controls apply. Frontline request tracking could have a separate view. |
+| `/management/catalogue/sku` | SKU & Barcodes | Browse products in list or grid view, filter by catalogue or barcode status, register codes, review assignments and print labels. | Hotel registrar and inventory assignments can supplement the defaults. Policy remains administrative. |
+| `/management/inventory` | Store overview | Review value, open documents, alerts and activity. Open any inventory workspace. | The eight store pages share the stock operator permission and existing hotel duties. |
+| `/management/stock-levels` | Stock levels | Check location balances, batches and low stock. | Only permitted locations are available. |
+| `/management/stock-documents` | Documents & approvals | Filter requests and review or print a document and its history. | Next actions and approvals depend on the document state and reviewer. |
+| `/management/stock-movements` | Stock operations | Move stock, record production and review usage and movement history. | The hotel supplies available actions. |
+| `/management/stock-purchasing` | Purchasing | Review supplier drafts, suggestions, reorders and quotes. | Cost reports require valuation access. |
+| `/management/stock-shifts` | Shifts & counts | Open the shift desk, track counts, handovers and closing activity. | Shift actions depend on the user's duties. |
+| `/management/stock-reports` | Inventory reports | Build reports, compare dates, export stock records and review profitability. | Audit archive access and finance permissions are checked separately. |
+| `/management/stock-setup` | Store setup | Set opening balances, prepare sheets, print location labels and practise a shift. | Stock activation requires the corresponding hotel actions. |
 | `/restaurant` | Restaurant setup | Review categories, tables and merged table groups. Manage setup where authorised. | Shift managers have a review route. Administrative setup changes require the corresponding scope. |
 | `/management/qr-cards` | Print QR Cards | Prepare room, table and outlet codes, preview approved designs and export cards. | Printing does not grant token rotation, revocation or design administration. |
 | `/management/guest-information` | Guest Information Cards | Preview the published information card and download the print file. | Card content and publication are managed in QR Admin. |

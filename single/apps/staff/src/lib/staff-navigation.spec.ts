@@ -1,6 +1,8 @@
 import { STAFF_PORTAL_PAGES } from '@hotelqr/contracts';
 import { describe, expect, it } from 'vitest';
-import { staffNavigation, isHotelOwner, staffRoleLabel } from './staff-navigation.js';
+import { staffNavigation, sidebarGroup, isHotelOwner, staffRoleLabel } from './staff-navigation.js';
+import { storePages } from './store-pages.js';
+import { policyPath, viewFor, canSee, accessPages } from './portal-policy.js';
 import type { StaffIdentity } from './auth.js';
 const user = (role: string, outletId?: string): StaffIdentity => ({
   id: 'person',
@@ -84,4 +86,33 @@ it('shows SKU & Barcodes in Product Catalogue only when the API grants access', 
   expect(paths(staff)).not.toContain('/management/catalogue/sku');
   const catalogue = staffNavigation(staff, true).filter((p) => p.group === 'Product Catalogue');
   expect(catalogue).toMatchObject([{ to: '/management/catalogue/sku', label: 'SKU & Barcodes' }]);
+});
+
+describe('Store & Inventory navigation', () => {
+  it('only shows the direct links when the inventory query permits them', () => {
+    const operator = user('waiter');
+    const stores = (enabled: boolean) =>
+      staffNavigation(operator, true, enabled).filter((p) => p.group === 'Store & Inventory');
+    expect(stores(false)).toEqual([]);
+    expect(stores(true).map((i) => i.to)).toEqual(storePages.map((p) => p.to));
+    expect(new Set(storePages.map((p) => p.to)).size).toBe(8);
+  });
+  it.each(storePages)('uses the hotel inventory policy on $label', (page) => {
+    const operator: StaffIdentity = {
+      ...user('runner'),
+      grants: [{ propertyId: 'A', tasks: ['stock.manage'] }],
+    };
+    expect(viewFor(page.to)).toBe('inventory');
+    expect(accessPages[page.to]).toBe(page.label);
+    expect(policyPath(page.to)).toBe('/management/inventory');
+    expect(canSee(operator, page.to, 'A')).toBe(true);
+    expect(canSee(operator, page.to, 'B')).toBe(false);
+    expect(canSee(operator, '/management/catalogue/sku', 'A')).toBe(false);
+  });
+});
+
+it('groups sidebar links independently of mobile workspaces', () => {
+  const items = staffNavigation(user('group_admin')).filter((i) => i.group === 'Operations');
+  expect(items.map(sidebarGroup)).toContain('Orders & payments');
+  expect(items.map(sidebarGroup)).toContain('Finance & reports');
 });
