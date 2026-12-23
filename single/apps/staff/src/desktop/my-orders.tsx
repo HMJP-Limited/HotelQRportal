@@ -225,7 +225,7 @@ export function MyOrders({
         <input
           type="search"
           aria-label="Search my orders"
-          placeholder="Order number, table or room"
+          placeholder="Order, record ID, room, table, label or item"
           maxLength={80}
           value={search}
           onChange={(e) => setSearch(e.target.value)}

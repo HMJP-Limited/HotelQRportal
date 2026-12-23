@@ -3,7 +3,7 @@ import { useSplitStation } from './split-receiver.js';
 import { useState, useEffect, useRef } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { createPortal } from 'react-dom';
-import { ChefHat, ArrowRight, Wine, RotateCw, ArrowLeft } from 'lucide-react';
+import { List, LayoutGrid, ChefHat, ArrowRight, Wine, RotateCw, ArrowLeft } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { pos } from '../desktop/bridge.js';
 import './preparation.css';
@@ -110,6 +110,14 @@ export function Preparation({
   const router = useRouter();
   const onPage = useRouterState({ select: (s) => s.location.pathname === '/split-orders' });
   const { fixed, station, choose, auto, printAt } = useSplitStation(property, user);
+  const viewKey = 'hotelqr.split.view.' + property + '.' + user;
+  const [layout, setLayout] = useState(() => {
+    try {
+      return localStorage.getItem(viewKey) === 'list' ? 'list' : 'grid';
+    } catch {
+      return 'grid';
+    }
+  });
   const [mode, changeMode] = useState('all'),
     [search, find] = useState(''),
     [day, date] = useState('');
@@ -288,6 +296,26 @@ export function Preparation({
         <ChefHat />
         <h2>Split orders</h2>
         <span className="split-tag">{day ? 'History · Read only' : 'Live queue'}</span>
+        <div className="ticket-display" role="group" aria-label="Ticket layout">
+          {(['list', 'grid'] as const).map((view) => (
+            <button
+              type="button"
+              key={view}
+              aria-pressed={view === layout}
+              onClick={() => {
+                setLayout(view);
+                try {
+                  localStorage.setItem(viewKey, view);
+                } catch {
+                  /* Keep this session's choice. */
+                }
+              }}
+            >
+              {view === 'list' ? <List size={16} /> : <LayoutGrid size={16} />}
+              {view === 'list' ? 'List' : 'Grid'}
+            </button>
+          ))}
+        </div>
         <button onClick={() => void board.refetch()}>
           <RotateCw size={15} /> Refresh
         </button>
@@ -412,56 +440,58 @@ export function Preparation({
             )}
           {message && <p role="status">{message}</p>}
           {!shown.length && <p>No matching tickets.</p>}
-          <div className="split-tickets">
+          <div className="split-tickets" data-layout={layout}>
             {shown.map((t) => (
               <article key={t.id} data-stage={t.stage}>
-                <div className="ticket-heading">
-                  <strong>{t.location}</strong>
-                  <span className="split-tag">{t.stage}</span>
-                </div>
-                <div className="ticket-route">
-                  {t.section === 'food' ? (
-                    <ChefHat aria-label="Kitchen" size={18} />
-                  ) : (
-                    <Wine aria-label="Bar" size={18} />
-                  )}
-                  <span>{t.origin}</span>
-                  <ArrowRight aria-label="to" size={16} />
-                  <b>{t.receiving}</b>
-                </div>
-                <div className="ticket-identifiers">
-                  <span>
-                    #{t.number}
-                    {t.dailyNumber && (
-                      <b>
-                        <span className="record-label">Record ID:</span> {t.dailyNumber}
-                      </b>
-                    )}
-                  </span>
-                  <time dateTime={t.placedAt}>
-                    {new Date(t.placedAt).toLocaleString('en-GB', {
-                      timeZone: 'Africa/Lagos',
-                      day: 'numeric',
-                      month: 'short',
-                      hour: '2-digit',
-                      minute: '2-digit',
-                    })}
-                  </time>
-                </div>
-                {t.issue && <p className="ticket-alert">{t.issue}</p>}
-                {!day && t.late && (
-                  <p className="ticket-alert" role="alert">
-                    Awaiting acceptance for over 5 minutes
-                  </p>
-                )}
-                {!!t.delta?.length && (
-                  <div className="split-notice">
-                    <b>Changes</b>
-                    {t.delta.map((item, i) => (
-                      <div key={i}>{item}</div>
-                    ))}
+                <div className="ticket-summary">
+                  <div className="ticket-heading">
+                    <strong>{t.location}</strong>
+                    <span className="split-tag">{t.stage}</span>
                   </div>
-                )}
+                  <div className="ticket-route">
+                    {t.section === 'food' ? (
+                      <ChefHat aria-label="Kitchen" size={18} />
+                    ) : (
+                      <Wine aria-label="Bar" size={18} />
+                    )}
+                    <span>{t.origin}</span>
+                    <ArrowRight aria-label="to" size={16} />
+                    <b>{t.receiving}</b>
+                  </div>
+                  <div className="ticket-identifiers">
+                    <span>
+                      #{t.number}
+                      {t.dailyNumber && (
+                        <b>
+                          <span className="record-label">Record ID:</span> {t.dailyNumber}
+                        </b>
+                      )}
+                    </span>
+                    <time dateTime={t.placedAt}>
+                      {new Date(t.placedAt).toLocaleString('en-GB', {
+                        timeZone: 'Africa/Lagos',
+                        day: 'numeric',
+                        month: 'short',
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })}
+                    </time>
+                  </div>
+                  {t.issue && <p className="ticket-alert">{t.issue}</p>}
+                  {!day && t.late && (
+                    <p className="ticket-alert" role="alert">
+                      Awaiting acceptance for over 5 minutes
+                    </p>
+                  )}
+                  {!!t.delta?.length && (
+                    <div className="split-notice">
+                      <b>Changes</b>
+                      {t.delta.map((item, i) => (
+                        <div key={i}>{item}</div>
+                      ))}
+                    </div>
+                  )}
+                </div>{' '}
                 <ul className="ticket-items">
                   {t.lines.map((l, i) => (
                     <li key={i}>
@@ -479,51 +509,53 @@ export function Preparation({
                     </li>
                   ))}
                 </ul>
-                <div className="ticket-meta">
-                  <span>
-                    {t.section === 'food' ? 'Kitchen' : 'Bar'} · {t.change} · v{t.revision}
-                  </span>
-                  <span>Print · {t.print_state}</span>
-                </div>
-                {!day && t.work && (
-                  <fieldset disabled={busy || board.isError}>
-                    {next[t.stage] && (
-                      <>
-                        <button onClick={() => void act(t, next[t.stage])}>
-                          {next[t.stage] === 'ready' ? 'Mark ready' : next[t.stage]}
+                <div className="ticket-actions">
+                  <div className="ticket-meta">
+                    <span>
+                      {t.section === 'food' ? 'Kitchen' : 'Bar'} · {t.change} · v{t.revision}
+                    </span>
+                    <span>Print · {t.print_state}</span>
+                  </div>
+                  {!day && t.work && (
+                    <fieldset disabled={busy || board.isError}>
+                      {next[t.stage] && (
+                        <>
+                          <button onClick={() => void act(t, next[t.stage])}>
+                            {next[t.stage] === 'ready' ? 'Mark ready' : next[t.stage]}
+                          </button>
+                          <button className="ticket-issue" onClick={() => void act(t, 'issue')}>
+                            Report issue
+                          </button>
+                        </>
+                      )}
+                      {t.manage && t.stage === 'issue' && (
+                        <button onClick={() => void act(t, 'reset')}>Resolve &amp; reopen</button>
+                      )}
+                      {pos && (
+                        <button
+                          className="ticket-print"
+                          onClick={() => {
+                            if (t.print_state === 'pending') void act(t, 'claim');
+                            else void act(t, 'reprint');
+                          }}
+                        >
+                          {t.print_state === 'pending' ? 'Print ticket' : 'Reprint'}
                         </button>
-                        <button className="ticket-issue" onClick={() => void act(t, 'issue')}>
-                          Report issue
-                        </button>
-                      </>
-                    )}
-                    {t.manage && t.stage === 'issue' && (
-                      <button onClick={() => void act(t, 'reset')}>Resolve &amp; reopen</button>
-                    )}
-                    {pos && (
-                      <button
-                        className="ticket-print"
-                        onClick={() => {
-                          if (t.print_state === 'pending') void act(t, 'claim');
-                          else void act(t, 'reprint');
-                        }}
-                      >
-                        {t.print_state === 'pending' ? 'Print ticket' : 'Reprint'}
-                      </button>
-                    )}
-                    {(next[t.stage] ||
-                      t.stage === 'issue' ||
-                      (pos && t.print_state !== 'pending')) && (
-                      <input
-                        maxLength={200}
-                        aria-label="Reason"
-                        placeholder="Reason for issue, resolution or reprint"
-                        value={reasons[t.id] ?? ''}
-                        onChange={(e) => write({ ...reasons, [t.id]: e.target.value })}
-                      />
-                    )}
-                  </fieldset>
-                )}
+                      )}
+                      {(next[t.stage] ||
+                        t.stage === 'issue' ||
+                        (pos && t.print_state !== 'pending')) && (
+                        <input
+                          maxLength={200}
+                          aria-label="Reason"
+                          placeholder="Reason for issue, resolution or reprint"
+                          value={reasons[t.id] ?? ''}
+                          onChange={(e) => write({ ...reasons, [t.id]: e.target.value })}
+                        />
+                      )}
+                    </fieldset>
+                  )}
+                </div>{' '}
               </article>
             ))}
           </div>

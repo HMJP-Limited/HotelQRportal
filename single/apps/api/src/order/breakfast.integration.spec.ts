@@ -146,7 +146,7 @@ it('tracks one morning, guards room scope, charges only once on delivery and set
         roleAssignments: { create: { propertyId: p, role: 'accountant', scope: 'hotel' } },
       },
     });
-    expect(await c.available(p, helper)).toEqual({ view: false });
+    expect(await c.available(p, helper)).toEqual({ view: false, receipts: false });
     await expect(c.list(p, helper)).rejects.toThrow(/access/);
     await db.$executeRaw`INSERT INTO breakfast_permissions ("propertyId","userId",overrides,revision,"updatedBy") VALUES (${p},${helper.id},'{"prepare":true}',1,${actor.id})`;
     const access = await c.list(p, helper);
@@ -273,6 +273,14 @@ it('tracks one morning, guards room scope, charges only once on delivery and set
     expect(kitchen.bills).toEqual([]);
     expect(kitchen.rooms.find((x) => x.id === testRoom)?.people?.[0].guest).toBe('Guest 1');
     await expect(c.exceptions(p, cook, day, day)).rejects.toThrow();
+    const superAdmin = { ...actor, roles: [{ role: 'group_admin', propertyId: p }] };
+    expect(Object.values((await c.list(p, superAdmin)).rights).every(Boolean)).toBe(true);
+    await db.$executeRaw`UPDATE breakfast_permissions SET overrides='{"approve":true}' WHERE "userId"=${helper.id}`;
+    expect((await c.list(p, cook)).rights.approve).toBe(false);
+    await settings({ blocked: ['approve'], exceptionsAllowed: ['approve'] }, 4);
+    expect((await c.list(p, cook)).rights.approve).toBe(true);
+    expect((await c.list(p, actor)).rights.approve).toBe(false);
+    expect((await c.list(p, cook)).rights.afterHours).toBe(false);
     await db.roleAssignment.deleteMany({ where: { userId: helper.id } });
     expect(
       await db.$queryRaw`SELECT 1 FROM breakfast_permissions WHERE "userId"=${helper.id}`,

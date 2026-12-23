@@ -18,6 +18,7 @@ export const capabilities = [
   'financial',
   'close',
   'audit',
+  'afterHours',
 ] as const;
 export const exceptions = z.partialRecord(z.enum(capabilities), z.boolean());
 const roles = z.enum(['front_desk', 'waiter', 'runner', 'cashier', 'manager', 'kitchen']);
@@ -42,6 +43,7 @@ export const policy = z
     requirePreparation: z.boolean().default(false),
     requireClaim: z.boolean().default(false),
     alertMinutes: z.int().min(1).max(120).default(10),
+    exceptionsAllowed: z.array(z.enum(capabilities)).max(capabilities.length).default([]),
     blocked: z.array(z.enum(capabilities)).max(capabilities.length).default([]),
     roles: z.partialRecord(roles, exceptions).default({}),
     delegates: z.array(delegate).max(50).default([]),

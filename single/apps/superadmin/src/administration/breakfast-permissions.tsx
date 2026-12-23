@@ -23,11 +23,18 @@ export const labels = {
     'Include amounts in breakfast reports. Delivery and collection staff still see the bills needed for service.',
   ],
   close: ['Close or reopen service', 'Complete the daily handover or reopen with a reason'],
+  afterHours: [
+    'Override breakfast hours',
+    'Register guests and take requests outside service hours with a reason',
+  ],
   audit: ['Print exceptions', 'Requires breakfast reports permission'],
 };
 type Key = keyof typeof labels;
 type Exceptions = Partial<Record<Key, boolean>>;
 type Data = {
+  superAdmin: boolean;
+  exceptionsAllowed: Key[];
+  blocked: Key[];
   constraints: Key[];
   revision: number;
   assignments: string[];
@@ -80,11 +87,26 @@ export function BreakfastPermissions({
         )}
       </div>
     );
+  if (d.superAdmin)
+    return (
+      <section className="bf-access">
+        <h3>Breakfast permissions</h3>
+        <p>
+          Hotel super admin · All capabilities. Service settings and independent approvals still
+          apply.
+        </p>
+      </section>
+    );
   const overrides = d.overrides;
+  const constrained = (k: Key) =>
+    d.blocked?.includes(k) && d.exceptionsAllowed?.includes(k)
+      ? overrides[k] !== true ||
+        (d.constraints.includes(k) && d.overrides[k] === true && query.data?.overrides[k] === true)
+      : d.constraints.includes(k);
   const view = overrides.view ?? (d.defaults.view || Object.values(overrides).includes(true));
   const active = (k: Key) =>
-    !d.constraints.includes('view') &&
-    !d.constraints.includes(k) &&
+    !constrained('view') &&
+    !constrained(k) &&
     view &&
     (k === 'view' || (overrides[k] ?? d.defaults[k]));
   const changed = keys.some((k) => overrides[k] !== query.data?.overrides[k]);
@@ -118,7 +140,7 @@ export function BreakfastPermissions({
               <small>{labels[k][1]}</small>
             </span>
             <span className="bf-result" data-enabled={active(k)}>
-              {d.constraints.includes(k) ? 'Hotel block' : active(k) ? 'Enabled' : 'Off'}
+              {constrained(k) ? 'Hotel block' : active(k) ? 'Enabled' : 'Off'}
             </span>
             <select
               aria-label={labels[k][0]}

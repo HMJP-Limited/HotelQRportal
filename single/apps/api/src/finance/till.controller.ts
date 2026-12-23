@@ -1,3 +1,4 @@
+import { orderSearch } from '../order/order-search.js';
 import { splitLabels } from '../order/split-labels.js';
 import { batchInfo, dueLine, reviewed, lockBatch } from './bulk-collection.js';
 import { billLocation, billDestination } from './bill-balance.js';
@@ -216,18 +217,19 @@ export class TillController {
       orderBy: { openedAt: 'desc' },
       select: { closedAt: true },
     });
+    const where: import('@prisma/client').Prisma.OrderWhereInput = {
+      outletId: id,
+      trackCashCollection: true,
+      isSynthetic: false,
+      paymentMethod: 'cash_on_delivery',
+      status: { in: payable },
+      ...(legacy?.closedAt
+        ? { OR: [{ deliveredAt: null }, { deliveredAt: { gt: legacy.closedAt } }] }
+        : {}),
+    };
+    if (searchNumber) where.AND = await orderSearch(this.db, searchNumber, [id], where);
     const orders = await this.db.order.findMany({
-      where: {
-        outletId: id,
-        trackCashCollection: true,
-        isSynthetic: false,
-        paymentMethod: 'cash_on_delivery',
-        status: { in: payable },
-        ...(legacy?.closedAt
-          ? { OR: [{ deliveredAt: null }, { deliveredAt: { gt: legacy.closedAt } }] }
-          : {}),
-        ...(searchNumber ? { number: { contains: searchNumber, mode: 'insensitive' } } : {}),
-      },
+      where,
       orderBy: [{ placedAt: 'desc' }, { id: 'desc' }],
       take: 41,
       ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),

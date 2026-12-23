@@ -70,6 +70,7 @@ export async function breakfastAccess(
     financial: supervisor || coversRooms('cashier'),
     close: supervisor,
     audit: supervisor,
+    afterHours: false,
   };
   const roleRules = grants
     .filter((g) => !g.outletId || eligible.some((o) => o.id === g.outletId))
@@ -108,10 +109,16 @@ export async function breakfastAccess(
   const [saved] = await db.$queryRaw<
     { revision: number; overrides: Overrides }[]
   >`SELECT revision,overrides FROM breakfast_permissions WHERE "propertyId"=${propertyId} AND "userId"=${userId}`;
-  const overrides = exceptions.parse(saved?.overrides ?? {});
+  const superAdmin = grants.some((r) => r.role === 'group_admin' && !r.outletId);
+  const overrides = exceptions.parse(superAdmin ? {} : (saved?.overrides ?? {}));
+  if (superAdmin) for (const k of capabilities) defaults[k] = true;
   const approveLimit = defaults.approve || overrides.approve ? 11 : limit;
   if (limit) defaults.approve = true;
-  const constraints = [...settings.blocked];
+  const constraints = superAdmin
+    ? []
+    : settings.blocked.filter(
+        (k) => !(settings.exceptionsAllowed.includes(k) && overrides[k] === true),
+      );
   if (!settings.delivery) constraints.push('delivery');
   if (settings.extras === 'blocked') constraints.push('guests', 'approve');
   if (settings.corrections === 'blocked') constraints.push('correct');
@@ -122,6 +129,7 @@ export async function breakfastAccess(
   if (!rights.view) for (const key of capabilities) rights[key] = false;
   return {
     settings,
+    superAdmin,
     policyRevision,
     approveLimit,
     constraints: [...new Set(constraints)],

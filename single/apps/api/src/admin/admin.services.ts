@@ -1164,7 +1164,12 @@ export class AdminUserService {
     actor: StaffUserData,
     edit?: BreakfastZod.infer<typeof policyEdit>,
   ) {
-    if (!this.isGroupAdmin(actor) || !(await this.visiblePropertyIds(actor)).includes(propertyId))
+    if (
+      actor.lockedStation ||
+      !actor.roles.some(
+        (r) => r.propertyId === propertyId && !r.outletId && r.role === 'group_admin',
+      )
+    )
       throw new ForbiddenException();
     return this.prisma.$transaction((tx) => configure(tx, propertyId, actor.id, edit));
   }
@@ -1174,7 +1179,12 @@ export class AdminUserService {
     actor: StaffUserData,
     edit?: BreakfastZod.infer<typeof permissionEdit>,
   ) {
-    if (!this.isGroupAdmin(actor) || !(await this.visiblePropertyIds(actor)).includes(propertyId))
+    if (
+      actor.lockedStation ||
+      !actor.roles.some(
+        (r) => r.propertyId === propertyId && !r.outletId && r.role === 'group_admin',
+      )
+    )
       throw new ForbiddenException();
     await this.assertCanAdministerUser(actor, userId);
     return this.prisma.$transaction(async (tx) => {
@@ -1182,17 +1192,24 @@ export class AdminUserService {
       const roles = await tx.roleAssignment.findMany({ where: { userId, propertyId } });
       const assignments = roles.map((r) => r.id).sort();
       const read = async () => {
-        const { defaults, rights, overrides, revision, constraints } = await breakfastAccess(
-          tx,
-          propertyId,
-          userId,
-          roles,
-        );
-        return { defaults, rights, overrides, revision, assignments, constraints };
+        const { defaults, rights, overrides, revision, constraints, superAdmin, settings } =
+          await breakfastAccess(tx, propertyId, userId, roles);
+        return {
+          defaults,
+          rights,
+          overrides,
+          revision,
+          assignments,
+          constraints,
+          superAdmin,
+          exceptionsAllowed: settings.exceptionsAllowed,
+          blocked: settings.blocked,
+        };
       };
       const before = await read();
       if (!edit) return before;
       if (
+        before.superAdmin ||
         before.revision !== edit.revision ||
         assignments.join(',') !== [...edit.assignments].sort().join(',')
       )

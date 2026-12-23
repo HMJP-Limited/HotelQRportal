@@ -317,7 +317,8 @@ export function TillPanel({
                         type="search"
                         disabled={busy}
                         value={number}
-                        placeholder="Order number"
+                        placeholder="Order, label, room, table or item"
+                        maxLength={80}
                         onChange={(e) => {
                           search(e.target.value);
                           page('');

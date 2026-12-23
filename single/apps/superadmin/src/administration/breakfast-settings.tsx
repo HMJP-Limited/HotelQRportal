@@ -31,6 +31,7 @@ type Settings = {
   requirePreparation: boolean;
   requireClaim: boolean;
   delegates: { assignment: string; start: string; end: string; limit: number }[];
+  exceptionsAllowed: Key[];
   blocked: Key[];
   roles: Partial<Record<Role, Rules>>;
 };
@@ -277,8 +278,10 @@ export function BreakfastSettings({ propertyId }: { propertyId: string }) {
             </h2>
             <p>
               Choose a role to change its breakfast permissions. Individual settings in Staff
-              Management → Roles & scope take priority. A hotel block applies to everyone, including
-              managers and delegates.
+              Management → Roles & scope take priority. A team block takes priority unless you
+              enable individual exceptions and explicitly allow that task for an employee. Existing
+              individual grants also take effect. Hotel super admins retain all capabilities.
+              Service settings and independent checks still apply.
             </p>
             <label>
               Staff role
@@ -317,14 +320,34 @@ export function BreakfastSettings({ propertyId }: { propertyId: string }) {
                     checked={s.blocked.includes(k)}
                     onChange={(e) =>
                       change({
+                        ...(!e.target.checked && {
+                          exceptionsAllowed: (s.exceptionsAllowed ?? []).filter((x) => x !== k),
+                        }),
                         blocked: e.target.checked
                           ? [...s.blocked, k]
                           : s.blocked.filter((b) => b !== k),
                       })
                     }
                   />
-                  Block hotel-wide
+                  Block for team
                 </label>
+                {s.blocked.includes(k) && (
+                  <label className="bfp-toggle">
+                    <input
+                      type="checkbox"
+                      aria-label={'Allow individual exceptions for ' + labels[k][0]}
+                      checked={s.exceptionsAllowed?.includes(k) ?? false}
+                      onChange={(e) =>
+                        change({
+                          exceptionsAllowed: e.target.checked
+                            ? [...(s.exceptionsAllowed ?? []), k]
+                            : (s.exceptionsAllowed ?? []).filter((x) => x !== k),
+                        })
+                      }
+                    />
+                    Allow individual exceptions
+                  </label>
+                )}
               </div>
             ))}
           </section>

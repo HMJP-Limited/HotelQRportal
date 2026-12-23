@@ -1,3 +1,4 @@
+import { orderSearch } from '../order/order-search.js';
 import { billPayments, dueOnBill } from '../finance/bill-balance.js';
 import { Temporal } from '@js-temporal/polyfill';
 import { BadRequestException } from '@nestjs/common';
@@ -96,11 +97,6 @@ async function readOrders(
     .sort((a, b) => a.name.localeCompare(b.name));
   if (query.outletId && !outlets.some((o) => o.id === query.outletId))
     throw new ForbiddenException();
-  const match = (s: string) => ({
-    contains: s.replace(/[\\%_]/g, '\\$&'),
-    mode: 'insensitive' as const,
-  });
-  const q = query.q;
   const where: Prisma.OrderWhereInput = {
     ...(managed
       ? { propertyId, outlet: { propertyId, ...scope }, isSynthetic: false }
@@ -109,14 +105,14 @@ async function readOrders(
     status: query.status,
     paymentMethod: query.paymentMethod,
     ...(period && { placedAt: { gte: period.start, lt: period.end } }),
-    ...(q && {
-      OR: [
-        { number: match(q.replace(/^#(?=.)/, '')) },
-        { table: { label: match(q.replace(/^table\s+(?=.)/i, '')) } },
-        { room: { number: match(q.replace(/^room\s+(?=.)/i, '')) } },
-      ],
-    }),
   };
+  if (query.q)
+    where.AND = await orderSearch(
+      db,
+      query.q,
+      query.outletId ? [query.outletId] : outlets.map((o) => o.id),
+      where,
+    );
   const pageSize = 20;
   const [total, rows] = await db.$transaction(
     [

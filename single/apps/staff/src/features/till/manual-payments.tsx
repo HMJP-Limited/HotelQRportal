@@ -13,6 +13,7 @@ import { useQuery } from '@tanstack/react-query';
 import { api } from '../../lib/api.js';
 import { checkoutLabels, type PaymentMethod } from '@hotelqr/contracts';
 type Bill = {
+  breakfast?: boolean;
   split?: boolean;
   revision: number;
   id: string;
@@ -372,12 +373,12 @@ export function ManualPayments({
           )}
           <div className="pos-payment-filter">
             <label>
-              Find an order by number
+              Find a bill
               <input
-                placeholder={pos ? 'Search outstanding payments' : undefined}
+                placeholder="Order, record ID, label, room, table or item"
+                maxLength={80}
                 type="search"
                 value={number}
-                maxLength={80}
                 onChange={(e) => {
                   setPage(0);
                   search(e.target.value);

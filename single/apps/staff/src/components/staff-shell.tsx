@@ -1,3 +1,4 @@
+import { Coffee, ReceiptText as BreakfastReceipt } from 'lucide-react';
 import { MyShifts } from '../desktop/my-shifts.js';
 import { assistance } from '../lib/assistance.js';
 import { Preparation } from '../features/preparation.js';
@@ -114,13 +115,6 @@ function StaffWorkspace({
     ),
     owner = isHotelOwner(user),
     role = staffRoleLabel(user);
-  const currentPage =
-    items.find((item) => item.to === pathname)?.label ??
-    (pathname === '/summary'
-      ? 'Summary'
-      : pathname === '/split-orders'
-        ? 'Split orders'
-        : 'Staff workspace');
   const sidebarPreference = `hotelqr.staff.sidebar-collapsed.${user.id}`;
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
     try {
@@ -180,6 +174,50 @@ function StaffWorkspace({
   const defaultPropertyId =
     properties.data?.[0]?.id ?? outlets.data?.[0]?.propertyId ?? user.roles[0]?.propertyId ?? '';
   const propertyId = visibleScope?.propertyId || defaultPropertyId;
+  const requestedHotel = useRouterState({
+    select: (s) => String((s.location.search as { propertyId?: string }).propertyId ?? ''),
+  });
+  const breakfastHotel = user.roles.some((r) => r.propertyId === requestedHotel)
+    ? requestedHotel
+    : propertyId;
+  const availability = useQuery({
+    queryKey: ['breakfast-access', user.id, breakfastHotel],
+    queryFn: () =>
+      api<{ view: boolean; receipts?: boolean }>(
+        '/api/v1/staff/breakfast/' + breakfastHotel + '/access',
+      ),
+    enabled: !pos && !!breakfastHotel,
+    retry: false,
+    refetchInterval: 60000,
+    gcTime: 0,
+  });
+  if (!pos && breakfastHotel && availability.data?.view && !availability.isError) {
+    items.push({
+      to: '/breakfast',
+      propertyId: breakfastHotel,
+      label: 'Breakfast register',
+      description: 'Occupancy, meals, kitchen, deliveries and reports',
+      group: 'Operations',
+      icon: Coffee,
+    });
+    if (availability.data.receipts)
+      items.push({
+        to: '/breakfast-receipts',
+        propertyId: breakfastHotel,
+        label: 'Breakfast receipts',
+        description: 'Review and print breakfast delivery bills',
+        group: 'Operations',
+        icon: BreakfastReceipt,
+      });
+  }
+  const currentPage =
+    items.find((item) => item.to === pathname)?.label ??
+    (pathname === '/summary'
+      ? 'Summary'
+      : pathname === '/split-orders'
+        ? 'Split orders'
+        : 'Staff workspace');
+
   const hotel = useQuery({
     queryKey: ['staff-hotel-information', propertyId, user.id],
     queryFn: () =>
@@ -956,6 +994,7 @@ function NavGroup({
           <Link
             key={item.to}
             to={item.to}
+            search={item.propertyId ? { propertyId: item.propertyId } : undefined}
             aria-label={item.label}
             title={item.label}
             activeOptions={{ exact: true }}
@@ -1058,7 +1097,11 @@ function PageSearch({
           <ul>
             {filtered.map((item) => (
               <li key={item.to}>
-                <Link to={item.to} onClick={onClose}>
+                <Link
+                  to={item.to}
+                  search={item.propertyId ? { propertyId: item.propertyId } : undefined}
+                  onClick={onClose}
+                >
                   <item.icon aria-hidden="true" />
                   <span>
                     <strong>{item.label}</strong>

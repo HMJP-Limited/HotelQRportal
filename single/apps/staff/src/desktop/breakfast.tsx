@@ -78,6 +78,7 @@ export type Board = {
     | 'identity'
     | 'financial'
     | 'close'
+    | 'afterHours'
     | 'audit'
     | 'view'
     | 'occupancy'
@@ -777,6 +778,12 @@ function RoomEditor({
   const approval = reason.trim().length >= 3;
   const editable = data.day === data.today && !data.closedAt;
   const policy = data.policy;
+  const outside = !policy.inHours && rights.afterHours;
+  const takingOrders = policy.inHours || outside;
+  const [overrideReason, justify] = useState('');
+  const missingReason = outside && overrideReason.trim().length < 3;
+  const exception = outside ? overrideReason.trim() : undefined;
+
   const automatic =
     policy.extras === 'automatic' &&
     people.filter((p) => p.decision === 'automatic').length < policy.freeExtras;
@@ -791,6 +798,18 @@ function RoomEditor({
     <>
       {room.changed && <p role="alert">Stay changed. Check with reception before service.</p>}
       <fieldset disabled={readOnly}>
+        {outside && editable && (rights.occupancy || rights.requests || rights.guests) && (
+          <label>
+            Outside breakfast hours · Reason required to register or request a meal
+            <input
+              aria-label="After-hours reason"
+              value={overrideReason}
+              onChange={(e) => justify(e.target.value)}
+              maxLength={160}
+              placeholder="Why is service needed now?"
+            />
+          </label>
+        )}
         {people.length > 1 && <small>Select guests together for a single delivery.</small>}
         {people.map((p, i) => (
           <label className="bf-person" key={i}>
@@ -866,7 +885,7 @@ function RoomEditor({
             )}
             {same && !correct && first && status !== 'served' && (
               <>
-                {status === 'waiting' && policy.inHours && rights.requests && (
+                {status === 'waiting' && takingOrders && rights.requests && (
                   <>
                     <div className="bf-row">
                       <button
@@ -899,10 +918,11 @@ function RoomEditor({
                     />
                     <button
                       className="bf-main"
-                      disabled={!meal.trim()}
+                      disabled={!meal.trim() || missingReason}
                       onClick={() =>
                         save({
                           action: 'request',
+                          reason: exception,
                           mode,
                           meal,
                           slots,
@@ -1069,7 +1089,7 @@ function RoomEditor({
                   )}
               </>
             )}
-            {rights.guests && policy.inHours && people.length < 12 && (
+            {rights.guests && takingOrders && people.length < 12 && (
               <details>
                 <summary>Add guest</summary>
                 <input
@@ -1080,8 +1100,8 @@ function RoomEditor({
                   onChange={(e) => setExtra(e.target.value)}
                 />
                 <button
-                  disabled={!extra.trim()}
-                  onClick={() => save({ action: 'add', guests: [extra] })}
+                  disabled={!extra.trim() || missingReason}
+                  onClick={() => save({ action: 'add', guests: [extra], reason: exception })}
                 >
                   {automatic ? 'Add complimentary guest' : 'Add for supervisor approval'}
                 </button>
@@ -1091,7 +1111,7 @@ function RoomEditor({
         )}
         {editable &&
           rights.occupancy &&
-          policy.inHours &&
+          takingOrders &&
           (!people.length || people.every((p) => p.status === 'waiting')) && (
             <details open={!people.length}>
               <summary>{people.length ? 'Correct occupancy' : 'Confirm occupancy'}</summary>
@@ -1100,12 +1120,12 @@ function RoomEditor({
               <div className="bf-row">
                 <button
                   className="bf-main"
-                  disabled={!guest.trim() || (correcting && !approval)}
+                  disabled={!guest.trim() || missingReason || (correcting && !approval)}
                   onClick={() =>
                     save({
                       action: 'register',
                       guests: [guest],
-                      reason: correcting ? reason : undefined,
+                      reason: correcting ? reason : exception,
                     })
                   }
                 >

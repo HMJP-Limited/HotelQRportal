@@ -10,7 +10,7 @@ import type { Till } from './panel.js';
 import './outlet-balances.css';
 
 type Site = { id: string; name: string };
-async function cashBalances(base: string, signal: AbortSignal) {
+async function cashBalances(base: string, signal: AbortSignal, number: string) {
   const seen = new Set<string>();
   const orders = new Map<string, Till['orders'][number]>();
   let cursor = '',
@@ -19,7 +19,7 @@ async function cashBalances(base: string, signal: AbortSignal) {
     if (seen.has(cursor)) throw new Error('Repeated cash page');
     seen.add(cursor);
     page = await api<Till>(
-      base + '/till?' + new URLSearchParams({ number: '', ...(cursor ? { cursor } : {}) }),
+      base + '/till?' + new URLSearchParams({ number, ...(cursor ? { cursor } : {}) }),
       { signal },
     );
     for (const o of page.orders) if (o.dueMinor > 0) orders.set(o.id, o);
@@ -49,19 +49,20 @@ export function OutletBalances({
   const [method, setMethod] = useState('');
   const [term, setTerm] = useState('');
   const navigate = useNavigate();
+  const query = term.trim();
   const path = (o: Site) => '/api/v1/staff/outlets/' + o.id;
   const cash = useQueries({
     queries: outlets.map((o) => ({
-      queryKey: ['balance-cash', actor, o.id],
-      queryFn: ({ signal }: { signal: AbortSignal }) => cashBalances(path(o), signal),
+      queryKey: ['balance-cash', actor, o.id, query],
+      queryFn: ({ signal }: { signal: AbortSignal }) => cashBalances(path(o), signal, query),
       refetchInterval: 30000,
     })),
   });
   const manual = useQueries({
     queries: outlets.map((o) => ({
-      queryKey: ['balance-manual', actor, o.id],
+      queryKey: ['balance-manual', actor, o.id, query],
       queryFn: ({ signal }: { signal: AbortSignal }) =>
-        loadManualBills(path(o) + '/manual-payments', '', signal),
+        loadManualBills(path(o) + '/manual-payments', query, signal),
       refetchInterval: 30000,
     })),
   });
@@ -75,13 +76,7 @@ export function OutletBalances({
       const cashOnly = c.isError ? [] : (c.data?.rows ?? []).filter((row) => !listed.has(row.id));
       return [...manualRows, ...cashOnly].map((o) => ({ ...o, site }));
     })
-    .filter((o) => !method || o.method === method)
-    .filter((o) =>
-      [o.site.name, o.number, o.dailyNumber, o.destination, checkoutLabels[o.method]]
-        .join(' ')
-        .toLowerCase()
-        .includes(term.trim().toLowerCase()),
-    );
+    .filter((o) => !method || o.method === method);
   const loading = [...cash, ...manual].some((q) => q.isPending);
   const failed = [...cash, ...manual].some((q) => q.isError);
   return (
@@ -105,7 +100,8 @@ export function OutletBalances({
         <input
           type="search"
           aria-label="Search all outlets"
-          placeholder="Order, room, table, outlet or method"
+          placeholder="Order, label, item, room, table, outlet or method"
+          maxLength={80}
           value={term}
           onChange={(e) => setTerm(e.target.value)}
         />

@@ -29,11 +29,14 @@ import {
 
 export type StaffPage =
   | StaffPortalPage['to']
+  | '/breakfast'
+  | '/breakfast-receipts'
   | '/management/brand'
   | '/management/catalogue/sku'
   | '/management/inventory';
 export interface StaffNavItem {
   to: StaffPage;
+  propertyId?: string;
   label: string;
   description: string;
   icon: LucideIcon;

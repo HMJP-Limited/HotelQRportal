@@ -1,3 +1,4 @@
+import { orderSearch } from '../order/order-search.js';
 import { splitLabels } from '../order/split-labels.js';
 import { bankRef, evidence, matchSlip } from '../manager/pos-operations.js';
 import { batchInfo, dueLine, reviewed, lockBatch } from './bulk-collection.js';
@@ -119,8 +120,9 @@ export class ManualPaymentsController {
       OR: [{ paymentMethod: { in: methods } }, ...(alternatives.length ? [unpaidCash] : [])],
       status: { notIn: ['cancelled', 'voided', 'expired'] },
       payments: { none: { provider: 'hotel_manual', status: 'captured' } },
-      ...(number ? { number: { contains: number.trim().slice(0, 80), mode: 'insensitive' } } : {}),
     };
+    if (typeof number === 'string' && number.trim())
+      where.AND = await orderSearch(this.db, number, [outletId], where);
     const rows = await this.db.order.findMany({
       where,
       orderBy: [{ placedAt: 'desc' }, { id: 'desc' }],
@@ -135,6 +137,7 @@ export class ManualPaymentsController {
         id: order.id,
         number: order.number,
         dailyNumber: order.dailyNumber,
+        breakfast: order.idempotencyKey?.startsWith('breakfast:') ?? false,
         split: split.has(order.id),
         destination: billDestination(order),
         method: order.paymentMethod,

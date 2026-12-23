@@ -126,7 +126,7 @@ export class BreakfastController {
   ) {
     if (actor.lockedStation || !actor.roles.some((r) => r.propertyId === p)) return { view: false };
     const { rights } = await breakfastAccess(this.db, p, actor.id, actor.roles);
-    return { view: rights.view };
+    return { view: rights.view, receipts: rights.view && (rights.financial || rights.payment) };
   }
   @Post('close')
   async closeService(
@@ -577,8 +577,11 @@ export class BreakfastController {
       }
       if (await closure(tx, p, today))
         throw new ConflictException('Breakfast is closed. Ask the lead to reopen it.');
-      if (!inHours && ['add', 'register', 'request'].includes(body.action))
-        throw new ConflictException('Outside breakfast hours.');
+      const outsideHours = !inHours && ['add', 'register', 'request'].includes(body.action);
+      if (outsideHours && (!rights.afterHours || !body.reason))
+        throw new ConflictException(
+          'Outside breakfast hours. An authorised override and reason are required.',
+        );
       if (body.policyRevision !== undefined && body.policyRevision !== policyRevision)
         throw new ConflictException('Breakfast settings changed. Review and retry.');
       const [row] = await tx.$queryRaw<
@@ -641,6 +644,7 @@ export class BreakfastController {
             states: states(people),
             slots: body.slots ?? (body.action === 'add' ? [people.length - 1] : null),
             policyRevision,
+            outsideHours,
             ...(delivery
               ? {
                   quantity: body.quantity ?? 1,
