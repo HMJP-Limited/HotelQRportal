@@ -1,3 +1,4 @@
+import { MoveOutlet34 } from './MoveOutlet34';
 import { OrderMeta } from './Register31';
 import { ChargeDetails, Changes } from './Changes';
 import { Amend } from './Amend';
@@ -324,6 +325,7 @@ export function History({ incoming }: { incoming: boolean }) {
             <Text style={s.cap}>{outletName(home)}</Text>
             <Text style={s.h}>#{row.number}</Text>
             <OrderMeta row={row} />
+            {!incoming && <MoveOutlet34 row={row} />}
             {home.id === o.id && ['placed', 'accepted', 'preparing'].includes(row.status) && (
               <Amend reference={row.number} />
             )}

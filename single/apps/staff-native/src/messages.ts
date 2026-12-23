@@ -1,4 +1,62 @@
 export const messages: Record<string, [string, string, string]> = {
+  'Move outlet': [
+    'Move order go another outlet',
+    'Changer de point de vente',
+    'نقل الطلب إلى منفذ آخر',
+  ],
+  'Receiving outlet': ['Outlet wey go collect am', 'Point de vente destinataire', 'المنفذ المستلم'],
+  'Receiving staff': ['Who go collect am', 'Employé destinataire', 'الموظف المستلم'],
+  'Transfer reason · 5–200 characters': [
+    'Why you dey move am · 5–200 characters',
+    'Motif du transfert · 5 à 200 caractères',
+    'سبب النقل · من 5 إلى 200 حرف',
+  ],
+  'Confirm outlet transfer': [
+    'Confirm say make order move',
+    'Confirmer le transfert',
+    'تأكيد نقل الطلب',
+  ],
+  'Order moved': ['Order don move', 'Commande transférée', 'تم نقل الطلب'],
+  'Refresh orders before retrying': [
+    'Refresh orders before you try again',
+    'Actualisez les commandes avant de réessayer',
+    'حدّث الطلبات قبل إعادة المحاولة',
+  ],
+  'Original prices and fees stay on this order.': [
+    'Di price and charges go remain as dem be.',
+    'Les prix et frais restent inchangés.',
+    'تبقى الأسعار والرسوم كما هي.',
+  ],
+  'The room stays attached.': [
+    'Di room go remain.',
+    'La chambre reste associée.',
+    'تبقى الغرفة مرتبطة بالطلب.',
+  ],
+  'The table will be released for pickup.': [
+    'Di table go free. Collect for outlet.',
+    'La table sera libérée. Retrait au comptoir.',
+    'سيتم إخلاء الطاولة وتحويل الطلب إلى الاستلام من المنفذ.',
+  ],
+  'Pickup remains selected.': [
+    'Na still pickup.',
+    'Le retrait au comptoir reste sélectionné.',
+    'يظل الاستلام من المنفذ محدداً.',
+  ],
+  'Unstarted tickets will be replaced.': [
+    'Tickets wey never start go change.',
+    'Les bons en attente seront remplacés.',
+    'سيتم استبدال التذاكر التي لم يبدأ العمل عليها.',
+  ],
+  'No eligible outlet': [
+    'No outlet fit collect am',
+    'Aucun point de vente admissible',
+    'لا يوجد منفذ مؤهل',
+  ],
+  'No eligible order takers': [
+    'Nobody fit collect am',
+    'Aucun employé admissible',
+    'لا يوجد موظف مؤهل لاستلام الطلب',
+  ],
   'Availability and cover': [
     'When you fit work and who fit cover',
     'Disponibilités et remplacements',

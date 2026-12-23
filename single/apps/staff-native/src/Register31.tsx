@@ -1,3 +1,4 @@
+import { MoveOutlet34 } from './MoveOutlet34';
 import React, { useState } from 'react';
 import { View } from 'react-native';
 import { Text, Alert } from './locale';
@@ -292,6 +293,7 @@ export function Register() {
       {r && (
         <Sheet title={r.number} close={() => pick('')}>
           <OrderMeta row={r} />
+          <MoveOutlet34 row={r} done={() => pick('')} />
           {r.items.map((l: any, i: number) => (
             <Text key={i} style={s.text}>
               {l.quantity} × {l.name} · {pretty(l.status)} · {money(l.linePriceMinor, r.currency)}
