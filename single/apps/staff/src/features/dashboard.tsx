@@ -269,14 +269,14 @@ export function DashboardPage() {
     changeFilter(next);
     requestAnimationFrame(focusOrders);
   };
-  const orderButton = (order: LiveOrder) => (
+  const orderButton = (order: LiveOrder, compact = false) => (
     <button
       className="staff-secondary dashboard-view-order"
       onClick={() => setSelectedOrder(order)}
       aria-label={`View order ${order.number}`}
     >
       <ArrowUpRight aria-hidden="true" />
-      <span>{graphite ? 'View order' : 'View'}</span>
+      {!compact && <span>{graphite ? 'View order' : 'View'}</span>}
     </button>
   );
   const ticket = (order: LiveOrder) => (
@@ -310,7 +310,7 @@ export function DashboardPage() {
           <Clock3 size={14} aria-hidden />
           {orderDuration(order.ageSeconds)} · {itemSummary(order)}
         </span>
-        {orderButton(order)}
+        {orderButton(order, true)}
       </footer>
     </article>
   );
