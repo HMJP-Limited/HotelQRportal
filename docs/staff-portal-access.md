@@ -122,6 +122,29 @@ Choose a service date and **New delivery order** on Breakfast receipts. Select t
 
 In All orders, My orders or Breakfast receipts, select **Reassign** for one order or **Bulk move** for up to 100 eligible staff orders on the current page. Select a recipient, enter a reason and review the selection. Only active order takers covering all selected outlets qualify. A batch with a changed amount, changed assignment or ineligible order is rejected together. Orders already credited to the recipient are skipped. The original order event, payment evidence, cash collection, delivery and outlet remain intact. The audit trail records each transfer with a common batch identifier. Breakfast supervisors can only use their breakfast permission for linked delivery bills.
 
+## Staff workflows in MCP
+
+Connect with the hotel selected to use the breakfast and team pages. With an outlet connection, order searches and moves are limited to that outlet. The tools use the staff member’s current assignments and hotel grants. A supervisor title by itself gives no extra permissions.
+
+| Task | MCP tools | Connection group |
+|---|---|---|
+| Check active supervisors, outlet coverage and breakfast receipt access | `list_staff_supervisors` | Management |
+| Review credited orders and eligible recipients | `list_all_orders`, `list_my_orders`, `preview_order_reassignment` | Orders |
+| Transfer one or more orders | `prepare_order_reassignment` | Orders, plus Reception when relying on a breakfast delegation |
+| Find a room, service record, balance or receipt | `list_breakfast_rooms`, `list_breakfast_receipts` | Reception |
+| Create a delivery order, enter several rooms or correct an entry | `prepare_breakfast_delivery`, `prepare_breakfast_rooms`, `prepare_breakfast_update` | Reception |
+| Print the delivery check or paid receipt | `get_order_document` with the bill’s order ID, outlet ID and document type | Printing |
+| Dispatch and route service requests | `list_service_dispatch`, `prepare_service_dispatch` | Management |
+| Availability, swaps and handover notes | `list_my_shifts`, `prepare_shift_request`, `list_shift_handovers`, `prepare_shift_handover` | Management |
+| Review pending actions and mark personal notifications read | `list_staff_approvals`, `list_staff_notifications`, `prepare_read_notifications` | Management and the relevant source groups |
+| Request supplies and follow transfers | `list_stock_requests`, `prepare_stock_request` | Catalogue |
+
+For transfers, pass one to 100 distinct `orderIds` from the search results to the preview. Select a recipient returned for the entire batch. Use the same IDs, a `staffId`, a reason and a unique `idempotencyKey` for the proposal. The review shows the current staff member, destination, amount and version for each order. The final write rechecks permissions, eligibility, versions and amounts. A stale selection cancels the entire move. Orders already credited to the recipient are skipped.
+
+For breakfast, use the service date and the room revision from the register. Select guest slots by their zero-based index. For an empty room supply one guest reference. A future delivery creates an unpaid bill on approval. To fulfil a scheduled delivery select all its guests and omit the payment method and quantity. The existing bill remains linked. Use `check` while a balance is due and `sales` once paid.
+
+Follow the confirmation link for any proposed change. Breakfast changes and transfers require fresh identity verification. Check `get_command_status` for the outcome and reuse the same request key if a response was lost. Access revocation takes effect before approval. A transfer leaves payment collection and the original order entry intact.
+
 ## Verification
 
 The staff route coverage test compares the permission directory with every route module. The API integration test exercises grants, revision conflicts, assignment scope, report shares, role checks and audit entries in a rolled-back transaction. Browser tests should use isolated responses for edits. Validate real hotel access through read-only service calls.

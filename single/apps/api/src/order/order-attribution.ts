@@ -27,6 +27,7 @@ const selection = z
 export const transferInput = z
   .object({
     orders: selection,
+    outletId: z.uuid().optional(),
     change: z
       .object({ staffId: z.uuid(), reason: z.string().trim().min(3).max(240) })
       .strict()
@@ -107,6 +108,7 @@ export async function orderAttribution(
       where: {
         propertyId,
         id: { in: ids },
+        outletId: input.outletId,
         isSynthetic: false,
         outlet: { status: 'active', propertyId },
       },

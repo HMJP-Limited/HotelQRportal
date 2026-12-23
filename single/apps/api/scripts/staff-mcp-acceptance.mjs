@@ -1508,6 +1508,220 @@ try {
     '%PDF',
   );
   console.log('Verified personal history isolation and guest check attachment.');
+  {
+    const lead = await user('manager', hotel.id, null);
+    await db.staffJobTitle.create({ data: { propertyId: hotel.id, name: 'Supervisor' } });
+    await db.user.update({
+      where: { id: lead.id },
+      data: { staffDirectoryPropertyId: hotel.id, jobTitle: 'Supervisor' },
+    });
+    const scope = (await connect(lead, groups.join(' '), null)).access_token;
+    const headers = { ...lead.headers, 'x-step-up-token': lead.step };
+    const approve = async (command, auth = headers) =>
+      call('POST', '/api/v1/staff/mcp/actions/' + command.commandId, auth, { approve: true });
+    const run = async (name, args = {}) => tool(scope, name, args);
+    const proposal = async (name, args) => run(name, { idempotencyKey: uuid(), ...args });
+    const apply = async (cmd) => {
+      const response = success(await approve(cmd));
+      assert.equal(response.status, 'completed');
+      return response.result;
+    };
+    const tools = (await run('get_my_scope')).tools;
+    console.log('Property manager tools', tools.length);
+    await db.property.update({
+      where: { id: hotel.id },
+      data: { checkoutMethods: ['manual_pos', 'manual_transfer'], baseCurrency: 'NGN' },
+    });
+    const roomsOutlet = await db.outlet.create({
+      data: { propertyId: hotel.id, type: 'in_room_dining', nameI18n: { en: 'Rooms' } },
+    });
+    const { supervisors } = await run('list_staff_supervisors');
+    assert.equal(supervisors.length, 1);
+    assert.equal(supervisors[0].id, lead.id);
+    assert(supervisors[0].breakfastTransfers);
+    assert(supervisors[0].teamTransferOutletIds.includes(roomsOutlet.id));
+    const day = '2039-03-30';
+    const room = async (number) => db.room.create({ data: { number, propertyId: hotel.id } });
+    const r1 = await room('A102'),
+      r2 = await room('A103'),
+      r3 = await room('A104');
+    const board = await run('list_breakfast_rooms', { day, q: r1.number });
+    assert.equal(board.rooms[0].id, r1.id);
+    const draft = {
+      day,
+      roomId: r1.id,
+      guests: ['Guest A'],
+      revision: 0,
+      reason: 'Future breakfast test',
+      method: 'manual_pos',
+    };
+    const future = await proposal('prepare_breakfast_delivery', draft);
+    assert.equal(future.preview.newBillsMinor, 100000);
+    assert.equal((await approve(future, lead.headers)).statusCode, 403);
+    assert.equal((await run('list_breakfast_receipts', { day })).total, 0);
+    const { orderId } = await apply(future);
+    assert(orderId);
+    assert.equal((await apply(future)).orderId, orderId);
+    const receipt = await run('list_breakfast_receipts', { day, q: r1.number, status: 'due' });
+    assert.equal(receipt.dueMinor, 100000);
+    assert.equal(receipt.bills[0].id, orderId);
+    assert.equal(receipt.bills[0].document, 'check');
+    await denied(scope, 'prepare_breakfast_delivery', { ...draft, idempotencyKey: uuid() });
+    const bulk = await proposal('prepare_breakfast_rooms', {
+      day: '2025-01-03',
+      reason: 'Previous service',
+      policyRevision: board.policy.revision,
+      rooms: [
+        {
+          roomId: r2.id,
+          requestId: uuid(),
+          revision: 0,
+          guests: ['Guest B'],
+          mode: 'delivery',
+          method: 'manual_transfer',
+        },
+        { roomId: r3.id, requestId: uuid(), revision: 0, guests: ['Guest C'], mode: 'restaurant' },
+      ],
+    });
+    assert.equal(bulk.preview.newBillsMinor, 100000);
+    assert.equal((await apply(bulk)).count, 2);
+    const past = await run('list_breakfast_receipts', { day: '2025-01-03', status: 'due' });
+    assert.equal(past.total, 1);
+    const orderIds = [past.bills[0].id, orderId, actual.id];
+    const lookup = await run('list_all_orders', { day: 'all', q: actual.number, pageSize: 100 });
+    assert.equal(lookup.orders[0].staffName, people.waiter.name);
+    const preview = await run('preview_order_reassignment', { orderIds });
+    assert(preview.staff.some((s) => s.id === admin.id));
+    assert(!preview.staff.some((s) => s.id === people.waiter.id));
+    for (const t of [tokens.waiter, tokens.manager])
+      await denied(t, 'preview_order_reassignment', { orderIds });
+    await denied(scope, 'prepare_order_reassignment', {
+      idempotencyKey: uuid(),
+      orderIds,
+      staffId: people.waiter.id,
+      reason: 'Wrong outlet',
+    });
+    await denied(scope, 'preview_order_reassignment', { orderIds: [orderId, orderId] });
+    const args = {
+      idempotencyKey: uuid(),
+      orderIds,
+      staffId: admin.id,
+      reason: 'Sales credit correction',
+    };
+    const cmd = await run('prepare_order_reassignment', args);
+    assert.equal(cmd.preview.moving, 3);
+    assert.equal((await run('prepare_order_reassignment', args)).commandId, cmd.commandId);
+    assert.equal((await approve(cmd, lead.headers)).statusCode, 403);
+    assert.equal((await approve(cmd, ownerHeaders)).statusCode, 404);
+    const stale = await proposal('prepare_order_reassignment', {
+      orderIds: [orderId],
+      staffId: admin.id,
+      reason: 'Overlapping transfer',
+    });
+    const moved = await apply(cmd);
+    assert.equal(moved.count, 3);
+    assert(moved.batchId);
+    assert.equal((await apply(cmd)).batchId, moved.batchId);
+    assert.equal((await run('get_command_status', { commandId: cmd.commandId })).result.count, 3);
+    assert((await approve(stale)).statusCode >= 400);
+    assert.equal((await run('list_breakfast_receipts', { day })).bills[0].staffName, admin.name);
+    assert.equal((await run('list_my_orders', { day: 'all', outletId: roomsOutlet.id })).total, 0);
+    assert.equal(
+      await db.auditLog.count({ where: { action: 'order.reassigned', propertyId: hotel.id } }),
+      3,
+    );
+    // A job title is descriptive. Re-read explicit grants and OAuth scope before approving.
+    const delegate = await user('runner', hotel.id, null);
+    await db.user.update({
+      where: { id: delegate.id },
+      data: { staffDirectoryPropertyId: hotel.id, jobTitle: 'Supervisor' },
+    });
+    const delegated = (await connect(delegate, groups.join(' '), null)).access_token;
+    await denied(delegated, 'preview_order_reassignment', { orderIds: [actual.id] });
+    await db.$executeRaw`insert into staff_page_grants(assignment_id,user_id,property_id,role,tasks)
+        select id,"userId","propertyId",role,ARRAY['breakfast.supervise'] from role_assignments where "userId"=${delegate.id}`;
+    const restricted = (await connect(delegate, 'orders', null)).access_token;
+    await denied(restricted, 'preview_order_reassignment', { orderIds: [orderId] });
+    await denied(delegated, 'preview_order_reassignment', { orderIds });
+    assert.equal((await tool(delegated, 'list_breakfast_receipts', { day })).total, 1);
+    const delegatedProposal = await tool(delegated, 'prepare_order_reassignment', {
+      orderIds: [orderId, past.bills[0].id],
+      staffId: lead.id,
+      reason: 'Delegated hotel supervisor',
+      idempotencyKey: uuid(),
+    });
+    assert.equal(delegatedProposal.preview.moving, 2);
+    await db.$executeRaw`update staff_page_grants set tasks=ARRAY['orders.assignTeam'] where user_id=${delegate.id}`;
+    await denied(delegated, 'list_breakfast_receipts', { day });
+    assert.equal(
+      (await tool(delegated, 'list_all_orders', { day: 'all', q: actual.number })).total,
+      1,
+    );
+    assert.equal(
+      (await tool(delegated, 'preview_order_reassignment', { orderIds })).orders.length,
+      3,
+    );
+    await db.$executeRaw`update staff_page_grants set tasks=ARRAY['orders.read'] where user_id=${delegate.id}`;
+    await denied(delegated, 'preview_order_reassignment', { orderIds });
+    assert.equal(
+      (await approve(delegatedProposal, { ...delegate.headers, 'x-step-up-token': delegate.step }))
+        .statusCode,
+      403,
+    );
+    console.log(
+      'PASS delegated breakfast-only and team grants, OAuth restrictions and revocation between preview and approval.',
+    );
+    const single = await proposal('prepare_order_reassignment', {
+      orderIds: [actual.id],
+      staffId: people.waiter.id,
+      reason: 'Return credit',
+    });
+    assert.equal((await apply(single)).count, 1);
+    assert.equal(await db.payment.count({ where: { orderId } }), 0);
+    console.log(
+      'PASS supervisor scope, dated billing, guest checks, outlet limits, single and mixed bulk credit, MFA, audits, replay and stale approval.',
+    );
+    for (const name of [
+      'list_my_shifts',
+      'list_service_dispatch',
+      'list_shift_handovers',
+      'list_stock_requests',
+      'list_staff_notifications',
+      'list_staff_approvals',
+    ]) {
+      const data = await run(name);
+      assert(Array.isArray(data.rows), name);
+    }
+    const request = uuid();
+    const create = await proposal('prepare_shift_handover', {
+      command: {
+        request,
+        action: 'handover',
+        outlet: one.id,
+        title: 'Room service',
+        note: 'Check breakfast list',
+        urgent: true,
+      },
+    });
+    assert.equal((await apply(create)).id, request);
+    const items = await run('list_shift_handovers', { q: 'Room service' });
+    assert.equal(items.rows[0].id, request);
+    const resolve = await proposal('prepare_shift_handover', {
+      command: {
+        id: request,
+        action: 'resolve',
+        outlet: one.id,
+        revision: 1,
+        note: 'Checked list',
+      },
+    });
+    await apply(resolve);
+    assert.equal(
+      (await run('list_shift_handovers', { q: 'Room service' })).rows[0].status,
+      'resolved',
+    );
+    console.log('PASS all six staff desks and confirmed shift handover changes.');
+  }
 
   assert.ok((await live.listTools()).tools.some((t) => t.name === 'get_shift_report'));
   assert.ok((await live.listPrompts()).prompts.some((p) => p.name === 'handover'));

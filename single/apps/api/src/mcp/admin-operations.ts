@@ -15,7 +15,6 @@ import {
   UpdateRecurringExpenseSchema,
 } from '@hotelqr/contracts';
 import { stockOperationSchema } from '../catalog/store.controller.js';
-import { breakfastInput } from '../order/breakfast.js';
 import { assistedServiceSchema } from '../order/assisted.controller.js';
 import { serviceAssignmentSchema } from '../service/service.controller.js';
 import type { RegisterWrite, ToolContext } from './tools.js';
@@ -191,20 +190,6 @@ export function registerOperations(write: RegisterWrite) {
         preview: { outletId, task, assignment, assignee },
       };
     },
-    true,
-  );
-  write(
-    'prepare_breakfast_update',
-    'reception',
-    owner,
-    'Prepare a room breakfast register or fulfilment change using its current revision. No payment confirmation.',
-    breakfastInput,
-    async (c, i) => ({
-      method: 'POST',
-      path: 'staff/breakfast/' + c.property,
-      body: i,
-      preview: { room: await room(c, i.roomId), change: i },
-    }),
     true,
   );
   write(

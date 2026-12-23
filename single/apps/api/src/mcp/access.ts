@@ -1,3 +1,4 @@
+import { myTasks } from '../staff/tasks.js';
 import { Redis } from 'ioredis';
 import {
   BadRequestException,
@@ -396,6 +397,15 @@ export class McpAccessService {
       )
       .map((r) => ({ role: r.role, propertyId: r.propertyId, outletId: r.outletId ?? undefined }));
     valid(roles.length);
+    // Keep page grants tied to the live role assignments accepted by this client.
+    const actor: StaffUserData = {
+      id: u.id,
+      name: u.name,
+      email: u.email,
+      propertyId: g.propertyId,
+      roles,
+    };
+    const grants = await myTasks(this.db, actor);
     const currentGroups = g.groups.filter((s) => c.groups.includes(s));
     const reportsAllowed =
       currentGroups.includes('reports') &&
@@ -408,7 +418,7 @@ export class McpAccessService {
       grant: g,
       groups: currentGroups,
       reportsAllowed,
-      actor: { id: u.id, name: u.name, email: u.email, propertyId: g.propertyId, roles },
+      actor: { ...actor, grants },
     };
   }
   async bearer(header: string | undefined) {

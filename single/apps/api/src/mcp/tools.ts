@@ -1,3 +1,4 @@
+import { registerStaffWorkflows, workflowGrant } from './staff-workflows.js';
 import { creditedOrders } from '../order/order-attribution.js';
 import { storeRead } from '../catalog/stores.js';
 import { registerConfiguration } from './admin-configuration.js';
@@ -1805,7 +1806,7 @@ read(
   'list_my_orders',
   'orders',
   service,
-  'Find orders you personally took at this outlet. Defaults to today in hotel time. Choose all or a calendar date, with an optional order, room or table search.',
+  'Find orders credited to you at this outlet, including reassignments. Defaults to today in hotel time. Choose all or a calendar date, with an optional order, room or table search.',
   outlet.extend({
     day: z.union([z.literal('today'), z.literal('all'), z.iso.date()]).default('today'),
     q: z.string().trim().max(80).optional(),
@@ -1909,6 +1910,7 @@ function accessReason(a: McpAccess, t: Tool) {
   )
     return 'role_required';
   if (t.whole && a.grant.outletId) return 'property_grant_required';
+  if (workflowGrant(a, t.name)) return 'allowed';
   if (
     !a.actor.roles.some(
       (r) => (r.role === 'group_admin' && !requiresCashier(t.roles)) || t.roles.includes(r.role),
@@ -1924,6 +1926,7 @@ const grantedNames = (a: McpAccess) =>
   [...toolsFor(a).map((t) => t.name), 'get_command_status'].sort();
 export type RegisterRead = typeof read;
 export type RegisterWrite = typeof write;
+registerStaffWorkflows(read, write);
 registerInsights(read);
 registerOperations(write);
 registerConfiguration(read, write);
@@ -1932,6 +1935,10 @@ export function requiresStepUp(tool: Tool) {
   return (
     (tool.whole && tool.roles.length === 1 && tool.roles[0] === 'group_admin') ||
     [
+      'prepare_order_reassignment',
+      'prepare_breakfast_update',
+      'prepare_breakfast_delivery',
+      'prepare_breakfast_rooms',
       'review_purchase_order',
       'review_inventory_request',
       'decide_manager_action',

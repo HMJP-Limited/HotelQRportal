@@ -1,3 +1,4 @@
+import { workflowAccess } from './staff-workflows.js';
 import { approvalUrl, invitationTools } from './invitations.js';
 import {
   BadRequestException,
@@ -135,7 +136,7 @@ export class McpRuntime {
       const { idempotencyKey, ...data } = args;
       const input = tool.schema.parse(data);
       const key = tool.prepare ? z.uuid().parse(idempotencyKey) : '';
-      const ctx = this.ctx(a, key);
+      const ctx = this.ctx(workflowAccess(a, name), key);
       if (typeof data.outletId === 'string') await ctx.outlet(data.outletId);
       try {
         if (tool.read) {
@@ -222,7 +223,7 @@ export class McpRuntime {
       if (changed.count) await this.audit(access, tool.name, 'declined', id);
       return this.review(actor, id, invitationProperty);
     }
-    const ctx = this.ctx(access, cmd.key, step);
+    const ctx = this.ctx(workflowAccess(access, tool.name), cmd.key, step);
     const input = cmd.input as Record<string, unknown>;
     if (typeof input.outletId === 'string') await ctx.outlet(input.outletId);
     const action = await tool.prepare!(ctx, input);
@@ -288,6 +289,11 @@ export class McpRuntime {
                       'success',
                       'queued',
                       'paymentMethod',
+                      'orderId',
+                      'count',
+                      'unchanged',
+                      'batchId',
+                      'staffName',
                     ].includes(k) && typeof v !== 'object',
                 ),
               );
@@ -308,7 +314,7 @@ export class McpRuntime {
   }
   async rpc(a: McpAccess, headers: Headers, body: unknown) {
     const server = new Server(
-      { name: 'hotelqr-staff', version: '1.1.0' },
+      { name: 'hotelqr-staff', version: '1.2.0' },
       { capabilities: { tools: {}, resources: {}, prompts: {} } },
     );
     const allowed = toolsFor(a);
