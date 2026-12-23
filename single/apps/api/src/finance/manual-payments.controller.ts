@@ -1,3 +1,4 @@
+import { chargeSummary } from '../order/charge-report.js';
 import { orderSearch } from '../order/order-search.js';
 import { splitLabels } from '../order/split-labels.js';
 import { bankRef, evidence, matchSlip } from '../manager/pos-operations.js';
@@ -128,7 +129,11 @@ export class ManualPaymentsController {
       orderBy: [{ placedAt: 'desc' }, { id: 'desc' }],
       take: limit + 1,
       ...(cursor?.success ? { cursor: { id: cursor.data }, skip: 1 } : {}),
-      include: { ...billPayments, ...billLocation },
+      include: {
+        ...billPayments,
+        ...billLocation,
+        items: { take: 1, select: { menuItemSnapshot: true } },
+      },
     });
     const split = await splitLabels(this.db, rows);
     const orders = rows
@@ -145,6 +150,7 @@ export class ManualPaymentsController {
         ...(order.paymentMethod === 'cash_on_delivery' ? { alternatives } : {}),
         ...(mobile ? { placedAt: order.placedAt } : {}),
         currency: order.currency,
+        ...chargeSummary(order),
         dueMinor: dueOnBill(order),
       }))
       .filter((order) => order.dueMinor > 0);

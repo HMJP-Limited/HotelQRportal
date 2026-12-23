@@ -171,6 +171,7 @@ function Result({ receipt, reset }: { receipt: any; reset: () => void }) {
         {receipt.number}
       </Text>
       <Text style={s.title}>{money(receipt.totalMinor, receipt.currency)}</Text>
+      {receipt.breakdown && <Text style={s.small}>{receipt.breakdown}</Text>}
       <Text style={s.text}>
         {methods[receipt.paymentMethod]} · {check.data?.paymentStatus ?? receipt.status}
       </Text>
@@ -596,6 +597,7 @@ export function Order() {
               cart.map((l) => l.entry.outletMenuItemId),
             ),
           );
+          r.breakdown = breakdown;
           client.finishOrder(o, r);
           uncertain(false);
           setReceipt(r);
@@ -619,6 +621,7 @@ export function Order() {
         throw Error('Reconnect to place this order');
       client.enqueue(o, {
         body,
+        totals: attempt.totals,
         label,
         summary: cart.map((l) => l.entry.quantity + ' × ' + l.name).join(', '),
         currency,

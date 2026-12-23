@@ -1,3 +1,4 @@
+import { Changes } from './Changes';
 import { Review29 } from './Review29';
 import { ServiceRegister } from './Desk28';
 import { OperationsPanel, RequestProgress } from './Operations27';
@@ -409,7 +410,10 @@ export function usePreparation(
       running = true;
       try {
         const response = await client.api(
-          '/staff/mobile/printing/' + o.id + '/preparation' + (cursor ? '?cursor=' + cursor : ''),
+          '/staff/mobile/printing/' +
+            o.id +
+            '/preparation?changes=1' +
+            (cursor ? '&cursor=' + cursor : ''),
         );
         cursor = response.cursor || '';
         if (!active()) return;
@@ -419,6 +423,22 @@ export function usePreparation(
         }
         if (response.jobs.length >= 20) cursor = '';
         let problem = false;
+        for (const update of response.updates ?? []) {
+          if (!active()) break;
+          const route = update.station === 'bar' ? 'bar' : 'kitchen';
+          const row = client.profile?.routes.find((r) => r.route === route && r.outletId === o.id);
+          if (!row?.prep || !row.silent) continue;
+          try {
+            const hw = await NativeModules.HotelPrinter.hardwareIds(client.printerKey(o, route));
+            if (!hw.verified || (hw.backup && !hw.backupVerified) || !active()) {
+              problem = true;
+              continue;
+            }
+            await client.changePrint(o, update, true);
+          } catch {
+            problem = true;
+          }
+        }
         for (const job of response.jobs) {
           if (!active()) break;
           const route = job.kind === 'kot' ? 'kitchen' : 'bar';
@@ -563,6 +583,7 @@ export function Service({
       data={kitchen && wide && board ? [] : results}
       header={
         <>
+          {kitchen && <Changes key={'changes' + o.id} />}
           {kitchen && <Review29 key={o.id} />}
           {previewTicket?.outlet === o.id && (
             <Preview uri={previewTicket.uri} close={() => showTicket(undefined)} />

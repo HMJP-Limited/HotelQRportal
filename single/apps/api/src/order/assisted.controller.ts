@@ -1,3 +1,5 @@
+import { changeRoles, changeQueue, act, interval } from './change-tickets.js';
+import { chargeQuery, chargeReport } from './charge-report.js';
 import { routing } from '../manager/pos-operations.js';
 import { orderNotes, notesSchema } from './order-links.js';
 import { revisions, revisionTicket } from './revision-log.js';
@@ -304,6 +306,60 @@ export class AssistedOrderController {
     return '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Return to your order</title><main><h1>Return to your order</h1><p>You can close this tab. The staff member taking your order can check its payment status.</p></main></html>';
   }
 
+  @Get('outlets/:outletId/charge-report')
+  @Roles('group_admin', 'property_admin', 'manager', 'accountant')
+  @Header('Cache-Control', 'no-store')
+  reportCharges(
+    @CurrentUser() actor: StaffUserData,
+    @Param('outletId', ParseUUIDPipe) outlet: string,
+    @Query(new ZodValidationPipe(chargeQuery)) q: z.infer<typeof chargeQuery>,
+  ) {
+    return chargeReport(this.db, actor, outlet, q);
+  }
+  @Get('outlets/:outletId/changes')
+  @Roles(...changeRoles)
+  @Header('Cache-Control', 'no-store')
+  tickets(
+    @CurrentUser() actor: StaffUserData,
+    @Param('outletId', ParseUUIDPipe) outlet: string,
+    @Query('order', new ZodValidationPipe(z.string().uuid().optional())) order?: string,
+  ) {
+    return changeQueue(this.db, actor, outlet, order);
+  }
+  @Post('outlets/:outletId/changes/interval')
+  @Roles('group_admin', 'property_admin', 'manager')
+  setIntervalMinutes(
+    @CurrentUser() actor: StaffUserData,
+    @Param('outletId', ParseUUIDPipe) outlet: string,
+    @Body(new ZodValidationPipe(z.object({ minutes: z.number().int().min(2).max(120) })))
+    input: { minutes: number },
+  ) {
+    return interval(this.db, actor, outlet, input.minutes);
+  }
+  @Post('outlets/:outletId/changes/:id')
+  @Roles(...changeRoles)
+  async changeAction(
+    @CurrentUser() actor: StaffUserData,
+    @Param('outletId', ParseUUIDPipe) outlet: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(
+      new ZodValidationPipe(
+        z.object({
+          action: z.enum(['ack', 'original', 'copy', 'submitted', 'uncertain']),
+          attempt: z.string().uuid(),
+        }),
+      ),
+    )
+    input: { action: 'ack' | 'original' | 'copy' | 'submitted' | 'uncertain'; attempt: string },
+    @Res() reply: FastifyReply,
+  ) {
+    const result = await act(this.db, actor, outlet, id, input.action, input.attempt);
+    if (!result) return reply.send({ ok: true });
+    return reply
+      .type('application/pdf')
+      .header('Cache-Control', 'no-store')
+      .send(Buffer.from(result));
+  }
   @Get('outlets/:outletId/revisions')
   @Roles('manager', 'group_admin', 'property_admin', 'accountant', 'kitchen', 'bar')
   @Header('Cache-Control', 'private, no-store')

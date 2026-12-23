@@ -1,3 +1,4 @@
+import { ResolvePrice, Changes } from './Changes';
 import { canRetryRequest } from './pilot27';
 import * as SecureStore from 'expo-secure-store';
 import { Station, station } from './Station';
@@ -74,6 +75,12 @@ export function Readiness({ open }: { open?: () => void }) {
   return (
     <View style={s.card}>
       <Text style={s.h}>Shift readiness</Text>
+      {!!context.client.read(o, 'preflight') && (
+        <Text style={s.small}>
+          Equipment last checked ·{' '}
+          {new Date(context.client.read(o, 'preflight').at).toLocaleString()}
+        </Text>
+      )}
       {checks.map(([k, n]) => (
         <View style={s.row} key={k}>
           <Text style={[s.text, s.fill]}>{k}</Text>
@@ -328,6 +335,7 @@ export function Control({ close }: { close: () => void }) {
                   {queueAge(client.read(o, 'replaying:' + j.id).at)}
                 </Text>
               )}
+              <ResolvePrice job={j} />
               {j.problem && <Text style={s.small}>{recoveryHint(j.problem)}</Text>}
               <Button
                 disabled={!online || j.expired || client.profile?.cash === false}
@@ -582,6 +590,7 @@ export function Control({ close }: { close: () => void }) {
           <Text style={s.small}>Open Print centre → History for marked copies.</Text>
         </>
       )}
+      {tab === 'incidents' && <Changes />}
       {tab === 'devices' && (
         <>
           {selling && (
@@ -810,6 +819,7 @@ function Handover() {
       </View>
       <Text style={s.h}>{opening ? 'Opening checklist' : 'Handover checklist'}</Text>
       {opening && <PreShift />}
+      {opening && <Changes />}
       {pending > 0 && <Text style={s.small}>Resolve pending work before handover · {pending}</Text>}
       <Text style={s.small}>
         {name(o)} · {client.user.name} · {done.length}/{steps.length}

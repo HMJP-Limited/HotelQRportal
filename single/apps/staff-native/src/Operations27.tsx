@@ -60,6 +60,7 @@ export function PreShift() {
         client.records(o, 'review-print:').length +
         ' prints to review',
     );
+    client.save(o, 'preflight', { at: Date.now(), checks });
     set(checks);
   }
   React.useEffect(() => {

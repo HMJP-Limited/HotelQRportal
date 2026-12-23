@@ -311,6 +311,7 @@ export class MobilePrintController {
     @site() outletId: string,
     @Query('review') review?: string,
     @Query('cursor', new ZodValidationPipe(z.string().uuid().optional())) cursor?: string,
+    @Query('changes') changes?: string,
   ) {
     const { allowed, propertyId } = await this.authorize(actor, outletId);
     if (!actor.familyId || actor.propertyId !== propertyId) throw new ForbiddenException();
@@ -383,7 +384,20 @@ export class MobilePrintController {
       ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
       take: 300,
     });
-    if (!orders.length) return { jobs: [] };
+    // Only send a delta if this station received the original before the edit.
+    const updates =
+      changes === '1' && !review
+        ? await this.db.$queryRaw<
+            { id: string; station: string }[]
+          >`SELECT j.id,j.station FROM change_tickets j JOIN orders o ON o.id=j."orderId"
+    WHERE j.outlet=${outletId} AND o."propertyId"=${propertyId} AND o.status IN ('placed','accepted','preparing','ready')
+    AND j.delivery='waiting' AND j."ackAt" IS NULL AND j."createdAt">now()-interval '10 minutes'
+    AND ((j.station='bar' AND ${routes.some((r) => r.route === 'bar')}) OR (j.station!='bar' AND ${routes.some((r) => r.route === 'kitchen')}))
+    AND (${actor.lockedStation || ''}='' OR j.station=${actor.lockedStation || ''})
+    AND EXISTS(SELECT 1 FROM audit_logs a WHERE a."targetId"=o.id AND a."targetType"=CASE WHEN j.station='bar' THEN 'bot' ELSE 'kot' END AND a.action IN ('document.original_reserved','document.submitted') AND a."createdAt"<=j."createdAt" AND (a.after->>'station' IS NULL OR a.after->>'station'=j.station))
+    ORDER BY j."createdAt",j.revision LIMIT 20`
+        : undefined;
+    if (!orders.length) return { jobs: [], updates };
     const issued = await this.db.auditLog.findMany({
       where: {
         propertyId,
@@ -399,6 +413,7 @@ export class MobilePrintController {
         .map((r) => String(r.targetType) + r.targetId),
     );
     return {
+      updates,
       ...(orders.length === 300 ? { cursor: orders[299]!.id } : {}),
       jobs: orders
         .flatMap((o) =>

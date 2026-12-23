@@ -1,3 +1,4 @@
+import { Changes } from './Changes';
 import { randomUUID } from 'expo-crypto';
 import { usePrinterChecks } from './PrintCentre';
 import { OutletInbox } from './OutletInbox';
@@ -1046,6 +1047,7 @@ export function InboxSheet({
   }
   return (
     <Sheet title="Notifications" close={close}>
+      <Changes key={'updates' + o.id} />
       <OutletInbox key={o.id} switchTo={switchTo} />
       <Text style={s.small}>
         {t(a.remote ? 'Push enabled' : a.on ? 'Foreground only' : 'Notifications off')} ·{' '}

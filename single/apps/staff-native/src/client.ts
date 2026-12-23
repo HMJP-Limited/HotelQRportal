@@ -1264,6 +1264,49 @@ export class Client {
       ),
     );
   }
+  async changePrint(
+    o: Outlet,
+    row: { id: string; station: string; delivery?: string },
+    auto: boolean,
+  ) {
+    const route = row.station === 'bar' ? 'bar' : 'kitchen',
+      kind = route === 'bar' ? 'bot' : 'kot';
+    const path = orders + '/outlets/' + o.id + '/changes/' + row.id;
+    return this.spool.enqueue(route, 'changes:' + row.id, async () => {
+      const valid = () =>
+        !this.paused &&
+        !this.closed &&
+        Date.now() < this.deadline &&
+        this.outlets.some((v) => v.id === o.id) &&
+        kinds(scope(this.user, o)).includes(kind);
+      if (!valid()) throw Error('Check outlet access');
+      const printer = NativeModules.HotelPrinter,
+        key = this.printerKey(o, route);
+      if (
+        auto &&
+        (!printer || this.read(o, 'print-paused') || !(await printer.automaticReady(key)))
+      )
+        throw Error('Check printer');
+      const attempt = Crypto.randomUUID();
+      const action = auto || row.delivery === 'waiting' ? 'original' : 'copy';
+      const blob = await this.api(path, { attempt, action }, 'POST', true);
+      let result = 'uncertain';
+      try {
+        const uri = await readFile(blob);
+        if (!valid() || !uri.split(',')[1]?.startsWith('JVBER')) throw Error('Check ticket');
+        if (auto) {
+          if (!(await printer.directFor(key, uri))) throw Error('Review station printer');
+          result = 'submitted';
+        } else {
+          const output = await this.output(uri, false, 'pdf', route, false, o);
+          if (['Sent to printer', 'Android job completed'].includes(output)) result = 'submitted';
+          Alert.alert(output, 'Check the paper before repeating a change.');
+        }
+      } finally {
+        if (valid()) await this.api(path, { attempt, action: result });
+      }
+    });
+  }
   async pdf(path: string) {
     const uri = await readFile(await this.api(path, undefined, undefined, true));
     if (!uri.split(',')[1]?.startsWith('JVBER')) throw Error('Expected PDF');
@@ -1683,6 +1726,34 @@ export class Client {
             ? 'Expired. Check service orders before taking a replacement.'
             : r.problem,
       }));
+  }
+  async reprice(o: Outlet, id: string, draft: any, expectedTotalMinor: number) {
+    const row = this.jobs(o).find((v) => v.id === id);
+    if (
+      !row?.problem ||
+      row.expired ||
+      this.syncing ||
+      this.paused ||
+      this.profile?.cash === false ||
+      !replayable(row, this.user, o) ||
+      row.body.waiverReason ||
+      draft.waiverReason ||
+      draft.payment.method !== 'cash_on_delivery' ||
+      draft.outletId !== o.id ||
+      !Number.isSafeInteger(expectedTotalMinor)
+    )
+      throw Error('Reopen this order to review changes.');
+    const { user, outlet, created, expired, problem, ...original } = row;
+    const payload = { ...original, body: { ...draft, requestId: id, expectedTotalMinor } };
+    const change = store.runSync(
+      'UPDATE jobs SET payload=?,problem=NULL WHERE id=? AND actor=? AND outlet=? AND problem IS NOT NULL',
+      JSON.stringify(payload),
+      id,
+      user,
+      outlet,
+    );
+    if (!change.changes) throw Error('Reopen the order');
+    await this.sync(o, id);
   }
   discard(o: Outlet, id: string) {
     if (this.syncing) throw Error('Wait for synchronization to finish.');

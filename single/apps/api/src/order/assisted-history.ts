@@ -1,3 +1,4 @@
+import { chargeSummary } from '../order/charge-report.js';
 import { orderSearch } from '../order/order-search.js';
 import { billPayments, dueOnBill } from '../finance/bill-balance.js';
 import { Temporal } from '@js-temporal/polyfill';
@@ -179,6 +180,7 @@ async function readOrders(
       return {
         dueMinor: row.paymentMethod === 'owner_internal' ? 0 : dueOnBill(row),
         ...order,
+        ...chargeSummary(row),
         breakfast: !!byId.get(row.id)?.breakfast,
         split: !!byId.get(row.id)?.split,
         table: table?.label ?? null,

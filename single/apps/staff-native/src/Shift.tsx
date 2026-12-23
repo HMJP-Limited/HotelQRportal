@@ -1,3 +1,4 @@
+import { LastSale, Changes } from './Changes';
 import { formats } from './i18n';
 import { Pressable, Text } from './locale';
 import { tint } from './theme';
@@ -148,6 +149,8 @@ export function Shift() {
           ))}
         </Pressable>
       )}
+      {orders && <LastSale key={'last' + o.id} />}
+      {access.has('manager', 'property_admin') && <Changes key={'exceptions' + o.id} />}
       <MyWork key={o.id} />
       <Tools />
       {cashier && bills.status}

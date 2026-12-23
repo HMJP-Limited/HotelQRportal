@@ -1,3 +1,4 @@
+import { enqueueChanges } from './change-tickets.js';
 import { nextOrderNumber } from './order-number.js';
 import { routeItems } from '../manager/pos-operations.js';
 import { canWaive, serviceLine, servicePolicy } from './service-count.js';
@@ -1168,6 +1169,20 @@ export class OrderService {
       { serviceUnits: input.serviceUnits, waiverReason: assisted?.waiverReason },
       canWaive(assisted?.actor, cart.outlet.propertyId, cart.outletId),
     );
+    if (detail?.waived)
+      Object.assign(detail, {
+        waivedMinor: Number(
+          this.pricing.computeTotals(
+            orderItems.map((item) => ({ linePriceMinor: item.linePriceMinor })),
+            servicePolicy(
+              basePolicy,
+              orderItems.map((i) => serviceLine(snapshot(i.menuItemSnapshot as Prisma.JsonValue))),
+              { serviceUnits: input.serviceUnits },
+              false,
+            ).policy,
+          ).serviceCharge,
+        ),
+      });
     if (detail)
       for (const i of orderItems)
         i.menuItemSnapshot = {
@@ -1439,6 +1454,20 @@ export class OrderService {
             prior?.units === input.serviceUnits
           )
             throw new BadRequestException('Make a change first.');
+          if (detail?.waived)
+            Object.assign(detail, {
+              waivedMinor: Number(
+                this.pricing.computeTotals(
+                  lines,
+                  servicePolicy(
+                    this.pricing.policyFrom(outlet.property, outletId, !!order.roomId),
+                    chargeLines,
+                    { serviceUnits: input.serviceUnits },
+                    false,
+                  ).policy,
+                ).serviceCharge,
+              ),
+            });
           const totals = this.pricing.computeTotals(lines, policy);
           const subtotalMinor = Number(totals.itemsSubtotal),
             totalMinor = Number(totals.total);
@@ -1531,7 +1560,7 @@ export class OrderService {
           });
           await routeItems(tx, id, { actor, reason: input.reason });
           const items = await tx.orderItem.findMany({ where: { orderId: id } });
-          await tx.auditLog.create({
+          const audit = await tx.auditLog.create({
             data: {
               actorType: 'staff',
               actorId: actor.id,
@@ -1549,6 +1578,7 @@ export class OrderService {
               },
             },
           });
+          await enqueueChanges(tx, outletId, id, revision + 1, audit.id, order.items, items);
           return { ...response, revision: revision + 1 };
         },
         { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted, timeout: 15000 },

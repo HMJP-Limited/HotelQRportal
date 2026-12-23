@@ -1,3 +1,4 @@
+import { reminders } from '../order/change-tickets.js';
 import { ASSISTED_ORDER_ROLES } from '@hotelqr/contracts';
 import { assertMobileDevice, deviceCookie } from '../auth/mobile-device.js';
 import { notifyMobile } from './mobile-push.js';
@@ -62,8 +63,14 @@ export class RealtimeGateway
       'hotelqr-development-session-secret-change-before-production';
   }
 
+  private reminderTimer?: ReturnType<typeof setInterval>;
   afterInit(server: Server) {
     this.server = server;
+    this.reminderTimer = setInterval(
+      () => void reminders(this.prisma).catch(() => this.logger.warn('Amendment reminder failed')),
+      60000,
+    );
+    this.reminderTimer.unref();
     this.unwatchRevocations = this.revocations?.watch((userId) => {
       const sockets = this.server.local.in(userId ? `staff-auth:user:${userId}` : 'staff-auth:all');
       if (userId) sockets.emit('auth.revoked', { reason: 'Staff access changed. Sign in again.' });
@@ -71,6 +78,7 @@ export class RealtimeGateway
     });
   }
   onModuleDestroy() {
+    clearInterval(this.reminderTimer);
     this.unwatchRevocations?.();
   }
 
@@ -488,18 +496,24 @@ export class RealtimeGateway
 
   emitOrderUpdated(outletId: string, payload: unknown) {
     if ((payload as { amendment?: boolean })?.amendment) {
-      void notifyMobile(this.prisma, outletId, 'amended').catch(() =>
-        this.logger.warn('Amendment alert unavailable'),
-      );
+      void notifyMobile(
+        this.prisma,
+        outletId,
+        'amended',
+        (payload as { orderId?: string })?.orderId,
+      ).catch(() => this.logger.warn('Amendment alert unavailable'));
       this.server.to('runner:' + outletId).emit('order.updated', correlatedPayload(payload));
     }
     this.server.to(`kitchen:${outletId}`).emit('order.updated', correlatedPayload(payload));
   }
 
   emitOrderCancelled(outletId: string, payload: unknown) {
-    void notifyMobile(this.prisma, outletId, 'cancelled').catch(() =>
-      this.logger.warn('Cancellation alert unavailable'),
-    );
+    void notifyMobile(
+      this.prisma,
+      outletId,
+      'cancelled',
+      (payload as { orderId?: string })?.orderId,
+    ).catch(() => this.logger.warn('Cancellation alert unavailable'));
     const eventPayload = correlatedPayload(payload);
     this.server.to(`kitchen:${outletId}`).emit('order.cancelled', eventPayload);
     this.server.to(`runner:${outletId}`).emit('ticket.revoked', eventPayload);

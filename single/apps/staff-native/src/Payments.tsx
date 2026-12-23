@@ -1,3 +1,5 @@
+import { ChargeDetails } from './Changes';
+import { outstanding } from './Control';
 import { Amend } from './Amend';
 import { formats } from './i18n';
 import { Text, Alert } from './locale';
@@ -170,7 +172,9 @@ export function Cashier() {
   const [reviewOnly, changeView] = useState(false);
   const { t } = useLanguage();
   const [offset, setOffset] = useState(0);
-  const { o, initialValue, client } = useWork(),
+  const work = useWork();
+  const waiting = outstanding(work);
+  const { o, initialValue, client } = work,
     base = '/staff/outlets/' + o.id;
   const [tab, set] = useState('manual-payments'),
     [q, search] = useState(initialValue ?? ''),
@@ -378,9 +382,15 @@ export function Cashier() {
                 </Text>
               )}
               {data.shift && <Readiness />}
+              {data.shift && waiting.count > 0 && (
+                <Text style={s.text}>
+                  Resolve pending work in the sync centre before closing the till.
+                </Text>
+              )}
               {data.shift ? (
                 <Action
                   title="Close till"
+                  disabled={!work.online || waiting.count > 0}
                   path={path + '/' + data.shift.id + '/close'}
                   fields={['countedMinor']}
                   after={(r) =>
@@ -425,6 +435,7 @@ export function Cashier() {
               >
                 {money(b.dueMinor, b.currency || data.currency)}
               </Text>
+              <ChargeDetails row={b} currency={data.currency} />
               {tab === 'manual-payments' ? (
                 <>
                   {b.method === 'manual_pos' && devices.data?.autoVerify ? (
@@ -626,6 +637,7 @@ export function Checks() {
             />
             {check.rounds.map((r: any) => (
               <View key={r.id} style={s.card}>
+                <ChargeDetails row={r} currency={menu.data?.currency} />
                 <Text style={s.h}>
                   {r.number} · {money(r.dueMinor, menu.data?.currency)} due
                 </Text>

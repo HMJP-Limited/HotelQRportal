@@ -1,3 +1,4 @@
+import { ChargeDetails, Changes } from './Changes';
 import { Amend } from './Amend';
 import type { OrderStatus } from '../../../packages/contracts/src/schemas/order';
 import { scope } from './policy';
@@ -335,6 +336,8 @@ export function History({ incoming }: { incoming: boolean }) {
                 {item.quantity} × {item.name}
               </Text>
             ))}
+            {!incoming && <ChargeDetails row={row} />}
+            {!incoming && row.id && home.id === o.id && <Changes key={row.id} order={row.id} />}
             {!incoming && (
               <Text style={s.h}>
                 {money(row.totalMinor, row.currency)}

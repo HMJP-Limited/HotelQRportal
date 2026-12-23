@@ -156,7 +156,21 @@ export function ServiceRegister({ lead }: { lead: boolean }) {
               </View>
             ))}
           {online && lead && (
-            <ExportPage name={ledger ? 'service-sales-minor' : 'department-jobs'} rows={data} />
+            <ExportPage
+              name={ledger ? 'service-sales' : 'department-jobs'}
+              rows={data}
+              load={async () => {
+                const rows: any[] = [];
+                for (let i = 1; ; i++) {
+                  const page = await client.api(
+                    url + (ledger ? 'ledger?days=30&' : 'jobs?') + 'page=' + i,
+                  );
+                  rows.push(...page);
+                  if (page.length < 25) break;
+                }
+                return rows;
+              }}
+            />
           )}
           {online && data?.length === 0 && <Text style={s.small}>No records</Text>}
           <View style={s.row}>

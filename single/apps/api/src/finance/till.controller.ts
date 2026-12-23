@@ -1,3 +1,4 @@
+import { chargeSummary } from '../order/charge-report.js';
 import { orderSearch } from '../order/order-search.js';
 import { splitLabels } from '../order/split-labels.js';
 import { batchInfo, dueLine, reviewed, lockBatch } from './bulk-collection.js';
@@ -233,7 +234,11 @@ export class TillController {
       orderBy: [{ placedAt: 'desc' }, { id: 'desc' }],
       take: 41,
       ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
-      include: { ...billPayments, ...billLocation },
+      include: {
+        ...billPayments,
+        ...billLocation,
+        items: { take: 1, select: { menuItemSnapshot: true } },
+      },
     });
     const split = await splitLabels(this.db, orders);
     return {
@@ -252,6 +257,7 @@ export class TillController {
         status: order.status,
         revision: order.financialRevision,
         totalMinor: order.totalMinor,
+        ...chargeSummary(order),
         dueMinor: dueOnBill(order),
         refundMinor: Math.min(
           order.cashCollections.reduce((s, c) => s + c.amountMinor, 0) -

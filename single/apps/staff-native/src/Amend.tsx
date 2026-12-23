@@ -170,9 +170,7 @@ function Revision({ order, menu, close }: { order: any; menu: any; close: () => 
               <Button
                 title="Print corrected check"
                 onPress={() =>
-                  client.print(o, () =>
-                    client.issue(o, order.number, 'check', 'print', { forceCopy: true }),
-                  )
+                  client.print(o, () => client.issue(o, order.number, 'check', 'print'))
                 }
               />
               <Button light title="Done" onPress={close} />

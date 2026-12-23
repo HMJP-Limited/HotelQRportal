@@ -88,7 +88,13 @@ export async function notifyMobile(
       batch.map((token) =>
         token.startsWith('apns:')
           ? applePush!.send(token.slice(5), { event, outletId })
-          : sender!.send(token.slice(4), { event, outletId }),
+          : sender!.send(token.slice(4), {
+              event,
+              outletId,
+              ...(orderId && ['amended', 'cancelled'].includes(event)
+                ? { requestId: orderId }
+                : {}),
+            }),
       ),
     );
     const invalid = batch.filter((_, index) => {

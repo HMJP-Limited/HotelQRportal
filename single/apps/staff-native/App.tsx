@@ -1,3 +1,5 @@
+import { Changes, useChanges } from './src/Changes';
+import { ticketTarget } from './src/pilot30';
 import { alertTarget } from './src/pilot27';
 import { useDepartmentPrinter } from './src/Teams';
 import { Centre } from './src/PrintCentre';
@@ -321,6 +323,8 @@ function Portal({ client: c }: { client: Client }) {
   const [notice, notify] = useState('');
   const last = useRef(Date.now());
   const chosen = o || { id: '', nameI18n: { en: '' }, isAcceptingOrders: false, propertyId: '' };
+  const changes = useChanges(c, chosen, online && !locked, tick);
+  const [changeFocus, setChangeFocus] = useState<{ outlet: string; id: string }>();
   const touched = useRef(Date.now());
   const [serviceRef, focusService] = useState<{ outlet: string; id: string }>();
   const serviceAccess = access.has(
@@ -364,6 +368,30 @@ function Portal({ client: c }: { client: Client }) {
         } catch {
           notify('Unable to acknowledge the test');
         }
+        return;
+      }
+      const changeId = ticketTarget(data.event);
+      if (target && changeId) {
+        c.invalidateOrderCopies(target, changeId);
+        const visit = () => {
+          setChangeFocus({ outlet: target.id, id: changeId });
+          open('change');
+        };
+        if (target.id === o.id) visit();
+        else
+          Alert.alert(t('Notifications'), name(target), [
+            { text: t('Cancel') },
+            {
+              text: t('Change outlet'),
+              onPress: () =>
+                leave(() => {
+                  focus(undefined);
+                  select(target.id);
+                  navigate('/');
+                  visit();
+                }),
+            },
+          ]);
         return;
       }
       const ref = alertTarget(data.event);
@@ -630,7 +658,7 @@ function Portal({ client: c }: { client: Client }) {
         online,
         access,
         tick,
-        unread: alerts.unread + alerts.escalated,
+        unread: alerts.unread + alerts.escalated + changes,
         showAlerts: () => open('alerts'),
         notice,
         dismiss: () => notify(''),
@@ -666,7 +694,7 @@ function Portal({ client: c }: { client: Client }) {
             <Button
               small
               light
-              title={'Alerts · ' + (alerts.unread + alerts.escalated)}
+              title={'Alerts · ' + (alerts.unread + alerts.escalated + changes)}
               onPress={() => open('alerts')}
             />
             <Button
@@ -680,7 +708,7 @@ function Portal({ client: c }: { client: Client }) {
             />
           </View>
         ) : (
-          <StaffHeader open={open} unread={alerts.unread + alerts.escalated} />
+          <StaffHeader open={open} unread={alerts.unread + alerts.escalated + changes} />
         )}
         {!locked && alerts.updates.detail.startsWith('Managed update') && (
           <View style={[s.row, { paddingHorizontal: 10, backgroundColor: gold }]}>
@@ -855,6 +883,11 @@ function Portal({ client: c }: { client: Client }) {
       {scanAllowed && ['history', 'arrivals'].includes(modal) && !locked && (
         <Sheet title={modal === 'history' ? 'My orders' : 'Incoming'} close={() => open('')}>
           <History incoming={modal === 'arrivals'} />
+        </Sheet>
+      )}
+      {modal === 'change' && !locked && changeFocus?.outlet === o.id && (
+        <Sheet title="Order activity" close={() => open('')}>
+          <Changes key={changeFocus.id} order={changeFocus.id} initial />
         </Sheet>
       )}
       {modal === 'alerts' && !locked && (

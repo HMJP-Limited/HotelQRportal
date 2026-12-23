@@ -1,3 +1,4 @@
+import { chargeSummary } from '../order/charge-report.js';
 import { issuePdf } from '../printer/snapshot.js';
 import { profiles, profile, recordDocument, copies } from '../printer/profiles.js';
 import { letterhead } from '../printer/sheet.js';
@@ -124,8 +125,7 @@ export class CheckController {
         vat: vatLabel(
           appliedRate(o, Number((c.outlet.property.taxConfig as { vatRate?: number })?.vatRate)),
         ),
-        taxMinor: o.taxMinor,
-        serviceChargeMinor: o.serviceChargeMinor,
+        ...chargeSummary(o),
         tipMinor: o.tipMinor,
         creditMinor: o.managerActions.reduce((n, a) => n + a.amountMinor, 0),
         dueMinor: dueOnBill(o),
