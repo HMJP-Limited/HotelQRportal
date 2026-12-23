@@ -1,3 +1,4 @@
+import { Photo, StockTools } from './Inventory32';
 import React, { useState } from 'react';
 import { View } from 'react-native';
 import { Text } from './locale';
@@ -73,6 +74,7 @@ export function Stores({ inventory }: { inventory: boolean }) {
               ...new Set<string>(d.rows.map((r: any) => r.section)),
             ].map((id) => ({ id, name: pretty(id) }))}
           />
+          <StockTools key={q + tab} d={d} rows={result} q={q} path={path} />
           <View style={s.row}>{d.forms.map((f: any) => form(f))}</View>
         </>
       ) : (
@@ -131,6 +133,9 @@ export function Stores({ inventory }: { inventory: boolean }) {
               </Text>
               <Details data={r.details} />
               <Details data={r.audit} />
+              {r.evidence?.map((id: string) => (
+                <Photo key={id} path={path + '?photo=' + encodeURIComponent(id)} />
+              ))}
               <View style={s.row}>{r.actions?.map((f: any) => form(f, r))}</View>
             </>
           ) : (

@@ -654,6 +654,50 @@ export class AuthController {
     );
   }
 
+  @Post('native/remember')
+  @UseGuards(JwtAuthGuard)
+  @Header('Cache-Control', 'no-store')
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
+  rememberNative(@CurrentUser() user: StaffUserData, @Req() req: FastifyRequest) {
+    this.nativePlatform(req);
+    return this.authService.rememberNative(
+      user,
+      req.cookies[deviceCookie] ?? '',
+      req.cookies.hqr_staff_refresh ?? '',
+    );
+  }
+
+  private nativePlatform(req: FastifyRequest) {
+    const match = /^HotelQRStaff\/\d+\.\d+\.\d+ (Android|iOS)$/.exec(
+      req.headers['user-agent'] ?? '',
+    );
+    if (!match) throw new ForbiddenException('Use the native staff app.');
+    return match[1]!.toLowerCase();
+  }
+
+  @Public()
+  @Post('native/resume')
+  @Header('Cache-Control', 'no-store')
+  @Throttle({ default: { limit: 15, ttl: 60000 } })
+  async resumeNative(
+    @Body(
+      new ZodValidationPipe(
+        z.object({ refreshToken: z.string().regex(/^[a-f0-9]{64}$/) }).strict(),
+      ),
+    )
+    body: { refreshToken: string },
+    @Req() req: FastifyRequest,
+    @Res({ passthrough: true }) reply: FastifyReply,
+  ) {
+    return this.attachRefreshCookie(
+      await this.authService.resumeNative(
+        body.refreshToken,
+        req.cookies[deviceCookie] ?? '',
+        this.nativePlatform(req),
+      ),
+      reply,
+    );
+  }
   private async attachRefreshCookie<T extends { refreshToken: string }>(
     session: T,
     reply: FastifyReply,

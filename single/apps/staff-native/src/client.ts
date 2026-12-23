@@ -1,3 +1,4 @@
+import { forget, remembered } from './remember32';
 import { serviceCopies, serviceReceipt } from './pilot28';
 import { canRetryRequest } from './pilot27';
 import { Spool, retryTime } from './spool';
@@ -196,7 +197,8 @@ export class Client {
     const entry = this.read(o, 'feed:' + kind);
     if (
       entry?.key !== this.assignmentKey(o) ||
-      Date.now() - entry.at > (kind === 'menu' ? 8 * 3600000 : 1800000)
+      Date.now() < entry.at ||
+      Date.now() - entry.at >= (kind === 'menu' ? (this.profile?.cash ? 24 : 8) * 3600000 : 1800000)
     )
       return;
     return entry.data;
@@ -232,12 +234,19 @@ export class Client {
   stepUp: () => Promise<string> = async () => '';
   private refreshing?: Promise<void>;
   private syncing = false;
+  readonly localOnly: boolean;
+  touchOffline = () => {};
   constructor(session: any) {
+    this.localOnly = session.localOnly === true && !session.accessToken;
     this.user = session.user;
     this.token = session.accessToken;
-    if (!this.token || !this.user?.roles?.length)
+    if ((!this.localOnly && !this.token) || !this.user?.roles?.length)
       throw Error('No staff assignment. Contact your administrator.');
     store ??= open();
+    store.runSync(
+      "DELETE FROM records WHERE (ref GLOB 'local-order:*' OR ref GLOB 'local-print:*' OR ref GLOB 'finance-archive:*') AND created<?",
+      Date.now() - 30 * 86400000,
+    );
     // Honour each operator's configured receipt retention on restart.
     store.runSync(
       `DELETE FROM records WHERE instr(ref,'pdf:')=1 AND created<=? - 3600000 *
@@ -258,17 +267,22 @@ export class Client {
       Date.now() - 8 * 3600000,
     );
   }
-  close() {
+  lockSession() {
+    if (this.localOnly || remembered() !== 'none') this.close(true);
+    else this.close();
+  }
+  close(keep = false) {
     push.enable(false);
     if (this.closed) return;
     this.closed = true;
+    if (!keep) forget();
     NativeModules.HotelPrinter?.queueWake?.(false);
     const token = this.token;
     this.token = '';
     this.menus.clear();
     this.queues.clear();
     this.onClose();
-    void send('/auth/logout', token, {}).catch(() => {});
+    if (!keep && !this.localOnly) void send('/auth/logout', token, {}).catch(() => {});
   }
   realtime(o: Outlet, invalidate: () => void) {
     const socket = io(origin + '/realtime', {
@@ -454,7 +468,10 @@ export class Client {
         previous.path !== path ||
         previous.method !== method ||
         this.records(o, key).some(
-          (r) => r.ref === key && Date.now() - r.created > this.operations.orderHours * 3600000,
+          (r) =>
+            r.ref === key &&
+            (Date.now() < r.created ||
+              Date.now() - r.created > this.operations.orderHours * 3600000),
         ))
     )
       throw Error(
@@ -675,9 +692,10 @@ export class Client {
     file = false,
     key?: string,
   ): Promise<any> {
+    if (this.localOnly) throw Error('Sign in online to sync');
     const run = async (proof?: string) => {
       if (this.closed || Date.now() >= this.deadline) {
-        this.close();
+        this.lockSession();
         throw new Failure(401, 'Sign in again');
       }
       const result = await send(path, this.token, data, method, file, proof, key);
@@ -707,7 +725,10 @@ export class Client {
           return await run();
         } catch (err) {
           if (err instanceof Failure && err.code === 'STEP_UP_REQUIRED') return this.verify(run);
-          if (err instanceof Failure && [401, 403].includes(err.status)) this.close();
+          if (err instanceof Failure && [401, 403].includes(err.status)) {
+            if (Date.now() >= this.deadline) this.lockSession();
+            else this.close();
+          }
           throw err;
         }
       }
@@ -901,6 +922,51 @@ export class Client {
     };
   }
   private spool = new Spool(true);
+  async stationOutput(
+    o: Outlet,
+    route: import('./printing').Route,
+    ref: string,
+    render: (width: number, copy: boolean) => Promise<string>,
+    system = false,
+  ) {
+    return this.spool.enqueue(route, o.id + ':' + ref + ':' + route, async () => {
+      const key = 'local-print:' + ref + ':' + route;
+      const old = this.read(o, key);
+      const width = system
+        ? 0
+        : (await NativeModules.HotelPrinter?.rollWidth?.(this.printerKey(o, route))) || 0;
+      const uri = await render(width, !!old);
+      if (
+        this.closed ||
+        this.paused ||
+        Date.now() >= this.deadline ||
+        !this.outlets.some((v) => v.id === o.id)
+      )
+        throw Error('Check outlet and station printer');
+      const item = {
+        ref,
+        at: Date.now(),
+        route,
+        width,
+        attempt: (old?.attempt || 0) + 1,
+        result: 'Check paper before reprinting',
+      };
+      this.save(o, key, item);
+      const result = await this.output(uri, false, 'pdf', route, system, o);
+      this.save(o, key, { ...item, result });
+      if (result.startsWith('Output unconfirmed')) throw Error(result);
+      return result;
+    });
+  }
+  async savedTicket(o: Outlet, id: string, route: import('./printing').Route) {
+    return this.stationOutput(o, route, 'Saved ' + id, async (width, copy) => {
+      const job = this.jobs(o).find((j) => j.id === id);
+      if (!job || !replayable(job, this.user, o) || this.read(o, 'replaying:' + id) || this.syncing)
+        throw Error('Check order status');
+      const { ticketLines } = await import('./pilot32');
+      return (await import('./roll31')).roll31(ticketLines(job, route, o.nameI18n.en, copy), width);
+    });
+  }
   async splitPrint(o: Outlet, t: import('./pilot31').SplitTicket, auto = false, reason?: string) {
     const { checkTicket, prepRows, sendTicket } = await import('./pilot31');
     const route = t.section === 'food' ? 'kitchen' : 'bar',
@@ -920,7 +986,10 @@ export class Client {
         throw Error('Check outlet and station printer');
       const uri = await (
         await import('./roll31')
-      ).roll31(prepRows(t, action === 'reprint'), await printer?.rollWidth?.(key));
+      ).roll31(
+        prepRows(t, action === 'reprint', this.hotelZone(o) || undefined),
+        await printer?.rollWidth?.(key),
+      );
       const send = (op: string) =>
         this.api('/staff/pos-operations/' + o.propertyId + '/tickets/' + t.id, {
           action: op,
@@ -1770,7 +1839,8 @@ export class Client {
         user: r.actor,
         outlet: r.outlet,
         created: r.created,
-        expired: Date.now() - r.created > this.operations.orderHours * 3600000,
+        expired:
+          Date.now() < r.created || Date.now() - r.created > this.operations.orderHours * 3600000,
         problem:
           Date.now() - r.created > this.operations.orderHours * 3600000
             ? 'Expired. Check service orders before taking a replacement.'
@@ -1788,7 +1858,7 @@ export class Client {
       !replayable(row, this.user, o) ||
       row.body.waiverReason ||
       draft.waiverReason ||
-      draft.payment.method !== 'cash_on_delivery' ||
+      draft.payment.method !== row.body.payment.method ||
       draft.outletId !== o.id ||
       !Number.isSafeInteger(expectedTotalMinor)
     )
@@ -1826,10 +1896,34 @@ export class Client {
     if (this.pendingCollection(o, id))
       throw Error('This order has a provisional cash collection. Review it with Finance.');
     if (this.syncing) throw Error('Wait for synchronization to finish.');
-    store.runSync('DELETE FROM jobs WHERE id=? AND actor=? AND outlet=?', id, this.user.id, o.id);
+    const dropped = this.jobs(o).find((j) => j.id === id);
+    store.withTransactionSync(() => {
+      store.runSync('DELETE FROM jobs WHERE id=? AND actor=? AND outlet=?', id, this.user.id, o.id);
+      if (dropped) this.recordLocal(o, dropped, 'Discarded');
+    });
     this.onChange();
   }
+  private recordLocal(o: Outlet, row: any, state: string, number = '') {
+    this.save(o, 'local-order:' + row.id, {
+      id: row.id,
+      at: row.created,
+      state,
+      number,
+      amount: row.body.expectedTotalMinor,
+      method: row.body.payment.method,
+      location: row.label,
+      currency: row.currency,
+    });
+  }
   enqueue(o: Outlet, row: any) {
+    if (
+      this.closed ||
+      this.paused ||
+      Date.now() >= this.deadline ||
+      (this.localOnly && (!this.profile?.cash || o.id !== this.profile.outletId))
+    )
+      throw Error('Sign in again');
+
     if (this.profile?.cash === false) throw Error('Offline cash orders disabled on this device.');
     if (
       !replayable(
@@ -1971,6 +2065,7 @@ export class Client {
               o.id,
             );
             this.save(o, 'replaying:' + row.id);
+            this.recordLocal(o, row, 'Synced', result.number);
             this.event(o, 'orders', 'Order synced');
           });
           this.save(o, 'last-confirmed', Date.now());

@@ -4,7 +4,12 @@ import { beforeEach, afterEach, describe, it, vi, expect } from 'vitest';
 import { Client } from './src/client';
 vi.mock('expo', () => ({ reloadAppAsync: vi.fn() }));
 
-vi.mock('expo-secure-store', () => ({ getItem: () => 'a'.repeat(64) }));
+vi.mock('expo-local-authentication', () => ({ authenticateAsync: vi.fn() }));
+vi.mock('expo-secure-store', () => ({
+  getItem: () => 'a'.repeat(64),
+  setItem: vi.fn(),
+  deleteItemAsync: async () => {},
+}));
 const printer = vi.hoisted(() => ({
   direct: vi.fn(),
   systemPrint: vi.fn(),
@@ -757,3 +762,48 @@ it('audits a share as an open dialog without claiming a paper print', async () =
   );
   expect(c.records(o, 'review-print:')).toHaveLength(0);
 });
+it.each(['manual_transfer', 'manual_pos'])(
+  'survives an offline restart, prints marked copies and syncs %s only after sign-in',
+  async (method) => {
+    const id = 'pilot32-' + method;
+    const site = { ...o, nameI18n: { en: 'Pool' } };
+    const c = client(id);
+    c.outlets = [site];
+    c.profile = { cash: true, outletId: o.id, routes: [] };
+    const url = '/staff/assisted-orders/outlets/a?posMenus=1';
+    c.storeFeed(url, { items: [{ name: 'Rice' }] });
+    c.save(site, 'feed:menu', { ...c.read(site, 'feed:menu'), at: Date.now() - 23 * 3600000 });
+    const body = { outletId: o.id, requestId: id, payment: { method }, expectedTotalMinor: 10000 };
+    c.enqueue(site, {
+      body,
+      totals: { ofWhichVat: 0, serviceCharge: 0 },
+      label: 'Table 4',
+      currency: 'NGN',
+      lines: [{ name: 'Rice', route: 'kitchen', entry: { quantity: 1, unitPriceMinor: 10000 } }],
+    });
+    const cold = new Client({ user: c.user, localOnly: true });
+    cold.profile = c.profile;
+    cold.outlets = [site];
+    expect(cold.cached(site, url).items[0].name).toBe('Rice');
+    const fetch = vi.fn().mockResolvedValue(new Response('{"number":"P32"}'));
+    vi.stubGlobal('fetch', fetch);
+    await expect(cold.api('/staff/outlets')).rejects.toThrow();
+    expect(fetch).not.toHaveBeenCalled();
+    const output = vi
+      .spyOn(cold, 'output')
+      .mockRejectedValueOnce(Error('Paper out'))
+      .mockResolvedValue('Sent to printer');
+    await expect(cold.savedTicket(site, id, 'kitchen')).rejects.toThrow('Paper out');
+    expect(cold.read(site, 'local-print:Saved ' + id + ':kitchen').result).toContain('Check paper');
+    await cold.savedTicket(site, id, 'kitchen');
+    expect(cold.read(site, 'local-print:Saved ' + id + ':kitchen').attempt).toBe(2);
+    expect(output.mock.calls[1][3]).toBe('kitchen');
+    expect(client('stranger').jobs(site)).toHaveLength(0);
+    const back = client(id);
+    back.profile = c.profile;
+    back.outlets = [site];
+    await back.sync(site);
+    expect(back.jobs(site)).toHaveLength(0);
+    expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual(body);
+  },
+);

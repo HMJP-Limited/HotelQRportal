@@ -92,7 +92,7 @@ export type SplitTicket = {
   placedAt: string;
   lines: { qty: number; name: string; options: string[]; notes: string; allergens: string[] }[];
 };
-export function prepRows(t: SplitTicket, copy: boolean) {
+export function prepRows(t: SplitTicket, copy: boolean, zone = 'Africa/Lagos') {
   return [
     ...(copy ? ['*** REPRINT ***'] : []),
     t.section === 'food' ? 'KITCHEN TICKET' : 'BAR TICKET',
@@ -102,7 +102,7 @@ export function prepRows(t: SplitTicket, copy: boolean) {
     t.location,
     t.number,
     ...(t.dailyNumber ? ['Record ID: ' + t.dailyNumber] : []),
-    new Date(t.placedAt).toLocaleString('en-GB', { timeZone: 'Africa/Lagos' }),
+    new Date(t.placedAt).toLocaleString('en-GB', { timeZone: zone }),
     ...(t.delta?.length
       ? ['CHANGES', ...t.delta, ...(t.lines.length ? ['CURRENT TOTAL ITEMS'] : [])]
       : []),
@@ -158,6 +158,7 @@ export function record31(
   entries: Entry31[],
   bill: {
     order: string | null;
+    localMethod?: string;
     request?: string;
     amount: number;
     method: string;
@@ -169,7 +170,8 @@ export function record31(
 ): Entry31 {
   if (
     !!bill.order === !!bill.request ||
-    (bill.request && (bill.method !== 'cash_on_delivery' || bill.revision !== 1)) ||
+    (bill.request &&
+      (bill.method !== (bill.localMethod ?? 'cash_on_delivery') || bill.revision !== 1)) ||
     entries.length >= 250 ||
     entries.some((e) => (bill.request ? e.request === bill.request : e.order === bill.order)) ||
     !Number.isSafeInteger(bill.amount) ||

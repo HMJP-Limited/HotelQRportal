@@ -29,7 +29,7 @@ export function OfflineTill() {
           !j.expired &&
           j.currency === 'NGN' &&
           j.body?.outletId === o.id &&
-          j.body?.payment?.method === 'cash_on_delivery' &&
+          snapshot?.methods?.includes(j.body?.payment?.method) &&
           j.body.requestId === j.id &&
           !client.read(o, 'replaying:' + j.id) &&
           j.created >= snapshot?.at,
@@ -38,7 +38,8 @@ export function OfflineTill() {
         order: null,
         request: j.id,
         amount: j.body.expectedTotalMinor,
-        method: 'cash_on_delivery',
+        method: j.body.payment.method,
+        localMethod: j.body.payment.method,
         revision: 1,
         number: 'Local ' + j.id.slice(0, 8),
         location: j.label,
@@ -78,6 +79,12 @@ export function OfflineTill() {
     refresh();
   }
   function complete(result: any) {
+    client.save(o, 'finance-archive:' + batch.id, {
+      date: snapshot.date,
+      entries,
+      expected,
+      result,
+    });
     client.save(o, 'finance-last', result);
     client.save(o, 'finance-cache');
     set(undefined);
@@ -95,6 +102,28 @@ export function OfflineTill() {
         Use one designated collector per bill. Offline entries are provisional. Confirm credited
         payments after reconnecting.
       </Text>
+      {client
+        .records(o, 'finance-archive:')
+        .reverse()
+        .slice(0, 30)
+        .map(({ value: v, ref }) => (
+          <View key={ref} style={s.card}>
+            <Text style={s.h}>
+              {v.date} · {v.entries.length} · {money(v.expected)}
+            </Text>
+            <ReportSlip
+              lines={[
+                'RECONCILED • COPY',
+                o.nameI18n.en,
+                v.date,
+                ...v.entries.map((e: Entry31) =>
+                  [e.order || e.request, paymentNames[e.method], money(e.amount)].join(' '),
+                ),
+                'Expected cash ' + money(v.expected),
+              ]}
+            />
+          </View>
+        ))}
       {!batch && (
         <>
           <Button

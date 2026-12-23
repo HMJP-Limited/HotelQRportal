@@ -75,8 +75,14 @@ export function SplitBoard({ board: b }: { board: ReturnType<typeof useReceiver>
   const { o, client, refresh } = useWork(),
     { width } = useWindowDimensions(),
     [query, find] = useState(''),
+    [day, date] = useState(''),
+    [direction, choose] = useState('all'),
     [stage, filter] = useState(''),
     [grid, set] = useState(client.read(o, 'split-grid') !== false);
+  const past = useFeed(
+    /^\d{4}-\d\d-\d\d$/.test(day) ? b.root + '?receiver=' + o.id + '&day=' + day : '',
+  );
+  const tickets: SplitTicket[] = day ? (past.data?.tickets ?? []) : b.list;
   return (
     <>
       <Text style={s.h}>Receiver · {o.nameI18n.en}</Text>
@@ -90,6 +96,19 @@ export function SplitBoard({ board: b }: { board: ReturnType<typeof useReceiver>
         Automatic printing requires an assigned silent printer. Keep the station open.
       </Text>
       {!!b.warning && <Text style={s.text}>{b.warning}</Text>}
+      <Field label="History · YYYY-MM-DD · blank for live" value={day} onChangeText={date} />
+      {day ? (
+        <>
+          <Text style={s.small}>History is read only. Automatic printing follows live orders.</Text>
+          {past.status}
+        </>
+      ) : null}
+      <Choice
+        label="Direction"
+        value={direction}
+        set={choose}
+        items={['all', 'incoming', 'outgoing'].map((id) => ({ id, name: pretty(id) }))}
+      />
       <Field label="Find ticket, item or destination" value={query} onChangeText={find} />
       <Choice
         label="Stage"
@@ -109,7 +128,14 @@ export function SplitBoard({ board: b }: { board: ReturnType<typeof useReceiver>
         }}
       />
       <View style={s.row}>
-        {b.list
+        {tickets
+          .filter((t) =>
+            direction === 'incoming'
+              ? t.destination === o.id
+              : direction === 'outgoing'
+                ? t.source === o.id
+                : t.source === o.id || t.destination === o.id,
+          )
           .filter(
             (t) =>
               (!stage || stage === t.stage) &&
@@ -128,7 +154,7 @@ export function SplitBoard({ board: b }: { board: ReturnType<typeof useReceiver>
           .map((t) => (
             <Ticket
               key={t.id + ':' + t.revision}
-              t={t}
+              t={day ? { ...t, work: false } : t}
               root={b.root}
               grid={grid && width >= 540}
               done={refresh}

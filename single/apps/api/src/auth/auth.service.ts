@@ -6,7 +6,7 @@ import { phoneDirectory } from './staff-signin.js';
 import { checkSkuAccess, skuPlatform } from './hotel-sku-access.js';
 import { checkVersion, releases } from './staff-release.js';
 import { androidProfile, androidPolicy, checkTerminal } from './terminal.js';
-import { digest } from './mobile-device.js';
+import { assertMobileDevice, digest } from './mobile-device.js';
 import { readStaffTimeouts, sessionDeadline } from './staff-timeouts.js';
 import {
   BadRequestException,
@@ -648,6 +648,103 @@ export class AuthService {
     }
   }
 
+  // A separate device credential reopens the same revocable family. Ordinary
+  // browser refresh tokens retain the existing absolute and inactivity limits.
+  async rememberNative(actor: { id: string; familyId?: string }, cookie: string, refresh: string) {
+    if (!actor.familyId || !cookie || !refresh) return this.invalidRefresh();
+    const id = actor.familyId;
+    const root = await this.prisma.staffRefreshSession.findUnique({
+      where: { id },
+      include: { user: { select: { authVersion: true } } },
+    });
+    if (
+      !root?.mobileDeviceId ||
+      root.userId !== actor.id ||
+      root.familyId !== id ||
+      root.revokedAt ||
+      !['android', 'ios'].includes(root.mobilePlatform || '') ||
+      root.mobileVersion?.startsWith('sku-') ||
+      root.createdAt.getTime() < Date.now() - 180000
+    )
+      return this.invalidRefresh();
+    await assertMobileDevice(this.prisma, id, cookie);
+    await sessionDeadline(this.prisma, actor.id, id);
+    const active = await this.prisma.staffRefreshSession.findFirst({
+      where: {
+        familyId: id,
+        tokenHash: this.hashRefreshToken(refresh),
+        rotatedAt: null,
+        revokedAt: null,
+      },
+    });
+    if (!active) return this.invalidRefresh();
+    const secret = randomBytes(32).toString('hex');
+    await this.prisma
+      .$executeRaw`INSERT INTO native_resume(family_id,device_id,verifier,auth_version)
+    VALUES (${id},${root.mobileDeviceId},${digest('native:' + secret)},${root.user.authVersion})
+    ON CONFLICT(device_id) DO UPDATE SET family_id=excluded.family_id,verifier=excluded.verifier,auth_version=excluded.auth_version,enrolled_at=now()`;
+    return { resumeToken: secret };
+  }
+  async resumeNative(secret: string, cookie: string, platform: string) {
+    if (!cookie || !/^[a-f0-9]{64}$/.test(secret)) return this.invalidRefresh();
+    const verifier = digest('native:' + secret);
+    const [row] = await this.prisma.$queryRaw<
+      { family_id: string; device_id: string; auth_version: number }[]
+    >`SELECT family_id,device_id,auth_version FROM native_resume WHERE verifier=${verifier}`;
+    if (!row) return this.invalidRefresh();
+    const id = row.family_id;
+    const root = await this.prisma.staffRefreshSession.findUnique({
+      where: { id },
+      include: { user: { include: { roleAssignments: true } } },
+    });
+    if (
+      !root ||
+      root.revokedAt ||
+      root.familyId !== id ||
+      root.mobileDeviceId !== row.device_id ||
+      root.mobilePlatform !== platform ||
+      root.user.status !== 'active' ||
+      !root.user.roleAssignments.length ||
+      root.user.authVersion !== row.auth_version
+    )
+      return this.invalidRefresh();
+    await assertMobileDevice(this.prisma, id, cookie);
+    const { policy } = await readStaffTimeouts(this.prisma, root.user.propertyId);
+    const now = Date.now(),
+      expiresAt = new Date(now + policy.loginHours * 3600000),
+      idleUntil = new Date(Math.min(+expiresAt, now + policy.idleMinutes * 60000));
+    const token = this.newRefreshToken();
+    await this.prisma.$transaction(async (tx) => {
+      const [grant] = await tx.$queryRaw<
+        { family_id: string }[]
+      >`SELECT family_id FROM native_resume WHERE family_id=${id} AND verifier=${verifier} FOR UPDATE`;
+      if (!grant) return this.invalidRefresh();
+      const result = await tx.staffRefreshSession.updateMany({
+        where: {
+          id,
+          revokedAt: null,
+          mobileDeviceId: row.device_id,
+          user: { authVersion: row.auth_version, status: 'active' },
+        },
+        data: { idleUntil, expiresAt, idleMinutes: policy.idleMinutes },
+      });
+      if (result.count !== 1) return this.invalidRefresh();
+      await tx.staffRefreshSession.updateMany({
+        where: { familyId: id, rotatedAt: null, revokedAt: null },
+        data: { rotatedAt: new Date() },
+      });
+      await tx.staffRefreshSession.create({
+        data: {
+          userId: root.userId,
+          familyId: id,
+          tokenHash: this.hashRefreshToken(token),
+          expiresAt,
+          mfaAt: root.mfaAt,
+        },
+      });
+    });
+    return this.refresh(token);
+  }
   async clock(user: { id: string; familyId?: string }, activity = false) {
     return user.familyId
       ? sessionDeadline(this.prisma, user.id, user.familyId, activity)

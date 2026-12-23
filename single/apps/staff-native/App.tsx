@@ -47,6 +47,7 @@ import {
   LockKeyhole,
 } from 'lucide-react-native';
 import { Overview, Recovery } from './src/Overview';
+import { OfflineStation } from './src/OfflineStation';
 import { SignIn } from './src/SignIn';
 import { Client, message, orders } from './src/client';
 import { scope, navigation } from './src/policy';
@@ -453,7 +454,7 @@ function Portal({ client: c }: { client: Client }) {
       });
     const timer = setInterval(() => {
       const left = Math.ceil((c.deadline - Date.now()) / 1000);
-      if (left <= 0) c.close();
+      if (left <= 0) c.lockSession();
       else expires(left <= 60 ? left : 0);
     }, 1000);
     const listener = AppState.addEventListener('change', (next) => {
@@ -462,7 +463,7 @@ function Portal({ client: c }: { client: Client }) {
         block(true);
       }
       if (next === 'active') {
-        if (Date.now() >= c.deadline) c.close();
+        if (Date.now() >= c.deadline) c.lockSession();
         else void c.clock().catch(() => {});
       }
     });
@@ -1098,7 +1099,7 @@ class ScreenGuard extends React.Component<
     return { failed: true };
   }
   override componentDidCatch() {
-    this.props.client?.close();
+    this.props.client?.lockSession();
     Store.setItem('last.failure', 'render');
   }
   override render() {
@@ -1158,7 +1159,7 @@ export default function App() {
             {(loaded || error) &&
               (client ? (
                 <KeyboardAvoidingView behavior="padding" style={s.fill}>
-                  <Portal client={client} />
+                  {client.localOnly ? <OfflineStation c={client} /> : <Portal client={client} />}
                 </KeyboardAvoidingView>
               ) : (
                 <SignIn

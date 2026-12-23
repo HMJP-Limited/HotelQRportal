@@ -205,7 +205,18 @@ export function Cashier() {
   const manual = tab === 'manual-payments';
   const matching = manual
     ? (data?.orders ?? []).filter((b: any) =>
-        b.number.toLowerCase().includes(q.trim().toLowerCase()),
+        [
+          b.number,
+          b.dailyNumber,
+          b.room,
+          b.table,
+          b.location,
+          b.reference,
+          ...(b.items || []).map((i: any) => i.name),
+        ]
+          .join(' ')
+          .toLowerCase()
+          .includes(q.trim().replace(/^#/, '').toLowerCase()),
       )
     : [];
   const start = offset >= matching.length ? 0 : offset;
@@ -580,7 +591,11 @@ export function Cashier() {
 export function Checks() {
   const { o, access, client, online } = useWork(),
     base = '/staff/outlets/' + o.id + '/checks';
-  const [id, select] = useState('');
+  const [id, select] = useState(''),
+    [tableFilter, filterTables] = useState(''),
+    [occupancy, see] = useState('All');
+  const matchesTable = (label: string) =>
+    (label || '').toLowerCase().includes(tableFilter.trim().toLowerCase());
   const { data, status } = useFeed(base, 15000),
     menu = useFeed(orders + '/outlets/' + o.id);
   const [amounts, amount] = useState<Record<string, number>>({});
@@ -595,7 +610,13 @@ export function Checks() {
     <>
       {status}
       {menu.status}
-      {!!data?.length && (
+      <Field label="Find table" value={tableFilter} onChangeText={filterTables} />
+      <View style={s.row}>
+        {['All', 'Open', 'Free'].map((k) => (
+          <Button small light={occupancy !== k} key={k} title={k} onPress={() => see(k)} />
+        ))}
+      </View>
+      {occupancy !== 'Free' && !!data?.length && (
         <View style={s.card}>
           <Text style={s.cap}>Open tables · {data.length}</Text>
           <View style={s.row}>
@@ -604,6 +625,7 @@ export function Checks() {
                 r.rounds.filter((v: any) => !['cancelled', 'voided', 'expired'].includes(v.status)),
               );
               const name = menu.data?.tables?.find((v: any) => v.id === r.tableId)?.label;
+              if (!matchesTable(name)) return null;
               return (
                 <Button
                   key={r.id}
@@ -622,7 +644,7 @@ export function Checks() {
           </View>
         </View>
       )}
-      {!!menu.data?.tables?.length && data && (
+      {occupancy !== 'Open' && !!menu.data?.tables?.length && data && (
         <View style={s.card}>
           <Text style={s.cap}>
             No open check ·{' '}
@@ -630,7 +652,9 @@ export function Checks() {
           </Text>
           <View style={s.row}>
             {menu.data.tables
-              .filter((t: any) => !data.some((r: any) => r.tableId === t.id))
+              .filter(
+                (t: any) => matchesTable(t.label) && !data.some((r: any) => r.tableId === t.id),
+              )
               .map((t: any) => (
                 <Button
                   small

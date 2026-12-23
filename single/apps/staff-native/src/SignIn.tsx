@@ -1,5 +1,8 @@
+import { appVersion } from './updates';
+import { remembered, forget, unlockCredential, saveCredential, type Remember } from './remember32';
+import { offlineProfile, prepare, unlock, clearGrant } from './offline32';
 import { useConnection } from './connection';
-import { Text, Pressable, TextInput } from './locale';
+import { Alert, Text, Pressable, TextInput } from './locale';
 import { tint, surface } from './theme';
 import { Practice } from './Guide';
 import { nativeKeys, ceremony } from './passkey';
@@ -143,14 +146,77 @@ export function SignIn({ start }: { start: (c: Client) => void }) {
     };
   });
   const ready = connection.status === 'online';
+  const [saved, markSaved] = useState(remembered);
+  const [remember, changeRemember] = useState<Remember>(saved === 'none' ? 'device' : saved);
+  const restoring = useRef(false),
+    attempted = useRef(false);
+  const [restoringNow, progress] = useState(false);
+  const pref = useRef(remember);
+  pref.current = remember;
+  async function finish(c: Client) {
+    const mode = pref.current;
+    if (mode === 'none') {
+      forget();
+      start(c);
+      return;
+    }
+    try {
+      const result = await c.api('/auth/native/remember', {});
+      await saveCredential(mode, result.resumeToken, c.user.id);
+      if (mode === 'bio') Store.setItem('lock.' + c.user.id, 'yes');
+    } catch (e) {
+      forget();
+      Alert.alert('Device sign-in was not saved', message(e));
+    }
+    start(c);
+  }
+  async function resume() {
+    if (restoring.current) return;
+    restoring.current = true;
+    progress(true);
+    fail('');
+    try {
+      const { secret, id } = await unlockCredential();
+      const data = await send('/auth/native/resume', '', { refreshToken: secret });
+      if (data.user?.id !== id) throw new Failure(401, 'Sign in again');
+      const c = new Client(data);
+      await c.clock();
+      await c.access();
+      if (!c.outlets.length) throw new Failure(403, 'No assigned service outlets');
+      start(c);
+    } catch (e) {
+      if (e instanceof Failure && [401, 403].includes(e.status)) {
+        forget();
+        markSaved('none');
+      }
+      fail(message(e));
+    } finally {
+      progress(false);
+      restoring.current = false;
+    }
+  }
+  useEffect(() => {
+    if (ready && !attempted.current && !activate && saved !== 'none') {
+      attempted.current = true;
+      void resume();
+    }
+  }, [ready, saved, activate]);
   const [profiles, listProfiles] = useState<{ id: string; name: string }[]>([]);
   const [profile, chooseProfile] = useState('');
   useEffect(() => {
-    if (!ready) return;
+    if (!ready) {
+      const grant = offlineProfile();
+      listProfiles(grant ? [grant] : []);
+      return;
+    }
     let live = true;
     void send('/auth/profiles', '')
       .then((rows) => {
-        if (live && Array.isArray(rows)) listProfiles(rows);
+        if (live && Array.isArray(rows)) {
+          listProfiles(rows);
+          const grant = offlineProfile();
+          if (grant && !rows.some((p) => p.id === grant.id)) clearGrant();
+        }
       })
       .catch(() => {
         if (live) listProfiles([]);
@@ -260,8 +326,10 @@ export function SignIn({ start }: { start: (c: Client) => void }) {
         await session.clock();
         await session.access();
         if (!session.outlets.length) throw Error('No assigned service outlets.');
-        if (active) start(session);
-        else session.close();
+        if (active) {
+          clearGrant();
+          await finish(session);
+        } else session.close();
       } catch (e) {
         session?.close();
         if (active) fail(message(e));
@@ -289,6 +357,12 @@ export function SignIn({ start }: { start: (c: Client) => void }) {
     fail('');
     let client: Client | undefined;
     try {
+      if (!ready) {
+        if (!profile || verify || connection.status === 'checking') throw Error('Check connection');
+        const local = await unlock(profile, secret);
+        start(local);
+        return;
+      }
       const result = await send(
         enroll
           ? '/auth/mfa/confirm'
@@ -319,10 +393,14 @@ export function SignIn({ start }: { start: (c: Client) => void }) {
       await client.access();
       if (!client.outlets.length)
         throw Error('No assigned service outlets. Ask your hotel administrator.');
+      if (profile && !verify && !mfa && !enroll)
+        await prepare(client, profile, secret).catch(() => clearGrant());
+      else clearGrant();
       if (result.recoveryCodes?.length) save({ client, codes: result.recoveryCodes });
-      else start(client);
+      else await finish(client);
     } catch (e) {
       client?.close();
+      if (profile && e instanceof Failure && [401, 403].includes(e.status)) clearGrant();
       if (e instanceof Failure && e.code === 'MFA_REQUIRED') {
         if (verify) fail(message(e));
         step(true);
@@ -418,6 +496,35 @@ export function SignIn({ start }: { start: (c: Client) => void }) {
                 recovery ? 'Save recovery codes' : verify ? 'Verify your sign-in' : 'Staff sign in',
               )}
             </Text>
+            <Text style={s.small}>HotelQR Staff · Pilot 32 · v{appVersion} (35)</Text>
+            {saved !== 'none' && !verify && !recovery && (
+              <View style={s.row}>
+                <Button
+                  light
+                  small
+                  title={
+                    restoringNow
+                      ? 'Unlocking…'
+                      : saved === 'bio'
+                        ? 'Sign in with biometrics'
+                        : 'Continue saved session'
+                  }
+                  disabled={!ready || restoringNow}
+                  onPress={resume}
+                />
+                <Button
+                  light
+                  small
+                  title="Sign out"
+                  disabled={restoringNow}
+                  onPress={() => {
+                    forget();
+                    markSaved('none');
+                    void send('/auth/logout', '', {}).catch(() => {});
+                  }}
+                />
+              </View>
+            )}
             {!recovery && connection.status !== 'online' && (
               <View
                 style={{ gap: 6, padding: 12, borderRadius: 14, backgroundColor: tint('#e4ebdf') }}
@@ -441,7 +548,7 @@ export function SignIn({ start }: { start: (c: Client) => void }) {
                 <Text selectable style={s.text}>
                   {recovery.codes.join('\n')}
                 </Text>
-                <Button title="Continue" onPress={() => start(recovery.client)} />
+                <Button title="Continue" onPress={() => finish(recovery.client)} />
               </>
             ) : (
               <>
@@ -611,16 +718,44 @@ export function SignIn({ start }: { start: (c: Client) => void }) {
                     </View>
                   </>
                 )}
+                {!verify && ready && (
+                  <>
+                    <Choice
+                      label="After sign-in"
+                      value={remember}
+                      set={(v) => changeRemember(v as Remember)}
+                      items={[
+                        { id: 'device', name: 'Keep me signed in' },
+                        ...(Store.canUseBiometricAuthentication()
+                          ? [{ id: 'bio', name: 'Require biometrics to reopen' }]
+                          : []),
+                        { id: 'none', name: 'Shared device · this session only' },
+                      ]}
+                    />
+                    <Text style={s.small}>
+                      {remember === 'bio'
+                        ? 'Anyone with enrolled biometrics on this device can unlock this account.'
+                        : remember === 'device'
+                          ? 'Use only on your personal device. Sign out before handing it over.'
+                          : 'Sign in again when the session ends.'}
+                    </Text>
+                  </>
+                )}
                 {!!error && (
                   <Text accessibilityRole="alert" style={[s.text, { color: '#a33628' }]}>
                     {error}
                   </Text>
                 )}
                 <Button
-                  title={verify ? 'Verify' : 'Sign in'}
+                  title={!ready && profile ? 'Work offline' : verify ? 'Verify' : 'Sign in'}
                   icon={<ArrowRight color="white" size={18} />}
                   disabled={
-                    connection.status !== 'online' ||
+                    restoringNow ||
+                    (!ready &&
+                      (!profile ||
+                        verify ||
+                        connection.status === 'checking' ||
+                        !profiles.some((p) => p.id === profile))) ||
                     (profile ? !/^\d{6}$/.test(secret) : !id.trim()) ||
                     !secret ||
                     (verify && !mfa)
@@ -645,7 +780,8 @@ export function SignIn({ start }: { start: (c: Client) => void }) {
                             await c.clock();
                             await c.access();
                             if (!c.outlets.length) throw Error('No outlet assigned');
-                            start(c);
+                            clearGrant();
+                            await finish(c);
                           } catch (e) {
                             c.close();
                             throw e;

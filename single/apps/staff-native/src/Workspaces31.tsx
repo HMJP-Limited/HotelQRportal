@@ -9,6 +9,7 @@ import { Transactions } from './Register31';
 import { Breakfast, ReportSlip } from './Breakfast31';
 import { SplitBoard, useReceiver } from './Split31';
 import { Stores } from './Stores31';
+import { ShiftReady } from './ShiftReady32';
 import { OfflineTill } from './Till31';
 import { paymentNames } from './pilot31';
 const Receiver = createContext<ReturnType<typeof useReceiver> | null>(null);
@@ -26,7 +27,33 @@ export function Workspaces({ search }: { search: string }) {
     (p: any) => p.id === hotel,
   );
   const options = useFeed(online ? '/staff/transactions/' + o.id : '', 60000).data;
+  const reviewOwner =
+    online &&
+    access.has('waiter', 'cashier', 'manager', 'property_admin', 'accountant', 'front_desk');
+  const pendingOwner =
+    useFeed(reviewOwner ? ownerPath + hotel + '?view=inbox' : '', 60000).data?.entries?.filter(
+      (r: any) => r.outletId === o.id && r.attention,
+    ).length || 0;
   const actions: Record<string, React.ReactNode> = {
+    'Shift readiness': access.pages.some((p) => p.to === '/assisted-orders') && (
+      <ShiftReady open={show} />
+    ),
+    'Approval centre': (reviewOwner || !!options?.reviews?.length) && (
+      <>
+        {reviewOwner && (
+          <Button
+            title={'Owner & director · ' + pendingOwner}
+            onPress={() => show('Owner & director')}
+          />
+        )}
+        {!!options?.reviews?.length && (
+          <Button
+            title={'Transactions · ' + options.reviews.length}
+            onPress={() => show('Transactions')}
+          />
+        )}
+      </>
+    ),
     'My shifts': online && <Schedules />,
     Breakfast: breakfast.data?.view && <Breakfast />,
     'Split orders': b.enabled && <SplitBoard board={b} />,
@@ -60,11 +87,13 @@ export function Workspaces({ search }: { search: string }) {
                 flex
                 title={
                   k +
-                  (k === 'Split orders' && pending
-                    ? ' · ' + pending
-                    : k === 'Transactions' && options?.reviews.length
-                      ? ' · ' + options.reviews.length
-                      : '')
+                  (k === 'Approval centre'
+                    ? ' · ' + (pendingOwner + (options?.reviews?.length ?? 0))
+                    : k === 'Split orders' && pending
+                      ? ' · ' + pending
+                      : k === 'Transactions' && options?.reviews.length
+                        ? ' · ' + options.reviews.length
+                        : '')
                 }
                 onPress={() => show(k)}
               />
@@ -82,6 +111,10 @@ export function Workspaces({ search }: { search: string }) {
 }
 function Schedules() {
   const { o, client } = useWork(),
+    [start, setStart] = useState(''),
+    [end, setEnd] = useState(''),
+    [from, setFrom] = useState(''),
+    [until, setUntil] = useState(''),
     [period, pick] = useState<any>(),
     [mode, choose] = useState('mine'),
     [variant, select] = useState<ReportType>('full');
@@ -97,7 +130,7 @@ function Schedules() {
         '&start=' +
         period.day +
         '&end=' +
-        period.day +
+        (period.end || period.day) +
         (period.from ? '&startTime=' + period.from + '&endTime=' + period.to : '')
       : '';
   const { data: r, status: loading } = useFeed(path);
@@ -116,7 +149,15 @@ function Schedules() {
       return;
     }
     await client.print(o, async () => {
-      Alert.alert(await client.output(uri, false, 'pdf', 'receipt', false, o));
+      await client.extra(
+        o,
+        'summary',
+        mode + '-' + period.day + '-' + kind,
+        uri,
+        ['a4', 'a5', 'letter'].includes(issued.paper),
+        issued.zone,
+        issued.marked,
+      );
     });
   }
   const unavailable = variant === 'pending' && r?.bills?.some((b: any) => b.due === undefined);
@@ -140,10 +181,38 @@ function Schedules() {
               set={choose}
               items={[
                 { id: 'mine', name: 'My activity' },
+                ...(!client.profile?.outletId ? [{ id: 'mine_all', name: 'All my outlets' }] : []),
                 ...(opt.finance ? [{ id: 'outlet', name: 'Whole outlet' }] : []),
               ]}
             />
           )}
+          <View style={s.card}>
+            <Text style={s.h}>Custom period</Text>
+            <Field label="Start date · YYYY-MM-DD" value={start} onChangeText={setStart} />
+            <Field label="End date · YYYY-MM-DD" value={end} onChangeText={setEnd} />
+            <Field label="From · HH:mm" value={from} onChangeText={setFrom} />
+            <Field label="Until · HH:mm" value={until} onChangeText={setUntil} />
+            <Button
+              small
+              light
+              title="Apply period"
+              onPress={() => {
+                const date = (v: string) =>
+                  /^\d{4}-\d\d-\d\d$/.test(v) &&
+                  Number.isFinite(Date.parse(v)) &&
+                  new Date(v).toISOString().startsWith(v);
+                const time = (v: string) => /^([01]\d|2[0-3]):[0-5]\d$/.test(v);
+                if (
+                  !date(start) ||
+                  !date(end || start) ||
+                  (end && end < start) ||
+                  ((from || until) && (!time(from) || !time(until) || from === until))
+                )
+                  throw Error('Enter a valid date range');
+                pick({ day: start, end: end || start, from, to: until });
+              }}
+            />
+          </View>
           <Button small light title="Today" onPress={() => pick({ day: data.today })} />
           {[site.previous, site.current, ...site.periods]
             .filter((v, i, all) => v && all.findIndex((p) => p?.start === v.start) === i)
@@ -225,29 +294,56 @@ export function OwnerRequest({ attempt, done }: { attempt: any; done: () => void
   const { o, online, client } = useWork(),
     path = ownerPath + o.propertyId;
   const { data } = useFeed(online ? path + '?view=directory' : '');
+  const returned = useFeed(online && data?.people?.length ? path + '?view=inbox' : '', 30000);
+  const [replacement, replace] = useState('');
+  const options = (returned.data?.entries ?? []).filter(
+    (r: any) => r.outletId === o.id && r.own && r.state === 'correction' && !r.order,
+  );
+  const original = options.find((r: any) => r.id === replacement);
   const people = data?.people.filter((p: any) => p.id !== client.user.id);
   if (!people?.length) return null;
   const { payment: _payment, expectedTotalMinor, requestId, ...draft } = attempt.body;
   return (
-    <Action
-      path={path}
-      title="Owner / Director order"
-      warning={
-        'Request approval for ' + money(expectedTotalMinor) + '. No guest payment will be taken.'
-      }
-      fields={purpose(people)}
-      body={(v) => ({
-        action: 'request',
-        id: requestId,
-        ...details(v),
-        expected: expectedTotalMinor,
-        draft,
-      })}
-      after={() => {
-        done();
-        Alert.alert('Request submitted', 'Check Owner & director for the decision.');
-      }}
-    />
+    <>
+      {!!options.length && (
+        <Choice
+          label="Replace returned request"
+          value={replacement}
+          set={replace}
+          items={[
+            { id: '', name: 'New request' },
+            ...options.map((r: any) => ({
+              id: r.id,
+              name: r.beneficiary + ' · ' + money(r.amount) + ' · ' + r.id.slice(0, 8),
+            })),
+          ]}
+        />
+      )}
+      <Action
+        key={replacement}
+        path={path}
+        title="Owner / Director order"
+        disabled={!!replacement && !original}
+        warning={
+          'Request approval for ' + money(expectedTotalMinor) + '. No guest payment will be taken.'
+        }
+        fields={purpose(
+          original ? people.filter((v: any) => v.id === original.beneficiaryId) : people,
+        )}
+        body={(v) => ({
+          action: 'request',
+          replaces: original?.id,
+          id: requestId,
+          ...details(v),
+          expected: expectedTotalMinor,
+          draft,
+        })}
+        after={() => {
+          done();
+          Alert.alert('Request submitted', 'Check Owner & director for the decision.');
+        }}
+      />
+    </>
   );
 }
 function Owners() {
@@ -255,17 +351,33 @@ function Owners() {
     path = ownerPath + o.propertyId,
     [input, enter] = useState(''),
     [number, find] = useState(''),
-    [day, date] = useState('');
+    [day, date] = useState(''),
+    [last, through] = useState(''),
+    [filter, search] = useState('');
   const { data: b, status } = useFeed(
-    path + (day ? '?from=' + encodeURIComponent(day) : '?view=inbox'),
+    path +
+      (day
+        ? '?from=' + encodeURIComponent(day) + (last ? '&to=' + encodeURIComponent(last) : '')
+        : '?view=inbox'),
     15000,
   );
   const bill = useFeed(number ? path + '/convertible?number=' + encodeURIComponent(number) : '');
-  const rows = b?.entries.filter((r: any) => r.outletId === o.id) ?? [];
+  const rows =
+    b?.entries.filter(
+      (r: any) =>
+        r.outletId === o.id &&
+        [r.beneficiary, r.occasion, r.purpose, r.number, r.state, r.dailyNumber, r.reminder]
+          .join(' ')
+          .toLowerCase()
+          .includes(filter.trim().toLowerCase()),
+    ) ?? [];
   return (
     <>
       {status}
       <Field label="Statement date · blank for pending decisions" value={day} onChangeText={date} />
+      {day ? <Field label="Through · YYYY-MM-DD" value={last} onChangeText={through} /> : null}
+      <Field label="Search approvals" value={filter} onChangeText={search} />
+      <Text style={s.h}>Needs attention · {rows.filter((r: any) => r.attention).length}</Text>
       {b?.canConvert && (
         <>
           <Field label="Unpaid order number" value={input} onChangeText={enter} />
@@ -303,7 +415,15 @@ function Owners() {
             'Owner / Director',
             day || 'Pending',
             ...rows.map((r: any) =>
-              [r.number || r.id.slice(0, 8), r.state, money(r.amount)].join(' '),
+              [
+                r.number || r.id.slice(0, 8),
+                r.beneficiary,
+                r.purpose,
+                r.occasion,
+                r.state,
+                money(r.amount),
+                ...(r.lines || []).map((l: any) => [l.qty || l.quantity, l.name].join(' ')),
+              ].join(' '),
             ),
           ]}
         />

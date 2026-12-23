@@ -163,7 +163,19 @@ export function Register() {
     [day, set] = useState('today'),
     [end, until] = useState(''),
     [id, pick] = useState('');
-  const path = registerPath(o, q, day || 'all', end, method, stage, page, size),
+  const [combined, combine] = useState(false);
+  const allowed = client.outlets.filter((v) => v.propertyId === o.propertyId);
+  const all = combined && allowed.length > 1 && !client.profile?.outletId;
+  const path = registerPath(
+      all ? { ...o, id: '' } : o,
+      q,
+      day || 'all',
+      end,
+      method,
+      stage,
+      page,
+      size,
+    ),
     { data, status } = useFeed(path, 30000),
     r = data?.orders.find((a: any) => a.id === id);
   const change = (cb: (v: string) => void) => (v: string) => {
@@ -189,7 +201,19 @@ export function Register() {
   return (
     <Page>
       <View style={s.card}>
-        <Text style={s.h}>{o.nameI18n.en}</Text>
+        <Text style={s.h}>{all ? 'All assigned outlets' : o.nameI18n.en}</Text>
+        {allowed.length > 1 && !client.profile?.outletId && (
+          <Button
+            small
+            light
+            title={all ? 'Current outlet' : 'All assigned outlets'}
+            onPress={() => {
+              move(1);
+              pick('');
+              combine(!all);
+            }}
+          />
+        )}
         <Field
           label="Order, Record ID, product, room or table"
           value={q}
@@ -257,6 +281,7 @@ export function Register() {
           </Text>
           <OrderMeta row={v} />
           <Text style={s.text}>
+            {all && allowed.find((x) => x.id === v.outletId)?.nameI18n.en}{' '}
             {v.room || v.table || 'Pickup'} · {pretty(v.status)} ·{' '}
             {new Date(v.placedAt).toLocaleString(undefined, { timeZone: data.timeZone })}
           </Text>
@@ -277,10 +302,18 @@ export function Register() {
               {pretty(k)} · {money(r[k + 'Minor'] ?? 0, r.currency)}
             </Text>
           ))}
-          <Documents reference={r.number} />
-          {['placed', 'accepted', 'preparing'].includes(r.status) && <Amend reference={r.number} />}
-          <Changes order={r.id} />
-          <Transactions initial={r.number} />
+          {r.outletId === o.id ? (
+            <>
+              <Documents reference={r.number} />
+              {['placed', 'accepted', 'preparing'].includes(r.status) && (
+                <Amend reference={r.number} />
+              )}
+              <Changes order={r.id} />
+              <Transactions initial={r.number} />
+            </>
+          ) : (
+            <Text style={s.text}>Switch to the order outlet to print or make changes.</Text>
+          )}
         </Sheet>
       )}
     </Page>

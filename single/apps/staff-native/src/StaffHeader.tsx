@@ -1,6 +1,7 @@
 import { Field } from './ui';
 import { Changes } from './Changes';
 import { randomUUID } from 'expo-crypto';
+import { remembered, saveCredential, unlockCredential } from './remember32';
 import { usePrinterChecks } from './PrintCentre';
 import { OutletInbox } from './OutletInbox';
 import { formats } from './i18n';
@@ -686,6 +687,7 @@ export function Profile({
   const { client, access, o, go } = useWork();
   const { t, locale, change, scale, resize } = useLanguage();
   const hotel = useFeed('/staff/hotel-information/' + o.propertyId).data;
+  const [mode, remember] = useState(remembered);
   const key = 'feedback.' + client.user.id;
   const policy = useFeed(access.has('cashier') ? '/staff/mobile/printing/' + o.id : '', 30000);
   const [appearance, setAppearance] = useState(SecureStore.getItem('staff.theme') ?? 'heritage');
@@ -815,6 +817,24 @@ export function Profile({
             </>
           )}
         <Setting title="Device lock" value={lock} toggle={toggleLock} icon={Fingerprint} />
+        {mode !== 'none' && SecureStore.canUseBiometricAuthentication() && (
+          <Setting
+            title="Biometric sign-in"
+            value={mode === 'bio'}
+            icon={Fingerprint}
+            toggle={async () => {
+              const current = await unlockCredential();
+              if (current.id !== client.user.id) throw Error('Sign in again');
+              const next = mode === 'bio' ? 'device' : 'bio';
+              await saveCredential(next, current.secret, current.id);
+              remember(next);
+              if (next === 'bio' && !lock) await toggleLock();
+            }}
+          />
+        )}
+        <Text style={s.small}>
+          {mode === 'none' ? 'This session only' : 'Keep me signed in'} · {appVersion}
+        </Text>
       </View>
       <Text style={s.cap}>{t('Preferences')}</Text>
       <View style={[css.group, { gap: 14 }]}>
@@ -1169,6 +1189,7 @@ function StationPin() {
         '/auth/profiles',
         remove ? { action: 'remove', password } : { action: 'save', pin, password },
       );
+      (await import('./offline32')).clearGrant();
       Alert.alert(remove ? 'Station PIN removed' : 'Station PIN saved');
     } finally {
       clear();

@@ -61,6 +61,7 @@ import {
   cream,
 } from './ui';
 import { orders, origin, Failure, message } from './client';
+import { localMethod } from './pilot32';
 import { buildLine, cash } from './policy';
 
 const methods: Record<string, string> = {
@@ -225,6 +226,41 @@ export function Outbox() {
           <Text style={[s.small, { color: red }]}>
             {job.problem || 'Awaiting server confirmation. Do not re-enter.'}
           </Text>
+          {job.lines && !job.expired && !job.problem && !client.read(o, 'replaying:' + job.id) && (
+            <View style={s.row}>
+              {(['receipt', 'kitchen', 'bar'] as const)
+                .filter((r) => r === 'receipt' || job.lines.some((l: any) => l.route === r))
+                .map((route) => {
+                  const old = client.read(o, 'local-print:Saved ' + job.id + ':' + route);
+                  const run = () =>
+                    client.print(o, async () => {
+                      Alert.alert(await client.savedTicket(o, job.id, route));
+                    });
+                  return (
+                    <Button
+                      light
+                      small
+                      key={route}
+                      title={
+                        (old ? 'Copy · ' : 'Print · ') +
+                        (route === 'receipt' ? 'Guest check' : route)
+                      }
+                      onPress={() =>
+                        old
+                          ? Alert.alert('Check paper before reprinting', old.result, [
+                              { text: 'Cancel' },
+                              {
+                                text: 'Print copy',
+                                onPress: () => void run().catch((e) => Alert.alert(message(e))),
+                              },
+                            ])
+                          : run()
+                      }
+                    />
+                  );
+                })}
+            </View>
+          )}
           <Button
             light
             title="Retry original order"
@@ -499,7 +535,7 @@ export function Order() {
     ...(kind === 'room' && menu.rooms.some((r: any) => r.id === id && r.roomChargeAvailable)
       ? ['room_charge']
       : []),
-  ].filter((m) => online || (m === cash && client.profile?.cash !== false));
+  ].filter((m) => online || (localMethod(m) && !!client.profile?.cash));
   const selected = available.includes(method)
     ? method
     : method
@@ -555,7 +591,7 @@ export function Order() {
       destination: kind === 'pickup' ? { kind } : { kind, id },
       items: cart.map((l) => l.entry),
     };
-    if (offline && (selected !== cash || draft.waiverReason))
+    if (offline && (!localMethod(selected) || draft.waiverReason))
       throw Error('Reconnect to verify this order');
     const totals = offline
       ? estimate
@@ -618,18 +654,30 @@ export function Order() {
             }
             throw e;
           }
-          if (body.waiverReason || body.payment.method !== cash)
+          if (body.waiverReason || !localMethod(body.payment.method))
             throw Error('Connection interrupted. Retry this same order to check its status.', {
               cause: e,
             });
         }
       }
-      if (body.waiverReason || body.payment.method !== cash)
+      if (body.waiverReason || !localMethod(body.payment.method))
         throw Error('Reconnect to place this order');
       client.enqueue(o, {
         body,
         totals: attempt.totals,
         label,
+        lines: cart.map((l) => {
+          const product = menu.items.find((v: any) => v.id === l.entry.outletMenuItemId);
+          return {
+            ...l,
+            allergens: product?.allergenTags,
+            route:
+              product?.kitchenStation === 'bar' ||
+              (product?.kitchenStation !== 'kitchen' && sectionOf(product || {}) === 'drinks')
+                ? 'bar'
+                : 'kitchen',
+          };
+        }),
         summary: cart.map((l) => l.entry.quantity + ' × ' + l.name).join(', '),
         currency,
       });
@@ -810,7 +858,7 @@ export function Order() {
             <Button
               flex
               title={
-                unresolved ? 'Check original request' : online ? 'Place order' : 'Queue cash order'
+                unresolved ? 'Check original request' : online ? 'Place order' : 'Save unpaid order'
               }
               onPress={place}
               disabled={
@@ -819,7 +867,7 @@ export function Order() {
                   : paused ||
                     !label ||
                     (!online &&
-                      (!!attempt.body.waiverReason || attempt.body.payment.method !== cash))
+                      (!!attempt.body.waiverReason || !localMethod(attempt.body.payment.method)))
               }
             />
           </View>

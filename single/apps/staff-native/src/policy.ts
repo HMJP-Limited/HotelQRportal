@@ -25,6 +25,7 @@ export function scope(user: User, outlet: Outlet) {
   const pages = STAFF_PORTAL_PAGES.filter((p) => roles.length && canOpenStaffPage({ roles }, p));
   return { roles, has, pages, propertyWide };
 }
+import { localMethod } from './pilot32';
 export const cash = 'cash_on_delivery';
 export function replayable(row: any, user: User, outlet: Outlet) {
   return (
@@ -32,7 +33,9 @@ export function replayable(row: any, user: User, outlet: Outlet) {
     row.outlet === outlet.id &&
     row.body.outletId === outlet.id &&
     row.body.requestId === row.id &&
-    row.body.payment?.method === cash &&
+    localMethod(row.body.payment?.method) &&
+    !row.body.waiverReason &&
+    Object.keys(row.body.payment).length === 1 &&
     scope(user, outlet).pages.some((p) => p.to === '/assisted-orders')
   );
 }

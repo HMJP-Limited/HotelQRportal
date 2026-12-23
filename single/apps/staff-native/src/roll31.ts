@@ -1,16 +1,30 @@
 import { PDFDocument, StandardFonts } from 'pdf-lib';
 export async function roll31(lines: string[], millimetres = 58) {
+  if (lines.some((t) => /[^ -~₦×•·–—éèàç]/.test(String(t)))) {
+    const { printToFileAsync } = await import('expo-print');
+    const { File } = await import('expo-file-system');
+    const { htmlSlip } = await import('./pilot32');
+    const width = millimetres === 80 ? 204 : millimetres === 76 ? 193 : 144;
+    const result = await printToFileAsync({
+      html: htmlSlip(lines, width),
+      width,
+      height: 640,
+      base64: true,
+    });
+    try {
+      if (!result.base64 || !result.numberOfPages) throw Error('Check printable document');
+      return 'data:application/pdf;base64,' + result.base64;
+    } finally {
+      new File(result.uri).delete();
+    }
+  }
   const doc = await PDFDocument.create(),
     font = await doc.embedFont(StandardFonts.HelveticaBold),
     rows: string[] = [];
   const width = millimetres >= 76 ? Math.round(((millimetres === 76 ? 68 : 72) * 72) / 25.4) : 144;
   for (const text of lines) {
     let line = '';
-    for (const ch of String(text)
-      .replace(/₦/g, 'NGN ')
-      .normalize('NFKD')
-      .replace(/[\u0300-\u036f]/g, '')
-      .replace(/[^ -~]/g, ' ')) {
+    for (const ch of String(text).replace(/₦/g, 'NGN ')) {
       if (font.widthOfTextAtSize(line + ch, 10) > width - 20) {
         const split = line.lastIndexOf(' '),
           n = split > 6 ? split : line.length;

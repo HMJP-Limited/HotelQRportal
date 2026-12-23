@@ -1,3 +1,4 @@
+import { reportTypes, type ReportType } from '../../staff/src/desktop/summary-document';
 import { Amend } from './Amend';
 import { AppState, Platform } from 'react-native';
 import { File, Paths } from 'expo-file-system';
@@ -774,6 +775,29 @@ export function Centre({ initial, close }: { initial: string; close: () => void 
             {client.records(o, 'receipt-queue:').length} queued ·{' '}
             {client.records(o, 'review-print:').length} to review in Sync centre
           </Text>
+          {client
+            .records(o, 'local-print:')
+            .reverse()
+            .filter(
+              ({ value: v }) =>
+                (!lookup ||
+                  [v.ref, v.route, v.result]
+                    .join(' ')
+                    .toLowerCase()
+                    .includes(lookup.toLowerCase())) &&
+                (queue === 'all' || /Check|unconfirmed/.test(v.result)),
+            )
+            .slice(0, 40)
+            .map(({ value: v, ref }) => (
+              <View style={s.card} key={ref}>
+                <Text style={s.h}>
+                  {v.route} · {v.width ? v.width + ' mm' : 'System'} · {v.result}
+                </Text>
+                <Text style={s.small}>
+                  {v.ref} · {new Date(v.at).toLocaleString()} · ×{v.attempt}
+                </Text>
+              </View>
+            ))}
           {client.records(o, 'split-output:').map(({ ref, value }) => (
             <View key={ref} style={s.card}>
               <Text style={s.h}>Check paper · {value.number}</Text>
@@ -906,10 +930,11 @@ function Summary({ site, close, final }: { site: Site; close: () => void; final?
   const [report, set] = useState<Report>(),
     [busy, wait] = useState(false),
     [preview, show] = useState('');
-  const [detail, details] = useState(true);
+  const [detail, details] = useState<ReportType>('full');
   const dated = !['shift', 'archive'].includes(mode);
   const modes = [
     { id: 'mine', name: 'My activity' },
+    ...(!client.profile?.outletId ? [{ id: 'mine_all', name: 'All my outlets' }] : []),
     ...(site.shift ? [{ id: 'shift', name: 'Current till shift' }] : []),
     ...(site.finance ? [{ id: 'outlet', name: 'Outlet' }] : []),
     ...(site.hotel ? [{ id: 'hotel', name: 'Whole property' }] : []),
@@ -927,7 +952,7 @@ function Summary({ site, close, final }: { site: Site; close: () => void; final?
     try {
       const r = await client.api(
         '/staff/pos-summary?print=1' +
-          (issue ? '&issue=' + issue : '') +
+          (issue ? '&issue=' + issue + '&variant=' + (issue === 'xlsx' ? 'full' : detail) : '') +
           '&site=' +
           o.id +
           '&mode=' +
@@ -944,7 +969,10 @@ function Summary({ site, close, final }: { site: Site; close: () => void; final?
       wait(false);
     }
   };
-  const generate = () => loadSummary();
+  const generate = () => {
+    details('full');
+    return loadSummary();
+  };
   const exportFile = async (r: Report, format: 'pdf' | 'xlsx' | 'print' | 'preview') => {
     if (format !== 'preview') r = await loadSummary(format);
     const uri =
@@ -1014,11 +1042,13 @@ function Summary({ site, close, final }: { site: Site; close: () => void; final?
             {report.property} · {report.outlet} · {report.operator}
           </Text>
           <Text style={s.text}>{period(report)}</Text>
-          <Button
-            small
-            light={!detail}
-            title={detail ? 'Include transactions ✓' : 'Include transactions'}
-            onPress={() => details(!detail)}
+          <Choice
+            label="Report contents"
+            value={detail}
+            set={(v) => details(v as ReportType)}
+            items={Object.entries(reportTypes)
+              .filter(([k]) => k !== 'pending' || !report.bills?.some((b) => b.due === undefined))
+              .map(([id, name]) => ({ id, name }))}
           />
           <View style={s.row}>
             <Button small light title="Change period" onPress={() => set(undefined)} />

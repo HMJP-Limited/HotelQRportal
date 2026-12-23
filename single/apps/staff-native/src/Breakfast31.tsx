@@ -2,7 +2,8 @@ import { randomUUID } from 'expo-crypto';
 import React, { useState } from 'react';
 import { View } from 'react-native';
 import { Text, Alert } from './locale';
-import { Button, Field, s, useFeed, useWork, money, pretty } from './ui';
+import { fromByteArray } from 'base64-js';
+import { Button, Choice, Field, s, useFeed, useWork, money, pretty } from './ui';
 import { Action, type Input } from './Action';
 import { roll31 } from './roll31';
 import { paymentNames } from './pilot31';
@@ -15,13 +16,11 @@ export function ReportSlip({ lines }: { lines: string[] }) {
       light
       onPress={() =>
         client.print(o, async () => {
-          const result = await client.output(
-            await roll31(lines),
-            false,
-            'pdf',
-            'receipt',
-            false,
+          const result = await client.stationOutput(
             o,
+            'receipt',
+            'Summary ' + randomUUID(),
+            (width) => roll31(lines, width),
           );
           Alert.alert(result, 'Check the paper before printing again.');
         })
@@ -33,6 +32,9 @@ export function Breakfast() {
   const { o, client, online } = useWork(),
     [day, date] = useState(''),
     [q, search] = useState(''),
+    [from, first] = useState(''),
+    [through, last] = useState(''),
+    [filter, pickFilter] = useState('all'),
     [tab, show] = useState('register'),
     [id, select] = useState('');
   const path = '/staff/breakfast/' + o.propertyId,
@@ -50,6 +52,36 @@ export function Breakfast() {
   const a = b.rights,
     p = b.policy,
     past = b.day !== b.today;
+  async function report(kind: string, share = false) {
+    const end = through || from;
+    if (kind && (!/^\d{4}-\d\d-\d\d$/.test(from) || !/^\d{4}-\d\d-\d\d$/.test(end) || end < from))
+      throw Error('Enter a valid date range');
+    const d = await client.api(
+      kind ? path + '/' + kind + '?from=' + from + '&through=' + end : path + '?day=' + b.day,
+    );
+    const out = client.outlets.find(
+      (x) => x.propertyId === o.propertyId && x.id === d.reportOutlet,
+    );
+    const { breakfastPdf } = await import('../../staff/src/desktop/breakfast-document');
+    const pdf = await breakfastPdf(
+      { ...d, title: 'Breakfast report', ...(share ? { paper: 'a4' } : {}) },
+      client.user.name,
+    );
+    const uri = 'data:application/pdf;base64,' + fromByteArray(new Uint8Array(pdf));
+    if (share) return client.output(uri, true);
+    if (!out) throw Error('Check the assigned breakfast report outlet');
+    await client.print(out, async () =>
+      Alert.alert(
+        await client.stationOutput(
+          out,
+          'receipt',
+          'Breakfast ' + randomUUID(),
+          async () => uri,
+          ['a4', 'a5', 'letter'].includes(d.paper),
+        ),
+      ),
+    );
+  }
   const tabs = [
     'register',
     a.prepare && 'kitchen',
@@ -120,6 +152,24 @@ export function Breakfast() {
             </Text>
           ))}
           <ReportSlip lines={summary} />
+          <Field label="From · YYYY-MM-DD" value={from} onChangeText={first} />
+          <Field label="Through · YYYY-MM-DD" value={through} onChangeText={last} />
+          {['', 'report', 'exceptions'].map((kind) => (
+            <View style={s.row} key={kind}>
+              <Button
+                small
+                title={
+                  kind === 'exceptions'
+                    ? 'Print exception audit'
+                    : kind
+                      ? 'Print period'
+                      : 'Print full day'
+                }
+                onPress={() => report(kind)}
+              />
+              <Button small light title="A4 PDF" onPress={() => report(kind, true)} />
+            </View>
+          ))}
         </View>
       ) : (
         <Field label="Room, guest or bill" value={q} onChangeText={search} />
@@ -130,6 +180,20 @@ export function Breakfast() {
           fields={['reason']}
           body={{ day: b.day, closed: !b.closedAt }}
           path={path + '/close'}
+        />
+      )}
+      {tab === 'receipts' && (
+        <Choice
+          label="Receipt filter"
+          value={filter}
+          set={pickFilter}
+          items={[
+            'all',
+            'due',
+            'settled',
+            'cancelled',
+            ...new Set<string>(b.bills.map((v: any) => v.method)),
+          ].map((id) => ({ id, name: paymentNames[id] || pretty(id) }))}
         />
       )}
       {tab === 'receipts' &&
@@ -149,6 +213,10 @@ export function Breakfast() {
             (x) => x.id === v.outletId && x.propertyId === o.propertyId,
           );
           const active = !['cancelled', 'expired', 'voided'].includes(v.status);
+          if (
+            !['all', v.method, active ? (v.due ? 'due' : 'settled') : 'cancelled'].includes(filter)
+          )
+            return null;
           return (
             <View style={s.card} key={v.id}>
               <Text style={s.h}>

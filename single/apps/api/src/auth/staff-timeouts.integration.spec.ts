@@ -4,6 +4,8 @@ import { ConfigService } from '@nestjs/config';
 import { Reflector } from '@nestjs/core';
 import { PrismaClient } from '@prisma/client';
 import { beforeAll, afterAll, afterEach, test, expect, vi } from 'vitest';
+import { AuthController } from './auth.controller.js';
+import { deviceCookie } from './mobile-device.js';
 import { AuthService } from './auth.service.js';
 import { MfaService } from './mfa.service.js';
 import { JwtAuthGuard } from './guards/jwt-auth.guard.js';
@@ -155,4 +157,56 @@ test('invitation and reset enforce the hotel durations and reject expired redemp
   await expect(
     staff.acceptCredential(token(invite.activationUrl), 'Example-Test-Password-096'),
   ).rejects.toMatchObject({ status: 401 });
+});
+
+test('native credentials require the same device and survive expiry but never logout or staff revocation', async () => {
+  const u = await db.user.create({
+    data: {
+      propertyId,
+      email: randomUUID() + '@example.test',
+      name: 'Test',
+      status: 'active',
+      roleAssignments: { create: { role: 'runner', propertyId } },
+    },
+  });
+  const cookie = 'a'.repeat(43);
+  const controller = new AuthController(auth, null!, null!, staff, null!, config, null!, null!);
+  const cookies: Record<string, string> = { [deviceCookie]: cookie };
+  const request = { headers: { 'user-agent': 'HotelQRStaff/3.1.0 Android' }, cookies } as never;
+  const reply = {
+    request,
+    setCookie: (name: string, value: string) => {
+      cookies[name] = value;
+    },
+  } as never;
+  async function login() {
+    const s = await auth.issueSession(u.id);
+    await auth.bindMobileDevice(s.refreshToken, cookie, 'android', '3.1.0');
+    const row = await db.staffRefreshSession.findFirstOrThrow({
+      where: { userId: u.id, rotatedAt: null, revokedAt: null },
+    });
+    cookies.hqr_staff_refresh = s.refreshToken;
+    const token = await controller.rememberNative(
+      { ...actor, id: u.id, familyId: row.id },
+      request,
+    );
+    return { row, token: token.resumeToken };
+  }
+  const { row, token } = await login();
+  await expect(auth.resumeNative(token, 'b'.repeat(43), 'android')).rejects.toThrow();
+  await expect(auth.resumeNative(token, cookie, 'ios')).rejects.toThrow();
+  await db.staffRefreshSession.update({
+    where: { id: row.id },
+    data: { expiresAt: new Date(0), idleUntil: new Date(0) },
+  });
+  const r = await controller.resumeNative({ refreshToken: token }, request, reply);
+  expect(r).not.toHaveProperty('refreshToken');
+  expect(cookies.hqr_staff_refresh).toMatch(/^srt_/);
+  expect(r.user.roles[0]?.role).toBe('runner');
+  await auth.logout(cookies.hqr_staff_refresh!);
+  await expect(auth.resumeNative(token, cookie, 'android')).rejects.toThrow();
+  const second = await login();
+  await staff.revokeSessions(actor, u.id, 'Test QR Admin forced sign out');
+  await expect(auth.resumeNative(second.token, cookie, 'android')).rejects.toThrow();
+  await db.staffDevice.deleteMany({ where: { propertyId } });
 });
