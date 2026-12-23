@@ -10,13 +10,26 @@ const crypto = new ReportCrypto(
 );
 const propertyId = randomUUID(),
   deliveryId = randomUUID(),
+  darkLogoHash = 'a'.repeat(64),
+  lightLogoHash = 'b'.repeat(64),
+  brandOrigin = 'https://guest.example.test',
+  logoUrl = `${brandOrigin}/api/v1/brand-assets/${propertyId}/logo_dark/${lightLogoHash}.png`,
   mail = new ReportMail(
     {
       property: {
-        findUnique: async () => ({ name: 'Test Hotel', emailTemplate: { design: 'navy' } }),
+        findUnique: async () => ({
+          name: 'Test Hotel',
+          emailTemplate: { design: 'navy' },
+          brandAssets: [
+            { kind: 'logo', width: 3000, height: 1026, sha256: darkLogoHash },
+            { kind: 'logo_dark', width: 3000, height: 1026, sha256: lightLogoHash },
+          ],
+        }),
       },
     } as unknown as PrismaClient,
     crypto,
+    undefined,
+    new ConfigService({ hotel: { guestOrigin: brandOrigin } }),
   );
 const channel = (provider: 'resend' | 'brevo') =>
   ({
@@ -47,7 +60,7 @@ describe('native report email providers', () => {
       expect(sendMail).toHaveBeenCalledWith(
         expect.objectContaining({
           text: 'Hello staff',
-          html: expect.stringContaining('#253b5e'),
+          html: expect.stringContaining(`<img src="${logoUrl}" alt="Test Hotel"`),
         }),
       );
     } finally {
@@ -98,7 +111,7 @@ describe('native report email providers', () => {
       expect(init.redirect).toBe('error');
       expect(init.body).not.toContain('provider-test-api-key');
       const body = JSON.parse(init.body);
-      expect(provider === 'resend' ? body.html : body.htmlContent).toContain('#253b5e');
+      expect(provider === 'resend' ? body.html : body.htmlContent).toContain(logoUrl);
       expect(provider === 'resend' ? body.text : body.textContent).toBe('Private sign-in link');
       if (provider === 'resend') {
         expect(init.headers.authorization).toBe('Bearer provider-test-api-key');

@@ -876,18 +876,15 @@ export class ReportsService {
     sample: 'welcome' | 'badge',
   ) {
     await this.permissions.owner(actor, propertyId);
-    const property = await this.db.property.findUniqueOrThrow({
-      where: { id: propertyId },
-      select: { name: true },
-    });
+    const { brand } = await this.mail.emailPresentation(propertyId);
     const origin = this.publicOrigin(false);
     const message =
       sample === 'welcome'
-        ? staffWelcome(property.name, 'Alex Morgan', origin + '/login')
-        : staffBadgeNotice(property.name, 'Alex Morgan', origin + '/security#security-cards');
+        ? staffWelcome(brand.name, 'Alex Morgan', origin + '/login')
+        : staffBadgeNotice(brand.name, 'Alex Morgan', origin + '/security#security-cards');
     return {
       subject: message.subject,
-      html: renderEmail(design, property.name, message.subject, message.text),
+      html: renderEmail(design, brand, message.subject, message.text),
     };
   }
 

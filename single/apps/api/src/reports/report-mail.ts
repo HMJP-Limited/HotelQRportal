@@ -1,11 +1,19 @@
 import { BadRequestException, Injectable, Optional } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { PrismaClient, type ReportEmailChannel } from '@prisma/client';
 import nodemailer from 'nodemailer';
 import { lookup } from 'node:dns/promises';
 import { createHash, randomInt, randomBytes, timingSafeEqual, randomUUID } from 'node:crypto';
 import { isPrivateAddress } from '../webhook/webhook-security.js';
 import { NotificationLedgerService } from '../notification/notification-ledger.service.js';
-import { defaultEmailDesign, EmailDesignSchema, renderEmail } from './email-template.js';
+import configuration from '../config/configuration.js';
+import {
+  defaultEmailDesign,
+  EmailDesignSchema,
+  renderEmail,
+  type EmailBrand,
+  type EmailLogo,
+} from './email-template.js';
 import { ReportCrypto } from './report-storage.js';
 export const verificationCode = () => String(randomInt(10_000_000, 100_000_000));
 export const tokenHash = (value: string) => createHash('sha256').update(value).digest('hex');
@@ -37,7 +45,53 @@ export class ReportMail {
     private readonly db: PrismaClient,
     private readonly crypto: ReportCrypto,
     @Optional() private readonly ledger?: NotificationLedgerService,
+    @Optional() private readonly config?: ConfigService,
   ) {}
+  async emailPresentation(propertyId: string) {
+    const property = await this.db.property.findUnique({
+      where: { id: propertyId },
+      select: {
+        name: true,
+        emailTemplate: { select: { design: true } },
+        brandAssets: {
+          where: { kind: { in: ['logo', 'logo_dark'] }, contentType: 'image/png' },
+          select: { kind: true, width: true, height: true, sha256: true },
+        },
+      },
+    });
+    const brand: EmailBrand = { name: property?.name ?? 'HotelQR' };
+    const design = EmailDesignSchema.catch(defaultEmailDesign).parse(
+      property?.emailTemplate?.design,
+    );
+    if (!property?.brandAssets.length) return { brand, design };
+
+    const configured =
+      this.config?.get<string>('hotel.guestOrigin') ?? configuration().hotel.guestOrigin;
+    let origin: URL;
+    try {
+      origin = new URL(configured);
+    } catch {
+      return { brand, design };
+    }
+    if (origin.protocol !== 'https:' || origin.username || origin.password)
+      return { brand, design };
+
+    function logo(kind: 'logo' | 'logo_dark'): EmailLogo | undefined {
+      const asset = property?.brandAssets.find((row) => row.kind === kind);
+      if (!asset || !/^[0-9a-f]{64}$/.test(asset.sha256) || asset.width <= 0 || asset.height <= 0)
+        return;
+      return {
+        width: asset.width,
+        height: asset.height,
+        url: `${origin.origin}/api/v1/brand-assets/${encodeURIComponent(propertyId)}/${kind}/${asset.sha256}.png`,
+      };
+    }
+
+    brand.logo = logo('logo');
+    brand.lightLogo = logo('logo_dark');
+    return { brand, design };
+  }
+
   async transporter(channel: ReportEmailChannel) {
     if (!channel.host || !channel.passwordEnc)
       throw new BadRequestException('Save an SMTP connection before testing email');
@@ -106,14 +160,8 @@ export class ReportMail {
     text: string,
     messageId?: string,
   ) {
-    const property = await this.db.property.findUnique({
-      where: { id: channel.propertyId },
-      select: { name: true, emailTemplate: { select: { design: true } } },
-    });
-    const design = EmailDesignSchema.catch(defaultEmailDesign).parse(
-      property?.emailTemplate?.design,
-    );
-    const html = renderEmail(design, property?.name ?? 'HotelQR', subject, text);
+    const { brand, design } = await this.emailPresentation(channel.propertyId);
+    const html = renderEmail(design, brand, subject, text);
     if (channel.provider === 'resend' || channel.provider === 'brevo')
       return this.sendApi(channel, to, subject, text, html, messageId);
     const transport = await this.transporter(channel);

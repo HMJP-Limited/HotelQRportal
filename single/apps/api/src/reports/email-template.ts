@@ -1,63 +1,142 @@
 import { z } from 'zod';
 
+const sans = 'Arial,Helvetica,sans-serif';
+const serif = 'Georgia,Times New Roman,serif';
+
+type Layout = {
+  name: string;
+  description: string;
+  background: string;
+  paper: string;
+  masthead: string;
+  darkMasthead: boolean;
+  logoAlign: 'left' | 'center';
+  rule: string;
+  frame: string;
+  accent: string;
+  heading: string;
+  headingFont: string;
+  headingAlign: 'left' | 'center';
+  buttonRadius: number;
+};
+
 const designs = {
   signature: {
     name: 'Hotel Signature',
-    description: 'Forest-green banner and a warm white message.',
-    background: '#f3f1e8',
+    description: 'Centered light logo on forest green with a gold rule and warm white body.',
+    background: '#f1efe6',
+    paper: '#fffdf7',
+    masthead: '#133f31',
+    darkMasthead: true,
+    logoAlign: 'center',
+    rule: '3px solid #c2a359',
+    frame: 'border:1px solid #dfd9c9',
     accent: '#23543f',
     heading: '#163325',
-    style: 'banner',
+    headingFont: serif,
+    headingAlign: 'left',
+    buttonRadius: 6,
   },
   ivory: {
     name: 'Ivory Letter',
-    description: 'Warm ivory and a centered serif heading.',
-    background: '#f2ecdd',
+    description: 'Full-colour logo on ivory, with a centered serif title and a fine sand rule.',
+    background: '#eee7d9',
+    paper: '#fffdf8',
+    masthead: '#fbf6ed',
+    darkMasthead: false,
+    logoAlign: 'center',
+    rule: '1px solid #d9c8a8',
+    frame: 'border:1px solid #e2d7bd',
     accent: '#624529',
     heading: '#352a1b',
-    style: 'letter',
+    headingFont: serif,
+    headingAlign: 'center',
+    buttonRadius: 2,
   },
   navy: {
     name: 'Executive Navy',
-    description: 'A navy masthead with a fine gold frame.',
-    background: '#eef2f8',
+    description: 'Light logo aligned left on navy, framed by a fine gold border.',
+    background: '#e9eef5',
+    paper: '#ffffff',
+    masthead: '#182b48',
+    darkMasthead: true,
+    logoAlign: 'left',
+    rule: '1px solid #ae8f52',
+    frame: 'border:2px solid #ae8f52',
     accent: '#253b5e',
     heading: '#192b46',
-    style: 'frame',
+    headingFont: sans,
+    headingAlign: 'left',
+    buttonRadius: 3,
   },
   sage: {
     name: 'Garden Sage',
-    description: 'Soft sage surround and a clean side accent.',
-    background: '#edf1e8',
+    description: 'Full-colour logo on soft sage, with a green side border and rounded button.',
+    background: '#eaf0e6',
+    paper: '#fcfdf9',
+    masthead: '#e4eddf',
+    darkMasthead: false,
+    logoAlign: 'left',
+    rule: '1px solid #cbd9c6',
+    frame: 'border:1px solid #cbd9c6;border-left:6px solid #52735a',
     accent: '#395b42',
     heading: '#243d2b',
-    style: 'stripe',
+    headingFont: sans,
+    headingAlign: 'left',
+    buttonRadius: 10,
   },
   heritage: {
     name: 'Heritage Burgundy',
-    description: 'Burgundy banner, cream background and serif headings.',
-    background: '#f6eee9',
+    description: 'Centered light logo on wine burgundy with a warm cream body and serif title.',
+    background: '#f2e7e3',
+    paper: '#fff9f3',
+    masthead: '#602737',
+    darkMasthead: true,
+    logoAlign: 'center',
+    rule: '4px double #d8bc87',
+    frame: 'border:1px solid #decdc3',
     accent: '#6c2d3a',
     heading: '#492431',
-    style: 'heritage',
+    headingFont: serif,
+    headingAlign: 'center',
+    buttonRadius: 2,
   },
   minimal: {
     name: 'Minimal White',
-    description: 'Open white layout with a black action button.',
-    background: '#ffffff',
+    description: 'Full-colour logo aligned left, with a white body and a charcoal button.',
+    background: '#f7f7f7',
+    paper: '#ffffff',
+    masthead: '#ffffff',
+    darkMasthead: false,
+    logoAlign: 'left',
+    rule: '1px solid #e5e5e5',
+    frame: 'border:0',
     accent: '#292c30',
     heading: '#171a1d',
-    style: 'open',
+    headingFont: sans,
+    headingAlign: 'left',
+    buttonRadius: 4,
   },
   coastal: {
     name: 'Coastal Teal',
-    description: 'Pale blue surround and a centered teal masthead.',
-    background: '#eaf3f3',
+    description: 'Centered full-colour logo on pale teal, with a teal rule and rounded button.',
+    background: '#e7f2f2',
+    paper: '#fcffff',
+    masthead: '#dceff0',
+    darkMasthead: false,
+    logoAlign: 'center',
+    rule: '3px solid #46818b',
+    frame: 'border:1px solid #c6e0e2',
     accent: '#155663',
     heading: '#1a3944',
-    style: 'masthead',
+    headingFont: sans,
+    headingAlign: 'center',
+    buttonRadius: 16,
   },
-} as const;
+} as const satisfies Record<string, Layout>;
+
+export type EmailLogo = { url: string; width: number; height: number };
+export type EmailBrand = { name: string; logo?: EmailLogo; lightLogo?: EmailLogo };
 
 export const EmailDesignSchema = z.enum([
   'signature',
@@ -130,13 +209,33 @@ function httpsLink(value: string) {
   }
 }
 
-export function renderEmail(design: EmailDesign, hotel: string, subject: string, text: string) {
+function masthead(brand: EmailBrand, layout: Layout) {
+  const primary = layout.darkMasthead ? brand.lightLogo : brand.logo;
+  const alternate = layout.darkMasthead ? brand.logo : brand.lightLogo;
+  const logo = primary ?? alternate;
+  const url = logo && httpsLink(logo.url);
+  const color = layout.darkMasthead ? '#fffdf7' : layout.heading;
+  const useContrastPlate = Boolean(url && !primary);
+  const plate = layout.darkMasthead ? '#ffffff' : '#173830';
+  let identity = escapeHtml(brand.name);
+
+  if (url && logo) {
+    const width = Math.max(1, Math.round(Math.min(226, 78 * (logo.width / logo.height))));
+    const height = Math.max(1, Math.round(width * (logo.height / logo.width)));
+    const logoColor = useContrastPlate ? (layout.darkMasthead ? '#163325' : '#fffdf7') : color;
+    const margin = layout.logoAlign === 'center' ? '0 auto' : '0';
+    const image = `<img src="${escapeHtml(url)}" alt="${escapeHtml(brand.name)}" width="${width}" height="${height}" referrerpolicy="no-referrer" style="display:block;width:${width}px;max-width:100%;height:auto;border:0;margin:${margin};color:${logoColor}">`;
+    // A contrasting plate keeps the sole logo legible if the hotel supplied just one variant.
+    identity = useContrastPlate
+      ? `<table role="presentation" cellspacing="0" cellpadding="0" align="${layout.logoAlign}"><tr><td bgcolor="${plate}" style="padding:6px 8px">${image}</td></tr></table>`
+      : image;
+  }
+  return `<tr><td align="${layout.logoAlign}" bgcolor="${layout.masthead}"
+    style="padding:16px 24px;border-bottom:${layout.rule};color:${color};font-size:18px;font-weight:bold">${identity}</td></tr>`;
+}
+
+export function renderEmail(design: EmailDesign, brand: EmailBrand, subject: string, text: string) {
   const layout = designs[design];
-  const bodyFont = 'Arial,Helvetica,sans-serif';
-  const headingFont =
-    layout.style === 'letter' || layout.style === 'heritage' ? 'Georgia,serif' : bodyFont;
-  const banner = layout.style === 'banner' || layout.style === 'heritage';
-  const centered = layout.style === 'letter' || layout.style === 'masthead';
   const paragraphs = text.trim().split(/\r?\n(?:[ \t]*\r?\n)+/);
   const preheader = paragraphs.find((part) => part !== paragraphs[0] && !httpsLink(part));
   let primary = true;
@@ -145,7 +244,11 @@ export function renderEmail(design: EmailDesign, hotel: string, subject: string,
       const href = httpsLink(part.trim());
       if (href && primary) {
         primary = false;
-        return `<table role="presentation" cellspacing="0" cellpadding="0" style="margin:22px 0"><tr><td bgcolor="${layout.accent}" style="border-radius:6px;mso-padding-alt:12px 22px"><a href="${escapeHtml(href)}" style="display:inline-block;padding:12px 22px;font-weight:bold;color:#ffffff;text-decoration:none">Open secure link</a></td></tr></table>`;
+        return `<table role="presentation" cellspacing="0" cellpadding="0" style="margin:22px 0">
+          <tr><td bgcolor="${layout.accent}" style="border-radius:${layout.buttonRadius}px;mso-padding-alt:12px 22px">
+            <a href="${escapeHtml(href)}" style="display:inline-block;padding:12px 22px;font-weight:bold;color:#ffffff;text-decoration:none">Open secure link</a>
+          </td></tr>
+        </table>`;
       }
       const content = part
         .split(/\r?\n/)
@@ -156,16 +259,28 @@ export function renderEmail(design: EmailDesign, hotel: string, subject: string,
             : escapeHtml(line);
         })
         .join('<br>');
-      return `<p style="margin:0 0 16px;line-height:1.55">${content}</p>`;
+      return `<p style="margin:0 0 16px;line-height:1.6">${content}</p>`;
     })
     .join('');
-  const border =
-    layout.style === 'frame'
-      ? 'border:2px solid #a88947;'
-      : layout.style === 'stripe'
-        ? `border-left:6px solid ${layout.accent};`
-        : layout.style === 'open'
-          ? ''
-          : 'border:1px solid #d5dcd6;';
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(subject)}</title></head><body style="margin:0;background:${layout.background}"><div style="display:none;max-height:0;overflow:hidden;mso-hide:all">${escapeHtml(preheader?.slice(0, 100) ?? '')}</div><table role="presentation" cellspacing="0" cellpadding="0" width="100%" bgcolor="${layout.background}"><tr><td align="center" style="padding:24px 12px"><!--[if mso]><table role="presentation" width="600"><tr><td><![endif]--><table role="presentation" cellspacing="0" cellpadding="0" width="100%" bgcolor="#ffffff" style="max-width:600px;${border}font-family:${bodyFont};color:#222a26"><tr><td align="${centered ? 'center' : 'left'}" bgcolor="${banner ? layout.accent : '#ffffff'}" style="padding:20px 24px;color:${banner ? '#ffffff' : layout.accent};font-family:${headingFont};font-size:18px;font-weight:bold">${escapeHtml(hotel)}</td></tr><tr><td style="padding:24px;font-size:16px"><h1 style="margin:0 0 22px;font-family:${headingFont};font-size:27px;line-height:1.22;color:${layout.heading};${centered ? 'text-align:center;' : ''}">${escapeHtml(subject)}</h1>${body}</td></tr></table><!--[if mso]></td></tr></table><![endif]--></td></tr></table></body></html>`;
+  return `<!doctype html>
+<html lang="en"><head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>${escapeHtml(subject)}</title>
+</head><body style="margin:0;background:${layout.background}">
+  <div style="display:none;max-height:0;overflow:hidden;mso-hide:all">${escapeHtml(preheader?.slice(0, 100) ?? '')}</div>
+  <table role="presentation" cellspacing="0" cellpadding="0" width="100%" bgcolor="${layout.background}">
+    <tr><td align="center" style="padding:24px 12px">
+      <!--[if mso]><table role="presentation" width="600"><tr><td><![endif]-->
+      <table role="presentation" cellspacing="0" cellpadding="0" width="100%" bgcolor="${layout.paper}"
+        style="max-width:600px;${layout.frame};font-family:${sans};color:#222a26">
+        ${masthead(brand, layout)}
+        <tr><td style="padding:24px;font-size:16px;overflow-wrap:break-word">
+          <h1 style="margin:0 0 22px;font-family:${layout.headingFont};font-size:28px;line-height:1.22;color:${layout.heading};text-align:${layout.headingAlign}">${escapeHtml(subject)}</h1>
+          ${body}
+        </td></tr>
+      </table>
+      <!--[if mso]></td></tr></table><![endif]-->
+    </td></tr>
+  </table>
+</body></html>`;
 }
