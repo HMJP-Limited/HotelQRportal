@@ -19,6 +19,8 @@ Customer ordering now has [ten configurable designs](docs/guest-ordering-designs
 
 Hotel owners can [correct invitation emails, delete unaccepted invitations and change active sign-in addresses](docs-single/17-staff-management.md#manage-staff-email-and-invitations) in QR Admin. They can also [resend pending staff invitations](docs-single/17-staff-management.md#resend-a-pending-invitation) or [reissue revoked invitations](docs-single/17-staff-management.md#reissue-a-revoked-invitation) in QR Admin or through MCP without changing staff access.
 
+[Staff MCP discovery](docs/staff-portal-access.md#refresh-and-verify-a-connection) reports changes to authorised tools and input fields. The guide covers client refresh and read-only verification.
+
 ## How it works
 
 ![Current deployment architecture](docs/images/architecture.svg)

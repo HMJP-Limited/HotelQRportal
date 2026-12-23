@@ -59,6 +59,7 @@ Generated from controller decorators, not an authorization guarantee. Inspect gu
 | `POST` | `/api/v1/admin/properties/:propertyId/pos-operations/simulate` | [`single/apps/api/src/admin/admin.controller.ts`](../single/apps/api/src/admin/admin.controller.ts) |
 | `GET` | `/api/v1/admin/properties/:propertyId/transaction-privileges` | [`single/apps/api/src/admin/admin.controller.ts`](../single/apps/api/src/admin/admin.controller.ts) |
 | `PUT` | `/api/v1/admin/properties/:propertyId/transaction-privileges` | [`single/apps/api/src/admin/admin.controller.ts`](../single/apps/api/src/admin/admin.controller.ts) |
+| `PUT` | `/api/v1/admin/properties/:propertyId/page-access` | [`single/apps/api/src/admin/admin.controller.ts`](../single/apps/api/src/admin/admin.controller.ts) |
 | `GET` | `/api/v1/admin/properties/:propertyId/breakfast` | [`single/apps/api/src/admin/admin.controller.ts`](../single/apps/api/src/admin/admin.controller.ts) |
 | `PUT` | `/api/v1/admin/properties/:propertyId/breakfast` | [`single/apps/api/src/admin/admin.controller.ts`](../single/apps/api/src/admin/admin.controller.ts) |
 | `GET` | `/api/v1/admin/users/:id/breakfast-permissions/:propertyId` | [`single/apps/api/src/admin/admin.controller.ts`](../single/apps/api/src/admin/admin.controller.ts) |
@@ -137,6 +138,7 @@ Generated from controller decorators, not an authorization guarantee. Inspect gu
 | `POST` | `/api/v1/auth/badge/login` | [`single/apps/api/src/auth/auth.controller.ts`](../single/apps/api/src/auth/auth.controller.ts) |
 | `POST` | `/api/v1/auth/credentials/inspect` | [`single/apps/api/src/auth/auth.controller.ts`](../single/apps/api/src/auth/auth.controller.ts) |
 | `POST` | `/api/v1/auth/credentials/complete` | [`single/apps/api/src/auth/auth.controller.ts`](../single/apps/api/src/auth/auth.controller.ts) |
+| `POST` | `/api/v1/auth/credentials/badge-pin` | [`single/apps/api/src/auth/auth.controller.ts`](../single/apps/api/src/auth/auth.controller.ts) |
 | `POST` | `/api/v1/auth/password/change` | [`single/apps/api/src/auth/auth.controller.ts`](../single/apps/api/src/auth/auth.controller.ts) |
 | `GET` | `/api/v1/auth/sessions` | [`single/apps/api/src/auth/auth.controller.ts`](../single/apps/api/src/auth/auth.controller.ts) |
 | `DELETE` | `/api/v1/auth/sessions` | [`single/apps/api/src/auth/auth.controller.ts`](../single/apps/api/src/auth/auth.controller.ts) |
@@ -147,6 +149,8 @@ Generated from controller decorators, not an authorization guarantee. Inspect gu
 | `POST` | `/api/v1/auth/sso/exchange` | [`single/apps/api/src/auth/auth.controller.ts`](../single/apps/api/src/auth/auth.controller.ts) |
 | `POST` | `/api/v1/auth/native/transfer` | [`single/apps/api/src/auth/auth.controller.ts`](../single/apps/api/src/auth/auth.controller.ts) |
 | `POST` | `/api/v1/auth/native/exchange` | [`single/apps/api/src/auth/auth.controller.ts`](../single/apps/api/src/auth/auth.controller.ts) |
+| `POST` | `/api/v1/auth/native/remember` | [`single/apps/api/src/auth/auth.controller.ts`](../single/apps/api/src/auth/auth.controller.ts) |
+| `POST` | `/api/v1/auth/native/resume` | [`single/apps/api/src/auth/auth.controller.ts`](../single/apps/api/src/auth/auth.controller.ts) |
 | `GET` | `/api/v1/scim/v2/Users` | [`single/apps/api/src/auth/scim.controller.ts`](../single/apps/api/src/auth/scim.controller.ts) |
 | `GET` | `/api/v1/scim/v2/Users/:id` | [`single/apps/api/src/auth/scim.controller.ts`](../single/apps/api/src/auth/scim.controller.ts) |
 | `POST` | `/api/v1/scim/v2/Users` | [`single/apps/api/src/auth/scim.controller.ts`](../single/apps/api/src/auth/scim.controller.ts) |
@@ -162,6 +166,8 @@ Generated from controller decorators, not an authorization guarantee. Inspect gu
 | `POST` | `/api/v1/superadmin/staff-access/properties/:id/sso/test` | [`single/apps/api/src/auth/staff-access.controller.ts`](../single/apps/api/src/auth/staff-access.controller.ts) |
 | `PUT` | `/api/v1/superadmin/staff-access/properties/:id/badges` | [`single/apps/api/src/auth/staff-access.controller.ts`](../single/apps/api/src/auth/staff-access.controller.ts) |
 | `GET` | `/api/v1/superadmin/staff-access/staff/:id/cards` | [`single/apps/api/src/auth/staff-access.controller.ts`](../single/apps/api/src/auth/staff-access.controller.ts) |
+| `GET` | `/api/v1/superadmin/staff-access/staff/:id/badge-pin` | [`single/apps/api/src/auth/staff-access.controller.ts`](../single/apps/api/src/auth/staff-access.controller.ts) |
+| `POST` | `/api/v1/superadmin/staff-access/staff/:id/badge-pin` | [`single/apps/api/src/auth/staff-access.controller.ts`](../single/apps/api/src/auth/staff-access.controller.ts) |
 | `POST` | `/api/v1/superadmin/staff-access/staff/:id/cards` | [`single/apps/api/src/auth/staff-access.controller.ts`](../single/apps/api/src/auth/staff-access.controller.ts) |
 | `DELETE` | `/api/v1/superadmin/staff-access/cards/:id` | [`single/apps/api/src/auth/staff-access.controller.ts`](../single/apps/api/src/auth/staff-access.controller.ts) |
 | `PATCH` | `/api/v1/superadmin/staff-access/cards/:id/pin` | [`single/apps/api/src/auth/staff-access.controller.ts`](../single/apps/api/src/auth/staff-access.controller.ts) |
@@ -243,6 +249,9 @@ Generated from controller decorators, not an authorization guarantee. Inspect gu
 | `GET` | `/api/v1/admin/firs/records` | [`single/apps/api/src/firs/firs.controller.ts`](../single/apps/api/src/firs/firs.controller.ts) |
 | `POST` | `/api/v1/admin/firs/records/:id/retry` | [`single/apps/api/src/firs/firs.controller.ts`](../single/apps/api/src/firs/firs.controller.ts) |
 | `POST` | `/api/v1/admin/firs/records/:id/clear-blocking` | [`single/apps/api/src/firs/firs.controller.ts`](../single/apps/api/src/firs/firs.controller.ts) |
+| `GET` | `/api/v1/staff/hotel-controls` | [`single/apps/api/src/foundation/foundation.controller.ts`](../single/apps/api/src/foundation/foundation.controller.ts) |
+| `GET` | `/api/v1/staff/hotel-controls/:propertyId` | [`single/apps/api/src/foundation/foundation.controller.ts`](../single/apps/api/src/foundation/foundation.controller.ts) |
+| `POST` | `/api/v1/staff/hotel-controls/:propertyId` | [`single/apps/api/src/foundation/foundation.controller.ts`](../single/apps/api/src/foundation/foundation.controller.ts) |
 | `GET` | `/health` | [`single/apps/api/src/health/health.controller.ts`](../single/apps/api/src/health/health.controller.ts) |
 | `GET` | `/health/ready` | [`single/apps/api/src/health/health.controller.ts`](../single/apps/api/src/health/health.controller.ts) |
 | `GET` | `/api/v1/admin/properties/:id/integrations/credentials/:service` | [`single/apps/api/src/integrations/integration-config.controller.ts`](../single/apps/api/src/integrations/integration-config.controller.ts) |
@@ -275,6 +284,10 @@ Generated from controller decorators, not an authorization guarantee. Inspect gu
 | `GET` | `/api/v1/staff/pos-operations/:property/tickets` | [`single/apps/api/src/manager/pos-operations.controller.ts`](../single/apps/api/src/manager/pos-operations.controller.ts) |
 | `POST` | `/api/v1/staff/pos-operations/:property/tickets/:ticket` | [`single/apps/api/src/manager/pos-operations.controller.ts`](../single/apps/api/src/manager/pos-operations.controller.ts) |
 | `GET` | `/api/v1/staff/pos-operations/bank/:outlet` | [`single/apps/api/src/manager/pos-operations.controller.ts`](../single/apps/api/src/manager/pos-operations.controller.ts) |
+| `GET` | `/api/v1/admin/properties/:propertyId/shift-plan` | [`single/apps/api/src/manager/shift-plan.controller.ts`](../single/apps/api/src/manager/shift-plan.controller.ts) |
+| `POST` | `/api/v1/admin/properties/:propertyId/shift-plan/preview` | [`single/apps/api/src/manager/shift-plan.controller.ts`](../single/apps/api/src/manager/shift-plan.controller.ts) |
+| `PUT` | `/api/v1/admin/properties/:propertyId/shift-plan` | [`single/apps/api/src/manager/shift-plan.controller.ts`](../single/apps/api/src/manager/shift-plan.controller.ts) |
+| `GET` | `/api/v1/staff/properties/:propertyId/my-shifts` | [`single/apps/api/src/manager/shift-plan.controller.ts`](../single/apps/api/src/manager/shift-plan.controller.ts) |
 | `GET` | `/api/v1/staff/transactions/:outlet` | [`single/apps/api/src/manager/transactions.controller.ts`](../single/apps/api/src/manager/transactions.controller.ts) |
 | `POST` | `/api/v1/staff/transactions/delete` | [`single/apps/api/src/manager/transactions.controller.ts`](../single/apps/api/src/manager/transactions.controller.ts) |
 | `POST` | `/api/v1/staff/transactions/request` | [`single/apps/api/src/manager/transactions.controller.ts`](../single/apps/api/src/manager/transactions.controller.ts) |
@@ -299,11 +312,16 @@ Generated from controller decorators, not an authorization guarantee. Inspect gu
 | `POST` | `/api/v1/admin/properties/:id/notifications/sms/test` | [`single/apps/api/src/notification/sms-settings.controller.ts`](../single/apps/api/src/notification/sms-settings.controller.ts) |
 | `POST` | `/api/v1/admin/properties/:id/notifications/sms/verify` | [`single/apps/api/src/notification/sms-settings.controller.ts`](../single/apps/api/src/notification/sms-settings.controller.ts) |
 | `GET` | `/openapi.json` | [`single/apps/api/src/openapi/openapi.controller.ts`](../single/apps/api/src/openapi/openapi.controller.ts) |
+| `POST` | `/api/v1/staff/assisted-orders/assignment/:propertyId` | [`single/apps/api/src/order/assisted.controller.ts`](../single/apps/api/src/order/assisted.controller.ts) |
 | `POST` | `/api/v1/staff/assisted-orders/outlets/:id/notes` | [`single/apps/api/src/order/assisted.controller.ts`](../single/apps/api/src/order/assisted.controller.ts) |
 | `GET` | `/api/v1/staff/assisted-orders/outlets` | [`single/apps/api/src/order/assisted.controller.ts`](../single/apps/api/src/order/assisted.controller.ts) |
 | `POST` | `/api/v1/staff/assisted-orders/outlets/:id/service-requests` | [`single/apps/api/src/order/assisted.controller.ts`](../single/apps/api/src/order/assisted.controller.ts) |
 | `GET` | `/api/v1/staff/assisted-orders/outlets/:id` | [`single/apps/api/src/order/assisted.controller.ts`](../single/apps/api/src/order/assisted.controller.ts) |
 | `GET` | `/api/v1/staff/assisted-orders/payment-return` | [`single/apps/api/src/order/assisted.controller.ts`](../single/apps/api/src/order/assisted.controller.ts) |
+| `GET` | `/api/v1/staff/assisted-orders/outlets/:outletId/charge-report` | [`single/apps/api/src/order/assisted.controller.ts`](../single/apps/api/src/order/assisted.controller.ts) |
+| `GET` | `/api/v1/staff/assisted-orders/outlets/:outletId/changes` | [`single/apps/api/src/order/assisted.controller.ts`](../single/apps/api/src/order/assisted.controller.ts) |
+| `POST` | `/api/v1/staff/assisted-orders/outlets/:outletId/changes/interval` | [`single/apps/api/src/order/assisted.controller.ts`](../single/apps/api/src/order/assisted.controller.ts) |
+| `POST` | `/api/v1/staff/assisted-orders/outlets/:outletId/changes/:id` | [`single/apps/api/src/order/assisted.controller.ts`](../single/apps/api/src/order/assisted.controller.ts) |
 | `GET` | `/api/v1/staff/assisted-orders/outlets/:outletId/revisions` | [`single/apps/api/src/order/assisted.controller.ts`](../single/apps/api/src/order/assisted.controller.ts) |
 | `GET` | `/api/v1/staff/assisted-orders/outlets/:outletId/revisions/:job/:kind` | [`single/apps/api/src/order/assisted.controller.ts`](../single/apps/api/src/order/assisted.controller.ts) |
 | `GET` | `/api/v1/staff/assisted-orders/outlets/:outletId/unpaid/:reference` | [`single/apps/api/src/order/assisted.controller.ts`](../single/apps/api/src/order/assisted.controller.ts) |
@@ -324,6 +342,7 @@ Generated from controller decorators, not an authorization guarantee. Inspect gu
 | `GET` | `/api/v1/staff/breakfast/:propertyId/exceptions` | [`single/apps/api/src/order/breakfast.controller.ts`](../single/apps/api/src/order/breakfast.controller.ts) |
 | `GET` | `/api/v1/staff/breakfast/:propertyId/report` | [`single/apps/api/src/order/breakfast.controller.ts`](../single/apps/api/src/order/breakfast.controller.ts) |
 | `GET` | `/api/v1/staff/breakfast/:propertyId` | [`single/apps/api/src/order/breakfast.controller.ts`](../single/apps/api/src/order/breakfast.controller.ts) |
+| `POST` | `/api/v1/staff/breakfast/:propertyId/past-rooms` | [`single/apps/api/src/order/breakfast.controller.ts`](../single/apps/api/src/order/breakfast.controller.ts) |
 | `POST` | `/api/v1/staff/breakfast/:propertyId` | [`single/apps/api/src/order/breakfast.controller.ts`](../single/apps/api/src/order/breakfast.controller.ts) |
 | `POST` | `/api/v1/orders` | [`single/apps/api/src/order/order.controller.ts`](../single/apps/api/src/order/order.controller.ts) |
 | `GET` | `/api/v1/orders/:id` | [`single/apps/api/src/order/order.controller.ts`](../single/apps/api/src/order/order.controller.ts) |
@@ -433,6 +452,8 @@ Generated from controller decorators, not an authorization guarantee. Inspect gu
 | `PATCH` | `/api/v1/session/preferences` | [`single/apps/api/src/session/session.controller.ts`](../single/apps/api/src/session/session.controller.ts) |
 | `GET` | `/api/v1/superadmin/backup-settings/:propertyId` | [`single/apps/api/src/staff/backup-settings.controller.ts`](../single/apps/api/src/staff/backup-settings.controller.ts) |
 | `POST` | `/api/v1/superadmin/backup-settings/:propertyId` | [`single/apps/api/src/staff/backup-settings.controller.ts`](../single/apps/api/src/staff/backup-settings.controller.ts) |
+| `GET` | `/api/v1/staff/desks/:propertyId/:page` | [`single/apps/api/src/staff/desk.controller.ts`](../single/apps/api/src/staff/desk.controller.ts) |
+| `POST` | `/api/v1/staff/desks/:propertyId/:page` | [`single/apps/api/src/staff/desk.controller.ts`](../single/apps/api/src/staff/desk.controller.ts) |
 | `GET` | `/api/v1/superadmin/properties/:id/equipment` | [`single/apps/api/src/staff/equipment.controller.ts`](../single/apps/api/src/staff/equipment.controller.ts) |
 | `POST` | `/api/v1/superadmin/properties/:id/equipment/:outletId` | [`single/apps/api/src/staff/equipment.controller.ts`](../single/apps/api/src/staff/equipment.controller.ts) |
 | `GET` | `/api/v1/staff/outlets/:outletId/equipment` | [`single/apps/api/src/staff/equipment.controller.ts`](../single/apps/api/src/staff/equipment.controller.ts) |
@@ -480,6 +501,8 @@ Generated from controller decorators, not an authorization guarantee. Inspect gu
 | `POST` | `/api/v1/staff/pos-updates` | [`single/apps/api/src/staff/pos-updates.controller.ts`](../single/apps/api/src/staff/pos-updates.controller.ts) |
 | `GET` | `/api/v1/superadmin/resources/:propertyId` | [`single/apps/api/src/staff/resources.controller.ts`](../single/apps/api/src/staff/resources.controller.ts) |
 | `POST` | `/api/v1/superadmin/resources/:propertyId` | [`single/apps/api/src/staff/resources.controller.ts`](../single/apps/api/src/staff/resources.controller.ts) |
+| `GET` | `/api/v1/staff/my-page-access` | [`single/apps/api/src/staff/staff.controller.ts`](../single/apps/api/src/staff/staff.controller.ts) |
+| `GET` | `/api/v1/staff/page-access/:propertyId` | [`single/apps/api/src/staff/staff.controller.ts`](../single/apps/api/src/staff/staff.controller.ts) |
 | `GET` | `/api/v1/staff/hotel-information/:propertyId` | [`single/apps/api/src/staff/staff.controller.ts`](../single/apps/api/src/staff/staff.controller.ts) |
 | `GET` | `/api/v1/staff/outlets` | [`single/apps/api/src/staff/staff.controller.ts`](../single/apps/api/src/staff/staff.controller.ts) |
 | `GET` | `/api/v1/staff/outlet/:id/waiter-board` | [`single/apps/api/src/staff/staff.controller.ts`](../single/apps/api/src/staff/staff.controller.ts) |

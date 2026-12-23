@@ -1,4 +1,5 @@
 // Run only after migrating a disposable loopback database and starting a disposable Valkey.
+import { setTimeout, clearTimeout } from 'node:timers';
 import { Buffer } from 'node:buffer';
 import { Redis } from 'ioredis';
 import { URL, URLSearchParams } from 'node:url';
@@ -19,7 +20,7 @@ import { tenantContextMiddleware } from '../dist/prisma/tenant-context.js';
 import { JwtAuthGuard } from '../dist/auth/guards/jwt-auth.guard.js';
 import { MfaService } from '../dist/auth/mfa.service.js';
 import { ReportMail } from '../dist/reports/report-mail.js';
-import { groups } from '../dist/mcp/access.js';
+import { groups, McpAccessService } from '../dist/mcp/access.js';
 
 const url = new URL(process.env.DATABASE_URL);
 assert.equal(url.hostname, '127.0.0.1');
@@ -54,18 +55,26 @@ const success = (res) => {
 const bearer = (token) => ({ authorization: 'Bearer ' + token });
 let sequence = 0;
 async function rpc(token, method, params = {}) {
-  return success(
-    await call(
-      'POST',
-      '/mcp',
-      {
-        ...bearer(token),
-        accept: 'application/json, text/event-stream',
-        'mcp-protocol-version': '2025-11-25',
-      },
-      { jsonrpc: '2.0', id: ++sequence, method, params },
-    ),
+  const id = ++sequence;
+  const response = await call(
+    'POST',
+    '/mcp',
+    {
+      ...bearer(token),
+      accept: 'application/json, text/event-stream',
+      'mcp-protocol-version': '2025-11-25',
+    },
+    { jsonrpc: '2.0', id, method, params },
   );
+  if (!response.headers['content-type']?.startsWith('text/event-stream')) return success(response);
+  const events = response.payload
+    .split('\n')
+    .filter((line) => line.startsWith('data: '))
+    .map((line) => JSON.parse(line.slice(6)));
+  assert.equal(events.length, 2);
+  assert.equal(events[0].method, 'notifications/tools/list_changed');
+  assert.equal(events[1].id, id);
+  return events[1];
 }
 const tool = async (t, name, args = {}) => {
   const res = await rpc(t, 'tools/call', { name, arguments: args });
@@ -543,7 +552,68 @@ try {
   };
   const propertyOwner = (await connect(admin, groups.join(' '), null)).access_token;
   const ownerTools = (await rpc(propertyOwner, 'tools/list')).result.tools;
-  const ownerNames = ownerTools.map((t) => t.name).sort();
+  const ownerNames = ownerTools.map((t) => t.name);
+  assert.deepEqual(ownerNames, [...ownerNames].sort());
+  assert.ok(ownerNames.length >= 142);
+  assert.ok(
+    ownerTools.every((t) => t.inputSchema.properties && t.annotations?.readOnlyHint !== undefined),
+  );
+  const initialDiscovery = (await tool(propertyOwner, 'get_my_scope')).discovery;
+  assert.equal(initialDiscovery.lastListedSchemaRevision, initialDiscovery.schemaRevision);
+  // A stale connection issues a normal read. The SDK should receive both the
+  // result and an automatic tools/list refresh without reconnecting or writing.
+  const authority = app.get(McpAccessService);
+  const { grant } = await authority.bearer('Bearer ' + propertyOwner);
+  await authority.rememberCatalogue(grant.id, 'old-schema');
+  const refreshedTools = Promise.withResolvers();
+  let notifications = 0;
+  const sdk = new Client(
+    { name: 'Discovery test', version: '1' },
+    {
+      listChanged: {
+        tools: {
+          autoRefresh: true,
+          debounceMs: 0,
+          onChanged(error, tools) {
+            notifications++;
+            if (error) refreshedTools.reject(error);
+            else refreshedTools.resolve(tools);
+          },
+        },
+      },
+    },
+  );
+  await sdk.connect(
+    new StreamableHTTPClientTransport(
+      new URL('http://127.0.0.1:' + http.server.address().port + '/mcp'),
+      { requestInit: { headers: bearer(propertyOwner) } },
+    ),
+  );
+  const timeout = setTimeout(
+    () => refreshedTools.reject(new Error('Tool refresh timed out')),
+    5000,
+  );
+  try {
+    const result = await sdk.callTool({ name: 'get_my_scope', arguments: {} });
+    assert.deepEqual(result.structuredContent.data.tools, ownerNames);
+    assert.deepEqual(
+      (await refreshedTools.promise).map((t) => t.name),
+      ownerNames,
+    );
+    const again = await sdk.callTool({ name: 'get_my_scope', arguments: {} });
+    assert.equal(
+      again.structuredContent.data.discovery.lastListedSchemaRevision,
+      initialDiscovery.schemaRevision,
+    );
+    assert.equal(notifications, 1);
+    console.log(
+      'PASS MCP SDK refreshed the entire authorised catalogue on a stale read',
+      ownerNames.length,
+    );
+  } finally {
+    clearTimeout(timeout);
+    await sdk.close();
+  }
   assert.deepEqual((await tool(propertyOwner, 'get_my_scope', {})).tools, ownerNames);
   assert.equal(new Set(ownerNames).size, ownerNames.length);
   assert.ok(ownerNames.includes('get_folio_pdf'));
@@ -1640,6 +1710,13 @@ try {
     await denied(delegated, 'preview_order_reassignment', { orderIds: [actual.id] });
     await db.$executeRaw`insert into staff_page_grants(assignment_id,user_id,property_id,role,tasks)
         select id,"userId","propertyId",role,ARRAY['breakfast.supervise'] from role_assignments where "userId"=${delegate.id}`;
+    const delegatedNames = (await rpc(delegated, 'tools/list')).result.tools.map((t) => t.name);
+    assert.ok(delegatedNames.includes('list_breakfast_receipts'));
+    assert.deepEqual((await tool(delegated, 'get_my_scope')).tools, delegatedNames);
+    assert.equal(
+      (await tool(delegated, 'explain_my_access', { tool: 'list_breakfast_receipts' })).reason,
+      'allowed',
+    );
     const restricted = (await connect(delegate, 'orders', null)).access_token;
     await denied(restricted, 'preview_order_reassignment', { orderIds: [orderId] });
     await denied(delegated, 'preview_order_reassignment', { orderIds });
