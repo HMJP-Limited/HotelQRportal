@@ -3,7 +3,7 @@ import { PrismaClient } from '@prisma/client';
 import { expect, it } from 'vitest';
 import { routeItems } from '../manager/pos-operations.js';
 import { allOrders, personalOrders } from './assisted-history.js';
-import { moveOutlet } from './outlet-transfer.js';
+import { bulkMoveOutlet, bulkOutletMoveInput, moveOutlet } from './outlet-transfer.js';
 import type { StaffUserData } from '../common/decorators/request.decorators.js';
 
 it('transfers an unpaid room order once and preserves order details and enforces delegated outlet scope', async () => {
@@ -258,6 +258,110 @@ it('transfers an unpaid room order once and preserves order details and enforces
       orders: [{ id: o.id, registerOutletId: a, staffName: src.name }],
     });
     await expect(moveOutlet(db, admin, p, back)).rejects.toMatchObject({ status: 404 });
+    const newUnpaid = await db.order.create({
+      data: {
+        propertyId: p,
+        outletId: a,
+        roomId: room.id,
+        number: randomUUID(),
+        status: 'placed',
+        paymentMethod: 'manual_pos',
+        subtotalMinor: 50000,
+        totalMinor: 50000,
+        taxMinor: 0,
+        serviceChargeMinor: 0,
+        createdByStaff: src.id,
+        events: {
+          create: { revision: 1, actorType: 'staff', actorId: src.id, toStatus: 'placed' },
+        },
+        items: {
+          create: {
+            outletMenuItemId: original.id,
+            menuItemSnapshot: originalLine.menuItemSnapshot!,
+            quantity: 1,
+            unitPriceMinor: 50000,
+            linePriceMinor: 50000,
+          },
+        },
+      },
+    });
+    const unavailable = randomUUID();
+    const selection = {
+      action: 'preview' as const,
+      source: a,
+      destination: b,
+      ids: [o.id, newUnpaid.id, unavailable],
+    };
+    await expect(bulkMoveOutlet(db, local, p, selection)).rejects.toMatchObject({ status: 403 });
+    const preview = await bulkMoveOutlet(db, manager, p, selection);
+    expect(preview.orders).toMatchObject([
+      { id: o.id, paid: true },
+      { id: newUnpaid.id, paid: false },
+      { id: unavailable, error: expect.any(String) },
+    ]);
+    const eligible = preview.orders!.flatMap((order) =>
+      'revision' in order && order.revision
+        ? [
+            {
+              id: order.id,
+              revision: order.revision,
+              assignment: order.assignment!,
+              total: order.total!,
+              paid: order.paid!,
+            },
+          ]
+        : [],
+    );
+    const batch = {
+      action: 'move' as const,
+      source: a,
+      destination: b,
+      reason: 'Move Rooms order batch',
+      orders: eligible,
+    };
+    expect(
+      bulkOutletMoveInput.safeParse({ ...batch, orders: [...eligible, eligible[0]] }).success,
+    ).toBe(false);
+    expect(
+      bulkOutletMoveInput.safeParse({
+        ...selection,
+        ids: Array.from({ length: 26 }, () => randomUUID()),
+      }).success,
+    ).toBe(false);
+    const auditCount = await db.auditLog.count({
+      where: { propertyId: p, action: 'order.outlet_transferred' },
+    });
+    // The paid write runs first. A failure on the next order must roll the first one back.
+    await expect(
+      bulkMoveOutlet(db, owner, p, {
+        ...batch,
+        orders: [eligible[0]!, { ...eligible[1]!, revision: 12 }],
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+    await expect(
+      allOrders(db, owner, p, { day: 'all', outletId: a, page: 1 }),
+    ).resolves.toMatchObject({ total: 2 });
+    expect(
+      await db.auditLog.count({ where: { propertyId: p, action: 'order.outlet_transferred' } }),
+    ).toBe(auditCount);
+    await expect(bulkMoveOutlet(db, owner, p, batch)).resolves.toMatchObject({
+      moved: [
+        { id: o.id, paid: true },
+        { id: newUnpaid.id, paid: false },
+      ],
+    });
+    expect(
+      await db.auditLog.count({ where: { propertyId: p, action: 'order.outlet_transferred' } }),
+    ).toBe(auditCount + 2);
+    await expect(
+      allOrders(db, owner, p, { day: 'all', outletId: b, page: 1 }),
+    ).resolves.toMatchObject({
+      orders: [
+        { id: newUnpaid.id, outletId: b, dueMinor: 50000, staffName: src.name },
+        { id: o.id, registerOutletId: b, outletId: b, dueMinor: 0, staffName: src.name },
+      ],
+    });
+    await expect(db.payment.findMany({ where: { orderId: o.id } })).resolves.toEqual([captured]);
   } finally {
     await db.$disconnect();
   }

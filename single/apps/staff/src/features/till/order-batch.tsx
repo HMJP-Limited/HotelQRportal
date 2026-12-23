@@ -1,3 +1,4 @@
+import { Printer } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ASSISTED_ORDER_ROLES } from '@hotelqr/contracts';
@@ -117,7 +118,7 @@ export function OrderBatch({
       {(printable.length > 0 || !!snapshot.length) && (
         <button
           type="button"
-          className="ops-button"
+          className="ops-button bulk-order-action bulk-order-print"
           disabled={disabled || !printable.length}
           onClick={() => {
             set(printable);
@@ -127,7 +128,7 @@ export function OrderBatch({
             dialog.current?.showModal();
           }}
         >
-          Bulk print
+          <Printer size={16} aria-hidden /> Bulk print
         </button>
       )}
       {createPortal(

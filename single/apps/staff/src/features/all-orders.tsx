@@ -1,3 +1,4 @@
+import { BulkOutletMove } from './assisted-orders/bulk-outlet-move.js';
 import { MoveOutlet } from '../features/assisted-orders/move-outlet.js';
 import { OrderBatch } from './till/order-batch.js';
 import { BulkMove, AssignmentRow } from './assisted-orders/reassign.js';
@@ -36,7 +37,7 @@ export function managedProperties(user: StaffIdentity | null | undefined) {
       [
         ...(user?.roles ?? []),
         ...(user?.grants ?? [])
-          .filter((g) => g.tasks.includes('orders.read'))
+          .filter((g) => g.tasks.includes('orders.read') || g.tasks.includes('orders.move_outlet'))
           .map((g) => ({ role: 'manager', propertyId: g.propertyId, outletId: g.outletId })),
       ]
         .filter(
@@ -395,22 +396,6 @@ function Register({
               </p>
             </div>
             <div className="register-results-tools">
-              {data && (
-                <OrderBatch propertyId={property} data={data} disabled={result.isFetching} />
-              )}
-              {data && (
-                <BulkMove
-                  onSuccess={reportMove}
-                  key={key}
-                  propertyId={property}
-                  disabled={result.isFetching}
-                  orders={data.orders.map((order) => ({
-                    order,
-                    amount: price(order),
-                    location: place(order) + ' · ' + outletName(order),
-                  }))}
-                />
-              )}
               {options && (
                 <span
                   className="register-time-zone"
@@ -440,6 +425,29 @@ function Register({
               </label>
             </div>
           </header>
+          {data && data.orders.length > 0 && (
+            <div className="bulk-order-actions" role="group" aria-label="Bulk order actions">
+              <OrderBatch propertyId={property} data={data} disabled={result.isFetching} />
+              <BulkMove
+                onSuccess={reportMove}
+                key={key}
+                propertyId={property}
+                disabled={result.isFetching}
+                orders={data.orders.map((order) => ({
+                  order,
+                  amount: price(order),
+                  location: place(order) + ' · ' + outletName(order),
+                }))}
+              />
+              <BulkOutletMove
+                key={'outlet:' + key}
+                propertyId={property}
+                data={data}
+                disabled={result.isFetching}
+                onSuccess={reportMove}
+              />
+            </div>
+          )}
 
           {invalid ? (
             <div className="register-message">

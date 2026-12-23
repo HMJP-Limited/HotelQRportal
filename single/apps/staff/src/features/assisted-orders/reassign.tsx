@@ -5,6 +5,7 @@ import { ArrowRight, UserRoundCheck, X } from 'lucide-react';
 import { api } from '../../lib/api.js';
 import { currentUser } from '../../lib/auth.js';
 import './reassign.css';
+import './bulk-order-actions.css';
 
 export type Assignment = {
   id: string;
@@ -57,11 +58,11 @@ export function BulkMove({
     <>
       <button
         type="button"
-        className="ops-button bulk-move"
+        className="ops-button bulk-order-action bulk-order-staff"
         disabled={disabled}
         onClick={() => set(eligible)}
       >
-        <UserRoundCheck size={16} aria-hidden /> Bulk move
+        <UserRoundCheck size={16} aria-hidden /> Reassign staff
       </button>
       {batch.length > 0 &&
         createPortal(
@@ -228,7 +229,7 @@ function Transfer({
     >
       <header>
         <h2 id="reassign-title">
-          {review ? 'Confirm reassignment' : bulk ? 'Bulk move' : 'Reassign order'}
+          {review ? 'Confirm reassignment' : bulk ? 'Reassign staff' : 'Reassign order'}
         </h2>
         <button
           type="button"

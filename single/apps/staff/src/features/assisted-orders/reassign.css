@@ -152,20 +152,6 @@ dialog.reassign-dialog {
   overflow-y: auto;
   font-size: 13px;
 }
-button.ops-button.bulk-move {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  white-space: nowrap;
-  color: var(--staff-brand, #174c3c);
-  background: var(--staff-soft, #ecf5ef);
-  border: 1px solid var(--staff-line, #a4b8ad);
-  border-radius: 8px;
-  min-height: 40px;
-  padding: 6px 10px;
-  width: auto;
-}
 .reassign-dialog > p {
   margin: 12px 0;
 }
@@ -183,8 +169,7 @@ button.ops-button.bulk-move {
   display: block;
   font-size: 0.78rem;
 }
-.order-credit button.ops-button,
-button.ops-button.bulk-move {
+.order-credit button.ops-button {
   min-height: 44px;
 }
 .reassign-dialog label.pick-row:has(:checked) {

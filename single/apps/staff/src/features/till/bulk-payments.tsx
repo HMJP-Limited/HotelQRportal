@@ -1,3 +1,4 @@
+import { Banknote } from 'lucide-react';
 import { SplitLabel } from './split-label.js';
 import { useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -6,6 +7,7 @@ import { api, ApiError } from '../../lib/api.js';
 import { paymentLabels } from '../payment-filter.js';
 import { automaticReceipt, PrintOrder } from '../assisted-orders/print-order.js';
 import './bulk-payments.css';
+import '../assisted-orders/bulk-order-actions.css';
 
 type Bill = {
   outletId?: string;
@@ -170,11 +172,11 @@ export function BulkPayments({
     <>
       <button
         type="button"
-        className="ops-button"
+        className="ops-button bulk-order-action bulk-order-pay"
         onClick={open}
         disabled={disabled || (!outlets && available.length < 2)}
       >
-        {breakfast ? 'Bulk mark paid' : 'Bulk payments'}
+        <Banknote size={16} aria-hidden /> {breakfast ? 'Bulk mark paid' : 'Bulk payments'}
       </button>
       {createPortal(
         <dialog

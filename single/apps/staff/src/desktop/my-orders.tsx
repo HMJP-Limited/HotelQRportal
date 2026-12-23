@@ -1,3 +1,4 @@
+import { BulkOutletMove } from '../features/assisted-orders/bulk-outlet-move.js';
 import { MoveOutlet } from '../features/assisted-orders/move-outlet.js';
 import { SplitSales } from '../features/split-sales.js';
 import { OrderBatch } from '../features/till/order-batch.js';
@@ -356,23 +357,32 @@ export function MyOrders({
               <span>
                 {data.total} {data.total === 1 ? 'order' : 'orders'}
               </span>
-              <OrderBatch
-                propertyId={propertyId}
-                data={{ ...data, orders: data.orders.filter((o) => !o.portion) }}
-                disabled={result.isFetching || search.trim() !== query}
-              />
-              <BulkMove
-                key={key}
-                mine
-                propertyId={propertyId}
-                disabled={result.isFetching || search.trim() !== query}
-                onSuccess={notify}
-                orders={data.orders.map((order) => ({
-                  order,
-                  amount: price(order),
-                  location: place(order) + ' · ' + outletName(order),
-                }))}
-              />
+              <div className="bulk-order-actions" role="group" aria-label="Bulk order actions">
+                <OrderBatch
+                  propertyId={propertyId}
+                  data={{ ...data, orders: data.orders.filter((o) => !o.portion) }}
+                  disabled={result.isFetching || search.trim() !== query}
+                />
+                <BulkMove
+                  key={key}
+                  mine
+                  propertyId={propertyId}
+                  disabled={result.isFetching || search.trim() !== query}
+                  onSuccess={notify}
+                  orders={data.orders.map((order) => ({
+                    order,
+                    amount: price(order),
+                    location: place(order) + ' · ' + outletName(order),
+                  }))}
+                />
+                <BulkOutletMove
+                  key={'outlet:' + key}
+                  propertyId={propertyId}
+                  data={data}
+                  disabled={result.isFetching || search.trim() !== query}
+                  onSuccess={notify}
+                />
+              </div>
               {pages > 1 && (
                 <div className="history-pager">
                   <button

@@ -24,21 +24,25 @@ type Preview = {
   tickets: number;
   paid?: boolean;
 };
-export function MoveOutlet(props: Props) {
-  const [open, set] = useState(false);
-  const { order: o, propertyId } = props;
+export function useOutletMoveAccess(propertyId: string) {
   const user = currentUser();
-  const access = useQuery({
+  return useQuery({
     queryKey: ['move-outlet-access', propertyId, user?.id],
     enabled: !!user?.id,
     staleTime: 15_000,
     queryFn: ({ signal }) =>
-      api<{ all: boolean; outlets: string[] }>(
+      api<{ all: boolean; outlets: string[]; destinations: Choice[] }>(
         '/api/v1/staff/assisted-orders/move-outlet/' + propertyId + '/access',
         { signal },
       ),
     retry: false,
   });
+}
+
+export function MoveOutlet(props: Props) {
+  const [open, set] = useState(false);
+  const { order: o, propertyId } = props;
+  const access = useOutletMoveAccess(propertyId);
   if (
     o.portion ||
     (!open && !access.data?.all && !access.data?.outlets.includes(o.registerOutletId ?? o.outletId))

@@ -1,4 +1,10 @@
-import { moveOutlet, outletMoveInput, outletMoveScope } from './outlet-transfer.js';
+import {
+  bulkMoveOutlet,
+  bulkOutletMoveInput,
+  moveOutlet,
+  outletMoveInput,
+  outletMoveScope,
+} from './outlet-transfer.js';
 import { orderAttribution, transferInput, creditedOrders } from '../order/order-attribution.js';
 import { ScopedTask } from '../staff/tasks.js';
 import { changeRoles, changeQueue, act, interval } from './change-tickets.js';
@@ -101,11 +107,29 @@ export class AssistedOrderController {
   @Roles()
   @Get('move-outlet/:propertyId/access')
   @Header('Cache-Control', 'private, no-store')
-  outletTransferAccess(
+  async outletTransferAccess(
     @CurrentUser() actor: StaffUserData,
     @Param('propertyId', ParseUUIDPipe) propertyId: string,
   ) {
-    return outletMoveScope(this.db, actor, propertyId);
+    const scope = await outletMoveScope(this.db, actor, propertyId);
+    const destinations =
+      scope.all || scope.outlets.length
+        ? await this.db.outlet.findMany({
+            where: {
+              propertyId,
+              status: 'active',
+              ...(scope.all ? {} : { id: { in: scope.outlets } }),
+            },
+            select: { id: true, nameI18n: true },
+          })
+        : [];
+    return {
+      ...scope,
+      destinations: destinations.map((outlet) => ({
+        id: outlet.id,
+        name: String((outlet.nameI18n as { en?: string }).en ?? 'Outlet'),
+      })),
+    };
   }
 
   @Roles()
@@ -120,6 +144,26 @@ export class AssistedOrderController {
     const result = await moveOutlet(this.db, actor, propertyId, body);
     if ('moved' in result && !result.paid)
       await this.orders.announceTransfer(body.id, body.source, result.revision);
+    return result;
+  }
+
+  @Roles()
+  @Post('bulk-move-outlet/:propertyId')
+  @HttpCode(200)
+  @Header('Cache-Control', 'private, no-store')
+  async transferOutletBatch(
+    @CurrentUser() actor: StaffUserData,
+    @Param('propertyId', ParseUUIDPipe) propertyId: string,
+    @Body(new ZodValidationPipe(bulkOutletMoveInput)) body: z.infer<typeof bulkOutletMoveInput>,
+  ) {
+    const result = await bulkMoveOutlet(this.db, actor, propertyId, body);
+    if (result.moved) {
+      await Promise.allSettled(
+        result.moved
+          .filter((order) => !order.paid)
+          .map((order) => this.orders.announceTransfer(order.id, body.source, order.revision)),
+      );
+    }
     return result;
   }
 
