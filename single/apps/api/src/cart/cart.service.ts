@@ -1,6 +1,6 @@
 import { resolveCharge } from '@hotelqr/contracts';
 import { menuSection, hotelService } from '../menu/menu.service.js';
-import { canSellProduct, availableStock } from '../catalog/catalog-inventory.js';
+import { canSellProduct, availableStock, loadSupply } from '../catalog/catalog-inventory.js';
 import {
   BadRequestException,
   ConflictException,
@@ -165,6 +165,13 @@ export class CartService {
     const activeWindow = resolveOutletDaypartWindow(cart.outlet, cart.outlet.property.timeZone, at);
     const activeDaypart = activeWindow?.daypart ?? 'all_day';
 
+    const shortages = await loadSupply(
+      this.prisma,
+      cart.outlet.propertyId,
+      cart.outletId,
+      cart.items.map((i) => ({ id: i.outletMenuItemId })),
+      cart.items,
+    );
     for (const item of cart.items) {
       const menuItem = await this.findMenuItem(cart.outletId, item.outletMenuItemId, at);
       if (
@@ -191,7 +198,7 @@ export class CartService {
       const quantityInCart = cart.items
         .filter((line) => line.outletMenuItemId === item.outletMenuItemId)
         .reduce((sum, line) => sum + line.quantity, 0);
-      if (available !== null && quantityInCart > available)
+      if (shortages.has(menuItem.id) || (available !== null && quantityInCart > available))
         errors.push({
           code: 'INSUFFICIENT_STOCK',
           message: 'Not enough stock for this quantity',
@@ -412,6 +419,7 @@ export class CartService {
         error: { code: 'ITEM_NOT_AVAILABLE', message: 'Item is not available' },
       });
     }
+    await loadSupply(this.prisma, item.outlet?.propertyId, outletId, [item]);
     return item;
   }
 

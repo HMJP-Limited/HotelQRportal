@@ -1,3 +1,5 @@
+import { context as hotelScope } from '../foundation/model.js';
+import { overview as financeOverview } from '../foundation/finance.js';
 import {
   inventoryArchive,
   counterOnly,
@@ -409,7 +411,50 @@ export class BarcodeController {
     @Query('start') start?: string,
     @Query('end') end?: string,
     @Query('account') account?: string,
+    @Query('reconcile') reconcile?: string,
   ) {
+    if (reconcile !== undefined) {
+      if (
+        !z.iso.date().safeParse(reconcile).success ||
+        reconcile < '1900-01-01' ||
+        reconcile >= '2200-01-01'
+      )
+        throw new BadRequestException('Check review day');
+      return this.db.$transaction(
+        async (tx) => {
+          const scope = await hotelScope(tx, p, actor);
+          if (!scope.access.finance) throw new ForbiddenException();
+          const state = await financeOverview(scope, reconcile);
+          return {
+            finance: {
+              days: state.days.map(({ day, signed, clear, outlets }) => ({
+                day,
+                signed,
+                clear,
+                outlets: outlets.map(({ name, pending, unmatched, issues, variance }) => ({
+                  name,
+                  pending,
+                  unmatched,
+                  issues,
+                  variance,
+                })),
+              })),
+              checks: state.checks,
+              ready: state.ready,
+              driftCount: state.drift.length,
+              exceptionCount: state.exceptions.length,
+              statement: state.statement.map(({ account, category, verified, mapping }) => ({
+                account,
+                category,
+                verified,
+                mapped: !!mapping,
+              })),
+            },
+          };
+        },
+        { isolationLevel: 'RepeatableRead', timeout: 15000 },
+      );
+    }
     if (history)
       return inventoryHistory(
         this.db,
@@ -517,6 +562,7 @@ export class BarcodeController {
           },
           outletMenuItems: {
             select: {
+              id: true,
               outletId: true,
               priceMinor: true,
               revision: true,
@@ -525,6 +571,7 @@ export class BarcodeController {
               currency: true,
               isAvailable: true,
               stockMode: true,
+              supplyLocation: true,
               kitchenStation: true,
               availabilityWindows: true,
               featured: true,
@@ -568,6 +615,13 @@ export class BarcodeController {
       }),
     ]);
     const scope = scopedOutlets(actor, p);
+    const capacity = new Map<string, number>();
+    if (access.admin && !blind) {
+      const stock = await this.db.$queryRaw<
+        { binding: string; units: number }[]
+      >`select binding,min(case when needed>0 then floor(free/needed) else 0 end)::float8 units from outlets o cross join lateral store_supply28(${p},o.id) where o."propertyId"=${p} and o.status='active' group by binding`;
+      for (const r of stock) capacity.set(r.binding, r.units);
+    }
     const allowed = new Set(
       products
         .filter(
@@ -665,6 +719,12 @@ export class BarcodeController {
               outletId: o.outletId,
               currency: o.currency,
               stockMode: o.stockMode,
+              ...(capacity.has(o.id) ? { capacity: capacity.get(o.id) } : {}),
+              supplyLocation:
+                !scope || (o.supplyLocation && scope.has(o.supplyLocation))
+                  ? o.supplyLocation
+                  : null,
+              routed: !!o.supplyLocation,
               isAvailable: o.isAvailable,
               priceMinor: String(o.priceMinor),
               assigned: productAssignedToOutlet(i, o.outletId),

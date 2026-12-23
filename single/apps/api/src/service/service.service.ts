@@ -1,6 +1,6 @@
 import sharp from 'sharp';
 import { ServiceRequestTypeSchema } from '@hotelqr/contracts';
-import { canSellProduct, availableStock } from '../catalog/catalog-inventory.js';
+import { canSellProduct, availableStock, loadSupply } from '../catalog/catalog-inventory.js';
 import { parseItemDayparts, resolveOutletDaypart } from '../menu/daypart.js';
 import { effectivePriceMinor } from '../menu/promotion.js';
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
@@ -40,6 +40,12 @@ export class ServiceCallService {
         },
       },
     });
+    await loadSupply(
+      this.prisma,
+      propertyId,
+      outletId,
+      services.flatMap((s) => s.outletMenuItems),
+    );
     const daypart = resolveOutletDaypart(outlet, outlet.property.timeZone);
     return ServiceRequestTypeSchema.options.map((type) => {
       const item = services.find(

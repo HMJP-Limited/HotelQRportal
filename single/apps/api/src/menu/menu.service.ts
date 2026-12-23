@@ -1,6 +1,6 @@
 import { barcodeMenu } from '../catalog/barcodes.js';
 import { gallery } from '../catalog/gallery.js';
-import { canSellProduct, availableStock } from '../catalog/catalog-inventory.js';
+import { canSellProduct, availableStock, loadSupply } from '../catalog/catalog-inventory.js';
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PrismaClient } from '@prisma/client';
@@ -79,6 +79,7 @@ export class MenuService {
       orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
     });
 
+    await loadSupply(this.prisma, session.propertyId, outlet.id, outletMenuItems);
     const browseable = outletMenuItems
       .filter(
         (item) =>
@@ -239,6 +240,10 @@ export class MenuService {
       });
     }
 
+    await loadSupply(this.prisma, item.outlet.propertyId, session.outletId, [
+      item,
+      ...item.recommendationsFrom.map((r) => r.target),
+    ]);
     const daypart = resolveOutletDaypart(item.outlet, item.outlet.property.timeZone);
     const windows = parseItemDayparts(item.availabilityWindows);
     const recommendations = item.recommendationsFrom

@@ -367,8 +367,9 @@ final class Studio {
                   + "  ·  "
                   + (offer.optBoolean("isAvailable") ? "Available" : "Paused")
                   + "  ·  "
-                  + human(val(offer, "stockMode"))
-                  + " stock",
+                  + (offer.optBoolean("routed") ? "Routed supply" : human(val(offer, "stockMode")))
+                  + " stock"
+                  + (offer.has("capacity") ? " · " + offer.optLong("capacity") + " sellable" : ""),
           INK,
           MINT,
           () -> location(o, offer));
@@ -441,6 +442,10 @@ final class Studio {
     custom.setOnCheckedChangeListener((v, b) -> price.setEnabled(b));
     Spinner station = selection("Preparation station", stations, val(f, "kitchenStation"));
     CheckBox local = form.check("Use separate outlet stock", "outlet".equals(val(f, "stockMode")));
+    if (f != null && f.optBoolean("routed")) {
+      local.setEnabled(false);
+      app.note("This outlet uses a supplying store. Manage routing in Store setup.");
+    }
     app.note(
         "Switching source keeps existing balances. Count new outlet stock before taking orders.");
     CheckBox featured = form.check("Featured product", f.optBoolean("featured"));
@@ -557,7 +562,9 @@ final class Studio {
     labels.add("Shared");
     for (JSONObject o : outlets) {
       JSONObject f = binding(p, id(o));
-      if (f != null && "outlet".equals(val(f, "stockMode"))) {
+      if ((f != null && "outlet".equals(val(f, "stockMode")))
+          || rows(p, "offers").stream()
+              .anyMatch(binding -> id(o).equals(val(binding, "supplyLocation")))) {
         keys.add(id(o));
         labels.add(name(o));
       }

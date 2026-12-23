@@ -97,6 +97,12 @@ type Data = {
 };
 const rollout = [
   [
+    'Classify',
+    'Classify products',
+    'Group similar products by use. Tracking and selling prices remain unchanged.',
+  ],
+
+  [
     'Location',
     'Define locations',
     'Outlets are already listed. Add separate stores only where stock changes custody.',
@@ -121,6 +127,16 @@ const rollout = [
     'Connect sales',
     'Use only for outlets with a local opening balance. Skip this step if stock is shared.',
   ],
+  [
+    'Conversion',
+    'Set package sizes',
+    'Define the smallest pack first. Use base as the first parent.',
+  ],
+  [
+    'SupplyRoute',
+    'Route outlet stock',
+    'Check the balance at the supplying store. Only route locations that draw from a different store.',
+  ],
   ['Rule', 'Set reorder levels', 'Choose the pack size, minimum, target and preferred supplier.'],
   [
     'Controls',
@@ -137,8 +153,22 @@ const rollout = [
     'Reconcile a shift',
     'Submit a blind count and review discrepancies before expanding to another outlet.',
   ],
+  [
+    'Certificate',
+    'Certify the opening',
+    'Ask an independent reviewer to check quantities and countersign. Changes require a new review.',
+  ],
 ] as const;
 const guidance: Values = {
+  Certificate:
+    'Certify an existing count for opening, closing or activation. Outstanding reservations, active counts and missing costs block certification. A second manager must countersign.',
+  Conversion:
+    'A tray with 6 base units can be used as the parent for a carton of 4 trays. Use SKU=2 carton in a recipe. Each approved pack is fixed for that stock unit.',
+  OpeningLedger:
+    'Enter debit account, credit account and amount per line. Post only opening entries missing from the automatic stock journal. One approved opening is allowed per location.',
+  StatementCase:
+    'Log the unexplained bank reference and amount. An independent reviewer records the outcome here. Allocate the payment separately after verification.',
+
   BinRound:
     'List every bin holding the same product, separated by commas. Counters submit one bin at a time. Any stock movement invalidates the entire round. Reconcile differences separately.',
   UsageShift:
@@ -237,7 +267,7 @@ const guidance: Values = {
     'Enter a target gross margin from 1 to 99 percent. Recommendations never change selling prices.',
 
   Stocktake:
-    'Count every tracked balance at the chosen location. Pausing movements can interrupt sales for up to 30 minutes. Release the pause when counting is done. If stock changes before approval, reopen and recount.',
+    'Count every tracked balance at the chosen location. Pausing movements can interrupt sales for the selected duration (15–120 minutes). Release the pause when counting is done. If stock changes before approval, reopen and recount.',
   Intake:
     'Use only for products without movements at this location. A second person approves all rows together.',
   Order:
@@ -1363,11 +1393,22 @@ function ShiftDesk({
 }
 const primaryReports: Record<StorePage['id'], string[]> = {
   overview: ['Alerts', 'To do', 'Pending', 'Stock'],
-  levels: ['Stock', 'Alerts', 'Batches', 'Bins', 'Stock cover', 'Expiry centre'],
+  levels: [
+    'Stock',
+    'Store day',
+    'Stock planning',
+    'Expiry action',
+    'Alerts',
+    'Batches',
+    'Bins',
+    'Stock cover',
+    'Expiry centre',
+  ],
   documents: ['Documents', 'To do', 'Pending', 'Exceptions'],
   movements: ['Movements', 'Consumption', 'Loss analysis', 'Picking list', 'Work orders', 'Routes'],
   purchasing: [
     'Reorder',
+    'Supplier response',
     'Suggestions',
     'Transfer first',
     'Supplier costs',
@@ -1375,9 +1416,215 @@ const primaryReports: Record<StorePage['id'], string[]> = {
     'Quotes',
   ],
   shifts: ['Daily close', 'Handovers', 'Closings', 'Bar checks', 'Incidents', 'Briefing'],
-  reports: ['Stock', 'Movements', 'Consumption', 'Valuation', 'Journal', 'Period comparison'],
-  setup: ['Setup', 'Product readiness', 'Outlet matrix', 'Access', 'Activation checks'],
+  reports: [
+    'Stock',
+    'Management brief',
+    'Department journal',
+    'Movements',
+    'Consumption',
+    'Valuation',
+    'Journal',
+    'Period comparison',
+  ],
+  setup: [
+    'Setup',
+    'Catalogue checks',
+    'Product readiness',
+    'Outlet matrix',
+    'Access',
+    'Activation checks',
+  ],
 };
+function SupplierWorkspace({ data, review }: { data: Data; review: (section: string) => void }) {
+  const [supplier, select] = useState('');
+  const topics = [
+    'Supplier response',
+    'Supplier contracts',
+    'Supplier performance',
+    'Supplier statements',
+    'Supplier scorecards',
+    'Supplier price alerts',
+    'Supplier inbox',
+    'Supplier costs',
+  ];
+  const suppliers =
+    data.forms.flatMap((f) => f.fields).find((f) => f.key === 'supplier')?.options || [];
+  const rows = data.rows.filter((r) => topics.includes(r.section));
+  const matches = rows.filter(
+    (r) => !supplier || r.detail.toLowerCase().includes(supplier.toLowerCase()),
+  );
+  return (
+    <details className="stock-panel basket28">
+      <summary>Supplier workspace · {suppliers.length} suppliers</summary>
+      <div className="controls28">
+        <label>
+          Filter reports by supplier name
+          <select value={supplier} onChange={(e) => select(e.target.value)}>
+            <option value="">All suppliers</option>
+            {suppliers.map((s) => (
+              <option key={s.id} value={s.name}>
+                {s.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      <p>
+        Response scores count answered invitations out of answered and expired invitations. Use the
+        purchasing actions to invite bids and review orders.
+      </p>
+      {!matches.length && <small>No reports match this supplier yet.</small>}
+      {topics.map((topic) => {
+        const lines = matches.filter((r) => r.section === topic);
+        return lines.length ? (
+          <details key={topic}>
+            <summary>
+              {topic} · {lines.length}
+            </summary>
+            {lines.slice(0, 12).map((r, i) => (
+              <p key={i}>{[r.product, r.detail, r.alert, r.date].filter(Boolean).join(' · ')}</p>
+            ))}
+            <button onClick={() => review(topic)}>View full report</button>
+          </details>
+        ) : null;
+      })}
+    </details>
+  );
+}
+function RequestBasket({
+  data,
+  form,
+  review,
+}: {
+  data: Data;
+  form: Form;
+  review: (lines: string) => void;
+}) {
+  const [items, change] = useState<Record<string, number>>({}),
+    [selected, pick] = useState(''),
+    [qty, setQty] = useState('1');
+  const products = data.products.filter((p) => p.tracked),
+    current = products.find((p) => p.id === selected);
+  if (!products.length) return null;
+  const amount = Number(qty),
+    canAdd =
+      current &&
+      Number.isInteger(amount) &&
+      amount > 0 &&
+      amount + (items[current.id] || 0) <= 1000000;
+  const lines = products.filter((p) => items[p.id]);
+  return (
+    <details className="stock-panel basket28">
+      <summary>Stock request basket · {lines.length} products</summary>
+      <p>
+        Combine products in one requisition. Choose the supplying and receiving stores at review.
+      </p>
+      <div className="controls28">
+        <label>
+          Tracked product
+          <select value={selected} onChange={(e) => pick(e.target.value)}>
+            <option value="">Select product</option>
+            {products.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name} · {p.sku}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Quantity {current?.unit}
+          <input
+            type="number"
+            min={1}
+            step={1}
+            max={1000000}
+            value={qty}
+            onChange={(e) => setQty(e.target.value)}
+          />
+        </label>
+        <button
+          disabled={!canAdd}
+          onClick={() => {
+            if (current && canAdd) {
+              change({ ...items, [current.id]: (items[current.id] || 0) + amount });
+              setQty('1');
+            }
+          }}
+        >
+          Add to basket
+        </button>
+      </div>
+      {lines.map((p) => (
+        <div key={p.id} className="line28">
+          <span>
+            {p.name} · {items[p.id]} {p.unit}
+          </span>
+          <button onClick={() => change({ ...items, [p.id]: 0 })}>Remove</button>
+        </div>
+      ))}
+      {lines.length > 0 && (
+        <button onClick={() => review(lines.map((p) => p.sku + ',' + items[p.id]).join('\n'))}>
+          Review {form.label.toLowerCase()}
+        </button>
+      )}
+    </details>
+  );
+}
+function DayDesk({
+  data,
+  review,
+}: {
+  data: Data;
+  review: (section: string, place?: string) => void;
+}) {
+  const sections = [
+    'Store day',
+    'Stock planning',
+    'Movement review',
+    'Expiry action',
+    'Supplier response',
+    'Department journal',
+    'Catalogue checks',
+    'Digest',
+  ];
+  const briefs = data.rows.filter((r) => r.section === 'Management brief');
+  return (
+    <section className="stock-panel daily28">
+      <header>
+        <h3>Store manager today</h3>
+        <small>
+          {data.today} · {data.currency}
+        </small>
+      </header>
+      <div className="brief28">
+        {briefs.map((r, i) => (
+          <button key={i} onClick={() => review('Store day', r.location)}>
+            <strong>{r.location}</strong>
+            {r.detail.split(' · ').map((line) => (
+              <span key={line}>{line}</span>
+            ))}
+          </button>
+        ))}
+      </div>
+      {!briefs.length && <p>Complete an opening count to see movements by location.</p>}
+      <nav aria-label="Daily inventory reports">
+        {sections.map((section) => {
+          const n = data.rows.filter((r) => r.section === section).length;
+          return n ? (
+            <button key={section} onClick={() => review(section)}>
+              {section} · {n}
+            </button>
+          ) : null;
+        })}
+      </nav>
+      <small>
+        Gross includes delivered and completed orders by placement day. Estimates weight the last 7
+        full days twice as heavily as the preceding 21. Check pending deliveries and transfers
+        before ordering.
+      </small>
+    </section>
+  );
+}
 export function StoreBoard({ id, user, page }: { id: string; user: string; page: StorePage }) {
   const area = page.id;
   const home = area === 'overview';
@@ -1680,6 +1927,18 @@ export function StoreBoard({ id, user, page }: { id: string; user: string; page:
           </div>
         </>
       )}
+      {home && !period && d.valuation != null && <DayDesk data={d} review={review} />}
+      {['movements', 'overview'].includes(area) &&
+        d.forms
+          .filter((f) => f.action === 'Shipment')
+          .map((f) => (
+            <RequestBasket
+              key={scope}
+              data={d}
+              form={f}
+              review={(lines) => open({ form: f, initial: { lines } })}
+            />
+          ))}
       {home && !period && (
         <LaunchDesk
           key={id + user}
@@ -1755,6 +2014,9 @@ export function StoreBoard({ id, user, page }: { id: string; user: string; page:
             </button>
           )}
         </div>
+      )}
+      {area === 'purchasing' && d.valuation != null && (
+        <SupplierWorkspace key={id + user} data={d} review={review} />
       )}
       {area === 'shifts' && (
         <ShiftDesk
@@ -2205,6 +2467,8 @@ export function StoreBoard({ id, user, page }: { id: string; user: string; page:
 
 const stations: Record<string, string[]> = {
   Activate: [
+    'Certificate',
+    'Conversion',
     'Classify',
     'SupplyRoute',
     'Escalation',
@@ -2249,6 +2513,8 @@ const stations: Record<string, string[]> = {
     'VendorBalance',
   ],
   Finance: [
+    'OpeningLedger',
+    'StatementCase',
     'CashAllocation',
     'BankBatch',
     'GuestAdvance',

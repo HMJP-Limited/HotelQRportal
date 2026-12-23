@@ -1,6 +1,22 @@
-# Hotel SKU 2.6.0 and Store & Inventory Management 2.7
+# Hotel SKU 2.7.0 and Store & Inventory Management 2.8
 
 Use **Staff portal → Management → Store & Inventory** or **Hotel SKU → Inventory → Store & Inventory**. The release download and device controls stay in **QR Admin → Software & Devices → Hotel SKU**. Both clients read the same property register. Reload after granting access or changing a product.
+
+## Release 2.7.0 with Store & Inventory 2.8
+
+[Download Hotel SKU 2.7.0](https://staff.ternopildew.ltd.ng/downloads/Hotel-SKU-2.7.0.apk) or scan the QR code under **Software & Devices → Hotel SKU**. Sync existing drafts and install over the previous version. Keep application data. The update leaves stock tracking as configured.
+
+### First shift
+
+1. Open **Store & Inventory → Guided activation**. Start with one location and a small set of drinks. Confirm that every outlet selling the same product has a valid source. Assign a custodian, counter and separate reviewer. Use **Catalogue checks** to find missing details. Actions vary by permission.
+2. Verify the base unit, costs and physical count. Approval of an opening can change availability immediately. Check all selling outlets before submitting. Use **Practice shift → Practice a transfer with sign-off** on Android to rehearse without posting.
+3. Register packages from smallest to largest. For example, set a tray to six base units and a carton to four trays. After approval, `SKU=2 carton` in a recipe consumes 48 units. Substitute the actual SKU. Use `@SKU=1` for a batch of a subrecipe or `SKU=90~10` for 90 net units at 10% loss. Gross consumption must be a whole number of base units. Review estimates before activating deductions.
+4. Use **Stock request basket** to combine tracked items. Verify the source, recipient and quantities before submission. Check **Stock planning** for excess at another location and outstanding orders before buying. Open **Suppliers** to review quotations and response history. Verify invoice scans against the originals.
+5. Complete reservations before a frozen count. Reconcile discrepancies and close the count. Sign the balance certificate and have a different manager countersign on the same business day. Reject and resubmit if the snapshot has changed. A certificate records the checked quantities without adjusting stock.
+6. In **Store manager today**, check movement exceptions, expiry risk, waste, supplier replies and the department journal. Forecasts use recent full days. Review suggestions manually, particularly when products are newly tracked.
+7. Finance staff can map statement columns, check reference and amount against the chosen outlet, then review exact matches before posting. Handle splits and fees separately. Send unexplained credits for investigation. For an opening journal, enter `debit account,credit account,amount` per line and the total of one side. Only one approved opening is allowed per location. Review **Seven-day reconciliation** and finish period approvals in **Hotel controls**.
+8. Open **Inventory diagnostics** on the phone. Check unsent drafts, resolve conflicts, test the scanner and thermal printer and confirm notification settings. Reconnect to check the server record before repeating a submission. Approval and posting require a connection. Some reports and instructions remain in English.
+
 
 ## Release 2.6.0 with Store & Inventory 2.7
 

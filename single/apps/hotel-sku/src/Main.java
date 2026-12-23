@@ -1967,9 +1967,12 @@ public final class Main extends Activity {
     keys.add("shared");
     names.add("Shared stock");
     for (JSONObject f : rows(p, "offers"))
-      if (f.optString("stockMode").equals("outlet"))
+      if (f.optString("stockMode").equals("outlet") || f.optBoolean("routed"))
         for (JSONObject o : rows(model, "outlets"))
-          if (id(o).equals(f.optString("outletId"))) {
+          if (id(o)
+                  .equals(
+                      f.optBoolean("routed") ? val(f, "supplyLocation") : f.optString("outletId"))
+              && !keys.contains(id(o))) {
             keys.add(id(o));
             names.add(name(o));
           }

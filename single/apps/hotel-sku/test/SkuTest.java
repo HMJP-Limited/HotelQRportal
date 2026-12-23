@@ -1126,10 +1126,31 @@ public class SkuTest {
     stores.centre(-1);
     waitForScreen();
     assertNotNull(text("Scan opening stock"));
+    stores.daily();
+    waitForScreen();
+    assertNotNull(text("Seven-day reconciliation"));
+    stores.accounting(Main.val(stores.data, "today"));
+    waitForScreen();
+    assertEquals("Reconciliation", home.heading);
+    stores.supplierDesk();
+    waitForScreen();
+    assertEquals("Suppliers", home.heading);
+    stores.basket(new LinkedHashMap<>());
+    waitForScreen();
+    stores.diagnostics();
+    waitForScreen();
+    assertNotNull(text("Test thermal printer"));
+    stores.simulate(20, 0, 0, 0, new ArrayList<>());
+    waitForScreen();
+    assertNotNull(text("Request 6"));
     for (int n = 0; n < Stores.workspaces.length; n++) stores.centre(n);
     for (String action :
         Arrays.asList(
             "Classify",
+            "OpeningLedger",
+            "StatementCase",
+            "Conversion",
+            "Certificate",
             "SupplyRoute",
             "Escalation",
             "VendorImport",
@@ -1164,7 +1185,12 @@ public class SkuTest {
     for (JSONObject form : Main.rows(home.storeDraftForms, "forms"))
       assertTrue(
           Arrays.asList(
-                  "Loan","Urgent","PurposeIssue","Count",
+                  "Loan",
+                  "Urgent",
+                  "PurposeIssue",
+                  "Count",
+                  "Shipment",
+                  "Transfer",
                   "Loss",
                   "Handover",
                   "Incident",
@@ -1327,5 +1353,24 @@ public class SkuTest {
       request.put("id", "existing");
       assertFalse(Stores.eligible(draft));
     }
+  }
+
+  @Test
+  public void statementColumnsAndOutletMatching() throws Exception {
+    String rows =
+        StockFile.mapColumns(
+            Arrays.asList("Date,Value,Ref", "01,24.5,ABC", "02,70,DEF", "03,24.50,ABC"), 2, 1, 1);
+    assertEquals("ABC,24.5\nDEF,70\nABC,24.50", rows);
+    JSONObject result =
+        Stores.matchLines(
+            rows,
+            "A",
+            Arrays.asList(
+                new JSONObject("{source:'A',product:'ABC',allocation:'p1,24.50'}"),
+                new JSONObject("{source:'B',product:'DEF',allocation:'p2,70.00'}")));
+    assertEquals("p1,24.5", result.getString("allocation"));
+    assertEquals("DEF,70\nABC,24.50", result.getString("review"));
+    assertThrows(
+        java.io.IOException.class, () -> StockFile.mapColumns(Arrays.asList("ABC,=12"), 0, 1, 0));
   }
 }

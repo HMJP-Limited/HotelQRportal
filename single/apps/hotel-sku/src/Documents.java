@@ -351,7 +351,7 @@ final class Documents {
                       + " · "
                       + (f.optBoolean("isAvailable") ? "Available" : "Paused")
                       + " · "
-                      + val(f, "stockMode")
+                      + (f.optBoolean("routed") ? "Routed supply" : val(f, "stockMode"))
                       + " stock · "
                       + val(f, "kitchenStation")
                       + " · "

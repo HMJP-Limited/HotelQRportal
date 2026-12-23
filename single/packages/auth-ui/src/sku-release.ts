@@ -1,4 +1,4 @@
-const version = '2.6.0';
+const version = '2.7.0';
 const filename = `Hotel-SKU-${version}.apk`;
 export const hotelSkuRelease = {
   version,

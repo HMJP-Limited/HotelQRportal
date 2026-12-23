@@ -1151,6 +1151,29 @@ it('runs a two-item stock cycle and rolls back simulations and invalid receipts'
     credit: 'OPEN01',
     note,
   };
+  const ledger = {
+    source,
+    lines: 'Opening stock,Opening equity,12.50',
+    total: '12.50',
+    signature: lead.name,
+    credit: 'Trial',
+    note,
+  };
+  await expect(submit(lead, 'OpeningLedger', { ...ledger, total: '11' })).rejects.toThrow(
+    /control total/,
+  );
+  await approve('OpeningLedger', ledger);
+  await expect(submit(lead, 'OpeningLedger', ledger)).rejects.toThrow(/already posted/);
+  const missingCredit = await submit(lead, 'StatementCase', {
+    source,
+    credit: 'Bank identifier',
+    total: '10',
+    note,
+  });
+  await expect(
+    submit(lead, 'ResolveBank', { signature: lead.name, note }, missingCredit.id),
+  ).rejects.toMatchObject({ status: 403 });
+  await submit(other, 'ResolveBank', { signature: other.name, note }, missingCredit.id);
   await approve('Entry', adjustment);
   await expect(approve('Entry', adjustment)).rejects.toThrow('Reference already posted');
   await expect(submit(lead, 'ClosePeriod', { cutoff: today, note })).rejects.toThrow('completed');
@@ -1471,7 +1494,7 @@ it('routes room sales to the lending outlet and protects partial returns and imp
   const move = await post(sender, 'SupplyRoute', route);
   await post(receiver, 'Approve', {}, move.id, 1);
   const binding = await db.outletMenuItem.findUniqueOrThrow({ where: { id: listing } });
-  const { availableStock, reserveOrderStock, settleOrderStock } =
+  const { availableStock, reserveOrderStock, settleOrderStock, loadSupply } =
     await import('./catalog-inventory.js');
   const balances = () => db.stockBalance.findMany({ where: { propertyId: p, menuItemId: item } });
   expect(availableStock({ stockTracked: true, stockBalances: await balances() }, binding)).toBe(3);
@@ -1500,6 +1523,15 @@ it('routes room sales to the lending outlet and protects partial returns and imp
     },
   });
   await db.$transaction((tx) => reserveOrderStock(tx, sale.id));
+  const short = await loadSupply(
+    db,
+    p,
+    rooms,
+    [binding],
+    [{ outletMenuItemId: listing, quantity: 3 }],
+  );
+  expect(short.has(listing)).toBe(true);
+  expect(availableStock({ stockTracked: true, stockBalances: [] }, binding)).toBe(2);
   await expect(post(sender, 'SupplyRoute', route)).rejects.toThrow(/reserved orders/);
   await db.$transaction((tx) => settleOrderStock(tx, sale.id, 'fulfill', sender.id));
   expect(Object.fromEntries((await balances()).map((b) => [b.locationKey, b.onHand]))).toEqual({
@@ -1568,4 +1600,63 @@ it('routes room sales to the lending outlet and protects partial returns and imp
     count.id,
     6,
   );
+
+  const pack = async (name: string, tag: string, qty: string) => {
+    const doc = await post(sender, 'Conversion', { item, name, tag, pack: qty, note: 'Bundle' });
+    await post(receiver, 'Approve', {}, doc.id, 1);
+  };
+  await pack('tray', 'base', '6');
+  await pack('carton', 'tray', '4');
+  await expect(pack('carton', 'tray', '4')).rejects.toThrow(/already/);
+  const menu = await db.menuItem.create({
+    data: {
+      propertyId: p,
+      sku: 'PUNCH',
+      baseNameI18n: { en: 'Punch' },
+      baseDescI18n: {},
+      isActive: true,
+      stockTracked: false,
+      dietaryTags: [],
+      allergenTags: [],
+    },
+  });
+  const meal = await db.outletMenuItem.create({
+    data: { outletId: rooms, menuItemId: menu.id, priceMinor: 1500 },
+  });
+  await post(sender, 'Recipe', {
+    item: menu.id,
+    mode: 'On sale',
+    recipe: 'STORE-1=1 carton~20',
+    yield: '15',
+    note: '2 per serving',
+  });
+  const after = await balances();
+  const available = after.find((b) => b.locationKey === 'shared')!.onHand;
+  const requests = await loadSupply(
+    db,
+    p,
+    rooms,
+    [meal],
+    [
+      { outletMenuItemId: meal.id, quantity: 1 },
+      { outletMenuItemId: listing, quantity: available - 1 },
+    ],
+  );
+  expect(availableStock({ stockTracked: false, stockBalances: [] }, meal)).toBe(
+    Math.floor(available / 2),
+  );
+  expect(requests.has(meal.id)).toBe(true);
+  const review = await post(sender, 'Certificate', {
+    source: 'shared',
+    stage28: 'Opening',
+    signature: sender.name,
+    note: 'Counted',
+  });
+  await expect(
+    post(sender, 'Countersign', { signature: sender.name, note: 'Counted' }, review.id, 1),
+  ).rejects.toMatchObject({ status: 403 });
+  await post(receiver, 'Countersign', { signature: receiver.name, note: 'Counted' }, review.id, 1);
+  const updated = await storeRead(db, p, sender, true);
+  expect(updated.rows.some((r) => r.section === 'Store day')).toBe(true);
+  expect(updated.rows.some((r) => r.section === 'Stock planning')).toBe(true);
 });

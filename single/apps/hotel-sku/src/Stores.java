@@ -43,6 +43,8 @@ final class Stores {
     for (JSONObject form : rows(data, "forms"))
       if (Arrays.asList(
               "Roster",
+              "Shipment",
+              "Transfer",
               "Count",
               "Incident",
               "Handover",
@@ -133,6 +135,11 @@ final class Stores {
     for (String[] step :
         new String[][] {
           {
+            "Classify",
+            "Group products",
+            "Classify retail, raw and prepared products. Review catalogue checks."
+          },
+          {
             "Location",
             "Define locations",
             "Outlets are already listed. Add separate stores only where stock changes custody."
@@ -152,6 +159,12 @@ final class Stores {
             "Count opening stock",
             "Start with shared stock for untracked items. Approval enables stock deductions. Count"
                 + " each unit only once."
+          },
+          {"Conversion", "Define packages", "Optional. Start with base then add larger packs."},
+          {
+            "SupplyRoute",
+            "Choose a supplying store",
+            "Set the actual stock source for each outlet. Skip for shared stock."
           },
           {
             "RouteStock",
@@ -178,6 +191,11 @@ final class Stores {
             "Stocktake",
             "Reconcile a shift",
             "Submit a blind count and review discrepancies before expanding to another outlet."
+          },
+          {
+            "Certificate",
+            "Certify balances",
+            "An independent manager must countersign before any balance changes."
           }
         }) {
       for (JSONObject f : rows(data, "forms"))
@@ -190,17 +208,25 @@ final class Stores {
       list("Setup", "", 0);
       return;
     }
-    a.page("Guided activation", this::home);
+    a.page(say("Guided activation", "Mise en service guidée"), this::home);
     a.section("Step " + (index + 1) + " of " + forms.size());
     JSONObject f = forms.get(index);
     a.note(instructions.get(index));
-    a.primary(val(f, "label"), () -> edit(f, null, new JSONObject(), () -> setup(index)));
-    a.note("Check approvals before proceeding. Moving between steps does not change stock.");
-    a.secondary("Review setup gaps", () -> list("Setup", "", 0));
-    a.secondary("Check pending requests", () -> list("Pending", "", 0));
-    if (index > 0) a.secondary("Previous step", () -> setup(index - 1));
-    if (index < forms.size() - 1) a.secondary("Next step", () -> setup(index + 1));
-    else a.secondary("Review daily close", () -> list("Daily close", "", 0));
+    a.primary(
+        desk(val(f, "action"), val(f, "label")),
+        () -> edit(f, null, new JSONObject(), () -> setup(index)));
+    a.note(
+        say(
+            "Check approvals before proceeding. Moving between steps does not change stock.",
+            "Vérifiez les approbations avant de poursuivre. Changer d’étape ne modifie pas les"
+                + " stocks."));
+    a.secondary(say("Review setup gaps", "Vérifier les lacunes"), () -> list("Setup", "", 0));
+    a.secondary(say("Check pending requests", "Demandes en attente"), () -> list("Pending", "", 0));
+    if (index > 0) a.secondary(say("Previous step", "Étape précédente"), () -> setup(index - 1));
+    if (index < forms.size() - 1)
+      a.secondary(say("Next step", "Étape suivante"), () -> setup(index + 1));
+    else
+      a.secondary(say("Review daily close", "Clôture du jour"), () -> list("Daily close", "", 0));
   }
 
   static android.graphics.Bitmap ticket(String text, int width) {
@@ -415,6 +441,325 @@ final class Stores {
         });
   }
 
+  static JSONObject matchLines(String lines, String location, List<JSONObject> payments) {
+    List<String> matched = new ArrayList<>(), review = new ArrayList<>();
+    Set<String> used = new HashSet<>();
+    java.math.BigDecimal sum = java.math.BigDecimal.ZERO;
+    for (String line : lines.split("\n")) {
+      String[] fields = line.split(",", -1);
+      String hit = null;
+      boolean duplicate = false;
+      for (JSONObject p : payments) {
+        if (!val(p, "source").equals(location)) continue;
+        String allocation = val(p, "allocation");
+        int comma = allocation.lastIndexOf(',');
+        if (comma < 1) continue;
+        String key = allocation.substring(0, comma);
+        if (!key.equals(fields[0]) && !val(p, "product").equals(fields[0])) continue;
+        if (new java.math.BigDecimal(allocation.substring(comma + 1))
+                .compareTo(new java.math.BigDecimal(fields[1]))
+            != 0) continue;
+        if (hit != null) duplicate = true;
+        hit = key;
+      }
+      if (duplicate || hit == null || !used.add(hit)) {
+        review.add(line);
+        continue;
+      }
+      matched.add(hit + "," + fields[1]);
+      sum = sum.add(new java.math.BigDecimal(fields[1]));
+    }
+    return obj(
+        "allocation",
+        String.join("\n", matched),
+        "review",
+        String.join("\n", review),
+        "total",
+        sum.toPlainString(),
+        "count",
+        matched.size());
+  }
+
+  void reconcile(String source, String lines, EditText input) {
+    if (source.isEmpty()) {
+      a.toast(french() ? "Sélectionnez le point de vente" : "Select an outlet first");
+      return;
+    }
+    a.job(
+        () -> {
+          List<JSONObject> payments = new ArrayList<>();
+          for (int page = 0; page < 50; page++) {
+            JSONObject result = a.api.call(path + "?history=settlements&page=" + page, null);
+            payments.addAll(rows(result, "rows"));
+            if (!result.optBoolean("more")) return matchLines(lines, source, payments);
+          }
+          throw new java.io.IOException("Too many pending payments");
+        },
+        result -> {
+          if (!draftKey.equals("store-drafts:" + a.scope)
+              || a.user == null
+              || !input.isAttachedToWindow()) return;
+          String review = val(result, "review"), allocation = val(result, "allocation");
+          String details =
+              result.optInt("count")
+                  + (french() ? " correspondances · " : " exact matches · ")
+                  + val(result, "total")
+                  + "\n"
+                  + allocation;
+          if (!review.isEmpty())
+            details +=
+                (french()
+                        ? "\nÀ examiner ou à fractionner\n"
+                        : "\nUnmatched, repeated or partial. Review separately\n")
+                    + review;
+          if (allocation.isEmpty()) {
+            new android.app.AlertDialog.Builder(a)
+                .setTitle(french() ? "À vérifier" : "Review payments")
+                .setMessage(details)
+                .setPositiveButton(android.R.string.ok, null)
+                .show();
+            return;
+          }
+          a.decision(
+              french() ? "Vérifier les paiements" : "Review payments",
+              details,
+              french() ? "Remplacer par les correspondances" : "Replace with exact matches only",
+              false,
+              () -> input.setText(allocation));
+        },
+        () ->
+            a.toast(
+                say(
+                    "Check the statement online before allocating",
+                    "Vérifiez le relevé en ligne avant toute affectation")));
+  }
+
+  String say(String english, String fr) {
+    return french() ? fr : english;
+  }
+
+  void accounting(String day) {
+    if (!day.matches("\\d{4}-\\d{2}-\\d{2}")) {
+      a.toast("YYYY-MM-DD");
+      return;
+    }
+    a.job(
+        () -> a.api.call(path + "?reconcile=" + day, null),
+        result -> {
+          if (!draftKey.equals("store-drafts:" + a.scope) || a.user == null) return;
+          JSONObject finance = result.optJSONObject("finance");
+          if (finance == null) {
+            a.toast(say("Finance access required", "Accès financier requis"));
+            return;
+          }
+          a.page(say("Reconciliation", "Rapprochement"), this::daily);
+          EditText date = a.input("YYYY-MM-DD", day, 1);
+          a.secondary(say("Review date", "Vérifier la date"), () -> accounting(value(date)));
+          a.section(
+              finance.optBoolean("ready")
+                  ? say("Ready for review", "Prêt à vérifier")
+                  : say("Checks outstanding", "Contrôles en attente"));
+          JSONObject checks = finance.optJSONObject("checks");
+          if (checks != null)
+            a.note(
+                say("Uncosted", "Coûts manquants")
+                    + " "
+                    + checks.optInt("missing")
+                    + " · "
+                    + say("Unposted", "Non comptabilisés")
+                    + " "
+                    + checks.optInt("unposted")
+                    + " · "
+                    + say("FX discrepancies", "Écarts de devise")
+                    + " "
+                    + checks.optInt("currency"));
+          for (JSONObject d : rows(finance, "days")) {
+            String state =
+                d.optBoolean("signed")
+                    ? say("Signed", "Signé")
+                    : d.optBoolean("clear")
+                        ? say("Awaiting signature", "Signature en attente")
+                        : say("Open", "Ouvert");
+            a.section(val(d, "day") + " · " + state);
+            for (JSONObject r : rows(d, "outlets")) {
+              if (!day.equals(val(d, "day"))
+                  && r.optInt("unmatched") == 0
+                  && r.optInt("issues") == 0
+                  && r.optInt("pending") == 0
+                  && r.optInt("variance") == 0) continue;
+              a.note(
+                  name(r)
+                      + " · "
+                      + say("Pending", "En attente")
+                      + " "
+                      + r.optInt("pending")
+                      + " · "
+                      + say("Unmatched", "À rapprocher")
+                      + " "
+                      + r.optInt("unmatched")
+                      + " · "
+                      + say("Till variance", "Écart de caisse")
+                      + " "
+                      + String.format(Locale.ROOT, "%.2f", r.optLong("variance") / 100.0)
+                      + " · "
+                      + say("Issues", "Problèmes")
+                      + " "
+                      + r.optInt("issues"));
+            }
+          }
+          a.note(
+              say("Late changes", "Changements tardifs")
+                  + " "
+                  + finance.optInt("driftCount")
+                  + " · "
+                  + say("Order exceptions", "Commandes à vérifier")
+                  + " "
+                  + finance.optInt("exceptionCount"));
+          a.note(
+              say(
+                  "Review account mappings and obtain period approval in Hotel controls before"
+                      + " closing.",
+                  "Vérifiez les comptes et obtenez l’approbation de la période dans les contrôles"
+                      + " de l’hôtel."));
+          a.secondary(
+              say("Open settlement history", "Historique des règlements"),
+              () -> history("settlements", 0, ""));
+          for (JSONObject r : rows(finance, "statement")) {
+            String account = val(r, "account");
+            tile(
+                account + " · " + val(r, "category"),
+                (r.optBoolean("verified")
+                        ? say("Verified", "Vérifié")
+                        : say("Check balance", "Vérifier le solde"))
+                    + (!r.optBoolean("mapped") ? say(" · Unmapped", " · Non associé") : ""),
+                () -> history("journal", 0, account));
+          }
+        },
+        () ->
+            a.toast(
+                say(
+                    "Verify finance access and connection",
+                    "Vérifiez votre accès et votre connexion")));
+  }
+
+  void supplierDesk() {
+    a.page(say("Suppliers", "Fournisseurs"), () -> centre(-1));
+    a.note(
+        say(
+            "Compare responses and costs before sending a new order.",
+            "Comparez les réponses et les prix avant de passer une commande."));
+    for (String[] pair :
+        new String[][] {
+          {"Supplier inbox", "Boîte de réception"},
+          {"Supplier response", "Réponses"},
+          {"Supplier contracts", "Contrats"},
+          {"Supplier scorecards", "Évaluations"},
+          {"Supplier price alerts", "Alertes de prix"},
+          {"Supplier statements", "Relevés"},
+          {"Supplier performance", "Performance"},
+          {"Supplier costs", "Coûts"}
+        }) {
+      int count = 0;
+      for (JSONObject row : rows(data, "rows")) if (pair[0].equals(val(row, "section"))) count++;
+      if (count > 0) a.secondary(say(pair[0], pair[1]) + " · " + count, () -> list(pair[0], "", 0));
+    }
+    for (String action :
+        new String[] {
+          "Supplier", "VendorImport", "InviteBids", "Order", "VendorBalance", "VendorReturn"
+        }) {
+      JSONObject form = lookupForm(action);
+      if (form != null)
+        a.secondary(
+            desk(action, val(form, "label")),
+            () -> edit(form, null, new JSONObject(), this::supplierDesk));
+    }
+    if (lookupForm("Order") != null && !rows(data, "proposals").isEmpty())
+      a.primary(
+          say("Replenishment drafts", "Propositions d’achat"),
+          () -> suggestions(lookupForm("Order")));
+  }
+
+  void daily() {
+
+    a.page(french() ? "Suivi du jour" : "Store manager today", () -> centre(-1));
+    a.note(val(data, "property") + " · " + val(data, "today"));
+    if (lookupForm("ClosePeriod") != null)
+      a.secondary(
+          say("Seven-day reconciliation", "Rapprochement sur sept jours"),
+          () -> accounting(val(data, "today")));
+    for (JSONObject record : rows(data, "rows"))
+      if ("Management brief".equals(val(record, "section"))) {
+        a.section(val(record, "location"));
+        a.note(val(record, "detail"));
+      }
+    for (String[] report :
+        new String[][] {
+          {"Store day", "Bilan du jour"},
+          {"Stock planning", "Réapprovisionnement"},
+          {"Movement review", "Mouvements à vérifier"},
+          {"Expiry action", "Péremption"},
+          {"Supplier response", "Réponses fournisseurs"},
+          {"Department journal", "Journal par service"},
+          {"Catalogue checks", "Qualité du catalogue"},
+          {"Digest", "Synthèse"}
+        }) {
+      int n = 0;
+      for (JSONObject r : rows(data, "rows")) if (report[0].equals(val(r, "section"))) n++;
+      if (n > 0)
+        a.secondary((french() ? report[1] : report[0]) + " · " + n, () -> list(report[0], "", 0));
+    }
+  }
+
+  void basket(Map<String, Integer> lines) {
+    a.page(french() ? "Demande de stock" : "Stock request basket", () -> centre(-1));
+    List<JSONObject> items = new ArrayList<>();
+    List<String> labels = new ArrayList<>();
+    for (JSONObject p : rows(data, "products"))
+      if (p.optBoolean("tracked")) {
+        items.add(p);
+        labels.add(name(p) + " · " + val(p, "sku") + " · " + val(p, "unit"));
+      }
+    if (items.isEmpty()) {
+      a.note(french() ? "Aucun stock suivi" : "Open tracked stock first");
+      return;
+    }
+    Spinner item = a.drop(french() ? "Produit" : "Product", labels);
+    EditText qty = a.input(french() ? "Unités" : "Base units", "1", 2);
+    a.secondary(
+        french() ? "Ajouter" : "Add to basket",
+        () -> {
+          try {
+            String sku = val(items.get(item.getSelectedItemPosition()), "sku");
+            int total = Math.addExact(lines.getOrDefault(sku, 0), Integer.parseInt(value(qty)));
+            if (total <= lines.getOrDefault(sku, 0) || total > 1000000)
+              throw new IllegalArgumentException();
+            lines.put(sku, total);
+            basket(lines);
+          } catch (Exception err) {
+            a.toast(say("Check quantity", "Vérifiez la quantité"));
+          }
+        });
+    List<String> request = new ArrayList<>();
+    for (String sku : lines.keySet()) {
+      request.add(sku + "," + lines.get(sku));
+      a.secondary(
+          sku + " × " + lines.get(sku) + (french() ? " · Retirer" : " · Remove"),
+          () -> {
+            lines.remove(sku);
+            basket(lines);
+          });
+    }
+    if (!request.isEmpty())
+      a.primary(
+          french() ? "Choisir les emplacements" : "Choose stores and review",
+          () ->
+              edit(
+                  lookupForm("Shipment"),
+                  null,
+                  obj("lines", String.join("\n", request)),
+                  () -> basket(lines)));
+  }
+
   void history(String mode, int page, String term) {
     a.job(
         () ->
@@ -478,6 +823,56 @@ final class Stores {
   String desk(String key, String fallback) {
     if (!french()) return fallback;
     switch (key) {
+      case "Supplier":
+        return "Ajouter un fournisseur";
+      case "VendorImport":
+        return "Importer des fournisseurs";
+      case "VendorBalance":
+        return "Rapprocher un relevé fournisseur";
+      case "VendorReturn":
+        return "Retour au fournisseur";
+      case "Order":
+        return "Bon de commande";
+      case "Intake":
+        return "Importer les soldes initiaux";
+      case "Opening":
+        return "Enregistrer le stock initial";
+      case "Shipment":
+        return "Demande de stock";
+      case "Stocktake":
+        return "Inventaire physique";
+      case "Count":
+        return "Compter le stock";
+      case "Transfer":
+        return "Transfert de stock";
+      case "Handover":
+        return "Passation de service";
+      case "Location":
+        return "Créer un emplacement";
+      case "CostSheet":
+        return "Importer les coûts";
+      case "Rule":
+        return "Seuil de réapprovisionnement";
+      case "Controls":
+        return "Paramètres de contrôle";
+      case "Recipe":
+        return "Enregistrer la recette";
+      case "Delegate":
+        return "Attribuer une responsabilité";
+      case "ClosePeriod":
+        return "Clôturer la période";
+      case "Classify":
+        return "Classer les produits";
+      case "Certificate":
+        return "Certifier les soldes";
+      case "StatementCase":
+        return "Vérifier un paiement non rapproché";
+      case "OpeningLedger":
+        return "Vérifier le journal d’ouverture";
+      case "Conversion":
+        return "Définir un conditionnement";
+      case "SupplyRoute":
+        return "Choisir le lieu d’approvisionnement";
       case "Roster":
         return "Prise de poste";
       case "Emergency":
@@ -548,7 +943,7 @@ final class Stores {
   }
 
   void diagnostics() {
-    a.page("Inventory diagnostics", this::shiftDesk);
+    a.page(say("Inventory diagnostics", "Diagnostic du stock"), this::shiftDesk);
     JSONObject local = drafts();
     int waiting = 0, issues = 0;
     for (Iterator<String> it = local.keys(); it.hasNext(); ) {
@@ -557,7 +952,41 @@ final class Stores {
       if (eligible(entry)) waiting++;
       if (entry.optBoolean("conflict")) issues++;
     }
-    a.section("Store & Inventory 2.5");
+    a.section("Store & Inventory 2.8");
+    android.content.pm.PackageManager pm = a.getPackageManager();
+    a.note(
+        (french() ? "Caméra" : "Camera")
+            + " · "
+            + (pm.hasSystemFeature("android.hardware.camera.any") ? "✓" : "—")
+            + "    USB · "
+            + (pm.hasSystemFeature("android.hardware.usb.host") ? "✓" : "—")
+            + "    Bluetooth · "
+            + (pm.hasSystemFeature("android.hardware.bluetooth") ? "✓" : "—"));
+    a.secondary(french() ? "Vérifier le scanner" : "Test scanner", this::scanner);
+    a.secondary(
+        french() ? "Tester l’imprimante" : "Test thermal printer",
+        () ->
+            thermal(
+                obj(
+                    "ref",
+                    "TEST",
+                    "kind",
+                    "Printer test",
+                    "state",
+                    "Hotel SKU " + BuildInfo.VERSION,
+                    "location",
+                    val(data, "property"),
+                    "details",
+                    obj("check", "0123456789 · 100.00")),
+                this::diagnostics));
+    a.secondary(
+        french() ? "Paramètres des notifications" : "Notification settings",
+        () ->
+            a.startActivity(
+                new android.content.Intent(
+                        android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                    .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, a.getPackageName())));
+
     a.note(
         val(data, "property")
             + " · "
@@ -588,7 +1017,7 @@ final class Stores {
             syncOne();
           });
     queue();
-    a.secondary("Refresh inventory", () -> load(back));
+    a.secondary(say("Refresh inventory", "Actualiser le stock"), () -> load(back));
   }
 
   static final String[][] workspaces = {
@@ -596,6 +1025,8 @@ final class Stores {
       "Activate",
       "Mise en service",
       "Classify",
+      "Certificate",
+      "Conversion",
       "SupplyRoute",
       "Escalation",
       "Location",
@@ -653,6 +1084,8 @@ final class Stores {
     {
       "Finance",
       "Finances",
+      "OpeningLedger",
+      "StatementCase",
       "CashAllocation",
       "BankBatch",
       "GuestAdvance",
@@ -681,6 +1114,14 @@ final class Stores {
           unread++;
       a.secondary(
           (french() ? "Boîte de réception · " : "Inventory inbox · ") + unread, this::inbox);
+      if (lookupForm("Shipment") != null)
+        a.primary(
+            french() ? "Demande de stock" : "Stock request basket",
+            () -> basket(new LinkedHashMap<>()));
+      if (lookupForm("Order") != null || lookupForm("VendorBalance") != null)
+        a.secondary(say("Supplier workspace", "Espace fournisseurs"), this::supplierDesk);
+      if (data.has("valuation") && !data.isNull("valuation"))
+        a.secondary(french() ? "Suivi du jour" : "Store manager today", this::daily);
       if (!rows(data, "activation").isEmpty())
         a.secondary(
             french() ? "État des points de vente" : "Outlet readiness", this::outletReadiness);
@@ -892,7 +1333,7 @@ final class Stores {
         a.secondary("Journal history", () -> history("journal", 0, ""));
         a.secondary("All unsettled payments", () -> history("settlements", 0, ""));
       }
-    a.secondary("Inventory diagnostics", this::diagnostics);
+    a.secondary(say("Inventory diagnostics", "Diagnostic du stock"), this::diagnostics);
   }
 
   void home() {
@@ -962,7 +1403,7 @@ final class Stores {
         () -> list("Product readiness", "", 0));
     a.secondary("Inbox & reminders", this::inbox);
     a.secondary("Compare periods", this::dates);
-    a.secondary("Practice shift", () -> practice(0, new ArrayList<>()));
+    a.secondary(say("Practice shift", "Exercice de service"), () -> practice(0, new ArrayList<>()));
     queue();
     a.section("Reports & registers");
     List<String> sections =
@@ -1192,7 +1633,7 @@ final class Stores {
       b.append(k + " · " + val(details, k) + "\n");
     }
     JSONArray audit = d.optJSONArray("audit");
-    for (int i = 0; i < audit.length(); i++) b.append("\n" + audit.optString(i));
+    for (int i = 0; audit != null && i < audit.length(); i++) b.append("\n" + audit.optString(i));
     return b.toString();
   }
 
@@ -1483,9 +1924,14 @@ final class Stores {
   }
 
   void practice(int stock, List<String> history) {
-    a.page("Practice shift", this::home);
+    a.page(say("Practice shift", "Exercice de service"), this::home);
     a.note("Sample units only · Nothing is posted. Leaving this screen resets practice.");
     a.section(stock + " units available");
+    if (history.isEmpty())
+      a.secondary(
+          french() ? "Simuler un transfert" : "Practice a transfer with sign-off",
+          () -> simulate(20, 0, 0, 0, new ArrayList<>()));
+
     EditText field = a.input("Units", "1", InputType.TYPE_CLASS_NUMBER);
     for (String label : new String[] {"Receive", "Sell", "Waste", "Count"}) {
       a.secondary(
@@ -1505,6 +1951,56 @@ final class Stores {
     }
     a.secondary("Reset practice", () -> practice(0, new ArrayList<>()));
     for (String line : history) a.note(line);
+  }
+
+  void simulate(int store, int transit, int outlet, int stage, List<String> log) {
+    a.page(french() ? "Exercice" : "Practice transfer", () -> practice(0, new ArrayList<>()));
+    a.note(
+        french()
+            ? "Simulation locale · Aucun mouvement réel"
+            : "Local simulation · No live stock changes");
+    a.section("Store " + store + " · Transit " + transit + " · Outlet " + outlet);
+    String[] steps = {
+      "Request 6",
+      "Approve request",
+      "Dispatch 6",
+      "Receive 5",
+      "Investigate shortage",
+      "Return 1 to store",
+      "Sell 3",
+      "Record waste 1",
+      "Count and countersign"
+    };
+    String[] fr = {
+      "Demander 6",
+      "Approuver",
+      "Expédier 6",
+      "Recevoir 5",
+      "Vérifier l’écart",
+      "Retourner 1",
+      "Vendre 3",
+      "Enregistrer une perte",
+      "Compter et contresigner"
+    };
+    if (stage < steps.length) {
+      String next = (french() ? fr : steps)[stage];
+      a.primary(
+          next,
+          () -> {
+            log.add(next);
+            simulate(
+                store + (stage == 2 ? -6 : stage == 5 ? 1 : 0),
+                transit + (stage == 2 ? 6 : stage == 3 ? -5 : stage == 5 ? -1 : 0),
+                outlet + (stage == 3 ? 5 : stage == 6 ? -3 : stage == 7 ? -1 : 0),
+                stage + 1,
+                log);
+          });
+    } else
+      a.note(
+          french()
+              ? "Clôture · 16 restants, 3 vendus, 1 perdu"
+              : "Balanced · 16 remaining, 3 sold, 1 wasted");
+    for (String line : log) a.note("✓ " + line);
   }
 
   void outletReadiness() {
@@ -1529,7 +2025,7 @@ final class Stores {
   }
 
   void inbox() {
-    a.page("Inventory inbox", this::home);
+    a.page(say("Inventory inbox", "Boîte de réception"), this::home);
 
     int count = 0;
     for (JSONObject record : rows(data, "records")) {
@@ -1902,6 +2398,17 @@ final class Stores {
                           + String.format(Locale.ROOT, "%.2f", t.optLong("amount") / 100.0));
               });
         }
+        if (k.equals("allocation") && action.equals("BankBatch") && !draftingOnly)
+          a.secondary(
+              french() ? "Rapprocher un relevé" : "Map and match bank statement",
+              () -> {
+                String loc = read.get("source").get();
+                if (loc.isEmpty()) {
+                  a.toast(say("Select an outlet first", "Sélectionnez un point de vente"));
+                  return;
+                }
+                a.stockFile.open(a, lines -> reconcile(loc, lines, input), true);
+              });
         if (k.equals("allocation") && !action.equals("CashAllocation"))
           a.secondary(
               "Import settlement CSV or XLSX",
@@ -1918,7 +2425,7 @@ final class Stores {
                       true));
         if (k.equals("lines") && draftingOnly)
           a.note("Enter SKU,quantity on each line. Reconnect for product lookup.");
-        if (k.equals("lines") && !draftingOnly) {
+        if (k.equals("lines") && !draftingOnly && !action.equals("OpeningLedger")) {
           boolean receipt = Arrays.asList("Intake", "Unload").contains(action);
           a.note(
               action.equals("VendorImport")
@@ -2042,7 +2549,11 @@ final class Stores {
                   if (parts.length < 2 || !parts[1].matches("[1-9][0-9]{0,7}")) continue;
                   for (JSONObject prod : rows(data, "products")) {
                     String sku = val(prod, "sku");
-                    if (sku.equalsIgnoreCase(parts[0]) && seen.add(sku)) {
+                    if (sku.equalsIgnoreCase(parts[0]) && !seen.add(sku)) {
+                      a.toast("Repeated invoice SKU. Check quantities manually.");
+                      return;
+                    }
+                    if (sku.equalsIgnoreCase(parts[0])) {
                       matches.append(sku).append(",").append(parts[1]).append("\n");
                       if (doc != null)
                         comparison.append(

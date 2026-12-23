@@ -30,10 +30,51 @@ export function productPriceMode(
   return item.catalogManaged && binding.priceOverrideMinor === null ? 'default' : 'custom';
 }
 
+// Bind computed availability only to this request's Prisma records. This keeps
+// raw ingredients, costs and stock locations out of all guest responses.
+const supply = new WeakMap<object, number>();
+export async function loadSupply(
+  tx: Prisma.TransactionClient,
+  p: string,
+  outlet: string,
+  bindings: { id: string }[],
+  lines: { outletMenuItemId: string; quantity: number }[] = [],
+) {
+  const short = new Set<string>();
+  if (!bindings.length || !p || !tx.$queryRaw) return short;
+  const parts = await tx.$queryRaw<
+    { binding: string; component: string; location: string; needed: number; free: number }[]
+  >`select binding,component,location,sum(needed)::float8 needed,min(free) free from store_supply28(${p},${outlet}) group by binding,component,location`;
+  const capacities = new Map<string, number>(),
+    demand = new Map<string, number>(),
+    quantities = new Map<string, number>();
+  for (const l of lines)
+    quantities.set(l.outletMenuItemId, (quantities.get(l.outletMenuItemId) ?? 0) + l.quantity);
+  for (const part of parts ?? []) {
+    const key = JSON.stringify([part.component, part.location]);
+    demand.set(key, (demand.get(key) ?? 0) + (quantities.get(part.binding) ?? 0) * part.needed);
+    capacities.set(
+      part.binding,
+      Math.min(
+        capacities.get(part.binding) ?? Infinity,
+        part.needed > 0 ? Math.floor(part.free / part.needed) : 0,
+      ),
+    );
+  }
+  for (const part of parts ?? [])
+    if ((demand.get(JSON.stringify([part.component, part.location])) ?? 0) > part.free)
+      short.add(part.binding);
+  for (const item of bindings) {
+    const capacity = capacities.get(item.id);
+    if (capacity !== undefined) supply.set(item, capacity);
+  }
+  return short;
+}
 export function availableStock(
   item: Pick<MenuItem, 'stockTracked'> & { stockBalances: StockBalance[] },
   binding: Pick<OutletMenuItem, 'outletId' | 'stockMode'> & { supplyLocation?: string | null },
 ): number | null {
+  if (supply.has(binding)) return supply.get(binding)!;
   if (!item.stockTracked) return null;
   const balance = item.stockBalances.find(
     (entry) =>
@@ -388,6 +429,7 @@ export async function guardLocation(
   const [reason] = await tx.$queryRaw<
     { reason: string }[]
   >`select 'Inventory closed until local midnight' reason from store_periods c join properties h on h.id=c.property_id where c.location=${loc} and h.id=${p} and c.day=(now() at time zone h."timeZone")::date
+ union all select 'Stock count in progress' from store_sessions where property_id=${p} and location=${loc} and closed_at is null and frozen_until>now()
  union all select 'Product under quarantine' from store_holds h join stock_balances b on b.id=h.balance where h.property_id=${p} and b."menuItemId"=${item} and b."locationKey"=${loc}`;
   if (reason) throw new ConflictException(reason.reason);
 }
