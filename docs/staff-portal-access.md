@@ -1,0 +1,103 @@
+# Staff portal access and route review
+
+The right-side Access control is available to a directly assigned hotel Super Admin. Access groups shows fixed defaults for the current page. Individual access adds tasks to an existing assignment. Select the staff member and outlet, check the additional tasks, enter a reason and the authenticator code, then save. Clear a task to revoke that grant. Other assignments and fixed rights continue to apply.
+
+Assignments use the existing hotel and outlet boundaries. A hotel-wide task needs a hotel-wide assignment. Account security, payment confirmation, historical breakfast corrections, deletion and approval safeguards are retained. Breakfast exceptions use the existing QR Admin controls. Reports still need explicit sharing. The four catalogue views share one product permission.
+
+## Current routes
+
+| Staff route | Page | Available | Requirements and gaps |
+|---|---|---|---|
+| `/` | Overview | Review live orders, alerts and personal activity. Open role-specific workspaces or pin frequently used pages through page search. | Live hotel totals need property-wide management scope. No standalone personal rota. |
+| `/assisted-orders` | Place an order | Choose an outlet and destination, build a basket, review charges, place an order or request service. | Payment confirmation stays with cashiers. Till handover and folio tools have their own checks. |
+| `/assisted-orders/cashier` | Cashier & payments | Find bills, review balances, collect payments, split eligible bills and print receipts. | An explicit cashier assignment is required. No one-off payment grant. |
+| `/assisted-orders/table-checks` | Table checks | Open a check, review rounds, add orders when authorised, print bills and close settled checks. | Taking orders and collecting payments are separate capabilities. |
+| `/kds` | Kitchen | Filter the preparation queue by outlet, station and age. Update items, progress tickets and manage availability. | Whole-ticket progress, rejection, station restrictions and outlet pauses are separate controls. |
+| `/runner` | Runner | Prioritise ready orders, inspect routes, claim and deliver. Review service requests and assignment queues. | Delivery review can be granted separately. Service teams, exceptions and proof have additional rules. A cross-department dispatcher would be a new page. |
+| `/all-orders` | All orders | Search order, room, table or Record ID, filter payments, page through results, review bills and manage eligible orders. | Read access excludes management. Permanent deletion remains restricted, audited and separately confirmed. |
+| `/my-orders` | My orders | Search personal history and review order details. | History grant only covers personal records in scope. Printing depends on document permissions. |
+| `/summary` | Sales summaries | Choose period, outlet and report type, preview and print sales summaries. | Personal summaries do not unlock hotel cash closeout. |
+| `/split-orders` | Split orders | Track orders routed across stations. Review food and drinks preparation, status and ticket issues. | Station coverage and active routing configuration determine actionable tickets. |
+| `/manager` | Manager | Review live performance, adjustment requests, shifts and outlet reports. | Property-wide review excludes scheduling changes and approvals. A unified approvals page is pending a decision. |
+| `/finance` | Finance | Review performance, expenses, approvals, business days, cash, budgets, recurring expenses, categories and suppliers. | Expense submission and approval are separate. Recording needs an active category. Cash operations retain their original restrictions. |
+| `/reports` | My Reports | Find shared reports, filter by pack, save views, check readiness, preview and download. | A pack permission still needs an active report share and matching outlet scope. Configuration and schedules remain in QR Admin. |
+| `/breakfast` | Breakfast register | Search rooms, manage occupancy and meals, review extras, print summaries and record multiple rooms for a previous day. | Hotel policy and individual exceptions are maintained in QR Admin. Only Super Admin can correct past service. |
+| `/breakfast-receipts` | Breakfast receipts | Filter service dates, find room and order references, review delivery bills and print individual or paid receipts. | Breakfast rights and the billing outlet must allow the operation. |
+| `/management/outlets` | Outlet Management | Review outlet status, hours and ordering controls. Configure outlets with administrative access. | An individual reviewer can inspect service details without reconfiguring outlets. |
+| `/management/destinations` | Destinations | Search rooms and tables. Manage directions, sections and delivery locations. | Delegated access is read only. Authorised administrators maintain the records. |
+| `/management/dishes` | All Products | Search products across catalogues. Review outlet pricing, photos, media, details and exports. | The details grant covers all catalogue groups. Bulk changes, gallery changes and stock adjustments retain separate controls. |
+| `/management/catalogue/blue` | Blue Menu · Food & Meals | Review food categories, pricing, allergens, photos and PDF exports. | The catalogue grant applies to all groups. Food-only editing would require a finer server policy. |
+| `/management/catalogue/red` | Red Menu · Drinks & Wine | Review drinks, package sizes, variants, outlet pricing, photos and exports. | The catalogue grant applies to all groups. Drinks-only editing would require a finer server policy. |
+| `/management/catalogue/other` | Personal Care & Toiletries | Manage toiletries, personal care products and outlet availability. | Same shared catalogue scope as All Products. |
+| `/management/catalogue/services` | Hotel Services | Review service products, availability, prices and published details. | Service requests are handled via Runner. Catalogue grants span all product groups. |
+| `/management/outlet-menu` | Outlet Menus | Choose an outlet, check product assignments and prices, configure availability and offers. | Individual menu review does not include changing promotions or prices. |
+| `/management/catalogue/sku` | SKU & Barcodes | Search products and codes, register barcodes and review submissions. | Hotel registrar and inventory assignments can supplement the defaults. Policy remains administrative. |
+| `/management/inventory` | Store & Inventory | Inspect stores, receipts, transfers, stock counts, purchasing, reconciliation and planning. | Inventory operator permission is broad. Existing inventory controls apply. Frontline request tracking could have a separate view. |
+| `/restaurant` | Restaurant setup | Review categories, tables and merged table groups. Manage setup where authorised. | Shift managers have a review route. Administrative setup changes require the corresponding scope. |
+| `/management/qr-cards` | Print QR Cards | Prepare room, table and outlet codes, preview approved designs and export cards. | Printing does not grant token rotation, revocation or design administration. |
+| `/management/guest-information` | Guest Information Cards | Preview the published information card and download the print file. | Card content and publication are managed in QR Admin. |
+| `/security` | My account security | Manage personal sign-in methods, credentials and account security. | Personal controls cannot be delegated to another person. |
+| `/audit` | Audit log | Open Audit log in QR Admin or return to staff tools. | Separate hotel administration sign-in required. The staff route is a link, not an editor. |
+| `/team` | Staff management | Open Staff management in QR Admin or return to staff tools. | Separate hotel administration sign-in required. The staff route is a link, not an editor. |
+| `/privacy` | Privacy requests | Open Privacy requests in QR Admin or return to staff tools. | Separate hotel administration sign-in required. The staff route is a link, not an editor. |
+| `/management/brand` | Hotel branding | Open Hotel branding in QR Admin or return to staff tools. | Separate hotel administration sign-in required. The staff route is a link, not an editor. |
+| `/payments/firs` | FIRS invoicing | Open FIRS invoicing in QR Admin or return to staff tools. | Separate hotel administration sign-in required. The staff route is a link, not an editor. |
+| `/payments/providers` | Payment providers | Open Payment providers in QR Admin or return to staff tools. | Separate hotel administration sign-in required. The staff route is a link, not an editor. |
+| `/payments/room-charges` | Room charges | Open Room charges in QR Admin or return to staff tools. | Separate hotel administration sign-in required. The staff route is a link, not an editor. |
+| `/settings/allergens` | Allergen policy | Open Allergen policy in QR Admin or return to staff tools. | Separate hotel administration sign-in required. The staff route is a link, not an editor. |
+| `/settings/appearance` | Appearance | Open Appearance in QR Admin or return to staff tools. | Separate hotel administration sign-in required. The staff route is a link, not an editor. |
+| `/settings/currencies` | Currencies | Open Currencies in QR Admin or return to staff tools. | Separate hotel administration sign-in required. The staff route is a link, not an editor. |
+| `/settings/general` | Hotel settings | Open Hotel settings in QR Admin or return to staff tools. | Separate hotel administration sign-in required. The staff route is a link, not an editor. |
+| `/settings/printers` | Printers | Open Printers in QR Admin or return to staff tools. | Separate hotel administration sign-in required. The staff route is a link, not an editor. |
+| `/settings/retention` | Data retention | Open Data retention in QR Admin or return to staff tools. | Separate hotel administration sign-in required. The staff route is a link, not an editor. |
+| `/login` | Staff sign-in and recovery | Account flow or redirect | No staff workspace drawer |
+| `/activate` | Invitation acceptance and staff onboarding | Account flow or redirect | No staff workspace drawer |
+| `/setup` | Initial account setup | Account flow or redirect | No staff workspace drawer |
+| `/sso/callback` | Sign-in completion and return navigation | Account flow or redirect | No staff workspace drawer |
+| `/catalog` | Compatibility redirect to Outlet Management | Account flow or redirect | No staff workspace drawer |
+
+## Extra permissions by task
+
+| Task | Where to grant | Scope | Capability |
+|---|---|---|---|
+| `catalogue.edit` | All Products | Hotel | Review all catalogue groups and create or edit products |
+| `catalogue.read` | All Products | Hotel | Review all catalogue groups, prices and stock and export PDFs |
+| `destinations.read` | Destinations | Hotel | Review rooms, tables and directions |
+| `finance.expenses` | Finance | Hotel | Read finance, record and submit expenses |
+| `finance.read` | Finance | Hotel | Read financial reports, expenses, suppliers, budgets and business days |
+| `information.print` | Guest Information Cards | Hotel | Preview and print the published guest card |
+| `kitchen.advance` | Kitchen | Hotel or outlet | View, accept and advance whole tickets |
+| `kitchen.availability` | Kitchen | Hotel or outlet | View tickets and change item availability |
+| `kitchen.items` | Kitchen | Hotel or outlet | View tickets and update preparation items |
+| `kitchen.read` | Kitchen | Hotel or outlet | View kitchen tickets |
+| `manager.review` | Manager | Hotel | Review live service, schedules, adjustments and performance |
+| `menus.read` | Outlet Menus | Hotel | Review the catalogue and outlet price lists |
+| `orders.history` | My orders | Hotel or outlet | Review own order history in scope |
+| `orders.read` | All orders | Hotel or outlet | Review all orders and bills in scope |
+| `orders.take` | Place an order | Hotel or outlet | Take and review guest orders, place service requests and see own history |
+| `outlets.read` | Outlet Management | Hotel | Review outlets and service hours |
+| `qr.print` | Print QR Cards | Hotel | Generate and download cards with the approved hotel design |
+| `reports.finance` | My Reports | Hotel | Open shared finance and payment reports |
+| `reports.operations` | My Reports | Hotel | Open shared operations and product reports |
+| `restaurant.read` | Restaurant setup | Hotel | Review menu categories, tables and table groups |
+| `runner.deliver` | Runner | Hotel or outlet | View, claim and deliver orders |
+| `runner.read` | Runner | Hotel or outlet | View the delivery queue |
+| `sku.register` | SKU & Barcodes | Hotel | Look up and register product codes for review |
+| `split.drinks` | Split orders | Hotel or outlet | Prepare routed drinks tickets |
+| `split.food` | Split orders | Hotel or outlet | Prepare routed food tickets |
+| `stock.manage` | Store & Inventory | Hotel | Manage stock with inventory operator permissions |
+| `summary.read` | Sales summaries | Hotel or outlet | Review and print personal summaries |
+| `tables.manage` | Table checks | Hotel or outlet | View, open, print and close settled checks |
+
+## Candidates awaiting approval
+
+- **Service dispatch** for reception and service teams. Assign requests across departments and outlets, monitor overdue requests and escalate. Runner already handles individual service queues.
+- **My shifts and availability** for all staff and shift managers. See a personal rota, submit availability and request a swap. Manager already supports shift planning.
+- **Shift handover log** for department leads and incoming staff. Carry open issues and acknowledgements between shifts. Cash handover already exists.
+- **Approvals inbox** for super admin and designated approvers. Bring outstanding order adjustments, expenses, extra breakfasts and inventory reviews together without changing approval rules.
+- **Notification history** for all staff. Search past operational alerts, revisit the linked record and filter unread messages. Existing alerts and report notifications remain available.
+- **My stock requests** for kitchen, bar and service teams. Submit and track individual supply requests without granting full store access.
+
+## Verification
+
+The staff route coverage test compares the permission directory with every route module. The API integration test exercises grants, revision conflicts, assignment scope, report shares, role checks and audit entries in a rolled-back transaction. Browser tests should use isolated responses for edits. Validate real hotel access through read-only service calls.
