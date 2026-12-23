@@ -143,6 +143,22 @@ export function SignIn({ start }: { start: (c: Client) => void }) {
     };
   });
   const ready = connection.status === 'online';
+  const [profiles, listProfiles] = useState<{ id: string; name: string }[]>([]);
+  const [profile, chooseProfile] = useState('');
+  useEffect(() => {
+    if (!ready) return;
+    let live = true;
+    void send('/auth/profiles', '')
+      .then((rows) => {
+        if (live && Array.isArray(rows)) listProfiles(rows);
+      })
+      .catch(() => {
+        if (live) listProfiles([]);
+      });
+    return () => {
+      live = false;
+    };
+  }, [ready]);
   useEffect(() => {
     if (!ready) return;
     const controller = new AbortController();
@@ -274,12 +290,22 @@ export function SignIn({ start }: { start: (c: Client) => void }) {
     let client: Client | undefined;
     try {
       const result = await send(
-        enroll ? '/auth/mfa/confirm' : badge ? '/auth/badge/login' : '/auth/login',
+        enroll
+          ? '/auth/mfa/confirm'
+          : profile
+            ? '/auth/profiles/login'
+            : badge
+              ? '/auth/badge/login'
+              : '/auth/login',
         '',
         enroll
           ? { ...credentials, code: mfa.trim() }
           : {
-              ...(badge ? { credential: id.trim(), pin: secret } : credentials),
+              ...(profile
+                ? { id: profile, pin: secret }
+                : badge
+                  ? { credential: id.trim(), pin: secret }
+                  : credentials),
               ...(mfa ? { mfaCode: mfa.trim() } : {}),
             },
       );
@@ -302,7 +328,7 @@ export function SignIn({ start }: { start: (c: Client) => void }) {
         step(true);
         return;
       }
-      if (!badge && e instanceof Failure && e.code === 'MFA_ENROLLMENT_REQUIRED') {
+      if (!badge && !profile && e instanceof Failure && e.code === 'MFA_ENROLLMENT_REQUIRED') {
         const r = await send('/auth/mfa/enroll', '', credentials);
         enrol(r.secret);
         step(true);
@@ -469,7 +495,8 @@ export function SignIn({ start }: { start: (c: Client) => void }) {
                               },
                             ]}
                             onPress={() => {
-                              if (b === badge) return;
+                              if (b === badge && !profile) return;
+                              chooseProfile('');
                               mode(b);
                               reset();
                               set('');
@@ -491,60 +518,80 @@ export function SignIn({ start }: { start: (c: Client) => void }) {
                                 },
                               ]}
                             >
-                              {t(b ? 'Badge & PIN' : 'Email')}
+                              {t(b ? 'Badge & PIN' : 'Email or phone')}
                             </Text>
                           </Pressable>
                         ))}
                       </View>
                     )}
-                    <View style={{ gap: 6 }}>
-                      <Text style={s.text}>{t(badge ? 'Staff badge' : 'Work email')}</Text>
-                      <View style={[s.row, s.input, { flexWrap: 'nowrap' }]}>
-                        <TextInput
-                          accessibilityLabel={badge ? 'Badge credential' : 'Work email'}
-                          style={[s.fill, s.text, { minHeight: 50 }]}
-                          value={id}
-                          returnKeyType="next"
-                          onSubmitEditing={() => passwordField.current?.focus()}
-                          submitBehavior="submit"
-                          autoComplete={badge ? 'off' : 'email'}
-                          onChangeText={set}
-                          autoCapitalize="none"
-                          autoCorrect={false}
-                          placeholderTextColor={muted}
-                          placeholder={badge ? 'Scan or type your code' : 'name@hotel.com'}
-                          keyboardType={badge ? 'default' : 'email-address'}
-                        />
-                        {badge && (
-                          <Pressable
-                            accessibilityLabel="Scan badge"
-                            hitSlop={10}
-                            onPress={async () => {
-                              if (permission?.granted || (await ask()).granted) camera(true);
-                              else fail('Allow camera access to scan a badge.');
-                            }}
-                          >
-                            <ScanLine color={green} />
-                          </Pressable>
-                        )}
+                    {!!profiles.length && (
+                      <Choice
+                        label="Saved on this station"
+                        items={[{ id: '', name: 'Full sign-in' }, ...profiles]}
+                        value={profile}
+                        set={(v) => {
+                          chooseProfile(v);
+                          mode(false);
+                          reset();
+                          set('');
+                          password('');
+                        }}
+                      />
+                    )}
+                    {!profile && (
+                      <View style={{ gap: 6 }}>
+                        <Text style={s.text}>
+                          {t(badge ? 'Staff badge' : 'Email or phone number')}
+                        </Text>
+                        <View style={[s.row, s.input, { flexWrap: 'nowrap' }]}>
+                          <TextInput
+                            accessibilityLabel={
+                              badge ? 'Badge credential' : 'Email or phone number'
+                            }
+                            style={[s.fill, s.text, { minHeight: 50 }]}
+                            value={id}
+                            returnKeyType="next"
+                            onSubmitEditing={() => passwordField.current?.focus()}
+                            submitBehavior="submit"
+                            autoComplete={badge ? 'off' : 'email'}
+                            onChangeText={set}
+                            autoCapitalize="none"
+                            autoCorrect={false}
+                            placeholderTextColor={muted}
+                            placeholder={badge ? 'Scan or type your code' : 'name@hotel.com'}
+                            keyboardType={badge ? 'default' : 'default'}
+                          />
+                          {badge && (
+                            <Pressable
+                              accessibilityLabel="Scan badge"
+                              hitSlop={10}
+                              onPress={async () => {
+                                if (permission?.granted || (await ask()).granted) camera(true);
+                                else fail('Allow camera access to scan a badge.');
+                              }}
+                            >
+                              <ScanLine color={green} />
+                            </Pressable>
+                          )}
+                        </View>
                       </View>
-                    </View>
+                    )}
                     <View style={{ gap: 6 }}>
-                      <Text style={s.text}>{t(badge ? 'PIN' : 'Password')}</Text>
+                      <Text style={s.text}>{t(badge || profile ? 'PIN' : 'Password')}</Text>
                       <View style={[s.row, s.input, { flexWrap: 'nowrap' }]}>
                         <KeyRound size={17} color={muted} />
                         <TextInput
                           ref={passwordField}
                           returnKeyType="done"
                           onSubmitEditing={() => Keyboard.dismiss()}
-                          accessibilityLabel={badge ? 'PIN' : 'Password'}
+                          accessibilityLabel={badge || profile ? 'PIN' : 'Password'}
                           style={[s.fill, s.text, { minHeight: 50 }]}
                           placeholderTextColor={muted}
-                          placeholder={badge ? 'Enter PIN' : 'Enter password'}
+                          placeholder={badge || profile ? 'Enter PIN' : 'Enter password'}
                           value={secret}
-                          autoComplete={badge ? 'off' : 'current-password'}
+                          autoComplete={badge || profile ? 'off' : 'current-password'}
                           secureTextEntry={!reveal}
-                          keyboardType={badge ? 'number-pad' : 'default'}
+                          keyboardType={badge || profile ? 'number-pad' : 'default'}
                           onChangeText={password}
                           autoCapitalize="none"
                           autoCorrect={false}
@@ -573,7 +620,10 @@ export function SignIn({ start }: { start: (c: Client) => void }) {
                   title={verify ? 'Verify' : 'Sign in'}
                   icon={<ArrowRight color="white" size={18} />}
                   disabled={
-                    connection.status !== 'online' || !id.trim() || !secret || (verify && !mfa)
+                    connection.status !== 'online' ||
+                    (profile ? !/^\d{6}$/.test(secret) : !id.trim()) ||
+                    !secret ||
+                    (verify && !mfa)
                   }
                   onPress={login}
                 />
@@ -645,10 +695,10 @@ export function SignIn({ start }: { start: (c: Client) => void }) {
         <Sheet title="Scan staff badge" close={() => camera(false)}>
           <CameraView
             style={{ height: 330 }}
-            barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
+            barcodeScannerSettings={{ barcodeTypes: ['qr', 'code128'] }}
             onBarcodeScanned={({ data }) => {
               camera(false);
-              if (data.startsWith('hqr_badge_v1_')) set(data);
+              if (data.startsWith('hqr_badge_v1_') || /^[0-9]{24}$/.test(data)) set(data);
               else fail('Scan a valid hotel staff badge.');
             }}
           />

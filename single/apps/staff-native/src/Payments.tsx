@@ -201,6 +201,7 @@ export function Cashier() {
     15000,
   );
   const devices = useFeed(base + '/equipment');
+  const bank = useFeed('/staff/pos-operations/bank/' + o.id);
   const manual = tab === 'manual-payments';
   const matching = manual
     ? (data?.orders ?? []).filter((b: any) =>
@@ -462,12 +463,47 @@ export function Cashier() {
                     path={path + '/' + b.id + '/confirm'}
                     fields={[
                       { key: 'reference', label: 'Bank credit or approved POS reference' },
-                      'amountMinor',
+                      { key: 'amountMinor', initial: (b.dueMinor / 100).toFixed(2) },
+                      ...(b.method === 'manual_pos' && bank.data?.length
+                        ? [
+                            {
+                              key: 'terminal',
+                              label: 'Receiving terminal',
+                              items: [
+                                { id: 'other', name: 'Other POS' },
+                                ...bank.data.map((d: any) => ({
+                                  id: d.terminal,
+                                  name: 'Moniepoint · ' + d.label + ' · ' + d.terminal,
+                                })),
+                              ],
+                            },
+                            {
+                              key: 'channel',
+                              label: 'Moniepoint channel',
+                              options: ['card', 'transfer'],
+                              optional: true,
+                            },
+                            {
+                              key: 'checked',
+                              label: 'Bank record, reference and amount checked',
+                              options: ['Verified'],
+                            },
+                          ]
+                        : []),
                     ]}
                     warning={'Verify credit for ' + b.number + ' before marking paid.'}
-                    body={({ reference, amountMinor }) => {
+                    body={({ reference, amountMinor, terminal, channel, checked }) => {
                       if (amountMinor !== b.dueMinor) throw Error('Amount must match the balance');
-                      return { reference, amountMinor };
+                      if (terminal && terminal !== 'other' && !channel)
+                        throw Error('Choose card or POS transfer');
+                      return {
+                        reference,
+                        amountMinor,
+                        expectedMethod: b.method,
+                        ...(terminal && terminal !== 'other'
+                          ? { moniepoint: { terminal, channel, checked: checked === 'Verified' } }
+                          : {}),
+                      };
                     }}
                   />
                 </>

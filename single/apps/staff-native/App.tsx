@@ -1,3 +1,6 @@
+import { StationReceiver } from './src/Workspaces31';
+import { Register } from './src/Register31';
+import { Workspaces } from './src/Workspaces31';
 import { Changes, useChanges } from './src/Changes';
 import { ticketTarget } from './src/pilot30';
 import { alertTarget } from './src/pilot27';
@@ -130,6 +133,7 @@ function Home({ directory = false }: { directory?: boolean }) {
         </View>
       )}
       {directory && <Field label="Find a workspace" value={query} onChangeText={search} />}
+      <Workspaces key={o.id} search={directory ? query : ''} />
       {!directory && (
         <>
           <Button
@@ -252,6 +256,8 @@ function Screen({ path }: { path: string }) {
       return <Home />;
     case '/more':
       return <Home directory />;
+    case '/all-orders':
+      return access.pages.some((p) => p.to === path) ? <Register /> : null;
     case '/assisted-orders':
       return <Order />;
     case '/assisted-orders/cashier':
@@ -674,410 +680,412 @@ function Portal({ client: c }: { client: Client }) {
         initialValue: intent?.value,
       }}
     >
-      <View
-        style={[s.fill, { direction: locale === 'ar' ? 'rtl' : 'ltr' }]}
-        onTouchStart={() => {
-          touched.current = Date.now();
-          if (!locked && online && Date.now() - last.current > 20000) {
-            last.current = Date.now();
-            void c.clock(true).catch(() => {});
-          }
-        }}
-      >
-        <StatusBar hidden={full && !locked} />
-        {full ? (
-          <View style={[s.row, { paddingHorizontal: 10 }]}>
-            <Text style={[s.cap, s.fill]}>
-              {name(o)} · {online ? 'Online' : 'Offline'}
-            </Text>
-            <Button small light title="Sync centre" onPress={() => open('sync')} />
-            <Button
-              small
-              light
-              title={'Alerts · ' + (alerts.unread + alerts.escalated + changes)}
-              onPress={() => open('alerts')}
-            />
-            <Button
-              small
-              light
-              title="Exit full screen"
-              onPress={() => {
-                Store.setItem('focus.' + c.user.id, 'no');
-                fullscreen(false);
-              }}
-            />
-          </View>
-        ) : (
-          <StaffHeader open={open} unread={alerts.unread + alerts.escalated + changes} />
-        )}
-        {!locked && alerts.updates.detail.startsWith('Managed update') && (
-          <View style={[s.row, { paddingHorizontal: 10, backgroundColor: gold }]}>
-            <Text accessibilityLiveRegion="polite" style={[s.text, s.fill]}>
-              {alerts.updates.detail}
-            </Text>
-            <Button small title="Postpone 30 minutes" onPress={alerts.updates.defer} />
-          </View>
-        )}
-        {!locked && !online && (
-          <View style={[s.row, { paddingHorizontal: 10, backgroundColor: gold }]}>
-            <Text style={[s.small, s.fill]} accessibilityLiveRegion="polite">
-              {t(connection.label)}
-            </Text>
-            <Button small light title="Retry connection" onPress={connection.retry} />
-          </View>
-        )}
-        {remaining > 0 && !locked && (
-          <View accessibilityRole="alert" style={{ padding: 8, backgroundColor: gold }}>
-            <Text style={s.small}>
-              Session ends in {remaining}s.{' '}
-              {online
-                ? 'Tap to stay active. Sign in again at the session limit.'
-                : 'Reconnect before the session ends.'}
-            </Text>
-            {online && <Button small title="Stay signed in" onPress={() => c.clock(true)} />}
-          </View>
-        )}
-        <View style={s.fill} key={o.id + current + (intent?.key ?? '')}>
-          {['/assisted-orders', '/kds', '/runner'].includes(current) ? (
-            <Screen path={current} />
+      <StationReceiver key={o.id}>
+        <View
+          style={[s.fill, { direction: locale === 'ar' ? 'rtl' : 'ltr' }]}
+          onTouchStart={() => {
+            touched.current = Date.now();
+            if (!locked && online && Date.now() - last.current > 20000) {
+              last.current = Date.now();
+              void c.clock(true).catch(() => {});
+            }
+          }}
+        >
+          <StatusBar hidden={full && !locked} />
+          {full ? (
+            <View style={[s.row, { paddingHorizontal: 10 }]}>
+              <Text style={[s.cap, s.fill]}>
+                {name(o)} · {online ? 'Online' : 'Offline'}
+              </Text>
+              <Button small light title="Sync centre" onPress={() => open('sync')} />
+              <Button
+                small
+                light
+                title={'Alerts · ' + (alerts.unread + alerts.escalated + changes)}
+                onPress={() => open('alerts')}
+              />
+              <Button
+                small
+                light
+                title="Exit full screen"
+                onPress={() => {
+                  Store.setItem('focus.' + c.user.id, 'no');
+                  fullscreen(false);
+                }}
+              />
+            </View>
           ) : (
-            <Page>
-              {current === '/more' && (
-                <View style={s.row}>
-                  {modes.map(([p, label]) => (
-                    <Button
-                      key={p}
-                      small
-                      light
-                      title={label + ' mode'}
-                      onPress={() => {
-                        if (!c.profile?.start) {
-                          Store.setItem(pref, p!);
-                          save(p!);
-                        }
-                        Store.setItem('focus.' + c.user.id, 'yes');
-                        go(p!);
-                        fullscreen(true);
-                      }}
-                    />
-                  ))}
-                  <Button small title="Full screen" onPress={() => fullscreen(true)} />
-                  {Object.entries(extra).map(([v, t]) => (
-                    <Button small key={v} title={t} light onPress={() => go(v)} />
-                  ))}
-                </View>
-              )}
-              <Screen path={current} />
-            </Page>
+            <StaffHeader open={open} unread={alerts.unread + alerts.escalated + changes} />
           )}
-        </View>
-        {current === '/assisted-orders' &&
-          !splitCheckout(
-            screenWidth,
-            c.profile?.operations?.layout ?? c.read(o, 'order-layout') ?? 'auto',
-          ) &&
-          basket.open && (
-            <View style={{ paddingHorizontal: 14, paddingVertical: 5 }}>
-              <Button title={t('Review order') + ' · ' + basket.amount} onPress={basket.open} />
+          {!locked && alerts.updates.detail.startsWith('Managed update') && (
+            <View style={[s.row, { paddingHorizontal: 10, backgroundColor: gold }]}>
+              <Text accessibilityLiveRegion="polite" style={[s.text, s.fill]}>
+                {alerts.updates.detail}
+              </Text>
+              <Button small title="Postpone 30 minutes" onPress={alerts.updates.defer} />
             </View>
           )}
-        {!full && tillMode && (
-          <View style={[s.row, { justifyContent: 'center' }]}>
-            <Button
-              small
-              light
-              title={fold ? 'Show navigation' : 'Hide navigation'}
-              onPress={() => setFold(!fold)}
-            />
-            {fold && <Button small light title="Switch" onPress={() => open('device')} />}
+          {!locked && !online && (
+            <View style={[s.row, { paddingHorizontal: 10, backgroundColor: gold }]}>
+              <Text style={[s.small, s.fill]} accessibilityLiveRegion="polite">
+                {t(connection.label)}
+              </Text>
+              <Button small light title="Retry connection" onPress={connection.retry} />
+            </View>
+          )}
+          {remaining > 0 && !locked && (
+            <View accessibilityRole="alert" style={{ padding: 8, backgroundColor: gold }}>
+              <Text style={s.small}>
+                Session ends in {remaining}s.{' '}
+                {online
+                  ? 'Tap to stay active. Sign in again at the session limit.'
+                  : 'Reconnect before the session ends.'}
+              </Text>
+              {online && <Button small title="Stay signed in" onPress={() => c.clock(true)} />}
+            </View>
+          )}
+          <View style={s.fill} key={o.id + current + (intent?.key ?? '')}>
+            {['/assisted-orders', '/kds', '/runner'].includes(current) ? (
+              <Screen path={current} />
+            ) : (
+              <Page>
+                {current === '/more' && (
+                  <View style={s.row}>
+                    {modes.map(([p, label]) => (
+                      <Button
+                        key={p}
+                        small
+                        light
+                        title={label + ' mode'}
+                        onPress={() => {
+                          if (!c.profile?.start) {
+                            Store.setItem(pref, p!);
+                            save(p!);
+                          }
+                          Store.setItem('focus.' + c.user.id, 'yes');
+                          go(p!);
+                          fullscreen(true);
+                        }}
+                      />
+                    ))}
+                    <Button small title="Full screen" onPress={() => fullscreen(true)} />
+                    {Object.entries(extra).map(([v, t]) => (
+                      <Button small key={v} title={t} light onPress={() => go(v)} />
+                    ))}
+                  </View>
+                )}
+                <Screen path={current} />
+              </Page>
+            )}
           </View>
-        )}
-        {!full && !(tillMode && fold) && (
-          <View
-            style={{
-              backgroundColor: surface,
-              borderTopWidth: 1,
-              borderColor: tint('#e6e3d8'),
-              paddingHorizontal: 10,
-              paddingVertical: 8,
-            }}
-          >
+          {current === '/assisted-orders' &&
+            !splitCheckout(
+              screenWidth,
+              c.profile?.operations?.layout ?? c.read(o, 'order-layout') ?? 'auto',
+            ) &&
+            basket.open && (
+              <View style={{ paddingHorizontal: 14, paddingVertical: 5 }}>
+                <Button title={t('Review order') + ' · ' + basket.amount} onPress={basket.open} />
+              </View>
+            )}
+          {!full && tillMode && (
+            <View style={[s.row, { justifyContent: 'center' }]}>
+              <Button
+                small
+                light
+                title={fold ? 'Show navigation' : 'Hide navigation'}
+                onPress={() => setFold(!fold)}
+              />
+              {fold && <Button small light title="Switch" onPress={() => open('device')} />}
+            </View>
+          )}
+          {!full && !(tillMode && fold) && (
             <View
               style={{
-                flexDirection: 'row',
-                alignSelf: 'center',
-                maxWidth: 650,
-                width: '100%',
-                padding: 7,
-                gap: 2,
-                borderRadius: 24,
-                backgroundColor: '#1a3e34',
-                elevation: 5,
+                backgroundColor: surface,
+                borderTopWidth: 1,
+                borderColor: tint('#e6e3d8'),
+                paddingHorizontal: 10,
+                paddingVertical: 8,
               }}
             >
-              {tabs.map((t) => {
-                const Icon = icons[t.to] || LayoutGrid,
-                  active =
-                    t.to === current ||
-                    (t.to === '/switch' && !nav.tabs.some((p) => p.to === current));
-                return (
-                  <Pressable
-                    key={t.to}
-                    accessibilityRole="tab"
-                    accessibilityState={{ selected: active }}
-                    onPress={() => (t.to === '/switch' ? open('device') : go(t.to))}
-                    style={{
-                      flex: 1,
-                      borderRadius: 17,
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      gap: 3,
-                      minHeight: 54,
-                      paddingVertical: 5,
-                      backgroundColor: active ? gold : 'transparent',
-                    }}
-                  >
-                    <Icon
-                      size={20}
-                      color={active ? ink : surface}
-                      strokeWidth={active ? 2 : 1.75}
-                    />
-                    <Text
-                      adjustsFontSizeToFit
-                      numberOfLines={1}
+              <View
+                style={{
+                  flexDirection: 'row',
+                  alignSelf: 'center',
+                  maxWidth: 650,
+                  width: '100%',
+                  padding: 7,
+                  gap: 2,
+                  borderRadius: 24,
+                  backgroundColor: '#1a3e34',
+                  elevation: 5,
+                }}
+              >
+                {tabs.map((t) => {
+                  const Icon = icons[t.to] || LayoutGrid,
+                    active =
+                      t.to === current ||
+                      (t.to === '/switch' && !nav.tabs.some((p) => p.to === current));
+                  return (
+                    <Pressable
+                      key={t.to}
+                      accessibilityRole="tab"
+                      accessibilityState={{ selected: active }}
+                      onPress={() => (t.to === '/switch' ? open('device') : go(t.to))}
                       style={{
-                        fontSize: 11,
-                        fontFamily: active ? 'Bold' : 'Semi',
-                        color: active ? ink : surface,
+                        flex: 1,
+                        borderRadius: 17,
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: 3,
+                        minHeight: 54,
+                        paddingVertical: 5,
+                        backgroundColor: active ? gold : 'transparent',
                       }}
                     >
-                      {t.label}
-                    </Text>
-                    {t.to === '/assisted-orders' && count > 0 && (
+                      <Icon
+                        size={20}
+                        color={active ? ink : surface}
+                        strokeWidth={active ? 2 : 1.75}
+                      />
                       <Text
+                        adjustsFontSizeToFit
+                        numberOfLines={1}
                         style={{
-                          position: 'absolute',
-                          top: 0,
-                          right: 4,
-                          borderRadius: 10,
-                          backgroundColor: '#ad2938',
-                          color: 'white',
-                          paddingHorizontal: 5,
-                          fontFamily: 'Bold',
-                          fontSize: 10,
+                          fontSize: 11,
+                          fontFamily: active ? 'Bold' : 'Semi',
+                          color: active ? ink : surface,
                         }}
                       >
-                        {count}
+                        {t.label}
                       </Text>
-                    )}
+                      {t.to === '/assisted-orders' && count > 0 && (
+                        <Text
+                          style={{
+                            position: 'absolute',
+                            top: 0,
+                            right: 4,
+                            borderRadius: 10,
+                            backgroundColor: '#ad2938',
+                            color: 'white',
+                            paddingHorizontal: 5,
+                            fontFamily: 'Bold',
+                            fontSize: 10,
+                          }}
+                        >
+                          {count}
+                        </Text>
+                      )}
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
+          )}
+        </View>
+        {modal === 'printers' && !locked && <Centre initial="" close={() => open('')} />}
+        {modal === 'guide' && !locked && <Guide close={() => open('')} />}
+        {modal === 'sync' && !locked && <Control close={() => open('')} />}
+        {scanAllowed && ['history', 'arrivals'].includes(modal) && !locked && (
+          <Sheet title={modal === 'history' ? 'My orders' : 'Incoming'} close={() => open('')}>
+            <History incoming={modal === 'arrivals'} />
+          </Sheet>
+        )}
+        {modal === 'change' && !locked && changeFocus?.outlet === o.id && (
+          <Sheet title="Order activity" close={() => open('')}>
+            <Changes key={changeFocus.id} order={changeFocus.id} initial />
+          </Sheet>
+        )}
+        {modal === 'alerts' && !locked && (
+          <InboxSheet
+            switchTo={(id) => {
+              if (id !== o.id && c.outlets.some((x) => x.id === id))
+                leave(() => {
+                  focus(undefined);
+                  select(id);
+                  navigate('/');
+                  notify('');
+                });
+            }}
+            alerts={alerts}
+            close={() => open('')}
+            visit={(page, number) => {
+              if (!access.pages.some((p) => p.to === page)) return;
+              leave(() => {
+                focus({ path: page, outlet: o.id, value: number, key: Date.now() });
+                navigate(page);
+                open('');
+              });
+            }}
+          />
+        )}
+        {modal === 'scan' && scanAllowed && !locked && (
+          <DestinationScanner
+            key={o.id}
+            close={() => open('')}
+            apply={({ outlet, destination }) => {
+              if (
+                !c.outlets.some((x) => x.id === outlet.id) ||
+                !scope(c.user, outlet).pages.some((p) => p.to === '/assisted-orders') ||
+                c.read(outlet, 'placing')
+              )
+                throw Error('Destination unavailable');
+              const page = '/assisted-orders';
+              c.save(outlet, 'receipt');
+              focus({ path: page, outlet: outlet.id, value: destination, key: Date.now() });
+              select(outlet.id);
+              navigate(page);
+              notify('');
+              open('');
+            }}
+          />
+        )}
+        {modal === 'profile' && !locked && (
+          <Profile
+            open={open}
+            alerts={alerts}
+            initial={nav.initial}
+            stations={nav.stations.map((p) => ({ id: p.to, name: t(p.label) }))}
+            save={(v) => {
+              Store.setItem(pref, v);
+              save(v);
+            }}
+            lock={lock}
+            toggleLock={toggleLock}
+            signOut={() => leave(() => c.close())}
+          />
+        )}
+        {modal === 'outlets' && (
+          <Sheet title="Select outlet" close={() => open('')}>
+            {c.outlets.map((r) => (
+              <Button
+                key={r.id}
+                title={name(r)}
+                light={o.id !== r.id}
+                onPress={() =>
+                  leave(() => {
+                    focus(undefined);
+                    select(r.id);
+                    navigate('/');
+                    open('');
+                    notify('');
+                  })
+                }
+              />
+            ))}
+          </Sheet>
+        )}
+        {modal === 'services' && serviceAccess && !locked && (
+          <Sheet
+            list
+            title="Service Centre"
+            close={() => {
+              focusService(undefined);
+              open('');
+            }}
+          >
+            <Service
+              kitchen={false}
+              requestsOnly
+              requestId={serviceRef?.outlet === o.id ? serviceRef.id : undefined}
+              clearRequest={() => focusService(undefined)}
+            />
+          </Sheet>
+        )}
+        {modal === 'device' && (
+          <Sheet title="Workspaces" close={() => open('')}>
+            {serviceAccess && <Button title="Service Centre" onPress={() => open('services')} />}
+            <View style={[s.row, { justifyContent: 'space-between' }]}>
+              {nav.stations.map((p) => {
+                const Icon = icons[p.to] || ClipboardList,
+                  active = current === p.to;
+                return (
+                  <Pressable
+                    key={p.to}
+                    onPress={() => go(p.to)}
+                    style={[
+                      s.card,
+                      {
+                        width: '48.4%',
+                        padding: 13,
+                        gap: 9,
+                        borderColor: active ? green : tint('#e7e4d8'),
+                        backgroundColor: active ? tint('#ebeee3') : surface,
+                      },
+                    ]}
+                  >
+                    <View style={s.row}>
+                      <View
+                        style={{
+                          borderRadius: 11,
+                          padding: 8,
+                          backgroundColor: active
+                            ? green
+                            : p.to.includes('table')
+                              ? tint('#f4ecda')
+                              : tint('#eaf0e7'),
+                        }}
+                      >
+                        <Icon color={active ? 'white' : green} size={20} />
+                      </View>
+                      <View style={s.fill} />
+                      {active && <Check size={18} color={green} />}
+                    </View>
+                    <Text style={[s.text, { fontFamily: 'Bold', fontSize: 13 }]}>{t(p.label)}</Text>
                   </Pressable>
                 );
               })}
             </View>
-          </View>
+            <Pressable
+              style={[s.row, { backgroundColor: cream, borderRadius: 12, padding: 14 }]}
+              onPress={() => go('/more')}
+            >
+              <Settings2 size={17} color={ink} />
+              <Text style={[s.text, s.fill]}>{t('All pages and account settings')}</Text>
+              <ChevronRight size={17} color={ink} />
+            </Pressable>
+            <Button light title="My profile" onPress={() => open('profile')} />
+          </Sheet>
         )}
-      </View>
-      {modal === 'printers' && !locked && <Centre initial="" close={() => open('')} />}
-      {modal === 'guide' && !locked && <Guide close={() => open('')} />}
-      {modal === 'sync' && !locked && <Control close={() => open('')} />}
-      {scanAllowed && ['history', 'arrivals'].includes(modal) && !locked && (
-        <Sheet title={modal === 'history' ? 'My orders' : 'Incoming'} close={() => open('')}>
-          <History incoming={modal === 'arrivals'} />
-        </Sheet>
-      )}
-      {modal === 'change' && !locked && changeFocus?.outlet === o.id && (
-        <Sheet title="Order activity" close={() => open('')}>
-          <Changes key={changeFocus.id} order={changeFocus.id} initial />
-        </Sheet>
-      )}
-      {modal === 'alerts' && !locked && (
-        <InboxSheet
-          switchTo={(id) => {
-            if (id !== o.id && c.outlets.some((x) => x.id === id))
-              leave(() => {
-                focus(undefined);
-                select(id);
-                navigate('/');
-                notify('');
-              });
-          }}
-          alerts={alerts}
-          close={() => open('')}
-          visit={(page, number) => {
-            if (!access.pages.some((p) => p.to === page)) return;
-            leave(() => {
-              focus({ path: page, outlet: o.id, value: number, key: Date.now() });
-              navigate(page);
-              open('');
-            });
-          }}
-        />
-      )}
-      {modal === 'scan' && scanAllowed && !locked && (
-        <DestinationScanner
-          key={o.id}
-          close={() => open('')}
-          apply={({ outlet, destination }) => {
-            if (
-              !c.outlets.some((x) => x.id === outlet.id) ||
-              !scope(c.user, outlet).pages.some((p) => p.to === '/assisted-orders') ||
-              c.read(outlet, 'placing')
-            )
-              throw Error('Destination unavailable');
-            const page = '/assisted-orders';
-            c.save(outlet, 'receipt');
-            focus({ path: page, outlet: outlet.id, value: destination, key: Date.now() });
-            select(outlet.id);
-            navigate(page);
-            notify('');
-            open('');
-          }}
-        />
-      )}
-      {modal === 'profile' && !locked && (
-        <Profile
-          open={open}
-          alerts={alerts}
-          initial={nav.initial}
-          stations={nav.stations.map((p) => ({ id: p.to, name: t(p.label) }))}
-          save={(v) => {
-            Store.setItem(pref, v);
-            save(v);
-          }}
-          lock={lock}
-          toggleLock={toggleLock}
-          signOut={() => leave(() => c.close())}
-        />
-      )}
-      {modal === 'outlets' && (
-        <Sheet title="Select outlet" close={() => open('')}>
-          {c.outlets.map((r) => (
-            <Button
-              key={r.id}
-              title={name(r)}
-              light={o.id !== r.id}
-              onPress={() =>
-                leave(() => {
-                  focus(undefined);
-                  select(r.id);
-                  navigate('/');
-                  open('');
-                  notify('');
-                })
-              }
-            />
-          ))}
-        </Sheet>
-      )}
-      {modal === 'services' && serviceAccess && !locked && (
-        <Sheet
-          list
-          title="Service Centre"
-          close={() => {
-            focusService(undefined);
-            open('');
-          }}
-        >
-          <Service
-            kitchen={false}
-            requestsOnly
-            requestId={serviceRef?.outlet === o.id ? serviceRef.id : undefined}
-            clearRequest={() => focusService(undefined)}
-          />
-        </Sheet>
-      )}
-      {modal === 'device' && (
-        <Sheet title="Workspaces" close={() => open('')}>
-          {serviceAccess && <Button title="Service Centre" onPress={() => open('services')} />}
-          <View style={[s.row, { justifyContent: 'space-between' }]}>
-            {nav.stations.map((p) => {
-              const Icon = icons[p.to] || ClipboardList,
-                active = current === p.to;
-              return (
-                <Pressable
-                  key={p.to}
-                  onPress={() => go(p.to)}
-                  style={[
-                    s.card,
-                    {
-                      width: '48.4%',
-                      padding: 13,
-                      gap: 9,
-                      borderColor: active ? green : tint('#e7e4d8'),
-                      backgroundColor: active ? tint('#ebeee3') : surface,
-                    },
-                  ]}
-                >
-                  <View style={s.row}>
-                    <View
-                      style={{
-                        borderRadius: 11,
-                        padding: 8,
-                        backgroundColor: active
-                          ? green
-                          : p.to.includes('table')
-                            ? tint('#f4ecda')
-                            : tint('#eaf0e7'),
-                      }}
-                    >
-                      <Icon color={active ? 'white' : green} size={20} />
-                    </View>
-                    <View style={s.fill} />
-                    {active && <Check size={18} color={green} />}
-                  </View>
-                  <Text style={[s.text, { fontFamily: 'Bold', fontSize: 13 }]}>{t(p.label)}</Text>
-                </Pressable>
-              );
-            })}
-          </View>
-          <Pressable
-            style={[s.row, { backgroundColor: cream, borderRadius: 12, padding: 14 }]}
-            onPress={() => go('/more')}
-          >
-            <Settings2 size={17} color={ink} />
-            <Text style={[s.text, s.fill]}>{t('All pages and account settings')}</Text>
-            <ChevronRight size={17} color={ink} />
-          </Pressable>
-          <Button light title="My profile" onPress={() => open('profile')} />
-        </Sheet>
-      )}
-      {modal === 'verify' && (
-        <Sheet
-          title="Verify your identity"
-          close={() => {
-            resolver.current?.('');
-            open('');
-          }}
-        >
-          <Field label="Verification code" value={code} onChangeText={type} />
-          <Button
-            title="Verify"
-            onPress={() => {
-              resolver.current?.(code);
+        {modal === 'verify' && (
+          <Sheet
+            title="Verify your identity"
+            close={() => {
+              resolver.current?.('');
               open('');
             }}
-          />
-        </Sheet>
-      )}
-      {locked && (
-        <Modal visible onRequestClose={() => {}}>
-          <View style={{ flex: 1, justifyContent: 'center', gap: 18, padding: 24 }}>
-            <LockKeyhole size={32} color={green} />
-            <Button title="Unlock" onPress={unlock} />
+          >
+            <Field label="Verification code" value={code} onChangeText={type} />
             <Button
-              light
-              title="Switch operator"
-              onPress={() =>
-                Alert.alert(
-                  'Sign out and switch operator?',
-                  'Pending work stays with the original account on this device. The next operator must sign in.',
-                  [{ text: 'Cancel' }, { text: 'Sign out', onPress: () => c.close() }],
-                )
-              }
+              title="Verify"
+              onPress={() => {
+                resolver.current?.(code);
+                open('');
+              }}
             />
-          </View>
-        </Modal>
-      )}
+          </Sheet>
+        )}
+        {locked && (
+          <Modal visible onRequestClose={() => {}}>
+            <View style={{ flex: 1, justifyContent: 'center', gap: 18, padding: 24 }}>
+              <LockKeyhole size={32} color={green} />
+              <Button title="Unlock" onPress={unlock} />
+              <Button
+                light
+                title="Switch operator"
+                onPress={() =>
+                  Alert.alert(
+                    'Sign out and switch operator?',
+                    'Pending work stays with the original account on this device. The next operator must sign in.',
+                    [{ text: 'Cancel' }, { text: 'Sign out', onPress: () => c.close() }],
+                  )
+                }
+              />
+            </View>
+          </Modal>
+        )}
+      </StationReceiver>
     </Workspace.Provider>
   );
 }

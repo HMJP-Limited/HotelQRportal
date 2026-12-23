@@ -5,7 +5,7 @@ import { StaffPhoneNumberSchema } from '@hotelqr/contracts';
 import { phoneDirectory } from './staff-signin.js';
 import { checkSkuAccess, skuPlatform } from './hotel-sku-access.js';
 import { checkVersion, releases } from './staff-release.js';
-import { androidProfile, checkTerminal } from './terminal.js';
+import { androidProfile, androidPolicy, checkTerminal } from './terminal.js';
 import { digest } from './mobile-device.js';
 import { readStaffTimeouts, sessionDeadline } from './staff-timeouts.js';
 import {
@@ -31,6 +31,8 @@ const RECOVERY_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 // A syntactically valid, fixed hash keeps unknown-principal password checks on the same scrypt path.
 const DUMMY_PASSWORD_HASH =
   'scrypt$cHJvZHVjdGlvbi10aW1pbmc$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
+
+type ProfileDevice = string | { cookie: string; version: string };
 
 @Injectable()
 export class AuthService {
@@ -60,14 +62,17 @@ export class AuthService {
   endAssistance(token: string) {
     return endAssistance(this.prisma, token);
   }
-  private async profileDevices(cookie: string) {
-    if (!/^[A-Za-z0-9_-]{43}$/.test(cookie)) return [];
-    return this.prisma.staffDevice.findMany({
-      where: { platform: 'windows', status: 'approved', digest: digest(cookie) },
+  private async profileDevices(cookie: ProfileDevice) {
+    const android = typeof cookie !== 'string';
+    const key = android ? cookie.cookie : cookie;
+    if (!/^[A-Za-z0-9_-]{43}$/.test(key)) return [];
+    const devices = await this.prisma.staffDevice.findMany({
+      where: { platform: android ? 'android' : 'windows', status: 'approved', digest: digest(key) },
     });
+    return devices.filter((d) => !android || androidPolicy.safeParse(d.terminal).success);
   }
 
-  async profiles(cookie: string) {
+  async profiles(cookie: ProfileDevice) {
     const profiles: { id: string; name: string }[] = [];
     for (const device of await this.profileDevices(cookie)) {
       const rows = await this.prisma.$queryRaw<{ id: string; name: string }[]>`
@@ -81,7 +86,7 @@ export class AuthService {
   }
 
   async saveProfile(
-    cookie: string,
+    cookie: ProfileDevice,
     actor: { id: string; familyId?: string; propertyId: string | null },
     password: string,
     pin?: string,
@@ -101,7 +106,9 @@ export class AuthService {
       where: { id: actor.id },
       include: { roleAssignments: true },
     });
-    checkTerminal(device, user.roleAssignments);
+    if (typeof cookie === 'string') checkTerminal(device, user.roleAssignments);
+    else if (!androidProfile(device, user.roleAssignments, cookie.version))
+      throw new ForbiddenException('Use a managed Android station.');
     const key = 'password:' + user.email;
     if (!user.passwordHash || (await this.isCredentialLocked(key)))
       throw new ForbiddenException('Sign in with your password before setting a PIN.');
@@ -142,7 +149,7 @@ export class AuthService {
     return { saved: !!hash };
   }
 
-  async profileLogin(cookie: string, id: string, pin: string, mfaCode?: string) {
+  async profileLogin(cookie: ProfileDevice, id: string, pin: string, mfaCode?: string) {
     const devices = await this.profileDevices(cookie);
     if (!devices.length) return this.invalidCredentials();
     const [profile] = await this.prisma.$queryRaw<
@@ -165,7 +172,9 @@ export class AuthService {
       (await this.isCredentialLocked(key))
     )
       return this.invalidCredentials();
-    checkTerminal(device, user.roleAssignments);
+    if (typeof cookie === 'string') checkTerminal(device, user.roleAssignments);
+    else if (!androidProfile(device, user.roleAssignments, cookie.version))
+      throw new ForbiddenException('Use a managed Android station.');
     if (
       !(await verifyPassword(
         authLookupDigest('pos:' + device.id + ':' + user.id + ':' + user.passwordHash + ':' + pin),

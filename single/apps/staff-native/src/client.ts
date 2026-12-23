@@ -901,6 +901,56 @@ export class Client {
     };
   }
   private spool = new Spool(true);
+  async splitPrint(o: Outlet, t: import('./pilot31').SplitTicket, auto = false, reason?: string) {
+    const { checkTicket, prepRows, sendTicket } = await import('./pilot31');
+    const route = t.section === 'food' ? 'kitchen' : 'bar',
+      key = this.printerKey(o, route);
+    return this.spool.enqueue(route, 'split:' + t.id + ':' + t.revision, async () => {
+      const valid = () =>
+        !this.closed &&
+        !this.paused &&
+        Date.now() < this.deadline &&
+        this.outlets.some((x) => x.id === o.id && x.propertyId === o.propertyId);
+      const printer = NativeModules.HotelPrinter;
+      const action = checkTicket(t, o.id, auto, reason);
+      if (
+        !valid() ||
+        (auto && (this.read(o, 'print-paused') || !(await printer?.automaticReady(key))))
+      )
+        throw Error('Check outlet and station printer');
+      const uri = await (
+        await import('./roll31')
+      ).roll31(prepRows(t, action === 'reprint'), await printer?.rollWidth?.(key));
+      const send = (op: string) =>
+        this.api('/staff/pos-operations/' + o.propertyId + '/tickets/' + t.id, {
+          action: op,
+          revision: t.revision,
+          ...(op === 'reprint' ? { reason: reason?.trim() } : {}),
+        });
+      const ref = 'split-output:' + t.id;
+      await sendTicket(
+        () => send(action),
+        async () => {
+          this.save(o, ref, {
+            number: t.number,
+            revision: t.revision,
+            route,
+            at: Date.now(),
+            state: 'unconfirmed',
+          });
+          if (!valid()) return false;
+          if (auto) return !!(await printer.directFor(key, uri));
+          return ['Sent to printer', 'Android job completed'].includes(
+            await this.output(uri, false, 'pdf', route, false, o),
+          );
+        },
+        async (outcome) => {
+          await send(outcome);
+          if (outcome === 'sent') this.save(o, ref);
+        },
+      );
+    });
+  }
   private get printing() {
     return this.spool.busy;
   }

@@ -157,9 +157,13 @@ export class AuthController {
   }
 
   private posDevice(req: FastifyRequest) {
-    if (!/HotelQRDesktop\/\d+/.test(req.headers['user-agent'] ?? ''))
-      throw new ForbiddenException('Use the desktop POS.');
-    return req.cookies[deviceCookie] ?? '';
+    const agent = req.headers['user-agent'] ?? '';
+    const cookie = req.cookies[deviceCookie] ?? '';
+    const version = agent.match(/^HotelQRStaff\/(\d{1,4}\.\d{1,4}\.\d{1,4}) Android$/)?.[1];
+    if (version && Number(version.split('.')[0]) >= 3) return { cookie, version };
+    if (!/HotelQRDesktop\/\d+/.test(agent))
+      throw new ForbiddenException('Use an approved staff station.');
+    return cookie;
   }
 
   @Public()

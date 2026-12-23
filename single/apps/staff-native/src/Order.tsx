@@ -1,3 +1,4 @@
+import { OwnerRequest } from './Workspaces31';
 import { basketQuote } from './pilot29';
 import { Charge } from './Charge';
 import { sections, sectionOf, menuLabels, requestBody, type Section } from './pilot25';
@@ -499,7 +500,13 @@ export function Order() {
       ? ['room_charge']
       : []),
   ].filter((m) => online || (m === cash && client.profile?.cash !== false));
-  const selected = available.includes(method) ? method : method ? undefined : available[0];
+  const selected = available.includes(method)
+    ? method
+    : method
+      ? undefined
+      : available.includes('manual_pos')
+        ? 'manual_pos'
+        : available[0];
   const offline = !online;
 
   const currentLast = menu.items.find((v: any) => v.id === last?.entry.outletMenuItemId);
@@ -786,6 +793,7 @@ export function Order() {
             {attempt.feeNote ? attempt.feeNote + ' · ' : ''}
             {methods[attempt.body.payment.method]} · Taken by {client.user.name}
           </Text>
+          {!busy && !unresolved && online && <OwnerRequest attempt={attempt} done={reset} />}
           <View style={s.row}>
             {unresolved && (
               <Text style={{ color: red }}>

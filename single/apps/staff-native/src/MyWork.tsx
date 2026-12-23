@@ -1,3 +1,4 @@
+import { OrderMeta } from './Register31';
 import { ChargeDetails, Changes } from './Changes';
 import { Amend } from './Amend';
 import type { OrderStatus } from '../../../packages/contracts/src/schemas/order';
@@ -303,7 +304,12 @@ export function History({ incoming }: { incoming: boolean }) {
               maxLength={10}
             />
           )}
-          <Field label="Order, room or table" value={input} onChangeText={edit} maxLength={80} />
+          <Field
+            label="Order, Record ID, product, room or table"
+            value={input}
+            onChangeText={edit}
+            maxLength={80}
+          />
         </>
       )}
       {status}
@@ -315,6 +321,7 @@ export function History({ incoming }: { incoming: boolean }) {
           <View key={row.id} style={s.card}>
             <Text style={s.cap}>{outletName(home)}</Text>
             <Text style={s.h}>#{row.number}</Text>
+            <OrderMeta row={row} />
             {home.id === o.id && ['placed', 'accepted', 'preparing'].includes(row.status) && (
               <Amend reference={row.number} />
             )}

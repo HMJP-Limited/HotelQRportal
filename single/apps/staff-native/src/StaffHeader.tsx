@@ -1,3 +1,4 @@
+import { Field } from './ui';
 import { Changes } from './Changes';
 import { randomUUID } from 'expo-crypto';
 import { usePrinterChecks } from './PrintCentre';
@@ -949,6 +950,7 @@ export function Profile({
           />
         </View>
       )}
+      {!!client.profile && <StationPin />}
       <Button
         light
         title="Switch staff"
@@ -1148,5 +1150,74 @@ export function InboxSheet({
         <Button light title="Show more" onPress={() => more(limit + 15)} />
       )}
     </Sheet>
+  );
+}
+
+function StationPin() {
+  const { client, online } = useWork();
+  const [open, toggle] = useState(false),
+    [pin, set] = useState(''),
+    [password, enter] = useState('');
+  const clear = () => {
+    toggle(false);
+    set('');
+    enter('');
+  };
+  async function change(remove: boolean) {
+    try {
+      await client.api(
+        '/auth/profiles',
+        remove ? { action: 'remove', password } : { action: 'save', pin, password },
+      );
+      Alert.alert(remove ? 'Station PIN removed' : 'Station PIN saved');
+    } finally {
+      clear();
+    }
+  }
+  return (
+    <View style={s.card}>
+      <Button
+        light
+        title={open ? 'Cancel' : 'Manage station PIN'}
+        disabled={!online && !open}
+        onPress={() => (open ? clear() : toggle(true))}
+      />
+      {open && (
+        <>
+          <Text style={s.small}>
+            Save your name on this approved station. A connection and any required verification code
+            are still needed.
+          </Text>
+          <Field
+            secureTextEntry
+            autoComplete="off"
+            label="Current password"
+            value={password}
+            onChangeText={enter}
+          />
+          <Field
+            secureTextEntry
+            autoComplete="off"
+            keyboardType="number-pad"
+            label="New six-digit PIN"
+            maxLength={6}
+            value={pin}
+            onChangeText={set}
+          />
+          <Button
+            title="Save PIN"
+            disabled={!online || !password || !/^\d{6}$/.test(pin)}
+            onPress={() => change(false)}
+          />
+          <Button
+            danger
+            light
+            title="Remove saved profile"
+            disabled={!online || !password}
+            onPress={() => change(true)}
+          />
+        </>
+      )}
+    </View>
   );
 }

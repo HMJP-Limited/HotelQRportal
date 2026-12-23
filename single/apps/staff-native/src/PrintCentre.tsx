@@ -537,7 +537,7 @@ function Records({ available }: { available: Extra[] }) {
   );
 }
 export function Centre({ initial, close }: { initial: string; close: () => void }) {
-  const { client, o, access, online } = useWork();
+  const { client, o, access, online, refresh } = useWork();
   const allowed = kinds(access);
   const policy = useFeed('/staff/mobile/printing/' + o.id, 30000);
   const styles: { kind: string; paper: string; copies: number }[] = policy.data?.documents ?? [];
@@ -774,6 +774,35 @@ export function Centre({ initial, close }: { initial: string; close: () => void 
             {client.records(o, 'receipt-queue:').length} queued ·{' '}
             {client.records(o, 'review-print:').length} to review in Sync centre
           </Text>
+          {client.records(o, 'split-output:').map(({ ref, value }) => (
+            <View key={ref} style={s.card}>
+              <Text style={s.h}>Check paper · {value.number}</Text>
+              <Text style={s.small}>
+                {value.route} · {new Date(value.at).toLocaleString()} · Output unconfirmed. Check
+                the station before requesting a copy in Split orders.
+              </Text>
+              <Button
+                light
+                title="Mark checked"
+                onPress={() =>
+                  Alert.alert(
+                    'Paper checked?',
+                    'This only clears the local reminder. It will not send another copy or change the ticket.',
+                    [
+                      { text: 'Cancel' },
+                      {
+                        text: 'Checked',
+                        onPress: () => {
+                          client.save(o, ref);
+                          refresh();
+                        },
+                      },
+                    ],
+                  )
+                }
+              />
+            </View>
+          ))}
           {online && <Register key={o.id} />}
           {!!client.read(o, 'print-results')?.length && (
             <Button

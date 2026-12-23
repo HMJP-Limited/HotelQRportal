@@ -18,7 +18,7 @@ import { z } from 'zod';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
 import { RolesGuard } from '../auth/guards/roles.guard.js';
 import { Roles } from '../auth/roles.decorator.js';
-import { checkTerminal } from '../auth/terminal.js';
+import { androidProfile, checkTerminal } from '../auth/terminal.js';
 import { digest } from '../auth/mobile-device.js';
 import { CurrentUser, type StaffUserData } from '../common/decorators/request.decorators.js';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
@@ -127,14 +127,28 @@ export class OfflineFinanceController {
   private async site(tx: Tx, outletId: string, actor: StaffUserData) {
     if (!actor.familyId || actor.lockedStation) throw new ForbiddenException();
     const session = await tx.staffRefreshSession.findFirst({
-      where: { id: actor.familyId, userId: actor.id, revokedAt: null, mobilePlatform: 'windows' },
-      select: { mobileDeviceId: true },
+      where: {
+        id: actor.familyId,
+        userId: actor.id,
+        revokedAt: null,
+        mobilePlatform: { in: ['windows', 'android'] },
+      },
+      select: { mobileDeviceId: true, mobilePlatform: true, mobileVersion: true },
     });
     if (!session?.mobileDeviceId) throw new ForbiddenException();
     const device = await tx.staffDevice.findUniqueOrThrow({
       where: { id: session.mobileDeviceId },
     });
-    const policy = checkTerminal(device, actor.roles);
+    if (device.platform !== session.mobilePlatform) throw new ForbiddenException();
+    const policy =
+      device.platform === 'android'
+        ? androidProfile(device, actor.roles, session.mobileVersion)
+        : checkTerminal(device, actor.roles);
+    if (
+      device.platform === 'android' &&
+      (!policy?.cash || Number(session.mobileVersion?.split('.')[0]) < 3)
+    )
+      throw new ForbiddenException('Use Pilot 31 or later with offline cash enabled.');
     if (
       !policy ||
       (policy.station && policy.station !== 'all') ||
