@@ -1,3 +1,4 @@
+import { FoundationController } from '../foundation/foundation.controller.js';
 import { ResourcesController } from './resources.controller.js';
 import { BackupSettingsController } from './backup-settings.controller.js';
 import { UpdateAdmin, UpdateClient } from './pos-updates.controller.js';
@@ -22,6 +23,7 @@ import { ConfigService } from '@nestjs/config';
 @Module({
   imports: [OrderModule, AuthModule, NotificationModule, PaymentModule, PmsModule],
   controllers: [
+    FoundationController,
     BackupSettingsController,
     ResourcesController,
     UpdateAdmin,

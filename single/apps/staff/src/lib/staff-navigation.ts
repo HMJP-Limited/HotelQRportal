@@ -36,6 +36,7 @@ export type StaffPage =
   | '/breakfast-receipts'
   | '/management/brand'
   | '/management/catalogue/sku'
+  | '/management/hotel-controls'
   | '/management/inventory';
 export interface StaffNavItem {
   to: StaffPage;

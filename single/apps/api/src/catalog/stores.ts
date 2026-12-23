@@ -1,3 +1,5 @@
+import { builtins } from '../foundation/accounts.js';
+import { periodGuard } from '../foundation/finance.js';
 import { supplierLink } from './supplier25.js';
 import { ConfigService } from '@nestjs/config';
 import { ReportCrypto } from '../reports/report-storage.js';
@@ -3174,6 +3176,7 @@ async function postExtra(tx: Tx, p: string, c: Context, d: Doc, b: Command, user
     v.difference = String(+v.actual - Number(record.balance));
   }
   if (k === 'ClosePeriod' || k === 'ReopenPeriod') {
+    await periodGuard(tx, p, k, v.cutoff, c.property.timeZone);
     const [last] = await tx.$queryRaw<
       { day: string }[]
     >`select through_day::text as day from store_periods22 where property_id=${p} and opened_by is null order by through_day desc limit 1`;
@@ -7475,43 +7478,6 @@ async function statements23(
  coalesce(sum(amount) filter(where created>=${from}::date::timestamp at time zone ${tz}),0)::text change,
  count(*) filter(where amount is null)::int missing from store_effective24 where property_id=${p} and created<(${to}::date+1)::timestamp at time zone ${tz} group by debit,credit`;
   const categories = new Map<string, string>();
-  const builtins: Record<string, string[]> = {
-    Asset: [
-      'Inventory',
-      'Bank',
-      'Cash',
-      'Guest receivables',
-      'Room receivables',
-      'Company receivables',
-      'Department clearing',
-      'Settlement clearing',
-      'Petty cash',
-      'Transfers',
-      'Work in progress',
-      'Accumulated depreciation',
-    ],
-    Liability: [
-      'Guest advances',
-      'Trade payables',
-      'Goods received',
-      'VAT payable',
-      'Service charges payable',
-      'Tips payable',
-    ],
-    Income: ['Sales', 'Sales adjustments', 'Accommodation', 'Stay extras'],
-    Equity: ['Opening balances'],
-    Expense: [
-      'Purchase variance',
-      'Stock loss',
-      'Internal consumption',
-      'Adjustments',
-      'Cost of sales',
-      'Petty expenses',
-      'Operating expenses',
-      'Bank fees',
-      'Depreciation',
-    ],
-  };
   for (const [key, accounts] of Object.entries(builtins))
     for (const name of accounts) categories.set(name, key);
   const accounts = await db.$queryRaw<

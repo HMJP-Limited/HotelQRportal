@@ -1,0 +1,260 @@
+.hctrl {
+  color: var(--staff-ink);
+  display: grid;
+  gap: 16px;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
+.hctrl :is(header, nav, .hc-row) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  justify-content: space-between;
+}
+.hctrl nav {
+  justify-content: start;
+  gap: 7px;
+}
+.hctrl :is(input, select, button) {
+  color: inherit;
+  background: var(--staff-paper);
+  border: 1px solid var(--staff-line);
+  font: inherit;
+  font-size: 14px;
+  border-radius: 9px;
+  min-height: 43px;
+  padding: 9px 12px;
+  max-width: 100%;
+  min-width: 0;
+}
+.hctrl button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.hctrl button:hover {
+  border-color: var(--staff-brand);
+}
+.hctrl button:disabled {
+  cursor: wait;
+  opacity: 0.7;
+}
+.hctrl :is(button[aria-pressed='true'], .hc-primary) {
+  background: var(--staff-brand);
+  color: var(--hq-on-accent, #fff);
+}
+.hctrl label {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+.hctrl label :is(input, select) {
+  width: 100%;
+  font-weight: 400;
+}
+.hctrl label input[type='checkbox'] {
+  width: 18px;
+  vertical-align: middle;
+}
+.hctrl .hc-date {
+  justify-self: start;
+}
+.hctrl :is(section, details) {
+  padding: clamp(13px, 1.5vw, 22px);
+  border: 1px solid var(--staff-line);
+  border-radius: 13px;
+  background: var(--staff-paper);
+  min-width: 0;
+}
+.hctrl details + details,
+.hctrl section details {
+  margin-top: 10px;
+}
+.hctrl :is(form, fieldset, .hc-facts) {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr));
+  gap: 14px;
+  margin: 14px 0 0;
+  align-items: end;
+}
+.hctrl form {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.hctrl fieldset {
+  grid-template-columns: repeat(auto-fit, minmax(min(130px, 100%), 1fr));
+  border: 1px solid var(--staff-line);
+  padding: 12px;
+  min-width: 0;
+}
+.hctrl .hc-full {
+  grid-column: 1/-1;
+}
+.hctrl :is(p, small, dt) {
+  color: var(--staff-muted);
+  line-height: 1.6;
+}
+.hctrl p {
+  margin: 7px 0 12px;
+  font-size: 14px;
+}
+.hctrl h2 {
+  margin: 0;
+  font-size: 19px;
+}
+.hctrl header small {
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  font-weight: 600;
+}
+.hctrl summary {
+  font-weight: 600;
+  cursor: pointer;
+  font-size: 14px;
+}
+.hctrl .hc-facts {
+  align-items: start;
+  padding: 13px;
+  background: var(--staff-bg);
+  border-radius: 9px;
+  font-size: 14px;
+}
+.hctrl dt {
+  font-size: 12px;
+}
+.hctrl dd {
+  margin: 3px 0;
+}
+.hctrl .hc-scroll {
+  max-height: 420px;
+  overflow: auto;
+  margin: 12px 0;
+}
+.hctrl table {
+  border-collapse: collapse;
+  text-align: left;
+  width: 100%;
+  font-variant-numeric: tabular-nums;
+  font-size: 13px;
+}
+.hctrl :is(td, th) {
+  border-bottom: 1px solid var(--staff-line);
+  padding: 11px;
+  white-space: nowrap;
+}
+.hctrl th {
+  position: sticky;
+  top: 0;
+  background: var(--staff-bg);
+  font-weight: 600;
+}
+.hctrl .hc-days {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 8px;
+}
+.hctrl .hc-days div {
+  padding: 12px 9px;
+  border: 1px solid var(--staff-line);
+  border-radius: 10px;
+  display: grid;
+  gap: 5px;
+  background: color-mix(in srgb, var(--tone) 8%, var(--staff-paper));
+  --tone: var(--staff-warning);
+}
+.hctrl .hc-days [data-state='ok'] {
+  --tone: var(--staff-brand);
+}
+.hctrl .hc-days [data-state='review'] {
+  --tone: var(--staff-muted);
+}
+.hctrl .hc-days svg {
+  color: var(--tone);
+  width: 17px;
+  height: 17px;
+}
+.hctrl pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.hctrl .hc-notice {
+  background: var(--staff-bg);
+  border-inline-start: 3px solid var(--staff-brand);
+  padding: 12px;
+}
+.hctrl [role='alert'] {
+  color: var(--staff-danger);
+}
+.hctrl .hc-loading {
+  background: var(--staff-line);
+  border-radius: 15px;
+  height: 180px;
+  box-shadow: 0 196px var(--staff-line);
+}
+@media (max-width: 870px) {
+  .hctrl .hc-days {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+@media (max-width: 600px) {
+  .hctrl form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .hctrl nav button {
+    font-size: 13px;
+    flex: 1;
+    padding: 9px;
+  }
+  .hctrl .hc-days div {
+    font-size: 13px;
+    padding: 8px;
+  }
+  .hctrl .hc-row label {
+    width: 100%;
+  }
+}
+.hctrl header h1 {
+  font-size: clamp(1.45rem, 2.8vw, 2.15rem);
+  margin: 6px 0 0;
+  line-height: 1.18;
+  font-weight: 600;
+}
+.hctrl nav.hc-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: start;
+}
+.hctrl nav.hc-tabs button {
+  overflow-wrap: normal;
+  white-space: nowrap;
+}
+@media (max-width: 690px) {
+  .hctrl nav.hc-tabs {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .hctrl nav.hc-tabs button {
+    min-width: 0;
+    padding: 7px 4px;
+    font-size: 13px;
+  }
+  .hctrl header {
+    display: grid;
+    grid-template-columns: 1fr auto;
+  }
+  .hctrl header p {
+    display: none;
+  }
+  .hctrl header h1 {
+    font-size: 20px;
+  }
+  .hctrl .hc-row {
+    align-items: start;
+  }
+}

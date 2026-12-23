@@ -37,6 +37,7 @@ import { Route as ManagementBrandRouteImport } from './routes/management.brand'
 import { Route as ManagementDestinationsRouteImport } from './routes/management.destinations'
 import { Route as ManagementDishesRouteImport } from './routes/management.dishes'
 import { Route as ManagementGuestInformationRouteImport } from './routes/management.guest-information'
+import { Route as ManagementHotelControlsRouteImport } from './routes/management.hotel-controls'
 import { Route as ManagementInventoryRouteImport } from './routes/management.inventory'
 import { Route as ManagementOutletMenuRouteImport } from './routes/management.outlet-menu'
 import { Route as ManagementOutletsRouteImport } from './routes/management.outlets'
@@ -199,6 +200,11 @@ const ManagementGuestInformationRoute =
     path: '/management/guest-information',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ManagementHotelControlsRoute = ManagementHotelControlsRouteImport.update({
+  id: '/management/hotel-controls',
+  path: '/management/hotel-controls',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ManagementInventoryRoute = ManagementInventoryRouteImport.update({
   id: '/management/inventory',
   path: '/management/inventory',
@@ -326,6 +332,7 @@ export interface FileRoutesByFullPath {
   '/management/destinations': typeof ManagementDestinationsRoute
   '/management/dishes': typeof ManagementDishesRoute
   '/management/guest-information': typeof ManagementGuestInformationRoute
+  '/management/hotel-controls': typeof ManagementHotelControlsRoute
   '/management/inventory': typeof ManagementInventoryRoute
   '/management/outlet-menu': typeof ManagementOutletMenuRoute
   '/management/outlets': typeof ManagementOutletsRoute
@@ -375,6 +382,7 @@ export interface FileRoutesByTo {
   '/management/destinations': typeof ManagementDestinationsRoute
   '/management/dishes': typeof ManagementDishesRoute
   '/management/guest-information': typeof ManagementGuestInformationRoute
+  '/management/hotel-controls': typeof ManagementHotelControlsRoute
   '/management/inventory': typeof ManagementInventoryRoute
   '/management/outlet-menu': typeof ManagementOutletMenuRoute
   '/management/outlets': typeof ManagementOutletsRoute
@@ -425,6 +433,7 @@ export interface FileRoutesById {
   '/management/destinations': typeof ManagementDestinationsRoute
   '/management/dishes': typeof ManagementDishesRoute
   '/management/guest-information': typeof ManagementGuestInformationRoute
+  '/management/hotel-controls': typeof ManagementHotelControlsRoute
   '/management/inventory': typeof ManagementInventoryRoute
   '/management/outlet-menu': typeof ManagementOutletMenuRoute
   '/management/outlets': typeof ManagementOutletsRoute
@@ -476,6 +485,7 @@ export interface FileRouteTypes {
     | '/management/destinations'
     | '/management/dishes'
     | '/management/guest-information'
+    | '/management/hotel-controls'
     | '/management/inventory'
     | '/management/outlet-menu'
     | '/management/outlets'
@@ -525,6 +535,7 @@ export interface FileRouteTypes {
     | '/management/destinations'
     | '/management/dishes'
     | '/management/guest-information'
+    | '/management/hotel-controls'
     | '/management/inventory'
     | '/management/outlet-menu'
     | '/management/outlets'
@@ -574,6 +585,7 @@ export interface FileRouteTypes {
     | '/management/destinations'
     | '/management/dishes'
     | '/management/guest-information'
+    | '/management/hotel-controls'
     | '/management/inventory'
     | '/management/outlet-menu'
     | '/management/outlets'
@@ -622,6 +634,7 @@ export interface RootRouteChildren {
   ManagementDestinationsRoute: typeof ManagementDestinationsRoute
   ManagementDishesRoute: typeof ManagementDishesRoute
   ManagementGuestInformationRoute: typeof ManagementGuestInformationRoute
+  ManagementHotelControlsRoute: typeof ManagementHotelControlsRoute
   ManagementInventoryRoute: typeof ManagementInventoryRoute
   ManagementOutletMenuRoute: typeof ManagementOutletMenuRoute
   ManagementOutletsRoute: typeof ManagementOutletsRoute
@@ -841,6 +854,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ManagementGuestInformationRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/management/hotel-controls': {
+      id: '/management/hotel-controls'
+      path: '/management/hotel-controls'
+      fullPath: '/management/hotel-controls'
+      preLoaderRoute: typeof ManagementHotelControlsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/management/inventory': {
       id: '/management/inventory'
       path: '/management/inventory'
@@ -1018,6 +1038,7 @@ const rootRouteChildren: RootRouteChildren = {
   ManagementDestinationsRoute: ManagementDestinationsRoute,
   ManagementDishesRoute: ManagementDishesRoute,
   ManagementGuestInformationRoute: ManagementGuestInformationRoute,
+  ManagementHotelControlsRoute: ManagementHotelControlsRoute,
   ManagementInventoryRoute: ManagementInventoryRoute,
   ManagementOutletMenuRoute: ManagementOutletMenuRoute,
   ManagementOutletsRoute: ManagementOutletsRoute,

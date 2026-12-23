@@ -14,11 +14,13 @@
   },
   "peerDependencies": {
     "@tanstack/react-query": "^5.59.0",
-    "react": "^19.2.3"
+    "react": "^19.2.3",
+    "react-dom": "19.2.3"
   },
   "devDependencies": {
     "@types/react": "19.2.18",
-    "typescript": "^5.6.0"
+    "typescript": "^5.6.0",
+    "@types/react-dom": "19.2.3"
   },
   "scripts": {
     "build": "tsc --noEmit",
