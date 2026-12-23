@@ -492,10 +492,22 @@ export function OfflineTill({
                     onClick={() =>
                       run(async () => {
                         const { documentPdf } = await import('./summary-document.js');
+                        const { storedTemplates } = await import('./template-cache.js');
+                        const { templateFor } = await import('./print-template.js');
+                        const t = storedTemplates(user.id, o.id);
+                        const style = templateFor(t, o, 'summary');
+                        const document = {
+                          ...report,
+                          style,
+                          paper: style.paper,
+                          design: t.design,
+                          logo: t.logo,
+                          property: t.name,
+                        };
                         return (
                           (await pos!.print(
-                            (await documentPdf(report, variant)) as ArrayBuffer,
-                            'LOCAL-DAY-' + crypto.randomUUID() + '-58mm',
+                            (await documentPdf(document, variant)) as ArrayBuffer,
+                            'LOCAL-DAY-' + crypto.randomUUID() + '-' + style.paper,
                             o.id,
                             user.id,
                             undefined,

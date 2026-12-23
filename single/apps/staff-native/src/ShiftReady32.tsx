@@ -13,6 +13,7 @@ export function ShiftReady({ open }: { open: (v: string) => void }) {
   const [filter, change] = useState('all');
   const [query, search] = useState('');
   const grant = offlineProfile(c.user.id);
+  const templates = c.cachedTemplates(o);
   const ready = grant?.operator === c.user.id && grant?.outlet === o.id;
   const cashier = access.has('cashier');
   const jobs = c.jobs(o);
@@ -65,6 +66,11 @@ export function ShiftReady({ open }: { open: (v: string) => void }) {
             : 'Menu sync required'}
         </Text>
         <Text style={s.text}>
+          {templates
+            ? 'QR Admin · ' + templates.data.design + ' · ' + stamp(templates.at)
+            : 'Print template sync required'}
+        </Text>
+        <Text style={s.text}>
           {ready && grant
             ? 'Offline PIN ready · ' +
               Math.max(0, Math.ceil((grant.until - Date.now()) / 60000)) +
@@ -112,6 +118,7 @@ export function ShiftReady({ open }: { open: (v: string) => void }) {
             onPress={async () => {
               const [catalogue] = await Promise.all([
                 c.api(menu),
+                c.syncTemplates(o),
                 c.api('/staff/hotel-information/' + o.propertyId).catch(() => null),
               ]);
               if (catalogue?.items) void cachePhotos(c, o, catalogue.items, true);
@@ -163,7 +170,6 @@ export function ShiftReady({ open }: { open: (v: string) => void }) {
           lines={[
             o.nameI18n.en,
             'OFFLINE LOG • NOT A RECEIPT',
-            c.user.name,
             ...rows.flatMap((r) => [
               stamp(r.at) + ' ' + r.state,
               'Local ' + r.id.slice(0, 8) + ' ' + r.number,

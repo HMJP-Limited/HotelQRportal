@@ -1,3 +1,6 @@
+import sharp from 'sharp';
+import { receiptHeader, storedBrand } from '../common/hotel-identity.js';
+import { thermalLogo } from '../order/receipt-platform.js';
 import QRCode from 'qrcode';
 import { androidProfile } from '../auth/terminal.js';
 import { registerOutput, overlapsStation } from './register.js';
@@ -6,6 +9,7 @@ import {
   Controller,
   ForbiddenException,
   Get,
+  Header,
   Param,
   ParseUUIDPipe,
   Post,
@@ -126,7 +130,9 @@ export class MobilePrintController {
       where: { id: outletId, status: 'active' },
       select: {
         propertyId: true,
-        property: { select: { receiptPrintPaper: true, receiptPrintMarginMm: true } },
+        property: {
+          select: { receiptPrintPaper: true, receiptPrintMarginMm: true, receiptPrintDesign: true },
+        },
       },
     });
     if (!outlet) throw new ForbiddenException();
@@ -451,12 +457,81 @@ export class MobilePrintController {
     const rows = await profiles(this.db, propertyId);
     return {
       automatic: automatic(rows),
+      design: property.receiptPrintDesign,
       paper: property.receiptPrintPaper,
       margin: property.receiptPrintMarginMm,
       documents: allowed.map((kind) => {
         const style = profile(rows, kind);
         return { kind, paper: style.paper ?? property.receiptPrintPaper, copies: style.copies };
       }),
+    };
+  }
+  @Get('templates')
+  @Header('Cache-Control', 'private, no-store')
+  async templates(@CurrentUser() actor: StaffUserData, @site() outletId: string) {
+    const { allowed, propertyId } = await this.authorize(actor, outletId);
+    const [hotel, rows] = await Promise.all([
+      this.db.property.findUniqueOrThrow({
+        where: { id: propertyId },
+        select: {
+          name: true,
+          branding: true,
+          timeZone: true,
+          receiptPrintPaper: true,
+          receiptPrintMarginMm: true,
+          receiptPrintDesign: true,
+          receiptPrintRevision: true,
+          brandAssets: {
+            where: { kind: 'logo', sizeBytes: { lte: 2_000_000 } },
+            select: { data: true },
+            take: 1,
+          },
+        },
+      }),
+      profiles(this.db, propertyId),
+    ]);
+    // Assisted-order staff may send their own unsynced items to preparation.
+    // These styles give no access to server kitchen/bar orders or their queues.
+    const localKinds = new Set(allowed);
+    if (allowed.includes('check') && !actor.lockedStation) {
+      localKinds.add('kot');
+      localKinds.add('bot');
+    }
+    const documents = [...localKinds].map((kind) => {
+      const style = profile(rows, kind);
+      return { ...style, kind, paper: style.paper ?? hotel.receiptPrintPaper };
+    });
+    const identity = storedBrand(hotel).identity;
+    const asset = hotel.brandAssets[0];
+    let logo: string | undefined, monochrome: string | undefined;
+    if (asset && documents.some((d) => d.logo)) {
+      try {
+        const png = await sharp(asset.data, { limitInputPixels: 16_000_000 })
+          .resize({ width: 1200, withoutEnlargement: true })
+          .png()
+          .toBuffer();
+        if (png.byteLength <= 2_000_000) {
+          logo = png.toString('base64');
+          monochrome = (await thermalLogo(png)).toString('base64');
+        }
+      } catch {
+        // Same named masthead as the online PDF when a logo cannot be decoded.
+      }
+    }
+    return {
+      version: 1,
+      propertyId,
+      outletId,
+      revision: hotel.receiptPrintRevision,
+      design: hotel.receiptPrintDesign,
+      margin: hotel.receiptPrintMarginMm,
+      name: identity.displayName,
+      zone: hotel.timeZone,
+      logo,
+      monochrome,
+      contact: receiptHeader(hotel.branding, identity),
+      automatic: automatic(rows),
+      documents,
     };
   }
   @Get('records/:kind')

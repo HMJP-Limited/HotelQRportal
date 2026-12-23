@@ -5,7 +5,7 @@ import { Text, Alert } from './locale';
 import { fromByteArray } from 'base64-js';
 import { Button, Choice, Field, s, useFeed, useWork, money, pretty } from './ui';
 import { Action, type Input } from './Action';
-import { roll31 } from './roll31';
+
 import { paymentNames } from './pilot31';
 
 export function ReportSlip({ lines }: { lines: string[] }) {
@@ -16,11 +16,15 @@ export function ReportSlip({ lines }: { lines: string[] }) {
       light
       onPress={() =>
         client.print(o, async () => {
-          const result = await client.stationOutput(
+          const result = await client.templateOutput(
             o,
             'receipt',
             'Summary ' + randomUUID(),
-            (width) => roll31(lines, width),
+            'summary',
+            async () =>
+              (await import('./templates')).summary(
+                lines.filter((l) => l !== o.nameI18n.en && l !== client.user.name),
+              ),
           );
           Alert.alert(result, 'Check the paper before printing again.');
         })
@@ -64,10 +68,7 @@ export function Breakfast() {
       (x) => x.propertyId === o.propertyId && x.id === d.reportOutlet,
     );
     const { breakfastPdf } = await import('../../staff/src/desktop/breakfast-document');
-    const pdf = await breakfastPdf(
-      { ...d, title: 'Breakfast report', ...(share ? { paper: 'a4' } : {}) },
-      client.user.name,
-    );
+    const pdf = await breakfastPdf({ ...d, title: 'Breakfast report' }, client.user.name);
     const uri = 'data:application/pdf;base64,' + fromByteArray(new Uint8Array(pdf));
     if (share) return client.output(uri, true);
     if (!out) throw Error('Check the assigned breakfast report outlet');
@@ -78,7 +79,8 @@ export function Breakfast() {
           'receipt',
           'Breakfast ' + randomUUID(),
           async () => uri,
-          ['a4', 'a5', 'letter'].includes(d.paper),
+          false,
+          d.paper,
         ),
       ),
     );
@@ -168,7 +170,7 @@ export function Breakfast() {
                 }
                 onPress={() => report(kind)}
               />
-              <Button small light title="A4 PDF" onPress={() => report(kind, true)} />
+              <Button small light title="Share PDF" onPress={() => report(kind, true)} />
             </View>
           ))}
         </View>

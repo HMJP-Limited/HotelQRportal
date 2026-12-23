@@ -1,6 +1,7 @@
 import { it, expect } from 'vitest';
 import { PDFDocument } from 'pdf-lib';
-import { roll31 } from './roll31';
+import { localPdf, savedOrder } from './templates';
+import { settings } from '../print-fixtures';
 import { record31 } from './pilot31';
 import { ticketLines, provisionalSlip } from './pilot32';
 import { STAFF_PORTAL_PAGES } from '../../../packages/contracts/src/staff-permissions';
@@ -69,8 +70,15 @@ it.each(['cash_on_delivery', 'manual_pos', 'manual_transfer'])(
       ),
     ).toContain(cash ? 'CASH RECEIVED' : 'UNVERIFIED');
     for (const width of [58, 76, 80]) {
-      const doc = await PDFDocument.load(await roll31(lines, width));
-      expect(doc.getPage(0).getWidth()).toBeLessThanOrEqual((width * 72) / 25.4);
+      const doc = await PDFDocument.load(
+        await localPdf(
+          { ...settings((width + 'mm') as '58mm' | '76mm' | '80mm'), outletId: outlet.id },
+          outlet,
+          'Staff',
+          savedOrder(job, 'receipt', true, 'Counter', entry),
+        ),
+      );
+      expect(doc.getPage(0).getWidth()).toBeCloseTo((width * 72) / 25.4);
     }
   },
 );

@@ -447,7 +447,8 @@ export class AssistedOrderController {
     return reply
       .type('application/pdf')
       .header('Cache-Control', 'no-store')
-      .send(Buffer.from(result));
+      .header('X-Order-Paper', result.paper)
+      .send(Buffer.from(result.bytes));
   }
   @Get('outlets/:outletId/revisions')
   @Roles('manager', 'group_admin', 'property_admin', 'accountant', 'kitchen', 'bar')
@@ -615,7 +616,7 @@ export class AssistedOrderController {
       outletId,
       actor,
       query.document,
-      query.paper,
+      native || output === 'mobile' ? undefined : query.paper,
       !!query.reprint,
       output
         ? async (kind) =>
@@ -643,6 +644,7 @@ export class AssistedOrderController {
       .header('X-Order-Reserved', output ? '1' : '0')
       .header('X-Order-Id', order.id)
       .header('X-Order-Timezone', pdf.timeZone)
+      .header('X-Order-Paper', pdf.paper)
       .header('X-Order-Copies', String(count))
       .header('X-Order-Copy', marked ? '1' : '0')
       .header('X-Order-Document', kind)

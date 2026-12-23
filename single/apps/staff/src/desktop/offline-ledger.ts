@@ -120,6 +120,9 @@ export async function refreshFinance(user: StaffIdentity, outlet: Outlet) {
   if (!permitted(user, outlet)) return;
   const key = snapKey(user.id, outlet.id);
   try {
+    void import('./template-cache.js')
+      .then((m) => m.syncTemplates(user.id, outlet.id))
+      .catch(() => {});
     const data = await api<Snapshot>(endpoint(outlet.id));
     if (!data.zone || !Array.isArray(data.orders) || !Array.isArray(data.methods))
       throw Error('Offline till unavailable');

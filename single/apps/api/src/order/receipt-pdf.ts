@@ -1,9 +1,7 @@
 import type { PrintStyle } from '@hotelqr/contracts';
-import { readFile } from 'node:fs/promises';
+import { receiptFont, thermalLogo, receiptCode, invoiceImage } from './receipt-platform.js';
 import { PDFDocument, rgb, type PDFFont, type PDFImage, type PDFPage } from 'pdf-lib';
 import fontkit from '@pdf-lib/fontkit';
-import QRCode from 'qrcode';
-import sharp from 'sharp';
 import {
   RECEIPT_PAPERS,
   receiptPrintWidthMm,
@@ -68,6 +66,14 @@ export interface ReceiptPrintContext {
   firsSandbox?: boolean;
   firsRevisionPending?: boolean;
   synthetic?: boolean;
+  // Local documents never assert a server payment, reservation or verification code.
+  local?: {
+    title?: string;
+    badge: string;
+    notices: string[];
+    lines: string[];
+    omitTotals?: boolean;
+  };
   items?: Array<{
     id: string;
     unitMinor: string;
@@ -254,8 +260,18 @@ export function stamp(value: Date | string | undefined, zone: string) {
 }
 
 /** Receipt-only renderer and font assets. No dependency on QR cards, staff IDs or reports. */
+type IssuedOrder = PlaceOrderResponse['order'];
+export type PrintableReceipt = {
+  order: Pick<IssuedOrder, 'id' | 'currency' | 'number' | 'status' | 'totalsMinor'> &
+    Partial<Pick<IssuedOrder, 'dailyNumber' | 'scheduledFor'>> & {
+      items: Array<
+        Pick<IssuedOrder['items'][number], 'id' | 'quantity' | 'name' | 'lineMinor' | 'notes'>
+      >;
+    };
+  firs?: PlaceOrderResponse['firs'];
+};
 export async function buildReceiptPdf(
-  receipt: PlaceOrderResponse,
+  receipt: PrintableReceipt,
   propertyName: string,
   context: ReceiptPrintContext = {},
 ) {
@@ -272,7 +288,7 @@ export async function buildReceiptPdf(
 class NeedsFullFont extends Error {}
 
 async function renderReceipt(
-  receipt: PlaceOrderResponse,
+  receipt: PrintableReceipt,
   propertyName: string,
   context: ReceiptPrintContext,
   family: 'compact' | 'inter',
@@ -280,14 +296,8 @@ async function renderReceipt(
   const document = await PDFDocument.create();
   document.registerFontkit(fontkit);
   const [regular, bold] = await Promise.all([
-    document.embedFont(
-      await readFile(new URL(`../../assets/receipt/${family}-400.ttf`, import.meta.url)),
-      { subset: false },
-    ),
-    document.embedFont(
-      await readFile(new URL(`../../assets/receipt/${family}-500.ttf`, import.meta.url)),
-      { subset: false },
-    ),
+    document.embedFont(await receiptFont(`${family}-400`), { subset: false }),
+    document.embedFont(await receiptFont(`${family}-500`), { subset: false }),
   ]);
   const charset = new Set(regular.getCharacterSet());
   const clean = (value: string) =>
@@ -302,7 +312,7 @@ async function renderReceipt(
   const kind = context.kind ?? (context.guestBill ? 'check' : 'sales');
   const ticket = kind === 'kot' || kind === 'bot',
     internal = kind === 'reconciliation';
-  const documentType = documentNames[kind];
+  const documentType = context.local?.title ?? documentNames[kind];
   document.setTitle(`${propertyName} ${documentType} ${receipt.order.number}`);
   document.setAuthor(propertyName);
   document.setCreator(propertyName);
@@ -355,6 +365,10 @@ async function renderReceipt(
     receipt.order.currency,
     receipt.order.status,
   );
+  if (context.local) {
+    settlement.status = context.local.badge;
+    settlement.showBalance = false;
+  }
   const ownerMeal = context.paymentMethod === 'owner_internal';
   if (ownerMeal) {
     settlement.status = 'Internal';
@@ -477,12 +491,7 @@ async function renderReceipt(
   let logo: PDFImage | undefined;
   if (style?.logo !== false && context.hotel?.logo && context.hotel.logo.byteLength <= 2_000_000) {
     try {
-      const image = thermal
-        ? await sharp(context.hotel.logo, { limitInputPixels: 16_000_000 })
-            .grayscale()
-            .png()
-            .toBuffer()
-        : context.hotel.logo;
+      const image = thermal ? await thermalLogo(context.hotel.logo) : context.hotel.logo;
       logo = await document.embedPng(image);
     } catch {
       try {
@@ -761,6 +770,7 @@ async function renderReceipt(
   if (details.some(([, v]) => v)) metadata(details);
   const { currency, totalsMinor: totals } = receipt.order;
   const money = (v: string | bigint, c: string = currency) => receiptMoney(String(v), c);
+  for (const notice of context.local?.notices ?? []) text(notice, true);
   if (receipt.order.items.length && kind !== 'refund') {
     if (thermal) divider();
     else section('Items');
@@ -783,7 +793,8 @@ async function renderReceipt(
       if (ticket && detail?.allergens?.length)
         text('ALLERGENS: ' + detail.allergens.join(', ').toUpperCase(), true);
       const note = detail?.notes ?? item.notes;
-      if (note && (ticket || kind === 'digital')) text('Note: ' + note, ticket, grey);
+      if (note && (ticket || context.local || kind === 'digital'))
+        text('Note: ' + note, ticket, grey);
       if (detail?.status === 'voided' || detail?.status === 'cancelled')
         text(words(detail.status), true);
       if (!thermal) y -= 3;
@@ -791,7 +802,7 @@ async function renderReceipt(
   }
   if (ticket) {
     if (context.staffNotes) text('Special: ' + context.staffNotes, true);
-  } else {
+  } else if (!context.local?.omitTotals) {
     const discount = BigInt(context.discountMinor ?? '0'),
       adjustment = BigInt(context.adjustedMinor ?? '0');
     const net = BigInt(totals.total) - discount - adjustment;
@@ -891,7 +902,11 @@ async function renderReceipt(
       } else text('No settlement lines matched.');
     }
   }
-  if (receipt.firs && (kind === 'vat' || kind === 'digital' || internal)) {
+  if (context.local?.lines.length) {
+    divider();
+    for (const line of context.local.lines) text(line);
+  }
+  if (!context.local && receipt.firs && (kind === 'vat' || kind === 'digital' || internal)) {
     section(context.firsSandbox ? 'FIRS sandbox · test only' : 'FIRS e-invoice');
     if (kind !== 'vat') text('Supplier TIN: ' + receipt.firs.merchantTin);
     if (receipt.firs.firsReference) text('Reference: ' + receipt.firs.firsReference);
@@ -899,21 +914,12 @@ async function renderReceipt(
       try {
         let bytes: Uint8Array | undefined;
         if (/^https:\/\//.test(receipt.firs.firsQr) && receipt.firs.firsQr.length <= 2048) {
-          bytes = await QRCode.toBuffer(receipt.firs.firsQr, {
-            width: 240,
-            margin: 4,
-            errorCorrectionLevel: 'M',
-          });
+          bytes = await receiptCode(receipt.firs.firsQr, 240);
         } else if (
           /^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(receipt.firs.firsQr) &&
           receipt.firs.firsQr.length < 1_000_000
         ) {
-          bytes = await sharp(Buffer.from(receipt.firs.firsQr.split(',')[1]!, 'base64'), {
-            limitInputPixels: 16_000_000,
-          })
-            .resize({ width: 500, withoutEnlargement: true })
-            .png()
-            .toBuffer();
+          bytes = await invoiceImage(receipt.firs.firsQr.split(',')[1]!);
         }
         if (bytes) {
           const qr = await document.embedPng(bytes);
@@ -929,13 +935,9 @@ async function renderReceipt(
     }
   }
   // The lookup carries no payment or guest data. Staff must verify the live record.
-  if (kind === 'sales' && /^[a-f0-9-]{36}$/i.test(receipt.order.id)) {
+  if (!context.local && kind === 'sales' && /^[a-f0-9-]{36}$/i.test(receipt.order.id)) {
     const lookup = await document.embedPng(
-      await QRCode.toBuffer('hotelqr:receipt:' + receipt.order.id, {
-        margin: 4,
-        width: 192,
-        errorCorrectionLevel: 'M',
-      }),
+      await receiptCode('hotelqr:receipt:' + receipt.order.id, 192),
     );
     ensure(91);
     y -= 6;

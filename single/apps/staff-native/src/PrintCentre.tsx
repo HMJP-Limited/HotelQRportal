@@ -49,8 +49,6 @@ import { dateRange } from './safety';
 import { Guide } from './Guide';
 
 const printer = NativeModules.HotelPrinter;
-const options = (values: string[]) =>
-  values.map((id) => ({ id, name: id === 'default' ? 'Hotel setting' : id.toUpperCase() }));
 
 export function Preview({ uri, close }: { uri: string; close: () => void }) {
   const [page, set] = useState(0),
@@ -548,8 +546,7 @@ export function Centre({ initial, close }: { initial: string; close: () => void 
       ['room', 'dispatch', 'receive', 'transfer', 'count', 'waste'].includes(k),
     ) as Extra[];
   const [kind, pick] = useState<Kind>(allowed[0] ?? 'sales');
-  const [paper, size] = useState('default'),
-    [ref, enter] = useState(initial),
+  const [ref, enter] = useState(initial),
     [preview, show] = useState(''),
     [copy, mark] = useState(false),
     [tab, select] = useState(allowed.length ? 'Document' : 'Slips');
@@ -559,9 +556,10 @@ export function Centre({ initial, close }: { initial: string; close: () => void 
     [queue, filter] = useState('all');
   const fixed = forcedA4(kind);
   const preset = styles.find((r) => r.kind === kind);
+  const paper = preset?.paper ?? policy.data?.paper ?? '';
   const output = async (mode: Output) => {
     wait(true);
-    const opts = { paper: paper === 'default' ? '' : paper, forceCopy: copy };
+    const opts = { forceCopy: copy };
     try {
       if (mode === 'preview') {
         const uri = await client.issue(o, ref.trim(), kind, mode, opts);
@@ -630,7 +628,8 @@ export function Centre({ initial, close }: { initial: string; close: () => void 
           {policy.data && (
             <>
               <Text style={s.h}>
-                QR Admin · {policy.data.paper} · {policy.data.margin} mm margin
+                QR Admin · {policy.data.design} · {policy.data.paper} · {policy.data.margin} mm
+                margin
               </Text>
               <Text style={s.text}>
                 Automatic ·{' '}
@@ -670,25 +669,14 @@ export function Centre({ initial, close }: { initial: string; close: () => void 
             value={kind}
             set={(v) => {
               pick(v as Kind);
-              size('default');
             }}
           />
           {preset && (
             <Text style={s.small}>
-              Hotel default · {preset.paper} · {preset.copies}{' '}
-              {preset.copies === 1 ? 'copy' : 'copies'}
+              QR Admin · {preset.paper} · {preset.copies} {preset.copies === 1 ? 'copy' : 'copies'}
             </Text>
           )}
-          {fixed ? (
-            <Text style={s.text}>A4 · Share PDF or use system printing</Text>
-          ) : (
-            <Choice
-              label="Paper"
-              items={options(['default', '58mm', '76mm', '80mm', ...sheets])}
-              value={paper}
-              set={size}
-            />
-          )}
+          <Text style={s.small}>Design and paper size are managed in QR Admin.</Text>
           <Button
             small
             light={!copy}
@@ -896,7 +884,7 @@ export function Centre({ initial, close }: { initial: string; close: () => void 
                     pick(j.kind as Kind);
                     enter(j.ref);
                     mark(true);
-                    size('default');
+
                     select('Document');
                   }}
                 />
@@ -1005,13 +993,7 @@ function Summary({ site, close, final }: { site: Site; close: () => void; final?
     const uri =
       format === 'xlsx'
         ? dataUrl(await sheet(r), 'xlsx')
-        : dataUrl(
-            await documentPdf(
-              r,
-              detail,
-              format === 'print' || format === 'preview' ? r.paper : 'a4',
-            ),
-          );
+        : dataUrl(await documentPdf(r, detail, r.paper));
     if (client.closed || Date.now() >= client.deadline) throw Error('Sign in again');
     if (format === 'preview') show(uri);
     else if (format === 'print')

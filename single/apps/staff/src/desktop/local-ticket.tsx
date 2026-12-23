@@ -1,4 +1,7 @@
+import { CurrencyCodeSchema } from '@hotelqr/contracts';
 import { useState } from 'react';
+import type { Templates } from './print-template.js';
+import { storedTemplates } from './template-cache.js';
 import { pos } from './bridge.js';
 import type { Entry } from '../lib/order-outbox.js';
 
@@ -8,96 +11,62 @@ export function offlineNumber(entry: Pick<Entry, 'body'>) {
 export async function localTicket(
   row: Entry,
   kitchen: boolean,
+  template: Templates,
   record?: import('./offline-ledger.js').Evidence,
 ) {
   if (!row.ticket) throw Error('Missing order details');
-  const { lines, quote, operator, hotel, terminal } = row.ticket;
-  const { PDFDocument, StandardFonts } = await import('pdf-lib');
-  const doc = await PDFDocument.create();
-  const regular = await doc.embedFont(StandardFonts.Helvetica);
-  const bold = await doc.embedFont(StandardFonts.HelveticaBold);
-  const amount = (minor: string | number) =>
-    row.currency +
-    ' ' +
-    (Number(minor) / 100).toLocaleString('en-GB', {
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2,
-    });
-  const rows: { text: string; size: number; heavy: boolean }[] = [];
-  // Fit inside a 58 mm print head as well as the wider XP-80. Wrap long words too.
-  function line(s: string, size = 9, heavy = false) {
-    const font = heavy ? bold : regular;
-    let text = '';
-    for (const ch of s
-      .normalize('NFKD')
-      .replace(/\p{M}/gu, '')
-      .replace(/[^ -~·]/g, ' ')) {
-      if (font.widthOfTextAtSize(text + ch, size) > 121) {
-        const space = text.lastIndexOf(' ');
-        const cut = space > 6 ? space : text.length;
-        rows.push({ text: text.slice(0, cut), size, heavy });
-        text = text.slice(cut).trimStart();
-      }
-      text += ch;
-    }
-    if (text.trim()) rows.push({ text: text.trim(), size, heavy });
-  }
-  line(hotel, 10, true);
-  line(kitchen ? 'KITCHEN TICKET' : 'GUEST CHECK', 11, true);
-  line(
-    record
-      ? record.reference
-        ? 'OFFLINE / UNVERIFIED'
-        : 'OFFLINE / CASH RECEIVED'
-      : 'OFFLINE / UNPAID',
-    10,
-    true,
+  const { lines, quote, operator, terminal } = row.ticket;
+  if (
+    record &&
+    (record.request !== row.body.requestId ||
+      record.amount !== Number(quote.total) ||
+      record.method !== row.body.payment?.method)
+  )
+    throw Error('Check the linked payment');
+  const { renderLocal } = await import('./print-template.js');
+  const badge = !record ? 'Unpaid' : record.reference ? 'Unverified' : 'Cash received';
+  const amount = (n: number) => row.currency + ' ' + (n / 100).toFixed(2);
+  const data = await renderLocal(
+    template,
+    { id: row.body.outletId, propertyId: template.propertyId, nameI18n: { en: row.destination } },
+    operator,
+    {
+      kind: kitchen ? 'kot' : 'check',
+      number: offlineNumber(row),
+      badge,
+      at: new Date(row.at),
+      notices: ['OFFLINE / ' + badge.toUpperCase(), 'Record ID: pending sync', terminal],
+      items: lines.map((l) => ({
+        name: l.name,
+        qty: l.quantity,
+        notes: l.notes ?? undefined,
+        options: l.options ? [l.options] : [],
+        price: kitchen ? undefined : l.unitPriceMinor,
+      })),
+      currency: CurrencyCodeSchema.parse(row.currency),
+      totals: kitchen ? undefined : { ...quote, gratuity: null },
+      lines: kitchen
+        ? ['Check against the synced ticket before preparing again.']
+        : [
+            ...(record
+              ? [
+                  new Date(record.at).toLocaleString('en-GB', { timeZone: template.zone }),
+                  ...(record.tendered != null
+                    ? [
+                        'Tendered ' + amount(record.tendered),
+                        'Change ' + amount(record.tendered - record.amount),
+                      ]
+                    : [
+                        (record.method === 'manual_pos' ? 'POS' : 'Transfer') +
+                          ' pending verification. Not proof of payment.',
+                      ]),
+                ]
+              : []),
+            'Provisional • request final receipt after sync',
+          ],
+    },
   );
-  line(offlineNumber(row) + ' · ' + terminal, 9, true);
-  line('Record ID: pending sync', 8, true);
-  line(row.destination, 10, true);
-  line(new Date(row.at).toLocaleString('en-GB', { timeZone: 'Africa/Lagos' }), 8);
-  line(operator.toUpperCase(), 8);
-  for (const item of lines) {
-    line(item.quantity + ' x ' + item.name, 10, true);
-    if (item.options) line(item.options);
-    if (item.notes) line('Note: ' + item.notes, 9, true);
-    if (!kitchen) line(amount(item.unitPriceMinor * item.quantity));
-  }
-  if (!kitchen) {
-    line('Subtotal ' + amount(quote.itemsSubtotal));
-    if (Number(quote.serviceCharge)) line('Service ' + amount(quote.serviceCharge));
-    if (Number(quote.ofWhichVat)) line('VAT incl. ' + amount(quote.ofWhichVat));
-    line((record ? 'TOTAL ' : 'DUE ') + amount(quote.total), 10, true);
-    if (record) {
-      line(new Date(record.at).toLocaleString('en-GB', { timeZone: 'Africa/Lagos' }));
-      if (record.tendered != null) {
-        line('Tendered ' + amount(record.tendered));
-        line('Change ' + amount(record.tendered - record.amount));
-      } else
-        line(
-          (record.method === 'manual_pos' ? 'POS' : 'Transfer') +
-            ' pending verification. Not proof of payment.',
-        );
-      line('Provisional record. Request your final receipt after sync.', 8);
-    } else line('Provisional check. Verify the total after sync. No payment recorded.', 8);
-  } else line('Check this local number before preparing. Do not prepare twice.', 8, true);
-  for (let start = 0; start < rows.length; start += 83) {
-    const batch = rows.slice(start, start + 83);
-    const height = rows.length > 83 ? 1280 : batch.length * 15 + 30;
-    const page = doc.addPage([164, height]);
-    if (start)
-      page.drawText(offlineNumber(row) + ' continued', {
-        x: 10,
-        y: height - 13,
-        font: bold,
-        size: 9,
-      });
-    batch.forEach(({ text, size, heavy }, i) =>
-      page.drawText(text, { x: 10, y: height - 25 - i * 15, size, font: heavy ? bold : regular }),
-    );
-  }
-  return (await doc.save()).slice().buffer as ArrayBuffer;
+  return data.slice().buffer as ArrayBuffer;
 }
 export function LocalPrint({ row, user }: { row: Entry; user: string }) {
   const [pending, wait] = useState(false),
@@ -112,14 +81,17 @@ export function LocalPrint({ row, user }: { row: Entry; user: string }) {
       const entry = shifts(user)
         .flatMap((s) => s.entries)
         .find((e) => e.request === row.body.requestId);
-      const pdf = await localTicket(row, kitchen, entry);
-      const ref = 'LOCAL-' + row.body.requestId + (kitchen ? '-KOT' : '-CHECK') + '-58mm';
+      const template = storedTemplates(user, row.body.outletId);
+      const pdf = await localTicket(row, kitchen, template, entry);
+      const paper = template.documents.find((d) => d.kind === (kitchen ? 'kot' : 'check'))!.paper;
+      const ref = 'LOCAL-' + row.body.requestId + (kitchen ? '-KOT' : '-CHECK') + '-' + paper;
       notify(
-        (await pos!.print(pdf, ref, row.body.outletId, user, undefined, 'Africa/Lagos')) ??
+        (await pos!.print(pdf, ref, row.body.outletId, user, undefined, template.zone)) ??
           'Check the print queue.',
       );
-    } catch {
-      notify('Print not confirmed. Check the printer before retrying. The order is saved.');
+    } catch (e) {
+      if (e instanceof Error && e.message.startsWith('Reconnect')) notify(e.message);
+      else notify('Print not confirmed. Check the printer before retrying. The order is saved.');
     } finally {
       wait(false);
     }

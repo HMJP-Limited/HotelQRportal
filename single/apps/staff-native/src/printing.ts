@@ -45,6 +45,7 @@ export type Job = {
   copies?: number;
 };
 export type FileData = {
+  paper?: string;
   reserved?: boolean;
   marked?: boolean;
   copies?: number;

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { canUnlock, htmlSlip, pinWindow, ticketLines } from './pilot32';
+import { canUnlock, pinWindow, ticketLines } from './pilot32';
 import { record31 } from './pilot31';
 import { replayable } from './policy';
 import { stockLines, workbook } from './stock32';
@@ -103,7 +103,6 @@ it('prints routed items, provisional amounts, tax and explicit duplicate marking
   expect(kitchen).toContain('COPY');
   expect(kitchen).not.toMatch(/Juice|NGN/);
   expect(() => ticketLines({ ...job, expired: true }, 'bar', 'Pool', false)).toThrow();
-  expect(htmlSlip(['عصير <img>'], 144)).toContain('عصير &lt;img&gt;');
 });
 it('only queues unpaid local methods from the same staff and outlet', () => {
   for (const method of [

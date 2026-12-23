@@ -545,6 +545,13 @@ function Portal({ client: c }: { client: Client }) {
     const wake = AppState.addEventListener('change', (state) => {
       if (state === 'active') sync();
     });
+    if (
+      online &&
+      !locked &&
+      (access.pages.some((p) => p.to === '/assisted-orders') ||
+        access.has('kitchen', 'bar', 'manager', 'accountant', 'property_admin'))
+    )
+      void c.syncTemplates(o).catch(() => {});
     const stop = c.realtime(o, () => inc((v) => v + 1));
     if (access.pages.some((p) => p.to === '/assisted-orders'))
       void c.api(orders + '/outlets/' + o.id + '?posMenus=1').catch(() => {});

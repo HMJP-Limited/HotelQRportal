@@ -1,14 +1,20 @@
 # HotelQR Staff for Android · Pilot 34
 
-Version 3.3.2 · build 40 · native React Native app · Android pilot signing key
+Version 3.3.3 · build 41 · native React Native app · Android pilot signing key
 
-## Install over Pilot 33
+## Install over a previous pilot
 
 1. Check the outlet and operator. Sync pending orders, finish payment reviews, reconcile open tills and check any interrupted print jobs.
-2. Use **Download Android app** in Staff or **Software → HotelQR Staff for Android** in QR Admin. You can also [download the APK](https://staff.ternopildew.ltd.ng/downloads/HotelQR-Staff-Pilot34-3.3.2.apk) and compare it with the [SHA-256 checksum](https://staff.ternopildew.ltd.ng/downloads/HotelQR-Staff-Pilot34-3.3.2.apk.sha256).
-3. Install the update over the existing app. Uninstalling or clearing storage can remove unsent work. Check for Pilot 34 and build 40 on sign-in. Verify the assigned outlet, default printer, backup route and Android notification permission before returning to service.
+2. Use **Download Android app** in Staff or **Software → HotelQR Staff for Android** in QR Admin. You can also [download the APK](https://staff.ternopildew.ltd.ng/downloads/HotelQR-Staff-Pilot34-3.3.3.apk) and compare it with the [SHA-256 checksum](https://staff.ternopildew.ltd.ng/downloads/HotelQR-Staff-Pilot34-3.3.3.apk.sha256).
+3. Install the update over the existing app. Uninstalling or clearing storage can remove unsent work. Check for Pilot 34 and build 41 on sign-in. Verify the assigned outlet, default printer, backup route and Android notification permission before returning to service.
 
-This release updates the portal download links. The hotel controls managed rollout separately. It uses the existing API and database schema.
+Build 41 adds a protected API endpoint for outlet print templates and updates the Staff and QR Admin download links. The hotel controls managed rollout separately. No database migration is required.
+
+## QR Admin print settings
+
+In QR Admin, open **Receipt Templates** to set the hotel design, paper and margins. Check **Kitchen & Bar Templates**, **Delivery Templates**, **Cashier Templates**, **Financial Templates** and **Inventory Templates** for the settings that apply to each document. Use **Automatic Printing** to manage automatic output.
+
+After updating the app or changing a template, sign in online and select the assigned outlet. On each offline till, open **Shift readiness → Prepare for offline service** for the operator and outlet. Offline printing uses the last synced settings. If a template is missing or invalid, reconnect and refresh before printing. An archived PDF retains its original layout. Match the printer roll to the configured paper and verify a sample print before service.
 
 ## Operator guide
 

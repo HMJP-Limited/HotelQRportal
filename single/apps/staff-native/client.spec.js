@@ -67,6 +67,27 @@ vi.mock('expo-sqlite', async () => {
 });
 const o = { id: 'a', propertyId: 'hotel', isAcceptingOrders: true };
 const other = { ...o, id: 'b' };
+const printTemplates = (site) => ({
+  version: 1,
+  propertyId: site.propertyId,
+  outletId: site.id,
+  zone: 'Africa/Lagos',
+  name: 'Test Hotel',
+  design: 'heritage',
+  margin: 3,
+  automatic: { sales: true, kitchen: true, bar: false },
+  documents: ['kot', 'check', 'sales'].map((kind) => ({
+    kind,
+    paper: '58mm',
+    footer: 'Hotel',
+    logo: false,
+    staff: false,
+    contact: false,
+    font: 'large',
+    spacing: 'normal',
+    copies: 1,
+  })),
+});
 const client = (id = 'one', role = 'waiter') =>
   new Client({
     accessToken: 'test',
@@ -793,6 +814,13 @@ it.each(['manual_transfer', 'manual_pos'])(
       .spyOn(cold, 'output')
       .mockRejectedValueOnce(Error('Paper out'))
       .mockResolvedValue('Sent to printer');
+    await expect(cold.savedTicket(site, id, 'kitchen')).rejects.toThrow('Reconnect');
+    expect(output).not.toHaveBeenCalled();
+    c.save(site, 'print-templates', {
+      key: c.assignmentKey(site),
+      at: Date.now(),
+      data: printTemplates(site),
+    });
     await expect(cold.savedTicket(site, id, 'kitchen')).rejects.toThrow('Paper out');
     expect(cold.read(site, 'local-print:Saved ' + id + ':kitchen').result).toContain('Check paper');
     await cold.savedTicket(site, id, 'kitchen');
@@ -849,6 +877,11 @@ it.each(['cash_on_delivery', 'manual_pos', 'manual_transfer'])(
     cold.profile = c.profile;
     cold.outlets = [site];
     cold.output = vi.fn().mockResolvedValue('Sent to printer');
+    c.save(site, 'print-templates', {
+      key: c.assignmentKey(site),
+      at: Date.now(),
+      data: printTemplates(site),
+    });
     expect(() => cold.discard(site, user)).toThrow('provisional collection');
     await cold.collectionTicket(site, 'e1');
     await cold.collectionTicket(site, 'e1');
@@ -946,12 +979,15 @@ describe('Pilot 34 station recovery', () => {
       batch: { id: 'active', entries: [{ ...entry, id: 'different' }] },
     });
     cold.output = vi.fn().mockResolvedValue('Printed');
+    cold.api = vi.fn().mockResolvedValue(printTemplates(site));
     await cold.archivedTicket(site, ref, 'old');
     expect(cold.output).toHaveBeenCalledTimes(1);
     const pdf = await PDFDocument.load(cold.output.mock.calls[0][0]);
     expect(pdf.getPageCount()).toBeGreaterThan(0);
     await expect(cold.archivedTicket(site, ref, 'different')).rejects.toThrow();
-    await expect(start('stranger').archivedTicket(site, ref, 'old')).rejects.toThrow();
+    const stranger = start('stranger');
+    stranger.api = vi.fn().mockResolvedValue(printTemplates(site));
+    await expect(stranger.archivedTicket(site, ref, 'old')).rejects.toThrow();
     await expect(start('review', 'waiter').archivedTicket(site, ref, 'old')).rejects.toThrow();
     expect(cold.output).toHaveBeenCalledTimes(1);
   });

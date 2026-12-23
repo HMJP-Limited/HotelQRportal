@@ -258,8 +258,25 @@ type BreakfastPrint = Pick<
   breakfast: ReturnType<typeof import('./breakfast-summary.js').reportSections>;
 };
 
+type StationReport = Pick<
+  Report,
+  | 'property'
+  | 'logo'
+  | 'design'
+  | 'style'
+  | 'operator'
+  | 'paper'
+  | 'zone'
+  | 'issued'
+  | 'outlet'
+  | 'title'
+> & {
+  stationLines: string[];
+  kind: 'X';
+  marked?: boolean;
+};
 export async function documentPdf(
-  r: Report | BreakfastPrint,
+  r: Report | BreakfastPrint | StationReport,
   detail: boolean | ReportType,
   paper = r.paper,
 ) {
@@ -282,6 +299,7 @@ export async function documentPdf(
   const font = (roll ? (narrow ? 7.5 : 8.5) : 10.5) + (r.style?.font === 'large' ? 0.75 : 0);
   const small = font - (narrow ? 0.5 : 1);
   const breakfast = 'breakfast' in r;
+  const station = 'stationLines' in r;
   const gap = breakfast ? 10 : roll ? 12 : 17;
   const row = font + (r.style?.spacing === 'tight' ? 4 : r.style?.spacing === 'relaxed' ? 7 : 5);
   const ink = grayscale(0),
@@ -427,14 +445,19 @@ export async function documentPdf(
   }
   center(title, titleSize, true);
   y += 4;
-  const ref = breakfast ? 'Breakfast' : heading(r).split(' · ').slice(2).join(' · ');
-  const badge = breakfast
-    ? 'Internal'
-    : r.marked
-      ? 'REPRINT · ' + r.kind
-      : r.kind === 'Z'
-        ? 'Z · Final'
-        : 'X · Interim';
+  const ref = breakfast
+    ? 'Breakfast'
+    : station
+      ? 'Station'
+      : heading(r).split(' · ').slice(2).join(' · ');
+  const badge =
+    breakfast || station
+      ? 'Internal'
+      : r.marked
+        ? 'REPRINT · ' + r.kind
+        : r.kind === 'Z'
+          ? 'Z · Final'
+          : 'X · Interim';
   const bw = measure(badge, small, true) + 13,
     rw = measure(clean(ref), small, true);
   const grouped = !['signature', 'ledger'].includes(design);
@@ -495,6 +518,27 @@ export async function documentPdf(
     });
   }
 
+  if (station) {
+    pair('Outlet', r.outlet);
+    pair('Issued', stamp(r.issued, r.zone), false, small);
+    y += gap;
+    rule(y);
+    y += gap;
+    for (const line of r.stationLines) {
+      const strong = /^(TOTAL|OFFLINE|ARCHIVED)/i.test(line);
+      for (const part of wrap(
+        line.replace(/₦/g, 'NGN ').replace(/•/g, '·').replace(/×/g, 'x'),
+        width,
+        font,
+        strong,
+      )) {
+        ensure(row);
+        text(part, 0, y, font, strong);
+        y += row;
+      }
+    }
+    return finish();
+  }
   if (breakfast) {
     pair('Service date', r.day);
     pair('Issued', stamp(r.issued, r.zone), false, small);
@@ -601,7 +645,7 @@ export async function documentPdf(
   function section(label: string) {
     y += gap;
     text(label, 0, y, font + 1, true);
-    if (!breakfast) text(r.currency, width, y, font, true, 'right');
+    if (!breakfast && !station) text(r.currency, width, y, font, true, 'right');
     y += row + 1;
     rule(y, 1);
     y += 4;
@@ -806,7 +850,7 @@ export async function documentPdf(
         page.setHeight(h);
       }
     });
-    if (roll && r.style && r.style.copies > 1) {
+    if ((roll || station) && r.style && r.style.copies > 1) {
       const source = await PDFDocument.load(await pdf.save());
       const output = await PDFDocument.create();
       for (let i = 0; i < r.style.copies; i++)

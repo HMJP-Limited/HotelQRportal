@@ -736,6 +736,7 @@ export class OrderService {
       kind,
       reprint,
       timeZone: order.property.timeZone,
+      paper: selectedPaper,
       configuredCopies: style.copies,
       bytes: await buildReceiptPdf(receipt, printedName, {
         ...data,

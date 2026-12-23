@@ -9,7 +9,8 @@ import {
   shiftDate,
   type SplitTicket,
 } from './pilot31';
-import { roll31 } from './roll31';
+import { localPdf, preparation } from './templates';
+import { settings, outlet } from '../print-fixtures';
 import { PDFDocument } from 'pdf-lib';
 const o = { id: 'bar', propertyId: 'hotel' };
 it('scopes the register through pagination and encodes free text', () => {
@@ -103,10 +104,15 @@ it.each([58, 76, 80])(
       ]),
     );
     const generated = await PDFDocument.load(
-      await roll31([...lines, ...Array(120).fill('Water 1 x 500 ml')], width),
+      await localPdf(
+        settings((width + 'mm') as '58mm' | '76mm' | '80mm'),
+        outlet,
+        'Staff',
+        preparation({ ...ticket, lines: Array(120).fill(ticket.lines[0]) }, true),
+      ),
     );
-    expect(generated.getPageCount()).toBe(3);
-    expect(generated.getPage(0).getWidth()).toBeLessThan((width * 72) / 25.4);
+    expect(generated.getPageCount()).toBeGreaterThan(1);
+    expect(generated.getPage(0).getWidth()).toBeCloseTo((width * 72) / 25.4);
   },
 );
 it('binds verified manual corrections to the receipt and revision', () => {

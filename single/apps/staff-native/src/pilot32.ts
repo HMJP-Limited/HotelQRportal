@@ -139,14 +139,3 @@ export function ticketLines(
     .filter(Boolean)
     .map(String);
 }
-export function htmlSlip(lines: string[], width: number) {
-  const escape = (s: string) =>
-    s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-  return (
-    '<!DOCTYPE html><html><head><meta charset="utf-8"><style>@page{margin:0;size:' +
-    width +
-    'pt 640pt}body{margin:9pt;font: bold 10pt/1.3 sans-serif;overflow-wrap:anywhere;white-space:pre-wrap}div{break-inside:avoid}</style></head><body>' +
-    lines.map((t) => '<div dir="auto">' + escape(String(t)) + '</div>').join('') +
-    '</body></html>'
-  );
-}

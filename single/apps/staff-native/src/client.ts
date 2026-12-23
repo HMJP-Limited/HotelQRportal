@@ -93,6 +93,7 @@ export async function send(
         marked: r.headers.get('X-Order-Copy') === '1',
         copies: Number(r.headers.get('X-Order-Copies') || 1),
         zone: r.headers.get('X-Order-Timezone'),
+        paper: r.headers.get('X-Order-Paper') || undefined,
         orderKind: r.headers.get('X-Order-Document') ?? undefined,
       });
     const text = await r.text();
@@ -989,16 +990,65 @@ export class Client {
     if (ref.startsWith('local-print:') && /unconfirmed|Check paper/i.test(current.result))
       this.save(o, ref, { ...current, checkedAt: Date.now() });
   }
+  cachedTemplates(o: Outlet) {
+    const saved = this.read(o, 'print-templates');
+    if (
+      saved?.key === this.assignmentKey(o) &&
+      saved.data?.propertyId === o.propertyId &&
+      saved.data?.outletId === o.id
+    )
+      return saved as { key: string; at: number; data: import('./templates').Templates };
+  }
+  async syncTemplates(o: Outlet, offlineAllowed = false) {
+    const key = this.assignmentKey(o);
+    if (!this.localOnly) {
+      try {
+        const data = await this.api('/staff/mobile/printing/' + o.id + '/templates');
+        if (
+          data?.version !== 1 ||
+          data.outletId !== o.id ||
+          data.propertyId !== o.propertyId ||
+          !Array.isArray(data.documents) ||
+          this.closed ||
+          this.assignmentKey(o) !== key ||
+          !this.outlets.some((x) => x.id === o.id && x.propertyId === o.propertyId)
+        )
+          throw Error('Check outlet print templates');
+        this.save(o, 'print-templates', { key, at: Date.now(), data });
+        return data as import('./templates').Templates;
+      } catch (e) {
+        if (e instanceof Failure && [401, 403, 404].includes(e.status))
+          this.save(o, 'print-templates');
+        if (
+          !offlineAllowed ||
+          !(e instanceof TypeError || (e instanceof Error && e.name === 'AbortError'))
+        )
+          throw e;
+      }
+    }
+    const saved = this.cachedTemplates(o);
+    if (!offlineAllowed || !saved)
+      throw Error('Reconnect to sync the QR Admin print template for this outlet.');
+    return saved.data;
+  }
+  private async systemFor(o: Outlet, route: string, paper?: string) {
+    if (!paper) return false;
+    if (sheets.includes(paper)) return true;
+    const width = await NativeModules.HotelPrinter?.rollWidth?.(this.printerKey(o, route));
+    return !!width && width + 'mm' !== paper;
+  }
   async stationOutput(
     o: Outlet,
     route: import('./printing').Route,
     ref: string,
     render: (width: number, copy: boolean) => Promise<string>,
     system = false,
+    paper?: string,
   ) {
     return this.spool.enqueue(route, o.id + ':' + ref + ':' + route, async () => {
       const key = 'local-print:' + ref + ':' + route;
       const old = this.read(o, key);
+      system = system || (await this.systemFor(o, route, paper));
       const width = system
         ? 0
         : (await NativeModules.HotelPrinter?.rollWidth?.(this.printerKey(o, route))) || 0;
@@ -1025,6 +1075,34 @@ export class Client {
       return result;
     });
   }
+  async templateOutput(
+    o: Outlet,
+    route: import('./printing').Route,
+    ref: string,
+    kind: 'sales' | 'check' | 'bot' | 'kot' | 'summary',
+    data: (
+      copy: boolean,
+      zone: string,
+    ) => Promise<Parameters<typeof import('./templates').localPdf>[3]>,
+  ) {
+    const { templateFor, localPdf } = await import('./templates');
+    const t = await this.syncTemplates(o, true);
+    const style = templateFor(t, o, kind);
+    const key = this.assignmentKey(o);
+    return this.stationOutput(
+      o,
+      route,
+      ref,
+      async (_width, copy) => {
+        if (this.assignmentKey(o) !== key) throw Error('Check your outlet and sign in again.');
+        const input = await data(copy, t.zone);
+        if (input.kind !== kind) throw Error('Unexpected print template');
+        return localPdf(t, o, this.user.name, input);
+      },
+      false,
+      style.paper,
+    );
+  }
   private localSite(o: Outlet) {
     return {
       operator: this.user.name,
@@ -1038,11 +1116,10 @@ export class Client {
     if (!ref.startsWith('finance-archive:') || !scope(this.user, o).has('cashier'))
       throw Error('Cashier access required');
     const batchId = ref.slice('finance-archive:'.length);
-    return this.stationOutput(o, 'receipt', 'Archive ' + batchId + ' ' + id, async (width) => {
+    return this.templateOutput(o, 'receipt', 'Archive ' + batchId + ' ' + id, 'sales', async () => {
       const a = this.read(o, ref);
       if (!a || !scope(this.user, o).has('cashier')) throw Error('Check the archived shift');
-      const { archiveLines } = await import('./finance34');
-      return (await import('./roll31')).roll31(archiveLines(a, id, o.nameI18n.en, batchId), width);
+      return (await import('./templates')).archive(a, id, batchId);
     });
   }
   async reviewBatch(
@@ -1134,41 +1211,44 @@ export class Client {
     if (!entry) throw Error('Refresh the till');
     if (entry.request && this.jobs(o).some((j) => j.id === entry.request))
       return this.savedTicket(o, entry.request, 'receipt');
-    return this.stationOutput(o, 'receipt', 'Collection ' + id, async (width, copy) => {
+    return this.templateOutput(o, 'receipt', 'Collection ' + id, 'sales', async (copy, zone) => {
       const e = row();
       if (!e) throw Error('Refresh the till');
       const n = e.request
         ? 'Local ' + e.request.slice(0, 8)
         : this.read(o, 'finance-cache')?.orders?.find((v: any) => v.order === e.order)?.number;
       if (!n) throw Error('Check the linked bill');
-      const { provisionalSlip } = await import('./pilot32');
-      return (await import('./roll31')).roll31(
-        provisionalSlip(e, n, this.localSite(o), o.nameI18n.en, copy),
-        width,
-      );
+      return (await import('./templates')).collection(e, n, copy, this.localSite(o).terminal, zone);
     });
   }
   async savedTicket(o: Outlet, id: string, route: import('./printing').Route) {
-    return this.stationOutput(o, route, 'Saved ' + id, async (width, copy) => {
-      const job = this.jobs(o).find((j) => j.id === id);
-      if (!job || !replayable(job, this.user, o) || this.read(o, 'replaying:' + id) || this.syncing)
-        throw Error('Check order status');
-      const { ticketLines } = await import('./pilot32');
-      return (await import('./roll31')).roll31(
-        ticketLines(
+    return this.templateOutput(
+      o,
+      route,
+      'Saved ' + id,
+      route === 'receipt' ? 'check' : route === 'bar' ? 'bot' : 'kot',
+      async (copy, zone) => {
+        const job = this.jobs(o).find((j) => j.id === id);
+        if (
+          !job ||
+          !replayable(job, this.user, o) ||
+          this.read(o, 'replaying:' + id) ||
+          this.syncing
+        )
+          throw Error('Check order status');
+        return (await import('./templates')).savedOrder(
           job,
           route,
-          o.nameI18n.en,
           copy,
-          this.localSite(o),
+          this.localSite(o).terminal,
           this.pendingCollection(o, id),
-        ),
-        width,
-      );
-    });
+          zone,
+        );
+      },
+    );
   }
   async splitPrint(o: Outlet, t: import('./pilot31').SplitTicket, auto = false, reason?: string) {
-    const { checkTicket, prepRows, sendTicket } = await import('./pilot31');
+    const { checkTicket, sendTicket } = await import('./pilot31');
     const route = t.section === 'food' ? 'kitchen' : 'bar',
       key = this.printerKey(o, route);
     return this.spool.enqueue(route, 'split:' + t.id + ':' + t.revision, async () => {
@@ -1184,12 +1264,15 @@ export class Client {
         (auto && (this.read(o, 'print-paused') || !(await printer?.automaticReady(key))))
       )
         throw Error('Check outlet and station printer');
-      const uri = await (
-        await import('./roll31')
-      ).roll31(
-        prepRows(t, action === 'reprint', this.hotelZone(o) || undefined),
-        await printer?.rollWidth?.(key),
-      );
+      const { templateFor, localPdf, preparation } = await import('./templates');
+      const templates = await this.syncTemplates(o);
+      const doc = preparation(t, action === 'reprint');
+      const style = templateFor(templates, o, doc.kind);
+      const system = await this.systemFor(o, route, style.paper);
+      if (auto && (system || !templates.automatic[route]))
+        throw Error('Check QR Admin automatic printing and paper');
+      const uri = await localPdf(templates, o, this.user.name, doc);
+      if (!valid()) throw Error('Check outlet and station printer');
       const send = (op: string) =>
         this.api('/staff/pos-operations/' + o.propertyId + '/tickets/' + t.id, {
           action: op,
@@ -1210,7 +1293,7 @@ export class Client {
           if (!valid()) return false;
           if (auto) return !!(await printer.directFor(key, uri));
           return ['Sent to printer', 'Android job completed'].includes(
-            await this.output(uri, false, 'pdf', route, false, o),
+            await this.output(uri, false, 'pdf', route, system, o),
           );
         },
         async (outcome) => {
@@ -1346,6 +1429,7 @@ export class Client {
     const file = {
       uri,
       kind: blob.orderKind,
+      paper: blob.paper,
       reserved: blob.reserved,
       marked: blob.marked,
       copies: blob.copies,
@@ -1426,7 +1510,8 @@ export class Client {
         };
         assertAccess();
         const started = Date.now();
-        const { paper = '', offline = false, event } = options;
+        const { offline = false, event } = options;
+        const paper = ''; // Ignore manual size overrides from earlier queued jobs.
         const path = printPath(
           o.id,
           ref,
@@ -1520,7 +1605,8 @@ export class Client {
         }
         if (mode === 'save') throw Error('Use Share PDF for marked copies.');
         const route = routeFor(kind);
-        const system = mode === 'system' || forcedA4(kind) || sheets.includes(paper);
+        const system =
+          mode === 'system' || forcedA4(kind) || (await this.systemFor(o, route, file.paper));
         const job: Job = {
           id: Crypto.randomUUID(),
           ref,
@@ -1614,10 +1700,18 @@ export class Client {
         const uri = await readFile(blob);
         if (!valid() || !uri.split(',')[1]?.startsWith('JVBER')) throw Error('Check ticket');
         if (auto) {
-          if (!(await printer.directFor(key, uri))) throw Error('Review station printer');
+          if ((await this.systemFor(o, route, blob.paper)) || !(await printer.directFor(key, uri)))
+            throw Error('Review station printer');
           result = 'submitted';
         } else {
-          const output = await this.output(uri, false, 'pdf', route, false, o);
+          const output = await this.output(
+            uri,
+            false,
+            'pdf',
+            route,
+            await this.systemFor(o, route, blob.paper),
+            o,
+          );
           if (['Sent to printer', 'Android job completed'].includes(output)) result = 'submitted';
           Alert.alert(output, 'Check the paper before repeating a change.');
         }
@@ -1801,7 +1895,7 @@ export class Client {
             ? reportZone
             : (await this.api('/staff/mobile/activity/' + o.id)).zone
           : undefined;
-        system = system || sheets.includes(style.paper);
+        system = system || (await this.systemFor(o, 'receipt', style.paper));
         if (this.closed || !this.outlets.some((v) => v.id === o.id)) throw Error('Sign in again');
         const job: Job = {
           id: Crypto.randomUUID(),

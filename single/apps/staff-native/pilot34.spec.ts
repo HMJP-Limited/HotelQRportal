@@ -1,7 +1,8 @@
 import { it, expect, vi } from 'vitest';
 import { dayLines, archiveLines, variants } from './src/finance34';
 import { addStock, validPeriod } from './src/stock34';
-import { roll31 } from './src/roll31';
+import { localPdf, archive as archivedCollection } from './src/templates';
+import { settings, outlet } from './print-fixtures';
 import { PDFDocument } from 'pdf-lib';
 import { validGrants, revokeOperator, unchangedGrant } from './src/grant34';
 let data = '';
@@ -71,8 +72,15 @@ it.each([58, 76, 80])(
     expect(lines.join(' ')).toContain('Rejected');
     expect(lines.join(' ')).not.toContain('COMPLETE');
     expect(lines.join(' ')).toContain('1234');
-    const doc = await PDFDocument.load(await roll31(lines, width));
-    expect(doc.getPage(0).getWidth()).toEqual(width === 58 ? 144 : width === 76 ? 193 : 204);
+    const doc = await PDFDocument.load(
+      await localPdf(
+        settings((width + 'mm') as '58mm' | '76mm' | '80mm'),
+        outlet,
+        'Staff',
+        archivedCollection(archive, 'p', 'prev'),
+      ),
+    );
+    expect(doc.getPage(0).getWidth()).toBeCloseTo((width * 72) / 25.4);
   },
 );
 it('filters expired grants and does not revoke other operators', () => {

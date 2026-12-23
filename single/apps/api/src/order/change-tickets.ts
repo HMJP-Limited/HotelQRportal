@@ -5,7 +5,7 @@ import type { StaffUserData } from '../common/decorators/request.decorators.js';
 import { differences } from './revision-log.js';
 import { notifyMobile } from '../realtime/mobile-push.js';
 import { letterhead, sheet, type SheetRow } from '../printer/sheet.js';
-import { profile, profiles } from '../printer/profiles.js';
+import { copies, profile, profiles } from '../printer/profiles.js';
 
 type Delta = ReturnType<typeof differences>;
 type Job = {
@@ -250,15 +250,21 @@ export async function act(
       (d) => [d.item, (d.quantity > 0 ? 'ADD ' : 'REMOVE ') + Math.abs(d.quantity)] as SheetRow,
     ),
   ];
-  return sheet(
-    await letterhead(db, p.propertyId),
+  const head = await letterhead(db, p.propertyId);
+  const style = profile(await profiles(db, p.propertyId), kind);
+  const bytes = await sheet(
+    head,
     kind,
-    profile(await profiles(db, p.propertyId), kind),
+    style,
     job.number,
     lines,
     false,
     (action === 'copy' ? 'REPRINT · ' : '') + job.station + ' amendment · R' + job.revision,
   );
+  return {
+    paper: style.paper ?? head.paper,
+    bytes: await copies(bytes, action === 'copy' ? 1 : style.copies),
+  };
 }
 export async function reminders(db: PrismaClient) {
   const tasks = await db.$queryRaw<{ outlet: string; orderId: string }[]>`WITH due AS (

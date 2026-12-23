@@ -164,9 +164,7 @@ function Schedules() {
     const issued = await client.api(path + '&issue=' + format + '&variant=' + kind);
     const { documentPdf, sheet } = await import('../../staff/src/desktop/summary-document');
     const data =
-      format === 'xlsx'
-        ? await sheet(issued)
-        : await documentPdf(issued, kind, format === 'pdf' ? 'a4' : issued.paper);
+      format === 'xlsx' ? await sheet(issued) : await documentPdf(issued, kind, issued.paper);
     const ext = format === 'xlsx' ? 'xlsx' : 'pdf';
     const uri = 'data:application/' + ext + ';base64,' + fromByteArray(new Uint8Array(data));
     if (format !== 'print') {
@@ -285,12 +283,7 @@ function Schedules() {
             onPress={() => issue('print')}
           />
           <View style={s.row}>
-            <Button
-              light
-              disabled={unavailable}
-              title="Share A4 PDF"
-              onPress={() => issue('pdf')}
-            />
+            <Button light disabled={unavailable} title="Share PDF" onPress={() => issue('pdf')} />
             <Button light title="Share full Excel report" onPress={() => issue('xlsx')} />
           </View>
         </View>

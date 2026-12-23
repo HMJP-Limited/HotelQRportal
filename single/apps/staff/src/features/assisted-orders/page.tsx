@@ -652,6 +652,12 @@ export function OrderWorkspace({
   }
   const outlet = outlets.data?.find((o) => o.id === outletId);
 
+  useEffect(() => {
+    if (!desktopOrder || !reachable || !authorised || !outlet) return;
+    void import('../../desktop/template-cache.js')
+      .then((m) => m.syncTemplates(user.id, outlet.id))
+      .catch(() => {});
+  }, [desktopOrder, reachable, authorised, outlet?.id, user.id]);
   const scanInput = useRef<HTMLInputElement>(null);
   const scanner = useSalesScanner({
     currency: menu?.currency,
