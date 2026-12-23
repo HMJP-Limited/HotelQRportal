@@ -1,6 +1,7 @@
 """One bounded scan per root-only socket request. Never accept paths from QR Admin."""
 from contextlib import ExitStack
 import fcntl
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -12,12 +13,13 @@ import uuid
 
 ROOT = Path('/srv/hotelqr-provisioning')
 TMP = Path('/tmp')
-NAMES = {'builds': 'Temporary builds', 'duplicates': 'Duplicate staging files',
+NAMES = {'staging': 'Verified installer copies', 'builds': 'Temporary builds', 'duplicates': 'Duplicate staging files',
          'development': 'Development caches', 'testing': 'Temporary test environments'}
 # Only generated intermediates and caches. No installers, published files or source trees.
 GENERATED = (
     ('builds', 'apps/staff-native/android/app/build/intermediates', r'.+\.(?:o|dex|so|class|flat|pcm|o.d|d|js.map)'),
     ('builds', 'apps/staff-mobile/android/app/build/intermediates', r'.+\.(?:o|dex|so|class|flat|pcm|o.d|d|js.map)'),
+    ('builds', 'apps/hotel-sku/build/classes', r'.+\.class'),
     ('builds', 'apps/guest/.next/cache/webpack', r'.+\.pack(?:\.gz|\.old)?'),
     ('development', '.turbo/cache', r'[a-f0-9]{16,64}(?:\.tar\.zst|-meta\.json)'),
 )
@@ -26,7 +28,7 @@ FLAGS = os.O_DIRECTORY | os.O_NOFOLLOW | os.O_RDONLY
 LIMIT = 64 * 1024 * 1024
 
 
-def roots(groups):
+def roots(groups, releases, mounts):
     if 'development' in groups:
         yield 'development', TMP/'metro-cache', r'[0-9a-f]{64,96}\.mp'
         yield 'development', TMP/'node-compile-cache', r'[a-f0-9]{8}'
@@ -34,11 +36,21 @@ def roots(groups):
     for name in sorted(os.listdir(ROOT)):
         if name in ('20261218-rc21','20261218-rc26'):
             continue
-        if not re.fullmatch(r'20[0-9]{6}-[a-z0-9-]+', name):
+        if not re.fullmatch(r'(?:20[0-9]{6}-[a-z0-9-]+|(?:sku|pilot)[0-9]+)', name):
             continue
         base = ROOT/name
-        if 'testing' in groups and re.fullmatch(r'20[0-9]{6}-pilot[0-9]+', name):
+        if 'testing' in groups and re.fullmatch(r'(?:20[0-9]{6}-)?pilot[0-9]+', name):
             yield 'testing', base/'avd/Pilot8.avd', r'(?:cache|userdata-qemu|sdcard)\.img(?:\.qcow2)?'
+            avd = base/'avd/Menu.avd'
+            try:
+                fd = directory(avd, mounts)
+                try:
+                    if re.search(r'(?m)^AvdId\s*=\s*Menu$', small_text(fd, 'config.ini')):
+                        yield 'testing', avd, r'(?:cache|userdata-qemu)\.img(?:\.qcow2)?'
+                finally:
+                    os.close(fd)
+            except (OSError, ExcludedPath, UnicodeError):
+                pass
         if 'duplicates' in groups:
             for portal in ('staff', 'superadmin'):
                 yield 'duplicates', base/'build-edge'/portal/'assets', ASSET
@@ -46,6 +58,20 @@ def roots(groups):
             for group, rel, pattern in GENERATED:
                 if group in groups:
                     yield group, base/tree/rel, pattern
+
+    for base in releases:
+        for group, rel, pattern in GENERATED:
+            if group in groups:
+                yield group, base/'source/single'/rel, pattern
+        if 'testing' in groups:
+            for edition in ('standard', 'legacy'):
+                extracted = base/('extract-'+edition)
+                yield 'testing', extracted, r'HotelQR POS\.exe'
+                yield 'testing', extracted/'resources', r'app\.asar'
+            for parent in (base, base/'ui-legacy'):
+                for name in names(parent, mounts):
+                    if re.fullmatch(r'profile-[a-zA-Z0-9]{6}', name):
+                        yield 'testing', parent/name/'catalogue-v1', r'[0-9a-f]{64}\.webp'
 
 
 class ExcludedPath(Exception):
@@ -73,10 +99,12 @@ def directory(path, mounts):
         os.close(fd)
 
 
-def active_files():
+def active_files(ignore_fd=None):
     occupied = set()
     for proc in Path('/proc').glob('[0-9]*'):
         for link in (proc/'cwd', proc/'exe', *(proc/'fd').glob('*')):
+            if proc.name == str(os.getpid()) and link.name == str(ignore_fd):
+                continue
             try:
                 meta = link.stat()
                 occupied.add((meta.st_dev, meta.st_ino))
@@ -140,7 +168,7 @@ def building():
     for proc in Path('/proc').glob('[0-9]*'):
         try:
             name = (proc/'comm').read_text().strip()
-            if name.startswith(('qemu-system', 'emulator', 'gradle', 'sdkmanager', 'adb-shell')):
+            if name.startswith(('electron', 'makensis', 'osslsigncode', 'qemu-system', 'emulator', 'gradle', 'sdkmanager', 'adb-shell')):
                 return True
             if name in ('java', 'node', 'npm', 'pnpm', 'esbuild', 'vite', 'chrome', 'headless_shell'):
                 cmd = (proc/'cmdline').read_bytes().lower()
@@ -253,12 +281,166 @@ def temporary_image(row, cutoff, mounts, active, apply):
         row['skipped'] += 1
 
 
+# This is a read-only systemd bind of just the public update store. Its real
+# parent (which also contains provisioning data) remains inaccessible.
+PUBLISHED = Path('/run/hotelqr-published')
+RELEASE = re.compile(r'rc([1-9]\d{0,4}(?:[.-]\d{1,5})*)')
+STAGES = (
+    ('standard', 'standard', 'HotelQR-POS-1.0.0-rc.{v}-AllUsers-x64.exe', 'Standard-Windows10-11'),
+    ('legacy', 'legacy', 'HotelQR-POS-1.0.0-rc.{v}-legacy-AllUsers-x64.exe', 'Legacy-Update-Windows7-SP1'),
+    ('setup', 'setup/bin', 'HotelQR-POS-RC{v}-Legacy-AutoSetup-Windows7-SP1-x64.exe',
+     'Legacy-AutoSetup-Windows7-SP1'),
+)
+
+
+def names(path, mounts):
+    try:
+        fd = directory(path, mounts)
+        try:
+            return sorted(os.listdir(fd))
+        finally:
+            os.close(fd)
+    except (ExcludedPath, OSError):
+        return []
+
+
+def small_text(fd, name):
+    file = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NOATIME | os.O_NONBLOCK, dir_fd=fd)
+    try:
+        meta = os.fstat(file)
+        if (not stat.S_ISREG(meta.st_mode) or meta.st_uid or meta.st_mode & 0o022
+                or meta.st_size > 4096):
+            raise ExcludedPath()
+        return os.read(file, 4097).decode('ascii').strip()
+    finally:
+        os.close(file)
+
+
+def verified_releases(mounts):
+    # Only completed production releases. Pin the newest two distinct versions
+    # across dated workspaces, even when a newer build is only partly published.
+    found = {}
+    for day in sorted(os.listdir(ROOT)):
+        if not re.fullmatch(r'20\d{6}-pos\d+', day):
+            continue
+        for parent in (ROOT/day, ROOT/day/'next'):
+            for name in names(parent, mounts):
+                match = RELEASE.fullmatch(name)
+                if not match:
+                    continue
+                base = parent/name
+                v = match[1].replace('-', '.')
+                try:
+                    fd = directory(base, mounts)
+                    try:
+                        if 'HOLD' in os.listdir(fd) or not small_text(fd, 'publish.log').endswith('\nCOMMIT'):
+                            continue
+                        lines = small_text(fd, 'verify-prod.log').splitlines()
+                        checks = {}
+                        for suffix in ('', '-legacy'):
+                            prefix = 'PASS 1.0.0-rc.' + v + suffix + ' pilot '
+                            checks[suffix] = next(line[len(prefix):] for line in lines
+                                                  if line.startswith(prefix) and
+                                                  re.fullmatch('[a-f0-9]{12}', line[len(prefix):]))
+                        done = os.stat('verify-prod.log', dir_fd=fd, follow_symlinks=False)
+                        found[base] = (v, checks, max(done.st_mtime, done.st_ctime))
+                    finally:
+                        os.close(fd)
+                except (OSError, ExcludedPath, UnicodeError, StopIteration):
+                    continue
+    versions = sorted({r[0] for r in found.values()}, key=lambda v: tuple(map(int, v.split('.'))))
+    return {path: data for path, data in found.items() if data[0] not in versions[-2:]}
+
+
+def installer_copies(releases, row, cutoff, mounts, active, apply):
+    # Bound hashing on a busy server. The next run continues with remaining files.
+    budget = 3 * 1024**3
+    try:
+        if PUBLISHED == Path('/run/hotelqr-published') and not (
+                str(PUBLISHED) in mounts and os.statvfs(PUBLISHED).f_flag & os.ST_RDONLY):
+            row['skipped'] += 1
+            return
+        store = os.open(PUBLISHED, FLAGS)
+    except OSError:
+        row['skipped'] += 1
+        return
+    try:
+        for base, (v, checks, done) in releases.items():
+            if done >= cutoff:
+                continue
+            for kind, rel, template, edition in STAGES:
+                try:
+                    with ExitStack() as stack:
+                        def hold(fd):
+                            stack.callback(os.close, fd)
+                            return fd
+
+                        try:
+                            parent = hold(directory(base/rel, mounts))
+                        except FileNotFoundError:
+                            continue
+                        name = template.format(v=v)
+                        path = base/rel/name
+                        try:
+                            st = os.stat(name, dir_fd=parent, follow_symlinks=False)
+                        except FileNotFoundError:
+                            continue
+                        if (not stat.S_ISREG(st.st_mode) or st.st_uid or st.st_mode & 0o7022
+                                or st.st_nlink != 1 or (st.st_dev, st.st_ino) in active
+                                or str(path) in mounts or st.st_dev != os.fstat(parent).st_dev
+                                or not 0 < st.st_size <= 1024**3
+                                or max(st.st_atime, st.st_ctime, st.st_mtime) >= cutoff):
+                            continue
+                        if st.st_size > budget:
+                            row['skipped'] += 1
+                            continue
+                        root = hold(directory(base, mounts))
+                        download = f'HotelQR-POS-RC{v}-{edition}-x64.exe'
+                        proof = small_text(root, kind+'-pass')
+                        prefix = 'PASS https://updates.ternopildew.com/downloads/'
+                        sha = proof[len(prefix):len(prefix)+64]
+                        if (not re.fullmatch('[a-f0-9]{64}', sha)
+                                or proof != prefix + sha + '/' + download
+                                or (kind != 'setup' and not sha.startswith(checks['-legacy' if kind == 'legacy' else '']))
+                                or small_text(store, sha+'.name') != download):
+                            raise ExcludedPath()
+                        flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NOATIME | os.O_NONBLOCK
+                        original = hold(os.open(sha+'.exe', flags, dir_fd=store))
+                        stage = hold(os.open(name, flags, dir_fd=parent))
+                        src = os.fstat(original)
+                        if (not stat.S_ISREG(src.st_mode) or src.st_uid or src.st_mode & 0o022
+                                or src.st_size != st.st_size or os.path.samestat(src, st)
+                                or version(os.fstat(stage)) != version(st)):
+                            raise ExcludedPath()
+                        budget -= st.st_size
+                        digest = hashlib.sha256()
+                        while chunk := os.read(original, 1024*1024):
+                            if chunk != os.read(stage, len(chunk)):
+                                raise ExcludedPath()
+                            digest.update(chunk)
+                        if (digest.hexdigest() != sha
+                                or version(os.stat(sha+'.exe', dir_fd=store, follow_symlinks=False)) != version(src)
+                                or version(os.stat(name, dir_fd=parent, follow_symlinks=False)) != version(st)
+                                or 'HOLD' in os.listdir(root)):
+                            raise ExcludedPath()
+                        if apply:
+                            if building() or (st.st_dev, st.st_ino) in active_files(stage):
+                                raise ExcludedPath()
+                            os.unlink(name, dir_fd=parent)
+                        row['files'] += 1
+                        row['bytes'] += st.st_blocks*512
+                except (OSError, ExcludedPath, UnicodeError):
+                    row['skipped'] += 1
+    finally:
+        os.close(store)
+
+
 def scan(days, groups, apply, idleMinutes=None):
     if (type(days) is not int or not 1 <= days <= 180 or type(apply) is not bool
-            or type(groups) is not list or len(groups) > 4 or not set(groups) <= NAMES.keys()):
+            or type(groups) is not list or len(groups) > len(NAMES) or len(set(groups)) != len(groups) or not set(groups) <= NAMES.keys()):
         raise ValueError('Invalid cleanup request')
     if idleMinutes is not None and (type(idleMinutes) is not int or not 30 <= idleMinutes <= 1440
-                                     or not set(groups) <= {"testing", "development"}):
+                                     or not set(groups) <= {"testing", "development", "staging"}):
         raise ValueError('Invalid idle policy')
     rows = {k: dict(name=NAMES[k], files=0, bytes=0, skipped=0) for k in groups}
     mounts = {x.split()[4] for x in Path('/proc/self/mountinfo').read_text().splitlines()}
@@ -278,7 +460,15 @@ def scan(days, groups, apply, idleMinutes=None):
         parent = os.fstat(fd)
         if (parent.st_dev, parent.st_ino) in active:
             return
-        for name in os.listdir(fd):
+        entries = os.listdir(fd)
+        if group == 'testing' and path.suffix == '.avd':
+            # A newer overlay can still depend on an older base disk.
+            for item in entries:
+                meta = os.stat(item, dir_fd=fd, follow_symlinks=False)
+                if ((meta.st_dev, meta.st_ino) in active or stat.S_ISLNK(meta.st_mode)
+                        or max(meta.st_ctime, meta.st_mtime, meta.st_atime if '.img' in item else 0) >= cutoff):
+                    return
+        for name in entries:
             budget -= 1
             if budget < 0:
                 raise RuntimeError('Scan budget exceeded')
@@ -322,7 +512,11 @@ def scan(days, groups, apply, idleMinutes=None):
             raise BlockingIOError('Build in progress')
         if 'testing' in groups:
             temporary_image(rows['testing'], cutoff, mounts, active, apply)
-        for group, path, pattern in roots(groups):
+        releases = verified_releases(mounts)
+        if 'staging' in groups:
+            installer_copies(releases, rows['staging'], cutoff, mounts, active, apply)
+        mature = [base for base, (_, _, done) in releases.items() if done < cutoff]
+        for group, path, pattern in roots(groups, mature, mounts):
             limit = (8*1024**3 if group == 'testing' else
                      512*1024**2 if path.name == 'webpack' else LIMIT)
             row = rows[group]

@@ -9,6 +9,7 @@ ProtectSystem=strict
 ProtectHome=yes
 ReadWritePaths=/srv/hotelqr-provisioning -/tmp/node-compile-cache -/tmp/playwright-transform-cache-0 -/tmp/metro-cache -/tmp/hq-sdk/sdk/system-images/android-35/default
 InaccessiblePaths=-/srv/hotelqr-provisioning/20261218-rc21 -/srv/hotelqr-provisioning/20261218-rc26 -/var/lib/docker -/var/lib/containerd -/run/docker.sock -/mnt -/var/backups -/etc/hotelqr-signing-backup
+BindReadOnlyPaths=-/srv/hotelqr-provisioning/20261218-rc21/artifacts:/run/hotelqr-published
 PrivateDevices=yes
 PrivateNetwork=yes
 ProtectKernelTunables=yes

@@ -15,12 +15,14 @@ class Maintenance(unittest.TestCase):
         self.root = Path(d.name)
         self.guard = self.root/'production-release.lock'
         self.guard.touch()
+        self.public = self.root/'published'
+        self.public.mkdir()
         self.one = self.root/'20261105-old'
         self.two = self.root/'20261106-old'
         self.out = self.root/'20261109-different'
         self.later = time.time() + 5*86400
         # Run against a disposable directory without any production cache references.
-        patches = patch.multiple(b, ROOT=self.root, TMP=self.root/'tmp', building=lambda:False)
+        patches = patch.multiple(b, ROOT=self.root, PUBLISHED=self.public, TMP=self.root/'tmp', building=lambda:False)
         patches.start()
         self.addCleanup(patches.stop)
         self.groups = ['builds','duplicates','development']
@@ -124,7 +126,7 @@ class Maintenance(unittest.TestCase):
                     m.due(now,94)
                     result=next(row for row in state['history'] if row['kind']=='cleanup')
                     self.assertEqual(result['actor'],'scheduler')
-                    self.assertEqual([x['files'] for x in result['categories']],[1,1,1,0])
+                    self.assertEqual([x['files'] for x in result['categories']],[1,1,1,0,0])
                     self.assertFalse(first.exists() or cached.exists())
                     self.assertTrue(excluded.exists() and left.samefile(right))
                     self.assertIsNone(state['pending'])
@@ -188,3 +190,82 @@ class Maintenance(unittest.TestCase):
         for groups,minutes in [(['duplicates'],30),(['testing'],0),(['builds'],90),(['development'],True)]:
             with self.assertRaises(ValueError):
                 b.scan(3,groups,True,minutes)
+
+    def release(self, v):
+        import hashlib
+        base = self.root/'20261221-pos38/next'/('rc'+v.replace('.', '-'))
+        self.put('publish.log', base, b'BEGIN\nINSERT 0 1\nINSERT 0 1\nCOMMIT\n')
+        lines = []
+        paths = []
+        for kind, folder, template, edition in b.STAGES:
+            data = (kind+v).encode()
+            sha = hashlib.sha256(data).hexdigest()
+            name = f'HotelQR-POS-RC{v}-{edition}-x64.exe'
+            published = self.put(sha+'.exe',self.public,data)
+            self.put(sha+'.name',self.public,name.encode())
+            self.put(kind+'-pass',base,f'PASS https://updates.ternopildew.com/downloads/{sha}/{name}\n'.encode())
+            staged = self.put(folder+'/'+template.format(v=v),base,data)
+            paths.append((staged,published))
+            if kind != 'setup':
+                suffix = '-legacy' if kind == 'legacy' else ''
+                lines.append(f'PASS 1.0.0-rc.{v}{suffix} pilot {sha[:12]}')
+        self.put('verify-prod.log',base,('\n'.join(lines)+'\n0\n').encode())
+        return base, paths
+
+    @unittest.skipUnless(os.getuid()==0,'Only root-owned files are eligible')
+    def test_protected_versions_and_idle(self):
+        old,pairs = self.release('48.9')
+        pinned = [self.release(v) for v in ('48.10','48.11')]
+        unfinished,more = self.release('48.12')
+        (unfinished/'verify-prod.log').unlink()
+        keep = [self.put('before.dump',old),self.put('setup/payload/Legacy.exe',old),
+                self.put('standard/release.json',old),self.put('origin/setup.exe',old)]
+        self.assertEqual(b.scan(3,['staging'],True)[0]['files'],0)
+        with patch.object(b.time,'time',return_value=time.time()+3700):
+            self.assertEqual(b.scan(3,['staging'],False,60)[0]['files'],3)
+            self.assertEqual(b.scan(3,['staging'],True)[0]['files'],0)
+            with pairs[0][0].open():
+                self.assertEqual(b.scan(3,['staging'],True,60)[0]['files'],2)
+        self.assertEqual(self.work(groups=['staging'])[0]['files'],1)
+        self.assertEqual(self.work(groups=['staging'])[0]['files'],0)
+        self.assertTrue(all(not a.exists() and p.exists() for a,p in pairs))
+        self.assertTrue(all(p.exists() for p in keep))
+        for _, protected in pinned+[(unfinished,more)]:
+            self.assertTrue(all(a.read_bytes()==p.read_bytes() for a,p in protected))
+
+    @unittest.skipUnless(os.getuid()==0,'Only root-owned files are eligible')
+    def test_refuse_changed_missing_or_shared(self):
+        base,pairs=self.release('49.1')
+        other,extra=self.release('49.2')
+        self.release('49.3')
+        self.release('49.4')
+        pairs[0][0].write_bytes(b'x'*pairs[0][0].stat().st_size)
+        pairs[1][1].unlink()
+        pairs[2][1].with_suffix('.name').write_text('another.exe')
+        os.link(extra[0][0],other/'hard')
+        extra[1][0].unlink()
+        extra[1][0].symlink_to(extra[1][1])
+        extra[2][1].unlink()
+        extra[2][1].symlink_to(extra[2][0])
+        self.assertEqual(self.work(groups=['staging'])[0]['files'],0)
+        self.assertTrue(all(a.exists() for a,_ in pairs+extra))
+
+    @unittest.skipUnless(os.getuid()==0,'Only root-owned files are eligible')
+    def test_nested_qa_and_numbered_pilot(self):
+        old,_=self.release('48.12')
+        self.release('48.13')
+        recent,_=self.release('48.14')
+        avd=self.root/'pilot34/avd/Menu.avd'
+        self.put('config.ini',avd,b'AvdId = Menu\n')
+        targets=[self.put('userdata-qemu.img.qcow2',avd),
+                 self.put('extract-standard/HotelQR POS.exe',old),
+                 self.put('ui-legacy/profile-aBcD12/catalogue-v1/'+'a'*64+'.webp',old)]
+        keep=[self.put('profile-aBcD12/journal.sqlite',old),self.put('profile-aBcD12/storage.key',old),
+              self.put('extract-standard/HotelQR POS.exe',recent), self.put('real.avd/cache.img',avd.parent),
+              self.put('random/HotelQR POS.exe',old)]
+        cache=self.put('source/single/apps/guest/.next/cache/webpack/one/a.pack',old)
+        self.assertEqual(self.work(groups=['testing'])[0]['files'],3)
+        self.assertTrue(cache.exists())
+        self.assertEqual(self.work(groups=['builds'])[0]['files'],1)
+        self.assertFalse(any(x.exists() for x in targets))
+        self.assertTrue(all(x.exists() for x in keep))

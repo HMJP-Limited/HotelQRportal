@@ -1,6 +1,7 @@
 [Unit]
 Description=HotelQR host resource monitor and scheduled cache cleanup
-After=local-fs.target
+Wants=hotelqr-build-cleanup.socket
+After=local-fs.target hotelqr-build-cleanup.socket
 [Service]
 ExecStart=/usr/bin/python3 -I /usr/local/libexec/hotelqr-resources
 Restart=on-failure

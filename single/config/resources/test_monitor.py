@@ -15,7 +15,7 @@ class Tests(unittest.TestCase):
         self.root = Path(d.name)
         self.base = self.root/'cache'
         self.base.mkdir()
-        for name, result in [("build_scan", []), ("refresh", None), ("disk", {"percent": 1})]:
+        for name, result in [("request_scan", []), ("refresh", None), ("disk", {"percent": 1})]:
             stub = patch.object(m, name, return_value=result)
             stub.start()
             self.addCleanup(stub.stop)
@@ -146,3 +146,20 @@ class Tests(unittest.TestCase):
             with patch.object(m,'inspect_files',return_value=[]):
                 m.post_build(self.now+300)
                 start.assert_called_once()
+
+    def test_release_upgrade(self):
+        s=m.state['settings']
+        del s['staging']
+        s['duplicates']=False
+        m.upgrade(m.state,self.now)
+        self.assertFalse(s['staging'])
+        self.assertEqual(m.state['revision'],1)
+        with self.assertRaises(ValueError):
+            m.validate(dict(s,staging='yes'))
+        with patch.object(m,'request_scan',side_effect=OSError):
+            rows=m.inspect_files(s,True)
+            self.assertEqual(rows[-1]['skipped'],1)
+            self.assertEqual(m.worker['status'],'unavailable')
+        with patch.object(m,'request_scan',return_value=[{'files':0}]):
+            m.inspect_files(s)
+            self.assertEqual(m.worker['status'],'ready')
