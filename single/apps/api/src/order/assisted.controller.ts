@@ -1,3 +1,4 @@
+import { moveOutlet, outletMoveInput } from './outlet-transfer.js';
 import { orderAttribution, transferInput, creditedOrders } from '../order/order-attribution.js';
 import { ScopedTask } from '../staff/tasks.js';
 import { changeRoles, changeQueue, act, interval } from './change-tickets.js';
@@ -97,6 +98,21 @@ export class AssistedOrderController {
   ) {
     return orderAttribution(this.db, actor, propertyId, body);
   }
+  @Roles('group_admin', 'property_admin', 'manager')
+  @Post('move-outlet/:propertyId')
+  @HttpCode(200)
+  @Header('Cache-Control', 'private, no-store')
+  async transferOutlet(
+    @CurrentUser() actor: StaffUserData,
+    @Param('propertyId', ParseUUIDPipe) propertyId: string,
+    @Body(new ZodValidationPipe(outletMoveInput)) body: z.infer<typeof outletMoveInput>,
+  ) {
+    const result = await moveOutlet(this.db, actor, propertyId, body);
+    if ('moved' in result)
+      await this.orders.announceTransfer(body.id, body.source, result.revision);
+    return result;
+  }
+
   @Post('outlets/:id/notes')
   @ScopedTask('waiter', 'orders.take')
   @Header('Cache-Control', 'no-store')

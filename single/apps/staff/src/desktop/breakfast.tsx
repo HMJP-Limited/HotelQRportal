@@ -591,9 +591,7 @@ export function Breakfast({
                   <section key={index} className={'day' in preview ? 'bf-wide' : undefined}>
                     <h3>{group.title}</h3>
                     {group.tiles && (
-                      <dl
-                        className={group.tiles.length < 12 ? 'bf-metrics bf-money' : 'bf-metrics'}
-                      >
+                      <dl className="bf-metrics" data-columns={group.columns}>
                         {group.tiles.map(([label, value]) => (
                           <div key={label}>
                             <dt>{label}</dt>
@@ -618,7 +616,7 @@ export function Breakfast({
                                 <div>
                                   <span>
                                     {order}
-                                    {record && <small>Record ID: {record}</small>}
+                                    {record && <small> :: {record}</small>}
                                   </span>
                                   <strong data-status={status}>{status}</strong>
                                 </div>
@@ -2217,12 +2215,14 @@ function RoomEditor({
 }
 
 export function BreakfastSettlement({
+  expanded = false,
   bill,
   outlet,
   refresh,
   disabled,
   busy,
 }: {
+  expanded?: boolean;
   bill: Board['bills'][number];
   outlet: string;
   refresh: () => Promise<unknown>;
@@ -2231,8 +2231,8 @@ export function BreakfastSettlement({
 }) {
   const [message, notice] = useState('');
   return (
-    <details className="bf-payment">
-      <summary>Record delivery payment</summary>
+    <details className="bf-payment" open={expanded || undefined}>
+      <summary hidden={expanded}>Record delivery payment</summary>
       <form
         onSubmit={async (e) => {
           e.preventDefault();

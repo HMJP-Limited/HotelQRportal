@@ -1,4 +1,4 @@
-import { useLayoutEffect, useEffect } from 'react';
+import { useLayoutEffect, useEffect, useSyncExternalStore } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   StaffPortalThemeSchema,
@@ -22,7 +22,50 @@ function cachedAppearance(id?: string): StaffAppearance | undefined {
   }
 }
 
-function applyAppearance(theme: StaffPortalTheme) {
+// Terminal preferences live outside the signed-in staff session.
+const modeKey = 'hotelqr.pos.display-mode.v1';
+const modeEvent = 'hotelqr-display-mode';
+let portalTheme: StaffPortalTheme = 'slate_operations';
+function savedMode() {
+  if (typeof window === 'undefined' || !window.hotelPOS) return;
+  try {
+    const v = localStorage.getItem(modeKey);
+    if (v === 'dark' || v === 'light') return v;
+  } catch {
+    /* Session only. */
+  }
+}
+let preference: ReturnType<typeof savedMode> = savedMode();
+const subscribe = (notify: () => void) => {
+  window.addEventListener(modeEvent, notify);
+  return () => window.removeEventListener(modeEvent, notify);
+};
+export function useDisplayMode() {
+  return useSyncExternalStore<ReturnType<typeof savedMode>>(subscribe, () => preference);
+}
+export function chooseDisplayMode(value: 'light' | 'dark') {
+  if (!window.hotelPOS) return;
+  preference = value;
+  try {
+    localStorage.setItem(modeKey, value);
+  } catch {
+    /* Retain in memory when storage is unavailable. */
+  }
+  applyAppearance(portalTheme);
+  window.dispatchEvent(new Event(modeEvent));
+}
+export function displayTheme(base: StaffPortalTheme, mode: ReturnType<typeof savedMode>) {
+  return mode === 'dark'
+    ? 'graphite_night'
+    : mode === 'light' && base === 'graphite_night'
+      ? 'heritage_desk'
+      : base;
+}
+function applyAppearance(base: StaffPortalTheme) {
+  portalTheme = base;
+  const theme = displayTheme(base, preference);
+  if (window.hotelPOS)
+    document.documentElement.dataset.posMode = theme === 'graphite_night' ? 'dark' : 'light';
   const design = staffPortalDesign(theme);
   const root = document.documentElement;
   root.dataset.staffTheme = theme;

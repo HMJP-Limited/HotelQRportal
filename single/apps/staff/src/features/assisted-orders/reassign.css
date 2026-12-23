@@ -207,3 +207,14 @@ button.ops-button.bulk-move {
 .reassign-dialog .reassign-confirm svg {
   flex-shrink: 0;
 }
+
+.ops-button.move-outlet {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  margin: 6px 0;
+  min-height: 40px;
+}
+.register-detail > .move-outlet {
+  margin-inline: 1rem;
+}

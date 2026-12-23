@@ -104,9 +104,11 @@ it.each(Object.keys(RECEIPT_PAPERS) as ReceiptPaper[])(
           '24,000.00',
           'Cash',
           '18,000.00',
-          'Record ID: 000048',
+          '3E57-20261220-0048',
         ]),
       );
+      expect(content.join(' ')).not.toMatch(/Record ID:|Charge units|Deliveries/);
+      if (!RECEIPT_PAPERS[paper].thermal) expect(content).toContain(':: 000048');
       expect(content.filter((s) => s === 'ORDER ID').length).toBeGreaterThan(1);
       expect((await PDFDocument.load(served)).getPageCount()).toBeGreaterThan(1);
       const days = Array.from({ length: 29 }, (_, idx) => ({
@@ -273,6 +275,13 @@ it('groups shared delivery orders once and keeps separate trips and partial paym
     ],
   } as unknown as Board;
   const groups = reportSections(day, 'Staff');
+  expect(groups.find((g) => g.title === 'ROOMS & SERVICE')?.tiles).toHaveLength(9);
+  for (const total of [0, 99_999_899, 99_999_900, 100_000_000]) {
+    const report = reportSections({ ...day, bills: [{ ...day.bills[0]!, total }] }, 'Staff');
+    expect(report.find((g) => g.title.startsWith('DELIVERY CHARGES'))?.columns).toBe(
+      total < 99_999_900 ? 3 : 2,
+    );
+  }
   expect(
     groups.find((g) => g.deliveries)?.deliveries?.map((r) => [r.room, r.order, r.status]),
   ).toEqual([

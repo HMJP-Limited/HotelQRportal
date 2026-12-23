@@ -19,6 +19,7 @@ export type Assignment = {
   reassigned?: boolean;
 };
 type Props = {
+  compact?: boolean;
   propertyId: string;
   order: Assignment;
   location: string;
@@ -84,10 +85,16 @@ export function AssignmentRow(props: Props) {
   if (!canMove && !order.staffName) return null;
   return (
     <div className="order-credit">
-      <span>
-        {order.reassigned ? 'Assigned to' : 'Order taker'}{' '}
+      <span
+        title={[order.staffName, order.originalName && 'Originally taken by ' + order.originalName]
+          .filter(Boolean)
+          .join(' · ')}
+      >
+        {!props.compact && (order.reassigned ? 'Assigned to' : 'Order taker')}{' '}
         <b>{order.staffName || 'Former employee'}</b>
-        {order.originalName && <small> · Originally taken by {order.originalName}</small>}
+        {!props.compact && order.originalName && (
+          <small> · Originally taken by {order.originalName}</small>
+        )}
       </span>
       {canMove && (
         <button
@@ -97,7 +104,7 @@ export function AssignmentRow(props: Props) {
           onClick={() => setOpen(true)}
           aria-label={'Reassign order ' + order.number}
         >
-          <UserRoundCheck size={16} aria-hidden /> Reassign
+          <UserRoundCheck size={16} aria-hidden /> {!props.compact && 'Reassign'}
         </button>
       )}
       {open &&

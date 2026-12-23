@@ -334,3 +334,25 @@ section.pos-history.history-page {
   color: #804206;
   background: #ffedcc;
 }
+
+.pos-history .history-results footer {
+  flex-wrap: wrap;
+  padding: 6px 8px;
+  gap: 5px;
+}
+.pos-history .history-results footer button.ops-button {
+  font-size: 12px;
+  padding-inline: 8px;
+  white-space: nowrap;
+}
+.history-pager {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+  margin-inline-start: auto;
+}
+.pos-history .history-results footer button.ops-button {
+  background: var(--staff-soft);
+  color: var(--staff-brand);
+}

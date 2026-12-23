@@ -1,3 +1,4 @@
+import { DisplayMode } from './display-mode.js';
 import { ProfileSettings } from './profiles.js';
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { LockKeyhole, MonitorCog, Maximize2, Scan, Wrench } from 'lucide-react';
@@ -76,6 +77,7 @@ export function DesktopBar({ user }: { user: StaffIdentity }) {
       >
         <MonitorCog />
       </button>
+      <DisplayMode />
       {!pos!.practice && <ProfileSettings name={user.name} />}
       <button
         className="staff-shell-icon"

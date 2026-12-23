@@ -29,6 +29,16 @@ export function OrderBatch({
     [message, say] = useState('');
   const user = currentUser();
   const names = new Map(data.outlets.map((o) => [o.id, o.name]));
+  const allowed = (id: string, action: 'pay' | 'print') =>
+    user?.roles.some(
+      (r) =>
+        r.propertyId === propertyId &&
+        (!r.outletId || r.outletId === id) &&
+        (action === 'pay'
+          ? r.role === 'cashier'
+          : ASSISTED_ORDER_ROLES.some((v) => v === r.role) ||
+            (r.role === 'group_admin' && !r.outletId)),
+    );
   const rows = data.orders.filter(
     (o) =>
       !['cart_pending', 'cancelled', 'refunded', 'expired', 'voided'].includes(o.status) &&
@@ -36,18 +46,15 @@ export function OrderBatch({
   );
   const outlets = [...new Set(snapshot.map((o) => o.outletId))];
   const visible = snapshot.filter((o) => o.outletId === outletId);
-  const roles =
-    user?.roles.filter(
-      (r) => r.propertyId === propertyId && (!r.outletId || r.outletId === outletId),
-    ) ?? [];
-  const cashier = roles.some((r) => r.role === 'cashier');
-  const canPrint = roles.some(
-    (r) =>
-      ASSISTED_ORDER_ROLES.some((v) => v === r.role) || (r.role === 'group_admin' && !r.outletId),
-  );
-  const bills = visible
+  const printable = rows.filter((o) => allowed(o.outletId, 'print'));
+  const canPrint = allowed(outletId, 'print');
+  const paymentOutlets = [
+    ...new Set(rows.filter((o) => allowed(o.outletId, 'pay')).map((o) => o.outletId)),
+  ].map((id) => ({ id, name: names.get(id) ?? 'Outlet' }));
+  const bills = rows
     .filter(
       (o) =>
+        allowed(o.outletId, 'pay') &&
         !o.diningCheckId &&
         o.dueMinor > 0 &&
         ['manual_transfer', 'manual_pos'].includes(o.paymentMethod),
@@ -96,28 +103,38 @@ export function OrderBatch({
       busy(false);
     }
   }
-  if (!rows.length && !snapshot.length) return null;
+
   return (
     <>
-      <button
-        type="button"
-        className="ops-button"
-        disabled={disabled || !rows.length}
-        onClick={() => {
-          set(rows);
-          pick(rows[0]!.outletId);
-          select([]);
-          say('');
-          dialog.current?.showModal();
-        }}
-      >
-        Bulk actions
-      </button>
+      {paymentOutlets.length > 0 && (
+        <BulkPayments
+          outletId={paymentOutlets[0]!.id}
+          outlets={paymentOutlets}
+          bills={bills}
+          disabled={disabled}
+        />
+      )}
+      {(printable.length > 0 || !!snapshot.length) && (
+        <button
+          type="button"
+          className="ops-button"
+          disabled={disabled || !printable.length}
+          onClick={() => {
+            set(printable);
+            pick(printable[0]!.outletId);
+            select([]);
+            say('');
+            dialog.current?.showModal();
+          }}
+        >
+          Bulk print
+        </button>
+      )}
       {createPortal(
         <dialog
           ref={dialog}
           className="payment-batch"
-          aria-label="Bulk actions"
+          aria-label="Print checks and receipts"
           onCancel={(e) => {
             if (printing) e.preventDefault();
           }}
@@ -125,7 +142,7 @@ export function OrderBatch({
         >
           <form onSubmit={(e) => e.preventDefault()}>
             <header>
-              <h2>Bulk actions</h2>
+              <h2>Print checks and receipts</h2>
               <button
                 className="ops-button"
                 type="button"
@@ -154,26 +171,8 @@ export function OrderBatch({
                   ))}
                 </select>
               </label>
-              {cashier && (
-                <section>
-                  <h3>Mark paid · {bills.length} eligible</h3>
-                  <p>
-                    Verify full POS and transfer balances together. For cash, use the open Till.
-                  </p>
-                  <BulkPayments
-                    key={outletId}
-                    outletId={outletId}
-                    bills={bills}
-                    disabled={printing || disabled}
-                    complete={() => {
-                      dialog.current?.close();
-                    }}
-                  />
-                </section>
-              )}
               {canPrint ? (
                 <>
-                  <h3>Print checks and receipts</h3>
                   <p>
                     Choose up to 25 orders from this page. The current balance determines which
                     document prints.
@@ -219,7 +218,7 @@ export function OrderBatch({
                   ))}
                 </>
               ) : (
-                !cashier && <p>Order printing and payments require outlet access.</p>
+                <p>Printing requires outlet access.</p>
               )}
             </div>
             <footer>

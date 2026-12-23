@@ -1,3 +1,4 @@
+import { MoveOutlet } from '../features/assisted-orders/move-outlet.js';
 import { OrderBatch } from './till/order-batch.js';
 import { BulkMove, AssignmentRow } from './assisted-orders/reassign.js';
 import { useWorkspaceScope } from '../lib/workspace-scope.js';
@@ -691,6 +692,12 @@ function OrderDetails({
           </div>
         )}
       </dl>
+      <MoveOutlet
+        key={order.id + order.outletId}
+        propertyId={property}
+        order={order}
+        onSuccess={onSuccess}
+      />
       <AssignmentRow
         onSuccess={onSuccess}
         key={order.id}

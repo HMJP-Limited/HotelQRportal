@@ -1,3 +1,4 @@
+import { MoveOutlet } from '../features/assisted-orders/move-outlet.js';
 import { SplitSales } from '../features/split-sales.js';
 import { OrderBatch } from '../features/till/order-batch.js';
 import { createPortal } from 'react-dom';
@@ -369,27 +370,31 @@ export function MyOrders({
                   location: place(order) + ' · ' + outletName(order),
                 }))}
               />
-              <button
-                aria-label="Previous orders"
-                disabled={page === 1}
-                onClick={() => {
-                  select('');
-                  setPage(page - 1);
-                }}
-              >
-                <ChevronLeft size={18} />
-              </button>
-              {page} / {pages}
-              <button
-                aria-label="Next orders"
-                disabled={page >= pages}
-                onClick={() => {
-                  select('');
-                  setPage(page + 1);
-                }}
-              >
-                <ChevronRight size={18} />
-              </button>
+              {pages > 1 && (
+                <div className="history-pager">
+                  <button
+                    aria-label="Previous orders"
+                    disabled={page === 1}
+                    onClick={() => {
+                      select('');
+                      setPage(page - 1);
+                    }}
+                  >
+                    <ChevronLeft size={18} />
+                  </button>
+                  {page} / {pages}
+                  <button
+                    aria-label="Next orders"
+                    disabled={page >= pages}
+                    onClick={() => {
+                      select('');
+                      setPage(page + 1);
+                    }}
+                  >
+                    <ChevronRight size={18} />
+                  </button>
+                </div>
+              )}
             </footer>
           </div>
           <section key={order.id} className="history-detail" aria-label="Order details">
@@ -412,6 +417,12 @@ export function MyOrders({
                   <span className="record-label">Record ID:</span> {order.dailyNumber}
                 </div>
               )}
+              <MoveOutlet
+                key={order.id + order.outletId}
+                propertyId={propertyId}
+                order={order}
+                onSuccess={notify}
+              />
               <AssignmentRow
                 propertyId={propertyId}
                 order={order}

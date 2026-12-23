@@ -337,6 +337,7 @@ export async function documentPdf(
     b = false,
     align: 'left' | 'right' | 'center' = 'left',
     reverse = false,
+    muted = false,
   ) {
     const value = clean(s);
     if (!value) return;
@@ -346,7 +347,7 @@ export async function documentPdf(
       y: height - top - size,
       size,
       font: b ? bold : normal,
-      color: reverse ? white : ink,
+      color: reverse ? white : muted ? grayscale(0.34) : ink,
     });
   }
   function rule(top: number, weight = 0.6, left = 0, right = width) {
@@ -465,29 +466,32 @@ export async function documentPdf(
     }
   }
   if (r.style?.staff !== false) pair('Staff', (r.operator || 'All staff').toUpperCase());
-  const tileH = roll ? 32 : breakfast ? 36 : 42;
-  const tileColumns = (n: number) => (roll ? 2 : breakfast && n >= 12 && width >= 510 ? 6 : 4);
-  const tileSpace = (n: number) => 5 + (tileH + 5) * Math.ceil(n / tileColumns(n));
-  function tiles(counts: readonly (readonly [string, number | string])[]) {
-    const cols = tileColumns(counts.length),
-      tile = (width - 5 * (cols - 1)) / cols;
-    ensure(tileSpace(counts.length));
+  const tileH = breakfast ? (roll ? 25 : 31) : roll ? 32 : 42;
+  const gutter = breakfast ? 3 : 5;
+  const defaultCols = roll ? 2 : 4;
+  const tileSpace = (n: number, cols = defaultCols) => 5 + (tileH + gutter) * Math.ceil(n / cols);
+  function tiles(counts: readonly (readonly [string, number | string])[], cols = defaultCols) {
+    const tile = (width - gutter * (cols - 1)) / cols;
+    ensure(tileSpace(counts.length, cols));
     y += 5;
     counts.forEach(([label, n], i) => {
-      const x = (tile + 5) * (i % cols);
+      const x = (tile + gutter) * (i % cols);
       box(x, tile, tileH, y);
       const number = String(n);
-      const size = Math.min(font + 5, (tile - 6) / measure(number, 1, true));
+      const size = Math.min(
+        font + (breakfast ? 2 : 5),
+        (tile - (breakfast ? 3 : 6)) / measure(number, 1, true),
+      );
       text(number, x + tile / 2, y + (roll ? 2 : 4), size, true, 'center');
       text(
         label,
         x + tile / 2,
-        y + tileH - small - 5,
+        y + tileH - small - (breakfast ? 3 : 5),
         Math.min(small, (tile - 5) / measure(label, 1, true)),
         true,
         'center',
       );
-      if ((i + 1) % cols === 0 || i === counts.length - 1) y += tileH + 5;
+      if ((i + 1) % cols === 0 || i === counts.length - 1) y += tileH + gutter;
     });
   }
 
@@ -498,7 +502,7 @@ export async function documentPdf(
     for (const group of r.breakfast) {
       const headings = wrap(group.title, width, font + 1, true);
       const firstBlock = group.tiles
-        ? tileSpace(group.tiles.length)
+        ? tileSpace(group.tiles.length, group.columns)
         : group.deliveries
           ? row * 4 + 10
           : row;
@@ -513,7 +517,7 @@ export async function documentPdf(
         rule(y, 1);
         y += 4;
       }
-      if (group.tiles) tiles(group.tiles);
+      if (group.tiles) tiles(group.tiles, group.columns);
       if (group.deliveries) {
         const orderX = Math.max(measure('ROOM', small, true) + 6, width * (roll ? 0.23 : 0.28));
         const header = () => {
@@ -524,25 +528,24 @@ export async function documentPdf(
         header();
         for (const entry of group.deliveries) {
           const number = wrap(entry.room, orderX - 5, font, true);
-          const order = wrap(entry.order, width - orderX, font, true);
-          const badgeSize = Math.min(small, (width - orderX - 9) / measure(entry.status, 1, true));
-          const badgeWidth = measure(entry.status, badgeSize, true) + 8;
-          const record = entry.record ? 'Record ID: ' + entry.record : '';
-          const stack = record && measure(record, small) + badgeWidth + 4 > width - orderX;
-          const recordX = orderX + measure(entry.order, font, true) + 12;
-          const inline = !roll && recordX + measure(record, small) + badgeWidth + 8 <= width;
-          const height =
-            row * Math.max(number.length, inline ? 1 : order.length + 1 + Number(!!stack)) + 8;
+          const badgeSize = narrow ? 6 : small;
+          const badgeWidth = measure(entry.status, badgeSize, true) + 6;
+          const x = width - badgeWidth;
+          const available = x - orderX - 3;
+          const size = Math.max(6, Math.min(font, available / measure(entry.order, 1, true)));
+          const order = wrap(entry.order, available, size, true);
+          const suffix = entry.record ? ':: ' + entry.record : '';
+          const recordX = orderX + measure(entry.order, size, true) + 3;
+          const height = row * Math.max(number.length, order.length) + 3;
           if (ensure(height)) {
             section(group.title);
             header();
           }
-          number.forEach((part, i) => text(part, 0, y + i * row, font, true));
-          order.forEach((part, i) => text(part, orderX, y + i * row, font, true));
-          const top = inline ? y : y + order.length * row;
-          if (record) text(record, inline ? recordX : orderX, top + 1, small);
-          const badgeTop = top + (stack ? row : 0);
-          const x = stack ? orderX : width - badgeWidth;
+          number.forEach((part, i) => text(part, 0, y + 1 + i * row, font, true));
+          order.forEach((part, i) => text(part, orderX, y + 1 + font - size + i * row, size, true));
+          if (suffix && order.length === 1 && recordX + measure(suffix, small) <= x - 3)
+            text(suffix, recordX, y + 1 + font - small, small, false, 'left', false, true);
+          const badgeTop = y;
           const outstanding = entry.status === 'NOT PAID';
           box(x, badgeWidth, badgeSize + 5, badgeTop, outstanding);
           text(

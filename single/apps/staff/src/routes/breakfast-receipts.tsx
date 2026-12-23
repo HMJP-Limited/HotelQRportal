@@ -2,7 +2,7 @@ import { BulkPayments } from '../features/till/bulk-payments.js';
 import { BreakfastBatch } from '../desktop/breakfast-batch.js';
 import { BulkMove, AssignmentRow } from '../features/assisted-orders/reassign.js';
 import { createFileRoute, redirect, Link } from '@tanstack/react-router';
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
   ArrowLeft,
@@ -10,7 +10,9 @@ import {
   ReceiptText,
   Printer,
   Plus,
-  DoorOpen,
+  CheckCircle2,
+  Clock3,
+  Archive,
   RefreshCw,
   Search,
 } from 'lucide-react';
@@ -58,6 +60,7 @@ function BreakfastReceipts() {
   const navigate = Route.useNavigate();
   const [creating, create] = useState(false);
   const [target, selectRoom] = useState('');
+  const [paying, pay] = useState('');
   const [created, showCreated] = useState('');
   const user = currentUser()!;
   const [term, search] = useState(''),
@@ -396,6 +399,7 @@ function BreakfastReceipts() {
             {statusViews.map((view) => (
               <button
                 key={view.id}
+                data-view={view.id}
                 type="button"
                 aria-pressed={view.id === status}
                 onClick={() => {
@@ -403,6 +407,15 @@ function BreakfastReceipts() {
                   say(undefined);
                 }}
               >
+                {view.id === 'paid' ? (
+                  <CheckCircle2 />
+                ) : view.id === 'due' ? (
+                  <Clock3 />
+                ) : view.id === 'all' ? (
+                  <ReceiptText />
+                ) : (
+                  <Archive />
+                )}
                 <span>{view.name}</span>
                 <strong>{counts[view.id]}</strong>
                 {view.id === 'paid' && <small>{money(paidTotal)} in paid receipts</small>}
@@ -483,83 +496,156 @@ function BreakfastReceipts() {
                 )}
               </div>
             )}
-            {bills.map((b) => (
-              <article key={b.id} data-created={created === b.id}>
-                <div>
-                  <strong className="bf-receipt-room">
-                    <DoorOpen size={16} aria-hidden />{' '}
-                    {b.room ? 'Room ' + b.room : 'Room unavailable'}
-                  </strong>
-                  <small>{b.number}</small>
-                  {b.dailyNumber && <small>Record ID {b.dailyNumber}</small>}
-                  <AssignmentRow
-                    order={b}
-                    propertyId={propertyId}
-                    location={'Breakfast · Room ' + (b.room ?? '—')}
-                    amount={money(b.total)}
-                    disabled={busy || q.isError}
-                    onSuccess={(message) => say({ message })}
-                  />
-                </div>
-                <div className="bf-receipt-amount">
-                  <strong>{money(b.total)}</strong>
-                  <small>
-                    {b.quantity} {b.quantity === 1 ? 'delivery unit' : 'delivery units'}
-                  </small>
-                </div>
-                <div className="bf-receipt-payment">
-                  <span
-                    className="bf-chip"
-                    data-tone={b.group === 'inactive' ? 'neutral' : b.due ? 'warning' : 'good'}
-                  >
-                    {b.group === 'inactive'
-                      ? b.status
-                      : b.due
-                        ? b.due < b.total
-                          ? 'Partially paid'
-                          : 'Pending payment'
-                        : 'Paid'}
-                  </span>
-                  {b.group === 'due' && <small>{money(b.due)} due</small>}
-                </div>
-                <button
-                  className="ops-button"
-                  aria-label={(b.due ? 'Print guest check' : 'Print receipt') + ' for ' + b.number}
-                  disabled={printDisabled || !canPrint(b.outlet) || b.group === 'inactive'}
-                  title={canPrint(b.outlet) ? undefined : 'Order access at this outlet is required'}
-                  onClick={() => void print([b])}
-                >
-                  <Printer size={16} aria-hidden /> {b.due ? 'Print guest check' : 'Print receipt'}
-                </button>
-                {b.group === 'due' &&
-                  data.rights.payment &&
-                  !!b.outlet &&
-                  data.paymentOutlet === b.outlet &&
-                  (data.policy.independentPayment && b.ownDelivery ? (
-                    <small>Another employee must verify payment.</small>
-                  ) : (
-                    <div className="bf-quick-pay bf">
-                      <BreakfastSettlement
-                        bill={b}
-                        outlet={b.outlet}
-                        disabled={busy || q.isError}
-                        busy={lock}
-                        refresh={async () => {
-                          const result = await q.refetch();
-                          if (result.data?.bills.some((x) => x.id === b.id && !x.due)) {
-                            showCreated(b.id);
-                            filter('all');
-                            say({
-                              message:
-                                'Payment confirmed for ' + b.number + '. Select Print receipt.',
-                            });
-                          }
-                        }}
-                      />
-                    </div>
-                  ))}
-              </article>
-            ))}
+            {!!bills.length && (
+              <div
+                className="receipt-scroll"
+                tabIndex={0}
+                role="region"
+                aria-label="Delivery documents"
+              >
+                <table className="receipt-grid" aria-labelledby="breakfast-document-list">
+                  <thead>
+                    <tr>
+                      {[
+                        'Room',
+                        'Order ID',
+                        'Record ID',
+                        'Order taker',
+                        'Units',
+                        'Amount',
+                        'Status',
+                        'Actions',
+                      ].map((label) => (
+                        <th scope="col" key={label}>
+                          {label}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {bills.map((b) => {
+                      const canRecord =
+                        b.group === 'due' &&
+                        data.rights.payment &&
+                        !!b.outlet &&
+                        data.paymentOutlet === b.outlet;
+                      const independent = data.policy.independentPayment && b.ownDelivery;
+                      return (
+                        <Fragment key={b.id}>
+                          <tr data-created={created === b.id}>
+                            <th scope="row">{b.room ?? '—'}</th>
+                            <td>{b.number}</td>
+                            <td>{b.dailyNumber ?? '—'}</td>
+                            <td>
+                              <AssignmentRow
+                                compact
+                                order={b}
+                                propertyId={propertyId}
+                                location={'Breakfast · Room ' + (b.room ?? '—')}
+                                amount={money(b.total)}
+                                disabled={busy || q.isError}
+                                onSuccess={(message) => say({ message })}
+                              />
+                            </td>
+                            <td>{b.quantity}</td>
+                            <td>
+                              <strong>{money(b.total)}</strong>
+                            </td>
+                            <td>
+                              <span
+                                className="bf-chip"
+                                data-tone={
+                                  b.group === 'inactive' ? 'neutral' : b.due ? 'warning' : 'good'
+                                }
+                              >
+                                {b.group === 'inactive'
+                                  ? b.status
+                                  : b.due
+                                    ? b.due < b.total
+                                      ? 'Partially paid'
+                                      : 'Pending payment'
+                                    : 'Paid'}
+                              </span>
+                              {b.group === 'due' && b.due < b.total && (
+                                <small> {money(b.due)} due</small>
+                              )}
+                            </td>
+                            <td>
+                              <div className="receipt-actions">
+                                {canRecord &&
+                                  (independent ? (
+                                    <small>Second verifier required</small>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      className="ops-button"
+                                      aria-expanded={paying === b.id}
+                                      aria-label={'Record delivery payment for ' + b.number}
+                                      disabled={busy || q.isError}
+                                      onClick={() => pay(paying === b.id ? '' : b.id)}
+                                    >
+                                      Pay
+                                    </button>
+                                  ))}
+                                <button
+                                  className="ops-button"
+                                  aria-label={
+                                    (b.due ? 'Print guest check' : 'Print receipt') +
+                                    ' for ' +
+                                    b.number
+                                  }
+                                  disabled={
+                                    printDisabled || !canPrint(b.outlet) || b.group === 'inactive'
+                                  }
+                                  title={
+                                    canPrint(b.outlet)
+                                      ? b.due
+                                        ? 'Print guest check'
+                                        : 'Print receipt'
+                                      : 'Order access at this outlet is required'
+                                  }
+                                  onClick={() => void print([b])}
+                                >
+                                  <Printer size={16} aria-hidden />
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                          {canRecord && !independent && b.outlet && paying === b.id && (
+                            <tr>
+                              <td colSpan={8}>
+                                <div className="bf-quick-pay bf">
+                                  <BreakfastSettlement
+                                    expanded
+                                    bill={b}
+                                    outlet={b.outlet}
+                                    disabled={busy || q.isError}
+                                    busy={lock}
+                                    refresh={async () => {
+                                      const result = await q.refetch();
+                                      if (result.data?.bills.some((x) => x.id === b.id && !x.due)) {
+                                        showCreated(b.id);
+                                        filter('all');
+                                        say({
+                                          message:
+                                            'Payment confirmed for ' +
+                                            b.number +
+                                            '. Select Print receipt.',
+                                        });
+                                      }
+                                    }}
+                                  />
+                                </div>
+                              </td>
+                            </tr>
+                          )}
+                        </Fragment>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </section>
         </>
       )}

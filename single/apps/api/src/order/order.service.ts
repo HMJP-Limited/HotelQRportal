@@ -18,6 +18,7 @@ import {
   BadRequestException,
   ConflictException,
   Injectable,
+  Logger,
   NotFoundException,
   Optional,
 } from '@nestjs/common';
@@ -1349,6 +1350,13 @@ export class OrderService {
     });
     if (cartUpdate.count !== 1) this.revisionConflict();
     return order;
+  }
+
+  async announceTransfer(orderId: string, source: string, revision: number) {
+    this.realtime?.emitOrderUpdated(source, { orderId, revision, amendment: true });
+    await this.realtime
+      ?.publishPlacedOrder(orderId)
+      .catch(() => Logger.warn('Outlet transfer notification delayed', 'OrderService'));
   }
 
   async changeUnpaid(actor: StaffUserData, outletId: string, reference: string, input: Edit) {

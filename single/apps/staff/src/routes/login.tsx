@@ -1,3 +1,5 @@
+import { DisplayMode } from '../desktop/display-mode.js';
+import { useDisplayMode } from '../lib/appearance.js';
 import { IndependentPOS, OfflineUnlock, type LocalShift } from '../desktop/independent.js';
 import { usePosConnection, ConnectionNotice } from '../desktop/connection.js';
 import type { SsoStatus } from '@hotelqr/contracts';
@@ -46,6 +48,14 @@ function previewTheme(): AuthTheme | null {
 }
 
 function LoginPage() {
+  return (
+    <>
+      <LoginContent />
+      <DisplayMode floating />
+    </>
+  );
+}
+function LoginContent() {
   const connection = usePosConnection();
   const [local, begin] = useState<LocalShift>();
   if (local) return <IndependentPOS session={local} />;
@@ -74,7 +84,14 @@ function LoginForm({ settings }: { settings?: SsoStatus }) {
     else await navigate({ to: mobileStart(currentUser()), replace: true });
   };
   const queryTheme = previewTheme();
-  const [theme, setTheme] = useState<AuthTheme>(queryTheme ?? settings?.theme ?? 'aura');
+  const [configuredTheme, setTheme] = useState<AuthTheme>(queryTheme ?? settings?.theme ?? 'aura');
+  const mode = useDisplayMode();
+  const theme =
+    mode === 'dark'
+      ? 'graphite_security'
+      : mode === 'light' && configuredTheme === 'graphite_security'
+        ? 'hospitality_sand'
+        : configuredTheme;
   // Load enabled methods before mounting inputs, including theme previews.
   const [presentationReady, setPresentationReady] = useState(Boolean(settings));
   const [hotelName, setHotelName] = useState(settings?.hotelName ?? 'HotelQR');

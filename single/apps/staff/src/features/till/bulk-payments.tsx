@@ -8,6 +8,7 @@ import { automaticReceipt, PrintOrder } from '../assisted-orders/print-order.js'
 import './bulk-payments.css';
 
 type Bill = {
+  outletId?: string;
   split?: boolean;
   id: string;
   number: string;
@@ -21,6 +22,7 @@ type Bill = {
 type Entry = Bill & { requestId: string; currency: string };
 type Props = {
   outletId: string;
+  outlets?: { id: string; name: string }[];
   bills: Bill[];
   breakfast?: boolean;
   shiftId?: string;
@@ -30,7 +32,8 @@ type Props = {
 };
 
 export function BulkPayments({
-  outletId,
+  outletId: defaultOutlet,
+  outlets,
   bills,
   shiftId,
   currency,
@@ -40,6 +43,7 @@ export function BulkPayments({
 }: Props) {
   const client = useQueryClient();
   const dialog = useRef<HTMLDialogElement>(null);
+  const [outletId, pickOutlet] = useState(defaultOutlet);
   const [batch, setBatch] = useState(''),
     [entries, setEntries] = useState<Entry[]>([]),
     [selected, select] = useState<string[]>([]),
@@ -57,13 +61,16 @@ export function BulkPayments({
   const amount = (n: number, code: string) =>
     new Intl.NumberFormat('en-NG', { style: 'currency', currency: code }).format(n / 100);
   const busy = stage === 'saving';
-  function open() {
+  function load(id: string) {
+    pickOutlet(id);
     setEntries(
-      available.map((b) => ({
-        ...b,
-        currency: b.currency || currency || 'NGN',
-        requestId: crypto.randomUUID(),
-      })),
+      available
+        .filter((b) => !outlets || b.outletId === id)
+        .map((b) => ({
+          ...b,
+          currency: b.currency || currency || 'NGN',
+          requestId: crypto.randomUUID(),
+        })),
     );
     select([]);
     edit({});
@@ -71,6 +78,12 @@ export function BulkPayments({
     tell('');
     verify(false);
     setBatch(crypto.randomUUID());
+  }
+  function open() {
+    load(
+      outlets?.find((o) => available.filter((b) => b.outletId === o.id).length >= 2)?.id ??
+        defaultOutlet,
+    );
     dialog.current?.showModal();
   }
   const invalidate = () =>
@@ -159,7 +172,7 @@ export function BulkPayments({
         type="button"
         className="ops-button"
         onClick={open}
-        disabled={disabled || available.length < 2}
+        disabled={disabled || (!outlets && available.length < 2)}
       >
         {breakfast ? 'Bulk mark paid' : 'Bulk payments'}
       </button>
@@ -210,6 +223,23 @@ export function BulkPayments({
               </button>
             </header>
             <div className="batch-lines">
+              {outlets && (
+                <label>
+                  Service outlet
+                  <select
+                    value={outletId}
+                    disabled={stage !== 'pick'}
+                    onChange={(e) => load(e.target.value)}
+                  >
+                    {outlets.map((o) => (
+                      <option key={o.id} value={o.id}>
+                        {o.name}
+                      </option>
+                    ))}
+                  </select>
+                  <small>{entries.length} eligible · Use the open till for cash.</small>
+                </label>
+              )}
               {stage === 'pick' && (
                 <p>
                   Select 2–25 bills in one currency. Each outstanding balance must be paid in full.
@@ -220,6 +250,7 @@ export function BulkPayments({
                 <button
                   type="button"
                   className="ops-button"
+                  disabled={entries.length < 2}
                   onClick={() =>
                     select(
                       selected.length

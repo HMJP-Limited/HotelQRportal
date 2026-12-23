@@ -621,16 +621,6 @@
   min-width: 0;
 }
 
-.bf-receipt-list article {
-  display: grid;
-  align-items: center;
-  gap: 0.65rem;
-}
-
-.bf-receipt-list article + article {
-  border-top: 1px solid var(--staff-line);
-}
-
 @container breakfast (max-width: 1030px) {
   .bf-status-filter {
     grid-template-columns: repeat(5, minmax(0, 1fr));
