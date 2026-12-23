@@ -1,0 +1,307 @@
+import { expenseDetails, expenseRelease } from './expenses.js';
+import { createHash } from 'node:crypto';
+import { forms, choices, validate } from './forms.js';
+import {
+  type Ctx,
+  type Data,
+  type Input,
+  requireThat,
+  permit,
+  current,
+  amount,
+  lookup,
+} from './model.js';
+import { organisation, qualified } from './people.js';
+import { roomWork, bookings, reservations } from './rooms.js';
+import { finance, overview, periods } from './finance.js';
+
+type Ticket = {
+  id: string;
+  kind: string;
+  author: string;
+  data: Data;
+  note: string;
+  state: string;
+  endorser: string | null;
+  policy: Data;
+  due: string;
+  overdue: boolean;
+  reviewer: string | null;
+  decision: string | null;
+};
+async function tickets(c: Ctx, id?: string) {
+  return c.tx.$queryRaw<
+    Ticket[]
+  >`select id,kind,author,data,note,state,endorser,policy,due::text,due<now() overdue,reviewer,decision from hotel_requests where property_id=${c.p} and (${id ?? ''}='' or id=${id ?? ''}) order by (state in ('Pending','Endorsed')) desc, due desc`;
+}
+function canDecide(c: Ctx, t: Ticket) {
+  if (
+    !['Pending', 'Endorsed'].includes(t.state) ||
+    [t.author, t.endorser].includes(c.who) ||
+    !qualified(c, c.who, t.kind)
+  )
+    return false;
+  if (t.policy.blocked?.split(',').includes(c.who)) return false;
+  const { reviewer, substitute } = t.policy;
+  const primaryBlocked =
+    t.policy.blocked?.split(',').includes(reviewer) ||
+    [t.author, t.endorser].includes(reviewer) ||
+    !qualified(c, reviewer, t.kind);
+  return (
+    !reviewer ||
+    reviewer === c.who ||
+    ((t.overdue || primaryBlocked) && substitute === c.who) ||
+    (t.overdue && c.access.owner)
+  );
+}
+function canSee(c: Ctx, k: string) {
+  const f = forms[k];
+  return (
+    !!f &&
+    (c.access[f.access] ||
+      (c.access.audit && f.area !== 'People') ||
+      (f.area === 'Reservations' && ['Rate', 'RoomType'].includes(k) && c.access.front) ||
+      (k === 'Centre' && c.access.finance))
+  );
+}
+function revision(c: Ctx, k: string, v: Data) {
+  return createHash('sha256')
+    .update(
+      JSON.stringify(
+        c.controls
+          .filter(
+            (x) =>
+              (x.kind === 'Policy' && x.code === forms[k].area) ||
+              (x.kind === 'Mapping' && x.code === v.ledger) ||
+              (x.kind === 'Centre' && x.data.code === v.code),
+          )
+          .map((x) => [x.id, x.revision])
+          .sort(),
+      ),
+    )
+    .digest('hex');
+}
+async function execute(c: Ctx, k: string, v: Data, id: string) {
+  if (k === 'Expense') return expenseRelease(c, v, id);
+  if (k === 'Enforce' || k === 'Recovery' || forms[k].area === 'Accounts')
+    return finance(c, k, v, id);
+  if (forms[k].area === 'Reservations') return reservations(c, k, v, id);
+  return organisation(c, k, v, id);
+}
+export async function command(c: Ctx, request: Input) {
+  const { tx, p, who } = c,
+    { kind: k, fields: v, id, reason } = request;
+  const [prior] = await tx.$queryRaw<
+    { actor: string; match: boolean }[]
+  >`select actor,request=${JSON.stringify(request)}::jsonb as match from hotel_evidence where property_id=${p} and id=${id}`;
+  if (prior) {
+    current(prior.match && prior.actor === who);
+    return { message: 'Already recorded' };
+  }
+  let result: object = {},
+    message = 'Saved',
+    subject = id;
+  if (['Approve', 'Reject', 'Withdraw'].includes(k)) {
+    const [t] = await tickets(c, v.ticket);
+    requireThat(t && ['Pending', 'Endorsed'].includes(t.state), 'Request is no longer pending');
+    subject = t.id;
+    if (k === 'Withdraw') permit(t.author === who);
+    else permit(canDecide(c, t));
+    const state =
+      k === 'Reject'
+        ? 'Rejected'
+        : k === 'Withdraw'
+          ? 'Withdrawn'
+          : t.policy.two === 'yes' && !t.endorser
+            ? 'Endorsed'
+            : 'Approved';
+    if (k === 'Approve') {
+      requireThat(
+        qualified(c, t.author, t.kind),
+        'The submitter no longer has access. Reject and resubmit with an authorised employee.',
+      );
+      current(revision(c, t.kind, t.data) === t.policy.revision);
+      validate(c, t.kind, t.data);
+      if (state === 'Approved') result = await execute(c, t.kind, t.data, t.id);
+    }
+    if (state === 'Endorsed')
+      await tx.$executeRaw`update hotel_requests set endorser=${who},state='Endorsed' where property_id=${p} and id=${t.id}`;
+    else
+      await tx.$executeRaw`update hotel_requests set reviewer=${k === 'Withdraw' ? null : who},decision=${reason},decided=now(),state=${state} where property_id=${p} and id=${t.id}`;
+    result = {
+      ...result,
+      request: t.id,
+      source: t.kind,
+      original: t.data,
+      author: t.author,
+      endorser: t.endorser,
+      state,
+    };
+    message = state;
+  } else {
+    const f = validate(c, k, v);
+    if (f.review) {
+      const policy = lookup(c, 'Policy', f.area)?.data ?? {};
+      const expense = k === 'Expense' ? await expenseDetails(c, v) : null;
+      if (expense)
+        requireThat(
+          !!lookup(c, 'Policy', 'Expenses'),
+          'No additional expense route has been configured',
+        );
+      const blocked = [
+        who,
+        ...(expense ? [expense.createdBy, expense.submittedBy] : []),
+        ...(f.area === 'People' ? [v.employee] : []),
+      ].filter(Boolean);
+      const size =
+        v.total ||
+        (v.salary ? String((amount(v.salary) + amount(v.allowance)) / 100) : v.actual) ||
+        '0';
+      const two = Number(policy.limit) > 0 && Math.abs(amount(size, true)) > amount(policy.limit);
+      const eligible = new Set(
+        c.staff
+          .filter(
+            (s) =>
+              !blocked.includes(s.id) &&
+              qualified(c, s.id, k) &&
+              (!policy.reviewer || [policy.reviewer, policy.substitute].includes(s.id)),
+          )
+          .map((s) => s.id),
+      );
+      requireThat(
+        eligible.size >= (two ? 2 : 1),
+        'Assign enough independent eligible reviewers before submitting',
+      );
+      const rules = {
+        ...policy,
+        two: two ? 'yes' : 'no',
+        blocked: blocked.join(','),
+        revision: revision(c, k, v),
+      };
+      await tx.$executeRaw`insert into hotel_requests(property_id,id,kind,data,note,author,due,policy,state) values(${p},${id},${k},${JSON.stringify(v)}::jsonb,${reason},${who},now()+${Number(policy.hours ?? 24)}*interval '1 hour',${JSON.stringify(rules)}::jsonb,'Pending')`;
+      result = { state: 'Pending', policy: rules };
+      message = two ? 'Sent for two independent reviews' : 'Sent for independent review';
+    } else result = await execute(c, k, v, id);
+  }
+  await tx.$executeRaw`insert into hotel_evidence(property_id,id,actor,operation,request,result) values(${p},${id},${who},${k},${JSON.stringify(request)}::jsonb,${JSON.stringify(result)}::jsonb)`;
+  // Sensitive personnel information stays in the restricted evidence register.
+  await tx.auditLog.create({
+    data: {
+      actorId: who,
+      actorType: 'staff',
+      propertyId: p,
+      action: 'hotel.control.' + k,
+      targetType: 'HotelControl',
+      targetId: subject,
+      after: { evidence: id, decision: message },
+      reason: 'See restricted decision record ' + id,
+    },
+  });
+  return { message };
+}
+
+export async function read(c: Ctx, date?: string) {
+  const { tx, p, who, access } = c,
+    financial = access.finance || access.audit,
+    rooms = access.front || access.inspector || access.cleaner;
+  const day = date || c.today;
+  const visible = Object.fromEntries(
+    Object.entries(forms).filter(
+      ([key, form]) =>
+        access[form.access] && (key !== 'Expense' || lookup(c, 'Policy', 'Expenses')),
+    ),
+  );
+  const queue = (await tickets(c))
+    .filter((t) => canSee(c, t.kind))
+    .map((t) => ({
+      ...t,
+      canDecide: canDecide(c, t),
+      canWithdraw: t.author === who && ['Pending', 'Endorsed'].includes(t.state),
+    }));
+  const work = rooms ? await roomWork(c) : [];
+  const auditor = access.audit;
+  const people = access.owner || access.hr || access.pay || access.admin || auditor;
+  const staff = c.staff
+    .filter(
+      (s) =>
+        people ||
+        s.id === who ||
+        (access.inspector && s.duty === 'Housekeeping') ||
+        queue.some((t) => [t.author, t.reviewer, t.endorser].includes(s.id)),
+    )
+    .map((s) => ({
+      ...s,
+      duty: access.owner || (access.inspector && s.duty === 'Housekeeping') ? s.duty : null,
+    }));
+  const roomList = rooms
+    ? await tx.room.findMany({
+        where: {
+          propertyId: p,
+          ...(!access.front && !access.inspector ? { id: { in: work.map((x) => x.room) } } : {}),
+        },
+        select: {
+          id: true,
+          number: true,
+          stays: { where: { checkedOutAt: null }, select: { id: true } },
+        },
+        orderBy: { number: 'asc' },
+      })
+    : [];
+  const [last] = await tx.$queryRaw<
+    { day: string }[]
+  >`select updated::text as day from hotel_controls where property_id=${p} and kind='Recovery' order by updated desc limit 1`;
+  const retention = lookup(c, 'Retention', 'Retention')?.data;
+  const evidence = await tx.$queryRaw<
+    {
+      id: string;
+      operation: string;
+      actor: string;
+      created: string;
+      reason: string;
+      result: Data;
+      fields: Data;
+    }[]
+  >`select id,operation,actor,created::text,request->>'reason' reason,request->'fields' fields,result from hotel_evidence where property_id=${p} and (actor=${who} or ${auditor}) order by created desc limit 500`;
+  const expenses = access.finance
+    ? await tx.expense.findMany({
+        where: { propertyId: p, status: { in: ['submitted', 'approved'] } },
+        select: { id: true, amountMinor: true, reference: true, status: true, incurredOn: true },
+      })
+    : [];
+  return {
+    expenses,
+    day,
+    today: c.today,
+    currency: c.currency,
+    access,
+    forms: visible,
+    choices,
+    staff,
+    departments: access.admin
+      ? await tx.staffDepartment.findMany({
+          where: { propertyId: p },
+          select: { id: true, name: true },
+        })
+      : [],
+    outlets: financial
+      ? await tx.outlet.findMany({ where: { propertyId: p }, select: { id: true, nameI18n: true } })
+      : [],
+    rooms: roomList.map((r) => ({ id: r.id, number: r.number, occupied: !!r.stays.length })),
+    work,
+    bookings: access.front || access.finance ? await bookings(c) : [],
+    controls: c.controls.filter((x) => canSee(c, x.kind)),
+    queue,
+    evidence: evidence.filter((e) => canSee(c, e.result.source ?? e.operation)),
+    retention:
+      auditor && retention
+        ? {
+            ...retention,
+            last: last?.day ?? null,
+            overdue:
+              !last || Date.now() - Date.parse(last.day) > Number(retention.interval) * 86400000,
+          }
+        : null,
+    periods: financial ? await periods(tx, p) : [],
+    finance: financial ? await overview(c, day) : null,
+  };
+}

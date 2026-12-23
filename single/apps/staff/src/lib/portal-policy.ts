@@ -30,6 +30,7 @@ export const handoffs: Record<string, string> = {
   '/settings/retention': 'Data retention',
 };
 export const secondary: Record<string, string> = {
+  '/management/hotel-controls': 'Hotel controls',
   '/my-orders': 'My orders',
   '/summary': 'Sales summaries',
   '/split-orders': 'Split orders',
@@ -78,6 +79,11 @@ export function canSee(
   )
     return true;
   return roles.some((r) => {
+    if (path === '/management/hotel-controls')
+      return (
+        !r.outletId &&
+        ['group_admin', 'property_admin', 'front_desk', 'accountant'].includes(r.role)
+      );
     if (r.role === 'group_admin' && r.outletId) return path === '/' || path === '/security';
     const base = STAFF_PORTAL_PAGES.find((p) => p.to === path);
     if (base)
@@ -149,6 +155,8 @@ const breakfastRights: Record<string, string> = {
   afterHours: 'After-hours service',
 };
 export const notes: Record<string, string> = {
+  '/management/hotel-controls':
+    'These are property-wide defaults. The owner assigns specialist duties in Hotel controls under Governance. An outlet or page task alone cannot grant these rights.',
   '/': 'Live property data needs a property-wide management assignment.',
   '/assisted-orders': 'Menu availability, outlet rules and cashier restrictions apply.',
   '/assisted-orders/cashier':
@@ -187,6 +195,15 @@ export function groupActions(path: string, role: StaffAccessRole, live?: AccessG
     STAFF_ACTION_ACCESS.filter((a) => ids.includes(a.id) && canPerformStaffAction(who, a)).map(
       (a) => a.label,
     );
+  if (path === '/management/hotel-controls')
+    return [
+      ...(owner ? ['Set policies and duties', 'Review personnel and audit evidence'] : []),
+      ...(admin ? ['Manage centres, room types and inspections'] : []),
+      ...(admin || role === 'accountant'
+        ? ['Reconcile accounts and review financial requests']
+        : []),
+      ...(admin || role === 'front_desk' ? ['Manage local room bookings'] : []),
+    ];
   if (path in handoffs)
     return owner ? ['Open ' + handoffs[path] + ' in QR Admin with a separate sign-in'] : [];
   if (path === '/breakfast' || path === '/breakfast-receipts') {

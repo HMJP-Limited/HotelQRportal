@@ -1,0 +1,452 @@
+import { randomUUID as uuid } from 'node:crypto';
+import { afterAll, it, expect } from 'vitest';
+import { PrismaClient } from '@prisma/client';
+import { context, type Data, input, dayOffset } from './model.js';
+import { read, command } from './controls.js';
+import { lock, periodGuard } from './finance.js';
+
+const db = new PrismaClient();
+afterAll(() => db.$disconnect());
+async function fixture() {
+  const p = uuid();
+  await db.property.create({ data: { id: p, name: 'Foundation QA', timeZone: 'Africa/Lagos' } });
+  const outlet = (
+    await db.outlet.create({
+      data: { propertyId: p, nameI18n: { en: 'Terrace' }, type: 'restaurant' },
+    })
+  ).id;
+  const room = (await db.room.create({ data: { propertyId: p, number: '21' } })).id;
+  const department = (
+    await db.staffDepartment.create({ data: { name: 'Operations', propertyId: p } })
+  ).id;
+  async function member(role: string, outletId?: string) {
+    const assignment = uuid(),
+      user = {
+        assignment,
+        id: uuid(),
+        name: role,
+        email: uuid() + '@example.invalid',
+        familyId: uuid(),
+        propertyId: p,
+        roles: [{ propertyId: p, role, outletId }],
+      };
+    await db.user.create({
+      data: {
+        id: user.id,
+        name: role,
+        email: user.email,
+        propertyId: p,
+        roleAssignments: { create: { id: assignment, ...user.roles[0] } },
+      },
+    });
+    return user;
+  }
+  const owner = await member('group_admin'),
+    finance = await member('accountant'),
+    admin = await member('property_admin'),
+    desk = await member('front_desk'),
+    worker = await member('runner'),
+    scoped = await member('runner', outlet);
+  type Actor = typeof owner;
+  function get(who: Actor, day?: string) {
+    return db.$transaction(async (tx) => read(await context(tx, p, who), day));
+  }
+  async function post(who: Actor, kind: string, fields: Data, id: string = uuid()) {
+    await db.$transaction(async (tx) => {
+      await lock(tx, p);
+      return command(
+        await context(tx, p, who),
+        input.parse({ kind, fields, id, reason: 'QA reference' }),
+      );
+    });
+    return id;
+  }
+  const today = (await get(owner)).today;
+  return {
+    p,
+    outlet,
+    room,
+    department,
+    owner,
+    finance,
+    admin,
+    desk,
+    worker,
+    scoped,
+    get,
+    post,
+    today,
+  };
+}
+
+it('enforces duty boundaries, reviewed employment records, routing, retention and revocation', async () => {
+  const { owner, department, outlet, worker, scoped, admin, finance, post, get, today, p } =
+    await fixture();
+  await expect(get(scoped)).rejects.toMatchObject({ status: 403 });
+  await expect(get({ ...owner, roles: [] })).rejects.toMatchObject({ status: 403 });
+  await expect(
+    post(finance, 'Duty', { assignment: worker.assignment, duty: 'HR', action: 'Grant' }),
+  ).rejects.toMatchObject({ status: 403 });
+  const grant = { assignment: worker.assignment, duty: 'HR', action: 'Grant' };
+  const id = await post(owner, 'Duty', grant);
+  await post(owner, 'Duty', grant, id);
+  await expect(post(owner, 'Duty', { ...grant, action: 'Revoke' }, id)).rejects.toMatchObject({
+    status: 409,
+  });
+  const centre = await post(admin, 'Centre', {
+    code: 'HQ',
+    name: 'Terrace',
+    category: 'Profit',
+    department,
+    head: admin.id,
+    budgetOwner: finance.id,
+    location: outlet,
+    start: today,
+  });
+  await post(owner, 'Approve', { ticket: centre });
+  const terms = {
+    employee: scoped.id,
+    supervisor: admin.id,
+    contract: 'Permanent',
+    start: today,
+    end: dayOffset(today, 60),
+    grade: 'A1',
+    reference: 'EMP1',
+  };
+  const ticket = await post(worker, 'Contract', terms);
+  await expect(post(worker, 'Approve', { ticket })).rejects.toMatchObject({ status: 403 });
+  await expect(post(finance, 'Approve', { ticket })).rejects.toMatchObject({ status: 403 });
+  await post(owner, 'Approve', { ticket });
+  const shift = await post(worker, 'Attendance', {
+    employee: scoped.id,
+    day: today,
+    arrival: '22:00',
+    departure: '04:00',
+    reference: 'Clock 10',
+  });
+  await post(owner, 'Approve', { ticket: shift });
+  expect((await get(worker)).controls.some((x) => x.data.workedMinutes === '360')).toBe(true);
+  expect(JSON.stringify(await get(finance))).not.toContain('EMP1');
+  await post(owner, 'Duty', { ...grant, action: 'Revoke' });
+  await expect(get(worker)).rejects.toMatchObject({ status: 403 });
+  await post(owner, 'Retention', { officer: owner.id, interval: '28', years: '7' });
+  expect((await get(owner)).retention?.overdue).toBe(true);
+  expect(await db.auditLog.count({ where: { propertyId: p } })).toBeGreaterThan(6);
+});
+
+it('serializes competing holds, checks staff assignment, applies deposits only after review and preserves reversals', async () => {
+  const { owner, desk, admin, worker, finance, room, post, get, today } = await fixture();
+  await post(owner, 'Duty', {
+    assignment: worker.assignment,
+    duty: 'Housekeeping',
+    action: 'Grant',
+  });
+  await post(admin, 'Assign', { room, worker: worker.id, version: '0' });
+  await post(worker, 'Clean', { room, version: '1' });
+  await post(admin, 'Inspect', { room, version: '2', outcome: 'Released' });
+  await post(admin, 'RoomType', { room, type: 'DLX', capacity: '2' });
+  await post(admin, 'Rate', {
+    code: 'FLEX',
+    type: 'DLX',
+    start: today,
+    end: dayOffset(today, 30),
+    nightly: '20000',
+  });
+  const h = {
+    room,
+    plan: 'FLEX',
+    guests: '1',
+    minutes: '15',
+    start: today,
+    end: dayOffset(today, 2),
+  };
+  const results = await Promise.allSettled(
+    ['A', 'B'].map((reference) => post(desk, 'Hold', { ...h, reference })),
+  );
+  expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+  const booking = (await get(desk)).bookings[0].id;
+  await post(desk, 'Confirm', { booking });
+  await post(owner, 'Policy', {
+    area: 'Reservations',
+    reviewer: admin.id,
+    substitute: owner.id,
+    hours: '1',
+    limit: '500',
+  });
+  for (const direction of ['Receipt', 'Refund']) {
+    const ticket = await post(finance, 'Deposit', {
+      booking,
+      direction,
+      account: 'Bank',
+      reference: 'payment-' + direction,
+      total: '1000',
+    });
+    await post(admin, 'Approve', { ticket });
+    await expect(post(admin, 'Approve', { ticket })).rejects.toMatchObject({ status: 403 });
+    await post(owner, 'Approve', { ticket });
+    if (direction === 'Receipt')
+      await expect(post(desk, 'Cancel', { booking })).rejects.toMatchObject({ status: 400 });
+  }
+  await post(desk, 'Cancel', { booking });
+  expect((await get(finance)).finance?.ledger).toHaveLength(2);
+  expect((await get(worker)).bookings).toHaveLength(0);
+});
+
+it('requires seven distinct days, source matching and account sign-off and invalidates changed evidence', async () => {
+  const { p, outlet, department, owner, finance, admin, post, get, today } = await fixture();
+  const end = dayOffset(today, -1);
+  const centre = await post(admin, 'Centre', {
+    code: 'HQ',
+    name: 'Terrace',
+    category: 'Profit',
+    department,
+    head: admin.id,
+    budgetOwner: finance.id,
+    location: outlet,
+    start: dayOffset(end, -30),
+  });
+  await post(owner, 'Approve', { ticket: centre });
+  await post(owner, 'Enforce', { start: dayOffset(end, -10) });
+  const guard = () =>
+    db.$transaction((tx) => periodGuard(tx, p, 'ClosePeriod', end, 'Africa/Lagos'));
+  await expect(guard()).rejects.toMatchObject({ status: 400 });
+  for (let i = 6; i >= 0; i--) {
+    const day = dayOffset(end, -i),
+      at = new Date(day + 'T10:00:00Z');
+    await db.businessDay.create({
+      data: {
+        propertyId: p,
+        outletId: outlet,
+        businessDate: at,
+        currency: 'NGN',
+        status: 'closed',
+        openingFloatMinor: 0,
+        openedBy: owner.id,
+        closedAt: at,
+        closedBy: admin.id,
+        expectedClosingCashMinor: 0,
+        countedClosingCashMinor: 0,
+        varianceMinor: 0,
+      },
+    });
+    const order = await db.order.create({
+      data: {
+        propertyId: p,
+        outletId: outlet,
+        number: uuid(),
+        placedAt: at,
+        subtotalMinor: 10000,
+        taxMinor: 0,
+        serviceChargeMinor: 0,
+        totalMinor: 10000,
+        paymentMethod: 'manual_pos',
+      },
+    });
+    const pay = await db.payment.create({
+      data: {
+        orderId: order.id,
+        method: 'manual_pos',
+        provider: 'manual',
+        idempotencyKey: uuid(),
+        amountMinor: 10000,
+        status: 'captured',
+        capturedAt: at,
+      },
+    });
+    expect((await get(owner, day)).finance?.days[6].clear).toBe(false);
+    await db.order.update({ where: { id: order.id }, data: { status: 'completed' } });
+    await db.settlementLine.create({
+      data: {
+        outletId: outlet,
+        provider: 'manual',
+        paymentId: pay.id,
+        reference: uuid(),
+        currency: 'NGN',
+        amountMinor: 10000,
+        batch: uuid(),
+        recordedBy: finance.id,
+      },
+    });
+    const ticket = await post(finance, 'Daily', {
+      day,
+      counts: JSON.stringify([{ outlet, cash: '0', terminal: '100', transfer: '0', other: '0' }]),
+      evidence: 'Statement 1',
+    });
+    await post(owner, 'Approve', { ticket });
+  }
+  const report = (await get(owner, end)).finance!;
+  expect(report.days.every((d) => d.signed)).toBe(true);
+  for (const a of report.statement) {
+    const ticket = await post(finance, 'Mapping', {
+      ledger: a.account,
+      code: 'A' + report.statement.indexOf(a),
+      centre: 'HQ',
+    });
+    await post(owner, 'Approve', { ticket });
+    const balance = await post(finance, 'Balance', {
+      day: end,
+      ledger: a.account,
+      actual: String(+a.balance / 100),
+      reference: 'Independent trial balance',
+    });
+    await post(owner, 'Approve', { ticket: balance });
+  }
+  const ticket = await post(finance, 'Close', { day: end, evidence: 'Test pack' });
+  await post(owner, 'Approve', { ticket });
+  await guard();
+  await expect(guard()).rejects.toMatchObject({ status: 400 });
+  const row = report.ledger.find((x) => x.credit === 'Sales')!;
+  const correction = await post(finance, 'Correction', {
+    event: row.event,
+    total: '50',
+    reference: 'CR1',
+  });
+  await post(owner, 'Approve', { ticket: correction });
+  expect((await get(admin)).finance!.ledger[0].debit).toBe('Sales');
+  await db.settlementLine.deleteMany({ where: { outletId: outlet } });
+  expect((await get(owner, end)).finance!.ready).toBe(false);
+});
+
+it('binds an optional expense release to this expense revision, reviewer and decision', async () => {
+  const { p, owner, finance, admin, post, today } = await fixture();
+  const { FinanceService } = await import('../finance/finance.service.js');
+  const { AuditService } = await import('../audit/audit.service.js');
+  const service = new FinanceService(db, new AuditService(db));
+  const category = await db.expenseCategory.create({
+    data: { propertyId: p, name: 'Linen', code: 'L' },
+  });
+  const expense = await db.expense.create({
+    data: {
+      propertyId: p,
+      categoryId: category.id,
+      incurredOn: new Date(today),
+      amountMinor: 120000,
+      paymentMethod: 'bank',
+      remarks: 'Sheets',
+      status: 'submitted',
+      createdBy: finance.id,
+      submittedBy: finance.id,
+    },
+  });
+  await post(owner, 'Policy', {
+    area: 'Expenses',
+    reviewer: admin.id,
+    substitute: owner.id,
+    hours: '2',
+    limit: '1000',
+  });
+  const approve = () =>
+    service.decideExpense(
+      expense.id,
+      { decision: 'approve', reason: 'Verified sheets order' },
+      owner,
+    );
+  await expect(approve()).rejects.toThrow('independent expense release');
+  const ticket = await post(finance, 'Expense', {
+    operation: 'Approve',
+    expense: expense.id,
+    total: '1200',
+    reference: 'verified vendor',
+  });
+  await post(admin, 'Approve', { ticket });
+  await expect(approve()).rejects.toThrow('independent expense release');
+  await post(owner, 'Approve', { ticket });
+  expect((await approve()).status).toBe('approved');
+  await expect(
+    service.decideExpense(expense.id, { decision: 'void', reason: 'Mistaken receipt' }, admin),
+  ).rejects.toThrow('independent expense release');
+});
+it('checks recovered period evidence, flags a late change and retains the frozen balance', async () => {
+  const { p, owner, worker, finance, today, get, post, outlet } = await fixture();
+  await post(owner, 'Duty', { assignment: worker.assignment, duty: 'Auditor', action: 'Grant' });
+  const period = uuid(),
+    day = dayOffset(today, -1);
+  await db.$executeRaw`insert into store_documents(id,property_id,kind,state,author,data)values(${period},${p},'ClosePeriod','Closed',${owner.id},'{}')`;
+  const order = await db.order.create({
+    data: {
+      propertyId: p,
+      outletId: outlet,
+      number: uuid(),
+      placedAt: new Date(day),
+      subtotalMinor: 20000,
+      taxMinor: 0,
+      serviceChargeMinor: 0,
+      totalMinor: 20000,
+      paymentMethod: 'manual_pos',
+      status: 'completed',
+    },
+  });
+  await db.$executeRaw`insert into store_closed24(document,property_id,location,created,event,reference,debit,credit,amount)select ${period},property_id,location,created,event,reference,debit,credit,amount from store_effective24 where property_id=${p}`;
+  await db.$executeRaw`insert into store_periods22 values(${p},${day}::date,${period},'[]',null,now())`;
+  const original = await get(worker, day);
+  expect(original.finance!.drift).toHaveLength(0);
+  expect(original.forms.Correction).toBeUndefined();
+  await db.order.update({ where: { id: order.id }, data: { totalMinor: 30000 } });
+  const after = await get(finance, day);
+  expect(after.finance!.drift).toHaveLength(1);
+  expect(after.finance!.statement).toEqual(original.finance!.statement);
+  const ticket = await post(worker, 'Recovery', {
+    period,
+    digest: original.periods[0].fingerprint,
+    evidence: 'Independently restored test database',
+  });
+  await post(owner, 'Approve', { ticket });
+  await expect(db.$executeRaw`delete from hotel_evidence where property_id=${p}`).rejects.toThrow(
+    'append-only',
+  );
+});
+it('keeps HR data and pay separate and rejects leave overlap, non-members and invalid approval', async () => {
+  const { p, worker, admin, owner, scoped, post, get, today } = await fixture();
+  const another = await fixture();
+  await post(owner, 'Duty', { assignment: worker.assignment, duty: 'HR', action: 'Grant' });
+  await post(owner, 'Duty', { assignment: admin.assignment, duty: 'Payroll', action: 'Grant' });
+  const terms = {
+    employee: scoped.id,
+    supervisor: admin.id,
+    contract: 'Permanent',
+    start: today,
+    end: dayOffset(today, 365),
+    grade: 'G1',
+    reference: 'HR-12',
+  };
+  await expect(
+    post(worker, 'Contract', { ...terms, supervisor: another.worker.id }),
+  ).rejects.toThrow('active employee');
+  await post(owner, 'Approve', { ticket: await post(worker, 'Contract', terms) });
+  const leave = { employee: scoped.id, leave: 'Annual', start: today, end: dayOffset(today, 1) };
+  await post(owner, 'Approve', { ticket: await post(worker, 'Leave', leave) });
+  const duplicate = await post(worker, 'Leave', leave);
+  await expect(post(owner, 'Approve', { ticket: duplicate })).rejects.toThrow('Dates already');
+  await post(worker, 'Withdraw', { ticket: duplicate });
+  const pay = await post(admin, 'Pay', {
+    employee: scoped.id,
+    start: today,
+    end: dayOffset(today, 29),
+    salary: '180000',
+    allowance: '10000',
+    deduction: '5000',
+    reference: 'PAY-17',
+  });
+  await post(owner, 'Approve', { ticket: pay });
+  expect(JSON.stringify(await get(worker))).not.toContain('PAY-17');
+  expect((await get(admin)).controls.find((t) => t.id === pay)?.data.net).toBe('185000.00');
+  expect(await db.auditLog.count({ where: { propertyId: p } })).toBeGreaterThan(6);
+});
+
+it('refuses stale approval when the submitting assignment loses its duty', async () => {
+  const { owner, worker, scoped, post, today } = await fixture();
+  const grant = { assignment: worker.assignment, duty: 'HR', action: 'Grant' };
+  await post(owner, 'Duty', grant);
+  const ticket = await post(worker, 'Contract', {
+    employee: scoped.id,
+    supervisor: owner.id,
+    grade: 'G2',
+    contract: 'Permanent',
+    start: today,
+    end: dayOffset(today, 20),
+    reference: 'QA-101',
+  });
+  await post(owner, 'Duty', { ...grant, action: 'Revoke' });
+  await expect(post(owner, 'Approve', { ticket })).rejects.toThrow('no longer has access');
+  await post(owner, 'Reject', { ticket });
+});

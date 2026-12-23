@@ -1,3 +1,4 @@
+import { expenseGuard } from '../foundation/expenses.js';
 import { hotelTrading } from './trading.js';
 import { seal } from './pos-summary.js';
 import {
@@ -335,6 +336,7 @@ export class FinanceService {
     if (input.decision === 'approve') await this.validateCashExpense(existing);
     const status = input.decision === 'approve' ? 'approved' : 'rejected';
     const result = await this.prisma.$transaction(async (tx) => {
+      if (status === 'approved') await expenseGuard(tx, existing, 'Approve', actor.id);
       const changed = await tx.expense.updateMany({
         where: { id, status: 'submitted' },
         data: {
@@ -881,6 +883,7 @@ export class FinanceService {
         );
     }
     const result = await this.prisma.$transaction(async (tx) => {
+      await expenseGuard(tx, existing, 'Void', actor.id);
       const changed = await tx.expense.updateMany({
         where: { id: existing.id, status: 'approved' },
         data: {

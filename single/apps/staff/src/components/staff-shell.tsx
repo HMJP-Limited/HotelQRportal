@@ -1,3 +1,5 @@
+import { ClipboardCheck } from 'lucide-react';
+import { useControlHotels } from '../lib/hotel-controls.js';
 import { Pin } from 'lucide-react';
 import { PageAccessMenu } from './page-access.js';
 import { accessPages, ownerAt, canSee } from '../lib/portal-policy.js';
@@ -117,6 +119,7 @@ function StaffWorkspace({
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   const client = useQueryClient();
   const sku = useSkuProperties(user.id);
+  const controlHotels = useControlHotels(user.id);
   const items = staffNavigation(
       user,
       sku.isSuccess && sku.data.length > 0,
@@ -124,6 +127,14 @@ function StaffWorkspace({
     ),
     owner = isHotelOwner(user),
     role = staffRoleLabel(user);
+  if (controlHotels.data?.length && !controlHotels.isError)
+    items.push({
+      to: '/management/hotel-controls',
+      label: 'Hotel controls',
+      description: 'Finance, people, reservations and approvals',
+      group: 'Management',
+      icon: ClipboardCheck,
+    });
   const sidebarPreference = `hotelqr.staff.sidebar-collapsed.${user.id}`;
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
     try {
