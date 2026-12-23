@@ -1,4 +1,5 @@
-import { Controller, Get, Post, Patch, Delete, Body, Param, UseGuards } from '@nestjs/common';
+import { AllowTask } from './tasks.js';
+import { Controller, Get, Post, Patch, Delete, Body, Param, ParseUUIDPipe, Query, Header, UseGuards } from '@nestjs/common';
 import { StaffService } from './staff.service.js';
 import { Roles } from '../auth/roles.decorator.js';
 import { CurrentUser } from '../common/decorators/request.decorators.js';
@@ -25,6 +26,17 @@ export class StaffController {
     private readonly deliveryProof: DeliveryProofService,
   ) {}
 
+  @Get('my-page-access')
+  @Header('Cache-Control','private, no-store')
+  myPageAccess(@CurrentUser() user:StaffUserData){return this.staffService.myPageAccess(user);}
+
+  @Get('page-access/:propertyId')
+  @Roles('group_admin')
+  @Header('Cache-Control', 'private, no-store')
+  pageAccess(@CurrentUser() user: StaffUserData, @Param('propertyId',ParseUUIDPipe) propertyId: string, @Query('view') view?:string,@Query('path') path?:string) {
+    return this.staffService.pageAccess(user,propertyId,view,path);
+  }
+
   @Get('hotel-information/:propertyId')
   hotelInformation(@CurrentUser() user: StaffUserData, @Param('propertyId') propertyId: string) {
     return this.staffService.hotelInformation(user, propertyId);
@@ -44,6 +56,7 @@ export class StaffController {
   // ─── Kitchen KDS ───
 
   @Get('outlet/:id/kds')
+  @AllowTask('kitchen.read','kitchen.items','kitchen.advance','kitchen.availability')
   @Roles('kitchen', 'bar', 'manager', 'property_admin')
   getKds(@Param('id') outletId: string, @CurrentUser() user: StaffUserData) {
     return this.staffService.getKdsTickets(outletId, user);
@@ -65,6 +78,7 @@ export class StaffController {
   }
 
   @Post('orders/:id/accept')
+  @AllowTask('kitchen.advance')
   @Roles('kitchen', 'manager')
   async acceptOrder(@Param('id') id: string, @CurrentUser() user: StaffUserData) {
     await this.staffService.assertWholeTicket(id, user);
@@ -84,6 +98,7 @@ export class StaffController {
   }
 
   @Patch('orders/:id/status')
+  @AllowTask('kitchen.advance')
   @Roles('kitchen', 'manager')
   async advanceStatus(
     @Param('id') id: string,
@@ -95,6 +110,7 @@ export class StaffController {
   }
 
   @Patch('orders/:id/items/:itemId/status')
+  @AllowTask('kitchen.items')
   @Roles('kitchen', 'bar', 'manager')
   updateItemStatus(
     @Param('id') id: string,
@@ -106,6 +122,7 @@ export class StaffController {
   }
 
   @Post('outlet-menu/:id/86')
+  @AllowTask('kitchen.availability')
   @Roles('kitchen', 'bar', 'manager')
   mark86(
     @Param('id') id: string,
@@ -116,6 +133,7 @@ export class StaffController {
   }
 
   @Delete('outlet-menu/:id/86')
+  @AllowTask('kitchen.availability')
   @Roles('kitchen', 'bar', 'manager')
   unmark86(@Param('id') id: string, @CurrentUser() user: StaffUserData) {
     return this.staffService.unmark86(id, user);
@@ -140,6 +158,7 @@ export class StaffController {
   // ─── Runner ───
 
   @Get('outlet/:id/ready-queue')
+  @AllowTask('runner.read','runner.deliver')
   @Roles('runner', 'waiter', 'manager')
   getReadyQueue(@Param('id') outletId: string, @CurrentUser() user: StaffUserData) {
     return this.staffService.getReadyQueue(outletId, user.id);
@@ -152,18 +171,21 @@ export class StaffController {
   }
 
   @Post('orders/:id/claim')
+  @AllowTask('runner.deliver')
   @Roles('runner', 'waiter', 'manager')
   claimOrder(@Param('id') id: string, @CurrentUser() user: StaffUserData) {
     return this.staffService.claimOrder(id, user.id);
   }
 
   @Post('orders/:id/out')
+  @AllowTask('runner.deliver')
   @Roles('runner', 'waiter', 'manager')
   markOut(@Param('id') id: string, @CurrentUser() user: StaffUserData) {
     return this.staffService.markOutForDelivery(id, user.id);
   }
 
   @Post('orders/:id/delivered')
+  @AllowTask('runner.deliver')
   @Roles('runner', 'waiter', 'manager')
   markDelivered(@Param('id') id: string, @CurrentUser() user: StaffUserData) {
     return this.staffService.markDelivered(id, user.id);

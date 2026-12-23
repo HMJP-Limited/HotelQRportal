@@ -635,7 +635,7 @@ export class ReportsService {
   }
   async recipients(actor: StaffUserData, propertyId: string) {
     await this.permissions.owner(actor, propertyId);
-    const [recipients, users] = await Promise.all([
+    const [recipients, users, grants] = await Promise.all([
       this.db.reportRecipient.findMany({
         where: { propertyId },
         include: {
@@ -665,6 +665,10 @@ export class ReportsService {
         },
         take: 500,
       }),
+      this.db.$queryRaw<{userId:string;tasks:import('@hotelqr/contracts').StaffTask[]}[]>`
+       SELECT g.user_id AS "userId",g.tasks FROM staff_page_grants g
+       JOIN role_assignments a ON a.id=g.assignment_id AND a."userId"=g.user_id AND a."propertyId"=g.property_id AND a.role=g.role
+       WHERE g.property_id=${propertyId} AND a."outletId" IS NULL AND g.outlet_id IS NULL AND cardinality(g.tasks)>0`,
     ]);
     return {
       recipients: recipients.map(
@@ -682,6 +686,7 @@ export class ReportsService {
           allowedPacks: this.permissions.rolePacks(
             {
               ...user,
+              grants:grants.filter(g=>g.userId===user.id).map(g=>({propertyId,tasks:g.tasks})),
               roles: user.roleAssignments.map((r) => ({ ...r, outletId: r.outletId ?? undefined })),
             },
             propertyId,

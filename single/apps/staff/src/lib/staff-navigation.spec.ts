@@ -39,6 +39,7 @@ describe('staff navigation access policy', () => {
         '/all-orders',
         '/manager',
         '/finance',
+        '/restaurant',
         '/reports',
         '/security',
       ],

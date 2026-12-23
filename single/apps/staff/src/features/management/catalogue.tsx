@@ -734,7 +734,7 @@ export function ProductCatalogue({
   );
 }
 
-function ProductForm({
+export function ProductForm({
   item: initialItem,
   studio = false,
   initialGroup = 'all',

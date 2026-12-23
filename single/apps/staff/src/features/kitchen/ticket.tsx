@@ -33,7 +33,7 @@ export function KitchenTicket({
   run,
   prompt,
   print,
-  canAdvance,
+  canReject,canAvailability,canAdvance,
   canPrepare,
   canSupport,
 }: {
@@ -45,7 +45,7 @@ export function KitchenTicket({
   run: (command: KitchenCommand) => void;
   prompt: (prompt: KitchenPrompt) => void;
   print: () => void;
-  canAdvance: boolean;
+  canReject:boolean;canAvailability:boolean;canAdvance:boolean;
   canPrepare: boolean;
   canSupport: boolean;
 }) {
@@ -202,7 +202,7 @@ export function KitchenTicket({
               {item.outletMenuItem.availability86s.length ? (
                 <button
                   className="kitchen-button"
-                  disabled={busy || !canPrepare}
+                  disabled={busy || !canAvailability}
                   onClick={() =>
                     run({
                       path: `/api/v1/staff/outlet-menu/${item.outletMenuItemId}/86`,
@@ -215,7 +215,7 @@ export function KitchenTicket({
               ) : (
                 <button
                   className="kitchen-button"
-                  disabled={busy || !canPrepare}
+                  disabled={busy || !canAvailability}
                   onClick={() =>
                     prompt({
                       title: 'Make item unavailable',
@@ -304,7 +304,7 @@ export function KitchenTicket({
                 Mark ready
               </button>
             )}
-            {ticket.status === 'placed' && (
+            {canReject && ticket.status === 'placed' && (
               <button
                 className="kitchen-button is-danger"
                 disabled={busy}

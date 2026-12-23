@@ -1,3 +1,4 @@
+import { ScopedTask } from '../staff/tasks.js';
 import { changeRoles, changeQueue, act, interval } from './change-tickets.js';
 import { chargeQuery, chargeReport } from './charge-report.js';
 import { routing } from '../manager/pos-operations.js';
@@ -83,6 +84,7 @@ export class AssistedOrderController {
     private readonly calls: ServiceCallService,
   ) {}
   @Post('outlets/:id/notes')
+  @ScopedTask('waiter','orders.take')
   @Header('Cache-Control', 'no-store')
   notes(
     @CurrentUser() actor: StaffUserData,
@@ -93,6 +95,7 @@ export class AssistedOrderController {
   }
 
   @Get('outlets')
+  @ScopedTask('waiter','tables.manage','orders.take')
   async outlets(@CurrentUser() actor: StaffUserData) {
     const outlets = await this.db.outlet.findMany({
       where: { ...assistedOutletScope(actor), status: 'active' },
@@ -117,6 +120,7 @@ export class AssistedOrderController {
       .sort((a, b) => a.name.localeCompare(b.name));
   }
   @Post('outlets/:id/service-requests')
+  @ScopedTask('waiter','orders.take')
   async requestService(
     @CurrentUser() actor: StaffUserData,
     @Param('id', ParseUUIDPipe) id: string,
@@ -201,6 +205,7 @@ export class AssistedOrderController {
     return previous ? this.calls.response(previous) : this.calls.create(session.id, body.request);
   }
   @Get('outlets/:id')
+  @ScopedTask('waiter','tables.manage','orders.take')
   async context(
     @CurrentUser() actor: StaffUserData,
     @Param('id', ParseUUIDPipe) id: string,
@@ -423,6 +428,7 @@ export class AssistedOrderController {
   }
 
   @Get('outlets/:outletId/print-policy')
+  @ScopedTask('waiter','tables.manage','orders.take')
   @Roles(...ASSISTED_ORDER_ROLES)
   async printPolicy(
     @CurrentUser() actor: StaffUserData,
@@ -436,6 +442,7 @@ export class AssistedOrderController {
     return { sales: automatic(await profiles(this.db, o.propertyId)).sales };
   }
   @Post('outlets/:outletId/print-result')
+  @ScopedTask('waiter','tables.manage','orders.take')
   @Roles(...ASSISTED_ORDER_ROLES, 'kitchen', 'bar', 'accountant')
   async printResult(
     @CurrentUser() actor: StaffUserData,
@@ -481,6 +488,7 @@ export class AssistedOrderController {
     return { ok: true };
   }
   @Get('outlets/:outletId/print/:reference')
+  @ScopedTask('waiter','tables.manage','orders.take')
   @Roles(...ASSISTED_ORDER_ROLES, 'kitchen', 'bar', 'accountant')
   async printOrder(
     @CurrentUser() actor: StaffUserData,
@@ -565,6 +573,7 @@ export class AssistedOrderController {
   }
   @Roles('property_admin', 'manager', 'group_admin')
   @Get('all/:propertyId')
+  @ScopedTask('manager','orders.read')
   @Header('Cache-Control', 'private, no-store')
   all(
     @CurrentUser() actor: StaffUserData,
@@ -574,6 +583,7 @@ export class AssistedOrderController {
     return allOrders(this.db, actor, propertyId, query);
   }
   @Get('history/:propertyId')
+  @ScopedTask('waiter','orders.take','orders.history')
   @Header('Cache-Control', 'private, no-store')
   history(
     @CurrentUser() actor: StaffUserData,
@@ -593,6 +603,7 @@ export class AssistedOrderController {
     return personalStats(this.db, actor, propertyId, query);
   }
   @Get('pending-cards')
+  @ScopedTask('waiter','orders.take')
   @Header('Cache-Control', 'private, no-store')
   async pendingCards(@CurrentUser() actor: StaffUserData) {
     const records = await this.db.order.findMany({
@@ -648,6 +659,7 @@ export class AssistedOrderController {
     return order;
   }
   @Get(':orderId/payment-status')
+  @ScopedTask('waiter','orders.take')
   @Header('Cache-Control', 'private, no-store')
   async status(@CurrentUser() actor: StaffUserData, @Param('orderId', ParseUUIDPipe) id: string) {
     const order = await this.staffOrder(actor, id);
@@ -658,6 +670,7 @@ export class AssistedOrderController {
     };
   }
   @Post(':orderId/card-checkout')
+  @ScopedTask('waiter','orders.take')
   @HttpCode(200)
   @Header('Cache-Control', 'private, no-store')
   async checkout(
@@ -676,6 +689,7 @@ export class AssistedOrderController {
     return { checkoutUrl: intent.checkoutUrl };
   }
   @Post('review')
+  @ScopedTask('waiter','orders.take')
   @HttpCode(200)
   review(
     @CurrentUser() actor: StaffUserData,
@@ -689,6 +703,7 @@ export class AssistedOrderController {
     return this.orders.assistedOrder(actor, body);
   }
   @Post()
+  @ScopedTask('waiter','orders.take')
   place(
     @CurrentUser() actor: StaffUserData,
     @Body(

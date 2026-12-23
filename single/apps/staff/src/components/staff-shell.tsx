@@ -1,4 +1,6 @@
-import { Coffee, ReceiptText as BreakfastReceipt } from 'lucide-react';
+import {PageAccessMenu} from './page-access.js';
+import {accessPages,ownerAt,canSee} from '../lib/portal-policy.js';
+import { Receipt, ChartNoAxesCombined,Split,Coffee, ReceiptText as BreakfastReceipt } from 'lucide-react';
 import { MyShifts } from '../desktop/my-shifts.js';
 import { assistance } from '../lib/assistance.js';
 import { Preparation } from '../features/preparation.js';
@@ -177,7 +179,7 @@ function StaffWorkspace({
   const requestedHotel = useRouterState({
     select: (s) => String((s.location.search as { propertyId?: string }).propertyId ?? ''),
   });
-  const breakfastHotel = user.roles.some((r) => r.propertyId === requestedHotel)
+  const breakfastHotel = ["/breakfast","/breakfast-receipts","/management/inventory","/management/catalogue/sku","/split-orders","/my-orders","/summary"].includes(pathname)&&user.roles.some((r) => r.propertyId === requestedHotel)
     ? requestedHotel
     : propertyId;
   const availability = useQuery({
@@ -210,8 +212,14 @@ function StaffWorkspace({
         icon: BreakfastReceipt,
       });
   }
+  if(!pos && breakfastHotel){
+    if(canSee(user,'/my-orders',breakfastHotel))items.push({to:'/my-orders',propertyId:breakfastHotel,label:'My orders',description:'Your orders, receipts and history',group:'Operations',icon:Receipt});
+    if(canSee(user,'/summary')) items.push({to:'/summary',label:'Sales summaries',description:'Review and print period summaries',group:'Operations',icon:ChartNoAxesCombined});
+    if(canSee(user,'/split-orders',breakfastHotel))items.push({to:'/split-orders',propertyId:breakfastHotel,label:'Split orders',description:'Routed food and drink tickets',group:'Operations',icon:Split});
+  }
   const currentPage =
     items.find((item) => item.to === pathname)?.label ??
+    accessPages[pathname] ??
     (pathname === '/summary'
       ? 'Summary'
       : pathname === '/split-orders'
@@ -934,7 +942,7 @@ function StaffWorkspace({
             </div>
           )}
         </header>
-        <div className="staff-route-content" id="staff-page-content" tabIndex={-1}>
+        <div data-workspace={pathname} className="staff-route-content" id="staff-page-content" tabIndex={-1}>
           <StaffAppearanceSync />
           {children}
         </div>
@@ -955,6 +963,7 @@ function StaffWorkspace({
           openMenu={() => setDrawerOpen(true)}
         />
       )}
+      {!assistance && ownerAt(user,breakfastHotel) && <PageAccessMenu key={pathname+':'+breakfastHotel} user={user.id} path={pathname} property={breakfastHotel} hotel={properties.data?.find(p=>p.id===breakfastHotel)?.name??propertyName} adminOrigin={adminOrigin}/>}
       <PageSearch open={searchOpen} onClose={() => setSearchOpen(false)} items={items} />
     </div>
   );

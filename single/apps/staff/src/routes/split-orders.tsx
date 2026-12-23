@@ -1,3 +1,4 @@
+import {canSee} from '../lib/portal-policy.js';
 import { createFileRoute, redirect } from '@tanstack/react-router';
 import { currentUser } from '../lib/auth.js';
 import { Preparation } from '../features/preparation.js';
@@ -6,7 +7,7 @@ export const Route = createFileRoute('/split-orders')({
   beforeLoad: ({ search }) => {
     const user = currentUser();
     if (!user) throw redirect({ to: '/login' });
-    if (!user.roles.some((r) => r.propertyId === search.propertyId)) throw redirect({ to: '/' });
+    if(!canSee(user,'/split-orders',search.propertyId)||!search.propertyId)throw redirect({to:'/'});
   },
   component: SplitPage,
 });

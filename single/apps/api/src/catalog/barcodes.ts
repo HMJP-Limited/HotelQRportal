@@ -151,7 +151,8 @@ function rights(actor: StaffUserData, p: string, s: Pick<z.infer<typeof options>
   const has = (...names: string[]) => roles.some((r) => !r.outletId && names.includes(r.role));
   const admin = has('group_admin', 'property_admin');
   const manager = admin || has('manager');
-  const grant = s.grants[actor.id];
+  const assigned=actor.grants?.filter(g=>g.propertyId===p && !g.outletId)??[];
+  const grant = assigned.some(g=>g.tasks.includes('stock.manage'))?'inventory':s.grants[actor.id]??(assigned.some(g=>g.tasks.includes('sku.register'))?'registrar':undefined);
   return {
     admin,
     manager,
@@ -379,7 +380,7 @@ export class BarcodeController {
         id,
         name,
         inventory:
-          grant === 'inventory' ||
+          grant === 'inventory' || actor.grants?.some(g=>g.propertyId===id && !g.outletId && g.tasks.includes('stock.manage')) ||
           actor.roles.some(
             (r) =>
               r.propertyId === id &&

@@ -1,6 +1,8 @@
-import { redirect } from '@tanstack/react-router';
-import { hasAnyRole, isAuthenticated } from '../../lib/auth.js';
-export function requireManagementAccess() {
-  if (!isAuthenticated()) throw redirect({ to: '/login' });
-  if (!hasAnyRole(['group_admin', 'property_admin'])) throw redirect({ to: '/' });
+import {redirect} from '@tanstack/react-router';
+import {currentUser,isAuthenticated} from '../../lib/auth.js';
+import {canSee} from '../../lib/portal-policy.js';
+export function requireManagementAccess(ctx?:{location:{pathname:string}}) {
+ if(!isAuthenticated())throw redirect({to:'/login'});
+ const path=ctx?.location.pathname;
+ if(!canSee(currentUser()!,!path||path==='/management/brand'?'/management/outlets':path))throw redirect({to:'/'});
 }

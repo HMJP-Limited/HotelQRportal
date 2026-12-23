@@ -1,3 +1,4 @@
+import { ScopedTask } from '../staff/tasks.js';
 import { Temporal } from '@js-temporal/polyfill';
 import { registerSnapshot } from '../printer/register.js';
 import { profiles, profile, recordDocument } from '../printer/profiles.js';
@@ -491,6 +492,7 @@ export class SummaryController {
     });
   }
   @Get('options')
+  @ScopedTask('waiter','summary.read')
   async options(@CurrentUser() a: StaffUserData) {
     const sites = await this.sites(a);
     return Promise.all(
@@ -518,6 +520,7 @@ export class SummaryController {
     );
   }
   @Get()
+  @ScopedTask('waiter','summary.read')
   async read(
     @CurrentUser() a: StaffUserData,
     @Query(new ZodValidationPipe(params)) q: z.infer<typeof params>,

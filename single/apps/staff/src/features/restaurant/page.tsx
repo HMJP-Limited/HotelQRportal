@@ -1,3 +1,4 @@
+import {task} from '../../lib/portal-policy.js';
 import { useState, type FormEvent } from 'react';
 import { Link } from '@tanstack/react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -83,7 +84,7 @@ export function RestaurantPage() {
     enabled: admin,
     queryFn: () => api<Property[]>('/api/v1/admin/properties'),
   });
-  const assigned = (accessible.data ?? []).filter((o) =>
+  const assigned = (accessible.data ?? []).filter((o) =>task(currentUser(),o.propertyId,o.id,'restaurant.read')||
     roles.some(
       (r) =>
         r.role === 'group_admin' ||
@@ -94,7 +95,7 @@ export function RestaurantPage() {
   );
   const derived = [...new Set(assigned.map((o) => o.propertyId))].map((id, i) => ({
       id,
-      name: brand?.hotelName ?? (i ? `Assigned property ${i + 1}` : 'Assigned property'),
+      name: currentUser()?.grantProperties?.find(p=>p.id===id)?.name??brand?.hotelName ?? (i ? `Assigned property ${i + 1}` : 'Assigned property'),
     })),
     properties = admin ? (propertyQuery.data ?? []) : derived;
   const propertyId = properties.some((p) => p.id === selectedProperty)

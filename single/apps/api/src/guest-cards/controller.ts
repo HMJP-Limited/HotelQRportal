@@ -1,3 +1,4 @@
+import { AllowTask } from '../staff/tasks.js';
 import {
   BadRequestException,
   Body,
@@ -41,6 +42,7 @@ import { guestCardLogo, guestCardPages, exportGuestCard, paperPreview } from './
 export class GuestInformationController {
   constructor(private readonly db: PrismaClient) {}
   private async authorize(id: string, actor: StaffUserData, write = false) {
+    if(!write && actor.grants?.some(g=>!g.outletId && g.propertyId===id && g.tasks.includes('information.print')))return;
     const roles = actor.roles.filter(
       (r) => (r.role === 'group_admin' && !r.outletId) || (!write && r.role === 'property_admin'),
     );
@@ -70,6 +72,7 @@ export class GuestInformationController {
     };
   }
   @Get()
+  @AllowTask('information.print')
   @Header('Cache-Control', 'private, no-store')
   async read(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() actor: StaffUserData) {
     await this.authorize(id, actor);
@@ -146,6 +149,7 @@ export class GuestInformationController {
     };
   }
   @Get('print')
+  @AllowTask('information.print')
   async print(
     @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser() actor: StaffUserData,

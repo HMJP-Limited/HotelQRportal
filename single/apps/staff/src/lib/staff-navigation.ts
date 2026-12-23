@@ -1,3 +1,4 @@
+import {canSee} from './portal-policy.js';
 import {
   Barcode,
   LayoutDashboard,
@@ -21,7 +22,7 @@ import type { StaffIdentity } from './auth.js';
 import {
   STAFF_PORTAL_PAGES,
   STAFF_ACCESS_GROUPS,
-  canOpenStaffPage,
+
   isStaffHotelOwner,
   hasStaffAccessRole,
   type StaffPortalPage,
@@ -29,6 +30,7 @@ import {
 
 export type StaffPage =
   | StaffPortalPage['to']
+  | '/summary' | '/my-orders' | '/split-orders'
   | '/breakfast'
   | '/breakfast-receipts'
   | '/management/brand'
@@ -66,7 +68,7 @@ export function staffNavigation(
   inventory = false,
 ): StaffNavItem[] {
   const items: StaffNavItem[] = STAFF_PORTAL_PAGES.filter((page) =>
-    canOpenStaffPage(user, page),
+    canSee(user,page.to),
   ).map((page) => ({
     to: page.to,
     label: page.label,

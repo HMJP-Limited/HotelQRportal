@@ -1,5 +1,6 @@
+import {canSee} from '../lib/portal-policy.js';
 import { createFileRoute, redirect, useNavigate, useRouter } from '@tanstack/react-router';
-import { ASSISTED_ORDER_ROLES } from '@hotelqr/contracts';
+
 import { currentUser } from '../lib/auth.js';
 import { MyOrders } from '../desktop/my-orders.js';
 
@@ -8,15 +9,7 @@ export const Route = createFileRoute('/my-orders')({
   beforeLoad: ({ search }) => {
     const user = currentUser();
     if (!user) throw redirect({ to: '/login' });
-    if (
-      !user.roles.some(
-        (r) =>
-          r.propertyId === search.propertyId &&
-          ((r.role === 'group_admin' && !r.outletId) ||
-            ASSISTED_ORDER_ROLES.some((role) => r.role === role)),
-      )
-    )
-      throw redirect({ to: '/' });
+    if(!canSee(user,'/my-orders',search.propertyId)||!search.propertyId)throw redirect({to:'/'});
   },
   component: HistoryPage,
 });

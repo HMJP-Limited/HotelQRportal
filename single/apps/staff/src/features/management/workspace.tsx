@@ -1,3 +1,6 @@
+import {canSee,accessPages,task} from '../../lib/portal-policy.js';
+import {Link,useRouterState} from '@tanstack/react-router';
+import {DelegatedDirectory} from './delegated-directory.js';
 import { GuestCardPrint } from '@hotelqr/guest-card-ui';
 import { LoadingSkeleton } from '@hotelqr/auth-ui/loading-skeleton';
 import { useWorkspaceScope } from '../../lib/workspace-scope.js';
@@ -118,14 +121,24 @@ export function ManagementWorkspace({
   const needsDishes = page === 'dishes' || page === 'menu';
   const needsLocations = page === 'destinations' || page === 'qr';
   const needsIntegration = ['providers', 'pms', 'printers'].includes(page);
+  const user=currentUser();
+  const path=useRouterState({select:s=>s.location.pathname});
+  const administrative=user?.roles.filter(r=>!r.outletId&&['property_admin','group_admin'].includes(r.role))??[];
   const properties = useQuery({
-    queryKey: ['properties'],
-    queryFn: () => api<Property[]>('/api/v1/admin/properties'),
+    queryKey: ['properties','workspace',user?.id,path,user?.grants],
+    queryFn: async () => {
+      const records=administrative.length?await api<Property[]>('/api/v1/admin/properties'):[];
+      for(const p of user?.grantProperties??[]) {
+       if(!records.some(r=>r.id===p.id))records.push({...p,mobileCode:null,reservationUrl:null,branding:null,currencyDisplay:null,retentionPolicy:null});
+      }
+      return records.filter(p=>user&&canSee(user,path,p.id));
+    },
   });
   const propertyId = properties.data?.some((p) => p.id === selectedProperty)
     ? selectedProperty
     : (properties.data?.[0]?.id ?? '');
   const currentProperty = properties.data?.find((p) => p.id === propertyId);
+  const direct = administrative.some(r=>r.propertyId===propertyId);
   const outlets = useQuery({
     queryKey: ['outlets', propertyId],
     enabled: !!propertyId && needsOutlets,
@@ -281,12 +294,13 @@ export function ManagementWorkspace({
             disabled={!online || mutate.isPending}
             onClick={() => {
               void properties.refetch();
-              void outlets.refetch();
-              if (page === 'dishes') {
-                void menuItems.refetch();
-                void menuCategories.refetch();
-              }
-              if (page === 'destinations') {
+              if(!propertyId)return;
+              if(needsOutlets)void outlets.refetch();
+              if(needsDishes)void menuItems.refetch();
+              if(page==='dishes')void menuCategories.refetch();
+              if(page==='menu'&&outletId)void outletMenu.refetch();
+              if(page==='information')for(const key of ['guest-card-published','guest-card-proof'])void client.invalidateQueries({queryKey:[key,propertyId]});
+              if (needsLocations) {
                 void rooms.refetch();
                 if (outletId) void tables.refetch();
               }
@@ -302,6 +316,13 @@ export function ManagementWorkspace({
           Offline. Changes are paused until you reconnect.
         </p>
       )}
+      {user&&<nav aria-label="Related management pages" className="portal-links">
+      {(['outlets','destinations','dishes','outlet-menu','qr-cards','guest-information'] as const).map(part=>{
+       const to=`/management/${part}` as const;
+       if(!canSee(user,to,propertyId||undefined))return null;
+       return <Link key={part} to={to} aria-current={path===to||part==='dishes'&&page==='dishes'?'page':undefined}>{accessPages[to]}</Link>
+      })}
+      </nav>}
       <div className="scope-bar">
         <label>
           Property
@@ -401,7 +422,7 @@ export function ManagementWorkspace({
             aria-busy={mutate.isPending}
           >
             <fieldset className="management-editor-fields" disabled={mutate.isPending}>
-              {page === 'outlets' ? (
+              {!direct && ['outlets','destinations','dishes','menu'].includes(page)?<DelegatedDirectory page={page} group={catalogueGroup} edit={task(user,propertyId,undefined,'catalogue.edit')}/>:page === 'outlets' ? (
                 <OutletsPage />
               ) : page === 'destinations' ? (
                 <DestinationsPage />

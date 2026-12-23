@@ -1,3 +1,4 @@
+import { ScopedTask } from '../staff/tasks.js';
 import { chargeSummary } from '../order/charge-report.js';
 import { issuePdf } from '../printer/snapshot.js';
 import { profiles, profile, recordDocument, copies } from '../printer/profiles.js';
@@ -73,6 +74,7 @@ export class CheckController {
       throw new NotFoundException('Outlet unavailable');
   }
   @Get()
+  @ScopedTask('waiter','tables.manage')
   async list(@Param('outletId', ParseUUIDPipe) id: string, @CurrentUser() actor: StaffUserData) {
     await this.scope(id, actor);
     const checks = await this.db.diningCheck.findMany({
@@ -147,6 +149,7 @@ export class CheckController {
     }));
   }
   @Get(':id/print.pdf')
+  @ScopedTask('waiter','tables.manage')
   async printBill(
     @Param('outletId', ParseUUIDPipe) outletId: string,
     @Param('id', ParseUUIDPipe) id: string,
@@ -201,6 +204,7 @@ export class CheckController {
       .send(Buffer.from(await copies(issued, style.copies)));
   }
   @Post()
+  @ScopedTask('waiter','tables.manage')
   async open(
     @Param('outletId', ParseUUIDPipe) id: string,
     @CurrentUser() actor: StaffUserData,
@@ -362,6 +366,7 @@ export class CheckController {
     });
   }
   @Post(':id/close')
+  @ScopedTask('waiter','tables.manage')
   async close(
     @Param('outletId', ParseUUIDPipe) outletId: string,
     @Param('id', ParseUUIDPipe) id: string,

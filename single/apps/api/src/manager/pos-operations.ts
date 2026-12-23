@@ -417,6 +417,8 @@ type Row = Ticket & {
 function right(user: StaffUserData, p: string, o: string, section: string, manage = false) {
   if (user.lockedStation && user.lockedStation !== (section === 'drinks' ? 'bar' : 'general'))
     return false;
+  if(!manage && !user.lockedStation && user.grants?.some(g=>g.propertyId===p && (!g.outletId || g.outletId===o)
+    && ((section==='drinks' && g.tasks.includes('split.drinks'))||(section==='food' && g.tasks.includes('split.food')))))return true;
   return user.roles.some(
     (r) =>
       r.propertyId === p &&

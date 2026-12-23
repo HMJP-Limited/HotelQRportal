@@ -33,6 +33,59 @@ export async function breakfastAccess(
   );
   const rooms = outlets.filter((o) => o.type === 'in_room_dining');
   const roomOutlet = rooms.length === 1 ? rooms[0] : undefined;
+  let limit = 0;
+  if (settings.delegates.length) {
+    const { timeZone } = await db.property.findUniqueOrThrow({
+      where: { id: propertyId },
+      select: { timeZone: true },
+    });
+    const day = localToday(timeZone);
+    const ids = await db.roleAssignment.findMany({
+      where: { propertyId, userId, id: { in: settings.delegates.map((d) => d.assignment) } },
+      select: { id: true, outletId: true },
+    });
+    for (const d of settings.delegates)
+      if (
+        d.start <= day &&
+        d.end >= day &&
+        ids.some(
+          (a) =>
+            a.id === d.assignment &&
+            (!a.outletId || eligible.some((o) => o.type === 'restaurant' && o.id === a.outletId)),
+        )
+      )
+        limit = Math.max(limit, d.limit);
+  }
+  const [saved] = await db.$queryRaw<
+    { revision: number; overrides: Overrides }[]
+  >`SELECT revision,overrides FROM breakfast_permissions WHERE "propertyId"=${propertyId} AND "userId"=${userId}`;
+  const {superAdmin, approveLimit, constraints, rights, defaults, overrides} = breakfastRoleRights(
+    settings, grants, eligible, roomOutlet, saved?.overrides, limit,
+  );
+  return {
+    settings,
+    superAdmin,
+    policyRevision,
+    approveLimit,
+    constraints: [...new Set(constraints)],
+    rights,
+    defaults,
+    overrides,
+    revision: saved?.revision ?? 0,
+    roomOutlet,
+  };
+}
+
+/** Used for both the live register and the owner’s group preview.
+ * A group preview has one property-wide role, no personal exceptions and no delegated limit. */
+export function breakfastRoleRights(
+  settings: Awaited<ReturnType<typeof getPolicy>>['settings'],
+  grants: Grant[],
+  eligible: {id: string}[],
+  roomOutlet?: {id: string},
+  savedOverrides: Overrides = {},
+  limit = 0,
+) {
   const has = (...names: string[]) =>
     grants.some(
       (r) => names.includes(r.role) && (!r.outletId || eligible.some((o) => o.id === r.outletId)),
@@ -83,34 +136,8 @@ export async function breakfastAccess(
     if (roleRules.some((r) => r[key] === false)) defaults[key] = false;
     else if (roleRules.some((r) => r[key])) defaults[key] = true;
   }
-  let limit = 0;
-  if (settings.delegates.length) {
-    const { timeZone } = await db.property.findUniqueOrThrow({
-      where: { id: propertyId },
-      select: { timeZone: true },
-    });
-    const day = localToday(timeZone);
-    const ids = await db.roleAssignment.findMany({
-      where: { propertyId, userId, id: { in: settings.delegates.map((d) => d.assignment) } },
-      select: { id: true, outletId: true },
-    });
-    for (const d of settings.delegates)
-      if (
-        d.start <= day &&
-        d.end >= day &&
-        ids.some(
-          (a) =>
-            a.id === d.assignment &&
-            (!a.outletId || eligible.some((o) => o.type === 'restaurant' && o.id === a.outletId)),
-        )
-      )
-        limit = Math.max(limit, d.limit);
-  }
-  const [saved] = await db.$queryRaw<
-    { revision: number; overrides: Overrides }[]
-  >`SELECT revision,overrides FROM breakfast_permissions WHERE "propertyId"=${propertyId} AND "userId"=${userId}`;
   const superAdmin = grants.some((r) => r.role === 'group_admin' && !r.outletId);
-  const overrides = exceptions.parse(superAdmin ? {} : (saved?.overrides ?? {}));
+  const overrides = exceptions.parse(superAdmin ? {} : (savedOverrides));
   if (superAdmin) for (const k of capabilities) defaults[k] = true;
   const approveLimit = defaults.approve || overrides.approve ? 11 : limit;
   if (limit) defaults.approve = true;
@@ -127,16 +154,5 @@ export async function breakfastAccess(
     overrides.view ?? (defaults.view || limit > 0 || Object.values(overrides).includes(true));
   for (const key of constraints) rights[key] = false;
   if (!rights.view) for (const key of capabilities) rights[key] = false;
-  return {
-    settings,
-    superAdmin,
-    policyRevision,
-    approveLimit,
-    constraints: [...new Set(constraints)],
-    rights,
-    defaults,
-    overrides,
-    revision: saved?.revision ?? 0,
-    roomOutlet,
-  };
+  return {superAdmin, approveLimit, constraints, rights, defaults, overrides};
 }

@@ -1,3 +1,5 @@
+import { AllowTask } from '../staff/tasks.js';
+import {taskEdit,type TaskEdit} from '../staff/tasks.js';
 import { operationsEdit, simulate } from '../manager/pos-operations.js';
 import { transactionEdit } from '../manager/transaction-policy.js';
 import { policyEdit } from '../order/breakfast-policy.js';
@@ -266,6 +268,7 @@ export class AdminController {
 
   // ─── Outlets ───
   @Get('outlets')
+  @AllowTask('outlets.read','qr.print','destinations.read','menus.read','catalogue.read','catalogue.edit')
   @Roles('group_admin', 'property_admin', 'manager')
   listOutlets(@Query('propertyId') propertyId: string) {
     return this.outletService.list(propertyId);
@@ -300,6 +303,7 @@ export class AdminController {
 
   // ─── Room/table destinations ───
   @Get('rooms')
+  @AllowTask('qr.print','destinations.read')
   @Roles('group_admin', 'property_admin', 'manager')
   listRooms(@Query('propertyId') propertyId: string) {
     return this.locationService.listRooms(propertyId);
@@ -327,6 +331,7 @@ export class AdminController {
   }
 
   @Get('tables')
+  @AllowTask('qr.print','destinations.read','restaurant.read')
   @Roles('group_admin', 'property_admin', 'manager')
   listTables(@Query('outletId') outletId: string) {
     return this.locationService.listTables(outletId);
@@ -355,6 +360,7 @@ export class AdminController {
 
   // ─── Menu Items (shared dish database) ───
   @Get('menu-items')
+  @AllowTask('catalogue.read','catalogue.edit','menus.read')
   @Roles('group_admin', 'property_admin', 'manager')
   listMenuItems(@Query('propertyId') propertyId: string) {
     return this.menuItemService.list(propertyId);
@@ -367,6 +373,7 @@ export class AdminController {
   }
 
   @Post('menu-items')
+  @AllowTask('catalogue.edit')
   @Roles('group_admin', 'property_admin')
   createMenuItem(
     @Body(new ZodValidationPipe(CreateMenuItemSchema)) body: CreateMenuItem,
@@ -376,6 +383,7 @@ export class AdminController {
   }
 
   @Put('menu-items/:id')
+  @AllowTask('catalogue.edit')
   @Roles('group_admin', 'property_admin')
   updateMenuItem(
     @Param('id') id: string,
@@ -413,6 +421,7 @@ export class AdminController {
 
   // ─── Outlet Menu (bind dishes to outlets + price) ───
   @Get('outlet-menu')
+  @AllowTask('menus.read')
   @Roles('group_admin', 'property_admin', 'manager')
   listOutletMenu(@Query('outletId') outletId: string) {
     return this.outletMenuService.list(outletId);
@@ -480,6 +489,7 @@ export class AdminController {
 
   // ─── QR Generation ───
   @Get('properties/:id/qr-design')
+  @AllowTask('qr.print')
   @Roles('group_admin', 'property_admin')
   readQrDesign(
     @Param('id', new ParseUUIDPipe()) id: string,
@@ -502,6 +512,7 @@ export class AdminController {
   }
 
   @Get('properties/:id/qr-design/preview')
+  @AllowTask('qr.print')
   @Roles('group_admin', 'property_admin')
   @Throttle({ default: { limit: 60, ttl: 60_000 } })
   previewQrDesign(
@@ -515,6 +526,7 @@ export class AdminController {
   }
 
   @Post('qr/generate')
+  @AllowTask('qr.print')
   @Roles('group_admin', 'property_admin')
   async generateQr(
     @CurrentUser() user: StaffUserData,
@@ -525,6 +537,7 @@ export class AdminController {
   }
 
   @Get('qr/pdf')
+  @AllowTask('qr.print')
   @Roles('group_admin', 'property_admin')
   @Throttle({ default: { limit: 12, ttl: 60_000 } })
   async downloadQrPdf(
@@ -544,6 +557,7 @@ export class AdminController {
   }
 
   @Get('qr/export')
+  @AllowTask('qr.print')
   @Roles('group_admin', 'property_admin')
   @Throttle({ default: { limit: 12, ttl: 60_000 } })
   async exportQr(
@@ -649,6 +663,14 @@ export class AdminController {
     this.requireStepUp(proof, actor.id);
     return this.userService.transactionSettings(p, actor, body);
   }
+  @Put('properties/:propertyId/page-access')
+  @Roles('group_admin')
+  savePageAccess(@CurrentUser() actor:StaffUserData,@Param('propertyId',ParseUUIDPipe) p:string,
+      @Headers('x-step-up-token') proof:string|undefined,@Body(new ZodValidationPipe(taskEdit)) edit:TaskEdit){
+    this.requireStepUp(proof,actor.id);
+    return this.userService.savePageAccess(p,actor,edit);
+  }
+
   @Get('properties/:propertyId/breakfast')
   @Roles('group_admin')
   breakfastSettings(

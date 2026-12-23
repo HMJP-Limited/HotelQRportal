@@ -41,6 +41,7 @@ import './compact-mode.css';
 import './mobile.css';
 import './labels.css';
 import './service-desk.css';
+import './portal.css';
 import { inApp, mobileStart } from './lib/mobile.js';
 import { currentUser, isAuthenticated } from './lib/auth.js';
 import { initializeStaffAppearance } from './lib/appearance.js';

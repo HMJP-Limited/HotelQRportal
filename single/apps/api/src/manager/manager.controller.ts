@@ -1,3 +1,4 @@
+import { AllowTask } from '../staff/tasks.js';
 import {
   Body,
   Controller,
@@ -57,6 +58,7 @@ export class ManagerController {
   }
 
   @Get('property/:id/manager-actions')
+  @AllowTask('manager.review')
   @Roles('manager', 'property_admin', 'group_admin')
   listActions(@Param('id') propertyId: string, @Query('status') status?: string) {
     return this.managerService.listActions(propertyId, status);
@@ -89,12 +91,14 @@ export class ManagerController {
   }
 
   @Get('property/:id/live')
+  @AllowTask('manager.review')
   @Roles('manager', 'property_admin', 'group_admin')
   getLiveBoard(@Param('id') propertyId: string) {
     return this.managerService.getLiveBoard(propertyId);
   }
 
   @Get('outlet/:id/shift-report')
+  @AllowTask('manager.review')
   @Roles('manager', 'property_admin', 'group_admin')
   getShiftReport(@Param('id') outletId: string, @Query('date') date?: string) {
     return this.managerService.getShiftReport(outletId, date);
@@ -107,6 +111,7 @@ export class ManagerController {
   }
 
   @Get('property/:id/shifts')
+  @AllowTask('manager.review')
   @Roles('manager', 'property_admin', 'group_admin')
   listShifts(
     @Param('id') propertyId: string,
@@ -142,6 +147,7 @@ export class ManagerController {
   }
 
   @Get('property/:id/analytics')
+  @AllowTask('manager.review')
   @Roles('manager', 'property_admin', 'group_admin')
   getAnalytics(
     @Param('id') propertyId: string,

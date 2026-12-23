@@ -1,3 +1,5 @@
+import { myTasks } from './tasks.js';
+import { staffPageAccess } from './page-access.js';
 import { authorize } from '../manager/transaction-policy.js';
 import { manager as managesDepartment } from '../service/teams.js';
 import { storedBrand } from '../common/hotel-identity.js';
@@ -33,6 +35,15 @@ export class StaffService {
     private readonly payments: PaymentService,
     private readonly pms: PmsService,
   ) {}
+
+  async myPageAccess(user:StaffUserData) {
+    const grants=await myTasks(this.prisma,user);
+    const properties=grants.length?await this.prisma.property.findMany({where:{id:{in:grants.map(g=>g.propertyId)}},select:{id:true,name:true,baseCurrency:true,timeZone:true,locale:true,allergenStandard:true,allergensEnabled:true,allergenTags:true}}):[];
+    return {grants,properties};
+  }
+  pageAccess(user: StaffUserData, propertyId: string, view?: string,path?:string) {
+    return staffPageAccess(this.prisma, user, propertyId, view,path);
+  }
 
   async hotelInformation(user: StaffUserData, propertyId: string) {
     if (!user.roles.some((r) => r.propertyId === propertyId)) throw new ForbiddenException();
@@ -1115,6 +1126,7 @@ export class StaffService {
   }
 
   private kdsStation(actor: StaffUserData, propertyId: string, outletId: string) {
+    if (actor.grants?.some(g=>g.propertyId===propertyId && (!g.outletId||g.outletId===outletId) && g.tasks.some(t=>t.startsWith('kitchen.')))) return actor.lockedStation;
     const assignments = actor.roles.filter(
       (role) => role.propertyId === propertyId && (!role.outletId || role.outletId === outletId),
     );

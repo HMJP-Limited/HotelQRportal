@@ -1,5 +1,9 @@
+import { ShieldCheck,ExternalLink } from 'lucide-react';
+import {Link,useRouterState} from '@tanstack/react-router';
+import {handoffs} from '../lib/portal-policy.js';
 import { useQuery } from '@tanstack/react-query';
 export function MovedToQrAdmin({ path }: { path: string }) {
+  const title=useRouterState({select:s=>handoffs[s.location.pathname]});
   const status = useQuery({
     queryKey: ['admin-portal-location'],
     queryFn: async () => {
@@ -17,33 +21,31 @@ export function MovedToQrAdmin({ path }: { path: string }) {
     /* Wait for the configured portal address. */
   }
   return (
-    <main className="staff-page">
+    <main className="staff-page portal-handoff">
       <header className="staff-page__header">
         <div>
           <span className="staff-eyebrow">Hotel administration</span>
-          <h1>This page has moved to QR Admin</h1>
+          <h1>{title}</h1>
           <p>
-            Settings, payment configuration, staff access and audit tools are now managed in the
-            hotel’s QR Admin Portal.
+            This page has moved to QR Admin. Sign in there with your hotel’s Super Admin account.
           </p>
         </div>
       </header>
-      <section className="staff-panel">
+      <section className="staff-panel"><ShieldCheck size={32} aria-hidden/>
         {target ? (
-          <a className="primary" href={target}>
+          <a className="ops-button is-primary" href={target}><ExternalLink size={16}/>
             Open QR Admin
           </a>
         ) : (
           <p role="status">
-            {status.isError
+            {!status.isPending
               ? 'Ask your hotel administrator for the QR Admin address.'
               : 'Loading the QR Admin address…'}
           </p>
         )}
-        <p>
-          Sign in there with your Hotel Super Admin account. Your staff account security tools
-          remain under My account security.
-        </p>
+        {!target&&!status.isPending&&<button className="ops-button" onClick={()=>void status.refetch()}>Retry</button>}
+        <Link className="ops-button" to="/">Staff overview</Link>
+        <Link className="ops-button" to="/security">My account security</Link>
       </section>
     </main>
   );

@@ -1,3 +1,4 @@
+import {canSee,task} from '../../lib/portal-policy.js';
 import { LoadingSkeleton } from '@hotelqr/auth-ui/loading-skeleton';
 import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -88,6 +89,7 @@ export function KitchenPage() {
     [notice, setNotice] = useState('');
   const outlets = useQuery({
     queryKey: ['staff-outlets'],
+    select: rows=>rows.filter(o=>canSee(currentUser()!,'/kds',o.propertyId,o.id)),
     queryFn: () => api<Outlet[]>('/api/v1/staff/outlets'),
   });
   useEffect(() => {
@@ -226,12 +228,14 @@ export function KitchenPage() {
   const canPause = assignments.some((role) =>
     ['manager', 'property_admin', 'group_admin'].includes(role.role),
   );
-  const canAdvance = assignments.some((role) =>
+  const canReject = assignments.some((role) =>
     ['kitchen', 'manager', 'group_admin'].includes(role.role),
   );
-  const canPrepare = assignments.some((role) =>
+  const prepareByRole = assignments.some((role) =>
     ['kitchen', 'bar', 'manager', 'group_admin'].includes(role.role),
   );
+  const granted=(k:import('@hotelqr/contracts').StaffTask)=>task(currentUser(),selected?.propertyId,outletId,k);
+  const canAdvance=canReject||granted('kitchen.advance'),canPrepare=prepareByRole||granted('kitchen.items'),canAvailability=prepareByRole||granted('kitchen.availability');
   const canSupport = assignments.some((role) =>
     ['kitchen', 'manager', 'property_admin', 'group_admin'].includes(role.role),
   );
@@ -829,7 +833,7 @@ export function KitchenPage() {
                                 station={station}
                                 now={now}
                                 busy={busy}
-                                canAdvance={canAdvance}
+                                canReject={canReject} canAvailability={canAvailability} canAdvance={canAdvance}
                                 canPrepare={canPrepare}
                                 canSupport={canSupport}
                                 run={run}
