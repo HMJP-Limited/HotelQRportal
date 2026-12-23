@@ -1,3 +1,4 @@
+import { StockDesk } from './StockDesk34';
 import { BarcodeDesk } from './BarcodeDesk';
 import { Linking } from 'react-native';
 import { Photo, StockTools } from './Inventory32';
@@ -16,9 +17,10 @@ export function Stores({ inventory }: { inventory: boolean }) {
   const { data: d, status } = useFeed(path);
   if (!d) return status;
   const matches = (r: any) => JSON.stringify(r).toLowerCase().includes(q.trim().toLowerCase());
-  const form = (f: any, doc?: any, initial?: Record<string, string>) => (
+  const form = (f: any, doc?: any, initial?: Record<string, string>, done?: () => void) => (
     <Action
-      key={f.action}
+      key={f.action + JSON.stringify(initial)}
+      after={done}
       title={initial ? 'Review draft' : f.label}
       path={path}
       fields={f.fields.map((i: any) => ({
@@ -78,6 +80,7 @@ export function Stores({ inventory }: { inventory: boolean }) {
               ...new Set<string>(d.rows.map((r: any) => r.section)),
             ].map((id) => ({ id, name: pretty(id) }))}
           />
+          <StockDesk key={path} d={d} form={form} path={path} />
           {tab === 'records' && (
             <>
               <Text style={s.h}>Replenishment</Text>

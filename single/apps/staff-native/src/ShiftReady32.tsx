@@ -1,3 +1,5 @@
+import { cachePhotos } from './photos34';
+import { Paths } from 'expo-file-system';
 import React, { useState } from 'react';
 import { View } from 'react-native';
 import { useWork, Button, Field, s, money } from './ui';
@@ -10,19 +12,22 @@ export function ShiftReady({ open }: { open: (v: string) => void }) {
   const { client: c, o, online, access, refresh } = useWork();
   const [filter, change] = useState('all');
   const [query, search] = useState('');
-  const grant = offlineProfile();
+  const grant = offlineProfile(c.user.id);
   const ready = grant?.operator === c.user.id && grant?.outlet === o.id;
   const cashier = access.has('cashier');
   const jobs = c.jobs(o);
   const menu = orders + '/outlets/' + o.id + '?posMenus=1';
+  const images = c.read(o, 'photo-cache'),
+    cached = c.cached(o, menu);
   const snapshot = c.read(o, 'finance-cache');
   const batch = c.read(o, 'finance-shift')?.batch;
   const split = c.records(o, 'split-output:').length;
   const review =
     c.records(o, 'review-print:').length +
     split +
-    c.records(o, 'local-print:').filter(({ value: v }) => /unconfirmed|Check paper/.test(v.result))
-      .length;
+    c
+      .records(o, 'local-print:')
+      .filter(({ value: v }) => !v.checkedAt && /unconfirmed|Check paper/.test(v.result)).length;
   const log = c
     .records(o, 'local-order:')
     .reverse()
@@ -66,6 +71,27 @@ export function ShiftReady({ open }: { open: (v: string) => void }) {
               ' min remaining'
             : 'Offline PIN unavailable'}
         </Text>
+        <Text style={s.small}>
+          Menu · {cached?.items?.length ?? 0} items ·{' '}
+          {Math.floor(Paths.availableDiskSpace / 1048576)} MB free
+        </Text>
+        {images && (
+          <Text style={s.small}>
+            Offline photos · {images.saved}/{images.total} · {stamp(images.at)}
+          </Text>
+        )}
+        {!!cached?.items?.length && (
+          <Button
+            small
+            light
+            title="Refresh offline photos"
+            disabled={!online}
+            onPress={async () => {
+              await cachePhotos(c, o, cached.items, true);
+              refresh();
+            }}
+          />
+        )}
         {cashier && (
           <Text style={s.text}>
             {batch
@@ -84,10 +110,11 @@ export function ShiftReady({ open }: { open: (v: string) => void }) {
             disabled={!online}
             title="Prepare for offline service"
             onPress={async () => {
-              await Promise.all([
+              const [catalogue] = await Promise.all([
                 c.api(menu),
                 c.api('/staff/hotel-information/' + o.propertyId).catch(() => null),
               ]);
+              if (catalogue?.items) void cachePhotos(c, o, catalogue.items, true);
               c.save(o, 'last-confirmed', Date.now());
               if (cashier && !batch) {
                 const data = await c.api('/staff/outlets/' + o.id + '/offline-finance');

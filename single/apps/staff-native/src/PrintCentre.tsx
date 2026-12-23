@@ -785,7 +785,7 @@ export function Centre({ initial, close }: { initial: string; close: () => void 
                     .join(' ')
                     .toLowerCase()
                     .includes(lookup.toLowerCase())) &&
-                (queue === 'all' || /Check|unconfirmed/.test(v.result)),
+                (queue === 'all' || (!v.checkedAt && /Check paper|unconfirmed/i.test(v.result))),
             )
             .slice(0, 40)
             .map(({ value: v, ref }) => (
@@ -796,6 +796,33 @@ export function Centre({ initial, close }: { initial: string; close: () => void 
                 <Text style={s.small}>
                   {v.ref} · {new Date(v.at).toLocaleString()} · ×{v.attempt}
                 </Text>
+                {v.checkedAt ? (
+                  <Text style={s.small}>Checked · {new Date(v.checkedAt).toLocaleString()}</Text>
+                ) : (
+                  /Check paper|unconfirmed/i.test(v.result) && (
+                    <Button
+                      small
+                      light
+                      title="Mark checked"
+                      onPress={() =>
+                        Alert.alert(
+                          'Paper checked?',
+                          'This only clears the local reminder. It will not send another copy or change the ticket.',
+                          [
+                            { text: 'Cancel' },
+                            {
+                              text: 'Checked',
+                              onPress: () => {
+                                client.confirmPaper(o, ref, v);
+                                refresh();
+                              },
+                            },
+                          ],
+                        )
+                      }
+                    />
+                  )
+                )}
               </View>
             ))}
           {client.records(o, 'split-output:').map(({ ref, value }) => (
@@ -817,7 +844,7 @@ export function Centre({ initial, close }: { initial: string; close: () => void 
                       {
                         text: 'Checked',
                         onPress: () => {
-                          client.save(o, ref);
+                          client.confirmPaper(o, ref, value);
                           refresh();
                         },
                       },

@@ -76,7 +76,7 @@ export function OfflineStation({ c }: { c: Client }) {
           {['Order', 'Saved', ...(access.has('cashier') ? ['Offline till'] : [])].map((v) => (
             <Button key={v} small light={tab !== v} title={v} onPress={() => show(v)} />
           ))}
-          <Button small title="Lock" light onPress={() => c.lockSession()} />
+          <Button small title="Lock or switch staff" light onPress={() => c.lockSession()} />
           <Button small title="Sign out" light onPress={() => c.close()} />
         </View>
         {tab === 'Order' ? (

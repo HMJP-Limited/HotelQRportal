@@ -277,11 +277,11 @@ export class Client {
     if (this.localOnly || remembered() !== 'none') this.close(true);
     else this.close();
   }
-  close(keep = false) {
+  close(keep = false, switchStaff = false) {
     push.enable(false);
     if (this.closed) return;
     this.closed = true;
-    if (!keep) forget();
+    if (!keep) forget(this.user.id, switchStaff);
     NativeModules.HotelPrinter?.queueWake?.(false);
     const token = this.token;
     this.token = '';
@@ -600,6 +600,14 @@ export class Client {
     }
   }
   hasReplay() {
+    if (
+      this.profile?.cash &&
+      this.outlets.some((o) => {
+        const r = this.read(o, 'finance-shift');
+        return r?.batch?.closed && !r.sent && scope(this.user, o).has('cashier');
+      })
+    )
+      return true;
     return !!store.getFirstSync(
       "SELECT 1 FROM jobs WHERE actor=? AND problem IS NULL UNION ALL SELECT 1 FROM records WHERE actor=? AND (ref GLOB 'proof:*' OR ref GLOB 'kds:*' OR ref GLOB 'delivery:*' OR ref GLOB 'seen-pending:*' OR (ref='print-results' AND payload<>'[]')) LIMIT 1",
       this.user.id,
@@ -974,6 +982,13 @@ export class Client {
     };
   }
   private spool = new Spool(true);
+  confirmPaper(o: Outlet, ref: string, attempt: { at: number; attempt?: number }) {
+    const current = this.read(o, ref);
+    if (!current || current.at !== attempt.at || current.attempt !== attempt.attempt) return;
+    if (ref.startsWith('split-output:')) this.save(o, ref);
+    if (ref.startsWith('local-print:') && /unconfirmed|Check paper/i.test(current.result))
+      this.save(o, ref, { ...current, checkedAt: Date.now() });
+  }
   async stationOutput(
     o: Outlet,
     route: import('./printing').Route,
@@ -1017,6 +1032,100 @@ export class Client {
       hotel: this.read(o, 'offline-hotel')?.displayName,
       zone: this.read(o, 'finance-cache')?.zone || this.hotelZone(o),
     };
+  }
+  private reviewing = new Set<string>();
+  async archivedTicket(o: Outlet, ref: string, id: string) {
+    if (!ref.startsWith('finance-archive:') || !scope(this.user, o).has('cashier'))
+      throw Error('Cashier access required');
+    const batchId = ref.slice('finance-archive:'.length);
+    return this.stationOutput(o, 'receipt', 'Archive ' + batchId + ' ' + id, async (width) => {
+      const a = this.read(o, ref);
+      if (!a || !scope(this.user, o).has('cashier')) throw Error('Check the archived shift');
+      const { archiveLines } = await import('./finance34');
+      return (await import('./roll31')).roll31(archiveLines(a, id, o.nameI18n.en, batchId), width);
+    });
+  }
+  async reviewBatch(
+    o: Outlet,
+    id: string,
+    decision?: { checks: unknown[]; reason: string },
+    automatic = false,
+  ) {
+    const shift = this.read(o, 'finance-shift'),
+      b: import('./finance34').Batch = shift?.batch;
+    const permitted = () =>
+      !this.closed &&
+      !this.paused &&
+      !this.localOnly &&
+      Date.now() < this.deadline &&
+      this.profile?.cash &&
+      (!this.profile.outletId || this.profile.outletId === o.id) &&
+      this.outlets.some((r) => r.id === o.id) &&
+      scope(this.user, o).has('cashier');
+    if (!permitted() || !b?.closed || b.id !== id || (decision && !shift.sent))
+      throw Error('Check the closed till and sign in again');
+    const pending = new Set(this.jobs(o).map((j) => j.id));
+    if (b.entries.some((e) => e.request && pending.has(e.request)))
+      throw Error('Sync the linked orders first');
+    if (this.reviewing.has(o.id)) throw Error('Review already in progress');
+    const last = this.read(o, 'finance-attempt');
+    if (
+      automatic &&
+      last?.id === id &&
+      Date.now() >= last.at &&
+      Date.now() - last.at < (shift.sent ? 120000 : 30000)
+    )
+      return;
+    this.reviewing.add(o.id);
+    try {
+      this.save(o, 'finance-attempt', { id, at: Date.now() });
+      const root = '/staff/outlets/' + o.id + '/offline-finance';
+      // Re-submit the identical frozen batch to retrieve an existing review. Never auto-post payments.
+      const result = decision
+        ? await this.api(root + '/reconcile', { ...decision, id, checked: true })
+        : (await this.api(root + '/submit', b)).result;
+      if (!permitted() || JSON.stringify(this.read(o, 'finance-shift')) !== JSON.stringify(shift))
+        throw Error('Reopen the shift before continuing');
+      store.withTransactionSync(() => {
+        this.save(o, 'finance-review', { id, at: Date.now(), failed: false });
+        if (!result) {
+          this.save(o, 'finance-shift', { ...shift, sent: true });
+          return;
+        }
+        const snapshot = this.read(o, 'finance-cache');
+        const expected =
+          b.baseline + b.entries.reduce((n, e) => n + (e.tendered !== null ? e.amount : 0), 0);
+        const numbers = Object.fromEntries(
+          b.entries.map((e) => [
+            e.id,
+            e.order
+              ? snapshot?.orders?.find((v: any) => v.order === e.order)?.number
+              : this.read(o, 'local-order:' + e.request)?.number,
+          ]),
+        );
+        this.save(o, 'finance-archive:' + id, {
+          date: b.date,
+          expected,
+          numbers,
+          site: this.localSite(o),
+          result,
+          entries: b.entries.map((e) => ({ ...e, reference: e.reference?.slice(-4) ?? null })),
+        });
+        this.save(o, 'finance-last', result);
+        this.save(o, 'finance-cache');
+        this.save(o, 'finance-shift');
+        this.save(o, 'finance-attempt');
+      });
+      this.onChange();
+      return result;
+    } catch (error) {
+      if (this.read(o, 'finance-shift')?.batch?.id === id)
+        this.save(o, 'finance-review', { id, at: Date.now(), failed: true });
+      this.onChange();
+      throw error;
+    } finally {
+      this.reviewing.delete(o.id);
+    }
   }
   async collectionTicket(o: Outlet, id: string) {
     if (!scope(this.user, o).has('cashier')) throw Error('Cashier access required');
@@ -2021,6 +2130,8 @@ export class Client {
       amount: row.body.expectedTotalMinor,
       method: row.body.payment.method,
       location: row.label,
+      vat: row.totals?.ofWhichVat,
+      service: row.totals?.serviceCharge,
       currency: row.currency,
     });
   }
@@ -2061,6 +2172,7 @@ export class Client {
       if (this.closed || !valid() || Date.now() >= this.deadline) return;
       if (
         o !== first &&
+        !this.read(o, 'finance-shift')?.batch?.closed &&
         !this.jobs(o).length &&
         !['service-draft:', 'terminal:', 'proof:', 'delivery:', 'kds:', 'seen-pending:'].some(
           (k) => this.records(o, k).length,
@@ -2070,6 +2182,9 @@ export class Client {
       )
         continue;
       await this.sync(o);
+      const closed = this.read(o, 'finance-shift')?.batch;
+      if (valid() && closed?.closed && this.profile?.cash)
+        await this.reviewBatch(o, closed.id, undefined, true).catch(() => {});
       if (valid() && first.id === o.id) void this.resumePrints(o);
       if (!valid() || this.closed) return;
       for (const row of this.records(o, 'seen-pending:'))

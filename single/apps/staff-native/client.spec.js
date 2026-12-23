@@ -882,3 +882,109 @@ it('applies the newest assignment response and clears extra tasks on a failed re
   await c.refreshGrants();
   expect(c.user.grants).toEqual([]);
 });
+
+describe('Pilot 34 station recovery', () => {
+  const site = { ...o, nameI18n: { en: 'Pool' } };
+  const start = (id, role = 'cashier') => {
+    const c = client('p34-' + id, role);
+    c.outlets = [site];
+    c.profile = { cash: true, outletId: site.id, routes: [] };
+    return c;
+  };
+  const entry = {
+    id: 'old',
+    order: 'order1',
+    request: null,
+    amount: 160000,
+    tendered: null,
+    reference: 'BANK123456',
+    method: 'manual_transfer',
+    revision: 1,
+    at: Date.now(),
+  };
+  const batch = {
+    id: 'batch34',
+    date: '2026-12-22',
+    baseline: 30000,
+    closed: Date.now(),
+    entries: [entry],
+  };
+  const result = { posted: [{ id: 'old', number: 'Pool-451' }], rejected: [] };
+  it('resumes a lost review response, waits for verification and reprints the exact archived entry after restarting', async () => {
+    const c = start('review');
+    c.save(site, 'finance-shift', { batch });
+    c.api = vi.fn().mockRejectedValue(new Error('Offline'));
+    expect(c.hasReplay()).toBe(true);
+    await expect(c.reviewBatch(site, batch.id)).rejects.toThrow('Offline');
+    expect(c.read(site, 'finance-shift')).toEqual({ batch });
+    const d = start('review');
+    d.save(site, 'finance-attempt');
+    d.api = vi.fn().mockResolvedValue({ result: null });
+    d.sync = vi.fn();
+    d.resumePrints = vi.fn();
+    await d.syncOutlets(site, () => true);
+    await d.syncOutlets(site, () => true);
+    expect(d.api).toHaveBeenCalledTimes(1);
+    expect(d.api).toHaveBeenCalledWith('/staff/outlets/a/offline-finance/submit', batch);
+    expect(d.read(site, 'finance-shift').sent).toBe(true);
+    d.api.mockResolvedValue(result);
+    const decision = {
+      reason: 'Verified deposit',
+      checks: [{ id: entry.id, reference: entry.reference, reject: null }],
+    };
+    await d.reviewBatch(site, batch.id, decision);
+    expect(d.api).toHaveBeenCalledWith('/staff/outlets/a/offline-finance/reconcile', {
+      ...decision,
+      id: batch.id,
+      checked: true,
+    });
+    expect(d.read(site, 'finance-shift')).toBeFalsy();
+    const cold = start('review'),
+      ref = 'finance-archive:' + batch.id;
+    expect(cold.read(site, ref).entries[0].reference).toBe('3456');
+    cold.save(site, 'finance-shift', {
+      batch: { id: 'active', entries: [{ ...entry, id: 'different' }] },
+    });
+    cold.output = vi.fn().mockResolvedValue('Printed');
+    await cold.archivedTicket(site, ref, 'old');
+    expect(cold.output).toHaveBeenCalledTimes(1);
+    const pdf = await PDFDocument.load(cold.output.mock.calls[0][0]);
+    expect(pdf.getPageCount()).toBeGreaterThan(0);
+    await expect(cold.archivedTicket(site, ref, 'different')).rejects.toThrow();
+    await expect(start('stranger').archivedTicket(site, ref, 'old')).rejects.toThrow();
+    await expect(start('review', 'waiter').archivedTicket(site, ref, 'old')).rejects.toThrow();
+    expect(cold.output).toHaveBeenCalledTimes(1);
+  });
+  it('blocks uploads for unsynced linked orders, other outlets and lost roles', async () => {
+    const c = start('blocked');
+    c.api = vi.fn();
+    c.enqueue(site, order('blocked'));
+    c.save(site, 'finance-shift', {
+      batch: { ...batch, entries: [{ ...entry, order: null, request: 'blocked' }] },
+    });
+    await expect(c.reviewBatch(site, batch.id)).rejects.toThrow('Sync the linked');
+    await expect(c.reviewBatch(other, batch.id)).rejects.toThrow();
+    await expect(start('blocked', 'waiter').reviewBatch(site, batch.id)).rejects.toThrow();
+    expect(c.api).not.toHaveBeenCalled();
+  });
+  it('recovers a completed review without requesting a second payment', async () => {
+    const c = start('refresh');
+    c.save(site, 'finance-shift', { batch, sent: true });
+    c.api = vi.fn().mockResolvedValue({ result });
+    await c.reviewBatch(site, batch.id);
+    expect(c.api).toHaveBeenCalledWith('/staff/outlets/a/offline-finance/submit', batch);
+    expect(c.read(site, 'finance-archive:' + batch.id).result).toEqual(result);
+    await expect(c.reviewBatch(site, batch.id)).rejects.toThrow();
+    expect(c.api).toHaveBeenCalledTimes(1);
+  });
+  it('preserves a newer paper warning and retains the checked copy history', () => {
+    const c = start('paper'),
+      ref = 'local-print:Saved a:receipt',
+      latest = { attempt: 2, at: 12, result: 'Output unconfirmed' };
+    c.save(site, ref, latest);
+    c.confirmPaper(site, ref, { attempt: 1, at: 10 });
+    expect(c.read(site, ref)).toEqual(latest);
+    c.confirmPaper(site, ref, latest);
+    expect(c.read(site, ref)).toMatchObject({ ...latest, checkedAt: expect.any(Number) });
+  });
+});

@@ -41,7 +41,15 @@ export function outstanding({ access, client, o }: Context) {
   const seen = selling ? entries('seen-pending:') : [];
   const reports = Number(client.read(o, 'print-results')?.length ?? 0);
   const jobs = selling ? client.jobs(o) : [];
+  const paper = entries('local-print:').filter(
+    ({ value }) => !value.checkedAt && /unconfirmed|Check paper/i.test(value.result),
+  );
+  const split = entries('split-output:');
+  const frozen = cashier && !!client.read(o, 'finance-shift')?.batch?.closed;
   const count =
+    paper.length +
+    split.length +
+    Number(frozen) +
     jobs.length +
     actions.length +
     spool.length +
@@ -49,13 +57,40 @@ export function outstanding({ access, client, o }: Context) {
     receipts.length +
     seen.length +
     reports;
-  return { spool, jobs, actions, reviews, receipts, seen, reports, count, selling, cashier };
+  return {
+    paper,
+    split,
+    frozen,
+    spool,
+    jobs,
+    actions,
+    reviews,
+    receipts,
+    seen,
+    reports,
+    count,
+    selling,
+    cashier,
+  };
 }
 export function Readiness({ open }: { open?: () => void }) {
   const context = useWork();
   const { o, online } = context;
-  const { spool, jobs, reviews, actions, reports, receipts, seen, selling, cashier, count } =
-    outstanding(context);
+  const {
+    paper,
+    split,
+    frozen,
+    spool,
+    jobs,
+    reviews,
+    actions,
+    reports,
+    receipts,
+    seen,
+    selling,
+    cashier,
+    count,
+  } = outstanding(context);
   const cards = useFeed(selling ? orders + '/pending-cards' : '', 30000);
   const manual = useFeed(cashier ? '/staff/outlets/' + o.id + '/manual-payments' : '', 30000);
   const draft = selling ? context.client.read(o, 'draft') : null;
@@ -67,6 +102,8 @@ export function Readiness({ open }: { open?: () => void }) {
     ['Acknowledgement pending', context.client.records(o, 'probe:').length],
     ['Offline orders', jobs.length],
     ['Unresolved actions', actions.length],
+    ['Check paper', paper.length + split.length],
+    ...(cashier ? [['Closed shift awaiting review', Number(frozen)]] : []),
     ['Print queue and audits', spool.length + reviews.length + reports + receipts.length],
     ['Order acknowledgements', seen.length],
     ...(selling
@@ -101,8 +138,20 @@ export function Readiness({ open }: { open?: () => void }) {
 export function Control({ close }: { close: () => void }) {
   const context = useWork();
   const { o, client, online, refresh, go, access } = context;
-  const { spool, jobs, reviews, actions, reports, receipts, seen, selling, count } =
-    outstanding(context);
+  const {
+    paper,
+    split,
+    frozen,
+    spool,
+    jobs,
+    reviews,
+    actions,
+    reports,
+    receipts,
+    seen,
+    selling,
+    count,
+  } = outstanding(context);
   const [tab, set] = useState(count ? 'incidents' : 'work');
   const [detail, choose] = useState('');
   const [paymentsOnly, payments] = useState(false);
@@ -139,7 +188,7 @@ export function Control({ close }: { close: () => void }) {
       </Text>
       <Tabs
         items={{
-          ...(selling ? { readiness: 'Offline readiness' } : {}),
+          ...(selling || frozen ? { readiness: 'Offline readiness' } : {}),
           work: 'Pending work',
           print: 'Printing',
           devices: 'Equipment',
@@ -150,7 +199,7 @@ export function Control({ close }: { close: () => void }) {
         value={tab}
         set={set}
       />
-      {selling &&
+      {(selling || frozen) &&
         tab === 'readiness' &&
         (detail === 'Offline till' && access.has('cashier') ? (
           <>
@@ -166,11 +215,63 @@ export function Control({ close }: { close: () => void }) {
           <Text style={s.h}>Station incidents</Text>
           <Text accessibilityLiveRegion="polite" style={s.cap}>
             {t('Needs attention')} ·{' '}
-            {actions.filter((a) => isPayment(a) || a.value.problem).length +
+            {paper.length +
+              split.length +
+              Number(frozen) +
+              actions.filter((a) => isPayment(a) || a.value.problem).length +
               reviews.length +
               jobs.filter((j) => j.problem).length +
               client.records(o, 'probe:').length}
           </Text>
+          {frozen && (
+            <Button
+              light
+              title="Closed shift awaiting review"
+              onPress={() => {
+                choose('Offline till');
+                set('readiness');
+              }}
+            />
+          )}
+          {online && !!count && (
+            <Button
+              light
+              title="Sync pending work"
+              onPress={async () => {
+                await client.syncOutlets(o, () => !client.paused && !client.closed);
+                refresh();
+              }}
+            />
+          )}
+          {[...paper, ...split].map(({ value, ref }) => (
+            <View key={ref} style={s.card}>
+              <Text style={s.h}>Check paper · {value.number || value.ref}</Text>
+              <Text style={s.small}>
+                {value.route} · {new Date(value.at).toLocaleString()}
+              </Text>
+              <Button
+                small
+                light
+                title="Mark checked"
+                onPress={() =>
+                  Alert.alert(
+                    'Paper checked?',
+                    'This only clears the local reminder. It will not send another copy or change the ticket.',
+                    [
+                      { text: 'Cancel' },
+                      {
+                        text: 'Checked',
+                        onPress: () => {
+                          client.confirmPaper(o, ref, value);
+                          refresh();
+                        },
+                      },
+                    ],
+                  )
+                }
+              />
+            </View>
+          ))}
           <Button light small title="Team tasks" onPress={() => set('team')} />
           <Text style={s.small}>
             {online ? 'Online' : 'Offline'} · {name(o)} · {count} pending
@@ -731,6 +832,8 @@ export function Control({ close }: { close: () => void }) {
                         reviews: reviews.length,
                         conflicts: jobs.filter((j) => j.problem).length,
                         paymentReviews: paymentCount,
+                        unconfirmedOutputs: paper.length + split.length,
+                        closedShiftAwaitingReview: frozen,
                         pendingProbes: client.records(o, 'probe:').length,
                         startupMs: Number(SecureStore.getItem('startup.ms')) || undefined,
                         lockedStation: client.profile?.lockStation

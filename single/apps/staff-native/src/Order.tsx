@@ -1,3 +1,4 @@
+import { cachePhotos, productPhoto } from './photos34';
 import { OwnerRequest } from './Workspaces31';
 import { basketQuote } from './pilot29';
 import { Charge } from './Charge';
@@ -60,7 +61,7 @@ import {
   name,
   cream,
 } from './ui';
-import { orders, origin, Failure, message } from './client';
+import { orders, Failure, message } from './client';
 import { localMethod } from './pilot32';
 import { buildLine, cash } from './policy';
 
@@ -406,6 +407,9 @@ export function Order() {
   }, [cart, dirty, client, o.id, dest, method, units]);
   const count = cart.reduce((n, r) => n + r.entry.quantity, 0);
   const subtotal = cart.reduce((n, l) => n + l.entry.quantity * l.entry.unitPriceMinor, 0);
+  React.useEffect(() => {
+    if (online && menu?.items && client.profile?.cash) void cachePhotos(client, o, menu.items);
+  }, [client, online, o.id, menu]);
   const charge = basketQuote(menu, dest, cart, units, exemption, online);
   const estimate = charge.totals;
   useEffect(() => {
@@ -697,7 +701,7 @@ export function Order() {
   const destination = name(o) + ' · ' + (label ?? 'Choose a destination');
   const drinkBackground = night ? '#30464c' : undefined;
   const menuBackground = active === 'drinks' ? drinkBackground : undefined;
-  const photo = (r: any) => (r?.imageUrl?.startsWith('/') ? origin + r.imageUrl : r?.imageUrl);
+  const photo = (r: any) => productPhoto(r?.imageUrl, offline);
   function lookup(text: string) {
     const hit = resolveScan(
       menu.items as { sku: string; id: string; name: string; barcodes?: ScanLink[] }[],

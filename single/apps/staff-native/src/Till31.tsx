@@ -1,3 +1,4 @@
+import { dayLines, variants, paymentState, billNumber, type Archive } from './finance34';
 import React, { useState } from 'react';
 import { View } from 'react-native';
 import { randomUUID } from 'expo-crypto';
@@ -10,13 +11,17 @@ import { Details } from './Action';
 export function OfflineTill() {
   const { client, o, online, refresh } = useWork(),
     root = '/staff/outlets/' + o.id + '/offline-finance';
-  const [snapshot, set] = useState(() => client.read(o, 'finance-cache')),
-    [shift, update] = useState(() => client.read(o, 'finance-shift')),
+  const snapshot = client.read(o, 'finance-cache'),
+    shift = client.read(o, 'finance-shift'),
+    [date, day] = useState(''),
+    [variant, choose] = useState<string>(variants[0]),
     [value, enter] = useState(''),
     [id, pick] = useState(''),
     [reason, note] = useState(''),
     [checks, verify] = useState<Record<string, string>>({}),
-    [posted, done] = useState(() => client.read(o, 'finance-last'));
+    posted = client.read(o, 'finance-last');
+  const archives = client.records(o, 'finance-archive:').reverse();
+  const review = client.read(o, 'finance-review');
   const batch = shift?.batch,
     entries: Entry31[] = batch?.entries || [],
     expected =
@@ -73,26 +78,43 @@ export function OfflineTill() {
     if (JSON.stringify(stored) !== JSON.stringify(shift))
       throw Error('Reopen the shift before continuing');
     client.save(o, 'finance-shift', v);
-    update(v);
+
     enter('');
     pick('');
     refresh();
   }
-  function complete(result: any) {
-    client.save(o, 'finance-archive:' + batch.id, {
-      date: snapshot.date,
-      entries,
-      expected,
-      result,
-    });
-    client.save(o, 'finance-last', result);
-    client.save(o, 'finance-cache');
-    set(undefined);
-    done(result);
-    save(undefined);
-    note('');
+  const zone = snapshot?.zone || client.hotelZone(o) || 'Africa/Lagos';
+  const today = date || batch?.date || shiftDate(Date.now(), zone);
+  const [summary, showSummary] = useState(false);
+  React.useEffect(() => {
     verify({});
-  }
+    pick('');
+    note('');
+    enter('');
+  }, [batch?.id, o.id]);
+  const daily = summary
+    ? dayLines(
+        today,
+        zone,
+        [...archives.map((r) => r.value), ...(batch ? [batch] : [])],
+        [
+          ...client.records(o, 'local-order:').map((r) => r.value),
+          ...jobs.map((j) => ({
+            id: j.id,
+            state: j.problem ? 'Review' : 'Waiting',
+            currency: j.currency,
+            at: j.created,
+            amount: j.body.expectedTotalMinor,
+            vat: j.totals?.ofWhichVat,
+            service: j.totals?.serviceCharge,
+          })),
+        ],
+        variant,
+      )
+    : [];
+  const [archive, selectArchive] = useState('');
+  const [expanded, expand] = useState(false);
+
   return (
     <>
       <Text style={s.h}>
@@ -102,53 +124,106 @@ export function OfflineTill() {
         Use one designated collector per bill. Offline entries are provisional. Confirm credited
         payments after reconnecting.
       </Text>
-      {client
-        .records(o, 'finance-archive:')
-        .reverse()
-        .slice(0, 30)
-        .map(({ value: v, ref }) => (
-          <View key={ref} style={s.card}>
-            <Text style={s.h}>
-              {v.date} · {v.entries.length} · {money(v.expected)}
-            </Text>
-            {entries
-              .slice()
-              .reverse()
-              .map((e) => (
-                <View key={e.id} style={s.card}>
-                  <Text style={s.h}>
-                    {number(e)} · {money(e.amount)}
-                  </Text>
-                  <Text style={s.small}>
-                    {e.tendered != null
-                      ? 'Cash received · Change ' + money(e.tendered - e.amount)
-                      : paymentNames[e.method] + ' · Pending verification'}
-                  </Text>
-                  <Button
-                    small
-                    light
-                    title="Print provisional record"
-                    onPress={() =>
-                      client.print(o, async () => {
-                        Alert.alert(await client.collectionTicket(o, e.id));
-                      })
-                    }
-                  />
-                </View>
+      <Button light title="Offline daily summary" onPress={() => showSummary(!summary)} />
+      {summary && (
+        <View style={s.card}>
+          <Field
+            label="Service day · YYYY-MM-DD"
+            value={date}
+            placeholder={today}
+            onChangeText={day}
+          />
+          <Choice
+            label="Report contents"
+            items={variants.map((id) => ({ id, name: id }))}
+            value={variant}
+            set={choose}
+          />
+          {/^\d{4}-\d\d-\d\d$/.test(today) &&
+          Number.isFinite(Date.parse(today)) &&
+          new Date(today).toISOString().startsWith(today) ? (
+            <>
+              {daily.map((l, i) => (
+                <Text key={i} style={s.text}>
+                  {l}
+                </Text>
               ))}
-            <ReportSlip
-              lines={[
-                'RECONCILED • COPY',
-                o.nameI18n.en,
-                v.date,
-                ...v.entries.map((e: Entry31) =>
-                  [e.order || e.request, paymentNames[e.method], money(e.amount)].join(' '),
-                ),
-                'Expected cash ' + money(v.expected),
-              ]}
-            />
-          </View>
-        ))}
+              <ReportSlip lines={[o.nameI18n.en, client.user.name, ...daily]} />
+            </>
+          ) : (
+            <Text style={s.text}>Check date</Text>
+          )}
+        </View>
+      )}
+      {!!archives.length && (
+        <Button
+          light
+          title={'Archived shifts · ' + archives.length}
+          onPress={() => expand(!expanded)}
+        />
+      )}
+      {expanded &&
+        archives.map(({ value, ref }) => {
+          const v: Archive = value;
+          return (
+            <View key={ref} style={s.card}>
+              <Button
+                light
+                title={
+                  v.date +
+                  ' · ' +
+                  ref.slice(-8) +
+                  ' · ' +
+                  v.entries.length +
+                  ' · ' +
+                  money(v.expected)
+                }
+                onPress={() => selectArchive(archive === ref ? '' : ref)}
+              />
+              {archive === ref && (
+                <>
+                  {v.entries.map((e) => (
+                    <View key={e.id} style={s.card}>
+                      <Text style={s.h}>
+                        {billNumber(v, e)} · {money(e.amount)}
+                      </Text>
+                      <Text style={s.text}>
+                        {paymentNames[e.method]} · {paymentState(v, e)}
+                      </Text>
+                      <Button
+                        light
+                        small
+                        title="Print archived copy"
+                        onPress={() =>
+                          client.print(o, async () => {
+                            Alert.alert(await client.archivedTicket(o, ref, e.id));
+                          })
+                        }
+                      />
+                    </View>
+                  ))}
+                  <ReportSlip
+                    lines={[
+                      'ARCHIVED SHIFT • COPY',
+                      o.nameI18n.en,
+                      v.date,
+                      ref.slice('finance-archive:'.length),
+                      ...v.entries.map((e) =>
+                        [
+                          billNumber(v, e),
+                          paymentNames[e.method],
+                          money(e.amount),
+                          paymentState(v, e),
+                        ].join(' '),
+                      ),
+                      'Expected cash ' + money(v.expected),
+                    ]}
+                  />
+                </>
+              )}
+            </View>
+          );
+        })}
       {!batch && (
         <>
           <Button
@@ -159,8 +234,7 @@ export function OfflineTill() {
               if (!r.day) throw Error('Open the business day first');
               const data = { ...r, at: Date.now() };
               client.save(o, 'finance-cache', data);
-              set(data);
-              done(null);
+              refresh();
             }}
           />
           {snapshot && (
@@ -329,16 +403,23 @@ export function OfflineTill() {
               Finance.
             </Text>
           )}
-          {batch.closed && !shift.sent && (
-            <Button
-              disabled={!online || pending}
-              title="Upload for review"
-              onPress={async () => {
-                const r = await client.api(root + '/submit', batch);
-                if (r.result) complete(r.result);
-                else save({ batch, sent: true });
-              }}
-            />
+          {batch.closed && (
+            <>
+              {review?.id === batch.id && (
+                <Text style={s.text}>
+                  {review.failed ? 'Review failed · Retry when connected' : 'Review checked'} ·{' '}
+                  {new Date(review.at).toLocaleString()}
+                </Text>
+              )}
+              <Button
+                disabled={!online || pending}
+                title={shift.sent ? 'Refresh review status' : 'Upload for review'}
+                onPress={async () => {
+                  await client.reviewBatch(o, batch.id);
+                  refresh();
+                }}
+              />
+            </>
           )}
           {shift.sent && (
             <>
@@ -374,14 +455,10 @@ export function OfflineTill() {
                         throw Error('Check each reference against the bank record');
                       return { id: e.id, reference: v.toUpperCase(), reject: null };
                     });
-                  complete(
-                    await client.api(root + '/reconcile', {
-                      id: batch.id,
-                      checked: true,
-                      reason,
-                      checks: rows,
-                    }),
-                  );
+                  await client.reviewBatch(o, batch.id, { checks: rows, reason });
+                  note('');
+                  verify({});
+                  refresh();
                 }}
               />
             </>

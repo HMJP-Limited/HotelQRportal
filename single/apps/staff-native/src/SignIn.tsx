@@ -1,6 +1,6 @@
 import { appVersion } from './updates';
 import { remembered, forget, unlockCredential, saveCredential, type Remember } from './remember32';
-import { offlineProfile, prepare, unlock, clearGrant } from './offline32';
+import { offlineProfiles, prepare, unlock, clearGrant } from './offline32';
 import { useConnection } from './connection';
 import { Alert, Text, Pressable, TextInput } from './locale';
 import { tint, surface } from './theme';
@@ -156,7 +156,7 @@ export function SignIn({ start }: { start: (c: Client) => void }) {
   async function finish(c: Client) {
     const mode = pref.current;
     if (mode === 'none') {
-      forget();
+      forget(undefined, true);
       start(c);
       return;
     }
@@ -203,28 +203,42 @@ export function SignIn({ start }: { start: (c: Client) => void }) {
   }, [ready, saved, activate]);
   const [profiles, listProfiles] = useState<{ id: string; name: string }[]>([]);
   const [profile, chooseProfile] = useState('');
+  const [attempt, reloadProfiles] = useState(0),
+    [profileError, setProfileError] = useState(false);
   useEffect(() => {
+    let live = true;
+    setProfileError(false);
     if (!ready) {
-      const grant = offlineProfile();
-      listProfiles(grant ? [grant] : []);
+      listProfiles(offlineProfiles());
       return;
     }
-    let live = true;
-    void send('/auth/profiles', '')
-      .then((rows) => {
-        if (live && Array.isArray(rows)) {
-          listProfiles(rows);
-          const grant = offlineProfile();
-          if (grant && !rows.some((p) => p.id === grant.id)) clearGrant();
+    let timer: ReturnType<typeof setTimeout>;
+    let tries = 0;
+    const load = async () => {
+      try {
+        const rows = await send('/auth/profiles', '');
+        if (!live) return;
+        if (!Array.isArray(rows)) throw Error('Profiles unavailable');
+        for (const grant of offlineProfiles())
+          if (!rows.some((p) => p.id === grant.id)) clearGrant(grant.id);
+        listProfiles(rows);
+        if (profile && !rows.some((p) => p.id === profile)) {
+          chooseProfile('');
+          password('');
         }
-      })
-      .catch(() => {
-        if (live) listProfiles([]);
-      });
+        setProfileError(false);
+      } catch {
+        if (!live) return;
+        setProfileError(true);
+        timer = setTimeout(load, Math.min(60000, 3000 * 2 ** tries++));
+      }
+    };
+    void load();
     return () => {
       live = false;
+      clearTimeout(timer);
     };
-  }, [ready]);
+  }, [ready, attempt, profile]);
   useEffect(() => {
     if (!ready) return;
     const controller = new AbortController();
@@ -394,13 +408,14 @@ export function SignIn({ start }: { start: (c: Client) => void }) {
       if (!client.outlets.length)
         throw Error('No assigned service outlets. Ask your hotel administrator.');
       if (profile && !verify && !mfa && !enroll)
-        await prepare(client, profile, secret).catch(() => clearGrant());
+        await prepare(client, profile, secret).catch(() => clearGrant(profile));
+      else if (profile) clearGrant(profile);
       else clearGrant();
       if (result.recoveryCodes?.length) save({ client, codes: result.recoveryCodes });
       else await finish(client);
     } catch (e) {
       client?.close();
-      if (profile && e instanceof Failure && [401, 403].includes(e.status)) clearGrant();
+      if (profile && e instanceof Failure && [401, 403].includes(e.status)) clearGrant(profile);
       if (e instanceof Failure && e.code === 'MFA_REQUIRED') {
         if (verify) fail(message(e));
         step(true);
@@ -496,7 +511,7 @@ export function SignIn({ start }: { start: (c: Client) => void }) {
                 recovery ? 'Save recovery codes' : verify ? 'Verify your sign-in' : 'Staff sign in',
               )}
             </Text>
-            <Text style={s.small}>HotelQR Staff · Pilot 33 · v{appVersion} (37)</Text>
+            <Text style={s.small}>HotelQR Staff · Pilot 34 · v{appVersion} (38)</Text>
             {saved !== 'none' && !verify && !recovery && (
               <View style={s.row}>
                 <Button
@@ -629,6 +644,19 @@ export function SignIn({ start }: { start: (c: Client) => void }) {
                             </Text>
                           </Pressable>
                         ))}
+                      </View>
+                    )}
+                    {ready && (profileError || !!profiles.length) && (
+                      <View style={s.row}>
+                        {profileError && (
+                          <Text style={s.small}>Profiles unavailable · Retrying</Text>
+                        )}
+                        <Button
+                          small
+                          light
+                          title="Refresh profiles"
+                          onPress={() => reloadProfiles((n) => n + 1)}
+                        />
                       </View>
                     )}
                     {!!profiles.length && (

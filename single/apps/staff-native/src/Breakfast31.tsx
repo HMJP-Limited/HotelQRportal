@@ -35,6 +35,7 @@ export function Breakfast() {
     [from, first] = useState(''),
     [through, last] = useState(''),
     [filter, pickFilter] = useState('all'),
+    [queue, setQueue] = useState('all'),
     [tab, show] = useState('register'),
     [id, select] = useState('');
   const path = '/staff/breakfast/' + o.propertyId,
@@ -203,7 +204,14 @@ export function Breakfast() {
             room.people?.some((g: any) => g.orderId === v.id),
           );
           if (
-            ![room?.number, v.number, v.dailyNumber]
+            ![
+              room?.number,
+              v.number,
+              v.dailyNumber,
+              ...(room?.people ?? [])
+                .filter((g: any) => g.orderId === v.id)
+                .map((g: any) => g.guest),
+            ]
               .join(' ')
               .toLowerCase()
               .includes(q.toLowerCase())
@@ -263,17 +271,49 @@ export function Breakfast() {
             </View>
           );
         })}
+      {tab === 'register' && (
+        <Choice
+          label="Room queue"
+          value={queue}
+          set={(v) => {
+            setQueue(v);
+            select('');
+          }}
+          items={[
+            { id: 'all', name: 'All rooms' },
+            { id: 'unconfirmed', name: 'Unconfirmed' },
+            { id: 'changed', name: 'Stay changes' },
+            { id: 'approval', name: 'Awaiting review' },
+            { id: 'restaurant', name: 'Restaurant service' },
+            ...(a.payment || a.financial ? [{ id: 'unpaid', name: 'Unpaid deliveries' }] : []),
+          ]}
+        />
+      )}
       {['register', 'kitchen', 'delivery'].includes(tab) &&
         b.rooms
           .filter(
             (r: any) =>
+              (tab !== 'register' ||
+                queue === 'all' ||
+                (queue === 'changed'
+                  ? r.changed
+                  : queue === 'unconfirmed'
+                    ? r.people == null
+                    : r.people?.some((g: any) =>
+                        queue === 'approval'
+                          ? g.status === 'pending' || g.correction
+                          : queue === 'unpaid'
+                            ? (a.payment || a.financial) &&
+                              b.bills.some((v: any) => v.id === g.orderId && v.due > 0)
+                            : g.status === 'waiting' || g.status === 'ready',
+                      ))) &&
               (tab === 'register' ||
                 r.people?.some((g: any) =>
                   tab === 'kitchen'
                     ? g.status === 'requested'
                     : g.status === 'ready' && g.mode === 'delivery',
                 )) &&
-              [r.number, ...(r.people || []).map((g: any) => g.guest)]
+              [r.number, r.floor, ...(r.people || []).map((g: any) => g.guest)]
                 .join(' ')
                 .toLowerCase()
                 .includes(q.toLowerCase()),

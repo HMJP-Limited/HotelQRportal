@@ -1,50 +1,27 @@
-import * as Store from 'expo-secure-store';
+import { saveGrants, validGrants, unchangedGrant, type Grant } from './grant34';
 import * as Crypto from 'expo-crypto';
 import { Client } from './client';
-import { scope, type User, type Outlet } from './policy';
+import { scope } from './policy';
 import { canUnlock, pinWindow } from './pilot32';
-type Grant = {
-  id: string;
-  user: User;
-  o: Outlet;
-  profile: Client['profile'];
-  at: number;
-  last: number;
-  failures: number;
-  salt: string;
-  digest: string;
-};
-const key = 'approved.offline.station';
-function read(): Grant | undefined {
-  const raw = Store.getItem(key);
-  if (!raw) return;
-  const g: Grant = JSON.parse(raw);
-  if (canUnlock(g.at, g.last, g.failures, Date.now())) return g;
-  clearGrant();
+export function clearGrant(id?: string) {
+  saveGrants(id ? validGrants().filter((g) => g.id !== id) : []);
 }
-export function clearGrant() {
-  Store.setItem(key, '');
+export function offlineProfiles() {
+  return validGrants().map((g) => ({
+    id: g.id,
+    name: g.user.name,
+    operator: g.user.id,
+    outlet: g.o.id,
+    until: g.at + pinWindow,
+  }));
 }
-export function offlineProfile() {
-  try {
-    const grant = read();
-    return (
-      grant && {
-        id: grant.id,
-        name: grant.user.name,
-        operator: grant.user.id,
-        outlet: grant.o.id,
-        until: grant.at + pinWindow,
-      }
-    );
-  } catch {
-    return;
-  }
+export function offlineProfile(user?: string) {
+  return offlineProfiles().find((g) => !user || g.operator === user);
 }
 const hash = (salt: string, pin: string) =>
   Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, salt + ':' + pin);
 export async function prepare(c: Client, id: string, pin: string) {
-  clearGrant();
+  clearGrant(id);
   const p = c.profile,
     o = c.outlets.find((v) => v.id === p?.outletId);
   if (!o || !p?.cash || !id || !/^\d{6}$/.test(pin) || !scope(c.user, o).basic('/assisted-orders'))
@@ -63,28 +40,37 @@ export async function prepare(c: Client, id: string, pin: string) {
     profile: p,
     user: { id: userId, name, email: '', roles: scope(c.user, o).roles },
   };
-  Store.setItem(key, JSON.stringify(grant));
+  saveGrants([
+    grant,
+    ...validGrants().filter(
+      (g) => g.user.id !== userId && g.o.id === o.id && g.profile?.station === p.station,
+    ),
+  ]);
 }
 let busy = false;
 export async function unlock(id: string, pin: string) {
   if (busy) throw Error('Please wait');
   busy = true;
   try {
-    const grant = read();
+    const grants = validGrants(),
+      grant = grants.find((g) => g.id === id);
     if (!grant || grant.id !== id) throw Error('Sign in online to refresh station access');
     grant.last = Date.now();
     grant.failures++;
     const pending = JSON.stringify(grant);
-    Store.setItem(key, pending);
+    saveGrants(grants);
     const digest = await hash(grant.salt, pin);
+    // A fifth correct attempt is still valid. Compare against the exact stored state
+    // before resetting attempts, so a revoked grant cannot be restored during hashing.
+    const unchanged = unchangedGrant(id, pending);
     if (
       digest !== grant.digest ||
-      Store.getItem(key) !== pending ||
+      !unchanged ||
       !canUnlock(grant.at, grant.last, grant.failures - 1, Date.now())
     )
       throw Error('Check your station PIN or sign in online');
     grant.failures = 0;
-    Store.setItem(key, JSON.stringify(grant));
+    saveGrants([grant, ...validGrants().filter((g) => g.id !== id)]);
     const c = new Client({ user: grant.user, localOnly: true });
     c.deadline = grant.at + pinWindow;
     c.profile = grant.profile;

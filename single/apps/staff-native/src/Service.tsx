@@ -493,8 +493,8 @@ export function Service({
   const [previewTicket, showTicket] = useState<{ uri: string; outlet: string }>();
   const [expanded, expand] = useState(false);
   const screenWidth = useWindowDimensions().width;
-  const wide = screenWidth >= 880;
-  const [board, layout] = useState(true);
+  const wide = screenWidth >= 700;
+
   const {
       o,
       access: { has, task, basic },
@@ -503,6 +503,12 @@ export function Service({
       client,
     } = useWork(),
     base = '/staff/outlet/' + o.id;
+  const board = client.read(o, 'kitchen-layout') !== 'list';
+  const [, redraw] = useState(0);
+  const layout = (enabled: boolean) => {
+    client.save(o, 'kitchen-layout', enabled ? 'board' : 'list');
+    redraw((v) => v + 1);
+  };
   const [tab, set] = useState(requestsOnly ? 'requests' : 'all'),
     [q, search] = useState(initialValue ?? ''),
     [station, choose] = useState(kitchen ? client.profile?.station || 'all' : 'all'),
@@ -984,7 +990,13 @@ export function Service({
                       style={[
                         s.col,
                         {
-                          width: Math.max(274, Math.floor((screenWidth - 90) / 3)),
+                          width: Math.max(
+                            252,
+                            Math.floor(
+                              (screenWidth - 96) /
+                                (screenWidth >= 1110 ? 4 : screenWidth >= 855 ? 3 : 2),
+                            ),
+                          ),
                           borderTopWidth: 4,
                           borderColor: ['#9e582a', '#436aad', '#ae841f', '#237e59'][index],
                         },

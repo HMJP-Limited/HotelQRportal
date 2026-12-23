@@ -10,7 +10,7 @@ import { Recovery } from './Overview';
 import { Tools, FinalShift } from './PrintCentre';
 import { paymentTotals } from './mobile';
 import React, { useEffect, useState } from 'react';
-import { View, Linking } from 'react-native';
+import { View, Linking, Pressable } from 'react-native';
 import { canSplit, bill } from './safety';
 import { statementRows } from './statement';
 import { Action, Details } from './Action';
@@ -628,63 +628,68 @@ export function Checks() {
     ),
   );
   const rooms = menu.data?.rooms.filter((r: any) => r.roomChargeAvailable) || [];
+  const tables = (menu.data?.tables ?? []).map((t: any) => {
+    const open = data?.find((r: any) => r.tableId === t.id);
+    const due = open
+      ? bill(open.rounds.filter((r: any) => !['cancelled', 'voided', 'expired'].includes(r.status)))
+          .due
+      : 0;
+    return { id: t.id, label: String(t.label ?? t.name ?? t.number ?? t.id), open, due };
+  });
+  const filters = ['All', 'Open', 'Balance due', 'Free'];
+  const match = (v: any, k: string) =>
+    k === 'All' || (k === 'Free' ? !v.open : k === 'Open' ? !!v.open : v.due > 0);
   return (
     <>
       {status}
       {menu.status}
-      <Field label="Find table" value={tableFilter} onChangeText={filterTables} />
-      <View style={s.row}>
-        {['All', 'Open', 'Free'].map((k) => (
-          <Button small light={occupancy !== k} key={k} title={k} onPress={() => see(k)} />
-        ))}
-      </View>
-      {occupancy !== 'Free' && !!data?.length && (
+      <Field label="Find table or order" value={tableFilter} onChangeText={filterTables} />
+      {data && !!tables.length && (
         <View style={s.card}>
-          <Text style={s.cap}>Open tables · {data.length}</Text>
           <View style={s.row}>
-            {data.map((r: any) => {
-              const amount = bill(
-                r.rounds.filter((v: any) => !['cancelled', 'voided', 'expired'].includes(v.status)),
-              );
-              const name = menu.data?.tables?.find((v: any) => v.id === r.tableId)?.label;
-              if (!matchesTable(name)) return null;
-              return (
-                <Button
-                  key={r.id}
-                  small
-                  light={id !== r.tableId}
-                  title={
-                    'Table ' +
-                    String(name ?? '').replace(/^table\s+/i, '') +
-                    ' · ' +
-                    (amount.due ? money(amount.due, menu.data?.currency) : 'Paid')
-                  }
-                  onPress={() => select(r.tableId)}
-                />
-              );
-            })}
+            {filters.map((k) => (
+              <Button
+                key={k}
+                small
+                light={occupancy !== k}
+                title={k + ' · ' + tables.filter((v: any) => match(v, k)).length}
+                onPress={() => see(k)}
+              />
+            ))}
           </View>
-        </View>
-      )}
-      {occupancy !== 'Open' && !!menu.data?.tables?.length && data && (
-        <View style={s.card}>
-          <Text style={s.cap}>
-            No open check ·{' '}
-            {menu.data.tables.filter((t: any) => !data.some((r: any) => r.tableId === t.id)).length}
-          </Text>
           <View style={s.row}>
-            {menu.data.tables
+            {tables
               .filter(
-                (t: any) => matchesTable(t.label) && !data.some((r: any) => r.tableId === t.id),
+                (v: any) =>
+                  match(v, occupancy) &&
+                  (matchesTable(v.label) ||
+                    v.open?.rounds.some((r: any) =>
+                      matchesTable(String(r.number || r.orderNumber || '')),
+                    )),
               )
-              .map((t: any) => (
-                <Button
-                  small
-                  light={id !== t.id}
-                  key={t.id}
-                  title={String(t.label ?? t.name ?? t.number ?? t.id)}
-                  onPress={() => select(t.id)}
-                />
+              .map((v: any) => (
+                <Pressable
+                  key={v.id}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: id === v.id }}
+                  onPress={() => select(v.id)}
+                  style={[
+                    s.card,
+                    {
+                      width: '46%',
+                      maxWidth: 195,
+                      padding: 12,
+                      borderWidth: id === v.id ? 3 : 1,
+                      borderColor: id === v.id ? '#318465' : '#82978c',
+                      backgroundColor: tint(!v.open ? '#e4eee6' : v.due ? '#f9e7ce' : '#e3ebff'),
+                    },
+                  ]}
+                >
+                  <Text style={s.h}>{v.label}</Text>
+                  <Text style={s.small}>
+                    {v.open ? (v.due ? money(v.due, menu.data.currency) : 'Paid') : 'Free'}
+                  </Text>
+                </Pressable>
               ))}
           </View>
         </View>

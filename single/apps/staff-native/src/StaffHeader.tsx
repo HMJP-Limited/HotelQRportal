@@ -143,7 +143,7 @@ type Open = (modal: string) => void;
 export function StaffHeader({ open, unread }: { open: Open; unread: number }) {
   const { client, o, go, online, access } = useWork();
   const { t } = useLanguage();
-  const { count } = outstanding(useWork());
+  const { count, paper } = outstanding(useWork());
   const scan = access.pages.some((p) => p.to === '/assisted-orders');
   const incoming = useFeed(
     scan ? '/staff/mobile/inbox/incoming/' + o.propertyId + '?outletId=' + o.id : '',
@@ -151,6 +151,17 @@ export function StaffHeader({ open, unread }: { open: Open; unread: number }) {
   );
   const arrivals = incoming.data?.filter((v: any) => v.outletId === o.id && !v.seen).length ?? 0;
   const printers = usePrinterChecks();
+  const printCount =
+    paper.length +
+    ['spool:', 'receipt-queue:', 'review-print:', 'split-output:'].reduce(
+      (n, k) => n + client.records(o, k).length,
+      0,
+    );
+  const printerStatus = printers.warning
+    ? 'Check printer'
+    : printers.data.size === printers.routes.length
+      ? 'Printer checked'
+      : 'Checking printer';
   const narrow = useWindowDimensions().width < (arrivals ? 440 : 390);
   return (
     <View style={[css.head, narrow && { flexWrap: 'wrap', justifyContent: 'space-between' }]}>
@@ -243,11 +254,32 @@ export function StaffHeader({ open, unread }: { open: Open; unread: number }) {
         <Pressable
           style={css.tap}
           accessibilityRole="button"
-          accessibilityLabel={t('Print centre')}
+          accessibilityLabel={t('Print centre') + ' · ' + t(printerStatus) + ' · ' + printCount}
           onPress={() => open('printers')}
         >
           <Printer size={20} color={printers.warning ? '#b45b28' : ink} />
-          {printers.warning && (
+          {!!printCount && (
+            <Text
+              style={[
+                s.cap,
+                {
+                  position: 'absolute',
+                  right: 0,
+                  top: 0,
+                  borderRadius: 6,
+                  backgroundColor: green,
+                  color: 'white',
+                  paddingHorizontal: 3,
+                },
+              ]}
+            >
+              {Math.min(99, printCount)}
+            </Text>
+          )}
+          {!printCount && printers.data.size > 0 && !printers.warning && (
+            <View style={[css.dot, { position: 'absolute', right: 4, top: 3 }]} />
+          )}
+          {!printCount && printers.warning && (
             <View
               style={[
                 css.dot,
@@ -682,7 +714,7 @@ export function Profile({
   save: (id: string) => void;
   lock: boolean;
   toggleLock: () => Promise<void>;
-  signOut: () => void;
+  signOut: (switchStaff?: boolean) => void;
 }) {
   const { client, access, o, go } = useWork();
   const { t, locale, change, scale, resize } = useLanguage();
@@ -982,7 +1014,7 @@ export function Profile({
               'Check the sync centre before switching staff.',
             );
           SecureStore.setItem('switch.badge', 'yes');
-          signOut();
+          signOut(true);
         }}
       />
       <Button
@@ -990,7 +1022,7 @@ export function Profile({
         light
         title="Sign out"
         icon={<LogOut color="#a33628" size={17} />}
-        onPress={signOut}
+        onPress={() => signOut()}
       />
     </Sheet>
   );

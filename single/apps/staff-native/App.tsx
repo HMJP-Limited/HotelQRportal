@@ -953,7 +953,7 @@ function Portal({ client: c }: { client: Client }) {
             }}
             lock={lock}
             toggleLock={toggleLock}
-            signOut={() => leave(() => c.close())}
+            signOut={(switchStaff = false) => leave(() => c.close(false, switchStaff))}
           />
         )}
         {modal === 'outlets' && (

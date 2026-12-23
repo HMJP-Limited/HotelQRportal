@@ -303,6 +303,7 @@ export function useAlerts(
             }
           }),
         );
+        let notificationFailed = false;
         if (
           allowed() &&
           sound.current.on &&
@@ -319,7 +320,6 @@ export function useAlerts(
               feeds.some((f, i) => f.type === e.type && results[i]?.status === 'fulfilled'),
           );
           if (pending.length && now - (client.read(o, 'reminded') ?? 0) >= interval) {
-            client.save(o, 'reminded', now);
             const first = pending.sort(
               (a, b) => reminderPriority(b, now, interval) - reminderPriority(a, now, interval),
             )[0]!;
@@ -342,10 +342,16 @@ export function useAlerts(
                   ' min · ' +
                   (overdue ? 'Check with your supervisor' : 'Open the inbox'),
               ),
-            ).catch(() => error(true));
+            )
+              .then(() => {
+                if (allowed()) client.save(o, 'reminded', now);
+              })
+              .catch(() => {
+                notificationFailed = true;
+              });
           }
         }
-        if (valid) error(results.some((r) => r.status === 'rejected'));
+        if (valid) error(notificationFailed || results.some((r) => r.status === 'rejected'));
       } finally {
         running = false;
         if (valid) {

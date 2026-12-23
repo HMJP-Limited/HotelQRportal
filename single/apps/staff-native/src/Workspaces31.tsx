@@ -1,3 +1,6 @@
+import { deskNames } from '../../../packages/contracts/src/team-desks';
+import { permittedDesk, teamLabels } from './teams34';
+import { TeamDesk } from './TeamDesk34';
 import { HotelControls } from './HotelControls';
 import { PageTasks } from './PageTasks';
 import { reportTypes, fields, type ReportType } from '../../staff/src/desktop/summary-document';
@@ -83,6 +86,12 @@ export function Workspaces({ search }: { search: string }) {
     'SKU & barcodes': sku && <Stores inventory={false} />,
     'Store & inventory': sku?.inventory && <Stores inventory />,
   };
+  if (online)
+    for (const id of deskNames)
+      if (permittedDesk(id, access, hotel, !!client.profile?.lockStation))
+        actions[teamLabels[id]] = (
+          <TeamDesk key={o.id + id} id={id} open={show} available={(k) => !!actions[k]} />
+        );
   const labels = Object.keys(actions).filter(
     (k) => actions[k] && k.toLowerCase().includes(search.trim().toLowerCase()),
   );

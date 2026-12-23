@@ -1,3 +1,4 @@
+import { revokeOperator, saveGrants } from './grant34';
 import * as Store from 'expo-secure-store';
 import * as Lock from 'expo-local-authentication';
 const modeKey = 'native.saved.mode';
@@ -13,11 +14,14 @@ export function remembered(): Remember {
   const mode = Store.getItem(modeKey);
   return mode === 'bio' || mode === 'device' ? mode : 'none';
 }
-export function forget() {
+export function forget(user?: string, keepProfiles = false) {
   Store.setItem(modeKey, 'none');
   Store.setItem(plain, '');
   void Store.deleteItemAsync(secured, opts).catch(() => {});
-  Store.setItem('approved.offline.station', '');
+  if (!keepProfiles) {
+    if (user) revokeOperator(user);
+    else saveGrants([]);
+  }
 }
 export async function saveCredential(mode: Remember, secret: string, id: string) {
   if (!/^[a-f0-9]{64}$/.test(secret)) throw Error('Update the staff service first');
