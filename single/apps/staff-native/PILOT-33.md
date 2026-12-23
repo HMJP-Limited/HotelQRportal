@@ -1,12 +1,12 @@
 # HotelQR Staff for Android · Pilot 33
 
-Native React Native app, version 3.2.0, Android build 36. This APK uses the existing Android pilot signing identity. It is separate from the browser-based staff app.
+Native React Native app, version 3.2.1, Android build 37. This APK uses the existing Android pilot signing identity. It is separate from the browser-based staff app.
 
 ## Upgrade
 
 1. Check the outlet. Send pending orders, resolve payment exceptions, reconcile the offline till and check jobs waiting for a printer.
 2. Download the APK from Staff → Download Android app or QR Admin → Software → HotelQR Staff for Android. Verify the SHA-256 digest against the supplied checksum. Install over the existing app. Clearing storage or uninstalling will delete unsent work.
-3. Confirm Pilot 33 and build 36 on the sign-in screen. Check the assigned outlet, Android notification permission, automatic printing and paper width. QR Admin controls the separate managed rollout.
+3. Confirm Pilot 33 and build 37 on the sign-in screen. Check the assigned outlet, Android notification permission, automatic printing and paper width. QR Admin controls the separate managed rollout.
 
 ## Service and printing
 
@@ -17,6 +17,8 @@ Native React Native app, version 3.2.0, Android build 36. This APK uses the exis
 - Use Sync centre to review order history, payment evidence and print outcomes. Resolve changed prices against a fresh quote. A linked collection blocks discarding the order or changing its amount. Ask Finance to review the discrepancy. Avoid creating a replacement order or collecting twice.
 
 ## Team tools
+
+- From sign-in, Practice without signing in runs locally. Sample payments, reprints, connection loss and assessment results stay in the simulation. To record an assessment, sign in, open Staff guide and complete the assessment at the bottom with the correct outlet selected.
 
 - Owners can use Shift tools → Page access to change additional tasks on existing assignments. Choose the workspace and staff member, review scope, enter a reason and verify. Removing an extra task leaves base role permissions in effect. The app refreshes online grants and does not persist them for offline PIN access.
 - Hotel controls appears for eligible accounts at the selected hotel. Review the date, choose a workspace and check the action, amount and reason. Separate approvals and identity verification remain server enforced.

@@ -78,7 +78,7 @@ const topics = [
   ],
 ] as const;
 export function Guide({ close }: { close: () => void }) {
-  const { access } = useWork();
+  const { access, client, o, online } = useWork();
   const [query, search] = useState('');
   const allowed = (path: string) => access.pages.some((p) => p.to === path);
   const summary = allowed('/assisted-orders') || access.has('accountant');
@@ -100,6 +100,15 @@ export function Guide({ close }: { close: () => void }) {
           <Text style={s.text}>{text}</Text>
         </View>
       ))}
+      {!query.trim() && (
+        <Drill
+          key={o.id}
+          online={online}
+          submit={async (answers) => {
+            await client.api('/staff/mobile/station/' + o.id, { type: 'assessment', answers });
+          }}
+        />
+      )}
     </Sheet>
   );
 }
@@ -573,8 +582,13 @@ const cases = [
     correct: 1,
   },
 ];
-function Drill() {
-  const { client, o, online } = useWork();
+function Drill({
+  online = false,
+  submit,
+}: {
+  online?: boolean;
+  submit?: (answers: number[]) => Promise<void>;
+}) {
   const [saved, save] = useState(false);
   const [answers, record] = useState<number[]>([]);
   const n = answers.length,
@@ -605,14 +619,16 @@ function Drill() {
                 </View>
               ),
           )}
-          <Button
-            title={saved ? 'Assessment recorded' : 'Record assessment'}
-            disabled={saved || !online}
-            onPress={async () => {
-              await client.api('/staff/mobile/station/' + o.id, { type: 'assessment', answers });
-              save(true);
-            }}
-          />
+          {submit && (
+            <Button
+              title={saved ? 'Assessment recorded' : 'Record assessment'}
+              disabled={saved || !online}
+              onPress={async () => {
+                await submit(answers);
+                save(true);
+              }}
+            />
+          )}
           <Button
             title="Try again"
             onPress={() => {
