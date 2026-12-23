@@ -1,0 +1,180 @@
+.bf-receipts {
+  max-width: 1330px;
+  container: breakfast-receipts / inline-size;
+  --receipt-tint: color-mix(in srgb, var(--staff-brand) 6%, var(--staff-paper));
+}
+
+.bf-receipts .bf-heading {
+  align-items: center;
+}
+
+.bf-receipts .bf-title {
+  flex: 1 1 22rem;
+}
+
+.bf-receipts .bf-title h1 {
+  font-size: clamp(1.6rem, 2.8vw, 2.35rem);
+}
+
+.bf-receipts .bf-receipt-controls {
+  display: grid;
+  grid-template-columns: minmax(9rem, 1fr) auto minmax(0, 1.6fr) auto;
+  gap: 0.65rem;
+  align-items: end;
+}
+
+.bf-receipt-field {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+  background: var(--staff-paper);
+  border: 1px solid var(--staff-line);
+  border-radius: 8px;
+  padding-inline: 0.65rem;
+}
+
+.bf-receipt-field svg {
+  flex: none;
+}
+
+.bf-receipt-field input {
+  flex: 1;
+  padding-inline: 0.15rem;
+  width: 100%;
+  background: transparent;
+  border: 0;
+}
+
+.bf-receipts .bf-receipt-field:focus-within {
+  outline: 2px solid var(--staff-focus, var(--staff-brand));
+  outline-offset: 2px;
+}
+
+.bf-receipts .bf-receipt-field input:focus-visible {
+  outline: none;
+}
+
+.bf-receipt-views {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.65rem;
+}
+
+.bf-receipt-views button {
+  display: grid;
+  align-content: start;
+  justify-items: start;
+  gap: 0.25rem;
+  min-width: 0;
+  min-height: 88px;
+  padding: 0.7rem 0.85rem;
+  border: 1px solid var(--staff-line);
+  border-radius: 10px;
+  background: var(--staff-paper);
+  color: var(--staff-ink);
+  text-align: start;
+  font: inherit;
+  cursor: pointer;
+}
+
+.bf-receipt-views button[aria-pressed='true'] {
+  background: var(--receipt-tint);
+  border-color: var(--staff-brand);
+  box-shadow: inset 0 -2px var(--staff-brand);
+}
+
+.bf-receipt-views strong {
+  font-size: 1.28rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.bf-receipts .bf-receipt-list {
+  padding: 0;
+}
+
+.bf-receipt-list-heading,
+.bf-receipt-room {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.bf-receipt-list-heading {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  padding: 0.85rem 1rem;
+  background: var(--receipt-tint);
+  border-bottom: 1px solid var(--staff-line);
+  border-radius: var(--bf-radius) var(--bf-radius) 0 0;
+}
+
+.bf-receipt-list-heading h2,
+.bf-receipt-empty h3 {
+  font-size: 1.03rem;
+  line-height: 1.35;
+  margin: 0;
+}
+
+.bf-receipts .bf-receipt-list article {
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 0.9fr) auto;
+  padding: 0.85rem 1rem;
+}
+
+.bf-receipt-room svg,
+.bf-receipt-empty svg {
+  color: var(--staff-brand);
+  flex: none;
+}
+
+.bf-receipt-payment .bf-chip {
+  margin-bottom: 0.15rem;
+}
+
+.bf-receipt-empty {
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  gap: 0.65rem;
+  padding: clamp(1.4rem, 3vw, 2.75rem) 1rem;
+}
+
+.bf-receipt-empty p {
+  color: var(--staff-muted);
+}
+
+.bf-receipts .bf-receipt-notice {
+  border: 1px solid var(--staff-line);
+  border-radius: 10px;
+  padding: 0.8rem 1rem;
+  background: var(--receipt-tint);
+}
+
+.bf-receipts .bf-receipt-notice[data-error='true'] {
+  color: var(--staff-warning);
+  background: var(--staff-warning-bg);
+  border-color: var(--staff-warning-line);
+}
+
+@container breakfast-receipts (max-width: 650px) {
+  .bf-receipts .bf-receipt-controls {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .bf-receipt-views {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .bf-receipts .bf-receipt-list article {
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  }
+
+  .bf-receipt-payment {
+    grid-column: 1 / -1;
+  }
+
+  .bf-receipts .bf-receipt-list article button {
+    grid-column: 1 / -1;
+    justify-self: start;
+  }
+}

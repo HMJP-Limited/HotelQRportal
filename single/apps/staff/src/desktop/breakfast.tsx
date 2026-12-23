@@ -13,6 +13,7 @@ import {
   ExternalLink,
   FileText,
   History,
+  CheckCircle2,
   PencilLine,
   Printer,
   ReceiptText,
@@ -136,6 +137,7 @@ type Command = {
     | 'approve'
     | 'request'
     | 'serve'
+    | 'recordPastService'
     | 'decline'
     | 'missed'
     | 'ready'
@@ -194,6 +196,7 @@ export function Breakfast({
   const [saving, busy] = useState(false),
     [error, warn] = useState('');
   const [roomError, setRoomError] = useState('');
+  const [success, setSuccess] = useState('');
   const roles = user.roles.filter((r) => r.propertyId === propertyId);
   const superAdmin = roles.some((role) => role.role === 'group_admin' && !role.outletId);
   const portal = useQuery({
@@ -294,6 +297,7 @@ export function Breakfast({
     setNote('');
     warn('');
     setRoomError('');
+    setSuccess('');
     select('');
   };
   async function closeDay() {
@@ -315,15 +319,17 @@ export function Breakfast({
     }
   }
   const save = async (command: Command) => {
-    if (!room || !data || roomReadOnly) return;
+    const recordPast = command.action === 'recordPastService';
+    if (!room || !data || (recordPast ? readOnly || !data.canAmendHistory : roomReadOnly)) return;
     busy(true);
     setRoomError('');
+    setSuccess('');
     try {
       const response = await api<{ orderId: string | null }>(url, {
         method: 'POST',
         body: JSON.stringify({
           ...command,
-          ...(editingPast && { amendHistory: true }),
+          ...((editingPast || recordPast) && { amendHistory: true }),
           requestId: crypto.randomUUID(),
           roomId: room.id,
           policyRevision: data.policy.revision,
@@ -335,10 +341,14 @@ export function Breakfast({
         void client.invalidateQueries({
           predicate: (q) => String(q.queryKey[0]).includes('payment'),
         });
-      chooseLane('all');
-      select(room.id);
-      show('all');
-      search('');
+      if (recordPast)
+        setSuccess('Breakfast recorded for Room ' + room.number + ' on ' + data.day + '.');
+      else {
+        chooseLane('all');
+        select(room.id);
+        show('all');
+        search('');
+      }
     } catch (e) {
       setRoomError(
         'Room ' +
@@ -566,7 +576,9 @@ export function Breakfast({
                   {historical
                     ? editingPast
                       ? 'A reason is saved in the audit log for each correction.'
-                      : 'Review the selected day’s records, receipts, and summary.'
+                      : data.canAmendHistory
+                        ? 'Select a room to record breakfast served on this date.'
+                        : 'Review the selected day’s records, receipts, and summary.'
                     : `${data.policy.start} – ${data.policy.end} · One included breakfast per occupied room`}
                 </small>
                 {!historical && (
@@ -646,6 +658,11 @@ export function Breakfast({
               </button>
               <button onClick={() => toggleClose(false)}>Cancel</button>
             </div>
+          )}
+          {success && (
+            <p className="bf-record-success" role="status">
+              <CheckCircle2 size={18} aria-hidden /> {success}
+            </p>
           )}
           <nav className="bf-status-filter" aria-label="Filter rooms by breakfast status">
             {(Object.keys(filters) as Filter[]).map((f) => (
@@ -731,8 +748,21 @@ export function Breakfast({
                       );
                     }}
                   >
-                    <b>Room {r.number}</b>
-                    <span className="bf-room-status">{summary(r)}</span>
+                    <span className="bf-room-label">
+                      <b>Room {r.number}</b>
+                      <span
+                        className="bf-room-status"
+                        data-tone={
+                          matches(r, 'served')
+                            ? 'good'
+                            : matches(r, 'pending')
+                              ? 'warning'
+                              : undefined
+                        }
+                      >
+                        {summary(r)}
+                      </span>
+                    </span>
                     <ChevronRight size={15} aria-hidden />
                   </button>
                 ))}
@@ -778,6 +808,15 @@ export function Breakfast({
                     </small>
                   )}
                   {roomError && <p role="alert">{roomError}</p>}
+                  {historical && data.canAmendHistory && !editingPast && (
+                    <PastBreakfast
+                      key={'past:' + data.day + ':' + room.id + ':' + room.revision}
+                      room={room}
+                      day={data.day}
+                      readOnly={readOnly}
+                      save={save}
+                    />
+                  )}
                   <RoomEditor
                     key={data.day + room.id + ':' + room.revision}
                     room={room}
@@ -875,6 +914,105 @@ export function Breakfast({
         </>
       )}
     </main>
+  );
+}
+
+function PastBreakfast({
+  room,
+  day,
+  readOnly,
+  save,
+}: {
+  room: Room;
+  day: string;
+  readOnly: boolean;
+  save: (command: Command) => void;
+}) {
+  const eligible = (room.people ?? []).flatMap((person, index) =>
+    !person.pending &&
+    !person.correction &&
+    !person.orderId &&
+    person.mode !== 'delivery' &&
+    ['waiting', 'requested', 'ready'].includes(person.status)
+      ? [{ person, index }]
+      : [],
+  );
+  const needsGuest = !room.people?.length;
+  const [guest, setGuest] = useState('');
+  const [meal, setMeal] = useState('');
+  const [reason, setReason] = useState('');
+  const [slots, setSlots] = useState(() => (eligible.length === 1 ? [eligible[0]!.index] : []));
+  if (!needsGuest && !eligible.length) return null;
+  const valid = reason.trim().length >= 3 && (needsGuest ? !!guest.trim() : slots.length > 0);
+  return (
+    <form
+      className="bf-past-entry"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (valid && !readOnly) {
+          save({
+            action: 'recordPastService',
+            ...(needsGuest ? { guests: [guest.trim()] } : { slots }),
+            meal: meal.trim() || undefined,
+            reason: reason.trim(),
+          });
+        }
+      }}
+    >
+      <fieldset disabled={readOnly}>
+        <legend>Record breakfast served</legend>
+        <p>
+          Restaurant breakfast for Room {room.number} on {day}.
+        </p>
+        {needsGuest ? (
+          <label>
+            Guest or booking reference
+            <input
+              value={guest}
+              onChange={(event) => setGuest(event.target.value)}
+              maxLength={48}
+              required
+            />
+          </label>
+        ) : (
+          <div className="bf-past-guests" role="group" aria-label="Guests served">
+            {eligible.map(({ person, index }) => (
+              <label key={index}>
+                <input
+                  type="checkbox"
+                  checked={slots.includes(index)}
+                  onChange={(event) =>
+                    setSlots(
+                      event.target.checked
+                        ? [...slots, index]
+                        : slots.filter((slot) => slot !== index),
+                    )
+                  }
+                />
+                {person.guest}
+              </label>
+            ))}
+          </div>
+        )}
+        <label>
+          Meal served (optional)
+          <input value={meal} onChange={(event) => setMeal(event.target.value)} maxLength={120} />
+        </label>
+        <label>
+          Reason for recording
+          <input
+            value={reason}
+            onChange={(event) => setReason(event.target.value)}
+            minLength={3}
+            maxLength={160}
+            required
+          />
+        </label>
+        <button type="submit" className="bf-main" disabled={!valid || readOnly}>
+          <CheckCircle2 size={16} aria-hidden /> Confirm breakfast served
+        </button>
+      </fieldset>
+    </form>
   );
 }
 

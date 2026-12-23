@@ -49,6 +49,7 @@ export const breakfastInput = z
       'request',
       'ready',
       'serve',
+      'recordPastService',
       'decline',
       'missed',
       'reset',
@@ -86,6 +87,51 @@ export function changeBreakfast(
   const invalid = (why: string): never => {
     throw new BadRequestException(why);
   };
+  if (action === 'recordPastService') {
+    if (!input.amendHistory || !reason) invalid('Choose a past service date and give a reason.');
+    if (!rights.requests || !rights.correct) throw new ForbiddenException();
+    if (input.mode || input.method || input.instructions)
+      invalid('Only restaurant breakfast can be recorded here.');
+    if (!people.length) {
+      if (!rights.occupancy) throw new ForbiddenException();
+      if (guests?.length !== 1 || slots) {
+        throw new BadRequestException('Enter one guest or booking reference.');
+      }
+      people.push({
+        ...audit,
+        guest: guests[0],
+        status: 'served',
+        mode: 'restaurant',
+        meal: input.meal,
+      });
+      return { people, delivery: false };
+    }
+    if (guests || !slots?.length || new Set(slots).size !== slots.length)
+      throw new BadRequestException('Select the guests who were served.');
+    for (const index of slots) {
+      const person = people[index];
+      if (
+        !person ||
+        person.stay !== stay ||
+        person.pending ||
+        person.correction ||
+        person.orderId ||
+        person.mode === 'delivery' ||
+        !['waiting', 'requested', 'ready'].includes(person.status)
+      )
+        conflict(
+          'Only approved guests without a delivery or an outstanding correction can be recorded.',
+        );
+      delete person.stage;
+      delete person.runner;
+      Object.assign(person, audit, {
+        status: 'served',
+        mode: 'restaurant',
+        meal: input.meal || person.meal,
+      });
+    }
+    return { people, delivery: false };
+  }
   if (action === 'register' || action === 'vacant') {
     if (!rights.occupancy) throw new ForbiddenException();
     if (people.some((p) => p.status !== 'waiting'))

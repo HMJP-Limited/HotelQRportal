@@ -1,7 +1,15 @@
 import { createFileRoute, redirect, Link } from '@tanstack/react-router';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowLeft, ReceiptText, Printer } from 'lucide-react';
+import {
+  ArrowLeft,
+  CalendarDays,
+  ReceiptText,
+  Printer,
+  DoorOpen,
+  RefreshCw,
+  Search,
+} from 'lucide-react';
 import { ASSISTED_ORDER_ROLES } from '@hotelqr/contracts';
 import type { Board } from '../desktop/breakfast.js';
 import { currentUser } from '../lib/auth.js';
@@ -13,6 +21,16 @@ import {
   browserDocument,
 } from '../features/assisted-orders/order-document.js';
 import '../desktop/breakfast.css';
+import '../desktop/breakfast-receipts.css';
+
+const statusViews = [
+  { id: 'all', name: 'All documents' },
+  { id: 'paid', name: 'Paid' },
+  { id: 'due', name: 'Balance due' },
+  { id: 'inactive', name: 'Inactive' },
+] as const;
+const money = (minor: number) =>
+  Intl.NumberFormat('en-NG', { style: 'currency', currency: 'NGN' }).format(minor / 100);
 
 export const Route = createFileRoute('/breakfast-receipts')({
   validateSearch: (s: Record<string, unknown>): { propertyId: string; day?: string } => ({
@@ -28,34 +46,28 @@ export const Route = createFileRoute('/breakfast-receipts')({
 });
 function BreakfastReceipts() {
   const { propertyId, day } = Route.useSearch();
+  const navigate = Route.useNavigate();
   const user = currentUser()!;
-  const [date, select] = useState(day ?? ''),
-    [term, search] = useState(''),
-    [notice, say] = useState(''),
+  const [term, search] = useState(''),
+    [status, filter] = useState<(typeof statusViews)[number]['id']>('all'),
+    [notice, say] = useState<{ message: string; error?: boolean }>(),
     [busy, lock] = useState(false);
   const q = useQuery({
-    queryKey: ['breakfast-documents', propertyId, user.id, date],
+    queryKey: ['breakfast-documents', propertyId, user.id, day],
     queryFn: ({ signal }) =>
       api<Board>(
         '/api/v1/staff/breakfast/' +
           propertyId +
           '?propertyId=' +
           propertyId +
-          (date ? '&day=' + date : ''),
+          (day ? '&day=' + day : ''),
         { signal },
       ),
     retry: false,
     gcTime: 0,
     refetchInterval: busy ? false : 15000,
   });
-  const data = q.data;
-  if (q.error || (!q.isPending && !data?.rights.financial && !data?.rights.payment))
-    return (
-      <p role="alert">
-        Breakfast receipts unavailable. Check your connection and breakfast finance access.
-      </p>
-    );
-  if (!data) return <p>Loading breakfast receipts…</p>;
+  const data = q.data?.rights.financial || q.data?.rights.payment ? q.data : undefined;
   const canPrint = (outlet: string | null | undefined) =>
     !!outlet &&
     user.roles.some(
@@ -65,24 +77,47 @@ function BreakfastReceipts() {
         (ASSISTED_ORDER_ROLES.some((a) => a === r.role) ||
           (r.role === 'group_admin' && !r.outletId)),
     );
-  const bills = data.bills
-    .map((b) => ({
-      ...b,
-      outlet: b.outletId ?? data.reportOutlet ?? data.outlet,
-      room: data.rooms.find((r) => r.people?.some((g) => g.orderId === b.id))?.number ?? '—',
-    }))
-    .filter((b) =>
-      ['Room ' + b.room, b.number, 'Record ID ' + (b.dailyNumber ?? '')].some((value) =>
-        value.toLowerCase().includes(term.trim().toLowerCase()),
+  const documents = (data?.bills ?? []).map((b) => ({
+    ...b,
+    outlet: b.outletId ?? data?.reportOutlet ?? data?.outlet,
+    room: data?.rooms.find((r) => r.people?.some((g) => g.orderId === b.id))?.number,
+    group: ['cancelled', 'expired', 'voided'].includes(b.status)
+      ? ('inactive' as const)
+      : b.due
+        ? ('due' as const)
+        : ('paid' as const),
+  }));
+  const counts = { all: documents.length, paid: 0, due: 0, inactive: 0 };
+  let dueTotal = 0;
+  let paidTotal = 0;
+  for (const document of documents) {
+    counts[document.group]++;
+    if (document.group === 'paid') paidTotal += document.total;
+    if (document.group === 'due') dueTotal += document.due;
+  }
+  const query = term
+    .trim()
+    .toLowerCase()
+    .replace(/^#/, '')
+    .replace(/^record id[:\s]+/, '');
+  const bills = documents.filter(
+    (b) =>
+      (status === 'all' || b.group === status) &&
+      ['Room ' + (b.room ?? ''), b.number, b.dailyNumber ?? ''].some((value) =>
+        value.toLowerCase().includes(query),
       ),
-    );
-  const cancelled = (b: Board['bills'][number]) =>
-    ['cancelled', 'expired', 'voided'].includes(b.status);
-  const paid = bills.filter((b) => !b.due && !cancelled(b) && canPrint(b.outlet));
+  );
+  const paid = bills.filter((b) => b.group === 'paid' && canPrint(b.outlet));
+  const printDisabled = busy || q.isFetching || q.isError;
   async function print(rows: typeof bills) {
-    if (busy || !rows.length || rows.some((row) => !canPrint(row.outlet))) return;
+    if (
+      printDisabled ||
+      !rows.length ||
+      rows.some((row) => !canPrint(row.outlet) || row.group === 'inactive')
+    )
+      return;
     lock(true);
-    say('');
+    say(undefined);
     let submitted = 0;
     try {
       if (!pos && rows.length > 1) {
@@ -100,7 +135,7 @@ function BreakfastReceipts() {
           'breakfast-' + data?.day + '.pdf',
           true,
         );
-        say('Opened ' + rows.length + ' receipts. Check print preview.');
+        say({ message: 'Opened ' + rows.length + ' receipts in print preview.' });
       } else {
         for (const b of rows) {
           if (currentUser()?.id !== user.id) throw Error();
@@ -111,23 +146,30 @@ function BreakfastReceipts() {
           );
           if (pos && !result?.startsWith('Submitted')) throw Error();
           submitted++;
-          say(
-            pos
+          say({
+            message: pos
               ? submitted + ' of ' + rows.length + ' submitted to Windows. Check print output.'
-              : 'Check the print preview.',
-          );
+              : 'Document opened in print preview.',
+          });
         }
       }
     } catch {
-      say(
-        'Printing stopped. ' + submitted + ' jobs submitted. Check print history before retrying.',
-      );
+      say({
+        error: true,
+        message: pos
+          ? 'Printing stopped after ' +
+            submitted +
+            ' of ' +
+            rows.length +
+            ' jobs. Check print history before retrying.'
+          : 'Could not open print preview. Try again.',
+      });
     } finally {
       lock(false);
     }
   }
   return (
-    <section className="bf-receipts">
+    <main className="bf-receipts">
       <header className="bf-heading">
         <div className="bf-title">
           <span className="bf-mark">
@@ -135,80 +177,189 @@ function BreakfastReceipts() {
           </span>
           <div>
             <h1>Breakfast receipts</h1>
-            <p>Review and print room delivery bills and receipts.</p>
+            <p>Find and print guest checks and paid receipts for room breakfast deliveries.</p>
           </div>
         </div>
-        <Link className="ops-button" to="/breakfast" search={{ propertyId, day: date || data.day }}>
+        <Link className="ops-button" to="/breakfast" search={{ propertyId, day: day || data?.day }}>
           <ArrowLeft size={16} aria-hidden /> Breakfast register
         </Link>
       </header>
-      <fieldset disabled={busy}>
+      <fieldset className="bf-receipt-controls" disabled={busy}>
         <label>
           Service date
-          <input
-            type="date"
-            value={date || data.day}
-            max={data.today}
-            onChange={(e) => {
-              select(e.target.value);
-              say('');
-            }}
-          />
-        </label>
-        <label>
-          Find a receipt
-          <input
-            type="search"
-            placeholder="Room, order number or Record ID"
-            value={term}
-            onChange={(e) => {
-              search(e.target.value);
-              say('');
-            }}
-          />
+          <span className="bf-receipt-field">
+            <CalendarDays size={17} aria-hidden />
+            <input
+              type="date"
+              value={day || data?.day || ''}
+              max={data?.today}
+              onChange={(e) => {
+                void navigate({ search: { propertyId, day: e.target.value || undefined } });
+                say(undefined);
+              }}
+            />
+          </span>
         </label>
         <button
-          className="ops-button is-primary"
-          disabled={!paid.length || q.isFetching}
-          onClick={() => void print(paid)}
+          className="ops-button"
+          disabled={!day || day === data?.today}
+          onClick={() => {
+            void navigate({ search: { propertyId } });
+            say(undefined);
+          }}
         >
-          <Printer size={16} /> Print all paid ({paid.length})
+          Today
+        </button>
+        <label>
+          Find a receipt
+          <span className="bf-receipt-field">
+            <Search size={17} aria-hidden />
+            <input
+              type="search"
+              placeholder="Room, order number or Record ID"
+              value={term}
+              onChange={(e) => {
+                search(e.target.value);
+                say(undefined);
+              }}
+            />
+          </span>
+        </label>
+        <button className="ops-button" disabled={q.isFetching} onClick={() => void q.refetch()}>
+          <RefreshCw size={16} aria-hidden /> Refresh
         </button>
       </fieldset>
-      {notice && <p role="status">{notice}</p>}
-      <section className="bf-receipt-list" aria-label="Breakfast delivery receipts">
-        {!bills.length && <p>No matching breakfast charges for this day.</p>}
-        {bills.map((b) => (
-          <article key={b.id}>
-            <b>Room {b.room}</b>
-            <div>
-              <strong>{b.number}</strong>
-              {b.dailyNumber && <small>Record ID {b.dailyNumber}</small>}
-            </div>
-            <span>
-              {b.quantity} × delivery · ₦{(b.total / 100).toLocaleString('en-NG')}
-            </span>
-            <span
-              className="bf-chip"
-              data-tone={cancelled(b) ? 'neutral' : b.due ? 'warning' : 'good'}
-            >
-              {cancelled(b)
-                ? b.status
-                : b.due
-                  ? '₦' + (b.due / 100).toLocaleString('en-NG') + ' due'
-                  : 'Paid'}
-            </span>
-            <button
-              className="ops-button"
-              disabled={busy || !canPrint(b.outlet) || cancelled(b)}
-              title={canPrint(b.outlet) ? undefined : 'Order access at this outlet is required'}
-              onClick={() => void print([b])}
-            >
-              {b.due ? 'Print guest check' : 'Print receipt'}
-            </button>
-          </article>
-        ))}
-      </section>
-    </section>
+      {q.isError && (
+        <p role="alert" className="bf-receipt-notice" data-error="true">
+          Breakfast receipts could not load. Check your connection or refresh the page.
+        </p>
+      )}
+      {q.isPending && (
+        <p role="status" className="bf-receipt-notice">
+          Loading breakfast receipts…
+        </p>
+      )}
+      {!q.isPending && !q.isError && !data && (
+        <p role="alert" className="bf-receipt-notice" data-error="true">
+          Breakfast finance access is required to view these documents.
+        </p>
+      )}
+      {notice && (
+        <p
+          role={notice.error ? 'alert' : 'status'}
+          className="bf-receipt-notice"
+          data-error={notice.error}
+        >
+          {notice.message}
+        </p>
+      )}
+      {data && !q.isError && (
+        <>
+          <nav className="bf-receipt-views" aria-label="Filter by payment status">
+            {statusViews.map((view) => (
+              <button
+                key={view.id}
+                type="button"
+                aria-pressed={view.id === status}
+                onClick={() => {
+                  filter(view.id);
+                  say(undefined);
+                }}
+              >
+                <span>{view.name}</span>
+                <strong>{counts[view.id]}</strong>
+                {view.id === 'paid' && <small>{money(paidTotal)} in paid receipts</small>}
+                {view.id === 'due' && <small>{money(dueTotal)} outstanding</small>}
+              </button>
+            ))}
+          </nav>
+          <section className="bf-receipt-list" aria-labelledby="breakfast-document-list">
+            <header className="bf-receipt-list-heading">
+              <div>
+                <h2 id="breakfast-document-list">Delivery documents</h2>
+                <small role="status">
+                  {bills.length} {bills.length === 1 ? 'document' : 'documents'} · {data.zone}
+                </small>
+              </div>
+              <button
+                className="ops-button is-primary"
+                disabled={!paid.length || printDisabled}
+                onClick={() => void print(paid)}
+              >
+                <Printer size={16} aria-hidden /> Print paid ({paid.length})
+              </button>
+            </header>
+            {!bills.length && (
+              <div className="bf-receipt-empty">
+                <ReceiptText size={26} aria-hidden />
+                <h3>
+                  {term || status !== 'all'
+                    ? 'No matching documents'
+                    : 'No breakfast deliveries recorded'}
+                </h3>
+                <p>
+                  {term || status !== 'all'
+                    ? 'Clear the search and payment filter to see all documents.'
+                    : 'Choose another service date to view its delivery documents.'}
+                </p>
+                {(term || status !== 'all') && (
+                  <button
+                    className="ops-button"
+                    onClick={() => {
+                      search('');
+                      filter('all');
+                    }}
+                  >
+                    Clear filters
+                  </button>
+                )}
+              </div>
+            )}
+            {bills.map((b) => (
+              <article key={b.id}>
+                <div>
+                  <strong className="bf-receipt-room">
+                    <DoorOpen size={16} aria-hidden />{' '}
+                    {b.room ? 'Room ' + b.room : 'Room unavailable'}
+                  </strong>
+                  <small>{b.number}</small>
+                  {b.dailyNumber && <small>Record ID {b.dailyNumber}</small>}
+                </div>
+                <div className="bf-receipt-amount">
+                  <strong>{money(b.total)}</strong>
+                  <small>
+                    {b.quantity} {b.quantity === 1 ? 'delivery unit' : 'delivery units'}
+                  </small>
+                </div>
+                <div className="bf-receipt-payment">
+                  <span
+                    className="bf-chip"
+                    data-tone={b.group === 'inactive' ? 'neutral' : b.due ? 'warning' : 'good'}
+                  >
+                    {b.group === 'inactive'
+                      ? b.status
+                      : b.due
+                        ? b.due < b.total
+                          ? 'Partially paid'
+                          : 'Pending payment'
+                        : 'Paid'}
+                  </span>
+                  {b.group === 'due' && <small>{money(b.due)} due</small>}
+                </div>
+                <button
+                  className="ops-button"
+                  aria-label={(b.due ? 'Print guest check' : 'Print receipt') + ' for ' + b.number}
+                  disabled={printDisabled || !canPrint(b.outlet) || b.group === 'inactive'}
+                  title={canPrint(b.outlet) ? undefined : 'Order access at this outlet is required'}
+                  onClick={() => void print([b])}
+                >
+                  <Printer size={16} aria-hidden /> {b.due ? 'Print guest check' : 'Print receipt'}
+                </button>
+              </article>
+            ))}
+          </section>
+        </>
+      )}
+    </main>
   );
 }

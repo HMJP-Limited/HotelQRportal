@@ -106,6 +106,7 @@ const historyActions = new Set<Change['action']>([
   'denyReset',
   'decline',
   'missed',
+  'recordPastService',
 ]);
 const closeInput = z.strictObject({
   day: z.iso.date(),
@@ -226,6 +227,7 @@ export class BreakfastController {
             'reopen',
             'register',
             'vacant',
+            'recordPastService',
           ].map((x) => 'breakfast.' + x),
         },
         AND: [{ after: { path: ['day'], gte: from } }, { after: { path: ['day'], lte: through } }],
@@ -581,7 +583,7 @@ export class BreakfastController {
         policyRevision,
         superAdmin,
       } = await access(tx, p, actor);
-      if (body.day !== today && !body.amendHistory)
+      if ((body.day !== today || body.action === 'recordPastService') && !body.amendHistory)
         throw new ConflictException('The breakfast date changed. Reload the register.');
       const historical = body.day < today;
       if (body.amendHistory) {

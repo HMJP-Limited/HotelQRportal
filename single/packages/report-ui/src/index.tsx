@@ -43,11 +43,12 @@ export function ReportPreview({
   download: (format: string, dataset?: string) => void;
   busy?: boolean;
 }) {
+  const downloadable = run.status === 'ready' && new Date(run.expiresAt) > new Date();
   return (
     <div className="rpt-preview">
       <div className="rpt-preview-meta">
         <span>{packLabel(run.pack)}</span>
-        <ReportStatus value={run.status} />
+        <ReportStatus value={run.status === 'ready' && !downloadable ? 'expired' : run.status} />
         <ReportStatus value={run.quality} />
         <strong>Version {run.revision}</strong>
       </div>
@@ -80,7 +81,7 @@ export function ReportPreview({
           <button
             type="button"
             key={format}
-            disabled={busy || run.status !== 'ready' || new Date(run.expiresAt) < new Date()}
+            disabled={busy || !downloadable}
             onClick={() => download(format)}
           >
             <Download aria-hidden="true" />
@@ -108,7 +109,7 @@ export function ReportPreview({
             {run.formats.includes('csv') && (
               <button
                 type="button"
-                disabled={busy || run.status !== 'ready'}
+                disabled={busy || !downloadable}
                 onClick={() => download('csv', table.id)}
               >
                 Dataset CSV
@@ -319,4 +320,4 @@ export function ReportInbox({ request, hrefBase }: { request: ReportRequest; hre
   );
 }
 export { ReportLibrary, ReportPreferences } from './library.js';
-export {OwnerOrders, OwnerRequest} from './owner-orders.js';
+export { OwnerOrders, OwnerRequest } from './owner-orders.js';

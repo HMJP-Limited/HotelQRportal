@@ -355,6 +355,60 @@ it('tracks one morning, guards room scope, charges only once on delivery and set
     expect(
       (await c.list(p, owner, past)).rooms.find((record) => record.id === roomId)?.people,
     ).toMatchObject([{ status: 'waiting', guest: 'Diner' }]);
+    const historicService = action(0, 'recordPastService', {
+      roomId: other,
+      day: past,
+      amendHistory: true,
+      guests: ['Historical booking'],
+      meal: 'Omelette',
+      reason: 'Verified against the restaurant record',
+    });
+    await expect(c.change(p, actor, historicService)).rejects.toThrow(/Super Admin/);
+    await expect(c.change(p, owner, { ...historicService, day })).rejects.toThrow(
+      /past service date/,
+    );
+    await expect(c.change(p, owner, { ...historicService, mode: 'delivery' })).rejects.toThrow(
+      /restaurant/,
+    );
+    const confirmed = await Promise.all([
+      c.change(p, owner, historicService),
+      c.change(p, owner, historicService),
+    ]);
+    expect(confirmed).toEqual([{ orderId: null }, { orderId: null }]);
+    expect(
+      (await c.list(p, owner, past)).rooms.find((record) => record.id === other),
+    ).toMatchObject({
+      revision: 1,
+      people: [
+        { status: 'served', mode: 'restaurant', guest: 'Historical booking', meal: 'Omelette' },
+      ],
+    });
+    await expect(
+      c.change(p, owner, {
+        ...historicService,
+        revision: 1,
+        requestId: randomUUID(),
+        slots: [0],
+        guests: undefined,
+      }),
+    ).rejects.toThrow(/approved guests/);
+    const existingDiner = action(2, 'recordPastService', {
+      day: past,
+      amendHistory: true,
+      slots: [0],
+      reason: 'Verified with restaurant',
+    });
+    expect(await c.change(p, owner, existingDiner)).toEqual({ orderId: null });
+    expect(
+      (await c.list(p, owner, past)).rooms.find((record) => record.id === roomId),
+    ).toMatchObject({
+      revision: 3,
+      people: [{ status: 'served', guest: 'Diner', mode: 'restaurant' }],
+    });
+    const historyEvents = await c.exceptions(p, owner, past, past);
+    expect(
+      historyEvents.events.filter((event) => event.action === 'recordPastService'),
+    ).toHaveLength(2);
     expect(await db.order.count({ where: { propertyId: p } })).toBe(previousOrderCount);
     expect((await board()).rooms.find((room) => room.id === roomId)?.people).not.toEqual(
       amendedRoom?.people,
