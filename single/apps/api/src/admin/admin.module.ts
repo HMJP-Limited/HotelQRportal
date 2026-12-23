@@ -1,3 +1,4 @@
+import { SupplierReplyController } from '../catalog/supplier25.js';
 import { BarcodeController } from '../catalog/barcodes.js';
 import { MobilePrintController } from '../printer/mobile-print.js';
 import { PrintManagementController } from './print-management.js';
@@ -33,6 +34,7 @@ import { ProductWorkspaceService } from '../catalog/product-workspace.service.js
   imports: [AuthModule, AuditModule],
   controllers: [
     BarcodeController,
+    SupplierReplyController,
     GuestInformationController,
     StaffDirectoryOptionsController,
     AdminController,

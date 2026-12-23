@@ -1,3 +1,5 @@
+import { SupplierReplyController } from './supplier25.js';
+import { dispatch25 } from './stores.js';
 import { requiresStepUp, toolsFor, type ToolContext } from '../mcp/tools.js';
 import type { McpAccess } from '../mcp/access.js';
 import * as messaging from '../realtime/firebase.js';
@@ -141,6 +143,13 @@ it('keeps a shortage in transit until review and does not post a receipt twice',
     total: '12',
     note: 'Matched credit',
   };
+  expect(
+    (await inventoryHistory(db, p, sender, true, 'settlements', '0', payment.id)).rows[0]
+      .allocation,
+  ).toBe(payment.id + ',12.00');
+  await expect(inventoryHistory(db, p, scoped, true, 'settlements', '0', '')).rejects.toMatchObject(
+    { status: 403 },
+  );
   const bank = await post(sender, 'MatchBank', credit);
   await post(receiver, 'Approve', {}, bank.id, 1);
   const repeat = await post(sender, 'MatchBank', credit);
@@ -206,6 +215,51 @@ it('keeps a shortage in transit until review and does not post a receipt twice',
     net: '-3.50',
   });
   await post(receiver, 'Approve', {}, refund.id, 1);
+  const day = state.today;
+  const business = await db.businessDay.create({
+    data: {
+      businessDate: new Date(day),
+      propertyId: p,
+      outletId: outlet,
+      openingFloatMinor: 100,
+      openedBy: sender.id,
+      closedAt: new Date(),
+      closedBy: sender.id,
+      expectedClosingCashMinor: 1300,
+      countedClosingCashMinor: 1300,
+      varianceMinor: 0,
+      status: 'closed',
+    },
+  });
+  const till = await db.tillShift.create({
+    data: {
+      businessDayId: business.id,
+      registerName: 'QA',
+      cashierId: sender.id,
+      openingMinor: 100,
+      expectedMinor: 1300,
+      countedMinor: 1300,
+      closedAt: new Date(),
+    },
+  });
+  const deposit = {
+    source: outlet,
+    shiftChoice: till.id,
+    credit: 'DEP-QA',
+    total: '12',
+    note: 'Synthetic',
+  };
+  await expect(post(sender, 'DepositTill', { ...deposit, total: '13' })).rejects.toThrow('float');
+  const dep = await post(sender, 'DepositTill', deposit);
+  await post(receiver, 'Approve', {}, dep.id, 1);
+  await expect(post(sender, 'DepositTill', deposit)).rejects.toThrow();
+  const review = await post(sender, 'Closing25', {
+    source: outlet,
+    dayChoice: day,
+    note: 'Synthetic',
+    signature: sender.name,
+  });
+  await post(receiver, 'Approve', {}, review.id, 1);
   const suppliers = [];
   for (const name of ['S1', 'S2']) {
     const { id: supplier } = await db.supplier.create({ data: { propertyId: p, name } });
@@ -389,7 +443,9 @@ it('runs a two-item stock cycle and rolls back simulations and invalid receipts'
   await db.roleAssignment.create({
     data: { userId: third.id, propertyId: p, role: 'property_admin' },
   });
-  await db.reportEmailChannel.create({ data: { propertyId: p, enabled: true, revision: 1, testedRevision: 1 } });
+  await db.reportEmailChannel.create({
+    data: { propertyId: p, enabled: true, revision: 1, testedRevision: 1 },
+  });
   await expect(
     submit(
       third,
@@ -398,7 +454,15 @@ it('runs a two-item stock cycle and rolls back simulations and invalid receipts'
       po.id,
     ),
   ).rejects.toThrow('exact active supplier');
-  const mail = vi.fn(async () => 'test-id');
+  vi.stubEnv('STAFF_PUBLIC_ORIGIN', 'https://test.invalid');
+  const portal = new SupplierReplyController(db);
+  const messages: string[] = [];
+  const mail = vi.fn(
+    async (_channel: unknown, _addr: string, _subject: string, message: string) => {
+      messages.push(message);
+      return 'test-id';
+    },
+  );
   await submit(third, 'EmailOrder', { recipient, signature: third.name }, po.id);
   await Promise.all([
     sendPurchaseOrders(db, { send: mail }),
@@ -415,6 +479,10 @@ it('runs a two-item stock cycle and rolls back simulations and invalid receipts'
   await expect(
     submit(third, 'EmailOrder', { recipient, signature: third.name }, po.id),
   ).rejects.toThrow();
+  const token = messages[0].split('#supplier=')[1];
+  expect(await portal.reply({ token, action: 'read' })).toMatchObject({ channel: 'order' });
+  await portal.reply({ token, action: 'submit', date: today, reference: 'ABC-123' });
+  await expect(portal.reply({ token, action: 'read' })).rejects.toThrow('expired');
   await submit(lead, 'Unload', { note, lines: 'A1,4,2,LOT' }, po.id);
   const bill = { due: today, expense, lines: 'A1,4', invoice: 'INV', total: '8' };
   await expect(submit(lead, 'Bill', { ...bill, total: '9' }, po.id)).rejects.toMatchObject({
@@ -572,6 +640,9 @@ it('runs a two-item stock cycle and rolls back simulations and invalid receipts'
     other: 1000,
     revision: 1,
   });
+  const folio = { source, stayChoice: stay, tenderChoice: 'Bank', credit: 'GUEST', note };
+  await approve('PostStay', folio);
+  await expect(submit(lead, 'PostStay', folio)).rejects.toThrow('existing folio');
   const task = await submit(lead, 'RoomTask', {
     source,
     task: 'Repair',
@@ -586,6 +657,40 @@ it('runs a two-item stock cycle and rolls back simulations and invalid receipts'
   await db.roleAssignment.create({
     data: { userId: other.id, propertyId: p, role: 'property_admin' },
   });
+  const duty = { source, member: other.id, due: today, note };
+  const zone = await submit(lead, 'CountZone', { ...duty, bin: 'North', lines: 'A1,0' });
+  await expect(submit(lead, 'CountZone', { ...duty, bin: 'South', lines: 'A1,0' })).rejects.toThrow(
+    'already',
+  );
+  await submit(other, 'Count25', { lines: 'A1,10', signature: other.name, note }, zone.id);
+  const close = { signature: third.name, resolutionChoice: 'Recount requested', note };
+  await expect(
+    submit(other, 'Accept25', { ...close, signature: other.name }, zone.id),
+  ).rejects.toMatchObject({ status: 403 });
+  await submit(third, 'Accept25', close, zone.id);
+  const incident = await submit(lead, 'CaseFile', {
+    ...duty,
+    tag: 'Receipt 1',
+    categoryChoice: 'Guest shortchange',
+  });
+  await submit(other, 'Explain25', { signature: other.name, note }, incident.id);
+  await submit(third, 'Accept25', { ...close, resolutionChoice: 'Claim resolved' }, incident.id);
+  await approve('Route25', { source, reviewMode: 'Two independent reviews', threshold: '1', note });
+  await db.roomStay.update({
+    where: { id: stay },
+    data: {
+      stayCharges: { accommodation: 1000, other: 1000, paid: 500, currency: 'NGN', revision: 2 },
+    },
+  });
+  const delta = await submit(lead, 'PostStay', { ...folio, credit: 'GUEST-2' });
+  await expect(submit(other, 'Approve', {}, delta.id)).rejects.toMatchObject({ status: 403 });
+  await submit(other, 'Endorse', { note }, delta.id);
+  await expect(submit(other, 'Approve', {}, delta.id)).rejects.toMatchObject({ status: 403 });
+  await submit(third, 'Approve', {}, delta.id);
+  const [paid] = await db.$queryRaw<
+    { sum: number }[]
+  >`select sum(amount)::int sum from store_postings where property_id=${p} and credit='Stay extras'`;
+  expect(paid.sum).toBe(1000);
   await approve('Breakdown', {
     source,
     asset: asset.id,
@@ -629,6 +734,46 @@ it('runs a two-item stock cycle and rolls back simulations and invalid receipts'
   const { id: vendor } = await db.supplier.create({
     data: { propertyId: p, name: 'Scheduled supply' },
   });
+  await db.supplier.update({ where: { id: vendor }, data: { email: 'quotes@example.invalid' } });
+  await approve('Tender', {
+    source,
+    item,
+    supplier,
+    vendor,
+    qty: '5',
+    due: today,
+    signature: lead.name,
+    note,
+  });
+  await dispatch25(db, { send: mail });
+  expect(messages.length).toBe(3);
+  for (const message of messages.slice(1)) {
+    const token = message.split('#supplier=')[1];
+    expect(await portal.reply({ token, action: 'read' })).toMatchObject({ channel: 'quote' });
+    const quote = { token, action: 'submit', date: today, cost: '1.75', reference: 'PRICE-ONE' };
+    await expect(portal.reply({ ...quote, cost: '-5' })).rejects.toThrow();
+    const results = await Promise.allSettled([portal.reply(quote), portal.reply(quote)]);
+    expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+  }
+  vi.unstubAllEnvs();
+  const chosen = await approve('Award', { source, item, supplier, qty: '5', note });
+  await submit(lead, 'Convert25', { budget, note }, chosen.id);
+  await expect(submit(lead, 'Convert25', { budget, note }, chosen.id)).rejects.toMatchObject({
+    status: 403,
+  });
+  const createdPO = (await storeRead(db, p, lead, true)).records.find(
+    (d) => d.kind === 'Order' && d.state === 'Requested' && d.details.note?.startsWith('Award '),
+  );
+  expect(createdPO).toBeDefined();
+  await submit(lead, 'Cancel', { reason: note }, createdPO!.id);
+  await submit(lead, 'Briefing', { briefChoice: 'Daily', note });
+  const hotel = await db.property.findUniqueOrThrow({ where: { id: p } });
+  const zoneForDay = new Date().getUTCHours() < 7 ? 'Asia/Tokyo' : 'UTC';
+  await db.property.update({ where: { id: p }, data: { timeZone: zoneForDay } });
+  await Promise.all([dispatch25(db, { send: mail }), dispatch25(db, { send: mail })]);
+  expect(messages.filter((v) => v.includes('overdue investigations')).length).toBe(1);
+  await submit(lead, 'Briefing', { briefChoice: 'Off', note });
+  await db.property.update({ where: { id: p }, data: { timeZone: hotel.timeZone } });
   await submit(lead, 'Rule', {
     source,
     item,
@@ -798,6 +943,52 @@ it('runs a two-item stock cycle and rolls back simulations and invalid receipts'
     tag: 'KEG01',
     note,
   });
+  await submit(lead, 'Material', { sku: 'TestC', name: 'TestC', unit: 'ml', cost: '2' });
+  const alt = await db.menuItem.findFirstOrThrow({ where: { propertyId: p, sku: 'TestC' } });
+  const swap = {
+    item,
+    originalChoice: products.find((i) => i.sku === 'B2')!.id,
+    alternate: alt.id,
+    due: today,
+    allergy: 'Confirmed',
+    note,
+  };
+  await approve('TempSwap', swap);
+  await expect(submit(lead, 'TempSwap', swap)).rejects.toThrow('already active');
+  const outlet = await db.outlet.create({
+    data: { propertyId: p, nameI18n: { en: 'Recipe bar' }, type: 'restaurant' },
+  });
+  const binding = await db.outletMenuItem.create({
+    data: { outletId: outlet.id, menuItemId: item, priceMinor: 1200 },
+  });
+  const sale = await db.order.create({
+    data: {
+      propertyId: p,
+      outletId: outlet.id,
+      number: randomUUID(),
+      status: 'completed',
+      currency: 'NGN',
+      paymentMethod: 'manual_pos',
+      subtotalMinor: 1200,
+      totalMinor: 1200,
+      taxMinor: 0,
+      serviceChargeMinor: 0,
+    },
+  });
+  const line = await db.orderItem.create({
+    data: {
+      orderId: sale.id,
+      outletMenuItemId: binding.id,
+      menuItemSnapshot: {},
+      quantity: 1,
+      unitPriceMinor: 1200,
+      linePriceMinor: 1200,
+    },
+  });
+  const [captured] = await db.$queryRaw<
+    { item: string; cost: string }[]
+  >`select parts->0->>'item' item,unit_cost::int::text cost from store_recipe25 where line_id=${line.id}`;
+  expect(captured).toEqual({ item: alt.id, cost: '600' });
   await approve('ForecastPlan', { source, item, covers: '30', servings: '50', buffer: '10', note });
   await approve('Equipment', {
     source,

@@ -1,6 +1,38 @@
-# Hotel SKU 2.3.0 and Store & Inventory Management 2.4
+# Hotel SKU 2.4.0 and Store & Inventory Management 2.5
 
 Use **Staff portal → Management → Store & Inventory** or **Hotel SKU → Inventory → Store & Inventory**. The release download and device controls stay in **QR Admin → Software & Devices → Hotel SKU**. Both clients read the same property register. Reload after granting access or changing a product.
+
+## Release 2.4.0 with Store & Inventory 2.5
+
+Install [Hotel SKU 2.4.0](https://staff.ternopildew.ltd.ng/downloads/Hotel-SKU-2.4.0.apk) over the previous pilot on Android 11 or newer. Allow current uploads to finish first. Sign in with the same hotel account. The installer uses the pilot signing certificate. Do not uninstall the old version if you have local drafts.
+
+### What to do first
+
+| Operator | Where to start | What to verify |
+| --- | --- | --- |
+| Property administrator | Store & Inventory → Setup and Activation checks | Check the stock location used by each product. Shared sales use the central balance. Check the staff roster and assign an independent reviewer before submitting any stock. |
+| Storekeeper | Stock by location → Prepare opening count | Select a location, filter by SKU or name and download the opening workbook. Confirm physical counts, batch and base-unit costs. Import up to 500 items per file. Practice first. Approval can turn on stock tracking. |
+| Finance | Prepare opening count → Download missing costs | Keep quantity at 1. Enter the cost of one base unit in hotel currency. Import through **Import unit costs** and have a second person review. Selling prices stay unchanged. |
+| Supervisor | Shift desk → Assign shelf count | Use one SKU and a zero placeholder per row. Give each counter distinct items at the location. The count records a comparison with the ledger. Any stock correction requires a separate document. |
+| Investigator | Shift desk → Assign investigation | Enter the original ticket reference, category, deadline and assignee. The assignee submits a signed explanation with optional photo. An independent administrator records the outcome. The investigation desk flags overdue work. No cash payment, payroll deduction or stock correction is made by signing off. |
+| Purchasing | Shift desk → Invite two suppliers to quote | Check the supplier addresses and test the hotel email channel first. The approved invitation sends each supplier a private link. Quotes can be compared and awarded, then converted once to a purchase request against a budget. Approve the purchase before emailing it. |
+| Kitchen | Shift desk → Temporary ingredient replacement | Use the same base unit, check allergens and specify the last hotel date. The change applies only to that recipe version. New sales capture components and unit costs. Earlier sales without a recorded version use estimates. |
+| Cashier and finance | Shift desk → All unsettled payments | Search by exact payment ID or reference. Select a proposed allocation and check its sign, outlet, fees and net deposit against the bank record. If a capture and refund both remain open, match them separately. No money moves through this tool. |
+| Finance | Shift desk → Verify cash deposit and Review trading day | Match the counted cash less the opening float to the deposit reference. Close tills and the business day first. Review variance, sales, clearing, stock activity and missing costs. The financial period close remains a separate step. |
+| Reception and finance | Shift desk → Reconcile guest folio | Select an individual local stay, its revenue department and payment account. Only changes in accommodation, extras and payments are journalled. Meals posted to the room already count as sales. Review grouped or externally managed folios in the PMS. |
+| Administrator | Shift desk → Configure financial approvals | Set the threshold in whole currency units. Two reviews require three different people, including the requester. This applies to till deposits, stay postings, settlement batches and supplier remittances at that location. Daily reviews also require both reviewers under this rule. Purchase approval limits remain separate. |
+| Manager | Shift desk → Daily email briefing | Subscribe using your own active administrator or accountant account. A daily summary runs after 07:00 hotel time. Select Off to stop. Check delivery status and verify uncertain deliveries before contacting suppliers again. |
+
+### Scanning, exceptions and devices
+
+- Scan a new transfer code in Hotel SKU to open its record. Older ST-number codes work within the current register. Access is checked against the current account and property.
+- For a gram-based product, choose the product and enter or scan a scale reading such as **1.250 kg** or **1250 g**. A keyboard-mode scale must send clean numeric text. Confirm the value before submitting. Printer and scale drivers vary by model.
+- For a clear supplier invoice photo, review detected product code, quantity and unit price against the PO. Values are suggestions. The server checks receipts, invoice totals and tolerances.
+- Review **Inventory diagnostics** for encrypted drafts, permissions and conflicts. Only confirmed requests eligible for retry can synchronize automatically during their short-lived session. Approvals require a connection. For a conflict, review current stock, edit a copy, reattach any evidence and discard the original once resolved.
+- Use **Stock recovery** to review old stock or approaching expiry. Markdown and transfer recommendations need operator review. Isolate expired goods. **Department results** and **Guest balances** are provisional until Finance verifies all opening entries and outstanding items.
+- Never forward a supplier invitation. A valid link allows one response without hotel sign-in. Quotation links expire at the end of the stated hotel date. Delivery confirmation links expire after seven days. Supplier responses cannot approve, receive, pay or change an order.
+
+
 
 ## Rollout at Ternopil Dew
 
@@ -11,9 +43,9 @@ Use **Staff portal → Management → Store & Inventory** or **Hotel SKU → Inv
 5. Set **Approval policy** for the count tolerance and age at which open documents appear overdue. Select **Require reviewed documents** to block direct unreviewed adjustments, receiving, transfers, counts and loss entries. This setting initially preserves the existing workflows. It does not turn the older receiving and transfer tools into approval workflows.
 6. Compare balances, expiry and usage to physical counts for a full service period. Review alerts daily before introducing more locations.
 
-## Shift desk in 2.3.0
+## Shift desk features introduced in 2.3.0
 
-Install [Hotel SKU 2.3.0](https://staff.ternopildew.ltd.ng/downloads/Hotel-SKU-2.3.0.apk) over the previous pilot on Android 11 or newer. Finish pending work before switching phones. Use the same hotel account. Open **Store & Inventory → Shift desk** on Android or in the staff portal. The available actions depend on your role, inventory grant, assigned outlets and delegated duties.
+Finish pending work before switching phones. Use the same hotel account. Open **Store & Inventory → Shift desk** on Android or in the staff portal. The available actions depend on your role, inventory grant, assigned outlets and delegated duties.
 
 ### Count a shelf and hand it over
 
@@ -71,7 +103,7 @@ The statements are provisional and reflect recorded transactions only. Reconcile
 
 ## New in 2.1.0
 
-Install [Hotel SKU 2.1.0](https://staff.ternopildew.ltd.ng/downloads/Hotel-SKU-2.1.0.apk) over the previous pilot on Android 11 or newer. Keep the existing installation to retain local drafts. Confirm that the app shows the correct property before changing stock. This update preserves existing stock modes. For server upgrades, apply the additive `20261222213000_inventory22` migration before starting the new API.
+Keep the existing installation to retain local drafts. Confirm that the app shows the correct property before changing stock. This update preserves existing stock modes. For server upgrades, apply the additive `20261222213000_inventory22` migration before starting the new API.
 
 ### Start with one counted shift
 

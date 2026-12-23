@@ -554,3 +554,45 @@
   border-bottom: 1px solid color-mix(in srgb, currentColor 16%, transparent);
   font-size: 0.9rem;
 }
+
+.supplier-reply {
+  width: min(94%, 35rem);
+  margin: 8vh auto;
+  --staff-paper: Canvas;
+  --staff-ink: CanvasText;
+  --staff-line: color-mix(in srgb, CanvasText 25%, Canvas);
+  font:
+    1rem/1.55 'Inter Variable',
+    system-ui,
+    sans-serif;
+}
+.supplier-reply .stock-panel {
+  background: var(--staff-paper);
+  padding: clamp(1.1rem, 5vw, 2rem);
+  box-shadow: 0 14px 58px #10271b12;
+}
+.supplier-reply :is(label, form) {
+  display: grid;
+  gap: 0.45rem;
+}
+.supplier-reply form {
+  gap: 1rem;
+}
+.supplier-reply pre {
+  white-space: pre-wrap;
+  font: inherit;
+  font-weight: 600;
+  padding: 0.75rem;
+  border-inline-start: 3px solid #237652;
+}
+.supplier-reply input {
+  width: 100%;
+  min-width: 0;
+}
+.supplier-reply button {
+  background: #17593e;
+  color: white;
+}
+.supplier-reply [role='alert'] {
+  font-weight: 600;
+}

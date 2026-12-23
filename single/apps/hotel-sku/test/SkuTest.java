@@ -1158,6 +1158,7 @@ public class SkuTest {
     Documents documents = new Documents(home, Collections.emptyList(), "");
     assertEquals(record, stores.findReference(record.getString("ref")));
     assertNull(stores.findReference("ST-missing"));
+    assertEquals(record, stores.findReference("HS-DOC-" + record.getString("id")));
     documents.storeRef = record.getString("ref");
     documents.storeText = stores.summary(record);
     java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
@@ -1247,5 +1248,25 @@ public class SkuTest {
       throw new AssertionError();
     } catch (IllegalArgumentException ok) {
     }
+  }
+
+  @Test
+  public void scaleAndSupplierReview() {
+    assertEquals(1250, Stores.scaleGrams("1.250 kg", "g"));
+    assertEquals(780, Stores.scaleGrams("780g", "grams"));
+    for (String bad : Arrays.asList("1.5g", "-4kg", "2,3456kg", "2lb", "1e3")) {
+      try {
+        Stores.scaleGrams(bad, "g");
+        fail("Invalid mass");
+      } catch (IllegalArgumentException | ArithmeticException expected) {
+      }
+    }
+    try {
+      Stores.scaleGrams("1kg", "bottle");
+      fail("Wrong unit");
+    } catch (IllegalArgumentException expected) {
+    }
+    assertTrue(Stores.priceCheck(new String[] {"AA", "3", "5.50"}, "AA,3,5").contains("differs"));
+    assertTrue(Stores.priceCheck(new String[] {"AA", "3", "5.00"}, "AA,3,5").contains("matches"));
   }
 }

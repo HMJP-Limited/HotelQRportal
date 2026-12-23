@@ -128,7 +128,7 @@ export async function reserveStockLine(
         ingredients?: Array<{ item: string; quantity: number; unit: string }>;
       };
     }[]
-  >`select payload from sku_operations where property_id=${order.propertyId} and kind='profile' and payload->>'item'=${binding.menuItemId} order by created desc limit 1`;
+  >`select payload from store_recipe_for25(${order.propertyId},${binding.menuItemId})`;
   if (recipe?.payload.consume) {
     for (const part of [...(recipe.payload.ingredients ?? [])].sort((a, b) =>
       a.item.localeCompare(b.item),

@@ -102,7 +102,7 @@ final class CameraScan extends SurfaceView
     String s = r.getText().trim();
     if (r.getBarcodeFormat() == BarcodeFormat.UPC_E) return UPCEReader.convertUPCEtoUPCA(s);
     if (r.getBarcodeFormat() == BarcodeFormat.QR_CODE
-        && !s.matches("https://id\\.gs1\\.org/01/[0-9]{14}.*|HS-[A-Za-z0-9-]+"))
+        && !s.matches("https://id\\.gs1\\.org/01/[0-9]{14}.*|HS-[A-Za-z0-9-]+|ST-[0-9]{1,19}"))
       throw NotFoundException.getNotFoundInstance();
     if (r.getBarcodeFormat() == BarcodeFormat.DATA_MATRIX && s.matches("01[0-9]{14}.*"))
       return s.substring(2, 16);
