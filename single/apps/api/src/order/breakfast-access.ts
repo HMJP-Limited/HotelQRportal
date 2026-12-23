@@ -14,6 +14,13 @@ export const permissionEdit = z
   .strict();
 type Overrides = z.infer<typeof exceptions>;
 export type Rights = Record<(typeof capabilities)[number], boolean>;
+export function breakfastLead(manages: boolean, rights: Rights, supervises: boolean) {
+  return (
+    manages ||
+    supervises ||
+    (rights.correct && rights.approve && rights.requests && rights.occupancy)
+  );
+}
 type Grant = { role: string; propertyId: string; outletId?: string | null };
 export async function breakfastAccess(
   db: Prisma.TransactionClient,

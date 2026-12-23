@@ -10,7 +10,32 @@ const user = (role: string, outletId?: string): StaffIdentity => ({
   email: 'person@example.test',
   roles: [{ role, propertyId: 'property', outletId }],
 });
-const paths = (person: StaffIdentity) => staffNavigation(person).map((item) => item.to);
+const paths = (person: StaffIdentity) =>
+  staffNavigation(person)
+    .filter((p) => p.group !== 'Team & service')
+    .map((item) => item.to);
+it('limits team pages to authorised roles and matching hotel grants', () => {
+  const desk = (role: string) =>
+    staffNavigation(user(role))
+      .filter((p) => p.group === 'Team & service')
+      .map((p) => p.to);
+  expect(desk('manager')).toHaveLength(6);
+  expect(desk('kitchen')).toEqual([
+    '/my-shifts',
+    '/shift-handover',
+    '/notifications',
+    '/stock-requests',
+  ]);
+  expect(desk('runner')).toContain('/service-dispatch');
+  expect(desk('accountant')).toContain('/approvals');
+  expect(desk('unknown')).toHaveLength(0);
+  const clerk = {
+    ...user('bar'),
+    grants: [{ propertyId: 'property', outletId: 'bar', tasks: ['dispatch.manage' as const] }],
+  };
+  expect(canSee(clerk, '/service-dispatch', 'property', 'bar')).toBe(true);
+  expect(canSee(clerk, '/service-dispatch', 'property', 'other')).toBe(false);
+});
 describe('staff navigation access policy', () => {
   it.each([
     ['front_desk', ['/', '/assisted-orders', '/assisted-orders/table-checks', '/security']],

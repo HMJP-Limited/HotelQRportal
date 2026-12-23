@@ -117,7 +117,7 @@ export type Board = {
   >;
   outlet: string | null;
   rooms: Room[];
-  bills: {
+  bills: (import('../features/assisted-orders/reassign.js').Assignment & {
     id: string;
     number: string;
     dailyNumber?: string;
@@ -128,7 +128,7 @@ export type Board = {
     quantity: number;
     status: string;
     method: string;
-  }[];
+  })[];
 };
 export type Command = {
   action:
@@ -200,14 +200,16 @@ export function Breakfast({
   const [day, date] = useState(initialDay),
     [term, search] = useState(''),
     [filter, show] = useState<Filter>('all'),
-    [selected, select] = useState('');
+    [selected, select] = useState(
+      () => new URLSearchParams(window.location.search).get('room') || '',
+    );
   const [selection, setSelection] = useState<{
     key: string;
     policy: number;
     picks: PickedRoom[];
   }>();
   const [amend, setAmend] = useState(false);
-  const [inspectRoom, setInspectRoom] = useState(false);
+  const [inspectRoom, setInspectRoom] = useState(!!selected);
   const roomTrigger = useRef<HTMLButtonElement>(null);
   const [closing, toggleClose] = useState(false),
     [note, setNote] = useState(''),
@@ -878,7 +880,7 @@ export function Breakfast({
                       saving ||
                       (!!batch &&
                         !picks.some((p) => p.room.id === r.id) &&
-                        (picks.length >= 100 || (r.people !== null && !eligibleDiners(r).length)))
+                        (picks.length >= 100 || (!!r.people?.length && !eligibleDiners(r).length)))
                     }
                     aria-pressed={batch ? picks.some((p) => p.room.id === r.id) : room?.id === r.id}
                     onClick={(event) => {
@@ -1009,7 +1011,7 @@ export function Breakfast({
                   {roomError && <p role="alert">{roomError}</p>}
                   {canRecord &&
                     !editingPast &&
-                    (!future || !room.people?.some((p) => p.orderId)) && (
+                    (!room.people?.length || entryGuests(room, future).length > 0) && (
                       <details
                         className="bf-direct"
                         key={data.day + room.id + room.revision}
@@ -1134,7 +1136,8 @@ function eligibleDiners(room: Room) {
     !person.pending &&
     !person.correction &&
     !person.orderId &&
-    ['waiting', 'requested', 'ready'].includes(person.status)
+    (['waiting', 'requested', 'ready'].includes(person.status) ||
+      (person.status === 'served' && person.mode === 'restaurant'))
       ? [{ person, index }]
       : [],
   );
@@ -1155,6 +1158,7 @@ function ServiceType({
   count,
   required,
   billed,
+  deliveryOnly,
 }: {
   data: Board;
   choice: DeliveryChoice;
@@ -1163,29 +1167,32 @@ function ServiceType({
   count: number;
   required: boolean;
   billed?: boolean;
+  deliveryOnly?: boolean;
 }) {
   const delivery = required || choice.mode === 'delivery';
   if (billed) return <p>Delivery already billed. Confirm service using the existing bill.</p>;
   return (
     <div className="bf-mode">
-      <div className="bf-row">
-        <button
-          type="button"
-          disabled={required}
-          aria-pressed={!delivery}
-          onClick={() => change({ mode: 'restaurant' })}
-        >
-          Restaurant · Included
-        </button>
-        <button
-          type="button"
-          disabled={!data.policy.delivery}
-          aria-pressed={delivery}
-          onClick={() => change({ mode: 'delivery', method: data.methods[0], quantity: 1 })}
-        >
-          Room delivery · {money(data.deliveryMinor)}
-        </button>
-      </div>
+      {!deliveryOnly && (
+        <div className="bf-row">
+          <button
+            type="button"
+            disabled={required}
+            aria-pressed={!delivery}
+            onClick={() => change({ mode: 'restaurant' })}
+          >
+            Restaurant · Included
+          </button>
+          <button
+            type="button"
+            disabled={!data.policy.delivery}
+            aria-pressed={delivery}
+            onClick={() => change({ mode: 'delivery', method: data.methods[0], quantity: 1 })}
+          >
+            Room delivery · {money(data.deliveryMinor)}
+          </button>
+        </div>
+      )}
       {delivery &&
         (!data.methods.length || !data.policy.delivery ? (
           <strong role="alert">
@@ -1250,7 +1257,9 @@ function PastGroup({
   const [meal, setMeal] = useState('');
   const [reason, setReason] = useState('');
   const needsDelivery = (p: PickedRoom) =>
-    p.slots.some((i) => p.room.people?.[i]?.mode === 'delivery');
+    p.slots.some(
+      (i) => p.room.people?.[i]?.mode === 'delivery' || p.room.people?.[i]?.status === 'served',
+    );
   const choices: DeliveryChoice[] = picks.map((p) =>
     needsDelivery(p) || p.choice?.mode === 'delivery'
       ? {
@@ -1375,6 +1384,17 @@ function PastGroup({
   );
 }
 
+export function entryGuests(room: Room, future: boolean, deliveryOnly = false) {
+  return (room.people ?? []).flatMap((person, index) =>
+    !person.pending &&
+    !person.correction &&
+    (!person.orderId || (!deliveryOnly && !future && person.scheduled)) &&
+    (['waiting', 'requested', 'ready'].includes(person.status) ||
+      (person.status === 'served' && person.mode === 'restaurant' && !future))
+      ? [{ person, index }]
+      : [],
+  );
+}
 export function PastBreakfast({
   deliveryOnly = false,
   data,
@@ -1391,21 +1411,13 @@ export function PastBreakfast({
   save: (command: Command) => void;
 }) {
   const future = day > data.today;
-  const eligible = (room.people ?? []).flatMap((person, index) =>
-    !person.pending &&
-    !person.correction &&
-    (!person.orderId || (!deliveryOnly && !future && person.scheduled)) &&
-    (['waiting', 'requested', 'ready'].includes(person.status) ||
-      (person.status === 'served' && person.mode === 'restaurant' && !future))
-      ? [{ person, index }]
-      : [],
-  );
+  const eligible = entryGuests(room, future, deliveryOnly);
   const [choice, change] = useState<DeliveryChoice>({});
   const needsGuest = !room.people?.length;
   const [guest, setGuest] = useState('Room ' + room.number);
   const [meal, setMeal] = useState('');
   const [reason, setReason] = useState(
-    deliveryOnly && day === data.today ? 'Room delivery from Breakfast Receipts' : '',
+    deliveryOnly && day === data.today ? 'Breakfast delivery' : '',
   );
   const [slots, setSlots] = useState(() => (eligible.length === 1 ? [eligible[0]!.index] : []));
   if (!needsGuest && !eligible.length)
@@ -1489,6 +1501,7 @@ export function PastBreakfast({
           count={1}
           required={required}
           billed={billed}
+          deliveryOnly={deliveryOnly}
         />
         <label>
           Meal (optional)
@@ -1672,7 +1685,7 @@ function RoomEditor({
         {editable && !!people.length && !room.changed && (
           <>
             {historyMode &&
-              data.day < data.today &&
+              data.day !== data.today &&
               rights.identity &&
               data.canCorrect &&
               first &&

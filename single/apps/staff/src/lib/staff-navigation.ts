@@ -1,3 +1,4 @@
+import { teamPages } from './team-pages.js';
 import { storePages, type StorePage } from './store-pages.js';
 import { canSee } from './portal-policy.js';
 import {
@@ -38,14 +39,15 @@ export type StaffPage =
   | '/management/brand'
   | '/management/catalogue/sku'
   | '/management/hotel-controls'
-  | StorePage['to'];
+  | StorePage['to']
+  | (typeof teamPages)[number]['to'];
 export interface StaffNavItem {
   to: StaffPage;
   propertyId?: string;
   label: string;
   description: string;
   icon: LucideIcon;
-  group: StaffPortalPage['group'] | 'Store & Inventory';
+  group: StaffPortalPage['group'] | 'Store & Inventory' | 'Team & service';
 }
 // Sidebar headings are independent from the operating roles used by the mobile dock and Overview.
 export function sidebarGroup({ to, group }: StaffNavItem) {
@@ -101,6 +103,8 @@ export function staffNavigation(
       icon: Barcode,
     });
   if (inventory) for (const page of storePages) items.push({ ...page, group: 'Store & Inventory' });
+  for (const page of teamPages)
+    if (canSee(user, page.to)) items.push({ ...page, group: 'Team & service' });
   return items;
 }
 export function staffRoleLabel(user: StaffIdentity) {

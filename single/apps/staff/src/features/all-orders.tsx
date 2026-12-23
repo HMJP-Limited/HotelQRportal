@@ -1,3 +1,4 @@
+import { BulkMove, AssignmentRow } from './assisted-orders/reassign.js';
 import { useWorkspaceScope } from '../lib/workspace-scope.js';
 import { TransactionPanel } from './transactions.js';
 import { CorrectRecordedPayment } from './till/recorded-method.js';
@@ -33,7 +34,7 @@ export function managedProperties(user: StaffIdentity | null | undefined) {
       [
         ...(user?.roles ?? []),
         ...(user?.grants ?? [])
-          .filter((g) => g.tasks.includes('orders.read'))
+          .filter((g) => g.tasks.includes('orders.read') || g.tasks.includes('orders.assignTeam'))
           .map((g) => ({ role: 'manager', propertyId: g.propertyId, outletId: g.outletId })),
       ]
         .filter(
@@ -122,8 +123,16 @@ function Register({
   }, []);
 
   const [managed, manage] = useState<OrderSelection>();
-  const [search, setSearch] = useState(''),
-    [q, setQuery] = useState(''),
+  const [moved, reportMove] = useState('');
+  useEffect(() => {
+    if (!moved) return;
+    const hide = setTimeout(() => reportMove(''), 5500);
+    return () => clearTimeout(hide);
+  }, [moved]);
+  const [search, setSearch] = useState(
+      () => new URLSearchParams(window.location.search).get('order') || '',
+    ),
+    [q, setQuery] = useState(search),
     [method, setMethod] = useState(''),
     [outlet, setOutlet] = useState(''),
     [status, setStatus] = useState(''),
@@ -206,6 +215,7 @@ function Register({
         outlet={outletName(active)}
         timeZone={data.timeZone}
         manage={() => manageOrder(active)}
+        onSuccess={reportMove}
       />
     ) : null;
 
@@ -346,6 +356,16 @@ function Register({
         </div>
       </section>
 
+      {moved && (
+        <button
+          className="ops-button assignment-notice"
+          type="button"
+          onClick={() => reportMove('')}
+        >
+          <span role="status">{moved}</span>
+          <X size={16} aria-label="Dismiss" />
+        </button>
+      )}
       <div ref={workspace} className="register-workspace">
         <section
           className="register-results"
@@ -364,6 +384,19 @@ function Register({
               </p>
             </div>
             <div className="register-results-tools">
+              {data && (
+                <BulkMove
+                  onSuccess={reportMove}
+                  key={key}
+                  propertyId={property}
+                  disabled={result.isFetching}
+                  orders={data.orders.map((order) => ({
+                    order,
+                    amount: price(order),
+                    location: place(order) + ' · ' + outletName(order),
+                  }))}
+                />
+              )}
               {options && (
                 <span
                   className="register-time-zone"
@@ -468,6 +501,7 @@ function Register({
                         <span>
                           {outletName(order)} <span aria-hidden>·</span> {place(order)}
                         </span>
+                        {order.staffName && <small>Credited to {order.staffName}</small>}
                         <span className="register-order-reference">
                           {order.dailyNumber && (
                             <span className="register-record-id">
@@ -606,12 +640,14 @@ function OrderDetails({
   outlet,
   timeZone,
   manage,
+  onSuccess,
 }: {
   order: Order;
   property: string;
   outlet: string;
   timeZone: string;
   manage: () => void;
+  onSuccess: (message: string) => void;
 }) {
   const showBalance = !['cancelled', 'voided'].includes(order.status);
   const DestinationIcon = order.room && !order.table ? DoorOpen : MapPin;
@@ -651,6 +687,14 @@ function OrderDetails({
           </div>
         )}
       </dl>
+      <AssignmentRow
+        onSuccess={onSuccess}
+        key={order.id}
+        order={order}
+        propertyId={property}
+        amount={price(order)}
+        location={place(order) + ' · ' + outlet}
+      />
       {currentUser()?.roles.some(
         (r) =>
           r.propertyId === property &&

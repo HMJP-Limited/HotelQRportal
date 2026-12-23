@@ -1,3 +1,5 @@
+import { teamPage, teamPages } from './team-pages.js';
+import { deskRole } from '@hotelqr/contracts';
 import { storePages, storePage } from './store-pages.js';
 import {
   STAFF_ACCESS_GROUPS,
@@ -36,6 +38,7 @@ export const secondary: Record<string, string> = {
   '/split-orders': 'Split orders',
   '/breakfast': 'Breakfast register',
   '/breakfast-receipts': 'Breakfast receipts',
+  ...Object.fromEntries(teamPages.map((p) => [p.to, p.label])),
   ...Object.fromEntries(storePages.map((p) => [p.to, p.label])),
   '/management/catalogue/sku': 'SKU & Barcodes',
 };
@@ -85,6 +88,12 @@ export function canSee(
         ['group_admin', 'property_admin', 'front_desk', 'accountant'].includes(r.role)
       );
     if (r.role === 'group_admin' && r.outletId) return path === '/' || path === '/security';
+    const desk = teamPage(path);
+    if (desk)
+      return (
+        STAFF_ACCESS_GROUPS.some((g) => g.role === r.role) &&
+        deskRole(desk.id, r.role, !!r.outletId)
+      );
     const base = STAFF_PORTAL_PAGES.find((p) => p.to === path);
     if (base)
       return (
@@ -191,6 +200,36 @@ export function groupActions(path: string, role: StaffAccessRole, live?: AccessG
   const owner = role === 'group_admin',
     admin = owner || role === 'property_admin',
     lead = admin || role === 'manager';
+  const desk = teamPage(path);
+  if (desk) {
+    if (!deskRole(desk.id, role, false)) return [];
+    switch (desk.id) {
+      case 'service-dispatch':
+        return [
+          'Monitor and escalate assigned queues',
+          ...(lead || role === 'front_desk' ? ['Route and assign requests'] : []),
+        ];
+      case 'my-shifts':
+        return [
+          'View rota and submit availability or swaps',
+          ...(lead ? ['Review team requests'] : []),
+        ];
+      case 'shift-handover':
+        return [
+          'Log, acknowledge and follow up issues',
+          ...(lead ? ['Resolve and reopen team issues'] : []),
+        ];
+      case 'stock-requests':
+        return [
+          'Request stock and track own transfers',
+          ...(lead ? ['Review team transfers'] : []),
+        ];
+      case 'approvals':
+        return ['Review outstanding items within assigned permissions'];
+      case 'notifications':
+        return ['Search personal alerts and mark them read'];
+    }
+  }
   const actions = (...ids: string[]) =>
     STAFF_ACTION_ACCESS.filter((a) => ids.includes(a.id) && canPerformStaffAction(who, a)).map(
       (a) => a.label,
@@ -209,7 +248,11 @@ export function groupActions(path: string, role: StaffAccessRole, live?: AccessG
   if (path === '/breakfast' || path === '/breakfast-receipts') {
     if (!live?.rights?.view) return [];
     if (path === '/breakfast-receipts')
-      return ['Review bills', 'Print eligible checks and receipts'];
+      return [
+        'Review bills',
+        'Print eligible checks and receipts',
+        ...(lead ? ['Create room delivery orders for any service date'] : []),
+      ];
     return [
       ...Object.entries(breakfastRights).flatMap(([k, label]) => (live.rights?.[k] ? [label] : [])),
       ...(admin ||
@@ -302,6 +345,7 @@ export function groupActions(path: string, role: StaffAccessRole, live?: AccessG
     case '/all-orders':
       return [
         'Search orders and review bills',
+        'Reassign staff sales credit within the outlet',
         'Request eligible adjustments',
         ...actions('changeRecorded'),
         ...(owner ? ['Permanently delete with confirmation and audit'] : []),

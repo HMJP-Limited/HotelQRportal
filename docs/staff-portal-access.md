@@ -8,21 +8,21 @@ Assignments use the existing hotel and outlet boundaries. A hotel-wide task need
 
 | Staff route | Page | Available | Requirements and gaps |
 |---|---|---|---|
-| `/` | Overview | Review live orders, alerts and personal activity. Open role-specific workspaces or pin frequently used pages through page search. | Live hotel totals need property-wide management scope. No standalone personal rota. |
+| `/` | Overview | Review live orders, alerts and personal activity. Open role-specific workspaces or pin frequently used pages through page search. | Live hotel totals need property-wide management scope. The personal rota is available in My shifts. |
 | `/assisted-orders` | Place an order | Choose an outlet and destination, build a basket, review charges, place an order or request service. | Payment confirmation stays with cashiers. Till handover and folio tools have their own checks. |
 | `/assisted-orders/cashier` | Cashier & payments | Find bills, review balances, collect payments, split eligible bills and print receipts. | An explicit cashier assignment is required. No one-off payment grant. |
 | `/assisted-orders/table-checks` | Table checks | Open a check, review rounds, add orders when authorised, print bills and close settled checks. | Taking orders and collecting payments are separate capabilities. |
 | `/kds` | Kitchen | Filter the preparation queue by outlet, station and age. Update items, progress tickets and manage availability. | Whole-ticket progress, rejection, station restrictions and outlet pauses are separate controls. |
-| `/runner` | Runner | Prioritise ready orders, inspect routes, claim and deliver. Review service requests and assignment queues. | Delivery review can be granted separately. Service teams, exceptions and proof have additional rules. A cross-department dispatcher would be a new page. |
+| `/runner` | Runner | Prioritise ready orders, inspect routes, claim and deliver. Review service requests and assignment queues. | Delivery review can be granted separately. Service teams, exceptions and proof have additional rules. Service dispatch handles cross-department assignment. |
 | `/all-orders` | All orders | Search order, room, table or Record ID, filter payments, page through results, review bills and manage eligible orders. | Read access excludes management. Permanent deletion remains restricted, audited and separately confirmed. |
 | `/my-orders` | My orders | Search personal history and review order details. | History grant only covers personal records in scope. Printing depends on document permissions. |
 | `/summary` | Sales summaries | Choose period, outlet and report type, preview and print sales summaries. | Personal summaries do not unlock hotel cash closeout. |
 | `/split-orders` | Split orders | Track orders routed across stations. Review food and drinks preparation, status and ticket issues. | Station coverage and active routing configuration determine actionable tickets. |
-| `/manager` | Manager | Review live performance, adjustment requests, shifts and outlet reports. | Property-wide review excludes scheduling changes and approvals. A unified approvals page is pending a decision. |
+| `/manager` | Manager | Review live performance, adjustment requests, shifts and outlet reports. | Property-wide review excludes scheduling changes and approvals. Approvals links to outstanding decisions. |
 | `/finance` | Finance | Review performance, expenses, approvals, business days, cash, budgets, recurring expenses, categories and suppliers. | Expense submission and approval are separate. Recording needs an active category. Cash operations retain their original restrictions. |
 | `/reports` | My Reports | Find shared reports, filter by pack, save views, check readiness, preview and download. | A pack permission still needs an active report share and matching outlet scope. Configuration and schedules remain in QR Admin. |
-| `/breakfast` | Breakfast register | Search rooms, manage occupancy and meals, review extras, print summaries and record multiple rooms for a previous day. | Hotel policy and individual exceptions are maintained in QR Admin. Only Super Admin can correct past service. |
-| `/breakfast-receipts` | Breakfast receipts | Filter service dates, find room and order references, review delivery bills and print individual or paid receipts. | Breakfast rights and the billing outlet must allow the operation. |
+| `/breakfast` | Breakfast register | Search rooms, manage occupancy and meals, review extras, print summaries and record multiple rooms for past, current or future dates. | Hotel policy and individual exceptions are maintained in QR Admin. Super Admin, hotel administrators, eligible managers and breakfast supervisors can correct dated service. |
+| `/breakfast-receipts` | Breakfast receipts | Filter service dates, find room and order references, create delivery orders, review unpaid bills, reassign orders and print checks or paid receipts. | Breakfast rights and the billing outlet must allow the operation. |
 | `/management/outlets` | Outlet Management | Review outlet status, hours and ordering controls. Configure outlets with administrative access. | An individual reviewer can inspect service details without reconfiguring outlets. |
 | `/management/destinations` | Destinations | Search rooms and tables. Manage directions, sections and delivery locations. | Delegated access is read only. Authorised administrators maintain the records. |
 | `/management/dishes` | All Products | Search products across catalogues. Review outlet pricing, photos, media, details and exports. | The details grant covers all catalogue groups. Bulk changes, gallery changes and stock adjustments retain separate controls. |
@@ -79,6 +79,15 @@ Assignments use the existing hotel and outlet boundaries. A hotel-wide task need
 | `kitchen.read` | Kitchen | Hotel or outlet | View kitchen tickets |
 | `manager.review` | Manager | Hotel | Review live service, schedules, adjustments and performance |
 | `menus.read` | Outlet Menus | Hotel | Review the catalogue and outlet price lists |
+| `breakfast.record` | Breakfast register | Hotel | Enter breakfasts and delivery charges on any date |
+| `breakfast.supervise` | Breakfast register | Hotel | Supervise, correct and reassign breakfast deliveries |
+| `orders.assignTeam` | All orders | Hotel or outlet | Review orders and reassign staff sales credit |
+| `orders.reassign` | My orders | Hotel or outlet | Reassign own orders |
+| `dispatch.manage` | Service dispatch | Hotel or outlet | Assign and escalate requests |
+| `handover.manage` | Shift handover | Hotel or outlet | Resolve or reopen issues |
+| `rota.review` | My shifts | Hotel | Review availability and proposed swaps |
+| `approvals.review` | Approvals | Hotel | Review queues within existing decision permissions |
+| `supplies.review` | My stock requests | Hotel | View team stock transfers |
 | `orders.history` | My orders | Hotel or outlet | Review own order history in scope |
 | `orders.read` | All orders | Hotel or outlet | Review all orders and bills in scope |
 | `orders.take` | Place an order | Hotel or outlet | Take and review guest orders, place service requests and see own history |
@@ -96,14 +105,22 @@ Assignments use the existing hotel and outlet boundaries. A hotel-wide task need
 | `summary.read` | Sales summaries | Hotel or outlet | Review and print personal summaries |
 | `tables.manage` | Table checks | Hotel or outlet | View, open, print and close settled checks |
 
-## Candidates awaiting approval
+## Team and service pages
 
-- **Service dispatch** for reception and service teams. Assign requests across departments and outlets, monitor overdue requests and escalate. Runner already handles individual service queues.
-- **My shifts and availability** for all staff and shift managers. See a personal rota, submit availability and request a swap. Manager already supports shift planning.
-- **Shift handover log** for department leads and incoming staff. Carry open issues and acknowledgements between shifts. Cash handover already exists.
-- **Approvals inbox** for super admin and designated approvers. Bring outstanding order adjustments, expenses, extra breakfasts and inventory reviews together without changing approval rules.
-- **Notification history** for all staff. Search past operational alerts, revisit the linked record and filter unread messages. Existing alerts and report notifications remain available.
-- **My stock requests** for kitchen, bar and service teams. Submit and track individual supply requests without granting full store access.
+| Page | Who can use it | Workflow |
+|---|---|---|
+| `/service-dispatch` | Administrators, managers, front desk and assigned service teams | View open requests by outlet, check urgency and escalate delays. Dispatchers can assign and reroute requests. |
+| `/my-shifts` | Staff and rota reviewers | Review published shifts and send availability. A swap requires an eligible colleague, their acceptance and independent approval. |
+| `/shift-handover` | Staff and handover leads | Assign issues, acknowledge them, add notes and track resolution between shifts. |
+| `/approvals` | Administrators, managers, eligible accountants and delegated reviewers | Open the source order, expense, breakfast or inventory record. Each action still requires the relevant decision rights. |
+| `/notifications` | Staff | Filter recent notifications, revisit linked records and mark messages read. |
+| `/stock-requests` | Staff and supply reviewers | Request tracked products and follow transfers. Inventory permissions govern release and receipt of stock. |
+
+## Delivery billing and reassignment
+
+Choose a service date and **New delivery order** on Breakfast receipts. Select the room and guests, review delivery units and enter a reason. The bill shows ₦1,000 per delivery unit. A future booking creates an unpaid order for the selected date. Confirming the scheduled delivery uses the existing bill. Print a guest check while there is a balance. A cashier verifies payment before a paid receipt is available.
+
+In All orders, My orders or Breakfast receipts, select **Reassign** for one order or **Bulk move** for up to 100 eligible staff orders on the current page. Select a recipient, enter a reason and review the selection. Only active order takers covering all selected outlets qualify. A batch with a changed amount, changed assignment or ineligible order is rejected together. Orders already credited to the recipient are skipped. The original order event, payment evidence, cash collection, delivery and outlet remain intact. The audit trail records each transfer with a common batch identifier. Breakfast supervisors can only use their breakfast permission for linked delivery bills.
 
 ## Verification
 

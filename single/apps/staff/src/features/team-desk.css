@@ -1,0 +1,310 @@
+.td-page {
+  container: teamdesk / inline-size;
+  display: grid;
+  gap: 1.15rem;
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+  --td-shade: color-mix(in srgb, var(--staff-brand) 6%, var(--staff-paper));
+}
+.td-page :is(h1, h2, h3, p) {
+  margin: 0;
+}
+.td-page h1 {
+  font-size: clamp(1.65rem, 3vw, 2.2rem);
+  line-height: 1.15;
+  letter-spacing: -0.04em;
+  font-weight: 740;
+}
+.td-page h2 {
+  font-size: 1.1rem;
+}
+.td-page h3 {
+  font-size: 1rem;
+  margin: 0.45rem 0 0.18rem;
+  line-height: 1.4;
+}
+.td-page p,
+.td-page small {
+  color: var(--staff-muted);
+  line-height: 1.55;
+}
+.td-page small {
+  font-size: 0.78rem;
+}
+.td-page
+  :is(
+    header,
+    .td-meta,
+    .td-title,
+    .td-actions,
+    .td-tabs,
+    .td-identity,
+    .td-filters,
+    h2,
+    summary,
+    .td-check
+  ) {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  flex-wrap: wrap;
+}
+.td-page header,
+.td-meta {
+  justify-content: space-between;
+  gap: 1rem;
+}
+.td-title {
+  flex-wrap: nowrap !important;
+  gap: 1rem !important;
+}
+.td-title span {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 48px;
+  height: 48px;
+  background: var(--staff-soft);
+  color: var(--staff-brand);
+  border: 1px solid var(--staff-line);
+  border-radius: 14px;
+}
+.td-title p {
+  margin-top: 0.32rem;
+}
+.td-page :is(button, select, input, textarea, a) {
+  font: inherit;
+  min-width: 0;
+  max-width: 100%;
+  color: inherit;
+  border: 1px solid var(--staff-line);
+  background: var(--staff-paper);
+  border-radius: 9px;
+  padding: 0.62rem 0.8rem;
+  min-height: 44px;
+}
+.td-page :is(button, a) {
+  cursor: pointer;
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 0.42rem;
+  font-size: 0.82rem;
+  font-weight: 650;
+  text-decoration: none;
+}
+.td-page :is(button, a):hover {
+  border-color: var(--staff-brand);
+}
+.td-page :is(button, input, select, textarea, a):focus-visible {
+  outline: 2px solid var(--staff-brand);
+  outline-offset: 2px;
+}
+.td-page button:disabled {
+  opacity: 0.52;
+  cursor: default;
+}
+.td-page :is(.td-primary, button[aria-pressed='true']) {
+  background: var(--staff-brand);
+  color: var(--staff-on-brand, white);
+  border-color: transparent;
+}
+.td-panel,
+.td-schedule,
+.td-page dialog {
+  background: var(--staff-paper);
+  border: 1px solid var(--staff-line);
+  border-radius: 16px;
+  min-width: 0;
+  box-shadow: 0 3px 12px #17251d06;
+  color: var(--staff-ink);
+}
+.td-filters,
+.td-schedule,
+.td-row {
+  padding: 1.05rem 1.2rem;
+}
+.td-filters label {
+  flex: 2 1 250px;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding-inline: 0.78rem;
+  border-radius: 9px;
+  border: 1px solid var(--staff-line);
+  background: var(--td-shade);
+}
+.td-filters input {
+  background: none;
+  border: 0;
+  padding-inline: 0;
+  flex: 1;
+}
+.td-filters select {
+  flex: 1 1 150px;
+}
+.td-tabs {
+  padding: 0 1.2rem 1rem;
+}
+.td-tabs button {
+  border-color: transparent;
+  min-height: 38px;
+  padding: 0.45rem 0.77rem;
+  background: var(--td-shade);
+}
+.td-tabs b {
+  font-variant-numeric: tabular-nums;
+  opacity: 0.85;
+}
+.td-meta {
+  background: var(--td-shade);
+  font-size: 0.82rem;
+  padding: 0.8rem 1.2rem;
+  color: var(--staff-muted);
+}
+.td-row {
+  border-top: 1px solid var(--staff-line);
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1.1fr);
+  gap: 1.2rem;
+}
+.td-row[data-highlight='true'] {
+  box-shadow: inset 3px 0 var(--staff-brand);
+  background: var(--td-shade);
+}
+.td-row[data-hot='true'] {
+  box-shadow: inset 3px 0 #ba6b17;
+}
+.td-row .td-actions {
+  justify-content: flex-end;
+}
+.td-identity strong {
+  font-size: 0.75rem;
+  padding: 0.18rem 0.52rem;
+  border-radius: 6px;
+  background: var(--staff-soft);
+}
+.td-identity small {
+  font-weight: 680;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+.td-row[data-hot='true'] .td-identity strong,
+.td-identity strong:is([data-state='pending'], [data-state='submitted']) {
+  background: #f8e8ca;
+  color: #7a4303;
+}
+.td-row summary {
+  margin-top: 0.45rem;
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 0.81rem;
+}
+.td-site,
+.td-schedule,
+.td-schedule article,
+.td-page dialog label {
+  display: grid;
+  gap: 0.34rem;
+  min-width: 0;
+}
+.td-site small {
+  display: flex;
+  gap: 0.35rem;
+  align-items: center;
+}
+.td-schedule > div {
+  display: grid;
+  gap: 0.65rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 235px), 1fr));
+  margin: 0.6rem 0;
+}
+.td-schedule article {
+  background: var(--td-shade);
+  border-radius: 10px;
+  padding: 0.8rem;
+}
+.td-page .td-empty {
+  padding: 3rem 1rem;
+  display: grid;
+  justify-items: center;
+  gap: 0.55rem;
+  text-align: center;
+}
+.td-page .td-more {
+  margin: 1rem auto;
+  display: flex;
+}
+.td-page dialog {
+  padding: 1.25rem;
+  max-height: 90dvh;
+  width: min(92vw, 490px);
+  margin: auto;
+}
+.td-page dialog::backdrop {
+  background: #0c201a66;
+  backdrop-filter: blur(3px);
+}
+.td-page dialog fieldset {
+  display: grid;
+  gap: 1rem;
+  padding: 0;
+  margin: 1rem 0 0;
+  min-width: 0;
+  border: 0;
+}
+.td-page dialog .td-check {
+  display: flex;
+}
+.td-page dialog input[type='checkbox'] {
+  min-height: 1rem;
+}
+.td-page :is([role='alert'], [role='status']) {
+  background: var(--td-shade);
+  padding: 0.8rem 1rem;
+  border-radius: 8px;
+}
+.td-page [role='alert'] {
+  color: #8a3016;
+  background: #fbe9de;
+}
+@container teamdesk (max-width:760px) {
+  .td-row {
+    grid-template-columns: 1fr;
+    gap: 0.65rem;
+  }
+  .td-row .td-actions {
+    justify-content: flex-start;
+  }
+  .td-page .td-title span {
+    display: none;
+  }
+  .td-filters,
+  .td-row {
+    padding: 0.9rem;
+  }
+  .td-meta {
+    gap: 0.35rem;
+  }
+  .td-tabs {
+    padding-inline: 0.9rem;
+  }
+  .td-actions button {
+    flex: auto;
+  }
+}
+
+.td-page .td-filters input[type='search'] {
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  padding-inline: 0;
+}
+.td-page .td-filters label:focus-within {
+  outline: 2px solid var(--staff-brand);
+}
+.td-page .td-filters input[type='search']:focus-visible {
+  outline: none;
+}

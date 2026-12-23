@@ -328,8 +328,10 @@ export class MobileController {
           ...order,
           placedAt: day,
           OR: [
-            { createdByStaff: actor.id },
+            { attribution: { is: { staffId: actor.id } } },
+            { attribution: null, createdByStaff: actor.id },
             {
+              attribution: null,
               events: {
                 some: { actorType: 'staff', actorId: actor.id, fromStatus: null, revision: 1 },
               },

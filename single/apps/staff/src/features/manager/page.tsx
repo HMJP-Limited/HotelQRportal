@@ -66,13 +66,17 @@ export function ManagerPage() {
     requestedOutlet = Route.useSearch().outletId,
     navigate = Route.useNavigate();
   const [outletId, setOutletId] = useState(''),
-    [tab, setTab] = useState<ManagerTab>('live'),
+    [tab, setTab] = useState<ManagerTab>(() =>
+      new URLSearchParams(window.location.search).has('request') ? 'adjustments' : 'live',
+    ),
     [scope, setScope] = useState(requestedOutlet ? 'outlet' : 'property'),
     [search, setSearch] = useState(''),
     [serviceFilter, setServiceFilter] = useState('all'),
     [serviceSort, setServiceSort] = useState('oldest'),
     [limit, setLimit] = useState(12);
-  const [actionSearch, setActionSearch] = useState(''),
+  const [actionSearch, setActionSearch] = useState(
+      () => new URLSearchParams(window.location.search).get('request') || '',
+    ),
     [actionFilter, setActionFilter] = useState('pending'),
     [actionLimit, setActionLimit] = useState(12),
     [shiftSearch, setShiftSearch] = useState(''),
@@ -407,7 +411,7 @@ export function ManagerPage() {
     (a) =>
       (actionFilter === 'all' || a.status === actionFilter) &&
       (!actionSearch.trim() ||
-        `${a.order.number} ${a.action} ${a.reason} ${a.status}`
+        `${a.id} ${a.order.number} ${a.action} ${a.reason} ${a.status}`
           .toLocaleLowerCase()
           .includes(actionSearch.trim().toLocaleLowerCase())),
   );

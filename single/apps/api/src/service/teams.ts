@@ -75,12 +75,26 @@ type Task = {
 @Injectable()
 export class Departments {
   constructor(private db: PrismaClient) {}
-  async context(oid: string, user: StaffUserData) {
+  async context(oid: string, user: StaffUserData, dispatchProperty?: string) {
     const outlet = await this.db.outlet.findUniqueOrThrow({
       where: { id: oid },
       select: { propertyId: true, printRoutes: true },
     });
-    const lead = manager(user, oid, outlet.propertyId);
+    const lead =
+      manager(user, oid, outlet.propertyId) ||
+      (dispatchProperty === outlet.propertyId &&
+        (user.roles.some(
+          (r) =>
+            r.role === 'front_desk' &&
+            r.propertyId === outlet.propertyId &&
+            (!r.outletId || r.outletId === oid),
+        ) ||
+          !!user.grants?.some(
+            (g) =>
+              g.propertyId === outlet.propertyId &&
+              (!g.outletId || g.outletId === oid) &&
+              g.tasks.includes('dispatch.manage'),
+          )));
     const config = await this.db.$queryRaw<
       Policy[]
     >`select * from service_teams where "outletId"=${oid}`;

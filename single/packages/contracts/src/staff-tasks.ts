@@ -5,6 +5,14 @@ export const STAFF_TASKS = {
     'Supervise breakfast and correct guest records on any service date',
   ],
   'breakfast.record': ['/breakfast', 'Enter breakfast and in-room charges on any service date'],
+  'dispatch.manage': ['/service-dispatch', 'Assign and escalate service requests'],
+  'rota.review': ['/my-shifts', 'Review team availability and decide shift swaps'],
+  'handover.manage': ['/shift-handover', 'Resolve and reopen team handovers'],
+  'approvals.review': [
+    '/approvals',
+    'Review the hotel approvals queue without granting decision rights',
+  ],
+  'supplies.review': ['/stock-requests', 'Review team stock requests and transfer status'],
   'orders.take': [
     '/assisted-orders',
     'Take and review guest orders, place service requests and see own history',
@@ -17,6 +25,8 @@ export const STAFF_TASKS = {
     'Generate and download cards with the approved hotel design',
   ],
   'tables.manage': ['/assisted-orders/table-checks', 'View, open, print and close settled checks'],
+  'orders.reassign': ['/my-orders', 'Reassign own orders to another order taker in scope'],
+  'orders.assignTeam': ['/all-orders', 'Review orders and reassign staff sales credit in scope'],
   'orders.read': ['/all-orders', 'Review all orders and bills in scope'],
   'kitchen.read': ['/kds', 'View kitchen tickets'],
   'kitchen.items': ['/kds', 'View tickets and update preparation items'],
@@ -56,7 +66,7 @@ export type StaffTask = keyof typeof STAFF_TASKS;
 export type StaffGrant = { propertyId: string; outletId?: string | null; tasks: StaffTask[] };
 export const staffTaskKeys = Object.keys(STAFF_TASKS) as StaffTask[];
 export const propertyTask = (id: StaffTask) =>
-  /^(breakfast|manager|finance|qr|reports|restaurant|catalogue|outlets|destinations|menus|information|sku|stock)\./.test(
+  /^(breakfast|rota|approvals|supplies|manager|finance|qr|reports|restaurant|catalogue|outlets|destinations|menus|information|sku|stock)\./.test(
     id,
   );
 export function tasksForPath(path: string) {
@@ -74,3 +84,4 @@ export function grantedPage(grant: StaffGrant, path: string) {
     (path === '/my-orders' && grant.tasks.includes('orders.take'))
   );
 }
+export * from './team-desks.js';

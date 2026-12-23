@@ -16,11 +16,10 @@ function fixture(change: object = {}, user = actor) {
     ...change,
   };
   const db = {
-    order: { findFirst: vi.fn(async () => order) },
-    orderEvent: { findFirst: vi.fn(async () => null) },
+    order: { findFirst: vi.fn(async (): Promise<typeof order | null> => order) },
     businessDay: { findFirst: vi.fn(async () => null) },
   };
-  return { db, load: () => editableOrder(db as never, user as never, 'bar', 'number') };
+  return { db, order, load: () => editableOrder(db as never, user as never, 'bar', 'number') };
 }
 describe('unpaid order revisions', () => {
   it.each([
@@ -36,8 +35,12 @@ describe('unpaid order revisions', () => {
   ])('blocks settled or committed orders %o', async (change) => {
     await expect(fixture(change).load()).rejects.toMatchObject({ status: 409 });
   });
-  it('applies outlet scope and limits waiters to orders they placed', async () => {
-    const { load, db } = fixture({}, { ...actor, roles: [{ ...actor.roles[0]!, role: 'waiter' }] });
+  it('applies outlet scope and limits waiters to their currently credited orders', async () => {
+    const { load, db, order } = fixture(
+      {},
+      { ...actor, roles: [{ ...actor.roles[0]!, role: 'waiter' }] },
+    );
+    db.order.findFirst.mockResolvedValueOnce(order).mockResolvedValueOnce(null);
     await expect(load()).rejects.toMatchObject({ status: 404 });
     expect(db.order.findFirst).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -48,9 +51,22 @@ describe('unpaid order revisions', () => {
         }),
       }),
     );
-    expect(db.orderEvent.findFirst).toHaveBeenCalledWith(
-      expect.objectContaining({ where: expect.objectContaining({ actorId: 'user', revision: 1 }) }),
-    );
+    expect(db.order.findFirst).toHaveBeenNthCalledWith(2, {
+      where: {
+        id: 'order',
+        OR: [
+          { attribution: { is: { staffId: 'user' } } },
+          {
+            attribution: null,
+            events: {
+              some: { actorId: 'user', revision: 1, actorType: 'staff', fromStatus: null },
+            },
+          },
+        ],
+      },
+      select: { id: true },
+    });
+    await expect(load()).resolves.toMatchObject({ id: 'order' });
   });
   it('keeps service and started lines locked and hides internal snapshots', async () => {
     const bill = await fixture({

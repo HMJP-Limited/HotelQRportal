@@ -492,6 +492,7 @@ function StaffWorkspace({
           'Orders & payments',
           'Breakfast',
           'Finance & reports',
+          'Team & service',
           'Product Catalogue',
           'Store & Inventory',
           'Management',
@@ -862,6 +863,14 @@ function StaffWorkspace({
                 </>
               ) : (
                 <>
+                  <Link
+                    to="/notifications"
+                    search={{ propertyId }}
+                    className="ops-button"
+                    onClick={() => setPanel(null)}
+                  >
+                    Notification history
+                  </Link>
                   {alerts.canHearOrders && (
                     <div className="staff-alert-toolbar">
                       {alerts.sound.preferred && (

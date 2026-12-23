@@ -96,6 +96,7 @@ export async function recordedMethod(
       include: {
         ...billLocation,
         payments: true,
+        attribution: true,
         property: { select: { posCollection: true, transferAccount: true } },
         _count: {
           select: {
@@ -177,7 +178,8 @@ export async function recordedMethod(
       if (
         !rights.payment ||
         roomOutlet?.id !== outletId ||
-        (settings.independentPayment && order.createdByStaff === actor.id)
+        (settings.independentPayment &&
+          (order.createdByStaff === actor.id || order.attribution?.staffId === actor.id))
       )
         throw new ForbiddenException('Breakfast payment restrictions apply to corrections.');
     }

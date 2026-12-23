@@ -90,17 +90,31 @@ describe('staff navigation permissions', () => {
       '/',
       '/runner',
       '/security',
+      '/service-dispatch',
+      '/my-shifts',
+      '/shift-handover',
+      '/notifications',
+      '/stock-requests',
     ]);
     expect(staffNavigation(identity('kitchen')).map((i) => i.to)).toEqual([
       '/',
       '/kds',
       '/security',
+      '/my-shifts',
+      '/shift-handover',
+      '/notifications',
+      '/stock-requests',
     ]);
     expect(staffNavigation(identity('front_desk')).map((i) => i.to)).toEqual([
       '/',
       '/assisted-orders',
       '/assisted-orders/table-checks',
       '/security',
+      '/service-dispatch',
+      '/my-shifts',
+      '/shift-handover',
+      '/notifications',
+      '/stock-requests',
     ]);
     const manager = staffNavigation(identity('manager')).map((i) => i.to);
     expect(manager).toContain('/manager');

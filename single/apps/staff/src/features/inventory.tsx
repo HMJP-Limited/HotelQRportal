@@ -13,7 +13,13 @@ export function Inventory() {
   const page = storePage(useRouterState({ select: (s) => s.location.pathname }));
   const choices = query.isSuccess ? query.data.filter((p) => p.inventory) : [];
   const key = 'stock-property.' + user.id;
-  const [selected, choose] = useState(() => sessionStorage.getItem(key) || '');
+  const [selected, choose] = useState(
+    () =>
+      new URLSearchParams(window.location.search).get('propertyId') ||
+      '' ||
+      sessionStorage.getItem(key) ||
+      '',
+  );
   const p = choices.find((x) => x.id === selected) ?? choices[0];
   useWorkspaceScope({ propertyId: p?.id, propertyName: p?.name });
   if (!page) return null;

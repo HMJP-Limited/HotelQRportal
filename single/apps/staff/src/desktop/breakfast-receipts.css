@@ -219,3 +219,24 @@
     grid-template-columns: 1fr;
   }
 }
+
+.bf-quick,
+.bf-direct {
+  scroll-margin-block-start: 6rem;
+}
+@container breakfast-receipts (min-width:800px) {
+  .bf-quick .bf-past-entry fieldset {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .bf-quick .bf-past-entry fieldset > :is(p, button, .bf-mode, .bf-past-guests) {
+    grid-column: 1/-1;
+  }
+  .bf-quick .bf-past-entry .bf-mode {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: center;
+  }
+  .bf-quick .bf-mode small {
+    grid-column: 1/-1;
+  }
+}

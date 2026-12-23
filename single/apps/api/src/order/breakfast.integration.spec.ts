@@ -2,7 +2,7 @@ import { configure, policy } from './breakfast-policy.js';
 import { randomUUID } from 'node:crypto';
 import { ConfigService } from '@nestjs/config';
 import { PrismaClient } from '@prisma/client';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { PricingService } from '../cart/pricing.service.js';
 import { ManualPaymentsController } from '../finance/manual-payments.controller.js';
 import { BreakfastController } from './breakfast.controller.js';
@@ -578,6 +578,36 @@ it('tracks one morning, guards room scope, charges only once on delivery and set
         past,
       ),
     ).rejects.toThrow();
+    await c.change(p, supervisor, { ...edit, requestId: randomUUID(), day: future, revision: 1 });
+    const corrected = await c.list(p, supervisor, future);
+    expect(corrected.rooms.find((r) => r.id === other)?.people?.[0]).toMatchObject({
+      guest: 'Booking corrected',
+      meal: 'Eggs',
+      scheduled: true,
+    });
+    expect(corrected.bills).toHaveLength(2);
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(new Date(future + 'T08:30:00Z'));
+      await c.change(
+        p,
+        manager,
+        action(1, 'recordPastService', {
+          day: future,
+          slots: [0],
+          amendHistory: true,
+          reason: 'Confirmed delivery',
+          mode: 'delivery',
+        }),
+      );
+      const fulfilled = await c.list(p, manager, future);
+      expect(fulfilled.bills).toHaveLength(2);
+      expect(
+        fulfilled.bills.filter((b) => b.status === 'completed' && b.due === 100000),
+      ).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
   } finally {
     await db.roleAssignment.deleteMany({ where: { userId: helper.id } });
     await db.user.deleteMany({ where: { id: helper.id } });

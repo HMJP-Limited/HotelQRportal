@@ -1649,7 +1649,9 @@ export function StoreBoard({ id, user, page }: { id: string; user: string; page:
   });
   const [step, go] = useState(0);
   const [section, set] = useState(primary[0]),
-    [search, find] = useState(''),
+    [search, find] = useState(() =>
+      area === 'documents' ? new URLSearchParams(window.location.search).get('document') || '' : '',
+    ),
     [location, select] = useState(''),
     [limit, more] = useState(30),
     [notice, tell] = useState('');

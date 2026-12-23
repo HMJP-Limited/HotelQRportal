@@ -1,3 +1,4 @@
+import { DeskController } from './desk.controller.js';
 import { FoundationController } from '../foundation/foundation.controller.js';
 import { ResourcesController } from './resources.controller.js';
 import { BackupSettingsController } from './backup-settings.controller.js';
@@ -24,6 +25,7 @@ import { ConfigService } from '@nestjs/config';
   imports: [OrderModule, AuthModule, NotificationModule, PaymentModule, PmsModule],
   controllers: [
     FoundationController,
+    DeskController,
     BackupSettingsController,
     ResourcesController,
     UpdateAdmin,

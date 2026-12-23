@@ -7,6 +7,13 @@ import { COMPLETED, ACTIVE } from '../superadmin/system-overview.js';
 import { billDestination, billLocation, billPayments, dueOnBill } from '../finance/bill-balance.js';
 import { check, parse, type Viewer } from './access.js';
 
+// Read the same assignment as My Orders, with an original entry fallback for legacy rows.
+// The outer orders table is aliased as o. Scalar subqueries preserve one row per order.
+export const attributedStaff = Prisma.sql`COALESCE(
+ (SELECT a."staffId" FROM order_attributions a WHERE a."orderId"=o.id AND a."propertyId"=o."propertyId"),
+ (SELECT e."actorId" FROM order_events e WHERE e."orderId"=o.id AND e."actorType"='staff' AND e.revision=1 AND e."fromStatus" IS NULL ORDER BY e.id LIMIT 1),
+ o."createdByStaff")`;
+
 const query = z
   .object({
     from: z.iso.date().optional(),
@@ -564,18 +571,19 @@ export async function drill(
       orderBy: { name: 'asc' },
       ...page,
     });
-    const counts = await db.order.groupBy({
-      by: ['createdByStaff'],
-      where: { ...order, placedAt: period },
-      _count: true,
-    });
+    const counts = await db.$queryRaw<{ staff: string; count: number }[]>`
+      SELECT ${attributedStaff} AS staff, count(*)::int AS count FROM orders o
+      WHERE o."propertyId"=${p} AND o.currency=${currency} AND NOT o."isSynthetic"
+        AND o."paymentMethod"<>'owner_internal' AND o."placedAt">=${w.start} AND o."placedAt"<${w.end}
+        ${q.outlet ? Prisma.sql`AND o."outletId"=${q.outlet}` : Prisma.empty}
+      GROUP BY 1`;
     for (const r of people)
       rows.push({
         id: r.id,
         title: r.name + ' · ' + r.status,
         note: [
           ...new Set(r.roleAssignments.filter((a) => a.propertyId === p).map((a) => a.role)),
-          (counts.find((c) => c.createdByStaff === r.id)?._count ?? 0) + ' orders placed',
+          (counts.find((c) => c.staff === r.id)?.count ?? 0) + ' assigned orders',
           r.staffShifts.length ? 'Scheduled now' : '',
           r.lastAuthenticatedAt ? 'Last login ' + time(r.lastAuthenticatedAt) : '',
         ]

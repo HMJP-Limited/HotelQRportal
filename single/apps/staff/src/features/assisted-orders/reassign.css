@@ -1,0 +1,209 @@
+.order-credit {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px;
+  margin: 6px 0;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  color: var(--staff-muted, #455850);
+}
+.order-credit b {
+  color: var(--staff-ink, #193e33);
+}
+.order-credit button.ops-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: auto;
+  min-height: 38px;
+  padding: 6px 10px;
+  background: var(--staff-soft, #e7f1ed);
+  color: var(--staff-brand, #124a39);
+  border: 1px solid var(--staff-line, #a3c5b7);
+  border-radius: 8px;
+}
+dialog.reassign-dialog {
+  width: min(465px, 94vw);
+  max-height: 92vh;
+  box-sizing: border-box;
+  border: 1px solid var(--staff-line, #dae3de);
+  border-radius: 16px;
+  padding: 20px;
+  overflow: auto;
+  color: var(--staff-ink, #172f28);
+  background: var(--staff-paper, white);
+  font:
+    14px/1.45 system-ui,
+    sans-serif;
+  overflow-wrap: anywhere;
+}
+.reassign-dialog::backdrop {
+  background: rgb(16 35 34 / 55%);
+}
+.reassign-dialog :is(header, footer),
+.reassign-confirm {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.reassign-dialog h2 {
+  margin: 0;
+  font-size: 21px;
+}
+.reassign-bill,
+.reassign-confirm {
+  padding: 14px;
+  background: var(--staff-soft, #edf6f1);
+  border-radius: 10px;
+  margin-top: 14px;
+}
+.reassign-bill {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 5px;
+}
+.reassign-bill span {
+  grid-column: 1/-1;
+}
+.reassign-dialog label {
+  display: grid;
+  gap: 5px;
+  margin: 12px 0;
+  font-weight: 600;
+}
+.reassign-dialog :is(button, input, select) {
+  min-width: 0;
+  min-height: 44px;
+  border-radius: 8px;
+  border: 1px solid var(--staff-line, #a4b8ad);
+  padding: 8px 12px;
+  font: inherit;
+  background: var(--staff-paper, white);
+  color: inherit;
+}
+.reassign-dialog :is(input, select) {
+  font-weight: 400;
+  width: 100%;
+  box-sizing: border-box;
+}
+.reassign-dialog footer {
+  margin-top: 18px;
+}
+.reassign-dialog footer button:last-child {
+  background: var(--staff-brand, #18533f);
+  color: var(--staff-on-brand, white);
+}
+.reassign-dialog button:disabled {
+  opacity: 0.55;
+}
+.reassign-dialog [role='alert'] {
+  color: var(--staff-danger, #a63219);
+}
+.ops-button.assignment-notice {
+  position: fixed;
+  top: 65px;
+  z-index: 9999;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: 90vw;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px;
+  color: #fff;
+  background: #164c3e;
+  border-radius: 10px;
+}
+.reassign-dialog label.pick-row {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  margin: 0;
+  padding: 10px 2px;
+  border-bottom: 1px solid #dfe8e3;
+  cursor: pointer;
+  font-size: 13px;
+}
+.reassign-dialog label.pick-row input {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  min-height: 20px;
+  padding: 0;
+  accent-color: var(--staff-brand, #18533f);
+}
+.reassign-dialog .pick-list {
+  max-height: 42vh;
+  overflow-y: auto;
+}
+.reassign-dialog .pick-row span {
+  flex: 1;
+}
+.reassign-dialog .pick-row small {
+  display: block;
+  font-weight: 400;
+}
+.reassign-dialog .pick-review {
+  grid-column: 1/-1;
+  max-height: 17vh;
+  overflow-y: auto;
+  font-size: 13px;
+}
+button.ops-button.bulk-move {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  white-space: nowrap;
+  color: var(--staff-brand, #174c3c);
+  background: var(--staff-soft, #ecf5ef);
+  border: 1px solid var(--staff-line, #a4b8ad);
+  border-radius: 8px;
+  min-height: 40px;
+  padding: 6px 10px;
+  width: auto;
+}
+.reassign-dialog > p {
+  margin: 12px 0;
+}
+.reassign-confirm b {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.register-detail > .order-credit {
+  margin: 0;
+  padding: 0.75rem 1rem;
+  border-top: 1px solid var(--staff-line);
+}
+.order-credit small {
+  display: block;
+  font-size: 0.78rem;
+}
+.order-credit button.ops-button,
+button.ops-button.bulk-move {
+  min-height: 44px;
+}
+.reassign-dialog label.pick-row:has(:checked) {
+  background: var(--staff-soft, #e7f1ed);
+}
+.reassign-dialog label.pick-row {
+  border-radius: 8px;
+  padding: 0.6rem;
+}
+.reassign-dialog :is(select, input:not([type='checkbox'])) {
+  font-size: 1rem;
+}
+.reassign-dialog footer {
+  flex-wrap: wrap;
+}
+.reassign-dialog :focus-visible {
+  outline: 2px solid var(--staff-brand, #18533f);
+  outline-offset: 1px;
+}
+.reassign-dialog .reassign-confirm svg {
+  flex-shrink: 0;
+}

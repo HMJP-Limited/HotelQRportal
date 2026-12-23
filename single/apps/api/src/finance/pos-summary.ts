@@ -1,3 +1,4 @@
+import { creditedOrders } from '../order/order-attribution.js';
 import { ScopedTask } from '../staff/tasks.js';
 import { Temporal } from '@js-temporal/polyfill';
 import { registerSnapshot } from '../printer/register.js';
@@ -118,9 +119,7 @@ async function summary(tx: Tx, sites: Site[], w: Window) {
     where: {
       ...base,
       placedAt: span,
-      ...(who
-        ? { events: { some: { revision: 1, actorType: 'staff', actorId: who, fromStatus: null } } }
-        : {}),
+      ...(who ? creditedOrders(who) : {}),
     },
     orderBy: { placedAt: 'asc' },
     select: {

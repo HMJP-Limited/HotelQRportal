@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as ActivateRouteImport } from './routes/activate'
 import { Route as AllOrdersRouteImport } from './routes/all-orders'
+import { Route as ApprovalsRouteImport } from './routes/approvals'
 import { Route as AssistedOrdersRouteImport } from './routes/assisted-orders'
 import { Route as AuditRouteImport } from './routes/audit'
 import { Route as BreakfastRouteImport } from './routes/breakfast'
@@ -22,13 +23,18 @@ import { Route as KdsRouteImport } from './routes/kds'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as ManagerRouteImport } from './routes/manager'
 import { Route as MyOrdersRouteImport } from './routes/my-orders'
+import { Route as MyShiftsRouteImport } from './routes/my-shifts'
+import { Route as NotificationsRouteImport } from './routes/notifications'
 import { Route as PrivacyRouteImport } from './routes/privacy'
 import { Route as ReportsRouteImport } from './routes/reports'
 import { Route as RestaurantRouteImport } from './routes/restaurant'
 import { Route as RunnerRouteImport } from './routes/runner'
 import { Route as SecurityRouteImport } from './routes/security'
+import { Route as ServiceDispatchRouteImport } from './routes/service-dispatch'
 import { Route as SetupRouteImport } from './routes/setup'
+import { Route as ShiftHandoverRouteImport } from './routes/shift-handover'
 import { Route as SplitOrdersRouteImport } from './routes/split-orders'
+import { Route as StockRequestsRouteImport } from './routes/stock-requests'
 import { Route as SummaryRouteImport } from './routes/summary'
 import { Route as TeamRouteImport } from './routes/team'
 import { Route as AssistedOrdersCashierRouteImport } from './routes/assisted-orders.cashier'
@@ -78,6 +84,11 @@ const ActivateRoute = ActivateRouteImport.update({
 const AllOrdersRoute = AllOrdersRouteImport.update({
   id: '/all-orders',
   path: '/all-orders',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApprovalsRoute = ApprovalsRouteImport.update({
+  id: '/approvals',
+  path: '/approvals',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AssistedOrdersRoute = AssistedOrdersRouteImport.update({
@@ -130,6 +141,16 @@ const MyOrdersRoute = MyOrdersRouteImport.update({
   path: '/my-orders',
   getParentRoute: () => rootRouteImport,
 } as any)
+const MyShiftsRoute = MyShiftsRouteImport.update({
+  id: '/my-shifts',
+  path: '/my-shifts',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const NotificationsRoute = NotificationsRouteImport.update({
+  id: '/notifications',
+  path: '/notifications',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const PrivacyRoute = PrivacyRouteImport.update({
   id: '/privacy',
   path: '/privacy',
@@ -155,14 +176,29 @@ const SecurityRoute = SecurityRouteImport.update({
   path: '/security',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ServiceDispatchRoute = ServiceDispatchRouteImport.update({
+  id: '/service-dispatch',
+  path: '/service-dispatch',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const SetupRoute = SetupRouteImport.update({
   id: '/setup',
   path: '/setup',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ShiftHandoverRoute = ShiftHandoverRouteImport.update({
+  id: '/shift-handover',
+  path: '/shift-handover',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const SplitOrdersRoute = SplitOrdersRouteImport.update({
   id: '/split-orders',
   path: '/split-orders',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const StockRequestsRoute = StockRequestsRouteImport.update({
+  id: '/stock-requests',
+  path: '/stock-requests',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SummaryRoute = SummaryRouteImport.update({
@@ -352,6 +388,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/activate': typeof ActivateRoute
   '/all-orders': typeof AllOrdersRoute
+  '/approvals': typeof ApprovalsRoute
   '/assisted-orders': typeof AssistedOrdersRouteWithChildren
   '/audit': typeof AuditRoute
   '/breakfast': typeof BreakfastRoute
@@ -362,13 +399,18 @@ export interface FileRoutesByFullPath {
   '/login': typeof LoginRoute
   '/manager': typeof ManagerRoute
   '/my-orders': typeof MyOrdersRoute
+  '/my-shifts': typeof MyShiftsRoute
+  '/notifications': typeof NotificationsRoute
   '/privacy': typeof PrivacyRoute
   '/reports': typeof ReportsRoute
   '/restaurant': typeof RestaurantRoute
   '/runner': typeof RunnerRoute
   '/security': typeof SecurityRoute
+  '/service-dispatch': typeof ServiceDispatchRoute
   '/setup': typeof SetupRoute
+  '/shift-handover': typeof ShiftHandoverRoute
   '/split-orders': typeof SplitOrdersRoute
+  '/stock-requests': typeof StockRequestsRoute
   '/summary': typeof SummaryRoute
   '/team': typeof TeamRoute
   '/assisted-orders/cashier': typeof AssistedOrdersCashierRoute
@@ -409,6 +451,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/activate': typeof ActivateRoute
   '/all-orders': typeof AllOrdersRoute
+  '/approvals': typeof ApprovalsRoute
   '/assisted-orders': typeof AssistedOrdersRouteWithChildren
   '/audit': typeof AuditRoute
   '/breakfast': typeof BreakfastRoute
@@ -419,13 +462,18 @@ export interface FileRoutesByTo {
   '/login': typeof LoginRoute
   '/manager': typeof ManagerRoute
   '/my-orders': typeof MyOrdersRoute
+  '/my-shifts': typeof MyShiftsRoute
+  '/notifications': typeof NotificationsRoute
   '/privacy': typeof PrivacyRoute
   '/reports': typeof ReportsRoute
   '/restaurant': typeof RestaurantRoute
   '/runner': typeof RunnerRoute
   '/security': typeof SecurityRoute
+  '/service-dispatch': typeof ServiceDispatchRoute
   '/setup': typeof SetupRoute
+  '/shift-handover': typeof ShiftHandoverRoute
   '/split-orders': typeof SplitOrdersRoute
+  '/stock-requests': typeof StockRequestsRoute
   '/summary': typeof SummaryRoute
   '/team': typeof TeamRoute
   '/assisted-orders/cashier': typeof AssistedOrdersCashierRoute
@@ -467,6 +515,7 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/activate': typeof ActivateRoute
   '/all-orders': typeof AllOrdersRoute
+  '/approvals': typeof ApprovalsRoute
   '/assisted-orders': typeof AssistedOrdersRouteWithChildren
   '/audit': typeof AuditRoute
   '/breakfast': typeof BreakfastRoute
@@ -477,13 +526,18 @@ export interface FileRoutesById {
   '/login': typeof LoginRoute
   '/manager': typeof ManagerRoute
   '/my-orders': typeof MyOrdersRoute
+  '/my-shifts': typeof MyShiftsRoute
+  '/notifications': typeof NotificationsRoute
   '/privacy': typeof PrivacyRoute
   '/reports': typeof ReportsRoute
   '/restaurant': typeof RestaurantRoute
   '/runner': typeof RunnerRoute
   '/security': typeof SecurityRoute
+  '/service-dispatch': typeof ServiceDispatchRoute
   '/setup': typeof SetupRoute
+  '/shift-handover': typeof ShiftHandoverRoute
   '/split-orders': typeof SplitOrdersRoute
+  '/stock-requests': typeof StockRequestsRoute
   '/summary': typeof SummaryRoute
   '/team': typeof TeamRoute
   '/assisted-orders/cashier': typeof AssistedOrdersCashierRoute
@@ -526,6 +580,7 @@ export interface FileRouteTypes {
     | '/'
     | '/activate'
     | '/all-orders'
+    | '/approvals'
     | '/assisted-orders'
     | '/audit'
     | '/breakfast'
@@ -536,13 +591,18 @@ export interface FileRouteTypes {
     | '/login'
     | '/manager'
     | '/my-orders'
+    | '/my-shifts'
+    | '/notifications'
     | '/privacy'
     | '/reports'
     | '/restaurant'
     | '/runner'
     | '/security'
+    | '/service-dispatch'
     | '/setup'
+    | '/shift-handover'
     | '/split-orders'
+    | '/stock-requests'
     | '/summary'
     | '/team'
     | '/assisted-orders/cashier'
@@ -583,6 +643,7 @@ export interface FileRouteTypes {
     | '/'
     | '/activate'
     | '/all-orders'
+    | '/approvals'
     | '/assisted-orders'
     | '/audit'
     | '/breakfast'
@@ -593,13 +654,18 @@ export interface FileRouteTypes {
     | '/login'
     | '/manager'
     | '/my-orders'
+    | '/my-shifts'
+    | '/notifications'
     | '/privacy'
     | '/reports'
     | '/restaurant'
     | '/runner'
     | '/security'
+    | '/service-dispatch'
     | '/setup'
+    | '/shift-handover'
     | '/split-orders'
+    | '/stock-requests'
     | '/summary'
     | '/team'
     | '/assisted-orders/cashier'
@@ -640,6 +706,7 @@ export interface FileRouteTypes {
     | '/'
     | '/activate'
     | '/all-orders'
+    | '/approvals'
     | '/assisted-orders'
     | '/audit'
     | '/breakfast'
@@ -650,13 +717,18 @@ export interface FileRouteTypes {
     | '/login'
     | '/manager'
     | '/my-orders'
+    | '/my-shifts'
+    | '/notifications'
     | '/privacy'
     | '/reports'
     | '/restaurant'
     | '/runner'
     | '/security'
+    | '/service-dispatch'
     | '/setup'
+    | '/shift-handover'
     | '/split-orders'
+    | '/stock-requests'
     | '/summary'
     | '/team'
     | '/assisted-orders/cashier'
@@ -698,6 +770,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   ActivateRoute: typeof ActivateRoute
   AllOrdersRoute: typeof AllOrdersRoute
+  ApprovalsRoute: typeof ApprovalsRoute
   AssistedOrdersRoute: typeof AssistedOrdersRouteWithChildren
   AuditRoute: typeof AuditRoute
   BreakfastRoute: typeof BreakfastRoute
@@ -708,13 +781,18 @@ export interface RootRouteChildren {
   LoginRoute: typeof LoginRoute
   ManagerRoute: typeof ManagerRoute
   MyOrdersRoute: typeof MyOrdersRoute
+  MyShiftsRoute: typeof MyShiftsRoute
+  NotificationsRoute: typeof NotificationsRoute
   PrivacyRoute: typeof PrivacyRoute
   ReportsRoute: typeof ReportsRoute
   RestaurantRoute: typeof RestaurantRoute
   RunnerRoute: typeof RunnerRoute
   SecurityRoute: typeof SecurityRoute
+  ServiceDispatchRoute: typeof ServiceDispatchRoute
   SetupRoute: typeof SetupRoute
+  ShiftHandoverRoute: typeof ShiftHandoverRoute
   SplitOrdersRoute: typeof SplitOrdersRoute
+  StockRequestsRoute: typeof StockRequestsRoute
   SummaryRoute: typeof SummaryRoute
   TeamRoute: typeof TeamRoute
   ManagementBrandRoute: typeof ManagementBrandRoute
@@ -771,6 +849,13 @@ declare module '@tanstack/react-router' {
       path: '/all-orders'
       fullPath: '/all-orders'
       preLoaderRoute: typeof AllOrdersRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/approvals': {
+      id: '/approvals'
+      path: '/approvals'
+      fullPath: '/approvals'
+      preLoaderRoute: typeof ApprovalsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/assisted-orders': {
@@ -843,6 +928,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof MyOrdersRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/my-shifts': {
+      id: '/my-shifts'
+      path: '/my-shifts'
+      fullPath: '/my-shifts'
+      preLoaderRoute: typeof MyShiftsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/notifications': {
+      id: '/notifications'
+      path: '/notifications'
+      fullPath: '/notifications'
+      preLoaderRoute: typeof NotificationsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/privacy': {
       id: '/privacy'
       path: '/privacy'
@@ -878,6 +977,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SecurityRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/service-dispatch': {
+      id: '/service-dispatch'
+      path: '/service-dispatch'
+      fullPath: '/service-dispatch'
+      preLoaderRoute: typeof ServiceDispatchRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/setup': {
       id: '/setup'
       path: '/setup'
@@ -885,11 +991,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SetupRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/shift-handover': {
+      id: '/shift-handover'
+      path: '/shift-handover'
+      fullPath: '/shift-handover'
+      preLoaderRoute: typeof ShiftHandoverRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/split-orders': {
       id: '/split-orders'
       path: '/split-orders'
       fullPath: '/split-orders'
       preLoaderRoute: typeof SplitOrdersRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/stock-requests': {
+      id: '/stock-requests'
+      path: '/stock-requests'
+      fullPath: '/stock-requests'
+      preLoaderRoute: typeof StockRequestsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/summary': {
@@ -1158,6 +1278,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   ActivateRoute: ActivateRoute,
   AllOrdersRoute: AllOrdersRoute,
+  ApprovalsRoute: ApprovalsRoute,
   AssistedOrdersRoute: AssistedOrdersRouteWithChildren,
   AuditRoute: AuditRoute,
   BreakfastRoute: BreakfastRoute,
@@ -1168,13 +1289,18 @@ const rootRouteChildren: RootRouteChildren = {
   LoginRoute: LoginRoute,
   ManagerRoute: ManagerRoute,
   MyOrdersRoute: MyOrdersRoute,
+  MyShiftsRoute: MyShiftsRoute,
+  NotificationsRoute: NotificationsRoute,
   PrivacyRoute: PrivacyRoute,
   ReportsRoute: ReportsRoute,
   RestaurantRoute: RestaurantRoute,
   RunnerRoute: RunnerRoute,
   SecurityRoute: SecurityRoute,
+  ServiceDispatchRoute: ServiceDispatchRoute,
   SetupRoute: SetupRoute,
+  ShiftHandoverRoute: ShiftHandoverRoute,
   SplitOrdersRoute: SplitOrdersRoute,
+  StockRequestsRoute: StockRequestsRoute,
   SummaryRoute: SummaryRoute,
   TeamRoute: TeamRoute,
   ManagementBrandRoute: ManagementBrandRoute,

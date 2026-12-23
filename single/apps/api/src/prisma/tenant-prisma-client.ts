@@ -39,6 +39,7 @@ const directPropertyModels = new Set([
   'ProductImage',
   'BrandAsset',
   'Order',
+  'OrderAttribution',
   'LoyaltyAccount',
   'ServiceRequest',
   'ManagerActionRequest',

@@ -1,3 +1,4 @@
+import { creditedOrders } from '../order/order-attribution.js';
 import { storeRead } from '../catalog/stores.js';
 import { registerConfiguration } from './admin-configuration.js';
 import { registerOperations } from './admin-operations.js';
@@ -167,7 +168,7 @@ export class ToolContext {
     const activeService: Prisma.OrderWhereInput = {
       OR: [
         { status: { in: ['placed', 'accepted', 'preparing', 'ready', 'out_for_delivery'] } },
-        { events: { some: { revision: 1, actorType: 'staff', actorId: this.actor.id } } },
+        creditedOrders(this.actor.id),
       ],
     };
     const scopes =

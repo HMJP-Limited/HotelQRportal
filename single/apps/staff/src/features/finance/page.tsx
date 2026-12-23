@@ -66,7 +66,9 @@ const titleOf = (edit: Edit) =>
 export function FinancePage() {
   const client = useQueryClient(),
     online = useOnline();
-  const [selectedProperty, setProperty] = useState(''),
+  const [selectedProperty, setProperty] = useState(
+      () => new URLSearchParams(window.location.search).get('propertyId') || '',
+    ),
     [scopeOutlet, setScopeOutlet] = useState(''),
     [cashSelection, setCashSelection] = useState(''),
     [rangeStart, setFrom] = useState<string>(),
@@ -229,16 +231,24 @@ export function FinancePage() {
   };
   useEffect(() => {
     setScopeOutlet('');
-    setTab('overview');
-    setFrom(undefined);
-    setTo(undefined);
+    const params = new URLSearchParams(window.location.search);
+    const target =
+      params.get('propertyId') === propertyId && params.has('expense')
+        ? params.get('incurred')
+        : null;
+    setTab(target ? 'expenses' : 'overview');
+    setFrom(target || undefined);
+    setTo(target || undefined);
     setCashSelection('');
     setEdit(null);
     setNotice('');
   }, [propertyId]);
   const [status, setStatus] = useState('all');
   const list = useList(
-    expenses.data ?? [],
+    [...(expenses.data ?? [])].sort((a, b) => {
+      const id = new URLSearchParams(window.location.search).get('expense');
+      return Number(b.id === id) - Number(a.id === id);
+    }),
     (e) =>
       [
         e.remarks,

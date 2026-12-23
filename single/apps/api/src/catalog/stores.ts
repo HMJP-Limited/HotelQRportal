@@ -8894,3 +8894,32 @@ async function reports26(
     );
   return outstanding;
 }
+
+/** Follow the same visibility and separation of duties as the document screen. */
+export async function storeReviews(
+  db: PrismaClient,
+  p: string,
+  user: StaffUserData,
+  grant: boolean,
+) {
+  const c = await context(db, p, user, grant);
+  return c.list
+    .filter((d) => visible(c, d))
+    .flatMap((d) => {
+      const actions = allowed(c, d, user.id).filter((x) =>
+        /approv|review|reject|authori|confirm|verify/i.test(x),
+      );
+      return actions.length
+        ? [
+            {
+              id: d.id,
+              ref: d.ref,
+              kind: d.kind,
+              state: d.state,
+              actions,
+              at: d.created.toISOString(),
+            },
+          ]
+        : [];
+    });
+}
