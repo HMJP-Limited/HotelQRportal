@@ -2,7 +2,7 @@ import { BadRequestException, ConflictException, ForbiddenException } from '@nes
 import { z } from 'zod';
 import { grantCovers, type StaffTask } from '@hotelqr/contracts';
 import { firstOperator, orderAttribution, transferInput } from '../order/order-attribution.js';
-import { breakfastAccess, breakfastLead } from '../order/breakfast-access.js';
+import { breakfastAccess } from '../order/breakfast-access.js';
 import { historyQuery } from '../order/assisted-history.js';
 import { myTasks } from '../staff/tasks.js';
 import type { McpAccess } from './access.js';
@@ -11,14 +11,11 @@ import { registerBreakfast } from './breakfast-tools.js';
 import { registerDesks } from './desk-tools.js';
 
 const leads = ['property_admin', 'manager'];
-const transferTasks: StaffTask[] = ['orders.reassign', 'orders.assignTeam', 'breakfast.supervise'];
 const recording: StaffTask[] = ['breakfast.supervise', 'breakfast.record'];
 const tasks: Record<string, StaffTask[]> = {
-  list_all_orders: ['orders.read', 'orders.assignTeam'],
-  list_my_orders: ['orders.history', 'orders.take', 'orders.reassign'],
-  get_my_activity: ['orders.history', 'orders.take', 'orders.reassign'],
-  preview_order_reassignment: transferTasks,
-  prepare_order_reassignment: transferTasks,
+  list_all_orders: ['orders.read'],
+  list_my_orders: ['orders.history', 'orders.take'],
+  get_my_activity: ['orders.history', 'orders.take'],
   list_breakfast_rooms: recording,
   list_breakfast_receipts: ['breakfast.supervise'],
   prepare_breakfast_rooms: recording,
@@ -150,8 +147,7 @@ async function supervisors(c: ToolContext) {
         (r) =>
           (!r.outletId || r.outletId === id) &&
           (leads.includes(r.role) || (!r.outletId && r.role === 'group_admin')),
-      ) ||
-      grants.some((g) => grantCovers(g, propertyId, id) && g.tasks.includes('orders.assignTeam'));
+      );
     const { managesBreakfast, rights, roomOutlet } = await breakfastAccess(
       c.db,
       propertyId,
@@ -159,7 +155,6 @@ async function supervisors(c: ToolContext) {
       roles,
     );
     const delegated = grants.some((g) => !g.outletId && g.tasks.includes('breakfast.supervise'));
-    const lead = breakfastLead(managesBreakfast, rights, delegated);
     const receipts =
       managesBreakfast || delegated || (rights.view && (rights.financial || rights.payment));
     result.push({
@@ -167,10 +162,8 @@ async function supervisors(c: ToolContext) {
       roles,
       teamTransferOutletIds: outlets.filter((o) => covered(o.id)).map((o) => o.id),
       receipts,
-      breakfastTransfers: !!roomOutlet && receipts && (lead || covered(roomOutlet.id)),
-      ownTransferGrants: grants
-        .filter((g) => g.tasks.includes('orders.reassign'))
-        .map((g) => g.outletId ?? 'hotel'),
+      breakfastTransfers: !!roomOutlet && receipts && covered(roomOutlet.id),
+      ownTransferGrants: [],
     });
   }
   return { supervisors: result, outlets };

@@ -1,3 +1,5 @@
+import { BulkPayments } from '../features/till/bulk-payments.js';
+import { BreakfastBatch } from '../desktop/breakfast-batch.js';
 import { BulkMove, AssignmentRow } from '../features/assisted-orders/reassign.js';
 import { createFileRoute, redirect, Link } from '@tanstack/react-router';
 import { useState } from 'react';
@@ -236,6 +238,21 @@ function BreakfastReceipts() {
           </div>
         </div>
         <div className="bf-heading-actions">
+          {data && (
+            <BreakfastBatch
+              key={data.day}
+              receipts
+              data={data}
+              propertyId={propertyId}
+              disabled={busy || q.isError || creating}
+              done={(message) => {
+                say({ message });
+                search('');
+                filter('all');
+                showCreated('');
+              }}
+            />
+          )}
           {data?.canRecord && (
             <button
               className="ops-button bf-main"
@@ -401,6 +418,26 @@ function BreakfastReceipts() {
                   {bills.length} {bills.length === 1 ? 'document' : 'documents'} · {data.zone}
                 </small>
               </div>
+              {data.rights.payment && data.paymentOutlet && (
+                <BulkPayments
+                  breakfast
+                  outletId={data.paymentOutlet}
+                  disabled={printDisabled}
+                  bills={bills
+                    .filter(
+                      (b) =>
+                        b.group === 'due' &&
+                        b.outlet === data.paymentOutlet &&
+                        !(data.policy.independentPayment && b.ownDelivery),
+                    )
+                    .map((b) => ({
+                      ...b,
+                      revision: b.financialRevision,
+                      dueMinor: b.due,
+                      destination: 'Room ' + b.room,
+                    }))}
+                />
+              )}
               <BulkMove
                 key={day}
                 propertyId={propertyId}

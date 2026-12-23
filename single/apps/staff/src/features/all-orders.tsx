@@ -1,3 +1,4 @@
+import { OrderBatch } from './till/order-batch.js';
 import { BulkMove, AssignmentRow } from './assisted-orders/reassign.js';
 import { useWorkspaceScope } from '../lib/workspace-scope.js';
 import { TransactionPanel } from './transactions.js';
@@ -34,7 +35,7 @@ export function managedProperties(user: StaffIdentity | null | undefined) {
       [
         ...(user?.roles ?? []),
         ...(user?.grants ?? [])
-          .filter((g) => g.tasks.includes('orders.read') || g.tasks.includes('orders.assignTeam'))
+          .filter((g) => g.tasks.includes('orders.read'))
           .map((g) => ({ role: 'manager', propertyId: g.propertyId, outletId: g.outletId })),
       ]
         .filter(
@@ -384,6 +385,9 @@ function Register({
               </p>
             </div>
             <div className="register-results-tools">
+              {data && (
+                <OrderBatch propertyId={property} data={data} disabled={result.isFetching} />
+              )}
               {data && (
                 <BulkMove
                   onSuccess={reportMove}

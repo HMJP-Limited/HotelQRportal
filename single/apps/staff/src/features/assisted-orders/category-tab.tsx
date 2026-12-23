@@ -1,7 +1,7 @@
 import { useRef, useState, useEffect } from 'react';
 import {
-  ChevronLeft,
-  ChevronRight,
+  ChevronUp,
+  ChevronDown,
   LayoutGrid,
   X,
   Check,
@@ -64,28 +64,23 @@ export function CategoryTab({
         panel = dialog.current;
       if (!button || !panel) return;
       const box = button.getBoundingClientRect();
-      const right =
-        button.closest('.pos-frame')?.getBoundingClientRect().right ?? window.innerWidth - 8;
-      panel.style.left = Math.max(0, box.left) + 'px';
-      panel.style.top = box.top + box.height / 2 + 'px';
-      panel.style.width = right - box.left + 'px';
-      if (row.current) {
-        const count = Math.max(1, Math.floor((row.current.clientWidth + 2) / 118));
-        row.current.style.setProperty('--category-count', String(count));
-      }
+      const left = Math.max(0, Math.min(box.left, window.innerWidth - 320));
+      panel.style.left = left + 'px';
+      panel.style.maxWidth = window.innerWidth - left + 'px';
     }
     const panel = dialog.current;
     panel?.showModal();
     position();
     const current = row.current?.querySelector<HTMLElement>('[aria-pressed=true]');
     if (current) current.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-    else if (row.current) row.current.scrollLeft = 0;
+    else if (row.current) row.current.scrollTop = 0;
     window.addEventListener('resize', position);
     return () => window.removeEventListener('resize', position);
   }, [open]);
   function scroll(direction: number) {
     const el = row.current;
-    if (el) el.scrollBy({ left: direction * (el.clientWidth + 2), behavior: 'smooth' });
+    if (el)
+      el.scrollBy({ top: direction * Math.max(100, el.clientHeight - 60), behavior: 'smooth' });
   }
   const tiles = categoryTiles(items);
   if (!active || !tiles.length) return null;
@@ -119,6 +114,7 @@ export function CategoryTab({
         }}
       >
         <div className="category-strip">
+          <strong className="category-heading">{menuLabels[active]}</strong>
           <button
             type="button"
             className="category-close"
@@ -133,7 +129,7 @@ export function CategoryTab({
             aria-label="Previous categories"
             onClick={() => scroll(-1)}
           >
-            <ChevronLeft size={20} />
+            <ChevronUp size={20} />
           </button>
           <div ref={row} className="category-row" role="group" aria-label={menuLabels[active]}>
             <button
@@ -176,7 +172,7 @@ export function CategoryTab({
             aria-label="Next categories"
             onClick={() => scroll(1)}
           >
-            <ChevronRight size={20} />
+            <ChevronDown size={20} />
           </button>
         </div>
       </dialog>

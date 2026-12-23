@@ -22,13 +22,22 @@ type Entry = Bill & { requestId: string; currency: string };
 type Props = {
   outletId: string;
   bills: Bill[];
+  breakfast?: boolean;
   shiftId?: string;
   currency?: string;
   disabled?: boolean;
   complete?: () => void;
 };
 
-export function BulkPayments({ outletId, bills, shiftId, currency, disabled, complete }: Props) {
+export function BulkPayments({
+  outletId,
+  bills,
+  shiftId,
+  currency,
+  disabled,
+  complete,
+  breakfast,
+}: Props) {
   const client = useQueryClient();
   const dialog = useRef<HTMLDialogElement>(null);
   const [batch, setBatch] = useState(''),
@@ -68,6 +77,8 @@ export function BulkPayments({ outletId, bills, shiftId, currency, disabled, com
     client.invalidateQueries({
       predicate: (q) =>
         [
+          'breakfast',
+          'breakfast-documents',
           'cashier-till',
           'manual-bills',
           'balance-cash',
@@ -94,7 +105,11 @@ export function BulkPayments({ outletId, bills, shiftId, currency, disabled, com
       result = await api(
         '/api/v1/staff/outlets/' +
           outletId +
-          (shiftId ? '/till/bulk-collect' : '/manual-payments/bulk-confirm'),
+          (shiftId
+            ? '/till/bulk-collect'
+            : breakfast
+              ? '/manual-payments/bulk-breakfast-confirm'
+              : '/manual-payments/bulk-confirm'),
         {
           method: 'POST',
           body: JSON.stringify({
@@ -146,7 +161,7 @@ export function BulkPayments({ outletId, bills, shiftId, currency, disabled, com
         onClick={open}
         disabled={disabled || available.length < 2}
       >
-        Bulk payments
+        {breakfast ? 'Bulk mark paid' : 'Bulk payments'}
       </button>
       {createPortal(
         <dialog
@@ -200,6 +215,28 @@ export function BulkPayments({ outletId, bills, shiftId, currency, disabled, com
                   Select 2–25 bills in one currency. Each outstanding balance must be paid in full.
                   Handle shared checks separately.
                 </p>
+              )}
+              {stage === 'pick' && (
+                <button
+                  type="button"
+                  className="ops-button"
+                  onClick={() =>
+                    select(
+                      selected.length
+                        ? []
+                        : entries
+                            .filter((e) => e.currency === entries[0]?.currency)
+                            .slice(0, 25)
+                            .map((e) => e.id),
+                    )
+                  }
+                >
+                  {selected.length
+                    ? 'Clear selection'
+                    : entries.length > 25
+                      ? 'Select first 25'
+                      : 'Select all in ' + (entries[0]?.currency ?? '')}
+                </button>
               )}
               {(stage === 'pick' ? entries : chosen).map((b) => {
                 const checked = selected.includes(b.id);

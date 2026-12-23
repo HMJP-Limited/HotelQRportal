@@ -130,6 +130,7 @@ async function readOrders(
           number: true,
           dailyNumber: true,
           financialRevision: true,
+          diningCheckId: true,
           events: firstOperator,
           attribution: true,
           outletId: true,

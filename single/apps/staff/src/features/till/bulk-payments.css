@@ -105,3 +105,23 @@ html[data-pos] .staff-shell--fixed .cashier-find .cash-bill-search > label:first
     min-height: 36px;
   }
 }
+.payment-batch select {
+  padding: 10px;
+  max-width: 100%;
+  border: 1px solid var(--staff-line);
+  border-radius: 8px;
+  background: var(--staff-paper);
+  color: inherit;
+}
+.payment-batch h3 {
+  margin: 18px 0 6px;
+  font-size: 16px;
+}
+.payment-batch .batch-lines > p {
+  margin: 6px 0 12px;
+}
+.pos-history .history-results footer,
+.register-results-tools,
+.bf-receipts .bf-receipt-list > header {
+  flex-wrap: wrap;
+}

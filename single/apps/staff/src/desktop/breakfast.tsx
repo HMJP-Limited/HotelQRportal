@@ -1,3 +1,6 @@
+import { type BreakfastReport, reportSections } from './breakfast-summary.js';
+import { createPortal } from 'react-dom';
+import { BreakfastBatch } from './breakfast-batch.js';
 import { PeriodPicker, bounds, titles, type Selection } from './report-period.js';
 import type { BreakfastPeriod, ExceptionsReport } from './breakfast-document.js';
 import { pos } from './bridge.js';
@@ -123,6 +126,7 @@ export type Board = {
     dailyNumber?: string;
     outletId?: string;
     ownDelivery: boolean;
+    financialRevision: number;
     due: number;
     total: number;
     quantity: number;
@@ -454,7 +458,10 @@ export function Breakfast({
   const [reports, showReports] = useState(false);
   const [period, changePeriod] = useState<Selection>({ kind: 'week' });
   const dates = bounds(period, data?.today ?? '');
-  const printReport = async (multi = false, audit = false) => {
+  const previewSource = useRef({ multi: false, audit: false });
+  const [preview, setPreview] = useState<BreakfastReport>();
+  const previewDialog = useRef<HTMLDialogElement>(null);
+  const printReport = async (multi = false, audit = false, printNow = false) => {
     if (!data?.rights.reports || saving || !online) return;
     busy(true);
     warn('');
@@ -467,7 +474,7 @@ export function Breakfast({
               '/exceptions?' +
               new URLSearchParams({ from: dates.start, through: dates.end }),
           )
-        : multi
+        : multi && period.kind !== 'day'
           ? {
               ...(await api<BreakfastPeriod>(
                 '/api/v1/staff/breakfast/' +
@@ -477,7 +484,23 @@ export function Breakfast({
               )),
               title: titles[period.kind],
             }
-          : await api<Board>(url + '&day=' + data.day);
+          : await api<Board>(url + '&day=' + (multi ? dates.start : data.day));
+      if ('day' in fresh && !fresh.rights.reports)
+        throw Error('Breakfast reporting access required.');
+      if (
+        !printNow ||
+        !preview ||
+        preview.paper !== fresh.paper ||
+        JSON.stringify(reportSections(preview, user.name)) !==
+          JSON.stringify(reportSections(fresh, user.name))
+      ) {
+        previewSource.current = { multi, audit };
+        setPreview(fresh);
+        if (!previewDialog.current?.open) previewDialog.current?.showModal();
+        if (printNow) warn('The register changed. Review the updated summary before printing.');
+        return;
+      }
+      previewDialog.current?.close();
       const reference =
         'day' in fresh
           ? fresh.day
@@ -514,6 +537,91 @@ export function Breakfast({
   };
   return (
     <main className="bf" aria-label="Breakfast register">
+      {createPortal(
+        <dialog
+          ref={previewDialog}
+          className="bf-batch bf-preview"
+          aria-label="Breakfast summary preview"
+          onCancel={(e) => {
+            if (saving) e.preventDefault();
+          }}
+          onClose={() => setPreview(undefined)}
+        >
+          <header>
+            <div>
+              <small>
+                {preview?.propertyName} ·{' '}
+                {preview &&
+                  ('day' in preview ? preview.day : preview.from + ' – ' + preview.through)}
+              </small>
+              <h2>
+                {preview &&
+                  ('title' in preview
+                    ? preview.title + ' breakfast summary'
+                    : 'events' in preview
+                      ? 'Breakfast exceptions'
+                      : 'Daily breakfast summary')}
+              </h2>
+            </div>
+            <button
+              type="button"
+              disabled={saving}
+              aria-label="Close summary"
+              onClick={() => previewDialog.current?.close()}
+            >
+              <X size={18} />
+            </button>
+          </header>
+          <div
+            className="bf-preview-body"
+            key={preview && ('day' in preview ? preview.day : preview.from)}
+          >
+            {preview && 'events' in preview && !preview.events.length && (
+              <p>No exceptions or approval activity.</p>
+            )}
+            {preview &&
+              reportSections(preview, user.name)
+                .slice(1)
+                .map((group, index) => (
+                  <section key={index}>
+                    <h3>{group.title}</h3>
+                    {group.lines.length === 0 && <p>No entries</p>}
+                    {group.lines.map((line, i) => (
+                      <p key={i} className={line.strong ? 'bf-emphasis' : ''}>
+                        {line.text}
+                      </p>
+                    ))}
+                  </section>
+                ))}
+          </div>
+          <footer>
+            {error && <p role="alert">{error}</p>}
+            <div>
+              <small>
+                {preview?.zone} · {user.name} · Internal use only
+              </small>
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => previewDialog.current?.close()}
+              >
+                Close
+              </button>
+              <button
+                className="bf-save"
+                type="button"
+                disabled={!online || saving || !preview}
+                onClick={() =>
+                  void printReport(previewSource.current.multi, previewSource.current.audit, true)
+                }
+              >
+                <Printer size={15} /> Print summary
+              </button>
+            </div>
+          </footer>
+        </dialog>,
+        document.body,
+      )}
       <header className="bf-heading">
         <div className="bf-title">
           <span className="bf-mark">
@@ -525,6 +633,20 @@ export function Breakfast({
           </div>
         </div>
         <div className="bf-heading-actions">
+          {data && (
+            <BreakfastBatch
+              key={data.day}
+              data={data}
+              propertyId={propertyId}
+              disabled={readOnly || !!batch}
+              done={(message) => {
+                setSuccess(message);
+                chooseLane('all');
+                show('all');
+                search('');
+              }}
+            />
+          )}
           {settingsUrl && (
             <a className="ops-button" href={settingsUrl}>
               <ExternalLink size={16} aria-hidden /> Settings
@@ -543,11 +665,12 @@ export function Breakfast({
           {data?.rights.reports && (
             <>
               <button
-                aria-label="Print breakfast summary"
+                aria-label="Daily summary"
+                aria-haspopup="dialog"
                 disabled={saving || !online}
                 onClick={() => void printReport()}
               >
-                <Printer size={16} aria-hidden /> Daily summary
+                <FileText size={16} aria-hidden /> Daily summary
               </button>
               <button
                 type="button"
@@ -599,11 +722,11 @@ export function Breakfast({
       </div>
       {data?.rights.reports && reports && (
         <fieldset className="bf-report-period" disabled={saving || !online}>
-          <legend>Print a date range</legend>
+          <legend>Breakfast summaries</legend>
           <PeriodPicker
             label="Breakfast"
             today={data.today}
-            options={['day', 'week', 'month', 'year', 'range']}
+            options={['day', 'week', 'month', 'quarter', 'year', 'range']}
             value={period}
             change={(v) => {
               changePeriod(v);
@@ -611,8 +734,8 @@ export function Breakfast({
             }}
           />
           <button type="button" disabled={!!dates.error} onClick={() => void printReport(true)}>
-            <Printer size={16} />
-            Print report
+            <FileText size={16} />
+            Preview summary
           </button>
           {data.rights.audit && (
             <button
@@ -620,7 +743,7 @@ export function Breakfast({
               disabled={!!dates.error}
               onClick={() => void printReport(true, true)}
             >
-              Print exceptions
+              Preview exceptions
             </button>
           )}
         </fieldset>

@@ -627,8 +627,31 @@ export class ManualPaymentsController {
     @CurrentUser() actor: StaffUserData,
     @Body(new ZodValidationPipe(manualBatch)) input: z.infer<typeof manualBatch>,
   ) {
+    return this.recordBatch(outletId, actor, input, false);
+  }
+
+  @Post('bulk-breakfast-confirm')
+  @Roles()
+  bulkBreakfast(
+    @Param('outletId', ParseUUIDPipe) outletId: string,
+    @CurrentUser() actor: StaffUserData,
+    @Body(new ZodValidationPipe(manualBatch)) input: z.infer<typeof manualBatch>,
+  ) {
+    return this.recordBatch(outletId, actor, input, true);
+  }
+
+  private recordBatch(
+    outletId: string,
+    actor: StaffUserData,
+    input: z.infer<typeof manualBatch>,
+    breakfastOnly: boolean,
+  ) {
+    if (actor.lockedStation) throw new ForbiddenException();
     const lines = reviewed(input.lines, input.totalMinor);
-    if (!actor.roles.some((r) => r.role === 'cashier' && (!r.outletId || r.outletId === outletId)))
+    if (
+      !breakfastOnly &&
+      !actor.roles.some((r) => r.role === 'cashier' && (!r.outletId || r.outletId === outletId))
+    )
       throw new ForbiddenException();
     return this.db.$transaction(
       async (tx) => {
@@ -642,7 +665,7 @@ export class ManualPaymentsController {
             actor,
             line,
             undefined,
-            false,
+            breakfastOnly,
             { batchId: input.batchId, currency: input.currency, revision: line.revision },
           );
           payments.push({ orderId: line.orderId, ...result });

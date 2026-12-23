@@ -135,10 +135,13 @@ it('moves a batch atomically and preserves entry and payment evidence across sta
     });
     const supervisor = {
       ...dest,
-      grants: [{ propertyId: p, outletId: a, tasks: ['orders.reassign' as const] }],
+      grants: [{ propertyId: p, outletId: a, tasks: ['orders.history' as const] }],
     };
     await expect(move(supervisor, [{ ...second, version: 1 }], src.id)).rejects.toThrow();
-    await move(supervisor, [{ ...first, version: 1 }], src.id);
+    await expect(move(supervisor, [{ ...first, version: 1 }], src.id)).rejects.toThrow(
+      /supervisor/,
+    );
+    await move(manager, [{ ...first, version: 1 }], src.id);
     await expect(move(supervisor, [{ ...first, version: 2 }], local.id)).rejects.toThrow();
     await move(manager, [{ ...first, version: 2 }], local.id);
     expect(await history(local)).toEqual([first.id]);

@@ -534,6 +534,75 @@ it('tracks one morning, guards room scope, charges only once on delivery and set
     });
     expect(revised.rights.payment).toBe(false);
     expect(revised.bills).toHaveLength(1);
+    const attendanceDay = '2000-01-08';
+    const initial = pastRoomsInput.parse({
+      day: attendanceDay,
+      reason: 'Attendance sheets',
+      policyRevision: revised.policy.revision,
+      rooms: [roomId, other].map((roomId) => ({
+        roomId,
+        requestId: randomUUID(),
+        revision: 0,
+        guests: ['Ref'],
+        attendance: 'register',
+      })),
+    });
+    await c.recordPastRooms(p, manager, initial);
+    const outcomes = pastRoomsInput.parse({
+      ...initial,
+      rooms: [
+        { roomId, revision: 1, slots: [0], requestId: randomUUID(), attendance: 'missed' },
+        { roomId: other, revision: 1, slots: [0], requestId: randomUUID(), attendance: 'declined' },
+      ],
+    });
+    await expect(
+      c.recordPastRooms(p, manager, {
+        ...outcomes,
+        rooms: [outcomes.rooms[0], { ...outcomes.rooms[1], revision: 0 }],
+      }),
+    ).rejects.toThrow();
+    expect(
+      (await c.list(p, manager, attendanceDay)).rooms.filter(
+        (r) => r.people?.[0].status === 'waiting',
+      ),
+    ).toHaveLength(2);
+    await c.recordPastRooms(p, manager, outcomes);
+    await c.recordPastRooms(p, manager, outcomes);
+    const marked = await c.list(p, manager, attendanceDay);
+    expect(marked.bills).toHaveLength(0);
+    expect(marked.rooms.find((r) => r.id === roomId)?.people?.[0].status).toBe('missed');
+    expect(marked.rooms.find((r) => r.id === other)?.people?.[0].status).toBe('declined');
+    const billingDay = '2000-01-09';
+    await c.recordPastRooms(p, manager, {
+      ...upcoming,
+      day: billingDay,
+      policyRevision: revised.policy.revision,
+      rooms: upcoming.rooms.map((r) => ({ ...r, requestId: randomUUID() })),
+    });
+    const invoices = (await c.list(p, owner, billingDay)).bills;
+    const pay = {
+      batchId: randomUUID(),
+      currency: 'NGN',
+      verified: true as const,
+      totalMinor: 200000,
+      lines: invoices.map((b) => ({
+        orderId: b.id,
+        revision: b.financialRevision,
+        amountMinor: b.due,
+        expectedMethod: 'manual_pos' as const,
+      })),
+    };
+    await expect(till.bulkBreakfast(outletId, limited, pay)).rejects.toThrow();
+    await expect(
+      till.bulkBreakfast(outletId, lead, {
+        ...pay,
+        lines: [pay.lines[0], { ...pay.lines[1], revision: 99 }],
+      }),
+    ).rejects.toThrow();
+    expect((await c.list(p, owner, billingDay)).bills.every((b) => b.due === 100000)).toBe(true);
+    const paidBatch = await till.bulkBreakfast(outletId, lead, pay);
+    expect(await till.bulkBreakfast(outletId, lead, pay)).toEqual(paidBatch);
+    expect((await c.list(p, owner, billingDay)).bills.filter((b) => !b.due)).toHaveLength(2);
     const mixedDay = '2000-01-06';
     const mixed = pastRoomsInput.parse({
       day: mixedDay,

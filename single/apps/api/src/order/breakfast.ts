@@ -31,6 +31,7 @@ export const breakfastInput = z
   .object({
     day: z.iso.date(),
     amendHistory: z.literal(true).optional(),
+    attendance: z.enum(['register', 'missed', 'declined']).optional(),
     roomId: z.string().uuid(),
     revision: z.int().nonnegative(),
     policyRevision: z.int().nonnegative().optional(),
@@ -83,6 +84,8 @@ export const pastRoomsInput = breakfastInput
       .array(
         breakfastInput.pick({
           roomId: true,
+          attendance: true,
+          meal: true,
           requestId: true,
           revision: true,
           guests: true,
@@ -125,6 +128,7 @@ export function changeBreakfast(
   const invalid = (why: string): never => {
     throw new BadRequestException(why);
   };
+  if (input.attendance && action !== 'recordPastService') invalid('Use dated breakfast entry.');
   if (action === 'amendGuest') {
     if (!input.amendHistory || !rights.correct || !rights.identity) throw new ForbiddenException();
     if (
@@ -153,6 +157,40 @@ export function changeBreakfast(
   if (action === 'recordPastService') {
     if (!input.amendHistory || !reason) invalid('Confirm the service date and give a reason.');
     if (!rights.requests || !rights.correct) throw new ForbiddenException();
+    if (input.attendance) {
+      if (input.method || input.quantity || input.mode || input.instructions || input.meal)
+        invalid('Attendance cannot include a meal or a delivery charge.');
+      const result = input.attendance;
+      if (future && result !== 'register') invalid('Attendance cannot be confirmed in advance.');
+      if (!people.length) {
+        if (!rights.occupancy) throw new ForbiddenException();
+        if (guests?.length !== 1 || slots)
+          throw new BadRequestException('Enter one guest reference.');
+        people.push({ ...audit, guest: guests[0], status: 'waiting' });
+      } else if (
+        result === 'register' ||
+        guests ||
+        !slots?.length ||
+        new Set(slots).size !== slots.length
+      ) {
+        throw new ConflictException('Select waiting guests or register an empty room.');
+      }
+      for (const i of slots ?? [0]) {
+        const guest = people[i];
+        if (
+          !guest ||
+          guest.status !== 'waiting' ||
+          guest.stay !== stay ||
+          guest.pending ||
+          guest.correction ||
+          guest.orderId ||
+          guest.scheduled
+        )
+          throw new ConflictException('Select waiting guests without a bill or a pending review.');
+        if (result !== 'register') Object.assign(guest, audit, { status: result });
+      }
+      return { people, delivery: false };
+    }
     const mode = input.mode ?? 'restaurant';
     const charged = mode === 'delivery';
     if (charged && (!rights.delivery || !policy.delivery))

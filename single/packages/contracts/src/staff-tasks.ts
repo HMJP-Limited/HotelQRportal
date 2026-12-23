@@ -25,8 +25,6 @@ export const STAFF_TASKS = {
     'Generate and download cards with the approved hotel design',
   ],
   'tables.manage': ['/assisted-orders/table-checks', 'View, open, print and close settled checks'],
-  'orders.reassign': ['/my-orders', 'Reassign own orders to another order taker in scope'],
-  'orders.assignTeam': ['/all-orders', 'Review orders and reassign staff sales credit in scope'],
   'orders.read': ['/all-orders', 'Review all orders and bills in scope'],
   'kitchen.read': ['/kds', 'View kitchen tickets'],
   'kitchen.items': ['/kds', 'View tickets and update preparation items'],

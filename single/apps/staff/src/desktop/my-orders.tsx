@@ -1,3 +1,4 @@
+import { OrderBatch } from '../features/till/order-batch.js';
 import { createPortal } from 'react-dom';
 import { BulkMove, AssignmentRow, type Assignment } from '../features/assisted-orders/reassign.js';
 import { OwnerRequest } from '@hotelqr/report-ui';
@@ -33,6 +34,7 @@ type Order = Assignment & {
   number: string;
   dailyNumber?: string;
   financialRevision: number;
+  diningCheckId?: string | null;
   outletId: string;
   table: string | null;
   room: string | null;
@@ -345,6 +347,11 @@ export function MyOrders({
               <span>
                 {data.total} {data.total === 1 ? 'order' : 'orders'}
               </span>
+              <OrderBatch
+                propertyId={propertyId}
+                data={data}
+                disabled={result.isFetching || search.trim() !== query}
+              />
               <BulkMove
                 key={key}
                 mine

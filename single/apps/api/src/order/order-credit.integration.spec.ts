@@ -145,7 +145,10 @@ it('moves only order credit, verifies eligible staff and preserves the creator, 
       guests: ['Room 105'],
     });
     const delivery = await service.change(p, admin, command);
-    await send(await supervisor(), delivery.orderId!, transfer);
+    await expect(send(await supervisor(), delivery.orderId!, transfer)).rejects.toThrow(
+      /supervisor/,
+    );
+    await send(admin, delivery.orderId!, transfer);
     const list = await service.list(p, admin, day);
     expect(list.bills).toMatchObject([
       {
@@ -157,7 +160,10 @@ it('moves only order credit, verifies eligible staff and preserves the creator, 
       },
     ]);
     await db.$executeRaw`UPDATE staff_page_grants SET tasks=ARRAY['orders.assignTeam'] WHERE user_id=${runner.id}`;
-    await send(await supervisor(), order.id, { ...transfer, revision: 2 });
+    await expect(send(await supervisor(), order.id, { ...transfer, revision: 2 })).rejects.toThrow(
+      /supervisor/,
+    );
+    await send(admin, order.id, { ...transfer, revision: 2 });
     const group = transferInput.parse({
       orders: [
         { id: order.id, version: 3, total: 100000 },

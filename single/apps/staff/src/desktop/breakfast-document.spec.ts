@@ -98,3 +98,43 @@ it.each(Object.keys(RECEIPT_PAPERS) as ReceiptPaper[])(
     }
   },
 );
+
+it('hides financial details in daily and period previews without reporting rights', async () => {
+  const { reportSections } = await import('./breakfast-summary.js');
+  const base = { paper: '80mm', propertyName: 'Test', zone: 'Africa/Lagos' };
+  const daily = reportSections(
+    {
+      ...base,
+      day: '2026-12-20',
+      rights: { financial: false },
+      rooms: [
+        {
+          number: '105',
+          people: [{ guest: 'Guest 1', status: 'served', mode: 'delivery', orderId: 'id' }],
+        },
+      ],
+      bills: [{ id: 'id', number: 'PRIVATE-BILL', total: 100000, due: 100000, quantity: 1 }],
+    } as Board,
+    'Tester',
+  );
+  const period = reportSections(
+    {
+      ...base,
+      title: 'Quarterly',
+      financial: false,
+      calendarDays: 90,
+      from: '2026-10-01',
+      through: '2026-12-20',
+      totals,
+      days: [{ day: '2026-12-20', ...totals }],
+      meals: [],
+      methods: [],
+    },
+    'Tester',
+  );
+  for (const groups of [daily, period]) {
+    const text = JSON.stringify(groups).toLowerCase();
+    expect(text).toContain('served');
+    expect(text).not.toMatch(/private-bill|billed|balance due|delivery charges|1,000/);
+  }
+});

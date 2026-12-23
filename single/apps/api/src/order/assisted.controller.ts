@@ -1,5 +1,5 @@
 import { orderAttribution, transferInput, creditedOrders } from '../order/order-attribution.js';
-import { AllowTask, ScopedTask } from '../staff/tasks.js';
+import { ScopedTask } from '../staff/tasks.js';
 import { changeRoles, changeQueue, act, interval } from './change-tickets.js';
 import { chargeQuery, chargeReport } from './charge-report.js';
 import { routing } from '../manager/pos-operations.js';
@@ -87,7 +87,6 @@ export class AssistedOrderController {
 
   // Validate every selected order in the service. No synthetic manager role for page grants.
   @Roles()
-  @AllowTask('orders.reassign', 'orders.assignTeam', 'breakfast.supervise')
   @Post('assignment/:propertyId')
   @HttpCode(200)
   @Header('Cache-Control', 'private, no-store')
@@ -588,7 +587,7 @@ export class AssistedOrderController {
   }
   @Roles('property_admin', 'manager', 'group_admin')
   @Get('all/:propertyId')
-  @ScopedTask('manager', 'orders.read', 'orders.assignTeam')
+  @ScopedTask('manager', 'orders.read')
   @Header('Cache-Control', 'private, no-store')
   all(
     @CurrentUser() actor: StaffUserData,
@@ -598,7 +597,7 @@ export class AssistedOrderController {
     return allOrders(this.db, actor, propertyId, query);
   }
   @Get('history/:propertyId')
-  @ScopedTask('waiter', 'orders.take', 'orders.history', 'orders.reassign')
+  @ScopedTask('waiter', 'orders.take', 'orders.history')
   @Header('Cache-Control', 'private, no-store')
   history(
     @CurrentUser() actor: StaffUserData,
@@ -608,7 +607,7 @@ export class AssistedOrderController {
     return personalOrders(this.db, actor, propertyId, query);
   }
   @Get('stats/:propertyId')
-  @ScopedTask('waiter', 'orders.take', 'orders.history', 'orders.reassign')
+  @ScopedTask('waiter', 'orders.take', 'orders.history')
   @Roles(...ASSISTED_ORDER_ROLES, 'kitchen', 'bar', 'runner')
   @Header('Cache-Control', 'private, no-store')
   stats(

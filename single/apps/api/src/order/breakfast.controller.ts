@@ -576,7 +576,8 @@ export class BreakfastController {
             ? staff.find((u) => u.id === b.events[0]?.actorId)?.name
             : undefined,
         reassigned: !!b.attribution,
-        canSupervise: lead,
+        financialRevision: b.financialRevision,
+        currency: b.currency,
         assignmentVersion:
           b.events[0]?.actorId && transferable(b.status) ? (b.attribution?.version ?? 0) : null,
         id: b.id,
@@ -849,7 +850,9 @@ export class BreakfastController {
         propertyId: p,
         actorId: actor.id,
         actorType: 'staff',
-        action: 'breakfast.' + body.action,
+        action:
+          'breakfast.' +
+          (body.attendance === 'declined' ? 'decline' : (body.attendance ?? body.action)),
         targetType: 'room',
         targetId: body.roomId,
         reason: body.reason,

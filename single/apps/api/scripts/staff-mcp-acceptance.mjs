@@ -1644,33 +1644,10 @@ try {
     await denied(restricted, 'preview_order_reassignment', { orderIds: [orderId] });
     await denied(delegated, 'preview_order_reassignment', { orderIds });
     assert.equal((await tool(delegated, 'list_breakfast_receipts', { day })).total, 1);
-    const delegatedProposal = await tool(delegated, 'prepare_order_reassignment', {
-      orderIds: [orderId, past.bills[0].id],
-      staffId: lead.id,
-      reason: 'Delegated hotel supervisor',
-      idempotencyKey: uuid(),
-    });
-    assert.equal(delegatedProposal.preview.moving, 2);
-    await db.$executeRaw`update staff_page_grants set tasks=ARRAY['orders.assignTeam'] where user_id=${delegate.id}`;
-    await denied(delegated, 'list_breakfast_receipts', { day });
-    assert.equal(
-      (await tool(delegated, 'list_all_orders', { day: 'all', q: actual.number })).total,
-      1,
-    );
-    assert.equal(
-      (await tool(delegated, 'preview_order_reassignment', { orderIds })).orders.length,
-      3,
-    );
-    await db.$executeRaw`update staff_page_grants set tasks=ARRAY['orders.read'] where user_id=${delegate.id}`;
+    await denied(delegated, 'preview_order_reassignment', { orderIds: [orderId] });
+    await db.$executeRaw`update staff_page_grants set tasks=ARRAY['orders.assignTeam','orders.reassign'] where user_id=${delegate.id}`;
     await denied(delegated, 'preview_order_reassignment', { orderIds });
-    assert.equal(
-      (await approve(delegatedProposal, { ...delegate.headers, 'x-step-up-token': delegate.step }))
-        .statusCode,
-      403,
-    );
-    console.log(
-      'PASS delegated breakfast-only and team grants, OAuth restrictions and revocation between preview and approval.',
-    );
+    console.log('PASS breakfast and obsolete task grants cannot reassign staff orders.');
     const single = await proposal('prepare_order_reassignment', {
       orderIds: [actual.id],
       staffId: people.waiter.id,

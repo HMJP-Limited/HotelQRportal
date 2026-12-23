@@ -5,6 +5,7 @@ export const titles = {
   day: 'Daily',
   week: 'Weekly',
   month: 'Monthly',
+  quarter: 'Quarterly',
   year: 'Yearly',
   range: 'Date range',
   all: 'All dates',
@@ -21,13 +22,19 @@ export function bounds(value: Selection, today: string, limit = 370) {
   let start = anchor,
     end = anchor;
   if (value.kind === 'range') end = value.through ?? anchor;
-  if (anchor && Number.isFinite(+date) && ['week', 'month', 'year'].includes(value.kind)) {
+  if (
+    anchor &&
+    Number.isFinite(+date) &&
+    ['week', 'month', 'quarter', 'year'].includes(value.kind)
+  ) {
     if (value.kind === 'week') date.setUTCDate(date.getUTCDate() - date.getUTCDay());
     else if (value.kind === 'month') date.setUTCDate(1);
+    else if (value.kind === 'quarter') date.setUTCMonth(Math.floor(date.getUTCMonth() / 3) * 3, 1);
     else date.setUTCMonth(0, 1);
     start = iso(date);
     if (value.kind === 'week') date.setUTCDate(date.getUTCDate() + 6);
     else if (value.kind === 'month') date.setUTCMonth(date.getUTCMonth() + 1, 0);
+    else if (value.kind === 'quarter') date.setUTCMonth(date.getUTCMonth() + 3, 0);
     else date.setUTCMonth(11, 31);
     end = iso(date);
     if (end > today) end = today;

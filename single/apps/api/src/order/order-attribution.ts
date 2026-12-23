@@ -5,9 +5,8 @@ import {
   ForbiddenException,
   NotFoundException,
 } from '@nestjs/common';
-import { ASSISTED_ORDER_ROLES, grantCovers } from '@hotelqr/contracts';
+import { ASSISTED_ORDER_ROLES } from '@hotelqr/contracts';
 import type { PrismaClient, Prisma } from '@prisma/client';
-import { breakfastAccess, breakfastLead } from './breakfast-access.js';
 import { z } from 'zod';
 import type { StaffUserData } from '../common/decorators/request.decorators.js';
 
@@ -94,10 +93,6 @@ export async function orderAttribution(
         (['property_admin', 'manager'].includes(r.role) ||
           (r.role === 'group_admin' && !r.outletId)),
     );
-  const delegated = (outletId: string) =>
-    actor.grants?.some(
-      (g) => grantCovers(g, propertyId, outletId) && g.tasks.includes('orders.reassign'),
-    );
   const selected = new Map(orders.map((o) => [o.id, o]));
   const ids = [...selected.keys()];
   return db.$transaction(async (tx) => {
@@ -130,36 +125,10 @@ export async function orderAttribution(
       current: r.attribution?.staffId ?? r.events[0]?.actorId,
       version: r.attribution?.version ?? 0,
     }));
-    const special = pending.filter(
-      (r) =>
-        !manager(r.outletId) &&
-        !(delegated(r.outletId) && r.current === actor.id) &&
-        !actor.grants?.some(
-          (g) => grantCovers(g, propertyId, r.outletId) && g.tasks.includes('orders.assignTeam'),
-        ),
-    );
-    if (special.length) {
-      const { managesBreakfast, rights, roomOutlet } = await breakfastAccess(
-        tx,
-        propertyId,
-        actor.id,
-        actor.roles,
+    if (pending.some((r) => !manager(r.outletId)))
+      throw new ForbiddenException(
+        'A supervisor or administrator covering every selected outlet is required.',
       );
-      const supervises = !!actor.grants?.some(
-        (g) =>
-          g.propertyId === propertyId && !g.outletId && g.tasks.includes('breakfast.supervise'),
-      );
-      if (
-        !breakfastLead(managesBreakfast, rights, supervises) ||
-        !roomOutlet ||
-        special.some((r) => r.outletId !== roomOutlet.id)
-      )
-        throw new ForbiddenException();
-      const linked = await tx.$queryRaw<
-        { id: string }[]
-      >`SELECT DISTINCT "orderId" as id FROM breakfast_actions WHERE "propertyId"=${propertyId} AND "orderId"=ANY(${special.map((r) => r.id)}::text[])`;
-      if (linked.length !== special.length) throw new ForbiddenException();
-    }
     for (const r of pending) {
       const seen = selected.get(r.id)!;
       if (

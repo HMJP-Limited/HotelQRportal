@@ -23,7 +23,7 @@ describe('Windows releases', () => {
   });
   it('compares RC numbers numerically and stable versions above their RCs', () => {
     for (const edition of ['', '-legacy']) {
-      const sequence = ['48', '48.1', '48.2', '48.9', '48.10', '48.11', '49'].map((n) =>
+      const sequence = ['48', '48.1', '48.2', '48.9', '48.10', '48.11', '48.12', '49'].map((n) =>
         rank('1.0.0-rc.' + n + edition),
       );
       expect(sequence.every((value, i) => !i || value > sequence[i - 1]!)).toBe(true);

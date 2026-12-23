@@ -4,7 +4,6 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowRight, UserRoundCheck, X } from 'lucide-react';
 import { api } from '../../lib/api.js';
 import { currentUser } from '../../lib/auth.js';
-import { task } from '../../lib/portal-policy.js';
 import './reassign.css';
 
 export type Assignment = {
@@ -18,7 +17,6 @@ export type Assignment = {
   originalName?: string;
   assignmentVersion?: number | null;
   reassigned?: boolean;
-  canSupervise?: boolean;
 };
 type Props = {
   propertyId: string;
@@ -30,21 +28,18 @@ type Props = {
   onSuccess?: (message: string) => void;
 };
 type Staff = { id: string; name: string; employeeNumber: string | null };
-function allowed({ propertyId, order, mine }: Props) {
+function allowed({ propertyId, order }: Props) {
   const user = currentUser();
   return (
     order.assignmentVersion != null &&
     !!order.outletId &&
-    (order.canSupervise ||
-      user?.roles.some(
-        (r) =>
-          r.propertyId === propertyId &&
-          (!r.outletId || r.outletId === order.outletId) &&
-          (['manager', 'property_admin'].includes(r.role) ||
-            (r.role === 'group_admin' && !r.outletId)),
-      ) ||
-      task(user, propertyId, order.outletId, 'orders.assignTeam') ||
-      (mine && task(user, propertyId, order.outletId, 'orders.reassign')))
+    user?.roles.some(
+      (r) =>
+        r.propertyId === propertyId &&
+        (!r.outletId || r.outletId === order.outletId) &&
+        (['manager', 'property_admin'].includes(r.role) ||
+          (r.role === 'group_admin' && !r.outletId)),
+    )
   );
 }
 export function BulkMove({
