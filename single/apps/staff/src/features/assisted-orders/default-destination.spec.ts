@@ -3,6 +3,8 @@ import { defaultDestination } from './default-destination.js';
 
 describe('New assisted order destination', () => {
   it.each([
+    'Restaurant',
+    '  RESTAURANT  ',
     'Outside Pool Bar',
     'Inner Bar',
     'Inside Pool Bar',
@@ -11,7 +13,7 @@ describe('New assisted order destination', () => {
   ])('defaults %s to outlet pickup', (name) => {
     expect(defaultDestination(name)).toBe('pickup');
   });
-  it.each(['Restaurant', 'Rooms', 'Palm Court', 'Inner Bar Annex', undefined])(
+  it.each(['Rooms', 'Palm Court', 'Inner Bar Annex', undefined])(
     'leaves %s unselected',
     (name) => {
       expect(defaultDestination(name)).toBe('');

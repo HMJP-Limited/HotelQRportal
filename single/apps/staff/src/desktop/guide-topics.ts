@@ -172,7 +172,7 @@ export function guideTopics(pages?: readonly StaffPage[], incoming = false): Top
         steps: [
           [
             'Choose the destination',
-            'Inner Bar and both Pool Bars start with Outlet pickup. Check the destination under Current order and select a room or table when needed.',
+            'Restaurant, Inner Bar and both Pool Bars start with Outlet pickup. Check the destination under Current order and select a room or table when needed.',
           ],
           [
             'Split orders',
