@@ -1,84 +1,60 @@
-type Role = { role: string; propertyId: string; outletId?: string | null };
+export type MoveAccess = { all: boolean; outlets: string[] };
 export type Movable = {
   id: string;
   number: string;
   outletId: string;
-  status: string;
-  diningCheckId?: string | null;
+  registerOutletId?: string;
   portion?: unknown;
-  breakfast?: unknown;
   totalMinor: number;
   dueMinor: number;
   currency: string;
-  paymentMethod: string;
 };
-type Option = { id: string; name: string };
 export type Preview34 = {
-  outlets: Option[];
-  staff: Option[];
+  outlets: { id: string; name: string }[];
   revision: number;
   assignment: number;
   total: number;
-  room: boolean;
-  table: boolean;
+  paid?: boolean;
   tickets: number;
 };
+export const registerOutlet = (r: Movable) => r.registerOutletId ?? r.outletId;
 export function canMoveOrder(
   r: Movable,
-  property: string,
   source: string,
-  roles: readonly Role[],
+  permission: MoveAccess | undefined,
   locked: boolean,
 ) {
   return (
     !locked &&
     !!r.id &&
-    r.outletId === source &&
-    r.status === 'placed' &&
-    !r.diningCheckId &&
     !r.portion &&
-    !r.breakfast &&
-    r.totalMinor === r.dueMinor &&
-    r.dueMinor > 0 &&
-    ['manual_pos', 'manual_transfer', 'cash_on_delivery'].includes(r.paymentMethod) &&
-    roles.some(
-      (a) =>
-        a.propertyId === property &&
-        (!a.outletId || a.outletId === source) &&
-        (['property_admin', 'manager'].includes(a.role) ||
-          (a.role === 'group_admin' && !a.outletId)),
-    )
+    registerOutlet(r) === source &&
+    !!permission &&
+    (permission.all === true ||
+      (Array.isArray(permission.outlets) && permission.outlets.includes(source)))
   );
 }
-export function transferRequest(
-  r: Movable,
-  preview: Preview34,
-  destination: string,
-  staffId: string,
-  note: string,
-) {
-  const reason = note.trim();
+export function transferRequest(r: Movable, preview: Preview34, destination: string, note: string) {
+  const reason = note.trim(),
+    source = registerOutlet(r);
   if (
     r.totalMinor !== preview.total ||
-    r.dueMinor !== preview.total ||
     !destination ||
-    destination === r.outletId ||
+    destination === source ||
     !preview.outlets.some((o) => o.id === destination) ||
-    !staffId ||
-    !preview.staff.some((u) => u.id === staffId) ||
     reason.length < 5 ||
     reason.length > 200
   )
     return;
   return {
     id: r.id,
-    source: r.outletId,
+    source,
     destination,
     change: {
       revision: preview.revision,
       assignment: preview.assignment,
       total: preview.total,
-      staffId,
+      paid: preview.paid ?? false,
       reason,
     },
   };

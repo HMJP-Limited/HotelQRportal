@@ -1,4 +1,5 @@
-import { MoveOutlet34 } from './MoveOutlet34';
+import { registerOutlet } from './transfer34';
+import { useMoveAccess, MoveOutlet34 } from './MoveOutlet34';
 import { OrderMeta } from './Register31';
 import { ChargeDetails, Changes } from './Changes';
 import { Amend } from './Amend';
@@ -188,7 +189,8 @@ export function History({ incoming }: { incoming: boolean }) {
   const outlets = assigned(client, o);
   const [location, locate] = useState(outlets.length > 1 ? '' : o.id),
     [stage, filter] = useState('');
-  const source = (row: any) => outlets.find((x) => x.id === row.outletId);
+  const permission = useMoveAccess(!incoming);
+  const source = (row: any) => outlets.find((x) => x.id === registerOutlet(row));
   const url = inbox(o.propertyId, location);
   const value = day === 'date' ? date : day;
   const valid = day !== 'date' || /^\d{4}-\d{2}-\d{2}$/.test(date);
@@ -325,8 +327,8 @@ export function History({ incoming }: { incoming: boolean }) {
             <Text style={s.cap}>{outletName(home)}</Text>
             <Text style={s.h}>#{row.number}</Text>
             <OrderMeta row={row} />
-            {!incoming && <MoveOutlet34 row={row} />}
-            {home.id === o.id && ['placed', 'accepted', 'preparing'].includes(row.status) && (
+            {!incoming && <MoveOutlet34 permission={permission} row={row} />}
+            {row.outletId === o.id && ['placed', 'accepted', 'preparing'].includes(row.status) && (
               <Amend reference={row.number} />
             )}
             <Text style={s.text}>
@@ -348,73 +350,79 @@ export function History({ incoming }: { incoming: boolean }) {
               </Text>
             ))}
             {!incoming && <ChargeDetails row={row} />}
-            {!incoming && row.id && home.id === o.id && <Changes key={row.id} order={row.id} />}
+            {!incoming && row.id && row.outletId === o.id && (
+              <Changes key={row.id} order={row.id} />
+            )}
             {!incoming && (
               <Text style={s.h}>
                 {money(row.totalMinor, row.currency)}
                 {row.dueMinor > 0 ? ' · Due ' + money(row.dueMinor, row.currency) : ''}
               </Text>
             )}
-            <View style={s.row}>
-              <Button
-                small
-                disabled={!online}
-                title="Print"
-                onPress={async () => {
-                  report('');
-                  await client.print(home, async () => {
-                    const result =
-                      incoming && !row.seen
-                        ? await client.printIncoming(home, row.id, row.number)
-                        : await client.issue(home, row.number, 'auto', 'print');
-                    report('#' + row.number + ' · ' + (result ?? 'Cancelled'));
-                  });
-                  refresh();
-                }}
-              />
-              {!incoming &&
-                row.outletId === o.id &&
-                row.dueMinor > 0 &&
-                access.has('cashier') &&
-                ['cash_on_delivery', 'manual_transfer', 'manual_pos'].includes(
-                  row.paymentMethod,
-                ) && (
-                  <Button
-                    small
-                    disabled={!online}
-                    title="Collect payment"
-                    onPress={() => {
-                      client.save(o, 'collect-target', {
-                        number: row.number,
-                        method: row.paymentMethod,
-                        at: Date.now(),
-                      });
-                      go('/assisted-orders/cashier');
-                    }}
-                  />
-                )}
-              {incoming && !row.seen && (
+            {home.id === row.outletId ? (
+              <View style={s.row}>
                 <Button
                   small
-                  light
                   disabled={!online}
-                  title="Mark seen"
+                  title="Print"
                   onPress={async () => {
-                    await client.acknowledge(home, row.id);
+                    report('');
+                    await client.print(home, async () => {
+                      const result =
+                        incoming && !row.seen
+                          ? await client.printIncoming(home, row.id, row.number)
+                          : await client.issue(home, row.number, 'auto', 'print');
+                      report('#' + row.number + ' · ' + (result ?? 'Cancelled'));
+                    });
                     refresh();
                   }}
                 />
-              )}
-              {!incoming && (
-                <Button
-                  small
-                  light
-                  disabled={!online}
-                  title="Share PDF"
-                  onPress={() => client.issue(home, row.number, 'digital', 'share')}
-                />
-              )}
-            </View>
+                {!incoming &&
+                  row.outletId === o.id &&
+                  row.dueMinor > 0 &&
+                  access.has('cashier') &&
+                  ['cash_on_delivery', 'manual_transfer', 'manual_pos'].includes(
+                    row.paymentMethod,
+                  ) && (
+                    <Button
+                      small
+                      disabled={!online}
+                      title="Collect payment"
+                      onPress={() => {
+                        client.save(o, 'collect-target', {
+                          number: row.number,
+                          method: row.paymentMethod,
+                          at: Date.now(),
+                        });
+                        go('/assisted-orders/cashier');
+                      }}
+                    />
+                  )}
+                {incoming && !row.seen && (
+                  <Button
+                    small
+                    light
+                    disabled={!online}
+                    title="Mark seen"
+                    onPress={async () => {
+                      await client.acknowledge(home, row.id);
+                      refresh();
+                    }}
+                  />
+                )}
+                {!incoming && (
+                  <Button
+                    small
+                    light
+                    disabled={!online}
+                    title="Share PDF"
+                    onPress={() => client.issue(home, row.number, 'digital', 'share')}
+                  />
+                )}
+              </View>
+            ) : (
+              <Text style={s.small}>Print from the original outlet.</Text>
+            )}
           </View>
         );
       })}

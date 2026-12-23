@@ -1,4 +1,24 @@
 export const messages: Record<string, [string, string, string]> = {
+  'The original order taker keeps credit. Prices and fees stay the same.': [
+    'Credit still dey with who take di order. Prices and charges no change.',
+    'La vente reste attribuée à la même personne. Les prix et frais restent inchangés.',
+    'يبقى الطلب منسوباً للموظف الأصلي وتبقى الأسعار والرسوم كما هي.',
+  ],
+  'Only the register changes. Payments, till and service stay with the original outlet.': [
+    'Na only register change. Payment, till and service remain for di first outlet.',
+    'Seul le registre change. Paiements, caisse et service restent au point de vente initial.',
+    'يتغير السجل فقط. تبقى المدفوعات والصندوق والخدمة في المنفذ الأصلي.',
+  ],
+  'The receiving outlet will route the order.': [
+    'Di new outlet go direct di order.',
+    'Le point de vente destinataire assurera le routage.',
+    'سيتولى المنفذ المستلم توجيه الطلب.',
+  ],
+  'Print from the original outlet.': [
+    'Print for di first outlet.',
+    'Imprimez au point de vente initial.',
+    'اطبع من المنفذ الأصلي.',
+  ],
   'Move outlet': [
     'Move order go another outlet',
     'Changer de point de vente',

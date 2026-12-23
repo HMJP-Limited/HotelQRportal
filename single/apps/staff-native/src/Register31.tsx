@@ -1,4 +1,5 @@
-import { MoveOutlet34 } from './MoveOutlet34';
+import { registerOutlet } from './transfer34';
+import { useMoveAccess, MoveOutlet34 } from './MoveOutlet34';
 import React, { useState } from 'react';
 import { View } from 'react-native';
 import { Text, Alert } from './locale';
@@ -155,6 +156,7 @@ export function Transactions({ initial = '' }: { initial?: string }) {
   );
 }
 export function Register() {
+  const permission = useMoveAccess();
   const { client, o } = useWork(),
     [size, resize] = useState<number>(client.read(o, 'register-size') ?? 20),
     [page, move] = useState(1),
@@ -282,7 +284,7 @@ export function Register() {
           </Text>
           <OrderMeta row={v} />
           <Text style={s.text}>
-            {all && allowed.find((x) => x.id === v.outletId)?.nameI18n.en}{' '}
+            {all && allowed.find((x) => x.id === registerOutlet(v))?.nameI18n.en}{' '}
             {v.room || v.table || 'Pickup'} · {pretty(v.status)} ·{' '}
             {new Date(v.placedAt).toLocaleString(undefined, { timeZone: data.timeZone })}
           </Text>
@@ -293,7 +295,8 @@ export function Register() {
       {r && (
         <Sheet title={r.number} close={() => pick('')}>
           <OrderMeta row={r} />
-          <MoveOutlet34 row={r} done={() => pick('')} />
+          {r.registerOutletName && <Text style={s.small}>{r.registerOutletName}</Text>}
+          <MoveOutlet34 permission={permission} row={r} done={() => pick('')} />
           {r.items.map((l: any, i: number) => (
             <Text key={i} style={s.text}>
               {l.quantity} × {l.name} · {pretty(l.status)} · {money(l.linePriceMinor, r.currency)}

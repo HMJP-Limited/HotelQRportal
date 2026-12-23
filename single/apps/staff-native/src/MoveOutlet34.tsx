@@ -1,19 +1,42 @@
 import React, { useState, useRef } from 'react';
 import { View } from 'react-native';
-import { Button, Choice, Field, money, s, useWork } from './ui';
+import { Button, Choice, Field, money, s, useFeed, useWork } from './ui';
 import { Text, Alert } from './locale';
-import { canMoveOrder, transferRequest, type Movable, type Preview34 } from './transfer34';
-export function MoveOutlet34({ row, done }: { row: Movable; done?: () => void }) {
+import {
+  canMoveOrder,
+  transferRequest,
+  type MoveAccess,
+  type Movable,
+  type Preview34,
+} from './transfer34';
+export function useMoveAccess(enabled = true) {
+  const { o, online, client } = useWork();
+  const path =
+    enabled && online && !client.localOnly && !client.profile?.lockStation
+      ? '/staff/assisted-orders/move-outlet/' + o.propertyId + '/access'
+      : '';
+  const { data } = useFeed(path, 15000);
+  return path ? (data as MoveAccess | undefined) : undefined;
+}
+export function MoveOutlet34({
+  row,
+  done,
+  permission,
+}: {
+  row: Movable;
+  done?: () => void;
+  permission: MoveAccess | undefined;
+}) {
   const { o, client, online, refresh } = useWork();
   if (
     !online ||
     client.localOnly ||
-    !canMoveOrder(row, o.propertyId, o.id, client.user.roles, !!client.profile?.lockStation)
+    !canMoveOrder(row, o.id, permission, !!client.profile?.lockStation)
   )
     return null;
   return (
     <Transfer
-      key={[client.user.id, o.id, row.id, row.totalMinor].join(':')}
+      key={[client.user.id, o.id, row.id, row.totalMinor, row.dueMinor].join(':')}
       row={row}
       done={() => {
         refresh();
@@ -26,7 +49,6 @@ function Transfer({ row, done }: { row: Movable; done: () => void }) {
   const { client, o } = useWork();
   const [preview, set] = useState<Preview34>(),
     [target, pick] = useState(''),
-    [person, assign] = useState(''),
     [reason, edit] = useState(''),
     [busy, wait] = useState(false);
   const active = useRef(false);
@@ -34,7 +56,6 @@ function Transfer({ row, done }: { row: Movable; done: () => void }) {
   function reset() {
     set(undefined);
     pick('');
-    assign('');
     edit('');
   }
   async function load(destination: string) {
@@ -62,7 +83,7 @@ function Transfer({ row, done }: { row: Movable; done: () => void }) {
   }
   if (!preview)
     return <Button small light disabled={busy} title="Move outlet" onPress={() => load('')} />;
-  const request = transferRequest(row, preview, target, person, reason);
+  const request = transferRequest(row, preview, target, reason);
   async function move() {
     if (!request || active.current) return;
     active.current = true;
@@ -87,13 +108,13 @@ function Transfer({ row, done }: { row: Movable; done: () => void }) {
       <Text style={s.text}>
         #{row.number} · {money(row.totalMinor, row.currency)}
       </Text>
-      <Text style={s.small}>Original prices and fees stay on this order.</Text>
       <Text style={s.small}>
-        {preview.room
-          ? 'The room stays attached.'
-          : preview.table
-            ? 'The table will be released for pickup.'
-            : 'Pickup remains selected.'}
+        The original order taker keeps credit. Prices and fees stay the same.
+      </Text>
+      <Text style={s.small}>
+        {preview.paid
+          ? 'Only the register changes. Payments, till and service stay with the original outlet.'
+          : 'The receiving outlet will route the order.'}
       </Text>
       {preview.tickets > 0 && <Text style={s.small}>Unstarted tickets will be replaced.</Text>}
       {!busy && (
@@ -110,21 +131,17 @@ function Transfer({ row, done }: { row: Movable; done: () => void }) {
           ) : (
             <Text style={s.text}>No eligible outlet</Text>
           )}
-          {!!target &&
-            (preview.staff.length ? (
-              <>
-                <Choice label="Receiving staff" value={person} items={preview.staff} set={assign} />
-                <Field
-                  label="Transfer reason · 5–200 characters"
-                  value={reason}
-                  onChangeText={edit}
-                  maxLength={200}
-                />
-                <Button title="Confirm outlet transfer" disabled={!request} onPress={move} />
-              </>
-            ) : (
-              <Text style={s.text}>No eligible order takers</Text>
-            ))}
+          {!!target && (
+            <>
+              <Field
+                label="Transfer reason · 5–200 characters"
+                value={reason}
+                onChangeText={edit}
+                maxLength={200}
+              />
+              <Button title="Confirm outlet transfer" disabled={!request} onPress={move} />
+            </>
+          )}
           <Button small light title="Cancel" onPress={reset} />
         </>
       )}

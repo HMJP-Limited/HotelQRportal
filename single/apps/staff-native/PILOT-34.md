@@ -1,12 +1,12 @@
 # HotelQR Staff for Android · Pilot 34
 
-Version 3.3.1 · build 39 · native React Native app · Android pilot signing key
+Version 3.3.2 · build 40 · native React Native app · Android pilot signing key
 
 ## Install over Pilot 33
 
 1. Check the outlet and operator. Sync pending orders, finish payment reviews, reconcile open tills and check any interrupted print jobs.
-2. Use **Download Android app** in Staff or **Software → HotelQR Staff for Android** in QR Admin. You can also [download the APK](https://staff.ternopildew.ltd.ng/downloads/HotelQR-Staff-Pilot34-3.3.1.apk) and compare it with the [SHA-256 checksum](https://staff.ternopildew.ltd.ng/downloads/HotelQR-Staff-Pilot34-3.3.1.apk.sha256).
-3. Install the update over the existing app. Uninstalling or clearing storage can remove unsent work. Check for Pilot 34 and build 39 on sign-in. Verify the assigned outlet, default printer, backup route and Android notification permission before returning to service.
+2. Use **Download Android app** in Staff or **Software → HotelQR Staff for Android** in QR Admin. You can also [download the APK](https://staff.ternopildew.ltd.ng/downloads/HotelQR-Staff-Pilot34-3.3.2.apk) and compare it with the [SHA-256 checksum](https://staff.ternopildew.ltd.ng/downloads/HotelQR-Staff-Pilot34-3.3.2.apk.sha256).
+3. Install the update over the existing app. Uninstalling or clearing storage can remove unsent work. Check for Pilot 34 and build 40 on sign-in. Verify the assigned outlet, default printer, backup route and Android notification permission before returning to service.
 
 This release updates the portal download links. The hotel controls managed rollout separately. It uses the existing API and database schema.
 
@@ -21,7 +21,7 @@ This release updates the portal download links. The hotel controls managed rollo
 | Daily reports | Offline till → Offline daily summary | Choose the service day and full, summary, orders, payments or pending view. Local NGN activity covers the current operator and outlet on this device. Rejected and unverified entries stay separate. For hotel totals use the online report. |
 | Stock | Shift tools → Store & inventory | Use the guided opening balance, stock request basket, outlet readiness, supplier and comparison tools. The available forms and allowed actions come from the server. Confirm quantities and destinations before submission. |
 | Shared station | Profile → Switch staff | Each operator first signs in online with an eligible saved PIN profile. Up to eight profiles can be retained on the same approved station and outlet. Offline access expires after 12 hours or five failed PIN attempts. Explicit sign-out removes the current operator’s offline access. Reconnect for current permissions. |
-| Outlet transfer | Order register or My orders → Move outlet | While online, authorized managers can move an eligible unstarted unpaid order within their scope. Select a receiving outlet and staff member and record a reason. Room stays attached. Table service becomes pickup. Check the existing order again if the response is interrupted. |
+| Outlet transfer | Order register or My orders → Move outlet | While online, choose an authorized destination and enter the reason. The order taker keeps credit. Eligible unpaid orders follow the new routing. A paid transfer changes register visibility only. Payment, till and fulfillment stay with the original outlet. |
 | Service | Breakfast, Kitchen, Table checks | Review changed stays, pending approvals and unpaid deliveries. Select a table by balance or search for the order. Tablets can retain a kitchen board or list preference. |
 | Team | Shift tools | Check notification history, service dispatch, availability and cover, handover, approvals or supply requests as permitted. The six workspaces need a connection and are unavailable on locked stations. Approval decisions stay in their authorized workspaces. |
 | Alerts and support | Alerts and Sync centre → Equipment | Test the sound, confirm Android channels, and review overdue alerts with the supervisor. Share the support summary when investigating printer incidents or a closed shift. |
