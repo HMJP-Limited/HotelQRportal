@@ -1,3 +1,5 @@
+import { drill } from '../hotel-view/dashboard.js';
+import { insights } from '../hotel-view/insights.js';
 import { randomUUID } from 'node:crypto';
 import { PrismaClient } from '@prisma/client';
 import { expect, it } from 'vitest';
@@ -19,7 +21,7 @@ it('moves a batch atomically and preserves entry and payment evidence across sta
     const { id, email, name } = await db.user.create({
       data: {
         propertyId: p,
-        name: role,
+        name: role + '-' + randomUUID(),
         status,
         email: randomUUID() + '@example.invalid',
         roleAssignments: { create: { role, propertyId: p, outletId } },
@@ -115,6 +117,22 @@ it('moves a batch atomically and preserves entry and payment evidence across sta
         where: { propertyId: p, action: 'order.reassigned', actorId: owner.id },
       }),
     ).toBe(2);
+    const viewer = { ...owner, device: randomUUID() };
+    const day = new Date().toISOString().slice(0, 10);
+    const window = { from: day, to: day };
+    const dashboard = await drill(db, viewer, p, 'staff', window);
+    expect(dashboard.rows.find((r) => r.id === dest.id)?.note).toContain('2 assigned orders');
+    const people = await insights(
+      db,
+      {} as Parameters<typeof insights>[1],
+      viewer,
+      p,
+      'people',
+      window,
+    );
+    expect(people).toMatchObject({
+      activity: expect.arrayContaining([expect.objectContaining({ name: dest.name, orders: 2 })]),
+    });
     const supervisor = {
       ...dest,
       grants: [{ propertyId: p, outletId: a, tasks: ['orders.reassign' as const] }],
