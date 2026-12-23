@@ -72,6 +72,21 @@ it('finds purchased items and labels before pagination, within staff and outlet 
         },
       });
     const find = (q: string) => personalOrders(db, user, p, historyQuery.parse({ day: 'all', q }));
+    const page = (number: number, pageSize: number) =>
+      personalOrders(db, user, p, historyQuery.parse({ day: 'all', page: number, pageSize }));
+    const pages = await Promise.all([page(1, 10), page(2, 10), page(3, 10)]);
+    expect(pages.map((result) => result.orders.length)).toEqual([10, 10, 2]);
+    expect(pages.every((result) => result.total === 22 && result.pageSize === 10)).toBe(true);
+    const all = await page(1, 50);
+    expect(pages.flatMap((result) => result.orders.map((order) => order.id))).toEqual(
+      all.orders.map((order) => order.id),
+    );
+    expect(
+      all.orders.every((order) => order.paymentState === 'pending' && !!order.dailyNumber),
+    ).toBe(true);
+    expect(historyQuery.safeParse({ pageSize: 101 }).success).toBe(false);
+    expect(historyQuery.safeParse({ pageSize: 0 }).success).toBe(false);
+
     expect((await find('pending')).total).toBe(22);
     expect((await find('paid')).total).toBe(0);
     expect((await find('JoLLof ri')).orders.map((o) => o.dailyNumber)).toEqual(['0001']);
@@ -89,7 +104,35 @@ it('finds purchased items and labels before pagination, within staff and outlet 
         'jollof',
       ),
     ).toHaveLength(0);
+    const [paid, partial, free, cancelled] = all.orders;
+    await db.payment.createMany({
+      data: [
+        { orderId: paid.id, amountMinor: 50000 },
+        { orderId: partial.id, amountMinor: 20000 },
+      ].map((row) => ({
+        ...row,
+        provider: 'hotel_manual',
+        method: 'manual_pos',
+        status: 'captured',
+        idempotencyKey: randomUUID(),
+      })),
+    });
+    await db.order.update({ where: { id: free.id }, data: { totalMinor: 0, subtotalMinor: 0 } });
+    await db.order.update({ where: { id: cancelled.id }, data: { status: 'cancelled' } });
+    expect((await find('paid')).orders).toMatchObject([{ id: paid.id, paymentState: 'paid' }]);
+    expect((await find('partially paid')).orders).toMatchObject([
+      { id: partial.id, paymentState: 'partial', dueMinor: 30000 },
+    ]);
+    expect((await find('no charge')).orders).toMatchObject([
+      { id: free.id, paymentState: 'no_charge' },
+    ]);
+    expect((await find('cancelled')).orders).toMatchObject([
+      { id: cancelled.id, paymentState: null },
+    ]);
+    expect((await find('pending payment')).total).toBe(19);
+    expect((await find('constructor')).total).toBe(0);
   } finally {
+    await db.payment.deleteMany({ where: { order: { propertyId: p } } });
     await db.orderItem.deleteMany({ where: { order: { propertyId: p } } });
     await db.orderEvent.deleteMany({ where: { order: { propertyId: p } } });
     await db.order.deleteMany({ where: { propertyId: p } });

@@ -1,6 +1,6 @@
 import { chargeSummary } from '../order/charge-report.js';
 import { orderSearch } from '../order/order-search.js';
-import { billPayments, dueOnBill } from '../finance/bill-balance.js';
+import { billPayments, billPaymentState, dueOnBill } from '../finance/bill-balance.js';
 import { Temporal } from '@js-temporal/polyfill';
 import { BadRequestException } from '@nestjs/common';
 import { ForbiddenException } from '@nestjs/common';
@@ -22,6 +22,7 @@ export const historyQuery = z
     status: OrderStatusSchema.optional(),
     paymentMethod: PaymentMethodSchema.or(z.literal('owner_internal')).optional(),
     page: z.coerce.number().int().min(1).max(10000000).default(1),
+    pageSize: z.coerce.number().int().min(1).max(100).optional(),
   })
   .strict();
 
@@ -114,7 +115,7 @@ async function readOrders(
       query.outletId ? [query.outletId] : outlets.map((o) => o.id),
       where,
     );
-  const pageSize = 20;
+  const pageSize = query.pageSize ?? 20;
   const [total, rows] = await db.$transaction(
     [
       db.order.count({ where }),
@@ -177,8 +178,10 @@ async function readOrders(
         payments: _payments,
         ...order
       } = row;
+      const dueMinor = row.paymentMethod === 'owner_internal' ? 0 : dueOnBill(row);
       return {
-        dueMinor: row.paymentMethod === 'owner_internal' ? 0 : dueOnBill(row),
+        dueMinor,
+        paymentState: billPaymentState(row, dueMinor),
         ...order,
         ...chargeSummary(row),
         breakfast: !!byId.get(row.id)?.breakfast,
