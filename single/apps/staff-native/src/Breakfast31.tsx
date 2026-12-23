@@ -1,3 +1,4 @@
+import { randomUUID } from 'expo-crypto';
 import React, { useState } from 'react';
 import { View } from 'react-native';
 import { Text, Alert } from './locale';
@@ -108,6 +109,9 @@ export function Breakfast() {
           />
         ))}
       </View>
+      {tab === 'register' && b.day < b.today && b.canAmendHistory && a.correct && a.requests && (
+        <PastRooms key={b.day + ':' + b.policy.revision} b={b} path={path} />
+      )}
       {tab === 'summary' && a.reports ? (
         <View style={s.card}>
           {summary.map((line) => (
@@ -230,7 +234,7 @@ function Room({ b, r, path }: { b: any; r: any; path: string }) {
   const a = b.rights,
     p = b.policy,
     past = b.day !== b.today,
-    write = !b.closedAt && (!past || b.canAmendHistory),
+    write = past ? b.day < b.today && b.canAmendHistory : !b.closedAt,
     hours = p.inHours || a.afterHours || past;
   const act = (
     action: string,
@@ -414,5 +418,145 @@ function Room({ b, r, path }: { b: any; r: any; path: string }) {
       ))}
       {slots.length > 0 && delivery(slots)}
     </>
+  );
+}
+
+type PastPick = {
+  roomId: string;
+  revision: number;
+  requestId: string;
+  slots: number[];
+  guest: string;
+};
+function PastRooms({ b, path }: { b: any; path: string }) {
+  const [open, toggle] = useState(false),
+    [picks, save] = useState<PastPick[]>([]),
+    [text, find] = useState('');
+  if (!open)
+    return (
+      <Button light title="Record past breakfasts across rooms" onPress={() => toggle(true)} />
+    );
+  const pick = (room: any) => picks.find((p) => p.roomId === room.id);
+  const eligible = (g: any) =>
+    !g.pending &&
+    !g.correction &&
+    !g.orderId &&
+    g.mode !== 'delivery' &&
+    ['waiting', 'requested', 'ready'].includes(g.status);
+  const rooms = b.rooms.filter((r: any) =>
+    r.people === null ? b.rights.occupancy : r.people?.some(eligible),
+  );
+  const valid = picks.every((p) => {
+    const r = rooms.find((r: any) => r.id === p.roomId);
+    return (
+      r &&
+      r.revision === p.revision &&
+      (r.people === null
+        ? p.guest.trim().length > 0
+        : p.slots.length > 0 && p.slots.every((i) => r.people[i] && eligible(r.people[i])))
+    );
+  });
+  function change(p: PastPick) {
+    save(picks.map((row) => (row.roomId === p.roomId ? p : row)));
+  }
+  function reset() {
+    save([]);
+    toggle(false);
+    find('');
+  }
+  return (
+    <View style={s.card}>
+      <Text style={s.h}>
+        {b.day} · {picks.length} rooms selected
+      </Text>
+      <Text style={s.text}>
+        Select only guests served in the restaurant. All selected rooms will be recorded together.
+      </Text>
+      <Field label="Find room" value={text} onChangeText={find} />
+      {rooms
+        .filter(
+          (r: any) => pick(r) || String(r.number).toLowerCase().includes(text.trim().toLowerCase()),
+        )
+        .map((r: any) => {
+          const p = pick(r);
+          return (
+            <View key={r.id}>
+              <Button
+                light={!p}
+                small
+                disabled={!p && picks.length >= 100}
+                title={(p ? 'Remove room ' : 'Add room ') + r.number}
+                onPress={() =>
+                  save(
+                    p
+                      ? picks.filter((i) => i !== p)
+                      : [
+                          ...picks,
+                          {
+                            roomId: r.id,
+                            revision: r.revision,
+                            requestId: randomUUID(),
+                            guest: '',
+                            slots: [],
+                          },
+                        ],
+                  )
+                }
+              />
+              {p &&
+                (r.people === null ? (
+                  <Field
+                    label="Guest or booking reference"
+                    value={p.guest}
+                    onChangeText={(guest) => change({ ...p, guest })}
+                  />
+                ) : (
+                  r.people.map(
+                    (g: any, i: number) =>
+                      eligible(g) && (
+                        <Button
+                          small
+                          light={!p.slots.includes(i)}
+                          key={i}
+                          title={g.guest}
+                          onPress={() =>
+                            change({
+                              ...p,
+                              slots: p.slots.includes(i)
+                                ? p.slots.filter((j) => j !== i)
+                                : [...p.slots, i],
+                            })
+                          }
+                        />
+                      ),
+                  )
+                ))}
+            </View>
+          );
+        })}
+      {picks.length > 0 && !valid && (
+        <Text style={s.text}>Check each guest or reset the selection if room details changed.</Text>
+      )}
+      {!!picks.length && valid && (
+        <Action
+          path={path + '/past-rooms'}
+          title={'Confirm ' + picks.length + ' rooms'}
+          fields={['meal', 'reason']}
+          warning={'Record restaurant service for ' + b.day + '?'}
+          after={reset}
+          body={(v) => ({
+            day: b.day,
+            policyRevision: b.policy.revision,
+            meal: v.meal || undefined,
+            reason: v.reason,
+            rooms: picks.map(({ guest, slots, ...r }) => ({
+              ...r,
+              ...(slots.length ? { slots } : { guests: [guest.trim()] }),
+            })),
+          })}
+        />
+      )}
+      <Button light title="Cancel selection" onPress={reset} />
+    </View>
   );
 }
