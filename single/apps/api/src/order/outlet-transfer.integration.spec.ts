@@ -3,7 +3,8 @@ import { PrismaClient } from '@prisma/client';
 import { expect, it } from 'vitest';
 import { routeItems } from '../manager/pos-operations.js';
 import { allOrders, personalOrders } from './assisted-history.js';
-import { bulkMoveOutlet, bulkOutletMoveInput, moveOutlet } from './outlet-transfer.js';
+import { bulkMoveOutlet, bulkOutletMoveInput } from './outlet-transfer-batch.js';
+import { moveOutlet } from './outlet-transfer.js';
 import type { StaffUserData } from '../common/decorators/request.decorators.js';
 
 it('transfers an unpaid room order once and preserves order details and enforces delegated outlet scope', async () => {
@@ -322,12 +323,6 @@ it('transfers an unpaid room order once and preserves order details and enforces
     expect(
       bulkOutletMoveInput.safeParse({ ...batch, orders: [...eligible, eligible[0]] }).success,
     ).toBe(false);
-    expect(
-      bulkOutletMoveInput.safeParse({
-        ...selection,
-        ids: Array.from({ length: 26 }, () => randomUUID()),
-      }).success,
-    ).toBe(false);
     const auditCount = await db.auditLog.count({
       where: { propertyId: p, action: 'order.outlet_transferred' },
     });
@@ -362,6 +357,206 @@ it('transfers an unpaid room order once and preserves order details and enforces
       ],
     });
     await expect(db.payment.findMany({ where: { orderId: o.id } })).resolves.toEqual([captured]);
+  } finally {
+    await db.$disconnect();
+  }
+});
+
+it('reviews and moves all 46 matching orders across pages while freezing the reviewed selection', async () => {
+  const db = new PrismaClient();
+  const propertyId = randomUUID();
+  const source = randomUUID();
+  const destination = randomUUID();
+  const blockedOutlet = randomUUID();
+  try {
+    await db.property.create({
+      data: { id: propertyId, name: 'Bulk filter hotel', timeZone: 'UTC', baseCurrency: 'NGN' },
+    });
+    for (const id of [source, destination, blockedOutlet])
+      await db.outlet.create({
+        data: { id, propertyId, type: 'restaurant', nameI18n: { en: id } },
+      });
+
+    const manager = await db.user.create({
+      data: {
+        name: 'Bulk filter manager',
+        email: randomUUID() + '@example.invalid',
+        propertyId,
+        roleAssignments: { create: { role: 'manager', propertyId } },
+      },
+    });
+    const actor = {
+      id: manager.id,
+      name: manager.name,
+      email: manager.email,
+      propertyId,
+      roles: [{ role: 'manager', propertyId }],
+    };
+    const item = await db.menuItem.create({
+      data: {
+        propertyId,
+        sku: randomUUID(),
+        baseNameI18n: { en: 'Transfer meal' },
+        baseDescI18n: {},
+        allergenTags: [],
+        dietaryTags: [],
+      },
+    });
+    const outlets = await Promise.all(
+      [source, destination, blockedOutlet].map((outletId) =>
+        db.outletMenuItem.create({
+          data: { outletId, menuItemId: item.id, priceMinor: 90000, currency: 'NGN' },
+        }),
+      ),
+    );
+    const create = (
+      index: number,
+      flags: {
+        outlet?: 0 | 1 | 2;
+        number?: string;
+        paid?: boolean;
+        status?: string;
+        paymentMethod?: string;
+        placedAt?: Date;
+        actorId?: string;
+      } = {},
+    ) =>
+      db.order.create({
+        data: {
+          propertyId,
+          outletId: outlets[flags.outlet ?? 0]!.outletId,
+          number: flags.number ?? 'BATCH-FILTER-' + index,
+          status: flags.status ?? 'placed',
+          paymentMethod: flags.paymentMethod ?? 'manual_pos',
+          placedAt: flags.placedAt ?? new Date('2026-12-20T12:00:00Z'),
+          subtotalMinor: 90000,
+          totalMinor: 90000,
+          taxMinor: 0,
+          serviceChargeMinor: 0,
+          items: {
+            create: {
+              outletMenuItemId: outlets[flags.outlet ?? 0]!.id,
+              menuItemSnapshot: { name: 'Transfer meal', menuSection: 'food' },
+              quantity: 1,
+              unitPriceMinor: 90000,
+              linePriceMinor: 90000,
+            },
+          },
+          events: {
+            create: {
+              actorType: 'staff',
+              actorId: flags.actorId ?? actor.id,
+              toStatus: 'placed',
+              revision: 1,
+            },
+          },
+          ...(flags.paid && {
+            payments: {
+              create: {
+                method: 'manual_pos',
+                provider: 'hotel_manual',
+                status: 'captured',
+                amountMinor: 90000,
+                paidAt: new Date(),
+                capturedAt: new Date(),
+                idempotencyKey: randomUUID(),
+              },
+            },
+          }),
+        },
+      });
+    const eligible = [];
+    for (let index = 0; index < 46; index++)
+      eligible.push(
+        await create(index, {
+          paid: index % 2 === 0,
+          ...(index === 45 && { actorId: randomUUID() }),
+        }),
+      );
+    const notMatching = [
+      await create(50, { outlet: 2 }),
+      await create(51, { status: 'completed' }),
+      await create(52, { number: 'Different-order' }),
+      await create(53, { paymentMethod: 'manual_transfer' }),
+      await create(54, { placedAt: new Date('2026-12-19T23:59:00Z') }),
+    ];
+    const filters = {
+      day: '2026-12-20',
+      through: '2026-12-21',
+      q: 'batch-filter',
+      status: 'placed',
+      paymentMethod: 'manual_pos',
+    } as const;
+    await expect(
+      allOrders(db, actor, propertyId, { ...filters, outletId: source, page: 2 }),
+    ).resolves.toMatchObject({
+      total: 46,
+      orders: Array.from({ length: 20 }, () => expect.any(Object)),
+    });
+    const previewInput = {
+      action: 'preview-all' as const,
+      view: 'management' as const,
+      source,
+      destination,
+      filters,
+    };
+    await expect(
+      bulkMoveOutlet(db, actor, propertyId, { ...previewInput, view: 'mine' }),
+    ).resolves.toMatchObject({ matches: Array.from({ length: 45 }, () => expect.any(Object)) });
+    const review = await bulkMoveOutlet(db, actor, propertyId, previewInput);
+    expect(review.matches?.map(({ id }) => id).sort()).toEqual(eligible.map(({ id }) => id).sort());
+    const orders = review.orders!.flatMap((order) =>
+      'error' in order
+        ? []
+        : [
+            order as {
+              id: string;
+              revision: number;
+              assignment: number;
+              total: number;
+              paid: boolean;
+            },
+          ],
+    );
+    expect(orders).toHaveLength(46);
+    expect(orders.filter((order) => order.paid)).toHaveLength(23);
+    const arrivedAfterReview = await create(55);
+    const commit = {
+      action: 'move' as const,
+      source,
+      destination,
+      orders,
+      reason: 'Move reviewed order list',
+    };
+    expect(bulkOutletMoveInput.safeParse(commit).success).toBe(true);
+    const changed = orders.at(-1)!;
+    await db.order.update({ where: { id: changed.id }, data: { revision: { increment: 1 } } });
+    await expect(bulkMoveOutlet(db, actor, propertyId, commit)).rejects.toMatchObject({
+      status: 409,
+    });
+    expect(
+      await db.auditLog.count({ where: { propertyId, action: 'order.outlet_transferred' } }),
+    ).toBe(0);
+    await db.order.update({ where: { id: changed.id }, data: { revision: changed.revision } });
+    await expect(bulkMoveOutlet(db, actor, propertyId, commit)).resolves.toMatchObject({
+      moved: Array.from({ length: 46 }, () => expect.any(Object)),
+    });
+    expect(
+      await db.order.count({
+        where: {
+          id: { in: [...notMatching, arrivedAfterReview].map(({ id }) => id) },
+          revision: 1,
+        },
+      }),
+    ).toBe(6);
+    const moved = await allOrders(db, actor, propertyId, {
+      day: 'all',
+      page: 1,
+      pageSize: 100,
+      outletId: destination,
+    });
+    expect(moved.total).toBe(46);
+    expect(moved.orders.filter((order) => order.paymentState === 'paid')).toHaveLength(23);
   } finally {
     await db.$disconnect();
   }

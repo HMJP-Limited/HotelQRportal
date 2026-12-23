@@ -11,12 +11,17 @@ type Order = Results['orders'][number];
 type Outlet = { id: string; name: string };
 type Ready = { id: string; revision: number; assignment: number; total: number; paid: boolean };
 type Check = Ready | { id: string; error: string };
-const limit = 25;
+type ReviewRow = Pick<Order, 'id' | 'number' | 'totalMinor' | 'currency' | 'table' | 'room'> &
+  Partial<Pick<Order, 'staffName' | 'dueMinor' | 'paymentState'>>;
+type Review = { orders: Check[]; matches?: ReviewRow[] };
+type SelectionScope = { filters: Record<string, string>; view: 'mine' | 'management' };
 const outletOf = (order: Order) => order.registerOutletId ?? order.outletId;
 
 export function BulkOutletMove({
   propertyId,
   data,
+  filters,
+  view,
   disabled,
   onSuccess,
 }: {
@@ -24,24 +29,29 @@ export function BulkOutletMove({
   data: Results;
   disabled?: boolean;
   onSuccess?: (message: string) => void;
-}) {
+} & SelectionScope) {
   const { data: scope } = useOutletMoveAccess(propertyId);
   const [snapshot, setSnapshot] = useState<Order[]>();
   const outlets = scope?.destinations ?? [];
+  const sources = data.outlets.filter(
+    (outlet) =>
+      (!filters.outletId || filters.outletId === outlet.id) &&
+      (scope?.all || scope?.outlets.includes(outlet.id)) &&
+      outlets.some((destination) => destination.id !== outlet.id),
+  );
   const rows = data.orders.filter(
     (order) =>
-      outlets.some((outlet) => outlet.id !== outletOf(order)) &&
+      sources.some((outlet) => outlet.id === outletOf(order)) &&
       !order.portion &&
-      (scope?.all || scope?.outlets.includes(outletOf(order))) &&
       !['cart_pending', 'cancelled', 'voided', 'expired', 'refunded'].includes(order.status),
   );
-  if (!rows.length && !snapshot) return null;
+  if (!sources.length && !snapshot) return null;
   return (
     <>
       <button
         className="ops-button bulk-order-action bulk-order-outlet"
         type="button"
-        disabled={disabled || !rows.length}
+        disabled={disabled || !sources.length}
         onClick={() => setSnapshot(rows)}
       >
         <ArrowRightLeft size={16} aria-hidden /> Move to outlet
@@ -52,6 +62,9 @@ export function BulkOutletMove({
             propertyId={propertyId}
             outlets={outlets}
             rows={snapshot}
+            sources={sources}
+            filters={filters}
+            view={view}
             labels={data.outlets}
             close={() => setSnapshot(undefined)}
             onSuccess={onSuccess}
@@ -66,6 +79,9 @@ function BulkOutletDialog({
   propertyId,
   outlets,
   rows,
+  sources,
+  filters,
+  view,
   labels,
   close,
   onSuccess,
@@ -73,26 +89,30 @@ function BulkOutletDialog({
   propertyId: string;
   outlets: Outlet[];
   rows: Order[];
+  sources: Outlet[];
   labels: Outlet[];
   close: () => void;
   onSuccess?: (message: string) => void;
-}) {
+} & SelectionScope) {
   const dialog = useRef<HTMLDialogElement>(null);
   const queryClient = useQueryClient();
-  const sources = [...new Set(rows.map(outletOf))];
-  const [source, setSource] = useState(sources[0] ?? '');
+  const [source, setSource] = useState(rows[0] ? outletOf(rows[0]) : (sources[0]?.id ?? ''));
+  const [allMatching, selectAllMatching] = useState(false);
   const [destination, setDestination] = useState('');
   const [selected, select] = useState<string[]>([]);
   const [reason, setReason] = useState('');
-  const [review, setReview] = useState<Check[]>();
+  const [review, setReview] = useState<Review>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const eligibleRows = rows.filter((order) => outletOf(order) === source);
   const chosen = eligibleRows.filter((order) => selected.includes(order.id));
-  const checks = new Map(review?.map((row) => [row.id, row]));
-  const rejected = review?.filter((row) => 'error' in row) ?? [];
-  const paid = review?.filter((row) => 'paid' in row && row.paid).length ?? 0;
-  const ready = review?.filter((row): row is Ready => !('error' in row));
+  const checks = new Map(review?.orders.map((row) => [row.id, row]));
+  const rejected = review?.orders.filter((row) => 'error' in row) ?? [];
+  const paid = review?.orders.filter((row) => 'paid' in row && row.paid).length ?? 0;
+  const ready = review?.orders.filter((row): row is Ready => !('error' in row));
+  const shown = review
+    ? (review.matches ?? chosen).filter((row) => checks.has(row.id))
+    : eligibleRows;
   const name = (id: string) =>
     outlets.find((outlet) => outlet.id === id)?.name ??
     labels.find((outlet) => outlet.id === id)?.name ??
@@ -106,7 +126,7 @@ function BulkOutletDialog({
   }, []);
 
   async function submit() {
-    if (busy || !source || !destination || !selected.length) return;
+    if (busy || !source || !destination || (!allMatching && !selected.length)) return;
     if (review && (!ready?.length || rejected.length || reason.trim().length < 5)) return;
     const path = '/api/v1/staff/assisted-orders/bulk-move-outlet/' + propertyId;
     setBusy(true);
@@ -135,11 +155,15 @@ function BulkOutletDialog({
         );
         close();
       } else {
-        const result = await api<{ orders: Check[] }>(path, {
+        const result = await api<Review>(path, {
           method: 'POST',
-          body: JSON.stringify({ action: 'preview', source, destination, ids: selected }),
+          body: JSON.stringify(
+            allMatching
+              ? { action: 'preview-all', source, destination, view, filters }
+              : { action: 'preview', source, destination, ids: selected },
+          ),
         });
-        setReview(result.orders);
+        setReview(result);
       }
     } catch (cause) {
       setError(
@@ -153,8 +177,7 @@ function BulkOutletDialog({
     }
   }
 
-  const selectionLimit = Math.min(limit, eligibleRows.length);
-  const fullSelection = selected.length === selectionLimit;
+  const fullSelection = selected.length === eligibleRows.length;
   return (
     <dialog
       ref={dialog}
@@ -187,7 +210,10 @@ function BulkOutletDialog({
         </header>
         {!review ? (
           <>
-            <p>Choose up to {limit} orders from this page to move together.</p>
+            <p>
+              Choose orders on this page or select all orders that match the current filters at the
+              source outlet.
+            </p>
             <div className="bulk-outlet-sites">
               <label>
                 From outlet
@@ -198,12 +224,13 @@ function BulkOutletDialog({
                     setSource(event.target.value);
                     setDestination('');
                     select([]);
+                    selectAllMatching(false);
                     setError('');
                   }}
                 >
-                  {sources.map((id) => (
-                    <option key={id} value={id}>
-                      {name(id)}
+                  {sources.map((outlet) => (
+                    <option key={outlet.id} value={outlet.id}>
+                      {outlet.name}
                     </option>
                   ))}
                 </select>
@@ -239,79 +266,99 @@ function BulkOutletDialog({
           </p>
         )}
         <div className="bulk-outlet-count">
-          <strong>
+          <strong role="status">
             {review
-              ? chosen.length - rejected.length + ' ready · ' + rejected.length + ' ineligible'
-              : selected.length + ' of ' + limit + ' selected'}
+              ? (ready?.length ?? 0) + ' ready · ' + rejected.length + ' ineligible'
+              : allMatching
+                ? 'All matching orders selected'
+                : selected.length + ' selected on this page'}
           </strong>
           {!review && (
-            <button
-              className="ops-button"
-              type="button"
-              disabled={busy}
-              onClick={() =>
-                select(fullSelection ? [] : eligibleRows.slice(0, limit).map(({ id }) => id))
-              }
-            >
-              {fullSelection ? 'Clear selection' : 'Select ' + selectionLimit}
-            </button>
+            <div className="bulk-order-actions">
+              {!allMatching && eligibleRows.length > 0 && (
+                <button
+                  className="ops-button"
+                  type="button"
+                  disabled={busy}
+                  onClick={() => select(fullSelection ? [] : eligibleRows.map(({ id }) => id))}
+                >
+                  {fullSelection ? 'Clear page selection' : 'Select this page'}
+                </button>
+              )}
+              <button
+                className="ops-button"
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  selectAllMatching(!allMatching);
+                  setError('');
+                }}
+              >
+                {allMatching ? 'Choose on this page' : 'Select all matching orders'}
+              </button>
+            </div>
           )}
         </div>
-        <div
-          className="bulk-outlet-list"
-          aria-label={review ? 'Transfer review' : 'Orders on this page'}
-        >
-          {(review ? chosen : eligibleRows).map((order) => {
-            const check = checks.get(order.id);
-            const verified = check && !('error' in check) ? check : undefined;
-            const payment = verified
-              ? verified.paid
-                ? 'Paid'
-                : 'Unpaid'
-              : order.paymentState === 'paid'
-                ? 'Paid'
-                : order.dueMinor === 0
-                  ? 'No balance'
-                  : order.dueMinor < order.totalMinor
-                    ? 'Partially paid'
-                    : 'Unpaid';
-            return (
-              <label key={order.id} className="bulk-outlet-row">
-                {!review && (
-                  <input
-                    type="checkbox"
-                    checked={selected.includes(order.id)}
-                    disabled={busy || (!selected.includes(order.id) && selected.length >= limit)}
-                    onChange={(event) =>
-                      select(
-                        event.target.checked
-                          ? [...selected, order.id]
-                          : selected.filter((id) => id !== order.id),
-                      )
-                    }
-                  />
-                )}
-                <span>
-                  <strong>#{order.number}</strong>
-                  <small>
-                    {place(order)}
-                    {order.staffName && ' · ' + order.staffName}
-                  </small>
-                  {check && 'error' in check && (
-                    <small className="bulk-outlet-error">
-                      <CircleAlert size={14} aria-hidden /> {check.error}
-                    </small>
+        {review && !shown.length && <p>No orders are selected for transfer.</p>}
+        {(!allMatching || review) && shown.length > 0 && (
+          <div
+            className="bulk-outlet-list"
+            aria-label={review ? 'Transfer review' : 'Orders on this page'}
+          >
+            {shown.map((order) => {
+              const check = checks.get(order.id);
+              const verified = check && !('error' in check) ? check : undefined;
+              const payment = verified
+                ? verified.paid
+                  ? 'Paid'
+                  : 'Unpaid'
+                : order.paymentState === 'paid'
+                  ? 'Paid'
+                  : order.dueMinor === 0
+                    ? 'No balance'
+                    : order.dueMinor !== undefined && order.dueMinor < order.totalMinor
+                      ? 'Partially paid'
+                      : order.dueMinor === undefined
+                        ? null
+                        : 'Unpaid';
+              return (
+                <label key={order.id} className="bulk-outlet-row">
+                  {!review && (
+                    <input
+                      type="checkbox"
+                      checked={selected.includes(order.id)}
+                      disabled={busy}
+                      onChange={(event) =>
+                        select(
+                          event.target.checked
+                            ? [...selected, order.id]
+                            : selected.filter((id) => id !== order.id),
+                        )
+                      }
+                    />
                   )}
-                </span>
-                <span className="bulk-outlet-total">
-                  <strong>{price(order, verified?.total)}</strong>
-                  <small>{payment}</small>
-                </span>
-              </label>
-            );
-          })}
-        </div>
-        {review && (
+                  <span>
+                    <strong>#{order.number}</strong>
+                    <small>
+                      {place(order)}
+                      {order.staffName && ' · ' + order.staffName}
+                    </small>
+                    {check && 'error' in check && (
+                      <small className="bulk-outlet-error">
+                        <CircleAlert size={14} aria-hidden /> {check.error}
+                      </small>
+                    )}
+                  </span>
+                  <span className="bulk-outlet-total">
+                    <strong>{price(order, verified?.total)}</strong>
+                    {payment && <small>{payment}</small>}
+                  </span>
+                </label>
+              );
+            })}
+          </div>
+        )}
+        {review && shown.length > 0 && (
           <>
             <p>
               Order details and staff credit stay with each order.{' '}
@@ -323,8 +370,7 @@ function BulkOutletDialog({
                 className="ops-button"
                 type="button"
                 onClick={() => {
-                  select(ready?.map(({ id }) => id) ?? []);
-                  setReview(undefined);
+                  setReview({ ...review, orders: ready ?? [] });
                 }}
               >
                 Remove ineligible orders
@@ -364,7 +410,8 @@ function BulkOutletDialog({
             disabled={
               busy ||
               !destination ||
-              !chosen.length ||
+              (!allMatching && !chosen.length) ||
+              (!!review && !ready?.length) ||
               !!rejected.length ||
               (!!review && reason.trim().length < 5)
             }
@@ -374,7 +421,7 @@ function BulkOutletDialog({
                 ? 'Moving…'
                 : 'Checking…'
               : review
-                ? 'Move ' + chosen.length + (chosen.length === 1 ? ' order' : ' orders')
+                ? 'Move ' + ready?.length + (ready?.length === 1 ? ' order' : ' orders')
                 : 'Review transfers'}
           </button>
         </footer>

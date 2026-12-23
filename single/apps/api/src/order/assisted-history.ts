@@ -15,7 +15,7 @@ import type { StaffUserData } from '../common/decorators/request.decorators.js';
 import { localToday, dateWindow } from '../reports/report-calendar.js';
 import { assistedOutletScope } from './assisted-scope.js';
 
-export const historyQuery = z
+export const historyFilters = z
   .object({
     day: z
       .union([z.literal('today'), z.literal('all'), z.string().regex(/^\d{4}-\d{2}-\d{2}$/)])
@@ -25,10 +25,15 @@ export const historyQuery = z
     outletId: z.string().uuid().optional(),
     status: OrderStatusSchema.optional(),
     paymentMethod: PaymentMethodSchema.or(z.literal('owner_internal')).optional(),
-    page: z.coerce.number().int().min(1).max(10000000).default(1),
-    pageSize: z.coerce.number().int().min(1).max(100).optional(),
   })
   .strict();
+
+export const historyQuery = historyFilters.extend({
+  page: z.coerce.number().int().min(1).max(10000000).default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).optional(),
+});
+const newestOrders: Prisma.OrderOrderByWithRelationInput[] = [{ placedAt: 'desc' }, { id: 'desc' }];
+type HistoryView = 'mine' | 'management';
 
 export async function personalOrders(
   db: PrismaClient,
@@ -51,13 +56,13 @@ export function allOrders(
   return readOrders(db, actor, propertyId, query, now, 'management');
 }
 
-async function readOrders(
-  db: PrismaClient,
+async function resolveHistoryScope(
+  db: Prisma.TransactionClient,
   actor: StaffUserData,
   propertyId: string,
-  query: z.infer<typeof historyQuery>,
+  query: z.infer<typeof historyFilters>,
   now: Date,
-  view: 'mine' | 'management',
+  view: HistoryView,
 ) {
   const managed = view === 'management';
   if (managed && actor.lockedStation) throw new ForbiddenException();
@@ -161,13 +166,81 @@ async function readOrders(
       sales ?? undefined,
       [...moved.keys()],
     );
+  return { property, timeZone, today, outlets, sales, moved, where };
+}
+
+export async function ordersMatchingOutletFilters(
+  tx: Prisma.TransactionClient,
+  actor: StaffUserData,
+  propertyId: string,
+  filters: z.infer<typeof historyFilters>,
+  view: HistoryView,
+  source: string,
+) {
+  if (filters.outletId && filters.outletId !== source)
+    throw new BadRequestException('The source outlet must match the current outlet filter.');
+  const { where, sales, moved } = await resolveHistoryScope(
+    tx,
+    actor,
+    propertyId,
+    { ...filters, outletId: source },
+    new Date(),
+    view,
+  );
+  const orders = await tx.order.findMany({
+    where,
+    orderBy: newestOrders,
+    select: {
+      id: true,
+      number: true,
+      outletId: true,
+      totalMinor: true,
+      currency: true,
+      room: { select: { number: true } },
+      table: { select: { label: true } },
+    },
+  });
+  return orders.flatMap((order) => {
+    const move = moved.get(order.id);
+    if ((move?.outletId ?? order.outletId) !== source || (!move && sales?.includes(order.id)))
+      return [];
+    return [
+      {
+        id: order.id,
+        number: order.number,
+        totalMinor: order.totalMinor,
+        currency: order.currency,
+        table: order.table?.label ?? null,
+        room: order.room?.number ?? null,
+      },
+    ];
+  });
+}
+
+async function readOrders(
+  db: PrismaClient,
+  actor: StaffUserData,
+  propertyId: string,
+  query: z.infer<typeof historyQuery>,
+  now: Date,
+  view: HistoryView,
+) {
+  const managed = view === 'management';
+  const { property, timeZone, today, outlets, sales, moved, where } = await resolveHistoryScope(
+    db,
+    actor,
+    propertyId,
+    query,
+    now,
+    view,
+  );
   const pageSize = query.pageSize ?? 20;
   const [total, rows] = await db.$transaction(
     [
       db.order.count({ where }),
       db.order.findMany({
         where,
-        orderBy: [{ placedAt: 'desc' }, { id: 'desc' }],
+        orderBy: newestOrders,
         skip: (query.page - 1) * pageSize,
         take: pageSize,
         select: {

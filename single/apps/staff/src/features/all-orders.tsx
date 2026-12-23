@@ -154,6 +154,9 @@ function Register({
   if (status) params.set('status', status);
   if (['range', 'week', 'month'].includes(dates.kind)) params.set('through', range.end);
   const key = params.toString();
+  const transferFilters = Object.fromEntries(
+    [...params].filter(([name]) => name !== 'page' && name !== 'pageSize'),
+  );
   const result = useQuery({
     queryKey: ['management-orders', actor, property, key],
     queryFn: ({ signal }) =>
@@ -443,7 +446,9 @@ function Register({
                 key={'outlet:' + key}
                 propertyId={property}
                 data={data}
-                disabled={result.isFetching}
+                filters={transferFilters}
+                view="management"
+                disabled={result.isFetching || search.trim() !== q}
                 onSuccess={reportMove}
               />
             </div>

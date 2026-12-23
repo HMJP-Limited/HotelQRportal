@@ -1,10 +1,5 @@
-import {
-  bulkMoveOutlet,
-  bulkOutletMoveInput,
-  moveOutlet,
-  outletMoveInput,
-  outletMoveScope,
-} from './outlet-transfer.js';
+import { bulkMoveOutlet, bulkOutletMoveInput } from './outlet-transfer-batch.js';
+import { moveOutlet, outletMoveInput, outletMoveScope } from './outlet-transfer.js';
 import { orderAttribution, transferInput, creditedOrders } from '../order/order-attribution.js';
 import { ScopedTask } from '../staff/tasks.js';
 import { changeRoles, changeQueue, act, interval } from './change-tickets.js';

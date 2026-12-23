@@ -80,24 +80,27 @@ export async function moveOutlet(
   );
 }
 
-function transferTransaction<Result>(
+export function transferTransaction<Result>(
   db: PrismaClient,
   action: (tx: Prisma.TransactionClient) => Promise<Result>,
+  timeout = 15000,
 ) {
-  return db
-    .$transaction(action, { isolationLevel: 'Serializable', timeout: 15000 })
-    .catch((error) => {
-      if (
-        error?.code === 'P2034' ||
-        error?.code === 'P2002' ||
-        (error?.code === 'P2010' && ['40001', '40P01'].includes(error.meta?.code))
-      )
-        throw new ConflictException('Order or outlet changed. Refresh before trying again.');
-      throw error;
-    });
+  return db.$transaction(action, { isolationLevel: 'Serializable', timeout }).catch((error) => {
+    if (
+      error?.code === 'P2034' ||
+      error?.code === 'P2002' ||
+      (error?.code === 'P2010' && ['40001', '40P01'].includes(error.meta?.code))
+    )
+      throw new ConflictException('Order or outlet changed. Refresh before trying again.');
+    if (error?.code === 'P2028')
+      throw new ConflictException(
+        'The transfer timed out. Refresh the orders and review the selection again.',
+      );
+    throw error;
+  });
 }
 
-async function transferOrder(
+export async function transferOrder(
   tx: Prisma.TransactionClient,
   user: StaffUserData,
   propertyId: string,
@@ -434,106 +437,4 @@ async function transferOrder(
     },
   });
   return { moved: true, revision: updated.revision, paid: false };
-}
-
-const batchOrders = z
-  .array(z.uuid())
-  .min(1)
-  .max(25)
-  .refine((ids) => new Set(ids).size === ids.length, 'Select each order once.');
-const batchSelection = {
-  source: z.uuid(),
-  destination: z.uuid(),
-};
-export const bulkOutletMoveInput = z.discriminatedUnion('action', [
-  z.strictObject({ action: z.literal('preview'), ...batchSelection, ids: batchOrders }),
-  z.strictObject({
-    action: z.literal('move'),
-    ...batchSelection,
-    reason: z.string().trim().min(5).max(200),
-    orders: z
-      .array(
-        z.strictObject({
-          id: z.uuid(),
-          revision: z.int().positive(),
-          assignment: z.int().nonnegative(),
-          total: z.int().positive(),
-          paid: z.boolean(),
-        }),
-      )
-      .min(1)
-      .max(25)
-      .refine(
-        (orders) => new Set(orders.map(({ id }) => id)).size === orders.length,
-        'Select each order once.',
-      ),
-  }),
-]);
-
-export async function bulkMoveOutlet(
-  db: PrismaClient,
-  user: StaffUserData,
-  propertyId: string,
-  input: z.infer<typeof bulkOutletMoveInput>,
-) {
-  if (input.source === input.destination)
-    throw new BadRequestException('Choose a different receiving outlet.');
-  const { source, destination } = input;
-  return transferTransaction(db, async (tx) => {
-    const scope = await outletMoveScope(tx, user, propertyId);
-    if (!scope.all && (!scope.outlets.includes(source) || !scope.outlets.includes(destination)))
-      throw new ForbiddenException('Move outlet permission is required at both outlets.');
-    const ids = input.action === 'preview' ? input.ids : input.orders.map((order) => order.id);
-    if (input.action === 'move') {
-      await tx.$queryRaw`
-        SELECT id FROM orders WHERE "propertyId"=${propertyId} AND id=ANY(${ids}::text[])
-        ORDER BY id FOR UPDATE
-      `;
-      const moved = [];
-      for (const { id, ...change } of input.orders) {
-        const outcome = await transferOrder(
-          tx,
-          user,
-          propertyId,
-          { id, source, destination, change: { ...change, reason: input.reason } },
-          scope,
-          true,
-        );
-        if (!('moved' in outcome)) throw new ConflictException('Review the selected orders again.');
-        moved.push({ id, paid: outcome.paid, revision: outcome.revision });
-      }
-      return { moved };
-    }
-    const orders = [];
-    for (const id of ids) {
-      try {
-        const outcome = await transferOrder(
-          tx,
-          user,
-          propertyId,
-          { id, source, destination },
-          scope,
-          true,
-        );
-        if ('moved' in outcome) throw new ConflictException('Review the selected orders again.');
-        orders.push({
-          id,
-          revision: outcome.revision,
-          assignment: outcome.assignment,
-          total: outcome.total,
-          paid: 'paid' in outcome && outcome.paid === true,
-        });
-      } catch (error) {
-        if (!(
-          error instanceof ConflictException ||
-          error instanceof NotFoundException ||
-          error instanceof ForbiddenException ||
-          error instanceof BadRequestException
-        ))
-          throw error;
-        orders.push({ id, error: error.message });
-      }
-    }
-    return { orders };
-  });
 }

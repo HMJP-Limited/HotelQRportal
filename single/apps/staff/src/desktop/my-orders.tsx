@@ -89,12 +89,12 @@ function Indicators({ order }: { order: Order }) {
     </>
   );
 }
-export function place(o: Order) {
+export function place(o: Pick<Order, 'table' | 'room'>) {
   if (o.table) return /^table\b/i.test(o.table) ? o.table : 'Table ' + o.table;
   if (o.room) return /^room\b/i.test(o.room) ? o.room : 'Room ' + o.room;
   return 'Pickup';
 }
-export function price(o: Order, amount = o.totalMinor) {
+export function price(o: Pick<Order, 'currency' | 'totalMinor'>, amount = o.totalMinor) {
   return new Intl.NumberFormat('en-NG', { style: 'currency', currency: o.currency }).format(
     amount / 100,
   );
@@ -152,6 +152,9 @@ export function MyOrders({
   if (method) params.set('paymentMethod', method);
   if (status) params.set('status', status);
   const key = params.toString();
+  const transferFilters = Object.fromEntries(
+    [...params].filter(([name]) => name !== 'page' && name !== 'pageSize'),
+  );
   const result = useQuery({
     enabled: !invalid,
     queryKey: ['personal-orders', userId, propertyId, key],
@@ -379,6 +382,8 @@ export function MyOrders({
                   key={'outlet:' + key}
                   propertyId={propertyId}
                   data={data}
+                  filters={transferFilters}
+                  view="mine"
                   disabled={result.isFetching || search.trim() !== query}
                   onSuccess={notify}
                 />
