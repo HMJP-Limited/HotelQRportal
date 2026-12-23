@@ -42,6 +42,8 @@ type Doc = {
   actions: Form[];
 };
 type Row = {
+  source?: string;
+  allocation?: string;
   section: string;
   product: string;
   location: string;
@@ -55,7 +57,14 @@ type Data = {
   readiness: number;
   property: string;
   staffName: string;
-  products: { tracked?: boolean; sku: string; name: string; unit: string }[];
+  products: {
+    opened?: string[];
+    missingCost?: boolean;
+    tracked?: boolean;
+    sku: string;
+    name: string;
+    unit: string;
+  }[];
   currency: string;
   today: string;
   valuation: string | null;
@@ -111,6 +120,24 @@ const rollout = [
   ],
 ] as const;
 const guidance: Values = {
+  CaseFile:
+    'Record the original document reference and assign a colleague to investigate. They can attach a photo before an independent review.',
+  CountZone:
+    'Assign a shelf to one counter. Enter SKU,0 per row. Active assignments cannot share a product in this location. Review and post corrections separately.',
+  DepositTill:
+    'Use the net counted cash after removing the opening float. An independent reviewer confirms the reference before posting.',
+  PostStay:
+    'Select the department for this local stay. Only changes since the last posting are recognised. Meals billed to the room already appear in sales.',
+  Tender:
+    'Select two suppliers with verified addresses. After independent approval each receives a private invitation to submit a quotation.',
+  TempSwap:
+    'The original and substitute must use the same unit. Approval changes new sales through the selected date. Verify allergens first.',
+  Closing25:
+    'Enter a trading date after closing all tills. Review sales, variance, settlements and missing costs. This review does not lock the accounting period.',
+  Briefing:
+    'Daily inventory summary to your registered staff email after 07:00 hotel time. Choose Off to unsubscribe.',
+  Route25:
+    'Set a financial approval threshold in major currency units. Two reviews require three different people, including the requester.',
   ...{
     Controls:
       'Invoice tolerance applies to the total only. Quantities must match goods received. Zero keeps exact matching. Set a recount value in whole currency units.',
@@ -545,6 +572,10 @@ function Editor({
           'Investigate',
           'CheckIn',
           'Finish',
+          'Explain25',
+          'Count25',
+          'CaseFile',
+          'DepositTill',
         ].includes(form.action) && (
           <label>
             Attach photo (optional)
@@ -635,6 +666,7 @@ function InventoryDesk({
   choose: (report: string, location?: string) => void;
 }) {
   const [query, setQuery] = useState(''),
+    [openingLocation, selectLocation] = useState(''),
     [columns, setColumns] = useState<readonly string[]>(reportCols),
     [focus, setFocus] = useState('Stock'),
     [where, setWhere] = useState(''),
@@ -644,9 +676,14 @@ function InventoryDesk({
   const purchase = data.forms.find((f) => f.action === 'Order'),
     opening = data.forms.find((f) => f.action === 'Intake');
   const submit = (action: string) => data.forms.find((f) => f.action === action);
-  const filtered = data.products.filter(
-    (i) => !i.tracked && (i.name + ' ' + i.sku).toLowerCase().includes(query.trim().toLowerCase()),
+  const searchItems = data.products.filter((i) =>
+    (i.name + ' ' + i.sku).toLowerCase().includes(query.trim().toLowerCase()),
   );
+  const filtered = searchItems.filter((i) =>
+    openingLocation && i.opened ? !i.opened.includes(openingLocation) : !i.tracked,
+  );
+  const uncosted = searchItems.filter((i) => i.missingCost);
+  const costs = submit('CostSheet');
   const product = Number(cost),
     selling = Number(price),
     qty = Number(quantity);
@@ -751,11 +788,52 @@ function InventoryDesk({
             >
               Download opening sheet
             </button>
-            <button onClick={() => launch(opening)}>Import counted stock</button>
+            {costs && (
+              <label>
+                Count location
+                <select
+                  aria-label="Count location"
+                  value={openingLocation}
+                  onChange={(e) => selectLocation(e.target.value)}
+                >
+                  <option value="">Untracked products</option>
+                  {data.locations.map((l) => (
+                    <option key={l.id} value={l.id}>
+                      {l.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            <button
+              onClick={() =>
+                launch(opening, openingLocation ? { source: openingLocation } : undefined)
+              }
+            >
+              Import counted stock
+            </button>
+            {costs && (
+              <>
+                <button
+                  disabled={!uncosted.length || uncosted.length > 500}
+                  onClick={() =>
+                    download(
+                      [['SKU', 'quantity', 'cost'], ...uncosted.map((i) => [i.sku, '1', ''])],
+                      'Missing-costs-' + data.today,
+                      true,
+                    )
+                  }
+                >
+                  Download missing costs ({uncosted.length})
+                </button>
+                <button onClick={() => launch(costs)}>Import unit costs</button>
+              </>
+            )}
           </div>
           <small>
-            Untracked items only · Limit each import to 500 rows. Use the opening form directly for
-            an existing product at a new location.
+            Up to 500 rows per import. Choose a location to exclude existing balances. Enter the
+            confirmed physical quantity, cost per base unit and batch. Keep quantity at 1 on the
+            separate cost sheet.
           </small>
         </details>
       )}
@@ -915,7 +993,7 @@ function ShiftDesk({
   data: Data;
   path: string;
   user: string;
-  launch: (form: Form) => void;
+  launch: (form: Form, initial?: Values) => void;
   choose: (section: string) => void;
 }) {
   const [mode, setMode] = useState(''),
@@ -935,7 +1013,19 @@ function ShiftDesk({
     staleTime: 0,
   });
   const changes = history.data?.rows || [];
+  const batch = data.forms.find((f) => f.action === 'BankBatch');
   const focus = [
+    'Activation checks',
+    'Investigation desk',
+    'Custody exceptions',
+    'Supplier inbox',
+    'Till reconciliation',
+    'Department results',
+    'Guest balances',
+    'Stock recovery',
+    'Briefing delivery',
+    'Notification devices',
+    'Combined purchasing',
     'Demand outlook',
     'Usage exceptions',
     'Settlement queue',
@@ -961,6 +1051,15 @@ function ShiftDesk({
           .filter((f) =>
             [
               'Roster',
+              'CaseFile',
+              'CountZone',
+              'TempSwap',
+              'Tender',
+              'DepositTill',
+              'PostStay',
+              'Closing25',
+              'Briefing',
+              'Route25',
               'Emergency',
               'Award',
               'RecipeChange',
@@ -989,7 +1088,7 @@ function ShiftDesk({
         </div>
       )}
       <div className="stock-tools">
-        {(journal ? ['stock', 'journal'] : ['stock']).map((m) => (
+        {(journal ? ['stock', 'journal', 'settlements'] : ['stock']).map((m) => (
           <button
             key={m}
             aria-expanded={mode === m}
@@ -1000,7 +1099,11 @@ function ShiftDesk({
               search('');
             }}
           >
-            {m === 'stock' ? 'Stock movement history' : 'Accounting journal history'}
+            {m === 'stock'
+              ? 'Stock movement history'
+              : m === 'settlements'
+                ? 'All unsettled payments'
+                : 'Accounting journal history'}
           </button>
         ))}
       </div>
@@ -1017,7 +1120,13 @@ function ShiftDesk({
             <input
               aria-label="Search movement history"
               maxLength={100}
-              placeholder={mode === 'stock' ? 'Product or SKU' : 'Account, event or reference'}
+              placeholder={
+                mode === 'stock'
+                  ? 'Product or SKU'
+                  : mode === 'settlements'
+                    ? 'Payment ID or reference'
+                    : 'Account, event or reference'
+              }
               value={text}
               onChange={(e) => type(e.target.value)}
             />
@@ -1059,7 +1168,23 @@ function ShiftDesk({
                   <time>{new Date(r.date).toLocaleString()}</time>
                   <span>{r.location}</span>
                   <strong>{r.product}</strong>
-                  <span>{r.detail}</span>
+                  <span>
+                    {r.detail}
+                    {batch && mode === 'settlements' && r.source && r.allocation && (
+                      <button
+                        onClick={() =>
+                          launch(batch, {
+                            source: r.source!,
+                            allocation: r.allocation!,
+                            fees: '0',
+                            net: r.allocation!.split(',')[1],
+                          })
+                        }
+                      >
+                        Review allocation
+                      </button>
+                    )}
+                  </span>
                 </div>
               ))}
             </>
@@ -1402,7 +1527,7 @@ export function StoreBoard({ id, user }: { id: string; user: string }) {
           key={id + user}
           path={path}
           data={d}
-          launch={(form) => open({ form })}
+          launch={(form, initial) => open({ form, initial })}
           choose={(s) => {
             tab(s);
             document.getElementById('inventory-register')?.scrollIntoView();
@@ -1461,13 +1586,15 @@ export function StoreBoard({ id, user }: { id: string; user: string }) {
       )}
       <div className="stock-start">
         <div>
-          <small>Store &amp; Inventory 2.4</small>
+          <small>Store &amp; Inventory 2.5</small>
           <strong>Catalogue coverage · {d.readiness}%</strong>
           <progress max="100" value={d.readiness} aria-label="Catalogue coverage" />
         </div>
         <div>
           {d.rows
-            .filter((r) => r.section === 'Setup' && !r.product)
+            .filter(
+              (r) => (r.section === 'Setup' || r.section === 'Activation checks') && !r.product,
+            )
             .map((r) => (
               <small key={r.detail}>{r.detail}</small>
             ))}

@@ -72,6 +72,15 @@ if (!window.hotelPOS && location.hash.startsWith('#assist='))
 else mount();
 
 function mount() {
+  if (location.pathname === '/login' && location.hash.startsWith('#supplier=')) {
+    const token = location.hash.slice('#supplier='.length);
+    history.replaceState(null, '', '/login');
+    const root = ReactDOM.createRoot(document.getElementById('root')!);
+    void import('./features/supplier25.js').then(({ SupplierReply }) =>
+      root.render(<SupplierReply token={token} />),
+    );
+    return;
+  }
   captureNativeRequest();
   captureMcpIntent();
   initializeStaffAppearance();
