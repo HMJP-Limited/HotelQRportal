@@ -1123,6 +1123,21 @@ public class SkuTest {
     stores.load(home::home);
     waitForScreen();
     assertNotNull(stores.data);
+    boolean original = home.settings.optBoolean("offline");
+    Pricing.put(home.settings, "offline", true);
+    stores.rememberForms();
+    assertTrue(stores.allowLocalForms());
+    for (JSONObject form : Main.rows(home.storeDraftForms, "forms"))
+      assertTrue(
+          Arrays.asList("Count", "Loss", "Handover", "Incident", "Keg", "LinenLife")
+              .contains(form.getString("action")));
+    String scope = home.scope;
+    home.scope = "different";
+    assertFalse(stores.allowLocalForms());
+    home.scope = scope;
+    home.storeDraftTime -= 900001;
+    assertFalse(stores.allowLocalForms());
+    Pricing.put(home.settings, "offline", original);
     text("New document").performClick();
     waitForScreen();
     text("Add location").performClick();
@@ -1198,7 +1213,27 @@ public class SkuTest {
   }
 
   @Test
-  public void rapidCountsAndCsv() {
+  public void rapidCountsAndCsv() throws Exception {
+    byte[] workbook =
+        StockWorkbook.write(Arrays.asList(Arrays.asList("=1+1", "Test & <sku>", "001")));
+    boolean verified = false;
+    try (java.util.zip.ZipInputStream in =
+        new java.util.zip.ZipInputStream(new java.io.ByteArrayInputStream(workbook))) {
+      java.util.zip.ZipEntry entry;
+      while ((entry = in.getNextEntry()) != null)
+        if (entry.getName().endsWith("sheet1.xml")) {
+          org.w3c.dom.Document doc =
+              javax.xml.parsers.DocumentBuilderFactory.newInstance()
+                  .newDocumentBuilder()
+                  .parse(new java.io.ByteArrayInputStream(in.readAllBytes()));
+          assertEquals("=1+1", doc.getElementsByTagName("t").item(0).getTextContent());
+          assertEquals("Test & <sku>", doc.getElementsByTagName("t").item(1).getTextContent());
+          assertEquals("001", doc.getElementsByTagName("t").item(2).getTextContent());
+          assertEquals(0, doc.getElementsByTagName("f").getLength());
+          verified = true;
+        }
+    }
+    assertTrue(verified);
     assertEquals(80, Stores.countedUnits("3", "8", 24));
     assertEquals("A1,2\nB2,0", Stores.replaceCount("B2,5\nA1,2", "B2", 0));
     assertTrue(Stores.cell("=1+1").contains("'="));

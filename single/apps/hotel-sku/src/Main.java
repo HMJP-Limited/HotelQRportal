@@ -38,6 +38,10 @@ public final class Main extends Activity {
   int scanUnits = 1;
   java.util.function.Consumer<JSONObject> storeScan;
   String property = "", scope = "", heading = "", last = "";
+  // Only the draft form definitions persist while navigating within a signed-in session.
+  JSONObject storeDraftForms;
+  long storeDraftTime;
+
   Catalogue visibleCatalogue;
   LinearLayout root, body;
   ScrollView scroll;
@@ -364,6 +368,18 @@ public final class Main extends Activity {
         TEAL,
         MINT,
         () -> scanMode(""));
+    if (access.optBoolean("inventory") || access.optBoolean("stock"))
+      tile(
+          panel,
+          "stock",
+          "Scan store reference",
+          "Location, stock card, asset or document",
+          TEAL,
+          MINT,
+          () -> {
+            closeSheet();
+            new Stores(this).scanAny(this::home);
+          });
     if (access.optBoolean("register"))
       tile(
           panel,
@@ -714,6 +730,7 @@ public final class Main extends Activity {
     ui.removeCallbacks(timeout);
     loading = false;
     api = new Api(prefs, api.biometrics);
+    storeDraftForms = null;
     model = null;
     user = null;
     property = "";
@@ -1052,6 +1069,7 @@ public final class Main extends Activity {
   }
 
   void load(String p) {
+    storeDraftForms = null;
     if (!scope.isEmpty() && !scope.equals(id(user) + ":" + p)) InventorySync.cancel(this);
     property = p;
     scope = id(user) + ":" + p;
@@ -1295,15 +1313,22 @@ public final class Main extends Activity {
   final StockFile stockFile = new StockFile();
   final PhotoCapture capture = new PhotoCapture(this);
 
-  private String stockExport;
+  private byte[] stockExport;
 
   void exportStock(String content, String name) {
+    exportStock(content.getBytes(java.nio.charset.StandardCharsets.UTF_8), name);
+  }
+
+  void exportStock(byte[] content, String name) {
     stockExport = content;
     try {
       startActivityForResult(
           new Intent(Intent.ACTION_CREATE_DOCUMENT)
               .addCategory(Intent.CATEGORY_OPENABLE)
-              .setType("text/csv")
+              .setType(
+                  name.endsWith(".xlsx")
+                      ? "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                      : "text/csv")
               .putExtra(Intent.EXTRA_TITLE, name),
           22212);
     } catch (Exception e) {
@@ -1316,14 +1341,14 @@ public final class Main extends Activity {
   protected void onActivityResult(int code, int status, Intent data) {
     super.onActivityResult(code, status, data);
     if (code == 22212) {
-      String content = stockExport;
+      byte[] content = stockExport;
       stockExport = null;
       if (status == RESULT_OK && data != null && data.getData() != null && content != null)
         job(
             () -> {
               try (java.io.OutputStream stream =
                   getContentResolver().openOutputStream(data.getData(), "wt")) {
-                stream.write(content.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                stream.write(content);
               }
               return obj();
             },
