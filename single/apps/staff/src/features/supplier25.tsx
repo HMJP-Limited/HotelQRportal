@@ -7,9 +7,14 @@ type Invitation = {
   summary: string;
   today: string;
   currency: string;
+  items?: { name: string; qty: number }[];
   channel: 'quote' | 'order';
 };
-async function request(token: string, action: string, values: Record<string, string> = {}) {
+async function request(
+  token: string,
+  action: string,
+  values: Record<string, string | string[]> = {},
+) {
   const r = await fetch('/api/v1/staff/sku/vendor/reply', {
     method: 'POST',
     credentials: 'omit',
@@ -59,7 +64,15 @@ export function SupplierReply({ token }: { token: string }) {
                   await request(
                     token,
                     'submit',
-                    Object.fromEntries(Array.from(form, ([key, value]) => [key, String(value)])),
+                    invite.items
+                      ? {
+                          prices: form.getAll('price').map(String),
+                          reference: String(form.get('reference')),
+                          date: String(form.get('date')),
+                        }
+                      : Object.fromEntries(
+                          Array.from(form, ([key, value]) => [key, String(value)]),
+                        ),
                   );
                   finish(true);
                 } catch {
@@ -75,7 +88,20 @@ export function SupplierReply({ token }: { token: string }) {
                 Your reference
                 <input required name="reference" maxLength={80} />
               </label>
-              {quote && (
+              {invite.items?.map((item, i) => (
+                <label key={i}>
+                  {item.name} × {item.qty} · Unit price ({invite.currency})
+                  <input
+                    required
+                    type="number"
+                    name="price"
+                    min="0.01"
+                    max="9999999.99"
+                    step="0.01"
+                  />
+                </label>
+              ))}
+              {quote && !invite.items && (
                 <label>
                   Unit price in {invite.currency}
                   <input

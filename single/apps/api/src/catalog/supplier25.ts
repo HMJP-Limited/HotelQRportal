@@ -19,6 +19,11 @@ const schema = z
       .string()
       .regex(/^\d{1,7}(\.\d{1,2})?$/)
       .optional(),
+    prices: z
+      .array(z.string().regex(/^\d{1,7}(\.\d{1,2})?$/))
+      .min(1)
+      .max(20)
+      .optional(),
     date: z.string().date().optional(),
     reference: z
       .string()
@@ -38,7 +43,7 @@ export class SupplierReplyController {
   async reply(@Body() body: unknown) {
     const parsed = schema.safeParse(body);
     if (!parsed.success) throw new BadRequestException('Check the reference, date and amount');
-    const { token, action, cost, date, reference } = parsed.data;
+    const { token, action, cost, prices, date, reference } = parsed.data;
     return this.db.$transaction(async (tx) => {
       const [j] = await tx.$queryRaw<
         {
@@ -56,10 +61,12 @@ export class SupplierReplyController {
           currency: string;
           today: string;
         }[]
-      >`select a.id,a.channel,d.number::text,d.item,d.source,d.property_id,d.author,d.data,s.id supplier,s.name,h.name hotel,h."baseCurrency" currency,(now() at time zone h."timeZone")::date::text today from store_portal25 a join store_documents d on d.id=a.document and d.property_id=a.property_id join suppliers s on s.id=a.supplier and s."propertyId"=d.property_id and s.status='active' join properties h on h.id=d.property_id where a.digest=${digest(token)} and a.answered is null and a.expires>now() and a.state in ('Sent','Check delivery') and ((a.channel='quote' and d.kind='Tender' and d.state='Closed') or (a.channel='order' and d.kind='Order' and d.state='Ordered' and d.data->>'expectedDate' is null and d.data->>'supplier'=s.id)) for update of d,a`;
+      >`select a.id,a.channel,d.number::text,d.item,d.source,d.property_id,d.author,d.data,s.id supplier,s.name,h.name hotel,h."baseCurrency" currency,(now() at time zone h."timeZone")::date::text today from store_portal25 a join store_documents d on d.id=a.document and d.property_id=a.property_id join suppliers s on s.id=a.supplier and s."propertyId"=d.property_id and s.status='active' join properties h on h.id=d.property_id where a.digest=${digest(token)} and a.answered is null and a.expires>now() and a.state in ('Sent','Check delivery') and ((a.channel='quote' and d.kind in ('Tender','InviteBids') and d.state='Closed') or (a.channel='order' and d.kind='Order' and d.state='Ordered' and d.data->>'expectedDate' is null and d.data->>'supplier'=s.id)) for update of d,a`;
       if (!j)
         throw new BadRequestException('Link expired, answered or withdrawn. Contact purchasing.');
       const quote = j.channel === 'quote';
+      const items: { name: string; sku: string; qty: number; item: string }[] | null =
+        quote && j.data.basket ? JSON.parse(j.data.basket) : null;
       if (action === 'read')
         return {
           hotel: j.hotel,
@@ -68,17 +75,28 @@ export class SupplierReplyController {
           currency: j.currency,
           today: j.today,
           ref: 'ST-' + j.number,
-          summary: quote ? j.data.goods + ' × ' + j.data.qty : j.data.lines,
+          items: items?.map(({ name, qty }) => ({ name, qty })),
+          summary: items
+            ? 'Enter a unit price for every product'
+            : quote
+              ? j.data.goods + ' × ' + j.data.qty
+              : j.data.lines,
         };
       if (
         !date ||
         date < j.today ||
         !reference ||
-        (quote ? !cost || Number(cost) <= 0 : cost !== undefined)
+        (items
+          ? !!cost || prices?.length !== items.length || prices.some((n) => Number(n) <= 0)
+          : !!prices || (quote ? !cost || Number(cost) <= 0 : cost !== undefined))
       )
         throw new BadRequestException('Enter a current date, reference and the requested price');
-      const response = { date, reference, cost };
-      if (quote) {
+      const response = { date, reference, cost, prices };
+      if (items && prices) {
+        for (const [index, line] of items.entries()) {
+          await tx.$executeRaw`insert into store_documents(id,property_id,kind,state,item,source,author,data) values(${randomUUID()},${j.property_id},'Quote','Closed',${line.item},${j.source},${j.author},${JSON.stringify({ supplier: j.supplier, item: line.item, cost: prices[index], due: date, note: 'Supplier response ST-' + j.number + ' · ' + reference, reply: j.id })}::jsonb)`;
+        }
+      } else if (quote) {
         const id = randomUUID();
         await tx.$executeRaw`insert into store_documents(id,property_id,kind,state,item,source,author,data) values(${id},${j.property_id},'Quote','Closed',${j.item},${j.source},${j.author},${JSON.stringify({ supplier: j.supplier, item: j.item, cost, due: date, note: 'Supplier response ST-' + j.number + ' · ' + reference, reply: j.id })}::jsonb)`;
       } else

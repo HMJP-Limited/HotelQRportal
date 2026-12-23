@@ -110,6 +110,95 @@ it('keeps a shortage in transit until review and does not post a receipt twice',
       values: { source: 'shared', lines: 'STORE-1,10,2,B1', note: 'Outside scope' },
     }),
   ).rejects.toThrow();
+  const usage = await post(sender, 'UsageShift', {
+    source: outlet,
+    item,
+    count: '4',
+    note: 'Verify consumption',
+  });
+  await post(
+    sender,
+    'FinishUsage',
+    { actual: '4', signature: sender.name, note: 'Closing count' },
+    usage.id,
+    1,
+  );
+  await post(
+    receiver,
+    'ReviewUsage',
+    { reason: 'No difference', signature: receiver.name },
+    usage.id,
+    2,
+  );
+  const risk = await post(sender, 'AcknowledgeRisk', {
+    source: outlet,
+    tag: 'Follow-up',
+    due: state.today,
+    note: 'Check bar count',
+  });
+  await post(receiver, 'ResolveRisk', { note: 'Verified count' }, risk.id, 1);
+  const category = await db.expenseCategory.create({
+    data: { propertyId: p, name: 'Utilities', code: 'UTL' },
+  });
+  const utility = await db.expense.create({
+    data: {
+      propertyId: p,
+      categoryId: category.id,
+      incurredOn: new Date(state.today),
+      amountMinor: 500,
+      currency: state.currency,
+      paymentMethod: 'bank',
+      remarks: 'Power bill',
+      status: 'approved',
+      createdBy: sender.id,
+    },
+  });
+  const expenseSplit = {
+    source: 'shared',
+    destination: outlet,
+    expenseRef: utility.id,
+    total: '3',
+    note: 'Outlet power',
+  };
+  const portion = await post(sender, 'SpreadCost', expenseSplit);
+  await post(receiver, 'Approve', {}, portion.id, 1);
+  await expect(post(sender, 'SpreadCost', expenseSplit)).rejects.toThrow('unallocated cost');
+  const liquor = await db.menuItem.create({
+    data: {
+      propertyId: p,
+      sku: 'BOTTLE-ML',
+      baseNameI18n: { en: 'Spirit' },
+      baseDescI18n: {},
+      stockTracked: true,
+      stockUnit: 'ml',
+      dietaryTags: [],
+      allergenTags: [],
+    },
+  });
+  const pour = await db.menuItem.create({
+    data: {
+      propertyId: p,
+      sku: 'SINGLE-30',
+      baseNameI18n: { en: 'Single pour' },
+      baseDescI18n: {},
+      allergenTags: [],
+      dietaryTags: [],
+    },
+  });
+  const serving = await db.outletMenuItem.create({
+    data: { outletId: outlet, menuItemId: pour.id, priceMinor: 80 },
+  });
+  const bottle = await post(sender, 'BottleRound', {
+    source: outlet,
+    item: liquor.id,
+    alternate: pour.id,
+    tag: 'Bottle A',
+    capacity: '750',
+    measure: '30',
+    count: '750',
+    note: 'Bar handover',
+  });
+
   const ticket = await db.order.create({
     data: {
       propertyId: p,
@@ -124,6 +213,39 @@ it('keeps a shortage in transit until review and does not post a receipt twice',
       serviceChargeMinor: 0,
     },
   });
+  await db.orderItem.create({
+    data: {
+      orderId: ticket.id,
+      outletMenuItemId: serving.id,
+      menuItemSnapshot: {},
+      quantity: 15,
+      unitPriceMinor: 80,
+      linePriceMinor: 1200,
+    },
+  });
+  const readings = {
+    actual: '240',
+    spill: '0',
+    otherUse: '0',
+    topUps: '0',
+    signature: sender.name,
+    note: 'Closing bottle',
+  };
+  await expect(post(receiver, 'FinishBottle', readings, bottle.id, 1)).rejects.toMatchObject({
+    status: 403,
+  });
+  await post(sender, 'FinishBottle', readings, bottle.id, 1);
+  await post(
+    receiver,
+    'ReviewUsage',
+    { reason: 'Record discrepancy', signature: receiver.name },
+    bottle.id,
+    2,
+  );
+  const report = (await storeRead(db, p, sender, true)).rows.find(
+    (x) => x.section === 'Open bottles',
+  );
+  expect(JSON.stringify(report)).toContain('Difference -60');
   const payment = await db.payment.create({
     data: {
       orderId: ticket.id,
@@ -242,6 +364,46 @@ it('keeps a shortage in transit until review and does not post a receipt twice',
       closedAt: new Date(),
     },
   });
+  const extraTill = async (registerName: string) =>
+    db.tillShift.create({
+      data: {
+        businessDayId: business.id,
+        registerName,
+        cashierId: sender.id,
+        openingMinor: 100,
+        expectedMinor: 700,
+        countedMinor: 700,
+        closedAt: new Date(),
+      },
+    });
+  const cashA = await extraTill('A'),
+    cashB = await extraTill('B');
+  const split = {
+    source: outlet,
+    allocation: cashA.id + ',3',
+    credit: 'split-one',
+    total: '3',
+    note: 'first bank visit',
+  };
+  const first = await post(sender, 'CashAllocation', split);
+  await expect(post(sender, 'Approve', {}, first.id, 1)).rejects.toMatchObject({ status: 403 });
+  await post(receiver, 'Approve', {}, first.id, 1);
+  await expect(post(sender, 'CashAllocation', split)).rejects.toThrow('reference');
+  await expect(
+    post(sender, 'CashAllocation', {
+      ...split,
+      credit: 'more',
+      total: '4',
+      allocation: cashA.id + ',4',
+    }),
+  ).rejects.toThrow('outstanding');
+  const combined = await post(sender, 'CashAllocation', {
+    ...split,
+    credit: 'split-two',
+    total: '9',
+    allocation: cashA.id + ',3\n' + cashB.id + ',6',
+  });
+  await post(receiver, 'Approve', {}, combined.id, 1);
   const deposit = {
     source: outlet,
     shiftChoice: till.id,
@@ -575,6 +737,20 @@ it('runs a two-item stock cycle and rolls back simulations and invalid receipts'
   });
   await submit(other, 'Approve', {}, linen.id);
   await submit(lead, 'Recipe', { item, mode: 'Estimate only', recipe: 'B2=2', yield: '1', note });
+  await approve('MenuTarget', { item, percent: '33', note });
+  await submit(lead, 'EventPlan', {
+    source,
+    item,
+    covers: '100',
+    servings: '10',
+    buffer: '10',
+    due: today,
+    note,
+  });
+  expect(
+    (await storeRead(db, p, lead, true)).rows.find((r) => r.section === 'Production sheets')
+      ?.detail,
+  ).toContain('B2 · 22 ml');
   await submit(lead, 'Material', { sku: 'Mix', name: 'Mix', unit: 'ml', cost: '1' });
   const mix = (await storeRead(db, p, lead, true)).products.find((i) => i.sku === 'Mix')!.id;
   await submit(lead, 'Recipe', {
@@ -657,6 +833,68 @@ it('runs a two-item stock cycle and rolls back simulations and invalid receipts'
   await db.roleAssignment.create({
     data: { userId: other.id, propertyId: p, role: 'property_admin' },
   });
+  const bins = await submit(lead, 'BinRound', {
+    source,
+    item,
+    bins: 'North,South',
+    due: today,
+    note,
+  });
+  await expect(
+    submit(lead, 'SubmitBin', { binChoice: 'North', signature: lead.name, count: '2' }, bins.id),
+  ).rejects.toMatchObject({ status: 403 });
+  await submit(
+    other,
+    'SubmitBin',
+    { binChoice: 'North', signature: other.name, count: '2' },
+    bins.id,
+  );
+  await expect(
+    submit(other, 'SubmitBin', { binChoice: 'North', signature: other.name, count: '2' }, bins.id),
+  ).rejects.toThrow('uncounted');
+  await submit(
+    other,
+    'SubmitBin',
+    { binChoice: 'South', signature: other.name, count: '0' },
+    bins.id,
+  );
+  await expect(
+    submit(other, 'ReviewUsage', { reason: note, signature: other.name }, bins.id),
+  ).rejects.toMatchObject({ status: 403 });
+  await submit(third, 'ReviewUsage', { reason: note, signature: third.name }, bins.id);
+  const advance = {
+    source,
+    rootStay: stay,
+    tenderChoice: 'Bank',
+    total: '3',
+    credit: 'ADV-1',
+    note,
+  };
+  await approve('GuestAdvance', advance);
+  await expect(submit(lead, 'GuestAdvance', advance)).rejects.toThrow('Reference');
+  const account = {
+    source,
+    rootStay: stay,
+    company: 'HOTELTEST',
+    total: '2',
+    credit: 'CORP-1',
+    due: today,
+    note,
+  };
+  await approve('CompanyBill', account);
+  const receipt = {
+    source,
+    company: 'Hoteltest',
+    total: '2',
+    invoiceRef: 'Corp-1',
+    tenderChoice: 'Bank',
+    credit: 'REC-1',
+    note,
+  };
+  await approve('CompanyReceipt', receipt);
+  await expect(submit(lead, 'CompanyReceipt', { ...receipt, credit: 'REC-2' })).rejects.toThrow(
+    'unpaid',
+  );
   const duty = { source, member: other.id, due: today, note };
   const zone = await submit(lead, 'CountZone', { ...duty, bin: 'North', lines: 'A1,0' });
   await expect(submit(lead, 'CountZone', { ...duty, bin: 'South', lines: 'A1,0' })).rejects.toThrow(
@@ -691,6 +929,15 @@ it('runs a two-item stock cycle and rolls back simulations and invalid receipts'
     { sum: number }[]
   >`select sum(amount)::int sum from store_postings where property_id=${p} and credit='Stay extras'`;
   expect(paid.sum).toBe(1000);
+  await db.roomStay.update({
+    where: { id: stay },
+    data: {
+      stayCharges: { accommodation: 1000, other: 1000, paid: 0, currency: 'NGN', revision: 3 },
+    },
+  });
+  await expect(submit(lead, 'PostStay', { ...folio, credit: 'GUEST-3' })).rejects.toThrow(
+    'applied guest advances',
+  );
   await approve('Breakdown', {
     source,
     asset: asset.id,
@@ -755,6 +1002,23 @@ it('runs a two-item stock cycle and rolls back simulations and invalid receipts'
     const results = await Promise.allSettled([portal.reply(quote), portal.reply(quote)]);
     expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
   }
+  await approve('InviteBids', {
+    source,
+    vendors: 'Supply\nScheduled supply',
+    lines: 'A1,2\nB2,4',
+    due: today,
+    signature: lead.name,
+    note,
+  });
+  await dispatch25(db, { send: mail });
+  expect(messages.length).toBe(5);
+  const invite = messages[4].split('#supplier=')[1];
+  const read = await portal.reply({ token: invite, action: 'read' });
+  expect(read).toMatchObject({ items: [{ qty: 2 }, { qty: 4 }] });
+  const bid = { token: invite, action: 'submit', date: today, reference: 'Bid 1' };
+  await expect(portal.reply({ ...bid, prices: ['1'] })).rejects.toThrow();
+  await portal.reply({ ...bid, prices: ['1.75', '2'] });
+  await expect(portal.reply({ ...bid, prices: ['1.75', '2'] })).rejects.toThrow();
   vi.unstubAllEnvs();
   const chosen = await approve('Award', { source, item, supplier, qty: '5', note });
   await submit(lead, 'Convert25', { budget, note }, chosen.id);
@@ -1069,7 +1333,7 @@ it('runs a two-item stock cycle and rolls back simulations and invalid receipts'
     ),
   ).toBe(true);
   expect(final.rows.some((r) => r.section === 'Journal')).toBe(true);
-}, 60000);
+}, 120000);
 it('only wakes a subscribed staff session with current permissions and never sends document data', async () => {
   const send = vi.fn().mockResolvedValue('accepted');
   vi.spyOn(messaging, 'firebase').mockReturnValue({ send } as unknown as messaging.FirebaseSender);

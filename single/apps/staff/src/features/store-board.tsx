@@ -52,12 +52,18 @@ type Row = {
   date: string;
 };
 type Data = {
+  redistributions?: Values[];
+  outstanding?: { id: string; loc: string; label: string; amount: string; day: string }[];
+  supplierNames?: string[];
   extraReports?: string[];
   proposals?: { source: string; supplier: string; name: string; lines: string; cost: number }[];
   readiness: number;
   property: string;
   staffName: string;
   products: {
+    id: string;
+    costMinor?: number | null;
+    coded?: boolean;
     opened?: string[];
     missingCost?: boolean;
     tracked?: boolean;
@@ -120,6 +126,27 @@ const rollout = [
   ],
 ] as const;
 const guidance: Values = {
+  BinRound:
+    'List every bin holding the same product, separated by commas. Counters submit one bin at a time. Any stock movement invalidates the entire round. Reconcile differences separately.',
+  UsageShift:
+    'Count the opening balance for the ingredient at its selling outlet. Close after all shift orders have been completed. The review uses saved sales recipes for orders placed during the shift.',
+  BottleRound:
+    'Measure an open bottle in ml. Choose the ingredient and a single serving product at this outlet. Record additions, spills and other uses at handover. This review does not post a stock adjustment.',
+  EventPlan:
+    'Enter occupied rooms or expected guests and servings per 100. The plan compares the recipe with available stock at the selected location.',
+  CompanyBill:
+    'Use a reconciled local folio. Transfer only unpaid accommodation and extras. Check the remaining room balance before taking further payment.',
+  GuestAdvance:
+    'Use only for advances received outside the POS. Record the payment on the folio before reconciling it. Available advances are applied first.',
+  CompanyReceipt:
+    'Use the original company transfer reference and the same department. Only record payments received outside the POS.',
+  SpreadCost:
+    'Move a portion of a posted operating expense to another department. The total hotel expense stays the same.',
+  CashAllocation:
+    'Allocate one bank credit to closed tills at the same outlet. Partial deposits are supported. Check all amounts against the statement.',
+  InviteBids:
+    'Choose 2–10 suppliers with distinct email addresses. Enter up to 20 products. Each supplier receives one private quotation after approval.',
+
   CaseFile:
     'Record the original document reference and assign a colleague to investigate. They can attach a photo before an independent review.',
   CountZone:
@@ -380,6 +407,50 @@ function Editor({
         ) : (
           guidance[form.action] && <p>{guidance[form.action]}</p>
         )}
+        {form.fields.some((f) => f.key === 'recipe') && (
+          <Ingredients26 data={data} values={values} change={change} />
+        )}
+        {form.action === 'InviteBids' && (
+          <div className="stock-tools">
+            {data.supplierNames?.map((n) => (
+              <button
+                type="button"
+                key={n}
+                disabled={values.vendors?.split('\n').includes(n)}
+                onClick={() => change('vendors', [values.vendors, n].filter(Boolean).join('\n'))}
+              >
+                {n}
+              </button>
+            ))}
+          </div>
+        )}
+        {form.action === 'CashAllocation' && (
+          <div className="stock-import">
+            <strong>Outstanding cash</strong>
+            {data.outstanding
+              ?.filter((t) => t.loc === values.source)
+              .map((t) => (
+                <button
+                  type="button"
+                  key={t.id}
+                  disabled={values.allocation?.includes(t.id)}
+                  onClick={() =>
+                    change(
+                      'allocation',
+                      [values.allocation, t.id + ',' + (+t.amount / 100).toFixed(2)]
+                        .filter(Boolean)
+                        .join('\n'),
+                    )
+                  }
+                >
+                  {t.label} · {t.day} · {(+t.amount / 100).toFixed(2)}
+                </button>
+              ))}
+            <small>
+              Select a department to see tills. Edit the amounts below for a split deposit.
+            </small>
+          </div>
+        )}
         {form.fields.some((f) => f.key === 'lines') && (
           <div className="stock-import">
             <strong>{cols}</strong>
@@ -538,11 +609,15 @@ function Editor({
                   {...props}
                   rows={6}
                   placeholder={
-                    f.key === 'allocation'
-                      ? 'Payment reference,amount'
-                      : f.key === 'recipe'
-                        ? 'SUGAR = 100 g'
-                        : cols
+                    ['bins', 'vendors'].includes(f.key)
+                      ? f.label
+                      : form.action === 'CashAllocation'
+                        ? 'Till ID,amount'
+                        : f.key === 'allocation'
+                          ? 'Payment reference,amount'
+                          : f.key === 'recipe'
+                            ? 'SUGAR = 100 g'
+                            : cols
                   }
                 />
               ) : (
@@ -1015,6 +1090,8 @@ function ShiftDesk({
   const changes = history.data?.rows || [];
   const batch = data.forms.find((f) => f.action === 'BankBatch');
   const focus = [
+    'Account activity',
+    'Correction trail',
     'Activation checks',
     'Investigation desk',
     'Custody exceptions',
@@ -1107,6 +1184,32 @@ function ShiftDesk({
           </button>
         ))}
       </div>
+      {journal && data.rows.some((r) => r.section === 'Account activity') && (
+        <details>
+          <summary>Trace account activity to journal entries</summary>
+          <div className="signals26">
+            {data.rows
+              .filter((r) => r.section === 'Account activity')
+              .map((r) => (
+                <button
+                  key={r.detail}
+                  onClick={() => {
+                    const acc = r.detail.split(' · Debit ')[0];
+                    setMode('journal');
+                    type(acc);
+                    search(acc);
+                    turn(0);
+                  }}
+                >
+                  {r.detail}
+                </button>
+              ))}
+          </div>
+          <small>
+            Totals follow the chosen period. Search opens matching journal records across all dates.
+          </small>
+        </details>
+      )}
       {mode && (journal || mode === 'stock') && (
         <div>
           <form
@@ -1468,6 +1571,15 @@ export function StoreBoard({ id, user }: { id: string; user: string }) {
           </button>
         ))}
       </div>
+      <ControlCentre
+        key={id + user}
+        data={d}
+        launch={(form, initial) => open({ form, initial })}
+        choose={(name) => {
+          tab(name);
+          document.getElementById('inventory-register')?.scrollIntoView({ block: 'start' });
+        }}
+      />
       <div className="stock-tools">
         {[
           'Exceptions',
@@ -1981,5 +2093,284 @@ export function StoreBoard({ id, user }: { id: string; user: string }) {
         />
       )}
     </>
+  );
+}
+
+const stations: Record<string, string[]> = {
+  Activate: ['Location', 'Material', 'Delegate', 'Opening', 'Intake', 'Rule', 'Policy'],
+  'Stock & shifts': [
+    'Transfer',
+    'Shipment',
+    'BinRound',
+    'Stocktake',
+    'AcknowledgeRisk',
+    'LinkCorrection',
+    'Issue',
+    'Loss',
+  ],
+  'Kitchen & bar': [
+    'UsageShift',
+    'BottleRound',
+    'EventPlan',
+    'Recipe',
+    'Production',
+    'MenuTarget',
+    'Simulation',
+  ],
+  Purchasing: ['Supplier', 'InviteBids', 'Award', 'Order', 'TenderReview', 'VendorBalance'],
+  Finance: [
+    'CashAllocation',
+    'BankBatch',
+    'GuestAdvance',
+    'PostStay',
+    'CompanyBill',
+    'CompanyReceipt',
+    'SpreadCost',
+    'ClosePeriod',
+  ],
+};
+function ControlCentre({
+  data,
+  launch,
+  choose,
+}: {
+  data: Data;
+  launch: (f: Form, v?: Values) => void;
+  choose: (name: string) => void;
+}) {
+  const available = Object.keys(stations).filter((key) =>
+    data.forms.some((f) => stations[key].includes(f.action)),
+  );
+  const [tab, pick] = useState(''),
+    [search, filter] = useState(''),
+    [location, where] = useState('shared');
+  const active = available.includes(tab) ? tab : available[0];
+  const form = (key: string) => data.forms.find((f) => f.action === key);
+  const options = data.locations;
+  const source = options.some((x) => x.id === location) ? location : options[0]?.id;
+  const products = data.products.filter(
+    (i) =>
+      !i.opened?.includes(source) &&
+      [i.sku, i.name].join(' ').toLowerCase().includes(search.trim().toLowerCase()),
+  );
+  const name = (id: string) => options.find((x) => x.id === id)?.name;
+  const summary = [
+    'Stock',
+    'Expiry centre',
+    'Reorder',
+    'Loss analysis',
+    'Exception inbox',
+    'Cash to deposit',
+    'Receivables and advances',
+    'Menu price review',
+    'Daily operating trend',
+    'Open bottles',
+    'Supplier scorecards',
+    'Purchase price watch',
+    'Production sheets',
+    'Count accuracy',
+    'Ingredient shifts',
+    'Paid services',
+  ];
+  return (
+    <section className="stock-panel centre26">
+      <header>
+        <div>
+          <small>Store & inventory · {data.today}</small>
+          <h3>Control centre</h3>
+        </div>
+        {!!form('Opening') && (
+          <button onClick={() => choose('Setup')}>Setup coverage · {data.readiness}%</button>
+        )}
+      </header>
+      <div className="signals26">
+        {summary.map((section) => {
+          const rows = data.rows.filter((r) => r.section === section);
+          if (!rows.length) return null;
+          const flagged = rows.filter((r) => r.alert).length;
+          return (
+            <button key={section} onClick={() => choose(section)}>
+              <span>
+                {section}
+                <small>{flagged ? flagged + ' to review' : 'View records'}</small>
+              </span>
+              <strong>{rows.length}</strong>
+            </button>
+          );
+        })}
+      </div>
+      {!!active && (
+        <>
+          <nav aria-label="Inventory workflows">
+            {available.map((name) => (
+              <button key={name} aria-pressed={name === active} onClick={() => pick(name)}>
+                {name}
+              </button>
+            ))}
+          </nav>
+          <div className="stock-tools">
+            {stations[active].map((action) => {
+              const f = form(action);
+              return (
+                f && (
+                  <button key={action} onClick={() => launch(f)}>
+                    {f.label}
+                  </button>
+                )
+              );
+            })}
+          </div>
+        </>
+      )}
+      {active === 'Activate' && form('Opening') && (
+        <details>
+          <summary>Prepare opening stock by location</summary>
+          <p>
+            Assign a reviewer and check the selling locations first. Measure the actual stock and
+            enter cost per base unit. Opening a balance requires independent approval.
+          </p>
+          <div className="stock-tools">
+            <select
+              aria-label="Opening location"
+              value={source}
+              onChange={(e) => where(e.target.value)}
+            >
+              {options.map((o) => (
+                <option value={o.id} key={o.id}>
+                  {o.name}
+                </option>
+              ))}
+            </select>
+            <input
+              placeholder="Find a product or SKU"
+              aria-label="Find unopened product"
+              value={search}
+              onChange={(e) => filter(e.target.value)}
+            />
+            <small>{products.length} without balances · Showing up to 12</small>
+          </div>
+          <div className="signals26">
+            {products.slice(0, 12).map((i) => (
+              <button
+                key={i.id}
+                disabled={!i.tracked && source !== 'shared'}
+                onClick={() =>
+                  launch(form('Opening')!, {
+                    item: i.id,
+                    source,
+                    cost: i.costMinor ? (i.costMinor / 100).toFixed(2) : '',
+                    note: 'Opening count ' + data.today,
+                  })
+                }
+              >
+                <span>
+                  {i.name}
+                  <small>
+                    {i.sku} · {i.unit}
+                    {!i.coded ? ' · No barcode' : ''}
+                    {i.missingCost ? ' · Cost required' : ''}
+                    {!i.tracked && source !== 'shared' ? ' · Start in shared stock' : ''}
+                  </small>
+                </span>
+                <Plus size={16} />
+              </button>
+            ))}
+          </div>
+        </details>
+      )}
+      {active === 'Stock & shifts' && form('Transfer') && !!data.redistributions?.length && (
+        <details>
+          <summary>Transfer surplus before purchasing · {data.redistributions.length}</summary>
+          {data.redistributions.map((r) => (
+            <button
+              key={r.source + r.destination + r.item}
+              onClick={() => launch(form('Transfer')!, r)}
+            >
+              {name(r.source)} → {name(r.destination)} ·{' '}
+              {data.products.find((i) => i.id === r.item)?.name} × {r.qty}
+            </button>
+          ))}
+        </details>
+      )}
+    </section>
+  );
+}
+function Ingredients26({
+  data,
+  values,
+  change,
+}: {
+  data: Data;
+  values: Values;
+  change: (key: string, value: string) => void;
+}) {
+  const [id, set] = useState(''),
+    [q, qty] = useState('');
+  const parts = (values.recipe || '').split('\n').filter((l) => l.trim());
+  const options = data.products.filter(
+    (i) =>
+      i.tracked && i.id !== values.item && !parts.some((l) => l.split('=')[0].trim() === i.sku),
+  );
+  const ingredient = options.find((i) => i.id === id);
+  const costs = parts.map((l) => {
+    const [sku, n] = l.split('=').map((x) => x.trim());
+    const cost = data.products.find((i) => i.sku === sku)?.costMinor;
+    return cost == null || !Number.isFinite(+n) ? null : cost * +n;
+  });
+  return (
+    <div className="stock-import">
+      <strong>Build a recipe</strong>
+      <div className="stock-tools">
+        <select aria-label="Tracked ingredient" value={id} onChange={(e) => set(e.target.value)}>
+          <option value="">Choose an ingredient</option>
+          {options.map((i) => (
+            <option key={i.id} value={i.id}>
+              {i.name} · {i.sku}
+            </option>
+          ))}
+        </select>
+        <input
+          aria-label="Ingredient quantity"
+          value={q}
+          onChange={(e) => qty(e.target.value)}
+          placeholder={ingredient?.unit || 'Base units'}
+          type="number"
+          min="1"
+          step="1"
+        />
+        <button
+          type="button"
+          disabled={!ingredient || !Number.isInteger(+q) || +q < 1}
+          onClick={() => {
+            change('recipe', [...parts, ingredient!.sku + ' = ' + q].join('\n'));
+            qty('');
+            set('');
+          }}
+        >
+          Add ingredient
+        </button>
+      </div>
+      {parts.map((l, i) => (
+        <button
+          key={i}
+          type="button"
+          onClick={() => change('recipe', parts.filter((_, j) => j !== i).join('\n'))}
+        >
+          {l} ×
+        </button>
+      ))}
+      {!!parts.length && (
+        <small>
+          {costs.includes(null) || !+values.yield
+            ? 'Enter yield and check base-unit costs for an estimate'
+            : 'Estimated per serving · ' +
+              data.currency +
+              ' ' +
+              (costs.reduce<number>((sum, x) => sum + (x || 0), 0) / 100 / +values.yield).toFixed(
+                2,
+              )}
+        </small>
+      )}
+    </div>
   );
 }

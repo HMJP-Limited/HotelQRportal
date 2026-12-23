@@ -41,7 +41,17 @@ final class Stores {
     if (!a.settings.optBoolean("offline")) return;
     JSONArray forms = new JSONArray();
     for (JSONObject form : rows(data, "forms"))
-      if (Arrays.asList("Roster", "Count", "Incident", "Handover", "Loss", "Keg", "LinenLife")
+      if (Arrays.asList(
+              "Roster",
+              "Count",
+              "Incident",
+              "Handover",
+              "Loss",
+              "Keg",
+              "LinenLife",
+              "EventPlan",
+              "AcknowledgeRisk",
+              "InviteBids")
           .contains(val(form, "action"))) forms.put(form);
     a.storeDraftForms = obj("scope", a.scope, "forms", forms);
     a.storeDraftTime = android.os.SystemClock.elapsedRealtime();
@@ -125,10 +135,6 @@ final class Stores {
             "Outlets are already listed. Add separate stores only where stock changes custody."
           },
           {
-            "Zone",
-            "Supply",
-            "Cycle",
-            "Controls",
             "Delegate",
             "Assign responsibility",
             "Choose a custodian, counter and independent reviewer for each location."
@@ -484,6 +490,32 @@ final class Stores {
         return "Prévoir un remplacement";
       case "AutoDep":
         return "Amortissement mensuel";
+      case "BottleRound":
+        return "Ouvrir le registre des bouteilles";
+      case "UsageShift":
+        return "Suivre les ingrédients";
+      case "BinRound":
+        return "Compter par emplacement";
+      case "InviteBids":
+        return "Demander plusieurs devis";
+      case "MenuTarget":
+        return "Définir le coût cible";
+      case "GuestAdvance":
+        return "Enregistrer un acompte";
+      case "CompanyBill":
+        return "Facturer une entreprise";
+      case "CompanyReceipt":
+        return "Encaisser une facture";
+      case "CashAllocation":
+        return "Répartir les dépôts";
+      case "SpreadCost":
+        return "Répartir les charges";
+      case "EventPlan":
+        return "Planifier un événement";
+      case "AcknowledgeRisk":
+        return "Suivre une alerte";
+      case "LinkCorrection":
+        return "Associer une correction";
       case "CaseFile":
         return "Attribuer une enquête";
       case "CountZone":
@@ -549,6 +581,223 @@ final class Stores {
           });
     queue();
     a.secondary("Refresh inventory", () -> load(back));
+  }
+
+  static final String[][] workspaces = {
+    {
+      "Activate",
+      "Mise en service",
+      "Location",
+      "Delegate",
+      "Intake",
+      "Opening",
+      "Material",
+      "CostSheet",
+      "Rule",
+      "RouteStock",
+      "Policy"
+    },
+    {
+      "Stock & shifts",
+      "Stock et équipes",
+      "Transfer",
+      "Shipment",
+      "BinRound",
+      "Stocktake",
+      "AcknowledgeRisk",
+      "LinkCorrection",
+      "Loss",
+      "Issue",
+      "Roster"
+    },
+    {
+      "Kitchen & bar",
+      "Cuisine et bar",
+      "UsageShift",
+      "BottleRound",
+      "EventPlan",
+      "Recipe",
+      "RecipeChange",
+      "Production",
+      "MenuTarget",
+      "Simulation",
+      "Keg"
+    },
+    {
+      "Purchasing",
+      "Achats",
+      "Supplier",
+      "InviteBids",
+      "Award",
+      "Order",
+      "TenderReview",
+      "VendorBalance",
+      "VendorReturn"
+    },
+    {
+      "Finance",
+      "Finances",
+      "CashAllocation",
+      "BankBatch",
+      "GuestAdvance",
+      "PostStay",
+      "CompanyBill",
+      "CompanyReceipt",
+      "SpreadCost",
+      "ClosePeriod"
+    }
+  };
+
+  JSONObject lookupForm(String action) {
+    for (JSONObject f : rows(data, "forms")) if (action.equals(val(f, "action"))) return f;
+    return null;
+  }
+
+  void centre(int index) {
+    a.page(
+        french() ? "Centre de contrôle" : "Control centre",
+        index < 0 ? this::home : () -> centre(-1));
+    a.note(val(data, "property") + " · " + val(data, "today"));
+    if (index < 0) {
+      if (lookupForm("Opening") != null) {
+        tile(
+            french() ? "Mise en service" : "Activation checklist",
+            data.optInt("readiness")
+                + "% · "
+                + (french() ? "Couverture des données" : "Setup coverage"),
+            () -> setup(0));
+        a.primary(french() ? "Scanner le stock initial" : "Scan opening stock", this::scanOpening);
+      }
+      for (int i = 0; i < workspaces.length; i++) {
+        String[] group = workspaces[i];
+        int n = 0;
+        for (int j = 2; j < group.length; j++) if (lookupForm(group[j]) != null) n++;
+        final int pos = i;
+        if (n > 0)
+          tile(
+              group[french() ? 1 : 0],
+              n + (french() ? " actions disponibles" : " available actions"),
+              () -> centre(pos));
+      }
+      a.section(french() ? "Suivi" : "Monitor");
+      Map<String, Integer> counts = new LinkedHashMap<>();
+      for (JSONObject r : rows(data, "rows")) counts.merge(val(r, "section"), 1, Integer::sum);
+      for (String name :
+          Arrays.asList(
+              "Exception inbox",
+              "Stock",
+              "Expiry centre",
+              "Reorder",
+              "Loss analysis",
+              "Count accuracy",
+              "Ingredient shifts",
+              "Open bottles",
+              "Production sheets",
+              "Supplier scorecards",
+              "Purchase price watch",
+              "Menu price review",
+              "Daily operating trend",
+              "Account activity",
+              "Receivables and advances",
+              "Paid services",
+              "Cash to deposit",
+              "Correction trail")) {
+        if (counts.containsKey(name))
+          a.secondary(name + "  ·  " + counts.get(name), () -> list(name, "", 0));
+      }
+      return;
+    }
+    String[] group = workspaces[index];
+    a.section(group[french() ? 1 : 0]);
+    LinearLayout pair = null;
+    boolean wide = a.getResources().getConfiguration().screenWidthDp >= 600;
+    for (int i = 2; i < group.length; i++) {
+      JSONObject f = lookupForm(group[i]);
+      if (f == null) continue;
+      if (wide && (pair == null || pair.getChildCount() == 2))
+        pair = a.place(a.body, a.layout(0, 0), -2);
+      a.button(
+          wide ? pair : a.body,
+          desk(group[i], val(f, "label")),
+          MINT,
+          () -> edit(f, null, new JSONObject(), () -> centre(index)));
+    }
+    if (index == 1 && lookupForm("Transfer") != null)
+      for (JSONObject r : rows(data, "redistributions")) {
+        String from = val(r, "source"), to = val(r, "destination"), product = val(r, "item");
+        for (JSONObject place : rows(data, "locations")) {
+          if (id(place).equals(from)) from = name(place);
+          if (id(place).equals(to)) to = name(place);
+        }
+        for (JSONObject i : rows(data, "products")) if (id(i).equals(product)) product = name(i);
+        tile(
+            product + " × " + val(r, "qty"),
+            from + " → " + to,
+            () -> edit(lookupForm("Transfer"), null, r, () -> centre(index)));
+      }
+  }
+
+  void scanOpening() {
+    a.storeScan =
+        p -> {
+          for (JSONObject product : rows(data, "products")) {
+            if (!id(product).equals(id(p))) continue;
+            String source = "shared";
+            JSONArray opened = product.optJSONArray("opened");
+            if (opened != null && opened.toString().contains("\"shared\"")) source = "";
+            JSONObject start =
+                obj(
+                    "item",
+                    id(product),
+                    "source",
+                    source,
+                    "note",
+                    "Opening count " + val(data, "today"));
+            if (product.optLong("costMinor") > 0)
+              put(
+                  start,
+                  "cost",
+                  String.format(Locale.ROOT, "%.2f", product.optLong("costMinor") / 100.0));
+            if (a.scanUnits > 1) put(start, "qty", Integer.toString(a.scanUnits));
+            edit(lookupForm("Opening"), null, start, () -> centre(-1));
+            return;
+          }
+          a.toast("Product unavailable in this register");
+          centre(-1);
+        };
+    a.scan(null, "store", () -> centre(-1));
+  }
+
+  void recipeEntry(EditText input) {
+    List<String> labels = new ArrayList<>();
+    List<JSONObject> items = new ArrayList<>();
+    labels.add("Select a tracked ingredient");
+    for (JSONObject p : rows(data, "products"))
+      if (p.optBoolean("tracked")) {
+        labels.add(name(p) + " · " + val(p, "sku") + " · " + val(p, "unit"));
+        items.add(p);
+      }
+    Spinner selection = a.drop("Ingredient", labels);
+    EditText quantity = a.input("Base units per batch", "", 2);
+    a.secondary(
+        "Add ingredient",
+        () -> {
+          int i = selection.getSelectedItemPosition() - 1;
+          if (i < 0 || !value(quantity).matches("[1-9][0-9]{0,8}")) {
+            a.toast("Select an ingredient and enter whole units");
+            return;
+          }
+          String sku = val(items.get(i), "sku");
+          for (String l : value(input).split("\n"))
+            if (l.split("=", -1)[0].trim().equals(sku)) {
+              a.toast("Edit the existing ingredient above");
+              return;
+            }
+          input.setText(
+              (value(input).isEmpty() ? "" : value(input) + "\n") + sku + " = " + value(quantity));
+          selection.setSelection(0);
+          quantity.setText("");
+        });
   }
 
   void shiftDesk() {
@@ -635,7 +884,9 @@ final class Stores {
       a.section(val(data, "valuation"));
       a.note("Moving-average stock value · " + data.optInt("missing") + " missing costs");
     }
-    a.primary("New document", this::actions);
+    a.primary(french() ? "Centre de contrôle" : "Control centre", () -> centre(-1));
+    if (!rows(data, "forms").isEmpty())
+      a.secondary(french() ? "Nouveau document" : "New document", this::actions);
     a.secondary(french() ? "Tableau de service" : "Shift desk", this::shiftDesk);
     if (!rows(data, "proposals").isEmpty())
       for (JSONObject form : rows(data, "forms"))
@@ -1257,6 +1508,24 @@ final class Stores {
   void edit(JSONObject form, JSONObject doc, JSONObject initial, Runnable previous) {
     String title = val(form, "label"), action = val(form, "action");
     a.page(desk(action, title), previous);
+    if (action.equals("BottleRound"))
+      a.note(
+          "Choose an ml ingredient and its serving SKU. Measure before the first sale and close"
+              + " after completing all orders.");
+    if (action.equals("GuestAdvance"))
+      a.note(
+          "Only for payments outside POS. Update the folio and reconcile to apply the available"
+              + " advance.");
+    if (action.equals("BinRound"))
+      a.note(
+          "Separate bin names with commas. Counters sign one bin at a time. Stock movement requires"
+              + " a recount.");
+    if (action.equals("CashAllocation"))
+      a.note(
+          "Select a till and adjust the amount for a partial deposit. The bank credit must equal"
+              + " the allocated total.");
+    if (action.equals("InviteBids"))
+      a.note("Choose 2–10 suppliers and up to 20 items. The invitation is sent after review.");
     if (action.equals("CountZone"))
       a.note(
           "Assign a shelf using SKU,0 per row. Each product may have only one active counter at"
@@ -1510,7 +1779,59 @@ final class Stores {
         }
         textFields.put(k, input);
         read.put(k, () -> value(input));
-        if (k.equals("allocation"))
+        if (k.equals("recipe") && !draftingOnly) recipeEntry(input);
+        if (k.equals("vendors") && !draftingOnly) {
+          JSONArray vendors = data.optJSONArray("supplierNames");
+          List<String> labels = new ArrayList<>();
+          labels.add("Choose an active supplier");
+          if (vendors != null)
+            for (int j = 0; j < vendors.length(); j++) labels.add(vendors.optString(j));
+          Spinner selected = a.drop("Quote invitations", labels);
+          a.secondary(
+              "Include supplier",
+              () -> {
+                if (selected.getSelectedItemPosition() < 1) return;
+                String vendor = selected.getSelectedItem().toString();
+                if (!Arrays.asList(value(input).split("\n")).contains(vendor))
+                  input.setText((value(input).isEmpty() ? "" : value(input) + "\n") + vendor);
+              });
+        }
+        if (k.equals("allocation") && action.equals("CashAllocation")) {
+          List<JSONObject> tills = rows(data, "outstanding");
+          List<String> labels = new ArrayList<>();
+          labels.add("Select an outstanding till");
+          for (JSONObject t : tills) {
+            String dept = val(t, "loc");
+            for (JSONObject location : rows(data, "locations"))
+              if (id(location).equals(dept)) dept = name(location);
+            labels.add(
+                dept
+                    + " · "
+                    + val(t, "label")
+                    + " · "
+                    + val(t, "day")
+                    + " · "
+                    + String.format(Locale.ROOT, "%.2f", t.optLong("amount") / 100.0));
+          }
+          Spinner selected = a.drop("Closed tills", labels);
+          a.secondary(
+              "Add till to deposit",
+              () -> {
+                if (selected.getSelectedItemPosition() < 1) return;
+                JSONObject t = tills.get(selected.getSelectedItemPosition() - 1);
+                if (!val(values(read), "source").equals(val(t, "loc"))) {
+                  a.toast("Select the same outlet above");
+                  return;
+                }
+                if (!value(input).contains(id(t)))
+                  input.setText(
+                      (value(input).isEmpty() ? "" : value(input) + "\n")
+                          + id(t)
+                          + ","
+                          + String.format(Locale.ROOT, "%.2f", t.optLong("amount") / 100.0));
+              });
+        }
+        if (k.equals("allocation") && !action.equals("CashAllocation"))
           a.secondary(
               "Import settlement CSV or XLSX",
               () ->
@@ -1791,6 +2112,9 @@ final class Stores {
         && (doc == null || action.equals("Enter") || action.equals("Count25"))
         && Arrays.asList(
                 "Count25",
+                "EventPlan",
+                "AcknowledgeRisk",
+                "InviteBids",
                 "Roster",
                 "Loss",
                 "Handover",

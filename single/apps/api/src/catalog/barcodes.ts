@@ -1,5 +1,6 @@
 import {
   inventoryArchive,
+  counterOnly,
   inventoryHistory,
   evidencePhoto,
   runDigests,
@@ -453,6 +454,7 @@ export class BarcodeController {
     const access = rights(actor, p, settings);
     if (!access.read)
       throw new ForbiddenException('Hotel SKU registration or reporting access required.');
+    const blind = access.stock && !access.admin && (await counterOnly(this.db, p, actor.id));
     const [products, records, people, events, outlets, property, categories] = await Promise.all([
       this.db.menuItem.findMany({
         where: { propertyId: p },
@@ -644,9 +646,10 @@ export class BarcodeController {
           active: i.isActive,
           stockUnit: i.stockUnit,
           tracked: i.stockTracked,
-          balances: access.stock
-            ? i.stockBalances.filter((b) => !scope || scope.has(b.locationKey))
-            : [],
+          balances:
+            access.stock && !blind
+              ? i.stockBalances.filter((b) => !scope || scope.has(b.locationKey))
+              : [],
           offers: i.outletMenuItems
             .filter((o) => !scope || scope.has(o.outletId))
             .map((o) => ({
@@ -1203,6 +1206,7 @@ export class BarcodeController {
             )
           : null;
         if (b.action === 'stock') {
+          if (!a.admin && (await counterOnly(tx, p, actor.id))) throw new ForbiddenException();
           if (
             scope &&
             (!permitted?.has(b.item) ||

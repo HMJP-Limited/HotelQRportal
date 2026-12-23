@@ -1123,13 +1123,49 @@ public class SkuTest {
     stores.load(home::home);
     waitForScreen();
     assertNotNull(stores.data);
+    stores.centre(-1);
+    waitForScreen();
+    assertNotNull(text("Scan opening stock"));
+    for (int n = 0; n < Stores.workspaces.length; n++) stores.centre(n);
+    for (String action :
+        Arrays.asList(
+            "BinRound",
+            "UsageShift",
+            "BottleRound",
+            "CashAllocation",
+            "InviteBids",
+            "CompanyBill",
+            "CompanyReceipt",
+            "GuestAdvance",
+            "SpreadCost",
+            "MenuTarget",
+            "EventPlan",
+            "AcknowledgeRisk",
+            "LinkCorrection",
+            "Recipe")) {
+      JSONObject form26 = stores.lookupForm(action);
+      assertNotNull(action, form26);
+      stores.edit(form26, null, new JSONObject(), stores::home);
+    }
+    stores.home();
+    waitForScreen();
     boolean original = home.settings.optBoolean("offline");
     Pricing.put(home.settings, "offline", true);
     stores.rememberForms();
     assertTrue(stores.allowLocalForms());
     for (JSONObject form : Main.rows(home.storeDraftForms, "forms"))
       assertTrue(
-          Arrays.asList("Count", "Loss", "Handover", "Incident", "Keg", "LinenLife", "Roster")
+          Arrays.asList(
+                  "Count",
+                  "Loss",
+                  "Handover",
+                  "Incident",
+                  "Keg",
+                  "LinenLife",
+                  "Roster",
+                  "EventPlan",
+                  "InviteBids",
+                  "AcknowledgeRisk")
               .contains(form.getString("action")));
     String scope = home.scope;
     home.scope = "different";

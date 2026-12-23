@@ -1,10 +1,37 @@
-# Hotel SKU 2.4.0 and Store & Inventory Management 2.5
+# Hotel SKU 2.5.0 and Store & Inventory Management 2.6
 
 Use **Staff portal → Management → Store & Inventory** or **Hotel SKU → Inventory → Store & Inventory**. The release download and device controls stay in **QR Admin → Software & Devices → Hotel SKU**. Both clients read the same property register. Reload after granting access or changing a product.
 
-## Release 2.4.0 with Store & Inventory 2.5
+## Release 2.5.0 with Store & Inventory 2.6
 
-Install [Hotel SKU 2.4.0](https://staff.ternopildew.ltd.ng/downloads/Hotel-SKU-2.4.0.apk) over the previous pilot on Android 11 or newer. Allow current uploads to finish first. Sign in with the same hotel account. The installer uses the pilot signing certificate. Do not uninstall the old version if you have local drafts.
+Install [Hotel SKU 2.5.0](https://staff.ternopildew.ltd.ng/downloads/Hotel-SKU-2.5.0.apk) on Android 11 or newer. Complete pending uploads before updating. Install over the existing pilot and keep its app data. The APK uses the same pilot signing identity as 2.4.0.
+
+### First shift
+
+Start in Restaurant and Inner Bar. Use the **Control centre** in Store & Inventory on the phone or [staff portal](https://staff.ternopildew.ltd.ng/management/inventory). Available actions depend on your assigned duties and location. Keep the previous register open for comparison until the first shift balances.
+
+| Area | Procedure | Check before approval |
+| --- | --- | --- |
+| Activate | Select the location and a product awaiting setup. On Android use **Scan opening stock**. For multiple items, prepare an opening workbook on the staff portal. | Check the base unit, counted quantity, cost per unit, location and shared stock setting. A missing balance does not prove zero stock. Never open the same shared balance at every outlet. |
+| Stock & shifts | Choose **Count one SKU across bins**, enter distinct comma-separated bin names and a due date. A second person counts each bin. | The final reviewer must be an administrator who neither initiated nor counted. Use a dedicated Counter assignment for blind counting. An independent adjustment is required to change stock. |
+| Kitchen & bar | Start an ingredient control shift against the recorded balance or open a measured bottle. For a bottle, choose an ml stock item and the separate serving product sold at that outlet. Enter volume and serving size in ml. | Enter top-ups, waste, other use and the actual closing volume. Check sales without recipe snapshots and review each discrepancy. Only one measured session per item and location can be open for each type. Use a serving SKU unique to the measured stock. |
+| Planning | Save a recipe and ingredient units. Set a cost target. Enter expected covers, servings per 100 guests, buffer percentage, location and date. | Planning uses the saved recipe and currently available stock. Confirm shortages before raising an order. Cost targets do not update selling prices. |
+| Purchasing | Use **Request competitive bids**. Enter 2 to 10 active supplier names exactly, one per line, and up to 20 product lines. | Verify addresses, email configuration, basket and deadline before approval. Each supplier gets an expiring single-use response link. Compare unit costs, availability and quotation validity before ordering. |
+| Cash | Check **Cash to deposit**. Enter each closed till ID and amount on a separate line separated by a comma. Use a distinct reference for each bank credit. | Combine tills only from the same outlet. Total allocations must equal the deposit. Check the remaining balance after approval. |
+| Guest & company accounts | Record advances against the active local folio. Reconcile the new paid amount on the folio to apply the advance. Transfer an unpaid room balance to a company using its account code, a due date and a unique reference. | Use the original transfer reference for partial collections. Verify remaining debt. Review corrections with Finance if an advance was already used. Avoid posting restaurant revenue again at checkout. |
+| Expenses | Select **Allocate shared operating expense**, the source and destination departments, original posted expense ID and portion to allocate. | Check each department and the combined total. Use **Trace account activity to journal entries** on the web for investigation. Journal search includes all dates. |
+| Exceptions | Review the **Exception inbox**. Record a follow-up with a deadline. Link a reviewed case to its posted correction at that location. | Review overdue work and close follow-ups with the outcome. Acknowledging an exception does not change stock or pay a bill. |
+
+### Acceptance checks
+
+- Confirm real opening counts, costs, recipes and staff duties with the hotel before turning on live tracking. Use separate people for entry and approval. Two-review routing requires at least three eligible staff.
+- Verify each handset can scan a product, retrieve a document and print a readable label. Confirm scale readings against a known weight and check an alert on a locked phone. Test the hotel email channel with an approved contact.
+- During an outage, save supported drafts on the enrolled device. Reconnect, refresh and verify the pending document before submitting. Approvals and final postings require a connection.
+- Compare the first close with the bank credit, physical cash, actual quantities and supplier documents. Reconcile gaps before extending the rollout to other outlets.
+
+
+## Earlier workflows from 2.4.0 with Store & Inventory 2.5
+
 
 ### What to do first
 
