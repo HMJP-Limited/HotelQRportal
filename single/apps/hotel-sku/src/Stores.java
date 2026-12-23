@@ -27,14 +27,87 @@ final class Stores {
         () -> a.api.call(path, null),
         d -> {
           data = d;
+          draftingOnly = false;
+          rememberForms();
           home();
         },
-        () -> {
-          a.page("Store offline", back);
-          a.note("Reconnect before approving or moving stock.");
-          queue();
-          a.secondary("Try again", () -> load(previous));
-        });
+        this::disconnected);
+  }
+
+  boolean draftingOnly;
+
+  void rememberForms() {
+    a.storeDraftForms = null;
+    if (!a.settings.optBoolean("offline")) return;
+    JSONArray forms = new JSONArray();
+    for (JSONObject form : rows(data, "forms"))
+      if (Arrays.asList("Count", "Incident", "Handover", "Loss", "Keg", "LinenLife")
+          .contains(val(form, "action"))) forms.put(form);
+    a.storeDraftForms = obj("scope", a.scope, "forms", forms);
+    a.storeDraftTime = android.os.SystemClock.elapsedRealtime();
+  }
+
+  boolean allowLocalForms() {
+    return a.storeDraftForms != null
+        && a.settings.optBoolean("offline")
+        && !a.scope.isEmpty()
+        && a.scope.equals(val(a.storeDraftForms, "scope"))
+        && android.os.SystemClock.elapsedRealtime() - a.storeDraftTime < 900000L;
+  }
+
+  void disconnected() {
+    draftingOnly = true;
+    data = null;
+    a.page("Store offline", back);
+    a.note("Reconnect before approving or moving stock.");
+    if (allowLocalForms()) {
+      a.note(
+          "Drafts use this session’s recent form choices. Review against current stock after"
+              + " reconnecting.");
+      for (JSONObject form : rows(a.storeDraftForms, "forms"))
+        a.secondary(
+            "Draft · " + val(form, "label"),
+            () -> {
+              if (!allowLocalForms()) {
+                disconnected();
+                return;
+              }
+              data = a.storeDraftForms;
+              edit(form, null, new JSONObject(), this::disconnected);
+            });
+    }
+    queue();
+    a.secondary("Try again", () -> load(back));
+  }
+
+  void suggestions(JSONObject form) {
+    a.page("Supplier order drafts", this::home);
+    a.note(
+        "Based on reorder targets and pack sizes. Verify prices, select a budget and review each"
+            + " draft.");
+    for (JSONObject draft : rows(data, "proposals")) {
+      String where = "";
+      for (JSONObject l : rows(data, "locations"))
+        if (id(l).equals(val(draft, "source"))) where = name(l);
+      a.section(val(draft, "name") + " · " + where);
+      a.note(val(draft, "lines"));
+      a.secondary(
+          "Review draft",
+          () ->
+              edit(
+                  form,
+                  null,
+                  obj(
+                      "source",
+                      val(draft, "source"),
+                      "supplier",
+                      val(draft, "supplier"),
+                      "lines",
+                      val(draft, "lines"),
+                      "note",
+                      "Replenishment review " + val(data, "today")),
+                  () -> suggestions(form)));
+    }
   }
 
   void tile(String name, String hint, Runnable run) {
@@ -272,10 +345,52 @@ final class Stores {
   JSONObject findReference(String code) {
     for (JSONObject r : rows(data, "records")) if (code.equalsIgnoreCase(val(r, "ref"))) return r;
     for (JSONObject r : rows(data, "records"))
-      if ("Asset".equals(val(r, "kind"))
+      if (Arrays.asList("Asset", "Equipment", "LinenLife", "Keg", "LaundryBatch", "Found")
+              .contains(val(r, "kind"))
           && "Closed".equals(val(r, "state"))
           && code.equalsIgnoreCase(val(r.optJSONObject("details"), "tag"))) return r;
     return null;
+  }
+
+  void scanAny(Runnable previous) {
+    back = previous;
+    a.job(
+        () -> a.api.call(path, null),
+        d -> {
+          data = d;
+          scanner();
+        },
+        previous);
+  }
+
+  void scanner() {
+    a.locationResult =
+        code -> {
+          JSONObject record = findReference(code);
+          if (record != null) {
+            detail(record, this::home);
+            return;
+          }
+          if (code.startsWith("HS-LOC-")) {
+            for (JSONObject l : rows(data, "locations"))
+              if (code.equals("HS-LOC-" + id(l))) {
+                list("Stock", name(l), 0);
+                return;
+              }
+            home();
+            a.toast("Location unavailable for this account.");
+            return;
+          }
+          a.storeScan = item -> list("Stock", val(item, "sku"), 0);
+          a.capture(null, code, "store", this::home);
+        };
+    a.scan(
+        null,
+        "location",
+        () -> {
+          a.locationResult = null;
+          home();
+        });
   }
 
   void home() {
@@ -293,26 +408,23 @@ final class Stores {
       a.note("Moving-average stock value · " + data.optInt("missing") + " missing costs");
     }
     a.primary("New document", this::actions);
-    a.secondary(
-        "Scan document or asset",
-        () -> {
-          a.locationResult =
-              code -> {
-                JSONObject match = findReference(code);
-                if (match != null) detail(match, this::home);
-                else {
-                  home();
-                  a.toast("No match in your current register. Refresh or check the reference.");
-                }
-              };
-          a.scan(
-              null,
-              "location",
-              () -> {
-                a.locationResult = null;
-                home();
-              });
-        });
+    if (!rows(data, "proposals").isEmpty())
+      for (JSONObject form : rows(data, "forms"))
+        if ("Order".equals(val(form, "action")))
+          a.secondary(
+              "Supplier order drafts · " + rows(data, "proposals").size(), () -> suggestions(form));
+    a.secondary("Scan document or asset", this::scanner);
+    for (JSONObject form : rows(data, "forms"))
+      if ("Custody".equals(val(form, "action"))) {
+        tile(
+            "Shift accountability",
+            "Count an item at handover and check the ledger",
+            () -> edit(form, null, new JSONObject(), this::home));
+        break;
+      }
+    if (data.optJSONArray("extraReports") != null
+        && data.optJSONArray("extraReports").toString().contains("Shift accountability"))
+      a.secondary("Review counted shifts", () -> list("Shift accountability", "", 0));
     for (JSONObject form : rows(data, "forms"))
       if (val(form, "action").equals("Intake")) {
         a.secondary("Guided activation", () -> setup(0));
@@ -441,6 +553,9 @@ final class Stores {
               "Subscribe")
           .contains(key)) group = "Setup & controls";
       else if (Arrays.asList(
+              "TenderReview",
+              "Depreciation",
+              "MatchBank",
               "Simulation",
               "BuyPlan",
               "CashCount",
@@ -454,10 +569,24 @@ final class Stores {
               "Deposit")
           .contains(key)) group = "Purchasing & finance";
       else if (Arrays.asList(
-              "Handover", "Count", "Stocktake", "Seal", "Incident", "Isolate", "Recall", "Loss")
+              "Custody",
+              "Keg",
+              "Handover",
+              "Count",
+              "Stocktake",
+              "Seal",
+              "Incident",
+              "Isolate",
+              "Recall",
+              "Loss")
           .contains(key)) group = "Stock checks & handover";
       else if (Arrays.asList(
               "Issue",
+              "Refill",
+              "Equipment",
+              "LinenLife",
+              "ClearRoom",
+              "Spare",
               "Asset",
               "ServiceAsset",
               "Minibar",
@@ -482,7 +611,11 @@ final class Stores {
     boolean docs = Arrays.asList("To do", "Pending", "Documents").contains(section);
     EditText q = a.input("Product, SKU, location or reference", search, 1);
     a.primary("Search", () -> list(section, value(q), 0));
-    if (!docs) a.secondary("Save filtered CSV", () -> exportRows(section, value(q)));
+    if (!docs) {
+      a.secondary("Save filtered CSV", () -> exportRows(section, value(q), false));
+      a.secondary("Save filtered Excel", () -> exportRows(section, value(q), true));
+    }
+    if (section.equals("Stock cards")) a.note("Up to 1,000 recent movements");
     if (section.equals("Movements")) a.note("Last 90 days · up to 5,000 movements");
     int n = 0;
     for (JSONObject r : rows(data, docs ? "records" : "rows")) {
@@ -550,6 +683,31 @@ final class Stores {
   void detail(JSONObject d, Runnable previous) {
     a.page(val(d, "ref"), previous);
     a.note(summary(d));
+    if ("Order".equals(val(d, "kind")) && "Ordered".equals(val(d, "state"))) {
+      String lines = val(d.optJSONObject("details"), "lines");
+      if (!lines.isEmpty())
+        a.secondary(
+            "Prepare supplier message",
+            () -> {
+              String subject = "Purchase order " + val(d, "ref");
+              android.content.Intent share =
+                  new android.content.Intent(android.content.Intent.ACTION_SEND)
+                      .setType("text/plain")
+                      .putExtra(android.content.Intent.EXTRA_SUBJECT, subject)
+                      .putExtra(
+                          android.content.Intent.EXTRA_TEXT,
+                          subject
+                              + "\n"
+                              + lines
+                              + "\nPlease confirm quantities and delivery date.");
+              try {
+                a.startActivity(
+                    android.content.Intent.createChooser(share, "Review supplier and send"));
+              } catch (android.content.ActivityNotFoundException e) {
+                a.toast("Install an email or messaging app.");
+              }
+            });
+    }
     JSONArray evidence = d.optJSONArray("evidence");
     if (evidence != null)
       for (int i = 0; i < evidence.length(); i++) {
@@ -715,7 +873,9 @@ final class Stores {
     return "\"" + (s.matches("(?s)^[\\s=+@-].*") ? "'" : "") + s.replace("\"", "\"\"") + "\"";
   }
 
-  void exportRows(String section, String search) {
+  void exportRows(String section, String search, boolean excel) {
+    List<List<String>> sheet = new ArrayList<>();
+    sheet.add(Arrays.asList("Report", "Product", "Location", "Details", "Alert", "Date"));
     StringBuilder out = new StringBuilder("\ufeffReport,Product,Location,Details,Alert,Date\r\n");
     for (JSONObject r : rows(data, "rows")) {
       if (section.equals("Alerts") ? val(r, "alert").isEmpty() : !section.equals(val(r, "section")))
@@ -724,8 +884,22 @@ final class Stores {
         continue;
       List<String> cells = new ArrayList<>();
       for (String key : new String[] {"section", "product", "location", "detail", "alert", "date"})
-        cells.add(cell(val(r, key)));
+        cells.add(excel ? val(r, key) : cell(val(r, key)));
+      if (excel) {
+        sheet.add(cells);
+        continue;
+      }
       out.append(String.join(",", cells)).append("\r\n");
+    }
+    if (excel) {
+      try {
+        a.exportStock(
+            StockWorkbook.write(sheet),
+            "Hotel SKU " + section + " " + val(data, "today") + ".xlsx");
+      } catch (java.io.IOException e) {
+        a.toast("Could not prepare workbook. Try CSV.");
+      }
+      return;
     }
     a.exportStock(out.toString(), "Hotel SKU " + section + " " + val(data, "today") + ".csv");
   }
@@ -816,6 +990,18 @@ final class Stores {
         String value = val(doc.optJSONObject("details"), key);
         if (!value.isEmpty()) a.note(value);
       }
+    if (action.equals("Custody"))
+      a.note(
+          "Count physical units before accepting responsibility. A second person must investigate a"
+              + " closing difference.");
+    if (action.equals("MatchBank"))
+      a.note(
+          "Use the exact payment reference and bank credit ID. Check the amount against your bank"
+              + " statement before submitting.");
+    if (action.equals("Substitute"))
+      a.note(
+          "Approves a proposed ingredient change only. Review allergens and update your production"
+              + " recipe separately.");
     if (action.equals("Controls"))
       a.note(
           "Invoice tolerance applies to the total only. Quantities must match goods received. Zero"
@@ -1169,7 +1355,8 @@ final class Stores {
     CheckBox practice = new CheckBox(a);
     practice.setText("Practice only · do not save");
     practice.setTextColor(INK);
-    a.body.addView(practice);
+    if (!draftingOnly) a.body.addView(practice);
+    else a.note("Offline draft only · Review after reconnecting.");
     final String[] prior = {"", ""};
     java.util.function.Consumer<Boolean> submit =
         offline -> {
@@ -1208,6 +1395,10 @@ final class Stores {
           String text = title + "\n" + description;
           JSONObject draft = obj("body", command, "text", text);
           if (offline) {
+            if (draftingOnly && !allowLocalForms()) {
+              a.toast("Reconnect to refresh your stock permissions.");
+              return;
+            }
             save(draft);
             return;
           }
@@ -1220,7 +1411,8 @@ final class Stores {
           put(draft, "approvedForSync", false);
           a.decision(title, text, "Confirm", true, () -> send(draft, doc == null));
         };
-    a.primary("Review " + title.toLowerCase(Locale.ROOT), () -> submit.accept(false));
+    if (!draftingOnly)
+      a.primary("Review " + title.toLowerCase(Locale.ROOT), () -> submit.accept(false));
     if (a.settings.optBoolean("offline")
         && (doc == null || action.equals("Enter"))
         && Arrays.asList(
@@ -1241,6 +1433,13 @@ final class Stores {
                 "Order",
                 "Offer",
                 "Enter",
+                "Keg",
+                "LinenLife",
+                "Equipment",
+                "ForecastPlan",
+                "TenderReview",
+                "Spare",
+                "Refill",
                 "Pour")
             .contains(action)) a.secondary("Save offline draft", () -> submit.accept(true));
   }
@@ -1281,7 +1480,8 @@ final class Stores {
     if (Vault.write(a, draftKey, q.toString())) {
       if (eligible(draft)) InventorySync.schedule(a);
       a.toast("Draft saved. Check the register before retrying.");
-      home();
+      if (draftingOnly) disconnected();
+      else home();
     }
   }
 

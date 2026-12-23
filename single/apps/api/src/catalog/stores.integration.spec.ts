@@ -79,6 +79,72 @@ it('keeps a shortage in transit until review and does not post a receipt twice',
     { remaining: number }[]
   >`select remaining from sku_lots where property_id=${p} and remaining>0 and lot='001' order by remaining`;
   expect(lots.map((l) => l.remaining)).toEqual([1, 4, 5]);
+  const keeper = await staff();
+  const scoped = { ...keeper, roles: [{ role: 'waiter', propertyId: p, outletId: outlet }] };
+  await db.roleAssignment.create({
+    data: { userId: keeper.id, role: 'waiter', propertyId: p, outletId: outlet },
+  });
+  await post(sender, 'Delegate', {
+    member: keeper.id,
+    source: outlet,
+    duty: 'Storekeeper',
+    limit: '0',
+  });
+  const ownStore = await storeRead(db, p, scoped, true);
+  expect(ownStore.forms.some((x) => x.action === 'Intake')).toBe(true);
+  expect(ownStore.rows.some((x) => x.section === 'Balance sheet')).toBe(false);
+  await expect(
+    storeWrite(db, p, scoped, true, {
+      request: randomUUID(),
+      action: 'Intake',
+      values: { source: 'shared', lines: 'STORE-1,10,2,B1', note: 'Outside scope' },
+    }),
+  ).rejects.toThrow();
+  const ticket = await db.order.create({
+    data: {
+      propertyId: p,
+      outletId: outlet,
+      number: 'BANK-QA-' + randomUUID(),
+      status: 'completed',
+      currency: 'NGN',
+      paymentMethod: 'manual_pos',
+      subtotalMinor: 1200,
+      totalMinor: 1200,
+      taxMinor: 0,
+      serviceChargeMinor: 0,
+    },
+  });
+  const payment = await db.payment.create({
+    data: {
+      orderId: ticket.id,
+      amountMinor: 1200,
+      currency: 'NGN',
+      status: 'captured',
+      provider: 'manual',
+      method: 'manual_pos',
+      idempotencyKey: randomUUID(),
+      capturedAt: new Date(),
+    },
+  });
+  const credit = {
+    source: outlet,
+    paymentRef: payment.id,
+    credit: 'BANK0001',
+    total: '12',
+    note: 'Matched credit',
+  };
+  const bank = await post(sender, 'MatchBank', credit);
+  await post(receiver, 'Approve', {}, bank.id, 1);
+  const repeat = await post(sender, 'MatchBank', credit);
+  await expect(post(receiver, 'Approve', {}, repeat.id, 1)).rejects.toThrow('already reconciled');
+  const entries = await storeRead(db, p, sender, true);
+  expect(
+    entries.rows.some((r) => r.section === 'Bank reconciliation' && r.detail.includes('bank0001')),
+  ).toBe(true);
+  expect((await inventoryArchive(db, p, sender, 'first', 'BANK0001')).rows.length).toBeGreaterThan(
+    0,
+  );
+  expect((await inventoryArchive(db, p, sender, 'first', 'zz-no-match')).rows).toHaveLength(0);
   const clerk = { ...sender, roles: [{ role: 'waiter', propertyId: p, outletId: outlet }] };
   await expect(inventoryArchive(db, p, clerk, 'first')).rejects.toMatchObject({ status: 403 });
   await expect(storeRead(db, p, clerk, false)).rejects.toMatchObject({ status: 403 });
@@ -553,8 +619,75 @@ it('runs a two-item stock cycle and rolls back simulations and invalid receipts'
   await submit(third, 'ResolveLaundry', { reason: note }, bag.id);
   const found = await submit(lead, 'Found', { source, tag: 'F1', room: '104', name: 'Bag', note });
   await submit(other, 'Collect', { claimant: 'Claim1', note }, found.id);
+  const balanceNow = await db.stockBalance.findFirstOrThrow({
+    where: { propertyId: p, menuItemId: item, locationKey: source },
+  });
+  const custody = await submit(lead, 'Custody', {
+    source,
+    item,
+    count: String(balanceNow.onHand),
+    note,
+  });
+  await expect(
+    submit(other, 'Custody', { source, item, count: String(balanceNow.onHand), note }),
+  ).rejects.toThrow('already responsible');
+  await submit(lead, 'CloseShift', { count: String(balanceNow.onHand + 1), note }, custody.id);
+  await expect(submit(lead, 'ResolveShift', { reason: note }, custody.id)).rejects.toMatchObject({
+    status: 403,
+  });
+  await submit(other, 'ResolveShift', { reason: note }, custody.id);
+  await approve('Keg', {
+    source,
+    item,
+    capacity: '5000',
+    meter: '1500',
+    actual: '3450',
+    tag: 'KEG01',
+    note,
+  });
+  await approve('ForecastPlan', { source, item, covers: '30', servings: '50', buffer: '10', note });
+  await approve('Equipment', {
+    source,
+    deviceKind: 'Barcode scanner',
+    tag: 'BAR-1',
+    name: 'Scanner',
+    note,
+  });
+  await approve('LinenLife', { source, item, tag: 'L1', cycles: '1', retired: '0', note });
+  await approve('TenderReview', {
+    source,
+    supplier,
+    tag: 'PO01',
+    accuracy: '4',
+    quality: '5',
+    note,
+  });
+  await expect(
+    approve('MatchBank', {
+      source,
+      paymentRef: 'missing',
+      credit: 'statement-01',
+      total: '10',
+      note,
+    }),
+  ).rejects.toThrow('Match one captured payment');
+  expect((await db.stockBalance.findUniqueOrThrow({ where: { id: balanceNow.id } })).onHand).toBe(
+    balanceNow.onHand,
+  );
   const report = await storeRead(db, p, lead, true, { start: today, end: today });
   for (const section of [
+    'Shift accountability',
+    'Custody history',
+    'Production plans',
+    'Linen history',
+    'Equipment directory',
+    'Keg control',
+    'Stock cards',
+    'Supplier ratings',
+    'Balance sheet',
+    'Cash flow',
+    'Changes in equity',
+    'Profit and loss',
     'Chart of accounts',
     'Period comparison',
     'Period ledger',

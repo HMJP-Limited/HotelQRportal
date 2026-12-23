@@ -393,11 +393,12 @@ export class BarcodeController {
     @CurrentUser() actor: StaffUserData,
     @Param('property', ParseUUIDPipe) p: string,
     @Query('archive') archive?: string,
+    @Query('search') search?: string,
     @Query('photo') photo?: string,
     @Query('start') start?: string,
     @Query('end') end?: string,
   ) {
-    if (archive) return inventoryArchive(this.db, p, actor, archive);
+    if (archive) return inventoryArchive(this.db, p, actor, archive, search);
     if (photo)
       return evidencePhoto(
         this.db,

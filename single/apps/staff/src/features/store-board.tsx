@@ -51,10 +51,11 @@ type Row = {
 };
 type Data = {
   extraReports?: string[];
+  proposals?: { source: string; supplier: string; name: string; lines: string; cost: number }[];
   readiness: number;
   property: string;
   staffName: string;
-  products: { sku: string; name: string; unit: string }[];
+  products: { tracked?: boolean; sku: string; name: string; unit: string }[];
   currency: string;
   today: string;
   valuation: string | null;
@@ -237,6 +238,7 @@ function Evidence({ path }: { path: string }) {
   );
 }
 function Editor({
+  initial,
   data,
   doc,
   form,
@@ -244,6 +246,7 @@ function Editor({
   saved,
   path,
 }: {
+  initial?: Values;
   data: Data;
   doc?: Doc;
   form: Form;
@@ -254,7 +257,7 @@ function Editor({
   const ref = useRef<HTMLDialogElement>(null);
   const request = useRef(crypto.randomUUID());
   const [values, edit] = useState<Values>(
-    form.action === 'Policy' ? { threshold: '0', notice: '24', ...data.policy } : {},
+    form.action === 'Policy' ? { threshold: '0', notice: '24', ...data.policy } : initial || {},
   );
   const [busy, wait] = useState(false),
     [error, fail] = useState('');
@@ -538,12 +541,294 @@ function download(lines: string[][], title: string, excel = false) {
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
+const reportCols = ['section', 'location', 'product', 'detail', 'alert', 'date'] as const;
+function InventoryDesk({
+  data,
+  launch,
+  choose,
+}: {
+  data: Data;
+  launch: (form: Form, initial?: Values) => void;
+  choose: (report: string, location?: string) => void;
+}) {
+  const [query, setQuery] = useState(''),
+    [columns, setColumns] = useState<readonly string[]>(reportCols),
+    [focus, setFocus] = useState('Stock'),
+    [where, setWhere] = useState(''),
+    [cost, setCost] = useState(''),
+    [price, setPrice] = useState(''),
+    [quantity, setQuantity] = useState('1');
+  const purchase = data.forms.find((f) => f.action === 'Order'),
+    opening = data.forms.find((f) => f.action === 'Intake');
+  const submit = (action: string) => data.forms.find((f) => f.action === action);
+  const filtered = data.products.filter(
+    (i) => !i.tracked && (i.name + ' ' + i.sku).toLowerCase().includes(query.trim().toLowerCase()),
+  );
+  const product = Number(cost),
+    selling = Number(price),
+    qty = Number(quantity);
+  const selected = reportCols.filter((k) => columns.includes(k));
+  const report = data.rows.filter((r) => r.section === focus && (!where || where === r.location));
+  const width = Math.max(
+    ...data.locations.map(
+      (o) => data.rows.filter((r) => r.section === 'Stock' && r.location === o.name).length,
+    ),
+    1,
+  );
+  const groups = [
+    [
+      'Stock cards',
+      'Daily close',
+      'Stock cover',
+      'Shift accountability',
+      'Custody history',
+      'Supplier price alerts',
+      'Room clearance',
+    ],
+    [
+      'Profit and loss',
+      'Balance sheet',
+      'Changes in equity',
+      'Cash flow',
+      'Combined journal',
+      'Bank reconciliation',
+    ],
+  ];
+  return (
+    <section className="stock-panel stock23">
+      <header>
+        <div>
+          <small>Daily operations</small>
+          <h2>Stock by location</h2>
+        </div>
+        <div className="stock-tools">
+          {['Custody', 'Refill', 'Keg', 'MatchBank', 'Equipment'].map(submit).map(
+            (o) =>
+              o && (
+                <button key={o.action} onClick={() => launch(o)}>
+                  {o.label}
+                </button>
+              ),
+          )}
+        </div>
+      </header>
+      <div className="stock23-locations">
+        {data.locations.map((o) => {
+          const balances = data.rows.filter((r) => r.section === 'Stock' && r.location === o.name),
+            low = balances.filter((r) => r.alert).length;
+          return (
+            <button
+              type="button"
+              key={o.id}
+              onClick={() => {
+                choose('Stock', o.name);
+                setWhere(o.name);
+              }}
+            >
+              <strong>{o.name}</strong>
+              <small>
+                {balances.length
+                  ? balances.length + ' balances · ' + low + ' low'
+                  : 'No balance recorded'}
+              </small>
+              <span>
+                <i style={{ width: (balances.length / width) * 100 + '%' }} />
+              </span>
+            </button>
+          );
+        })}
+      </div>
+      {opening && (
+        <details>
+          <summary>Prepare opening count · {filtered.length} matching products</summary>
+          <p>
+            Start with a physical count. Download an Excel sheet, enter quantity, unit cost and
+            batch for each counted SKU, and remove unused rows. Use one sheet per location. Expiry
+            is optional.
+          </p>
+          <div className="stock-tools">
+            <input
+              value={query}
+              aria-label="Filter opening count"
+              placeholder="Product or SKU"
+              onChange={(e) => setQuery(e.target.value)}
+            />
+            <button
+              disabled={!filtered.length || filtered.length > 500}
+              onClick={() =>
+                download(
+                  [
+                    ['SKU', 'quantity', 'cost', 'batch', 'expiry'],
+                    ...filtered.map((i) => [i.sku, '', '', '', '']),
+                  ],
+                  'Opening-' + data.today,
+                  true,
+                )
+              }
+            >
+              Download opening sheet
+            </button>
+            <button onClick={() => launch(opening)}>Import counted stock</button>
+          </div>
+          <small>
+            Untracked items only · Limit each import to 500 rows. Use the opening form directly for
+            an existing product at a new location.
+          </small>
+        </details>
+      )}
+      {purchase && (
+        <details>
+          <summary>Supplier order drafts · {data.proposals?.length || 0}</summary>
+          <p>
+            Review suggested transfers first. Quantities use full packs and active supplier
+            contracts. Check pending orders and select a budget before submitting.
+          </p>
+          {(data.proposals || []).map((p, i) => (
+            <div className="stock-tools" key={i}>
+              <b>{p.name}</b>
+              {data.locations.find((l) => l.id === p.source)?.name} · {p.lines.split('\n').length}{' '}
+              lines · {data.currency} {(p.cost / 100).toFixed(2)}
+              <button
+                onClick={() =>
+                  launch(purchase, {
+                    source: p.source,
+                    supplier: p.supplier,
+                    lines: p.lines,
+                    note: 'Replenishment review ' + data.today,
+                  })
+                }
+              >
+                Review draft
+              </button>
+            </div>
+          ))}
+        </details>
+      )}
+      {data.valuation != null && (
+        <details>
+          <summary>Finance and profitability</summary>
+          <p>
+            Provisional figures include posted inventory, eligible sales, payments and approved
+            expenses. Review missing costs, refunds, opening entries and external transactions
+            before sign-off. Default period begins on 1 January.
+          </p>
+          <div className="stock-tools">
+            {groups[1].map((s) => (
+              <button key={s} onClick={() => choose(s)}>
+                {s}
+              </button>
+            ))}
+          </div>
+          <h3>Profit simulator</h3>
+          <div className="stock-tools">
+            {(
+              [
+                ['Unit cost', cost, setCost],
+                ['Net selling price', price, setPrice],
+                ['Units sold', quantity, setQuantity],
+              ] as const
+            ).map(([name, n, change]) => (
+              <label key={name}>
+                {name}
+                <input
+                  type="number"
+                  min="0"
+                  step="any"
+                  value={n}
+                  onChange={(e) => change(e.target.value)}
+                />
+              </label>
+            ))}
+          </div>
+          <output>
+            {cost && price && selling > 0 && product >= 0 && Number.isSafeInteger(qty) && qty > 0
+              ? 'Gross profit ' +
+                data.currency +
+                ' ' +
+                ((selling - product) * qty).toFixed(2) +
+                ' · Margin ' +
+                ((100 * (selling - product)) / selling).toFixed(1) +
+                '%'
+              : 'Enter unit cost, net price and quantity to estimate gross profit.'}
+          </output>
+        </details>
+      )}
+      <details>
+        <summary>Report builder and stock cards</summary>
+        <div className="stock-tools">
+          {groups[0]
+            .filter((name) => data.extraReports?.includes(name))
+            .map((name) => (
+              <button key={name} onClick={() => choose(name)}>
+                {name}
+              </button>
+            ))}
+        </div>
+        <div className="stock-tools">
+          <select
+            aria-label="Report to export"
+            value={focus}
+            onChange={(e) => setFocus(e.target.value)}
+          >
+            {Array.from(new Set(['Stock', ...(data.extraReports || [])]))
+              .sort()
+              .map((x) => (
+                <option key={x}>{x}</option>
+              ))}
+          </select>
+          <select
+            aria-label="Export location"
+            value={where}
+            onChange={(e) => setWhere(e.target.value)}
+          >
+            <option value="">All accessible locations</option>
+            {data.locations.map((l) => (
+              <option key={l.id}>{l.name}</option>
+            ))}
+          </select>
+        </div>
+        <div className="stock-tools">
+          {reportCols.map((x) => (
+            <label key={x}>
+              <input
+                type="checkbox"
+                checked={columns.includes(x)}
+                onChange={(e) =>
+                  setColumns(e.target.checked ? [...columns, x] : columns.filter((c) => c !== x))
+                }
+              />
+              {x}
+            </label>
+          ))}
+          <button
+            disabled={!selected.length || !report.length}
+            onClick={() =>
+              download(
+                [selected, ...report.map((r) => selected.map((k) => r[k]))],
+                focus + '-' + data.today,
+                true,
+              )
+            }
+          >
+            Export {report.length} rows
+          </button>
+        </div>
+        <small>
+          Exports the loaded report. Stock cards show the latest 1,000 movements in the selected
+          period.
+        </small>
+      </details>
+    </section>
+  );
+}
+
 export function StoreBoard({ id, user }: { id: string; user: string }) {
   const [audit, setAudit] = useState({ scope: '', cursor: 'first', batch: 1, busy: false });
-  const scope = user + '/' + id;
+  const [archiveQuery, setArchiveQuery] = useState('');
+  const scope = user + '/' + id + '/' + archiveQuery;
   const current = audit.scope === scope ? audit : { scope, cursor: 'first', batch: 1, busy: false };
   const path = '/api/v1/staff/sku/' + id + '/stores';
-  const [modal, open] = useState<{ form: Form; doc?: Doc }>(),
+  const [modal, open] = useState<{ form: Form; doc?: Doc; initial?: Values }>(),
     [action, setAction] = useState('');
   const [period, setPeriod] = useState(''),
     [start, setStart] = useState(''),
@@ -671,7 +956,13 @@ export function StoreBoard({ id, user }: { id: string; user: string }) {
         property: string;
         rows: { request: string; image: string | null }[];
         next: string | null;
-      }>(path + '?archive=' + encodeURIComponent(current.cursor));
+      }>(
+        path +
+          '?archive=' +
+          encodeURIComponent(current.cursor) +
+          '&search=' +
+          encodeURIComponent(archiveQuery),
+      );
       if (response.property !== id) throw new Error();
       const files: Record<string, Uint8Array> = {};
       const records = response.rows.map(({ image, ...row }) => {
@@ -858,6 +1149,16 @@ export function StoreBoard({ id, user }: { id: string; user: string }) {
           </button>
         )}
       </div>
+      <InventoryDesk
+        key={id + user}
+        data={d}
+        choose={(s, place) => {
+          tab(s);
+          if (place) select(place);
+          document.getElementById('inventory-register')?.scrollIntoView({ block: 'start' });
+        }}
+        launch={(form, initial) => open({ form, initial })}
+      />
       {stage && currentForm && d.forms.some((f) => f.action === 'Intake') && (
         <details className="stock-panel stock-rollout">
           <summary>Guided activation · {stage[1]}</summary>
@@ -1087,6 +1388,7 @@ export function StoreBoard({ id, user }: { id: string; user: string }) {
         </details>
 
         <nav aria-label="Inventory reports">
+          <span id="inventory-register" style={{ scrollMarginTop: 120 }} />
           {sections.slice(0, 7).map((s) => (
             <button key={s} aria-pressed={s === section} onClick={() => tab(s)}>
               {s}
@@ -1149,6 +1451,14 @@ export function StoreBoard({ id, user }: { id: string; user: string }) {
               Includes all locations and dates, regardless of filters. Download up to 20 actions per
               ZIP with staff names and original photos. Store these files securely.
             </p>
+            <input
+              value={archiveQuery}
+              disabled={current.busy}
+              onChange={(e) => setArchiveQuery(e.target.value)}
+              maxLength={120}
+              aria-label="Search archive"
+              placeholder="Reference, action or staff name"
+            />
             <button disabled={current.busy} onClick={() => void exportAudit()}>
               {current.busy
                 ? 'Preparing archive…'
@@ -1214,6 +1524,26 @@ export function StoreBoard({ id, user }: { id: string; user: string }) {
                   ))}
                 </article>
                 <div className="stock-tools">
+                  {o.kind === 'Order' && o.state === 'Ordered' && d.valuation != null && (
+                    <a
+                      href={
+                        'mailto:?subject=' +
+                        encodeURIComponent(d.property + ' · Purchase order ' + o.ref) +
+                        '&body=' +
+                        encodeURIComponent(
+                          [
+                            d.property,
+                            o.ref,
+                            o.location,
+                            o.details.lines,
+                            'Please confirm your expected delivery date.',
+                          ].join('\r\n'),
+                        )
+                      }
+                    >
+                      Draft supplier email
+                    </a>
+                  )}
                   {o.actions.map((f) => (
                     <button key={f.action} onClick={() => open({ form: f, doc: o })}>
                       {f.label}

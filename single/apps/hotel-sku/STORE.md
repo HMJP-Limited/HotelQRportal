@@ -1,4 +1,4 @@
-# Hotel SKU 2.1.0 and Store & Inventory Management 2.2
+# Hotel SKU 2.2.0 and Store & Inventory Management 2.3
 
 Use **Staff portal → Management → Store & Inventory** or **Hotel SKU → Inventory → Store & Inventory**. The release download and device controls stay in **QR Admin → Software & Devices → Hotel SKU**. Both clients read the same property register. Reload after granting access or changing a product.
 
@@ -10,6 +10,33 @@ Use **Staff portal → Management → Store & Inventory** or **Hotel SKU → Inv
 4. Set a replenishment rule per item and location. Enter minimum and target in units, pack conversion and expiry warning in days. A case of 24 is 24 units if a bottle is the base unit. Scan the product first. Convert a pack count only once and check the resulting unit quantity at review.
 5. Set **Approval policy** for the count tolerance and age at which open documents appear overdue. Select **Require reviewed documents** to block direct unreviewed adjustments, receiving, transfers, counts and loss entries. This setting initially preserves the existing workflows. It does not turn the older receiving and transfer tools into approval workflows.
 6. Compare balances, expiry and usage to physical counts for a full service period. Review alerts daily before introducing more locations.
+
+## New in 2.2.0
+
+Install [Hotel SKU 2.2.0](https://staff.ternopildew.ltd.ng/downloads/Hotel-SKU-2.2.0.apk) over the existing pilot on Android 11 or newer. The same hotel signing identity is required. Finish pending drafts before changing devices. The system will never infer an opening count from sales history.
+
+### First shift
+
+1. In [Store & Inventory](https://staff.ternopildew.ltd.ng/management/inventory), open **Prepare opening count**. Filter by product or SKU. Download up to 500 untracked products at a time. Enter physical quantities, verified costs and applicable lot and expiry information. Use the import preview to review the selected location before requesting approval. Use a separate opening for an existing tracked product at a new location.
+2. Grant inventory access, then assign the Storekeeper responsibility for the required location. A storekeeper may enter counts. Another authorized administrator reviews opening balances. Confirm the stock card before making the first sale.
+3. Use **Open a counted shift** for each item and location you take over. The opening count must equal the recorded balance. Resolve a mismatch by recounting. At handover the same operator enters the actual closing count. Review the expected amount, physical count and difference. An independent store manager or administrator records the outcome. A discrepancy requires a separate authorized stock correction if necessary.
+4. Scan a location, ST document, asset tag, SKU or linked barcode using **Scan store reference**. Refresh first for new tags. Lookup uses the accessible register. A report search can match more than one location with similar names. Always check the location on the transaction.
+5. During a network interruption, reopen the store in the same signed-in session. With offline mode enabled, the last successful store load provides selected draft forms for 15 minutes. Saved drafts are encrypted. Reconnect and review each draft against current records. Offline entry cannot approve or post a balance. Signing out or reloading the property clears the remembered choices.
+
+### Replenishment and operations
+
+- Set approved pack sizes, reorder targets and supplier prices. Review supplier order drafts by location and supplier. Check the budget and quantities before submission. Share an approved order manually and record the supplier’s acknowledgement separately.
+- Enter keg capacity, dispensed and remaining millilitres. Investigate a nonzero difference. Plan portions using guests, servings per 100 and a percentage buffer. A substitution review compares the costs of two measured ingredients. Update recipes and allergens separately after approval.
+- Register equipment by tag. Issue repair parts against an approved asset. Track wash cycles and retire only physically removed linen. Restock each room against its approved standard. Check the latest room inspection and outstanding tasks before requesting release. This records an internal clearance. Reception remains responsible for the PMS room status.
+- Use the equipment and stock card reports to trace operational records. Stock cards show up to 1,000 recent movements. Use the staff audit archive to search older actions and export batches with their attachments.
+
+### Finance review
+
+Use **Finance and profitability** on the staff website. Confirm your reporting dates in hotel local time. The four statements use the current year through today by default. Trace amounts in the combined journal, which shows up to 500 entries per selected interval. Narrow the interval to investigate busy days. Review missing costs and account classifications before interpreting totals.
+
+Match one captured payment to its credit using the outlet, payment ID or provider reference, amount and bank credit identifier. A second reviewer must check the statement. Do not enter an aggregate payout against an individual payment. Refunds, net fees and grouped payouts need Finance review. Use a completed month for depreciation and review the approved asset schedule before posting.
+
+The statements are provisional and reflect recorded transactions only. Reconcile opening balances, cash, actual bank settlements, expenses, adjustments and any external books with Finance before sign-off. The inventory close does not freeze external payment or POS activity.
 
 ## New in 2.1.0
 

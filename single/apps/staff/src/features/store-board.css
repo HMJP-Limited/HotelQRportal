@@ -461,3 +461,71 @@
   max-width: 100%;
   min-width: 0;
 }
+.stock23 {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+}
+.stock23 h2 {
+  margin: 0.2em 0;
+}
+.stock23-locations {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr));
+  gap: 10px;
+}
+.stock23-locations button {
+  display: grid;
+  gap: 8px;
+  text-align: start;
+  justify-items: stretch;
+  align-content: start;
+  padding: 14px;
+  min-width: 0;
+}
+.stock23-locations span {
+  height: 5px;
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--staff-line);
+}
+.stock23-locations i {
+  display: block;
+  height: 100%;
+  background: var(--staff-brand);
+}
+.stock23 details {
+  border-top: 1px solid var(--staff-line);
+  padding-top: 10px;
+  min-width: 0;
+}
+.stock23 summary {
+  cursor: pointer;
+  font-weight: 600;
+  padding: 6px 0;
+}
+.stock23 .stock-tools {
+  margin: 12px 0;
+}
+.stock23 label {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.stock23 input,
+.stock23 select {
+  max-width: 100%;
+}
+.stock23 output {
+  display: block;
+  padding: 12px;
+  background: var(--staff-bg);
+  border-radius: 10px;
+}
+@media print {
+  .stock23 {
+    display: none;
+  }
+}
