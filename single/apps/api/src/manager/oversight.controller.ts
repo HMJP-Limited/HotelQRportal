@@ -148,9 +148,13 @@ export class OversightController {
   async directory(@CurrentUser() a: Actor, @Param('propertyId', ParseUUIDPipe) p: string) {
     guard(!a.lockedStation && a.roles.some((r) => r.propertyId === p && r.role === 'director'));
     const ids = a.roles.filter((r) => r.role === 'director').map((r) => r.propertyId);
-    return this.db.property.findMany({
+    const properties = await this.db.property.findMany({
       where: { id: { in: ids } }, select: { id: true, name: true }, orderBy: { name: 'asc' },
     });
+    return Promise.all(properties.map(async hotel => ({
+      ...hotel,
+      executive: (await directorScope(this.db, hotel.id, a.id)).config.grants.includes('register'),
+    })));
   }
   @Get('access')
   @Header('Cache-Control', 'private, no-store')

@@ -1,0 +1,41 @@
+.item-count-table {
+  overflow-x: auto;
+  max-width: 100%;
+  font-variant-numeric: tabular-nums;
+}
+.item-count-table table {
+  width: 100%;
+  min-width: 560px;
+}
+.item-count-table table tr > :first-child {
+  text-align: left;
+}
+.item-count-table table tr > :nth-child(n + 2) {
+  text-align: right;
+  white-space: nowrap;
+}
+.item-count-table table tr > :is(:nth-child(2), :nth-child(3), :nth-child(4)) {
+  text-align: center;
+}
+.item-count-table tfoot {
+  font-weight: bold;
+  border-top: 2px solid currentColor;
+}
+.executive-count {
+  display: inline-grid;
+  place-items: center;
+  background: #fef1cf;
+  color: #734500;
+  border: 1px solid #b88233;
+  border-radius: 50%;
+  min-width: 2em;
+  aspect-ratio: 1;
+  padding: 0 0.28em;
+  box-sizing: border-box;
+  font-weight: 700;
+}
+[data-pos-mode='dark'] .executive-count {
+  background: #452f10;
+  color: #ffe4a4;
+  border-color: #e1b35a;
+}

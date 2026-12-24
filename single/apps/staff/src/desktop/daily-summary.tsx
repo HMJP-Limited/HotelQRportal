@@ -1,3 +1,5 @@
+import { ItemCountTable } from './item-count-table.js';
+import { itemCounts } from './item-counts.js';
 import { useMyShifts, periodLabel } from './my-shifts.js';
 import { CorrectRecordedPayment } from '../features/till/recorded-method.js';
 import { PeriodPicker, bounds, titles, type Selection } from './report-period.js';
@@ -183,6 +185,7 @@ export function SummaryReport({
   });
   const [detail, expand] = useState(true);
   const r = invalid ? undefined : q.data;
+  const units = itemCounts(r?.items ?? []).totals;
   const bills = new Map(r?.bills.map((b) => [b.number, b]));
   const [tab, view] = useState('overview');
   const money = (n: number) =>
@@ -471,6 +474,9 @@ export function SummaryReport({
                 <dl>
                   {[
                     ['Orders', String(r.totals.orders)],
+                    ['Regular units', String(units.regular)],
+                    ['Executive units', String(units.executive)],
+                    ['Total units', String(units.total)],
                     ['Cancelled / void', String(r.totals.cancelled)],
                     ...fields(r).map(([k, v]) => [k, money(v)]),
                   ].map(([k, v]) => (
@@ -494,29 +500,7 @@ export function SummaryReport({
                 </p>
               </>
             )}
-            {tab === 'items' && (
-              <>
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Items sold</th>
-                      <th>Qty</th>
-                      <th>Line value</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {r.items.map((i) => (
-                      <tr key={i.name}>
-                        <td>{i.name}</td>
-                        <td>{i.qty}</td>
-                        <td>{money(i.amount)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-                {!r.items.length && <p>No items sold for this period.</p>}
-              </>
-            )}
+            {tab === 'items' && <ItemCountTable items={r.items} money={money} />}
             {tab === 'transactions' && (
               <>
                 {!r.bills.length && !r.receipts.length ? (

@@ -44,7 +44,7 @@ export async function hotelTrading(
   const w = dateWindow(from, to, zone);
   const scope = { propertyId: p, outletId };
   const dates = { gte: new Date(from), lte: new Date(to) };
-  const done = Prisma.sql`o."propertyId"=${p} AND o.currency=${currency} AND NOT o."isSynthetic" AND o.status IN (${Prisma.join(COMPLETED)}) AND o."deliveredAt">=${w.start} AND o."deliveredAt"<${w.end} ${outletId ? Prisma.sql`AND o."outletId"=${outletId}` : Prisma.empty}`;
+  const done = Prisma.sql`o."propertyId"=${p} AND o.currency=${currency} AND NOT o."isSynthetic" AND o."paymentMethod"<>'owner_internal' AND o.status IN (${Prisma.join(COMPLETED)}) AND o."deliveredAt">=${w.start} AND o."deliveredAt"<${w.end} ${outletId ? Prisma.sql`AND o."outletId"=${outletId}` : Prisma.empty}`;
   const current = await db.order.aggregate({
     where: {
       ...scope,

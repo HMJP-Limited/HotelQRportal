@@ -1,6 +1,13 @@
 import { PDFDocument, PDFPage } from 'pdf-lib';
 import { describe, expect, it, vi } from 'vitest';
-import { billState, documentPdf, summaryPrintReference, type Report } from './summary-document.js';
+import { itemCounts } from './item-counts.js';
+import {
+  billState,
+  sheet,
+  documentPdf,
+  summaryPrintReference,
+  type Report,
+} from './summary-document.js';
 
 const at = '2026-12-17T10:00:00Z';
 const total = 9290698;
@@ -187,9 +194,10 @@ describe('Separate daily printouts', () => {
 });
 
 it.each(['58mm', '76mm', '80mm', 'a5', 'a4', 'letter'])(
-  'prints item quantities and values without internal consumption on %s',
+  'prints regular, circled executive and total counts separately from sales on %s',
   async (paper) => {
     const draw = vi.spyOn(PDFPage.prototype, 'drawText');
+    const circle = vi.spyOn(PDFPage.prototype, 'drawCircle');
     try {
       const pdf = await PDFDocument.load(
         await documentPdf(
@@ -197,20 +205,36 @@ it.each(['58mm', '76mm', '80mm', 'a5', 'a4', 'letter'])(
             ...report,
             items: [
               { name: 'Grilled fish', qty: 2, amount: 420000 },
-              { name: 'Internal · Dinner', qty: 3, amount: 600000 },
+              { name: 'Internal · Grilled fish', qty: 3, amount: 600000 },
+              { name: 'Internal · Dinner', qty: 1, amount: 90000, executive: true },
             ],
           },
           'items',
           paper,
         ),
       );
+      expect(circle).toHaveBeenCalledTimes(2);
       expect(pdf.getTitle()).toContain('ITEMS SOLD REPORT');
       const values = draw.mock.calls.map(([line]) => line);
       expect(values).toEqual(
-        expect.arrayContaining(['Grilled fish', 'Units sold', '2', '4,200.00']),
+        expect.arrayContaining([
+          'Grilled fish',
+          'Dinner',
+          'Units sold',
+          '2',
+          '3',
+          '5',
+          'Executive units',
+          '4',
+          'Total units',
+          '6',
+          '4,200.00',
+          '6,900.00',
+        ]),
       );
       expect(values.join(' ')).not.toMatch(/Internal|ORDERS|PAYMENTS|COLLECTIONS/);
     } finally {
+      circle.mockRestore();
       draw.mockRestore();
     }
   },
@@ -286,4 +310,42 @@ it('keeps unavailable, internal and cancelled balances distinct from paid orders
   expect(billState({ ...bill, status: 'voided' })).toBe('');
   expect(billState({ ...bill, method: 'owner_internal' })).toBe('Executive order');
   expect(billState({ ...bill, amount: 0 })).toBe('No charge');
+});
+
+it('keeps executive usage separate even for sealed reports and exports', async () => {
+  const items = [
+    { name: 'Rice', qty: 2, amount: 20000 },
+    { name: 'Internal · Rice', qty: 3, amount: 30000 },
+    { name: 'Internal · Soda', qty: 1, amount: 15000, executive: false },
+  ];
+  const result = itemCounts(items);
+  expect(result.totals).toEqual({
+    regular: 3,
+    executive: 3,
+    total: 6,
+    sales: 35000,
+    internal: 30000,
+  });
+  expect(result.lines.find((i) => i.name === 'Rice')).toMatchObject({
+    regular: 2,
+    executive: 3,
+    total: 5,
+    sales: 20000,
+    internal: 30000,
+  });
+  const { unzipSync, strFromU8 } = await import('fflate');
+  const doc = unzipSync(
+    new Uint8Array(
+      await sheet({
+        ...report,
+        items,
+        bills: [{ ...report.bills[0]!, number: 'EX-123', method: 'owner_internal', amount: 30000 }],
+      }),
+    ),
+  );
+  const xml = strFromU8(doc['xl/worksheets/report.xml']!);
+  expect(xml).toContain('Executive value');
+  const executive = xml.split('</row>').find((row) => row.includes('EX-123'))!;
+  expect(executive).toContain('<v>0</v>');
+  expect(executive).toContain('<v>300</v>');
 });

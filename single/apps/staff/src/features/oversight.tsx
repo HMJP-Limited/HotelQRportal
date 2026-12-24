@@ -1,3 +1,4 @@
+import { ItemCountTable } from '../desktop/item-count-table.js';
 import {DirectorPanel} from "./director-panel.js";
 import {Nrs,type Queue} from './oversight-nrs.js';
 import {TaxPanel,taxRows,type Entry} from './oversight-tax.js';
@@ -19,7 +20,7 @@ type Person={id:string;name:string};
 export type Options={readOnly?:boolean;zone:string;full:boolean;staff:Person[];outlets:Person[];rights:string[];shifts:{id:string;userId:string;outletId:string|null;startsAt:string;endsAt:string}[]};
 type Bill=Report['bills'][number]&{parts?:{outlet:string;staff:string;code:string;net:number;due:number}[];ref?:string;staff?:string;vat:number;credit:number;lines?:{qty:number;product:string;promotion:string;amount:number;status:string}[]};
 export type Data=Omit<Report,'bills'|'receipts'>&{nrs?:Queue;register?:Entry[]|null;pulse?:React.ComponentProps<typeof PulsePanel>['x'];receipts:(Report['receipts'][number]&{collector?:string;refunded?:number})[];bills:Bill[];shifts:{cashierId:string;registerName:string;openedAt:string;closedAt:string|null;openingMinor:number;expectedMinor:number|null;countedMinor:number|null;businessDay:{outletId:string;status:string}}[]};
-const choices=['Today','Yesterday','This week','This month','This quarter','Half year','This year','Financial year','Custom'];
+export const choices=['Today','Yesterday','This week','This month','This quarter','Half year','This year','Financial year','Custom'];
 export function interval(day:string,kind:string,fiscal=1){
  const d=new Date(day+'T00:00Z'),m=d.getUTCMonth(),y=d.getUTCFullYear();
  let a=+d,b=a+86400000;
@@ -82,7 +83,7 @@ function Results({base,user,area,o,property,stamp,r,filter}:{filter:string;base:
  {r.pulse&&<PulsePanel readOnly={o.readOnly} {...{base,r,cash,stamp}} x={r.pulse}/>}
  <div className="ov-row ov-tabs">{tabs.map(k=><button key={k} aria-pressed={tab===k} onClick={()=>{select(k);view(undefined);find('')}}>{k}</button>)}</div>
  <div className="ov-box">
- {tab==='Payments'?<Table columns={['Received','Order','Record','Method','Collector','Amount','Refunded']} rows={r.receipts.map(x=>[stamp(x.at),x.number,x.dailyNumber,x.method,staff(x.collector),cash(x.amount),cash(x.refunded)])}/>:tab==='Items sold'?<Table columns={['Product','Units','Gross']} rows={r.items.map(x=>[x.name,x.qty,cash(x.amount)])}/>:tab==='Summary'?<Table columns={['Measure','Value']} rows={Object.entries(t).map(([k,v])=>[k,['orders','cancelled'].includes(k)?v:cash(v)])}/>:tab==='Tills & handover'?<Table columns={['Till','Cashier','Opened','Closed','Float','Expected','Counted','Variance','Day']} rows={r.shifts.map(x=>[x.registerName,staff(x.cashierId),stamp(x.openedAt),x.closedAt?stamp(x.closedAt):'Open',cash(x.openingMinor),cash(x.expectedMinor),cash(x.countedMinor),cash(x.countedMinor==null||x.expectedMinor==null?null:x.countedMinor-x.expectedMinor),x.businessDay.status])}/>:<>
+ {tab==='Payments'?<Table columns={['Received','Order','Record','Method','Collector','Amount','Refunded']} rows={r.receipts.map(x=>[stamp(x.at),x.number,x.dailyNumber,x.method,staff(x.collector),cash(x.amount),cash(x.refunded)])}/>:tab==='Items sold'?<ItemCountTable items={r.items} money={cash}/>: tab==='Summary'?<Table columns={['Measure','Value']} rows={Object.entries(t).map(([k,v])=>[k,['orders','cancelled'].includes(k)?v:cash(v)])}/>:tab==='Tills & handover'?<Table columns={['Till','Cashier','Opened','Closed','Float','Expected','Counted','Variance','Day']} rows={r.shifts.map(x=>[x.registerName,staff(x.cashierId),stamp(x.openedAt),x.closedAt?stamp(x.closedAt):'Open',cash(x.openingMinor),cash(x.expectedMinor),cash(x.countedMinor),cash(x.countedMinor==null||x.expectedMinor==null?null:x.countedMinor-x.expectedMinor),x.businessDay.status])}/>:<>
  <input type="search" placeholder="Search order, staff, label or item" aria-label="Search orders" value={query} onChange={e=>find(e.target.value)}/> {rows.length} orders
  <Table columns={['Order / record','Placed','Outlet','Destination','Staff','State','Total','Due']} rows={rows.map(b=>[<button onClick={()=>{view(b);more(1)}}>{b.number} · {b.dailyNumber}</button>,stamp(b.at),b.outlet,b.destination,b.parts?.map(p=>p.staff??'Unassigned').join(' / ')||staff(b.staff),b.status+' '+labels(b),cash(b.amount),cash(b.due)])}/></>}
  </div>

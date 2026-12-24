@@ -2,7 +2,7 @@ import { MyAccessLink } from './my-access-link.js';
 import type { ReactNode } from 'react';
 import { Link, useRouterState } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
-import { ChartNoAxesCombined, FileText, LockKeyhole, LogOut, Receipt, ShieldCheck } from 'lucide-react';
+import { ChartNoAxesCombined, FileText, LockKeyhole, LogOut, Receipt, ShieldCheck, ChartPie } from 'lucide-react';
 import { SessionClock } from '@hotelqr/auth-ui/session-clock';
 import { accessToken, clearSession, type StaffIdentity } from '../lib/auth.js';
 import { api } from '../lib/api.js';
@@ -26,7 +26,7 @@ export function DirectorWorkspace({ user, children, onSignOut }: {
   const propertyId = assignments.find((r) => r.propertyId === requested)?.propertyId ?? assignments[0]!.propertyId;
   const directory = useQuery({
     queryKey: ['director-properties', user.id, assignments[0]!.propertyId],
-    queryFn: () => api<{ id: string; name: string }[]>('/api/v1/staff/oversight/' + assignments[0]!.propertyId + '/directory'),
+    queryFn: () => api<{ id: string; name: string; executive: boolean }[]>('/api/v1/staff/oversight/' + assignments[0]!.propertyId + '/directory'),
     retry: false,
     gcTime: 0,
   });
@@ -52,6 +52,7 @@ export function DirectorWorkspace({ user, children, onSignOut }: {
             <Icon size={18} />{label}
           </Link>
         )}
+        {property?.executive && <Link to="/executive-analytics" search={{propertyId}} aria-current={location.pathname === "/executive-analytics" ? "page" : undefined}><ChartPie size={18}/>Executive analytics</Link>}
         {(directory.data?.length ?? 0) > 1 && <div className="director-properties">
           {directory.data?.map((p) => <Link key={p.id} to="/god-view" search={{propertyId:p.id}}
             aria-current={p.id === propertyId ? 'true' : undefined}>{p.name}</Link>)}

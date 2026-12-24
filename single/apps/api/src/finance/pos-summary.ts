@@ -91,6 +91,7 @@ export function shiftPeriod(day: string, from: string, to: string, zone: string)
   return { start: instant(day, from, zone), end: instant(endDay, to, zone), timed: true };
 }
 type Window = {
+  executiveOnly?: boolean;
   director?: boolean;
   oversight?: boolean;
   timed?: boolean;
@@ -102,6 +103,9 @@ type Window = {
   scope: string;
   final?: boolean;
 };
+export const countsAsItem = (status: string) =>
+  !['cancelled', 'voided', 'rejected', 'unavailable'].includes(status);
+
 export async function summary(tx: Tx, sites: Site[], w: Window) {
   const site = sites[0]!,
     p = site.property,
@@ -123,6 +127,7 @@ export async function summary(tx: Tx, sites: Site[], w: Window) {
   const orders = await tx.order.findMany({
     where: {
       ...sales.where({ ...base, ...(who ? creditedOrders(who) : {}) }),
+      ...(w.executiveOnly && { paymentMethod: 'owner_internal' }),
       currency,
       placedAt: span,
     },
@@ -148,7 +153,7 @@ export async function summary(tx: Tx, sites: Site[], w: Window) {
       items: {
         select: {
           id: true,
-          ...(w.director && {outletMenuItemId:true}),
+          ...(w.director && { outletMenuItemId: true }),
           menuItemSnapshot: true,
           quantity: true,
           linePriceMinor: true,
@@ -157,7 +162,12 @@ export async function summary(tx: Tx, sites: Site[], w: Window) {
       },
     },
   });
-  const items = new Map<string, { name: string; qty: number; amount: number }>();
+  // Keep the legacy display prefix for previously installed tills. New clients
+  // use the explicit flag to separate quantities without classifying by name.
+  const items = new Map<
+    string,
+    { name: string; qty: number; amount: number; executive: boolean }
+  >();
   const internalIds = orders.filter((o) => o.paymentMethod === 'owner_internal').map((o) => o.id);
   const links = internalIds.length
     ? await tx.$queryRaw<
@@ -225,14 +235,15 @@ export async function summary(tx: Tx, sites: Site[], w: Window) {
       }
       for (const i of o.items) {
         if (share && !share.lines.has(i.id)) continue;
-        if (['cancelled', 'voided'].includes(i.status)) continue;
+        if (!countsAsItem(i.status)) continue;
         const name =
           (internal ? 'Internal · ' : '') +
           String((i.menuItemSnapshot as { name?: string })?.name || 'Item');
-        const row = items.get(name) ?? { name, qty: 0, amount: 0 };
+        const key = (internal ? 'executive:' : 'sale:') + name;
+        const row = items.get(key) ?? { name, qty: 0, amount: 0, executive: internal };
         row.qty += i.quantity;
         row.amount += i.linePriceMinor;
-        items.set(name, row);
+        items.set(key, row);
       }
     }
     return {
@@ -246,7 +257,7 @@ export async function summary(tx: Tx, sites: Site[], w: Window) {
         lines: o.items
           .filter((i) => !share || share.lines.has(i.id))
           .map((i) => ({
-            ...(w.director && {productId:i.outletMenuItemId}),
+            ...(w.director && { productId: i.outletMenuItemId }),
             product: String((i.menuItemSnapshot as { name?: string })?.name || 'Item'),
             promotion: String(
               (i.menuItemSnapshot as { promotionName?: string })?.promotionName || '',
@@ -288,6 +299,7 @@ export async function summary(tx: Tx, sites: Site[], w: Window) {
     });
   }
   bills.sort((a, b) => +a.at - +b.at);
+  const commercial = { ...base, paymentMethod: { not: 'owner_internal' } };
   const cashScope = w.shift
     ? { shiftId: w.shift.id }
     : w.day
@@ -302,158 +314,164 @@ export async function summary(tx: Tx, sites: Site[], w: Window) {
     method: string;
     amount: number;
   }[] = [];
-  for (const c of await tx.cashCollection.findMany({
-    where: {
-      order: base,
-      ...(cashScope ?? { collectedAt: span }),
-      ...(who ? { collectorId: who } : {}),
-    },
-    select: { order, collectorId: true, amountMinor: true, collectedAt: true },
-  })) {
-    totals.cash += c.amountMinor;
-    receipts.push({
-      number: c.order.number,
-      dailyNumber: c.order.dailyNumber,
-      at: c.collectedAt,
-      method: 'Cash',
-      ...(w.oversight && { collector: c.collectorId }),
-      amount: c.amountMinor,
-    });
-  }
-  for (const c of await tx.cashPayout.findMany({
-    where: { order: base, ...(cashScope ?? { createdAt: span }), ...(who ? { paidBy: who } : {}) },
-    select: { order, paidBy: true, amountMinor: true, createdAt: true },
-  })) {
-    totals.payout += c.amountMinor;
-    receipts.push({
-      number: c.order.number,
-      dailyNumber: c.order.dailyNumber,
-      at: c.createdAt,
-      method: 'Payout',
-      ...(w.oversight && { collector: c.paidBy }),
-      amount: -c.amountMinor,
-    });
-  }
-  // Offline receipts can sync much later. Select by payment time and obtain
-  // the original cashier from the confirmation, independent of later edits.
-  const cross = await tx.$queryRaw<
-    { payment_id: string; collector: string }[]
-  >`select r.payment_id,r.collector from split_receipts r join orders o on r.order_id=o.id join payments p on p.id=r.payment_id where o."propertyId"=${propertyId} and not o."isSynthetic" and p."paidAt">=${w.start} and p."paidAt"<${w.end}`;
-  const payments = await tx.payment.findMany({
-    where: {
-      AND: [
-        {
-          OR: [
-            { order: base, id: { notIn: cross.map((r) => r.payment_id) } },
-            {
-              id: {
-                in: cross
-                  .filter((r) => base.outletId.in.includes(r.collector))
-                  .map((r) => r.payment_id),
-              },
-            },
-          ],
-        },
-      ],
-      currency,
-      status: billPayments.payments.where.status,
-      ...(who ? { provider: 'hotel_manual' } : {}),
-      OR: [
-        { provider: 'hotel_manual', paidAt: span },
-        { provider: 'hotel_manual', paidAt: null, capturedAt: span },
-        { provider: { not: 'hotel_manual' }, capturedAt: span },
-      ],
-    },
-    select: {
-      id: true,
-      provider: true,
-      method: true,
-      order,
-      paidAt: true,
-      capturedAt: true,
-      amountMinor: true,
-      refundedAmountMinor: true,
-      status: true,
-    },
-  });
-  const confirmed = payments.length
-    ? await tx.auditLog.findMany({
-        where: {
-          propertyId,
-          action: 'manual.payment.confirmed',
-          targetType: 'order',
-          targetId: {
-            in: payments.filter((c) => c.provider === 'hotel_manual').map((c) => c.order.id),
-          },
-          ...(who ? { actorId: who } : {}),
-        },
-        select: { after: true },
-      })
-    : [];
-  const confirmations = new Map(
-    confirmed.map((row) => {
-      const a = row.after as {
-        paymentId?: string;
-        verifiedBy?: string;
-        offlineShift?: string;
-      } | null;
-      return [a?.paymentId, a] as const;
-    }),
-  );
-
-  for (const c of payments) {
-    const at = (c.provider === 'hotel_manual' ? c.paidAt : null) ?? c.capturedAt!;
-    if (who && !confirmations.has(c.id)) continue;
-    const method =
-      c.method === 'manual_transfer'
-        ? 'transfer'
-        : c.method === 'manual_pos'
-          ? 'terminal'
-          : 'online';
-    totals[method] += c.amountMinor;
-    totals.refunded += c.refundedAmountMinor ?? 0;
-    const proof = confirmations.get(c.id);
-    receipts.push({
-      ...(w.oversight && { collector: proof?.verifiedBy, refunded: c.refundedAmountMinor }),
-      number: c.order.number,
-      dailyNumber: c.order.dailyNumber,
-      at,
-      method,
-      amount: c.amountMinor,
-      ...(!w.final &&
-      proof &&
-      !proof.offlineShift &&
-      proof.verifiedBy !== 'terminal' &&
-      c.provider === 'hotel_manual' &&
-      c.status === 'captured' &&
-      !c.refundedAmountMinor &&
-      method !== 'online'
-        ? { correctionOutlet: c.order.outletId }
-        : {}),
-    });
-    if (c.refundedAmountMinor)
-      receipts.push({
-        number: c.order.number,
-        dailyNumber: c.order.dailyNumber,
-        at,
-        method: 'Refund on capture',
-        amount: -c.refundedAmountMinor,
-      });
-  }
-  if (!who)
-    for (const c of await tx.pmsPosting.findMany({
-      where: { order: base, status: 'posted', updatedAt: span },
-      select: { amountMinor: true, order, updatedAt: true },
+  if (!w.executiveOnly) {
+    for (const c of await tx.cashCollection.findMany({
+      where: {
+        order: commercial,
+        ...(cashScope ?? { collectedAt: span }),
+        ...(who ? { collectorId: who } : {}),
+      },
+      select: { order, collectorId: true, amountMinor: true, collectedAt: true },
     })) {
-      totals.room += c.amountMinor;
+      totals.cash += c.amountMinor;
       receipts.push({
         number: c.order.number,
         dailyNumber: c.order.dailyNumber,
-        at: c.updatedAt,
-        method: 'Room',
+        at: c.collectedAt,
+        method: 'Cash',
+        ...(w.oversight && { collector: c.collectorId }),
         amount: c.amountMinor,
       });
     }
+    for (const c of await tx.cashPayout.findMany({
+      where: {
+        order: commercial,
+        ...(cashScope ?? { createdAt: span }),
+        ...(who ? { paidBy: who } : {}),
+      },
+      select: { order, paidBy: true, amountMinor: true, createdAt: true },
+    })) {
+      totals.payout += c.amountMinor;
+      receipts.push({
+        number: c.order.number,
+        dailyNumber: c.order.dailyNumber,
+        at: c.createdAt,
+        method: 'Payout',
+        ...(w.oversight && { collector: c.paidBy }),
+        amount: -c.amountMinor,
+      });
+    }
+    // Offline receipts can sync much later. Select by payment time and obtain
+    // the original cashier from the confirmation, independent of later edits.
+    const cross = await tx.$queryRaw<
+      { payment_id: string; collector: string }[]
+    >`select r.payment_id,r.collector from split_receipts r join orders o on r.order_id=o.id join payments p on p.id=r.payment_id where o."propertyId"=${propertyId} and not o."isSynthetic" and o."paymentMethod"<>'owner_internal' and p."paidAt">=${w.start} and p."paidAt"<${w.end}`;
+    const payments = await tx.payment.findMany({
+      where: {
+        AND: [
+          {
+            OR: [
+              { order: commercial, id: { notIn: cross.map((r) => r.payment_id) } },
+              {
+                id: {
+                  in: cross
+                    .filter((r) => base.outletId.in.includes(r.collector))
+                    .map((r) => r.payment_id),
+                },
+              },
+            ],
+          },
+        ],
+        currency,
+        status: billPayments.payments.where.status,
+        ...(who ? { provider: 'hotel_manual' } : {}),
+        OR: [
+          { provider: 'hotel_manual', paidAt: span },
+          { provider: 'hotel_manual', paidAt: null, capturedAt: span },
+          { provider: { not: 'hotel_manual' }, capturedAt: span },
+        ],
+      },
+      select: {
+        id: true,
+        provider: true,
+        method: true,
+        order,
+        paidAt: true,
+        capturedAt: true,
+        amountMinor: true,
+        refundedAmountMinor: true,
+        status: true,
+      },
+    });
+    const confirmed = payments.length
+      ? await tx.auditLog.findMany({
+          where: {
+            propertyId,
+            action: 'manual.payment.confirmed',
+            targetType: 'order',
+            targetId: {
+              in: payments.filter((c) => c.provider === 'hotel_manual').map((c) => c.order.id),
+            },
+            ...(who ? { actorId: who } : {}),
+          },
+          select: { after: true },
+        })
+      : [];
+    const confirmations = new Map(
+      confirmed.map((row) => {
+        const a = row.after as {
+          paymentId?: string;
+          verifiedBy?: string;
+          offlineShift?: string;
+        } | null;
+        return [a?.paymentId, a] as const;
+      }),
+    );
+
+    for (const c of payments) {
+      const at = (c.provider === 'hotel_manual' ? c.paidAt : null) ?? c.capturedAt!;
+      if (who && !confirmations.has(c.id)) continue;
+      const method =
+        c.method === 'manual_transfer'
+          ? 'transfer'
+          : c.method === 'manual_pos'
+            ? 'terminal'
+            : 'online';
+      totals[method] += c.amountMinor;
+      totals.refunded += c.refundedAmountMinor ?? 0;
+      const proof = confirmations.get(c.id);
+      receipts.push({
+        ...(w.oversight && { collector: proof?.verifiedBy, refunded: c.refundedAmountMinor }),
+        number: c.order.number,
+        dailyNumber: c.order.dailyNumber,
+        at,
+        method,
+        amount: c.amountMinor,
+        ...(!w.final &&
+        proof &&
+        !proof.offlineShift &&
+        proof.verifiedBy !== 'terminal' &&
+        c.provider === 'hotel_manual' &&
+        c.status === 'captured' &&
+        !c.refundedAmountMinor &&
+        method !== 'online'
+          ? { correctionOutlet: c.order.outletId }
+          : {}),
+      });
+      if (c.refundedAmountMinor)
+        receipts.push({
+          number: c.order.number,
+          dailyNumber: c.order.dailyNumber,
+          at,
+          method: 'Refund on capture',
+          amount: -c.refundedAmountMinor,
+        });
+    }
+    if (!who)
+      for (const c of await tx.pmsPosting.findMany({
+        where: { order: commercial, status: 'posted', updatedAt: span },
+        select: { amountMinor: true, order, updatedAt: true },
+      })) {
+        totals.room += c.amountMinor;
+        receipts.push({
+          number: c.order.number,
+          dailyNumber: c.order.dailyNumber,
+          at: c.updatedAt,
+          method: 'Room',
+          amount: c.amountMinor,
+        });
+      }
+  }
   totals.net =
     totals.cash +
     totals.transfer +

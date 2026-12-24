@@ -1,6 +1,6 @@
 import { Prisma } from '@prisma/client';
 import { Temporal } from '@js-temporal/polyfill';
-import { outletSelect, summary } from '../finance/pos-summary.js';
+import { countsAsItem, outletSelect, summary } from '../finance/pos-summary.js';
 import type { DirectorPolicy } from './director-policy.js';
 type Tx = Prisma.TransactionClient;
 type Site = Prisma.OutletGetPayload<{ select: typeof outletSelect }>;
@@ -210,7 +210,8 @@ export async function metrics(
     trend.set(bucket(new Date(date.epochMilliseconds)), 0);
   let cogs = 0,
     missing = 0,
-    consumption = 0;
+    consumption = 0,
+    consumptionMissing = 0;
   for (const b of report.bills) {
     if (
       ['voided', 'cancelled', 'expired'].includes(b.status.split(' · ')[1] ?? b.status) ||
@@ -219,9 +220,12 @@ export async function metrics(
       continue;
     const internal = b.method === 'owner_internal';
     for (const l of b.lines) {
-      if (['cancelled', 'voided'].includes(l.status)) continue;
+      if (!countsAsItem(l.status)) continue;
       const price = l.productId ? prices.get(l.productId) : null;
-      if (price == null) missing += l.qty;
+      if (price == null) {
+        if (internal) consumptionMissing += l.qty;
+        else missing += l.qty;
+      }
       else if (internal) consumption += price * l.qty;
       else cogs += price * l.qty;
     }
@@ -332,9 +336,10 @@ export async function metrics(
           cogs,
           missing,
           consumption,
+          consumptionMissing,
           vat: t.vat,
           revenue: t.sales - t.vat,
-          profit: missing ? null : t.sales - t.vat - spent - cogs - consumption,
+          profit: missing ? null : t.sales - t.vat - spent - cogs,
           expenses: expenses.map((e) => ({
             name: categories.find((c) => c.id === e.categoryId)?.name ?? 'Other',
             value: e._sum.amountMinor ?? 0,

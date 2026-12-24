@@ -401,6 +401,7 @@ export function DirectorPanel({
       {tab === 'finance' && f && (
         <>
           <h3>Management P&amp;L · POS activity</h3>
+          <p>Trading profit excludes executive orders and their consumption costs. {has('register') && 'Review them separately in Executive analytics.'}</p>
           <Table
             columns={['Measure', 'Value']}
             rows={[
@@ -408,7 +409,7 @@ export function DirectorPanel({
               ['Less VAT', cash(f.vat)],
               ['Revenue excluding VAT', cash(f.revenue)],
               ['Cost of sales at current costs', cash(f.cogs)],
-              ['Executive consumption cost', cash(f.consumption)],
+
               ['Approved expenditure', cash(f.spent)],
               ['Estimated operating result', cash(f.profit)],
               [

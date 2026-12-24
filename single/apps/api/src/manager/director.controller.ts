@@ -24,6 +24,7 @@ import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
 import { outletSelect, summary } from '../finance/pos-summary.js';
 import { StaffAiService } from '../support/staff-ai.service.js';
 import { directorScope } from './director-policy.js';
+import { executiveReport } from './executive-report.js';
 import { flags, metrics } from './director-metrics.js';
 
 const date = z
@@ -55,12 +56,23 @@ export class DirectorController {
     private db: PrismaClient,
     private ai: StaffAiService,
   ) {}
-  private load(a: Actor, p: string, b: z.infer<typeof range>, ai = false) {
+  private scopedReport<T>(
+    a: Actor,
+    p: string,
+    b: z.infer<typeof range>,
+    run: (
+      tx: Parameters<typeof metrics>[0],
+      sites: Parameters<typeof metrics>[1],
+      scope: Awaited<ReturnType<typeof directorScope>>,
+      start: Date,
+      end: Date,
+    ) => Promise<T>,
+  ) {
     ensure(!a.lockedStation && a.roles.some((r) => r.role === 'director' && r.propertyId === p));
     return this.db.$transaction(
       async (tx) => {
         const scope = await directorScope(tx, p, a.id);
-        ensure(!ai || scope.config.grants.includes('ai'));
+
         if (b.outlet) ensure(scope.full || scope.ids.includes(b.outlet));
         const sites = await tx.outlet.findMany({
           where: { propertyId: p, id: b.outlet ?? (scope.full ? undefined : { in: scope.ids }) },
@@ -74,20 +86,46 @@ export class DirectorController {
           end = asDate(b.to);
         if (+start >= Date.now() || +end <= +start || +end - +start > 370 * 86400000)
           throw new BadRequestException('Select a started period of up to 370 days.');
-        return metrics(
-          tx,
-          sites,
-          scope.full && !b.outlet,
-          a.id,
-          scope.config,
-          start,
-          end,
-          !!b.outlet,
-        );
+        return run(tx, sites, scope, start, end);
       },
       { timeout: 45000, isolationLevel: 'RepeatableRead' },
     );
   }
+  private load(a: Actor, p: string, b: z.infer<typeof range>, ai = false) {
+    return this.scopedReport(a, p, b, (tx, sites, scope, start, end) => {
+      ensure(!ai || scope.config.grants.includes('ai'));
+      return metrics(
+        tx,
+        sites,
+        scope.full && !b.outlet,
+        a.id,
+        scope.config,
+        start,
+        end,
+        !!b.outlet,
+      );
+    });
+  }
+
+  @Get('executive')
+  @Header('Cache-Control', 'private, no-store')
+  executive(
+    @CurrentUser() a: Actor,
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @Query(new ZodValidationPipe(range)) b: z.infer<typeof range>,
+  ) {
+    return this.scopedReport(a, p, b, (tx, sites, scope, start, end) => {
+      ensure(scope.config.grants.includes('register'));
+      return executiveReport(
+        tx,
+        sites,
+        start,
+        new Date(Math.min(Date.now(), +end)),
+        scope.config.grants.includes('finance'),
+      );
+    });
+  }
+
   @Get()
   @Header('Cache-Control', 'private, no-store')
   dashboard(

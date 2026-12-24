@@ -1,3 +1,4 @@
+import {isExecutive} from '../desktop/item-counts.js';
 import {useState} from 'react';
 import {useQueryClient} from '@tanstack/react-query';
 import {api} from '../lib/api.js';
@@ -14,7 +15,7 @@ export function TaxPanel({r,o,base,cash}:{r:Data;o:Options;base:string;cash:(v:n
  const net=r.totals.vat+sum('Debit note')-sum('Credit note')-sum('Input VAT');
  const today=new Intl.DateTimeFormat('sv-SE',{timeZone:o.zone}).format(new Date());
  const kinds=[...(o.rights.includes('prepare')?['Input VAT','Credit note','Debit note','Assessment','Deadline','Tax treatment']:[]),...(o.rights.includes('file')?['Filed','Payment']:[])];
- const tabs=['VAT position','Sales VAT','Review exceptions',...(r.register?['Obligations','Register','Deadlines',...(kinds.length?['Record / import']:[])]:[])];
+ const tabs=['VAT position','Sales VAT','Executive consumption','Review exceptions',...(r.register?['Obligations','Register','Deadlines',...(kinds.length?['Record / import']:[])]:[])];
  function review(lines:string[][]){
  try{preview([]);say('');if(!lines.length||lines.length>200)throw Error('Review between 1 and 200 rows.');
  preview(lines.map(row=>{
@@ -29,8 +30,9 @@ export function TaxPanel({r,o,base,cash}:{r:Data;o:Options;base:string;cash:(v:n
  <div className="ov-row">{tabs.map(k=><button key={k} onClick={()=>set(k)} aria-pressed={tab===k}>{k}</button>)}</div>
  {!r.register&&<p>Hotel-wide register unavailable for this outlet selection.</p>}
  {tab==='VAT position'&&<Table columns={['Measure','Amount']} rows={[[ 'Output per orders',cash(r.totals.vat)],...(r.register?['Debit note','Credit note','Input VAT'].map(k=>[k,cash(sum(k))]):[]),...(r.register?[[ 'Estimated VAT after recorded adjustments',cash(net)],['Filed',cash(sum('Filed'))],['Payments',cash(sum('Payment'))],['Estimated balance / (credit)',cash(net-sum('Payment'))]]:[])]}/>}
- {tab==='Sales VAT'&&<Table columns={['Order','Status','Net sale','Recorded VAT','Credit']} rows={r.bills.filter(b=>!b.status.startsWith('Internal')).map(b=>[b.number,b.status,cash(b.amount),cash(b.vat),cash(b.credit)])}/>}
- {tab==='Review exceptions'&&<Table columns={['Order','Review reason','Recorded value']} rows={r.bills.filter(b=>!b.vat||b.credit).map(b=>[b.number,b.status.startsWith('Internal')?'Executive consumption · check treatment':b.credit?'Check adjustment and VAT basis':'Check zero VAT or cancelled supply',cash(b.amount)])}/>}
+ {tab==='Sales VAT'&&<Table columns={['Order','Status','Net sale','Recorded VAT','Credit']} rows={r.bills.filter(b=>!isExecutive(b)).map(b=>[b.number,b.status,cash(b.amount),cash(b.vat),cash(b.credit)])}/>}
+ {tab==='Executive consumption'&&<><p>Recorded separately at zero POS tax. Finance should review any statutory obligations before filing.</p><Table columns={['Reference','State','Recorded value','POS tax']} rows={r.bills.filter(isExecutive).map(b=>[b.number,b.status,cash(b.amount),cash(0)])}/></>}
+ {tab==='Review exceptions'&&<Table columns={['Order','Review reason','Recorded value']} rows={r.bills.filter(b=>!isExecutive(b)&&(!b.vat||b.credit)).map(b=>[b.number,b.credit?'Check adjustment and VAT basis':'Check zero VAT or cancelled supply',cash(b.amount)])}/>}
  {tab==='Obligations'&&<Table columns={['Category','Assessed','Filed','Paid','Filed less paid']} rows={categories.map(c=>[c,cash(sum('Assessment',c)),cash(sum('Filed',c)),cash(sum('Payment',c)),cash(sum('Filed',c)-sum('Payment',c))])}/>}
  {tab==='Register'&&<Table columns={fields} rows={taxRows(items).slice(1)}/>}
  {tab==='Deadlines'&&<Table columns={['Due date','Tax','Reference','Status']} rows={items.filter(i=>i.kind==='Deadline').map(i=>[i.period,i.category,i.reference,items.some(f=>f.category===i.category&&f.kind==='Filed'&&f.reference===i.reference)?'Filed':i.period<today?'Overdue':i.period===today?'Due today':'Upcoming'])}/>}
