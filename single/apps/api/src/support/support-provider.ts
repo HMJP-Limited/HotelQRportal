@@ -56,7 +56,7 @@ export class ProviderFailure extends Error {
   }
 }
 
-async function providerJson(response: Response) {
+export async function providerJson(response: Response, maxBytes = 128 * 1024) {
   const reader = response.body?.getReader();
   if (!reader) throw new Error('Empty response.');
   const decoder = new TextDecoder();
@@ -66,7 +66,7 @@ async function providerJson(response: Response) {
     const { value, done } = await reader.read();
     if (done) return JSON.parse(text + decoder.decode()) as unknown;
     length += value.byteLength;
-    if (length > 128 * 1024) {
+    if (length > maxBytes) {
       void reader.cancel().catch(() => undefined);
       throw new Error('Response too large.');
     }
@@ -123,10 +123,19 @@ export async function classify(
     'Classify these hotel POS help keywords. Return one ID only. ' +
     guide.map((topic) => topic.id + ': ' + topic.terms.join(', ')).join('; ');
   const input = terms.join(' ');
+  const goFlash = id === 'opencode-go' && model === 'glm-5.3-flash';
   const opts = {
     model,
     ...(id === 'openai'
-      ? { instructions: instruction, input, max_output_tokens: 64, store: false }
+      ? {
+          instructions: instruction,
+          input,
+          max_output_tokens: 64,
+          store: false,
+          ...(/^gpt-(?:6(?:[.-]|$)|5\.[4-9](?:-|$))/.test(model)
+            ? { reasoning: { effort: 'none' } }
+            : {}),
+        }
       : id === 'anthropic'
         ? { system: instruction, messages: [{ role: 'user', content: input }], max_tokens: 64 }
         : {
@@ -134,7 +143,8 @@ export async function classify(
               { role: 'system', content: instruction },
               { role: 'user', content: input },
             ],
-            max_tokens: 64,
+            max_tokens: goFlash ? 256 : 64,
+            ...(goFlash ? { reasoning_effort: 'low' } : {}),
           }),
   };
   const signal = AbortSignal.timeout(timeout);

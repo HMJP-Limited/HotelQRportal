@@ -29,13 +29,14 @@ import { billPayments, dueOnBill } from '../finance/bill-balance.js';
 import { ownsProperty } from '../manager/order-deletion.js';
 import { authorize, scopedRoles } from '../manager/transaction-policy.js';
 import { creditedOrders } from '../order/order-attribution.js';
-import { conversionBill } from '../order/owner-orders.js';
+import { conversionBill, eligibleExecutiveBill } from '../order/owner-orders.js';
 import { ReportCrypto } from '../reports/report-storage.js';
 import { guideMatch, helpStart } from './support-guide.js';
 import { provider, providerEndpoint, type Provider } from './support-provider.js';
 import {
   aiActivityFilters,
   checkAiProvider,
+  discoverAiModels,
   saveAiProvider,
   saveAiRouting,
   StaffAiService,
@@ -298,14 +299,7 @@ class SupportService {
         throw new NotFoundException('No eligible order with that full ID in your scope.');
       if (input.kind === 'void' && order.paymentMethod === 'owner_internal')
         throw new ConflictException('Open Executive orders to review this order.');
-      if (
-        input.kind === 'executive' &&
-        (!collectionMethods.includes(order.paymentMethod) ||
-          !['placed', 'accepted', 'preparing'].includes(order.status) ||
-          dueOnBill(order) !== order.totalMinor ||
-          order.totalMinor < 1)
-      )
-        throw new ConflictException('Choose an open, unpaid order for Executive conversion.');
+      if (input.kind === 'executive') await eligibleExecutiveBill(tx, p, { id: order.id }, scope);
       // Serialize requests by operator, even when they concern different orders.
       await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${'staff-support:' + actor.id}))::text`;
       const [usage] = await tx.$queryRaw<{ count: number }[]>`
@@ -362,7 +356,7 @@ class SupportService {
     const rows = await this.db.$queryRaw<RequestRow[]>`
       SELECT r.* FROM staff_support_requests r LEFT JOIN orders o ON o.id=r.order_id
       WHERE r.property_id=${p} AND (r.requester_id=${actor.id} OR
-        (r.state='open' AND o."propertyId"=${p}
+        ((r.state='open' OR r.decided_by=${actor.id}) AND o."propertyId"=${p}
           AND (${allOutlets} OR o."outletId"=any(${outlets}::text[]))))
       ORDER BY r.state='open' DESC, r.created_at DESC LIMIT 250
     `;
@@ -376,11 +370,13 @@ class SupportService {
     for (const row of rows) {
       const order = index.get(row.order_id ?? '');
       const mine = row.requester_id === actor.id;
-      const review =
-        row.state === 'open' &&
+      const eligibleReviewer =
         !!order &&
+        (row.state === 'open' || row.decided_by === actor.id) &&
         (await this.reviewer(this.db, actor, order, row.kind, current));
-      if (!mine && !review) continue;
+      const review = row.state === 'open' && eligibleReviewer;
+      const reviewedByMe = row.state !== 'open' && row.decided_by === actor.id && eligibleReviewer;
+      if (!mine && !review && !reviewedByMe) continue;
       let canAct =
         review &&
         !!order &&
@@ -411,12 +407,35 @@ class SupportService {
         decision: row.decision,
         mine,
         review,
+        reviewedByMe,
         canAct,
+        canComplete:
+          review && !!order && !canAct && (await this.wasApplied(this.db, p, row, order)),
         outletId: order?.outletId,
         outlet: outletName(order?.outlet.nameI18n),
       });
     }
     return result;
+  }
+
+  private async wasApplied(tx: Tx, p: string, row: RequestRow, order: SupportOrder) {
+    return row.kind === 'executive'
+      ? order.paymentMethod === 'owner_internal' &&
+          (
+            await tx.$queryRaw<{ id: string }[]>`
+                  SELECT id FROM owner_orders WHERE property_id=${p}
+                  AND order_id=${order.id} AND created>=${row.created_at} LIMIT 1
+                `
+          ).length > 0
+      : ['voided', 'completed_with_comp'].includes(order.status) &&
+          (await tx.managerActionRequest.count({
+            where: {
+              orderId: order.id,
+              action: 'void',
+              status: 'completed',
+              executedAt: { gte: row.created_at },
+            },
+          })) > 0;
   }
 
   async resolve(p: string, actor: Actor, id: string, input: z.infer<typeof decide>) {
@@ -441,25 +460,12 @@ class SupportService {
           );
         if (input.state === 'declined' && input.note.length < 6)
           throw new BadRequestException('Explain why this request was declined.');
+        const applied = await this.wasApplied(tx, p, row, order);
+        if (input.state === 'declined' && applied)
+          throw new ConflictException(
+            'The order change has already been applied. Close this request as completed.',
+          );
         if (input.state === 'completed') {
-          const applied =
-            row.kind === 'executive'
-              ? order.paymentMethod === 'owner_internal' &&
-                (
-                  await tx.$queryRaw<{ id: string }[]>`
-                  SELECT id FROM owner_orders WHERE property_id=${p}
-                  AND order_id=${order.id} AND created>=${row.created_at} LIMIT 1
-                `
-                ).length > 0
-              : ['voided', 'completed_with_comp'].includes(order.status) &&
-                (await tx.managerActionRequest.count({
-                  where: {
-                    orderId: order.id,
-                    action: 'void',
-                    status: 'completed',
-                    executedAt: { gte: row.created_at },
-                  },
-                })) > 0;
           if (!applied)
             throw new ConflictException(
               'Finish the transaction in the order controls before closing this request.',
@@ -598,6 +604,7 @@ class StaffSupportController {
     return {
       answer: answer?.answer ?? helpStart,
       source: aiAnswer ? 'ai' : 'guide',
+      topic: answer?.id ?? null,
       action:
         answer?.id === 'void' && current.settings.voidRequests
           ? 'void'
@@ -747,6 +754,18 @@ class StaffAiController {
   ) {
     await this.check(p, actor, proof, true);
     return this.ai.saveProvider(p, actor, input);
+  }
+
+  @Post('providers/catalogue')
+  @Header('Cache-Control', 'private, no-store')
+  async catalogue(
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @CurrentUser() actor: Actor,
+    @Headers('x-step-up-token') proof: string | undefined,
+    @Body(new ZodValidationPipe(discoverAiModels)) input: z.infer<typeof discoverAiModels>,
+  ) {
+    await this.check(p, actor, proof, true);
+    return this.ai.modelCatalogue(p, input.providerId);
   }
 
   @Put('routing')

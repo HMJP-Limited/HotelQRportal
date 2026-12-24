@@ -18,6 +18,7 @@ import {
   providerEndpoint,
   type Provider,
 } from './support-provider.js';
+import { selectableModels, supportsModelCatalogue } from './support-models.js';
 import { guide } from './support-guide.js';
 
 const tasks = ['staff_help', 'void_request', 'executive_request', 'payments'] as const;
@@ -66,6 +67,7 @@ export const saveAiRouting = z.strictObject({
   }),
 });
 export const checkAiProvider = choice;
+export const discoverAiModels = z.strictObject({ providerId: id });
 export const aiActivityFilters = z.strictObject({
   days: z.enum(['1', '7', '30']).default('7').transform(Number),
   providerId: id.optional(),
@@ -191,7 +193,7 @@ export class StaffAiService {
 
   private change(
     property: string,
-    actor: StaffUserData,
+    actor: StaffUserData | null,
     revision: number,
     action: string,
     update: (config: Config) => Config,
@@ -212,8 +214,8 @@ export class StaffAiService {
       await tx.auditLog.create({
         data: {
           propertyId: property,
-          actorId: actor.id,
-          actorType: 'staff',
+          actorId: actor?.id ?? 'system',
+          actorType: actor ? 'staff' : 'system',
           action,
           targetType: 'property',
           targetId: property,
@@ -223,6 +225,65 @@ export class StaffAiService {
       });
       return this.view(after);
     });
+  }
+
+  private async fetchCatalogue(property: string, connection: Connection) {
+    if (!connection.key || !supportsModelCatalogue(connection.kind))
+      throw new BadRequestException('Save a compatible provider key before loading its models.');
+    try {
+      return await selectableModels(
+        connection.kind,
+        this.vault.decrypt(connection.key, this.aad(property, connection)),
+      );
+    } catch {
+      throw new BadRequestException(
+        'Could not load the model catalogue. Check the saved key and its model-list access.',
+      );
+    }
+  }
+
+  async modelCatalogue(property: string, providerId: string) {
+    const { config } = await this.read(property);
+    const connection = config.providers.find((item) => item.id === providerId);
+    if (!connection) throw new NotFoundException('Provider connection was not found.');
+    return { models: await this.fetchCatalogue(property, connection) };
+  }
+
+  async refreshCatalogues(property: string) {
+    const before = await this.read(property);
+    const connections = before.config.providers.filter(
+      (item) => item.key && supportsModelCatalogue(item.kind),
+    );
+    const catalogues = new Map(
+      await Promise.all(
+        connections.map(
+          async (item) => [item.id, await this.fetchCatalogue(property, item)] as const,
+        ),
+      ),
+    );
+    if (
+      !connections.some((item) =>
+        catalogues.get(item.id)?.some((model) => !item.models.includes(model)),
+      )
+    )
+      return this.view(before);
+    return this.change(
+      property,
+      null,
+      before.revision,
+      'staff_ai.catalogue_refreshed',
+      (config) => ({
+        ...config,
+        providers: config.providers.map((item) =>
+          catalogues.has(item.id)
+            ? {
+                ...item,
+                models: [...new Set([...item.models, ...catalogues.get(item.id)!])].slice(0, 40),
+              }
+            : item,
+        ),
+      }),
+    );
   }
 
   saveProvider(property: string, actor: StaffUserData, input: z.infer<typeof saveAiProvider>) {

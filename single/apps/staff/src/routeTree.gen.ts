@@ -36,6 +36,9 @@ import { Route as ShiftHandoverRouteImport } from './routes/shift-handover'
 import { Route as SplitOrdersRouteImport } from './routes/split-orders'
 import { Route as StockRequestsRouteImport } from './routes/stock-requests'
 import { Route as SummaryRouteImport } from './routes/summary'
+import { Route as SupportRouteImport } from './routes/support'
+import { Route as SupportRemindersRouteImport } from './routes/support-reminders'
+import { Route as SupportRequestsRouteImport } from './routes/support-requests'
 import { Route as TeamRouteImport } from './routes/team'
 import { Route as AssistedOrdersCashierRouteImport } from './routes/assisted-orders.cashier'
 import { Route as AssistedOrdersTableChecksRouteImport } from './routes/assisted-orders.table-checks'
@@ -204,6 +207,21 @@ const StockRequestsRoute = StockRequestsRouteImport.update({
 const SummaryRoute = SummaryRouteImport.update({
   id: '/summary',
   path: '/summary',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SupportRoute = SupportRouteImport.update({
+  id: '/support',
+  path: '/support',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SupportRemindersRoute = SupportRemindersRouteImport.update({
+  id: '/support-reminders',
+  path: '/support-reminders',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SupportRequestsRoute = SupportRequestsRouteImport.update({
+  id: '/support-requests',
+  path: '/support-requests',
   getParentRoute: () => rootRouteImport,
 } as any)
 const TeamRoute = TeamRouteImport.update({
@@ -412,6 +430,9 @@ export interface FileRoutesByFullPath {
   '/split-orders': typeof SplitOrdersRoute
   '/stock-requests': typeof StockRequestsRoute
   '/summary': typeof SummaryRoute
+  '/support': typeof SupportRoute
+  '/support-reminders': typeof SupportRemindersRoute
+  '/support-requests': typeof SupportRequestsRoute
   '/team': typeof TeamRoute
   '/assisted-orders/cashier': typeof AssistedOrdersCashierRoute
   '/assisted-orders/table-checks': typeof AssistedOrdersTableChecksRoute
@@ -475,6 +496,9 @@ export interface FileRoutesByTo {
   '/split-orders': typeof SplitOrdersRoute
   '/stock-requests': typeof StockRequestsRoute
   '/summary': typeof SummaryRoute
+  '/support': typeof SupportRoute
+  '/support-reminders': typeof SupportRemindersRoute
+  '/support-requests': typeof SupportRequestsRoute
   '/team': typeof TeamRoute
   '/assisted-orders/cashier': typeof AssistedOrdersCashierRoute
   '/assisted-orders/table-checks': typeof AssistedOrdersTableChecksRoute
@@ -539,6 +563,9 @@ export interface FileRoutesById {
   '/split-orders': typeof SplitOrdersRoute
   '/stock-requests': typeof StockRequestsRoute
   '/summary': typeof SummaryRoute
+  '/support': typeof SupportRoute
+  '/support-reminders': typeof SupportRemindersRoute
+  '/support-requests': typeof SupportRequestsRoute
   '/team': typeof TeamRoute
   '/assisted-orders/cashier': typeof AssistedOrdersCashierRoute
   '/assisted-orders/table-checks': typeof AssistedOrdersTableChecksRoute
@@ -604,6 +631,9 @@ export interface FileRouteTypes {
     | '/split-orders'
     | '/stock-requests'
     | '/summary'
+    | '/support'
+    | '/support-reminders'
+    | '/support-requests'
     | '/team'
     | '/assisted-orders/cashier'
     | '/assisted-orders/table-checks'
@@ -667,6 +697,9 @@ export interface FileRouteTypes {
     | '/split-orders'
     | '/stock-requests'
     | '/summary'
+    | '/support'
+    | '/support-reminders'
+    | '/support-requests'
     | '/team'
     | '/assisted-orders/cashier'
     | '/assisted-orders/table-checks'
@@ -730,6 +763,9 @@ export interface FileRouteTypes {
     | '/split-orders'
     | '/stock-requests'
     | '/summary'
+    | '/support'
+    | '/support-reminders'
+    | '/support-requests'
     | '/team'
     | '/assisted-orders/cashier'
     | '/assisted-orders/table-checks'
@@ -794,6 +830,9 @@ export interface RootRouteChildren {
   SplitOrdersRoute: typeof SplitOrdersRoute
   StockRequestsRoute: typeof StockRequestsRoute
   SummaryRoute: typeof SummaryRoute
+  SupportRoute: typeof SupportRoute
+  SupportRemindersRoute: typeof SupportRemindersRoute
+  SupportRequestsRoute: typeof SupportRequestsRoute
   TeamRoute: typeof TeamRoute
   ManagementBrandRoute: typeof ManagementBrandRoute
   ManagementDestinationsRoute: typeof ManagementDestinationsRoute
@@ -1017,6 +1056,27 @@ declare module '@tanstack/react-router' {
       path: '/summary'
       fullPath: '/summary'
       preLoaderRoute: typeof SummaryRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/support': {
+      id: '/support'
+      path: '/support'
+      fullPath: '/support'
+      preLoaderRoute: typeof SupportRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/support-reminders': {
+      id: '/support-reminders'
+      path: '/support-reminders'
+      fullPath: '/support-reminders'
+      preLoaderRoute: typeof SupportRemindersRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/support-requests': {
+      id: '/support-requests'
+      path: '/support-requests'
+      fullPath: '/support-requests'
+      preLoaderRoute: typeof SupportRequestsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/team': {
@@ -1302,6 +1362,9 @@ const rootRouteChildren: RootRouteChildren = {
   SplitOrdersRoute: SplitOrdersRoute,
   StockRequestsRoute: StockRequestsRoute,
   SummaryRoute: SummaryRoute,
+  SupportRoute: SupportRoute,
+  SupportRemindersRoute: SupportRemindersRoute,
+  SupportRequestsRoute: SupportRequestsRoute,
   TeamRoute: TeamRoute,
   ManagementBrandRoute: ManagementBrandRoute,
   ManagementDestinationsRoute: ManagementDestinationsRoute,

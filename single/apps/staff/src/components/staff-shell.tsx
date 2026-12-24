@@ -5,6 +5,9 @@ import { PageAccessMenu } from './page-access.js';
 import { accessPages, ownerAt, canSee } from '../lib/portal-policy.js';
 import {
   Receipt,
+  ClipboardList,
+  MessageSquareText,
+  Clock,
   ChartNoAxesCombined,
   Split,
   Coffee,
@@ -199,10 +202,15 @@ function StaffWorkspace({
   const visibleScope = scope?.pathname === pathname ? scope : null;
   const defaultPropertyId =
     properties.data?.[0]?.id ?? outlets.data?.[0]?.propertyId ?? user.roles[0]?.propertyId ?? '';
-  const propertyId = visibleScope?.propertyId || defaultPropertyId;
   const requestedHotel = useRouterState({
     select: (s) => String((s.location.search as { propertyId?: string }).propertyId ?? ''),
   });
+  const supportPropertyId =
+    ['/support', '/support-requests', '/support-reminders'].includes(pathname) &&
+    user.roles.some((role) => role.propertyId === requestedHotel)
+      ? requestedHotel
+      : '';
+  const propertyId = supportPropertyId || visibleScope?.propertyId || defaultPropertyId;
   const breakfastHotel =
     [
       '/breakfast',
@@ -216,7 +224,37 @@ function StaffWorkspace({
       : propertyId;
   const support = useSupportConfig(propertyId, user.id, online && !assistance);
   const supportEnabled = online && !!support.data && Object.values(support.data).some(Boolean);
-  const supportAttention = useSupportAttention(propertyId, user.id, !!pos && supportEnabled);
+  const supportAttention = useSupportAttention(propertyId, user.id, supportEnabled);
+  const supportItems: StaffNavItem[] = [];
+  if (!pos && !assistance && support.data && propertyId) {
+    if (support.data.chat)
+      supportItems.push({
+        to: '/support',
+        label: 'Help chat',
+        description: 'Find guidance for staff workflows',
+        group: 'Support & AI',
+        icon: MessageSquareText,
+        propertyId,
+      });
+    supportItems.push({
+      to: '/support-requests',
+      label: 'Support requests',
+      description: 'Send and review order requests',
+      group: 'Support & AI',
+      icon: ClipboardList,
+      propertyId,
+    });
+    if (support.data.reminders)
+      supportItems.push({
+        to: '/support-reminders',
+        label: 'Balance follow-up',
+        description: 'Review outstanding payments',
+        group: 'Support & AI',
+        icon: Clock,
+        propertyId,
+      });
+  }
+  items.push(...supportItems);
   const availability = useQuery({
     queryKey: ['breakfast-access', user.id, breakfastHotel],
     queryFn: () =>
@@ -499,6 +537,7 @@ function StaffWorkspace({
         {[
           'Operations',
           'Orders & payments',
+          'Support & AI',
           'Breakfast',
           'Finance & reports',
           'Team & service',
@@ -574,7 +613,7 @@ function StaffWorkspace({
         void refresh();
       }}
       support={supportEnabled}
-      attention={supportAttention}
+      attention={supportAttention.total}
       executive={!!propertyId && online && !pos.practice}
     />
   );
@@ -690,13 +729,30 @@ function StaffWorkspace({
           )}
           <div className="staff-topbar__actions">
             {!pos && guide}
-            {!pos && (
-              <StaffSupport
-                key={user.id + propertyId}
-                property={propertyId}
-                user={user.id}
-                online={online}
-              />
+            {!pos && supportItems.length > 0 && (
+              <Link
+                className="staff-shell-icon support-launch"
+                aria-label={
+                  supportAttention.total
+                    ? `Staff support, ${supportAttention.total} items need attention`
+                    : 'Staff support'
+                }
+                title="Staff support"
+                to={
+                  supportAttention.reviews
+                    ? '/support-requests'
+                    : supportAttention.balances
+                      ? '/support-reminders'
+                      : support.data?.chat
+                        ? '/support'
+                        : '/support-requests'
+                }
+                search={{ propertyId }}
+              >
+                <MessageSquareText size={18} aria-hidden />
+                <span>Staff support</span>
+                {!!supportAttention.total && <b aria-hidden>{supportAttention.total}</b>}
+              </Link>
             )}
             {!!propertyId && online && !pos?.practice && (
               <OwnerOrders

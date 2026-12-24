@@ -29,6 +29,17 @@ export function AiRouting({ propertyId }: { propertyId: string }) {
   const entries = current?.routes[task] ?? [];
   const available = data?.providers.filter((item) => item.models.length) ?? [];
   const provider = available.find((item) => item.id === providerId) ?? available[0];
+  const primary = available.find(
+    (item) =>
+      item.kind === 'openai' && item.enabled && item.hasKey && item.models.includes('gpt-6-luna'),
+  );
+  const fallback = available.find(
+    (item) =>
+      item.kind === 'opencode-go' &&
+      item.enabled &&
+      item.hasKey &&
+      item.models.includes('glm-5.3-flash'),
+  );
   const models =
     provider?.models.filter(
       (item) => !entries.some((entry) => entry.providerId === provider.id && entry.model === item),
@@ -129,6 +140,25 @@ export function AiRouting({ propertyId }: { propertyId: string }) {
                   Models run in order. Disabled connections are skipped. Staff get the built-in
                   guide if no model answers.
                 </p>
+                {primary && fallback && (
+                  <div className="ai-note ai-inline">
+                    <span>
+                      <strong>Suggested pair</strong> · OpenAI GPT-6 Luna, then OpenCode Go GLM-5.3
+                      Flash
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        changeRoute([
+                          { providerId: primary.id, model: 'gpt-6-luna' },
+                          { providerId: fallback.id, model: 'glm-5.3-flash' },
+                        ])
+                      }
+                    >
+                      Use suggested pair
+                    </button>
+                  </div>
+                )}
                 {entries.length ? (
                   <ol className="ai-route-steps">
                     {entries.map((entry, index) => {

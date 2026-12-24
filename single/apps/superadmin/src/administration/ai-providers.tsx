@@ -150,6 +150,20 @@ function ProviderForm({
   const [credential, setCredential] = useState<'keep' | 'replace' | 'remove'>('keep');
   const [apiKey, setKey] = useState('');
   const change = (patch: Partial<ProviderDraft>) => setForm((prev) => ({ ...prev, ...patch }));
+  const [model, setModel] = useState('');
+  const models = form.modelText
+    .split(/[\n,]+/)
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+  const catalogue = useMutation({
+    mutationFn: () =>
+      ownerApi<{ models: string[] }>(path + '/providers/catalogue', {
+        method: 'POST',
+        body: JSON.stringify({ providerId: connection?.id }),
+      }),
+  });
+  const extras = catalogue.data?.models.filter((id) => !models.includes(id)) ?? [];
+  const selected = extras.includes(model) ? model : (extras[0] ?? '');
   const save = useMutation({
     mutationFn: (body: object) =>
       ownerApi<AiConfiguration>(path + '/providers', {
@@ -225,6 +239,47 @@ function ProviderForm({
               onChange={(event) => change({ modelText: event.target.value })}
             />
           </label>
+          {connection?.hasKey &&
+            ['openai', 'opencode', 'opencode-go'].includes(connection.kind) && (
+              <div className="ai-secret">
+                <button
+                  type="button"
+                  disabled={catalogue.isPending || credential !== 'keep'}
+                  onClick={() => catalogue.mutate()}
+                >
+                  {catalogue.isPending ? 'Loading model catalogue…' : 'Load model catalogue'}
+                </button>
+                {catalogue.data &&
+                  (extras.length ? (
+                    <div className="ai-inline">
+                      <label>
+                        Available model
+                        <select value={selected} onChange={(event) => setModel(event.target.value)}>
+                          {extras.map((id) => (
+                            <option key={id} value={id}>
+                              {id}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <button
+                        type="button"
+                        disabled={models.length >= 40 || !selected}
+                        onClick={() => change({ modelText: [...models, selected].join('\n') })}
+                      >
+                        Add model
+                      </button>
+                    </div>
+                  ) : (
+                    <p role="status">All compatible catalogue models are already in the list.</p>
+                  ))}
+                {catalogue.isError && (
+                  <p className="ai-notice" role="alert">
+                    {catalogue.error.message}
+                  </p>
+                )}
+              </div>
+            )}
           <div className="ai-secret">
             {connection?.hasKey && credential === 'keep' ? (
               <>

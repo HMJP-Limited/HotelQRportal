@@ -248,11 +248,20 @@ export async function conversionBill(
     .filter((r) => r.propertyId === p && r.outletId && role(a, p, supervisor, r.outletId))
     .map((r) => r.outletId!);
   allowed(all || outlets.length > 0);
+  return eligibleExecutiveBill(tx, p, match, all ? {} : { outletId: { in: outlets } });
+}
+
+export async function eligibleExecutiveBill(
+  tx: Tx,
+  p: string,
+  match: Pick<Prisma.OrderWhereInput, 'id' | 'number'>,
+  scope: Prisma.OrderWhereInput,
+) {
   const matches = await tx.order.findMany({
     where: {
       ...match,
       propertyId: p,
-      ...(all ? {} : { outletId: { in: outlets } }),
+      AND: [scope],
       isSynthetic: false,
       status: { in: ['placed', 'accepted', 'preparing'] },
       guestSessionId: { not: null },

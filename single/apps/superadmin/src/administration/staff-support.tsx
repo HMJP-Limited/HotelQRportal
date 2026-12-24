@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { MessageSquareText, Save, Waypoints } from 'lucide-react';
+import { BellRing, ClipboardCheck, FileCheck2, MessageSquareText, Save } from 'lucide-react';
 import { ownerApi } from '../api.js';
+import { AiLoad, AiPage } from './ai-workspace.js';
 import './staff-support.css';
 
 const groups = {
@@ -19,22 +20,39 @@ const groups = {
 type Role = keyof typeof groups;
 type Settings = {
   chat: boolean;
+  reminders: boolean;
   voidRequests: boolean;
   executiveRequests: boolean;
-  reminders: boolean;
   reminderMinutes: number;
   voidRoles: Role[];
   executiveRoles: Role[];
 };
-type Data = {
-  settings: Settings;
-  revision: number;
-};
+type Data = { settings: Settings; revision: number };
 const features = [
-  ['chat', 'Staff help chat'],
-  ['voidRequests', 'Allow full void requests'],
-  ['executiveRequests', 'Allow Executive order requests'],
-  ['reminders', 'Show outstanding balance reminders'],
+  {
+    key: 'chat',
+    label: 'Help chat',
+    text: 'Staff can ask for guidance on using the portal.',
+    icon: MessageSquareText,
+  },
+  {
+    key: 'voidRequests',
+    label: 'Full void requests',
+    text: 'Staff can submit an order for a void review.',
+    icon: ClipboardCheck,
+  },
+  {
+    key: 'executiveRequests',
+    label: 'Executive Order requests',
+    text: 'Staff can request conversion of an eligible unpaid order.',
+    icon: FileCheck2,
+  },
+  {
+    key: 'reminders',
+    label: 'Balance follow-up',
+    text: 'Staff can see overdue balances for orders in their scope.',
+    icon: BellRing,
+  },
 ] as const;
 
 export function StaffSupportSettings({ propertyId }: { propertyId: string }) {
@@ -45,7 +63,7 @@ export function StaffSupportSettings({ propertyId }: { propertyId: string }) {
     queryFn: () => ownerApi<Data>(path),
     retry: false,
   });
-  const [draft, setDraft] = useState<{ settings: Settings; revision: number }>();
+  const [draft, setDraft] = useState<Data>();
   const save = useMutation({
     mutationFn: (body: Data) => ownerApi<Data>(path, { method: 'PUT', body: JSON.stringify(body) }),
     onSuccess: (result) => {
@@ -60,109 +78,141 @@ export function StaffSupportSettings({ propertyId }: { propertyId: string }) {
     save.reset();
     setDraft({ revision: current.revision, settings: { ...current.settings, ...patch } });
   };
-  const changed = !!draft;
-  const busy = save.isPending;
   return (
-    <section className="owner-page admin-workspace support-settings">
-      <header>
-        <h1>Staff support</h1>
-        <p>Manage help chat, reviewer routing and balance reminders for this property.</p>
-      </header>
+    <AiPage
+      title="Staff Support"
+      description="Choose which support tools staff can use and who reviews order requests."
+      icon={MessageSquareText}
+      link={{ href: '/ai/routing', label: 'Model Routing' }}
+    >
       {!current || !values ? (
-        resource.isError ? (
-          <div role="alert">
-            {resource.error.message}{' '}
-            <button type="button" onClick={() => void resource.refetch()}>
-              Retry
-            </button>
-          </div>
-        ) : (
-          <p role="status">Loading settings…</p>
-        )
+        <AiLoad error={resource.error} retry={() => void resource.refetch()} />
       ) : (
         <form
+          className="ai-form support-policy"
           onSubmit={(event) => {
             event.preventDefault();
-            if (busy || !changed) return;
-            save.mutate({
-              revision: current.revision,
-              settings: values,
-            });
+            if (draft && !save.isPending) save.mutate(draft);
           }}
         >
-          <fieldset disabled={busy}>
-            <legend>
-              <MessageSquareText size={18} aria-hidden /> Staff workspace
-            </legend>
-            <div className="support-settings-grid">
-              {features.map(([key, label]) => (
-                <label className="support-setting-check" key={key}>
+          <fieldset disabled={save.isPending}>
+            <section className="ai-card">
+              <header className="ai-card-heading">
+                <h2>Staff Portal tools</h2>
+              </header>
+              <div className="support-policy-features">
+                {features.map(({ key, label, text, icon: Icon }) => (
+                  <div key={key} className="support-policy-feature" data-enabled={values[key]}>
+                    <Icon size={20} aria-hidden />
+                    <div>
+                      <label className="ai-checkbox">
+                        <input
+                          type="checkbox"
+                          role="switch"
+                          checked={values[key]}
+                          onChange={(event) => edit({ [key]: event.target.checked })}
+                        />
+                        {label}
+                      </label>
+                      <p>{text}</p>
+                    </div>
+                    <span className="ai-tag" data-tone={values[key] ? 'good' : undefined}>
+                      {values[key] ? 'Enabled' : 'Disabled'}
+                    </span>
+                  </div>
+                ))}
+              </div>
+              {values.reminders && (
+                <label className="support-policy-delay">
+                  Show balances after (minutes)
                   <input
-                    type="checkbox"
-                    checked={values[key]}
-                    onChange={(e) => edit({ [key]: e.target.checked })}
+                    type="number"
+                    min={0}
+                    max={1440}
+                    required
+                    value={values.reminderMinutes}
+                    onChange={(event) => edit({ reminderMinutes: event.target.valueAsNumber })}
                   />
-                  {label}
                 </label>
-              ))}
-            </div>
-            {values.reminders && (
-              <label>
-                Show a reminder after (minutes)
-                <input
-                  type="number"
-                  min={0}
-                  max={1440}
-                  required
-                  value={values.reminderMinutes}
-                  onChange={(event) => edit({ reminderMinutes: Number(event.target.value) })}
-                />
-              </label>
-            )}
+              )}
+            </section>
+            <section className="ai-card" aria-labelledby="support-review-title">
+              <header className="ai-card-heading">
+                <div>
+                  <h2 id="support-review-title">Request reviewers</h2>
+                  <p>
+                    Every reviewer needs the transaction privilege for the order’s outlet. Selecting
+                    groups narrows who receives the request.
+                  </p>
+                </div>
+              </header>
+              <div className="support-policy-review">
+                {(['voidRoles', 'executiveRoles'] as const).map((key) => (
+                  <fieldset key={key} className="support-policy-reviewers">
+                    <legend>{key === 'voidRoles' ? 'Full void' : 'Executive Order'}</legend>
+                    <div className="ai-inline">
+                      <span className="ai-tag" data-tone="good">
+                        {values[key].length
+                          ? `${values[key].length} selected groups`
+                          : 'All eligible reviewers'}
+                      </span>
+                      {values[key].length > 0 && (
+                        <button type="button" onClick={() => edit({ [key]: [] })}>
+                          Allow all eligible
+                        </button>
+                      )}
+                    </div>
+                    <div className="support-policy-groups">
+                      {Object.entries(groups).map(([id, label]) => {
+                        const role = id as Role;
+                        return (
+                          <label key={id} className="ai-checkbox">
+                            <input
+                              type="checkbox"
+                              checked={values[key].includes(role)}
+                              onChange={(event) =>
+                                edit({
+                                  [key]: event.target.checked
+                                    ? [...values[key], role]
+                                    : values[key].filter((item) => item !== role),
+                                })
+                              }
+                            />
+                            {label}
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </fieldset>
+                ))}
+              </div>
+            </section>
+            <footer className="ai-inline">
+              <button type="submit" className="ai-primary" disabled={!draft}>
+                <Save size={16} aria-hidden /> Save support settings
+              </button>
+              {draft && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDraft(undefined);
+                    save.reset();
+                    void resource.refetch();
+                  }}
+                >
+                  Discard changes
+                </button>
+              )}
+              {save.isSuccess && <span role="status">Settings saved.</span>}
+              {save.isError && (
+                <span className="ai-notice" role="alert">
+                  {save.error.message}
+                </span>
+              )}
+            </footer>
           </fieldset>
-          <fieldset disabled={busy}>
-            <legend>
-              <Waypoints size={18} aria-hidden /> Request routing
-            </legend>
-            <p>
-              With no groups selected, any reviewer with the required privilege for the order’s
-              outlet can review it. Selecting groups narrows that list.
-            </p>
-            <div className="support-settings-grid">
-              {(['voidRoles', 'executiveRoles'] as const).map((key) => (
-                <fieldset className="support-settings-roles" key={key}>
-                  <legend>
-                    {key === 'voidRoles' ? 'Void reviewers' : 'Executive order reviewers'}
-                  </legend>
-                  {Object.entries(groups).map(([role, label]) => (
-                    <label className="support-setting-check" key={role}>
-                      <input
-                        type="checkbox"
-                        checked={values[key].includes(role as Role)}
-                        onChange={(event) =>
-                          edit({
-                            [key]: event.target.checked
-                              ? [...values[key], role as Role]
-                              : values[key].filter((item) => item !== role),
-                          })
-                        }
-                      />
-                      {label}
-                    </label>
-                  ))}
-                </fieldset>
-              ))}
-            </div>
-          </fieldset>
-          <div className="support-settings-buttons">
-            <button type="submit" disabled={!changed || busy}>
-              <Save size={16} aria-hidden /> Save settings
-            </button>
-            {save.isSuccess && <span role="status">Settings saved.</span>}
-            {save.isError && <span role="alert">{save.error.message}</span>}
-          </div>
         </form>
       )}
-    </section>
+    </AiPage>
   );
 }

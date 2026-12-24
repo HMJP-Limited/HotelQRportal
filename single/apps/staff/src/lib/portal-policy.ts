@@ -35,6 +35,9 @@ export const secondary: Record<string, string> = {
   '/management/hotel-controls': 'Hotel controls',
   '/my-orders': 'My orders',
   '/summary': 'Sales summaries',
+  '/support': 'Help chat',
+  '/support-requests': 'Support requests',
+  '/support-reminders': 'Balance follow-up',
   '/split-orders': 'Split orders',
   '/breakfast': 'Breakfast register',
   '/breakfast-receipts': 'Breakfast receipts',
@@ -72,6 +75,8 @@ export function canSee(
     (r) =>
       (!property || r.propertyId === property) && (!outlet || !r.outletId || r.outletId === outlet),
   );
+  if (['/support', '/support-requests', '/support-reminders'].includes(path))
+    return roles.length > 0;
   if (
     user.grants?.some(
       (g) =>
