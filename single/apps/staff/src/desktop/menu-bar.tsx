@@ -113,11 +113,13 @@ export function DesktopMenuBar({
     }, {
       label: 'God View',icon:ClipboardList,entries:items.filter(i=>sidebarGroup(i)==='God View')
     }, {
+      label: 'Tax & Compliance',icon:ClipboardList,entries:items.filter(i=>sidebarGroup(i)==='Tax & Compliance')
+    }, {
       label: 'Management',
       icon: Settings2,
       entries: items.filter(
         (item) =>
-          ![...ops, ...finance, 'God View', 'Transaction Centre', 'Orders & payments'].includes(sidebarGroup(item)) &&
+          ![...ops, ...finance, 'Tax & Compliance', 'God View', 'Transaction Centre', 'Orders & payments'].includes(sidebarGroup(item)) &&
           item.to !== '/security',
       ),
     },

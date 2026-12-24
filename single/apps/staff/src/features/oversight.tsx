@@ -1,3 +1,4 @@
+import {TaxPanel,taxRows,type Entry} from './oversight-tax.js';
 import {PulsePanel} from './oversight-pulse.js';
 import {useQuery} from '@tanstack/react-query';
 import {useState} from 'react';
@@ -15,7 +16,7 @@ const names={transactions:'Transaction Centre',god:'God View',tax:'Tax & Complia
 type Person={id:string;name:string};
 export type Options={zone:string;full:boolean;staff:Person[];outlets:Person[];rights:string[];shifts:{id:string;userId:string;outletId:string|null;startsAt:string;endsAt:string}[]};
 type Bill=Report['bills'][number]&{parts?:{outlet:string;staff:string;code:string;net:number;due:number}[];ref?:string;staff?:string;vat:number;credit:number;lines?:{qty:number;product:string;promotion:string;amount:number;status:string}[]};
-export type Data=Omit<Report,'bills'|'receipts'>&{pulse?:React.ComponentProps<typeof PulsePanel>['x'];receipts:(Report['receipts'][number]&{collector?:string;refunded?:number})[];bills:Bill[];shifts:{cashierId:string;registerName:string;openedAt:string;closedAt:string|null;openingMinor:number;expectedMinor:number|null;countedMinor:number|null;businessDay:{outletId:string;status:string}}[]};
+export type Data=Omit<Report,'bills'|'receipts'>&{register?:Entry[]|null;pulse?:React.ComponentProps<typeof PulsePanel>['x'];receipts:(Report['receipts'][number]&{collector?:string;refunded?:number})[];bills:Bill[];shifts:{cashierId:string;registerName:string;openedAt:string;closedAt:string|null;openingMinor:number;expectedMinor:number|null;countedMinor:number|null;businessDay:{outletId:string;status:string}}[]};
 const choices=['Today','Yesterday','This week','This month','This quarter','Half year','This year','Financial year','Custom'];
 export function interval(day:string,kind:string,fiscal=1){
  const d=new Date(day+'T00:00Z'),m=d.getUTCMonth(),y=d.getUTCFullYear();
@@ -63,7 +64,7 @@ function Results({base,user,area,o,property,stamp,r}:{base:string;user:string;ar
  const rows=r.bills.filter(b=>({'Outstanding':!!b.due,'Split':b.split,'Breakfast':b.breakfast,'Executive':b.method==='owner_internal'||b.status.startsWith('Internal'),'Discounts':!!b.credit||b.lines?.some(i=>i.promotion),'Voids & cancellations':/cancel|void|expired/i.test(b.status),'Orders':true} as Record<string,unknown>)[tab]&&[b.number,b.dailyNumber,b.outlet,b.destination,b.status,labels(b),staff(b.staff),b.lines?.map(i=>i.product)].join(' ').toLowerCase().includes(query.trim().toLowerCase()));
  async function output(format:'print'|'pdf'|'xlsx'){
  try{
- const bytes=format==='xlsx'?await sheet(r):await documentPdf(r,'full',format==='pdf'?'a4':r.paper);
+ const bytes=format==='xlsx'?await sheet(r,r.register?[...taxRows(r.register),[],['Order','Sale','Tax','Status'],...r.bills.map(b=>[b.number,b.amount/100,(b.vat??0)/100,b.status])]:[]):await documentPdf(r,'full',format==='pdf'?'a4':r.paper);
  if(!pos)say(browserDocument(new Blob([bytes],{type:format==='xlsx'?'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet':'application/pdf'}),'Summary-'+r.from.slice(0,10)+(format==='xlsx'?'.xlsx':'.pdf'),format==='print'));
  else say(format==='print'?await pos.print(bytes,await summaryPrintReference('Summary-'+r.from+'-'+r.to+'-'+user+'-'+r.outletId,r.from,'full'),r.outletId,user,undefined,r.zone)??'Check printer':await pos.saveSummary(bytes,format,user))
  }catch(e){say(String(e))}
@@ -73,6 +74,7 @@ function Results({base,user,area,o,property,stamp,r}:{base:string;user:string;ar
  <div className="ov-row"><p>{r.outlet} · {r.operator??'All staff'} · {stamp(r.from)} – {stamp(r.to)} · {o.zone}<br/>Updated {stamp(r.issued)} · Sales by order credit, collections by collector. Balances reflect current settlements.</p>
  {o.rights.includes('export')&&<><button onClick={()=>void output('print')}><Printer/>Print summary</button><button onClick={()=>void output('pdf')}><FileDown/>PDF</button><button onClick={()=>void output('xlsx')}><FileSpreadsheet/>Excel</button></>}</div><div role="status">{note}</div>
  <div className="ov-stats">{[['Orders',t.orders,'Orders'],['Sales',cash(t.sales),'Summary'],['Net collected',cash(t.net),'Payments'],['Outstanding',cash(t.outstanding),'Outstanding'],['Credits',cash(t.credits),'Discounts'],['VAT',cash(t.vat),'Summary']].map(([label,value,target])=><button key={label} onClick={()=>select(String(target))}>{label}<strong>{value}</strong></button>)}</div>
+ {area==='tax'&&<TaxPanel {...{r,o,base,cash}}/>}
  {r.pulse&&<PulsePanel {...{r,cash,stamp}} x={r.pulse}/>}
  <div className="ov-row ov-tabs">{tabs.map(k=><button key={k} aria-pressed={tab===k} onClick={()=>{select(k);view(undefined);find('')}}>{k}</button>)}</div>
  <div className="ov-box">

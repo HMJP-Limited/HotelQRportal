@@ -1,3 +1,4 @@
+import {batch,recordTax,taxLedger} from './oversight-tax.js';
 import {pulse} from "./oversight-pulse.js";
 import {BadRequestException,Body,ConflictException,Controller,ForbiddenException,Get,Header,Headers,Param,ParseUUIDPipe,Post,Put,Query,UseGuards} from '@nestjs/common';
 import { Prisma,PrismaClient } from '@prisma/client';
@@ -92,6 +93,11 @@ export class OversightController{
  const order=await this.db.order.findFirst({where:{id,propertyId:p,outletId:{in:allowed('transactions').map(s=>s.id)},isSynthetic:false},select:{id:true,propertyId:true,currency:true}});
  guard(order);return orderChanges(this.db,order,page)
  }
+ @Post('register')
+ async register(@CurrentUser()a:Actor,@Param('propertyId',ParseUUIDPipe)p:string,@Body(new ZodValidationPipe(batch))b:z.infer<typeof batch>){
+ const {full}=await this.scope(a,p);
+ guard(full('tax'));return this.db.$transaction(tx=>recordTax(tx,p,a.id,b.rows,full('prepare'),full('file')),{timeout:20000})
+ }
  @Get('report')
  @Header('Cache-Control','private, no-store')
  async report(@CurrentUser()a:Actor,@Param('propertyId',ParseUUIDPipe)p:string,@Query(new ZodValidationPipe(input))b:z.infer<typeof input>){
@@ -108,6 +114,11 @@ export class OversightController{
  const w={start,end,scope:'hotel',operator:b.staff,timed:true,oversight:true};
  return this.db.$transaction(async tx=>{
  const result=await summary(tx,sites,w);
+ if(b.area==='tax'){
+ guard(!b.staff&&!b.shift);
+ const whole=full('tax')&&!b.outlet;
+ return {...result,shifts:[],register:whole?await taxLedger(tx,p,zone,start,end):null}
+ }
  const shifts=await tx.tillShift.findMany({where:{businessDay:{propertyId:p,outletId:{in:ids}},cashierId:b.staff,openedAt:{lt:end},OR:[{closedAt:null},{closedAt:{gte:start}}]},select:{cashierId:true,registerName:true,openedAt:true,closedAt:true,openingMinor:true,expectedMinor:true,countedMinor:true,businessDay:{select:{outletId:true,status:true}}}});
  return {...result,shifts,...(b.area==='god'&&{pulse:await pulse(tx,sites,start,end,full('god')&&!b.outlet,b.staff)})}
  },{timeout:30000,isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead})

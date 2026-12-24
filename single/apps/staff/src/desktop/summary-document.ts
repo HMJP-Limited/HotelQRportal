@@ -184,7 +184,7 @@ function summaryDates(r: Report) {
     shifts: r.printShifts ?? (selectedShift ? [{ from: r.from, to: r.to }] : []),
   });
 }
-export async function sheet(r: Report) {
+export async function sheet(r: Report, extra:(string|number)[][]=[]) {
   const { zipSync, strToU8 } = await import('fflate');
   const rows = [
     [r.title ?? 'Daily summary'],
@@ -218,6 +218,7 @@ export async function sheet(r: Report) {
       c.dailyNumber ?? '',
     ]),
   ];
+  rows.push(...extra);
   const esc = (s: string) =>
     s
       .replace(/[^\x20-\uffff]/g, ' ')

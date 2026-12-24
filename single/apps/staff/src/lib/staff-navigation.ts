@@ -36,6 +36,7 @@ export type StaffPage =
   | '/support-reminders'
   | '/transactions'
   | '/god-view'
+  | '/tax-compliance'
   | '/promotions'
   | '/order-discounts'
   | '/summary'
@@ -61,6 +62,7 @@ export interface StaffNavItem {
     | 'Support & AI'
     | 'Transaction Centre'
     | 'God View'
+    | 'Tax & Compliance'
     | 'Promotion & Discount';
 }
 // Sidebar headings are independent from the operating roles used by the mobile dock and Overview.

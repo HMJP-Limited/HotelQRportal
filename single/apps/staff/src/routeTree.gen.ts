@@ -42,6 +42,7 @@ import { Route as SummaryRouteImport } from './routes/summary'
 import { Route as SupportRouteImport } from './routes/support'
 import { Route as SupportRemindersRouteImport } from './routes/support-reminders'
 import { Route as SupportRequestsRouteImport } from './routes/support-requests'
+import { Route as TaxComplianceRouteImport } from './routes/tax-compliance'
 import { Route as TeamRouteImport } from './routes/team'
 import { Route as TransactionsRouteImport } from './routes/transactions'
 import { Route as AssistedOrdersCashierRouteImport } from './routes/assisted-orders.cashier'
@@ -241,6 +242,11 @@ const SupportRemindersRoute = SupportRemindersRouteImport.update({
 const SupportRequestsRoute = SupportRequestsRouteImport.update({
   id: '/support-requests',
   path: '/support-requests',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const TaxComplianceRoute = TaxComplianceRouteImport.update({
+  id: '/tax-compliance',
+  path: '/tax-compliance',
   getParentRoute: () => rootRouteImport,
 } as any)
 const TeamRoute = TeamRouteImport.update({
@@ -460,6 +466,7 @@ export interface FileRoutesByFullPath {
   '/support': typeof SupportRoute
   '/support-reminders': typeof SupportRemindersRoute
   '/support-requests': typeof SupportRequestsRoute
+  '/tax-compliance': typeof TaxComplianceRoute
   '/team': typeof TeamRoute
   '/transactions': typeof TransactionsRoute
   '/assisted-orders/cashier': typeof AssistedOrdersCashierRoute
@@ -530,6 +537,7 @@ export interface FileRoutesByTo {
   '/support': typeof SupportRoute
   '/support-reminders': typeof SupportRemindersRoute
   '/support-requests': typeof SupportRequestsRoute
+  '/tax-compliance': typeof TaxComplianceRoute
   '/team': typeof TeamRoute
   '/transactions': typeof TransactionsRoute
   '/assisted-orders/cashier': typeof AssistedOrdersCashierRoute
@@ -601,6 +609,7 @@ export interface FileRoutesById {
   '/support': typeof SupportRoute
   '/support-reminders': typeof SupportRemindersRoute
   '/support-requests': typeof SupportRequestsRoute
+  '/tax-compliance': typeof TaxComplianceRoute
   '/team': typeof TeamRoute
   '/transactions': typeof TransactionsRoute
   '/assisted-orders/cashier': typeof AssistedOrdersCashierRoute
@@ -673,6 +682,7 @@ export interface FileRouteTypes {
     | '/support'
     | '/support-reminders'
     | '/support-requests'
+    | '/tax-compliance'
     | '/team'
     | '/transactions'
     | '/assisted-orders/cashier'
@@ -743,6 +753,7 @@ export interface FileRouteTypes {
     | '/support'
     | '/support-reminders'
     | '/support-requests'
+    | '/tax-compliance'
     | '/team'
     | '/transactions'
     | '/assisted-orders/cashier'
@@ -813,6 +824,7 @@ export interface FileRouteTypes {
     | '/support'
     | '/support-reminders'
     | '/support-requests'
+    | '/tax-compliance'
     | '/team'
     | '/transactions'
     | '/assisted-orders/cashier'
@@ -884,6 +896,7 @@ export interface RootRouteChildren {
   SupportRoute: typeof SupportRoute
   SupportRemindersRoute: typeof SupportRemindersRoute
   SupportRequestsRoute: typeof SupportRequestsRoute
+  TaxComplianceRoute: typeof TaxComplianceRoute
   TeamRoute: typeof TeamRoute
   TransactionsRoute: typeof TransactionsRoute
   ManagementBrandRoute: typeof ManagementBrandRoute
@@ -1150,6 +1163,13 @@ declare module '@tanstack/react-router' {
       path: '/support-requests'
       fullPath: '/support-requests'
       preLoaderRoute: typeof SupportRequestsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/tax-compliance': {
+      id: '/tax-compliance'
+      path: '/tax-compliance'
+      fullPath: '/tax-compliance'
+      preLoaderRoute: typeof TaxComplianceRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/team': {
@@ -1448,6 +1468,7 @@ const rootRouteChildren: RootRouteChildren = {
   SupportRoute: SupportRoute,
   SupportRemindersRoute: SupportRemindersRoute,
   SupportRequestsRoute: SupportRequestsRoute,
+  TaxComplianceRoute: TaxComplianceRoute,
   TeamRoute: TeamRoute,
   TransactionsRoute: TransactionsRoute,
   ManagementBrandRoute: ManagementBrandRoute,
