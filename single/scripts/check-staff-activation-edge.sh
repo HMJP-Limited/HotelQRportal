@@ -15,7 +15,11 @@ trap cleanup EXIT
 sed '/^{$SITE_ADDRESS/,$d' Caddyfile > "$dir/Caddyfile"
 cat >> "$dir/Caddyfile" <<'EOF'
 http://127.0.0.1:8051 {
-  import edge_security
+  import edge_security "GET HEAD POST OPTIONS"
+  respond "accepted" 200
+}
+http://127.0.0.1:8052 {
+  import edge_security "GET HEAD POST OPTIONS PUT"
   respond "accepted" 200
 }
 EOF
@@ -43,3 +47,24 @@ check_response 200 "$complete" '{"token":"fixture","password":"Example passphras
 check_response 403 "$complete" '{"profile":{"unrecognised":"Test"}}'
 check_response 403 /api/v1/auth/credentials/inspect "$invite"
 echo "Activation profile keys passed only on credential completion."
+
+# Realistic reporting form, isolated from the API and all staff records.
+reporting=/api/v1/staff/oversight/11111111-1111-4111-8111-111111111111/permissions/22222222-2222-4222-8222-222222222222
+grants='{"profile":"default","grants":["transactions","god","tax","prepare","file","nrs","export"],"revision":0}'
+check_reporting() {
+  local expected=$1 port=$2 method=$3 path=$4 status
+  status=$(docker exec "$container" curl -sS -o /dev/null -w '%{http_code}' \
+    -H 'Content-Type: application/json' -X "$method" --data "$grants" "http://127.0.0.1:$port$path")
+  if [[ "$status" != "$expected" ]]; then
+    echo "Expected $expected for $method $path on $port, got $status" >&2
+    docker logs "$container" 2>&1 | tail -6 >&2
+    exit 1
+  fi
+}
+check_reporting 200 8052 PUT "$reporting"
+check_reporting 403 8051 PUT "$reporting"
+check_reporting 403 8052 DELETE "$reporting"
+check_reporting 403 8052 PATCH "$reporting"
+check_reporting 403 8052 PUT "$reporting/extra"
+check_reporting 403 8052 PUT "${reporting%/*}/invalid"
+echo "Reporting access PUT passed only on the QR Admin endpoint."
