@@ -540,6 +540,31 @@ export function Breakfast({
       busy(false);
     }
   };
+  async function printWorksheet() {
+    if (!data?.rights.reports || saving || !data.rooms.length) return;
+    busy(true);
+    warn('');
+    setSuccess('');
+    try {
+      const { breakfastWorksheetPdf } = await import('./breakfast-worksheet.js');
+      const bytes = await breakfastWorksheetPdf(data);
+      const name = 'Breakfast-worksheet-' + data.day;
+      if (pos) {
+        const result = await pos.saveSummary(bytes, 'pdf', user.id, name);
+        setSuccess(
+          result === 'Document saved.' ? 'Worksheet saved. Open the PDF to print on A4.' : result,
+        );
+      } else {
+        setSuccess(
+          browserDocument(new Blob([bytes], { type: 'application/pdf' }), name + '.pdf', true),
+        );
+      }
+    } catch (error) {
+      warn(error instanceof Error ? error.message : 'Could not prepare the breakfast worksheet.');
+    } finally {
+      busy(false);
+    }
+  }
   return (
     <main className="bf" aria-label="Breakfast register">
       {createPortal(
@@ -705,6 +730,14 @@ export function Breakfast({
           )}
           {data?.rights.reports && (
             <>
+              <button
+                type="button"
+                title="Print a blank A4 worksheet for all rooms on the selected service date"
+                disabled={saving || !data.rooms.length}
+                onClick={() => void printWorksheet()}
+              >
+                <Printer size={16} aria-hidden /> Manual worksheet
+              </button>
               <button
                 aria-label="Daily summary"
                 aria-haspopup="dialog"

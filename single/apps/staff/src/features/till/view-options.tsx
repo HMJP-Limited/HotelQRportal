@@ -1,6 +1,5 @@
 import { Grid2X2, List } from 'lucide-react';
 import { useState } from 'react';
-import { vault } from '../../desktop/bridge.js';
 import './order-views.css';
 
 export type TillView = 'list' | 'grid';
@@ -8,12 +7,21 @@ export type TillPeriod = 'shift' | 'all';
 
 export function useTillView(actor: string) {
   const key = 'hotelqr.till.view.' + actor;
-  const [view, setView] = useState<TillView>(() =>
-    vault.getItem(key) === 'grid' ? 'grid' : 'list',
-  );
+  // Display preferences do not belong in the desktop's protected transaction vault.
+  const [view, setView] = useState<TillView>(() => {
+    try {
+      return localStorage.getItem(key) === 'grid' ? 'grid' : 'list';
+    } catch {
+      return 'list';
+    }
+  });
   const change = (value: TillView) => {
     setView(value);
-    vault.setItem(key, value);
+    try {
+      localStorage.setItem(key, value);
+    } catch {
+      // Keep the selected layout while this page is open.
+    }
   };
   return [view, change] as const;
 }

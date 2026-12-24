@@ -637,9 +637,10 @@ async function start() {
           ? documentName + '.' + format
           : format === 'pdf' &&
         typeof documentName === 'string' &&
-        /^(guest-folio|digital-|reconciliation-|vat-|refund-)[a-zA-Z0-9_-]{0,80}$/.test(
+        (/^(guest-folio|digital-|reconciliation-|vat-|refund-)[a-zA-Z0-9_-]{0,80}$/.test(
           documentName,
-        )
+        ) ||
+          /^Breakfast-worksheet-\d{4}-\d{2}-\d{2}$/.test(documentName))
           ? documentName + '.pdf'
           : 'Daily-summary-' + new Date().toISOString().slice(0, 10) + '.' + format,
       filters: [{ name: 'Report', extensions: [format] }],
