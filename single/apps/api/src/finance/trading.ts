@@ -63,7 +63,7 @@ export async function hotelTrading(
   });
   const [lines] = await db.$queryRaw<
     { n: number; missing: number; cost: number }[]
-  >`SELECT count(*)::int n,count(*) FILTER (WHERE cost IS NULL)::int missing,coalesce(sum(cost),0)::float8 cost FROM (SELECT CASE WHEN i."menuItemSnapshot"->>'costCurrency'=o.currency AND i."menuItemSnapshot"->>'costPriceMinor' ~ '^[0-9]+$' THEN (i."menuItemSnapshot"->>'costPriceMinor')::numeric*i.quantity END cost FROM order_items i JOIN orders o ON o.id=i."orderId" WHERE ${done} AND i.status NOT IN ('voided','cancelled','rejected','unavailable')) l`;
+  >`SELECT count(*)::int n,count(*) FILTER (WHERE cost IS NULL)::int missing,coalesce(sum(cost),0)::float8 cost FROM (SELECT CASE WHEN jsonb_typeof(i."menuItemSnapshot"->'costPriceMinor')='number' AND i."menuItemSnapshot"->>'costCurrency'=o.currency AND i."menuItemSnapshot"->>'costPriceMinor' ~ '^[0-9]+$' THEN (i."menuItemSnapshot"->>'costPriceMinor')::numeric*i.quantity END cost FROM order_items i JOIN orders o ON o.id=i."orderId" WHERE ${done} AND i.status NOT IN ('voided','cancelled','rejected','unavailable')) l`;
   const sum = current._sum;
   const review = costReview(
     sum.totalMinor ?? 0,

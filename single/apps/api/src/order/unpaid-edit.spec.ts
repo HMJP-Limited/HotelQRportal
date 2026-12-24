@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { canReduce, editableOrder, editSchema, editView } from './unpaid-edit.js';
+import { canReduce, editableOrder, editSchema, editView, retainedSnapshot } from './unpaid-edit.js';
 
 const actor = { id: 'user', roles: [{ propertyId: 'hotel', outletId: 'bar', role: 'cashier' }] };
 function fixture(change: object = {}, user = actor) {
@@ -99,4 +99,10 @@ describe('unpaid order revisions', () => {
     ])
       expect(editSchema.safeParse({ ...body, ...change }).success).toBe(false);
   });
+});
+
+it('retains original costs and gaps on quantity reductions', () => {
+  const saved = { name: 'Rice', costPriceMinor: 0, costCurrency: 'NGN' };
+  expect(retainedSnapshot(saved)).toEqual(saved);
+  expect(retainedSnapshot({ name: 'Rice' })).toEqual({ name: 'Rice', costPriceMinor: null });
 });

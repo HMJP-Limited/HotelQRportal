@@ -1,3 +1,5 @@
+import { useTargetCount } from '../lib/use-target-count.js';
+import { Target as TargetIcon } from 'lucide-react';
 import { MyAccessLink } from './my-access-link.js';
 import { isReportingDirector } from '@hotelqr/contracts';
 import { DirectorWorkspace } from './director-workspace.js';
@@ -220,6 +222,7 @@ function StaffWorkspace({
       '/transactions',
       '/god-view',
       '/outlet-comparison',
+      '/performance-targets',
       '/tax-compliance',
       '/promotions',
       '/order-discounts',
@@ -245,6 +248,8 @@ function StaffWorkspace({
   if(online&&!assistance&&!pos?.practice&&views.data?.transactions)items.push({to:'/transactions',propertyId,label:'Orders & reconciliation',group:'Transaction Centre',icon:Receipt,description:'Transaction Centre · Orders & reconciliation'});
   if(online&&!assistance&&!pos?.practice&&views.data?.god)items.push({to:'/god-view',propertyId,label:'Hotel performance',group:'God View',icon:ChartNoAxesCombined,description:'God View · Hotel performance'});
   if(online&&!assistance&&!pos?.practice&&views.data?.god)items.push({to:'/outlet-comparison',propertyId,label:'Outlet comparison',group:'God View',icon:ChartColumnBig,description:'God View · Outlet comparison'});
+  const varianceCount=useTargetCount(propertyId,user.id,!!(online&&!assistance&&!pos?.practice&&views.data?.god));
+  if(online&&!assistance&&!pos?.practice&&views.data?.god)items.push({to:'/performance-targets',propertyId,label:'Performance targets'+(varianceCount?' ('+varianceCount+')':''),group:'God View',icon:TargetIcon,description:'God View · Performance targets and variance alerts'});
   if(online&&!assistance&&!pos?.practice&&views.data?.tax)items.push({to:'/tax-compliance',propertyId,label:'Tax workspace',group:'Tax & Compliance',icon:ClipboardCheck,description:'Tax & Compliance · Tax workspace'});
   const support = useSupportConfig(propertyId, user.id, online && !assistance);
   const supportEnabled = online && !!support.data && Object.values(support.data).some(Boolean);

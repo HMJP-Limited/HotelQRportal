@@ -34,6 +34,8 @@ type Summary = Values & {
     missing: number;
     execCost: number | null;
     execMissing: number;
+    coverage: { name: string; units: number; missing: number; regularCost: number;
+      executiveCost: number; lowest: number | null; highest: number | null }[];
   };
 };
 const tenderLabels = { cash: 'Cash', terminal: 'POS', transfer: 'Transfer', online: 'Online' };
@@ -194,6 +196,13 @@ async function spreadsheet(r: Report, list: Outlet[], user: string) {
       'Split orders count once per credited outlet. Collections follow the collecting outlet. Item values precede bill credits.',
     ],
   ];
+  if (finance) {
+    rows.push([], ['Cost coverage', 'Product', 'Units', 'Missing', 'Lowest unit cost', 'Highest unit cost', 'Known regular cost', 'Known executive cost']);
+    for (const o of list) for (const i of o.current.finance?.coverage ?? []) {
+      rows.push([o.name, i.name, i.units, i.missing, i.lowest === null ? '' : i.lowest/100,
+        i.highest === null ? '' : i.highest/100, i.regularCost/100, i.executiveCost/100]);
+    }
+  }
   const bytes = await reportWorkbook('Outlet comparison', rows);
   if (pos) return pos.saveSummary(bytes, 'xlsx', user);
   return browserDocument(
@@ -742,7 +751,7 @@ function Dashboard({
         <Grid headers={headers} rows={rows} />
         <p>
           {tab === 'Profit estimates'
-            ? 'Gross estimate uses sales less VAT and current catalogue costs before expenses. Missing costs suppress the estimate. Executive costs are separate.'
+            ? 'Gross estimate uses sales less VAT and recorded order-line costs before expenses. Missing costs suppress the estimate. Executive costs are separate.'
             : tab === 'Collections'
               ? 'Net collections follow the collecting outlet and include refunds and payouts. Room postings are separate.'
               : tab === 'Executive'
@@ -793,6 +802,16 @@ function Dashboard({
           minutes.
         </p>
       </section>
+      {selected.current.finance && <section className="ov-box">
+        <h2>Cost coverage · {selected.name}</h2>
+        <p>{selected.current.finance.missing} regular and {selected.current.finance.execMissing} executive units missing costs. Search and change outlets in Product detail above.</p>
+        <Grid headers={['Product','Costed units','Missing','Lowest unit cost','Highest unit cost','Known regular cost','Known executive cost']}
+          rows={selected.current.finance.coverage.filter(i => i.name.toLowerCase().includes(find.trim().toLowerCase())).map(i => [
+            i.name, (i.units-i.missing)+' / '+i.units, i.missing, i.lowest === null ? '—' : cash(i.lowest),
+            i.highest === null ? '—' : cash(i.highest), i.missing === i.units ? '—' : cash(i.regularCost), i.missing === i.units ? '—' : cash(i.executiveCost)
+          ])}/>
+        <p>Costs are saved when each line is recorded. Known amounts exclude missing units. Update missing cost prices in the catalogue for future orders. Earlier amounts stay unchanged.</p>
+      </section>}
     </>
   );
 }

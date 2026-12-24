@@ -122,6 +122,12 @@ export function snapshot(value: Prisma.JsonValue) {
     throw new ConflictException('Cannot verify the original order item.');
   return value;
 }
+// Reducing a quantity creates a replacement line. Preserve a historical gap
+// explicitly so the new-line trigger cannot assign today's catalogue cost.
+export function retainedSnapshot(value: Prisma.JsonValue): Prisma.JsonObject {
+  const original = snapshot(value);
+  return { ...original, costPriceMinor: original.costPriceMinor ?? null };
+}
 export function canReduce(order: string, item: string) {
   return (
     (order === 'placed' || order === 'accepted') && (item === 'pending' || item === 'accepted')

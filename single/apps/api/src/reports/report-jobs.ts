@@ -1,3 +1,4 @@
+import {checkTargets} from '../manager/outlet-targets.js';
 import {directorDigests} from "./director-digest.js";
 import { addStatement } from '../hotel-view/statement.js';
 import { NotificationPolicyService } from '../notification/notification-policy.service.js';
@@ -41,6 +42,7 @@ export class ReportJobs implements OnModuleInit {
     );
   }
   async dispatch(now = new Date()) {
+    await checkTargets(this.reports.db,now).catch(()=>this.logger.warn('Outlet target check unavailable'));
     await directorDigests(this.reports.db,this.reports.mail,now).catch(()=>this.logger.warn("Director digest dispatch unavailable"));
     const db = this.reports.db;
     const schedules = await db.reportSchedule.findMany({

@@ -30,6 +30,7 @@ import { Route as MyShiftsRouteImport } from './routes/my-shifts'
 import { Route as NotificationsRouteImport } from './routes/notifications'
 import { Route as OrderDiscountsRouteImport } from './routes/order-discounts'
 import { Route as OutletComparisonRouteImport } from './routes/outlet-comparison'
+import { Route as PerformanceTargetsRouteImport } from './routes/performance-targets'
 import { Route as PrivacyRouteImport } from './routes/privacy'
 import { Route as PromotionsRouteImport } from './routes/promotions'
 import { Route as ReportsRouteImport } from './routes/reports'
@@ -185,6 +186,11 @@ const OrderDiscountsRoute = OrderDiscountsRouteImport.update({
 const OutletComparisonRoute = OutletComparisonRouteImport.update({
   id: '/outlet-comparison',
   path: '/outlet-comparison',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PerformanceTargetsRoute = PerformanceTargetsRouteImport.update({
+  id: '/performance-targets',
+  path: '/performance-targets',
   getParentRoute: () => rootRouteImport,
 } as any)
 const PrivacyRoute = PrivacyRouteImport.update({
@@ -472,6 +478,7 @@ export interface FileRoutesByFullPath {
   '/notifications': typeof NotificationsRoute
   '/order-discounts': typeof OrderDiscountsRoute
   '/outlet-comparison': typeof OutletComparisonRoute
+  '/performance-targets': typeof PerformanceTargetsRoute
   '/privacy': typeof PrivacyRoute
   '/promotions': typeof PromotionsRoute
   '/reports': typeof ReportsRoute
@@ -546,6 +553,7 @@ export interface FileRoutesByTo {
   '/notifications': typeof NotificationsRoute
   '/order-discounts': typeof OrderDiscountsRoute
   '/outlet-comparison': typeof OutletComparisonRoute
+  '/performance-targets': typeof PerformanceTargetsRoute
   '/privacy': typeof PrivacyRoute
   '/promotions': typeof PromotionsRoute
   '/reports': typeof ReportsRoute
@@ -621,6 +629,7 @@ export interface FileRoutesById {
   '/notifications': typeof NotificationsRoute
   '/order-discounts': typeof OrderDiscountsRoute
   '/outlet-comparison': typeof OutletComparisonRoute
+  '/performance-targets': typeof PerformanceTargetsRoute
   '/privacy': typeof PrivacyRoute
   '/promotions': typeof PromotionsRoute
   '/reports': typeof ReportsRoute
@@ -697,6 +706,7 @@ export interface FileRouteTypes {
     | '/notifications'
     | '/order-discounts'
     | '/outlet-comparison'
+    | '/performance-targets'
     | '/privacy'
     | '/promotions'
     | '/reports'
@@ -771,6 +781,7 @@ export interface FileRouteTypes {
     | '/notifications'
     | '/order-discounts'
     | '/outlet-comparison'
+    | '/performance-targets'
     | '/privacy'
     | '/promotions'
     | '/reports'
@@ -845,6 +856,7 @@ export interface FileRouteTypes {
     | '/notifications'
     | '/order-discounts'
     | '/outlet-comparison'
+    | '/performance-targets'
     | '/privacy'
     | '/promotions'
     | '/reports'
@@ -920,6 +932,7 @@ export interface RootRouteChildren {
   NotificationsRoute: typeof NotificationsRoute
   OrderDiscountsRoute: typeof OrderDiscountsRoute
   OutletComparisonRoute: typeof OutletComparisonRoute
+  PerformanceTargetsRoute: typeof PerformanceTargetsRoute
   PrivacyRoute: typeof PrivacyRoute
   PromotionsRoute: typeof PromotionsRoute
   ReportsRoute: typeof ReportsRoute
@@ -1118,6 +1131,13 @@ declare module '@tanstack/react-router' {
       path: '/outlet-comparison'
       fullPath: '/outlet-comparison'
       preLoaderRoute: typeof OutletComparisonRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/performance-targets': {
+      id: '/performance-targets'
+      path: '/performance-targets'
+      fullPath: '/performance-targets'
+      preLoaderRoute: typeof PerformanceTargetsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/privacy': {
@@ -1516,6 +1536,7 @@ const rootRouteChildren: RootRouteChildren = {
   NotificationsRoute: NotificationsRoute,
   OrderDiscountsRoute: OrderDiscountsRoute,
   OutletComparisonRoute: OutletComparisonRoute,
+  PerformanceTargetsRoute: PerformanceTargetsRoute,
   PrivacyRoute: PrivacyRoute,
   PromotionsRoute: PromotionsRoute,
   ReportsRoute: ReportsRoute,

@@ -17,7 +17,7 @@ export async function executiveReport(
     end,
     scope: 'hotel',
     oversight: true,
-    director: true,
+    withCosts: finance,
     executiveOnly: true,
   });
   const bills = report.bills.filter((b) => b.method === 'owner_internal' && b.lines);
@@ -63,23 +63,6 @@ export async function executiveReport(
     }
   }
   const linked = new Map(links.map((l) => [l.order_id, l]));
-  const products = finance
-    ? [
-        ...new Set(
-          bills.flatMap((b) => b.lines?.flatMap((l) => (l.productId ? [l.productId] : [])) ?? []),
-        ),
-      ]
-    : [];
-  const prices = new Map(
-    products.length
-      ? (
-          await tx.outletMenuItem.findMany({
-            where: { id: { in: products }, menuItem: { propertyId: p } },
-            select: { id: true, menuItem: { select: { costPriceMinor: true } } },
-          })
-        ).map((r) => [r.id, r.menuItem.costPriceMinor] as const)
-      : [],
-  );
   const rows = bills.map((b) => {
     const l = b.ref ? linked.get(b.ref) : undefined;
     const state = b.status.split(' · ')[1] ?? 'review';
@@ -87,7 +70,7 @@ export async function executiveReport(
     const lines = (b.lines ?? [])
       .filter((i) => countsAsItem(i.status))
       .map((i) => {
-        const price = i.productId ? prices.get(i.productId) : null;
+        const price = i.unitCost;
         return {
           name: i.product,
           qty: i.qty,

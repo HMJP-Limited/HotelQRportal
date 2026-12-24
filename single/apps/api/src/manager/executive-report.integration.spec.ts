@@ -74,7 +74,7 @@ it('reconciles units while isolating executive value, tax and costs in both prof
           end,
           scope: 'hotel',
           oversight: true,
-          director: true,
+          withCosts: true,
         });
         expect(report.totals).toMatchObject({ sales: 150000, vat: 1000, review: 100000 });
         expect(report.items).toHaveLength(2);
@@ -145,9 +145,16 @@ it('reconciles units while isolating executive value, tax and costs in both prof
           const food = line.linePriceMinor === 1500000;
           await db.$executeRaw`insert into split_sales(id,order_id,destination,section,line_ids) values(${randomUUID()},${mixed.id},${food ? site.id : bar.id},${food ? 'food' : 'drinks'},ARRAY[${line.id}])`;
         }
+        expect(mixed.items[0].menuItemSnapshot).toMatchObject({
+          costPriceMinor: 10000,
+          costCurrency: 'NGN',
+          costCapturedAt: expect.any(String),
+        });
+        await db.menuItem.update({ where: { id: item.id }, data: { costPriceMinor: 40000 } });
         const result = await outletComparison(db, [site, bar], start, end, false, true, end);
         expect(result.outlets[0].current).toMatchObject({
           sales: 900000,
+          finance: { cogs: 10000, coverage: [{ lowest: 10000, highest: 10000, missing: 0 }] },
           orders: 1,
           units: 1,
           executive: 0,
@@ -168,6 +175,15 @@ it('reconciles units while isolating executive value, tax and costs in both prof
         expect(scoped.outlets).toHaveLength(1);
         expect(scoped.outlets[0].current.finance).toBeNull();
         expect(scoped.outlets[0].prior.finance).toBeNull();
+        expect((await executiveReport(db, [site], start, end, true)).rows[0].lines[0].cost).toBe(
+          20000,
+        );
+        await expect(
+          db.orderItem.update({
+            where: { id: mixed.items[0].id },
+            data: { menuItemSnapshot: { costPriceMinor: 40000 } },
+          }),
+        ).rejects.toThrow(/cost is frozen/);
         throw rollback;
       },
       { timeout: 20000 },

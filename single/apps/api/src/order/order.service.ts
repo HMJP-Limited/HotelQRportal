@@ -4,7 +4,7 @@ import { enqueueChanges } from './change-tickets.js';
 import { nextOrderNumber } from './order-number.js';
 import { routeItems } from '../manager/pos-operations.js';
 import { canWaive, serviceLine, servicePolicy } from './service-count.js';
-import { editableOrder, canReduce, snapshot, type Edit } from './unpaid-edit.js';
+import { editableOrder, canReduce, snapshot, retainedSnapshot, type Edit } from './unpaid-edit.js';
 import { reserveStockLine, settleStockReservation } from '../catalog/catalog-inventory.js';
 import { posRule } from './pos-menu.js';
 import { hotelService, menuSection } from '../menu/menu.service.js';
@@ -1598,7 +1598,7 @@ export class OrderService {
             await settleStockReservation(tx, i.id, 'release', actor.id, input.reason);
             await tx.orderItem.delete({ where: { id: i.id } });
             if (remaining) {
-              const original = snapshot(i.menuItemSnapshot);
+              const original = retainedSnapshot(i.menuItemSnapshot);
               orderItems.push({
                 outletMenuItem: { connect: { id: i.outletMenuItemId } },
                 status: i.status,

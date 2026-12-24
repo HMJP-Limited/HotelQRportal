@@ -51,11 +51,7 @@ export function comparisonWindow(start: Date, until: Date, now: Date, zone: stri
   return { start, end, previousStart, previousEnd };
 }
 
-function summarise(
-  report: Summary,
-  prices: Map<string, number | null> | null,
-  bucket: (d: Date) => string,
-) {
+function summarise(report: Summary, finance: boolean, bucket: (d: Date) => string) {
   const t = report.totals;
   const series = new Map<string, Point>();
   function point(at: Date) {
@@ -63,6 +59,18 @@ function summarise(
     if (!series.has(key)) series.set(key, empty());
     return series.get(key)!;
   }
+  const coverage = new Map<
+    string,
+    {
+      name: string;
+      units: number;
+      missing: number;
+      regularCost: number;
+      executiveCost: number;
+      lowest: number | null;
+      highest: number | null;
+    }
+  >();
   const products = new Map<
     string,
     { name: string; units: number; executiveUnits: number; sales: number; executive: number }
@@ -107,7 +115,27 @@ function summarise(
         sales: 0,
         executive: 0,
       };
-      const cost = l.productId ? prices?.get(l.productId) : null;
+      const cost = l.unitCost;
+      if (finance) {
+        const line = coverage.get(l.product) ?? {
+          name: l.product,
+          units: 0,
+          missing: 0,
+          regularCost: 0,
+          executiveCost: 0,
+          lowest: null,
+          highest: null,
+        };
+        line.units += l.qty;
+        if (cost == null) line.missing += l.qty;
+        else {
+          line.lowest = Math.min(line.lowest ?? cost, cost);
+          line.highest = Math.max(line.highest ?? cost, cost);
+          if (internal) line.executiveCost += cost * l.qty;
+          else line.regularCost += cost * l.qty;
+        }
+        coverage.set(l.product, line);
+      }
       if (internal) {
         executiveUnits += l.qty;
         bin.executiveUnits += l.qty;
@@ -143,8 +171,11 @@ function summarise(
     vat: t.vat,
     service: t.service,
     average: orders ? Math.round(t.sales / orders) : null,
-    finance: prices
+    finance: finance
       ? {
+          coverage: [...coverage.values()].sort(
+            (a, b) => b.missing - a.missing || a.name.localeCompare(b.name),
+          ),
           gross: missing ? null : t.sales - t.vat - cogs,
           missing,
           cogs: missing ? null : cogs,
@@ -202,34 +233,18 @@ export async function outletComparison(
   // Scope each summary to one settlement destination. A consolidated order's
   // first outlet is not necessarily the outlet entitled to each line.
   for (const site of sites) {
-    const options = { scope: 'outlet', oversight: true, director: finance };
+    const options = { scope: 'outlet', oversight: true, withCosts: finance };
     const current = await summary(tx, [site], { ...options, start, end });
     const previous = await summary(tx, [site], {
       ...options,
       start: previousStart,
       end: previousEnd,
     });
-    const ids = new Set<string>();
-    if (finance)
-      for (const r of [current, previous])
-        for (const b of r.bills)
-          for (const l of b.lines ?? []) if (l.productId) ids.add(l.productId);
-    const prices = finance
-      ? new Map(
-          (ids.size
-            ? await tx.outletMenuItem.findMany({
-                where: { id: { in: [...ids] }, menuItem: { propertyId } },
-                select: { id: true, menuItem: { select: { costPriceMinor: true } } },
-              })
-            : []
-          ).map((r) => [r.id, r.menuItem.costPriceMinor] as const),
-        )
-      : null;
-    const { products, points, tender, ...prior } = summarise(previous, prices, bucket);
+    const { products, points, tender, ...prior } = summarise(previous, finance, bucket);
     outlets.push({
       id: site.id,
       name: current.outlet,
-      current: summarise(current, prices, bucket),
+      current: summarise(current, finance, bucket),
       prior,
     });
   }

@@ -49,6 +49,7 @@ type Dashboard = {
     spent: number;
     cogs: number;
     consumption: number;
+    consumptionMissing: number;
     profit: number | null;
     missing: number;
     vat: number;
@@ -408,7 +409,8 @@ export function DirectorPanel({
               ['Sales after credits', cash(d.sales)],
               ['Less VAT', cash(f.vat)],
               ['Revenue excluding VAT', cash(f.revenue)],
-              ['Cost of sales at current costs', cash(f.cogs)],
+              ['Recorded cost of sales', f.missing ? 'Incomplete' : cash(f.cogs)],
+              ['Executive cost (excluded)', f.consumptionMissing ? 'Incomplete' : cash(f.consumption)],
 
               ['Approved expenditure', cash(f.spent)],
               ['Estimated operating result', cash(f.profit)],
@@ -419,7 +421,7 @@ export function DirectorPanel({
             ]}
           />
           {f.missing > 0 && (
-            <p role="status">{f.missing} units have no cost. Profit and margin are unavailable.</p>
+            <p role="status">{f.missing} units have no saved cost. See Cost coverage in Outlet comparison. Profit and margin are unavailable.</p>
           )}
           <h3>Revenue vs expenditure</h3>
           {[

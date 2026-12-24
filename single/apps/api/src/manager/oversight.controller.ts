@@ -1,3 +1,4 @@
+import { acknowledgeTarget,acknowledgeInput,saveTarget,targetInput,targetView } from './outlet-targets.js';
 import { outletComparison } from './outlet-comparison.js';
 import {directorScope,directorAdmin, directorPolicy,saveDirector,type DirectorPolicy} from './director-policy.js';
 import { FirsService } from '../firs/firs.service.js';
@@ -94,7 +95,7 @@ export class OversightController {
       sites.filter((s) =>
         roles.some((r) => (!r.outletId || r.outletId === s.id) && permits(r.role, config, key)),
       );
-    return { sites, allowed, full };
+    return { sites, allowed, full, roles };
   }
   @Get('permissions/:user')
   async permissions(
@@ -383,6 +384,49 @@ export class OversightController {
       { timeout: 20000 },
     );
   }
+  private async performanceScope(a: Actor,p: string) {
+    const {allowed,roles}=await this.scope(a,p);
+    const sites=allowed('god');
+    guard(sites.length);
+    const editable=a.roles.some(r=>r.role==='director')?[]:sites.filter(s=>roles.some(r=>
+      ['manager','group_admin','property_admin'].includes(r.role)&&(!r.outletId||r.outletId===s.id)));
+    return {sites,editable};
+  }
+
+  @Get('targets')
+  @Header('Cache-Control','private, no-store')
+  async targets(@CurrentUser() a: Actor,@Param('propertyId',ParseUUIDPipe) p:string) {
+    const {sites,editable}=await this.performanceScope(a,p);
+    return this.db.$transaction(tx=>targetView(tx,sites,editable.map(s=>s.id)),{isolationLevel:'RepeatableRead'});
+  }
+
+  @Get('targets/count')
+  @Header('Cache-Control','private, no-store')
+  async targetCount(@CurrentUser() a: Actor,@Param('propertyId',ParseUUIDPipe) p:string) {
+    const {sites}=await this.performanceScope(a,p);
+    const [row]=await this.db.$queryRaw<{count:number}[]>`SELECT count(*)::int AS count FROM outlet_variances v
+      JOIN outlet_targets t ON t.id=v.target_id WHERE v.cleared IS NULL AND v.acknowledged IS NULL
+      AND t.enabled AND t.property_id=${p} AND t.outlet_id=ANY(${sites.map(s=>s.id)}::text[])`;
+    return row;
+  }
+
+  @Put('targets')
+  async setTarget(@CurrentUser() a:Actor,@Param('propertyId',ParseUUIDPipe) p:string,
+    @Body(new ZodValidationPipe(targetInput)) b:z.infer<typeof targetInput>) {
+    const {editable}=await this.performanceScope(a,p);
+    const site=editable.find(s=>s.id===b.outlet);
+    guard(site);
+    return this.db.$transaction(tx=>saveTarget(tx,site,a.id,b),{timeout:30000});
+  }
+
+  @Post('targets/acknowledge')
+  async acknowledge(@CurrentUser() a:Actor,@Param('propertyId',ParseUUIDPipe) p:string,
+    @Body(new ZodValidationPipe(acknowledgeInput)) b:z.infer<typeof acknowledgeInput>){
+    const {editable}=await this.performanceScope(a,p);
+    guard(editable.length);
+    return this.db.$transaction(tx=>acknowledgeTarget(tx,p,editable.map(s=>s.id),a.id,b));
+  }
+
   @Get('outlet-comparison')
   @Header('Cache-Control', 'private, no-store')
   async compareOutlets(

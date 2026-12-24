@@ -92,7 +92,7 @@ export function shiftPeriod(day: string, from: string, to: string, zone: string)
 }
 type Window = {
   executiveOnly?: boolean;
-  director?: boolean;
+  withCosts?: boolean;
   oversight?: boolean;
   timed?: boolean;
   start: Date;
@@ -103,6 +103,17 @@ type Window = {
   scope: string;
   final?: boolean;
 };
+// Missing, malformed and cross-currency snapshots cannot support a margin.
+export function capturedCost(snapshot: unknown, currency: string): number | null {
+  const data = snapshot as { costPriceMinor?: number; costCurrency?: string } | null;
+  const unit = data?.costPriceMinor;
+  return data?.costCurrency === currency &&
+    typeof unit === 'number' &&
+    Number.isSafeInteger(unit) &&
+    unit >= 0
+    ? unit
+    : null;
+}
 export const countsAsItem = (status: string) =>
   !['cancelled', 'voided', 'rejected', 'unavailable'].includes(status);
 
@@ -153,7 +164,6 @@ export async function summary(tx: Tx, sites: Site[], w: Window) {
       items: {
         select: {
           id: true,
-          ...(w.director && { outletMenuItemId: true }),
           menuItemSnapshot: true,
           quantity: true,
           linePriceMinor: true,
@@ -257,7 +267,7 @@ export async function summary(tx: Tx, sites: Site[], w: Window) {
         lines: o.items
           .filter((i) => !share || share.lines.has(i.id))
           .map((i) => ({
-            ...(w.director && { productId: i.outletMenuItemId }),
+            ...(w.withCosts && { unitCost: capturedCost(i.menuItemSnapshot, currency) }),
             product: String((i.menuItemSnapshot as { name?: string })?.name || 'Item'),
             promotion: String(
               (i.menuItemSnapshot as { promotionName?: string })?.promotionName || '',

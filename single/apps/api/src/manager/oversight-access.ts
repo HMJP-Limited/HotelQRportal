@@ -40,7 +40,7 @@ export async function reportingRoles(db: Tx, a: Actor, p: string) {
 
   const config = await profile(db, p, a.id);
   // Historical manager assignments also represent supervisors. Titles can only narrow access.
-  if (roles.some((r) => r.role === 'manager') && config.profile === 'default') {
+  if (roles.some((r) => r.role === 'manager')) {
     const person = await db.user.findUnique({
       where: { id: a.id },
       select: { jobTitle: true },

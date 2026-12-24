@@ -37,6 +37,7 @@ export type StaffPage =
   | '/transactions'
   | '/god-view'
   | '/outlet-comparison'
+  | '/performance-targets'
   | '/tax-compliance'
   | '/promotions'
   | '/order-discounts'

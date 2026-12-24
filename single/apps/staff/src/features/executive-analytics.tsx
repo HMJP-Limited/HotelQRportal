@@ -190,11 +190,11 @@ function Results({ data: d }: { data: Data }) {
     ...(d.finance
       ? [
           [
-            'Estimated cost',
+            'Recorded cost',
             missing ? 'Incomplete' : cash(sum(lines, (l) => l.cost ?? 0)),
             missing
               ? missing + (missing === 1 ? ' unit missing cost' : ' units missing costs')
-              : 'Current unit costs',
+              : 'Order-time unit costs',
           ],
         ]
       : []),
@@ -369,7 +369,7 @@ function Results({ data: d }: { data: Data }) {
                 'Orders',
                 'Units',
                 view === 'Items' ? 'Line value' : 'Executive value',
-                ...(d.finance ? ['Estimated cost'] : []),
+                ...(d.finance ? ['Recorded cost'] : []),
                 'Share of value',
               ]}
               rows={rows.map(([label, g]) => {

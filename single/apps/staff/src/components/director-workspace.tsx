@@ -1,3 +1,5 @@
+import { useTargetCount } from '../lib/use-target-count.js';
+import { Target as TargetIcon } from 'lucide-react';
 import { MyAccessLink } from './my-access-link.js';
 import type { ReactNode } from 'react';
 import { Link, useRouterState } from '@tanstack/react-router';
@@ -25,6 +27,7 @@ export function DirectorWorkspace({ user, children, onSignOut }: {
   const requested = new URLSearchParams(location.searchStr).get('propertyId');
   const assignments = user.roles.filter((r) => r.role === 'director');
   const propertyId = assignments.find((r) => r.propertyId === requested)?.propertyId ?? assignments[0]!.propertyId;
+  const varianceCount=useTargetCount(propertyId,user.id,true);
   const directory = useQuery({
     queryKey: ['director-properties', user.id, assignments[0]!.propertyId],
     queryFn: () => api<{ id: string; name: string; executive: boolean }[]>('/api/v1/staff/oversight/' + assignments[0]!.propertyId + '/directory'),
@@ -53,6 +56,7 @@ export function DirectorWorkspace({ user, children, onSignOut }: {
             <Icon size={18} />{label}
           </Link>
         )}
+        <Link to="/performance-targets" search={{propertyId}} aria-current={location.pathname === "/performance-targets" ? "page" : undefined}><TargetIcon size={18}/>Targets{varianceCount>0 && " ("+varianceCount+")"}</Link>
         {property?.executive && <Link to="/executive-analytics" search={{propertyId}} aria-current={location.pathname === "/executive-analytics" ? "page" : undefined}><ChartPie size={18}/>Executive analytics</Link>}
         {(directory.data?.length ?? 0) > 1 && <div className="director-properties">
           {directory.data?.map((p) => <Link key={p.id} to="/god-view" search={{propertyId:p.id}}

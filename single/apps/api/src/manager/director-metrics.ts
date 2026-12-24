@@ -133,7 +133,7 @@ export async function metrics(
   const first = day(start, zone),
     last = day(new Date(Math.min(+now, +until - 1)), zone),
     end = new Date(Math.min(+until, +now));
-  const q = { scope: 'hotel', timed: true, start, end, oversight: true, director: true };
+  const q = { scope: 'hotel', timed: true, start, end, oversight: true, withCosts: has('finance') };
   const report = await summary(tx, sites, q);
   const priorStart = new Date(local(start, zone).subtract({ years: 1 }).epochMilliseconds),
     priorEnd = new Date(local(end, zone).subtract({ years: 1 }).epochMilliseconds);
@@ -164,25 +164,6 @@ export async function metrics(
       })
     : [];
   const spent = expenses.reduce((n, row) => n + (row._sum.amountMinor ?? 0), 0);
-  const products = has('finance')
-    ? [
-        ...new Set(
-          report.bills.flatMap(
-            (b) => b.lines?.flatMap((l) => (l.productId ? [l.productId] : [])) ?? [],
-          ),
-        ),
-      ]
-    : [];
-  const prices = new Map(
-    products.length
-      ? (
-          await tx.outletMenuItem.findMany({
-            where: { id: { in: products }, menuItem: { propertyId: p } },
-            select: { id: true, menuItem: { select: { costPriceMinor: true } } },
-          })
-        ).map((r) => [r.id, r.menuItem.costPriceMinor] as const)
-      : [],
-  );
   const ranks = new Map<
     string,
     { id: string; name: string; orders: number; sales: number; due: number }
@@ -221,12 +202,11 @@ export async function metrics(
     const internal = b.method === 'owner_internal';
     for (const l of b.lines) {
       if (!countsAsItem(l.status)) continue;
-      const price = l.productId ? prices.get(l.productId) : null;
+      const price = l.unitCost;
       if (price == null) {
         if (internal) consumptionMissing += l.qty;
         else missing += l.qty;
-      }
-      else if (internal) consumption += price * l.qty;
+      } else if (internal) consumption += price * l.qty;
       else cogs += price * l.qty;
     }
     if (internal) continue;
