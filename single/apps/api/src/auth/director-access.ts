@@ -10,9 +10,18 @@ export function checkDirectorRequest(assignments: Assignment[], method: string, 
   const read =
     method === 'GET' &&
     (route.startsWith('/api/v1/staff/oversight/') ||
+      route === '/api/v1/staff/owner-orders/:propertyId' ||
       ['/api/v1/staff/appearance', '/api/v1/staff/auth-appearance'].includes(route));
-  if (ownAccount || (read && assignments.every((r) => r.role === 'director'))) return;
-  throw new ForbiddenException('Directors can only view and export assigned reports.');
+  const optional =
+    method === 'POST' &&
+    [
+      '/api/v1/staff/mobile/terminal',
+      '/api/v1/staff/owner-orders/:propertyId',
+      '/api/v1/staff/oversight/:propertyId/director/review',
+      '/api/v1/staff/oversight/:propertyId/director/analysis',
+    ].includes(route);
+  if (ownAccount || ((read || optional) && assignments.every((r) => r.role === 'director'))) return;
+  throw new ForbiddenException('This action is outside the Director workspace.');
 }
 
 export function checkDirectorCombination(role: string, existing: Assignment[]) {

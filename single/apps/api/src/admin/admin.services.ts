@@ -1298,6 +1298,7 @@ export class AdminUserService {
         where: { userId }, select: { role: true },
       }));
       const role = await tx.roleAssignment.create({ data: { userId, ...data } });
+      if (data.role === 'director') await this.resetDirector(tx, data.propertyId, userId);
       await this.refreshPermissions(tx, userId);
       return { assignment: role, created: true };
     });
@@ -1313,6 +1314,13 @@ export class AdminUserService {
       after: { userId, role: data.role, outletId: data.outletId ?? null },
     });
     return assignment;
+  }
+
+  // Returning to an earlier outlet scope must never revive optional Director privileges.
+  private async resetDirector(tx: Prisma.TransactionClient, propertyId: string, userId: string) {
+    await tx.$executeRaw`UPDATE director_settings
+      SET assignments=ARRAY[]::text[], config='{}'::jsonb, revision=revision+1, changed=now()
+      WHERE property_id=${propertyId} AND user_id=${userId}`;
   }
 
   private async requireReplacement(
@@ -1390,6 +1398,7 @@ export class AdminUserService {
         where: { id },
         data: { role, outletId, scope: outletId ? 'outlet' : 'property' },
       });
+      if (current.role === 'director' || role === 'director') await this.resetDirector(tx, propertyId, userId);
       await this.refreshPermissions(tx, userId);
       await tx.auditLog.create({
         data: {
@@ -1427,6 +1436,7 @@ export class AdminUserService {
         throw new ConflictException('This assignment has changed. Refresh and try again.');
       await this.requireReplacement(tx, existing);
       const role = await tx.roleAssignment.delete({ where: { id: roleAssignmentId } });
+      if (role.role === 'director') await this.resetDirector(tx, existing.propertyId, existing.userId);
       await this.refreshPermissions(tx, existing.userId);
       return role;
     });

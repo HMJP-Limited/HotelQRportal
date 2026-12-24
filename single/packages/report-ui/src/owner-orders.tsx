@@ -8,6 +8,7 @@ type Props = {
   propertyId: string;
   operator: string;
   admin?: boolean;
+  reporting?: boolean;
   request: <T>(url: string, options?: RequestInit) => Promise<T>;
   save?: (lines: string[]) => Promise<string>;
 };
@@ -35,7 +36,15 @@ type Entry = {
   reassignTo?: string[];
   mine: boolean;
   own: boolean;
-  history: { at: string; name: string; action: string; authority?: string; reason?: string }[];
+  history: {
+    at: string;
+    name: string;
+    action: string;
+    authority?: string;
+    reason?: string;
+    fromName?: string;
+    toName?: string;
+  }[];
   reminder: string;
   attention: boolean;
   opening?: boolean;
@@ -53,7 +62,7 @@ type Data = {
   admin: boolean;
   entries: Entry[];
   config?: { perOrder: number; daily: number; revision: number; directors: string[] };
-  accounts?: Person[];
+  accounts?: (Person & { state: 'Enabled' | 'Disabled' | 'Available' })[];
 };
 const pay: Record<string, string> = {
   manual_pos: 'POS',
@@ -66,7 +75,7 @@ const labels: Record<string, string> = {
   release: 'Urgent release',
   correct: 'Request correction',
   reject: 'Reject',
-  reassign: 'Reassign',
+  reassign: 'Move beneficiary',
   cover: 'Approve coverage',
   waste: 'Record waste',
   stop: 'Confirm kitchen stopped',
@@ -198,7 +207,7 @@ export function OwnerRequest(
           ) : !data.data ? (
             'Loading accounts…'
           ) : !data.data.people.length ? (
-            'No eligible account is available. Check active owners and director assignments under Finance.'
+            'No eligible account is available. Ask a super admin to check Executive accounts.'
           ) : (
             <form
               onSubmit={(e) => {
@@ -382,6 +391,155 @@ function ConversionLookup({ p, done, initial }: { p: Props; done: () => void; in
     </details>
   );
 }
+function Accounts({ data, p, done }: { data: Data; p: Props; done: () => void }) {
+  const [chosen, pick] = useState(''),
+    [change, setChange] = useState<{ id: string; operation: string }>();
+  const { busy, error, post } = usePost(p, done);
+  const accounts = data.accounts ?? [];
+  const available = accounts.filter((x) => x.state === 'Available');
+  const members = accounts.filter((x) => x.state !== 'Available');
+  const target = accounts.find((x) => x.id === change?.id);
+  return (
+    <div>
+      <h3>Executive accounts</h3>
+      <p>
+        Choose who can receive executive orders. Disabling or removing someone preserves their
+        sign-in, prior orders and history. Re-enable or move any pending orders before closing them.
+      </p>
+      <div className="oo-row">
+        <select aria-label="Add beneficiary" value={chosen} onChange={(e) => pick(e.target.value)}>
+          <option value="">Choose an active staff account</option>
+          {available.map((u) => (
+            <option key={u.id} value={u.id}>
+              {person(u)}
+            </option>
+          ))}
+        </select>
+        <button
+          disabled={!chosen || busy}
+          className="oo-green"
+          onClick={() => setChange({ id: chosen, operation: 'add' })}
+        >
+          Add beneficiary
+        </button>
+      </div>
+      {target && change && (
+        <form
+          key={target.id + change.operation}
+          className="oo-confirm"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void post({
+              action: 'account',
+              revision: data.config!.revision,
+              user: target.id,
+              operation: change.operation,
+              reason: new FormData(e.currentTarget).get('reason'),
+            });
+          }}
+        >
+          <strong>
+            Confirm {change.operation} · {person(target)}
+          </strong>
+          <label>
+            Reason for change
+            <input name="reason" required minLength={3} maxLength={400} autoFocus />
+          </label>
+          {error && <p role="alert">{error}</p>}
+          <div className="oo-row">
+            <button disabled={busy} className="oo-green">
+              Confirm {change.operation}
+            </button>
+            <button type="button" disabled={busy} onClick={() => setChange(undefined)}>
+              Cancel
+            </button>
+          </div>
+        </form>
+      )}
+      <h4>
+        {members.filter((x) => x.state === 'Enabled').length} enabled ·{' '}
+        {members.filter((x) => x.state === 'Disabled').length} disabled
+      </h4>
+      {members.map((u) => (
+        <div key={u.id} className="oo-row oo-member">
+          <strong>{person(u)}</strong>
+          <span>{u.state}</span>
+          <button
+            disabled={busy}
+            onClick={() =>
+              setChange({ id: u.id, operation: u.state === 'Enabled' ? 'disable' : 'enable' })
+            }
+          >
+            {u.state === 'Enabled' ? 'Disable' : 'Enable'}
+          </button>
+          <button disabled={busy} onClick={() => setChange({ id: u.id, operation: 'remove' })}>
+            Remove
+          </button>
+        </div>
+      ))}
+    </div>
+  );
+}
+function Statistics({ rows }: { rows: Entry[] }) {
+  const current = rows.filter((r) => r.addition);
+  const pending = ['requested', 'released', 'correction', 'disputed'];
+  const groups: [string, Entry[]][] = [
+    ['Requests', current],
+    ['Awaiting action', current.filter((r) => pending.includes(r.state))],
+    ['Approved & covered', current.filter((r) => ['covered', 'approved'].includes(r.state))],
+    ['Personal payment', current.filter((r) => r.state === 'personal')],
+    [
+      'Rejected or cancelled',
+      current.filter((r) => ['rejected', 'cancelled', 'replaced'].includes(r.state)),
+    ],
+    ['Waste', current.filter((r) => r.state === 'waste')],
+  ];
+  const byPerson = new Map<
+    string,
+    { name: string; count: number; total: number; pending: number }
+  >();
+  for (const r of current) {
+    const item = byPerson.get(r.beneficiaryId) ?? { name: r.name, count: 0, total: 0, pending: 0 };
+    item.count++;
+    if (pending.includes(r.state)) item.pending += r.amount;
+    if (['approved', 'covered'].includes(r.state)) item.total += r.amount;
+    byPerson.set(r.beneficiaryId, item);
+  }
+  return (
+    <div>
+      <h3>Executive order statistics</h3>
+      <p>
+        Requests created in the selected period, grouped by current status. Request value includes
+        declined requests.
+      </p>
+      <div className="oo-stats">
+        {groups.map(([label, items]) => (
+          <div key={label}>
+            <small>
+              {label} · {items.length}
+            </small>
+            <strong>{money(items.reduce((sum, r) => sum + r.amount, 0))}</strong>
+          </div>
+        ))}
+      </div>
+      {!!byPerson.size && (
+        <details>
+          <summary>By beneficiary · {byPerson.size}</summary>
+          {Array.from(byPerson.entries()).map(([id, r]) => (
+            <div key={id} className="oo-row oo-member">
+              <strong>
+                {r.name} · {id.slice(-6)}
+              </strong>
+              <span>{r.count} requests</span>
+              <span>Pending {money(r.pending)}</span>
+              <span>Approved {money(r.total)}</span>
+            </div>
+          ))}
+        </details>
+      )}
+    </div>
+  );
+}
 function Settings({ data, p, done }: { data: Data; p: Props; done: () => void }) {
   const c = data.config!,
     { post, busy, error } = usePost(p, done);
@@ -395,7 +553,7 @@ function Settings({ data, p, done }: { data: Data; p: Props; done: () => void })
           revision: c.revision,
           perOrder: Math.round(Number(f.get('perOrder')) * 100),
           daily: Math.round(Number(f.get('daily')) * 100),
-          directors: f.getAll('director'),
+          directors: c.directors,
         });
       }}
     >
@@ -421,25 +579,10 @@ function Settings({ data, p, done }: { data: Data; p: Props; done: () => void })
           </label>
         ))}
       </div>
-      <h3>Director accounts</h3>
-      <p>
-        Owners already qualify. Selected staff can review their own requests without additional
-        administration rights.
-      </p>
-      {data.accounts?.map((u) => (
-        <label className="oo-choice" key={u.id}>
-          <input
-            type="checkbox"
-            name="director"
-            value={u.id}
-            defaultChecked={c.directors.includes(u.id)}
-          />
-          {person(u)}
-        </label>
-      ))}
+      <p>Manage authorised beneficiaries in Executive accounts.</p>
       {error && <p role="alert">{error}</p>}
       <button disabled={busy} className="oo-green">
-        Save owner settings
+        Save release limits
       </button>
     </form>
   );
@@ -492,7 +635,7 @@ function Decision({ data, p, r, done }: { data: Data; p: Props; r: Entry; done: 
             <>
               {decision === 'reassign' && (
                 <label>
-                  New recipient
+                  New beneficiary for {ref(r)} · {money(r.amount)}
                   <select name="beneficiary" required>
                     <option value="">Select recipient</option>
                     {data.people
@@ -548,6 +691,7 @@ function period(today: string, n: string) {
   return [start, end].map((d) => d.toISOString().slice(0, 10)) as [string, string];
 }
 export function OwnerOrders(p: Props) {
+  const [allDates, setAllDates] = useState(false);
   const [open, toggle] = useState(false),
     [view, change] = useState('inbox'),
     [range, set] = useState(['', '']),
@@ -576,10 +720,18 @@ export function OwnerOrders(p: Props) {
     return () => window.removeEventListener('executive-order:review', review);
   }, [p.propertyId, p.admin]);
   const report = useQuery({
-    queryKey: [...key, view, ...range],
+    queryKey: [...key, view, allDates, ...range],
     enabled: open && view !== 'inbox',
     queryFn: () =>
-      p.request<Data>(url(p) + '?view=' + view + '&from=' + range[0] + '&to=' + range[1]),
+      p.request<Data>(
+        url(p) +
+          '?view=' +
+          (view === 'all' && allDates ? 'history' : view) +
+          '&from=' +
+          range[0] +
+          '&to=' +
+          range[1],
+      ),
     retry: false,
     gcTime: 0,
   });
@@ -613,17 +765,19 @@ export function OwnerOrders(p: Props) {
   ];
   const age = (r: Entry) =>
     Math.max(0, Math.floor((Date.now() - Date.parse(r.created)) / 60000)) + ' min';
+  const oldest = pool.at(-1);
+  const beginning =
+    view === 'all' && allDates
+      ? oldest
+        ? new Intl.DateTimeFormat('sv-SE', { timeZone: d?.zone }).format(new Date(oldest.created))
+        : d?.today
+      : range[0] || d?.today;
   const statementLines = () => [
     d?.hotel || '',
-    'Executive order statement · ' +
-      (range[0] || d?.today) +
-      ' – ' +
-      (range[1] || d?.today) +
-      ' · ' +
-      d?.zone,
+    'Executive order statement · ' + beginning + ' – ' + (range[1] || d?.today) + ' · ' + d?.zone,
     ...reportPrintDates({
       zone: d?.zone ?? 'UTC',
-      day: range[0] || d!.today,
+      day: beginning || d!.today,
       through: range[1] || d!.today,
     }).map(([label, value]) => label + ': ' + value),
     ...totals,
@@ -662,6 +816,7 @@ export function OwnerOrders(p: Props) {
           (h.authority === 'group_admin' ? ' (super admin)' : '') +
           ' · ' +
           h.action +
+          (h.fromName ? ' · ' + h.fromName + ' → ' + h.toName : '') +
           ' ' +
           (h.reason || ''),
       ),
@@ -677,22 +832,22 @@ export function OwnerOrders(p: Props) {
         onClick={() => {
           setConversionNumber('');
           toggle(true);
-          change('inbox');
+          change(p.reporting ? 'all' : 'inbox');
           say('');
           filter([]);
           void inbox.refetch();
         }}
       >
         <BookUser size={19} />
-        {p.admin && 'Executive orders'}
+        {(p.admin || p.reporting) && 'Executive orders'}
         {!!count && <b>{count}</b>}
       </button>
       {open && (
         <WindowBox title="Executive orders" close={() => toggle(false)}>
           <div className="oo-row">
             {Object.entries({
-              inbox: 'To review',
-              mine: 'My statement',
+              ...(!p.reporting ? { inbox: 'To review', mine: 'My statement' } : {}),
+              ...(inbox.data?.admin ? { accounts: 'Executive accounts' } : {}),
               all: 'Register',
               ...(p.admin && inbox.data?.admin ? { policy: 'Settings' } : {}),
             }).map(([v, n]) => (
@@ -722,10 +877,28 @@ export function OwnerOrders(p: Props) {
             />
           )}
           {msg && <div role="status">{msg}</div>}
-          {view !== 'inbox' && view !== 'policy' && (
+          {['all', 'mine'].includes(view) && (
             <div className="oo-row">
+              {view === 'all' && (
+                <button
+                  aria-pressed={allDates}
+                  onClick={() => {
+                    setAllDates(true);
+                    set(['', '']);
+                    filter([]);
+                  }}
+                >
+                  All dates
+                </button>
+              )}
               {['Today', 'Week', 'Month', 'Year'].map((n) => (
-                <button key={n} onClick={() => inbox.data && set(period(inbox.data.today, n))}>
+                <button
+                  key={n}
+                  onClick={() => {
+                    setAllDates(false);
+                    if (inbox.data) set(period(inbox.data.today, n));
+                  }}
+                >
                   {n}
                 </button>
               ))}
@@ -734,8 +907,11 @@ export function OwnerOrders(p: Props) {
                   key={i}
                   aria-label={i ? 'To' : 'From'}
                   type="date"
-                  value={range[i] || inbox.data?.today || ''}
-                  onChange={(e) => set(range.map((v, j) => (j === i ? e.target.value : v)))}
+                  value={view === 'all' && allDates ? '' : range[i] || inbox.data?.today || ''}
+                  onChange={(e) => {
+                    setAllDates(false);
+                    set(range.map((v, j) => (j === i ? e.target.value : v)));
+                  }}
                 />
               ))}
             </div>
@@ -744,6 +920,8 @@ export function OwnerOrders(p: Props) {
             <p role="alert">Unable to load orders. Check dates and connection, then refresh.</p>
           ) : !d ? (
             'Loading…'
+          ) : view === 'accounts' ? (
+            d.config && <Accounts data={d} p={p} done={done} key={d.config.revision} />
           ) : view === 'policy' ? (
             d.config && <Settings data={d} p={p} done={done} key={d.config.revision} />
           ) : (
@@ -771,6 +949,7 @@ export function OwnerOrders(p: Props) {
                   </select>
                 ))}
               </div>
+              {view === 'all' && <Statistics rows={rows} />}
               {view !== 'inbox' && (
                 <>
                   <div className="oo-row">
@@ -830,7 +1009,13 @@ export function OwnerOrders(p: Props) {
                   {r.history.map((h, i) => (
                     <small key={i}>
                       {stamp(h.at)} · {h.name}
-                      {h.authority === 'group_admin' && ' (super admin)'} · {h.action} {h.reason}
+                      {h.authority === 'group_admin' && ' (super admin)'} · {h.action}{' '}
+                      {h.fromName && (
+                        <b>
+                          {h.fromName} → {h.toName}
+                        </b>
+                      )}{' '}
+                      {h.reason}
                     </small>
                   ))}
                   {r.state === 'correction' && r.own && (

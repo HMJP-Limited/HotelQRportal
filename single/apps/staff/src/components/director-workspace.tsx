@@ -39,7 +39,7 @@ export function DirectorWorkspace({ user, children, onSignOut }: {
           <strong>{property?.name ?? 'Director reports'}</strong>
           <span>{user.name} · {full ? 'Entire property' : 'Assigned outlets'}</span>
         </div>
-        <span className="director-status"><LockKeyhole size={14} /> Director · Read only</span>
+        <span className="director-status"><LockKeyhole size={14} /> Director · Oversight</span>
         <DisplayMode />
         <Link to="/security" aria-label="Account security"><ShieldCheck size={18} /><span>Account security</span></Link>
         <button onClick={() => void onSignOut()}><LogOut size={17} />Sign out</button>

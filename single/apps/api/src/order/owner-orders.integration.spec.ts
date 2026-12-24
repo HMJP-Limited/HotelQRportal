@@ -321,6 +321,47 @@ it.each([
       });
       expect((await service.list(p, director)).entries[0]!.history).toHaveLength(3);
       expect(await db.payment.count({ where: { orderId: order.id } })).toBe(0);
+      const move = {
+        ...decision,
+        revision: 3,
+        decision: 'reassign' as const,
+        beneficiary: owner.id,
+      };
+      await expect(service.change(p, manager, move)).rejects.toThrow();
+      await service.change(p, owner, move);
+      await expect(service.change(p, owner, move)).rejects.toThrow(/changed/);
+      const changed = (await service.list(p, owner, undefined, undefined, 'history')).entries[0]!;
+      expect(changed).toMatchObject({
+        state: 'cancelled',
+        order: order.id,
+        beneficiaryId: owner.id,
+        amount: 50000,
+      });
+      expect(changed.history.at(-1)).toMatchObject({
+        from: director.id,
+        to: owner.id,
+        actor: owner.id,
+        reason: move.reason,
+      });
+      const control = {
+        action: 'account' as const,
+        user: owner.id,
+        operation: 'disable' as const,
+        revision: 1,
+        reason: 'Pause benefit',
+      };
+      await expect(service.change(p, owner, control)).rejects.toThrow();
+      await expect(service.change(p, manager, control, 'verified')).rejects.toThrow();
+      await service.change(p, owner, control, 'verified');
+      expect((await service.list(p, owner)).people.some((person) => person.id === owner.id)).toBe(
+        false,
+      );
+      await service.change(p, owner, { ...control, operation: 'enable', revision: 2 }, 'verified');
+      expect((await service.list(p, owner)).people.some((person) => person.id === owner.id)).toBe(
+        true,
+      );
+      await service.change(p, owner, { ...control, operation: 'remove', revision: 3 }, 'verified');
+      expect((await service.list(p, owner)).entries[0]!.beneficiaryId).toBe(owner.id);
     } finally {
       await db.$executeRaw`DELETE FROM owner_orders WHERE property_id=${p}`;
       await db.$executeRaw`DELETE FROM owner_order_policy WHERE property_id=${p}`;

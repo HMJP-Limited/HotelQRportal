@@ -18,6 +18,9 @@ describe('Director access', () => {
   it('allows reports and personal security, including on shared terminals', () => {
     for (const path of ['report', 'options/:area', 'history/:id', 'directory'])
       expect(() => checkDirectorRequest([director], 'GET', reports + path)).not.toThrow();
+    expect(() =>
+      checkDirectorRequest([director], 'POST', '/api/v1/staff/mobile/terminal'),
+    ).not.toThrow();
     expect(() => checkDirectorRequest([director], 'POST', '/api/v1/auth/logout')).not.toThrow();
   });
 

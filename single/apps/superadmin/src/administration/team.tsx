@@ -1,3 +1,4 @@
+import { DirectorAccess } from "./director-access.js";
 import { OversightAccess } from './oversight.js';
 import { StaffAssistance } from './assistance.js';
 import { InvitationEditor, type InvitationEdit } from './invitation-editor.js';
@@ -1081,9 +1082,10 @@ export function TeamPage({
                 <h3>Roles & scope</h3>{' '}
                 {selected.roleAssignments.some((r) => r.role === 'director') ? (
                   <section className="access-notice">
-                    <strong>Director · Reports only</strong>
+                    <strong>Director · Reporting</strong>
                     <p>God View, Transaction Centre and Tax &amp; Compliance are available for the assigned outlets or property. Directors can print and export reports. No sales, shifts or approvals are required.</p>
                     <p>Edit the scope below or add another Director assignment to include another outlet.</p>
+                    {canGrantGroup && detailTab==="roles" && propertyId && selected.roleAssignments.some(r=>r.role==="director"&&r.propertyId===propertyId) && <DirectorAccess key={propertyId+selected.id} property={propertyId} user={selected.id}/>}
                   </section>
                 ) : detailTab === 'roles' &&
                   canGrantGroup &&
@@ -1551,7 +1553,7 @@ export function TeamPage({
                           </select>
                         </label>
                         {roleDraft.role === 'director' && (
-                          <p>Reporting only. Select one outlet or the entire property. To switch an existing employee, edit their current role and remove other operational roles first.</p>
+                          <p>Reporting with optional privileges. Select one outlet or the entire property. To switch an existing employee, edit their current role and remove other operational roles first.</p>
                         )}
                         {roleDraft.outletId !== 'choose' && (
                           <section aria-live="polite" className="team-scope-preview">
@@ -1734,7 +1736,7 @@ function initials(name: string) {
 }
 function roleLabel(value: string) {
   if (value === 'group_admin') return 'Hotel Super Admin';
-  if (value === 'director') return 'Director · Reports only';
+  if (value === 'director') return 'Director · Reporting';
   return value.replaceAll('_', ' ').replace(/\b\w/g, (letter) => letter.toUpperCase());
 }
 function formatDate(value: string) {

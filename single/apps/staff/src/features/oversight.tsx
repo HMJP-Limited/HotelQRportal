@@ -1,3 +1,4 @@
+import {DirectorPanel} from "./director-panel.js";
 import {Nrs,type Queue} from './oversight-nrs.js';
 import {TaxPanel,taxRows,type Entry} from './oversight-tax.js';
 import {PulsePanel} from './oversight-pulse.js';
@@ -52,10 +53,10 @@ function Workspace({property,base,user,area,o}:{property:string;base:string;user
  {area!=='tax'&&<><label>Staff<select value={staff} onChange={e=>{person(e.target.value);duty('')}}><option value="">All staff</option>{o.staff.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
  <label>Actual shift<select value={shift} onChange={e=>{const s=o.shifts.find(x=>x.id===e.target.value);duty(e.target.value);if(s){person(s.userId);location(s.outletId??'')}}}><option value="">Use period</option>{o.shifts.filter(s=>!staff||staff===s.userId).map(s=><option key={s.id} value={s.id}>{+new Date(s.endsAt)>Date.now()?'Current · ':o.shifts.find(v=>v.userId===s.userId&&+new Date(v.endsAt)<=Date.now())?.id===s.id?'Previous · ':''}{o.staff.find(x=>x.id===s.userId)?.name} · {stamp(s.startsAt)} – {stamp(s.endsAt)}</option>)}</select></label></>}
  <button onClick={()=>void report.refetch()} disabled={report.isFetching}><RefreshCw/>Refresh</button></div>
- {report.isError?<p role="alert">{report.error.message}</p>:r?<Results key={path} {...{base,user,area,o,property,stamp}} r={{...r,outlet:title,scope:'selected',title:names[area]}}/>:<p>Preparing report…</p>}
+ {report.isError?<p role="alert">{report.error.message}</p>:r?<Results filter={q.toString()} key={path} {...{base,user,area,o,property,stamp}} r={{...r,outlet:title,scope:'selected',title:names[area]}}/>:<p>Preparing report…</p>}
  </>
 }
-function Results({base,user,area,o,property,stamp,r}:{base:string;user:string;area:Area;o:Options;property:string;stamp:(s:string)=>string;r:Data}){
+function Results({base,user,area,o,property,stamp,r,filter}:{filter:string;base:string;user:string;area:Area;o:Options;property:string;stamp:(s:string)=>string;r:Data}){
  const [tab,select]=useState('Orders'),[query,find]=useState(''),[detail,view]=useState<Bill>(),[manage,act]=useState(false),[note,say]=useState(''),[page,more]=useState(1);
  const history=useQuery({queryKey:[base,user,detail?.ref,page],enabled:area==='transactions'&&!!detail?.ref,queryFn:()=>api<{entries:{title:string;by:string;at:string;reason:string;changes:{label:string;before?:string;after?:string}[]}[];next?:number}>(base+'/history/'+detail?.ref+'?page='+page),retry:false,gcTime:0});
  const cash=(n?:number|null)=>n==null?'—':new Intl.NumberFormat('en-NG',{currency:r.currency,style:'currency'}).format(n/100);
@@ -77,6 +78,7 @@ function Results({base,user,area,o,property,stamp,r}:{base:string;user:string;ar
  <div className="ov-stats">{[['Orders',t.orders,'Orders'],['Sales',cash(t.sales),'Summary'],['Net collected',cash(t.net),'Payments'],['Outstanding',cash(t.outstanding),'Outstanding'],['Credits',cash(t.credits),'Discounts'],['VAT',cash(t.vat),'Summary']].map(([label,value,target])=><button key={label} onClick={()=>select(String(target))}>{label}<strong>{value}</strong></button>)}</div>
  {r.nrs&&<Nrs base={base} x={r.nrs} operate={o.rights.includes('nrs')}/>}
  {area==='tax'&&<TaxPanel {...{r,o,base,cash}}/>}
+ {o.readOnly&&area==="god"&&<DirectorPanel {...{base,user,property,cash,stamp,filter}}/>}
  {r.pulse&&<PulsePanel readOnly={o.readOnly} {...{base,r,cash,stamp}} x={r.pulse}/>}
  <div className="ov-row ov-tabs">{tabs.map(k=><button key={k} aria-pressed={tab===k} onClick={()=>{select(k);view(undefined);find('')}}>{k}</button>)}</div>
  <div className="ov-box">

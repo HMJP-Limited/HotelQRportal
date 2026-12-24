@@ -9,6 +9,7 @@ export async function pulse(
   end: Date,
   hotel: boolean,
   operator?: string,
+  grants?: string[],
 ) {
   const {
     propertyId: p,
@@ -33,19 +34,20 @@ export async function pulse(
   const from = day(start),
     until = day(new Date(+end - 1));
   const context = hotel && !operator;
-  const expenses = operator
-    ? null
-    : await tx.expense.aggregate({
-        where: {
-          propertyId: p,
-          status: 'approved',
-          currency,
-          incurredOn: { gte: from, lte: until },
-          ...(!hotel && { outletId: { in: ids } }),
-        },
-        _sum: { amountMinor: true },
-        _count: true,
-      });
+  const expenses =
+    operator || (grants && !grants.includes('finance'))
+      ? null
+      : await tx.expense.aggregate({
+          where: {
+            propertyId: p,
+            status: 'approved',
+            currency,
+            incurredOn: { gte: from, lte: until },
+            ...(!hotel && { outletId: { in: ids } }),
+          },
+          _sum: { amountMinor: true },
+          _count: true,
+        });
   const duty = await tx.staffShift.findMany({
     where: {
       propertyId: p,
@@ -62,42 +64,46 @@ export async function pulse(
     : await tx.$queryRaw<
         { stage: string; count: number }[]
       >`select t.stage,count(*)::int as count from prep_tickets t join orders o on o.id=t.order_id where o."propertyId"=${p} and not o."isSynthetic" and t.destination=any(${ids}::text[]) and o."placedAt">=${start} and o."placedAt"<${end} group by t.stage`;
-  const rooms = context ? await tx.room.count({ where: { propertyId: p } }) : null;
-  const occupied = context
-    ? (
-        await tx.roomStay.findMany({
-          where: {
-            room: { propertyId: p },
-            checkedInAt: { lt: cutoff },
-            OR: [{ checkedOutAt: null }, { checkedOutAt: { gte: cutoff } }],
-          },
-          select: { roomId: true },
-          distinct: ['roomId'],
-        })
-      ).length
-    : null;
-  const breakfast = context
-    ? await tx.$queryRaw<
-        { day: string; rooms: number }[]
-      >`select "serviceDate"::text as day,count(*)::int as rooms from breakfast_register where "propertyId"=${p} and "serviceDate" between ${from}::date and ${until}::date group by 1 order by 1 desc`
-    : [];
+  const allowRooms = !grants || grants.includes('rooms');
+  const rooms = context && allowRooms ? await tx.room.count({ where: { propertyId: p } }) : null;
+  const occupied =
+    context && allowRooms
+      ? (
+          await tx.roomStay.findMany({
+            where: {
+              room: { propertyId: p },
+              checkedInAt: { lt: cutoff },
+              OR: [{ checkedOutAt: null }, { checkedOutAt: { gte: cutoff } }],
+            },
+            select: { roomId: true },
+            distinct: ['roomId'],
+          })
+        ).length
+      : null;
+  const breakfast =
+    context && allowRooms
+      ? await tx.$queryRaw<
+          { day: string; rooms: number }[]
+        >`select "serviceDate"::text as day,count(*)::int as rooms from breakfast_register where "propertyId"=${p} and "serviceDate" between ${from}::date and ${until}::date group by 1 order by 1 desc`
+      : [];
   const current = context && +end > +now && +start <= +now;
   const terminals = current
     ? await tx.$queryRaw<
         { name: string; version: string; seenAt: Date | null; status: string }[]
       >`select coalesce(d.terminal->>'name',d.terminal->>'label',right(d.id,6)) as name,u.version,u."seenAt",u.status from staff_devices d left join pos_updates u on u."deviceId"=d.id where d."propertyId"=${p} and d.platform='windows' and d.status='approved'`
     : [];
-  const stock = current
-    ? await tx.stockBalance.findMany({
-        where: { propertyId: p },
-        select: {
-          onHand: true,
-          reserved: true,
-          locationKey: true,
-          menuItem: { select: { baseNameI18n: true } },
-        },
-      })
-    : [];
+  const stock =
+    current && (!grants || grants.includes('inventory'))
+      ? await tx.stockBalance.findMany({
+          where: { propertyId: p },
+          select: {
+            onHand: true,
+            reserved: true,
+            locationKey: true,
+            menuItem: { select: { baseNameI18n: true } },
+          },
+        })
+      : [];
   const snapshots = context
     ? await tx.auditLog.findMany({
         where: {
@@ -111,6 +117,7 @@ export async function pulse(
       })
     : [];
   return {
+    grants,
     snapshots: snapshots.map((s) => s.after),
     context,
     current,

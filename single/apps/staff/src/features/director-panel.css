@@ -1,0 +1,157 @@
+.dr {
+  margin-block: 16px;
+  min-width: 0;
+}
+.dr-title,
+.dr-title h2,
+.dr-dialog h2,
+.dr-axis,
+.dr-options,
+.dr-options label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.dr-title,
+.dr-axis {
+  justify-content: space-between;
+}
+.dr p,
+.dr-dialog p {
+  margin: 10px 0;
+  line-height: 1.6;
+  font-size: 14px;
+}
+.dr .ov-row {
+  gap: 6px;
+}
+.dr .ov-row button {
+  font-size: 13px;
+  padding: 8px 10px;
+}
+.dr-cols {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(210px, 1fr);
+  gap: 16px;
+  margin-bottom: 18px;
+}
+.dr-options,
+.dr-chart,
+.dr-brief,
+.dr-goal {
+  background: #6b998b12;
+  border: 1px solid #78978845;
+  border-radius: 12px;
+  padding: 16px;
+}
+.dr-goal {
+  background: #123d33;
+  color: white;
+}
+.dr-goal strong {
+  font-size: clamp(21px, 2vw, 30px);
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+.dr-bars {
+  display: flex;
+  gap: 1px;
+  height: 104px;
+  align-items: end;
+  margin: 12px 0 6px;
+}
+.ov .dr-bars button {
+  flex: 1;
+  justify-content: center;
+  align-items: end;
+  height: 100%;
+  padding: 0;
+  border: none;
+  min-width: 0;
+  border-radius: 0;
+}
+.dr-bars i {
+  background: #459984;
+  border-radius: 3px 3px 0 0;
+  width: min(100%, 32px);
+}
+.ov .dr-bars button:hover,
+.ov .dr-bars button[aria-pressed='true'] {
+  background: #a4bfaf25;
+}
+.dr-bars button[aria-pressed='true'] i {
+  background: #cd8937;
+}
+.dr-axis {
+  font-size: 12px;
+}
+.dr-meter {
+  display: block;
+  overflow: hidden;
+  height: 10px;
+  background: #8fb2a74a;
+  border-radius: 5px;
+}
+.dr-meter i {
+  display: block;
+  height: 100%;
+  background: #52bca1;
+}
+.dr-bar {
+  display: grid;
+  grid-template-columns: 90px 1fr minmax(110px, auto);
+  align-items: center;
+  gap: 10px;
+  margin: 14px 0;
+  font-size: 14px;
+}
+.dr-options input[type='checkbox'] {
+  accent-color: #1f6549;
+  min-height: 18px;
+  width: 18px;
+}
+.dr-options label {
+  display: flex;
+  align-items: center;
+  min-width: 155px;
+}
+.dr details summary {
+  cursor: pointer;
+}
+.dr-dialog {
+  width: min(460px, 95vw);
+}
+.dr-dialog label {
+  margin-top: 12px;
+}
+@media (max-width: 640px) {
+  .dr-cols {
+    grid-template-columns: 100%;
+  }
+  .dr-bar {
+    grid-template-columns: 1fr 1fr;
+  }
+  .dr-meter {
+    grid-column: 1/-1;
+    grid-row: 2;
+  }
+  .dr {
+    padding: 10px;
+  }
+}
+.dr-comparison .dr-bar:last-child i {
+  background: #cb914e;
+}
+.dr .ov-scroll td {
+  max-width: 340px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  min-width: 90px;
+}
+.dr .dr-meter {
+  min-width: 40px;
+}
+.dr .dr-axis {
+  min-height: 20px;
+}

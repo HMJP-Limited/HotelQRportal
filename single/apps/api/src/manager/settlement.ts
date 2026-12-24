@@ -253,6 +253,7 @@ export function projection(parts: Share[]) {
     breakdown: parts.map((s) => ({
       outlet: s.outlet,
       staff: s.name,
+      staffId:s.staff_id,
       code: s.code,
       net: s.net,
       due: s.due,

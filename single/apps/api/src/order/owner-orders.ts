@@ -1,3 +1,4 @@
+import { directorScope } from '../manager/director-policy.js';
 import { isDeepStrictEqual } from 'node:util';
 import {
   BadRequestException,
@@ -40,6 +41,13 @@ const purpose = {
 };
 const reason = z.string().trim().min(3).max(400);
 const request = z.discriminatedUnion('action', [
+  z.strictObject({
+    action: z.literal('account'),
+    user: uuid,
+    operation: z.enum(['add', 'remove', 'enable', 'disable']),
+    reason,
+    revision: money,
+  }),
   z
     .object({
       action: z.literal('policy'),
@@ -124,7 +132,14 @@ type RecordRow = {
     source?: string;
   };
 };
-type Policy = { revision: number; perOrder: number; daily: number; directors: string[] };
+type Policy = {
+  revision: number;
+  perOrder: number;
+  daily: number;
+  directors: string[];
+  disabled: string[];
+  removed: string[];
+};
 const closed = ['cancelled', 'voided', 'expired'];
 const supervisor = ['manager', 'property_admin', 'group_admin'];
 const finance = ['accountant', 'property_admin', 'group_admin'];
@@ -152,18 +167,24 @@ const event = (a: Actor, action: string, reason?: string) => ({
 async function policy(tx: Tx, p: string) {
   const [row] = await tx.$queryRaw<
     Policy[]
-  >`SELECT revision,per_order AS "perOrder",daily,directors FROM owner_order_policy WHERE property_id=${p}`;
-  return row ?? { revision: 0, perOrder: 0, daily: 0, directors: [] };
+  >`SELECT revision,per_order AS "perOrder",daily,directors,disabled_accounts as disabled, removed_accounts as removed FROM owner_order_policy WHERE property_id=${p}`;
+  return row ?? { revision: 0, perOrder: 0, daily: 0, directors: [], disabled: [], removed: [] };
 }
 async function directory(tx: Tx, p: string, config: Policy, all = false) {
+  const approved = all
+    ? []
+    : await tx.$queryRaw<
+        { id: string }[]
+      >`select user_id as id from director_settings d where property_id=${p} and config->'grants' @> '["approve"]'::jsonb and assignments=array(select a.id||':'||coalesce(a."outletId",'*') from role_assignments a where a."propertyId"=${p} and a."userId"=d.user_id and a.role='director' order by a.id)`;
   return tx.user.findMany({
     where: {
       status: 'active',
       roleAssignments: { some: { propertyId: p } },
       ...(!all
         ? {
+            id: { notIn: [...config.disabled, ...config.removed] },
             OR: [
-              { id: { in: config.directors } },
+              { id: { in: [...config.directors, ...approved.map((r) => r.id)] } },
               { roleAssignments: { some: { propertyId: p, role: 'group_admin', outletId: null } } },
             ],
           }
@@ -172,6 +193,22 @@ async function directory(tx: Tx, p: string, config: Policy, all = false) {
     select: { id: true, name: true, employeeNumber: true },
     orderBy: { name: 'asc' },
   });
+}
+// Some older supervisor accounts share the manager role. A title may narrow that role only.
+async function transferRoles(tx: Tx, p: string, a: Actor) {
+  const elevated = ['group_admin', 'property_admin'];
+  if (!a.roles.some((r) => r.propertyId === p && r.role === 'manager')) return elevated;
+  const person = await tx.user.findUniqueOrThrow({
+    where: { id: a.id },
+    select: { jobTitle: true },
+  });
+  return /\bsupervisor\b/i.test(person.jobTitle ?? '') ? elevated : supervisor;
+}
+async function executiveOutlet(tx: Tx, p: string, userId: string, site: string) {
+  const roles = await tx.roleAssignment.findMany({
+    where: { userId, propertyId: p, role: 'director' },
+  });
+  return !roles.length || roles.some((r) => !r.outletId || r.outletId === site);
 }
 async function lock(tx: Tx, p: string) {
   await tx.$queryRaw`SELECT id FROM properties WHERE id=${p} FOR UPDATE`;
@@ -346,6 +383,14 @@ export class OwnerOrdersController {
     @Query('view') view?: string,
   ) {
     this.access(p, a);
+    const reporting = a.roles.some((r) => r.role === 'director')
+      ? await directorScope(this.db, p, a.id)
+      : null;
+    if (reporting)
+      allowed(
+        reporting.config.grants.includes('register') &&
+          ['inbox', 'all', 'history', 'mine'].includes(view ?? ''),
+      );
     const hotel = await this.db.property.findUniqueOrThrow({
       where: { id: p },
       select: { name: true, timeZone: true, checkoutMethods: true, baseCurrency: true },
@@ -376,20 +421,48 @@ export class OwnerOrdersController {
       admin,
     };
     if (view === 'directory') return base;
-    const { start, end } = dateWindow(from || today, to || from || today, zone);
-    const full = role(a, p, [...supervisor, ...finance]);
-    const outlets = a.roles
-      .filter(
-        (r) => r.propertyId === p && r.outletId && [...supervisor, ...finance].includes(r.role),
-      )
-      .map((r) => r.outletId!);
+    if (view === 'accounts') {
+      allowed(admin);
+      const accounts = await directory(this.db, p, config, true);
+      const enabled = new Set(people.map((u) => u.id));
+      return {
+        ...base,
+        entries: [],
+        config,
+        accounts: accounts.map((u) => ({
+          ...u,
+          state: enabled.has(u.id)
+            ? 'Enabled'
+            : config.disabled.includes(u.id)
+              ? 'Disabled'
+              : 'Available',
+        })),
+      };
+    }
+    const allDates = view === 'history';
+    const { start, end } = allDates
+      ? { start: new Date(0), end: new Date() }
+      : dateWindow(from || today, to || from || today, zone);
+    const full = reporting?.full ?? role(a, p, [...supervisor, ...finance]);
+    const outlets =
+      reporting?.ids ??
+      a.roles
+        .filter(
+          (r) => r.propertyId === p && r.outletId && [...supervisor, ...finance].includes(r.role),
+        )
+        .map((r) => r.outletId!);
     const rows = await this.db.$queryRaw<
       (RecordRow & { dailyNumber: string | null; number: string | null; status: string | null })[]
     >`
    SELECT r.*,o.number,o."dailyNumber",o.status FROM owner_orders r LEFT JOIN orders o ON o.id=r.order_id
-   WHERE r.property_id=${p} AND (${full} OR r.outlet_id=ANY(${outlets}::text[]) OR r.creator=${a.id} OR r.beneficiary=${a.id})
-    AND ${view === 'inbox' ? Prisma.sql`r.state IN ('requested','released','correction','disputed') AND (o.status IS NULL OR o.status NOT IN ('cancelled','expired','voided'))` : Prisma.sql`r.created<${end} AND (r.created>=${start} OR r.changed>=${start} OR r.state IN ('requested','released','disputed','correction'))`}
+   WHERE r.property_id=${p} AND (${full} OR r.outlet_id=ANY(${outlets}::text[]) OR (${!reporting} AND (r.creator=${a.id} OR r.beneficiary=${a.id})))
+    AND ${allDates ? Prisma.sql`TRUE` : view === 'inbox' ? Prisma.sql`r.state IN ('requested','released','correction','disputed') AND (o.status IS NULL OR o.status NOT IN ('cancelled','expired','voided'))` : Prisma.sql`r.created<${end} AND (r.created>=${start} OR r.changed>=${start} OR r.state IN ('requested','released','disputed','correction'))`}
    ORDER BY r.created DESC`;
+    const movers = await transferRoles(this.db, p, a);
+    const directorSites = await this.db.roleAssignment.findMany({
+      where: { propertyId: p, role: 'director', userId: { in: selectable.map((u) => u.id) } },
+      select: { userId: true, outletId: true },
+    });
     const entries = rows.map((r) => {
       const mine = r.beneficiary === a.id,
         own = r.creator === a.id;
@@ -406,28 +479,34 @@ export class OwnerOrdersController {
           : r.state;
       const actions: string[] = [];
       const reassignTo =
-        manager && !r.order_id && ['requested', 'correction'].includes(state)
+        admin || (!cancelled && !mine && role(a, p, movers, r.outlet_id))
           ? selectable
-              .filter(
-                (u) =>
+              .filter((u) => {
+                const assignments = directorSites.filter((s) => s.userId === u.id);
+                return (
                   u.id !== r.beneficiary &&
-                  (u.id !== r.creator || (admin && r.snapshot.adminCreator === r.creator)),
-              )
+                  (admin || u.id !== r.creator) &&
+                  (!assignments.length ||
+                    assignments.some((s) => !s.outletId || s.outletId === r.outlet_id))
+                );
+              })
               .map((u) => u.id)
           : [];
       if (!cancelled) {
         if (
           (mine || admin) &&
+          (admin || !own) &&
           people.some((u) => u.id === r.beneficiary) &&
           ['requested', 'released'].includes(state)
         )
           actions.push('confirm', 'personal', 'correct', 'reject');
         if (manager && state === 'requested' && config.daily && r.amount <= config.perOrder)
           actions.push('release');
-        if (reassignTo.length) actions.push('reassign');
+
         if (review && state === 'disputed') actions.push('cover', 'waste');
         if (manager && state === 'disputed' && r.status === 'placed') actions.push('stop');
       }
+      if (reassignTo.length) actions.push('reassign');
       const { draft: _draft, ...details } = r.snapshot;
       const pendingAt = (cutoff: Date) => {
         if (r.created >= cutoff) return false;
@@ -464,7 +543,7 @@ export class OwnerOrdersController {
         revision: r.revision,
         created: r.created,
         amount: r.amount,
-        actions,
+        actions: reporting ? [] : actions,
         reassignTo,
         mine,
         own,
@@ -487,6 +566,7 @@ export class OwnerOrdersController {
       ...base,
       entries: entries.filter(
         (r) =>
+          allDates ||
           view === 'inbox' ||
           r.addition ||
           r.opening ||
@@ -540,6 +620,85 @@ export class OwnerOrdersController {
   ) {
     this.access(p, a);
     const admin = role(a, p, ['group_admin']);
+    if (a.roles.some((r) => r.role === 'director')) {
+      allowed(b.action === 'decide' && ['confirm', 'reject', 'correct'].includes(b.decision));
+      const rights = await directorScope(this.db, p, a.id);
+      allowed(rights.config.grants.includes('approve'));
+      const row = await find(this.db, p, b.id);
+      allowed(
+        row.beneficiary === a.id &&
+          row.creator !== a.id &&
+          (rights.full || rights.ids.includes(row.outlet_id)),
+      );
+      return this.decide(p, a, b);
+    }
+    if (b.action === 'account') {
+      allowed(admin);
+      if (!this.auth.verifyStepUp(token, a.id))
+        throw new ForbiddenException({
+          error: { code: 'STEP_UP_REQUIRED', message: 'Verify the executive account change.' },
+        });
+      return this.db.$transaction(async (tx) => {
+        await lock(tx, p);
+        allowed(role(await subject(tx, p, a.id), p, ['group_admin']));
+        const prev = await policy(tx, p);
+        check(prev.revision === b.revision, 'Accounts changed. Refresh before saving.');
+        const person = (await directory(tx, p, prev, true)).find((u) => u.id === b.user);
+        allowed(person);
+        const active = (await directory(tx, p, prev)).some((u) => u.id === b.user);
+        const paused = prev.disabled.includes(b.user);
+        check(
+          b.operation === 'add'
+            ? !active && !paused
+            : b.operation === 'enable'
+              ? paused
+              : b.operation === 'disable'
+                ? active
+                : active || paused,
+          'Check the account status and refresh.',
+        );
+        const directors = new Set(prev.directors),
+          disabled = new Set(prev.disabled),
+          removed = new Set(prev.removed);
+        if (b.operation === 'remove') {
+          directors.delete(b.user);
+          disabled.delete(b.user);
+          removed.add(b.user);
+        } else if (b.operation === 'disable') {
+          disabled.add(b.user);
+        } else {
+          disabled.delete(b.user);
+          removed.delete(b.user);
+          if (
+            b.operation === 'add' ||
+            !(await directory(tx, p, { ...prev, disabled: [...disabled] })).some(
+              (u) => u.id === b.user,
+            )
+          )
+            directors.add(b.user);
+        }
+        check(
+          directors.size <= 100,
+          'The executive list supports up to 100 manually added people.',
+        );
+        await tx.$executeRaw`INSERT INTO owner_order_policy(property_id,revision,per_order,daily,directors,disabled_accounts,removed_accounts) VALUES(${p},1,0,0,${[...directors]}::text[],${[...disabled]}::text[],${[...removed]}::text[])
+        ON CONFLICT(property_id) DO UPDATE SET revision=owner_order_policy.revision+1,directors=excluded.directors,disabled_accounts=excluded.disabled_accounts,removed_accounts=excluded.removed_accounts`;
+        await tx.auditLog.create({
+          data: {
+            actorType: 'staff',
+            actorId: a.id,
+            propertyId: p,
+            targetType: 'user',
+            targetId: b.user,
+            action: 'executive.account.' + b.operation,
+            reason: b.reason,
+            before: { active, paused },
+            after: { operation: b.operation, revision: b.revision + 1 },
+          },
+        });
+        return { ok: true };
+      });
+    }
     if (b.action === 'policy') {
       allowed(admin);
       if (!this.auth.verifyStepUp(token, a.id))
@@ -555,7 +714,11 @@ export class OwnerOrdersController {
         const prev = await policy(tx, p);
         check(prev.revision === b.revision, 'Settings changed. Refresh first.');
         const accounts = await directory(tx, p, prev, true);
-        allowed(b.directors.every((id) => accounts.some((u) => u.id === id)));
+        allowed(
+          b.directors.every(
+            (id) => prev.directors.includes(id) || accounts.some((u) => u.id === id),
+          ),
+        );
         await tx.$executeRaw`INSERT INTO owner_order_policy(property_id,revision,per_order,daily,directors) VALUES(${p},1,${b.perOrder},${b.daily},${b.directors}::text[]) ON CONFLICT(property_id) DO UPDATE SET revision=owner_order_policy.revision+1,per_order=excluded.per_order,daily=excluded.daily,directors=excluded.directors`;
         await tx.auditLog.create({
           data: {
@@ -737,6 +900,7 @@ export class OwnerOrdersController {
           occasion: b.occasion,
           guests: b.guests,
         };
+        allowed(await executiveOutlet(tx, p, b.beneficiary, site));
         const action = converting ? 'convert' : 'request';
         const exception = converting && !admin;
         const reason = b.action === 'convert' ? b.reason : b.replaces;
@@ -767,11 +931,70 @@ export class OwnerOrdersController {
       const r = await find(tx, p, b.id);
       check(r.revision === b.revision, 'This request was already reviewed.');
       if (admin) allowed(role(await subject(tx, p, a.id), p, ['group_admin']));
+      if (a.roles.some((x) => x.role === 'director')) {
+        const scope = await directorScope(tx, p, a.id, true);
+        allowed(
+          scope.config.grants.includes('approve') &&
+            r.beneficiary === a.id &&
+            r.creator !== a.id &&
+            (scope.full || scope.ids.includes(r.outlet_id)),
+        );
+      }
       const name = r.snapshot.name;
       const eligible = await directory(tx, p, await policy(tx, p));
       const self = a.id === r.beneficiary;
       const independent = !self && a.id !== r.creator;
       const manager = admin || (independent && role(a, p, supervisor, r.outlet_id));
+      if (choice === 'reassign') {
+        const next = eligible.find((u) => u.id === b.beneficiary);
+        allowed(next && next.id !== r.beneficiary);
+        if (!admin) {
+          allowed(
+            !self &&
+              next.id !== a.id &&
+              next.id !== r.creator &&
+              role(a, p, supervisor, r.outlet_id) &&
+              role(await subject(tx, p, a.id), p, await transferRoles(tx, p, a), r.outlet_id),
+          );
+          if (r.order_id) {
+            const linkedOrder = await tx.order.findFirstOrThrow({
+              where: { propertyId: p, id: r.order_id },
+              select: { status: true },
+            });
+            allowed(!closed.includes(linkedOrder.status));
+          }
+        }
+        allowed(await executiveOutlet(tx, p, next.id, r.outlet_id));
+        const state = r.state === 'correction' && !r.order_id ? 'requested' : r.state;
+        const change = {
+          ...event(a, 'reassign', b.reason),
+          from: r.beneficiary,
+          to: next.id,
+          fromName: name,
+          toName: next.name,
+          state,
+          ...(admin ? { authority: 'group_admin' } : {}),
+        };
+        const patch = {
+          name: next.name,
+          ...(admin && next.id === r.creator ? { adminTransferToCreator: r.creator } : {}),
+        };
+        await tx.$executeRaw`UPDATE owner_orders SET beneficiary=${next.id},snapshot=(snapshot-'adminTransferToCreator')||${JSON.stringify(patch)}::jsonb,history=history||${JSON.stringify([change])}::jsonb,state=${state},revision=revision+1,changed=now() WHERE id=${r.id}`;
+        await tx.auditLog.create({
+          data: {
+            actorId: a.id,
+            actorType: 'staff',
+            propertyId: p,
+            targetType: 'owner_order',
+            targetId: r.id,
+            action: 'owner_order.reassign',
+            reason: b.reason,
+            before: { beneficiary: r.beneficiary, revision: r.revision },
+            after: change,
+          },
+        });
+        return;
+      }
       const linked = r.order_id ?? placed;
       const order = linked
         ? await tx.order.findFirstOrThrow({
@@ -796,19 +1019,7 @@ export class OwnerOrdersController {
       if (placed && order) charges = { service: order.serviceChargeMinor, vat: order.taxMinor };
       checkoutVat ??= r.snapshot.checkoutVat;
       let state: string;
-      if (choice === 'reassign') {
-        allowed(manager && !r.order_id && ['requested', 'correction'].includes(r.state));
-        const next = eligible.find((u) => u.id === b.beneficiary);
-        allowed(
-          next &&
-            next.id !== r.beneficiary &&
-            (admin || next.id !== a.id) &&
-            (next.id !== r.creator || (admin && r.snapshot.adminCreator === r.creator)),
-        );
-        await tx.$executeRaw`UPDATE owner_orders SET beneficiary=${next.id},snapshot=jsonb_set(snapshot,'{name}',${JSON.stringify(next.name)}::jsonb) WHERE id=${r.id}`;
-        b.reason += ' · ' + name + ' to ' + next.name;
-        state = 'requested';
-      } else if (choice === 'release') {
+      if (choice === 'release') {
         allowed(
           manager &&
             r.state === 'requested' &&
@@ -873,6 +1084,7 @@ export class OwnerOrdersController {
       } else {
         allowed(
           (self || admin) &&
+            (admin || a.id !== r.creator) &&
             eligible.some((u) => u.id === r.beneficiary) &&
             ['requested', 'released'].includes(r.state),
         );

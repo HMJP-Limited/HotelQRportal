@@ -91,6 +91,7 @@ export function shiftPeriod(day: string, from: string, to: string, zone: string)
   return { start: instant(day, from, zone), end: instant(endDay, to, zone), timed: true };
 }
 type Window = {
+  director?: boolean;
   oversight?: boolean;
   timed?: boolean;
   start: Date;
@@ -147,6 +148,7 @@ export async function summary(tx: Tx, sites: Site[], w: Window) {
       items: {
         select: {
           id: true,
+          ...(w.director && {outletMenuItemId:true}),
           menuItemSnapshot: true,
           quantity: true,
           linePriceMinor: true,
@@ -244,6 +246,7 @@ export async function summary(tx: Tx, sites: Site[], w: Window) {
         lines: o.items
           .filter((i) => !share || share.lines.has(i.id))
           .map((i) => ({
+            ...(w.director && {productId:i.outletMenuItemId}),
             product: String((i.menuItemSnapshot as { name?: string })?.name || 'Item'),
             promotion: String(
               (i.menuItemSnapshot as { promotionName?: string })?.promotionName || '',

@@ -143,6 +143,48 @@ export async function classify(
     'Classify these hotel POS help keywords. Return exactly one of the listed IDs as plain text, without explanation. ' +
     guide.map((topic) => topic.id + ': ' + topic.terms.join(', ')).join('; ');
   const input = terms.join(' ');
+  const { responseText, capped, response } = await modelText(
+    id,
+    model,
+    key,
+    instruction,
+    input,
+    64,
+    timeout,
+    routeSignal,
+    send,
+  );
+  // Accept only a single guide ID, allowing harmless formatting from some adapters.
+  const token = responseText
+    .trim()
+    .toLowerCase()
+    .replace(/^```(?:text)?\s*([\s\S]*?)\s*```$/, '$1')
+    .trim();
+  const formatted =
+    /^(?:topic\s*:\s*)?(?:"([a-z]+)"|'([a-z]+)'|`([a-z]+)`|\*\*([a-z]+)\*\*|([a-z]+))[.!]?$/.exec(
+      token,
+    );
+  const topicId = formatted?.slice(1).find(Boolean);
+  const result = guide.find((topic) => topic.id === topicId);
+  if (!result)
+    throw new ProviderFailure('invalid_response', 'The model returned an unknown help topic.', {
+      httpStatus: response.status,
+      reason: capped ? 'output_limit' : 'unexpected_topic',
+    });
+  return result;
+}
+
+export async function modelText(
+  id: Provider,
+  model: string,
+  key: string,
+  instruction: string,
+  input: string,
+  limit: number,
+  timeout: number,
+  routeSignal?: AbortSignal,
+  send = fetch,
+) {
   const goFlash = id === 'opencode-go' && model === 'glm-5.3-flash';
   const opts = {
     model,
@@ -150,20 +192,20 @@ export async function classify(
       ? {
           instructions: instruction,
           input,
-          max_output_tokens: 64,
+          max_output_tokens: limit,
           store: false,
           ...(/^gpt-(?:6(?:[.-]|$)|5\.[4-9](?:-|$))/.test(model)
             ? { reasoning: { effort: 'none' } }
             : {}),
         }
       : id === 'anthropic'
-        ? { system: instruction, messages: [{ role: 'user', content: input }], max_tokens: 64 }
+        ? { system: instruction, messages: [{ role: 'user', content: input }], max_tokens: limit }
         : {
             messages: [
               { role: 'system', content: instruction },
               { role: 'user', content: input },
             ],
-            max_tokens: goFlash ? 256 : 64,
+            max_tokens: goFlash ? Math.max(limit, 256) : limit,
             ...(goFlash ? { reasoning_effort: 'low' } : {}),
           }),
   };
@@ -251,22 +293,5 @@ export async function classify(
       httpStatus: response.status,
       reason: capped ? 'output_limit' : 'empty_output',
     });
-  // Accept only a single guide ID, allowing harmless formatting from some adapters.
-  const token = responseText
-    .trim()
-    .toLowerCase()
-    .replace(/^```(?:text)?\s*([\s\S]*?)\s*```$/, '$1')
-    .trim();
-  const formatted =
-    /^(?:topic\s*:\s*)?(?:"([a-z]+)"|'([a-z]+)'|`([a-z]+)`|\*\*([a-z]+)\*\*|([a-z]+))[.!]?$/.exec(
-      token,
-    );
-  const topicId = formatted?.slice(1).find(Boolean);
-  const result = guide.find((topic) => topic.id === topicId);
-  if (!result)
-    throw new ProviderFailure('invalid_response', 'The model returned an unknown help topic.', {
-      httpStatus: response.status,
-      reason: capped ? 'output_limit' : 'unexpected_topic',
-    });
-  return result;
+  return { responseText, capped, response };
 }

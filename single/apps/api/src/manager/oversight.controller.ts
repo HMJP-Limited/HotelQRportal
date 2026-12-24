@@ -1,3 +1,4 @@
+import {directorScope,directorAdmin, directorPolicy,saveDirector,type DirectorPolicy} from './director-policy.js';
 import { FirsService } from '../firs/firs.service.js';
 import { FirsSandboxAdapter } from '../firs/firs.adapters.js';
 import { batch, recordTax, taxLedger } from './oversight-tax.js';
@@ -133,11 +134,13 @@ export class OversightController {
   }
   @Get('permissions/:user')
   async permissions(
+    @Query("view") view:string,
     @CurrentUser() a: Actor,
     @Param('propertyId', ParseUUIDPipe) p: string,
     @Param('user', ParseUUIDPipe) u: string,
   ) {
     guard(admin(a, p));
+    if (view === "director") return directorAdmin(this.db,p,u);
     return profile(this.db, p, u);
   }
   @Put('permissions/:user')
@@ -145,7 +148,7 @@ export class OversightController {
     @CurrentUser() a: Actor,
     @Param('propertyId', ParseUUIDPipe) p: string,
     @Param('user', ParseUUIDPipe) u: string,
-    @Body(new ZodValidationPipe(settings)) b: Settings,
+    @Body(new ZodValidationPipe(z.union([settings,directorPolicy]))) b: Settings|DirectorPolicy,
     @Headers('x-step-up-token') token?: string,
   ) {
     guard(admin(a, p) && a.id !== u);
@@ -154,6 +157,7 @@ export class OversightController {
         error: { code: 'STEP_UP_REQUIRED', message: 'Verify the reporting access change.' },
       });
     return this.db.$transaction(async (tx) => {
+      if ("director" in b) return saveDirector(tx,p,u,a.id,b);
       const assignments = await tx.roleAssignment.findMany({
         where: { propertyId: p, userId: u }, select: { role: true },
       });
@@ -519,7 +523,7 @@ export class OversightController {
           ...result,
           shifts,
           ...(b.area === 'god' && {
-            pulse: await pulse(tx, sites, start, end, full('god') && !b.outlet, b.staff),
+            pulse: await pulse(tx, sites, start, end, full('god') && !b.outlet, b.staff,a.roles.some(r=>r.role==='director')?(await directorScope(tx,p,a.id)).config.grants:undefined),
           }),
         };
       },

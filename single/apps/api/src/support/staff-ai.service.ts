@@ -13,6 +13,7 @@ import type { StaffUserData } from '../common/decorators/request.decorators.js';
 import { ReportCrypto } from '../reports/report-storage.js';
 import {
   classify,
+  modelText,
   ProviderFailure,
   provider,
   providerEndpoint,
@@ -474,6 +475,49 @@ export class StaffAiService {
         routeSignal,
       );
       if (answer) return answer;
+    }
+  }
+
+  async directorBrief(property: string, metrics: Record<string, number | null>) {
+    const { config } = await this.read(property);
+    if (!config.enabled) return;
+    const stop = Date.now() + 12000;
+    for (const candidate of config.routes.payments) {
+      const connection = config.providers.find((row) => row.id === candidate.providerId);
+      if (!connection?.enabled || !connection.key || !endpointAvailable(connection.kind)) continue;
+      if (Date.now() + 500 > stop || !(await this.reserve(property, config.dailyLimit))) break;
+      const start = Date.now();
+      let outcome: Outcome = 'unavailable';
+      try {
+        const key = this.vault.decrypt(connection.key, this.aad(property, connection));
+        const { responseText, capped } = await modelText(
+          connection.kind,
+          candidate.model,
+          key,
+          'Summarise hotel performance in two or three short plain sentences for a director. Identify the largest deviation and suggest one operational check. Values are percentages. Null means unknown. Never invent figures, causes or names. Never imply misconduct or recommend financial transactions. No links.',
+          JSON.stringify(metrics),
+          350,
+          Math.min(6000, stop - start),
+        );
+        if (
+          capped ||
+          !responseText.trim() ||
+          responseText.length > 1600 ||
+          /https?:|www[.]/i.test(responseText)
+        ) {
+          outcome = 'invalid_response';
+          continue;
+        }
+        outcome = 'healthy';
+        return responseText.trim();
+      } catch (e) {
+        if (e instanceof ProviderFailure) outcome = e.code;
+      } finally {
+        await this.db
+          .$executeRaw`insert into staff_ai_activity(property_id,provider_id,provider_name,model,task,outcome,latency_ms) values(${property},${connection.id},${connection.name},${candidate.model},'payments',${outcome},${Date.now() - start})`.catch(
+          () => this.logger.warn('Director AI activity unavailable.'),
+        );
+      }
     }
   }
 
