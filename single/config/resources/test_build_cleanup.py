@@ -269,3 +269,124 @@ class Maintenance(unittest.TestCase):
         self.assertEqual(self.work(groups=['builds'])[0]['files'],1)
         self.assertFalse(any(x.exists() for x in targets))
         self.assertTrue(all(x.exists() for x in keep))
+
+    def flat(self, v, nested):
+        import json
+        old, pairs = self.release(v)
+        work = self.root/('20261225-rc'+v.replace('.', '-'))
+        base = work/'release' if nested else work
+        base.parent.mkdir(exist_ok=True)
+        old.rename(base)
+        sha = {}
+        staged = []
+        for (kind, rel, _, _), (src, published) in zip(b.STAGES, pairs):
+            (base/(kind+'-pass')).unlink()
+            target = base/src.relative_to(old)
+            staged.append(target)
+            sha[kind] = published.stem
+            (base/'origin').mkdir(exist_ok=True)
+            os.link(published, base/'origin'/published.name)
+            if kind != 'setup':
+                self.put(rel+'/SHA256SUMS.txt',base,(published.stem+'  '+src.name).encode())
+        self.put('setup-metadata.json',base,json.dumps(dict(version='1.0.0-rc.'+v+'-legacy',
+                 payload=sha['legacy'],sha256=sha['setup'])).encode())
+        self.put('setup-verify.log',base,b'All embedded SHA-256 checks passed.')
+        self.put('packaged.log' if nested else 'package-qa.log',base,
+                 b'PASS standard extracted installer checksums\nPASS legacy extracted installer checksums')
+        if nested:
+            self.put('rollout/published.log',work,b'BEGIN\nCOMMIT\nPublished Standard and Legacy pilot updates and verified all three installer URLs. No terminal assignments.')
+        else:
+            self.put('deploy.log',work,f'BEGIN\nCOMMIT\nPASS production Staff Web and QR Admin. Both RC{v} pilots published. No terminal assignments.'.encode())
+        return base, staged
+
+    @unittest.skipUnless(os.getuid()==0,'Only root-owned files are eligible')
+    def test_flat_pins_and_verified_pair(self):
+        first, files = self.flat('48.17',False)
+        next_base, more = self.flat('48.25',True)
+        pinned = [self.flat(v,True) for v in ('48.31','48.32')]
+        alias = first/'setup/payload/Legacy.exe'
+        alias.parent.mkdir()
+        os.link(files[1],alias)
+        hard = next_base/'other.exe'
+        os.link(more[1],hard)
+        extract = self.put('extract-standard/HotelQR POS.exe',first)
+        more[0].write_bytes(b'x'*more[0].stat().st_size)
+        more[2].unlink()
+        os.link(next((next_base/'origin').glob('*.exe')),more[2])
+        before = {p:p.read_bytes() for p in self.public.iterdir()}
+        self.assertEqual(b.scan(3,['staging'],True,60)[0]['files'],0)
+        preview = self.work(False,['staging','testing'])
+        self.assertEqual([x['files'] for x in preview],[4,1])
+        self.assertEqual(preview[0]['bytes'],sum(p.stat().st_blocks*512 for p in files))
+        with alias.open():
+            self.assertEqual(self.work(groups=['staging'])[0]['files'],2)
+        self.assertEqual(self.work(groups=['staging'])[0]['files'],2)
+        self.assertFalse(any(p.exists() for p in files+[alias]))
+        self.assertEqual(self.work(groups=['testing'])[0]['files'],1)
+        self.assertFalse(extract.exists())
+        self.assertTrue(all(p.exists() for p in more+[hard]+[p for _, ps in pinned for p in ps]))
+        self.assertEqual(before,{p:p.read_bytes() for p in self.public.iterdir()})
+
+    @unittest.skipUnless(os.getuid()==0,'Only root-owned files are eligible')
+    def test_flat_fail_closed(self):
+        base, files = self.flat('48.26',True)
+        self.flat('48.27',True)
+        self.flat('48.28',True)
+        self.put('extract-legacy/HotelQR POS.exe',base)
+        for path in [base/'HOLD',base.parent/'HOLD',base/'packaged.log',base.parent/'rollout/published.log',
+                     base/'setup-metadata.json',base/'legacy/SHA256SUMS.txt',self.public/(next((base/'origin').glob('*.exe')).stem+'.name')]:
+            saved = path.read_bytes() if path.exists() else None
+            path.write_bytes(b'bad')
+            self.assertEqual([x['files'] for x in self.work(groups=['staging','testing'])],[0,0],path)
+            if saved is None:
+                path.unlink()
+            else:
+                path.write_bytes(saved)
+        self.assertTrue(all(p.exists() for p in files))
+
+    @unittest.skipUnless(os.getuid()==0,'Only root-owned files are eligible')
+    def test_menu_test_workspace(self):
+        work = self.root/'android-menu-test.aB0123'
+        folder = work/'sdk/system-images/android-35/default/x86_64'
+        for name in b.IMAGE_FILES - {'package.xml'}:
+            self.put(name,folder)
+        self.put('source.properties',folder,b'Pkg.Desc=Android SDK System Image\nPkg.UserSrc=false\nPkg.Revision=2\nAndroidVersion.ApiLevel=35\nSystemImage.Abi=x86_64\nSystemImage.TagId=default')
+        self.put('avd/Menu.avd/config.ini',work,b'AvdId = Menu')
+        disk = self.put('avd/Menu.avd/userdata-qemu.img.qcow2',work)
+        hold = self.put('HOLD',work)
+        self.assertEqual(self.work(groups=['testing'])[0]['files'],0)
+        hold.unlink()
+        unknown = self.put('other',folder)
+        self.assertEqual(self.work(False,['testing'])[0]['files'],1)
+        unknown.unlink()
+        self.assertEqual(self.work(groups=['testing'])[0]['files'],len(b.IMAGE_FILES))
+        self.assertFalse(folder.exists() or disk.exists())
+
+    @unittest.skipUnless(os.getuid()==0,'Only root-owned files are eligible')
+    def test_earlier_publication_and_named_workspace(self):
+        first, pairs = self.release('48.4')
+        work = first.parent/'quick-pay'
+        first.rename(work)
+        (work/'origin').mkdir()
+        for _, public in pairs:
+            os.link(public,work/'origin'/public.name)
+        self.flat('48.26',True)[0].parent.rename(self.root/'20261225-reporting')
+        self.flat('48.27',True)
+        pass_file = work/'legacy-pass'
+        proof = pass_file.read_bytes()
+        pass_file.write_bytes(b'Incomplete')
+        self.assertEqual(self.work(groups=['staging'])[0]['files'],0)
+        pass_file.write_bytes(proof)
+        self.assertEqual(self.work(groups=['staging'])[0]['files'],3)
+        self.assertTrue(all(p.exists() for _,p in pairs))
+
+    @unittest.skipUnless(os.getuid()==0,'Only root-owned files are eligible')
+    def test_publication_drift_is_visible(self):
+        base, files = self.flat('49',True)
+        self.flat('49.1',True)
+        self.flat('49.2',True)
+        self.assertEqual(self.work(False,['staging'])[0]['files'],3)
+        (base.parent/'rollout/published.log').write_text('Unexpected new publication format')
+        row = self.work(groups=['staging'])[0]
+        self.assertEqual((row['files'],row['skipped']),(0,1))
+        self.assertTrue(all(p.exists() for p in files))

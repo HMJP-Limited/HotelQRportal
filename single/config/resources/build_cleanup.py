@@ -28,12 +28,29 @@ FLAGS = os.O_DIRECTORY | os.O_NOFOLLOW | os.O_RDONLY
 LIMIT = 64 * 1024 * 1024
 
 
+def menu_disks(base, mounts):
+    avd = base/'avd/Menu.avd'
+    try:
+        fd = directory(avd, mounts)
+        try:
+            if re.search(r'(?m)^AvdId\s*=\s*Menu$', small_text(fd, 'config.ini')):
+                yield 'testing', avd, r'(?:cache|userdata-qemu)\.img(?:\.qcow2)?'
+        finally:
+            os.close(fd)
+    except (OSError, ExcludedPath, UnicodeError):
+        pass
+
+
 def roots(groups, releases, mounts):
     if 'development' in groups:
         yield 'development', TMP/'metro-cache', r'[0-9a-f]{64,96}\.mp'
         yield 'development', TMP/'node-compile-cache', r'[a-f0-9]{8}'
         yield 'development', TMP/'playwright-transform-cache-0', r'[\w.-]+_[a-f0-9]{40}\.(?:js|map|data)'
     for name in sorted(os.listdir(ROOT)):
+        if 'testing' in groups and re.fullmatch(r'android-menu-test\.[a-zA-Z0-9]{6}', name):
+            if 'HOLD' not in names(ROOT/name, mounts):
+                yield from menu_disks(ROOT/name, mounts)
+            continue
         if name in ('20261218-rc21','20261218-rc26'):
             continue
         if not re.fullmatch(r'(?:20[0-9]{6}-[a-z0-9-]+|(?:sku|pilot)[0-9]+)', name):
@@ -41,16 +58,7 @@ def roots(groups, releases, mounts):
         base = ROOT/name
         if 'testing' in groups and re.fullmatch(r'(?:20[0-9]{6}-)?pilot[0-9]+', name):
             yield 'testing', base/'avd/Pilot8.avd', r'(?:cache|userdata-qemu|sdcard)\.img(?:\.qcow2)?'
-            avd = base/'avd/Menu.avd'
-            try:
-                fd = directory(avd, mounts)
-                try:
-                    if re.search(r'(?m)^AvdId\s*=\s*Menu$', small_text(fd, 'config.ini')):
-                        yield 'testing', avd, r'(?:cache|userdata-qemu)\.img(?:\.qcow2)?'
-                finally:
-                    os.close(fd)
-            except (OSError, ExcludedPath, UnicodeError):
-                pass
+            yield from menu_disks(base, mounts)
         if 'duplicates' in groups:
             for portal in ('staff', 'superadmin'):
                 yield 'duplicates', base/'build-edge'/portal/'assets', ASSET
@@ -63,6 +71,15 @@ def roots(groups, releases, mounts):
         for group, rel, pattern in GENERATED:
             if group in groups:
                 yield group, base/'source/single'/rel, pattern
+        if 'duplicates' in groups:
+            for portal in ('staff', 'admin'):
+                yield 'duplicates', base/portal/'assets', ASSET
+                yield 'duplicates', base/'image-edge'/portal/'assets', ASSET
+            for edition in ('standard', 'legacy'):
+                yield 'duplicates', base/('renderer-'+edition)/'assets', ASSET
+            if base.name == 'release':
+                for portal in ('staff', 'admin'):
+                    yield 'duplicates', base.parent/'rollout/edge'/portal/'assets', ASSET
         if 'testing' in groups:
             for edition in ('standard', 'legacy'):
                 extracted = base/('extract-'+edition)
@@ -215,8 +232,8 @@ IMAGE_FILES = {
 }
 
 
-def temporary_image(row, cutoff, mounts, active, apply):
-    path = TMP/'hq-sdk/sdk/system-images/android-35/default'
+def temporary_image(row, cutoff, mounts, active, apply, sdk):
+    path = sdk/'system-images/android-35/default'
     base = path/'x86_64'
     try:
         with ExitStack() as stack:
@@ -255,11 +272,21 @@ def temporary_image(row, cutoff, mounts, active, apply):
             fd = hold(os.open('x86_64', FLAGS, dir_fd=parent))
             meta = os.fstat(fd)
             inspect(fd, Path())
-            if not {'source.properties', 'package.xml', 'system.img'} <= set(os.listdir(fd)):
+            entries = set(os.listdir(fd))
+            if not {'source.properties', 'system.img'} <= entries:
                 return
-            manifest = hold(os.open('package.xml', os.O_RDONLY | os.O_NOFOLLOW | os.O_NOATIME, dir_fd=fd))
-            if b'path="system-images;android-35;default;x86_64"' not in os.read(manifest, 65536):
-                return
+            if 'package.xml' in entries:
+                manifest = hold(os.open('package.xml', os.O_RDONLY | os.O_NOFOLLOW | os.O_NOATIME, dir_fd=fd))
+                if b'path="system-images;android-35;default;x86_64"' not in os.read(manifest, 65536):
+                    return
+            else:
+                # The temporary Menu emulator extracts the SDK zip directly, without sdkmanager.
+                expected = {'Pkg.Desc=Android SDK System Image', 'Pkg.UserSrc=false', 'Pkg.Revision=2',
+                            'AndroidVersion.ApiLevel=35', 'SystemImage.Abi=x86_64', 'SystemImage.TagId=default'}
+                if (sdk == TMP/'hq-sdk/sdk' or {name for _, name, _ in files} !=
+                        {Path(item).name for item in IMAGE_FILES - {'package.xml'}}
+                        or not expected <= set(small_text(fd, 'source.properties').splitlines())):
+                    return
             if apply:
                 if building() or version(os.stat('x86_64',dir_fd=parent,follow_symlinks=False)) != version(meta):
                     return
@@ -275,7 +302,7 @@ def temporary_image(row, cutoff, mounts, active, apply):
                 os.rmdir(retired,dir_fd=parent)
             row['files'] += len(files)
             row['bytes'] += sum(st.st_blocks*512 for _, _, st in files)
-    except (FileNotFoundError, ExcludedPath, NotADirectoryError):
+    except (FileNotFoundError, ExcludedPath, NotADirectoryError, UnicodeError):
         return
     except OSError:
         row['skipped'] += 1
@@ -316,13 +343,145 @@ def small_text(fd, name):
         os.close(file)
 
 
-def verified_releases(mounts):
+def verify_origin(store, origin, sha, download):
+    public = os.stat(sha+'.exe', dir_fd=store, follow_symlinks=False)
+    if (not stat.S_ISREG(public.st_mode) or public.st_uid or public.st_mode & 0o022 or not public.st_size
+            or not os.path.samestat(public, os.stat(sha+'.exe', dir_fd=origin, follow_symlinks=False))
+            or small_text(store, sha+'.name') != download):
+        raise ExcludedPath()
+
+
+def early_release(base, v, mounts):
+    # These earlier pilots have one exact download proof per artifact instead of a verification log.
+    with ExitStack() as stack:
+        def hold(fd):
+            stack.callback(os.close, fd)
+            return fd
+
+        root = hold(directory(base, mounts))
+        entries = os.listdir(root)
+        if 'HOLD' in entries or 'HOLD' in names(base.parent, mounts):
+            raise ExcludedPath()
+        log = 'publish.log' if 'publish.log' in entries else 'publishing.log'
+        if small_text(root, log).splitlines()[:4] != ['BEGIN','INSERT 0 1','INSERT 0 1','COMMIT']:
+            raise ExcludedPath()
+        store = hold(os.open(PUBLISHED, FLAGS))
+        origin = hold(directory(base/'origin', mounts))
+        checks = {}
+        for kind, _, _, edition in STAGES:
+            proof = small_text(root, kind+'-pass')
+            download = f'HotelQR-POS-RC{v}-{edition}-x64.exe'
+            match = re.fullmatch(r'PASS https://updates\.ternopildew\.com/downloads/([0-9a-f]{64})/'
+                                 + re.escape(download), proof)
+            if not match:
+                raise ExcludedPath()
+            sha = match[1]
+            verify_origin(store, origin, sha, download)
+            checks[kind] = sha
+        done = max(max(meta.st_mtime, meta.st_ctime) for meta in
+                   (os.stat(n, dir_fd=root, follow_symlinks=False)
+                    for n in (log, 'standard-pass', 'legacy-pass', 'setup-pass')))
+        return v, checks, done
+
+
+def flat_release(work, mounts):
+    """Validate committed deployments in both dated POS workspace layouts."""
+    with ExitStack() as stack:
+        def hold(fd):
+            stack.callback(os.close, fd)
+            return fd
+
+        root = hold(directory(work, mounts))
+        entries = os.listdir(root)
+        if 'HOLD' in entries:
+            raise ExcludedPath()
+        nested = 'release' in entries
+        base = work/'release' if nested else work
+        stage = hold(directory(base, mounts))
+        if 'HOLD' in os.listdir(stage):
+            raise ExcludedPath()
+        setup = json.loads(small_text(stage, 'setup-metadata.json'))
+        if not isinstance(setup, dict):
+            raise ExcludedPath()
+        match = re.fullmatch(r'1\.0\.0-rc\.([1-9]\d{0,4}(?:\.\d{1,5})*)-legacy', str(setup.get('version')))
+        if not match:
+            raise ExcludedPath()
+        v = match[1]
+        if (not nested or work.name[9:].startswith('rc')) and work.name[9:] not in (
+                'rc'+v.replace('.', '-'), 'rc'+v.replace('.', '-')+'-print'):
+            raise ExcludedPath()
+        if nested:
+            logs = hold(directory(work/'rollout', mounts))
+            log = 'published.log'
+            success = 'Published Standard and Legacy pilot updates and verified all three installer URLs. No terminal assignments.'
+        else:
+            logs = root
+            log = 'deploy-retry.log' if 'deploy-retry.log' in entries else 'deploy.log'
+            success = small_text(logs, log).rpartition('\n')[2]
+            if not (success.startswith('PASS production ') and
+                    success.endswith(f' Both RC{v} pilots published. No terminal assignments.')):
+                raise ExcludedPath()
+        if not small_text(logs, log).endswith('\nCOMMIT\n'+success):
+            raise ExcludedPath()
+        qa = small_text(stage, 'packaged.log' if nested else 'package-qa.log').splitlines()
+        if (not all(any(line.startswith('PASS '+kind+' extracted installer ') for line in qa)
+                    for kind in ('standard', 'legacy'))
+                or 'All embedded SHA-256 checks passed.' not in small_text(stage, 'setup-verify.log').splitlines()):
+            raise ExcludedPath()
+        store = hold(os.open(PUBLISHED, FLAGS))
+        origin = hold(directory(base/'origin', mounts))
+        checks = {}
+        for kind, rel, template, edition in STAGES:
+            if kind == 'setup':
+                sha = str(setup.get('sha256'))
+            else:
+                folder = hold(directory(base/rel, mounts))
+                sha, filename = small_text(folder, 'SHA256SUMS.txt').split()
+                if filename != template.format(v=v) or (kind == 'legacy' and sha != setup.get('payload')):
+                    raise ExcludedPath()
+            if not re.fullmatch('[a-f0-9]{64}', sha):
+                raise ExcludedPath()
+            verify_origin(store, origin, sha, f'HotelQR-POS-RC{v}-{edition}-x64.exe')
+            checks[kind] = sha
+        done = os.stat(log, dir_fd=logs, follow_symlinks=False)
+        return base, (v, checks, max(done.st_mtime, done.st_ctime))
+
+
+def verified_releases(mounts, staging=None):
     # Only completed production releases. Pin the newest two distinct versions
     # across dated workspaces, even when a newer build is only partly published.
     found = {}
+    public_ready = PUBLISHED != Path('/run/hotelqr-published') or (
+        str(PUBLISHED) in mounts and os.statvfs(PUBLISHED).f_flag & os.ST_RDONLY)
     for day in sorted(os.listdir(ROOT)):
+        if (public_ready and day not in ('20261218-rc21','20261218-rc26')
+                and re.fullmatch(r'20\d{6}-[a-z0-9-]+', day)
+                and ('release' in names(ROOT/day, mounts) or re.fullmatch(r'rc[0-9-]+(?:-print)?', day[9:]))):
+            try:
+                base, data = flat_release(ROOT/day, mounts)
+                found[base] = data
+            except (OSError, ExcludedPath, ValueError, RecursionError):
+                # Surface publication format drift in the QR Admin skipped count.
+                work = ROOT/day
+                entries = names(work, mounts)
+                nested = 'release' in entries
+                outputs = names(work/'release', mounts) if nested else entries
+                logged = ('published.log' in names(work/'rollout', mounts) if nested else
+                          'deploy.log' in entries or 'deploy-retry.log' in entries)
+                if (staging is not None and logged and 'HOLD' not in entries and 'HOLD' not in outputs
+                        and {'standard', 'legacy', 'origin'} <= set(outputs)):
+                    staging['skipped'] += 1
+                    print(f'Unverified POS staging workspace retained: {day}', file=sys.stderr)
         if not re.fullmatch(r'20\d{6}-pos\d+', day):
             continue
+        if public_ready and day == '20261221-pos38':
+            for name, v in (('final','41'), ('rc42','42'), ('rc43','43'), ('rc44','44'), ('rc45/final','45'),
+                            ('rc46','46'), ('rc47','47'), ('rc48','48'), ('quick-pay','48.4')):
+                base = ROOT/day/'next'/name
+                try:
+                    found[base] = early_release(base, v, mounts)
+                except (OSError, ExcludedPath, UnicodeError):
+                    continue
         for parent in (ROOT/day, ROOT/day/'next'):
             for name in names(parent, mounts):
                 match = RELEASE.fullmatch(name)
@@ -333,17 +492,21 @@ def verified_releases(mounts):
                 try:
                     fd = directory(base, mounts)
                     try:
-                        if 'HOLD' in os.listdir(fd) or not small_text(fd, 'publish.log').endswith('\nCOMMIT'):
+                        entries = os.listdir(fd)
+                        announcement = 'publish.log' if 'publish.log' in entries else 'publishing.log'
+                        proof = next(n for n in ('verify-prod.log', 'published-check', 'verify-final.log') if n in entries)
+                        if 'HOLD' in entries or not small_text(fd, announcement).endswith('\nCOMMIT'):
                             continue
-                        lines = small_text(fd, 'verify-prod.log').splitlines()
+                        lines = small_text(fd, proof).splitlines()
                         checks = {}
                         for suffix in ('', '-legacy'):
                             prefix = 'PASS 1.0.0-rc.' + v + suffix + ' pilot '
                             checks[suffix] = next(line[len(prefix):] for line in lines
                                                   if line.startswith(prefix) and
                                                   re.fullmatch('[a-f0-9]{12}', line[len(prefix):]))
-                        done = os.stat('verify-prod.log', dir_fd=fd, follow_symlinks=False)
-                        found[base] = (v, checks, max(done.st_mtime, done.st_ctime))
+                        done = max(max(meta.st_mtime, meta.st_ctime) for meta in
+                                   (os.stat(n, dir_fd=fd, follow_symlinks=False) for n in (proof, announcement)))
+                        found[base] = (v, checks, done)
                     finally:
                         os.close(fd)
                 except (OSError, ExcludedPath, UnicodeError, StopIteration):
@@ -386,7 +549,8 @@ def installer_copies(releases, row, cutoff, mounts, active, apply):
                         except FileNotFoundError:
                             continue
                         if (not stat.S_ISREG(st.st_mode) or st.st_uid or st.st_mode & 0o7022
-                                or st.st_nlink != 1 or (st.st_dev, st.st_ino) in active
+                                or (st.st_nlink != 1 and not (kind == "legacy" and st.st_nlink == 2))
+                                or (st.st_dev, st.st_ino) in active
                                 or str(path) in mounts or st.st_dev != os.fstat(parent).st_dev
                                 or not 0 < st.st_size <= 1024**3
                                 or max(st.st_atime, st.st_ctime, st.st_mtime) >= cutoff):
@@ -396,13 +560,23 @@ def installer_copies(releases, row, cutoff, mounts, active, apply):
                             continue
                         root = hold(directory(base, mounts))
                         download = f'HotelQR-POS-RC{v}-{edition}-x64.exe'
-                        proof = small_text(root, kind+'-pass')
-                        prefix = 'PASS https://updates.ternopildew.com/downloads/'
-                        sha = proof[len(prefix):len(prefix)+64]
-                        if (not re.fullmatch('[a-f0-9]{64}', sha)
-                                or proof != prefix + sha + '/' + download
-                                or (kind != 'setup' and not sha.startswith(checks['-legacy' if kind == 'legacy' else '']))
-                                or small_text(store, sha+'.name') != download):
+                        payload = None
+                        if st.st_nlink == 2:
+                            payload = hold(directory(base/'setup/payload', mounts))
+                            if (str(base/'setup/payload/Legacy.exe') in mounts or
+                                    version(os.stat('Legacy.exe', dir_fd=payload, follow_symlinks=False)) != version(st)):
+                                raise ExcludedPath()
+                        if kind in checks:
+                            sha = checks[kind]
+                        else:
+                            proof = small_text(root, kind+'-pass')
+                            prefix = 'PASS https://updates.ternopildew.com/downloads/'
+                            sha = proof[len(prefix):len(prefix)+64]
+                            if (not re.fullmatch('[a-f0-9]{64}', sha)
+                                    or proof != prefix + sha + '/' + download
+                                    or (kind != 'setup' and not sha.startswith(checks['-legacy' if kind == 'legacy' else '']))):
+                                raise ExcludedPath()
+                        if small_text(store, sha+'.name') != download:
                             raise ExcludedPath()
                         flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NOATIME | os.O_NONBLOCK
                         original = hold(os.open(sha+'.exe', flags, dir_fd=store))
@@ -426,8 +600,15 @@ def installer_copies(releases, row, cutoff, mounts, active, apply):
                         if apply:
                             if building() or (st.st_dev, st.st_ino) in active_files(stage):
                                 raise ExcludedPath()
+                            if payload is not None:
+                                if version(os.stat('Legacy.exe', dir_fd=payload, follow_symlinks=False)) != version(st):
+                                    raise ExcludedPath()
+                                os.unlink('Legacy.exe', dir_fd=payload)
+                            current = os.stat(name, dir_fd=parent, follow_symlinks=False)
+                            if current.st_nlink != 1 or not os.path.samestat(current, st):
+                                raise ExcludedPath()
                             os.unlink(name, dir_fd=parent)
-                        row['files'] += 1
+                        row['files'] += 1 + int(payload is not None)
                         row['bytes'] += st.st_blocks*512
                 except (OSError, ExcludedPath, UnicodeError):
                     row['skipped'] += 1
@@ -511,8 +692,13 @@ def scan(days, groups, apply, idleMinutes=None):
         if (apply or idleMinutes) and building():
             raise BlockingIOError('Build in progress')
         if 'testing' in groups:
-            temporary_image(rows['testing'], cutoff, mounts, active, apply)
-        releases = verified_releases(mounts)
+            temporary_image(rows['testing'], cutoff, mounts, active, apply, TMP/'hq-sdk/sdk')
+            for name in sorted(os.listdir(ROOT)):
+                if re.fullmatch(r'android-menu-test\.[a-zA-Z0-9]{6}', name):
+                    work = ROOT/name
+                    if 'HOLD' not in names(work, mounts):
+                        temporary_image(rows['testing'], cutoff, mounts, active, apply, work/'sdk')
+        releases = verified_releases(mounts, rows.get("staging"))
         if 'staging' in groups:
             installer_copies(releases, rows['staging'], cutoff, mounts, active, apply)
         mature = [base for base, (_, _, done) in releases.items() if done < cutoff]
