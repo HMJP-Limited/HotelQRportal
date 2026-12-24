@@ -7,19 +7,8 @@ html[data-pos] .pos-summary-button {
   min-height: 36px;
   font-size: 13px;
 }
-html[data-pos] .assisted-page[data-workspace='cash'] .staff-page__header > div:first-child {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px 12px;
-}
-@media (max-width: 1150px) {
-  html[data-pos]
-    .assisted-page[data-workspace='cash']
-    .staff-page__header:has(.pos-summary-button)
-    h1 {
-    display: none;
-  }
+html[data-pos] .assisted-page[data-workspace='cash'] > .staff-page__header {
+  display: none;
 }
 html[data-pos] .pos-payment-filter {
   display: flex;

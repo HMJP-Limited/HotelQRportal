@@ -39,8 +39,8 @@ export function TillViewOptions({
 }) {
   return (
     <div className="till-view-options">
-      <label>
-        Order period
+      <label className="till-period-select">
+        <span>Order period</span>
         <select
           aria-label="Order period"
           value={period}

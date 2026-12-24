@@ -1,8 +1,72 @@
+.till-controls {
+  container: till-toolbar / inline-size;
+  margin-block-end: 0.75rem;
+}
+.till-toolbar,
+.ops-workspace .till-toolbar label,
 .till-view-options {
   display: flex;
-  flex-wrap: wrap;
-  gap: 6px 14px;
   align-items: center;
+  gap: 8px;
+}
+.till-toolbar {
+  flex-wrap: wrap;
+}
+.ops-workspace .till-toolbar .ops-button {
+  flex: none;
+  min-height: 44px;
+  white-space: nowrap;
+  padding-inline: 10px;
+}
+.ops-workspace .till-toolbar label {
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.ops-workspace .till-toolbar select {
+  width: auto;
+  min-height: 44px;
+  min-width: 0;
+  padding: 0 26px 0 10px;
+  background: var(--staff-paper);
+  color: var(--staff-ink);
+  border: 1px solid var(--staff-line);
+  border-radius: 8px;
+  font: inherit;
+  font-size: 0.875rem;
+  text-transform: none;
+  text-overflow: ellipsis;
+}
+.till-toolbar .till-outlet-select {
+  margin-inline-start: auto;
+  flex: 1 1 190px;
+  min-width: min(100%, 190px);
+  max-width: 400px;
+}
+.till-outlet-select select {
+  flex: 1 1 0;
+}
+html[data-pos] .till-toolbar {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  padding: 2px 2px 3px;
+}
+@container till-toolbar (max-width: 860px) {
+  .till-period-select > span {
+    display: none;
+  }
+}
+@container till-toolbar (max-width: 730px) {
+  .till-toolbar,
+  .ops-workspace .till-toolbar label,
+  .till-view-options {
+    gap: 5px;
+  }
+  .ops-workspace .till-toolbar .ops-button {
+    padding-inline: 7px;
+    font-size: 0.8125rem;
+  }
 }
 .till-view-buttons {
   display: inline-flex;
@@ -128,18 +192,6 @@ html[data-pos]
   min-height: 0;
   padding: 8px;
   border: 1px solid var(--staff-line);
-}
-.till-order-toolbar {
-  flex: 1 0 100%;
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px 18px;
-}
-.till-order-toolbar label {
-  display: flex;
-  align-items: center;
-  gap: 8px;
 }
 html[data-pos]
   .staff-shell

@@ -1321,6 +1321,31 @@ export function OrderWorkspace({
         />
       </>
     );
+  const serviceOutlet = (
+    <label
+      className={view === 'cash' ? 'till-outlet-select' : 'assisted-panel assisted-outlet-select'}
+    >
+      <span>Service outlet</span>
+      <select
+        value={toolOutlet?.id ?? ''}
+        onChange={(e) => {
+          setToolOutlets({ ...toolOutlets, [view]: e.target.value });
+          if (view === 'cash')
+            void navigate({
+              to: '/assisted-orders/cashier',
+              search: e.target.value ? { outletId: e.target.value } : {},
+            });
+        }}
+      >
+        <option value="">{multiple ? 'All my outlets' : 'Select outlet'}</option>
+        {allowedOutlets.map((o) => (
+          <option key={o.id} value={o.id}>
+            {o.name}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
   return (
     <main
       className={
@@ -1365,45 +1390,6 @@ export function OrderWorkspace({
               Counter view
             </button>
           )}
-          {view === 'cash' && (
-            <>
-              <SummaryButton outletId={toolOutlet?.id} />
-              {!local && allowedOutlets[0] && (
-                <SplitSales
-                  property={(toolOutlet ?? allowedOutlets[0]).propertyId}
-                  site={toolOutlet?.id}
-                />
-              )}
-              {!targetBill && (
-                <button
-                  type="button"
-                  className="ops-button"
-                  aria-pressed={handover}
-                  onClick={() => setHandover((v) => !v)}
-                >
-                  <Handshake size={16} />
-                  {handover ? 'Back to till' : 'Handover'}
-                </button>
-              )}
-              {!targetBill && !handover && allowedOutlets.length > 0 && (
-                <div className="till-order-toolbar">
-                  <TillViewOptions
-                    view={tillView}
-                    setView={setTillView}
-                    period={tillPeriod}
-                    setPeriod={setTillPeriod}
-                  />
-                  {tillPeriod === 'shift' && (
-                    <TillShiftRanges
-                      operator={user.id}
-                      propertyId={(toolOutlet ?? allowedOutlets[0]!).propertyId}
-                      outlets={toolOutlet ? [toolOutlet.id] : allowedOutlets.map((site) => site.id)}
-                    />
-                  )}
-                </div>
-              )}
-            </>
-          )}
           <p>
             {view === 'cash'
               ? 'Collect payments and print order bills or receipts for your outlet.'
@@ -1431,6 +1417,46 @@ export function OrderWorkspace({
           </button>
         )}
       </header>
+      {view === 'cash' && (
+        <div className="till-controls">
+          <div className="till-toolbar" role="group" aria-label="Till controls">
+            <SummaryButton outletId={toolOutlet?.id} />
+            {!local && allowedOutlets[0] && (
+              <SplitSales
+                property={(toolOutlet ?? allowedOutlets[0]).propertyId}
+                site={toolOutlet?.id}
+              />
+            )}
+            {!targetBill && (
+              <button
+                type="button"
+                className="ops-button"
+                aria-pressed={handover}
+                onClick={() => setHandover((v) => !v)}
+              >
+                <Handshake size={16} aria-hidden />
+                {handover ? 'Back to till' : 'Handover'}
+              </button>
+            )}
+            {!targetBill && !handover && allowedOutlets.length > 0 && (
+              <TillViewOptions
+                view={tillView}
+                setView={setTillView}
+                period={tillPeriod}
+                setPeriod={setTillPeriod}
+              />
+            )}
+            {serviceOutlet}
+          </div>
+          {!targetBill && !handover && tillPeriod === 'shift' && allowedOutlets[0] && (
+            <TillShiftRanges
+              operator={user.id}
+              propertyId={(toolOutlet ?? allowedOutlets[0]).propertyId}
+              outlets={toolOutlet ? [toolOutlet.id] : allowedOutlets.map((site) => site.id)}
+            />
+          )}
+        </div>
+      )}
       {savedOrders}
       {draftError && (
         <p role="alert">
@@ -1468,29 +1494,7 @@ export function OrderWorkspace({
           })}
         </nav>
       )}
-      {view !== 'order' && view !== 'folios' && (
-        <label className="assisted-panel assisted-outlet-select">
-          Service outlet
-          <select
-            value={toolOutlet?.id ?? ''}
-            onChange={(e) => {
-              setToolOutlets({ ...toolOutlets, [view]: e.target.value });
-              if (view === 'cash')
-                void navigate({
-                  to: '/assisted-orders/cashier',
-                  search: e.target.value ? { outletId: e.target.value } : {},
-                });
-            }}
-          >
-            <option value="">{multiple ? 'All my outlets' : 'Select outlet'}</option>
-            {allowedOutlets.map((o) => (
-              <option key={o.id} value={o.id}>
-                {o.name}
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
+      {(view === 'checks' || view === 'handover') && serviceOutlet}
       {view !== 'order' && view !== 'folios' && outlets.isError && (
         <p role="alert">
           Could not load outlets. <button onClick={() => void outlets.refetch()}>Retry</button>

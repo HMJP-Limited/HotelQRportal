@@ -55,7 +55,8 @@ class PlanTests {
         Check(Plan.CanInstallOver("1.0.0-rc.48.23-legacy"));
         Check(Plan.CanInstallOver("1.0.0-rc.48.24-legacy"));
         Check(Plan.CanInstallOver("1.0.0-rc.48.25-legacy"));
-        Check(!Plan.CanInstallOver("1.0.0-rc.48.26-legacy"));
+        Check(Plan.CanInstallOver("1.0.0-rc.48.26-legacy"));
+        Check(!Plan.CanInstallOver("1.0.0-rc.48.27-legacy"));
         Check(Plan.CanInstallOver("1.0.0-rc.48-legacy"));
         Check(Plan.CanInstallOver("1.0.0-rc.47-legacy"));
         Check(Plan.CanInstallOver("1.0.0-rc.44-legacy"));

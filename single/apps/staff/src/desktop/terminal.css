@@ -3,10 +3,17 @@
     --staff-topbar-height: 48px;
     --pos-dock: 54px;
     --pos-menu-height: 36px;
-    --pos-work: calc(100dvh - var(--staff-topbar-height) - var(--pos-caption-height, 0px) - var(--pos-menu-height) - var(--pos-dock));
+    --pos-work: calc(
+      100dvh - var(--staff-topbar-height) - var(--pos-caption-height, 0px) -
+        var(--pos-menu-height) - var(--pos-dock)
+    );
     --staff-sidebar-width: 0px;
   }
-  html[data-pos][data-staff-theme] .staff-shell--fixed[data-compact='true']:is([data-pos-header='title_bar'], [data-pos-header='compact']) {
+  html[data-pos][data-staff-theme]
+    .staff-shell--fixed[data-compact='true']:is(
+      [data-pos-header='title_bar'],
+      [data-pos-header='compact']
+    ) {
     --pos-menu-height: 0px;
   }
   html[data-pos] .staff-shell--fixed .staff-content {
@@ -410,22 +417,8 @@
       display: grid;
       grid-template-columns: 1fr 1fr;
     }
-    html[data-pos] .assisted-page[data-workspace='cash'] > .staff-page__header {
-      margin: 0;
-      align-self: center;
-    }
-    html[data-pos] .assisted-page[data-workspace='cash'] > .staff-page__header p,
     html[data-pos] .cashier-reprint p {
       display: none;
-    }
-    html[data-pos] .staff-shell .assisted-page[data-workspace='cash'] > .assisted-outlet-select {
-      display: flex;
-      align-items: center;
-      padding: 0;
-      border: none;
-      background: none;
-      white-space: nowrap;
-      margin: 0;
     }
     html[data-pos] .staff-shell .assisted-cashier-workspace {
       grid-column: 1/-1;

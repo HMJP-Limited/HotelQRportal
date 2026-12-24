@@ -540,24 +540,36 @@ export function Breakfast({
       busy(false);
     }
   };
-  async function printWorksheet() {
+  async function printWorksheet(thermal = false) {
     if (!data?.rights.reports || saving || !data.rooms.length) return;
     busy(true);
     warn('');
     setSuccess('');
     try {
-      const { breakfastWorksheetPdf } = await import('./breakfast-worksheet.js');
-      const bytes = await breakfastWorksheetPdf(data);
+      const { breakfastWorksheetPdf, worksheetRoll } = await import('./breakfast-worksheet.js');
+      const paper = thermal ? worksheetRoll(data.paper) : 'a4';
       const name = 'Breakfast-worksheet-' + data.day;
-      if (pos) {
+      if (pos && thermal && !data.reportOutlet)
+        throw Error('Configure a rooms outlet before printing breakfast worksheets.');
+      const bytes = await breakfastWorksheetPdf(data, paper);
+      if (pos && thermal) {
+        const result = await pos.print(
+          bytes,
+          name + '-' + paper,
+          data.reportOutlet!,
+          user.id,
+          undefined,
+          data.zone,
+        );
+        setSuccess(result ?? 'Check the printer.');
+      } else if (pos) {
         const result = await pos.saveSummary(bytes, 'pdf', user.id, name);
         setSuccess(
           result === 'Document saved.' ? 'Worksheet saved. Open the PDF to print on A4.' : result,
         );
       } else {
-        setSuccess(
-          browserDocument(new Blob([bytes], { type: 'application/pdf' }), name + '.pdf', true),
-        );
+        const filename = name + (thermal ? '-' + paper : '') + '.pdf';
+        setSuccess(browserDocument(new Blob([bytes], { type: 'application/pdf' }), filename, true));
       }
     } catch (error) {
       warn(error instanceof Error ? error.message : 'Could not prepare the breakfast worksheet.');
@@ -736,7 +748,20 @@ export function Breakfast({
                 disabled={saving || !data.rooms.length}
                 onClick={() => void printWorksheet()}
               >
-                <Printer size={16} aria-hidden /> Manual worksheet
+                <FileText size={16} aria-hidden /> Manual worksheet (A4)
+              </button>
+              <button
+                type="button"
+                title={
+                  pos
+                    ? 'Send a blank worksheet to the configured receipt printer'
+                    : 'Open a receipt-roll worksheet PDF'
+                }
+                disabled={saving || !data.rooms.length}
+                onClick={() => void printWorksheet(true)}
+              >
+                <Printer size={16} aria-hidden />{' '}
+                {pos ? 'Print worksheet on Xprinter' : 'Thermal worksheet'}
               </button>
               <button
                 aria-label="Daily summary"

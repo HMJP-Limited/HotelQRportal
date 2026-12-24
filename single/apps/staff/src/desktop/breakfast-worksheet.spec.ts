@@ -1,6 +1,7 @@
+import { receiptPrintWidthMm } from '@hotelqr/contracts';
 import { PDFDocument, PDFPage } from 'pdf-lib';
 import { expect, it, vi } from 'vitest';
-import { breakfastWorksheetPdf } from './breakfast-worksheet.js';
+import { breakfastWorksheetPdf, worksheetRoll } from './breakfast-worksheet.js';
 import type { Board } from './breakfast.js';
 
 const worksheet = {
@@ -93,6 +94,67 @@ it('repeats the key before the rooms on a continuation page', async () => {
   } finally {
     text.mockRestore();
   }
+});
+
+it.each(['58mm', '76mm', '80mm'] as const)(
+  'fits three room boxes and all three marks across a %s roll within the print head',
+  async (paper) => {
+    const shapes = vi.spyOn(PDFPage.prototype, 'drawRectangle');
+    const text = vi.spyOn(PDFPage.prototype, 'drawText');
+    try {
+      const pdf = await PDFDocument.load(await breakfastWorksheetPdf(worksheet, paper));
+      expect(pdf.getPageCount()).toBe(1);
+      const page = pdf.getPage(0);
+      expect(page.getWidth()).toBeCloseTo((Number.parseInt(paper) * 72) / 25.4);
+      expect(page.getHeight()).toBeLessThan((297 * 72) / 25.4);
+      const printableWidth = (receiptPrintWidthMm(paper) * 72) / 25.4;
+      const rectangles = shapes.mock.calls.map(([options]) => options!);
+      const cards = rectangles.filter(({ width }) => width! > 10);
+      const boxes = rectangles.filter(({ width }) => width! < 10);
+      expect(cards).toHaveLength(43);
+      expect(new Set(cards.map(({ x }) => x)).size).toBe(3);
+      expect(new Set(cards.slice(0, 3).map(({ y }) => y)).size).toBe(1);
+      expect(boxes).toHaveLength(129);
+
+      const content = text.mock.calls.map(([value]) => value);
+      const first = content.indexOf('Room 001');
+      for (const legend of [
+        'RD: Room Delivery',
+        'ER: Showed Up at Restaurant',
+        'NR: No Response',
+      ]) {
+        expect(content.indexOf(legend)).toBeGreaterThan(0);
+        expect(content.indexOf(legend)).toBeLessThan(first);
+      }
+      expect(content.filter((line) => /^(RD|ER|NR)$/.test(line))).toEqual(
+        worksheet.rooms.flatMap(() => ['RD', 'ER', 'NR']),
+      );
+      for (const [index, card] of cards.entries()) {
+        const marks = boxes.slice(index * 3, index * 3 + 3);
+        expect(new Set(marks.map(({ y }) => y)).size).toBe(1);
+        expect(card.x! + card.width!).toBeLessThan(printableWidth);
+      }
+      const marks = text.mock.calls.filter(([value]) => /^(RD|ER|NR)$/.test(value));
+      for (const [index, [value, options]] of marks.entries()) {
+        const card = cards[Math.floor(index / 3)]!;
+        const nextBox = index % 3 === 2 ? undefined : boxes[index + 1];
+        const textRight = options!.x! + options!.font!.widthOfTextAtSize(value, options!.size!);
+        expect(textRight).toBeLessThan(nextBox?.x ?? card.x! + card.width!);
+      }
+    } finally {
+      shapes.mockRestore();
+      text.mockRestore();
+    }
+  },
+);
+
+it('uses the configured receipt roll and falls back to 80 mm for a sheet setting', () => {
+  expect(['58mm', '76mm', '80mm', 'a4'].map(worksheetRoll)).toEqual([
+    '58mm',
+    '76mm',
+    '80mm',
+    '80mm',
+  ]);
 });
 
 it('requires breakfast reporting access and a room list', async () => {
