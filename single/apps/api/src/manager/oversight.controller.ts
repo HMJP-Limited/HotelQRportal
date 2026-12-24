@@ -1,3 +1,4 @@
+import {pulse} from "./oversight-pulse.js";
 import {BadRequestException,Body,ConflictException,Controller,ForbiddenException,Get,Header,Headers,Param,ParseUUIDPipe,Post,Put,Query,UseGuards} from '@nestjs/common';
 import { Prisma,PrismaClient } from '@prisma/client';
 import { Temporal } from '@js-temporal/polyfill';
@@ -108,7 +109,7 @@ export class OversightController{
  return this.db.$transaction(async tx=>{
  const result=await summary(tx,sites,w);
  const shifts=await tx.tillShift.findMany({where:{businessDay:{propertyId:p,outletId:{in:ids}},cashierId:b.staff,openedAt:{lt:end},OR:[{closedAt:null},{closedAt:{gte:start}}]},select:{cashierId:true,registerName:true,openedAt:true,closedAt:true,openingMinor:true,expectedMinor:true,countedMinor:true,businessDay:{select:{outletId:true,status:true}}}});
- return {...result,shifts}
+ return {...result,shifts,...(b.area==='god'&&{pulse:await pulse(tx,sites,start,end,full('god')&&!b.outlet,b.staff)})}
  },{timeout:30000,isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead})
  }
 }

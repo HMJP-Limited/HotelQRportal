@@ -19,6 +19,7 @@ import { Route as BreakfastRouteImport } from './routes/breakfast'
 import { Route as BreakfastReceiptsRouteImport } from './routes/breakfast-receipts'
 import { Route as CatalogRouteImport } from './routes/catalog'
 import { Route as FinanceRouteImport } from './routes/finance'
+import { Route as GodViewRouteImport } from './routes/god-view'
 import { Route as KdsRouteImport } from './routes/kds'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as ManagerRouteImport } from './routes/manager'
@@ -125,6 +126,11 @@ const CatalogRoute = CatalogRouteImport.update({
 const FinanceRoute = FinanceRouteImport.update({
   id: '/finance',
   path: '/finance',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const GodViewRoute = GodViewRouteImport.update({
+  id: '/god-view',
+  path: '/god-view',
   getParentRoute: () => rootRouteImport,
 } as any)
 const KdsRoute = KdsRouteImport.update({
@@ -431,6 +437,7 @@ export interface FileRoutesByFullPath {
   '/breakfast-receipts': typeof BreakfastReceiptsRoute
   '/catalog': typeof CatalogRoute
   '/finance': typeof FinanceRoute
+  '/god-view': typeof GodViewRoute
   '/kds': typeof KdsRoute
   '/login': typeof LoginRoute
   '/manager': typeof ManagerRoute
@@ -500,6 +507,7 @@ export interface FileRoutesByTo {
   '/breakfast-receipts': typeof BreakfastReceiptsRoute
   '/catalog': typeof CatalogRoute
   '/finance': typeof FinanceRoute
+  '/god-view': typeof GodViewRoute
   '/kds': typeof KdsRoute
   '/login': typeof LoginRoute
   '/manager': typeof ManagerRoute
@@ -570,6 +578,7 @@ export interface FileRoutesById {
   '/breakfast-receipts': typeof BreakfastReceiptsRoute
   '/catalog': typeof CatalogRoute
   '/finance': typeof FinanceRoute
+  '/god-view': typeof GodViewRoute
   '/kds': typeof KdsRoute
   '/login': typeof LoginRoute
   '/manager': typeof ManagerRoute
@@ -641,6 +650,7 @@ export interface FileRouteTypes {
     | '/breakfast-receipts'
     | '/catalog'
     | '/finance'
+    | '/god-view'
     | '/kds'
     | '/login'
     | '/manager'
@@ -710,6 +720,7 @@ export interface FileRouteTypes {
     | '/breakfast-receipts'
     | '/catalog'
     | '/finance'
+    | '/god-view'
     | '/kds'
     | '/login'
     | '/manager'
@@ -779,6 +790,7 @@ export interface FileRouteTypes {
     | '/breakfast-receipts'
     | '/catalog'
     | '/finance'
+    | '/god-view'
     | '/kds'
     | '/login'
     | '/manager'
@@ -849,6 +861,7 @@ export interface RootRouteChildren {
   BreakfastReceiptsRoute: typeof BreakfastReceiptsRoute
   CatalogRoute: typeof CatalogRoute
   FinanceRoute: typeof FinanceRoute
+  GodViewRoute: typeof GodViewRoute
   KdsRoute: typeof KdsRoute
   LoginRoute: typeof LoginRoute
   ManagerRoute: typeof ManagerRoute
@@ -976,6 +989,13 @@ declare module '@tanstack/react-router' {
       path: '/finance'
       fullPath: '/finance'
       preLoaderRoute: typeof FinanceRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/god-view': {
+      id: '/god-view'
+      path: '/god-view'
+      fullPath: '/god-view'
+      preLoaderRoute: typeof GodViewRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/kds': {
@@ -1405,6 +1425,7 @@ const rootRouteChildren: RootRouteChildren = {
   BreakfastReceiptsRoute: BreakfastReceiptsRoute,
   CatalogRoute: CatalogRoute,
   FinanceRoute: FinanceRoute,
+  GodViewRoute: GodViewRoute,
   KdsRoute: KdsRoute,
   LoginRoute: LoginRoute,
   ManagerRoute: ManagerRoute,

@@ -213,6 +213,7 @@ function StaffWorkspace({
       '/support-requests',
       '/support-reminders',
       '/transactions',
+      '/god-view',
       '/promotions',
       '/order-discounts',
     ].includes(pathname) && user.roles.some((role) => role.propertyId === requestedHotel)
@@ -235,6 +236,7 @@ function StaffWorkspace({
    queryFn:()=>api<Record<string,boolean>>('/api/v1/staff/oversight/'+propertyId+'/access'),retry:false,refetchInterval:60000
   });
   if(online&&!assistance&&!pos?.practice&&views.data?.transactions)items.push({to:'/transactions',propertyId,label:'Orders & reconciliation',group:'Transaction Centre',icon:Receipt,description:'Transaction Centre · Orders & reconciliation'});
+  if(online&&!assistance&&!pos?.practice&&views.data?.god)items.push({to:'/god-view',propertyId,label:'Hotel performance',group:'God View',icon:ChartNoAxesCombined,description:'God View · Hotel performance'});
   const support = useSupportConfig(propertyId, user.id, online && !assistance);
   const supportEnabled = online && !!support.data && Object.values(support.data).some(Boolean);
   const supportAttention = useSupportAttention(propertyId, user.id, supportEnabled);
@@ -578,6 +580,7 @@ function StaffWorkspace({
           'Operations',
           'Orders & payments',
           'Transaction Centre',
+          'God View',
           'Promotion & Discount',
           'Support & AI',
           'Breakfast',

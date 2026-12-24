@@ -234,7 +234,7 @@ export async function summary(tx: Tx, sites: Site[], w: Window) {
       ...tags.get(o.id),
       ...(w.oversight && {
         ref:base.outletId.in.includes(o.outletId)?o.id:null,
-        staff:share?null:o.attribution?.staffId??o.events[0]?.actorId,
+        parts:share?.breakdown,staff:share?null:o.attribution?.staffId??o.events[0]?.actorId,
         vat: cancelled||internal?0:share?.taxMinor??o.taxMinor,
         credit:share?.credit??o.managerActions.reduce((n,a)=>n+a.amountMinor,0),
         lines:o.items.filter(i=>!share||share.lines.has(i.id)).map(i=>({
@@ -295,27 +295,27 @@ export async function summary(tx: Tx, sites: Site[], w: Window) {
       ...(cashScope ?? { collectedAt: span }),
       ...(who ? { collectorId: who } : {}),
     },
-    select: { order, amountMinor: true, collectedAt: true },
+    select: { order, collectorId:true, amountMinor: true, collectedAt: true },
   })) {
     totals.cash += c.amountMinor;
     receipts.push({
       number: c.order.number,
       dailyNumber: c.order.dailyNumber,
       at: c.collectedAt,
-      method: 'Cash',
+      method: 'Cash', ...(w.oversight&&{collector:c.collectorId}),
       amount: c.amountMinor,
     });
   }
   for (const c of await tx.cashPayout.findMany({
     where: { order: base, ...(cashScope ?? { createdAt: span }), ...(who ? { paidBy: who } : {}) },
-    select: { order, amountMinor: true, createdAt: true },
+    select: { order, paidBy:true, amountMinor: true, createdAt: true },
   })) {
     totals.payout += c.amountMinor;
     receipts.push({
       number: c.order.number,
       dailyNumber: c.order.dailyNumber,
       at: c.createdAt,
-      method: 'Payout',
+      method: 'Payout', ...(w.oversight&&{collector:c.paidBy}),
       amount: -c.amountMinor,
     });
   }
@@ -399,6 +399,7 @@ export async function summary(tx: Tx, sites: Site[], w: Window) {
     totals.refunded += c.refundedAmountMinor ?? 0;
     const proof = confirmations.get(c.id);
     receipts.push({
+      ...(w.oversight&&{collector:proof?.verifiedBy,refunded:c.refundedAmountMinor}),
       number: c.order.number,
       dailyNumber: c.order.dailyNumber,
       at,
