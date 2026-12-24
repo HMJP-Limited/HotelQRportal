@@ -17,7 +17,7 @@ internal static class Setup {
     const string RunOnce = @"SOFTWARE\Microsoft\Windows\CurrentVersion\RunOnce";
     const string ResumeName = "HotelQRLegacySetup47";
     const string Target = "1.0.0-rc.48.26-legacy";
-    const string UpdaterHash = "48d31ab5b869d13706873350e73703180db5ccaaba76c959ca80c6fe71020edd";
+    const string UpdaterHash = "45af9b0bb904103a9eec6fa283cddde3b033d008eee6e6d690dfbe9565221e16";
     static string folder, cache, log, lastRestart, task = "Initial checks";
     static readonly string self = Assembly.GetExecutingAssembly().Location;
     static readonly string system = Environment.SystemDirectory;
@@ -168,10 +168,10 @@ internal static class Setup {
     static bool CurrentFiles() {
         string pos=Path.Combine(programs,"HotelQR POS");
         return Value(Uninstall,"DisplayVersion")==Target &&
-          Match(Path.Combine(pos,"HotelQR POS.exe"),"afe8b8339ea15bc9be39b59076898be6ad14cae8d947d6a3f17ad7f075c6414a") &&
-          Match(Path.Combine(pos,@"resources\app.asar"),"a825a6b93e2eae4459ee81e64eed853af24c5edf7d4f084c6c507897f10f38ae") &&
-          Match(Path.Combine(pos,@"resources\HotelQRRepair.exe"),"22db9fba1c64d8638f3c25d041af5beca98cf923d1fc0c9f5a7b1462640c4d57") &&
-          Match(Path.Combine(pos,@"resources\HotelQRDevice.exe"),"639976503766e15125d41f325bdc68038c96bb4c02b497ce179079135e448818");
+          Match(Path.Combine(pos,"HotelQR POS.exe"),"7d08bf5bf9d612838d22323e7380aab1ce51dfb0b44e80c18db13558fd4bb44c") &&
+          Match(Path.Combine(pos,@"resources\app.asar"),"3776ee723c2d95872e96b38f2ea84cbb83e84db094c8f15c1351a64c26f6c0ac") &&
+          Match(Path.Combine(pos,@"resources\HotelQRRepair.exe"),"1c47ee85b285662dea9798a49c778c178d6c5bdd63d8ca3a8fd8cd3873a55f7b") &&
+          Match(Path.Combine(pos,@"resources\HotelQRDevice.exe"),"89581057d4bb1ff348cddd1c6170f0159fbfe2c157d706b99f3849ca9773c59f");
     }
     static int Execute(bool resume) {
         Version os=Environment.OSVersion.Version;
