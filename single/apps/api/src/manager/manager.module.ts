@@ -1,3 +1,4 @@
+import { OversightController } from "./oversight.controller.js";
 import { ShiftDutyController } from './shift-duty.controller.js';
 import { ShiftPlanController } from './shift-plan.controller.js';
 import { PosOperationsController } from './pos-operations.controller.js';
@@ -15,6 +16,7 @@ import { LoyaltyModule } from '../loyalty/loyalty.module.js';
 @Module({
   imports: [PrismaModule, AuditModule, AuthModule, PaymentModule, PmsModule, LoyaltyModule],
   controllers: [
+    OversightController,
     ShiftPlanController,
     ShiftDutyController,
     PosOperationsController,

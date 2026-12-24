@@ -212,6 +212,7 @@ function StaffWorkspace({
       '/support',
       '/support-requests',
       '/support-reminders',
+      '/transactions',
       '/promotions',
       '/order-discounts',
     ].includes(pathname) && user.roles.some((role) => role.propertyId === requestedHotel)
@@ -229,6 +230,11 @@ function StaffWorkspace({
     ].includes(pathname) && user.roles.some((r) => r.propertyId === requestedHotel)
       ? requestedHotel
       : propertyId;
+  const views=useQuery({
+   queryKey:['oversight-access',user.id,propertyId],enabled:!!propertyId&&online&&!assistance&&!pos?.practice,
+   queryFn:()=>api<Record<string,boolean>>('/api/v1/staff/oversight/'+propertyId+'/access'),retry:false,refetchInterval:60000
+  });
+  if(online&&!assistance&&!pos?.practice&&views.data?.transactions)items.push({to:'/transactions',propertyId,label:'Orders & reconciliation',group:'Transaction Centre',icon:Receipt,description:'Transaction Centre · Orders & reconciliation'});
   const support = useSupportConfig(propertyId, user.id, online && !assistance);
   const supportEnabled = online && !!support.data && Object.values(support.data).some(Boolean);
   const supportAttention = useSupportAttention(propertyId, user.id, supportEnabled);
@@ -571,6 +577,7 @@ function StaffWorkspace({
         {[
           'Operations',
           'Orders & payments',
+          'Transaction Centre',
           'Promotion & Discount',
           'Support & AI',
           'Breakfast',

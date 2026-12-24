@@ -34,6 +34,7 @@ export type StaffPage =
   | '/support'
   | '/support-requests'
   | '/support-reminders'
+  | '/transactions'
   | '/promotions'
   | '/order-discounts'
   | '/summary'
@@ -57,6 +58,7 @@ export interface StaffNavItem {
     | 'Store & Inventory'
     | 'Team & service'
     | 'Support & AI'
+    | 'Transaction Centre'
     | 'Promotion & Discount';
 }
 // Sidebar headings are independent from the operating roles used by the mobile dock and Overview.

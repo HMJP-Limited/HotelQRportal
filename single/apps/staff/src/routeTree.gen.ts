@@ -42,6 +42,7 @@ import { Route as SupportRouteImport } from './routes/support'
 import { Route as SupportRemindersRouteImport } from './routes/support-reminders'
 import { Route as SupportRequestsRouteImport } from './routes/support-requests'
 import { Route as TeamRouteImport } from './routes/team'
+import { Route as TransactionsRouteImport } from './routes/transactions'
 import { Route as AssistedOrdersCashierRouteImport } from './routes/assisted-orders.cashier'
 import { Route as AssistedOrdersTableChecksRouteImport } from './routes/assisted-orders.table-checks'
 import { Route as ManagementBrandRouteImport } from './routes/management.brand'
@@ -239,6 +240,11 @@ const SupportRequestsRoute = SupportRequestsRouteImport.update({
 const TeamRoute = TeamRouteImport.update({
   id: '/team',
   path: '/team',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const TransactionsRoute = TransactionsRouteImport.update({
+  id: '/transactions',
+  path: '/transactions',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AssistedOrdersCashierRoute = AssistedOrdersCashierRouteImport.update({
@@ -448,6 +454,7 @@ export interface FileRoutesByFullPath {
   '/support-reminders': typeof SupportRemindersRoute
   '/support-requests': typeof SupportRequestsRoute
   '/team': typeof TeamRoute
+  '/transactions': typeof TransactionsRoute
   '/assisted-orders/cashier': typeof AssistedOrdersCashierRoute
   '/assisted-orders/table-checks': typeof AssistedOrdersTableChecksRoute
   '/management/brand': typeof ManagementBrandRoute
@@ -516,6 +523,7 @@ export interface FileRoutesByTo {
   '/support-reminders': typeof SupportRemindersRoute
   '/support-requests': typeof SupportRequestsRoute
   '/team': typeof TeamRoute
+  '/transactions': typeof TransactionsRoute
   '/assisted-orders/cashier': typeof AssistedOrdersCashierRoute
   '/assisted-orders/table-checks': typeof AssistedOrdersTableChecksRoute
   '/management/brand': typeof ManagementBrandRoute
@@ -585,6 +593,7 @@ export interface FileRoutesById {
   '/support-reminders': typeof SupportRemindersRoute
   '/support-requests': typeof SupportRequestsRoute
   '/team': typeof TeamRoute
+  '/transactions': typeof TransactionsRoute
   '/assisted-orders/cashier': typeof AssistedOrdersCashierRoute
   '/assisted-orders/table-checks': typeof AssistedOrdersTableChecksRoute
   '/management/brand': typeof ManagementBrandRoute
@@ -655,6 +664,7 @@ export interface FileRouteTypes {
     | '/support-reminders'
     | '/support-requests'
     | '/team'
+    | '/transactions'
     | '/assisted-orders/cashier'
     | '/assisted-orders/table-checks'
     | '/management/brand'
@@ -723,6 +733,7 @@ export interface FileRouteTypes {
     | '/support-reminders'
     | '/support-requests'
     | '/team'
+    | '/transactions'
     | '/assisted-orders/cashier'
     | '/assisted-orders/table-checks'
     | '/management/brand'
@@ -791,6 +802,7 @@ export interface FileRouteTypes {
     | '/support-reminders'
     | '/support-requests'
     | '/team'
+    | '/transactions'
     | '/assisted-orders/cashier'
     | '/assisted-orders/table-checks'
     | '/management/brand'
@@ -860,6 +872,7 @@ export interface RootRouteChildren {
   SupportRemindersRoute: typeof SupportRemindersRoute
   SupportRequestsRoute: typeof SupportRequestsRoute
   TeamRoute: typeof TeamRoute
+  TransactionsRoute: typeof TransactionsRoute
   ManagementBrandRoute: typeof ManagementBrandRoute
   ManagementDestinationsRoute: typeof ManagementDestinationsRoute
   ManagementDishesRoute: typeof ManagementDishesRoute
@@ -1124,6 +1137,13 @@ declare module '@tanstack/react-router' {
       path: '/team'
       fullPath: '/team'
       preLoaderRoute: typeof TeamRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/transactions': {
+      id: '/transactions'
+      path: '/transactions'
+      fullPath: '/transactions'
+      preLoaderRoute: typeof TransactionsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/assisted-orders/cashier': {
@@ -1408,6 +1428,7 @@ const rootRouteChildren: RootRouteChildren = {
   SupportRemindersRoute: SupportRemindersRoute,
   SupportRequestsRoute: SupportRequestsRoute,
   TeamRoute: TeamRoute,
+  TransactionsRoute: TransactionsRoute,
   ManagementBrandRoute: ManagementBrandRoute,
   ManagementDestinationsRoute: ManagementDestinationsRoute,
   ManagementDishesRoute: ManagementDishesRoute,

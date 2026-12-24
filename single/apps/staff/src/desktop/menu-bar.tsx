@@ -109,11 +109,13 @@ export function DesktopMenuBar({
       ),
     },
     {
+      label: 'Transaction Centre',icon:ClipboardList,entries:items.filter(i=>sidebarGroup(i)==='Transaction Centre')
+    }, {
       label: 'Management',
       icon: Settings2,
       entries: items.filter(
         (item) =>
-          ![...ops, ...finance, 'Orders & payments'].includes(sidebarGroup(item)) &&
+          ![...ops, ...finance, 'Transaction Centre', 'Orders & payments'].includes(sidebarGroup(item)) &&
           item.to !== '/security',
       ),
     },
@@ -174,7 +176,7 @@ export function DesktopMenuBar({
   const [focused, setFocused] = useState('File');
 
   useEffect(() => {
-    const media = matchMedia(title ? '(max-width: 850px)' : '(max-width: 650px)');
+    const media = matchMedia(title ? '(max-width: 1370px)' : '(max-width: 1230px)');
     const update = () => setNarrow(media.matches);
     update();
     media.addEventListener('change', update);

@@ -29,7 +29,7 @@ import { clock } from './pos-day.js';
 type Tx = Prisma.TransactionClient;
 const leaders = ['accountant', 'manager', 'property_admin', 'group_admin'];
 const roles = [...ASSISTED_ORDER_ROLES, ...leaders];
-const outletSelect = {
+export const outletSelect = {
   id: true,
   propertyId: true,
   nameI18n: true,
@@ -91,6 +91,7 @@ export function shiftPeriod(day: string, from: string, to: string, zone: string)
   return { start: instant(day, from, zone), end: instant(endDay, to, zone), timed: true };
 }
 type Window = {
+  oversight?: boolean;
   timed?: boolean;
   start: Date;
   end: Date;
@@ -100,7 +101,7 @@ type Window = {
   scope: string;
   final?: boolean;
 };
-async function summary(tx: Tx, sites: Site[], w: Window) {
+export async function summary(tx: Tx, sites: Site[], w: Window) {
   const site = sites[0]!,
     p = site.property,
     propertyId = site.propertyId;
@@ -127,6 +128,8 @@ async function summary(tx: Tx, sites: Site[], w: Window) {
     orderBy: { placedAt: 'asc' },
     select: {
       ...billLocation,
+      attribution: {select:{staffId:true}},
+      events:{where:{revision:1,actorType:'staff',fromStatus:null},select:{actorId:true}},
       ...billPayments,
       id: true,
       outletId: true,
@@ -229,6 +232,17 @@ async function summary(tx: Tx, sites: Site[], w: Window) {
     }
     return {
       ...tags.get(o.id),
+      ...(w.oversight && {
+        ref:base.outletId.in.includes(o.outletId)?o.id:null,
+        staff:share?null:o.attribution?.staffId??o.events[0]?.actorId,
+        vat: cancelled||internal?0:share?.taxMinor??o.taxMinor,
+        credit:share?.credit??o.managerActions.reduce((n,a)=>n+a.amountMinor,0),
+        lines:o.items.filter(i=>!share||share.lines.has(i.id)).map(i=>({
+          product:String((i.menuItemSnapshot as {name?:string})?.name||'Item'),
+          promotion:String((i.menuItemSnapshot as {promotionName?:string})?.promotionName||''),
+          qty:i.quantity,amount:i.linePriceMinor,status:i.status
+        }))
+      }),
       due: cancelled || internal ? 0 : due,
       destination: billDestination(o),
       method: o.paymentMethod,

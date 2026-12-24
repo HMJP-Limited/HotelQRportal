@@ -1,3 +1,4 @@
+import {OversightAccess} from "./oversight.js";
 import { StaffAssistance } from './assistance.js';
 import { InvitationEditor, type InvitationEdit } from './invitation-editor.js';
 import { BreakfastPermissions } from './breakfast-permissions.js';
@@ -1077,6 +1078,7 @@ export function TeamPage({
               </section>
               <section hidden={detailTab !== 'roles'} className="access-person-panel">
                 <h3>Roles & scope</h3>{' '}
+                {detailTab==="roles" && canGrantGroup && propertyId && selected.id!==signedIn?.id && <OversightAccess key={propertyId+selected.id} property={propertyId} user={selected.id}/>}
                 {selected.ssoIssuer && (
                   <div>
                     <p>Company identity: {selected.ssoIssuer}</p>
