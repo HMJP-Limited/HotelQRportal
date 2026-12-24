@@ -597,7 +597,7 @@ export class OrderService {
     reserve?: (kind: OrderDocument) => Promise<boolean>,
   ) {
     // Prisma relation includes can execute multiple statements: retain one financial snapshot.
-    const { order, settlements, staffName } = await this.prisma.$transaction(
+    const { order, settlements, staffName, executiveName } = await this.prisma.$transaction(
       async (tx) => {
         const order = await tx.order.findUnique({
           where: { id: orderId, AND: [scope] },
@@ -621,7 +621,16 @@ export class OrderService {
               })
             : undefined;
         const staffName = order ? await receiptStaffName(tx, order) : undefined;
-        return { order, settlements, staffName };
+        const executiveName =
+          order?.paymentMethod === 'owner_internal'
+            ? ((
+                await tx.$queryRaw<{ name: string | null }[]>`
+              SELECT snapshot->>'name' AS name FROM owner_orders
+              WHERE property_id=${order.propertyId} AND order_id=${order.id}
+            `
+              )[0]?.name ?? undefined)
+            : undefined;
+        return { order, settlements, staffName, executiveName };
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
     );
@@ -709,9 +718,7 @@ export class OrderService {
     }
     if (kind === 'vat') {
       if (order.paymentMethod === 'owner_internal')
-        throw new ConflictException(
-          'Executive / Management orders use an internal order document.',
-        );
+        throw new ConflictException('Executive orders use an internal order document.');
       if (
         !order.buyerName?.trim() ||
         !details.address?.trim() ||
@@ -750,6 +757,7 @@ export class OrderService {
         paymentMethod: order.paymentMethod,
         style,
         staffName,
+        executiveName,
         kind,
         guestBill,
         reprint,
@@ -882,9 +890,7 @@ export class OrderService {
             const prior = await tx.order.findUnique({ where: { idempotencyKey: key } });
             if (prior) {
               if (internal)
-                throw new ConflictException(
-                  'Already reviewed. Refresh Executive / Management Orders.',
-                );
+                throw new ConflictException('Already reviewed. Refresh Executive Orders.');
               this.assertRequestHash(prior.idempotencyRequestHash, hash);
               return prior;
             }
@@ -1410,7 +1416,7 @@ export class OrderService {
         actorType: assisted ? 'staff' : 'guest',
         actorId: assisted?.actor.id ?? guestSessionId,
         note: assisted?.internal
-          ? 'Executive / Management order requested by ' + assisted.actor.name
+          ? 'Executive order requested by ' + assisted.actor.name
           : assisted
             ? 'Placed on behalf of guest by ' + assisted.actor.name
             : undefined,

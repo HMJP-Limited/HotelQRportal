@@ -43,6 +43,7 @@ export interface ReceiptPrintContext {
   postedAt?: Date;
   staffNotes?: string | null;
   staffName?: string;
+  executiveName?: string;
   settlements?: Array<{
     reference: string;
     provider: string;
@@ -573,8 +574,7 @@ async function renderReceipt(
   if (context.synthetic || context.reprint) y -= thermal ? 5 : 8;
   const ref =
     kind === 'vat' ? (receipt.firs?.invoiceNumber ?? receipt.order.number) : receipt.order.number;
-  const title =
-    ownerMeal && kind === 'check' ? 'EXECUTIVE / MANAGEMENT ORDER' : documentType.toUpperCase();
+  const title = ownerMeal && kind === 'check' ? 'EXECUTIVE ORDER' : documentType.toUpperCase();
   if (ticket || internal) {
     aligned(title, 'left', true, thermal ? 10 : 15);
     aligned(ref, 'left', true, thermal ? 10 : 12);
@@ -960,28 +960,35 @@ async function renderReceipt(
     aligned('Staff receipt lookup', 'center', false, 7, grey);
   }
   if (ownerMeal) {
-    const stacked = thermal;
-    const gap = stacked ? 8 : 14;
-    const height = stacked ? 32 : 42;
-    const boxWidth = stacked ? content : (content - gap) / 2;
-    const labelHeight = lineHeight + 4;
-    const block = height + labelHeight;
-    ensure(stacked ? block * 2 + gap + 8 : block + 8);
-    y -= 6;
-    for (const [index, label] of internalOrderSignatures.entries()) {
-      const x = margin + (stacked ? 0 : index * (boxWidth + gap));
-      const top = y - (stacked ? index * (block + gap) : 0);
-      draw(label, x, top, bold, size, ink);
+    const gap = 17;
+    const boxHeight = thermal ? 32 : 42;
+    const labelBaselineToBox = 5;
+    const labels = internalOrderSignatures.map((label, index) => {
+      const name = index === 0 ? context.executiveName : context.staffName;
+      return wrap(name ? label + ' · ' + name : label, content, bold);
+    });
+    const block = boxHeight + labelBaselineToBox;
+    ensure(
+      block * 2 +
+        gap +
+        12 +
+        labels.reduce((sum, lines) => sum + (lines.length - 1) * lineHeight, 0),
+    );
+    y -= 8;
+    for (const lines of labels) {
+      lines.forEach((label, index) => draw(label, margin, y - index * lineHeight, bold, size, ink));
+      y -= (lines.length - 1) * lineHeight;
       page!.drawRectangle({
-        x,
-        y: top - labelHeight - height,
-        width: boxWidth,
-        height,
+        x: margin,
+        y: y - block,
+        width: content,
+        height: boxHeight,
         borderColor: ink,
         borderWidth: 0.65,
       });
+      y -= block + gap;
     }
-    y -= stacked ? block * 2 + gap : block;
+    y += gap;
   }
   const closing = style?.footer ?? (!ticket && !internal ? 'Thank you for choosing us.' : '');
   if (closing) {

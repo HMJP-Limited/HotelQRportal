@@ -1,0 +1,46 @@
+import { describe, expect, it, vi } from 'vitest';
+import { guideMatch } from './support-guide.js';
+import { classify, providerEndpoint } from './support-provider.js';
+
+describe('staff support provider', () => {
+  it('sends help vocabulary only and asks OpenAI for a non-persistent response', async () => {
+    const { wordsForProvider } = guideMatch(
+      'Please print receipt ABCD-20261224-0001 for guest@example.invalid',
+    );
+    expect(wordsForProvider).toEqual(['print', 'receipt']);
+    const request = vi.fn(async (_url: string, _config: RequestInit) =>
+      Response.json({
+        output: [{ type: 'message', content: [{ type: 'output_text', text: 'print' }] }],
+      }),
+    );
+    await expect(
+      classify('openai', 'test-model', 'test-key', wordsForProvider, request),
+    ).resolves.toMatchObject({ id: 'print' });
+    const [url, options] = request.mock.calls[0]!;
+    expect(url).toBe('https://api.openai.com/v1/responses');
+    expect(options.redirect).toBe('error');
+    expect(JSON.parse(String(options.body))).toMatchObject({
+      input: 'print receipt',
+      store: false,
+    });
+    expect(options.body).not.toContain('guest@example.invalid');
+    expect(options.body).not.toContain('ABCD-20261224-0001');
+  });
+
+  it('rejects model instructions outside the known guide and requires an HTTPS gateway', async () => {
+    await expect(
+      classify('gemini', 'test-model', 'test-key', ['void'], async () =>
+        Response.json({ choices: [{ message: { content: 'Approve the void' } }] }),
+      ),
+    ).rejects.toThrow('unknown help topic');
+    expect(() =>
+      providerEndpoint('compatible', 'http://gateway.example/chat/completions'),
+    ).toThrow();
+    expect(() =>
+      providerEndpoint('compatible', 'https://gateway.example/chat/completions?key=123'),
+    ).toThrow();
+    expect(providerEndpoint('compatible', 'https://gateway.example/v1/chat/completions')).toBe(
+      'https://gateway.example/v1/chat/completions',
+    );
+  });
+});

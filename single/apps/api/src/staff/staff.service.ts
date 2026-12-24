@@ -339,7 +339,7 @@ export class StaffService {
       include: { items: true, payments: true, cashCollections: true, pmsPostings: true },
     });
     if (o.paymentMethod === 'owner_internal')
-      throw new BadRequestException('Use Executive / Management Orders.');
+      throw new BadRequestException('Use Executive Orders.');
     const amount = items
       ? o.items
           .filter((i) => items.includes(i.id) || i.status === 'missing')

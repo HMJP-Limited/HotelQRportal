@@ -65,6 +65,10 @@ export const configurationGroups = [
     description: 'The essentials guests see and use.',
     icon: Building2,
     items: [
+      setting(
+        'settings/staff-support',
+        'Manage help chat, AI providers, request routing and reminders.',
+      ),
       setting('settings/staff-signin', 'Choose email, phone or both for staff password sign-in.'),
       setting('settings/order-routing', 'Route food and drink tickets to separate outlets.'),
       setting(

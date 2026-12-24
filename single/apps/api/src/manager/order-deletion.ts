@@ -108,7 +108,7 @@ async function inspect(
     blocked =
       'This order has protected invoice, room, loyalty or immutable ledger records. Review it with Finance.';
   else if (order.paymentMethod === 'owner_internal')
-    blocked = 'Resolve this order through Executive / Management Orders.';
+    blocked = 'Resolve this order through Executive Orders.';
   else if (
     order.payments.some((p) => !['failed', 'captured', 'refunded'].includes(p.status)) ||
     order.managerActions.some((a) => ['executing', 'approved', 'failed'].includes(a.status))
@@ -117,7 +117,7 @@ async function inspect(
   else {
     const [link] = await tx.$queryRaw<{ reason: string | null }[]>`select case
       when exists(select from breakfast_actions where "orderId"=${id}) then 'This order is linked to the breakfast register.'
-      when exists(select from owner_orders where order_id=${id}) then 'Resolve this order through Executive / Management Orders.'
+      when exists(select from owner_orders where order_id=${id}) then 'Resolve this order through Executive Orders.'
       when exists(select from settlement_lines s join payments p on p.id=s."paymentId" where p."orderId"=${id})
         or exists(select from moniepoint_entries m join payments p on p.id=m.payment_id where p."orderId"=${id})
         then 'This payment has a settlement or terminal match. Review it with Finance.'

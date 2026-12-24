@@ -906,7 +906,7 @@ html[data-pos] .pos-practice select {
 }
 
 .counter-return + .pos-desk {
- height:calc(100dvh - var(--staff-topbar-height) - 48px);
+ height:var(--pos-work, calc(100dvh - var(--staff-topbar-height) - 48px));
 }
 @media (max-width:740px) {
  .counter-return + .pos-desk {grid-template-columns: 1fr;height:auto}

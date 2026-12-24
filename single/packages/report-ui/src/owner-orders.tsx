@@ -106,7 +106,7 @@ function WindowBox({
     >
       <header>
         <strong>{title}</strong>
-        <button type="button" onClick={close} aria-label="Close Executive / Management Orders">
+        <button type="button" onClick={close} aria-label="Close Executive Orders">
           <X size={18} />
         </button>
       </header>
@@ -189,13 +189,10 @@ export function OwnerRequest(
           open(crypto.randomUUID());
         }}
       >
-        {converting ? 'Convert to Executive / Management order' : 'Executive / Management order'}
+        {converting ? 'Convert to Executive order' : 'Executive order'}
       </button>
       {id && (
-        <WindowBox
-          title={'Executive / Management order · ' + money(p.expected)}
-          close={() => !busy && open('')}
-        >
+        <WindowBox title={'Executive order · ' + money(p.expected)} close={() => !busy && open('')}>
           {data.isError ? (
             <p role="alert">Connect to the hotel to load eligible accounts.</p>
           ) : !data.data ? (
@@ -308,9 +305,9 @@ export function OwnerRequest(
     </>
   );
 }
-function ConversionLookup({ p, done }: { p: Props; done: () => void }) {
-  const [number, setNumber] = useState('');
-  const [query, setQuery] = useState('');
+function ConversionLookup({ p, done, initial }: { p: Props; done: () => void; initial?: string }) {
+  const [number, setNumber] = useState(initial ?? '');
+  const [query, setQuery] = useState(initial ?? '');
   const lookup = useQuery({
     queryKey: ['convertible-order', p.propertyId, p.operator, query],
     enabled: !!query,
@@ -330,7 +327,7 @@ function ConversionLookup({ p, done }: { p: Props; done: () => void }) {
   });
   const order = lookup.data;
   return (
-    <details>
+    <details open={initial ? true : undefined}>
       <summary>Convert a placed order</summary>
       <form
         onSubmit={(e) => {
@@ -556,6 +553,7 @@ export function OwnerOrders(p: Props) {
     [range, set] = useState(['', '']),
     [filters, filter] = useState<string[]>([]),
     [msg, say] = useState('');
+  const [conversionNumber, setConversionNumber] = useState('');
   const key = ['owner-orders', p.propertyId, p.operator, p.admin ? 'admin' : 'staff'];
   const inbox = useQuery({
     queryKey: [...key, 'inbox'],
@@ -564,6 +562,19 @@ export function OwnerOrders(p: Props) {
     retry: false,
     gcTime: 0,
   });
+  useEffect(() => {
+    if (p.admin) return;
+    const review = (event: Event) => {
+      const detail = (event as CustomEvent<{ property: string; number: string }>).detail;
+      if (detail.property !== p.propertyId) return;
+      setConversionNumber(detail.number);
+      change('inbox');
+      say('');
+      toggle(true);
+    };
+    window.addEventListener('executive-order:review', review);
+    return () => window.removeEventListener('executive-order:review', review);
+  }, [p.propertyId, p.admin]);
   const report = useQuery({
     queryKey: [...key, view, ...range],
     enabled: open && view !== 'inbox',
@@ -604,7 +615,7 @@ export function OwnerOrders(p: Props) {
     Math.max(0, Math.floor((Date.now() - Date.parse(r.created)) / 60000)) + ' min';
   const statementLines = () => [
     d?.hotel || '',
-    'Executive / Management statement · ' +
+    'Executive order statement · ' +
       (range[0] || d?.today) +
       ' – ' +
       (range[1] || d?.today) +
@@ -661,9 +672,10 @@ export function OwnerOrders(p: Props) {
       <button
         type="button"
         className={'oo-launch ' + (p.admin ? 'oo-admin' : '')}
-        aria-label="Executive / Management orders"
-        title="Executive / Management orders"
+        aria-label="Executive orders"
+        title="Executive orders"
         onClick={() => {
+          setConversionNumber('');
           toggle(true);
           change('inbox');
           say('');
@@ -672,11 +684,11 @@ export function OwnerOrders(p: Props) {
         }}
       >
         <BookUser size={19} />
-        {p.admin && 'Executive / Management orders'}
+        {p.admin && 'Executive orders'}
         {!!count && <b>{count}</b>}
       </button>
       {open && (
-        <WindowBox title="Executive / Management orders" close={() => toggle(false)}>
+        <WindowBox title="Executive orders" close={() => toggle(false)}>
           <div className="oo-row">
             {Object.entries({
               inbox: 'To review',
@@ -700,7 +712,9 @@ export function OwnerOrders(p: Props) {
           </div>
           {view === 'inbox' && inbox.data?.canConvert && (
             <ConversionLookup
+              key={conversionNumber}
               p={p}
+              initial={conversionNumber || undefined}
               done={() => {
                 say('Converted. Awaiting owner or director review.');
                 void current.refetch();

@@ -1,3 +1,4 @@
+import { SupportOrderActions } from './staff-support.js';
 import { BulkOutletMove } from './assisted-orders/bulk-outlet-move.js';
 import { MoveOutlet } from '../features/assisted-orders/move-outlet.js';
 import { OrderBatch } from './till/order-batch.js';
@@ -645,7 +646,7 @@ const paymentLabelsByState = {
   paid: ['Paid', 'good'],
   pending: ['Pending payment', 'warning'],
   partial: ['Partially paid', 'warning'],
-  owner: ['EXECUTIVE / MANAGEMENT ORDER', 'neutral'],
+  owner: ['EXECUTIVE ORDER', 'neutral'],
   no_charge: ['No charge', 'neutral'],
 } as const;
 
@@ -731,6 +732,19 @@ function OrderDetails({
         amount={price(order)}
         location={place(order) + ' · ' + outlet}
       />
+      {showBalance &&
+        order.paymentMethod !== 'owner_internal' &&
+        !['expired', 'refunded'].includes(order.status) && (
+          <SupportOrderActions
+            property={property}
+            number={order.number}
+            convertible={
+              !order.breakfast &&
+              order.dueMinor === order.totalMinor &&
+              ['placed', 'accepted', 'preparing'].includes(order.status)
+            }
+          />
+        )}
       {currentUser()?.roles.some(
         (r) =>
           r.propertyId === property &&

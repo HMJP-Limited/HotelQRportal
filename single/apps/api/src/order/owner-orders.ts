@@ -237,7 +237,7 @@ async function find(tx: Tx, p: string, id: string) {
 }
 
 // Check scope before returning any order details. Repeat the checks under lock on conversion.
-async function conversionBill(
+export async function conversionBill(
   tx: Tx,
   p: string,
   a: Actor,

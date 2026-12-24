@@ -76,8 +76,7 @@ export type Report = {
   }[];
 };
 export function billState(c: Report['bills'][number]) {
-  if (c.method === 'owner_internal' || c.status.startsWith('Internal'))
-    return 'Executive / Management order';
+  if (c.method === 'owner_internal' || c.status.startsWith('Internal')) return 'Executive order';
   if (['cancelled', 'voided', 'expired'].includes(c.status) || c.due === undefined) return '';
   if (c.due > 0) return c.due < c.amount ? 'Partial' : 'Pending';
   return c.amount ? 'Paid' : 'No charge';

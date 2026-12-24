@@ -22,6 +22,8 @@ import { usePosConnection, ConnectionAlert } from '../desktop/connection.js';
 import { PosGuide } from '../desktop/guide.js';
 import { TonePicker } from '../desktop/tone-picker.js';
 import { IncomingOrders } from '../desktop/incoming.js';
+import { DesktopMenuBar } from '../desktop/menu-bar.js';
+import { StaffSupport, useSupportAttention, useSupportConfig } from '../features/staff-support.js';
 import { TerminalInfo, TerminalDock } from '../desktop/dock.js';
 import { DesktopActions, LockTerminal, TerminalSettings } from '../desktop/toolbar.js';
 import { DisplayMode } from '../desktop/display-mode.js';
@@ -210,18 +212,21 @@ function StaffWorkspace({
     ].includes(pathname) && user.roles.some((r) => r.propertyId === requestedHotel)
       ? requestedHotel
       : propertyId;
+  const support = useSupportConfig(propertyId, user.id, online && !assistance);
+  const supportEnabled = online && !!support.data && Object.values(support.data).some(Boolean);
+  const supportAttention = useSupportAttention(propertyId, user.id, !!pos && supportEnabled);
   const availability = useQuery({
     queryKey: ['breakfast-access', user.id, breakfastHotel],
     queryFn: () =>
       api<{ view: boolean; receipts?: boolean }>(
         '/api/v1/staff/breakfast/' + breakfastHotel + '/access',
       ),
-    enabled: !pos && !!breakfastHotel,
+    enabled: !pos?.practice && !!breakfastHotel,
     retry: false,
     refetchInterval: 60000,
     gcTime: 0,
   });
-  if (!pos && breakfastHotel && availability.data?.view && !availability.isError) {
+  if (!pos?.practice && breakfastHotel && availability.data?.view && !availability.isError) {
     items.push({
       to: '/breakfast',
       propertyId: breakfastHotel,
@@ -240,7 +245,7 @@ function StaffWorkspace({
         icon: BreakfastReceipt,
       });
   }
-  if (!pos && breakfastHotel) {
+  if (!pos?.practice && breakfastHotel) {
     if (canSee(user, '/my-orders', breakfastHotel))
       items.push({
         to: '/my-orders',
@@ -667,6 +672,14 @@ function StaffWorkspace({
           )}
           <div className="staff-topbar__actions">
             {!pos && guide}
+            {!pos && (
+              <StaffSupport
+                key={user.id + propertyId}
+                property={propertyId}
+                user={user.id}
+                online={online}
+              />
+            )}
             {!!propertyId && online && !pos?.practice && (
               <OwnerOrders
                 key={'owner:' + user.id + ':' + propertyId}
@@ -689,6 +702,12 @@ function StaffWorkspace({
                 <LockTerminal />
                 <DesktopActions>
                   {guide}
+                  <StaffSupport
+                    key={user.id + propertyId}
+                    property={propertyId}
+                    user={user.id}
+                    online={online}
+                  />
                   <TerminalSettings user={user} />
                   {!pos.practice && <ProfileSettings name={user.name} />}
                   <DisplayMode />
@@ -1041,6 +1060,19 @@ function StaffWorkspace({
             </div>
           )}
         </header>
+        {pos && (
+          <DesktopMenuBar
+            items={items}
+            guide={() => guideButton.current?.click()}
+            search={() => setSearchOpen(true)}
+            refresh={() => {
+              void refresh();
+            }}
+            support={supportEnabled}
+            attention={supportAttention}
+            executive={!!propertyId && online && !pos.practice}
+          />
+        )}
         <div
           data-workspace={pathname}
           className="staff-route-content"
@@ -1053,6 +1085,7 @@ function StaffWorkspace({
       </section>
       {pos && (
         <TerminalDock
+          items={items}
           openGuide={() => guideButton.current?.click()}
           key={user.id + propertyId}
           user={user}

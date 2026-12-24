@@ -1,7 +1,4 @@
-import { canViewSummary } from './daily-summary.js';
 import { OfflineTill } from './offline-till.js';
-import { useQuery } from '@tanstack/react-query';
-import { api } from '../lib/api.js';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useRouterState } from '@tanstack/react-router';
 
@@ -9,8 +6,6 @@ import { useNavigate } from '@tanstack/react-router';
 import { canSee } from '../lib/portal-policy.js';
 import {
   BookOpen,
-  Coffee,
-  GitFork,
   History,
   Grid2X2,
   ReceiptText,
@@ -21,7 +16,7 @@ import {
   Monitor,
 } from 'lucide-react';
 import type { StaffIdentity } from '../lib/auth.js';
-import { staffNavigation } from '../lib/staff-navigation.js';
+import type { StaffNavItem } from '../lib/staff-navigation.js';
 import { mobileWorkspaces, preferred } from '../lib/mobile.js';
 import { deskSetting, pos } from './bridge.js';
 import './terminal.css';
@@ -58,26 +53,16 @@ export function TerminalDock({
   user,
   propertyId,
   openGuide,
+  items,
 }: {
+  items: StaffNavItem[];
   openGuide: () => void;
   user: StaffIdentity;
   propertyId: string;
 }) {
-  const availability = useQuery({
-    queryKey: ['breakfast-access', user.id, propertyId],
-    queryFn: () =>
-      api<{ view: boolean; receipts?: boolean }>(
-        '/api/v1/staff/breakfast/' + propertyId + '/access',
-      ),
-    enabled: !!propertyId && !pos?.practice && user.roles.some((r) => r.propertyId === propertyId),
-    retry: false,
-    staleTime: 60000,
-  });
-  const canBreakfast = !!availability.data?.view && !availability.error;
   const navigate = useNavigate();
   const historyPage = () => void navigate({ to: '/my-orders', search: { propertyId } });
   const allowed = !!propertyId && !pos?.practice && canSee(user, '/my-orders', propertyId);
-  const items = staffNavigation(user);
   const tools = mobileWorkspaces(user);
   const home = preferred(user, deskSetting('start'));
   const path = useRouterState({ select: (s) => s.location.pathname });
@@ -135,17 +120,9 @@ export function TerminalDock({
       ),
     },
   ] as const;
-  const matchesSplit =
-    !!propertyId &&
-    !pos?.practice &&
-    'split orders preparation tickets kitchen bar'.includes(search.trim().toLowerCase()) &&
-    canSee(user, '/split-orders', propertyId);
-  const matchesBreakfast =
-    canBreakfast && 'breakfast register room service morning'.includes(search.trim().toLowerCase());
   const matchesGuide = 'staff guide help instructions getting started'.includes(
     search.trim().toLowerCase(),
   );
-  const matchesHistory = allowed && 'my orders order history'.includes(search.trim().toLowerCase());
   const visible = items.filter((i) =>
     (i.label + ' ' + i.description).toLowerCase().includes(search.trim().toLowerCase()),
   );
@@ -216,32 +193,6 @@ export function TerminalDock({
           {'offline till payments shifts reconciliation'.includes(search.trim().toLowerCase()) && (
             <OfflineTill user={user} />
           )}
-          {canBreakfast &&
-            availability.data?.receipts &&
-            'breakfast receipts'.includes(search.trim().toLowerCase()) && (
-              <Link className="pos-open-history" to="/breakfast-receipts" search={{ propertyId }}>
-                <ReceiptText /> Breakfast receipts
-              </Link>
-            )}
-          {matchesBreakfast && (
-            <Link className="pos-open-history" to="/breakfast" search={{ propertyId }}>
-              <Coffee />
-              Breakfast register
-            </Link>
-          )}
-          {canViewSummary() &&
-            'summary daily weekly monthly payments'.includes(search.trim().toLowerCase()) && (
-              <Link className="pos-open-history" to="/summary" search={{ outletId: undefined }}>
-                <ReceiptText />
-                Summary
-              </Link>
-            )}
-          {matchesSplit && (
-            <Link className="pos-open-history" to="/split-orders" search={{ propertyId }}>
-              <GitFork />
-              Split orders
-            </Link>
-          )}
           {matchesGuide && (
             <button
               className="pos-open-history"
@@ -256,10 +207,11 @@ export function TerminalDock({
               Staff guide
             </button>
           )}
-          {visible.map(({ to, label, icon: Icon }) => (
+          {visible.map(({ to, propertyId, label, icon: Icon }) => (
             <Link
               key={to}
               to={to}
+              search={propertyId ? { propertyId } : undefined}
               activeOptions={{ exact: true, includeSearch: false }}
               onClick={() => menu.current?.close()}
             >
@@ -267,19 +219,6 @@ export function TerminalDock({
               {label}
             </Link>
           ))}
-          {matchesHistory && (
-            <button
-              className="pos-open-history"
-              type="button"
-              onClick={() => {
-                menu.current?.close();
-                historyPage();
-              }}
-            >
-              <History />
-              My orders
-            </button>
-          )}
           {assisted &&
             extra
               .filter(
@@ -298,9 +237,6 @@ export function TerminalDock({
               ))}
           {!visible.length &&
             !matchesGuide &&
-            !matchesBreakfast &&
-            !matchesSplit &&
-            !matchesHistory &&
             !extra.some(
               (i) =>
                 assisted &&

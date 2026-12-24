@@ -112,13 +112,13 @@ export function guideTopics(pages?: readonly StaffPage[], incoming = false): Top
   topics.push(first);
   if (orders)
     topics.push({
-      title: 'Executive / Management orders',
+      title: 'Executive orders',
       icon: BookOpen,
       keywords: 'hospitality director meal coverage supervisor',
       steps: [
         [
           'Request online',
-          'Review an order, choose Executive / Management order, select the account and purpose and send for confirmation. For hospitality include the occasion and guests.',
+          'Review an order, choose Executive order, select the account and purpose and send for confirmation. For hospitality include the occasion and guests.',
         ],
         [
           'Review decisions',

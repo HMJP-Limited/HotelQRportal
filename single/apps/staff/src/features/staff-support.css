@@ -1,0 +1,83 @@
+.staff-support {
+  width: min(660px, calc(100% - 32px));
+  max-height: min(700px, calc(100dvh - 40px));
+  padding: 0;
+  border: 1px solid var(--staff-line, #d4ddd3);
+  border-radius: 14px;
+  color: var(--staff-ink, #20362d);
+  background: var(--staff-paper, #fffdf7);
+}
+.staff-support::backdrop { background: #13262190; }
+.staff-support > header, .staff-support > nav, .staff-support-body {
+  padding: 12px 18px;
+}
+.staff-support :is(header, nav, h2, h3, .staff-support-record) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.staff-support header, .staff-support-record { justify-content: space-between; }
+.staff-support > header {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  background: var(--staff-paper, #fffdf7);
+}
+.staff-support > nav {
+  flex-wrap: wrap;
+  border-block: 1px solid var(--staff-line, #d4ddd3);
+}
+.staff-support :is(h2, h3, p) { margin: 0; }
+.staff-support h2 { font-size: 1.23rem; }
+.staff-support h3 { font-size: 1rem; }
+.staff-support :is(form, label, .staff-support-body, .staff-support-card, .staff-support-chat) {
+  display: grid;
+  gap: 8px;
+}
+.staff-support-body { gap: 14px; }
+.staff-support :is(input, textarea) {
+  border: 1px solid var(--staff-line, #d4ddd3);
+  background: var(--staff-paper, #fffdf7);
+  color: inherit;
+  border-radius: 6px;
+  padding: 8px;
+  width: 100%;
+  font: inherit;
+}
+.staff-support textarea { min-height: 66px; resize: vertical; }
+.staff-support :is(.staff-support-card, .staff-support-chat > article) {
+  border: 1px solid var(--staff-line, #d4ddd3);
+  background: var(--staff-soft, #edf3ed);
+  border-radius: 8px;
+  padding: 12px;
+}
+.staff-support-chat > article > * + * { margin-top: 6px; }
+.staff-support :is(nav button, .ops-button) {
+  width: fit-content;
+  border: 1px solid var(--staff-line, #d4ddd3);
+  border-radius: 6px;
+  color: inherit;
+  font: inherit;
+  background: var(--staff-paper, #fffdf7);
+  padding: 7px 10px;
+  min-height: 36px;
+  text-decoration: none;
+}
+.staff-support nav [aria-pressed='true'] {
+  background: var(--staff-brand, #275c47);
+  color: var(--staff-on-brand, white);
+}
+.staff-support-state { text-transform: uppercase; font-size: .75rem; }
+.support-order-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.support-launch { position: relative; }
+.support-launch:not([data-pos='true']) > span { display: none; }
+.support-launch > b {
+  position: absolute;
+  inset: 1px 0 auto auto;
+  border-radius: 12px;
+  background: #a64225;
+  color: #fff;
+  padding-inline: 4px;
+  min-width: 15px;
+  font-size: 10px;
+}

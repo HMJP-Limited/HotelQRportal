@@ -1,3 +1,4 @@
+import { StaffSupportSettings } from './administration/staff-support.js';
 import { PromotionCampaigns } from './administration/promotion-campaigns.js';
 import { ShiftManagement } from './administration/shift-management.js';
 import { passkeyLogin } from './administration/passkeys.js';
@@ -1066,6 +1067,9 @@ function HotelCommandCenter({
                 propertyId={propertyId}
                 bank={section === 'payments/moniepoint'}
               />
+            )}
+            {section === 'settings/staff-support' && (
+              <StaffSupportSettings key={propertyId} propertyId={propertyId} />
             )}
             {section === 'settings/staff-signin' && (
               <StaffSignin key={propertyId} propertyId={propertyId} />

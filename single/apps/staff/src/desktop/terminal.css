@@ -2,7 +2,8 @@
   html[data-pos][data-staff-theme] .staff-shell--fixed[data-compact='true'] {
     --staff-topbar-height: 48px;
     --pos-dock: 54px;
-    --pos-work: calc(100dvh - var(--staff-topbar-height) - var(--pos-dock));
+    --pos-menu-height: 32px;
+    --pos-work: calc(100dvh - var(--staff-topbar-height) - var(--pos-menu-height) - var(--pos-dock));
     --staff-sidebar-width: 0px;
   }
   html[data-pos] .staff-shell--fixed .staff-content {

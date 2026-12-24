@@ -17,5 +17,5 @@ export async function saveOwnerStatement(lines: string[], operator: string) {
     }
   }
   const bytes = new Uint8Array(await pdf.save());
-  return pos!.saveSummary(bytes.buffer, 'pdf', operator, 'Executive-management-statement');
+  return pos!.saveSummary(bytes.buffer, 'pdf', operator, 'Executive-order-statement');
 }

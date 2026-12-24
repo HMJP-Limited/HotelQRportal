@@ -1,3 +1,4 @@
+import { SupportOrderActions } from '../features/staff-support.js';
 import { OrderTransactionButton } from '../features/transactions.js';
 import { BulkOutletMove } from '../features/assisted-orders/bulk-outlet-move.js';
 import { MoveOutlet } from '../features/assisted-orders/move-outlet.js';
@@ -80,7 +81,7 @@ function Indicators({ order }: { order: Order }) {
       {order.split && <span className="history-badge">Split order</span>}
       {!['cancelled', 'voided', 'expired', 'refunded'].includes(order.status) &&
         (order.paymentMethod === 'owner_internal' ? (
-          <span className="history-badge">EXECUTIVE / MANAGEMENT ORDER</span>
+          <span className="history-badge">EXECUTIVE ORDER</span>
         ) : (
           <span
             className={'history-badge ' + (order.dueMinor > 0 ? 'payment-pending' : 'payment-paid')}
@@ -518,6 +519,19 @@ export function MyOrders({
                     financialRevision={order.financialRevision}
                     orderLabel={order.number + ' · ' + place(order) + ' · ' + outletName(order)}
                     done={() => void result.refetch()}
+                  />
+                )}
+              {!['voided', 'cancelled', 'expired', 'refunded'].includes(order.status) &&
+                order.paymentMethod !== 'owner_internal' && (
+                  <SupportOrderActions
+                    property={propertyId}
+                    number={order.number}
+                    convertible={
+                      !!collect &&
+                      !order.breakfast &&
+                      order.dueMinor === order.totalMinor &&
+                      ['placed', 'accepted', 'preparing'].includes(order.status)
+                    }
                   />
                 )}
               {collect && cashier && order.dueMinor === order.totalMinor && (

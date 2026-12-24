@@ -170,8 +170,14 @@ export function TransactionPanel({
   sites,
   close,
   initialNumber = '',
+  initialAction,
   onSaved,
-}: Props & { close: () => void; initialNumber?: string; onSaved?: (status: string) => void }) {
+}: Props & {
+  close: () => void;
+  initialNumber?: string;
+  initialAction?: Action;
+  onSaved?: (status: string) => void;
+}) {
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     dialog.current?.showModal();
@@ -182,7 +188,7 @@ export function TransactionPanel({
     [outcome, show] = useState(''),
     [error, fail] = useState(''),
     [busy, lock] = useState(false);
-  const [action, choose] = useState<Action>();
+  const [action, choose] = useState<Action | undefined>(initialAction);
   const query = useQuery({
     queryKey: ['transactions', operator, site, number],
     queryFn: () => api<Data>(base + site + '?number=' + encodeURIComponent(number)),

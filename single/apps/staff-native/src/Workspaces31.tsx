@@ -340,7 +340,7 @@ export function OwnerRequest({ attempt, done }: { attempt: any; done: () => void
       <Action
         key={replacement}
         path={path}
-        title="Owner / Director order"
+        title="Executive order"
         disabled={!!replacement && !original}
         warning={
           'Request approval for ' + money(expectedTotalMinor) + '. No guest payment will be taken.'

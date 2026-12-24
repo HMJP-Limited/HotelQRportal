@@ -78,7 +78,7 @@ export class ManagerService {
     )
       throw new ConflictException('The bill has changed. Check the balance again.');
     if (order.paymentMethod === 'owner_internal')
-      throw new ConflictException('Resolve this order through Executive / Management Orders.');
+      throw new ConflictException('Resolve this order through Executive Orders.');
     if (
       order.paymentMethod.startsWith('manual_') &&
       (await this.prisma.payment.count({
