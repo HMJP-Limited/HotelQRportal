@@ -2,7 +2,12 @@ import { RECEIPT_PAPERS } from '@hotelqr/contracts';
 import { reportPrintDates } from '../../../api/src/reports/print-dates.js';
 import type { Board } from './breakfast.js';
 
-const outcomes = ['RD  Room delivery', 'ER  Showed up at restaurant', 'NO RESPONSE'];
+const outcomes = [
+  { key: 'RD', label: 'Room Delivery' },
+  { key: 'ER', label: 'Showed Up at Restaurant' },
+  { key: 'NR', label: 'No Response' },
+];
+const outcomeKey = outcomes.map(({ key, label }) => key + ': ' + label).join('     |     ');
 type Worksheet = Pick<Board, 'day' | 'zone' | 'policy' | 'rights'> & {
   rooms: Pick<Board['rooms'][number], 'number' | 'floor'>[];
 };
@@ -22,9 +27,10 @@ export async function breakfastWorksheetPdf(data: Worksheet) {
   const gap = 9;
   const columns = 3;
   const cardWidth = (width - 2 * margin - 2 * gap) / columns;
-  const cardHeight = 91;
-  const gridTop = height - 119;
-  const rows = Math.floor((gridTop - margin - 13 + gap) / (cardHeight + gap));
+  const cardHeight = 41;
+  const rowGap = 4;
+  const gridTop = height - 115;
+  const rows = Math.floor((gridTop - margin - 13 + rowGap) / (cardHeight + rowGap));
   const roomsPerPage = rows * columns;
   const pages = Math.ceil(data.rooms.length / roomsPerPage);
   const dates = reportPrintDates({ zone: data.zone, day: data.day });
@@ -62,13 +68,14 @@ export async function breakfastWorksheetPdf(data: Worksheet) {
         ' - ' +
         data.policy.end +
         '    |    Tick one outcome per room.',
-      { x: margin, y: height - 91, size: 10, font: regular, color: secondary },
+      { x: margin, y: height - 85, size: 10, font: regular, color: secondary },
     );
+    page.drawText(outcomeKey, { x: margin, y: height - 102, size: 10, font: bold });
     for (const [slot, room] of data.rooms
       .slice(index * roomsPerPage, (index + 1) * roomsPerPage)
       .entries()) {
       const x = margin + (slot % columns) * (cardWidth + gap);
-      const top = gridTop - Math.floor(slot / columns) * (cardHeight + gap);
+      const top = gridTop - Math.floor(slot / columns) * (cardHeight + rowGap);
       page.drawRectangle({
         x,
         y: top - cardHeight,
@@ -78,36 +85,38 @@ export async function breakfastWorksheetPdf(data: Worksheet) {
         borderColor: secondary,
       });
       const roomLabel = 'Room ' + (label(room.number) || '?');
-      const roomSize = Math.min(
-        14,
-        (14 * (cardWidth - 18)) / bold.widthOfTextAtSize(roomLabel, 14),
-      );
-      page.drawText(roomLabel, { x: x + 9, y: top - 19, size: roomSize, font: bold });
       const floor = label(room.floor ?? '');
+      const padding = 9;
+      const innerWidth = cardWidth - 2 * padding;
+      const floorWidth = innerWidth * 0.46;
+      const roomWidth = floor ? innerWidth - floorWidth - 6 : innerWidth;
+      const roomSize = Math.min(12, (12 * roomWidth) / bold.widthOfTextAtSize(roomLabel, 12));
+      page.drawText(roomLabel, { x: x + padding, y: top - 14, size: roomSize, font: bold });
       if (floor) {
-        const floorLabel = /^floor\b/i.test(floor) ? floor : 'Floor ' + floor;
-        let printedFloor = floorLabel;
-        while (regular.widthOfTextAtSize(printedFloor, 8) > cardWidth - 18)
-          printedFloor = printedFloor.slice(0, -5).trimEnd() + '...';
-        page.drawText(printedFloor, {
-          x: x + 9,
-          y: top - 30,
+        let floorLabel = /^floor\b/i.test(floor) ? floor : 'Floor ' + floor;
+        while (regular.widthOfTextAtSize(floorLabel, 8) > floorWidth)
+          floorLabel = floorLabel.slice(0, -5).trimEnd() + '...';
+        page.drawText(floorLabel, {
+          x: x + cardWidth - padding - regular.widthOfTextAtSize(floorLabel, 8),
+          y: top - 14,
           size: 8,
           font: regular,
           color: secondary,
         });
       }
-      for (const [position, outcome] of outcomes.entries()) {
-        const y = top - 46 - position * 16;
+      const markY = top - 32;
+      const markWidth = innerWidth / outcomes.length;
+      for (const [position, { key }] of outcomes.entries()) {
+        const markX = x + padding + position * markWidth;
         page.drawRectangle({
-          x: x + 9,
-          y: y - 2,
+          x: markX,
+          y: markY - 2,
           width: 11,
           height: 11,
           borderWidth: 0.7,
           borderColor: secondary,
         });
-        page.drawText(outcome, { x: x + 25, y, size: 9, font: regular });
+        page.drawText(key, { x: markX + 15, y: markY, size: 9, font: bold });
       }
     }
     page.drawText('Date printed: ' + printed, {

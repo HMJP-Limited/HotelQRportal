@@ -15,12 +15,12 @@ const worksheet = {
   })),
 };
 
-it('lays out every room three across on A4 with three blank checkboxes per room', async () => {
+it('fits 43 rooms on one A4 sheet with three cards across and three checkboxes in a row', async () => {
   const shapes = vi.spyOn(PDFPage.prototype, 'drawRectangle');
   const text = vi.spyOn(PDFPage.prototype, 'drawText');
   try {
     const pdf = await PDFDocument.load(await breakfastWorksheetPdf(worksheet));
-    expect(pdf.getPageCount()).toBe(3);
+    expect(pdf.getPageCount()).toBe(1);
     for (const page of pdf.getPages()) {
       expect(page.getWidth()).toBeCloseTo((210 * 72) / 25.4);
       expect(page.getHeight()).toBeCloseTo((297 * 72) / 25.4);
@@ -37,7 +37,12 @@ it('lays out every room three across on A4 with three blank checkboxes per room'
     for (const [index, card] of cards.entries()) {
       expect(card.x! + card.width!).toBeLessThan(pdf.getPage(0).getWidth());
       expect(card.y).toBeGreaterThan(32);
-      for (const box of boxes.slice(index * 3, index * 3 + 3)) {
+      const marks = boxes.slice(index * 3, index * 3 + 3);
+      expect(new Set(marks.map(({ y }) => y)).size).toBe(1);
+      for (const [position, box] of marks.entries()) {
+        expect(box.x).toBeGreaterThan(card.x!);
+        expect(box.x! + box.width!).toBeLessThan(card.x! + card.width!);
+        if (position > 0) expect(box.x).toBeGreaterThan(marks[position - 1]!.x! + box.width!);
         expect(box.color).toBeUndefined();
         expect(box.borderColor).toBeDefined();
         expect(box.y).toBeGreaterThan(card.y!);
@@ -49,15 +54,43 @@ it('lays out every room three across on A4 with three blank checkboxes per room'
     expect(content.filter((line) => /^Room \d/.test(line))).toEqual(
       worksheet.rooms.map(({ number }) => 'Room ' + number),
     );
-    expect(content.filter((line) => line === 'Service date: 23 Dec 2026')).toHaveLength(3);
-    expect(content.filter((line) => line === 'RD  Room delivery')).toHaveLength(43);
-    expect(content.filter((line) => line === 'ER  Showed up at restaurant')).toHaveLength(43);
-    expect(content.filter((line) => line === 'NO RESPONSE')).toHaveLength(43);
+    const legend =
+      'RD: Room Delivery     |     ER: Showed Up at Restaurant     |     NR: No Response';
+    expect(content).toContain('Service date: 23 Dec 2026');
+    expect(content.indexOf(legend)).toBeGreaterThan(0);
+    expect(content.indexOf(legend)).toBeLessThan(content.indexOf('Room 001'));
+    expect(content.filter((line) => /^(RD|ER|NR)$/.test(line))).toEqual(
+      worksheet.rooms.flatMap(() => ['RD', 'ER', 'NR']),
+    );
     expect(content).toContain('Floor Ground');
-    expect(content).toContain('Page 3 of 3  |  43 rooms');
+    expect(content).toContain('Page 1 of 1  |  43 rooms');
     expect(content).not.toContain('PRIVATE GUEST NAME');
   } finally {
     shapes.mockRestore();
+    text.mockRestore();
+  }
+});
+
+it('repeats the key before the rooms on a continuation page', async () => {
+  const text = vi.spyOn(PDFPage.prototype, 'drawText');
+  try {
+    const rooms = [
+      ...worksheet.rooms,
+      ...Array.from({ length: 3 }, (_, index) => ({
+        number: String(index + 44).padStart(3, '0'),
+        floor: null,
+      })),
+    ];
+    const pdf = await PDFDocument.load(await breakfastWorksheetPdf({ ...worksheet, rooms }));
+    expect(pdf.getPageCount()).toBe(2);
+    const content = text.mock.calls.map(([value]) => value);
+    const legends = content.flatMap((value, index) =>
+      value.startsWith('RD: Room Delivery') ? [index] : [],
+    );
+    expect(legends).toHaveLength(2);
+    expect(legends[1]).toBeLessThan(content.indexOf('Room 046'));
+    expect(content).toContain('Page 2 of 2  |  46 rooms');
+  } finally {
     text.mockRestore();
   }
 });
