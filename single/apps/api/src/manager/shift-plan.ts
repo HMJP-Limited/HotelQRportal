@@ -217,7 +217,7 @@ function rank(r: Plan['rules'][number]) {
   );
 }
 const dayNo = (date: string) => Date.parse(date) / 86400000;
-function select(p: Plan, t: Target, day: string, anchor: string) {
+function select(p: Plan, t: Target, day: string, anchor: string, explicit = false) {
   const num = dayNo(day);
   const weekday = ((((num + 3) % 7) + 7) % 7) + 1;
   let best: Plan['rules'][number] | undefined,
@@ -248,7 +248,10 @@ function select(p: Plan, t: Target, day: string, anchor: string) {
       name: template?.name ?? 'Individual shift',
       ...(template ? periodFor(template) : reporting.period),
     };
-    return { source: 'Staff override', slots: startsOn(day, anchor, slot) ? [slot] : [] };
+    return {
+      source: 'Staff override',
+      slots: explicit || startsOn(day, anchor, slot) ? [slot] : [],
+    };
   }
   const source = best
     ? best.person
@@ -263,10 +266,36 @@ function select(p: Plan, t: Target, day: string, anchor: string) {
     source,
     slots: (best ? best.slots : [p.baseline])
       .map((k) => p.templates.find((s) => s.id === k)!)
-      .filter((slot) => startsOn(day, best?.from ?? anchor, periodFor(slot)))
+      .filter((slot) => explicit || startsOn(day, best?.from ?? anchor, periodFor(slot)))
       .sort((a, b) => a.from.localeCompare(b.from)),
   };
 }
+export function dutyWindows(edition: Edition, target: Target, day: string, zone: string) {
+  return select(edition.settings, target, day, edition.effective, true).slots.map((slot) => ({
+    name: slot.name,
+    ...dutyWindow(day, periodFor(slot), zone),
+  }));
+}
+
+export function localShiftTime(dateTime: string, zone: string) {
+  try {
+    return new Date(
+      Temporal.PlainDateTime.from(dateTime).toZonedDateTime(zone, {
+        disambiguation: 'reject',
+      }).epochMilliseconds,
+    );
+  } catch {
+    throw new BadRequestException('Choose a valid time in the hotel time zone.');
+  }
+}
+
+export function dutyWindow(day: string, period: ReturnType<typeof periodFor>, zone: string) {
+  return {
+    startsAt: localShiftTime(day + 'T' + period.from, zone),
+    endsAt: localShiftTime(offset(day, period.endDays) + 'T' + period.to, zone),
+  };
+}
+
 export function validatePlan(
   p: Plan,
   targets: Target[],
@@ -346,7 +375,13 @@ export function validatePlan(
     }
   }
 }
-type Manual = { startsAt: Date; endsAt: Date; role: string; outletId: string | null };
+type Manual = {
+  startsAt: Date;
+  endsAt: Date;
+  role: string;
+  outletId: string | null;
+  origin?: string;
+};
 export function schedule(
   editions: Edition[],
   t: Target,
@@ -364,7 +399,7 @@ export function schedule(
     to: stamp(m.endsAt),
     endDays: dayNo(iso(m.endsAt)) - dayNo(iso(m.startsAt)),
     name: m.role.replaceAll('_', ' '),
-    source: 'Manager roster',
+    source: m.origin === 'staff_login' ? 'Staff check-in' : 'Manager roster',
     start: +m.startsAt,
     end: +m.endsAt,
     revision: 0,

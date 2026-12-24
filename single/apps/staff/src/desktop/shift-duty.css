@@ -1,0 +1,78 @@
+.pos-duty-notice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 4px 12px;
+  border-block-end: 1px solid var(--staff-line);
+  background: var(--staff-subtle);
+  color: var(--staff-ink);
+  font-size: 0.8rem;
+}
+.pos-duty-notice svg {
+  flex: none;
+}
+.pos-duty-notice p {
+  flex: 1;
+  margin: 0;
+}
+.pos-duty-notice .ops-button {
+  min-height: 34px;
+  padding: 4px 8px;
+}
+html[data-pos] .staff-shell:has(.pos-duty-notice) {
+  --pos-shift-notice: 44px;
+}
+.pos-duty-dialog {
+  width: min(480px, calc(100vw - 24px));
+  max-height: calc(100dvh - 32px);
+  border: 1px solid var(--staff-line);
+  border-radius: 14px;
+  padding: 18px;
+  background: var(--staff-paper);
+  color: var(--staff-ink);
+}
+.pos-duty-dialog::backdrop {
+  background: rgb(0 0 0 / 55%);
+}
+.pos-duty-dialog :is(header, footer) {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: 8px;
+}
+.pos-duty-dialog footer {
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  margin-block-start: 12px;
+}
+.pos-duty-dialog h2 {
+  margin: 0;
+}
+.pos-duty-dialog label {
+  margin-block: 12px;
+  display: grid;
+  gap: 5px;
+}
+.pos-duty-dialog :is(input, select, textarea) {
+  width: 100%;
+  min-height: 42px;
+  padding: 6px 8px;
+  font: inherit;
+  border: 1px solid var(--staff-line);
+  border-radius: 7px;
+  color: var(--staff-ink);
+  background: var(--staff-paper);
+}
+.pos-duty-period {
+  padding: 10px;
+  border-radius: 7px;
+  background: var(--staff-subtle);
+}
+.pos-duty-screen-reader {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+  overflow: hidden;
+}

@@ -34,6 +34,7 @@ const directPropertyModels = new Set([
   'Room',
   'RoleAssignment',
   'StaffShift',
+  'StaffShiftExtension',
   'MenuItem',
   'MenuCategory',
   'StockBalance',

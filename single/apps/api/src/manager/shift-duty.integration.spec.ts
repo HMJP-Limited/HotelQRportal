@@ -1,0 +1,151 @@
+import { randomUUID } from 'node:crypto';
+import { PrismaClient } from '@prisma/client';
+import { expect, it, vi } from 'vitest';
+import type { AuthService } from '../auth/auth.service.js';
+import { orderShifts } from '../finance/order-shift.js';
+import { SummaryController } from '../finance/pos-summary.js';
+import { ShiftDutyController } from './shift-duty.controller.js';
+import { initial } from './shift-plan.js';
+
+it('checks in once, follows the selected shift through expiry and applies authorized extensions to personal reports', async () => {
+  const db = new PrismaClient();
+  const property = randomUUID();
+  const outlet = randomUUID();
+  const actor = (role: string, outletId?: string) => ({
+    id: randomUUID(),
+    email: randomUUID() + '@example.invalid',
+    name: role,
+    propertyId: property,
+    roles: [{ role, propertyId: property, outletId }],
+  });
+  const owner = actor('group_admin');
+  const staff = actor('cashier', outlet);
+  const other = actor('cashier', outlet);
+  const service = new ShiftDutyController(db, {
+    verifyStepUp: (token: string, id: string) => token === 'verified' && id === owner.id,
+  } as AuthService);
+  const day = '2026-12-24';
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date(day + 'T12:00:00Z'));
+  try {
+    await db.property.create({
+      data: { id: property, name: 'Shift duty QA', timeZone: 'Africa/Lagos' },
+    });
+    await db.outlet.create({
+      data: {
+        id: outlet,
+        propertyId: property,
+        type: 'restaurant',
+        nameI18n: { en: 'Restaurant' },
+      },
+    });
+    for (const person of [staff, other, owner]) {
+      const { outletId, role } = person.roles[0]!;
+      await db.user.create({
+        data: {
+          id: person.id,
+          name: person.name,
+          email: person.email,
+          propertyId: property,
+          passwordHash: 'disabled',
+          roleAssignments: {
+            create: { propertyId: property, outletId, role, scope: outletId ? 'outlet' : 'hotel' },
+          },
+        },
+      });
+    }
+    const plan = JSON.stringify({ ...initial, enabled: true, baseline: 'extended-27' });
+    await db.$executeRaw`INSERT INTO shift_plans (property_id, revision, effective, settings, publisher, reason)
+      VALUES (${property}, 1, ${day}::date, ${plan}::jsonb, ${owner.id}, 'QA schedule')`;
+    expect((await service.status(property, staff)).state).toBe('unstarted');
+    await expect(service.preview(property, staff, { day, outletId: randomUUID() })).rejects.toThrow(
+      'assigned service outlet',
+    );
+    const preview = await service.preview(property, staff, { day, outletId: outlet });
+    expect(preview).toMatchObject({
+      startsAt: '2026-12-24T07:00:00.000Z',
+      endsAt: '2026-12-25T10:00:00.000Z',
+    });
+    const input = { day, outletId: outlet, startsAt: preview.startsAt, endsAt: preview.endsAt };
+    const checkedIn = await Promise.all([
+      service.start(property, staff, input),
+      service.start(property, staff, input),
+    ]);
+    const shift = checkedIn[0].shift!;
+    expect(checkedIn[1].shift?.id).toBe(shift.id);
+    expect(checkedIn[0].state).toBe('active');
+    const request = { requestedEnd: '2026-12-25T12:30', reason: 'Finish the remaining orders' };
+    await expect(service.request(property, shift.id, staff, request)).rejects.toThrow(
+      'still active',
+    );
+    vi.setSystemTime(new Date('2026-12-25T10:01:00Z'));
+    expect((await service.status(property, staff)).state).toBe('ended');
+    expect((await orderShifts(db, staff, property, [outlet]))[0]).toMatchObject({
+      kind: 'previous',
+      start: new Date(preview.startsAt),
+      end: new Date(preview.endsAt),
+    });
+    await expect(service.request(property, shift.id, other, request)).rejects.toMatchObject({
+      status: 404,
+    });
+    expect((await service.request(property, shift.id, staff, request)).extension?.status).toBe(
+      'pending',
+    );
+    await expect(service.queue(property, staff, {})).rejects.toMatchObject({ status: 403 });
+    const queue = await service.queue(property, owner, { day: '2026-12-26' });
+    const pending = queue.rows[0]!.extensions[0]!;
+    const decision = {
+      decision: 'approved' as const,
+      endsAt: pending.endLocal,
+      reason: 'Coverage approved',
+    };
+    await expect(service.decide(property, pending.id, owner, decision)).rejects.toMatchObject({
+      status: 403,
+    });
+    await service.decide(property, pending.id, owner, decision, 'verified');
+    expect(await service.status(property, staff)).toMatchObject({
+      state: 'active',
+      shift: { id: shift.id, endsAt: new Date('2026-12-25T11:30:00Z') },
+      extension: { status: 'approved' },
+    });
+    const summary = await new SummaryController(db).read(staff, {
+      site: outlet,
+      mode: 'mine',
+      reporting: '1',
+      start: day,
+    });
+    expect(summary).toMatchObject({
+      from: new Date(preview.startsAt),
+      to: new Date('2026-12-25T11:30:00Z'),
+      timed: true,
+    });
+    vi.setSystemTime(new Date('2026-12-25T11:31:00Z'));
+    const ended = (await service.status(property, staff)).shift!;
+    await service.adjust(
+      property,
+      ended.id,
+      owner,
+      {
+        startsAt: '2026-12-24T08:00',
+        endsAt: '2026-12-25T13:00',
+        updatedAt: ended.updatedAt.toISOString(),
+        reason: 'Extended directly by the owner',
+      },
+      'verified',
+    );
+    expect((await service.status(property, staff)).state).toBe('active');
+    expect(await db.auditLog.count({ where: { propertyId: property, targetId: shift.id } })).toBe(
+      4,
+    );
+  } finally {
+    vi.useRealTimers();
+    await db.$executeRaw`DELETE FROM shift_plans WHERE property_id=${property}`;
+    await db.staffShiftExtension.deleteMany({ where: { propertyId: property } });
+    await db.staffShift.deleteMany({ where: { propertyId: property } });
+    await db.roleAssignment.deleteMany({ where: { propertyId: property } });
+    await db.user.deleteMany({ where: { propertyId: property } });
+    await db.outlet.deleteMany({ where: { propertyId: property } });
+    await db.property.delete({ where: { id: property } });
+    await db.$disconnect();
+  }
+});

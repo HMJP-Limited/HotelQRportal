@@ -1,0 +1,566 @@
+import {
+  BadRequestException,
+  Body,
+  ConflictException,
+  Controller,
+  ForbiddenException,
+  Get,
+  Header,
+  Headers,
+  NotFoundException,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  Put,
+  Query,
+  UseGuards,
+} from '@nestjs/common';
+import { Prisma, PrismaClient, type StaffShift } from '@prisma/client';
+import { Temporal } from '@js-temporal/polyfill';
+import { z } from 'zod';
+import { AuthService } from '../auth/auth.service.js';
+import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
+import {
+  CurrentUser,
+  type StaffUserData as Actor,
+} from '../common/decorators/request.decorators.js';
+import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
+import { clock } from '../finance/pos-day.js';
+import { dateWindow } from '../reports/report-calendar.js';
+import {
+  dailyReporting,
+  dutyWindow,
+  dutyWindows,
+  initial,
+  localShiftTime,
+  offset,
+  periodFor,
+  type Edition,
+} from './shift-plan.js';
+
+type Tx = Prisma.TransactionClient;
+const reason = z.string().trim().min(3).max(300);
+const localTime = z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/);
+const selection = z.strictObject({ day: z.iso.date(), outletId: z.uuid() });
+const startInput = selection.extend({ startsAt: z.iso.datetime(), endsAt: z.iso.datetime() });
+const requestInput = z.strictObject({ requestedEnd: localTime, reason });
+const adjustInput = z.strictObject({
+  startsAt: localTime,
+  endsAt: localTime,
+  updatedAt: z.iso.datetime(),
+  reason,
+});
+const decideInput = z.discriminatedUnion('decision', [
+  z.strictObject({ decision: z.literal('approved'), endsAt: localTime, reason }),
+  z.strictObject({ decision: z.literal('declined'), reason }),
+]);
+const queueQuery = z.strictObject({
+  day: z.iso.date().optional(),
+  staff: z.string().trim().max(80).optional(),
+});
+
+function allow(actor: Actor, propertyId: string, admin = false) {
+  if (
+    actor.lockedStation ||
+    !actor.roles.some(
+      (r) =>
+        r.propertyId === propertyId &&
+        (!admin || (!r.outletId && ['group_admin', 'property_admin'].includes(r.role))),
+    )
+  )
+    throw new ForbiddenException('You do not have access to these shifts.');
+}
+
+async function hotel(db: Tx, propertyId: string, now = new Date()) {
+  const property = await db.property.findUniqueOrThrow({
+    where: { id: propertyId },
+    select: { timeZone: true },
+  });
+  return { zone: property.timeZone, today: clock(property.timeZone, now).date, now };
+}
+const localEntry = (time: Date, zone: string) =>
+  Temporal.Instant.fromEpochMilliseconds(+time)
+    .toZonedDateTimeISO(zone)
+    .toPlainDateTime()
+    .toString({ smallestUnit: 'minute' });
+const snapshot = (shift: Pick<StaffShift, 'startsAt' | 'endsAt'>) => ({
+  startsAt: shift.startsAt.toISOString(),
+  endsAt: shift.endsAt.toISOString(),
+});
+const dutySelect = {
+  id: true,
+  startsAt: true,
+  endsAt: true,
+  origin: true,
+  updatedAt: true,
+  userId: true,
+} as const;
+
+async function sites(db: Tx, propertyId: string, actor: Actor) {
+  const roles = actor.roles.filter((r) => r.propertyId === propertyId);
+  return (
+    await db.outlet.findMany({
+      where: {
+        propertyId,
+        status: 'active',
+        ...(!roles.some((r) => !r.outletId) && {
+          id: { in: roles.flatMap((r) => r.outletId ?? []) },
+        }),
+      },
+      select: { id: true, nameI18n: true },
+    })
+  )
+    .map((o) => ({ id: o.id, name: (o.nameI18n as { en?: string }).en || 'Outlet' }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+async function latestDuty(db: Tx, propertyId: string, userId: string, at: Date) {
+  return db.staffShift.findFirst({
+    where: { propertyId, userId, status: { not: 'cancelled' }, startsAt: { lte: at } },
+    orderBy: [{ startsAt: 'desc' }, { id: 'desc' }],
+    select: dutySelect,
+  });
+}
+
+// Read persisted staff windows rather than the calendar's projected occurrences.
+export async function reportingDuty(
+  db: Tx,
+  propertyId: string,
+  userId: string,
+  outletId: string,
+  day: string | undefined,
+  zone: string,
+  now: Date,
+) {
+  const window = day ? dateWindow(day, day, zone) : undefined;
+  return db.staffShift.findFirst({
+    where: {
+      propertyId,
+      userId,
+      status: { not: 'cancelled' },
+      OR: [{ outletId: null }, { outletId }],
+      startsAt: window ? { gte: window.start, lt: window.end, lte: now } : { lte: now },
+    },
+    orderBy: [{ startsAt: 'desc' }, { id: 'desc' }],
+    select: { startsAt: true, endsAt: true },
+  });
+}
+
+async function plannedDuty(
+  db: Tx,
+  propertyId: string,
+  actor: Actor,
+  input: z.infer<typeof selection>,
+  now: Date,
+) {
+  const info = await hotel(db, propertyId, now);
+  const available = await sites(db, propertyId, actor);
+  const outlet = available.find((o) => o.id === input.outletId);
+  if (!outlet) throw new ForbiddenException('Choose an assigned service outlet.');
+  if (input.day < offset(info.today, -3) || input.day > info.today)
+    throw new BadRequestException(
+      'Choose today or the start date of your current overnight shift.',
+    );
+  const roles = actor.roles
+    .filter((r) => r.propertyId === propertyId && (!r.outletId || r.outletId === outlet.id))
+    .map((r) => r.role);
+  const [edition] = await db.$queryRaw<Edition[]>`
+    SELECT revision,effective::text,settings FROM shift_plans WHERE property_id=${propertyId}
+    AND effective<=${input.day}::date ORDER BY revision DESC LIMIT 1`;
+  const planned = edition?.settings.enabled
+    ? dutyWindows(
+        edition,
+        { outlet: outlet.id, user: actor.id, roles, name: actor.name },
+        input.day,
+        info.zone,
+      )
+    : null;
+  const defaultTemplate = (edition?.settings ?? initial).templates.find(
+    (t) => t.id === (edition?.settings ?? initial).baseline,
+  )!;
+  const choices = planned ?? [
+    {
+      name: 'Assigned shift',
+      ...dutyWindow(
+        input.day,
+        (await dailyReporting(db, propertyId, actor.id, input.day)) ?? periodFor(defaultTemplate),
+        info.zone,
+      ),
+    },
+  ];
+  if (!choices.length) throw new BadRequestException('The selected date is a scheduled day off.');
+  const active = choices.filter((window) => window.startsAt <= now && window.endsAt > now);
+  if (active.length !== 1)
+    throw new BadRequestException('No shift for that start date covers the current time.');
+  return { ...active[0]!, zone: info.zone, role: roles[0]! };
+}
+
+async function transaction<T>(db: PrismaClient, fn: (tx: Tx) => Promise<T>) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await db.$transaction(fn, { isolationLevel: 'Serializable' });
+    } catch (error) {
+      if (!(error instanceof Prisma.PrismaClientKnownRequestError)) throw error;
+      if (error.code === 'P2034' && attempt < 2) continue;
+      if (error.code === 'P2034' || error.code === 'P2002')
+        throw new ConflictException('The shift changed. Refresh and try again.');
+      throw error;
+    }
+  }
+}
+
+async function checkOverlap(tx: Tx, userId: string, startsAt: Date, endsAt: Date, id?: string) {
+  if (endsAt <= startsAt) throw new BadRequestException('Shift end must be after its start.');
+  if (
+    await tx.staffShift.findFirst({
+      where: {
+        userId,
+        status: { not: 'cancelled' },
+        startsAt: { lt: endsAt },
+        endsAt: { gt: startsAt },
+        ...(id && { id: { not: id } }),
+      },
+      select: { id: true },
+    })
+  )
+    throw new ConflictException('This time overlaps another shift assigned to the staff member.');
+}
+async function audit(
+  tx: Tx,
+  actor: Actor,
+  propertyId: string,
+  shiftId: string,
+  action: string,
+  before: Prisma.InputJsonObject | undefined,
+  after: Prisma.InputJsonObject,
+  note?: string,
+) {
+  await tx.auditLog.create({
+    data: {
+      propertyId,
+      targetType: 'staff_shift',
+      targetId: shiftId,
+      actorType: 'staff',
+      actorId: actor.id,
+      action: 'staff_shift.' + action,
+      before,
+      after,
+      reason: note,
+    },
+  });
+}
+
+@Controller('api/v1')
+@UseGuards(JwtAuthGuard)
+export class ShiftDutyController {
+  constructor(
+    private db: PrismaClient,
+    private auth: AuthService,
+  ) {}
+
+  private admin(actor: Actor, propertyId: string, token?: string, write = false) {
+    allow(actor, propertyId, true);
+    if (write && !this.auth.verifyStepUp(token, actor.id))
+      throw new ForbiddenException({
+        error: { code: 'STEP_UP_REQUIRED', message: 'Verify the shift change.' },
+      });
+  }
+
+  @Get('staff/properties/:propertyId/shift-duty')
+  @Header('Cache-Control', 'private, no-store')
+  async status(@Param('propertyId', ParseUUIDPipe) p: string, @CurrentUser() a: Actor) {
+    allow(a, p);
+    const info = await hotel(this.db, p);
+    const [shift, outlets] = await Promise.all([
+      latestDuty(this.db, p, a.id, info.now),
+      sites(this.db, p, a),
+    ]);
+    const extension =
+      shift &&
+      (await this.db.staffShiftExtension.findFirst({
+        where: { shiftId: shift.id, propertyId: p, requestedBy: a.id },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        select: { status: true, requestedEnd: true, decisionReason: true },
+      }));
+    return {
+      ...info,
+      outlets,
+      shift,
+      extension,
+      state: shift ? (shift.endsAt > info.now ? 'active' : 'ended') : 'unstarted',
+    };
+  }
+
+  @Post('staff/properties/:propertyId/shift-duty/preview')
+  async preview(
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @CurrentUser() a: Actor,
+    @Body(new ZodValidationPipe(selection)) input: z.infer<typeof selection>,
+  ) {
+    allow(a, p);
+    const shift = await plannedDuty(this.db, p, a, input, new Date());
+    return { ...snapshot(shift), zone: shift.zone, name: shift.name };
+  }
+
+  @Post('staff/properties/:propertyId/shift-duty/start')
+  async start(
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @CurrentUser() a: Actor,
+    @Body(new ZodValidationPipe(startInput)) input: z.infer<typeof startInput>,
+  ) {
+    allow(a, p);
+    await transaction(this.db, async (tx) => {
+      const now = new Date();
+      const latest = await latestDuty(tx, p, a.id, now);
+      if (latest && latest.endsAt > now) {
+        if (
+          +latest.startsAt === Date.parse(input.startsAt) &&
+          +latest.endsAt === Date.parse(input.endsAt)
+        )
+          return;
+        throw new ConflictException('You already have an active shift.');
+      }
+      const planned = await plannedDuty(tx, p, a, input, now);
+      await checkOverlap(tx, a.id, planned.startsAt, planned.endsAt);
+      if (
+        +planned.startsAt !== Date.parse(input.startsAt) ||
+        +planned.endsAt !== Date.parse(input.endsAt)
+      )
+        throw new ConflictException('The shift rule changed. Preview its hours again.');
+      const shift = await tx.staffShift.create({
+        data: {
+          propertyId: p,
+          userId: a.id,
+          createdBy: a.id,
+          role: planned.role,
+          origin: 'staff_login',
+          startsAt: planned.startsAt,
+          endsAt: planned.endsAt,
+        },
+      });
+      await audit(tx, a, p, shift.id, 'checked_in', undefined, {
+        ...snapshot(shift),
+        serviceDate: input.day,
+        ruleOutletId: input.outletId,
+      });
+    });
+    return this.status(p, a);
+  }
+
+  @Post('staff/properties/:propertyId/shift-duty/:shiftId/extensions')
+  async request(
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @Param('shiftId', ParseUUIDPipe) id: string,
+    @CurrentUser() a: Actor,
+    @Body(new ZodValidationPipe(requestInput)) input: z.infer<typeof requestInput>,
+  ) {
+    allow(a, p);
+    await transaction(this.db, async (tx) => {
+      const { now, zone } = await hotel(tx, p);
+      const shift = await latestDuty(tx, p, a.id, now);
+      if (!shift || shift.id !== id) throw new NotFoundException('This is not your latest shift.');
+      if (shift.endsAt > now) throw new ConflictException('Your current shift is still active.');
+      const requestedEnd = localShiftTime(input.requestedEnd, zone);
+      if (requestedEnd <= now)
+        throw new BadRequestException('Choose an end time after the current time.');
+      const existing = await tx.staffShiftExtension.findFirst({
+        where: { propertyId: p, shiftId: id, status: 'pending' },
+      });
+      if (existing) {
+        if (+existing.requestedEnd === +requestedEnd && existing.reason === input.reason) return;
+        throw new ConflictException('An extension is already waiting for a decision.');
+      }
+      await checkOverlap(tx, a.id, shift.startsAt, requestedEnd, id);
+      const extension = await tx.staffShiftExtension.create({
+        data: {
+          propertyId: p,
+          shiftId: id,
+          requestedBy: a.id,
+          baseEnd: shift.endsAt,
+          requestedEnd,
+          reason: input.reason,
+        },
+      });
+      await audit(
+        tx,
+        a,
+        p,
+        id,
+        'extension_requested',
+        snapshot(shift),
+        {
+          requestId: extension.id,
+          requestedEnd: requestedEnd.toISOString(),
+        },
+        input.reason,
+      );
+    });
+    return this.status(p, a);
+  }
+
+  @Get('admin/properties/:propertyId/shift-duty')
+  @Header('Cache-Control', 'private, no-store')
+  async queue(
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @CurrentUser() a: Actor,
+    @Query(new ZodValidationPipe(queueQuery)) query: z.infer<typeof queueQuery>,
+  ) {
+    this.admin(a, p);
+    const { today, zone, now } = await hotel(this.db, p);
+    const day = query.day ?? today;
+    const range = dateWindow(day, day, zone);
+    const rows = await this.db.staffShift.findMany({
+      where: {
+        propertyId: p,
+        status: { not: 'cancelled' },
+        ...(query.staff && { user: { name: { contains: query.staff, mode: 'insensitive' } } }),
+        OR: [
+          {
+            startsAt: { lt: range.end },
+            endsAt: { gt: range.start },
+          },
+          { extensions: { some: { propertyId: p, status: 'pending' } } },
+        ],
+      },
+      orderBy: [{ startsAt: 'desc' }, { id: 'desc' }],
+      select: {
+        ...dutySelect,
+        user: { select: { name: true } },
+        outlet: { select: { nameI18n: true } },
+        extensions: {
+          where: { propertyId: p },
+          take: 5,
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+          select: {
+            id: true,
+            baseEnd: true,
+            requestedEnd: true,
+            status: true,
+            reason: true,
+            decisionReason: true,
+          },
+        },
+      },
+    });
+    return {
+      today,
+      zone,
+      now,
+      rows: rows.map(({ user, userId: _userId, outlet, extensions, ...shift }) => ({
+        ...shift,
+        startsLocal: localEntry(shift.startsAt, zone),
+        endsLocal: localEntry(shift.endsAt, zone),
+        staff: user.name,
+        outlet: (outlet?.nameI18n as { en?: string } | undefined)?.en ?? 'Assigned outlets',
+        extensions: extensions.map((item) => ({
+          ...item,
+          endLocal: localEntry(item.requestedEnd, zone),
+        })),
+      })),
+    };
+  }
+
+  @Put('admin/properties/:propertyId/shift-duty/:shiftId')
+  async adjust(
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @Param('shiftId', ParseUUIDPipe) id: string,
+    @CurrentUser() a: Actor,
+    @Body(new ZodValidationPipe(adjustInput)) input: z.infer<typeof adjustInput>,
+    @Headers('x-step-up-token') token?: string,
+  ) {
+    this.admin(a, p, token, true);
+    await transaction(this.db, async (tx) => {
+      const { zone, now } = await hotel(tx, p);
+      const shift = await tx.staffShift.findFirst({
+        where: { id, propertyId: p, status: { not: 'cancelled' } },
+        select: dutySelect,
+      });
+      if (!shift) throw new NotFoundException('Shift unavailable.');
+      if (+shift.updatedAt !== Date.parse(input.updatedAt))
+        throw new ConflictException('The shift changed. Reload its hours before saving.');
+      const startsAt = localShiftTime(input.startsAt, zone),
+        endsAt = localShiftTime(input.endsAt, zone);
+      if (+startsAt === +shift.startsAt && +endsAt === +shift.endsAt) return;
+      await checkOverlap(tx, shift.userId, startsAt, endsAt, id);
+      await tx.staffShift.update({ where: { id, propertyId: p }, data: { startsAt, endsAt } });
+      await tx.staffShiftExtension.updateMany({
+        where: { propertyId: p, shiftId: id, status: 'pending' },
+        data: {
+          status: 'superseded',
+          decidedAt: now,
+          decidedBy: a.id,
+          decisionReason: input.reason,
+        },
+      });
+      await audit(
+        tx,
+        a,
+        p,
+        id,
+        'hours_adjusted',
+        snapshot(shift),
+        snapshot({ startsAt, endsAt }),
+        input.reason,
+      );
+    });
+    return { saved: true };
+  }
+
+  @Post('admin/properties/:propertyId/shift-duty/extensions/:requestId')
+  async decide(
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @Param('requestId', ParseUUIDPipe) id: string,
+    @CurrentUser() a: Actor,
+    @Body(new ZodValidationPipe(decideInput)) input: z.infer<typeof decideInput>,
+    @Headers('x-step-up-token') token?: string,
+  ) {
+    this.admin(a, p, token, true);
+    await transaction(this.db, async (tx) => {
+      const { zone, now } = await hotel(tx, p);
+      const request = await tx.staffShiftExtension.findFirst({
+        where: { propertyId: p, id, shift: { propertyId: p, status: { not: 'cancelled' } } },
+        include: { shift: { select: dutySelect } },
+      });
+      if (!request) throw new NotFoundException('Extension request unavailable.');
+      if (request.status !== 'pending')
+        throw new ConflictException('This request has already been decided.');
+      const shift = request.shift;
+      let endsAt = shift.endsAt;
+      if (input.decision === 'approved') {
+        if (+request.baseEnd !== +shift.endsAt)
+          throw new ConflictException(
+            'The shift end changed. Adjust the shift directly if it still needs more time.',
+          );
+        endsAt = localShiftTime(input.endsAt, zone);
+        if (endsAt <= shift.endsAt)
+          throw new BadRequestException('Choose an end time after the current shift end.');
+        await checkOverlap(tx, shift.userId, shift.startsAt, endsAt, shift.id);
+        await tx.staffShift.update({ where: { id: shift.id, propertyId: p }, data: { endsAt } });
+      }
+      await tx.staffShiftExtension.update({
+        where: { id, propertyId: p },
+        data: {
+          status: input.decision,
+          decidedBy: a.id,
+          decidedAt: now,
+          decisionReason: input.reason,
+        },
+      });
+      await audit(
+        tx,
+        a,
+        p,
+        shift.id,
+        'extension_' + input.decision,
+        snapshot(shift),
+        {
+          requestId: id,
+          requestedEnd: request.requestedEnd.toISOString(),
+          endsAt: endsAt.toISOString(),
+        },
+        input.reason,
+      );
+    });
+    return { saved: true };
+  }
+}

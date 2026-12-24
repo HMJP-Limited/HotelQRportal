@@ -1,3 +1,4 @@
+import { reportingDuty } from '../manager/shift-duty.controller.js';
 import { dailyReporting, offset, startsOn } from '../manager/shift-plan.js';
 import { saleScope } from '../manager/settlement.js';
 import { creditedOrders } from '../order/order-attribution.js';
@@ -536,9 +537,26 @@ export class SummaryController {
         });
         const now = new Date();
         const today = clock(o.property.timeZone, now).date;
+        const recent = await reportingDuty(
+          this.db,
+          o.propertyId,
+          a.id,
+          o.id,
+          undefined,
+          o.property.timeZone,
+          now,
+        );
+        const duty =
+          recent && clock(o.property.timeZone, recent.endsAt).date >= offset(today, -1)
+            ? recent
+            : undefined;
         const period = await dailyReporting(this.db, o.propertyId, a.id, today);
-        let reportingDay = period ? today : undefined;
-        if (period?.anchor) {
+        let reportingDay = duty
+          ? clock(o.property.timeZone, duty.startsAt).date
+          : period
+            ? today
+            : undefined;
+        if (!duty && period?.anchor) {
           for (let n = 0; n <= 3; n++) {
             const day = offset(today, -n);
             const choice = n ? await dailyReporting(this.db, o.propertyId, a.id, day) : period;
@@ -551,7 +569,11 @@ export class SummaryController {
               break;
             }
           }
-        } else if (period?.endDays && now < instant(today, period.from, o.property.timeZone)) {
+        } else if (
+          !duty &&
+          period?.endDays &&
+          now < instant(today, period.from, o.property.timeZone)
+        ) {
           reportingDay = offset(today, -1);
         }
         return {
@@ -675,22 +697,27 @@ export class SummaryController {
         if (start > end || end > today || Date.parse(end) - Date.parse(start) > 30 * 86400000)
           throw new BadRequestException('Choose up to 31 calendar days ending today or earlier.');
         const tomorrow = new Date(Date.parse(end) + 86400000).toISOString().slice(0, 10);
-        const reporting = q.reporting
-          ? await dailyReporting(tx, o.propertyId, a.id, start)
-          : undefined;
-        if (q.reporting && !reporting)
+        const duty =
+          q.reporting && (scope === 'mine' || scope === 'mine_all')
+            ? await reportingDuty(tx, o.propertyId, a.id, o.id, start, zone, new Date())
+            : undefined;
+        const reporting =
+          q.reporting && !duty ? await dailyReporting(tx, o.propertyId, a.id, start) : undefined;
+        if (q.reporting && !reporting && !duty)
           throw new BadRequestException(
             'No reporting period is configured for this date. Choose Full day.',
           );
-        const span = reporting
-          ? {
-              start: instant(start, reporting.from, zone),
-              end: instant(offset(start, reporting.endDays), reporting.to, zone),
-              timed: true,
-            }
-          : q.startTime && q.endTime
-            ? shiftPeriod(start, q.startTime, q.endTime, zone)
-            : { start: localMidnight(start, zone), end: localMidnight(tomorrow, zone) };
+        const span = duty
+          ? { start: duty.startsAt, end: duty.endsAt, timed: true }
+          : reporting
+            ? {
+                start: instant(start, reporting.from, zone),
+                end: instant(offset(start, reporting.endDays), reporting.to, zone),
+                timed: true,
+              }
+            : q.startTime && q.endTime
+              ? shiftPeriod(start, q.startTime, q.endTime, zone)
+              : { start: localMidnight(start, zone), end: localMidnight(tomorrow, zone) };
         if ((reporting || q.startTime) && +span.start > Date.now())
           throw new BadRequestException('This shift has not started yet.');
         return summary(

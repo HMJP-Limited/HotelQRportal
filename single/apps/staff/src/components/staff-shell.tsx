@@ -1,3 +1,4 @@
+import { ShiftDuty } from '../desktop/shift-duty.js';
 import { usePromotionWorkspace } from '../features/promotion-workspace.js';
 import { ClipboardCheck, BadgePercent, Tag } from 'lucide-react';
 import { useControlHotels } from '../lib/hotel-controls.js';
@@ -1169,6 +1170,14 @@ function StaffWorkspace({
           )}
         </header>
         {posHeaderLayout !== 'compact' && terminalMenu}
+        {pos && !pos.practice && !assistance && propertyId && (
+          <ShiftDuty
+            key={user.id + propertyId}
+            propertyId={propertyId}
+            userId={user.id}
+            online={online}
+          />
+        )}
         <div
           data-workspace={pathname}
           className="staff-route-content"

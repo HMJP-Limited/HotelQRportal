@@ -5,7 +5,7 @@
     --pos-menu-height: 36px;
     --pos-work: calc(
       100dvh - var(--staff-topbar-height) - var(--pos-caption-height, 0px) -
-        var(--pos-menu-height) - var(--pos-dock)
+        var(--pos-menu-height) - var(--pos-dock) - var(--pos-shift-notice, 0px)
     );
     --staff-sidebar-width: 0px;
   }

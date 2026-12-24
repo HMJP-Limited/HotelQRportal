@@ -1,3 +1,4 @@
+import { ShiftDutyAdmin } from './shift-duty.js';
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CalendarClock, Clock3, Plus, Trash2, Save, History, CalendarDays } from 'lucide-react';
@@ -252,21 +253,24 @@ function Editor({ data: d, path, saved }: { data: Data; path: string; saved: (d:
           </small>
         </section>
         <nav>
-          {['Templates', 'Schedules', 'Daily Summary', 'Preview', 'History'].map((name, i) => {
-            const Icon = [Clock3, CalendarDays, Clock3, CalendarClock, History][i]!;
-            return (
-              <button
-                key={name}
-                aria-pressed={name === tab}
-                disabled={editor !== null && tab !== name}
-                onClick={() => view(name)}
-              >
-                <Icon size={16} />
-                {name} {i === 1 ? p.rules.length : ''}
-              </button>
-            );
-          })}
+          {['Templates', 'Schedules', 'Daily Summary', 'Preview', 'History', 'Shift activity'].map(
+            (name, i) => {
+              const Icon = [Clock3, CalendarDays, Clock3, CalendarClock, History, Clock3][i]!;
+              return (
+                <button
+                  key={name}
+                  aria-pressed={name === tab}
+                  disabled={editor !== null && tab !== name}
+                  onClick={() => view(name)}
+                >
+                  <Icon size={16} />
+                  {name} {i === 1 ? p.rules.length : ''}
+                </button>
+              );
+            },
+          )}
         </nav>
+        {tab === 'Shift activity' && <ShiftDutyAdmin plan={path} today={d.today} />}
         {tab === 'Templates' && (
           <section>
             <div className="hq-roster-line">

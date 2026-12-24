@@ -1,3 +1,4 @@
+import { ShiftDutyController } from './shift-duty.controller.js';
 import { ShiftPlanController } from './shift-plan.controller.js';
 import { PosOperationsController } from './pos-operations.controller.js';
 import { TransactionsController } from './transactions.controller.js';
@@ -15,6 +16,7 @@ import { LoyaltyModule } from '../loyalty/loyalty.module.js';
   imports: [PrismaModule, AuditModule, AuthModule, PaymentModule, PmsModule, LoyaltyModule],
   controllers: [
     ShiftPlanController,
+    ShiftDutyController,
     PosOperationsController,
     ManagerController,
     TransactionsController,

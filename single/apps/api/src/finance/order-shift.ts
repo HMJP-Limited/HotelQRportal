@@ -13,8 +13,17 @@ export async function orderShifts(
   const { today, zone, outlets } = await staffSchedule(db, propertyId, actor, now);
   return outletIds.map((outletId) => {
     const outlet = outlets.find((site) => site.id === outletId);
-    const active = outlet?.current;
-    const shift = active ?? outlet?.previous;
+    const worked = outlet?.periods.filter(
+      (period) => period.source === 'Staff check-in' || period.source === 'Manager roster',
+    );
+    const recorded = worked?.filter((period) => period.start <= +now).at(-1);
+    const active =
+      recorded && recorded.end > +now
+        ? recorded
+        : recorded && recorded.end >= +now - 86400000
+          ? null
+          : outlet?.current;
+    const shift = active ?? recorded ?? outlet?.previous;
     const range = shift
       ? { start: new Date(shift.start), end: new Date(shift.end) }
       : dateWindow(today, today, zone);

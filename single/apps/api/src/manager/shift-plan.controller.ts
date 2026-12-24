@@ -122,7 +122,7 @@ async function roster(db: Tx, p: string, userId: string, day: string, zone: stri
       startsAt: { lt: at(9) },
       endsAt: { gt: at(-3) },
     },
-    select: { startsAt: true, endsAt: true, role: true, outletId: true },
+    select: { startsAt: true, endsAt: true, role: true, outletId: true, origin: true },
   });
 }
 @Controller('api/v1')

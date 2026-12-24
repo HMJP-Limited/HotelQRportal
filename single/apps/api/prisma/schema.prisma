@@ -108,6 +108,7 @@ model Property {
   integrationConfig    PropertyIntegrationConfig?
   staffAccessConfig    StaffAccessConfig?
   staffShifts          StaffShift[]
+  staffShiftExtensions StaffShiftExtension[]
   webhookSubscriptions WebhookSubscription[]
   webhookEvents        WebhookEvent[]
   loyaltyAccounts      LoyaltyAccount[]
@@ -420,6 +421,7 @@ model User {
   property                 Property?              @relation(fields: [propertyId], references: [id])
   roleAssignments          RoleAssignment[]
   staffShifts              StaffShift[]
+  staffShiftExtensions     StaffShiftExtension[]
   createdExpenses          Expense[]              @relation("expense_creator")
   submittedExpenses        Expense[]              @relation("expense_submitter")
   decidedExpenses          Expense[]              @relation("expense_decider")
@@ -670,6 +672,7 @@ model StaffShift {
   startsAt   DateTime
   endsAt     DateTime
   status     String   @default("scheduled")
+  origin     String   @default("roster")
   notes      String?
   createdBy  String
   createdAt  DateTime @default(now())
@@ -679,9 +682,34 @@ model StaffShift {
   outlet   Outlet?  @relation(fields: [outletId], references: [id], onDelete: Restrict)
   user     User     @relation(fields: [userId], references: [id], onDelete: Restrict)
 
+  extensions StaffShiftExtension[]
+
   @@index([propertyId, startsAt, endsAt])
   @@index([userId, startsAt, endsAt])
   @@map("staff_shifts")
+}
+
+model StaffShiftExtension {
+  id             String    @id @default(uuid())
+  propertyId     String
+  shiftId        String
+  requestedBy    String
+  baseEnd        DateTime
+  requestedEnd   DateTime
+  reason         String
+  status         String    @default("pending")
+  createdAt      DateTime  @default(now())
+  decidedBy      String?
+  decidedAt      DateTime?
+  decisionReason String?
+
+  property  Property   @relation(fields: [propertyId], references: [id], onDelete: Restrict)
+  shift     StaffShift @relation(fields: [shiftId], references: [id], onDelete: Restrict)
+  requester User       @relation(fields: [requestedBy], references: [id], onDelete: Restrict)
+
+  @@index([propertyId, status, createdAt], map: "shift_extensions_property_status_date")
+  @@index([shiftId, createdAt], map: "shift_extensions_shift_date")
+  @@map("staff_shift_extensions")
 }
 
 // ─── Catalog (07 §2) ───
