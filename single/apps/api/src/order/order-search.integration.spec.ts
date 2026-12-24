@@ -119,7 +119,21 @@ it('finds purchased items and labels before pagination, within staff and outlet 
     });
     await db.order.update({ where: { id: free.id }, data: { totalMinor: 0, subtotalMinor: 0 } });
     await db.order.update({ where: { id: cancelled.id }, data: { status: 'cancelled' } });
+    await db.orderItem.updateMany({
+      where: { orderId: partial.id },
+      data: { menuItemSnapshot: { name: 'Paid tasting menu' } },
+    });
+    await db.orderItem.updateMany({
+      where: { orderId: paid.id },
+      data: { menuItemSnapshot: { name: 'Pending blend tea' } },
+    });
     expect((await find('paid')).orders).toMatchObject([{ id: paid.id, paymentState: 'paid' }]);
+    expect((await find('PAID ORDERS')).orders.map((row) => row.id)).toEqual([paid.id]);
+    const pending = await find('  PENDING PAYMENTS  ');
+    expect(pending.total).toBe(19);
+    expect(pending.orders.some((row) => row.id === partial.id)).toBe(true);
+    expect(pending.orders.some((row) => row.id === paid.id)).toBe(false);
+
     expect((await find('partially paid')).orders).toMatchObject([
       { id: partial.id, paymentState: 'partial', dueMinor: 30000 },
     ]);

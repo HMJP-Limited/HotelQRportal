@@ -16,6 +16,51 @@ export async function orderSearch(
   const escape = (s: string) => s.replace(/[\\%_]/g, '\\$&');
   const match = (s: string) => ({ contains: escape(s), mode: 'insensitive' as const });
   const key = q.toLowerCase().replace(/\s+/g, ' ');
+  const paymentStates = {
+    paid: ['paid'],
+    'paid order': ['paid'],
+    'paid orders': ['paid'],
+    'fully paid': ['paid'],
+    pending: ['pending', 'partial'],
+    'pending payment': ['pending', 'partial'],
+    'pending payments': ['pending', 'partial'],
+    'pending order': ['pending', 'partial'],
+    'pending orders': ['pending', 'partial'],
+    unpaid: ['pending', 'partial'],
+    'partially paid': ['partial'],
+    'no charge': ['no_charge'],
+  };
+  const states = paymentStates[key as keyof typeof paymentStates];
+  if (Object.hasOwn(paymentStates, key)) {
+    // Use the same balance as the displayed badge, including credits and partial payments.
+    const rows = await db.order.findMany({
+      where: {
+        AND: [
+          scope,
+          {
+            status: { notIn: ['cart_pending', 'cancelled', 'voided', 'expired', 'refunded'] },
+            paymentMethod: { not: 'owner_internal' },
+          },
+        ],
+      },
+      select: { id: true, totalMinor: true, status: true, paymentMethod: true, ...billPayments },
+    });
+    const project = await sales?.load(rows.map((r) => r.id));
+    const matches = rows.filter((row) => {
+      const share = project?.(row.id);
+      if (!share) return states.includes(billPaymentState(row) ?? '');
+      return states.includes(
+        share.dueMinor > 0
+          ? share.dueMinor < share.totalMinor - share.credit
+            ? 'partial'
+            : 'pending'
+          : share.totalMinor > share.credit
+            ? 'paid'
+            : 'no_charge',
+      );
+    });
+    return { id: { in: matches.map((row) => row.id) } };
+  }
   const pattern = '%' + escape(q) + '%';
   const matches = await db.$queryRaw<{ id: string }[]>`
     SELECT o.id FROM orders o JOIN outlets s ON s.id=o."outletId"
@@ -85,44 +130,5 @@ export async function orderSearch(
           },
     );
   } else or.push({ promoRedemption: { is: { campaignName: match(q) } } });
-  const paymentStates = {
-    paid: ['paid'],
-    pending: ['pending', 'partial'],
-    'pending payment': ['pending', 'partial'],
-    unpaid: ['pending', 'partial'],
-    'partially paid': ['partial'],
-    'no charge': ['no_charge'],
-  };
-  const states = paymentStates[key as keyof typeof paymentStates];
-  if (Object.hasOwn(paymentStates, key)) {
-    // Use the same balance as the displayed badge, including credits and partial payments.
-    const rows = await db.order.findMany({
-      where: {
-        AND: [
-          scope,
-          {
-            status: { notIn: ['cart_pending', 'cancelled', 'voided', 'expired', 'refunded'] },
-            paymentMethod: { not: 'owner_internal' },
-          },
-        ],
-      },
-      select: { id: true, totalMinor: true, status: true, paymentMethod: true, ...billPayments },
-    });
-    const project = await sales?.load(rows.map((r) => r.id));
-    const matches = rows.filter((row) => {
-      const share = project?.(row.id);
-      if (!share) return states.includes(billPaymentState(row) ?? '');
-      return states.includes(
-        share.dueMinor > 0
-          ? share.dueMinor < share.totalMinor - share.credit
-            ? 'partial'
-            : 'pending'
-          : share.totalMinor > share.credit
-            ? 'paid'
-            : 'no_charge',
-      );
-    });
-    or.push({ id: { in: matches.map((row) => row.id) } });
-  }
   return { OR: or };
 }
