@@ -151,3 +151,17 @@ test('offline PIN is per terminal, expires, locks after five misses, and require
   device.prune([]);
   assert.equal(device.unlock('clerk', profile.pin), null);
 });
+
+test('only the approved terminal heartbeat delivers a managed header layout', async () => {
+  const changes = [];
+  const guard = terminalAccess(false, (layout) => changes.push(layout));
+  const configured = { ...policy, headerLayout: 'title_bar' };
+  assert.equal((await request(guard, terminal, configured)).status, 403);
+  await request(guard, login, session);
+  await request(guard, terminal, configured, 'first', 401);
+  assert.deepEqual(changes, []);
+  await request(guard, terminal, configured);
+  await request(guard, terminal, { ...policy, headerLayout: 'compact' });
+  assert.deepEqual(changes, ['title_bar', 'compact']);
+  assert.equal(guard.operator(), 'clerk');
+});

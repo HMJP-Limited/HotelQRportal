@@ -1,18 +1,45 @@
-import { Link } from '@tanstack/react-router';
+import { Link, useRouterState } from '@tanstack/react-router';
+import {
+  BookOpen,
+  ChevronDown,
+  ChevronRight,
+  ClipboardList,
+  Eye,
+  LockKeyhole,
+  KeyRound,
+  Maximize,
+  Menu,
+  MessageSquare,
+  Monitor,
+  MonitorCog,
+  Moon,
+  RefreshCw,
+  Search,
+  Settings2,
+  ShieldCheck,
+  Store,
+  UserRound,
+  Wallet,
+  type LucideIcon,
+} from 'lucide-react';
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
+import { createPortal } from 'react-dom';
+import type { PosHeaderLayout } from '@hotelqr/contracts';
 import { sidebarGroup, type StaffNavItem } from '../lib/staff-navigation.js';
 import { pos } from './bridge.js';
+import { captionId } from './window-header.js';
 import './menu-bar.css';
 
-type Command = { label: string; run: () => void };
+type Command = { label: string; icon: LucideIcon; run: () => void };
 type Entry = StaffNavItem | Command;
-type Group = { label: string; entries: Entry[] };
+type Group = { label: string; icon: LucideIcon; entries: Entry[] };
 const openButton = (label: string) =>
   document
     .querySelector<HTMLButtonElement>('.staff-topbar button[aria-label="' + label + '"]')
     ?.click();
 
 export function DesktopMenuBar({
+  layout,
   items,
   guide,
   search,
@@ -21,6 +48,7 @@ export function DesktopMenuBar({
   attention,
   executive,
 }: {
+  layout: PosHeaderLayout;
   items: StaffNavItem[];
   guide: () => void;
   search: () => void;
@@ -34,38 +62,55 @@ export function DesktopMenuBar({
   const groups: Group[] = [
     {
       label: 'File',
+      icon: UserRound,
       entries: [
         ...items.filter((item) => item.to === '/security'),
         ...(pos?.practice
           ? []
-          : [{ label: 'My PIN & profile', run: () => openButton('My PIN & profile') }]),
-        { label: 'Lock terminal', run: () => openButton('Lock terminal') },
+          : [
+              {
+                label: 'My PIN & profile',
+                icon: KeyRound,
+                run: () => openButton('My PIN & profile'),
+              },
+            ]),
+        { label: 'Lock terminal', icon: LockKeyhole, run: () => openButton('Lock terminal') },
       ],
     },
     {
       label: 'Orders',
+      icon: ClipboardList,
       entries: [
         ...items.filter(
           (item) =>
             sidebarGroup(item) === 'Orders & payments' && item.to !== '/assisted-orders/cashier',
         ),
         ...(executive
-          ? [{ label: 'Executive orders', run: () => openButton('Executive orders') }]
+          ? [
+              {
+                label: 'Executive orders',
+                icon: ShieldCheck,
+                run: () => openButton('Executive orders'),
+              },
+            ]
           : []),
       ],
     },
     {
       label: 'Operations',
+      icon: Store,
       entries: items.filter((item) => ops.includes(sidebarGroup(item)) && item.to !== '/security'),
     },
     {
       label: 'Finance',
+      icon: Wallet,
       entries: items.filter(
         (item) => finance.includes(sidebarGroup(item)) || item.to === '/assisted-orders/cashier',
       ),
     },
     {
       label: 'Management',
+      icon: Settings2,
       entries: items.filter(
         (item) =>
           ![...ops, ...finance, 'Orders & payments'].includes(sidebarGroup(item)) &&
@@ -74,169 +119,318 @@ export function DesktopMenuBar({
     },
     {
       label: 'View',
+      icon: Eye,
       entries: [
-        { label: 'Find a page', run: search },
-        { label: 'Refresh workspace', run: refresh },
+        { label: 'Find a page', icon: Search, run: search },
+        { label: 'Refresh workspace', icon: RefreshCw, run: refresh },
         {
           label: 'Toggle full screen',
+          icon: Maximize,
           run: () => {
             void pos?.fullscreen();
           },
         },
         {
           label: 'Switch light / dark mode',
-          run: () => {
+          icon: Moon,
+          run: () =>
             document
               .querySelector<HTMLButtonElement>('.staff-topbar button[aria-label$=" mode"]')
-              ?.click();
-          },
+              ?.click(),
         },
-        { label: 'POS terminal', run: () => openButton('POS terminal') },
+        { label: 'POS terminal', icon: MonitorCog, run: () => openButton('POS terminal') },
       ],
     },
     {
       label: 'Help',
+      icon: BookOpen,
       entries: [
-        { label: 'Staff guide', run: guide },
-        ...(support ? [{ label: 'Staff support', run: () => openButton('Staff support') }] : []),
+        { label: 'Staff guide', icon: BookOpen, run: guide },
+        ...(support
+          ? [
+              {
+                label: 'Staff support',
+                icon: MessageSquare,
+                run: () => openButton('Staff support'),
+              },
+            ]
+          : []),
       ],
     },
   ].filter((group) => group.entries.length);
+
+  const title = layout === 'title_bar';
+  const inline = layout === 'compact';
+  const [narrow, setNarrow] = useState(false);
+  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  const frame = title ? document.getElementById(captionId) : null;
+  const compact = inline || narrow;
   const id = useId();
-  const container = useRef<HTMLDivElement>(null);
-  const [active, select] = useState<number | null>(null);
-  const [focus, focusAt] = useState(0);
-  const focusMenu = (index: number, final = false) => {
-    select(index);
-    requestAnimationFrame(() => {
-      const entries = container.current?.querySelectorAll<HTMLElement>(
-        '[role=menu] [role=menuitem]',
-      );
-      if (entries?.length) entries[final ? entries.length - 1 : 0]?.focus();
-    });
-  };
-  const focusBar = (index: number) => {
-    focusAt(index);
-    container.current?.querySelectorAll<HTMLButtonElement>('button[aria-haspopup]')[index]?.focus();
-  };
+  const root = useRef<HTMLDivElement>(null);
+  const launcher = useRef<HTMLButtonElement>(null);
+  const [active, select] = useState<string | null>(null);
+  const [selected, choose] = useState('Operations');
+  const [expanded, expand] = useState(false);
+  const [focused, setFocused] = useState('File');
+
   useEffect(() => {
-    const key = (event: globalThis.KeyboardEvent) => {
+    const media = matchMedia(title ? '(max-width: 850px)' : '(max-width: 650px)');
+    const update = () => setNarrow(media.matches);
+    update();
+    media.addEventListener('change', update);
+    return () => media.removeEventListener('change', update);
+  }, [title]);
+  useEffect(() => {
+    select(null);
+    expand(false);
+  }, [pathname, compact, layout]);
+
+  useEffect(() => {
+    function outside(event: PointerEvent) {
+      if (!root.current?.contains(event.target as Node)) {
+        select(null);
+        expand(false);
+      }
+    }
+    function shortcut(event: globalThis.KeyboardEvent) {
       if (!event.altKey || event.key !== 'F10' || document.querySelector('dialog[open]')) return;
       event.preventDefault();
-      container.current?.querySelector<HTMLButtonElement>('button')?.focus();
+      root.current?.querySelector<HTMLElement>('[data-menu-top]')?.focus();
+    }
+    window.addEventListener('pointerdown', outside);
+    window.addEventListener('keydown', shortcut);
+    return () => {
+      window.removeEventListener('pointerdown', outside);
+      window.removeEventListener('keydown', shortcut);
     };
-    window.addEventListener('keydown', key);
-    return () => window.removeEventListener('keydown', key);
   }, []);
-  function move(event: KeyboardEvent<HTMLDivElement>) {
+
+  function focusTop(name: string) {
+    const index = groups.findIndex((group) => group.label === name);
+    setFocused(name);
+    root.current?.querySelectorAll<HTMLElement>('[data-menu-top]')[index]?.focus();
+  }
+  function focusPanel(container: string, last = false) {
+    requestAnimationFrame(() => {
+      const rows = root.current?.querySelectorAll<HTMLElement>(container);
+      rows?.[last ? rows.length - 1 : 0]?.focus();
+    });
+  }
+  function dismiss() {
+    if (compact) launcher.current?.focus();
+    else if (active) focusTop(active);
+    select(null);
+    expand(false);
+  }
+
+  function handleKeys(event: KeyboardEvent<HTMLDivElement>) {
     const target = event.target as HTMLElement;
-    const inMenu = !!target.closest('[role=menu]');
-    const index = Number(target.closest<HTMLElement>('[data-menu-index]')?.dataset.menuIndex);
-    if (!Number.isInteger(index)) return;
-    if (event.key === 'Tab') {
-      select(null);
+    if (event.key === 'Escape' && (expanded || active)) {
+      event.preventDefault();
+      dismiss();
       return;
     }
-    const delta = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
-    if (delta) {
+    const column = target.closest<HTMLElement>('[data-menu-column]');
+    const down = event.key === 'ArrowDown';
+    const up = event.key === 'ArrowUp';
+    const home = event.key === 'Home';
+    const end = event.key === 'End';
+    if (column && (down || up || home || end)) {
+      const rows = Array.from(column.querySelectorAll<HTMLElement>('[role=menuitem]'));
+      const at = rows.indexOf(target);
       event.preventDefault();
-      const next = (index + delta + groups.length) % groups.length;
-      focusBar(next);
-      if (active !== null) select(next);
-    } else if (event.key === 'Escape' && active !== null) {
+      const next = home
+        ? 0
+        : end
+          ? rows.length - 1
+          : (at + (down ? 1 : -1) + rows.length) % rows.length;
+      rows[next]?.focus();
+    } else if (target === launcher.current && (down || up)) {
       event.preventDefault();
-      focusBar(index);
-      select(null);
-    } else if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
+      expand(true);
+      focusPanel('.pos-compact-groups button', up);
+    } else if (!compact) {
+      const anchor = target.closest<HTMLElement>('[data-menu-group]')?.dataset.menuGroup;
+      const index = groups.findIndex((group) => group.label === anchor);
+      if (index < 0) return;
+      if (event.key === 'ArrowLeft' || event.key === 'ArrowRight' || home || end) {
+        event.preventDefault();
+        const next = home
+          ? 0
+          : end
+            ? groups.length - 1
+            : (index + (event.key === 'ArrowRight' ? 1 : -1) + groups.length) % groups.length;
+        const label = groups[next]!.label;
+        focusTop(label);
+        if (active) select(label);
+      } else if (down || up) {
+        event.preventDefault();
+        select(anchor!);
+        focusPanel('.pos-menu-panel [role=menuitem]', up);
+      }
+    } else if (column?.dataset.menuColumn === 'groups' && event.key === 'ArrowRight') {
       event.preventDefault();
-      if (inMenu) {
-        const entries = Array.from(
-          target.closest('[role=menu]')!.querySelectorAll<HTMLElement>('[role=menuitem]'),
-        );
-        const at = entries.indexOf(target);
-        const next =
-          event.key === 'Home'
-            ? 0
-            : event.key === 'End'
-              ? entries.length - 1
-              : (at + (event.key === 'ArrowDown' ? 1 : -1) + entries.length) % entries.length;
-        entries[next]?.focus();
-      } else if (event.key === 'Home' || event.key === 'End') {
-        const next = event.key === 'Home' ? 0 : groups.length - 1;
-        focusBar(next);
-        select(null);
-      } else focusMenu(index, event.key === 'ArrowUp');
+      choose(target.dataset.groupLabel ?? selected);
+      focusPanel('.pos-compact-items [role=menuitem]');
+    } else if (column?.dataset.menuColumn === 'items' && event.key === 'ArrowLeft') {
+      event.preventDefault();
+      root.current?.querySelector<HTMLElement>('.pos-compact-groups [aria-pressed=true]')?.focus();
     }
   }
-  return (
+
+  function entries(group: Group) {
+    return group.entries.map((entry) =>
+      'to' in entry ? (
+        <Link
+          key={entry.to}
+          role="menuitem"
+          tabIndex={compact ? 0 : -1}
+          to={entry.to}
+          search={entry.propertyId ? { propertyId: entry.propertyId } : undefined}
+          activeOptions={{ exact: true, includeSearch: false }}
+          onClick={dismiss}
+        >
+          <entry.icon size={16} aria-hidden /> {entry.label}
+        </Link>
+      ) : (
+        <button
+          key={entry.label}
+          role="menuitem"
+          tabIndex={compact ? 0 : -1}
+          type="button"
+          onClick={() => {
+            dismiss();
+            entry.run();
+          }}
+        >
+          <entry.icon size={16} aria-hidden /> {entry.label}
+        </button>
+      ),
+    );
+  }
+
+  const section = groups.find((group) => group.label === selected) ?? groups[0]!;
+  const hasAttention = support && !!attention;
+  const badge = hasAttention && (
+    <span className="pos-menu-attention" aria-label={attention + ' items need attention'}>
+      {attention}
+    </span>
+  );
+  const bar = (
     <div
-      className="pos-menubar"
-      role="menubar"
-      aria-label="POS menu"
-      ref={container}
-      onKeyDown={move}
+      className={'pos-menubar pos-menubar--' + layout}
+      ref={root}
+      onKeyDown={handleKeys}
       onBlur={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget)) select(null);
+        if (!event.currentTarget.contains(event.relatedTarget)) {
+          select(null);
+          expand(false);
+        }
       }}
     >
-      {groups.map(({ label, entries }, index) => (
-        <div className="pos-menu-group" key={label} role="none" data-menu-index={index}>
+      {title && <Monitor className="pos-caption-mark" size={16} aria-hidden />}
+      {compact ? (
+        <div className="pos-compact-root">
           <button
             type="button"
-            role="menuitem"
-            tabIndex={focus === index ? 0 : -1}
-            id={id + index}
-            aria-expanded={active === index}
-            aria-haspopup="menu"
-            onFocus={() => focusAt(index)}
-            onClick={() => (active === index ? select(null) : focusMenu(index))}
+            ref={launcher}
+            className="pos-compact-trigger"
+            data-menu-top
+            aria-expanded={expanded}
+            aria-controls={expanded ? id : undefined}
+            onClick={() => expand(!expanded)}
           >
-            {label}
-            {label === 'Help' && support && attention > 0 && (
-              <span className="pos-menu-attention" aria-label={attention + ' items need attention'}>
-                {attention}
-              </span>
-            )}
+            <Menu size={17} aria-hidden /> Menu <ChevronDown size={13} aria-hidden /> {badge}
           </button>
-          {active === index && (
-            <div role="menu" aria-labelledby={id + index} className="pos-menu-panel">
-              {entries.map((item) =>
-                'to' in item ? (
-                  <Link
-                    key={item.to}
-                    role="menuitem"
-                    tabIndex={-1}
-                    to={item.to}
-                    search={item.propertyId ? { propertyId: item.propertyId } : undefined}
-                    activeOptions={{ exact: true, includeSearch: false }}
-                    onClick={() => {
-                      focusBar(index);
-                      select(null);
-                    }}
-                  >
-                    <item.icon size={16} aria-hidden />
-                    {item.label}
-                  </Link>
-                ) : (
+          {expanded && (
+            <div className="pos-menu-panel pos-compact-panel" id={id}>
+              <div
+                role="menu"
+                aria-label="POS menu groups"
+                className="pos-compact-groups"
+                data-menu-column="groups"
+              >
+                {groups.map((group) => (
                   <button
-                    key={item.label}
-                    role="menuitem"
-                    tabIndex={-1}
+                    key={group.label}
                     type="button"
-                    onClick={() => {
-                      focusBar(index);
-                      select(null);
-                      item.run();
-                    }}
+                    role="menuitem"
+                    aria-pressed={section === group}
+                    data-group-label={group.label}
+                    onClick={() => choose(group.label)}
                   >
-                    {item.label}
+                    <group.icon size={16} aria-hidden /> <span>{group.label}</span>
+                    <ChevronRight className="pos-menu-next" size={13} aria-hidden />
                   </button>
-                ),
-              )}
+                ))}
+              </div>
+              <div
+                role="menu"
+                aria-label={section.label}
+                className="pos-compact-items"
+                data-menu-column="items"
+              >
+                {entries(section)}
+              </div>
             </div>
           )}
         </div>
-      ))}
+      ) : (
+        <div className="pos-menu-strip" role="menubar" aria-label="POS menu">
+          {groups.map((group, index) => (
+            <div
+              className="pos-menu-group"
+              key={group.label}
+              role="none"
+              data-menu-group={group.label}
+            >
+              <button
+                type="button"
+                role="menuitem"
+                tabIndex={focused === group.label ? 0 : -1}
+                id={id + index}
+                aria-expanded={active === group.label}
+                aria-haspopup="menu"
+                data-menu-top
+                onFocus={() => setFocused(group.label)}
+                onClick={() => {
+                  if (active === group.label) select(null);
+                  else {
+                    select(group.label);
+                    focusPanel('.pos-menu-panel [role=menuitem]');
+                  }
+                }}
+              >
+                {group.label}
+                <ChevronDown size={12} aria-hidden />
+                {group.label === 'Help' && badge}
+              </button>
+              {active === group.label && (
+                <div
+                  role="menu"
+                  aria-labelledby={id + index}
+                  className="pos-menu-panel"
+                  data-menu-column="items"
+                >
+                  {entries(group)}
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+      {!inline && <div className="pos-menu-spacer" aria-hidden />}
+      {!inline && (
+        <button
+          type="button"
+          className="pos-menu-search"
+          onClick={search}
+          aria-label="Find a page (Ctrl K)"
+        >
+          <Search size={15} aria-hidden /> <span>Find a page</span> <kbd>Ctrl K</kbd>
+        </button>
+      )}
     </div>
   );
+  return frame ? createPortal(bar, frame) : bar;
 }

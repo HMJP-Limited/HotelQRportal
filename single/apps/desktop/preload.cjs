@@ -10,6 +10,13 @@ if (process.isMainFrame && location.origin === 'https://staff.ternopildew.ltd.ng
     practice: sync('practice'),
     staffSignIn: () => ipcRenderer.invoke('pos:staffSignIn'),
     version: sync('version'),
+    windowOverlay: sync('windowOverlay'),
+    headerLayout: () => sync('headerLayout'),
+    onHeaderLayout: (notify) => {
+      const update = () => notify();
+      ipcRenderer.on('pos:header-layout', update);
+      return () => { ipcRenderer.removeListener('pos:header-layout', update); };
+    },
     read: (key) => sync('read', key),
     write: (key, value) => sync('write', key, value),
     keys: (prefix) => sync('keys', prefix),

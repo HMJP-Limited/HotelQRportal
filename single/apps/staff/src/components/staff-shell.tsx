@@ -22,6 +22,7 @@ import { usePosConnection, ConnectionAlert } from '../desktop/connection.js';
 import { PosGuide } from '../desktop/guide.js';
 import { TonePicker } from '../desktop/tone-picker.js';
 import { IncomingOrders } from '../desktop/incoming.js';
+import { usePosHeaderLayout } from '../desktop/window-header.js';
 import { DesktopMenuBar } from '../desktop/menu-bar.js';
 import { StaffSupport, useSupportAttention, useSupportConfig } from '../features/staff-support.js';
 import { TerminalInfo, TerminalDock } from '../desktop/dock.js';
@@ -113,6 +114,7 @@ function StaffWorkspace({
   const { layout, chooseLayout, compact: compactLayout } = useWorkspaceLayout();
   const guideButton = useRef<HTMLButtonElement>(null);
   const compact = !!pos || compactLayout;
+  const posHeaderLayout = usePosHeaderLayout();
   const brand = useHotelBrand();
   const appearance = useStaffAppearance();
   const logoSurface = ['slate_operations', 'concierge'].includes(
@@ -562,6 +564,20 @@ function StaffWorkspace({
       <kbd>Ctrl K</kbd>
     </button>
   );
+  const terminalMenu = pos && (
+    <DesktopMenuBar
+      layout={posHeaderLayout}
+      items={items}
+      guide={() => guideButton.current?.click()}
+      search={() => setSearchOpen(true)}
+      refresh={() => {
+        void refresh();
+      }}
+      support={supportEnabled}
+      attention={supportAttention}
+      executive={!!propertyId && online && !pos.practice}
+    />
+  );
   const refreshWorkspace = (
     <button
       className="staff-shell-icon staff-header-refresh"
@@ -577,6 +593,7 @@ function StaffWorkspace({
   return (
     <div
       className="staff-shell staff-shell--fixed"
+      data-pos-header={pos ? posHeaderLayout : undefined}
       data-compact={compact}
       data-sidebar-collapsed={sidebarCollapsed}
     >
@@ -615,6 +632,7 @@ function StaffWorkspace({
       )}
       <section className="staff-content">
         <header className="staff-topbar">
+          {posHeaderLayout === 'compact' && terminalMenu}
           {pos ? (
             <TerminalInfo hotel={propertyName} />
           ) : (
@@ -1060,19 +1078,7 @@ function StaffWorkspace({
             </div>
           )}
         </header>
-        {pos && (
-          <DesktopMenuBar
-            items={items}
-            guide={() => guideButton.current?.click()}
-            search={() => setSearchOpen(true)}
-            refresh={() => {
-              void refresh();
-            }}
-            support={supportEnabled}
-            attention={supportAttention}
-            executive={!!propertyId && online && !pos.practice}
-          />
-        )}
+        {posHeaderLayout !== 'compact' && terminalMenu}
         <div
           data-workspace={pathname}
           className="staff-route-content"

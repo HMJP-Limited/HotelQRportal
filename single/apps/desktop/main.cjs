@@ -29,7 +29,22 @@ if (shared) {
   if (!legacy) app.setPath('sessionData', profile);
 }
 const updateHome=path.join(path.dirname(path.dirname(process.execPath)),'HotelQR Updates');
-const access = terminalAccess(practice);
+const headerKey = 'desktop.header.layout';
+let headerLayout = 'command_row';
+let windowOverlay = false;
+const safeHeader = (layout) =>
+  layout === 'title_bar' || layout === 'compact' ? layout : 'command_row';
+const access = terminalAccess(practice, (layout) => {
+  const next = safeHeader(layout);
+  if (next === headerLayout) return;
+  headerLayout = next;
+  try {
+    store('write', headerKey, next);
+  } catch {
+    console.warn('Unable to retain the desktop header layout for offline use.');
+  }
+  if (win && !win.isDestroyed()) win.webContents.send('pos:header-layout');
+});
 const transfer = browserTransfer();
 const bundle = path.join(__dirname, 'renderer');
 const secure = {
@@ -265,6 +280,11 @@ async function start() {
     Buffer.from(safeStorage.decryptString(fs.readFileSync(file)), 'hex'),
   );
   if (shared) store = require('./guard.cjs').guardedVault(store, folder);
+  try {
+    headerLayout = safeHeader(store('read', headerKey));
+  } catch {
+    console.warn('Unable to read the cached desktop header layout.');
+  }
   const ses = session.defaultSession;
   const photo = require("./catalogue.cjs").cataloguePhotos(folder);
   if (practice)
@@ -351,7 +371,7 @@ async function start() {
     if (url.origin === origin && req.method === 'GET' && url.pathname.startsWith('/api/v1/catalog/images/')) return photo(url.pathname, send);
     return url.origin === origin ? access.request(req, send) : send();
   });
-  win = new BrowserWindow({
+  const windowOptions = {
     width: 1024,
     height: 768,
     minWidth: process.platform === 'win32' ? 600 : 720,
@@ -365,7 +385,20 @@ async function start() {
       preload: path.join(__dirname, 'preload.cjs'),
       devTools: !app.isPackaged,
     },
-  });
+  };
+  if (process.platform === 'win32') {
+    try {
+      win = new BrowserWindow({
+        ...windowOptions,
+        titleBarStyle: 'hidden',
+        titleBarOverlay: { color: '#123c31', symbolColor: '#edf6ee', height: 38 },
+      });
+      windowOverlay = true;
+    } catch {
+      console.warn('Windows title-bar overlay unavailable. Using the Windows frame.');
+    }
+  }
+  win ??= new BrowserWindow(windowOptions);
   Menu.setApplicationMenu(null);
   const wc = win.webContents;
   win.on('page-title-updated', (event, title) => {
@@ -442,6 +475,10 @@ async function start() {
   ipcMain.on('pos:storage', (event, op, k, v) => {
     try {
       trusted(event);
+      if (op === 'windowOverlay' || op === 'headerLayout') {
+        event.returnValue = { ok: true, value: op === 'windowOverlay' ? windowOverlay : headerLayout };
+        return;
+      }
       if (op === 'practice') {
         event.returnValue = { ok: true, value: practice };
         return;

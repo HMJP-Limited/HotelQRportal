@@ -50,7 +50,7 @@ function browserTransfer() {
 }
 
 // Bind privileged IPC to successful HTTPS responses, never a renderer-supplied user id.
-function terminalAccess(practice) {
+function terminalAccess(practice, onHeaderLayout = () => {}) {
   let account,
     token,
     policy,
@@ -137,6 +137,7 @@ function terminalAccess(practice) {
         )
           throw Error('Invalid terminal policy');
         policy = { ...body, station: body.station ?? 'all' };
+        onHeaderLayout(body.headerLayout);
         if (candidate) {
           try {
             local.enroll(candidate.user, policy, candidate.profile);

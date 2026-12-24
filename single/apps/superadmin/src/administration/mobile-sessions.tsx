@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Smartphone, BellRing, RefreshCw } from 'lucide-react';
+import { PosHeaderSettings } from './pos-header-settings.js';
 import { ownerApi } from '../api.js';
 import {
   AccessPage,
@@ -194,6 +195,15 @@ export function MobileSessions({
             </div>
           </details>
         </section>
+      )}
+      {desktop && propertyId && (
+        <PosHeaderSettings
+          key={propertyId}
+          propertyId={propertyId}
+          terminals={
+            devices.isSuccess ? rows.filter((row) => row.status === 'approved') : undefined
+          }
+        />
       )}
       <section className="staff-panel ops-plan">
         <h2>Device approval</h2>

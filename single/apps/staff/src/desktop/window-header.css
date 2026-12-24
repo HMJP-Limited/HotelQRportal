@@ -1,0 +1,50 @@
+@font-face {
+  font-family: Anta;
+  src: url('./fonts/anta-latin.woff2') format('woff2');
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+}
+
+html[data-pos] .pos-identity .pos-hotel-wordmark {
+  font-family: Anta, 'Segoe UI', sans-serif;
+  font-weight: 400;
+  font-size: clamp(17px, 2vw, 23px);
+  line-height: 1.05;
+}
+
+@media screen {
+  html[data-pos-caption] {
+    --pos-caption-height: max(38px, env(titlebar-area-height, 38px));
+    --pos-caption-color: #123c31;
+    --pos-caption-text: #edf6ee;
+  }
+  #pos-window-caption {
+    position: fixed;
+    z-index: 48;
+    inset: 0 0 auto;
+    height: var(--pos-caption-height);
+    padding-inline-start: max(0px, env(titlebar-area-x, 0px));
+    padding-inline-end: max(138px, calc(100% - env(titlebar-area-width, 100%)));
+    background: var(--pos-caption-color);
+    color: var(--pos-caption-text);
+    display: flex;
+    align-items: center;
+    user-select: none;
+    -webkit-app-region: drag;
+    app-region: drag;
+  }
+  .pos-window-name {
+    padding-inline: 13px;
+    font: 600 12px 'Segoe UI', sans-serif;
+  }
+  #pos-window-caption:has(.pos-menubar--title_bar) .pos-window-name {
+    display: none;
+  }
+  html[data-pos-caption] #root:not(:has(.staff-shell--fixed)) {
+    padding-block-start: var(--pos-caption-height);
+  }
+}
+@media print {
+  #pos-window-caption { display: none; }
+}

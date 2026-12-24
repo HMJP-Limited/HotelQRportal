@@ -68,3 +68,5 @@ export * from './barcode.js';
 export * from './staff-tasks.js';
 
 export * from './schemas/promotions.js';
+
+export * from './pos-header.js';

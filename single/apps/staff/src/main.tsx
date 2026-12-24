@@ -46,6 +46,7 @@ import './workspace.css';
 import { inApp, mobileStart } from './lib/mobile.js';
 import { currentUser, isAuthenticated } from './lib/auth.js';
 import { initializeStaffAppearance } from './lib/appearance.js';
+import { mountPosWindowCaption } from './desktop/window-header.js';
 import { StaffI18nProvider } from './lib/i18n.js';
 
 const queryClient = new QueryClient({
@@ -56,6 +57,7 @@ const queryClient = new QueryClient({
 
 if (window.hotelPOS) {
   document.documentElement.dataset.pos = 'true';
+  mountPosWindowCaption();
   if (location.pathname === '/login') {
     localStorage.removeItem('hotelqr.staff.user');
     localStorage.removeItem('hotelqr.staff.session');

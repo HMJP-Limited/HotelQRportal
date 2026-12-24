@@ -1,5 +1,8 @@
 type TerminalBridge = {
   version: string;
+  windowOverlay?: boolean;
+  headerLayout?: () => unknown;
+  onHeaderLayout?: (notify: () => void) => () => void;
   practice: boolean;
   staffSignIn: () => Promise<void>;
   read: (key: string) => string | null;

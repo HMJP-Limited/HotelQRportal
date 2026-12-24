@@ -41,7 +41,7 @@ export function TerminalInfo({ hotel }: { hotel: string }) {
         </span>
       </span>
       <div>
-        <strong>{hotel}</strong>
+        <strong className="pos-hotel-wordmark" title={hotel}>{hotel === 'Ternopil Dew Hotel & Suite' ? 'Ternopil Dew' : hotel}</strong>
         <small>{deskSetting('name')}</small>
       </div>
       <time>{now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time>

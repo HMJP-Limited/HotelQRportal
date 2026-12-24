@@ -5,6 +5,7 @@ import { dateWindow, localToday } from '../reports/report-calendar.js';
 import { applePush } from '../realtime/apple-push.js';
 import { checkMobileUpdate, mobilePolicies, publication, readiness } from './mobile-updates.js';
 import { checkVersion } from '../auth/staff-release.js';
+import { readPosHeader, savePosHeader } from './pos-header-policy.js';
 import { firebase } from '../realtime/firebase.js';
 import { androidProfile, androidPolicy, terminalPolicy, checkTerminal } from '../auth/terminal.js';
 import {
@@ -20,12 +21,18 @@ import {
   Param,
   ParseUUIDPipe,
   Post,
+  Put,
   UseGuards,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PrismaClient } from '@prisma/client';
 import { z } from 'zod';
-import { ASSISTED_ORDER_ROLES, QrTokenSchema } from '@hotelqr/contracts';
+import {
+  ASSISTED_ORDER_ROLES,
+  QrTokenSchema,
+  PosHeaderPolicyEditSchema,
+  type PosHeaderPolicyEdit,
+} from '@hotelqr/contracts';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
 import { RolesGuard } from '../auth/guards/roles.guard.js';
 import { Roles } from '../auth/roles.decorator.js';
@@ -402,7 +409,8 @@ export class MobileController {
       },
     });
     if (!saved.count) throw new ForbiddenException();
-    return policy;
+    const header = await readPosHeader(this.db, device.propertyId);
+    return { ...policy, headerLayout: header.overrides[device.id] ?? header.defaultLayout };
   }
   @Post('destination')
   @Roles(...ASSISTED_ORDER_ROLES)
@@ -858,6 +866,34 @@ export class MobileAdminController {
   ) {
     return this.saveProfile(actor, propertyId, id, step, body);
   }
+  @Get('header-layout')
+  @Header('Cache-Control', 'private, no-store')
+  async headerLayout(
+    @CurrentUser() actor: StaffUserData,
+    @Param('propertyId', ParseUUIDPipe) propertyId: string,
+  ) {
+    await this.scope(actor, propertyId);
+    return readPosHeader(this.db, propertyId);
+  }
+
+  @Put('header-layout')
+  async configureHeader(
+    @CurrentUser() actor: StaffUserData,
+    @Param('propertyId', ParseUUIDPipe) propertyId: string,
+    @Headers('x-step-up-token') step: string,
+    @Body(new ZodValidationPipe(PosHeaderPolicyEditSchema)) body: PosHeaderPolicyEdit,
+  ) {
+    await this.scope(actor, propertyId);
+    if (!this.auth.verifyStepUp(step, actor.id))
+      throw new ForbiddenException({
+        error: {
+          code: 'STEP_UP_REQUIRED',
+          message: 'Verify your identity to change POS appearance.',
+        },
+      });
+    return this.db.$transaction((tx) => savePosHeader(tx, propertyId, actor.id, body));
+  }
+
   @Post('terminals/:id')
   async configureTerminal(
     @CurrentUser() actor: StaffUserData,

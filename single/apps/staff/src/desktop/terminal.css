@@ -2,14 +2,19 @@
   html[data-pos][data-staff-theme] .staff-shell--fixed[data-compact='true'] {
     --staff-topbar-height: 48px;
     --pos-dock: 54px;
-    --pos-menu-height: 32px;
-    --pos-work: calc(100dvh - var(--staff-topbar-height) - var(--pos-menu-height) - var(--pos-dock));
+    --pos-menu-height: 36px;
+    --pos-work: calc(100dvh - var(--staff-topbar-height) - var(--pos-caption-height, 0px) - var(--pos-menu-height) - var(--pos-dock));
     --staff-sidebar-width: 0px;
   }
+  html[data-pos][data-staff-theme] .staff-shell--fixed[data-compact='true']:is([data-pos-header='title_bar'], [data-pos-header='compact']) {
+    --pos-menu-height: 0px;
+  }
   html[data-pos] .staff-shell--fixed .staff-content {
+    padding-block-start: calc(var(--staff-topbar-height) + var(--pos-caption-height, 0px));
     padding-bottom: var(--pos-dock);
   }
   html[data-pos] .staff-shell--fixed .staff-topbar {
+    top: var(--pos-caption-height, 0px);
     padding: 2px 12px;
     gap: 8px;
   }
