@@ -30,8 +30,11 @@ export class PrivacyProcessor extends WorkerHost {
       return { archived: archived.length };
     }
     if (job.name === 'purge-expired-operational-data') {
-      const purged = await this.policies.purgeOperationalData();
-      if (purged.abandonedCarts + purged.pushSubscriptions > 0) {
+      const purged = {
+        ...(await this.policies.purgeOperationalData()),
+        aiActivity: await this.policies.purgeAiActivity(),
+      };
+      if (purged.abandonedCarts + purged.pushSubscriptions + purged.aiActivity > 0) {
         this.logger.log({
           event: 'privacy.operational_data_purged',
           ...purged,

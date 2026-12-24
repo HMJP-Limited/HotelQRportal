@@ -14,6 +14,7 @@ import {
   ParseUUIDPipe,
   Post,
   Put,
+  Query,
   UseGuards,
 } from '@nestjs/common';
 import { Prisma, PrismaClient } from '@prisma/client';
@@ -31,7 +32,14 @@ import { creditedOrders } from '../order/order-attribution.js';
 import { conversionBill } from '../order/owner-orders.js';
 import { ReportCrypto } from '../reports/report-storage.js';
 import { guideMatch, helpStart } from './support-guide.js';
-import { classify, provider, providerEndpoint, type Provider } from './support-provider.js';
+import { provider, providerEndpoint, type Provider } from './support-provider.js';
+import {
+  aiActivityFilters,
+  checkAiProvider,
+  saveAiProvider,
+  saveAiRouting,
+  StaffAiService,
+} from './staff-ai.service.js';
 
 const kind = z.enum(['void', 'executive']);
 type Kind = z.infer<typeof kind>;
@@ -51,12 +59,16 @@ const roles = z
     ]),
   )
   .max(10);
-const settings = z.strictObject({
+const preferences = z.strictObject({
   chat: z.boolean(),
   voidRequests: z.boolean(),
   executiveRequests: z.boolean(),
   reminders: z.boolean(),
   reminderMinutes: z.int().min(0).max(1440),
+  voidRoles: roles,
+  executiveRoles: roles,
+});
+const settings = preferences.extend({
   providerEnabled: z.boolean(),
   provider,
   model: z
@@ -65,8 +77,6 @@ const settings = z.strictObject({
     .max(120)
     .regex(/^[\w.:\-/]*$/),
   dailyLimit: z.int().min(1).max(5000),
-  voidRoles: roles,
-  executiveRoles: roles,
 });
 const save = z.strictObject({
   revision: z.int().nonnegative(),
@@ -80,6 +90,7 @@ const save = z.strictObject({
     .nullable()
     .optional(),
 });
+const savePreferences = z.strictObject({ revision: z.int().nonnegative(), settings: preferences });
 const request = z.strictObject({
   kind,
   orderNumber: z.string().trim().min(6).max(80),
@@ -170,21 +181,41 @@ class SupportService {
     };
   }
 
-  async update(property: string, actor: Actor, input: z.infer<typeof save>) {
+  async update(
+    property: string,
+    actor: Actor,
+    input: z.infer<typeof save> | z.infer<typeof savePreferences>,
+  ) {
     return this.db.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM properties WHERE id=${property} FOR UPDATE`;
       const before = await this.config(property, tx);
       if (input.revision !== before.revision)
         throw new ConflictException('Reload settings before saving.');
-      const current = input.settings;
+      const current = { ...before.settings, ...input.settings };
+      const apiKey = 'apiKey' in input ? input.apiKey : undefined;
+      const aiChanged =
+        apiKey !== undefined ||
+        current.providerEnabled !== before.settings.providerEnabled ||
+        current.provider !== before.settings.provider ||
+        current.model !== before.settings.model ||
+        current.dailyLimit !== before.settings.dailyLimit;
+      if (aiChanged) {
+        const [moved] = await tx.$queryRaw<{ configured: boolean }[]>`
+          SELECT EXISTS(SELECT 1 FROM staff_ai_configuration WHERE property_id=${property}) AS configured
+        `;
+        if (moved?.configured)
+          throw new ConflictException(
+            'Manage AI providers and models in the AI & Staff Support group.',
+          );
+      }
       const credentials = { ...before.credentials };
-      if (input.apiKey === null) delete credentials[current.provider];
-      else if (input.apiKey)
+      if (apiKey === null) delete credentials[current.provider];
+      else if (apiKey)
         credentials[current.provider] = this.vault.encrypt(
-          input.apiKey,
+          apiKey,
           this.aad(property, current.provider),
         );
-      if (current.providerEnabled) {
+      if (aiChanged && current.providerEnabled) {
         if (!current.model || !credentials[current.provider])
           throw new BadRequestException('Choose a model and save its API key before enabling AI.');
         try {
@@ -220,20 +251,6 @@ class SupportService {
 
   private aad(p: string, id: Provider) {
     return 'staff-support:' + p + ':' + id;
-  }
-
-  async providerAnswer(p: string, config: Stored, terms: string[]) {
-    const { provider: id, model, dailyLimit } = config.settings;
-    const encrypted = config.credentials[id];
-    if (!encrypted || !model) throw new Error('Save a model and credential first.');
-    const quota = await this.db.$queryRaw<{ calls: number }[]>`
-      INSERT INTO staff_support_ai_budget (property_id, day, calls)
-      VALUES (${p}, (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')::date, 1)
-      ON CONFLICT (property_id, day) DO UPDATE SET calls=staff_support_ai_budget.calls+1
-      WHERE staff_support_ai_budget.calls < ${dailyLimit} RETURNING calls
-    `;
-    if (!quota.length) throw new Error('The daily AI limit has been reached.');
-    return classify(id, model, this.vault.decrypt(encrypted, this.aad(p, id)), terms);
   }
 
   async access(p: string, actor: Actor) {
@@ -512,7 +529,10 @@ function outletName(raw: Prisma.JsonValue | undefined) {
 @Controller('api/v1/staff/support/:propertyId')
 @UseGuards(JwtAuthGuard)
 class StaffSupportController {
-  constructor(private readonly support: SupportService) {}
+  constructor(
+    private readonly support: SupportService,
+    private readonly ai: StaffAiService,
+  ) {}
 
   @Get()
   @Header('Cache-Control', 'private, no-store')
@@ -573,19 +593,11 @@ class StaffSupportController {
     const current = await this.support.config(p);
     if (!current.settings.chat) throw new ForbiddenException('Staff support chat is disabled.');
     const { topic, wordsForProvider } = guideMatch(input.message);
-    let answer = topic;
-    let source = 'guide';
-    if (current.settings.providerEnabled && wordsForProvider.length && current.settings.model) {
-      try {
-        answer = await this.support.providerAnswer(p, current, wordsForProvider);
-        source = 'ai';
-      } catch {
-        // Keep the guide accessible during model downtime or when the allotted budget is exhausted.
-      }
-    }
+    const aiAnswer = await this.ai.answer(p, topic?.id, wordsForProvider).catch(() => undefined);
+    const answer = aiAnswer ?? topic;
     return {
       answer: answer?.answer ?? helpStart,
-      source,
+      source: aiAnswer ? 'ai' : 'guide',
       action:
         answer?.id === 'void' && current.settings.voidRequests
           ? 'void'
@@ -602,6 +614,7 @@ class SupportSettingsController {
   constructor(
     private readonly support: SupportService,
     private readonly auth: AuthService,
+    private readonly ai: StaffAiService,
   ) {}
 
   private async check(p: string, actor: Actor, proof?: string, stepUp = false) {
@@ -631,6 +644,30 @@ class SupportSettingsController {
     return this.support.update(p, actor, input);
   }
 
+  @Get('preferences')
+  @Header('Cache-Control', 'private, no-store')
+  async readPreferences(
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @CurrentUser() actor: Actor,
+  ) {
+    await this.check(p, actor);
+    const { revision, settings: current } = await this.support.config(p);
+    return { revision, settings: supportPreferences(current) };
+  }
+
+  @Put('preferences')
+  @Header('Cache-Control', 'private, no-store')
+  async writePreferences(
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @CurrentUser() actor: Actor,
+    @Headers('x-step-up-token') proof: string | undefined,
+    @Body(new ZodValidationPipe(savePreferences)) input: z.infer<typeof savePreferences>,
+  ) {
+    await this.check(p, actor, proof, true);
+    const { revision, settings: current } = await this.support.update(p, actor, input);
+    return { revision, settings: supportPreferences(current) };
+  }
+
   @Post('test')
   @Header('Cache-Control', 'private, no-store')
   async test(
@@ -640,7 +677,12 @@ class SupportSettingsController {
   ) {
     await this.check(p, actor, proof, true);
     try {
-      await this.support.providerAnswer(p, await this.support.config(p), ['receipt', 'printer']);
+      const { settings } = await this.support.config(p);
+      const result = await this.ai.check(p, {
+        providerId: 'legacy-' + settings.provider,
+        model: settings.model,
+      });
+      if (result.outcome !== 'healthy') throw new Error('Provider check failed.');
     } catch {
       throw new BadRequestException(
         'Provider test failed. Check the saved model, key, endpoint and daily limit.',
@@ -650,9 +692,102 @@ class SupportSettingsController {
   }
 }
 
+function supportPreferences(config: Settings) {
+  const {
+    chat,
+    voidRequests,
+    executiveRequests,
+    reminders,
+    reminderMinutes,
+    voidRoles,
+    executiveRoles,
+  } = config;
+  return {
+    chat,
+    voidRequests,
+    executiveRequests,
+    reminders,
+    reminderMinutes,
+    voidRoles,
+    executiveRoles,
+  };
+}
+
+@Controller('api/v1/admin/properties/:propertyId/staff-ai')
+@UseGuards(JwtAuthGuard)
+class StaffAiController {
+  constructor(
+    private readonly ai: StaffAiService,
+    private readonly support: SupportService,
+    private readonly auth: AuthService,
+  ) {}
+
+  private async check(p: string, actor: Actor, proof?: string, stepUp = false) {
+    if (!(await ownsProperty(this.support.db, actor, p))) throw new ForbiddenException();
+    if (stepUp && !this.auth.verifyStepUp(proof, actor.id))
+      throw new ForbiddenException({
+        error: { code: 'STEP_UP_REQUIRED', message: 'Confirm this AI action with MFA.' },
+      });
+  }
+
+  @Get()
+  @Header('Cache-Control', 'private, no-store')
+  async read(@Param('propertyId', ParseUUIDPipe) p: string, @CurrentUser() actor: Actor) {
+    await this.check(p, actor);
+    return this.ai.settings(p);
+  }
+
+  @Put('providers')
+  @Header('Cache-Control', 'private, no-store')
+  async saveProvider(
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @CurrentUser() actor: Actor,
+    @Headers('x-step-up-token') proof: string | undefined,
+    @Body(new ZodValidationPipe(saveAiProvider)) input: z.infer<typeof saveAiProvider>,
+  ) {
+    await this.check(p, actor, proof, true);
+    return this.ai.saveProvider(p, actor, input);
+  }
+
+  @Put('routing')
+  @Header('Cache-Control', 'private, no-store')
+  async saveRouting(
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @CurrentUser() actor: Actor,
+    @Headers('x-step-up-token') proof: string | undefined,
+    @Body(new ZodValidationPipe(saveAiRouting)) input: z.infer<typeof saveAiRouting>,
+  ) {
+    await this.check(p, actor, proof, true);
+    return this.ai.saveRouting(p, actor, input);
+  }
+
+  @Get('activity')
+  @Header('Cache-Control', 'private, no-store')
+  async activity(
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @CurrentUser() actor: Actor,
+    @Query(new ZodValidationPipe(aiActivityFilters)) filters: z.infer<typeof aiActivityFilters>,
+  ) {
+    await this.check(p, actor);
+    return this.ai.activity(p, filters);
+  }
+
+  @Post('activity/check')
+  @Header('Cache-Control', 'private, no-store')
+  async checkProvider(
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @CurrentUser() actor: Actor,
+    @Headers('x-step-up-token') proof: string | undefined,
+    @Body(new ZodValidationPipe(checkAiProvider)) input: z.infer<typeof checkAiProvider>,
+  ) {
+    await this.check(p, actor, proof, true);
+    return this.ai.check(p, input);
+  }
+}
+
 @Module({
   imports: [AuthModule],
-  providers: [SupportService, ReportCrypto],
-  controllers: [StaffSupportController, SupportSettingsController],
+  providers: [SupportService, StaffAiService, ReportCrypto],
+  controllers: [StaffSupportController, SupportSettingsController, StaffAiController],
 })
 export class StaffSupportModule {}

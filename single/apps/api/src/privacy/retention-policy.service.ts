@@ -115,6 +115,18 @@ export class RetentionPolicyService {
     return { abandonedCarts, pushSubscriptions };
   }
 
+  purgeAiActivity(at = new Date()) {
+    const cutoff = new Date(at.getTime() - 90 * DAY_MS);
+    return this.prisma.$executeRaw`
+      DELETE FROM staff_ai_activity
+      WHERE id IN (
+        SELECT id FROM staff_ai_activity
+        WHERE created_at < ${cutoff}
+        ORDER BY created_at LIMIT 5000
+      )
+    `;
+  }
+
   resolve(value: Prisma.JsonValue | null | undefined): RetentionPolicy {
     if (value === null || value === undefined) return { ...DEFAULT_RETENTION_POLICY };
     const parsed = RetentionPolicySchema.safeParse(value);

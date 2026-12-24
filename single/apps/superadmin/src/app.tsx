@@ -1,3 +1,6 @@
+import { AiProviders } from './administration/ai-providers.js';
+import { AiRouting } from './administration/ai-routing.js';
+import { AiActivity } from './administration/ai-activity.js';
 import { StaffSupportSettings } from './administration/staff-support.js';
 import { PromotionCampaigns } from './administration/promotion-campaigns.js';
 import { ShiftManagement } from './administration/shift-management.js';
@@ -1068,7 +1071,10 @@ function HotelCommandCenter({
                 bank={section === 'payments/moniepoint'}
               />
             )}
-            {section === 'settings/staff-support' && (
+            {section === 'ai/providers' && <AiProviders key={propertyId} propertyId={propertyId} />}
+            {section === 'ai/routing' && <AiRouting key={propertyId} propertyId={propertyId} />}
+            {section === 'ai/activity' && <AiActivity key={propertyId} propertyId={propertyId} />}
+            {section === 'ai/support' && (
               <StaffSupportSettings key={propertyId} propertyId={propertyId} />
             )}
             {section === 'settings/staff-signin' && (
@@ -1170,6 +1176,12 @@ function PageState({ children, tone }: { children: ReactNode; tone?: 'error' }) 
 
 function sectionFromPath(): Section {
   const path = window.location.pathname.replace(/^\/|\/$/g, '');
+  if (path === 'settings/staff-support') {
+    window.history.replaceState(
+      window.history.state, '', '/ai/support' + window.location.search + window.location.hash,
+    );
+    return 'ai/support';
+  }
   if (path === 'access/hotel-view') {
     window.history.replaceState(
       window.history.state,

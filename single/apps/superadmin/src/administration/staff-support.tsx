@@ -4,20 +4,6 @@ import { MessageSquareText, Save, Waypoints } from 'lucide-react';
 import { ownerApi } from '../api.js';
 import './staff-support.css';
 
-const providers = {
-  openai: 'OpenAI',
-  hetzner: 'Hetzner Inference',
-  gemini: 'Google Gemini',
-  opencode: 'OpenCode Console',
-  'opencode-go': 'OpenCode Go',
-  zai: 'Z.AI',
-  anthropic: 'Anthropic',
-  openrouter: 'OpenRouter',
-  deepseek: 'DeepSeek',
-  groq: 'Groq',
-  mistral: 'Mistral',
-  compatible: 'OpenAI-compatible gateway',
-};
 const groups = {
   group_admin: 'Hotel owner / super admin',
   property_admin: 'Hotel administrator',
@@ -30,7 +16,6 @@ const groups = {
   kitchen: 'Kitchen',
   bar: 'Bar',
 };
-type Provider = keyof typeof providers;
 type Role = keyof typeof groups;
 type Settings = {
   chat: boolean;
@@ -38,18 +23,12 @@ type Settings = {
   executiveRequests: boolean;
   reminders: boolean;
   reminderMinutes: number;
-  providerEnabled: boolean;
-  provider: Provider;
-  model: string;
-  dailyLimit: number;
   voidRoles: Role[];
   executiveRoles: Role[];
 };
 type Data = {
   settings: Settings;
   revision: number;
-  configured: Provider[];
-  compatibleAvailable: boolean;
 };
 const features = [
   ['chat', 'Staff help chat'],
@@ -59,7 +38,7 @@ const features = [
 ] as const;
 
 export function StaffSupportSettings({ propertyId }: { propertyId: string }) {
-  const path = '/api/v1/admin/properties/' + propertyId + '/staff-support';
+  const path = '/api/v1/admin/properties/' + propertyId + '/staff-support/preferences';
   const client = useQueryClient();
   const resource = useQuery({
     queryKey: [path],
@@ -67,38 +46,26 @@ export function StaffSupportSettings({ propertyId }: { propertyId: string }) {
     retry: false,
   });
   const [draft, setDraft] = useState<{ settings: Settings; revision: number }>();
-  const [apiKey, setKey] = useState('');
-  const [remove, setRemove] = useState(false);
-  const [showKey, setShowKey] = useState(false);
   const save = useMutation({
-    mutationFn: (body: { settings: Settings; revision: number; apiKey?: string | null }) =>
-      ownerApi<Data>(path, { method: 'PUT', body: JSON.stringify(body) }),
+    mutationFn: (body: Data) => ownerApi<Data>(path, { method: 'PUT', body: JSON.stringify(body) }),
     onSuccess: (result) => {
       client.setQueryData([path], result);
       setDraft(undefined);
-      setKey('');
-      setRemove(false);
-      setShowKey(false);
     },
-  });
-  const test = useMutation({
-    mutationFn: () => ownerApi(path + '/test', { method: 'POST', body: '{}' }),
   });
   const current = draft ?? resource.data;
   const values = current?.settings;
   const edit = (patch: Partial<Settings>) => {
     if (!current) return;
     save.reset();
-    test.reset();
     setDraft({ revision: current.revision, settings: { ...current.settings, ...patch } });
   };
-  const changed = !!draft || !!apiKey || remove;
-  const busy = save.isPending || test.isPending;
-  const configured = !!values && resource.data?.configured.includes(values.provider);
+  const changed = !!draft;
+  const busy = save.isPending;
   return (
     <section className="owner-page admin-workspace support-settings">
       <header>
-        <h1>Staff support & AI</h1>
+        <h1>Staff support</h1>
         <p>Manage help chat, reviewer routing and balance reminders for this property.</p>
       </header>
       {!current || !values ? (
@@ -120,7 +87,6 @@ export function StaffSupportSettings({ propertyId }: { propertyId: string }) {
             save.mutate({
               revision: current.revision,
               settings: values,
-              ...(remove ? { apiKey: null } : apiKey ? { apiKey } : {}),
             });
           }}
         >
@@ -187,113 +153,6 @@ export function StaffSupportSettings({ propertyId }: { propertyId: string }) {
                 </fieldset>
               ))}
             </div>
-          </fieldset>
-          <fieldset disabled={busy}>
-            <legend>AI provider</legend>
-            <p>
-              The provider receives help keywords from a fixed vocabulary. The application matches
-              an approved guide response and uses the local guide when the provider is unavailable.
-            </p>
-            <label className="support-setting-check">
-              <input
-                type="checkbox"
-                checked={values.providerEnabled}
-                onChange={(event) => edit({ providerEnabled: event.target.checked })}
-              />
-              Use AI to match help topics
-            </label>
-            <div className="support-settings-grid">
-              <label>
-                Provider
-                <select
-                  value={values.provider}
-                  onChange={(event) => {
-                    setKey('');
-                    setRemove(false);
-                    setShowKey(false);
-                    edit({ provider: event.target.value as Provider, model: '' });
-                  }}
-                >
-                  {Object.entries(providers).map(([id, label]) => (
-                    <option
-                      key={id}
-                      value={id}
-                      disabled={id === 'compatible' && !resource.data?.compatibleAvailable}
-                    >
-                      {label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                Model ID
-                <input
-                  value={values.model}
-                  maxLength={120}
-                  pattern="[a-zA-Z0-9_./:\\-]*"
-                  required={values.providerEnabled}
-                  onChange={(event) => edit({ model: event.target.value })}
-                />
-              </label>
-              <label>
-                Daily model calls (UTC)
-                <input
-                  type="number"
-                  min={1}
-                  max={5000}
-                  required
-                  value={values.dailyLimit}
-                  onChange={(event) => edit({ dailyLimit: Number(event.target.value) })}
-                />
-              </label>
-              <div>
-                <label>
-                  API key {configured ? '· Saved' : ''}
-                  <input
-                    type={showKey ? 'text' : 'password'}
-                    autoComplete="new-password"
-                    spellCheck={false}
-                    disabled={remove}
-                    maxLength={2048}
-                    value={apiKey}
-                    onChange={(event) => {
-                      setKey(event.target.value);
-                      save.reset();
-                      test.reset();
-                    }}
-                  />
-                </label>
-                <div className="support-settings-buttons">
-                  <button type="button" disabled={!apiKey} onClick={() => setShowKey(!showKey)}>
-                    {showKey ? 'Hide key' : 'Show key'}
-                  </button>
-                  {configured && (
-                    <label className="support-setting-check">
-                      <input
-                        type="checkbox"
-                        checked={remove}
-                        onChange={(event) => {
-                          setRemove(event.target.checked);
-                          setKey('');
-                          save.reset();
-                          test.reset();
-                        }}
-                      />{' '}
-                      Remove saved key
-                    </label>
-                  )}
-                </div>
-              </div>
-            </div>
-            <button
-              type="button"
-              disabled={changed || !configured || !values.model}
-              onClick={() => test.mutate()}
-            >
-              Test saved provider
-            </button>
-            {test.isSuccess && <p role="status">Provider test passed.</p>}
-            {test.isError && <p role="alert">{test.error.message}</p>}
           </fieldset>
           <div className="support-settings-buttons">
             <button type="submit" disabled={!changed || busy}>

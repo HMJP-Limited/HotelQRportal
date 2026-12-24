@@ -40,12 +40,84 @@ export function providerEndpoint(
   return endpoint.href;
 }
 
+export class ProviderFailure extends Error {
+  constructor(
+    readonly code:
+      | 'authentication'
+      | 'quota'
+      | 'rate_limit'
+      | 'timeout'
+      | 'invalid_model'
+      | 'unavailable'
+      | 'invalid_response',
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+async function providerJson(response: Response) {
+  const reader = response.body?.getReader();
+  if (!reader) throw new Error('Empty response.');
+  const decoder = new TextDecoder();
+  let text = '';
+  let length = 0;
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) return JSON.parse(text + decoder.decode()) as unknown;
+    length += value.byteLength;
+    if (length > 128 * 1024) {
+      void reader.cancel().catch(() => undefined);
+      throw new Error('Response too large.');
+    }
+    text += decoder.decode(value, { stream: true });
+  }
+}
+
+async function rejected(response: Response) {
+  const { status } = response;
+  if (status === 429 || status === 400 || status === 402 || status === 403) {
+    const parsed = z
+      .object({
+        error: z.object({ type: z.unknown().optional(), code: z.unknown().optional() }).optional(),
+      })
+      .safeParse(await providerJson(response).catch(() => null));
+    const error = parsed.success ? parsed.data.error : undefined;
+    const codes = [error?.type, error?.code];
+    if (
+      status === 402 ||
+      codes.some(
+        (code) =>
+          typeof code === 'string' &&
+          [
+            'insufficient_quota',
+            'credit_balance_exhausted',
+            'billing_hard_limit_reached',
+            'organization_spend_limit_exceeded',
+            'project_spend_limit_exceeded',
+            'api_key_spend_limit_exceeded',
+          ].includes(code),
+      )
+    )
+      return new ProviderFailure('quota', 'Provider quota or billing limit reached.');
+  } else {
+    void response.body?.cancel().catch(() => undefined);
+  }
+  if (status === 429) return new ProviderFailure('rate_limit', 'Provider is rate-limiting calls.');
+  if (status === 401 || status === 403)
+    return new ProviderFailure('authentication', 'Provider rejected the credential or its access.');
+  if (status === 400 || status === 404 || status === 422)
+    return new ProviderFailure('invalid_model', 'Provider rejected the model or request.');
+  return new ProviderFailure('unavailable', 'Provider is unavailable.');
+}
+
 export async function classify(
   id: Provider,
   model: string,
   key: string,
   terms: string[],
   send = fetch,
+  timeout = 5500,
 ) {
   const instruction =
     'Classify these hotel POS help keywords. Return one ID only. ' +
@@ -65,22 +137,30 @@ export async function classify(
             max_tokens: 64,
           }),
   };
-  const response = await send(providerEndpoint(id), {
-    method: 'POST',
-    redirect: 'error',
-    signal: AbortSignal.timeout(5500),
-    headers: {
-      'content-type': 'application/json',
-      ...(id.startsWith('opencode')
-        ? { 'x-opencode-session': 'ses_' + randomUUID().replaceAll('-', '') }
-        : {}),
-      ...(id === 'anthropic'
-        ? { 'x-api-key': key, 'anthropic-version': '2023-06-01' }
-        : { authorization: 'Bearer ' + key }),
-    },
-    body: JSON.stringify(opts),
-  });
-  if (!response.ok) throw new Error('Model or credential was rejected by the provider.');
+  const signal = AbortSignal.timeout(timeout);
+  let response: Response;
+  try {
+    response = await send(providerEndpoint(id), {
+      method: 'POST',
+      redirect: 'error',
+      signal,
+      headers: {
+        'content-type': 'application/json',
+        ...(id.startsWith('opencode')
+          ? { 'x-opencode-session': 'ses_' + randomUUID().replaceAll('-', '') }
+          : {}),
+        ...(id === 'anthropic'
+          ? { 'x-api-key': key, 'anthropic-version': '2023-06-01' }
+          : { authorization: 'Bearer ' + key }),
+      },
+      body: JSON.stringify(opts),
+    });
+  } catch {
+    throw signal.aborted
+      ? new ProviderFailure('timeout', 'Provider call timed out.')
+      : new ProviderFailure('unavailable', 'Could not reach the provider.');
+  }
+  if (!response.ok) throw await rejected(response);
   const data = z
     .object({
       output: z
@@ -98,17 +178,22 @@ export async function classify(
         .array(z.object({ message: z.object({ content: z.string().nullable().optional() }) }))
         .optional(),
     })
-    .parse(await response.json());
+    .safeParse(await providerJson(response).catch(() => null));
+  if (signal.aborted) throw new ProviderFailure('timeout', 'Provider call timed out.');
+  if (!data.success) throw new ProviderFailure('invalid_response', 'Unexpected provider response.');
+  const payload = data.data;
   const responseText =
     id === 'openai'
-      ? data.output
+      ? payload.output
           ?.find((node) => node.type === 'message')
           ?.content?.find((node) => node.type === 'output_text')?.text
       : id === 'anthropic'
-        ? data.content?.[0]?.text
-        : data.choices?.[0]?.message.content;
-  if (typeof responseText !== 'string') throw new Error('Unexpected provider response.');
+        ? payload.content?.[0]?.text
+        : payload.choices?.[0]?.message.content;
+  if (typeof responseText !== 'string')
+    throw new ProviderFailure('invalid_response', 'Unexpected provider response.');
   const result = guide.find((topic) => topic.id === responseText.trim().toLowerCase());
-  if (!result) throw new Error('The model returned an unknown help topic.');
+  if (!result)
+    throw new ProviderFailure('invalid_response', 'The model returned an unknown help topic.');
   return result;
 }

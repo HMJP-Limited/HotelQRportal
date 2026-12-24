@@ -61,3 +61,18 @@ it('lists only Hotel SKU app management in QR Admin', () => {
   expect(pages.map((item) => item.label)).not.toContain('SKU & Barcodes');
   expect(pages.map((item) => item.section)).not.toContain('software/sku');
 });
+
+it('groups the four AI pages and finds them using workflow terms', () => {
+  const ai = navigationGroups.find((group) => group.id === 'ai');
+  expect(ai?.items.map((item) => item.section)).toEqual([
+    'ai/support',
+    'ai/providers',
+    'ai/routing',
+    'ai/activity',
+  ]);
+  expect(
+    ai?.items
+      .filter((item) => matchesNavigation(item, 'provider health'))
+      .map((item) => item.section),
+  ).toEqual(['ai/activity']);
+});

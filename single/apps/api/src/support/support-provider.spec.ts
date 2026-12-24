@@ -27,6 +27,39 @@ describe('staff support provider', () => {
     expect(options.body).not.toContain('ABCD-20261224-0001');
   });
 
+  it('maps provider failures to safe telemetry without returning upstream error text', async () => {
+    const mock = (status: number, error: object) => async () =>
+      Response.json({ error }, { status });
+    const upstreamMessage = 'This diagnostic contains private information';
+    await expect(
+      classify(
+        'openai',
+        'model',
+        'key',
+        ['receipt'],
+        mock(429, {
+          code: 'insufficient_quota',
+          message: upstreamMessage,
+        }),
+      ),
+    ).rejects.toMatchObject({ code: 'quota', message: 'Provider quota or billing limit reached.' });
+    await expect(
+      classify(
+        'gemini',
+        'model',
+        'key',
+        ['receipt'],
+        mock(429, {
+          code: 429,
+          message: upstreamMessage,
+        }),
+      ),
+    ).rejects.toMatchObject({ code: 'rate_limit' });
+    await expect(
+      classify('anthropic', 'model', 'key', ['receipt'], mock(401, {})),
+    ).rejects.toMatchObject({ code: 'authentication' });
+  });
+
   it('rejects model instructions outside the known guide and requires an HTTPS gateway', async () => {
     await expect(
       classify('gemini', 'test-model', 'test-key', ['void'], async () =>

@@ -1,5 +1,6 @@
 import {
   BookOpen,
+  BrainCircuit,
   Building2,
   LayoutTemplate,
   MapPin,
@@ -65,10 +66,6 @@ export const configurationGroups = [
     description: 'The essentials guests see and use.',
     icon: Building2,
     items: [
-      setting(
-        'settings/staff-support',
-        'Manage help chat, AI providers, request routing and reminders.',
-      ),
       setting('settings/staff-signin', 'Choose email, phone or both for staff password sign-in.'),
       setting('settings/order-routing', 'Route food and drink tickets to separate outlets.'),
       setting(
@@ -102,6 +99,19 @@ export const configurationGroups = [
         'settings/guest-ordering',
         'Shape the guest ordering journey and outlet presentation.',
       ),
+    ],
+  },
+  {
+    id: 'ai',
+    title: 'AI & Staff Support',
+    description:
+      'Configure staff support, provider connections, model routing and provider health.',
+    icon: BrainCircuit,
+    items: [
+      setting('ai/support', 'Manage help chat, request reviewers and balance reminders.'),
+      setting('ai/providers', 'Manage provider credentials and model IDs.'),
+      setting('ai/routing', 'Choose primary and fallback models for staff support tasks.'),
+      setting('ai/activity', 'Run provider checks and review model calls, latency and failures.'),
     ],
   },
   {
