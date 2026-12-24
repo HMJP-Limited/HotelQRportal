@@ -74,7 +74,7 @@ export function canSee(
   outlet?: string,
 ) {
   if (user.roles.some((r) => r.role === 'director')) {
-    return ['/god-view', '/transactions', '/tax-compliance', '/security', '/my-access', '/executive-analytics'].includes(path) &&
+    return ['/god-view', '/transactions', '/tax-compliance', '/security', '/my-access', '/executive-analytics', '/outlet-comparison'].includes(path) &&
       user.roles.some((r) => r.role === 'director' && (!property || r.propertyId === property) &&
         (!outlet || !r.outletId || r.outletId === outlet));
   }

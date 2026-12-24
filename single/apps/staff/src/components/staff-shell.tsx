@@ -13,6 +13,7 @@ import {
   ClipboardList,
   MessageSquareText,
   Clock,
+  ChartColumnBig,
   ChartNoAxesCombined,
   Split,
   Coffee,
@@ -218,6 +219,7 @@ function StaffWorkspace({
       '/support-reminders',
       '/transactions',
       '/god-view',
+      '/outlet-comparison',
       '/tax-compliance',
       '/promotions',
       '/order-discounts',
@@ -242,6 +244,7 @@ function StaffWorkspace({
   });
   if(online&&!assistance&&!pos?.practice&&views.data?.transactions)items.push({to:'/transactions',propertyId,label:'Orders & reconciliation',group:'Transaction Centre',icon:Receipt,description:'Transaction Centre · Orders & reconciliation'});
   if(online&&!assistance&&!pos?.practice&&views.data?.god)items.push({to:'/god-view',propertyId,label:'Hotel performance',group:'God View',icon:ChartNoAxesCombined,description:'God View · Hotel performance'});
+  if(online&&!assistance&&!pos?.practice&&views.data?.god)items.push({to:'/outlet-comparison',propertyId,label:'Outlet comparison',group:'God View',icon:ChartColumnBig,description:'God View · Outlet comparison'});
   if(online&&!assistance&&!pos?.practice&&views.data?.tax)items.push({to:'/tax-compliance',propertyId,label:'Tax workspace',group:'Tax & Compliance',icon:ClipboardCheck,description:'Tax & Compliance · Tax workspace'});
   const support = useSupportConfig(propertyId, user.id, online && !assistance);
   const supportEnabled = online && !!support.data && Object.values(support.data).some(Boolean);

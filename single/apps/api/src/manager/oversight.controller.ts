@@ -1,3 +1,4 @@
+import { outletComparison } from './outlet-comparison.js';
 import {directorScope,directorAdmin, directorPolicy,saveDirector,type DirectorPolicy} from './director-policy.js';
 import { FirsService } from '../firs/firs.service.js';
 import { FirsSandboxAdapter } from '../firs/firs.adapters.js';
@@ -49,6 +50,9 @@ const input = z.strictObject({
   shift: z.uuid().optional(),
 });
 
+const comparison = input.pick({ from: true, to: true }).extend({
+  compare: z.enum(['previous', 'year']).default('previous'),
+});
 const admin = (a: Actor, p: string) =>
   !a.lockedStation &&
   a.roles.some((r) => r.propertyId === p && !r.outletId && r.role === 'group_admin');
@@ -379,6 +383,29 @@ export class OversightController {
       { timeout: 20000 },
     );
   }
+  @Get('outlet-comparison')
+  @Header('Cache-Control', 'private, no-store')
+  async compareOutlets(
+    @CurrentUser() a: Actor,
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @Query(new ZodValidationPipe(comparison)) b: z.infer<typeof comparison>,
+  ) {
+    const sites = (await this.scope(a, p)).allowed('god');
+    guard(sites.length);
+    const zone = sites[0]!.property.timeZone;
+    const start = instant(b.from, zone), until = instant(b.to, zone);
+    if (+start >= Date.now() || +until <= +start || +until - +start > 370 * 86400000)
+      throw new BadRequestException('Select a started period of up to 370 days.');
+    return this.db.$transaction(async (tx) => {
+      const director = a.roles.some(r => r.role === 'director');
+      const finance = director
+        ? (await directorScope(tx, p, a.id)).config.grants.includes('finance')
+        : sites.every(site => a.roles.some(r => r.propertyId === p &&
+            ['group_admin', 'accountant'].includes(r.role) && (!r.outletId || site.id === r.outletId)));
+      return outletComparison(tx, sites, start, until, b.compare === 'year', finance);
+    }, { timeout: 45000, isolationLevel: 'RepeatableRead' });
+  }
+
   @Get('report')
   @Header('Cache-Control', 'private, no-store')
   async report(

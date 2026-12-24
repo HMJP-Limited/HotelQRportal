@@ -2,7 +2,7 @@ import { MyAccessLink } from './my-access-link.js';
 import type { ReactNode } from 'react';
 import { Link, useRouterState } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
-import { ChartNoAxesCombined, FileText, LockKeyhole, LogOut, Receipt, ShieldCheck, ChartPie } from 'lucide-react';
+import { ChartColumnBig, ChartNoAxesCombined, FileText, LockKeyhole, LogOut, Receipt, ShieldCheck, ChartPie } from 'lucide-react';
 import { SessionClock } from '@hotelqr/auth-ui/session-clock';
 import { accessToken, clearSession, type StaffIdentity } from '../lib/auth.js';
 import { api } from '../lib/api.js';
@@ -11,6 +11,7 @@ import './director-workspace.css';
 
 const pages = [
   { to: '/god-view', label: 'God View', icon: ChartNoAxesCombined },
+  { to: '/outlet-comparison', label: 'Outlet comparison', icon: ChartColumnBig },
   { to: '/transactions', label: 'Transaction Centre', icon: Receipt },
   { to: '/tax-compliance', label: 'Tax & Compliance', icon: FileText },
 ] as const;

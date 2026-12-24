@@ -1,3 +1,4 @@
+import { outletComparison } from './outlet-comparison.js';
 import { randomUUID } from 'node:crypto';
 import { PrismaClient } from '@prisma/client';
 import { expect, it } from 'vitest';
@@ -112,6 +113,61 @@ it('reconciles units while isolating executive value, tax and costs in both prof
           grossProfitMinor: 119000,
           operatingEstimateMinor: 119000,
         });
+        const bar = await db.outlet.create({
+          data: { propertyId, type: 'restaurant', nameI18n: { en: 'Bar' } },
+          select: outletSelect,
+        });
+        const mixed = await db.order.create({
+          data: {
+            propertyId,
+            outletId: site.id,
+            number: 'shared',
+            placedAt,
+            paymentMethod: 'manual_pos',
+            totalMinor: 2400000,
+            subtotalMinor: 2400000,
+            taxMinor: 0,
+            serviceChargeMinor: 0,
+            items: {
+              create: [1500000, 900000].map((price, i) => ({
+                outletMenuItemId: product.id,
+                quantity: 1,
+                unitPriceMinor: price,
+                linePriceMinor: price,
+                menuItemSnapshot: { name: i ? 'Juice' : 'Lunch' },
+              })),
+            },
+          },
+          include: { items: true },
+        });
+        await db.$executeRaw`insert into prep_orders(order_id,source,policy_revision,rule) values(${mixed.id},${site.id},1,'{}'::jsonb)`;
+        for (const line of mixed.items) {
+          const food = line.linePriceMinor === 1500000;
+          await db.$executeRaw`insert into split_sales(id,order_id,destination,section,line_ids) values(${randomUUID()},${mixed.id},${food ? site.id : bar.id},${food ? 'food' : 'drinks'},ARRAY[${line.id}])`;
+        }
+        const result = await outletComparison(db, [site, bar], start, end, false, true, end);
+        expect(result.outlets[0].current).toMatchObject({
+          sales: 900000,
+          orders: 1,
+          units: 1,
+          executive: 0,
+          products: [{ name: 'Juice' }],
+        });
+        expect(result.outlets[1].current).toMatchObject({
+          sales: 1650000,
+          orders: 2,
+          units: 4,
+          executive: 100000,
+          executiveUnits: 2,
+          finance: { gross: 1609000 },
+        });
+        expect(
+          Object.values(result.outlets[1].current.points).reduce((s, row) => s + row.sales, 0),
+        ).toBe(1650000);
+        const scoped = await outletComparison(db, [bar], start, end, false, false, end);
+        expect(scoped.outlets).toHaveLength(1);
+        expect(scoped.outlets[0].current.finance).toBeNull();
+        expect(scoped.outlets[0].prior.finance).toBeNull();
         throw rollback;
       },
       { timeout: 20000 },

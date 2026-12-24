@@ -186,7 +186,6 @@ function summaryDates(r: Report) {
   });
 }
 export async function sheet(r: Report, extra: (string | number)[][] = []) {
-  const { zipSync, strToU8 } = await import('fflate');
   const { lines, totals } = itemCounts(r.items);
   const rows = [
     [r.title ?? 'Daily summary'],
@@ -230,6 +229,11 @@ export async function sheet(r: Report, extra: (string | number)[][] = []) {
     ]),
   ];
   rows.push(...extra);
+  return reportWorkbook(r.title ?? 'Daily summary', rows);
+}
+
+export async function reportWorkbook(title: string, rows: (string | number)[][]) {
+  const { zipSync, strToU8 } = await import('fflate');
   const esc = (s: string) =>
     s
       .replace(/[^\x20-\uffff]/g, ' ')
@@ -276,7 +280,7 @@ export async function sheet(r: Report, extra: (string | number)[][] = []) {
         'spreadsheetml/2006/main" xmlns:r="' +
         ns +
         'officeDocument/2006/relationships"><sheets><sheet name="' +
-        (r.title ?? 'Daily summary').replace(/[^a-z ]/gi, '') +
+        title.replace(/[^a-z ]/gi, '').slice(0, 31) +
         '" sheetId="1" r:id="rId1"/></sheets></workbook>',
     ),
     'xl/_rels/workbook.xml.rels': rel('worksheet', 'worksheets/report.xml'),

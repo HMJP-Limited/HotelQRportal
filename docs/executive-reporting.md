@@ -19,3 +19,13 @@ Open **Executive analytics** and select a period and outlet. Dates use hotel tim
 Executive orders carry zero POS tax. Their amounts and direct item costs stay outside the trading result. Director estimates use current catalogue costs. Missing costs are flagged. The Finance trading report uses the recorded cost snapshots of eligible commercial lines. Executive stock consumption still needs to be reconciled.
 
 Use **Tax & Compliance → Executive consumption** for separate review before filing. Zero POS tax does not determine statutory treatment. These reports do not amend filed returns or change sealed records.
+
+## Compare outlets
+
+Open **Outlet comparison** in Director oversight or the **God View** group. Choose a period of up to 370 days, select the outlets to include, and compare with the preceding period or last year. An in-progress period compares elapsed time. The two ranges shown above the charts use the hotel's time zone. Custom end times are exclusive.
+
+- The ranking, trend and share charts follow **Chart metric**. Use the time slider to inspect exact values. Select a ranking bar to change the product table. The share chart needs a positive total without negative components.
+- Sales and balances are attributed to the outlet credited for each line. One split order counts once in each participating outlet. Adding these counts does not give a unique hotel order count.
+- Collection figures follow the collecting outlet and payment time. Outstanding balances are current balances for orders placed during the period. These figures can differ when an older order is settled today.
+- **Executive** compares units, order counts and internal value separately. **Profit estimates** shows sales less VAT and estimated commercial item costs, before expenses. It requires the Director profit privilege or accounting or super admin access covering the outlets.
+- **Export Excel** uses the current outlet selection, including period totals, prior figures, tenders, products and time series. It requires reporting export access. The product search only filters the on-screen detail table.
