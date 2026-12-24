@@ -11,7 +11,7 @@ export function checkDirectorRequest(assignments: Assignment[], method: string, 
     method === 'GET' &&
     (route.startsWith('/api/v1/staff/oversight/') ||
       route === '/api/v1/staff/owner-orders/:propertyId' ||
-      ['/api/v1/staff/appearance', '/api/v1/staff/auth-appearance'].includes(route));
+      ['/api/v1/staff/my-access', '/api/v1/staff/appearance', '/api/v1/staff/auth-appearance'].includes(route));
   const optional =
     method === 'POST' &&
     [

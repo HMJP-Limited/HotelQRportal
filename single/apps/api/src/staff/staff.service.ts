@@ -1,3 +1,4 @@
+import { personalAccess } from './my-access.js';
 import { myTasks } from './tasks.js';
 import { staffPageAccess } from './page-access.js';
 import { authorize } from '../manager/transaction-policy.js';
@@ -35,6 +36,10 @@ export class StaffService {
     private readonly payments: PaymentService,
     private readonly pms: PmsService,
   ) {}
+
+  myAccess(user: StaffUserData) {
+    return personalAccess(this.prisma, user);
+  }
 
   async myPageAccess(user: StaffUserData) {
     const grants = await myTasks(this.prisma, user);

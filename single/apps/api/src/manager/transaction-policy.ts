@@ -126,7 +126,7 @@ export async function scopedRoles(tx: Tx, user: StaffUserData, p: string, o: str
   if (!direct.length) throw new ForbiddenException();
   return direct.map((r) => r.role);
 }
-export async function rights(tx: Tx, user: StaffUserData, p: string, o: string) {
+export async function rights(tx: Tx, user: StaffUserData, p: string, o: string, explain = false) {
   const roles = await scopedRoles(tx, user, p, o);
   const { settings } = await read(tx, p);
   const assigned = Object.values(settings).some((r) => r.exceptions.length)
@@ -151,6 +151,7 @@ export async function rights(tx: Tx, user: StaffUserData, p: string, o: string) 
     return {
       action,
       allowed,
+      ...(explain ? { personal: match.length > 0 } : {}),
       direct: roles.some((r) => leaders.includes(r)),
       review:
         action !== 'discount' &&

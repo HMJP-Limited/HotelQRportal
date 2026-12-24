@@ -1,5 +1,6 @@
 import { AllowTask } from './tasks.js';
 import {
+  BadRequestException,
   Controller,
   Get,
   Post,
@@ -37,6 +38,13 @@ export class StaffController {
     private readonly staffService: StaffService,
     private readonly deliveryProof: DeliveryProofService,
   ) {}
+
+  @Get('my-access')
+  @Header('Cache-Control', 'private, no-store')
+  myAccess(@CurrentUser() user: StaffUserData, @Query() query: Record<string,unknown>) {
+    if (Object.keys(query).length) throw new BadRequestException('My access accepts no filters.');
+    return this.staffService.myAccess(user);
+  }
 
   @Get('my-page-access')
   @Header('Cache-Control', 'private, no-store')

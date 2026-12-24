@@ -22,7 +22,7 @@ export const Route = createRootRouteWithContext<RouterContext>()({
     )
       return;
     if (isReportingDirector(user)) {
-      if (!['/god-view', '/transactions', '/tax-compliance', '/security'].includes(location.pathname)) {
+      if (!['/god-view', '/transactions', '/tax-compliance', '/security', '/my-access'].includes(location.pathname)) {
         throw redirect({ to: '/god-view', search: { propertyId: user.roles[0]!.propertyId }, replace: true });
       }
       return;

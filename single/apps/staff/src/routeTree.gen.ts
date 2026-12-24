@@ -23,6 +23,7 @@ import { Route as GodViewRouteImport } from './routes/god-view'
 import { Route as KdsRouteImport } from './routes/kds'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as ManagerRouteImport } from './routes/manager'
+import { Route as MyAccessRouteImport } from './routes/my-access'
 import { Route as MyOrdersRouteImport } from './routes/my-orders'
 import { Route as MyShiftsRouteImport } from './routes/my-shifts'
 import { Route as NotificationsRouteImport } from './routes/notifications'
@@ -147,6 +148,11 @@ const LoginRoute = LoginRouteImport.update({
 const ManagerRoute = ManagerRouteImport.update({
   id: '/manager',
   path: '/manager',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const MyAccessRoute = MyAccessRouteImport.update({
+  id: '/my-access',
+  path: '/my-access',
   getParentRoute: () => rootRouteImport,
 } as any)
 const MyOrdersRoute = MyOrdersRouteImport.update({
@@ -447,6 +453,7 @@ export interface FileRoutesByFullPath {
   '/kds': typeof KdsRoute
   '/login': typeof LoginRoute
   '/manager': typeof ManagerRoute
+  '/my-access': typeof MyAccessRoute
   '/my-orders': typeof MyOrdersRoute
   '/my-shifts': typeof MyShiftsRoute
   '/notifications': typeof NotificationsRoute
@@ -518,6 +525,7 @@ export interface FileRoutesByTo {
   '/kds': typeof KdsRoute
   '/login': typeof LoginRoute
   '/manager': typeof ManagerRoute
+  '/my-access': typeof MyAccessRoute
   '/my-orders': typeof MyOrdersRoute
   '/my-shifts': typeof MyShiftsRoute
   '/notifications': typeof NotificationsRoute
@@ -590,6 +598,7 @@ export interface FileRoutesById {
   '/kds': typeof KdsRoute
   '/login': typeof LoginRoute
   '/manager': typeof ManagerRoute
+  '/my-access': typeof MyAccessRoute
   '/my-orders': typeof MyOrdersRoute
   '/my-shifts': typeof MyShiftsRoute
   '/notifications': typeof NotificationsRoute
@@ -663,6 +672,7 @@ export interface FileRouteTypes {
     | '/kds'
     | '/login'
     | '/manager'
+    | '/my-access'
     | '/my-orders'
     | '/my-shifts'
     | '/notifications'
@@ -734,6 +744,7 @@ export interface FileRouteTypes {
     | '/kds'
     | '/login'
     | '/manager'
+    | '/my-access'
     | '/my-orders'
     | '/my-shifts'
     | '/notifications'
@@ -805,6 +816,7 @@ export interface FileRouteTypes {
     | '/kds'
     | '/login'
     | '/manager'
+    | '/my-access'
     | '/my-orders'
     | '/my-shifts'
     | '/notifications'
@@ -877,6 +889,7 @@ export interface RootRouteChildren {
   KdsRoute: typeof KdsRoute
   LoginRoute: typeof LoginRoute
   ManagerRoute: typeof ManagerRoute
+  MyAccessRoute: typeof MyAccessRoute
   MyOrdersRoute: typeof MyOrdersRoute
   MyShiftsRoute: typeof MyShiftsRoute
   NotificationsRoute: typeof NotificationsRoute
@@ -1030,6 +1043,13 @@ declare module '@tanstack/react-router' {
       path: '/manager'
       fullPath: '/manager'
       preLoaderRoute: typeof ManagerRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/my-access': {
+      id: '/my-access'
+      path: '/my-access'
+      fullPath: '/my-access'
+      preLoaderRoute: typeof MyAccessRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/my-orders': {
@@ -1449,6 +1469,7 @@ const rootRouteChildren: RootRouteChildren = {
   KdsRoute: KdsRoute,
   LoginRoute: LoginRoute,
   ManagerRoute: ManagerRoute,
+  MyAccessRoute: MyAccessRoute,
   MyOrdersRoute: MyOrdersRoute,
   MyShiftsRoute: MyShiftsRoute,
   NotificationsRoute: NotificationsRoute,

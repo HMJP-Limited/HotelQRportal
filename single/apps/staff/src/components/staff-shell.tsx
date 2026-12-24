@@ -1,3 +1,4 @@
+import { MyAccessLink } from './my-access-link.js';
 import { isReportingDirector } from '@hotelqr/contracts';
 import { DirectorWorkspace } from './director-workspace.js';
 import { ShiftDuty } from '../desktop/shift-duty.js';
@@ -377,6 +378,7 @@ function StaffWorkspace({
   }
   const currentPage =
     items.find((item) => item.to === pathname)?.label ??
+    (pathname === '/my-access' ? 'My access' : undefined) ??
     accessPages[pathname] ??
     (pathname === '/summary'
       ? 'Summary'
@@ -779,6 +781,7 @@ function StaffWorkspace({
             />
           )}
           <div className="staff-topbar__actions">
+            {!assistance && !pos?.practice && <MyAccessLink />}
             {!pos && guide}
             {!pos && supportItems.length > 0 && (
               <Link

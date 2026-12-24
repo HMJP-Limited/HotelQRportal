@@ -1,0 +1,157 @@
+.my-access {
+  --ma-paper: #fffefa;
+  --ma-ink: #173c32;
+  --ma-muted: #50685f;
+  --ma-line: #d6e1d9;
+  --ma-soft: #e4f3e9;
+  --ma-extra: #e3edff;
+  --ma-blue: #22558f;
+  color: var(--ma-ink);
+  width: min(100%, 1040px);
+  margin: 0 auto;
+  padding: clamp(12px, 2vw, 28px) clamp(10px, 2vw, 24px) 100px;
+  font-size: 14px;
+  line-height: 1.5;
+}
+[data-pos-mode='dark'] .my-access {
+  --ma-paper: #162535;
+  --ma-ink: #ebf7f4;
+  --ma-muted: #b3c9cd;
+  --ma-line: #385061;
+  --ma-soft: #214638;
+  --ma-extra: #233e62;
+  --ma-blue: #c4e1ff;
+}
+.my-access header,
+.ma-roles,
+.ma-controls,
+.ma-tabs,
+.ma-controls label,
+.my-access button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.my-access h1 {
+  font-size: 26px;
+  margin: 0;
+  letter-spacing: -0.6px;
+}
+.my-access p,
+.my-access small,
+.ma-roles span {
+  color: var(--ma-muted);
+}
+.my-access p {
+  margin: 8px 0 16px;
+}
+.my-access header p {
+  margin: 0;
+}
+.my-access button,
+.my-access select,
+.ma-controls label {
+  background: var(--ma-paper);
+  border: 1px solid var(--ma-line);
+  border-radius: 9px;
+  padding: 8px 12px;
+  color: var(--ma-ink);
+  min-height: 40px;
+  max-width: 100%;
+  font: inherit;
+}
+.my-access header button {
+  margin-left: auto;
+}
+.my-access button {
+  cursor: pointer;
+  font-weight: 600;
+  gap: 6px;
+}
+.my-access button:hover,
+.my-access button:focus-visible {
+  border-color: var(--ma-ink);
+}
+.my-access button[aria-pressed='true'] {
+  background: #21634f;
+  color: white;
+  border-color: #21634f;
+}
+.ma-roles > div {
+  background: var(--ma-soft);
+  border-radius: 10px;
+  display: grid;
+  padding: 10px 16px;
+}
+.ma-controls {
+  margin: 18px 0 12px;
+}
+.ma-controls label {
+  flex: 1 1 230px;
+  flex-wrap: nowrap;
+}
+.ma-controls input {
+  background: transparent;
+  border: 0;
+  min-width: 0;
+  flex: 1;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+}
+.ma-controls label:focus-within {
+  outline: 2px solid var(--ma-ink);
+}
+.ma-tabs b {
+  font-variant-numeric: tabular-nums;
+  opacity: 0.85;
+}
+.my-access section {
+  background: var(--ma-paper);
+  margin-top: 18px;
+  border: 1px solid var(--ma-line);
+  border-radius: 14px;
+}
+.my-access h2 {
+  font-size: 16px;
+  padding: 12px 16px;
+  margin: 0;
+}
+.my-access ul {
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(380px, 100%), 1fr));
+  padding: 0;
+  margin: 0;
+}
+.my-access li {
+  border-top: 1px solid var(--ma-line);
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 14px;
+  overflow-wrap: anywhere;
+}
+.my-access li svg {
+  flex: none;
+  margin-top: 3px;
+}
+.my-access small {
+  font-size: 12px;
+  display: block;
+  margin-top: 3px;
+}
+.my-access li span {
+  margin-left: auto;
+  padding: 3px 8px;
+  background: var(--ma-soft);
+  border-radius: 20px;
+  font-weight: 700;
+  font-size: 11px;
+  flex: none;
+}
+.my-access li .ma-extra {
+  background: var(--ma-extra);
+  color: var(--ma-blue);
+}

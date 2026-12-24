@@ -38,14 +38,8 @@ const operation = z.strictObject({
   record: z.uuid().optional(),
   mode: z.enum(['sandbox', 'live']),
 });
-const areas = ['transactions', 'god', 'tax', 'prepare', 'file', 'nrs', 'export'] as const;
-type Area = (typeof areas)[number];
-const settings = z.strictObject({
-  profile: z.enum(['default', 'supervisor', 'director', 'custom']),
-  grants: z.array(z.enum(areas)).max(7),
-  revision: z.number().int().nonnegative(),
-});
-type Settings = z.infer<typeof settings>;
+import {areas, permits, settings, profile, reportingRoles, type Area, type Settings} from './oversight-access.js';
+export {permits} from './oversight-access.js';
 const input = z.strictObject({
   area: z.enum(['transactions', 'god', 'tax']),
   from: z.string().regex(/^\d{4}-\d\d-\d\dT\d\d:\d\d$/),
@@ -54,36 +48,12 @@ const input = z.strictObject({
   outlet: z.uuid().optional(),
   shift: z.uuid().optional(),
 });
-type Tx = Prisma.TransactionClient;
+
 const admin = (a: Actor, p: string) =>
   !a.lockedStation &&
   a.roles.some((r) => r.propertyId === p && !r.outletId && r.role === 'group_admin');
 function guard(ok: unknown): asserts ok {
   if (!ok) throw new ForbiddenException('This view is outside your assigned access.');
-}
-async function profile(tx: Tx, p: string, u: string) {
-  const [r] = await tx.$queryRaw<
-    { settings: Settings; revision: number }[]
-  >`select settings,revision from oversight_access where property_id=${p} and user_id=${u}`;
-  return r
-    ? { ...r.settings, revision: r.revision }
-    : { profile: 'default' as const, grants: [] as Area[], revision: 0 };
-}
-export function permits(role: string, config: Settings, area: Area) {
-  if (role === 'director') return ['transactions', 'god', 'tax', 'export'].includes(area);
-  if (role === 'group_admin') return true;
-  if (config.grants.includes(area)) return true;
-  if (config.profile === 'custom') return false;
-  const kind = config.profile === 'default' ? role : config.profile;
-  if (kind === 'supervisor' || kind === 'property_admin') return area === 'transactions';
-  if (['director', 'manager', 'accountant'].includes(kind)) {
-    if (area === 'prepare') return kind === 'accountant';
-    return (
-      ['transactions', 'god', 'export'].includes(area) ||
-      (area === 'tax' && ['accountant', 'director'].includes(kind))
-    );
-  }
-  return false;
 }
 function instant(text: string, zone: string) {
   try {
@@ -104,18 +74,8 @@ export class OversightController {
     private firs: FirsService,
   ) {}
   private async scope(a: Actor, p: string) {
-    let roles = a.roles.filter((r) => r.propertyId === p);
-    guard(!a.lockedStation && roles.length);
-    const config = await profile(this.db, p, a.id);
-    // Historical manager assignments also represent supervisors. Titles can only narrow access.
-    if (roles.some((r) => r.role === 'manager') && config.profile === 'default') {
-      const person = await this.db.user.findUnique({
-        where: { id: a.id },
-        select: { jobTitle: true },
-      });
-      if (/\bsupervisor\b/i.test(person?.jobTitle ?? ''))
-        roles = roles.map((r) => (r.role === 'manager' ? { ...r, role: 'supervisor' } : r));
-    }
+    guard(!a.lockedStation && a.roles.some(r=>r.propertyId===p));
+    const { roles, config } = await reportingRoles(this.db, a, p);
     const full = (key: Area) => roles.some((r) => !r.outletId && permits(r.role, config, key));
     const sites = await this.db.outlet.findMany({
       where: {

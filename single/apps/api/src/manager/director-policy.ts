@@ -27,6 +27,15 @@ export const directorPolicy = z.strictObject({
   target: z.number().int().min(0).max(10000000000000),
 });
 export type DirectorPolicy = z.infer<typeof directorPolicy>;
+export const directorDefaults: DirectorPolicy['grants'] = [
+  'finance',
+  'ranking',
+  'rooms',
+  'inventory',
+  'exceptions',
+  'statement',
+  'customise',
+];
 export type DirectorScope = Awaited<ReturnType<typeof directorScope>>;
 export async function directorScope(tx: Tx, p: string, u: string, lock = false) {
   const roles = await tx.roleAssignment.findMany({
@@ -49,15 +58,7 @@ export async function directorScope(tx: Tx, p: string, u: string, lock = false) 
     : {
         director: true,
         revision: row?.revision ?? 0,
-        grants: [
-          'finance',
-          'ranking',
-          'rooms',
-          'inventory',
-          'exceptions',
-          'statement',
-          'customise',
-        ],
+        grants: [...directorDefaults],
         hour: 8,
         schedules: [],
         target: 0,

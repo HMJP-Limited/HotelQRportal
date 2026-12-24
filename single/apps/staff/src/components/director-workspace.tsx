@@ -1,3 +1,4 @@
+import { MyAccessLink } from './my-access-link.js';
 import type { ReactNode } from 'react';
 import { Link, useRouterState } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
@@ -41,6 +42,7 @@ export function DirectorWorkspace({ user, children, onSignOut }: {
         </div>
         <span className="director-status"><LockKeyhole size={14} /> Director · Oversight</span>
         <DisplayMode />
+        <MyAccessLink />
         <Link to="/security" aria-label="Account security"><ShieldCheck size={18} /><span>Account security</span></Link>
         <button onClick={() => void onSignOut()}><LogOut size={17} />Sign out</button>
       </header>
