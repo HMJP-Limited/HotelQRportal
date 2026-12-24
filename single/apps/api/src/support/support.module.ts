@@ -31,7 +31,7 @@ import { authorize, scopedRoles } from '../manager/transaction-policy.js';
 import { creditedOrders } from '../order/order-attribution.js';
 import { conversionBill, eligibleExecutiveBill } from '../order/owner-orders.js';
 import { ReportCrypto } from '../reports/report-storage.js';
-import { guideMatch, helpStart } from './support-guide.js';
+import { supportReply } from './support-guide.js';
 import { provider, providerEndpoint, type Provider } from './support-provider.js';
 import {
   aiActivityFilters,
@@ -598,17 +598,15 @@ class StaffSupportController {
     await this.support.access(p, actor);
     const current = await this.support.config(p);
     if (!current.settings.chat) throw new ForbiddenException('Staff support chat is disabled.');
-    const { topic, wordsForProvider } = guideMatch(input.message);
-    const aiAnswer = await this.ai.answer(p, topic?.id, wordsForProvider).catch(() => undefined);
-    const answer = aiAnswer ?? topic;
+    const reply = await supportReply(input.message, (topic, terms, signal) =>
+      this.ai.answer(p, topic, terms, signal),
+    );
     return {
-      answer: answer?.answer ?? helpStart,
-      source: aiAnswer ? 'ai' : 'guide',
-      topic: answer?.id ?? null,
+      ...reply,
       action:
-        answer?.id === 'void' && current.settings.voidRequests
+        reply.topic === 'void' && current.settings.voidRequests
           ? 'void'
-          : answer?.id === 'executive' && current.settings.executiveRequests
+          : reply.topic === 'executive' && current.settings.executiveRequests
             ? 'executive'
             : null,
     };

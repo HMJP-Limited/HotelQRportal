@@ -77,3 +77,25 @@ describe('staff support provider', () => {
     );
   });
 });
+
+it('accepts a single formatted identifier and rejects prose with a safe diagnostic', async () => {
+  const reply = (content: string) => async () =>
+    Response.json({
+      choices: [{ finish_reason: 'stop', message: { content } }],
+    });
+  await expect(
+    classify('opencode-go', 'glm-5.3-flash', 'test-key', ['void'], reply('**void**')),
+  ).resolves.toMatchObject({ id: 'void' });
+  await expect(
+    classify(
+      'opencode-go',
+      'glm-5.3-flash',
+      'test-key',
+      ['void'],
+      reply('Void or review this order'),
+    ),
+  ).rejects.toMatchObject({
+    code: 'invalid_response',
+    diagnostic: { httpStatus: 200, reason: 'unexpected_topic' },
+  });
+});

@@ -171,11 +171,13 @@ export function TransactionPanel({
   close,
   initialNumber = '',
   initialAction,
+  onlyAction,
   onSaved,
 }: Props & {
   close: () => void;
   initialNumber?: string;
   initialAction?: Action;
+  onlyAction?: Action;
   onSaved?: (status: string) => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -188,14 +190,17 @@ export function TransactionPanel({
     [outcome, show] = useState(''),
     [error, fail] = useState(''),
     [busy, lock] = useState(false);
-  const [action, choose] = useState<Action | undefined>(initialAction);
+  const [action, choose] = useState<Action | undefined>(onlyAction ?? initialAction);
   const query = useQuery({
     queryKey: ['transactions', operator, site, number],
     queryFn: () => api<Data>(base + site + '?number=' + encodeURIComponent(number)),
     retry: false,
     gcTime: 0,
   });
-  const options = query.data?.options.filter((a) => a.action !== 'correction') ?? [],
+  const options =
+      query.data?.options.filter((a) =>
+        onlyAction ? a.action === onlyAction : a.action !== 'correction',
+      ) ?? [],
     o = query.data?.order;
   const option = options.find((a) => a.action === action);
   async function send(path: string, payload: object) {
@@ -219,7 +224,7 @@ export function TransactionPanel({
               : 'Transaction status · ' + result.status,
       );
       lookup(initialNumber && result.status !== 'deleted' ? initialNumber : '');
-      choose(undefined);
+      choose(onlyAction);
       await cache.invalidateQueries();
       if (result.status) onSaved?.(result.status);
     } catch (e) {
@@ -233,7 +238,7 @@ export function TransactionPanel({
     <dialog
       ref={dialog}
       className="recorded-method transactions-panel"
-      aria-label={initialNumber ? 'Manage order' : 'Transactions'}
+      aria-label={onlyAction ? labels[onlyAction] : initialNumber ? 'Manage order' : 'Transactions'}
       onCancel={(e) => {
         if (busy) e.preventDefault();
       }}
@@ -246,7 +251,9 @@ export function TransactionPanel({
           <ReceiptText size={22} aria-hidden />
         </span>
         <div>
-          <h2>{initialNumber ? 'Manage order' : 'Transactions'}</h2>
+          <h2>
+            {onlyAction ? labels[onlyAction] : initialNumber ? 'Manage order' : 'Transactions'}
+          </h2>
           <p>
             {initialNumber
               ? `#${initialNumber} · ${sites[0]?.name}`
@@ -275,7 +282,7 @@ export function TransactionPanel({
                   lookup('');
                   show('');
                   fail('');
-                  choose(undefined);
+                  choose(onlyAction);
                 }}
               >
                 {sites.map((s) => (
@@ -292,7 +299,7 @@ export function TransactionPanel({
                 lookup(String(new FormData(e.currentTarget).get('number')).trim());
                 show('');
                 fail('');
-                choose(undefined);
+                choose(onlyAction);
               }}
             >
               <label>
@@ -305,7 +312,7 @@ export function TransactionPanel({
                     lookup('');
                     show('');
                     fail('');
-                    choose(undefined);
+                    choose(onlyAction);
                   }}
                 />
               </label>
@@ -336,7 +343,7 @@ export function TransactionPanel({
               </div>
             </div>
             {!initialNumber && <strong>#{o.number}</strong>}
-            {query.data?.options.some((item) => item.action === 'correction') && (
+            {!onlyAction && query.data?.options.some((item) => item.action === 'correction') && (
               <CorrectRecordedPayment
                 propertyId={property}
                 outletId={site}
@@ -346,20 +353,27 @@ export function TransactionPanel({
             )}
           </section>
         )}
+        {onlyAction === 'discount' && o && !option && (
+          <p role="status">
+            No discount is available for this order. Check its balance and payment status.
+          </p>
+        )}
         {o && !!options.length && (
           <section className="transactions-adjustment">
             <h3>Adjust order</h3>
-            <label>
-              Adjustment
-              <select value={action ?? ''} onChange={(e) => choose(e.target.value as Action)}>
-                <option value="">Choose an action</option>
-                {options.map((item) => (
-                  <option key={item.action} value={item.action}>
-                    {labels[item.action]}
-                  </option>
-                ))}
-              </select>
-            </label>
+            {!onlyAction && (
+              <label>
+                Adjustment
+                <select value={action ?? ''} onChange={(e) => choose(e.target.value as Action)}>
+                  <option value="">Choose an action</option>
+                  {options.map((item) => (
+                    <option key={item.action} value={item.action}>
+                      {labels[item.action]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
             {option?.action === 'discount' && query.data?.discount && (
               <DiscountForm
                 key={o.id + o.financialRevision}
@@ -414,7 +428,7 @@ export function TransactionPanel({
             )}
           </section>
         )}
-        {o && query.data?.deletion && (
+        {!onlyAction && o && query.data?.deletion && (
           <DeleteOrder
             key={o.id + query.data.deletion.version}
             order={o}
@@ -423,8 +437,11 @@ export function TransactionPanel({
             submit={(payload) => void send('delete', payload)}
           />
         )}
-        {!initialNumber && !!query.data?.reviews.length && <h3>Waiting for your approval</h3>}
-        {!initialNumber &&
+        {!onlyAction && !initialNumber && !!query.data?.reviews.length && (
+          <h3>Waiting for your approval</h3>
+        )}
+        {!onlyAction &&
+          !initialNumber &&
           query.data?.reviews.map((r) => (
             <form
               key={r.id}

@@ -34,6 +34,8 @@ export type StaffPage =
   | '/support'
   | '/support-requests'
   | '/support-reminders'
+  | '/promotions'
+  | '/order-discounts'
   | '/summary'
   | '/my-orders'
   | '/split-orders'
@@ -50,7 +52,12 @@ export interface StaffNavItem {
   label: string;
   description: string;
   icon: LucideIcon;
-  group: StaffPortalPage['group'] | 'Store & Inventory' | 'Team & service' | 'Support & AI';
+  group:
+    | StaffPortalPage['group']
+    | 'Store & Inventory'
+    | 'Team & service'
+    | 'Support & AI'
+    | 'Promotion & Discount';
 }
 // Sidebar headings are independent from the operating roles used by the mobile dock and Overview.
 export function sidebarGroup({ to, group }: StaffNavItem) {

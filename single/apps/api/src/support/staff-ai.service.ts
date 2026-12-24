@@ -387,17 +387,24 @@ export class StaffAiService {
     task: Activity['task'],
     terms: string[],
     timeout: number,
+    routeSignal?: AbortSignal,
   ) {
     const start = performance.now();
     let answer: (typeof guide)[number] | undefined;
     let outcome: Outcome = 'credential_unavailable';
+    let diagnostic: ProviderFailure['diagnostic'];
     try {
       const key = this.vault.decrypt(connection.key!, this.aad(property, connection));
       try {
-        answer = await classify(connection.kind, model, key, terms, fetch, timeout);
+        answer = await classify(connection.kind, model, key, terms, fetch, timeout, routeSignal);
         outcome = 'healthy';
       } catch (error) {
-        outcome = error instanceof ProviderFailure ? error.code : 'unavailable';
+        if (error instanceof ProviderFailure) {
+          outcome = error.code;
+          diagnostic = error.diagnostic;
+        } else {
+          outcome = 'unavailable';
+        }
       }
     } catch {
       // Keep the original error out of telemetry to avoid exposing credentials.
@@ -410,6 +417,17 @@ export class StaffAiService {
       outcome,
       latencyMs: Math.round(performance.now() - start),
     };
+    if (outcome !== 'healthy') {
+      this.logger.warn({
+        event: 'staff_support_ai_attempt_failed',
+        provider: connection.kind,
+        model,
+        task,
+        outcome,
+        latencyMs: record.latencyMs,
+        ...diagnostic,
+      });
+    }
     const [saved] = await this.db.$queryRaw<{ occurredAt: Date }[]>`
       INSERT INTO staff_ai_activity (property_id, provider_id, provider_name, model, task, outcome, latency_ms)
       VALUES (${property}, ${record.providerId}, ${record.providerName}, ${model}, ${task}, ${outcome}, ${record.latencyMs})
@@ -424,8 +442,13 @@ export class StaffAiService {
     };
   }
 
-  async answer(property: string, topic: string | undefined, terms: string[]) {
-    if (!terms.length) return;
+  async answer(
+    property: string,
+    topic: string | undefined,
+    terms: string[],
+    routeSignal?: AbortSignal,
+  ) {
+    if (!terms.length || routeSignal?.aborted) return;
     const { config } = await this.read(property);
     if (!config.enabled) return;
     const task = helpTask(topic);
@@ -433,8 +456,13 @@ export class StaffAiService {
     for (const entry of config.routes[task]) {
       const connection = config.providers.find((item) => item.id === entry.providerId);
       if (!connection?.enabled || !connection.key || !endpointAvailable(connection.kind)) continue;
-      if (deadline - performance.now() < 500 || !(await this.reserve(property, config.dailyLimit)))
+      if (
+        routeSignal?.aborted ||
+        deadline - performance.now() < 500 ||
+        !(await this.reserve(property, config.dailyLimit))
+      )
         break;
+      if (routeSignal?.aborted) break;
       const timeout = Math.max(1, Math.min(5500, Math.round(deadline - performance.now())));
       const { answer } = await this.attempt(
         property,
@@ -443,6 +471,7 @@ export class StaffAiService {
         task,
         terms,
         timeout,
+        routeSignal,
       );
       if (answer) return answer;
     }

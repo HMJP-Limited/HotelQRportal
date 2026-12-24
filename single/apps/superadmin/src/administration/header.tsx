@@ -79,7 +79,7 @@ export function OwnerHeader({
   const previousSection = useRef(section);
   const group = workspaceItems.some((item) => item.section === section)
     ? undefined
-    : navigationGroups.find((item) => section.startsWith(`${item.id}/`));
+    : navigationGroups.find((group) => group.items.some((item) => item.section === section));
   const hotel =
     properties.find((property) => property.id === propertyId)?.name ?? 'Hotel administration';
   const initials =

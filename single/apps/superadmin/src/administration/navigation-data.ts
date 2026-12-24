@@ -308,6 +308,7 @@ const keywords: Partial<Record<keyof typeof adminPages, string>> = {
 };
 export const navigationGroups = [
   { id: 'ai', label: 'AI & Staff Support', icon: BrainCircuit },
+  { id: 'promotions', label: 'Promotion & Discount', icon: CreditCard },
   { id: 'software', label: 'Software & Devices', icon: MonitorCog },
   { id: 'reports', label: 'Reports', icon: FileText },
   { id: 'notifications', label: 'Notification Settings', icon: Bell },
@@ -320,9 +321,11 @@ export const navigationGroups = [
   items: Object.entries(adminPages)
     .filter(
       ([section]) =>
-        (['settings/printers', 'settings/receipts'].includes(section)
-          ? group.id === 'printing'
-          : section.startsWith(`${group.id}/`)) &&
+        (section === 'settings/promotions'
+          ? group.id === 'promotions'
+          : ['settings/printers', 'settings/receipts'].includes(section)
+            ? group.id === 'printing'
+            : section.startsWith(`${group.id}/`)) &&
         !workspaceItems.some((item) => item.section === section),
     )
     .map(([section, label]) => ({

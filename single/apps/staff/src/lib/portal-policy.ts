@@ -38,6 +38,8 @@ export const secondary: Record<string, string> = {
   '/support': 'Help chat',
   '/support-requests': 'Support requests',
   '/support-reminders': 'Balance follow-up',
+  '/promotions': 'Promotions & codes',
+  '/order-discounts': 'Order discounts',
   '/split-orders': 'Split orders',
   '/breakfast': 'Breakfast register',
   '/breakfast-receipts': 'Breakfast receipts',
@@ -75,6 +77,14 @@ export function canSee(
     (r) =>
       (!property || r.propertyId === property) && (!outlet || !r.outletId || r.outletId === outlet),
   );
+  if (path === '/promotions')
+    return roles.some(
+      (r) =>
+        ASSISTED_ORDER_ROLES.some((allowed) => allowed === r.role) ||
+        (r.role === 'group_admin' && !r.outletId),
+    );
+  if (path === '/order-discounts')
+    return roles.some((r) => ['group_admin', 'property_admin', 'manager'].includes(r.role));
   if (['/support', '/support-requests', '/support-reminders'].includes(path))
     return roles.length > 0;
   if (
@@ -375,6 +385,13 @@ export function groupActions(path: string, role: StaffAccessRole, live?: AccessG
       return ['Manage outlet details, hours and ordering status'];
     case '/management/destinations':
       return ['Manage rooms, tables and directions'];
+    case '/promotions':
+      return [
+        'View eligible campaigns and promo-code requirements',
+        ...(owner ? ['Manage campaigns in QR Admin'] : []),
+      ];
+    case '/order-discounts':
+      return ['Apply an eligible discount within the assigned outlet and limit'];
     case '/management/outlet-menu':
       return ['Assign products, prices, availability and promotions'];
     case '/management/qr-cards':

@@ -78,3 +78,39 @@ export function guideMatch(question: string) {
   const best = matches.sort((a, b) => b.terms.length - a.terms.length)[0];
   return { topic: best?.topic, wordsForProvider };
 }
+
+export async function supportReply(
+  message: string,
+  lookup: (
+    topic: Topic | undefined,
+    terms: string[],
+    signal: AbortSignal,
+  ) => Promise<(typeof guide)[number] | undefined>,
+  signal = AbortSignal.timeout(11_000),
+) {
+  const local = guideMatch(message);
+  let matched: (typeof guide)[number] | undefined;
+  if (local.wordsForProvider.length && !signal.aborted) {
+    let complete: (() => void) | undefined;
+    const deadline = new Promise<undefined>((resolve) => {
+      complete = () => resolve(undefined);
+      signal.addEventListener('abort', complete, { once: true });
+    });
+    try {
+      matched = await Promise.race([
+        lookup(local.topic?.id, local.wordsForProvider, signal),
+        deadline,
+      ]);
+    } catch {
+      // Support guidance must remain available even if the AI route fails unexpectedly.
+    } finally {
+      if (complete) signal.removeEventListener('abort', complete);
+    }
+  }
+  const topic = matched ?? local.topic;
+  return {
+    answer: topic?.answer ?? helpStart,
+    topic: topic?.id ?? null,
+    source: matched ? ('ai' as const) : ('guide' as const),
+  };
+}

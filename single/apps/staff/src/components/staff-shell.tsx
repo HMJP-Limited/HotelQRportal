@@ -1,4 +1,5 @@
-import { ClipboardCheck } from 'lucide-react';
+import { usePromotionWorkspace } from '../features/promotion-workspace.js';
+import { ClipboardCheck, BadgePercent, Tag } from 'lucide-react';
 import { useControlHotels } from '../lib/hotel-controls.js';
 import { Pin } from 'lucide-react';
 import { PageAccessMenu } from './page-access.js';
@@ -205,12 +206,17 @@ function StaffWorkspace({
   const requestedHotel = useRouterState({
     select: (s) => String((s.location.search as { propertyId?: string }).propertyId ?? ''),
   });
-  const supportPropertyId =
-    ['/support', '/support-requests', '/support-reminders'].includes(pathname) &&
-    user.roles.some((role) => role.propertyId === requestedHotel)
+  const pagePropertyId =
+    [
+      '/support',
+      '/support-requests',
+      '/support-reminders',
+      '/promotions',
+      '/order-discounts',
+    ].includes(pathname) && user.roles.some((role) => role.propertyId === requestedHotel)
       ? requestedHotel
       : '';
-  const propertyId = supportPropertyId || visibleScope?.propertyId || defaultPropertyId;
+  const propertyId = pagePropertyId || visibleScope?.propertyId || defaultPropertyId;
   const breakfastHotel =
     [
       '/breakfast',
@@ -255,6 +261,33 @@ function StaffWorkspace({
       });
   }
   items.push(...supportItems);
+  const promotionAccess = usePromotionWorkspace(propertyId, user.id, online && !pos && !assistance);
+  if (
+    !pos &&
+    !assistance &&
+    (canSee(user, '/assisted-orders', propertyId) ||
+      ownerAt(user, propertyId) ||
+      !!promotionAccess.data?.discountOutlets.length)
+  ) {
+    items.push({
+      to: '/promotions',
+      propertyId,
+      label: 'Promotions & codes',
+      description: 'Find campaigns and eligible offer channels',
+      group: 'Promotion & Discount',
+      icon: Tag,
+    });
+  }
+  if (!pos && !assistance && !!promotionAccess.data?.discountOutlets.length) {
+    items.push({
+      to: '/order-discounts',
+      propertyId,
+      label: 'Order discounts',
+      description: 'Apply an authorized fixed or percentage discount',
+      group: 'Promotion & Discount',
+      icon: BadgePercent,
+    });
+  }
   const availability = useQuery({
     queryKey: ['breakfast-access', user.id, breakfastHotel],
     queryFn: () =>
@@ -537,6 +570,7 @@ function StaffWorkspace({
         {[
           'Operations',
           'Orders & payments',
+          'Promotion & Discount',
           'Support & AI',
           'Breakfast',
           'Finance & reports',

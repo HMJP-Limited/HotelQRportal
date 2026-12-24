@@ -25,7 +25,9 @@ import { Route as ManagerRouteImport } from './routes/manager'
 import { Route as MyOrdersRouteImport } from './routes/my-orders'
 import { Route as MyShiftsRouteImport } from './routes/my-shifts'
 import { Route as NotificationsRouteImport } from './routes/notifications'
+import { Route as OrderDiscountsRouteImport } from './routes/order-discounts'
 import { Route as PrivacyRouteImport } from './routes/privacy'
+import { Route as PromotionsRouteImport } from './routes/promotions'
 import { Route as ReportsRouteImport } from './routes/reports'
 import { Route as RestaurantRouteImport } from './routes/restaurant'
 import { Route as RunnerRouteImport } from './routes/runner'
@@ -154,9 +156,19 @@ const NotificationsRoute = NotificationsRouteImport.update({
   path: '/notifications',
   getParentRoute: () => rootRouteImport,
 } as any)
+const OrderDiscountsRoute = OrderDiscountsRouteImport.update({
+  id: '/order-discounts',
+  path: '/order-discounts',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const PrivacyRoute = PrivacyRouteImport.update({
   id: '/privacy',
   path: '/privacy',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PromotionsRoute = PromotionsRouteImport.update({
+  id: '/promotions',
+  path: '/promotions',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ReportsRoute = ReportsRouteImport.update({
@@ -419,7 +431,9 @@ export interface FileRoutesByFullPath {
   '/my-orders': typeof MyOrdersRoute
   '/my-shifts': typeof MyShiftsRoute
   '/notifications': typeof NotificationsRoute
+  '/order-discounts': typeof OrderDiscountsRoute
   '/privacy': typeof PrivacyRoute
+  '/promotions': typeof PromotionsRoute
   '/reports': typeof ReportsRoute
   '/restaurant': typeof RestaurantRoute
   '/runner': typeof RunnerRoute
@@ -485,7 +499,9 @@ export interface FileRoutesByTo {
   '/my-orders': typeof MyOrdersRoute
   '/my-shifts': typeof MyShiftsRoute
   '/notifications': typeof NotificationsRoute
+  '/order-discounts': typeof OrderDiscountsRoute
   '/privacy': typeof PrivacyRoute
+  '/promotions': typeof PromotionsRoute
   '/reports': typeof ReportsRoute
   '/restaurant': typeof RestaurantRoute
   '/runner': typeof RunnerRoute
@@ -552,7 +568,9 @@ export interface FileRoutesById {
   '/my-orders': typeof MyOrdersRoute
   '/my-shifts': typeof MyShiftsRoute
   '/notifications': typeof NotificationsRoute
+  '/order-discounts': typeof OrderDiscountsRoute
   '/privacy': typeof PrivacyRoute
+  '/promotions': typeof PromotionsRoute
   '/reports': typeof ReportsRoute
   '/restaurant': typeof RestaurantRoute
   '/runner': typeof RunnerRoute
@@ -620,7 +638,9 @@ export interface FileRouteTypes {
     | '/my-orders'
     | '/my-shifts'
     | '/notifications'
+    | '/order-discounts'
     | '/privacy'
+    | '/promotions'
     | '/reports'
     | '/restaurant'
     | '/runner'
@@ -686,7 +706,9 @@ export interface FileRouteTypes {
     | '/my-orders'
     | '/my-shifts'
     | '/notifications'
+    | '/order-discounts'
     | '/privacy'
+    | '/promotions'
     | '/reports'
     | '/restaurant'
     | '/runner'
@@ -752,7 +774,9 @@ export interface FileRouteTypes {
     | '/my-orders'
     | '/my-shifts'
     | '/notifications'
+    | '/order-discounts'
     | '/privacy'
+    | '/promotions'
     | '/reports'
     | '/restaurant'
     | '/runner'
@@ -819,7 +843,9 @@ export interface RootRouteChildren {
   MyOrdersRoute: typeof MyOrdersRoute
   MyShiftsRoute: typeof MyShiftsRoute
   NotificationsRoute: typeof NotificationsRoute
+  OrderDiscountsRoute: typeof OrderDiscountsRoute
   PrivacyRoute: typeof PrivacyRoute
+  PromotionsRoute: typeof PromotionsRoute
   ReportsRoute: typeof ReportsRoute
   RestaurantRoute: typeof RestaurantRoute
   RunnerRoute: typeof RunnerRoute
@@ -981,11 +1007,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof NotificationsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/order-discounts': {
+      id: '/order-discounts'
+      path: '/order-discounts'
+      fullPath: '/order-discounts'
+      preLoaderRoute: typeof OrderDiscountsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/privacy': {
       id: '/privacy'
       path: '/privacy'
       fullPath: '/privacy'
       preLoaderRoute: typeof PrivacyRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/promotions': {
+      id: '/promotions'
+      path: '/promotions'
+      fullPath: '/promotions'
+      preLoaderRoute: typeof PromotionsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/reports': {
@@ -1351,7 +1391,9 @@ const rootRouteChildren: RootRouteChildren = {
   MyOrdersRoute: MyOrdersRoute,
   MyShiftsRoute: MyShiftsRoute,
   NotificationsRoute: NotificationsRoute,
+  OrderDiscountsRoute: OrderDiscountsRoute,
   PrivacyRoute: PrivacyRoute,
+  PromotionsRoute: PromotionsRoute,
   ReportsRoute: ReportsRoute,
   RestaurantRoute: RestaurantRoute,
   RunnerRoute: RunnerRoute,

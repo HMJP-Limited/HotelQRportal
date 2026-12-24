@@ -1,3 +1,4 @@
+import { StaffPromotionsController } from '../promotion/staff.controller.js';
 import { PromotionAdminController } from '../promotion/admin.controller.js';
 import { SupplierReplyController } from '../catalog/supplier25.js';
 import { BarcodeController } from '../catalog/barcodes.js';
@@ -35,6 +36,7 @@ import { ProductWorkspaceService } from '../catalog/product-workspace.service.js
   imports: [AuthModule, AuditModule],
   controllers: [
     PromotionAdminController,
+    StaffPromotionsController,
     BarcodeController,
     SupplierReplyController,
     GuestInformationController,

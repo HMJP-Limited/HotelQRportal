@@ -1,10 +1,13 @@
 import {
+  ArrowUp,
   Check,
+  ChevronRight,
   CircleHelp,
   Clock,
   FileCheck2,
   MessageSquareText,
   ReceiptText,
+  Search,
   X,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
@@ -17,10 +20,18 @@ import { assistance } from '../lib/assistance.js';
 import { canSee } from '../lib/portal-policy.js';
 import { currentUser } from '../lib/auth.js';
 import { TransactionPanel } from './transactions.js';
+import {
+  BalanceWorkspace,
+  RequestMetrics,
+  SupportNotice,
+  SupportWorkspace,
+  type Reminder,
+  type SupportMode,
+} from './support-workspace.js';
+export type { SupportMode } from './support-workspace.js';
 import './staff-support.css';
 
 type Kind = 'void' | 'executive';
-export type SupportMode = 'chat' | 'requests' | 'reminders';
 export type SupportDraft = { kind: Kind; number: string; reason: string };
 type Action = 'completed' | 'declined' | 'withdrawn';
 type Config = {
@@ -46,33 +57,12 @@ type Request = {
   outletId?: string;
   outlet: string;
 };
-type Reminder = {
-  id: string;
-  number: string;
-  outletId: string;
-  outlet: string;
-  amountMinor: number;
-  currency: string;
-  cashier: boolean;
-  cash: boolean;
-  placedAt: string;
-};
 type Inbox = { requests: Request[]; reminders: Reminder[] };
 type Answer = {
   answer: string;
   source: 'guide' | 'ai';
   action: Kind | null;
   topic?: string | null;
-};
-const supportTitle = {
-  chat: 'Help chat',
-  requests: 'Support requests',
-  reminders: 'Balance follow-up',
-};
-const supportDescription = {
-  chat: 'Find the steps and pages you can use in your staff workspace.',
-  requests: 'Send order requests and review the ones routed to you.',
-  reminders: 'Follow up outstanding balances for orders you can see.',
 };
 type Launch = { property?: string; draft?: SupportDraft };
 const eventName = 'staff-support:open';
@@ -196,6 +186,7 @@ export function StaffSupport({
     !pos?.practice &&
     !assistance;
   const inbox = useSupportInbox(p, user, available && (!!page || open || !!pos));
+  const transcript = useRef<HTMLDivElement>(null);
   const [chat, setChat] = useState<{ question: string; reply: Answer }[]>([]);
   const [question, setQuestion] = useState('');
   const actionAccess = (kind: Kind) =>
@@ -212,9 +203,11 @@ export function StaffSupport({
         value.toLowerCase().includes(search.trim().toLowerCase()),
       ),
   );
+  const pendingReviews = queue.filter((row) => row.review && row.state === 'open').length;
+  const openRequests = queue.filter((row) => row.state === 'open').length;
+  const hasReviewHistory = queue.some((row) => row.review || row.reviewedByMe);
   const hasRequests = !!(config?.voidRequests || config?.executiveRequests || queue.length);
-  const attention =
-    queue.filter((row) => row.review && row.state === 'open').length + reminders.length;
+  const attention = pendingReviews + reminders.length;
   const defaultMode: SupportMode = config?.chat
     ? 'chat'
     : config?.voidRequests || config?.executiveRequests
@@ -250,6 +243,11 @@ export function StaffSupport({
   useEffect(() => {
     if (open && !dialog.current?.open) dialog.current?.showModal();
   }, [open]);
+  useEffect(() => {
+    if (page === 'chat' && transcript.current) {
+      transcript.current.scrollTop = transcript.current.scrollHeight;
+    }
+  }, [page, chat, busy]);
   function close() {
     setOpen(false);
     setSite('');
@@ -311,97 +309,209 @@ export function StaffSupport({
   };
   const date = (value: string) =>
     new Date(value).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' });
-  const body = available && (
-    <div className="staff-support-body">
-      {error && <p role="alert">{error}</p>}
+  const notice = (
+    <>
+      {error && (
+        <p className="support-feedback support-feedback--error" role="alert">
+          {error}
+        </p>
+      )}
       {status && (
-        <p role="status">
+        <p className="support-feedback" role="status">
           <Check size={15} aria-hidden /> {status}
         </p>
       )}
-      {mode === 'chat' && config.chat && (
-        <>
-          <p>
-            Ask how to use an application feature. Use an order request to share order details with
-            staff.
-          </p>
-          {page && !chat.length && (
-            <div className="support-order-actions">
-              {[
-                ['How do I reprint a receipt?', '/my-orders'],
-                ['How do I collect a pending balance?', '/assisted-orders/cashier'],
-                ['How do I work on a split ticket?', '/split-orders'],
-                ['Where is the breakfast register?', '/breakfast'],
-              ]
-                .filter(([, path]) => canSee(currentUser()!, path!, p))
-                .map(([prompt]) => (
-                  <button
-                    className="ops-button"
-                    type="button"
-                    disabled={busy}
-                    key={prompt}
-                    onClick={() => void perform(() => ask(prompt!))}
-                  >
-                    {prompt}
-                  </button>
-                ))}
+    </>
+  );
+  const chatMessages = (web: boolean) =>
+    chat.map(({ question: asked, reply }, index) => (
+      <article key={index} className="support-exchange">
+        <div className="support-question">
+          <strong>{asked}</strong>
+        </div>
+        <div className="support-answer">
+          {web && (
+            <div className="support-answer-source" data-source={reply.source}>
+              <MessageSquareText size={15} aria-hidden />
+              {reply.source === 'guide' ? 'Built-in guide' : 'AI-assisted guide'}
             </div>
           )}
-          <div className="staff-support-chat" aria-live="polite">
-            {chat.map(({ question, reply }, index) => (
-              <article key={index}>
-                <strong>{question}</strong>
-                <p>{page ? staffPortalReply(reply, p) : reply.answer}</p>
-                {page && <SupportGuideLinks topic={reply.topic} property={p} />}
-                {reply.source === 'ai' && <small>Topic matched by AI</small>}
-                {reply.action && (
-                  <button className="ops-button" onClick={() => start(reply.action!)}>
-                    {titles[reply.action]}
-                  </button>
-                )}
-              </article>
-            ))}
-          </div>
-          <form
-            onSubmit={(event) => {
-              event.preventDefault();
-              void perform(() => ask(question));
-            }}
-          >
-            <label>
-              Question
-              <input
-                value={question}
-                onChange={(event) => setQuestion(event.target.value)}
-                maxLength={500}
-                required
-                placeholder="How do I reprint a receipt?"
-              />
-            </label>
-            <button className="ops-button" disabled={busy || !question.trim()}>
-              {busy ? 'Checking…' : 'Ask'}
+          <p>{web ? staffPortalReply(reply, p) : reply.answer}</p>
+          {web && (
+            <SupportGuideLinks topic={reply.topic} property={p} reminders={!!config?.reminders} />
+          )}
+          {!web && reply.source === 'ai' && <small>Topic matched by AI</small>}
+          {reply.action && actionAccess(reply.action) && (
+            <button className="ops-button" onClick={() => start(reply.action!)}>
+              {titles[reply.action]}
             </button>
-          </form>
-        </>
-      )}
+          )}
+        </div>
+      </article>
+    ));
+  const composer = (
+    <form
+      className="support-composer"
+      onSubmit={(event) => {
+        event.preventDefault();
+        void perform(() => ask(question));
+      }}
+    >
+      <label>
+        Question
+        <input
+          value={question}
+          onChange={(event) => setQuestion(event.target.value)}
+          maxLength={500}
+          required
+          placeholder="How do I reprint a receipt?"
+        />
+      </label>
+      <button className="ops-button support-send" disabled={busy || !question.trim()}>
+        {page && <ArrowUp size={17} aria-hidden />} {busy ? 'Checking…' : 'Ask'}
+      </button>
+      {page && <small>Use Support Requests to share an order ID or request an order change.</small>}
+    </form>
+  );
+  const quickQuestions = [
+    { label: 'Reprint a receipt', prompt: 'How do I reprint a receipt?', path: '/my-orders' },
+    {
+      label: 'Follow up a balance',
+      prompt: 'How do I collect a pending balance?',
+      path: '/support-reminders',
+    },
+    {
+      label: 'Find a split ticket',
+      prompt: 'How do I work on a split ticket?',
+      path: '/split-orders',
+    },
+    {
+      label: 'Find the breakfast register',
+      prompt: 'Where is the breakfast register?',
+      path: '/breakfast',
+    },
+    { label: 'Request a void', prompt: 'How do I request a full void?', kind: 'void' },
+    {
+      label: 'Request an Executive Order',
+      prompt: 'How do I convert an Executive Order?',
+      kind: 'executive',
+    },
+  ] as const;
+  const questionLinks =
+    page === 'chat' &&
+    quickQuestions.filter((entry) =>
+      'kind' in entry
+        ? actionAccess(entry.kind)
+        : (entry.path !== '/support-reminders' || config?.reminders) &&
+          canSee(currentUser()!, entry.path, p),
+    );
+  const body = available && (
+    <div className="staff-support-body">
+      {notice}
+      {mode === 'chat' &&
+        config.chat &&
+        (page ? (
+          <div className="support-chat-workspace">
+            <section className="support-chat-panel" aria-label="Help conversation">
+              <div
+                className="support-transcript"
+                role="log"
+                aria-label="Support conversation"
+                ref={transcript}
+              >
+                {!chat.length && !busy && (
+                  <div className="support-chat-empty">
+                    <span className="support-workspace-symbol">
+                      <MessageSquareText size={27} aria-hidden />
+                    </span>
+                    <h2>What do you need help with?</h2>
+                    <p>
+                      {questionLinks && questionLinks.length
+                        ? 'Ask a question or choose a quick question.'
+                        : 'Ask a question about your staff workspace.'}
+                    </p>
+                  </div>
+                )}
+                {chatMessages(true)}
+                {busy && (
+                  <p className="support-pending" role="status">
+                    Finding guidance…
+                  </p>
+                )}
+              </div>
+              {composer}
+            </section>
+            {!!questionLinks && questionLinks.length > 0 && (
+              <aside className="support-quick" aria-label="Quick questions">
+                <h2>Quick questions</h2>
+                {questionLinks.map(({ label, prompt }) => (
+                  <button
+                    type="button"
+                    key={prompt}
+                    onClick={() => void perform(() => ask(prompt))}
+                    disabled={busy}
+                  >
+                    <span>{label}</span>
+                    <ChevronRight size={16} aria-hidden />
+                  </button>
+                ))}
+              </aside>
+            )}
+          </div>
+        ) : (
+          <>
+            <p>
+              Ask how to use an application feature. Use an order request to share order details
+              with staff.
+            </p>
+            <div className="staff-support-chat" aria-live="polite">
+              {chatMessages(false)}
+            </div>
+            {composer}
+          </>
+        ))}
       {page &&
         ((page === 'chat' && !config.chat) ||
           (page === 'requests' && !hasRequests) ||
           (page === 'reminders' && !config.reminders)) && (
-          <p role="status">This support feature is disabled for this property.</p>
+          <SupportNotice title="This support feature is disabled for this property." />
         )}
       {mode === 'requests' && hasRequests && (
         <>
-          <div className="support-order-actions">
-            {(['void', 'executive'] as const).filter(actionAccess).map((kind) => (
-              <button key={kind} type="button" className="ops-button" onClick={() => start(kind)}>
-                {titles[kind]}
-              </button>
-            ))}
+          {page && inbox.isSuccess && (
+            <RequestMetrics
+              open={openRequests}
+              review={hasReviewHistory ? pendingReviews : undefined}
+              closed={queue.length - openRequests}
+            />
+          )}
+          <div
+            className={
+              page ? 'support-list-header support-request-header' : 'support-order-actions'
+            }
+          >
+            {page && <h2>Request queue</h2>}
+            <div className="support-order-actions">
+              {(['void', 'executive'] as const).filter(actionAccess).map((kind) => (
+                <button
+                  key={kind}
+                  type="button"
+                  className="ops-button support-create"
+                  onClick={() => start(kind)}
+                >
+                  {kind === 'void' ? (
+                    <ReceiptText size={16} aria-hidden />
+                  ) : (
+                    <FileCheck2 size={16} aria-hidden />
+                  )}
+                  {titles[kind]}
+                </button>
+              ))}
+            </div>
           </div>
           {draft && actionAccess(draft.kind) && (
             <form
-              className="staff-support-card"
+              className="staff-support-card support-request-form"
               onSubmit={(event) => {
                 event.preventDefault();
                 void perform(submitDraft);
@@ -447,7 +557,7 @@ export function StaffSupport({
           )}
           {decision && (
             <form
-              className="staff-support-card"
+              className="staff-support-card support-request-form"
               onSubmit={(event) => {
                 event.preventDefault();
                 void perform(saveDecision);
@@ -489,7 +599,7 @@ export function StaffSupport({
             </form>
           )}
           {page && queue.length > 0 && (
-            <div className="support-request-filters">
+            <div className="support-request-filters support-filter-panel">
               <label>
                 Show requests
                 <select value={filter} onChange={(event) => setFilter(event.target.value)}>
@@ -501,9 +611,11 @@ export function StaffSupport({
                   <option value="closed">Closed requests</option>
                 </select>
               </label>
-              <label>
-                Find a request
+              <label className="support-search">
+                <Search size={17} aria-hidden />
                 <input
+                  type="search"
+                  aria-label="Find a request"
                   value={search}
                   onChange={(event) => setSearch(event.target.value)}
                   placeholder="Order ID, outlet or reason"
@@ -518,20 +630,40 @@ export function StaffSupport({
           ) : inbox.isPending ? (
             <p role="status">Loading requests…</p>
           ) : (
-            !visibleQueue.length && <p>No matching requests.</p>
+            !visibleQueue.length &&
+            (page ? (
+              <SupportNotice title={queue.length ? 'No matching requests' : 'No requests yet'} />
+            ) : (
+              <p>No matching requests.</p>
+            ))
           )}
           {visibleQueue.map((row) => (
-            <article className="staff-support-card" key={row.id}>
+            <article className="staff-support-card support-request-entry" key={row.id}>
               <div className="staff-support-record">
-                <h3>
-                  {row.kind === 'void' ? 'Full void' : 'Executive order'} · {row.number}
-                </h3>
-                <span className="staff-support-state">{row.state}</span>
+                <div className="support-request-title">
+                  {page && (
+                    <span className="support-row-symbol">
+                      {row.kind === 'void' ? (
+                        <ReceiptText size={17} aria-hidden />
+                      ) : (
+                        <FileCheck2 size={17} aria-hidden />
+                      )}
+                    </span>
+                  )}
+                  <div>
+                    <h3>
+                      {row.kind === 'void' ? 'Full void' : 'Executive Order'} · {row.number}
+                    </h3>
+                    <small>
+                      {row.outlet} · {date(row.createdAt)}
+                      {row.mine ? ' · Your request' : row.reviewedByMe ? ' · Reviewed by you' : ''}
+                    </small>
+                  </div>
+                </div>
+                <span className="staff-support-state" data-state={row.state}>
+                  {row.state}
+                </span>
               </div>
-              <small>
-                {row.outlet} · {date(row.createdAt)}
-                {row.mine ? ' · Your request' : row.reviewedByMe ? ' · Reviewed by you' : ''}
-              </small>
               <p>{row.reason}</p>
               {row.decision && <p>{row.decision}</p>}
               {row.state === 'open' && (
@@ -591,56 +723,66 @@ export function StaffSupport({
           ))}
         </>
       )}
-      {mode === 'reminders' && config.reminders && (
-        <>
-          <h3>
-            <Clock size={18} aria-hidden /> Outstanding balances
-          </h3>
-          {inbox.isError ? (
-            <p role="alert">
-              Could not load reminders. <button onClick={() => void inbox.refetch()}>Retry</button>
-            </p>
-          ) : inbox.isPending ? (
-            <p role="status">Checking balances…</p>
-          ) : (
-            !reminders.length && <p>No balances to follow up.</p>
-          )}
-          {reminders.map((row) => (
-            <article className="staff-support-card staff-support-record" key={row.id}>
-              <div>
-                <strong>{row.number}</strong>
+      {mode === 'reminders' &&
+        config.reminders &&
+        (page ? (
+          <BalanceWorkspace
+            rows={reminders}
+            pending={inbox.isPending}
+            error={inbox.isError}
+            retry={() => void inbox.refetch()}
+          />
+        ) : (
+          <>
+            <h3>
+              <Clock size={18} aria-hidden /> Outstanding balances
+            </h3>
+            {inbox.isError ? (
+              <p role="alert">
+                Could not load reminders.{' '}
+                <button onClick={() => void inbox.refetch()}>Retry</button>
+              </p>
+            ) : inbox.isPending ? (
+              <p role="status">Checking balances…</p>
+            ) : (
+              !reminders.length && <p>No balances to follow up.</p>
+            )}
+            {reminders.map((row) => (
+              <article className="staff-support-card staff-support-record" key={row.id}>
                 <div>
-                  <small>
-                    {row.outlet} · {date(row.placedAt)}
-                  </small>
+                  <strong>{row.number}</strong>
+                  <div>
+                    <small>
+                      {row.outlet} · {date(row.placedAt)}
+                    </small>
+                  </div>
                 </div>
-              </div>
-              <div>
-                <strong>
-                  {new Intl.NumberFormat('en-NG', {
-                    style: 'currency',
-                    currency: row.currency,
-                  }).format(row.amountMinor / 100)}
-                </strong>
-                {row.cashier && (
-                  <Link
-                    className="ops-button"
-                    to="/assisted-orders/cashier"
-                    search={{
-                      outletId: row.outletId,
-                      bill: row.number,
-                      collection: row.cash ? 'cash' : 'manual',
-                    }}
-                    onClick={close}
-                  >
-                    Open in Till
-                  </Link>
-                )}
-              </div>
-            </article>
-          ))}
-        </>
-      )}
+                <div>
+                  <strong>
+                    {new Intl.NumberFormat('en-NG', {
+                      style: 'currency',
+                      currency: row.currency,
+                    }).format(row.amountMinor / 100)}
+                  </strong>
+                  {row.cashier && (
+                    <Link
+                      className="ops-button"
+                      to="/assisted-orders/cashier"
+                      search={{
+                        outletId: row.outletId,
+                        bill: row.number,
+                        collection: row.cash ? 'cash' : 'manual',
+                      }}
+                      onClick={close}
+                    >
+                      Open in Till
+                    </Link>
+                  )}
+                </div>
+              </article>
+            ))}
+          </>
+        ))}
     </div>
   );
   const unavailable = !online
@@ -651,30 +793,24 @@ export function StaffSupport({
   return (
     <>
       {page ? (
-        <section className="staff-support staff-support-page">
-          <header>
-            <div>
-              <h1>{supportTitle[page]}</h1>
-              <p>{supportDescription[page]}</p>
-            </div>
-            {page !== 'chat' && available && (
-              <button
-                type="button"
-                className="ops-button"
-                disabled={inbox.isFetching}
-                onClick={() => void inbox.refetch()}
-              >
-                Refresh
-              </button>
-            )}
-          </header>
-          {body || <p role={access.isError ? 'alert' : 'status'}>{unavailable}</p>}
-          {access.isError && (
-            <button className="ops-button" onClick={() => void access.refetch()}>
-              Retry
-            </button>
+        <SupportWorkspace
+          mode={page}
+          property={p}
+          chat={!!config?.chat}
+          reminders={!!config?.reminders}
+          reloading={inbox.isFetching}
+          refresh={page !== 'chat' && available ? () => void inbox.refetch() : undefined}
+        >
+          {body || (
+            <SupportNotice title={unavailable} error={access.isError}>
+              {access.isError && (
+                <button className="ops-button" onClick={() => void access.refetch()}>
+                  Retry
+                </button>
+              )}
+            </SupportNotice>
           )}
-        </section>
+        </SupportWorkspace>
       ) : (
         <>
           {available && (
@@ -776,7 +912,15 @@ export function StaffSupport({
   );
 }
 
-function SupportGuideLinks({ topic, property }: { topic?: string | null; property: string }) {
+function SupportGuideLinks({
+  topic,
+  property,
+  reminders,
+}: {
+  topic?: string | null;
+  property: string;
+  reminders: boolean;
+}) {
   const user = currentUser();
   if (!user) return null;
   const links = {
@@ -811,7 +955,9 @@ function SupportGuideLinks({ topic, property }: { topic?: string | null; propert
     account: [{ to: '/security', label: 'Account security' }],
   } as const;
   const destinations = topic && topic in links ? links[topic as keyof typeof links] : [];
-  const permitted = destinations.filter(({ to }) => canSee(user, to, property));
+  const permitted = destinations.filter(
+    ({ to }) => (to !== '/support-reminders' || reminders) && canSee(user, to, property),
+  );
   if (!permitted.length) return null;
   return (
     <div className="support-order-actions">

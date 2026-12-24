@@ -51,6 +51,15 @@ export class ProviderFailure extends Error {
       | 'unavailable'
       | 'invalid_response',
     message: string,
+    readonly diagnostic?: {
+      httpStatus?: number;
+      reason?:
+        | 'malformed_payload'
+        | 'empty_output'
+        | 'output_limit'
+        | 'unexpected_topic'
+        | 'route_deadline';
+    },
   ) {
     super(message);
   }
@@ -76,6 +85,7 @@ export async function providerJson(response: Response, maxBytes = 128 * 1024) {
 
 async function rejected(response: Response) {
   const { status } = response;
+  const diagnostic = { httpStatus: status };
   if (status === 429 || status === 400 || status === 402 || status === 403) {
     const parsed = z
       .object({
@@ -99,16 +109,25 @@ async function rejected(response: Response) {
           ].includes(code),
       )
     )
-      return new ProviderFailure('quota', 'Provider quota or billing limit reached.');
+      return new ProviderFailure('quota', 'Provider quota or billing limit reached.', diagnostic);
   } else {
     void response.body?.cancel().catch(() => undefined);
   }
-  if (status === 429) return new ProviderFailure('rate_limit', 'Provider is rate-limiting calls.');
+  if (status === 429)
+    return new ProviderFailure('rate_limit', 'Provider is rate-limiting calls.', diagnostic);
   if (status === 401 || status === 403)
-    return new ProviderFailure('authentication', 'Provider rejected the credential or its access.');
+    return new ProviderFailure(
+      'authentication',
+      'Provider rejected the credential or its access.',
+      diagnostic,
+    );
   if (status === 400 || status === 404 || status === 422)
-    return new ProviderFailure('invalid_model', 'Provider rejected the model or request.');
-  return new ProviderFailure('unavailable', 'Provider is unavailable.');
+    return new ProviderFailure(
+      'invalid_model',
+      'Provider rejected the model or request.',
+      diagnostic,
+    );
+  return new ProviderFailure('unavailable', 'Provider is unavailable.', diagnostic);
 }
 
 export async function classify(
@@ -118,9 +137,10 @@ export async function classify(
   terms: string[],
   send = fetch,
   timeout = 5500,
+  routeSignal?: AbortSignal,
 ) {
   const instruction =
-    'Classify these hotel POS help keywords. Return one ID only. ' +
+    'Classify these hotel POS help keywords. Return exactly one of the listed IDs as plain text, without explanation. ' +
     guide.map((topic) => topic.id + ': ' + topic.terms.join(', ')).join('; ');
   const input = terms.join(' ');
   const goFlash = id === 'opencode-go' && model === 'glm-5.3-flash';
@@ -147,7 +167,15 @@ export async function classify(
             ...(goFlash ? { reasoning_effort: 'low' } : {}),
           }),
   };
-  const signal = AbortSignal.timeout(timeout);
+  const attemptSignal = AbortSignal.timeout(timeout);
+  const signal = routeSignal ? AbortSignal.any([routeSignal, attemptSignal]) : attemptSignal;
+  const aborted = () =>
+    new ProviderFailure(
+      'timeout',
+      'Provider call timed out.',
+      routeSignal?.aborted ? { reason: 'route_deadline' } : undefined,
+    );
+  if (signal.aborted) throw aborted();
   let response: Response;
   try {
     response = await send(providerEndpoint(id), {
@@ -167,12 +195,17 @@ export async function classify(
     });
   } catch {
     throw signal.aborted
-      ? new ProviderFailure('timeout', 'Provider call timed out.')
+      ? aborted()
       : new ProviderFailure('unavailable', 'Could not reach the provider.');
   }
-  if (!response.ok) throw await rejected(response);
+  if (!response.ok) {
+    const failure = await rejected(response);
+    throw signal.aborted ? aborted() : failure;
+  }
   const data = z
     .object({
+      stop_reason: z.string().nullable().optional(),
+      incomplete_details: z.object({ reason: z.string().optional() }).nullable().optional(),
       output: z
         .array(
           z.object({
@@ -185,12 +218,21 @@ export async function classify(
         .optional(),
       content: z.array(z.object({ text: z.string().optional() })).optional(),
       choices: z
-        .array(z.object({ message: z.object({ content: z.string().nullable().optional() }) }))
+        .array(
+          z.object({
+            finish_reason: z.string().nullable().optional(),
+            message: z.object({ content: z.string().nullable().optional() }),
+          }),
+        )
         .optional(),
     })
     .safeParse(await providerJson(response).catch(() => null));
-  if (signal.aborted) throw new ProviderFailure('timeout', 'Provider call timed out.');
-  if (!data.success) throw new ProviderFailure('invalid_response', 'Unexpected provider response.');
+  if (signal.aborted) throw aborted();
+  if (!data.success)
+    throw new ProviderFailure('invalid_response', 'Unexpected provider response.', {
+      httpStatus: response.status,
+      reason: 'malformed_payload',
+    });
   const payload = data.data;
   const responseText =
     id === 'openai'
@@ -200,10 +242,31 @@ export async function classify(
       : id === 'anthropic'
         ? payload.content?.[0]?.text
         : payload.choices?.[0]?.message.content;
-  if (typeof responseText !== 'string')
-    throw new ProviderFailure('invalid_response', 'Unexpected provider response.');
-  const result = guide.find((topic) => topic.id === responseText.trim().toLowerCase());
+  const capped =
+    payload.choices?.[0]?.finish_reason === 'length' ||
+    payload.stop_reason === 'max_tokens' ||
+    payload.incomplete_details?.reason === 'max_output_tokens';
+  if (!responseText?.trim())
+    throw new ProviderFailure('invalid_response', 'Provider returned no usable answer.', {
+      httpStatus: response.status,
+      reason: capped ? 'output_limit' : 'empty_output',
+    });
+  // Accept only a single guide ID, allowing harmless formatting from some adapters.
+  const token = responseText
+    .trim()
+    .toLowerCase()
+    .replace(/^```(?:text)?\s*([\s\S]*?)\s*```$/, '$1')
+    .trim();
+  const formatted =
+    /^(?:topic\s*:\s*)?(?:"([a-z]+)"|'([a-z]+)'|`([a-z]+)`|\*\*([a-z]+)\*\*|([a-z]+))[.!]?$/.exec(
+      token,
+    );
+  const topicId = formatted?.slice(1).find(Boolean);
+  const result = guide.find((topic) => topic.id === topicId);
   if (!result)
-    throw new ProviderFailure('invalid_response', 'The model returned an unknown help topic.');
+    throw new ProviderFailure('invalid_response', 'The model returned an unknown help topic.', {
+      httpStatus: response.status,
+      reason: capped ? 'output_limit' : 'unexpected_topic',
+    });
   return result;
 }
