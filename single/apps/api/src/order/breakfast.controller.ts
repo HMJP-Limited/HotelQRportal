@@ -563,6 +563,7 @@ export class BreakfastController {
         approveLimit,
         revision: policyRevision,
       },
+      reportId: 'BF-' + day.replaceAll('-', '') + '-' + p.slice(0, 8).toUpperCase(),
       closedAt: await closure(this.db, p, day),
       day,
       today,

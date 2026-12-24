@@ -1,4 +1,4 @@
-import { modifiedOrders } from '../order/order-change-history.js';
+import { mayInspectChanges, modifiedOrders } from '../order/order-change-history.js';
 import { discountLabelCredits, orderDiscountLabels } from '../order/discount-labels.js';
 import { tillOrderWindow } from './order-shift.js';
 import { allocate, splitReview } from '../manager/settlement.js';
@@ -291,6 +291,7 @@ export class ManualPaymentsController {
     return {
       id: order.id,
       propertyId: order.propertyId,
+      canViewChanges: mayInspectChanges(actor.roles, order.propertyId, outletId),
       modified: (await modifiedOrders(this.db, order.propertyId, [order.id])).has(order.id),
       number,
       dailyNumber: order.dailyNumber,

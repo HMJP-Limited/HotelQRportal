@@ -20,6 +20,7 @@ export type BillDetail = OrderSavings & {
   id?: string;
   propertyId?: string;
   modified?: boolean;
+  canViewChanges?: boolean;
   dueMinor: number;
   details?: OrderDetail;
 };
@@ -66,7 +67,7 @@ export function PaymentOrderDetails({ bill, detail }: { bill: BillDetail; detail
           <dd>{value(bill.dueMinor)}</dd>
         </div>
       </dl>
-      {bill.id && bill.propertyId && (
+      {bill.canViewChanges && bill.id && bill.propertyId && (
         <OrderChangeHistory
           orderId={bill.id}
           propertyId={bill.propertyId}

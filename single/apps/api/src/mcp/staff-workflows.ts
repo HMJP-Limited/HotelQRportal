@@ -114,7 +114,7 @@ async function assignment(c: ToolContext, orderIds: string[]) {
 async function supervisors(c: ToolContext) {
   const propertyId = c.property;
   const users = await c.db.user.findMany({
-    where: {
+    where: { isTestAccount: false,
       status: 'active',
       staffDirectoryPropertyId: propertyId,
       jobTitle: { contains: 'supervis', mode: 'insensitive' },

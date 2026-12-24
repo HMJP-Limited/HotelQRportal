@@ -1,3 +1,4 @@
+import { NotebookPen } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useQueryClient } from '@tanstack/react-query';
@@ -30,11 +31,11 @@ export function OrderNotes(props: Props) {
     <>
       <button
         type="button"
-        className="ops-button pos-notes-open"
+        className="ops-button order-action action-notes pos-notes-open"
         disabled={!props.reference.trim() || !props.outletId}
         onClick={() => toggle(true)}
       >
-        Notes &amp; links
+        <NotebookPen size={17} aria-hidden /> Notes
       </button>
       {open &&
         createPortal(

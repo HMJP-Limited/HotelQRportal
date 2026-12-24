@@ -1,3 +1,4 @@
+import { SquarePen } from 'lucide-react';
 import { ChangeReason } from '../change-reason.js';
 import { useCharge, menuLines } from './charge-control.js';
 import { useEffect, useState, useRef } from 'react';
@@ -41,12 +42,12 @@ export function EditUnpaid(props: Props) {
   return (
     <>
       <button
-        className="ops-button"
+        className="ops-button order-action action-edit"
         type="button"
         disabled={props.disabled || !props.reference.trim() || !props.outletId}
         onClick={() => toggle(true)}
       >
-        Edit order
+        <SquarePen size={17} aria-hidden /> Edit
       </button>
       {open &&
         createPortal(

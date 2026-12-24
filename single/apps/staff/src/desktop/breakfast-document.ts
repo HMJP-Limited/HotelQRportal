@@ -60,6 +60,7 @@ export async function breakfastPdf(
       {
         breakfast: reportSections(data, staff).slice(1),
         day: data.day,
+        reportId: data.reportId,
         property: data.propertyName,
         operator: staff,
         paper: data.paper,

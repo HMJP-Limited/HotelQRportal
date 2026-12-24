@@ -551,7 +551,7 @@ export async function drill(
       });
   } else if (key === 'staff') {
     const people = await db.user.findMany({
-      where: { roleAssignments: { some: { propertyId: p } } },
+      where: { isTestAccount: false, roleAssignments: { some: { propertyId: p } } },
       select: {
         id: true,
         name: true,

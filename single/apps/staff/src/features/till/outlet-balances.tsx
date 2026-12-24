@@ -93,7 +93,7 @@ export function OutletBalances({
     <div className="outlet-balances">
       <section className="assisted-panel">
         <h2>
-          {handover ? 'Pending payments · All dates' : 'Outstanding payments'} · {rows.length}
+          {handover ? 'Not Paid · All dates' : 'Outstanding payments'} · {rows.length}
         </h2>
         {handover && (
           <p>
@@ -158,7 +158,7 @@ export function OutletBalances({
                   })
                 }
               >
-                {handover ? 'Details & payment' : 'Review payment'}
+                {handover ? 'Details & payment' : 'Pay'}
               </button>
             </li>
           ))}

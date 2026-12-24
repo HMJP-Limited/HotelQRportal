@@ -352,6 +352,7 @@ export class AuthService {
         id: user.id,
         email: user.email,
         name: user.name,
+        ...(user.isTestAccount && {isTestAccount:true}),
         roles: user.roleAssignments.map((ra) => ({
           role: ra.role,
           propertyId: ra.propertyId,
@@ -628,6 +629,7 @@ export class AuthService {
             id: session.user.id,
             email: session.user.email,
             name: session.user.name,
+            ...(session.user.isTestAccount && {isTestAccount:true}),
             roles: session.user.roleAssignments.map((assignment) => ({
               role: assignment.role,
               propertyId: assignment.propertyId,

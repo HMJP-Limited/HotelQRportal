@@ -234,7 +234,7 @@ export class Departments {
   async crew(c: Context) {
     if (!c.lead) throw new ForbiddenException();
     return this.db.user.findMany({
-      where: {
+      where: { isTestAccount: false,
         status: 'active',
         roleAssignments: {
           some: {

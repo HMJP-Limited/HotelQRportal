@@ -1,0 +1,56 @@
+.order-tools,.support-order-actions {
+  display:flex;
+  align-items:center;
+  flex-wrap:wrap;
+  gap:7px;
+}
+.order-tools:empty,.support-order-actions:empty {display:none}
+.staff-shell button.ops-button.order-icon {
+  display:inline-flex;
+  flex:none;
+  align-items:center;
+  justify-content:center;
+  width:40px;
+  height:40px;
+  padding:0;
+  border:1px solid var(--staff-line);
+  background:var(--staff-paper);
+  color:var(--staff-brand);
+}
+.staff-shell button.order-icon:hover,
+.staff-shell button.order-icon:focus-visible {
+  background:var(--staff-soft);
+  outline:2px solid var(--staff-brand);
+}
+.action-notes {--action-tone:#68429c}
+.action-edit {--action-tone:#93471b}
+.action-print {--action-tone:#245c9b}
+.action-payment {--action-tone:#126047}
+.staff-shell button.order-action,
+.pos-history .history-detail footer button.order-action {
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  gap:6px;
+  text-transform:uppercase;
+  font-size:12px;
+  font-weight:700;
+  line-height:1.25;
+  min-height:38px;
+  padding:7px 11px;
+  color:white !important;
+  background:var(--action-tone) !important;
+  border-color:transparent !important;
+  border-radius:8px;
+}
+.staff-shell button.order-action svg,.history-detail button.order-action svg {flex:none}
+.staff-shell button.order-action:enabled:hover,.history-detail button.order-action:enabled:hover {filter:brightness(1.14)}
+.staff-shell button.order-action:disabled {opacity:.55}
+.pos-history .history-detail footer button.order-action {
+  flex:1 0 auto;
+  width:auto;
+  min-width:max-content;
+  min-height:42px;
+  padding-inline:8px;
+}
+.pos-history .history-detail footer button:not(.order-action) {flex-basis:auto;width:auto}

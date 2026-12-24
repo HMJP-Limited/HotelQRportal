@@ -18,7 +18,7 @@ type Area='transactions'|'god'|'tax';
 const names={transactions:'Transaction Centre',god:'God View',tax:'Tax & Compliance'};
 type Person={id:string;name:string};
 export type Options={readOnly?:boolean;zone:string;full:boolean;staff:Person[];outlets:Person[];rights:string[];shifts:{id:string;userId:string;outletId:string|null;startsAt:string;endsAt:string}[]};
-type Bill=Report['bills'][number]&{parts?:{outlet:string;staff:string;code:string;net:number;due:number}[];ref?:string;staff?:string;vat:number;credit:number;lines?:{qty:number;product:string;promotion:string;amount:number;status:string}[]};
+type Bill=Report['bills'][number]&{canViewChanges?:boolean;parts?:{outlet:string;staff:string;code:string;net:number;due:number}[];ref?:string;staff?:string;vat:number;credit:number;lines?:{qty:number;product:string;promotion:string;amount:number;status:string}[]};
 export type Data=Omit<Report,'bills'|'receipts'>&{nrs?:Queue;register?:Entry[]|null;pulse?:React.ComponentProps<typeof PulsePanel>['x'];receipts:(Report['receipts'][number]&{collector?:string;refunded?:number})[];bills:Bill[];shifts:{cashierId:string;registerName:string;openedAt:string;closedAt:string|null;openingMinor:number;expectedMinor:number|null;countedMinor:number|null;businessDay:{outletId:string;status:string}}[]};
 export const choices=['Today','Yesterday','This week','This month','This quarter','Half year','This year','Financial year','Custom'];
 export function interval(day:string,kind:string,fiscal=1){
@@ -59,7 +59,7 @@ function Workspace({property,base,user,area,o}:{property:string;base:string;user
 }
 function Results({base,user,area,o,property,stamp,r,filter}:{filter:string;base:string;user:string;area:Area;o:Options;property:string;stamp:(s:string)=>string;r:Data}){
  const [tab,select]=useState('Orders'),[query,find]=useState(''),[detail,view]=useState<Bill>(),[manage,act]=useState(false),[note,say]=useState(''),[page,more]=useState(1);
- const history=useQuery({queryKey:[base,user,detail?.ref,page],enabled:area==='transactions'&&!!detail?.ref,queryFn:()=>api<{entries:{title:string;by:string;at:string;reason:string;changes:{label:string;before?:string;after?:string}[]}[];next?:number}>(base+'/history/'+detail?.ref+'?page='+page),retry:false,gcTime:0});
+ const history=useQuery({queryKey:[base,user,detail?.ref,page],enabled:area==='transactions'&&!!detail?.ref&&!!detail.canViewChanges,queryFn:()=>api<{entries:{title:string;by:string;at:string;reason:string;changes:{label:string;before?:string;after?:string}[]}[];next?:number}>(base+'/history/'+detail?.ref+'?page='+page),retry:false,gcTime:0});
  const cash=(n?:number|null)=>n==null?'—':new Intl.NumberFormat('en-NG',{currency:r.currency,style:'currency'}).format(n/100);
  const staff=(id?:string)=>o.staff.find(x=>x.id===id)?.name??'—';
  const tabs=['Orders','Outstanding','Payments','Items sold','Split','Breakfast','Executive','Discounts','Voids & cancellations','Tills & handover','Summary'];
@@ -91,7 +91,7 @@ function Results({base,user,area,o,property,stamp,r,filter}:{filter:string;base:
  <p>{detail.destination} · {detail.method} · {cash(detail.amount)} · VAT {cash(detail.vat)} · Credits {cash(detail.credit)}</p>
  {detail.parts&&<Table columns={['Outlet','Credited to','Record','Sale','Due']} rows={detail.parts.map(p=>[p.outlet,p.staff,p.code,cash(p.net),cash(p.due)])}/>}
  <Table columns={['Item','Promo','Qty','Status','Price']} rows={(detail.lines??[]).map(i=>[i.product,i.promotion,i.qty,i.status,cash(i.amount)])}/>
- {area==='transactions'&&detail.ref&&<>{!o.readOnly&&<button onClick={()=>act(true)}>Manage order</button>}<h3>Change history</h3>{history.error?.message}{history.data?.entries.length===0&&'No recorded changes.'}{history.data?.entries.map((x,i)=><section key={i}><b>{x.title} · {x.by}</b> · {stamp(x.at)}<p>{x.reason}</p>{x.changes.map((c,j)=><div key={j}>{c.label} · {c.before??'—'} → {c.after??'—'}</div>)}</section>)}{page>1&&<button onClick={()=>more(page-1)}>Previous</button>}{history.data?.next&&<button onClick={()=>more(page+1)}>Next</button>}</>}
+ {area==='transactions'&&detail.ref&&<>{!o.readOnly&&<button onClick={()=>act(true)}>Manage order</button>}</>}{area==='transactions'&&detail.ref&&detail.canViewChanges&&<><h3>Change history</h3>{history.error?.message}{history.data?.entries.length===0&&'No recorded changes.'}{history.data?.entries.map((x,i)=><section key={i}><b>{x.title} · {x.by}</b> · {stamp(x.at)}<p>{x.reason}</p>{x.changes.map((c,j)=><div key={j}>{c.label} · {c.before??'—'} → {c.after??'—'}</div>)}</section>)}{page>1&&<button onClick={()=>more(page-1)}>Previous</button>}{history.data?.next&&<button onClick={()=>more(page+1)}>Next</button>}</>}
  {manage&&!o.readOnly&&<TransactionPanel property={property} sites={o.outlets.filter(s=>s.name===detail.outlet).length?o.outlets.filter(s=>s.name===detail.outlet):o.outlets} operator={user} initialNumber={detail.number} close={()=>act(false)} onSaved={()=>window.location.reload()}/>}</dialog>}
  </>
 }

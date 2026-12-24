@@ -602,7 +602,7 @@ export class ManagerService {
 
   async listPropertyStaff(propertyId: string) {
     return this.prisma.user.findMany({
-      where: {
+      where: { isTestAccount: false,
         status: 'active',
         roleAssignments: {
           some: {

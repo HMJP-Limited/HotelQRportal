@@ -1,3 +1,4 @@
+import { ArrowLeftRight, WalletCards } from 'lucide-react';
 import { ModifiedOrderLabel } from '../assisted-orders/order-change-history.js';
 import { TillOrderDetailsButton } from './order-details.js';
 import { OrderSavingsLabels, type OrderSavings } from './order-savings.js';
@@ -382,7 +383,7 @@ export function TillPanel({
                         <TillOrderDetailsButton number={row.number} outletId={outletId} />
                         <button
                           type="button"
-                          className="ops-button"
+                          className="ops-button order-action action-payment"
                           aria-pressed={id === row.id}
                           disabled={busy || query.isFetching || query.isError}
                           onClick={() => {
@@ -393,7 +394,7 @@ export function TillPanel({
                             tender('');
                           }}
                         >
-                          {row.refundMinor ? 'Review refund' : 'Review payment'}
+                          <WalletCards size={17} aria-hidden /> {row.refundMinor ? 'Refund' : 'Pay'}
                         </button>
                       </li>
                     ))}
@@ -452,7 +453,7 @@ export function TillPanel({
                 {!initialNumber && bill.dueMinor > 0 && (
                   <button
                     type="button"
-                    className="ops-button"
+                    className="ops-button order-icon" title="Change payment method" aria-label="Change payment method"
                     disabled={busy}
                     onClick={() =>
                       void navigate({
@@ -466,7 +467,7 @@ export function TillPanel({
                       })
                     }
                   >
-                    Change payment method
+                    <ArrowLeftRight size={18} aria-hidden />
                   </button>
                 )}
                 {bill.dueMinor > 0 && (

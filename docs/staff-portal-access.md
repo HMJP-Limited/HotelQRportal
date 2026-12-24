@@ -45,7 +45,7 @@ Assignments use the existing hotel and outlet boundaries. A hotel-wide task need
 | `/management/guest-information` | Guest Information Cards | Preview the published information card and download the print file. | Card content and publication are managed in QR Admin. |
 | `/security` | My account security | Manage personal sign-in methods, credentials and account security. | Personal controls cannot be delegated to another person. |
 | `/audit` | Audit log | Open Audit log in QR Admin or return to staff tools. | Separate hotel administration sign-in required. The staff route is a link, not an editor. |
-| `/team` | Staff management | Open Staff management in QR Admin or return to staff tools. | Separate hotel administration sign-in required. The staff route is a link, not an editor. |
+| `/team` | Staff management and Director oversight | Search the roster, inspect account and shift status, and manage staff within your scope. | Directors have read-only access. Managers and administrators can manage eligible staff. Only property-wide super admins can create and manage live test accounts. |
 | `/privacy` | Privacy requests | Open Privacy requests in QR Admin or return to staff tools. | Separate hotel administration sign-in required. The staff route is a link, not an editor. |
 | `/management/brand` | Hotel branding | Open Hotel branding in QR Admin or return to staff tools. | Separate hotel administration sign-in required. The staff route is a link, not an editor. |
 | `/payments/firs` | FIRS invoicing | Open FIRS invoicing in QR Admin or return to staff tools. | Separate hotel administration sign-in required. The staff route is a link, not an editor. |
@@ -155,3 +155,18 @@ Follow the confirmation link for any proposed change. Breakfast changes and tran
 ## Verification
 
 The staff route coverage test compares the permission directory with every route module. The API integration test exercises grants, revision conflicts, assignment scope, report shares, role checks and audit entries in a rolled-back transaction. Browser tests should use isolated responses for edits. Validate real hotel access through read-only service calls.
+
+## Staff management and Director oversight
+
+In Staff Web or the desktop workspace, open **Management → Staff management**. Directors use **Staff** in the oversight navigation. A recorded shift window shows the scheduled time in the property time zone. It does not establish attendance. The last sign-in time is historical.
+
+* The roster excludes super admins, including users with a second role. Outlet-scoped directors and managers see the staff assigned to their outlets. An identity with a second assignment outside the manager’s scope is read-only.
+* Managers can invite service, bar, front desk, kitchen, cashier and runner staff. Hotel administrators can also assign managers and accountants. A supervisor title on a manager assignment does not grant staff management. Reporting access alone does not grant it either.
+* Select an eligible staff record to edit the profile, change an existing assignment or update account status. Review the details, give a reason and complete verification. Users cannot change their own records here. Role changes and suspensions end existing sessions. Deactivation also revokes badges and outstanding setup links.
+* Super admins can open **Test accounts → Create test account**, choose a role and scope, review the account and send a setup invitation. Use **Resend invitation** to replace an unused link. The session shows **LIVE TEST**. Test identities cannot manage staff. Test accounts stay out of the ordinary directory and staff rankings. Live orders, stock movements, payments and audit history remain real. Use **Change status** to suspend or deactivate access when testing ends.
+
+## Order review and breakfast records
+
+A modified order carries the **Modified** label. Inspecting the history requires a supervisor or higher role for the outlet. Use **Not Paid** to find outstanding balances. The previous search phrase **Pending Payment** still works. Use **Pay** for one bill or **Bulk Pay** for eligible bills.
+
+The breakfast daily report uses a stable ID in the form `BF-YYYYMMDD-HHHHHHHH` with the service date and first eight characters of the property ID. Reprinting or correcting the same service day keeps this ID.

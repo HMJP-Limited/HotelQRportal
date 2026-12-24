@@ -650,7 +650,7 @@ function OrderStatus({ status }: { status: string }) {
 
 const paymentLabelsByState = {
   paid: ['Paid', 'good'],
-  pending: ['Pending payment', 'warning'],
+  pending: ['Not Paid', 'warning'],
   partial: ['Partially paid', 'warning'],
   owner: ['EXECUTIVE ORDER', 'neutral'],
   no_charge: ['No charge', 'neutral'],
@@ -734,13 +734,13 @@ function OrderDetails({
           </div>
         )}
       </dl>
-      <OrderChangeHistory
+      {order.canViewChanges && <OrderChangeHistory
         key={order.id}
         propertyId={property}
         orderId={order.id}
         zone={timeZone}
         view="all"
-      />
+      />}
       <MoveOutlet
         key={order.id + (order.registerOutletId ?? order.outletId)}
         propertyId={property}

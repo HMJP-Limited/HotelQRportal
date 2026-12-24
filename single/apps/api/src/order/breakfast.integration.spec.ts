@@ -46,7 +46,9 @@ it('tracks one morning, guards room scope, charges only once on delivery and set
       data: { id: outletId, propertyId: p, type: 'in_room_dining', nameI18n: { en: 'Rooms' } },
     });
     const board = () => c.list(p, actor);
-    const { day, rooms } = await board();
+    const { day, rooms, reportId } = await board();
+    expect(reportId).toBe('BF-' + day.replaceAll('-', '') + '-' + p.slice(0, 8).toUpperCase());
+    expect((await board()).reportId).toBe(reportId);
     const owner = { ...actor, roles: [{ role: 'group_admin', propertyId: p }] };
     expect(await c.available(p, owner)).toEqual({ view: true, receipts: true });
     const ownerBoard = await c.list(p, owner);

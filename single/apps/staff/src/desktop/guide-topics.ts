@@ -283,11 +283,11 @@ export function guideTopics(pages?: readonly StaffPage[], incoming = false): Top
           cashier
             ? [
                 'Act on the order',
-                'Choose Print bill or receipt, or Record payment for an eligible unpaid order at an outlet where you have Cashier access.',
+                'Choose Print, or Pay for an eligible unpaid order at an outlet where you have Cashier access.',
               ]
             : [
                 'Print or request payment',
-                'Choose Print bill or receipt. Ask the outlet cashier to record any outstanding payment.',
+                'Choose Print. Ask the outlet cashier to record any outstanding payment.',
               ],
         ],
         tip: 'For orders placed by guests through a QR code, use Incoming orders. My orders shows your credited sales. For routed items, open Split sales from Till to take an unassigned portion or review payment.',
@@ -378,11 +378,11 @@ export function guideTopics(pages?: readonly StaffPage[], incoming = false): Top
         ],
         [
           'Print or save',
-          'Choose Full report for totals, items and transactions. Without transactions prints totals. Items sold only prints the sales item breakdown. Orders only, Payments only and Pending payments print their respective lists. Pending payments lists the current balance for your orders in the selected period. Use the checkbox to choose the full or totals-only PDF. Excel includes all rows.',
+          'Choose Full report for totals, items and transactions. Without transactions prints totals. Items sold only prints the sales item breakdown. Orders only, Payments only and Not Paid print their respective lists. Not Paid lists the current balance for your orders in the selected period. Use the checkbox to choose the full or totals-only PDF. Excel includes all rows.',
         ],
         [
           'Finish',
-          'Sync offline entries. Print Pending payments. Count and close the till and print the final Z report. Sign out. The next cashier signs in with their own account and uses Till → Handover → Details & payment to collect verified balances across dates.',
+          'Sync offline entries. Print Not Paid. Count and close the till and print the final Z report. Sign out. The next cashier signs in with their own account and uses Till → Handover → Details & payment to collect verified balances across dates.',
         ],
       ],
       tip: 'The owner can schedule automatic opening under Payment Settings → Business days. Previous days require manual reconciliation.',
@@ -483,7 +483,7 @@ export function guideTopics(pages?: readonly StaffPage[], incoming = false): Top
         ],
         [
           'Reprint carefully',
-          'Use Print bill or receipt when available. Confirm the order number and supply a reason if asked to reprint.',
+          'Use Print when available. Confirm the order number and supply a reason if asked to reprint.',
         ],
       ],
       tip: 'If the queue name is wrong, ask the owner to update QR Admin → POS Terminals. A submitted job still needs a paper check.',

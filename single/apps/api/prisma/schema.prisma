@@ -384,6 +384,7 @@ model StaffJobTitle {
 }
 
 model User {
+  isTestAccount Boolean @default(false)
   mobileAlertReads MobileAlertRead[]
   staffDirectoryPropertyId String?
   assignedDepartment StaffDepartment? @relation(fields: [staffDirectoryPropertyId, department], references: [propertyId, name], onDelete: Restrict, onUpdate: Cascade)

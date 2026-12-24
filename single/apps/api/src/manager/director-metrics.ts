@@ -229,12 +229,20 @@ export async function metrics(
       ranks.set(id, row);
     }
   }
-  if (has('ranking'))
-    for (const person of await tx.user.findMany({
+  if (has('ranking')) {
+    // Retain historical/unassigned sales even if the original identity has since gone.
+    const people = await tx.user.findMany({
       where: { id: { in: [...ranks.keys()].filter(Boolean) } },
-      select: { id: true, name: true },
-    }))
-      ranks.get(person.id)!.name = person.name;
+      select: {
+        id: true, name: true, isTestAccount: true,
+        roleAssignments: { where: { role: 'group_admin' }, select: { id: true }, take: 1 },
+      },
+    });
+    for (const person of people) {
+      if (person.isTestAccount || person.roleAssignments.length) ranks.delete(person.id);
+      else ranks.get(person.id)!.name = person.name;
+    }
+  }
   const balances = has('inventory')
     ? await tx.stockBalance.findMany({
         where: { propertyId: p, ...(!scope && { locationKey: { in: ids } }) },

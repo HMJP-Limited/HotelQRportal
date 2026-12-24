@@ -84,7 +84,7 @@ export async function configure(
     select: { id: true, nameI18n: true },
   });
   const assignments = await tx.roleAssignment.findMany({
-    where: { propertyId: p, user: { status: 'active' } },
+    where: { propertyId: p, user: { status: 'active', isTestAccount: false } },
     select: { id: true, role: true, outletId: true, user: { select: { name: true } } },
     orderBy: { user: { name: 'asc' } },
   });

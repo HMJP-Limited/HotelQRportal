@@ -1,3 +1,4 @@
+import { ArrowLeftRight, WalletCards } from 'lucide-react';
 import { OrderSearchHints } from '../features/assisted-orders/order-label-search.js';
 import {
   ModifiedOrderLabel,
@@ -46,6 +47,7 @@ type Order = Assignment &
     sourceOutlet?: string;
     breakfast?: boolean;
     modified?: boolean;
+    canViewChanges?: boolean;
     split?: boolean;
     id: string;
     number: string;
@@ -85,7 +87,7 @@ export function label(s: string) {
 }
 function Indicators({ order }: { order: Order }) {
   const paymentStateLabels = {
-    pending: 'Pending payment',
+    pending: 'Not Paid',
     partial: 'Partially paid',
     paid: 'Paid',
     no_charge: 'No charge',
@@ -472,7 +474,7 @@ export function MyOrders({
                   <span className="record-label">Record ID:</span> {order.dailyNumber}
                 </div>
               )}
-              {!order.portion && (
+              {order.canViewChanges && !order.portion && (
                 <OrderChangeHistory
                   key={order.id}
                   propertyId={propertyId}
@@ -567,6 +569,7 @@ export function MyOrders({
                     done={() => void result.refetch()}
                   />
                 )}
+              <div className='order-tools'>
               {!['voided', 'cancelled', 'expired', 'refunded'].includes(order.status) &&
                 order.paymentMethod !== 'owner_internal' && (
                   <SupportOrderActions
@@ -583,7 +586,7 @@ export function MyOrders({
               {collect && cashier && order.dueMinor === order.totalMinor && (
                 <button
                   type="button"
-                  className="ops-button"
+                  className="ops-button order-icon" title="Change payment method" aria-label="Change payment method"
                   disabled={print.isPending || search.trim() !== query}
                   onClick={() => {
                     void navigate({
@@ -597,9 +600,10 @@ export function MyOrders({
                     });
                   }}
                 >
-                  Change payment method
+                  <ArrowLeftRight size={18} aria-hidden />
                 </button>
               )}
+              </div>
               {!order.portion &&
                 order.dueMinor === 0 &&
                 ['manual_pos', 'manual_transfer'].includes(order.paymentMethod) &&
@@ -666,16 +670,16 @@ export function MyOrders({
                 </small>
               )}
               {!order.portion && (
-                <button
+                <button className="order-action action-print"
                   disabled={print.isPending || search.trim() !== query}
                   onClick={() => print.mutate(order)}
                 >
                   <Printer size={18} />
-                  {print.isPending ? 'Printing…' : 'Print bill or receipt'}
+                  {print.isPending ? 'Printing…' : 'Print'}
                 </button>
               )}
               {collect && cashier && (
-                <button
+                <button className="order-action action-payment"
                   disabled={print.isPending || search.trim() !== query}
                   onClick={() => {
                     void navigate({
@@ -688,7 +692,7 @@ export function MyOrders({
                     });
                   }}
                 >
-                  Record payment
+                  <WalletCards size={17} aria-hidden /> Pay
                 </button>
               )}
             </footer>

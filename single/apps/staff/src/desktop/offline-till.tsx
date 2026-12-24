@@ -523,7 +523,7 @@ export function OfflineTill({
                         main: 'Without transactions',
                         orders: 'Orders only',
                         payments: 'Payments only',
-                        pending: 'Pending payments',
+                        pending: 'Not Paid',
                       }[variant]
                     }
                   </button>

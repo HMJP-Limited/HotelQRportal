@@ -1,3 +1,4 @@
+import { UsersRound } from 'lucide-react';
 import { useTargetCount } from '../lib/use-target-count.js';
 import { Target as TargetIcon } from 'lucide-react';
 import { MyAccessLink } from './my-access-link.js';
@@ -223,6 +224,7 @@ function StaffWorkspace({
       '/god-view',
       '/outlet-comparison',
       '/performance-targets',
+      '/team',
       '/tax-compliance',
       '/promotions',
       '/order-discounts',
@@ -250,6 +252,7 @@ function StaffWorkspace({
   if(online&&!assistance&&!pos?.practice&&views.data?.god)items.push({to:'/outlet-comparison',propertyId,label:'Outlet comparison',group:'God View',icon:ChartColumnBig,description:'God View · Outlet comparison'});
   const varianceCount=useTargetCount(propertyId,user.id,!!(online&&!assistance&&!pos?.practice&&views.data?.god));
   if(online&&!assistance&&!pos?.practice&&views.data?.god)items.push({to:'/performance-targets',propertyId,label:'Performance targets'+(varianceCount?' ('+varianceCount+')':''),group:'God View',icon:TargetIcon,description:'God View · Performance targets and variance alerts'});
+  if(online && !assistance && !pos?.practice && !user.isTestAccount && views.data?.team) items.push({to:'/team',propertyId,label:'Staff management',group:'Management',icon:UsersRound,description:'Staff profiles, roles, invitations and account status'});
   if(online&&!assistance&&!pos?.practice&&views.data?.tax)items.push({to:'/tax-compliance',propertyId,label:'Tax workspace',group:'Tax & Compliance',icon:ClipboardCheck,description:'Tax & Compliance · Tax workspace'});
   const support = useSupportConfig(propertyId, user.id, online && !assistance);
   const supportEnabled = online && !!support.data && Object.values(support.data).some(Boolean);
@@ -427,7 +430,7 @@ function StaffWorkspace({
     select: (d) => d.rows.filter((r) => r.alert).length + d.records.filter((r) => r.late).length,
   });
   const alerts = useStaffAlerts(user, propertyId, propertyOutlets, outlets.data ?? []);
-  const name = user.name || t('account.fallback');
+  const name = (user.isTestAccount ? 'LIVE TEST · ' : '') + (user.name || t('account.fallback'));
   const parts = name.trim().split(/\s+/);
   const initials = (parts[0]?.[0] ?? 'S') + (parts.length > 1 ? (parts.at(-1)?.[0] ?? '') : '');
   let adminOrigin: string | undefined;

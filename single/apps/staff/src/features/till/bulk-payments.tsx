@@ -176,7 +176,7 @@ export function BulkPayments({
         onClick={open}
         disabled={disabled || (!outlets && available.length < 2)}
       >
-        <Banknote size={16} aria-hidden /> {breakfast ? 'Bulk mark paid' : 'Bulk payments'}
+        <Banknote size={16} aria-hidden /> Bulk Pay
       </button>
       {createPortal(
         <dialog

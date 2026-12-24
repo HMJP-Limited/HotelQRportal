@@ -1,4 +1,4 @@
-import { modifiedOrders, orderChanges } from './order-change-history.js';
+import { mayInspectChanges, modifiedOrders, orderChanges } from './order-change-history.js';
 import { orderShifts } from '../finance/order-shift.js';
 import { discountLabelCredits, orderDiscountLabels } from './discount-labels.js';
 import { outletMoveScope } from './outlet-transfer.js';
@@ -98,11 +98,12 @@ export async function assistedOrderChanges(
   );
   const order = await db.order.findFirst({
     where: { AND: [where, { id: orderId }] },
-    select: { id: true, propertyId: true, currency: true },
+    select: { id: true, propertyId: true, currency: true, outletId: true },
   });
   // A receiving outlet's credited portion is a separate scope from the full order.
   if (!order || (!moved.has(orderId) && sales?.includes(orderId)))
     throw new NotFoundException('Order history unavailable in this scope.');
+  if (!mayInspectChanges(actor.roles, propertyId, order.outletId)) throw new ForbiddenException();
   return orderChanges(db, order, page);
 }
 
@@ -440,6 +441,7 @@ async function readOrders(
               outletId: share.outletId,
             }
           : {}),
+        canViewChanges: !share && mayInspectChanges(actor.roles, propertyId, row.outletId),
         modified: !share && modified.has(row.id),
         breakfast: !!byId.get(row.id)?.breakfast,
         split: !!byId.get(row.id)?.split,

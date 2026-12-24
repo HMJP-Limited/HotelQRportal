@@ -1073,7 +1073,7 @@ export class AdminUserService {
       }
     }
     return this.prisma.user.findMany({
-      where: {
+      where: { isTestAccount: false,
         OR: [
           { propertyId: { in: [...new Set(propertyIds)] } },
           { roleAssignments: { some: { propertyId: { in: [...new Set(propertyIds)] } } } },

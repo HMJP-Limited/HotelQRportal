@@ -300,7 +300,7 @@ export const reportTypes = {
   orders: 'Orders only',
   payments: 'Payments only',
   items: 'Items sold only',
-  pending: 'Pending payments',
+  pending: 'Not Paid',
 } as const;
 export type ReportType = keyof typeof reportTypes;
 type BreakfastPrint = Pick<
@@ -308,6 +308,7 @@ type BreakfastPrint = Pick<
   'property' | 'logo' | 'design' | 'style' | 'operator' | 'paper' | 'zone' | 'issued'
 > & {
   day: string;
+  reportId?: string;
   breakfast: ReturnType<typeof import('./breakfast-summary.js').reportSections>;
 };
 
@@ -395,7 +396,7 @@ export async function documentPdf(
   const title = breakfast
     ? 'DAILY SUMMARY'
     : variant === 'pending'
-      ? 'PENDING PAYMENTS'
+      ? 'NOT PAID'
       : variant === 'orders'
         ? 'ORDER REPORT'
         : variant === 'payments'
@@ -603,6 +604,7 @@ export async function documentPdf(
     return finish();
   }
   if (breakfast) {
+    if (r.reportId) pair('Report ID', r.reportId, true, small);
     for (const [label, value] of reportPrintDates({ zone: r.zone, day: r.day }))
       pair(label, value, false, small);
     pair('Time zone', r.zone, false, small);

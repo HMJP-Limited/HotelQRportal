@@ -71,6 +71,7 @@ type Room = {
   updatedAt?: string;
 };
 export type Board = {
+  reportId?: string;
   policy: {
     revision: number;
     start: string;
@@ -604,6 +605,7 @@ export function Breakfast({
                       ? 'Breakfast exceptions'
                       : 'Daily breakfast summary')}
               </h2>
+              {preview && 'day' in preview && preview.reportId && <strong>Report ID: {preview.reportId}</strong>}
             </div>
             <button
               type="button"

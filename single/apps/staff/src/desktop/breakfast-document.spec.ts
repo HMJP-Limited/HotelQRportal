@@ -32,6 +32,7 @@ it.each(Object.keys(RECEIPT_PAPERS) as ReceiptPaper[])(
         {
           ...base,
           day: '2024-02-01',
+          reportId: 'BF-20240201-ABCDEF98',
           rights: { reports: true },
           rooms: [
             {
@@ -53,6 +54,8 @@ it.each(Object.keys(RECEIPT_PAPERS) as ReceiptPaper[])(
       );
       const printed = draw.mock.calls.map(([text]) => text).join(' ');
       expect(printed).toContain('DAILY SUMMARY');
+      expect(printed).toContain('Report ID');
+      expect(printed).toContain('BF-20240201-ABCDEF98');
       expect(printed).toContain('CONFIRMED ROOMS 003, 105, 211, 314');
       expect(printed).toContain('ROOM DELIVERED TO 314');
       expect(printed).toContain('UNCONFIRMED ROOMS (NO SHOW)');

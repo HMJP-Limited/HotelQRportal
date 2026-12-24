@@ -151,6 +151,7 @@ export async function invitations(
   const issued = { purpose: 'invite' };
   const unused = { ...issued, consumedAt: null, revokedAt: null };
   const where: Prisma.UserWhereInput = {
+    isTestAccount:false,
     propertyId: c.property,
     id: staffId ?? { gt: q.after },
     invitedAt: {

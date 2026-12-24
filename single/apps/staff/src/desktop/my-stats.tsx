@@ -114,7 +114,7 @@ export function MyStats({
             Icon: BadgeCheck,
           },
           {
-            name: 'Pending payment',
+            name: 'Not Paid',
             value: data.pending ?? '—',
             detail: data.partial ? data.partial + ' partially paid' : 'Orders with a balance',
             Icon: Clock3,

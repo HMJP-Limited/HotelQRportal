@@ -38,6 +38,7 @@ export type StaffPage =
   | '/god-view'
   | '/outlet-comparison'
   | '/performance-targets'
+  | '/team'
   | '/tax-compliance'
   | '/promotions'
   | '/order-discounts'

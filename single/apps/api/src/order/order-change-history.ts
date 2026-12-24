@@ -1,6 +1,18 @@
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 
+// Reporting grants and payment responsibilities do not confer supervisory access.
+export function mayInspectChanges(
+  roles: readonly {role: string; propertyId: string; outletId?: string}[],
+  property: string,
+  outlet: string,
+) {
+  return roles.some((r) =>
+    r.propertyId === property && (!r.outletId || r.outletId === outlet) &&
+    ['supervisor', 'manager', 'property_admin', 'group_admin', 'director'].includes(r.role)
+  );
+}
+
 const orderActions = {
   'order.unpaid_edited': 'Order edited',
   'order.service_charge_waived': 'Service charge waived',

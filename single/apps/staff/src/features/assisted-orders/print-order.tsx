@@ -51,7 +51,7 @@ function savePdf(options: string) {
 export function PrintOrder({
   outletId,
   reference,
-  label = 'Print bill or receipt',
+  label = 'Print',
   options = '',
 }: {
   outletId: string;
@@ -112,7 +112,7 @@ export function PrintOrder({
   return (
     <div className="order-print-action">
       <button
-        className="ops-button"
+        className="ops-button order-action action-print"
         type="button"
         disabled={busy || !outletId || !reference.trim()}
         onClick={() => void openDocument()}

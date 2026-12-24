@@ -18,7 +18,6 @@ import type { StaffIdentity } from './auth.js';
 
 export const handoffs: Record<string, string> = {
   '/audit': 'Audit log',
-  '/team': 'Staff management',
   '/privacy': 'Privacy requests',
   '/management/brand': 'Hotel branding',
   '/payments/firs': 'FIRS invoicing',
@@ -32,6 +31,14 @@ export const handoffs: Record<string, string> = {
   '/settings/retention': 'Data retention',
 };
 export const secondary: Record<string, string> = {
+  '/team': 'Staff management',
+  '/my-access': 'My access',
+  '/executive-analytics': 'Executive analytics',
+  '/god-view': 'God View',
+  '/outlet-comparison': 'Outlet comparison',
+  '/performance-targets': 'Performance targets',
+  '/tax-compliance': 'Tax workspace',
+  '/transactions': 'Transaction Centre',
   '/management/hotel-controls': 'Hotel controls',
   '/my-orders': 'My orders',
   '/summary': 'Sales summaries',
@@ -74,7 +81,7 @@ export function canSee(
   outlet?: string,
 ) {
   if (user.roles.some((r) => r.role === 'director')) {
-    return ['/god-view', '/transactions', '/tax-compliance', '/security', '/my-access', '/executive-analytics', '/outlet-comparison', '/performance-targets'].includes(path) &&
+    return ['/god-view', '/transactions', '/tax-compliance', '/security', '/my-access', '/executive-analytics', '/outlet-comparison', '/performance-targets', '/team'].includes(path) &&
       user.roles.some((r) => r.role === 'director' && (!property || r.propertyId === property) &&
         (!outlet || !r.outletId || r.outletId === outlet));
   }
@@ -88,7 +95,7 @@ export function canSee(
         ASSISTED_ORDER_ROLES.some((allowed) => allowed === r.role) ||
         (r.role === 'group_admin' && !r.outletId),
     );
-  if (path === '/order-discounts')
+  if (path === '/order-discounts' || path === '/team')
     return roles.some((r) => ['group_admin', 'property_admin', 'manager'].includes(r.role));
   if (['/support', '/support-requests', '/support-reminders'].includes(path))
     return roles.length > 0;
@@ -220,6 +227,13 @@ export function groupActions(path: string, role: StaffAccessRole, live?: AccessG
   const owner = role === 'group_admin',
     admin = owner || role === 'property_admin',
     lead = admin || role === 'manager';
+  if (path === '/my-access') return ['View your own roles and additional permissions'];
+  if (path === '/executive-analytics') return role === 'director' || owner ? ['Review executive statistics with register access'] : [];
+  if (path === '/tax-compliance') return owner || role === 'director' || role === 'accountant' ? ['Review tax records within reporting access'] : [];
+  if (path === '/transactions') return lead || role === 'director' || role === 'accountant' ? ['Review orders and payments within reporting access'] : [];
+  if (['/god-view','/outlet-comparison','/performance-targets'].includes(path))
+    return owner || role === 'manager' || role === 'accountant' || role === 'director' ? ['View performance within reporting access'] : [];
+  if (path === '/team') return lead ? ['Manage staff within assigned outlets (managers and administrators)'] : role === 'director' ? ['Read staff records within assigned outlets'] : [];
   const desk = teamPage(path);
   if (desk) {
     if (!deskRole(desk.id, role, false)) return [];

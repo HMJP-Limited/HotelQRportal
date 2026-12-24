@@ -493,7 +493,7 @@ export function SummaryReport({
                   {r.timed && new Date(r.to) > new Date(r.issued)
                     ? 'Shift in progress. Figures are current as of issue time. '
                     : ''}
-                  Pending payments shows balances still due for orders placed in this period. For
+                  The Not Paid report shows balances still due for orders placed in this period. For
                   handover across dates, use Till → Handover. Room postings are separate from
                   receipts. Refunds follow the original capture. Item values and taxes are before
                   bill credits.

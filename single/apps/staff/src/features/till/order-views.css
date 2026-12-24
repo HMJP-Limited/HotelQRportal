@@ -278,3 +278,107 @@ html[data-pos]
   justify-content: flex-end;
   margin-block-start: 8px;
 }
+
+/* Allocate separate space to the controls and the search bar. */
+@media screen and (min-width:840px) and (min-height:610px) {
+  html[data-staff-theme] .staff-shell--fixed[data-compact='true']
+  .staff-page[data-workspace='cash']:has(> .till-order-search) {
+    display:flex;
+    flex-direction:column;
+    overflow:auto;
+    gap:7px;
+  }
+  .staff-shell--fixed .staff-page[data-workspace='cash']:has(> .till-order-search) > * {
+    flex:none;
+    min-width:0;
+  }
+  .staff-shell--fixed[data-compact='true'] .staff-page[data-workspace='cash']:has(> .till-order-search) > .assisted-cashier-workspace {
+    flex:1 0 310px;
+    height:auto;
+    grid-template-columns:minmax(0,1.45fr) minmax(0,1fr);
+  }
+}
+.ops-workspace .till-search-line > select {
+  width:auto;
+  min-width:135px;
+  max-width:100%;
+  flex:none;
+}
+.ops-workspace .till-search-line label > input { width:100%; padding-inline-start:34px; }
+.ops-workspace .till-search-line label > svg { z-index:1 }
+.ops-workspace .till-order-search.assisted-panel {margin-block:0;padding:6px 9px}
+.manual-tools {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  justify-content:space-between;
+  gap:6px;
+  min-width:0;
+}
+.manual-tools strong {font-size:14px;margin-inline-end:auto}
+.ops-workspace .manual-tools select {width:auto;max-width:100%}
+.staff-shell .cashier-manual .manual-tools > button {margin:0;justify-self:initial}
+.staff-shell .assisted-cashier-workspace .till-bill-list > li {
+  align-items:center;
+  row-gap:6px;
+}
+.staff-shell .assisted-cashier-workspace .till-bill-list .till-bill-identity small {font-size:12px;line-height:1.45}
+.staff-shell .till-bill-list .order-print-action {margin:0}
+.staff-shell .till-bill-list .till-bill-amount {white-space:nowrap;font-variant-numeric:tabular-nums}
+.staff-shell .assisted-cashier-workspace .till-bill-list > li button {
+  min-height:36px;
+  padding:6px 9px;
+  gap:5px;
+}
+.staff-shell .till-bill-list > li .till-bill-identity strong {display:flex;gap:4px;flex-wrap:wrap;align-items:center}
+.cashier-manual {container-type:inline-size}
+@container (max-width:560px) {
+  .staff-shell .cashier-manual .till-bill-list[data-view='list'] > li .till-bill-identity {
+    flex:1 0 55%;
+  }
+  .cashier-manual .till-bill-list[data-view='list'] > li .till-bill-amount {text-align:right;flex:1 1 35%}
+}
+.staff-shell .till-order-search .till-search-line {
+  display:grid;
+  grid-template-columns:minmax(0,1fr) 172px auto;
+  gap:8px;
+}
+.staff-shell .till-order-search .till-search-line:not(:has(button)) {
+  grid-template-columns:minmax(0,1fr) 172px;
+}
+.staff-shell .cashier-manual .manual-tools {
+  display:grid;
+  grid-template-columns:1fr auto 190px;
+}
+.staff-shell .cashier-manual .manual-tools > select {min-width:0}
+.staff-shell .till-order-search .till-search-line label {min-width:0}
+.staff-shell .assisted-cashier-workspace ul.till-bill-list[data-view='grid'] {
+  grid-auto-rows:max-content;
+  grid-template-rows:none;
+  align-items:start;
+}
+.staff-shell .assisted-cashier-workspace ul.till-bill-list[data-view='grid'] > li {
+  align-content:start;
+  height:auto;
+  max-height:none;
+}
+html[data-pos] .staff-shell .pos-history.history-page {
+  height:var(--pos-work);
+  min-height:0;
+}
+@media (min-width:840px) and (min-height:610px) {
+  html:not([data-pos]) .staff-shell--fixed[data-compact='true'] .staff-page[data-workspace='cash']:has(> .till-order-search) > .assisted-cashier-workspace {
+    grid-template-rows:minmax(245px,1fr) auto;
+  }
+}
+@media(max-width:560px) {
+  .staff-shell .till-order-search .till-search-line,
+  .staff-shell .till-order-search .till-search-line:not(:has(button)) {
+    grid-template-columns:1fr auto;
+  }
+  .staff-shell .till-order-search .till-search-line label {grid-column:1/-1}
+}
+@container (max-width:455px) {
+  .staff-shell .cashier-manual .manual-tools {grid-template-columns:1fr auto}
+  .staff-shell .cashier-manual .manual-tools > select {grid-column:1/-1}
+}

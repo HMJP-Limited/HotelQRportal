@@ -1,3 +1,4 @@
+import { FileX2 } from 'lucide-react';
 import {
   ArrowUp,
   Check,
@@ -125,7 +126,9 @@ export function SupportOrderActions({
         .map((kind) => (
           <button
             type="button"
-            className="ops-button"
+            className="ops-button order-icon"
+            title={titles[kind]}
+            aria-label={titles[kind]}
             key={kind}
             onClick={() =>
               pos
@@ -137,11 +140,10 @@ export function SupportOrderActions({
             }
           >
             {kind === 'void' ? (
-              <ReceiptText size={16} aria-hidden />
+              <FileX2 size={18} aria-hidden />
             ) : (
               <FileCheck2 size={16} aria-hidden />
             )}
-            {titles[kind]}
           </button>
         ))}
     </div>

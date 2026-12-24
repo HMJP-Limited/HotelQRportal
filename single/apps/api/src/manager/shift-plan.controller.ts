@@ -68,7 +68,7 @@ async function directory(db: Tx, p: string) {
 async function targets(db: Tx, p: string) {
   const outlets = await directory(db, p);
   const people = await db.user.findMany({
-    where: { status: 'active', roleAssignments: { some: { propertyId: p } } },
+    where: { isTestAccount: false, status: 'active', roleAssignments: { some: { propertyId: p } } },
     select: {
       id: true,
       name: true,

@@ -662,7 +662,7 @@ export class ReportsService {
         orderBy: { createdAt: 'desc' },
       }),
       this.db.user.findMany({
-        where: {
+        where: { isTestAccount: false,
           status: 'active',
           OR: [{ propertyId }, { roleAssignments: { some: { propertyId } } }],
         },

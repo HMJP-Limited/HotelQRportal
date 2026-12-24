@@ -331,7 +331,7 @@ function SalesPanel({
                     s.remaining > 0 &&
                     ['manual_pos', 'manual_transfer'].includes(s.method) && (
                       <button disabled={busy} onClick={() => pick(selected === key ? '' : key)}>
-                        Record payment
+                        Pay
                       </button>
                     )}
                   {s.collectors[0] && s.active && (

@@ -643,6 +643,45 @@ describe('production staff lifecycle', () => {
     }
   });
 
+  it('separates live test identities through invitation, activation, sign-in and suspension', async () => {
+    const { AuthService } = await import('./auth.service.js');
+    const auth = new AuthService(prisma, { signJwt: () => 'test-only' } as never, {} as never);
+    const invitation = {
+      email: 'test-' + marker + '@example.invalid',
+      name: 'Live QA',
+      propertyId,
+      employmentType: 'employee',
+      role: 'cashier',
+    } as const;
+    const owner = { ...actor(), roles: [{ propertyId, role: 'group_admin' }] };
+    const send = vi.fn<StaffInvitationMail['send']>().mockResolvedValue('email_accepted');
+    const team = new StaffManagementService(
+      prisma,
+      config,
+      audit,
+      { send },
+      new PhoneEncryptionService(config),
+    );
+    await expect(team.inviteTeamMember(actor(), invitation, true)).rejects.toMatchObject({
+      status: 403,
+    });
+    expect(send).not.toHaveBeenCalled();
+    const response = await team.inviteTeamMember(owner, invitation, true);
+    expect(response).toEqual({ delivery: 'email_accepted' });
+    const id = (await prisma.user.findUniqueOrThrow({ where: { email: invitation.email } })).id;
+    userIds.push(id);
+    const token = new URLSearchParams(new URL(send.mock.calls[0]![3]).hash.slice(1)).get('token')!;
+    const password = 'Example Test Account phrase 743!';
+    await team.acceptCredential(token, password);
+    const login = await auth.login(invitation.email, password);
+    expect(login).toMatchObject({ user: { id, isTestAccount: true } });
+    expect((await service.directory(owner, { limit: 50, search: invitation.email })).items).toEqual(
+      [],
+    );
+    await service.updateStatus(owner, id, { status: 'suspended', reason: 'Test completed.' });
+    await expect(auth.login(invitation.email, password)).rejects.toBeDefined();
+  });
+
   afterAll(async () => {
     await prisma.roleAssignment.deleteMany({ where: { userId: { in: userIds } } });
     await prisma.user.deleteMany({ where: { id: { in: userIds } } });

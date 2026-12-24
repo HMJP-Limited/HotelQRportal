@@ -10,7 +10,7 @@ import { currentUser } from '../../lib/auth.js';
 import { useNavigate } from '@tanstack/react-router';
 import { EditUnpaid } from '../assisted-orders/edit-unpaid.js';
 import { pos } from '../../desktop/bridge.js';
-import { Landmark } from 'lucide-react';
+import { Landmark, WalletCards, ArrowLeftRight } from 'lucide-react';
 import { PrintOrder, useEquipment, automaticReceipt } from '../assisted-orders/print-order.js';
 import { LoadingSkeleton } from '@hotelqr/auth-ui/loading-skeleton';
 import { useState, useEffect, useRef } from 'react';
@@ -54,8 +54,8 @@ export function ManualPayments({
     operator?.roles.find((role) => !role.outletId);
   const devices = useEquipment(outletId);
   const path = '/api/v1/staff/outlets/' + outletId + '/manual-payments';
-  const [number, search] = useState(initialNumber),
-    [bill, select] = useState<Bill | null>(null),
+  const number = initialNumber;
+  const [bill, select] = useState<Bill | null>(null),
     [reference, setReference] = useState(''),
     [amount, setAmount] = useState(''),
     [fullAmount, setFullAmount] = useState(false),
@@ -406,31 +406,14 @@ export function ManualPayments({
         ))
       ) : (
         <>
-          {!initialNumber && (
+          <div className="manual-tools">
+            <strong>{count} Not Paid</strong>
             <BulkPayments
               outletId={outletId}
               bills={filtered ?? []}
               disabled={busy || bills.isFetching || bills.isError}
-              complete={() => {
-                setPage(0);
-                search('');
-              }}
+              complete={() => setPage(0)}
             />
-          )}
-          <div className="pos-payment-filter">
-            <label>
-              Find a bill
-              <input
-                placeholder="Order, record ID, label, room, table or item"
-                maxLength={80}
-                type="search"
-                value={number}
-                onChange={(e) => {
-                  setPage(0);
-                  search(e.target.value);
-                }}
-              />
-            </label>
             <PaymentFilter
               outstanding
               label="Payment type"
@@ -479,9 +462,11 @@ export function ManualPayments({
                     </div>
                     <strong className="cashier-balance till-bill-amount">{money(b)}</strong>
                     <TillOrderDetailsButton outletId={outletId} number={b.number} />
-                    <PrintOrder outletId={outletId} reference={b.id} label="Print bill" />
+                    <PrintOrder outletId={outletId} reference={b.id} label="Print" />
                     <button
-                      className="ops-button"
+                      className="ops-button order-action action-payment"
+                      title={b.alternatives?.length ? "Change payment method" : "Pay"}
+                      aria-label={b.alternatives?.length ? "Change payment method" : "Pay"}
                       onClick={() => {
                         void navigate({
                           to: '/assisted-orders/cashier',
@@ -489,7 +474,7 @@ export function ManualPayments({
                         });
                       }}
                     >
-                      {b.alternatives?.length ? 'Change method' : 'Review payment'}
+                      {b.alternatives?.length ? <ArrowLeftRight size={17} aria-hidden /> : <><WalletCards size={17} aria-hidden /> Pay</>}
                     </button>
                   </li>
                 ))}

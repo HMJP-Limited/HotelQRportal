@@ -1,3 +1,4 @@
+import {UsersRound} from 'lucide-react';
 import { useTargetCount } from '../lib/use-target-count.js';
 import { Target as TargetIcon } from 'lucide-react';
 import { MyAccessLink } from './my-access-link.js';
@@ -14,6 +15,7 @@ import './director-workspace.css';
 const pages = [
   { to: '/god-view', label: 'God View', icon: ChartNoAxesCombined },
   { to: '/outlet-comparison', label: 'Outlet comparison', icon: ChartColumnBig },
+  { to: '/team', label: 'Staff', icon: UsersRound },
   { to: '/transactions', label: 'Transaction Centre', icon: Receipt },
   { to: '/tax-compliance', label: 'Tax & Compliance', icon: FileText },
 ] as const;
@@ -42,7 +44,7 @@ export function DirectorWorkspace({ user, children, onSignOut }: {
       <header>
         <div className="director-heading">
           <strong>{property?.name ?? 'Director reports'}</strong>
-          <span>{user.name} · {full ? 'Entire property' : 'Assigned outlets'}</span>
+          <span>{user.isTestAccount && 'LIVE TEST · '}{user.name} · {full ? 'Entire property' : 'Assigned outlets'}</span>
         </div>
         <span className="director-status"><LockKeyhole size={14} /> Director · Oversight</span>
         <DisplayMode />
@@ -51,7 +53,7 @@ export function DirectorWorkspace({ user, children, onSignOut }: {
         <button onClick={() => void onSignOut()}><LogOut size={17} />Sign out</button>
       </header>
       <nav aria-label="Director reports">
-        {pages.map(({to,label,icon: Icon}) =>
+        {pages.filter(p=>!user.isTestAccount||p.to!=='/team').map(({to,label,icon: Icon}) =>
           <Link key={to} to={to} search={{propertyId}} aria-current={location.pathname === to ? 'page' : undefined}>
             <Icon size={18} />{label}
           </Link>

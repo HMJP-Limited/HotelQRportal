@@ -1,5 +1,5 @@
 export const orderSearchLabels = [
-  'Pending payment',
+  'Not Paid',
   'Paid',
   'Executive Order',
   'Discount',

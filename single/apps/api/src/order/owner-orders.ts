@@ -154,7 +154,7 @@ async function directory(tx: Tx, p: string, config: Policy, all = false) {
         { id: string }[]
       >`select user_id as id from director_settings d where property_id=${p} and config->'grants' @> '["approve"]'::jsonb and assignments=array(select a.id||':'||coalesce(a."outletId",'*') from role_assignments a where a."propertyId"=${p} and a."userId"=d.user_id and a.role='director' order by a.id)`;
   return tx.user.findMany({
-    where: {
+    where: { isTestAccount: false,
       status: 'active',
       roleAssignments: { some: { propertyId: p } },
       ...(!all

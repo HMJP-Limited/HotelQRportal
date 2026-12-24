@@ -575,7 +575,7 @@ function BreakfastReceipts() {
                                   : b.due
                                     ? b.due < b.total
                                       ? 'Partially paid'
-                                      : 'Pending payment'
+                                      : 'Not Paid'
                                     : 'Paid'}
                               </span>
                               {b.group === 'due' && b.due < b.total && (

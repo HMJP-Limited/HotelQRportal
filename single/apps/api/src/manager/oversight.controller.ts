@@ -32,7 +32,7 @@ import {
 } from '../common/decorators/request.decorators.js';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
 import { outletSelect, summary } from '../finance/pos-summary.js';
-import { orderChanges, changeHistoryPage } from '../order/order-change-history.js';
+import { mayInspectChanges, orderChanges, changeHistoryPage } from '../order/order-change-history.js';
 
 const operation = z.strictObject({
   order: z.uuid(),
@@ -164,10 +164,10 @@ export class OversightController {
   @Get('access')
   @Header('Cache-Control', 'private, no-store')
   async access(@CurrentUser() a: Actor, @Param('propertyId', ParseUUIDPipe) p: string) {
-    const { allowed } = await this.scope(a, p);
-    return Object.fromEntries(
+    const { allowed, roles } = await this.scope(a, p);
+    return {team: roles.some(r=>['property_admin','group_admin','manager'].includes(r.role)), ...Object.fromEntries(
       ['transactions', 'god', 'tax'].map((k) => [k, allowed(k as Area).length > 0]),
-    );
+    )};
   }
   @Get('options/:area')
   @Header('Cache-Control', 'private, no-store')
@@ -181,14 +181,15 @@ export class OversightController {
     const sites = allowed(key);
     guard(sites.length);
     const ids = sites.map((s) => s.id);
+    const directoryFilter={user:{isTestAccount:false,...(a.roles.some(r=>r.role==='director') && {roleAssignments:{none:{role:'group_admin'}}})}};
     const staff = await this.db.roleAssignment.findMany({
-      where: { propertyId: p, OR: [{ outletId: null }, { outletId: { in: ids } }] },
+      where: { propertyId: p, ...directoryFilter, OR: [{ outletId: null }, { outletId: { in: ids } }] },
       select: { user: { select: { id: true, name: true } } },
       distinct: ['userId'],
     });
     const shifts = await this.db.staffShift.findMany({
       where: {
-        propertyId: p,
+        propertyId: p, ...directoryFilter,
         OR: [{ outletId: null }, { outletId: { in: ids } }],
         status: { not: 'cancelled' },
         startsAt: { lte: new Date() },
@@ -223,7 +224,7 @@ export class OversightController {
       where: {
         id,
         propertyId: p,
-        outletId: { in: allowed('transactions').map((s) => s.id) },
+        outletId: { in: allowed('transactions').filter(s => mayInspectChanges(a.roles, p, s.id)).map(s => s.id) },
         isSynthetic: false,
       },
       select: { id: true, propertyId: true, currency: true },
@@ -484,7 +485,8 @@ export class OversightController {
           },
         }),
       );
-    const w = { start, end, scope: 'hotel', operator: b.staff, timed: true, oversight: true };
+    const historyOutlets = sites.filter(s => mayInspectChanges(a.roles, p, s.id)).map(s => s.id);
+    const w = { start, end, scope: 'hotel', operator: b.staff, timed: true, oversight: true, historyOutlets };
     return this.db.$transaction(
       async (tx) => {
         const result = await summary(tx, sites, w);

@@ -93,6 +93,7 @@ export function shiftPeriod(day: string, from: string, to: string, zone: string)
 type Window = {
   executiveOnly?: boolean;
   withCosts?: boolean;
+  historyOutlets?: string[];
   oversight?: boolean;
   timed?: boolean;
   start: Date;
@@ -259,6 +260,7 @@ export async function summary(tx: Tx, sites: Site[], w: Window) {
     return {
       ...tags.get(o.id),
       ...(w.oversight && {
+        ...(w.historyOutlets && { canViewChanges: w.historyOutlets.includes(o.outletId) }),
         ref: base.outletId.in.includes(o.outletId) ? o.id : null,
         parts: share?.breakdown,
         staff: share ? null : (o.attribution?.staffId ?? o.events[0]?.actorId),

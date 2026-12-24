@@ -1,3 +1,4 @@
+import { ArrowLeftRight } from 'lucide-react';
 import { OrderTransactionButton } from '../transactions.js';
 import { PaymentOrderDetails, type BillDetail } from './order-details.js';
 import { OrderSavingsLabels } from './order-savings.js';
@@ -96,13 +97,13 @@ export function BillPayment({
         {bill && !paid && !change && bill.dueMinor > 0 && alternatives.length > 0 && (
           <button
             type="button"
-            className="ops-button"
+            className="ops-button order-icon" title="Change payment method" aria-label="Change payment method"
             onClick={() => {
               tell('');
               setEditing(true);
             }}
           >
-            Change payment method
+            <ArrowLeftRight size={18} aria-hidden />
           </button>
         )}
       </div>

@@ -125,14 +125,11 @@ it('finds purchased items and labels before pagination, within staff and outlet 
     });
     await db.order.update({ where: { id: free.id }, data: { totalMinor: 0, subtotalMinor: 0 } });
     await db.order.update({ where: { id: cancelled.id }, data: { status: 'cancelled' } });
-    await db.orderItem.updateMany({
-      where: { orderId: partial.id },
-      data: { menuItemSnapshot: { name: 'Paid tasting menu' } },
-    });
-    await db.orderItem.updateMany({
-      where: { orderId: paid.id },
-      data: { menuItemSnapshot: { name: 'Pending blend tea' } },
-    });
+    // Rename only the product. The order-time cost fields must be retained.
+    for (const [order, name] of [[partial, 'Paid tasting menu'], [paid, 'Pending blend tea']] as const) {
+      await db.$executeRaw`UPDATE order_items SET "menuItemSnapshot" =
+        jsonb_set("menuItemSnapshot", '{name}', to_jsonb(${name}::text)) WHERE "orderId"=${order.id}`;
+    }
     expect((await find('paid')).orders).toMatchObject([{ id: paid.id, paymentState: 'paid' }]);
     expect((await find('PAID ORDERS')).orders.map((row) => row.id)).toEqual([paid.id]);
     const pending = await find('  PENDING PAYMENTS  ');
@@ -230,6 +227,12 @@ it('finds purchased items and labels before pagination, within staff and outlet 
       (await tillOrders(db, user, p, historyQuery.parse({ day: 'all', q: 'PAID' }))).orders,
     ).toMatchObject([{ id: paid.id, paymentState: 'paid' }]);
     for (const view of ['mine', 'management', 'till'] as const) {
+      if (view !== 'management') {
+        await expect(assistedOrderChanges(db, user, p, edited.id, view, 1)).rejects.toThrow('Forbidden');
+        await expect(assistedOrderChanges(db, {
+          ...user, roles: [...user.roles, {role: 'manager', propertyId:p, outletId:randomUUID()}]
+        }, p, edited.id, view, 1)).rejects.toThrow('Forbidden');
+      }
       const changes = await assistedOrderChanges(db, manager, p, edited.id, view, 1);
       expect(changes.entries).toMatchObject([
         {

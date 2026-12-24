@@ -1,3 +1,4 @@
+import { WalletCards } from 'lucide-react';
 import { orderSearchLabels } from '../assisted-orders/order-label-search.js';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
@@ -12,7 +13,7 @@ import type { TillPeriod, TillView } from './view-options.js';
 
 const stateLabels = {
   paid: 'Paid',
-  pending: 'Pending payment',
+  pending: 'Not Paid',
   partial: 'Partially paid',
   owner: 'Executive Order',
   no_charge: 'No charge',
@@ -80,19 +81,12 @@ export function TillOrderSearch({
             onChange={(e) => change(e.target.value)}
           />
         </label>
-        <div className="till-search-labels" role="group" aria-label="Search by order label">
-          {orderSearchLabels.map((shortcut) => (
-            <button
-              type="button"
-              className="ops-button"
-              key={shortcut}
-              aria-pressed={term.toLowerCase() === shortcut.toLowerCase()}
-              onClick={() => change(term.toLowerCase() === shortcut.toLowerCase() ? '' : shortcut)}
-            >
-              {shortcut}
-            </button>
-          ))}
-        </div>
+        <select aria-label="Search by order label"
+          value={orderSearchLabels.find(s => s.toLowerCase() === term.toLowerCase()) ?? ''}
+          onChange={e => change(e.target.value)}>
+          <option value="">All labels</option>
+          {orderSearchLabels.map(s => <option key={s} value={s}>{s}</option>)}
+        </select>
         {searching && (
           <button type="button" className="ops-button" onClick={() => change('')}>
             <X size={15} aria-hidden /> Clear
@@ -105,7 +99,7 @@ export function TillOrderSearch({
           {query.isError && (
             <p role="alert">
               Orders could not be loaded.{' '}
-              <button type="button" className="ops-button" onClick={() => void query.refetch()}>
+              <button type="button" className="ops-button order-action action-payment" onClick={() => void query.refetch()}>
                 Retry
               </button>
             </p>
@@ -184,7 +178,7 @@ export function TillOrderSearch({
                             })
                           }
                         >
-                          Review payment
+                          <WalletCards size={17} aria-hidden /> Pay
                         </button>
                       )}
                     </details>
