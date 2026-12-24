@@ -73,7 +73,7 @@ function InstallerLink({
       <span className="sw-filename">{filename}</span>
       <a
         className="sw-installer"
-        href={`https://updates.ternopildew.com/downloads/${release.sha256}/${filename}`}
+        href={`https://updates.ternopildew.com/downloads/${release.sha256}.exe`}
         download={filename}
         referrerPolicy="no-referrer"
       >

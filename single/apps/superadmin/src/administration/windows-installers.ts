@@ -306,10 +306,7 @@ export function available(release: Release) {
 // Match the filenames approved by desktop/updates/origin.cjs. The setup
 // wrapper and the unattended payload share a version but never a digest.
 export function installerName({ version, sha256 }: Release) {
-  const match =
-    /^(\d+\.\d+\.\d+)(?:-rc\.(\d+|48\.(?:[1-9]|10|11|12|13|14|15|16|17)))?(-legacy)?$/.exec(
-      version,
-    );
+  const match = /^(\d+\.\d+\.\d+)(?:-rc\.(\d+(?:\.\d+)?))?(-legacy)?$/.exec(version);
   if (!match) return null;
   const label = match[2] ? 'RC' + match[2] : 'v' + match[1];
   const setup = autoSetups.some((s) => s.version === version && s.sha256 === sha256);

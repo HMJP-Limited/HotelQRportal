@@ -132,3 +132,24 @@ it('offers both RC48.5 downloads and retains the separate unattended package', (
   ]);
   expect(installerName(update)).toContain('RC48.5-Legacy-Update');
 });
+
+it('recognises current and future RC patch numbers and keeps the Legacy payload separate', () => {
+  const current = { ...standard, version: '1.0.0-rc.48.27' };
+  const update = {
+    ...legacy,
+    version: '1.0.0-rc.48.27-legacy',
+    sha256: 'fcc1fd16950b38f4e955df106bfaf2a32020b61cf4ee3daf7eaf2074efab16d8',
+  };
+  const [standardCard, setupCard] = windowsInstallers([current, update]);
+  expect(installerName(standardCard!)).toBe('HotelQR-POS-RC48.27-Standard-Windows10-11-x64.exe');
+  expect(installerName(setupCard!)).toBe(
+    'HotelQR-POS-RC48.27-Legacy-AutoSetup-Windows7-SP1-x64.exe',
+  );
+  expect(setupCard!.sha256).toBe(
+    'b2aeab628e2661ca9d221498370d4df469ecc6909c2cfb1d367d32fb2e686976',
+  );
+  expect(installerName(update)).toBe('HotelQR-POS-RC48.27-Legacy-Update-Windows7-SP1-x64.exe');
+  expect(installerName({ ...update, version: '1.0.0-rc.48.28-legacy' })).toBe(
+    'HotelQR-POS-RC48.28-Legacy-Update-Windows7-SP1-x64.exe',
+  );
+});
