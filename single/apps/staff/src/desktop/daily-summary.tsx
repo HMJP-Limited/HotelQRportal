@@ -23,6 +23,7 @@ import { browserDocument } from '../features/assisted-orders/order-document.js';
 import { pos } from './bridge.js';
 import {
   billState,
+  summaryPrintReference,
   documentPdf,
   sheet,
   stamp,
@@ -236,7 +237,7 @@ export function SummaryReport({
         format === 'print'
           ? ((await pos.print(
               bytes,
-              variant === 'full' ? ref : ref + '-' + variant,
+              await summaryPrintReference(ref, r.from, variant),
               r.outletId,
               operator,
               undefined,
@@ -245,7 +246,11 @@ export function SummaryReport({
           : await pos.saveSummary(bytes, format, operator, filename),
       );
     } catch (e) {
-      note(e instanceof Error ? e.message : 'Check the destination before retrying.');
+      note(
+        e instanceof Error
+          ? e.message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '')
+          : 'Check the destination before retrying.',
+      );
     } finally {
       setBusy(false);
     }

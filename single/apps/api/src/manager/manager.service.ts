@@ -289,7 +289,7 @@ export class ManagerService {
     const action = request.action as ManagerAction;
     const [allocation, discount] = await Promise.all([
       this.prisma.managerActionRequest.aggregate({
-        where: { orderId: order.id, status: { not: 'rejected' } },
+        where: { orderId: order.id, status: { notIn: ['rejected', 'superseded'] } },
         _sum: { amountMinor: true },
       }),
       this.prisma.managerActionRequest.aggregate({

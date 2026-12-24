@@ -1,3 +1,6 @@
+import { OrderTransactionButton } from '../transactions.js';
+import { PaymentOrderDetails, type BillDetail } from './order-details.js';
+import { OrderSavingsLabels } from './order-savings.js';
 import { OwnerRequest } from '@hotelqr/report-ui';
 import { SplitLabel } from './split-label.js';
 import { ChangeReason } from '../change-reason.js';
@@ -11,15 +14,8 @@ import { ManualPayments } from './manual-payments.js';
 import { TillPanel } from './panel.js';
 import './bill-payment.css';
 
-type Bill = {
+type Bill = BillDetail & {
   split?: boolean;
-  details?: {
-    by: string;
-    placedAt: string;
-    zone: string;
-    total: number;
-    items: { quantity: number; name: string; amount: number }[];
-  };
   id: string;
   number: string;
   dailyNumber?: string;
@@ -44,6 +40,10 @@ export function BillPayment({
   edit?: boolean;
 }) {
   const client = useQueryClient();
+  const operator = currentUser()!;
+  const assignment =
+    operator.roles.find((role) => role.outletId === outletId) ??
+    operator.roles.find((role) => !role.outletId);
   const navigate = useNavigate();
   const path = '/api/v1/staff/outlets/' + outletId + '/manual-payments';
   const [paid, markPaid] = useState(false);
@@ -75,6 +75,7 @@ export function BillPayment({
           {bill?.destination && <span>{bill.destination} · </span>}
           <span className="bill-identifiers">
             {number} <SplitLabel bill={bill} />
+            <OrderSavingsLabels bill={bill} />
             {bill?.dailyNumber && (
               <span className="bill-record-id">
                 <span className="record-label">Record ID:</span> {bill.dailyNumber}
@@ -83,6 +84,15 @@ export function BillPayment({
           </span>
         </strong>
         {bill && <span>{methodNames[bill.method]}</span>}
+        {bill && !paid && !change && bill.dueMinor > 0 && !!bill.discountMinor && assignment && (
+          <OrderTransactionButton
+            operator={operator.id}
+            property={assignment.propertyId}
+            site={{ id: outletId, name: 'Service outlet' }}
+            number={number}
+            correctDiscount
+          />
+        )}
         {bill && !paid && !change && bill.dueMinor > 0 && alternatives.length > 0 && (
           <button
             type="button"
@@ -96,7 +106,7 @@ export function BillPayment({
           </button>
         )}
       </div>
-      {bill?.details && !paid && !result.isError && result.isFetchedAfterMount && (
+      {bill?.details && !result.isError && result.isFetchedAfterMount && (
         <details className="payment-details">
           <summary>
             View order details · {bill.details.by} ·{' '}
@@ -104,15 +114,7 @@ export function BillPayment({
               timeZone: bill.details.zone,
             })}
           </summary>
-          {bill.details.items.map((i, n) => (
-            <div key={n}>
-              {i.quantity} × {i.name} · {bill.currency} {(i.amount / 100).toFixed(2)}
-            </div>
-          ))}
-          <strong>
-            Order total {bill.currency} {(bill.details.total / 100).toFixed(2)} · Balance{' '}
-            {(bill.dueMinor / 100).toFixed(2)}
-          </strong>
+          <PaymentOrderDetails bill={bill} detail={bill.details} />
         </details>
       )}
       {bill?.ownerConversionProperty &&

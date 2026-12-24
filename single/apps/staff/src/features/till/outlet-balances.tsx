@@ -1,3 +1,6 @@
+import { OrderSavingsLabels } from './order-savings.js';
+import { TillOrderDetailsButton } from './order-details.js';
+import type { TillPeriod, TillView } from './view-options.js';
 import { SplitLabel } from './split-label.js';
 import { PaymentFilter } from '../payment-filter.js';
 import { useQueries } from '@tanstack/react-query';
@@ -10,7 +13,7 @@ import type { Till } from './panel.js';
 import './outlet-balances.css';
 
 type Site = { id: string; name: string };
-async function cashBalances(base: string, signal: AbortSignal, number: string) {
+async function cashBalances(base: string, signal: AbortSignal, number: string, period: TillPeriod) {
   const seen = new Set<string>();
   const orders = new Map<string, Till['orders'][number]>();
   let cursor = '',
@@ -19,7 +22,7 @@ async function cashBalances(base: string, signal: AbortSignal, number: string) {
     if (seen.has(cursor)) throw new Error('Repeated cash page');
     seen.add(cursor);
     page = await api<Till>(
-      base + '/till?' + new URLSearchParams({ number, ...(cursor ? { cursor } : {}) }),
+      base + '/till?' + new URLSearchParams({ number, period, ...(cursor ? { cursor } : {}) }),
       { signal },
     );
     for (const o of page.orders) if (o.dueMinor > 0) orders.set(o.id, o);
@@ -40,29 +43,35 @@ export function OutletBalances({
   actor,
   handover,
   back,
+  view = 'list',
+  period = 'shift',
 }: {
   outlets: Site[];
   actor: string;
   handover?: boolean;
   back?: () => void;
+  view?: TillView;
+  period?: TillPeriod;
 }) {
   const [method, setMethod] = useState('');
   const [term, setTerm] = useState('');
   const navigate = useNavigate();
   const query = term.trim();
+  const dateFilter = handover ? 'all' : period;
   const path = (o: Site) => '/api/v1/staff/outlets/' + o.id;
   const cash = useQueries({
     queries: outlets.map((o) => ({
-      queryKey: ['balance-cash', actor, o.id, query],
-      queryFn: ({ signal }: { signal: AbortSignal }) => cashBalances(path(o), signal, query),
+      queryKey: ['balance-cash', actor, o.id, query, dateFilter],
+      queryFn: ({ signal }: { signal: AbortSignal }) =>
+        cashBalances(path(o), signal, query, dateFilter),
       refetchInterval: 30000,
     })),
   });
   const manual = useQueries({
     queries: outlets.map((o) => ({
-      queryKey: ['balance-manual', actor, o.id, query],
+      queryKey: ['balance-manual', actor, o.id, query, dateFilter],
       queryFn: ({ signal }: { signal: AbortSignal }) =>
-        loadManualBills(path(o) + '/manual-payments', query, signal),
+        loadManualBills(path(o) + '/manual-payments', query, signal, true, dateFilter),
       refetchInterval: 30000,
     })),
   });
@@ -110,44 +119,48 @@ export function OutletBalances({
         )}
         {loading && <p>Checking outlets…</p>}
         {!loading && !failed && !rows.length && <p>No matching outstanding payments.</p>}
-        {rows.map((o) => (
-          <div key={o.id}>
-            <span>
-              <strong>
-                {o.destination || 'Pickup'} · {o.site.name} <SplitLabel bill={o} />
-              </strong>
-              <small>
-                {o.number} · {checkoutLabels[o.method]}
-                {o.dailyNumber && (
-                  <>
-                    <br />
-                    <span className="record-label">Record ID:</span> {o.dailyNumber}
-                  </>
+        <ul className="till-bill-list" data-view={view} aria-label="Outstanding orders">
+          {rows.map((o) => (
+            <li key={o.id}>
+              <span className="till-bill-identity">
+                <strong>
+                  {o.destination || 'Pickup'} · {o.site.name} <SplitLabel bill={o} />
+                  <OrderSavingsLabels bill={o} />
+                </strong>
+                <small>
+                  {o.number} · {checkoutLabels[o.method]}
+                  {o.dailyNumber && (
+                    <>
+                      <br />
+                      <span className="record-label">Record ID:</span> {o.dailyNumber}
+                    </>
+                  )}
+                </small>
+              </span>
+              <b className="till-bill-amount">
+                {new Intl.NumberFormat('en-NG', { style: 'currency', currency: o.currency }).format(
+                  o.dueMinor / 100,
                 )}
-              </small>
-            </span>
-            <b>
-              {new Intl.NumberFormat('en-NG', { style: 'currency', currency: o.currency }).format(
-                o.dueMinor / 100,
-              )}
-            </b>
-            <button
-              className="ops-button"
-              onClick={() =>
-                void navigate({
-                  to: '/assisted-orders/cashier',
-                  search: {
-                    outletId: o.site.id,
-                    bill: o.number,
-                    collection: o.method === 'cash_on_delivery' ? 'cash' : 'manual',
-                  },
-                })
-              }
-            >
-              {handover ? 'Details & payment' : 'Review payment'}
-            </button>
-          </div>
-        ))}
+              </b>
+              <TillOrderDetailsButton outletId={o.site.id} number={o.number} />
+              <button
+                className="ops-button"
+                onClick={() =>
+                  void navigate({
+                    to: '/assisted-orders/cashier',
+                    search: {
+                      outletId: o.site.id,
+                      bill: o.number,
+                      collection: o.method === 'cash_on_delivery' ? 'cash' : 'manual',
+                    },
+                  })
+                }
+              >
+                {handover ? 'Details & payment' : 'Review payment'}
+              </button>
+            </li>
+          ))}
+        </ul>
       </section>
       <section className="assisted-panel">
         {handover && (

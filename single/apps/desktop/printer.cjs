@@ -19,6 +19,16 @@ function receiptOptions(printer, xp80, pageSize) {
     deviceName: printer,
   };
 }
+function validatePrintDocument(bytes, reference, outlet) {
+  if (!(bytes instanceof ArrayBuffer) || Buffer.from(bytes).subarray(0, 5).toString() !== '%PDF-')
+    throw Error('Could not prepare a valid PDF for printing. Refresh the document and retry.');
+  if (bytes.byteLength > 15000000)
+    throw Error('This document is too large to print from POS. Use a shorter report period or print a smaller section.');
+  if (typeof reference !== 'string' || reference.length > 120 ||
+      typeof outlet !== 'string' || outlet.length > 64)
+    throw Error('Print reference invalid. Refresh the document and retry.');
+}
+
 // The property clock can differ from the Windows clock, including across midnight.
 function reprintStamp(timeZone, at) {
   if (typeof timeZone !== 'string' || !timeZone) throw Error('Hotel time zone is unavailable.');
@@ -29,4 +39,4 @@ function reprintStamp(timeZone, at) {
   }).format(at);
 }
 
-module.exports = { receiptQueue, receiptOptions, reprintStamp };
+module.exports = { receiptQueue, receiptOptions, reprintStamp, validatePrintDocument };

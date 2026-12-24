@@ -1,3 +1,5 @@
+import { OrderSavingsLabels, type OrderSavings } from '../features/till/order-savings.js';
+import { ShiftRanges, type OrderShiftRange } from '../features/till/shift-range.js';
 import { SupportOrderActions } from '../features/staff-support.js';
 import { OrderTransactionButton } from '../features/transactions.js';
 import { BulkOutletMove } from '../features/assisted-orders/bulk-outlet-move.js';
@@ -32,36 +34,36 @@ import { api, ApiError } from '../lib/api.js';
 import { printPosOrder } from '../features/assisted-orders/order-document.js';
 import './my-orders.css';
 
-type Order = Assignment & {
-  portion?: string;
-  masterTotal?: number;
-  sourceOutlet?: string;
-  breakfast?: boolean;
-  split?: boolean;
-  id: string;
-  number: string;
-  dailyNumber?: string;
-  financialRevision: number;
-  diningCheckId?: string | null;
-  outletId: string;
-  registerOutletId?: string;
-  registerOutletName?: string;
-  table: string | null;
-  room: string | null;
-  placedAt: string;
-  status: string;
-  dueMinor: number;
-  discountMinor?: number;
-  paymentState?: 'owner' | 'paid' | 'pending' | 'partial' | 'no_charge' | null;
-  paymentMethod: string;
-  currency: string;
-  totalMinor: number;
-  subtotalMinor: number;
-  serviceChargeMinor: number;
-  taxMinor: number;
-  tipMinor: number | null;
-  items: { quantity: number; name: string; linePriceMinor: number; status: string }[];
-};
+type Order = Assignment &
+  OrderSavings & {
+    portion?: string;
+    masterTotal?: number;
+    sourceOutlet?: string;
+    breakfast?: boolean;
+    split?: boolean;
+    id: string;
+    number: string;
+    dailyNumber?: string;
+    financialRevision: number;
+    diningCheckId?: string | null;
+    outletId: string;
+    registerOutletId?: string;
+    registerOutletName?: string;
+    table: string | null;
+    room: string | null;
+    placedAt: string;
+    status: string;
+    dueMinor: number;
+    paymentState?: 'owner' | 'paid' | 'pending' | 'partial' | 'no_charge' | null;
+    paymentMethod: string;
+    currency: string;
+    totalMinor: number;
+    subtotalMinor: number;
+    serviceChargeMinor: number;
+    taxMinor: number;
+    tipMinor: number | null;
+    items: { quantity: number; name: string; linePriceMinor: number; status: string }[];
+  };
 export type Results = {
   propertyName: string;
   outlets: { id: string; name: string }[];
@@ -70,6 +72,7 @@ export type Results = {
   pageSize: number;
   timeZone: string;
   today: string;
+  shifts?: OrderShiftRange[];
 };
 export function label(s: string) {
   return s.charAt(0).toUpperCase() + s.slice(1).replaceAll('_', ' ');
@@ -79,6 +82,7 @@ function Indicators({ order }: { order: Order }) {
     <>
       {order.breakfast && <span className="history-badge">Breakfast</span>}{' '}
       {order.split && <span className="history-badge">Split order</span>}
+      <OrderSavingsLabels bill={order} />
       {!['cancelled', 'voided', 'expired', 'refunded'].includes(order.status) &&
         (order.paymentMethod === 'owner_internal' ? (
           <span className="history-badge">EXECUTIVE ORDER</span>
@@ -126,11 +130,12 @@ export function MyOrders({
   const list = useRef<HTMLDivElement>(null);
   const [selected, select] = useState('');
   const [page, setPage] = useState(1);
-  const [dates, setDates] = useState<Selection>({ kind: 'today' });
+  const [dates, setDates] = useState<Selection>({ kind: 'shift' });
   const [today, updateToday] = useState('');
   const range = bounds(dates, today);
-  const day = dates.kind === 'today' || dates.kind === 'all' ? dates.kind : range.start;
-  const invalid = dates.kind !== 'today' && dates.kind !== 'all' && !!range.error;
+  const fixed = dates.kind === 'shift' || dates.kind === 'today' || dates.kind === 'all';
+  const day = fixed ? dates.kind : range.start;
+  const invalid = !fixed && !!range.error;
   const [search, setSearch] = useState('');
   const [query, setQuery] = useState('');
   const [outlet, setOutlet] = useState('');
@@ -234,7 +239,7 @@ export function MyOrders({
           label="Order"
           value={dates}
           today={today}
-          options={['today', 'day', 'week', 'month', 'range', 'all']}
+          options={['shift', 'today', 'day', 'week', 'month', 'range', 'all']}
           change={(v) => {
             setDates(v);
             reset();
@@ -251,6 +256,9 @@ export function MyOrders({
           <X size={20} />
         </button>
       </header>
+      {dates.kind === 'shift' && data?.shifts && (
+        <ShiftRanges ranges={data.shifts} zone={data.timeZone} />
+      )}
       {notice &&
         createPortal(
           <button type="button" className="ops-button assignment-notice" onClick={() => notify('')}>
@@ -321,8 +329,10 @@ export function MyOrders({
         <div className="history-empty" role="status">
           <ReceiptText size={38} />
           <b>
-            {day === 'today' && !query && !status && !method && !outlet
-              ? 'No sales credited to you today.'
+            {(day === 'today' || day === 'shift') && !query && !status && !method && !outlet
+              ? day === 'shift'
+                ? 'No sales credited to you in this shift range.'
+                : 'No sales credited to you today.'
               : 'No matching orders'}
           </b>
           <button
@@ -484,6 +494,12 @@ export function MyOrders({
                     <dd>{price(order, order.tipMinor)}</dd>
                   </>
                 )}
+                {!!order.promotionMinor && (
+                  <div>
+                    <dt>{order.promotionName ?? 'Promotion'} included</dt>
+                    <dd>{price(order, -order.promotionMinor)}</dd>
+                  </div>
+                )}
                 {!!order.discountMinor && (
                   <>
                     <dt>Discount</dt>
@@ -602,6 +618,16 @@ export function MyOrders({
                   site={{ id: order.outletId, name: outletName(order) }}
                   number={order.number}
                   disabled={print.isPending || search.trim() !== query}
+                />
+              )}
+              {!order.portion && order.dueMinor > 0 && !!order.discountMinor && (
+                <OrderTransactionButton
+                  key={order.id + '-discount'}
+                  property={propertyId}
+                  operator={userId}
+                  site={{ id: order.outletId, name: outletName(order) }}
+                  number={order.number}
+                  correctDiscount
                 />
               )}
               {print.variables?.id === order.id && (print.isError || print.isSuccess) && (

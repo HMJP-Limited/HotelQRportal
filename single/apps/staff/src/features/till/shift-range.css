@@ -1,0 +1,16 @@
+.order-shift-ranges {
+  color: var(--staff-muted);
+  font-size: 0.78rem;
+  margin: 4px 0;
+}
+.order-shift-ranges summary {
+  cursor: pointer;
+  width: fit-content;
+}
+.order-shift-ranges ul {
+  margin-block: 4px;
+  padding-inline-start: 18px;
+}
+.pos-history > .order-shift-ranges {
+  padding: 3px 18px;
+}

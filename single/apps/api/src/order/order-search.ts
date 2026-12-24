@@ -69,6 +69,22 @@ export async function orderSearch(
           >`SELECT DISTINCT o.id FROM orders o JOIN prep_tickets t ON t.order_id=o.id WHERE (o."outletId"=ANY(${outlets}::text[]) OR t.destination=ANY(${outlets}::text[])) AND t.destination<>o."outletId" AND t.stage<>'cancelled'`;
     or.push({ id: { in: ids.map((r) => r.id) } });
   }
+  if (['discount', 'discounted'].includes(key))
+    or.push({ managerActions: { some: { action: 'discount', status: 'completed' } } });
+  if (['promo', 'promotion', 'promo code'].includes(key)) {
+    or.push(
+      key === 'promo code'
+        ? { promoRedemption: { is: { codeUsed: true } } }
+        : {
+            items: {
+              some: {
+                status: { notIn: ['cancelled', 'voided'] },
+                menuItemSnapshot: { path: ['discountMinor'], gt: 0 },
+              },
+            },
+          },
+    );
+  } else or.push({ promoRedemption: { is: { campaignName: match(q) } } });
   const paymentStates = {
     paid: ['paid'],
     pending: ['pending', 'partial'],

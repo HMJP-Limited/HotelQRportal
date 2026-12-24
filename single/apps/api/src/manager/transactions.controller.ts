@@ -89,19 +89,25 @@ export class TransactionsController {
     if (!order) throw new NotFoundException('No such order at this outlet.');
     const privilege = options.find((item) => item.action === 'discount');
     const offer = privilege ? await discountOffer(this.db, order.id) : null;
+    const editable = !!(
+      offer &&
+      privilege &&
+      (privilege.limit === null || offer.existing <= privilege.limit)
+    );
     const discount = await this.db.managerActionRequest.aggregate({
       where: { orderId: order.id, action: 'discount', status: 'completed' },
       _sum: { amountMinor: true },
     });
     return {
-      options: offer ? options : options.filter((item) => item.action !== 'discount'),
+      options: editable ? options : options.filter((item) => item.action !== 'discount'),
       reviews,
       order: { ...order, totalMinor: order.totalMinor - (discount._sum.amountMinor ?? 0) },
       deletion: preview?.deletion,
       discount:
-        offer && privilege
+        offer && privilege && editable
           ? {
               subtotalMinor: offer.order.subtotalMinor,
+              current: offer.current,
               maximumMinor: Math.min(offer.maximum, privilege.limit ?? offer.maximum),
             }
           : null,
@@ -208,7 +214,7 @@ export class TransactionsController {
               firsRecords: true,
               managerActions: {
                 where: {
-                  status: { not: 'rejected' },
+                  status: { notIn: ['rejected', 'superseded'] },
                   NOT: { action: 'discount', status: 'completed' },
                 },
               },

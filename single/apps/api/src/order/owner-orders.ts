@@ -278,7 +278,7 @@ export async function eligibleExecutiveBill(
       cashCollections: { none: {} },
       cashMovements: { none: {} },
       cashPayouts: { none: {} },
-      managerActions: { none: {} },
+      managerActions: { none: { status: { not: 'superseded' } } },
       pmsPostings: { none: {} },
       firsRecords: { none: {} },
       loyaltyEntries: { none: {} },

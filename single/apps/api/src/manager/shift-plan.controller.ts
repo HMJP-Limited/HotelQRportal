@@ -49,12 +49,11 @@ function access(a: Actor, p: string, admin = false) {
   )
     throw new ForbiddenException('No access to this shift schedule.');
 }
-async function hotel(db: Tx, p: string) {
+async function hotel(db: Tx, p: string, now = new Date()) {
   const { timeZone: zone, name } = await db.property.findUniqueOrThrow({
     where: { id: p },
     select: { timeZone: true, name: true },
   });
-  const now = new Date();
   return { zone, name, today: clock(zone, now).date, now };
 }
 async function directory(db: Tx, p: string) {
@@ -277,58 +276,62 @@ export class ShiftPlanController {
   @Header('Cache-Control', 'private, no-store')
   async mine(@Param('propertyId', ParseUUIDPipe) p: string, @CurrentUser() a: Actor) {
     access(a, p);
-    const info = await hotel(this.db, p),
-      { today, zone, now } = info;
-    const [editions, outlets, manual] = await Promise.all([
-      versions(this.db, p, offset(today, -3)),
-      directory(this.db, p),
-      roster(this.db, p, a.id, today, zone),
-    ]);
-    const defaultReporting = defaultDailyReporting(p);
-    const fallback: Edition[] =
-      defaultReporting?.template && !editions.length
-        ? [
-            {
-              revision: 0,
-              effective: defaultShiftStart,
-              settings: {
-                ...initial,
-                enabled: true,
-                baseline: defaultReporting.template,
-                reporting: defaultReporting,
-              },
-            },
-          ]
-        : [];
-    const workEditions = (editions.length ? editions : fallback).map((edition) => {
-      const { settings } = edition;
-      if (settings.enabled || !settings.reporting?.template) return edition;
-      return {
-        ...edition,
-        settings: { ...settings, enabled: true, rules: [], baseline: settings.reporting.template },
-      };
-    });
-    return {
-      ...info,
-      outlets: outlets.flatMap((o) => {
-        const roles = a.roles
-          .filter((r) => r.propertyId === p && (!r.outletId || r.outletId === o.id))
-          .map((r) => r.role);
-        if (!roles.length) return [];
-        return [
-          {
-            ...o,
-            ...schedule(
-              workEditions,
-              { outlet: o.id, user: a.id, roles, name: a.name },
-              today,
-              zone,
-              manual,
-              now,
-            ),
-          },
-        ];
-      }),
-    };
+    return staffSchedule(this.db, p, a);
   }
+}
+
+export async function staffSchedule(db: Tx, p: string, a: Actor, at = new Date()) {
+  const info = await hotel(db, p, at),
+    { today, zone, now } = info;
+  const [editions, outlets, manual] = await Promise.all([
+    versions(db, p, offset(today, -3)),
+    directory(db, p),
+    roster(db, p, a.id, today, zone),
+  ]);
+  const defaultReporting = defaultDailyReporting(p);
+  const fallback: Edition[] =
+    defaultReporting?.template && !editions.length
+      ? [
+          {
+            revision: 0,
+            effective: defaultShiftStart,
+            settings: {
+              ...initial,
+              enabled: true,
+              baseline: defaultReporting.template,
+              reporting: defaultReporting,
+            },
+          },
+        ]
+      : [];
+  const workEditions = (editions.length ? editions : fallback).map((edition) => {
+    const { settings } = edition;
+    if (settings.enabled || !settings.reporting?.template) return edition;
+    return {
+      ...edition,
+      settings: { ...settings, enabled: true, rules: [], baseline: settings.reporting.template },
+    };
+  });
+  return {
+    ...info,
+    outlets: outlets.flatMap((o) => {
+      const roles = a.roles
+        .filter((r) => r.propertyId === p && (!r.outletId || r.outletId === o.id))
+        .map((r) => r.role);
+      if (!roles.length) return [];
+      return [
+        {
+          ...o,
+          ...schedule(
+            workEditions,
+            { outlet: o.id, user: a.id, roles, name: a.name },
+            today,
+            zone,
+            manual,
+            now,
+          ),
+        },
+      ];
+    }),
+  };
 }

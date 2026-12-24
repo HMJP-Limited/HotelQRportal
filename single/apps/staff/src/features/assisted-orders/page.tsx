@@ -1,3 +1,5 @@
+import { TillViewOptions, useTillView, type TillPeriod } from '../till/view-options.js';
+import { TillShiftRanges } from '../till/shift-range.js';
 import type { CampaignDiscount, PromoCodeState } from '@hotelqr/contracts';
 import { SplitSales } from '../split-sales.js';
 import { canSee, task } from '../../lib/portal-policy.js';
@@ -518,6 +520,8 @@ export function OrderWorkspace({
           ),
   });
   // Other tools can inspect a different outlet without redirecting the draft or its payment.
+  const [tillView, setTillView] = useTillView(user.id);
+  const [tillPeriod, setTillPeriod] = useState<TillPeriod>('shift');
   const [toolOutlets, setToolOutlets] = useState<Record<string, string>>({});
   const allowedOutlets = outlets.data?.filter((o) => view !== 'cash' || canSettle(o)) ?? [];
   useEffect(() => {
@@ -1381,6 +1385,23 @@ export function OrderWorkspace({
                   {handover ? 'Back to till' : 'Handover'}
                 </button>
               )}
+              {!targetBill && !handover && allowedOutlets.length > 0 && (
+                <div className="till-order-toolbar">
+                  <TillViewOptions
+                    view={tillView}
+                    setView={setTillView}
+                    period={tillPeriod}
+                    setPeriod={setTillPeriod}
+                  />
+                  {tillPeriod === 'shift' && (
+                    <TillShiftRanges
+                      operator={user.id}
+                      propertyId={(toolOutlet ?? allowedOutlets[0]!).propertyId}
+                      outlets={toolOutlet ? [toolOutlet.id] : allowedOutlets.map((site) => site.id)}
+                    />
+                  )}
+                </div>
+              )}
             </>
           )}
           <p>
@@ -2178,11 +2199,17 @@ export function OrderWorkspace({
           handover
           outlets={toolOutlet ? [toolOutlet] : allowedOutlets}
           actor={user.id}
+          view={tillView}
           back={() => setHandover(false)}
         />
       )}
       {!handover && multiple && !targetBill && !toolOutlet && (
-        <OutletBalances outlets={allowedOutlets} actor={user.id} />
+        <OutletBalances
+          outlets={allowedOutlets}
+          actor={user.id}
+          period={tillPeriod}
+          view={tillView}
+        />
       )}
       {view === 'cash' && targetBill && !toolOutlet && !outlets.isLoading && (
         <p role="alert">Order unavailable. Check your cashier access for this outlet.</p>
@@ -2204,8 +2231,15 @@ export function OrderWorkspace({
             <ManualPayments
               key={'manual' + toolOutlet.id + (billNumber ?? '')}
               outletId={toolOutlet.id}
+              period={tillPeriod}
+              view={tillView}
             />
-            <TillPanel key={toolOutlet.id + (billNumber ?? '')} outletId={toolOutlet.id} />
+            <TillPanel
+              key={toolOutlet.id + tillPeriod}
+              outletId={toolOutlet.id}
+              period={tillPeriod}
+              view={tillView}
+            />
             <PrintLookup key={'print' + toolOutlet.id} outletId={toolOutlet.id} />
           </div>
         ))}

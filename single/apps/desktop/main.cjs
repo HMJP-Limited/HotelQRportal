@@ -15,7 +15,7 @@ const { randomBytes, createHash } = require('node:crypto');
 const { bindComputer, ensureComputer } = require('./machine.cjs');
 const legacy = require('./package.json').legacy === true;
 const { openVault } = require('./vault.cjs');
-const { receiptQueue, receiptOptions, reprintStamp } = require('./printer.cjs');
+const { receiptQueue, receiptOptions, reprintStamp, validatePrintDocument } = require('./printer.cjs');
 const practice = process.argv.includes('--practice');
 if (practice) app.setPath('userData', path.join(app.getPath('appData'), 'HotelQR Practice'));
 const origin = 'https://staff.ternopildew.ltd.ng';
@@ -153,17 +153,8 @@ async function print(bytes, ref, outlet, operator, eventId, timeZone) {
     (typeof eventId !== 'string' || !/^[a-zA-Z0-9:-]{1,100}$/.test(eventId))
   )
     throw Error('Invalid collection reference');
-  if (
-    printing ||
-    !(bytes instanceof ArrayBuffer) ||
-    bytes.byteLength > 15000000 ||
-    Buffer.from(bytes).subarray(0, 5).toString() !== '%PDF-' ||
-    typeof ref !== 'string' ||
-    ref.length > 120 ||
-    typeof outlet !== 'string' ||
-    outlet.length > 64
-  )
-    throw Error('Printer busy or invalid receipt');
+  if (printing) throw Error('Another print job is in progress. Wait for it to finish before retrying.');
+  validatePrintDocument(bytes, ref, outlet);
   const logKey = jobKey(operator);
   printing = true;
   let job;

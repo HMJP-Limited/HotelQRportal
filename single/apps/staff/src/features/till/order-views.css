@@ -1,0 +1,153 @@
+.till-view-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  align-items: center;
+}
+.till-view-buttons {
+  display: inline-flex;
+  gap: 4px;
+}
+.till-view-buttons button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.till-view-buttons [aria-pressed='true'] {
+  background: var(--staff-brand);
+  color: var(--staff-on-brand, #fff);
+  border-color: var(--staff-brand);
+}
+.till-bill-list {
+  list-style: none;
+  padding: 0;
+  margin: 6px 0;
+}
+.till-bill-list > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 8px;
+  border-bottom: 1px solid var(--staff-line);
+  min-width: 0;
+}
+.till-bill-list .till-bill-identity {
+  flex: 1 1 140px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.till-bill-list .till-bill-identity small {
+  display: block;
+}
+.till-bill-list[data-view='grid'] {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 205px), 1fr));
+  align-content: start;
+  gap: 8px;
+}
+.till-bill-list[data-view='grid'] > li {
+  display: flex;
+  flex-wrap: wrap;
+  border: 1px solid var(--staff-line);
+  border-radius: 10px;
+  padding: 10px;
+  background: var(--staff-paper);
+  align-items: center;
+  gap: 6px;
+}
+.till-bill-list[data-view='grid'] .till-bill-identity {
+  flex: 1 0 100%;
+}
+.till-bill-list[data-view='grid'] .till-bill-amount {
+  flex: 1 0 100%;
+}
+.till-details-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.till-details-dialog {
+  width: min(540px, calc(100vw - 32px));
+  max-height: calc(100vh - 64px);
+  border: 1px solid var(--staff-line);
+  border-radius: 14px;
+  padding: 18px;
+  background: var(--staff-paper);
+  color: var(--staff-ink);
+}
+.till-details-dialog::backdrop {
+  background: rgb(0 0 0 / 48%);
+}
+.till-details-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: start;
+  gap: 12px;
+}
+.till-details-heading h2 {
+  margin: 0;
+}
+.till-order-details ul,
+.till-order-details dl {
+  padding: 0;
+  margin: 8px 0;
+  list-style: none;
+}
+.till-order-details li,
+.till-order-details dl div {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  padding: 7px 0;
+  border-top: 1px solid var(--staff-line);
+}
+.till-order-details dd {
+  margin: 0;
+  font-weight: 700;
+  white-space: nowrap;
+}
+html[data-pos]
+  .staff-shell
+  .assisted-cashier-workspace
+  .cashier-manual
+  ul.till-bill-list[data-view='grid'] {
+  display: grid;
+  overflow: auto;
+}
+html[data-pos]
+  .staff-shell
+  .assisted-cashier-workspace
+  .cashier-manual
+  ul.till-bill-list[data-view='grid']
+  > li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-height: 0;
+  padding: 8px;
+  border: 1px solid var(--staff-line);
+}
+.till-order-toolbar {
+  flex: 1 0 100%;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+}
+.till-order-toolbar label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+html[data-pos]
+  .staff-shell
+  .assisted-cashier-workspace
+  .cashier-manual
+  ul.till-bill-list[data-view='list']
+  > li {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 8px;
+}

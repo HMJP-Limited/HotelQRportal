@@ -75,6 +75,22 @@ export type Report = {
     amount: number;
   }[];
 };
+// Keep successful older reprint keys. Long configured-shift references need
+// a stable compact key to fit the desktop printer contract.
+export async function summaryPrintReference(
+  reference: string,
+  day: string,
+  variant: ReportType,
+): Promise<string> {
+  const key = variant === 'full' ? reference : reference + '-' + variant;
+  if (key.length <= 120) return key;
+  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(key));
+  const digest = Array.from(new Uint8Array(hash), (byte) =>
+    byte.toString(16).padStart(2, '0'),
+  ).join('');
+  return ['Summary', day.slice(0, 10), variant, digest].join('-');
+}
+
 export function billState(c: Report['bills'][number]) {
   if (c.method === 'owner_internal' || c.status.startsWith('Internal')) return 'Executive order';
   if (['cancelled', 'voided', 'expired'].includes(c.status) || c.due === undefined) return '';

@@ -1,7 +1,7 @@
 import { ConflictException, ForbiddenException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import type { Prisma } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 import type { StaffUserData } from '../common/decorators/request.decorators.js';
 import { billPayments, billLocation, billDestination, dueOnBill } from '../finance/bill-balance.js';
 import { recipients } from '../order/order-attribution.js';
@@ -268,19 +268,30 @@ export async function saleScope(
   staff?: string,
   from?: Date,
   to?: Date,
+  windows?: { outletId: string; start: Date; end: Date }[],
 ) {
+  const windowFor = windows
+    ? Prisma.sql`and exists (
+    select from unnest(${windows.map((w) => w.outletId)}::text[],
+                       ${windows.map((w) => w.start.toISOString())}::timestamptz[],
+                       ${windows.map((w) => w.end.toISOString())}::timestamptz[])
+      as w(outlet, starts, ends)
+    where w.outlet=s.destination and o."placedAt">=w.starts and o."placedAt"<w.ends
+  )`
+    : Prisma.empty;
   const rows = await tx.$queryRaw<
-    { order_id: string; mine: boolean }[]
-  >`select distinct s.order_id, (s.destination=any(${sites}::text[]) and (${staff ?? null}::text is null or s.staff_id=${staff ?? null})) as mine from split_sales s join orders o on o.id=s.order_id where o."propertyId"=${p} and not o."isSynthetic" and (o."outletId"=any(${sites}::text[]) or s.destination=any(${sites}::text[])) and (${from ?? null}::timestamptz is null or o."placedAt">=${from ?? null}) and (${to ?? null}::timestamptz is null or o."placedAt"<${to ?? null})`;
-  const mine = rows.filter((r) => r.mine).map((r) => r.order_id);
+    { order_id: string; destination: string; mine: boolean }[]
+  >`select distinct s.order_id, s.destination, (s.destination=any(${sites}::text[]) and (${staff ?? null}::text is null or s.staff_id=${staff ?? null}) ${windowFor}) as mine from split_sales s join orders o on o.id=s.order_id where o."propertyId"=${p} and not o."isSynthetic" and (o."outletId"=any(${sites}::text[]) or s.destination=any(${sites}::text[])) and (${from ?? null}::timestamptz is null or o."placedAt">=${from ?? null}) and (${to ?? null}::timestamptz is null or o."placedAt"<${to ?? null})`;
+  const mine = new Set(rows.filter((r) => r.mine).map((r) => r.order_id));
+  const portions = new Set(rows.filter((r) => r.mine).map((r) => r.order_id + ':' + r.destination));
   return {
-    includes: (id: string) => mine.includes(id),
+    includes: (id: string) => mine.has(id),
     where: (original: Prisma.OrderWhereInput): Prisma.OrderWhereInput =>
       rows.length
         ? {
             OR: [
               { ...original, id: { notIn: rows.map((r) => r.order_id) } },
-              { id: { in: mine }, propertyId: p, isSynthetic: false },
+              { id: { in: [...mine] }, propertyId: p, isSynthetic: false },
             ],
           }
         : original,
@@ -288,9 +299,11 @@ export async function saleScope(
       const parts = (
         await balances(
           tx,
-          ids.filter((id) => mine.includes(id)),
+          ids.filter((id) => mine.has(id)),
         )
-      ).filter((s) => sites.includes(s.destination) && (!staff || s.staff_id === staff));
+      ).filter(
+        (s) => portions.has(s.order_id + ':' + s.destination) && (!staff || s.staff_id === staff),
+      );
       return (id: string) => projection(parts.filter((s) => s.order_id === id));
     },
   };

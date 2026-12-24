@@ -63,7 +63,7 @@ export async function editableOrder(
           firsRecords: true,
           deliveryExceptions: true,
           loyaltyEntries: true,
-          managerActions: true,
+          managerActions: { where: { status: { not: 'superseded' } } },
         },
       },
     },

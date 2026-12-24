@@ -1,4 +1,4 @@
-import { ReceiptText, RefreshCw, Trash2, X } from 'lucide-react';
+import { BadgePercent, ReceiptText, RefreshCw, Trash2, X } from 'lucide-react';
 import { paymentLabels } from './payment-filter.js';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -26,7 +26,11 @@ type Deletion = {
 };
 type Data = {
   deletion?: Deletion;
-  discount?: { subtotalMinor: number; maximumMinor: number } | null;
+  discount?: {
+    subtotalMinor: number;
+    maximumMinor: number;
+    current?: { kind: 'fixed' | 'percent'; value: number; amountMinor: number } | null;
+  } | null;
   options: { action: Action; review: boolean; limit: number | null }[];
   reviews: (Entry & {
     action: Action;
@@ -59,6 +63,7 @@ export function OrderTransactionButton({
   number,
   disabled,
   onSaved,
+  correctDiscount,
 }: {
   site: Props['sites'][number];
   property: string;
@@ -66,19 +71,34 @@ export function OrderTransactionButton({
   number: string;
   disabled?: boolean;
   onSaved?: (status: string) => void;
+  correctDiscount?: boolean;
 }) {
   const [open, set] = useState(false);
   const permissions = useQuery({
-    queryKey: ['transaction-actions', operator, site.id],
-    queryFn: () => api<Data>(base + site.id),
+    queryKey: ['transaction-actions', operator, site.id, correctDiscount ? number : ''],
+    queryFn: () =>
+      api<Data>(base + site.id + (correctDiscount ? '?number=' + encodeURIComponent(number) : '')),
     staleTime: 60000,
     retry: false,
   });
-  if (!permissions.data?.options.some((item) => item.action !== 'correction')) return null;
+  if (
+    correctDiscount
+      ? !permissions.data?.discount?.current
+      : !permissions.data?.options.some((item) => item.action !== 'correction')
+  )
+    return null;
   return (
     <>
       <button className="ops-button" type="button" disabled={disabled} onClick={() => set(true)}>
-        <ReceiptText size={16} aria-hidden /> Manage order
+        {correctDiscount ? (
+          <>
+            <BadgePercent size={16} aria-hidden /> Correct discount
+          </>
+        ) : (
+          <>
+            <ReceiptText size={16} aria-hidden /> Manage order
+          </>
+        )}
       </button>
       {open && (
         <TransactionPanel
@@ -86,6 +106,7 @@ export function OrderTransactionButton({
           property={property}
           sites={[site]}
           initialNumber={number}
+          onlyAction={correctDiscount ? 'discount' : undefined}
           close={() => set(false)}
           onSaved={onSaved}
         />
@@ -98,17 +119,29 @@ function DiscountForm({
   order,
   terms,
   submit,
+  busy,
 }: {
   order: NonNullable<Data['order']>;
   terms: NonNullable<Data['discount']>;
   submit: (body: object) => void;
+  busy: boolean;
 }) {
-  const [kind, setKind] = useState<'fixed' | 'percent'>('fixed');
-  const [entry, setEntry] = useState('');
+  const [kind, setKind] = useState<'fixed' | 'percent' | 'remove'>(terms.current?.kind ?? 'fixed');
+  const [entry, setEntry] = useState(terms.current ? (terms.current.value / 100).toFixed(2) : '');
+  const removing = kind === 'remove';
+  const startingBalance = order.totalMinor + (terms.current?.amountMinor ?? 0);
   const value = /^\d+(?:\.\d{1,2})?$/.test(entry) ? Math.round(Number(entry) * 100) : 0;
-  const amount = kind === 'fixed' ? value : Math.round((terms.subtotalMinor * value) / 10000);
-  const valid =
-    value > 0 && (kind === 'fixed' || value <= 10000) && amount > 0 && amount <= terms.maximumMinor;
+  const amount = removing
+    ? 0
+    : kind === 'fixed'
+      ? value
+      : Math.round((terms.subtotalMinor * value) / 10000);
+  const valid = removing
+    ? !!terms.current
+    : value > 0 &&
+      (kind === 'fixed' || value <= 10000) &&
+      amount > 0 &&
+      amount <= terms.maximumMinor;
   return (
     <form
       onSubmit={(e) => {
@@ -118,11 +151,16 @@ function DiscountForm({
             orderId: order.id,
             revision: order.financialRevision,
             kind,
-            value,
+            value: removing ? 0 : value,
             reason: new FormData(e.currentTarget).get('reason'),
           });
       }}
     >
+      {terms.current && (
+        <p>
+          Current discount <strong>{money(terms.current.amountMinor, order.currency)}</strong>
+        </p>
+      )}
       <label>
         Discount type
         <select
@@ -134,31 +172,38 @@ function DiscountForm({
         >
           <option value="fixed">Fixed amount</option>
           <option value="percent">Percentage of item subtotal</option>
+          {terms.current && <option value="remove">Remove discount</option>}
         </select>
       </label>
-      <label>
-        {kind === 'fixed' ? 'Discount amount (' + order.currency + ')' : 'Discount (%)'}
-        <input
-          type="number"
-          required
-          min=".01"
-          step=".01"
-          max={kind === 'fixed' ? terms.maximumMinor / 100 : 100}
-          value={entry}
-          onChange={(e) => setEntry(e.target.value)}
-        />
-      </label>
+      {!removing && (
+        <label>
+          {kind === 'fixed' ? 'Discount amount (' + order.currency + ')' : 'Discount (%)'}
+          <input
+            type="number"
+            required
+            min=".01"
+            step=".01"
+            max={kind === 'fixed' ? terms.maximumMinor / 100 : 100}
+            value={entry}
+            onChange={(e) => setEntry(e.target.value)}
+          />
+        </label>
+      )}
       <small>
         Item subtotal {money(terms.subtotalMinor, order.currency)} · Maximum discount{' '}
         {money(terms.maximumMinor, order.currency)}
       </small>
-      {valid && <strong>New balance due {money(order.totalMinor - amount, order.currency)}</strong>}
+      {valid && <strong>New balance due {money(startingBalance - amount, order.currency)}</strong>}
       <label>
         Reason
         <input name="reason" required minLength={5} maxLength={200} />
       </label>
-      <button className="ops-button is-primary" disabled={!valid}>
-        Apply discount
+      <button className="ops-button is-primary" disabled={busy || !valid}>
+        {removing
+          ? 'Remove discount'
+          : terms.current
+            ? 'Save discount correction'
+            : 'Apply discount'}
       </button>
     </form>
   );
@@ -216,12 +261,14 @@ export function TransactionPanel({
       });
       show(
         result.status === 'discounted'
-          ? 'Discount applied. Use the updated balance for payment.'
-          : result.status === 'deleted'
-            ? 'Order ' + number + ' permanently deleted. The audit record was saved.'
-            : result.pending || result.status === 'pending'
-              ? 'Awaiting a different administrator. Review cancellations and corrections here, and other adjustments in Manager approvals.'
-              : 'Transaction status · ' + result.status,
+          ? 'Discount saved. Use the updated balance for payment.'
+          : result.status === 'discount_removed'
+            ? 'Discount removed. Use the updated balance for payment.'
+            : result.status === 'deleted'
+              ? 'Order ' + number + ' permanently deleted. The audit record was saved.'
+              : result.pending || result.status === 'pending'
+                ? 'Awaiting a different administrator. Review cancellations and corrections here, and other adjustments in Manager approvals.'
+                : 'Transaction status · ' + result.status,
       );
       lookup(initialNumber && result.status !== 'deleted' ? initialNumber : '');
       choose(onlyAction);
@@ -368,7 +415,9 @@ export function TransactionPanel({
                   <option value="">Choose an action</option>
                   {options.map((item) => (
                     <option key={item.action} value={item.action}>
-                      {labels[item.action]}
+                      {item.action === 'discount' && query.data?.discount?.current
+                        ? 'Correct discount'
+                        : labels[item.action]}
                     </option>
                   ))}
                 </select>
@@ -379,6 +428,7 @@ export function TransactionPanel({
                 key={o.id + o.financialRevision}
                 order={o}
                 terms={query.data.discount}
+                busy={busy}
                 submit={(body) => void send('discount', body)}
               />
             )}

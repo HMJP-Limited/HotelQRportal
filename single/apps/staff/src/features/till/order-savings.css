@@ -1,0 +1,19 @@
+.order-savings-label {
+  display: inline-block;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+  margin-inline-start: 4px;
+  padding: 1px 5px;
+  font:
+    700 0.68rem/1.4 ui-monospace,
+    monospace;
+  text-transform: uppercase;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+.order-savings-label.is-discount {
+  color: var(--staff-brand, #216453);
+}
+.order-savings-label.is-promotion {
+  color: var(--staff-ink, #1f4639);
+}

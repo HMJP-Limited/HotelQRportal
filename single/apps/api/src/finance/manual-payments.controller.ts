@@ -1,3 +1,5 @@
+import { discountLabelCredits, orderDiscountLabels } from '../order/discount-labels.js';
+import { tillOrderWindow } from './order-shift.js';
 import { allocate, splitReview } from '../manager/settlement.js';
 import { chargeSummary } from '../order/charge-report.js';
 import { orderSearch } from '../order/order-search.js';
@@ -104,6 +106,7 @@ export class ManualPaymentsController {
     @Query('view') view?: string,
     @Query('after') after?: string,
     @Query('settlement') settlement?: string,
+    @Query('period') period?: string,
   ) {
     const mobile = view === 'mobile';
     const limit = mobile ? 100 : 50;
@@ -113,7 +116,7 @@ export class ManualPaymentsController {
       settlement === 'enabled'
         ? await this.db.outlet.findFirst({
             where: { ...assistedOutletScope(actor, true), id: outletId },
-            select: { property: { select: { checkoutMethods: true } } },
+            select: { propertyId: true, property: { select: { checkoutMethods: true } } },
           })
         : null;
     const enabled = settings?.property.checkoutMethods ?? [];
@@ -123,8 +126,20 @@ export class ManualPaymentsController {
     const partial = await this.db.$queryRaw<
       { id: string }[]
     >`select o.id from orders o join payments p on p."orderId"=o.id and p.status='captured' where o."outletId"=${outletId} and exists(select from split_receipts r where r.order_id=o.id) group by o.id having sum(p."amountMinor"-coalesce(p."refundedAmountMinor",0))<o."totalMinor"`;
+    const property =
+      settings?.propertyId ??
+      (period === 'shift'
+        ? (
+            await this.db.outlet.findFirst({
+              where: { ...assistedOutletScope(actor, true), id: outletId },
+              select: { propertyId: true },
+            })
+          )?.propertyId
+        : undefined);
+    const window = property && (await tillOrderWindow(this.db, actor, property, outletId, period));
     const where: Prisma.OrderWhereInput = {
       outletId,
+      ...(window && { placedAt: { gte: window.start, lt: window.end } }),
       outlet: assistedOutletScope(actor, true),
       isSynthetic: false,
       OR: [
@@ -148,8 +163,9 @@ export class ManualPaymentsController {
       ...(cursor?.success ? { cursor: { id: cursor.data }, skip: 1 } : {}),
       include: {
         ...billPayments,
+        managerActions: discountLabelCredits,
         ...billLocation,
-        items: { take: 1, select: { menuItemSnapshot: true } },
+        items: { select: { menuItemSnapshot: true, status: true } },
       },
     });
     const split = await splitLabels(this.db, rows);
@@ -168,6 +184,7 @@ export class ManualPaymentsController {
         ...(mobile ? { placedAt: order.placedAt } : {}),
         currency: order.currency,
         ...chargeSummary(order),
+        ...orderDiscountLabels(order),
         dueMinor: dueOnBill(order),
       }))
       .filter((order) => order.dueMinor > 0);
@@ -239,6 +256,7 @@ export class ManualPaymentsController {
       },
       include: {
         ...billPayments,
+        managerActions: discountLabelCredits,
         ...billLocation,
         items: {
           where: { status: { notIn: ['cancelled', 'voided'] } },
@@ -254,6 +272,7 @@ export class ManualPaymentsController {
       },
     });
     if (!order) throw new NotFoundException('Order unavailable in this outlet.');
+    const labels = orderDiscountLabels(order);
     const placed = order.attribution?.staffId ?? order.events[0]?.actorId;
     const by = placed
       ? await this.db.user.findUnique({ where: { id: placed }, select: { name: true } })
@@ -280,25 +299,22 @@ export class ManualPaymentsController {
         : {}),
       split: (await splitLabels(this.db, [order])).has(order.id),
       destination: billDestination(order),
+      ...labels,
       dueMinor: dueOnBill(order),
       currency: order.currency,
       method: order.paymentMethod,
       revision: order.financialRevision,
-      ...(dueOnBill(order) > 0
-        ? {
-            details: {
-              placedAt: order.placedAt,
-              zone: order.property.timeZone,
-              by: by?.name ?? (placed ? 'Former staff' : 'Guest / system'),
-              total: order.totalMinor,
-              items: order.items.map((i) => ({
-                quantity: i.quantity,
-                amount: i.linePriceMinor,
-                name: String((i.menuItemSnapshot as { name?: string })?.name ?? 'Item'),
-              })),
-            },
-          }
-        : {}),
+      details: {
+        placedAt: order.placedAt,
+        zone: order.property.timeZone,
+        by: by?.name ?? (placed ? 'Former staff' : 'Guest / system'),
+        total: order.totalMinor - labels.discountMinor,
+        items: order.items.map((i) => ({
+          quantity: i.quantity,
+          amount: i.linePriceMinor,
+          name: String((i.menuItemSnapshot as { name?: string })?.name ?? 'Item'),
+        })),
+      },
       enabled: order.property.checkoutMethods.filter((m) => counterMethod.safeParse(m).success),
     };
   }
@@ -332,7 +348,7 @@ export class ManualPaymentsController {
               cashCollections: true,
               cashMovements: true,
               cashPayouts: true,
-              managerActions: true,
+              managerActions: { where: { status: { not: 'superseded' } } },
               pmsPostings: true,
               firsRecords: true,
               deliveryExceptions: true,

@@ -1,3 +1,5 @@
+import { OrderTransactionButton } from './transactions.js';
+import { OrderSavingsLabels } from './till/order-savings.js';
 import { SupportOrderActions } from './staff-support.js';
 import { BulkOutletMove } from './assisted-orders/bulk-outlet-move.js';
 import { MoveOutlet } from '../features/assisted-orders/move-outlet.js';
@@ -658,6 +660,7 @@ function OrderLabels({ order }: { order: Order }) {
       {payment && <span data-tone={payment[1]}>{payment[0]}</span>}
       {order.split && <span data-tone="brand">Split</span>}
       {order.breakfast && <span>Breakfast</span>}
+      <OrderSavingsLabels bill={order} />
     </span>
   );
 }
@@ -763,6 +766,15 @@ function OrderDetails({
           />
         </div>
       )}
+      {order.dueMinor > 0 && !!order.discountMinor && (
+        <OrderTransactionButton
+          property={property}
+          operator={currentUser()!.id}
+          site={{ id: order.outletId, name: outlet }}
+          number={order.number}
+          correctDiscount
+        />
+      )}
       <section className="register-items" aria-label="Order items">
         <h3>
           Order items <span>{order.items.reduce((total, line) => total + line.quantity, 0)}</span>
@@ -805,6 +817,12 @@ function OrderDetails({
           <dt>Tip</dt>
           <dd>{price(order, order.tipMinor ?? 0)}</dd>
         </div>
+        {!!order.promotionMinor && (
+          <div>
+            <dt>{order.promotionName ?? 'Promotion'} included</dt>
+            <dd>{price(order, -order.promotionMinor)}</dd>
+          </div>
+        )}
         {!!order.discountMinor && (
           <div>
             <dt>Discount</dt>

@@ -105,7 +105,7 @@ export async function recordedMethod(
             cashMovements: true,
             pmsPostings: true,
             firsRecords: true,
-            managerActions: { where: { status: { not: 'rejected' } } },
+            managerActions: { where: { status: { notIn: ['rejected', 'superseded'] } } },
           },
         },
       },

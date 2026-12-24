@@ -1,0 +1,65 @@
+import { Grid2X2, List } from 'lucide-react';
+import { useState } from 'react';
+import { vault } from '../../desktop/bridge.js';
+import './order-views.css';
+
+export type TillView = 'list' | 'grid';
+export type TillPeriod = 'shift' | 'all';
+
+export function useTillView(actor: string) {
+  const key = 'hotelqr.till.view.' + actor;
+  const [view, setView] = useState<TillView>(() =>
+    vault.getItem(key) === 'grid' ? 'grid' : 'list',
+  );
+  const change = (value: TillView) => {
+    setView(value);
+    vault.setItem(key, value);
+  };
+  return [view, change] as const;
+}
+
+export function TillViewOptions({
+  view,
+  setView,
+  period,
+  setPeriod,
+}: {
+  view: TillView;
+  setView: (v: TillView) => void;
+  period: TillPeriod;
+  setPeriod: (p: TillPeriod) => void;
+}) {
+  return (
+    <div className="till-view-options">
+      <label>
+        Order period
+        <select
+          aria-label="Order period"
+          value={period}
+          onChange={(e) => setPeriod(e.target.value as TillPeriod)}
+        >
+          <option value="shift">My shift</option>
+          <option value="all">All dates</option>
+        </select>
+      </label>
+      <div className="till-view-buttons" role="group" aria-label="Till order view">
+        <button
+          className="ops-button"
+          type="button"
+          aria-pressed={view === 'list'}
+          onClick={() => setView('list')}
+        >
+          <List size={16} aria-hidden /> List
+        </button>
+        <button
+          className="ops-button"
+          type="button"
+          aria-pressed={view === 'grid'}
+          onClick={() => setView('grid')}
+        >
+          <Grid2X2 size={16} aria-hidden /> Grid
+        </button>
+      </div>
+    </div>
+  );
+}

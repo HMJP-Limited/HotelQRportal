@@ -1,3 +1,5 @@
+import { orderShifts } from '../finance/order-shift.js';
+import { discountLabelCredits, orderDiscountLabels } from './discount-labels.js';
 import { outletMoveScope } from './outlet-transfer.js';
 import { myTasks } from '../staff/tasks.js';
 import { saleScope } from '../manager/settlement.js';
@@ -18,7 +20,12 @@ import { assistedOutletScope } from './assisted-scope.js';
 export const historyFilters = z
   .object({
     day: z
-      .union([z.literal('today'), z.literal('all'), z.string().regex(/^\d{4}-\d{2}-\d{2}$/)])
+      .union([
+        z.literal('today'),
+        z.literal('all'),
+        z.literal('shift'),
+        z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+      ])
       .default('today'),
     through: z.iso.date().optional(),
     q: z.string().trim().max(80).optional(),
@@ -96,12 +103,15 @@ async function resolveHistoryScope(
   const timeZone = property.timeZone;
   const today = localToday(timeZone, now);
   const day = query.day === 'today' ? today : query.day;
+  const byShift = day === 'shift';
+  if (byShift && (managed || query.through))
+    throw new BadRequestException('Choose a valid order period.');
   if (
     (day === 'all' && query.through) ||
-    (day !== 'all' && (day > today || (query.through ?? day) > today))
+    (!byShift && day !== 'all' && (day > today || (query.through ?? day) > today))
   )
     throw new BadRequestException('Choose a date range ending today or earlier.');
-  const period = day === 'all' ? null : dateWindow(day, query.through ?? day, timeZone);
+  const period = day === 'all' || byShift ? null : dateWindow(day, query.through ?? day, timeZone);
   const outlets = (
     await db.outlet.findMany({
       where: { propertyId, ...scope },
@@ -116,14 +126,15 @@ async function resolveHistoryScope(
   if (query.outletId && !outlets.some((o) => o.id === query.outletId))
     throw new ForbiddenException();
   const sites = query.outletId ? [query.outletId] : outlets.map((o) => o.id);
+  const shifts = byShift ? await orderShifts(db, actor, propertyId, sites, now) : undefined;
   const sales = managed
     ? null
-    : await saleScope(db, propertyId, sites, actor.id, period?.start, period?.end);
+    : await saleScope(db, propertyId, sites, actor.id, period?.start, period?.end, shifts);
   const moves = await db.$queryRaw<
-    { id: string; outletId: string; name: string; matched: boolean }[]
+    { id: string; outletId: string; name: string; matched: boolean; placedAt: Date }[]
   >`
     SELECT o.id, m.outlet_id AS "outletId", d."nameI18n"->>'en' AS name,
-      m.outlet_id = ANY(${sites}::text[]) AS matched
+      m.outlet_id = ANY(${sites}::text[]) AS matched, o."placedAt"
     FROM paid_order_outlets m
     JOIN orders o ON o.id=m.order_id
     JOIN outlets d ON d.id=m.outlet_id
@@ -134,7 +145,18 @@ async function resolveHistoryScope(
   `;
   const moved = new Map(moves.map((move) => [move.id, move]));
   const ordinary = sales
-    ? sales.where({ ...myOrdersWhere(actor, propertyId, scope), outletId: query.outletId })
+    ? sales.where({
+        ...myOrdersWhere(actor, propertyId, scope),
+        outletId: query.outletId,
+        ...(shifts && {
+          AND: {
+            OR: shifts.map((w) => ({
+              outletId: w.outletId,
+              placedAt: { gte: w.start, lt: w.end },
+            })),
+          },
+        }),
+      })
     : {
         propertyId,
         outlet: { propertyId, ...scope },
@@ -144,7 +166,14 @@ async function resolveHistoryScope(
   const moveScope: Prisma.OrderWhereInput = {
     id: {
       in: moves
-        .filter((move) => move.matched || (!managed && !query.outletId))
+        .filter((move) =>
+          shifts
+            ? shifts.some(
+                (w) =>
+                  w.outletId === move.outletId && move.placedAt >= w.start && move.placedAt < w.end,
+              )
+            : move.matched || (!managed && !query.outletId),
+        )
         .map((move) => move.id),
     },
     propertyId,
@@ -166,7 +195,7 @@ async function resolveHistoryScope(
       sales ?? undefined,
       [...moved.keys()],
     );
-  return { property, timeZone, today, outlets, sales, moved, where };
+  return { property, timeZone, today, outlets, sales, moved, where, shifts };
 }
 
 export async function ordersMatchingOutletFilters(
@@ -226,14 +255,8 @@ async function readOrders(
   view: HistoryView,
 ) {
   const managed = view === 'management';
-  const { property, timeZone, today, outlets, sales, moved, where } = await resolveHistoryScope(
-    db,
-    actor,
-    propertyId,
-    query,
-    now,
-    view,
-  );
+  const { property, timeZone, today, outlets, sales, moved, where, shifts } =
+    await resolveHistoryScope(db, actor, propertyId, query, now, view);
   const pageSize = query.pageSize ?? 20;
   const [total, rows] = await db.$transaction(
     [
@@ -262,10 +285,7 @@ async function readOrders(
           tipMinor: true,
           totalMinor: true,
           ...billPayments,
-          managerActions: {
-            ...billPayments.managerActions,
-            select: { amountMinor: true, action: true },
-          },
+          managerActions: discountLabelCredits,
           table: { select: { label: true } },
           room: { select: { number: true } },
           items: {
@@ -319,6 +339,7 @@ async function readOrders(
     outlets,
     total,
     pageSize,
+    shifts,
     orders: rows.flatMap((row) => {
       const move = moved.get(row.id);
       const share = move ? undefined : project?.(row.id);
@@ -338,6 +359,7 @@ async function readOrders(
       } = row;
       const dueMinor =
         row.paymentMethod === 'owner_internal' ? 0 : (share?.dueMinor ?? dueOnBill(row));
+      const scopedItems = share ? items.filter((item) => share.lines.has(item.id)) : items;
       return {
         staffName: share
           ? (names.get(actor.id) ?? null)
@@ -349,15 +371,7 @@ async function readOrders(
             ? (attribution?.version ?? 0)
             : null,
         dueMinor,
-        ...(share
-          ? {}
-          : {
-              discountMinor: row.managerActions.reduce(
-                (sum, adjustment) =>
-                  sum + (adjustment.action === 'discount' ? adjustment.amountMinor : 0),
-                0,
-              ),
-            }),
+        ...orderDiscountLabels({ ...row, items: scopedItems }, !!share),
         paymentState:
           share && dueMinor === share.totalMinor && dueMinor > 0
             ? 'pending'
@@ -382,15 +396,13 @@ async function readOrders(
         split: !!byId.get(row.id)?.split,
         table: table?.label ?? null,
         room: room?.number ?? null,
-        items: items
-          .filter((i) => !share || share.lines.has(i.id))
-          .map(({ id: _id, menuItemSnapshot, ...line }) => ({
-            ...line,
-            name: String((menuItemSnapshot as { name?: string } | null)?.name || 'Item').slice(
-              0,
-              160,
-            ),
-          })),
+        items: scopedItems.map(({ id: _id, menuItemSnapshot, ...line }) => ({
+          ...line,
+          name: String((menuItemSnapshot as { name?: string } | null)?.name || 'Item').slice(
+            0,
+            160,
+          ),
+        })),
       };
     }),
   };

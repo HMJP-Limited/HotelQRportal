@@ -9,8 +9,8 @@ import { authorize, reloadActor } from './transaction-policy.js';
 export const discountRequest = z.strictObject({
   orderId: z.uuid(),
   revision: z.int().positive(),
-  kind: z.enum(['fixed', 'percent']),
-  value: z.int().positive().max(2147483647),
+  kind: z.enum(['fixed', 'percent', 'remove']),
+  value: z.int().nonnegative().max(2147483647),
   reason: z.string().trim().min(5).max(200),
 });
 
@@ -33,13 +33,22 @@ const select = {
   promoRedemption: { select: { campaignId: true } },
   idempotencyKey: true,
   property: { select: { taxConfig: true } },
+  managerActions: {
+    where: { action: 'discount', status: 'completed' },
+    select: { id: true, amountMinor: true },
+  },
   _count: {
     select: {
       payments: { where: { status: { not: 'failed' } } },
       cashCollections: true,
       pmsPostings: true,
       firsRecords: true,
-      managerActions: { where: { status: { not: 'rejected' } } },
+      managerActions: {
+        where: {
+          status: { notIn: ['rejected', 'superseded'] },
+          NOT: { action: 'discount', status: 'completed' },
+        },
+      },
     },
   },
 } satisfies Prisma.OrderSelect;
@@ -77,9 +86,34 @@ export async function discountOffer(tx: Prisma.TransactionClient, id: string) {
     or exists(select from business_days where "outletId"=${order.outletId}
       and status<>'open' and "openedAt"<=${order.placedAt} and "closedAt">=${order.placedAt})
     as value`;
-  return blocked?.value
-    ? null
-    : { order, rate, maximum: Math.min(order.subtotalMinor, order.totalMinor - 1) };
+  if (blocked?.value) return null;
+  const existing = order.managerActions.reduce((sum, credit) => sum + credit.amountMinor, 0);
+  const audit =
+    order.managerActions.length === 1
+      ? await tx.auditLog.findFirst({
+          where: {
+            targetType: 'manager_action_request',
+            targetId: order.managerActions[0]!.id,
+            action: { in: ['transaction.discount.applied', 'transaction.discount.replaced'] },
+          },
+          select: { after: true },
+        })
+      : null;
+  const terms = z
+    .object({ kind: z.enum(['fixed', 'percent']), value: z.int().positive() })
+    .safeParse(audit?.after);
+  return {
+    order,
+    rate,
+    maximum: Math.min(order.subtotalMinor, order.totalMinor - 1),
+    existing,
+    current: existing
+      ? {
+          amountMinor: existing,
+          ...(terms.success ? terms.data : { kind: 'fixed' as const, value: existing }),
+        }
+      : null,
+  };
 }
 
 export async function applyOrderDiscount(
@@ -88,7 +122,12 @@ export async function applyOrderDiscount(
   input: z.infer<typeof discountRequest>,
   key: string,
 ) {
-  if (!key?.trim() || key.length > 200 || (input.kind === 'percent' && input.value > 10000))
+  if (
+    !key?.trim() ||
+    key.length > 200 ||
+    (input.kind === 'percent' && input.value > 10000) ||
+    (input.kind === 'remove' ? input.value !== 0 : input.value < 1)
+  )
     throw new BadRequestException('Enter a valid discount and request reference.');
   if (actor.lockedStation) throw new ForbiddenException();
   const { orderId, reason, kind, value } = input;
@@ -98,7 +137,7 @@ export async function applyOrderDiscount(
     const order = await tx.order.findUniqueOrThrow({ where: { id: orderId } });
     const user = await reloadActor(tx, actor.id);
     const amountMinor =
-      kind === 'fixed'
+      kind !== 'percent'
         ? value
         : Number((BigInt(order.subtotalMinor) * BigInt(value) + 5000n) / 10000n);
     await authorize(tx, user, order, 'discount', amountMinor);
@@ -108,7 +147,13 @@ export async function applyOrderDiscount(
         where: {
           targetId: prior.id,
           targetType: 'manager_action_request',
-          action: 'transaction.discount.applied',
+          action: {
+            in: [
+              'transaction.discount.applied',
+              'transaction.discount.replaced',
+              'transaction.discount.removed',
+            ],
+          },
         },
         select: { after: true },
       });
@@ -124,14 +169,17 @@ export async function applyOrderDiscount(
         terms.value !== value
       )
         throw new ConflictException('Request reference already used.');
-      return { status: 'discounted', amountMinor };
+      return { status: kind === 'remove' ? 'discount_removed' : 'discounted', amountMinor };
     }
     const offer = await discountOffer(tx, orderId);
     if (!offer || order.financialRevision !== input.revision)
       throw new ConflictException(
         'This bill changed or is no longer eligible for a discount. Refresh it before retrying.',
       );
-    if (amountMinor < 1 || amountMinor > offer.maximum)
+    if (offer.existing) await authorize(tx, user, order, 'discount', offer.existing);
+    if (kind === 'remove' && !offer.existing)
+      throw new ConflictException('There is no applied discount to remove.');
+    if (kind !== 'remove' && (amountMinor < 1 || amountMinor > offer.maximum))
       throw new BadRequestException(
         'The discount must fit within the item subtotal and leave a balance due.',
       );
@@ -142,6 +190,11 @@ export async function applyOrderDiscount(
       }).ofWhichVat,
     );
     const now = new Date();
+    if (offer.order.managerActions.length)
+      await tx.managerActionRequest.updateMany({
+        where: { id: { in: offer.order.managerActions.map((action) => action.id) } },
+        data: { status: 'superseded' },
+      });
     const credit = await tx.managerActionRequest.create({
       data: {
         orderId,
@@ -149,7 +202,7 @@ export async function applyOrderDiscount(
         action: 'discount',
         reason,
         amountMinor,
-        status: 'completed',
+        status: kind === 'remove' ? 'superseded' : 'completed',
         requestedBy: actor.id,
         approvedBy: actor.id,
         approvalReason: 'Within delegated authority',
@@ -175,7 +228,12 @@ export async function applyOrderDiscount(
         actorType: 'staff',
         actorId: actor.id,
         revision: order.revision + 1,
-        note: 'Discount: ' + reason,
+        note:
+          (kind === 'remove'
+            ? 'Discount removed: '
+            : offer.existing
+              ? 'Discount corrected: '
+              : 'Discount: ') + reason,
       },
     });
     await tx.auditLog.create({
@@ -185,9 +243,20 @@ export async function applyOrderDiscount(
         actorType: 'staff',
         targetType: 'manager_action_request',
         targetId: credit.id,
-        action: 'transaction.discount.applied',
+        action:
+          kind === 'remove'
+            ? 'transaction.discount.removed'
+            : offer.existing
+              ? 'transaction.discount.replaced'
+              : 'transaction.discount.applied',
         reason,
-        before: { orderId, taxMinor: order.taxMinor, totalMinor: order.totalMinor },
+        before: {
+          orderId,
+          taxMinor: order.taxMinor,
+          totalMinor: order.totalMinor,
+          discountMinor: offer.existing,
+          previousCredits: offer.order.managerActions.map((a) => a.id),
+        },
         after: {
           orderId,
           revision: input.revision,
@@ -199,6 +268,6 @@ export async function applyOrderDiscount(
         },
       },
     });
-    return { status: 'discounted', amountMinor };
+    return { status: kind === 'remove' ? 'discount_removed' : 'discounted', amountMinor };
   });
 }

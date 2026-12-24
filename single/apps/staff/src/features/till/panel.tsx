@@ -1,3 +1,6 @@
+import { TillOrderDetailsButton } from './order-details.js';
+import { OrderSavingsLabels, type OrderSavings } from './order-savings.js';
+import type { TillPeriod, TillView } from './view-options.js';
 import { SplitLabel } from './split-label.js';
 import { BulkPayments } from './bulk-payments.js';
 import { useNavigate } from '@tanstack/react-router';
@@ -13,7 +16,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../lib/api.js';
 import { currentUser } from '../../lib/auth.js';
 
-type Bill = {
+type Bill = OrderSavings & {
   split?: boolean;
   revision: number;
   id: string;
@@ -50,9 +53,13 @@ function parseMoney(value: string) {
 export function TillPanel({
   outletId,
   initialNumber = '',
+  period = 'shift',
+  view = 'list',
 }: {
   outletId: string;
   initialNumber?: string;
+  period?: TillPeriod;
+  view?: TillView;
 }) {
   const navigate = useNavigate();
   const [closed, finish] = useState('');
@@ -78,13 +85,22 @@ export function TillPanel({
     [busy, working] = useState(false);
   const [lastCollection, setLastCollection] = useState('');
   const base = '/api/v1/staff/outlets/' + outletId + '/till';
+  const dateFilter = initialNumber ? 'all' : period;
   const query = useQuery({
-    queryKey: ['cashier-till', actor.id, outletId, number, cursor],
+    queryKey: ['cashier-till', actor.id, outletId, number, cursor, dateFilter],
     queryFn: () =>
-      api<Till>(base + '?' + new URLSearchParams({ number, ...(cursor ? { cursor } : {}) })),
+      api<Till>(
+        base +
+          '?' +
+          new URLSearchParams({ number, period: dateFilter, ...(cursor ? { cursor } : {}) }),
+      ),
     refetchInterval: 15000,
   });
   const data = query.data;
+  useEffect(() => {
+    page('');
+    pick('');
+  }, [dateFilter]);
   const currency = data?.currency ?? 'NGN';
   const money = (n: number) =>
     new Intl.NumberFormat(undefined, { style: 'currency', currency }).format(n / 100);
@@ -165,8 +181,8 @@ export function TillPanel({
         !lastCollection &&
         (bill ? (
           <p>
-            {bill.destination} · {bill.number} <SplitLabel bill={bill} /> · {money(bill.dueMinor)}{' '}
-            due
+            {bill.destination} · {bill.number} <SplitLabel bill={bill} />
+            <OrderSavingsLabels bill={bill} /> · {money(bill.dueMinor)} due
             {!data.shift ? ' · Open your till to collect cash.' : ''}
           </p>
         ) : (
@@ -339,37 +355,46 @@ export function TillPanel({
                       }}
                     />
                   </div>
-                  <label>
-                    Bill
-                    <select
-                      disabled={busy || query.isFetching || query.isError}
-                      value={id}
-                      onChange={(e) => {
-                        announce('');
-                        setLastCollection('');
-                        pick(e.target.value);
-                        const row = data.orders.find((x) => x.id === e.target.value);
-                        apply(row ? (row.dueMinor / 100).toFixed(2) : '');
-                        tender('');
-                      }}
-                    >
-                      <option value="">Select a bill</option>
-                      {data.orders.map((row) => (
-                        <option
-                          disabled={!row.dueMinor && !row.refundMinor}
-                          key={row.id}
-                          value={row.id}
-                        >
-                          {row.split ? '[Split] ' : ''}
-                          {row.destination} · {row.number} · {row.status} ·{' '}
+                </div>
+                <ul className="till-bill-list" data-view={view} aria-label="Cash orders">
+                  {data.orders
+                    .filter((row) => row.dueMinor || row.refundMinor)
+                    .map((row) => (
+                      <li key={row.id}>
+                        <span className="till-bill-identity">
+                          <strong>
+                            {row.destination} <SplitLabel bill={row} />
+                            <OrderSavingsLabels bill={row} />
+                          </strong>
+                          <small>
+                            {row.number}
+                            {row.dailyNumber && ' · Record ID: ' + row.dailyNumber}
+                          </small>
+                        </span>
+                        <b className="till-bill-amount">
                           {row.refundMinor
                             ? money(row.refundMinor) + ' refund due'
                             : money(row.dueMinor) + ' due'}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                </div>
+                        </b>
+                        <TillOrderDetailsButton number={row.number} outletId={outletId} />
+                        <button
+                          type="button"
+                          className="ops-button"
+                          aria-pressed={id === row.id}
+                          disabled={busy || query.isFetching || query.isError}
+                          onClick={() => {
+                            announce('');
+                            setLastCollection('');
+                            pick(row.id);
+                            apply((row.dueMinor / 100).toFixed(2));
+                            tender('');
+                          }}
+                        >
+                          {row.refundMinor ? 'Review refund' : 'Review payment'}
+                        </button>
+                      </li>
+                    ))}
+                </ul>
                 <div>
                   {cursor && (
                     <button

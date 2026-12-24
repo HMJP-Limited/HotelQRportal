@@ -1,3 +1,6 @@
+import { OrderSavingsLabels, type OrderSavings } from './order-savings.js';
+import { TillOrderDetailsButton } from './order-details.js';
+import type { TillPeriod, TillView } from './view-options.js';
 import { OrderTransactionButton } from '../transactions.js';
 import { SplitLabel } from './split-label.js';
 import { BulkPayments } from './bulk-payments.js';
@@ -13,7 +16,7 @@ import { useState, useEffect, useRef } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../../lib/api.js';
 import { checkoutLabels, type PaymentMethod } from '@hotelqr/contracts';
-type Bill = {
+type Bill = OrderSavings & {
   breakfast?: boolean;
   split?: boolean;
   revision: number;
@@ -32,11 +35,15 @@ export function ManualPayments({
   initialNumber = '',
   expectedMethod,
   onConfirmed,
+  period = 'shift',
+  view = 'list',
 }: {
   outletId: string;
   initialNumber?: string;
   expectedMethod?: PaymentMethod;
   onConfirmed?: () => void;
+  period?: TillPeriod;
+  view?: TillView;
 }) {
   const navigate = useNavigate();
   const operator = currentUser();
@@ -68,9 +75,10 @@ export function ManualPayments({
     chooseTerminal('');
     setReference('');
   }, [bill?.id]);
+  const dateFilter = initialNumber ? 'all' : period;
   const bills = useQuery({
-    queryKey: ['manual-bills', outletId, number, 'settlement', currentUser()!.id],
-    queryFn: ({ signal }) => loadManualBills(path, number, signal),
+    queryKey: ['manual-bills', outletId, number, 'settlement', currentUser()!.id, dateFilter],
+    queryFn: ({ signal }) => loadManualBills(path, number, signal, true, dateFilter),
     refetchOnMount: 'always',
     refetchInterval: 30000,
   });
@@ -101,13 +109,14 @@ export function ManualPayments({
   ]);
   const [page, setPage] = useState(0);
   const list = useRef<HTMLUListElement>(null);
-  const [pageSize, setSize] = useState(pos ? 3 : 20);
+  const [listSize, setSize] = useState(pos ? 3 : 20);
+  const pageSize = view === 'grid' ? 12 : listSize;
   const filtered = method ? bills.data?.filter((o) => o.method === method) : bills.data;
   const count = filtered?.length ?? 0;
   useEffect(() => {
     const ul = list.current;
     const panel = ul?.closest('section');
-    if (!pos || !ul || !panel) return;
+    if (!pos || !ul || !panel || view === 'grid') return;
     const calculate = () => {
       const rect = panel.getBoundingClientRect();
       if (!rect.height) return;
@@ -124,7 +133,7 @@ export function ManualPayments({
     observer.observe(ul);
     calculate();
     return () => observer.disconnect();
-  }, [count, bill, message, confirmed]);
+  }, [count, bill, message, confirmed, view]);
   const current = Math.min(page, Math.max(0, Math.ceil(count / pageSize) - 1));
   const first = current * pageSize;
   const visible = filtered?.slice(first, first + pageSize);
@@ -155,7 +164,12 @@ export function ManualPayments({
               number={bill.number}
               disabled={busy}
               onSaved={(status) => {
-                if (!['discounted', 'cancelled', 'completed', 'deleted'].includes(status)) return;
+                if (
+                  !['discounted', 'discount_removed', 'cancelled', 'completed', 'deleted'].includes(
+                    status,
+                  )
+                )
+                  return;
                 opened.current = false;
                 select(null);
                 notify('Order updated. Review the current balance before collecting payment.');
@@ -219,6 +233,7 @@ export function ManualPayments({
             <h3>
               {bill.destination} · {bill.number} · {checkoutLabels[bill.method]}{' '}
               <SplitLabel bill={bill} />
+              <OrderSavingsLabels bill={bill} />
             </h3>
             <p>
               Outstanding {money(bill)} ·{' '}
@@ -432,12 +447,18 @@ export function ManualPayments({
             <LoadingSkeleton label="Loading orders…" />
           ) : count ? (
             <>
-              <ul ref={list}>
+              <ul
+                ref={list}
+                className="till-bill-list"
+                data-view={view}
+                aria-label="Outstanding manual orders"
+              >
                 {visible?.map((b) => (
                   <li key={b.id}>
-                    <div className="cashier-order-identity">
+                    <div className="cashier-order-identity till-bill-identity">
                       <strong>
                         {b.number} <SplitLabel bill={b} />
+                        <OrderSavingsLabels bill={b} />
                       </strong>
                       {b.dailyNumber && (
                         <small>
@@ -453,7 +474,8 @@ export function ManualPayments({
                             : 'Transfer'}
                       </small>
                     </div>
-                    <strong className="cashier-balance">{money(b)}</strong>
+                    <strong className="cashier-balance till-bill-amount">{money(b)}</strong>
+                    <TillOrderDetailsButton outletId={outletId} number={b.number} />
                     <PrintOrder outletId={outletId} reference={b.id} label="Print bill" />
                     <button
                       className="ops-button"
@@ -516,8 +538,9 @@ export async function loadManualBills(
   number: string,
   signal: AbortSignal,
   paginate = true,
+  period: TillPeriod = 'all',
 ) {
-  const url = path + '?settlement=enabled&number=' + encodeURIComponent(number);
+  const url = path + '?' + new URLSearchParams({ settlement: 'enabled', number, period });
   if (!paginate) return api<Bill[]>(url, { signal });
   const all = new Map<string, Bill>();
   const seen = new Set<string>();

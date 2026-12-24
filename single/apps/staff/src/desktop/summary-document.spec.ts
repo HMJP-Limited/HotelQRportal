@@ -1,6 +1,6 @@
 import { PDFDocument, PDFPage } from 'pdf-lib';
 import { describe, expect, it, vi } from 'vitest';
-import { billState, documentPdf, type Report } from './summary-document.js';
+import { billState, documentPdf, summaryPrintReference, type Report } from './summary-document.js';
 
 const at = '2026-12-17T10:00:00Z';
 const total = 9290698;
@@ -55,6 +55,23 @@ const report: Report = {
 };
 
 describe('Daily summary printing', () => {
+  it('sends long overnight shift references within the desktop queue limit', async () => {
+    const day = '2026-12-23T07:00:00.000Z';
+    const reference =
+      'Summary-mine-2026-12-23-2026-12-24-' +
+      day +
+      '-2026-12-24T10:00:00.000Z-11111111-1111-4111-8111-111111111111';
+    expect(reference.length).toBeGreaterThan(120);
+    const key = await summaryPrintReference(reference, day, 'full');
+    expect(key.length).toBeLessThanOrEqual(120);
+    expect(await summaryPrintReference(reference, day, 'full')).toEqual(key);
+    expect(await summaryPrintReference(reference, day, 'items')).not.toEqual(key);
+    expect(await summaryPrintReference(reference + 'x', day, 'full')).not.toEqual(key);
+    expect(await summaryPrintReference('Earlier-report-id', day, 'payments')).toEqual(
+      'Earlier-report-id-payments',
+    );
+  });
+
   it.each(['76mm', '80mm'])(
     'preserves %s media while fitting the 72 mm print head',
     async (paper) => {

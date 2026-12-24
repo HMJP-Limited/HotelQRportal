@@ -191,13 +191,60 @@ it('enforces scoped limits, independent approval, revocation and single capture 
         manager,
       ),
     ).resolves.toEqual({ status: 'discounted', amountMinor: 100 });
+    const correction = {
+      ...percent,
+      orderId: fixed.id,
+      revision: 2,
+      kind: 'fixed' as const,
+      value: 200,
+    };
+    const correctionKey = randomUUID();
+    await expect(controller.discount(correction, correctionKey, manager)).resolves.toEqual({
+      status: 'discounted',
+      amountMinor: 200,
+    });
+    const remove = { ...correction, revision: 3, kind: 'remove' as const, value: 0 };
+    await expect(controller.discount(remove, randomUUID(), cashier)).rejects.toMatchObject({
+      status: 403,
+    });
+    await expect(controller.discount(remove, randomUUID(), manager)).resolves.toEqual({
+      status: 'discount_removed',
+      amountMinor: 0,
+    });
+    // An idempotent retry of a superseded request must never reapply its amount.
+    await expect(controller.discount(correction, correctionKey, manager)).resolves.toEqual({
+      status: 'discounted',
+      amountMinor: 200,
+    });
+    expect(
+      await db.managerActionRequest.count({ where: { orderId: fixed.id, status: 'completed' } }),
+    ).toBe(0);
+    expect((await controller.options(outletId, manager, fixed.number)).order).toMatchObject({
+      totalMinor: fixed.totalMinor,
+      financialRevision: 4,
+    });
+    expect(
+      await db.auditLog.count({
+        where: {
+          propertyId: fixed.propertyId,
+          action: { in: ['transaction.discount.replaced', 'transaction.discount.removed'] },
+        },
+      }),
+    ).toBe(2);
+    await expect(
+      controller.discount(
+        { ...percent, revision: 3, kind: 'remove', value: 0 },
+        randomUUID(),
+        manager,
+      ),
+    ).rejects.toMatchObject({ status: 409 });
     await expect(
       controller.submit(
         {
           ...cancel,
           orderId: fixed.id,
-          revision: 2,
-          amountMinor: fixed.totalMinor - 100,
+          revision: 4,
+          amountMinor: fixed.totalMinor,
         },
         randomUUID(),
         '',

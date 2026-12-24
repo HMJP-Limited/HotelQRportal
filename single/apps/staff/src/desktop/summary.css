@@ -10,7 +10,8 @@ html[data-pos] .pos-summary-button {
 html[data-pos] .assisted-page[data-workspace='cash'] .staff-page__header > div:first-child {
   display: flex;
   align-items: center;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 6px 12px;
 }
 @media (max-width: 1150px) {
   html[data-pos]

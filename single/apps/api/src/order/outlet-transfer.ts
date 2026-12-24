@@ -137,7 +137,7 @@ export async function transferOrder(
           firsRecords: true,
           deliveryExceptions: true,
           loyaltyEntries: true,
-          managerActions: true,
+          managerActions: { where: { status: { not: 'superseded' } } },
         },
       },
     },

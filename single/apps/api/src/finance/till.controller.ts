@@ -1,3 +1,5 @@
+import { discountLabelCredits, orderDiscountLabels } from '../order/discount-labels.js';
+import { tillOrderWindow } from './order-shift.js';
 import { chargeSummary } from '../order/charge-report.js';
 import { orderSearch } from '../order/order-search.js';
 import { splitLabels } from '../order/split-labels.js';
@@ -194,6 +196,7 @@ export class TillController {
     @CurrentUser() actor: StaffUserData,
     @Query('number') rawNumber?: unknown,
     @Query('cursor') cursor?: string,
+    @Query('period') period?: string,
   ) {
     const filter = z.string().optional().safeParse(rawNumber);
     if (!filter.success) throw new BadRequestException('Order number must be a single text value.');
@@ -218,8 +221,10 @@ export class TillController {
       orderBy: { openedAt: 'desc' },
       select: { closedAt: true },
     });
+    const window = await tillOrderWindow(this.db, actor, outlet.propertyId, id, period);
     const where: import('@prisma/client').Prisma.OrderWhereInput = {
       outletId: id,
+      ...(window && { placedAt: { gte: window.start, lt: window.end } }),
       trackCashCollection: true,
       isSynthetic: false,
       paymentMethod: 'cash_on_delivery',
@@ -236,8 +241,9 @@ export class TillController {
       ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
       include: {
         ...billPayments,
+        managerActions: discountLabelCredits,
         ...billLocation,
-        items: { take: 1, select: { menuItemSnapshot: true } },
+        items: { select: { menuItemSnapshot: true, status: true } },
       },
     });
     const split = await splitLabels(this.db, orders);
@@ -258,6 +264,7 @@ export class TillController {
         revision: order.financialRevision,
         totalMinor: order.totalMinor,
         ...chargeSummary(order),
+        ...orderDiscountLabels(order),
         dueMinor: dueOnBill(order),
         refundMinor: Math.min(
           order.cashCollections.reduce((s, c) => s + c.amountMinor, 0) -
