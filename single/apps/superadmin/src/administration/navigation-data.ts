@@ -66,6 +66,7 @@ export const adminPages = {
   'notifications/history': 'Delivery History',
   'settings/staff-signin': 'Staff Sign-in',
   'settings/order-routing': 'Split Orders',
+  'settings/promotions': 'Promotions',
   'settings/transactions': 'Transaction Privileges',
   'settings/breakfast': 'Breakfast Management',
   'settings/hotel-information': 'Hotel Information',
@@ -191,6 +192,7 @@ const icons: Record<keyof typeof adminPages, LucideIcon> = {
   'notifications/history': FileClock,
   'settings/staff-signin': CreditCard,
   'settings/order-routing': CreditCard,
+  'settings/promotions': CreditCard,
   'settings/transactions': CreditCard,
   'settings/breakfast': Building2,
   'settings/hotel-information': Building2,
@@ -253,6 +255,7 @@ const keywords: Partial<Record<keyof typeof adminPages, string>> = {
   'reports/recipients': 'report access grants verification recipients storage',
   'settings/staff-signin': 'login phone email password authentication',
   'settings/order-routing': 'kitchen route bar tickets food drinks',
+  'settings/promotions': 'campaign promotion discount sale coupon promo code',
   'settings/transactions': 'cashier void refund cancel comp payments privileges approve',
   'settings/breakfast': 'breakfast meal kitchen extras delegates delivery runner',
   'settings/hotel-information':

@@ -1,3 +1,5 @@
+import { bookPromotion, quotePromotion, type CampaignLine } from '../promotion/campaigns.js';
+import type { CampaignDiscount, PromoCodeState } from '@hotelqr/contracts';
 import { enqueueChanges } from './change-tickets.js';
 import { nextOrderNumber } from './order-number.js';
 import { routeItems } from '../manager/pos-operations.js';
@@ -983,6 +985,7 @@ export class OrderService {
                 outletId: outlet.id,
                 roomId,
                 tableId,
+                orderChannel: 'staff',
                 qrToken: 'staff-assisted',
                 signedTokenHash: canonicalHash(randomUUID()),
               },
@@ -991,6 +994,7 @@ export class OrderService {
               data: {
                 guestSessionId: context.id,
                 outletId: outlet.id,
+                promoCode: draft.pricingRevision === undefined ? draft.promoCode : undefined,
                 items: {
                   create: lines.map(({ scanLinkId: _scanLinkId, scanSku: _scanSku, ...item }) => ({
                     ...item,
@@ -1004,6 +1008,7 @@ export class OrderService {
               context.id,
               {
                 cartId: cart.id,
+                expectedPromotionId: placement?.expectedPromotionId,
                 serviceUnits: draft.serviceUnits,
                 paymentMethod: method,
                 scheduledFor: null,
@@ -1018,6 +1023,7 @@ export class OrderService {
               {
                 actor,
                 internal: !!internal,
+                offline: draft.pricingRevision !== undefined,
                 waiverReason: draft.waiverReason,
                 expectedTotal: placement?.expectedTotalMinor,
                 verification: stay?.verification,
@@ -1095,6 +1101,7 @@ export class OrderService {
       actor: StaffUserData;
       waiverReason?: string;
       internal?: boolean;
+      offline?: boolean;
       expectedTotal: number | undefined;
       verification?: string;
     },
@@ -1114,7 +1121,7 @@ export class OrderService {
     const cart = await tx.cart.findUnique({
       where: { id: input.cartId },
       include: {
-        items: true,
+        items: { orderBy: { id: 'asc' } },
         guestSession: true,
         outlet: { include: { property: { include: { outlets: roomPricingOutlets } } } },
       },
@@ -1168,13 +1175,54 @@ export class OrderService {
     }
 
     const fulfilmentAt = this.fulfilmentTime(input.scheduledFor);
-    const { orderItems, activeWindow } = await this.priceLines(
+    const { orderItems, activeWindow, campaignLines } = await this.priceLines(
       tx,
       cart,
       fulfilmentAt,
       input.allergenAcknowledgements,
       assisted?.actor,
     );
+    const channel = assisted
+      ? 'staff'
+      : cart.guestSession.orderChannel === 'guest_app'
+        ? 'guest_app'
+        : 'guest_qr';
+    const promotion =
+      assisted?.internal || assisted?.offline
+        ? undefined
+        : await quotePromotion(
+            tx,
+            {
+              propertyId: cart.outlet.propertyId,
+              outletId: cart.outletId,
+              timeZone: cart.outlet.property.timeZone,
+              channel,
+              code: cart.promoCode,
+              at: new Date(),
+            },
+            campaignLines,
+          );
+    const winner = promotion?.winner;
+    if (
+      input.expectedPromotionId !== undefined &&
+      input.expectedPromotionId !== (winner?.detail.id ?? null)
+    )
+      this.cartConflict('TOTAL_CHANGED', 'The promotion changed. Review the updated order total.');
+    if (winner) {
+      orderItems.forEach((item, index) => {
+        const line = campaignLines[index]!;
+        item.linePriceMinor = line.listMinor - winner.allocations[index]!;
+        item.unitPriceMinor = Math.round(item.linePriceMinor / item.quantity);
+        item.menuItemSnapshot = {
+          ...snapshot(item.menuItemSnapshot as Prisma.JsonValue),
+          price: item.unitPriceMinor,
+          listLinePriceMinor: line.listMinor,
+          discountMinor: winner.allocations[index]!,
+          promotionCampaignId: winner.detail.id,
+          promotionName: winner.detail.name,
+        };
+      });
+    }
     const basePolicy = this.pricing.policyFrom(
       cart.outlet.property,
       cart.outletId,
@@ -1235,6 +1283,8 @@ export class OrderService {
           ...totals,
           ...(assisted.internal ? { ofWhichVat: '0' } : {}),
           currency: cart.outlet.property.baseCurrency,
+          promotion: winner?.detail,
+          promoCode: promotion?.code,
           verification: assisted.verification,
           ...(assisted.internal
             ? {
@@ -1327,6 +1377,7 @@ export class OrderService {
       },
       include: { items: true },
     });
+    if (winner) await bookPromotion(tx, winner, order, channel);
     await routeItems(tx, order.id, undefined, assisted?.actor.id);
     if (assisted?.waiverReason)
       await tx.auditLog.create({
@@ -1665,6 +1716,7 @@ export class OrderService {
     const preferences = this.preferences(cart.guestSession.dietaryPref);
     const checkoutAcknowledgements = new Set(acknowledged);
     const orderItems: Prisma.OrderItemCreateWithoutOrderInput[] = [];
+    const campaignLines: CampaignLine[] = [];
 
     const rule = assisted
       ? await posRule(tx, cart.outlet.propertyId, cart.outletId, assisted)
@@ -1765,6 +1817,17 @@ export class OrderService {
         this.cartConflict('PRICE_CHANGED', 'An item or modifier price has changed', cartItem.id);
       }
 
+      const section = hotelService(menuItem.menuItem.sourceData)
+        ? 'services'
+        : menuSection(menuItem.menuItem);
+      campaignLines.push({
+        menuItemId: menuItem.menuItemId,
+        section,
+        listMinor:
+          currentPrice.linePriceMinor +
+          Math.max(0, menuItem.priceMinor - sellingPrice) * cartItem.quantity,
+        saleMinor: currentPrice.linePriceMinor,
+      });
       const language = cart.guestSession.deviceLanguage;
       const translation = menuItem.menuItem.translations.find(
         (entry) => entry.language === language || entry.language === language.split('-')[0],
@@ -1778,9 +1841,7 @@ export class OrderService {
           categoryId: menuItem.menuItem.categoryId,
           kitchenStation: menuItem.kitchenStation,
           serviceType: hotelService(menuItem.menuItem.sourceData) ?? null,
-          menuSection: hotelService(menuItem.menuItem.sourceData)
-            ? 'services'
-            : menuSection(menuItem.menuItem),
+          menuSection: section,
 
           name: translation?.name ?? baseName[language] ?? baseName.en ?? 'Unknown',
           imageUrl: menuItem.menuItem.imageUrl,
@@ -1815,7 +1876,7 @@ export class OrderService {
       });
     }
 
-    return { orderItems, activeWindow };
+    return { orderItems, activeWindow, campaignLines };
   }
 
   private resolveModifiers(
@@ -2098,6 +2159,8 @@ class AssistedReview extends Error {
     readonly quote: ReturnType<PricingService['computeTotals']> & {
       currency: string;
       verification?: string;
+      promotion?: CampaignDiscount;
+      promoCode?: PromoCodeState;
       lines?: unknown;
     },
   ) {

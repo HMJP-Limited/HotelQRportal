@@ -27,6 +27,8 @@ model OrderRecordIdAllocator {
 }
 
 model Property {
+  promoCampaigns PromoCampaign[]
+  appOrderHandoffs AppOrderHandoff[]
   dailyNumberDigits Int @default(4)
   dailyCounters OrderDailyCounter[]
   recordIdAllocator OrderRecordIdAllocator?
@@ -964,6 +966,7 @@ model Availability86 {
 // ─── Cart & order (07 §3) ───
 
 model GuestSession {
+  orderChannel       String    @default("guest_qr")
   id                 String    @id @default(uuid())
   outletId           String
   roomId             String?
@@ -1009,6 +1012,7 @@ model PushSubscription {
 }
 
 model Cart {
+  promoCode      String?
   id             String    @id @default(uuid())
   guestSessionId String
   outletId       String
@@ -1045,6 +1049,7 @@ model CartItem {
 }
 
 model Order {
+  promoRedemption PromoRedemption?
   attribution OrderAttribution?
   // Assigned by the daily_order_reference trigger, except for synthetic samples.
   dailyNumber String? @db.VarChar(12)
@@ -2457,4 +2462,53 @@ model OrderAttribution {
 
   @@index([propertyId, staffId])
   @@map("order_attributions")
+}
+
+model PromoCampaign {
+  id          String @id @default(uuid())
+  propertyId  String
+  code        String?
+  enabled     Boolean @default(false)
+  revision    Int @default(1)
+  settings    Json
+  uses        Int @default(0)
+  spentMinor  BigInt @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  property    Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  redemptions PromoRedemption[]
+
+  @@unique([propertyId, code])
+  @@index([propertyId, enabled])
+  @@map("promo_campaigns")
+}
+
+model PromoRedemption {
+  orderId             String @id
+  campaignId          String
+  campaignRevision    Int
+  campaignName        String
+  codeUsed            Boolean
+  outletId            String
+  channel             String
+  listSubtotalMinor   Int
+  discountMinor       Int
+  netSubtotalMinor    Int
+  currency            String
+  createdAt           DateTime @default(now())
+  order               Order @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  campaign            PromoCampaign @relation(fields: [campaignId], references: [id], onDelete: Restrict)
+
+  @@index([campaignId, createdAt])
+  @@map("promo_redemptions")
+}
+
+model AppOrderHandoff {
+  digest     String @id
+  propertyId String
+  expiresAt  DateTime
+  property   Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+
+  @@index([expiresAt])
+  @@map("app_order_handoffs")
 }

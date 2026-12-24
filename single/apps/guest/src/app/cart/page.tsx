@@ -1,3 +1,4 @@
+import { PromoCode } from '../cart/promo-code';
 import { GuestActionLayout } from '../components/guest-action-layout';
 import { CartResponseSchema, LanguageTagSchema, textDirection } from '@hotelqr/contracts';
 import { cookies } from 'next/headers';
@@ -67,6 +68,7 @@ export default async function CartPage({
           </div>
           <GuestLocation context={context} />
         </div>
+        {!!cart.items.length && <PromoCode code={cart.promoCode} />}
         <CartActions editLine={params.edit} cart={cart} context={context} backToMenu={backToMenu} />
         {rateDisclosure(context) && (
           <p className="currency-disclosure">{rateDisclosure(context)}</p>

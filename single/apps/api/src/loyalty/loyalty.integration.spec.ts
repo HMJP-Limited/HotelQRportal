@@ -70,7 +70,7 @@ describe('v2 loyalty ledger', () => {
     expect(session.profile).toMatchObject({
       propertyName: `Loyalty Hotel ${marker}`,
       pointsBalance: 250,
-      guestUrl: 'https://guest.example.invalid',
+      guestUrl: expect.stringMatching(/^https:\/\/guest\.example\.invalid\/app-order\/[A-Za-z0-9_-]{43}$/),
     });
     await expect(loyalty.mobileEntries(mobileAccountId)).resolves.toHaveLength(1);
 

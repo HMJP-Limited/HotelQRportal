@@ -30,6 +30,7 @@ const select = {
   isSynthetic: true,
   diningCheckId: true,
   paymentMethod: true,
+  promoRedemption: { select: { campaignId: true } },
   idempotencyKey: true,
   property: { select: { taxConfig: true } },
   _count: {
@@ -51,6 +52,7 @@ export async function discountOffer(tx: Prisma.TransactionClient, id: string) {
     rate === null ||
     order.isSynthetic ||
     order.diningCheckId ||
+    order.promoRedemption ||
     order.idempotencyKey?.startsWith('breakfast:') ||
     ![
       'placed',

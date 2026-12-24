@@ -52,6 +52,7 @@ export async function editableOrder(
       },
       outlet: { include: { property: { include: { outlets: roomPricingOutlets } } } },
       diningCheck: { select: { closedAt: true } },
+      promoRedemption: { select: { campaignId: true } },
       _count: {
         select: {
           payments: true,
@@ -95,6 +96,10 @@ export async function editableOrder(
   )
     throw new ConflictException(
       'Only open, completely unpaid orders without a settlement or adjustment can be edited.',
+    );
+  if (order.promoRedemption)
+    throw new ConflictException(
+      'This order has a campaign price. Cancel and place a new order to recalculate the offer.',
     );
   if (order.items.some((i) => i.voidReason))
     throw new ConflictException('Use the service or adjustment workflow for this order.');

@@ -123,6 +123,9 @@ export function documentData(
         serviceCount?: ReceiptPrintContext['serviceCount'];
       } | null
     )?.serviceCount,
+    promotionName: order.items
+      .map((item) => (item.menuItemSnapshot as { promotionName?: string })?.promotionName)
+      .find((name) => typeof name === 'string' && name.length > 0),
     promotionMinor: String(
       order.items.reduce((sum, item) => {
         const v = (item.menuItemSnapshot as { discountMinor?: number })?.discountMinor;
@@ -224,6 +227,7 @@ export function digitalSummary(order: Snapshot, context: ReceiptPrintContext) {
     refunded: info.refunded.toString(),
     outstanding: info.showBalance ? String(info.balance) : '0',
     promotion: context.promotionMinor ?? '0',
+    promotionName: context.promotionName,
     discount: context.discountMinor ?? '0',
     subtotal: String(order.subtotalMinor),
     adjustment: context.adjustedMinor ?? '0',

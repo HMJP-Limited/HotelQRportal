@@ -1,3 +1,4 @@
+import { PromoCode } from '../cart/promo-code';
 import { GuestActionLayout } from '../components/guest-action-layout';
 import { guestText } from '../lib/journey-copy';
 import { CartResponseSchema, textDirection } from '@hotelqr/contracts';
@@ -50,6 +51,7 @@ export default async function CheckoutPage() {
           </div>
           <GuestLocation context={context} />
         </div>
+        <PromoCode code={cart.promoCode} />
         <CheckoutForm
           cart={cart}
           context={context}

@@ -28,6 +28,8 @@ const directPropertyModels = new Set([
   'StaffDepartment',
   'StaffJobTitle',
   'ReservationHandoff',
+  'AppOrderHandoff',
+  'PromoCampaign',
   'Outlet',
   'Room',
   'RoleAssignment',
@@ -202,6 +204,7 @@ function tenantBoundary(model: string, propertyIds: string[]): Where | undefined
     case 'MobileLoyaltySession':
     case 'LoyaltyEntry':
       return { account: property };
+    case 'PromoRedemption':
     case 'OrderReview':
     case 'OrderLocationEvent':
     case 'DeliveryProof':

@@ -1,3 +1,4 @@
+import { quotePromotion } from '../promotion/campaigns.js';
 import { resolveCharge } from '@hotelqr/contracts';
 import { menuSection, hotelService } from '../menu/menu.service.js';
 import { canSellProduct, availableStock, loadSupply } from '../catalog/catalog-inventory.js';
@@ -30,6 +31,16 @@ export class CartService {
   /** Get or create the active cart for a guest session (FR-GS-005). */
   async getOrCreateCart(guestSessionId: string, outletId: string) {
     const cart = await this.ensureOpenCart(guestSessionId, outletId);
+    return this.getCartResponse(cart.id);
+  }
+
+  async applyPromoCode(guestSessionId: string, outletId: string, promoCode: string | null) {
+    const cart = await this.ensureOpenCart(guestSessionId, outletId);
+    const updated = await this.prisma.cart.updateMany({
+      where: { id: cart.id, guestSessionId, status: 'open' },
+      data: { promoCode },
+    });
+    if (!updated.count) throw new ConflictException('This cart has already been placed.');
     return this.getCartResponse(cart.id);
   }
 
@@ -142,7 +153,14 @@ export class CartService {
     const cart = await this.prisma.cart.findFirst({
       where: { guestSessionId, status: 'open' },
     });
-    if (cart) await this.prisma.cartItem.deleteMany({ where: { cartId: cart.id } });
+    if (cart)
+      await this.prisma.$transaction([
+        this.prisma.cartItem.deleteMany({ where: { cartId: cart.id } }),
+        this.prisma.cart.updateMany({
+          where: { id: cart.id, status: 'open' },
+          data: { promoCode: null },
+        }),
+      ]);
   }
 
   /** Validate price, modifiers, allergens, sold-out state, daypart and order limits. */
@@ -256,7 +274,9 @@ export class CartService {
       }
     }
 
-    const subtotal = cart.items.reduce((sum, item) => sum + item.linePriceMinor, 0);
+    const subtotal = errors.length
+      ? cart.items.reduce((sum, item) => sum + item.linePriceMinor, 0)
+      : Number((await this.getCartResponse(cart.id, at)).totals.itemsSubtotal);
     const minOrder = activeWindow?.minOrderAmount ?? cart.outlet.minOrderAmount;
     const maxOrder = activeWindow?.maxOrderAmount ?? cart.outlet.maxOrderAmount;
     if (minOrder !== null && minOrder !== undefined && subtotal < minOrder) {
@@ -298,14 +318,16 @@ export class CartService {
     }
   }
 
-  private async getCartResponse(cartId: string) {
+  private async getCartResponse(cartId: string, fulfilmentAt = new Date()) {
     const cart = await this.prisma.cart.findUnique({
       where: { id: cartId },
       include: {
         items: {
+          orderBy: { id: 'asc' },
           include: {
             outletMenuItem: {
               include: {
+                promotions: true,
                 menuItem: {
                   include: {
                     category: true,
@@ -320,7 +342,7 @@ export class CartService {
             },
           },
         },
-        guestSession: { select: { deviceLanguage: true, roomId: true } },
+        guestSession: { select: { deviceLanguage: true, roomId: true, orderChannel: true } },
         outlet: { include: { property: { include: { outlets: roomPricingOutlets } } } },
       },
     });
@@ -343,7 +365,34 @@ export class CartService {
       })),
       1,
     );
+    const channel = cart.guestSession.orderChannel === 'guest_app' ? 'guest_app' : 'guest_qr';
+    const promo = await quotePromotion(
+      this.prisma,
+      {
+        propertyId: cart.outlet.propertyId,
+        outletId: cart.outletId,
+        timeZone: cart.outlet.property.timeZone,
+        channel,
+        code: cart.promoCode,
+        at: new Date(),
+      },
+      cart.items.map((item) => {
+        const binding = item.outletMenuItem;
+        const special = effectivePriceMinor(binding, cart.outlet.property.timeZone, fulfilmentAt);
+        return {
+          menuItemId: binding.menuItemId,
+          section: hotelService(binding.menuItem.sourceData)
+            ? 'services'
+            : menuSection(binding.menuItem),
+          listMinor:
+            item.linePriceMinor + Math.max(0, binding.priceMinor - special) * item.quantity,
+          saleMinor: item.linePriceMinor,
+        };
+      }),
+    );
     return {
+      ...(promo.winner && { promotion: promo.winner.detail }),
+      ...(promo.code && { promoCode: promo.code }),
       serviceChargeBasis:
         policy.fixedChargeMinor !== undefined
           ? {
@@ -357,7 +406,7 @@ export class CartService {
             },
       cartId: cart.id,
       currency: cart.outlet.property.baseCurrency,
-      items: cart.items.map((item) => ({
+      items: cart.items.map((item, index) => ({
         id: item.id,
         imageUrl: item.outletMenuItem.menuItem.imageUrl,
         name:
@@ -401,12 +450,12 @@ export class CartService {
         allergenAcknowledgements:
           cart.outlet.property.allergensEnabled === false ? [] : item.allergenAcknowledgements,
         unitPriceMinor: String(item.unitPriceMinor),
-        linePriceMinor: String(item.linePriceMinor),
+        linePriceMinor: String(promo.prices[index]),
         allergenConflictWarnings:
           cart.outlet.property.allergensEnabled === false ? [] : item.allergenWarnings,
       })),
       totals: this.pricing.computeTotals(
-        cart.items.map((item) => ({ linePriceMinor: item.linePriceMinor })),
+        promo.prices.map((linePriceMinor) => ({ linePriceMinor })),
         policy,
       ),
     };

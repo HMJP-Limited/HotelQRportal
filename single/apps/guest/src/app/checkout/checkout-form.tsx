@@ -143,6 +143,7 @@ export function CheckoutForm({
             signal: AbortSignal.timeout(20000),
             body: JSON.stringify({
               cartId: cart.cartId,
+              expectedPromotionId: cart.promotion?.id ?? null,
               ...(unit ? { serviceUnits: units } : {}),
               expectedTotalMinor: Number(cart.totals.total),
               paymentMethod: method,

@@ -1,3 +1,4 @@
+import type { CampaignDiscount, PromoCodeState } from '@hotelqr/contracts';
 import { SplitSales } from '../split-sales.js';
 import { canSee, task } from '../../lib/portal-policy.js';
 import { defaultDestination } from './default-destination.js';
@@ -124,6 +125,8 @@ export type Context = {
 };
 export type Line = AssistedDraft['items'][number] & { key: string; name: string; options: string };
 export type Quote = {
+  promotion?: CampaignDiscount;
+  promoCode?: PromoCodeState;
   verification?: string;
   itemsSubtotal: string;
   serviceCharge: string;
@@ -423,6 +426,7 @@ export function OrderWorkspace({
   const [destination, setDestination] = useState(restored?.destination ?? '');
   const [editingService, setEditingService] = useState(false);
   const [checkoutId, setCheckoutId] = useState('');
+  const [promoCode, setPromoCode] = useState('');
   const [method, setMethod] = useState<Method>('manual_pos');
   const [guestName, setGuestName] = useState('');
   const [category, setCategory] = useState('');
@@ -887,8 +891,26 @@ export function OrderWorkspace({
       window.removeEventListener('hotelqr:native', scanned);
     };
   }, [outlets.data, lines.length, view, busy, quote, pending, receipt]);
+  const promoField = quantity > 0 && !quote && (
+    <details className="pos-promotion" open={promoCode.trim() ? true : undefined}>
+      <summary>Promo code</summary>
+      <label>
+        Enter code
+        <input
+          type="text"
+          value={promoCode}
+          onChange={(event) => setPromoCode(event.target.value)}
+          maxLength={32}
+          autoComplete="off"
+          spellCheck={false}
+          disabled={busy}
+        />
+      </label>
+    </details>
+  );
   const draft = (): Omit<AssistedDraft, 'payment'> => ({
     outletId,
+    ...(promoCode.trim() && { promoCode: promoCode.trim().toUpperCase() }),
     ...charge.input,
     destination:
       kind === 'table' || kind === 'room' ? { kind, id: locationId! } : { kind: 'pickup' },
@@ -905,6 +927,10 @@ export function OrderWorkspace({
     }
   }
   async function review() {
+    if (!connected && promoCode.trim()) {
+      setError('Reconnect to check the promo code, or clear it to place the order offline.');
+      return;
+    }
     if (!charge.valid) {
       setError('Check the service count or exemption reason.');
       return;
@@ -1007,6 +1033,7 @@ export function OrderWorkspace({
         );
         enqueueLocal(user.id, row);
         setLines([]);
+        setPromoCode('');
         setDestination(defaultDestination(outlet?.name));
         setQuote(null);
         resetPayment();
@@ -1023,6 +1050,7 @@ export function OrderWorkspace({
       if (cash && (inApp() || offlineCash) && !navigator.onLine && menu) {
         enqueueCash(user.id, { ...attempt, currency: menu.currency, at: Date.now() });
         setLines([]);
+        setPromoCode('');
         setDestination(defaultDestination(outlet?.name));
         setQuote(null);
         resetPayment();
@@ -1201,6 +1229,7 @@ export function OrderWorkspace({
           lines={lines}
           setLines={setLines}
           payment={paymentFields}
+          promo={promoField}
           method={selected}
           allowed={
             !!(
@@ -1235,6 +1264,7 @@ export function OrderWorkspace({
                 done={() => {
                   setQuote(null);
                   setLines([]);
+                  setPromoCode('');
                   setDestination(defaultDestination(outlet?.name));
                   resetPayment();
                   setError('');
@@ -1256,6 +1286,7 @@ export function OrderWorkspace({
                       : { method },
                   requestId: checkoutId,
                   expectedTotalMinor: Number(quote.total),
+                  expectedPromotionId: quote.promotion?.id ?? null,
                 },
               });
           }}
@@ -1935,6 +1966,7 @@ export function OrderWorkspace({
                       onClick={() => {
                         if (window.confirm('Discard this unsent order?')) {
                           setLines([]);
+                          setPromoCode('');
                           chooseOutlet('');
                         }
                       }}
@@ -2038,8 +2070,15 @@ export function OrderWorkspace({
                     <strong>{money(subtotal, menu.currency)}</strong>
                   </div>
                 )}
+                {promoField}
                 {!quote && charge.form}
                 {quote && charge.description && <p>{charge.description}</p>}
+                {quote?.promoCode?.status === 'unavailable' && (
+                  <p role="status">This code is unavailable for the current order.</p>
+                )}
+                {quote?.promoCode?.status === 'better_offer' && (
+                  <p role="status">A better offer is already applied.</p>
+                )}
                 {quote ? (
                   <>
                     {!connected && inApp() && (
@@ -2050,7 +2089,10 @@ export function OrderWorkspace({
                     )}
                     <dl>
                       {[
-                        ['Items', quote.itemsSubtotal],
+                        ['Items', quote.promotion?.listSubtotalMinor ?? quote.itemsSubtotal],
+                        ...(quote.promotion
+                          ? [[quote.promotion.name, '-' + quote.promotion.amountMinor]]
+                          : []),
                         ['VAT included', quote.ofWhichVat],
                         ['Service charge', quote.serviceCharge],
                         ['Total due', quote.total],
@@ -2086,6 +2128,7 @@ export function OrderWorkspace({
                                   : { method },
                               requestId: checkoutId,
                               expectedTotalMinor: Number(quote.total),
+                              expectedPromotionId: quote.promotion?.id ?? null,
                             },
                           })
                         }

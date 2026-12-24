@@ -1267,3 +1267,23 @@ html[data-guest-design] .guest-item .product-gallery[data-menu-section='food'] .
 html[data-guest-design='garden'] .menu-card[data-menu-section] .menu-card__photo-link {
   border-radius: calc(var(--guest-radius) - 3px);
 }
+
+.guest-promo-code {
+  display: flex;
+  align-items: end;
+  gap: 0.65rem;
+  flex-wrap: wrap;
+  margin-block: 1rem;
+}
+.guest-promo-code label {
+  flex: 1 1 12rem;
+  display: grid;
+  gap: 0.35rem;
+}
+.guest-promo-code p {
+  flex-basis: 100%;
+  margin: 0;
+}
+.guest-promo-code :is(input, button) {
+  min-height: 44px;
+}

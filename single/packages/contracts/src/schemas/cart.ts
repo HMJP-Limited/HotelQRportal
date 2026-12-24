@@ -1,3 +1,4 @@
+import { CampaignDiscountSchema, PromoCodeStateSchema } from './promotions.js';
 import { z, partialWithoutDefaults } from '../zod.js';
 import { MoneyMinorSchema } from './money.js';
 import { AllergenTagSchema, ModifierGroupSchema } from './menu.js';
@@ -40,6 +41,8 @@ export type CartItem = z.infer<typeof CartItemSchema>;
 
 export const CartResponseSchema = z.object({
   cartId: z.string().uuid(),
+  promotion: CampaignDiscountSchema.optional(),
+  promoCode: PromoCodeStateSchema.optional(),
   serviceChargeBasis: z
     .discriminatedUnion('type', [
       z.object({

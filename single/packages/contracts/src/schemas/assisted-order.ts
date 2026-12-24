@@ -1,3 +1,4 @@
+import { PromoCodeSchema } from './promotions.js';
 import { serviceUnitsSchema, waiverSchema } from './service-charges.js';
 import { z } from '../zod.js';
 import { SelectedModifierSchema } from './cart.js';
@@ -31,6 +32,7 @@ export const AssistedCardInputSchema = z
   .strict();
 export const AssistedDraftSchema = z
   .object({
+    promoCode: PromoCodeSchema.optional(),
     serviceUnits: serviceUnitsSchema.optional(),
     waiverReason: waiverSchema.optional(),
     outletId: z.string().uuid(),
@@ -57,6 +59,7 @@ export const AssistedDraftSchema = z
 export const AssistedPlacementSchema = AssistedDraftSchema.extend({
   payment: placementPayment.optional(),
   requestId: z.string().uuid(),
+  expectedPromotionId: z.uuid().nullable().optional(),
   expectedTotalMinor: z.number().int().min(0).max(2147483647),
 });
 export type AssistedDraft = z.infer<typeof AssistedDraftSchema>;

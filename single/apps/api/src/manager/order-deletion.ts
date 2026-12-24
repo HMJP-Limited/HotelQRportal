@@ -46,6 +46,7 @@ async function inspect(
       totalMinor: true,
       paymentMethod: true,
       diningCheckId: true,
+      promoRedemption: { select: { campaignId: true } },
       idempotencyKey: true,
       payments: {
         orderBy: { id: 'asc' },
@@ -103,7 +104,7 @@ async function inspect(
     order.cashPayouts.reduce((n, c) => n + c.amountMinor, 0);
   let blocked: string | null;
   const id = order.id;
-  if (Object.values(order._count).some(Boolean))
+  if (order.promoRedemption || Object.values(order._count).some(Boolean))
     blocked =
       'This order has protected invoice, room, loyalty or immutable ledger records. Review it with Finance.';
   else if (order.paymentMethod === 'owner_internal')

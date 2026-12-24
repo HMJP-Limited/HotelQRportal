@@ -158,7 +158,7 @@ export default async function ReceiptPage({ params }: { params: Promise<{ id: st
           )}
           {Number(summary.promotion) > 0 && (
             <div>
-              <dt>{t('Discount (included)')}</dt>
+              <dt>{summary.promotionName ?? t('Discount (included)')}</dt>
               <dd>{amount(summary.promotion)}</dd>
             </div>
           )}

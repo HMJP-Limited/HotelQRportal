@@ -73,6 +73,11 @@ export const configurationGroups = [
         'refund cancel payment void cashier',
       ),
       setting(
+        'settings/promotions',
+        'Schedule automatic campaigns and promo codes.',
+        'discount coupon happy hour',
+      ),
+      setting(
         'settings/breakfast',
         'Set breakfast hours, extra approvals, delivery and team permissions.',
         'meal restaurant kitchen waiter runner',

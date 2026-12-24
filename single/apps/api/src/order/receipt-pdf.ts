@@ -37,6 +37,7 @@ export interface ReceiptPrintContext {
   registration?: string;
   reprint?: boolean;
   promotionMinor?: string;
+  promotionName?: string;
   discountMinor?: string;
   adjustedMinor?: string;
   postedAt?: Date;
@@ -821,7 +822,10 @@ async function renderReceipt(
       const promotion = BigInt(context.promotionMinor ?? '0');
       if (totals.itemsSubtotal !== totals.total || discount || adjustment)
         row('Subtotal', money(totals.itemsSubtotal));
-      if (promotion > 0n) row('Discount (included)', money(promotion));
+      if (promotion > 0n) {
+        row('Discount (included)', money(promotion));
+        if (context.promotionName) text(context.promotionName);
+      }
       if (discount > 0n) row('Discount', money(-discount));
       if (adjustment > 0n) row('Adjustment', money(-adjustment));
       if (BigInt(totals.serviceCharge) > 0n) {

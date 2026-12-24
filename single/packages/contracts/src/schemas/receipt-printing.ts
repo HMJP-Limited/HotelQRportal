@@ -121,6 +121,7 @@ export const DigitalReceiptDetailsSchema = z.object({
   refunded: z.string(),
   outstanding: z.string(),
   promotion: z.string(),
+  promotionName: z.string().optional(),
   discount: z.string(),
   adjustment: z.string(),
   total: z.string(),

@@ -1,3 +1,4 @@
+import { PromotionCampaigns } from './administration/promotion-campaigns.js';
 import { ShiftManagement } from './administration/shift-management.js';
 import { passkeyLogin } from './administration/passkeys.js';
 import { PosOperations, StaffSignin } from './administration/pos-operations.js';
@@ -1068,6 +1069,9 @@ function HotelCommandCenter({
             )}
             {section === 'settings/staff-signin' && (
               <StaffSignin key={propertyId} propertyId={propertyId} />
+            )}
+            {section === 'settings/promotions' && (
+              <PromotionCampaigns key={propertyId} propertyId={propertyId} />
             )}
             {section === 'settings/transactions' && (
               <TransactionSettings key={propertyId} propertyId={propertyId} />

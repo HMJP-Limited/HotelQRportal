@@ -928,3 +928,7 @@ html[data-pos] .pos-practice select {
 .pos-desk .pos-filters button {padding:0 5px;font-size:11px;}
 .pos-desk .pos-filters button svg {display:none;}
 }
+
+.pos-promotion summary { cursor: pointer; min-height: 26px; }
+.pos-promotion label { display: grid; gap: 4px; }
+.pos-promotion input { max-width: 100%; min-height: 38px; }

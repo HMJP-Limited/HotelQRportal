@@ -58,6 +58,7 @@ type Props = {
   lines: Line[];
   setLines: (lines: Line[]) => void;
   payment: ReactNode;
+  promo?: ReactNode;
   method: Method;
   allowed: boolean;
   busy: boolean;
@@ -730,6 +731,7 @@ export function Desk(p: Props) {
             </span>
           </div>
           <div className="pos-pay">{p.payment}</div>
+          {p.promo}
           <button
             ref={reviewButton}
             className="pos-action"
@@ -884,8 +886,19 @@ export function Desk(p: Props) {
               </div>
             ))}
             <div>
-              Items <b>{amount(quote.itemsSubtotal)}</b>
+              Items <b>{amount(quote.promotion?.listSubtotalMinor ?? quote.itemsSubtotal)}</b>
             </div>
+            {quote.promotion && (
+              <div>
+                {quote.promotion.name} <b>−{amount(quote.promotion.amountMinor)}</b>
+              </div>
+            )}
+            {quote.promoCode?.status === 'unavailable' && (
+              <p role="status">This code is unavailable for the current order.</p>
+            )}
+            {quote.promoCode?.status === 'better_offer' && (
+              <p role="status">A better offer is already applied.</p>
+            )}
             <div>
               VAT included <b>{amount(quote.ofWhichVat)}</b>
             </div>

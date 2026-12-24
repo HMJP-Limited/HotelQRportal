@@ -49,6 +49,7 @@ export type RoomChargeVerification = z.infer<typeof RoomChargeVerificationSchema
 export const PlaceOrderInputSchema = z
   .object({
     cartId: z.string().uuid(),
+    expectedPromotionId: z.uuid().nullable().optional(),
     serviceUnits: serviceUnitsSchema.optional(),
     expectedTotalMinor: z.number().int().min(0).max(2147483647).optional(),
     paymentMethod: PaymentMethodSchema,
