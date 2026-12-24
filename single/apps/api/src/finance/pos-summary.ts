@@ -128,8 +128,11 @@ export async function summary(tx: Tx, sites: Site[], w: Window) {
     orderBy: { placedAt: 'asc' },
     select: {
       ...billLocation,
-      attribution: {select:{staffId:true}},
-      events:{where:{revision:1,actorType:'staff',fromStatus:null},select:{actorId:true}},
+      attribution: { select: { staffId: true } },
+      events: {
+        where: { revision: 1, actorType: 'staff', fromStatus: null },
+        select: { actorId: true },
+      },
       ...billPayments,
       id: true,
       outletId: true,
@@ -233,15 +236,22 @@ export async function summary(tx: Tx, sites: Site[], w: Window) {
     return {
       ...tags.get(o.id),
       ...(w.oversight && {
-        ref:base.outletId.in.includes(o.outletId)?o.id:null,
-        parts:share?.breakdown,staff:share?null:o.attribution?.staffId??o.events[0]?.actorId,
-        vat: cancelled||internal?0:share?.taxMinor??o.taxMinor,
-        credit:share?.credit??o.managerActions.reduce((n,a)=>n+a.amountMinor,0),
-        lines:o.items.filter(i=>!share||share.lines.has(i.id)).map(i=>({
-          product:String((i.menuItemSnapshot as {name?:string})?.name||'Item'),
-          promotion:String((i.menuItemSnapshot as {promotionName?:string})?.promotionName||''),
-          qty:i.quantity,amount:i.linePriceMinor,status:i.status
-        }))
+        ref: base.outletId.in.includes(o.outletId) ? o.id : null,
+        parts: share?.breakdown,
+        staff: share ? null : (o.attribution?.staffId ?? o.events[0]?.actorId),
+        vat: cancelled || internal ? 0 : (share?.taxMinor ?? o.taxMinor),
+        credit: share?.credit ?? o.managerActions.reduce((n, a) => n + a.amountMinor, 0),
+        lines: o.items
+          .filter((i) => !share || share.lines.has(i.id))
+          .map((i) => ({
+            product: String((i.menuItemSnapshot as { name?: string })?.name || 'Item'),
+            promotion: String(
+              (i.menuItemSnapshot as { promotionName?: string })?.promotionName || '',
+            ),
+            qty: i.quantity,
+            amount: i.linePriceMinor,
+            status: i.status,
+          })),
       }),
       due: cancelled || internal ? 0 : due,
       destination: billDestination(o),
@@ -295,27 +305,29 @@ export async function summary(tx: Tx, sites: Site[], w: Window) {
       ...(cashScope ?? { collectedAt: span }),
       ...(who ? { collectorId: who } : {}),
     },
-    select: { order, collectorId:true, amountMinor: true, collectedAt: true },
+    select: { order, collectorId: true, amountMinor: true, collectedAt: true },
   })) {
     totals.cash += c.amountMinor;
     receipts.push({
       number: c.order.number,
       dailyNumber: c.order.dailyNumber,
       at: c.collectedAt,
-      method: 'Cash', ...(w.oversight&&{collector:c.collectorId}),
+      method: 'Cash',
+      ...(w.oversight && { collector: c.collectorId }),
       amount: c.amountMinor,
     });
   }
   for (const c of await tx.cashPayout.findMany({
     where: { order: base, ...(cashScope ?? { createdAt: span }), ...(who ? { paidBy: who } : {}) },
-    select: { order, paidBy:true, amountMinor: true, createdAt: true },
+    select: { order, paidBy: true, amountMinor: true, createdAt: true },
   })) {
     totals.payout += c.amountMinor;
     receipts.push({
       number: c.order.number,
       dailyNumber: c.order.dailyNumber,
       at: c.createdAt,
-      method: 'Payout', ...(w.oversight&&{collector:c.paidBy}),
+      method: 'Payout',
+      ...(w.oversight && { collector: c.paidBy }),
       amount: -c.amountMinor,
     });
   }
@@ -399,7 +411,7 @@ export async function summary(tx: Tx, sites: Site[], w: Window) {
     totals.refunded += c.refundedAmountMinor ?? 0;
     const proof = confirmations.get(c.id);
     receipts.push({
-      ...(w.oversight&&{collector:proof?.verifiedBy,refunded:c.refundedAmountMinor}),
+      ...(w.oversight && { collector: proof?.verifiedBy, refunded: c.refundedAmountMinor }),
       number: c.order.number,
       dailyNumber: c.order.dailyNumber,
       at,

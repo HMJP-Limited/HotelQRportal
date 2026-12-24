@@ -1,7 +1,11 @@
+import {api} from '../lib/api.js';
+import {useQueryClient} from '@tanstack/react-query';
 import {useState} from 'react';
 import {Table,type Data} from './oversight.js';
-type Pulse={current:boolean;context:boolean;previous:Data['totals'];previousStart:string;previousEnd:string;cutoff:string;expenses:number|null;rooms:number|null;occupied:number|null;duty:{user:{name:string};role:string;startsAt:string;endsAt:string}[];kitchen:{stage:string;count:number}[];breakfast:{day:string;rooms:number}[];stock:{location:string;available:number;name:string}[];terminals:{name:string;version:string;status:string;seenAt?:string}[]};
-export function PulsePanel({r,x,cash,stamp}:{r:Data;x:Pulse;cash:(v:number|null)=>string;stamp:(v:string)=>string}){
+type Pulse={snapshots:{by:string;to:string;sales:number;orders:number;net:number;due:number}[];current:boolean;context:boolean;previous:Data['totals'];previousStart:string;previousEnd:string;cutoff:string;expenses:number|null;rooms:number|null;occupied:number|null;duty:{user:{name:string};role:string;startsAt:string;endsAt:string}[];kitchen:{stage:string;count:number}[];breakfast:{day:string;rooms:number}[];stock:{location:string;available:number;name:string}[];terminals:{name:string;version:string;status:string;seenAt?:string}[]};
+export function PulsePanel({base,r,x,cash,stamp}:{base:string;r:Data;x:Pulse;cash:(v:number|null)=>string;stamp:(v:string)=>string}){
+ const client=useQueryClient();
+ const [note,say]=useState('');
  const [tab,set]=useState('Compare'),[minutes,wait]=useState(30),[minimum,threshold]=useState(5);
  const due=r.bills.filter(b=>b.due&&+new Date(x.cutoff)-+new Date(b.at)>=minutes*60000);
  const low=x.stock.filter(s=>s.available<=minimum);
@@ -15,7 +19,10 @@ export function PulsePanel({r,x,cash,stamp}:{r:Data;x:Pulse;cash:(v:number|null)
  }}
  return <section className="ov-box">
  <b>Operations at {stamp(x.cutoff)}</b> · Refresh every 30 seconds · {alerts} alerts
- <div className="ov-row">{['Compare','Outlets','Alerts','On duty','Kitchen',...(x.context?['Rooms & breakfast']:[]),...(x.current?['Stock','Terminals']:[])].map(k=><button aria-pressed={k===tab} key={k} onClick={()=>set(k)}>{k}</button>)}</div>
+ <div className="ov-row">{['Compare','Outlets','Alerts','On duty','Kitchen',...(x.context?['Rooms & breakfast','Snapshots']:[]),...(x.current?['Stock','Terminals']:[])].map(k=><button aria-pressed={k===tab} key={k} onClick={()=>set(k)}>{k}</button>)}</div>
+ {tab==='Snapshots'&&<><p>Last 100 saved hotel totals within the period. Each covers midnight to capture time. No historical values are inferred.</p>
+ {x.current&&<button onClick={async()=>{try{await api(base+'/snapshot',{method:'POST',body:'{}'});say('Snapshot saved');await client.invalidateQueries({predicate:q=>String(q.queryKey[1]).startsWith(base+'/report')})}catch(e){say(String(e))}}}>Save current totals</button>} {note}
+ <Table columns={['Captured','By','Orders','Sales','Collected','Due']} rows={x.snapshots.map(s=>[stamp(s.to),s.by,s.orders,cash(s.sales),cash(s.net),cash(s.due)])}/></>}
  {tab==='Compare'&&<><p>Against the preceding interval, same elapsed time · {stamp(x.previousStart)} – {stamp(x.previousEnd)}</p>
  <Table columns={['Measure','Selected','Previous','Change']} rows={(['orders','sales','net','outstanding','credits','cancelled','refunded','vat'] as const).map(k=>{const a=r.totals[k],b=x.previous[k];return [k,...[a,b,a-b].map(v=>['orders','cancelled'].includes(k)?v:cash(v))]})}/>
  <p>Approved expenses by calendar date · {cash(x.expenses)}. Profit requires complete costs. Historical balances and kitchen stages reflect subsequent updates.</p></>}

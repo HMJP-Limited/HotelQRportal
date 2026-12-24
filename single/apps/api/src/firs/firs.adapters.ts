@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { correlationHeaders } from '../telemetry/correlation.js';
 
 export interface FirsInvoicePayload {
+  paid?: boolean;
   merchantTin: string;
   merchantName: string;
   registration?: string;
@@ -109,6 +110,12 @@ export class NibssNinvoiceAdapter implements FirsProviderAdapter {
   }
 
   async transmit(invoice: FirsInvoicePayload): Promise<FirsTransmitResult> {
+    if (
+      invoice.lineItems.some((l) => l.vatRate !== 0.075) ||
+      invoice.lineItems.reduce((t, l) => t + l.vatMinor, 0) !== invoice.vatMinor ||
+      Math.abs(Math.round((invoice.totalMinor * 75) / 1075) - invoice.vatMinor) > 1
+    )
+      throw new Error('Invoice requires tax classification review before transmission');
     const token = await this.accessToken();
     const reference = invoice.invoiceNumber.replace(/[^A-Za-z0-9]/g, '');
     const issueDate = invoice.issuedAt.slice(0, 10);
@@ -120,12 +127,20 @@ export class NibssNinvoiceAdapter implements FirsProviderAdapter {
     const irn = requiredString(irnData.irn, 'NIBSS IRN');
     const qrCode = requiredString(irnData.qr_code, 'NIBSS QR code');
     const document = this.invoiceDocument(invoice, irn);
-    await this.request(`/invoices/${encodeURIComponent(irn)}/validate`, token, document);
+    const checked = await this.request(
+      `/invoices/${encodeURIComponent(irn)}/validate`,
+      token,
+      document,
+    );
+    if (![200, 201].includes(Number(checked.code)) || checked.success === false)
+      throw new Error('NIBSS validation not confirmed');
     const submitted = await this.request(
       `/invoices/${encodeURIComponent(irn)}${invoice.invoiceType === 'b2c' ? '' : '/transmit'}`,
       token,
       document,
     );
+    if (![200, 201].includes(Number(submitted.code)) || submitted.success === false)
+      throw new Error('NIBSS submission not confirmed');
     return {
       firsReference: irn,
       firsQr: qrCode,
@@ -201,7 +216,7 @@ export class NibssNinvoiceAdapter implements FirsProviderAdapter {
       issue_time: invoice.issuedAt.slice(11, 19),
       invoice_type_code: '380',
       invoice_kind: invoice.invoiceType.toUpperCase(),
-      payment_status: invoice.invoiceType === 'b2c' ? 'PAID' : 'PENDING',
+      payment_status: invoice.paid === true ? 'PAID' : 'PENDING',
       document_currency_code: invoice.currency,
       tax_currency_code: invoice.currency,
       accounting_supplier_party: {

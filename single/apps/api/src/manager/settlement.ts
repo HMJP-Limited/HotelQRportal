@@ -250,7 +250,13 @@ export function projection(parts: Share[]) {
     sum(parts.map((s) => s[key]));
   return {
     outletId: parts[0]!.destination,
-    breakdown: parts.map(s=>({outlet:s.outlet,staff:s.name,code:s.code,net:s.net,due:s.due})),
+    breakdown: parts.map((s) => ({
+      outlet: s.outlet,
+      staff: s.name,
+      code: s.code,
+      net: s.net,
+      due: s.due,
+    })),
     totalMinor: total('gross'),
     dueMinor: total('due'),
     taxMinor: total('tax'),

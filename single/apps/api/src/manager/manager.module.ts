@@ -1,4 +1,5 @@
-import { OversightController } from "./oversight.controller.js";
+import { FirsModule } from '../firs/firs.module.js';
+import { OversightController } from './oversight.controller.js';
 import { ShiftDutyController } from './shift-duty.controller.js';
 import { ShiftPlanController } from './shift-plan.controller.js';
 import { PosOperationsController } from './pos-operations.controller.js';
@@ -14,7 +15,15 @@ import { PmsModule } from '../pms/pms.module.js';
 import { LoyaltyModule } from '../loyalty/loyalty.module.js';
 
 @Module({
-  imports: [PrismaModule, AuditModule, AuthModule, PaymentModule, PmsModule, LoyaltyModule],
+  imports: [
+    FirsModule,
+    PrismaModule,
+    AuditModule,
+    AuthModule,
+    PaymentModule,
+    PmsModule,
+    LoyaltyModule,
+  ],
   controllers: [
     OversightController,
     ShiftPlanController,

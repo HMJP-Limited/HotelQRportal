@@ -1,3 +1,4 @@
+import { billPaymentState, billPayments } from '../finance/bill-balance.js';
 import { storedBrand, invoiceName } from '../common/hotel-identity.js';
 import {
   BadRequestException,
@@ -257,11 +258,14 @@ export class FirsService {
         },
       });
     }
-    const record = await this.prisma.firsInvoiceRecord.update({
-      where: { id: recordId },
+    if (current.status !== 'failed' || current.errorCode === 'PAYLOAD_CHANGED')
+      throw new ConflictException('Review invoice before retry.');
+    const claim = await this.prisma.firsInvoiceRecord.updateMany({
+      where: { id: recordId, status: 'failed', updatedAt: current.updatedAt },
       data: { status: 'pending', attempts: 0, nextAttemptAt: null },
     });
-    return this.transmitRecord(record.id);
+    if (!claim.count) throw new ConflictException('Invoice has changed');
+    return this.transmitRecord(recordId);
   }
 
   async overrideClearance(recordId: string, reason: string, user: StaffUserData) {
@@ -314,6 +318,7 @@ export class FirsService {
       .findUnique({
         where: { id: orderId },
         include: {
+          ...billPayments,
           items: { orderBy: { id: 'asc' } },
           property: true,
           managerActions: {
@@ -383,6 +388,7 @@ export class FirsService {
       });
     }
     return {
+      paid: billPaymentState(order) === 'paid',
       merchantTin,
       merchantName: invoiceName(order.property),
       ...(order.property.receiptRegistration
@@ -415,6 +421,19 @@ export class FirsService {
     throw new Error('Invoice credentials are unavailable for this mode.');
   }
 
+  async readiness(propertyId: string) {
+    const c = await this.providerConfig(propertyId);
+    let configured = false;
+    if (c.mode !== 'disabled' && c.merchantTin) {
+      try {
+        await this.adapterFor(c.provider, propertyId, c.mode);
+        configured = true;
+      } catch {
+        configured = false;
+      }
+    }
+    return { mode: c.mode, provider: c.provider, tin: Boolean(c.merchantTin), configured };
+  }
   private providerConfig(propertyId: string) {
     if (this.integrations) return this.integrations.getFirs(propertyId);
     const mode = this.config.get<string>('firs.mode') ?? 'disabled';
