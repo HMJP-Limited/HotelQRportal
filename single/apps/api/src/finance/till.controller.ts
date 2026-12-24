@@ -1,3 +1,4 @@
+import { modifiedOrders } from '../order/order-change-history.js';
 import { discountLabelCredits, orderDiscountLabels } from '../order/discount-labels.js';
 import { tillOrderWindow } from './order-shift.js';
 import { chargeSummary } from '../order/charge-report.js';
@@ -246,7 +247,14 @@ export class TillController {
         items: { select: { menuItemSnapshot: true, status: true } },
       },
     });
-    const split = await splitLabels(this.db, orders);
+    const [split, modified] = await Promise.all([
+      splitLabels(this.db, orders),
+      modifiedOrders(
+        this.db,
+        outlet.propertyId,
+        orders.map((order) => order.id),
+      ),
+    ]);
     return {
       day,
       today: clock(outlet.property.timeZone).date,
@@ -259,6 +267,7 @@ export class TillController {
         number: order.number,
         dailyNumber: order.dailyNumber,
         split: split.has(order.id),
+        modified: modified.has(order.id),
         destination: billDestination(order),
         status: order.status,
         revision: order.financialRevision,

@@ -1,0 +1,78 @@
+.order-modified-label,
+.register-order-labels .order-modified-label {
+  display: inline-block;
+  width: fit-content;
+  padding: 2px 6px;
+  border: 1px solid currentColor;
+  border-radius: 5px;
+  color: var(--staff-ink);
+  background: var(--staff-subtle);
+  font:
+    650 0.67rem/1.3 ui-monospace,
+    Consolas,
+    monospace;
+  text-transform: uppercase;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+.order-change-history {
+  display: block;
+  margin-block: 12px;
+  padding: 0 10px;
+  border: 1px solid var(--staff-line);
+  border-radius: 9px;
+  color: var(--staff-ink);
+  background: var(--staff-paper);
+}
+.order-change-history summary {
+  min-height: 42px;
+  align-content: center;
+  font-weight: 700;
+  cursor: pointer;
+}
+.order-change-history summary svg {
+  display: inline-block;
+  vertical-align: text-bottom;
+  margin-inline: 4px;
+}
+.order-change-history > button {
+  margin-block: 8px;
+}
+.order-change-entry {
+  padding: 9px 0;
+  border-top: 1px solid var(--staff-line);
+}
+.order-change-entry header {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  justify-content: space-between;
+}
+.order-change-who,
+.order-change-entry header small {
+  color: var(--staff-muted);
+}
+.order-change-entry p {
+  margin-block: 5px;
+  overflow-wrap: anywhere;
+}
+.order-change-entry table {
+  width: 100%;
+  margin-block-start: 6px;
+  border-collapse: collapse;
+  font-size: 0.85em;
+  table-layout: fixed;
+}
+.order-change-entry :is(th, td) {
+  padding: 5px 4px;
+  text-align: start;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+.order-change-entry thead,
+.order-change-entry tr + tr {
+  border-bottom: 1px solid var(--staff-line);
+}
+.order-change-entry th:first-child {
+  width: 27%;
+}

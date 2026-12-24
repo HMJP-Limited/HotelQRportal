@@ -1,3 +1,4 @@
+import { ModifiedOrderLabel, OrderChangeHistory } from '../assisted-orders/order-change-history.js';
 import { useQuery } from '@tanstack/react-query';
 import { ListTree, X } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
@@ -16,6 +17,9 @@ export type OrderDetail = {
 
 export type BillDetail = OrderSavings & {
   currency: string;
+  id?: string;
+  propertyId?: string;
+  modified?: boolean;
   dueMinor: number;
   details?: OrderDetail;
 };
@@ -29,6 +33,7 @@ export function PaymentOrderDetails({ bill, detail }: { bill: BillDetail; detail
         {detail.by} · {new Date(detail.placedAt).toLocaleString('en-GB', { timeZone: detail.zone })}
       </p>
       <OrderSavingsLabels bill={bill} />
+      <ModifiedOrderLabel modified={bill.modified} />
       <ul aria-label="Order items">
         {detail.items.map((item, index) => (
           <li key={index}>
@@ -61,6 +66,14 @@ export function PaymentOrderDetails({ bill, detail }: { bill: BillDetail; detail
           <dd>{value(bill.dueMinor)}</dd>
         </div>
       </dl>
+      {bill.id && bill.propertyId && (
+        <OrderChangeHistory
+          orderId={bill.id}
+          propertyId={bill.propertyId}
+          view="till"
+          zone={detail.zone}
+        />
+      )}
     </div>
   );
 }

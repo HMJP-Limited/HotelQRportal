@@ -1,3 +1,4 @@
+import { ModifiedOrderLabel } from '../assisted-orders/order-change-history.js';
 import { TillOrderDetailsButton } from './order-details.js';
 import { OrderSavingsLabels, type OrderSavings } from './order-savings.js';
 import type { TillPeriod, TillView } from './view-options.js';
@@ -17,6 +18,7 @@ import { api } from '../../lib/api.js';
 import { currentUser } from '../../lib/auth.js';
 
 type Bill = OrderSavings & {
+  modified?: boolean;
   split?: boolean;
   revision: number;
   id: string;
@@ -365,6 +367,7 @@ export function TillPanel({
                           <strong>
                             {row.destination} <SplitLabel bill={row} />
                             <OrderSavingsLabels bill={row} />
+                            <ModifiedOrderLabel modified={row.modified} />
                           </strong>
                           <small>
                             {row.number}

@@ -93,8 +93,8 @@ export class ManagerController {
   @Get('property/:id/live')
   @AllowTask('manager.review')
   @Roles('manager', 'property_admin', 'group_admin')
-  getLiveBoard(@Param('id') propertyId: string) {
-    return this.managerService.getLiveBoard(propertyId);
+  getLiveBoard(@Param('id') propertyId: string, @CurrentUser() actor: StaffUserData) {
+    return this.managerService.getLiveBoard(propertyId, actor);
   }
 
   @Get('outlet/:id/shift-report')

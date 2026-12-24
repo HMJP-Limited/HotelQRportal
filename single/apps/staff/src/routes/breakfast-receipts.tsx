@@ -1,3 +1,4 @@
+import { matchesOrderLabel } from '../features/assisted-orders/order-label-search.js';
 import { BulkPayments } from '../features/till/bulk-payments.js';
 import { BreakfastBatch } from '../desktop/breakfast-batch.js';
 import { BulkMove, AssignmentRow } from '../features/assisted-orders/reassign.js';
@@ -163,9 +164,20 @@ function BreakfastReceipts() {
   const bills = documents.filter(
     (b) =>
       (status === 'all' || b.group === status) &&
-      ['Room ' + (b.room ?? ''), b.number, b.dailyNumber ?? ''].some((value) =>
-        value.toLowerCase().includes(query),
-      ),
+      (matchesOrderLabel(query, {
+        paymentState:
+          b.group === 'inactive'
+            ? null
+            : (b.paymentState ?? (b.group === 'paid' ? 'paid' : 'pending')),
+        breakfast: true,
+        status: b.status,
+      }) ??
+        [
+          'Room ' + (b.room ?? ''),
+          b.number,
+          b.dailyNumber ?? '',
+          b.method.replaceAll('_', ' '),
+        ].some((value) => value.toLowerCase().includes(query))),
   );
   const paid = bills.filter((b) => b.group === 'paid' && canPrint(b.outlet));
   const printDisabled = busy || q.isFetching || q.isError;
@@ -316,7 +328,7 @@ function BreakfastReceipts() {
             <Search size={17} aria-hidden />
             <input
               type="search"
-              placeholder="Room, order number or Record ID"
+              placeholder="Room, order, Record ID or label"
               value={term}
               onChange={(e) => {
                 search(e.target.value);

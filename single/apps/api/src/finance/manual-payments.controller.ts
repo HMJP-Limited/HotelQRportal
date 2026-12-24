@@ -1,3 +1,4 @@
+import { modifiedOrders } from '../order/order-change-history.js';
 import { discountLabelCredits, orderDiscountLabels } from '../order/discount-labels.js';
 import { tillOrderWindow } from './order-shift.js';
 import { allocate, splitReview } from '../manager/settlement.js';
@@ -168,7 +169,16 @@ export class ManualPaymentsController {
         items: { select: { menuItemSnapshot: true, status: true } },
       },
     });
-    const split = await splitLabels(this.db, rows);
+    const [split, modified] = await Promise.all([
+      splitLabels(this.db, rows),
+      rows[0]
+        ? modifiedOrders(
+            this.db,
+            rows[0].propertyId,
+            rows.map((row) => row.id),
+          )
+        : new Set<string>(),
+    ]);
     const orders = rows
       .slice(0, limit)
       .map((order) => ({
@@ -177,6 +187,7 @@ export class ManualPaymentsController {
         dailyNumber: order.dailyNumber,
         breakfast: order.idempotencyKey?.startsWith('breakfast:') ?? false,
         split: split.has(order.id),
+        modified: modified.has(order.id),
         destination: billDestination(order),
         method: order.paymentMethod,
         revision: order.financialRevision,
@@ -279,6 +290,8 @@ export class ManualPaymentsController {
       : null;
     return {
       id: order.id,
+      propertyId: order.propertyId,
+      modified: (await modifiedOrders(this.db, order.propertyId, [order.id])).has(order.id),
       number,
       dailyNumber: order.dailyNumber,
       ...(order.guestSessionId &&

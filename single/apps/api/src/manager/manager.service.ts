@@ -1,3 +1,6 @@
+import { modifiedOrders } from '../order/order-change-history.js';
+import { discountLabelCredits, orderDiscountLabels } from '../order/discount-labels.js';
+import { billPaymentState, billPayments } from '../finance/bill-balance.js';
 import { authorize, reloadActor, scopedRoles } from './transaction-policy.js';
 import { settleOrderStock } from '../catalog/catalog-inventory.js';
 import {
@@ -404,7 +407,7 @@ export class ManagerService {
     });
   }
 
-  async getLiveBoard(propertyId: string) {
+  async getLiveBoard(propertyId: string, actor?: StaffUserData) {
     const property = await this.prisma.property.findUnique({
       where: { id: propertyId },
       select: { timeZone: true },
@@ -421,6 +424,8 @@ export class ManagerService {
         },
         include: {
           outlet: { select: { id: true, nameI18n: true, leadTimeMinutes: true } },
+          ...billPayments,
+          managerActions: discountLabelCredits,
           room: { select: { number: true } },
           table: { select: { label: true } },
           events: {
@@ -441,26 +446,75 @@ export class ManagerService {
         },
       }),
     ]);
+    const scope = [
+      ...(actor?.roles ?? []).filter(
+        (role) =>
+          role.propertyId === propertyId &&
+          ['manager', 'property_admin', 'group_admin'].includes(role.role),
+      ),
+      ...(actor?.grants ?? []).filter(
+        (grant) => grant.propertyId === propertyId && grant.tasks.includes('manager.review'),
+      ),
+    ];
+    const maySeeLabels = (id: string) =>
+      !actor ||
+      (!actor.lockedStation && scope.some((role) => !role.outletId || role.outletId === id));
+    const ids = activeOrders.filter((o) => maySeeLabels(o.outletId)).map((o) => o.id);
+    const [modified, tags] = await Promise.all([
+      modifiedOrders(this.prisma, propertyId, ids),
+      ids.length
+        ? this.prisma.$queryRaw<{ id: string; split: boolean; breakfast: boolean }[]>`
+        SELECT o.id,
+          EXISTS(SELECT 1 FROM prep_tickets t WHERE t.order_id=o.id AND t.destination<>o."outletId" AND t.stage<>'cancelled') AS split,
+          EXISTS(SELECT 1 FROM breakfast_actions a WHERE a."orderId"=o.id AND a."propertyId"=o."propertyId") AS breakfast
+        FROM orders o WHERE o."propertyId"=${propertyId} AND o.id=ANY(${ids}::text[])
+      `
+        : [],
+    ]);
+    const flagged = new Map(tags.map(({ id, ...orderTags }) => [id, orderTags]));
     const now = Date.now();
     return {
       propertyId,
       totalInFlight: activeOrders.length,
       completedToday,
-      activeOrders: activeOrders.map(({ events, ...order }) => {
-        const ageSeconds = Math.max(0, Math.floor((now - order.placedAt.getTime()) / 1000));
-        const targetSeconds = Math.max(60, order.outlet.leadTimeMinutes * 60);
-        return {
-          ...order,
-          placementNote: events?.[0]?.note ?? null,
-          ageSeconds,
-          sla:
-            ageSeconds >= targetSeconds
-              ? 'breached'
-              : ageSeconds >= targetSeconds * 0.8
-                ? 'at_risk'
-                : 'on_track',
-        };
-      }),
+      activeOrders: activeOrders.map(
+        ({
+          events,
+          cashPayouts,
+          cashCollections,
+          payments,
+          managerActions,
+          pmsPostings,
+          ...order
+        }) => {
+          const ageSeconds = Math.max(0, Math.floor((now - order.placedAt.getTime()) / 1000));
+          const targetSeconds = Math.max(60, order.outlet.leadTimeMinutes * 60);
+          return {
+            ...order,
+            ...(maySeeLabels(order.outletId) && {
+              ...flagged.get(order.id),
+              modified: modified.has(order.id),
+              ...orderDiscountLabels({ ...order, managerActions }),
+              paymentState: billPaymentState({
+                ...order,
+                cashPayouts,
+                cashCollections,
+                payments,
+                managerActions,
+                pmsPostings,
+              }),
+            }),
+            placementNote: events?.[0]?.note ?? null,
+            ageSeconds,
+            sla:
+              ageSeconds >= targetSeconds
+                ? 'breached'
+                : ageSeconds >= targetSeconds * 0.8
+                  ? 'at_risk'
+                  : 'on_track',
+          };
+        },
+      ),
     };
   }
 
@@ -1173,6 +1227,8 @@ export class ManagerService {
           status: newStatus,
           revision: order.revision + 1,
           amountMinor: request.amountMinor,
+          correctionLineId: request.correctionLineId,
+          stockDisposition: request.stockDisposition,
         },
         reason: request.reason,
       });

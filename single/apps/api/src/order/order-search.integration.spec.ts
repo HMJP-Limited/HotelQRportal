@@ -1,7 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { PrismaClient } from '@prisma/client';
 import { expect, it } from 'vitest';
-import { historyQuery, personalOrders } from './assisted-history.js';
+import {
+  allOrders,
+  assistedOrderChanges,
+  historyQuery,
+  personalOrders,
+  tillOrders,
+} from './assisted-history.js';
 import { ManualPaymentsController } from '../finance/manual-payments.controller.js';
 
 it('finds purchased items and labels before pagination, within staff and outlet scope', async () => {
@@ -145,7 +151,127 @@ it('finds purchased items and labels before pagination, within staff and outlet 
     ]);
     expect((await find('pending payment')).total).toBe(19);
     expect((await find('constructor')).total).toBe(0);
+
+    const [executive, discounted, edited] = all.orders.slice(4);
+    const manager = {
+      ...user,
+      roles: [...user.roles, { role: 'manager', propertyId: p, outletId: site }],
+    };
+    await db.user.create({
+      data: { id: user.id, propertyId: p, email: user.id + '@example.invalid', name: 'QA Cashier' },
+    });
+    await db.order.update({
+      where: { id: executive.id },
+      data: { paymentMethod: 'owner_internal' },
+    });
+    const discount = await db.managerActionRequest.create({
+      data: {
+        propertyId: p,
+        orderId: discounted.id,
+        action: 'discount',
+        status: 'completed',
+        amountMinor: 10000,
+        reason: 'Supervisor discount',
+        requestedBy: user.id,
+        idempotencyKey: randomUUID(),
+      },
+    });
+    const before = await db.orderItem.findFirstOrThrow({ where: { orderId: edited.id } });
+    const oldLine = {
+      id: before.id,
+      quantity: 1,
+      linePriceMinor: 50000,
+      menuItemSnapshot: { name: 'Tea' },
+    };
+    const after = { ...oldLine, quantity: 2, linePriceMinor: 100000 };
+    await db.auditLog.createMany({
+      data: [
+        {
+          propertyId: p,
+          actorId: user.id,
+          actorType: 'staff',
+          targetType: 'order',
+          targetId: edited.id,
+          action: 'order.unpaid_edited',
+          reason: 'Guest added a serving',
+          before: { revision: 1, totalMinor: 50000, items: [oldLine] },
+          after: { revision: 2, totalMinor: 100000, items: [after] },
+        },
+        {
+          propertyId: p,
+          actorId: user.id,
+          actorType: 'staff',
+          targetType: 'manager_action_request',
+          targetId: discount.id,
+          action: 'transaction.discount.applied',
+          reason: 'Supervisor discount',
+          before: { discountMinor: 0 },
+          after: { kind: 'fixed', amountMinor: 10000 },
+        },
+      ],
+    });
+    for (const [q, expected] of [
+      ['EXECUTIVE / MANAGEMENT ORDER', executive.id],
+      ['DISCOUNT', discounted.id],
+      ['MODIFIED ORDER', edited.id],
+      ['NOT PAID', edited.id],
+    ] as const) {
+      const params = historyQuery.parse({ day: 'all', q, pageSize: 100 });
+      for (const search of [
+        tillOrders(db, user, p, params),
+        allOrders(db, manager, p, params),
+        find(q),
+      ]) {
+        const result = await search;
+        expect(result.orders.some((o) => o.id === expected)).toBe(true);
+      }
+    }
+    expect(
+      (await tillOrders(db, user, p, historyQuery.parse({ day: 'all', q: 'PAID' }))).orders,
+    ).toMatchObject([{ id: paid.id, paymentState: 'paid' }]);
+    for (const view of ['mine', 'management', 'till'] as const) {
+      const changes = await assistedOrderChanges(db, manager, p, edited.id, view, 1);
+      expect(changes.entries).toMatchObject([
+        {
+          title: 'Order edited',
+          by: 'QA Cashier',
+          reason: 'Guest added a serving',
+          revision: 2,
+        },
+      ]);
+      expect(changes.entries[0]?.at).toBeInstanceOf(Date);
+      expect(changes.entries[0]?.changes).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ label: 'Order total' }),
+          expect.objectContaining({
+            label: 'Item changed',
+            before: expect.stringContaining('1 × Tea'),
+            after: expect.stringContaining('2 × Tea'),
+          }),
+        ]),
+      );
+    }
+    await expect(
+      assistedOrderChanges(db, { ...user, id: other }, p, edited.id, 'mine', 1),
+    ).rejects.toThrow('Order history unavailable');
+    await expect(
+      assistedOrderChanges(
+        db,
+        {
+          ...user,
+          roles: [{ role: 'cashier', propertyId: p, outletId: other }],
+        },
+        p,
+        edited.id,
+        'till',
+        1,
+      ),
+    ).rejects.toThrow();
+    await db.managerActionRequest.delete({ where: { id: discount.id } });
+    await db.user.delete({ where: { id: user.id } });
   } finally {
+    await db.managerActionRequest.deleteMany({ where: { propertyId: p } });
+    await db.user.deleteMany({ where: { id: user.id } });
     await db.payment.deleteMany({ where: { order: { propertyId: p } } });
     await db.orderItem.deleteMany({ where: { order: { propertyId: p } } });
     await db.orderEvent.deleteMany({ where: { order: { propertyId: p } } });

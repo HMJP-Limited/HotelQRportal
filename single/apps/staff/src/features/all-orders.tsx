@@ -1,3 +1,5 @@
+import { OrderSearchHints } from './assisted-orders/order-label-search.js';
+import { ModifiedOrderLabel, OrderChangeHistory } from './assisted-orders/order-change-history.js';
 import { OrderTransactionButton } from './transactions.js';
 import { OrderSavingsLabels } from './till/order-savings.js';
 import { SupportOrderActions } from './staff-support.js';
@@ -278,13 +280,15 @@ function Register({
                 type="search"
                 maxLength={80}
                 aria-label="Find orders"
+                list={searchId + '-labels'}
                 value={search}
                 onChange={(e) => {
                   setShowDetail(false);
                   setSearch(e.target.value);
                 }}
-                placeholder="Order number, room or table"
+                placeholder="Order, record ID, label, room or item"
               />
+              <OrderSearchHints id={searchId + '-labels'} />
               {search && (
                 <button
                   type="button"
@@ -654,13 +658,22 @@ const paymentLabelsByState = {
 
 function OrderLabels({ order }: { order: Order }) {
   const payment = order.paymentState && paymentLabelsByState[order.paymentState];
-  if (!payment && !order.split && !order.breakfast) return null;
+  if (
+    !payment &&
+    !order.split &&
+    !order.breakfast &&
+    !order.modified &&
+    !order.discountMinor &&
+    !order.promotionMinor
+  )
+    return null;
   return (
     <span className="register-order-labels">
       {payment && <span data-tone={payment[1]}>{payment[0]}</span>}
       {order.split && <span data-tone="brand">Split</span>}
       {order.breakfast && <span>Breakfast</span>}
       <OrderSavingsLabels bill={order} />
+      <ModifiedOrderLabel modified={order.modified} />
     </span>
   );
 }
@@ -721,6 +734,13 @@ function OrderDetails({
           </div>
         )}
       </dl>
+      <OrderChangeHistory
+        key={order.id}
+        propertyId={property}
+        orderId={order.id}
+        zone={timeZone}
+        view="all"
+      />
       <MoveOutlet
         key={order.id + (order.registerOutletId ?? order.outletId)}
         propertyId={property}

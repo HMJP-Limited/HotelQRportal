@@ -1,3 +1,4 @@
+import { matchesOrderLabel } from './assisted-orders/order-label-search.js';
 import { canSee } from '../lib/portal-policy.js';
 import { Transactions } from './transactions.js';
 import { PaymentFilter } from './payment-filter.js';
@@ -224,7 +225,7 @@ export function DashboardPage() {
           : filter === 'Delayed'
             ? o.sla === 'breached'
             : o.sla !== 'on_track')) &&
-      (!query ||
+      (matchesOrderLabel(query, o) ??
         `${o.number} ${destination(o)} ${outletName(o.outlet)} ${o.items.map((i) => i.menuItemSnapshot.name ?? '').join(' ')}`
           .toLocaleLowerCase()
           .includes(query)),
@@ -640,7 +641,7 @@ export function DashboardPage() {
                   <input
                     type="search"
                     aria-label="Search orders"
-                    placeholder="Search orders…"
+                    placeholder="Search orders, labels or items…"
                     value={search}
                     onChange={(e) => {
                       setSearch(e.target.value);

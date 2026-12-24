@@ -1,3 +1,4 @@
+import { ModifiedOrderLabel } from '../assisted-orders/order-change-history.js';
 import { OrderSavingsLabels, type OrderSavings } from './order-savings.js';
 import { TillOrderDetailsButton } from './order-details.js';
 import type { TillPeriod, TillView } from './view-options.js';
@@ -17,6 +18,7 @@ import { useQuery } from '@tanstack/react-query';
 import { api } from '../../lib/api.js';
 import { checkoutLabels, type PaymentMethod } from '@hotelqr/contracts';
 type Bill = OrderSavings & {
+  modified?: boolean;
   breakfast?: boolean;
   split?: boolean;
   revision: number;
@@ -459,6 +461,7 @@ export function ManualPayments({
                       <strong>
                         {b.number} <SplitLabel bill={b} />
                         <OrderSavingsLabels bill={b} />
+                        <ModifiedOrderLabel modified={b.modified} />
                       </strong>
                       {b.dailyNumber && (
                         <small>

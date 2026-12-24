@@ -1,3 +1,4 @@
+import { ModifiedOrderLabel } from '../assisted-orders/order-change-history.js';
 import { OrderSavingsLabels } from './order-savings.js';
 import { TillOrderDetailsButton } from './order-details.js';
 import type { TillPeriod, TillView } from './view-options.js';
@@ -126,6 +127,7 @@ export function OutletBalances({
                 <strong>
                   {o.destination || 'Pickup'} · {o.site.name} <SplitLabel bill={o} />
                   <OrderSavingsLabels bill={o} />
+                  <ModifiedOrderLabel modified={o.modified} />
                 </strong>
                 <small>
                   {o.number} · {checkoutLabels[o.method]}

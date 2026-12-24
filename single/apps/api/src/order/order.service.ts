@@ -1659,7 +1659,14 @@ export class OrderService {
               targetType: 'order',
               targetId: id,
               reason: input.reason,
-              before: { revision, totalMinor: order.totalMinor, items: order.items },
+              before: {
+                revision,
+                subtotalMinor: order.subtotalMinor,
+                totalMinor: order.totalMinor,
+                taxMinor: order.taxMinor,
+                serviceChargeMinor: order.serviceChargeMinor,
+                items: order.items,
+              },
               after: {
                 ...values,
                 revision: revision + 1,

@@ -1,3 +1,4 @@
+import { changeHistoryPage } from './order-change-history.js';
 import { bulkMoveOutlet, bulkOutletMoveInput } from './outlet-transfer-batch.js';
 import { moveOutlet, outletMoveInput, outletMoveScope } from './outlet-transfer.js';
 import { orderAttribution, transferInput, creditedOrders } from '../order/order-attribution.js';
@@ -39,6 +40,7 @@ import type { FastifyReply } from 'fastify';
 import { PrismaClient } from '@prisma/client';
 import {
   ASSISTED_ORDER_ROLES,
+  CASHIER_ROLES,
   AssistedCardInputSchema,
   AssistedDraftSchema,
   AssistedPlacementSchema,
@@ -57,6 +59,8 @@ import { AssistedPaymentPolicy } from './assisted-payment-policy.js';
 import { OrderService } from './order.service.js';
 import {
   allOrders,
+  assistedOrderChanges,
+  tillOrders,
   personalOrders,
   historyQuery,
   personalStats,
@@ -669,6 +673,53 @@ export class AssistedOrderController {
   ) {
     return personalOrders(this.db, actor, propertyId, query);
   }
+  @Roles(...CASHIER_ROLES)
+  @Get('till/:propertyId')
+  @Header('Cache-Control', 'private, no-store')
+  till(
+    @CurrentUser() actor: StaffUserData,
+    @Param('propertyId', ParseUUIDPipe) propertyId: string,
+    @Query(new ZodValidationPipe(historyQuery)) query: ReturnType<typeof historyQuery.parse>,
+  ) {
+    return tillOrders(this.db, actor, propertyId, query);
+  }
+
+  @Roles()
+  @Get('all/:propertyId/:orderId/changes')
+  @Header('Cache-Control', 'private, no-store')
+  allChanges(
+    @CurrentUser() actor: StaffUserData,
+    @Param('propertyId', ParseUUIDPipe) propertyId: string,
+    @Param('orderId', ParseUUIDPipe) orderId: string,
+    @Query('page', new ZodValidationPipe(changeHistoryPage)) page: number,
+  ) {
+    return assistedOrderChanges(this.db, actor, propertyId, orderId, 'management', page);
+  }
+
+  @ScopedTask('waiter', 'orders.take', 'orders.history')
+  @Get('history/:propertyId/:orderId/changes')
+  @Header('Cache-Control', 'private, no-store')
+  myChanges(
+    @CurrentUser() actor: StaffUserData,
+    @Param('propertyId', ParseUUIDPipe) propertyId: string,
+    @Param('orderId', ParseUUIDPipe) orderId: string,
+    @Query('page', new ZodValidationPipe(changeHistoryPage)) page: number,
+  ) {
+    return assistedOrderChanges(this.db, actor, propertyId, orderId, 'mine', page);
+  }
+
+  @Roles(...CASHIER_ROLES)
+  @Get('till/:propertyId/:orderId/changes')
+  @Header('Cache-Control', 'private, no-store')
+  tillChanges(
+    @CurrentUser() actor: StaffUserData,
+    @Param('propertyId', ParseUUIDPipe) propertyId: string,
+    @Param('orderId', ParseUUIDPipe) orderId: string,
+    @Query('page', new ZodValidationPipe(changeHistoryPage)) page: number,
+  ) {
+    return assistedOrderChanges(this.db, actor, propertyId, orderId, 'till', page);
+  }
+
   @Get('stats/:propertyId')
   @ScopedTask('waiter', 'orders.take', 'orders.history')
   @Roles(...ASSISTED_ORDER_ROLES, 'kitchen', 'bar', 'runner')

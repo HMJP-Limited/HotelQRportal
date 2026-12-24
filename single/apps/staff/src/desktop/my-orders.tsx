@@ -1,3 +1,8 @@
+import { OrderSearchHints } from '../features/assisted-orders/order-label-search.js';
+import {
+  ModifiedOrderLabel,
+  OrderChangeHistory,
+} from '../features/assisted-orders/order-change-history.js';
 import { OrderSavingsLabels, type OrderSavings } from '../features/till/order-savings.js';
 import { ShiftRanges, type OrderShiftRange } from '../features/till/shift-range.js';
 import { SupportOrderActions } from '../features/staff-support.js';
@@ -40,6 +45,7 @@ type Order = Assignment &
     masterTotal?: number;
     sourceOutlet?: string;
     breakfast?: boolean;
+    modified?: boolean;
     split?: boolean;
     id: string;
     number: string;
@@ -78,21 +84,34 @@ export function label(s: string) {
   return s.charAt(0).toUpperCase() + s.slice(1).replaceAll('_', ' ');
 }
 function Indicators({ order }: { order: Order }) {
+  const paymentStateLabels = {
+    pending: 'Pending payment',
+    partial: 'Partially paid',
+    paid: 'Paid',
+    no_charge: 'No charge',
+    owner: 'Executive Order',
+  };
+  const state = order.paymentState;
   return (
     <>
       {order.breakfast && <span className="history-badge">Breakfast</span>}{' '}
       {order.split && <span className="history-badge">Split order</span>}
       <OrderSavingsLabels bill={order} />
-      {!['cancelled', 'voided', 'expired', 'refunded'].includes(order.status) &&
-        (order.paymentMethod === 'owner_internal' ? (
-          <span className="history-badge">EXECUTIVE ORDER</span>
-        ) : (
-          <span
-            className={'history-badge ' + (order.dueMinor > 0 ? 'payment-pending' : 'payment-paid')}
-          >
-            {order.dueMinor > 0 ? 'Pending' : 'Paid'}
-          </span>
-        ))}
+      <ModifiedOrderLabel modified={order.modified} />
+      {state && (
+        <span
+          className={
+            'history-badge ' +
+            (state === 'paid'
+              ? 'payment-paid'
+              : state === 'pending' || state === 'partial'
+                ? 'payment-pending'
+                : '')
+          }
+        >
+          {paymentStateLabels[state]}
+        </span>
+      )}
     </>
   );
 }
@@ -271,11 +290,13 @@ export function MyOrders({
         <input
           type="search"
           aria-label="Search my orders"
+          list="personal-order-search-labels"
           placeholder="Order, record ID, room, table, label or item"
           maxLength={80}
           value={search}
           onChange={(e) => setSearch(e.target.value)}
         />
+        <OrderSearchHints id="personal-order-search-labels" />
         <select
           aria-label="Filter by outlet"
           value={outlet}
@@ -450,6 +471,15 @@ export function MyOrders({
                 <div>
                   <span className="record-label">Record ID:</span> {order.dailyNumber}
                 </div>
+              )}
+              {!order.portion && (
+                <OrderChangeHistory
+                  key={order.id}
+                  propertyId={propertyId}
+                  orderId={order.id}
+                  zone={data.timeZone}
+                  view="history"
+                />
               )}
               <MoveOutlet
                 key={order.id + (order.registerOutletId ?? order.outletId)}

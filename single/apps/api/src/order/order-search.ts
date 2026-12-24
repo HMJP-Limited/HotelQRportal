@@ -1,5 +1,7 @@
+import { OrderStatusSchema } from '@hotelqr/contracts';
+import { modifiedOrders } from './order-change-history.js';
 import type { Prisma } from '@prisma/client';
-import { billPayments, billPaymentState } from '../finance/bill-balance.js';
+import { billPayments, billPaymentState, portionPaymentState } from '../finance/bill-balance.js';
 
 // Search the purchased name, even when the live menu has since changed.
 // Always combine with the caller's authorisation and collection predicates.
@@ -15,7 +17,10 @@ export async function orderSearch(
   if (!q) return {};
   const escape = (s: string) => s.replace(/[\\%_]/g, '\\$&');
   const match = (s: string) => ({ contains: escape(s), mode: 'insensitive' as const });
-  const key = q.toLowerCase().replace(/\s+/g, ' ');
+  const key = q
+    .toLowerCase()
+    .replace(/[\s_/-]+/g, ' ')
+    .trim();
   const paymentStates = {
     paid: ['paid'],
     'paid order': ['paid'],
@@ -23,11 +28,17 @@ export async function orderSearch(
     'fully paid': ['paid'],
     pending: ['pending', 'partial'],
     'pending payment': ['pending', 'partial'],
+    'payment pending': ['pending', 'partial'],
+    'balance due': ['pending', 'partial'],
+    outstanding: ['pending', 'partial'],
+    'not paid': ['pending', 'partial'],
     'pending payments': ['pending', 'partial'],
     'pending order': ['pending', 'partial'],
     'pending orders': ['pending', 'partial'],
     unpaid: ['pending', 'partial'],
     'partially paid': ['partial'],
+    'partial payment': ['partial'],
+    'part paid': ['partial'],
     'no charge': ['no_charge'],
   };
   const states = paymentStates[key as keyof typeof paymentStates];
@@ -49,17 +60,58 @@ export async function orderSearch(
     const matches = rows.filter((row) => {
       const share = project?.(row.id);
       if (!share) return states.includes(billPaymentState(row) ?? '');
-      return states.includes(
-        share.dueMinor > 0
-          ? share.dueMinor < share.totalMinor - share.credit
-            ? 'partial'
-            : 'pending'
-          : share.totalMinor > share.credit
-            ? 'paid'
-            : 'no_charge',
-      );
+      return states.includes(portionPaymentState(share));
     });
     return { id: { in: matches.map((row) => row.id) } };
+  }
+  if (
+    ['modified', 'modified order', 'modified orders', 'edited', 'edited order', 'amended'].includes(
+      key,
+    )
+  ) {
+    const orders = await db.order.findMany({
+      where: scope,
+      select: { id: true, propertyId: true },
+    });
+    const grouped = new Map<string, string[]>();
+    for (const { id, propertyId } of orders) {
+      if (sales?.includes(id)) continue;
+      const ids = grouped.get(propertyId) ?? [];
+      ids.push(id);
+      grouped.set(propertyId, ids);
+    }
+    const matches = await Promise.all(
+      [...grouped].map(([propertyId, ids]) => modifiedOrders(db, propertyId, ids)),
+    );
+    return { id: { in: matches.flatMap((ids) => [...ids]) } };
+  }
+  if (
+    [
+      'executive',
+      'executive order',
+      'executive orders',
+      'management order',
+      'executive management order',
+      'owner',
+      'owner order',
+      'director order',
+      'executive account',
+      'owner account',
+    ].includes(key)
+  )
+    return { paymentMethod: 'owner_internal' };
+  if (
+    ['discount', 'discounts', 'discounted', 'discounted order', 'discounted orders'].includes(key)
+  ) {
+    const discount = {
+      managerActions: { some: { action: 'discount', status: 'completed', amountMinor: { gt: 0 } } },
+    };
+    if (!sales) return discount;
+    const rows = await db.order.findMany({
+      where: { AND: [scope, discount] },
+      select: { id: true },
+    });
+    return { id: { in: rows.filter(({ id }) => !sales.includes(id)).map(({ id }) => id) } };
   }
   const pattern = '%' + escape(q) + '%';
   const matches = await db.$queryRaw<{ id: string }[]>`
@@ -76,21 +128,16 @@ export async function orderSearch(
     { dailyNumber: match(q.replace(/^record\s*id\s*:?\s*(?=\d)/i, '')) },
     { room: { number: match(q.replace(/^room\s+(?=.)/i, '')) } },
     { table: { label: match(q.replace(/^table\s+(?=.)/i, '')) } },
-    ...([
-      'placed',
-      'accepted',
-      'preparing',
-      'ready',
-      'delivered',
-      'cancelled',
-      'voided',
-      'expired',
-      'refunded',
-      'completed',
-    ].includes(key)
-      ? [{ status: key }]
-      : []),
   ];
+  const status = OrderStatusSchema.safeParse(
+    (
+      { canceled: 'cancelled', cancel: 'cancelled', void: 'voided', refund: 'refunded' } as Record<
+        string,
+        string
+      >
+    )[key] ?? key.replace(/ +/g, '_'),
+  );
+  if (status.success) or.push({ status: status.data });
   if (['pickup', 'outlet pickup'].includes(key)) or.push({ room: null, table: null });
   if (key === 'room') or.push({ room: { isNot: null } });
   if (key === 'table') or.push({ table: { isNot: null } });
@@ -103,20 +150,26 @@ export async function orderSearch(
     room_charge: 'charge to my room',
   }))
     if (label.includes(key)) or.push({ paymentMethod: method });
-  if (['split', 'split order', 'split orders', 'breakfast'].includes(key)) {
-    const ids =
-      key === 'breakfast'
-        ? await db.$queryRaw<
-            { id: string }[]
-          >`SELECT DISTINCT o.id FROM orders o JOIN breakfast_actions a ON a."orderId"=o.id AND a."propertyId"=o."propertyId" WHERE o."outletId"=ANY(${outlets}::text[])`
-        : await db.$queryRaw<
-            { id: string }[]
-          >`SELECT DISTINCT o.id FROM orders o JOIN prep_tickets t ON t.order_id=o.id WHERE (o."outletId"=ANY(${outlets}::text[]) OR t.destination=ANY(${outlets}::text[])) AND t.destination<>o."outletId" AND t.stage<>'cancelled'`;
+  if (
+    [
+      'split',
+      'split order',
+      'split orders',
+      'breakfast',
+      'breakfast order',
+      'breakfast orders',
+    ].includes(key)
+  ) {
+    const ids = key.startsWith('breakfast')
+      ? await db.$queryRaw<
+          { id: string }[]
+        >`SELECT DISTINCT o.id FROM orders o JOIN breakfast_actions a ON a."orderId"=o.id AND a."propertyId"=o."propertyId" WHERE o."outletId"=ANY(${outlets}::text[]) OR o.id=ANY(${registered}::text[])`
+      : await db.$queryRaw<
+          { id: string }[]
+        >`SELECT DISTINCT o.id FROM orders o JOIN prep_tickets t ON t.order_id=o.id WHERE (o."outletId"=ANY(${outlets}::text[]) OR t.destination=ANY(${outlets}::text[]) OR o.id=ANY(${registered}::text[])) AND t.destination<>o."outletId" AND t.stage<>'cancelled'`;
     or.push({ id: { in: ids.map((r) => r.id) } });
   }
-  if (['discount', 'discounted'].includes(key))
-    or.push({ managerActions: { some: { action: 'discount', status: 'completed' } } });
-  if (['promo', 'promotion', 'promo code'].includes(key)) {
+  if (['promo', 'promotion', 'promotions', 'promo code', 'promoted order'].includes(key)) {
     or.push(
       key === 'promo code'
         ? { promoRedemption: { is: { codeUsed: true } } }

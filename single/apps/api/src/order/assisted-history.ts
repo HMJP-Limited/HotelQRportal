@@ -1,3 +1,4 @@
+import { modifiedOrders, orderChanges } from './order-change-history.js';
 import { orderShifts } from '../finance/order-shift.js';
 import { discountLabelCredits, orderDiscountLabels } from './discount-labels.js';
 import { outletMoveScope } from './outlet-transfer.js';
@@ -6,10 +7,15 @@ import { saleScope } from '../manager/settlement.js';
 import { creditedOrders, firstOperator, transferable } from '../order/order-attribution.js';
 import { chargeSummary } from '../order/charge-report.js';
 import { orderSearch } from '../order/order-search.js';
-import { billPayments, billPaymentState, dueOnBill } from '../finance/bill-balance.js';
+import {
+  billPayments,
+  billPaymentState,
+  dueOnBill,
+  portionPaymentState,
+} from '../finance/bill-balance.js';
 import { Temporal } from '@js-temporal/polyfill';
 import { BadRequestException } from '@nestjs/common';
-import { ForbiddenException } from '@nestjs/common';
+import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import type { PrismaClient, Prisma } from '@prisma/client';
 import { OrderStatusSchema, PaymentMethodSchema } from '@hotelqr/contracts';
 import { z } from 'zod';
@@ -40,7 +46,7 @@ export const historyQuery = historyFilters.extend({
   pageSize: z.coerce.number().int().min(1).max(100).optional(),
 });
 const newestOrders: Prisma.OrderOrderByWithRelationInput[] = [{ placedAt: 'desc' }, { id: 'desc' }];
-type HistoryView = 'mine' | 'management';
+type HistoryView = 'mine' | 'management' | 'till';
 
 export async function personalOrders(
   db: PrismaClient,
@@ -63,6 +69,43 @@ export function allOrders(
   return readOrders(db, actor, propertyId, query, now, 'management');
 }
 
+export function tillOrders(
+  db: PrismaClient,
+  actor: StaffUserData,
+  propertyId: string,
+  query: z.infer<typeof historyQuery>,
+  now = new Date(),
+) {
+  return readOrders(db, actor, propertyId, query, now, 'till');
+}
+
+export async function assistedOrderChanges(
+  db: PrismaClient,
+  actor: StaffUserData,
+  propertyId: string,
+  orderId: string,
+  view: HistoryView,
+  page: number,
+) {
+  if (actor.lockedStation) throw new ForbiddenException();
+  const { where, sales, moved } = await resolveHistoryScope(
+    db,
+    actor,
+    propertyId,
+    { day: 'all' },
+    new Date(),
+    view,
+  );
+  const order = await db.order.findFirst({
+    where: { AND: [where, { id: orderId }] },
+    select: { id: true, propertyId: true, currency: true },
+  });
+  // A receiving outlet's credited portion is a separate scope from the full order.
+  if (!order || (!moved.has(orderId) && sales?.includes(orderId)))
+    throw new NotFoundException('Order history unavailable in this scope.');
+  return orderChanges(db, order, page);
+}
+
 async function resolveHistoryScope(
   db: Prisma.TransactionClient,
   actor: StaffUserData,
@@ -72,7 +115,8 @@ async function resolveHistoryScope(
   view: HistoryView,
 ) {
   const managed = view === 'management';
-  if (managed && actor.lockedStation) throw new ForbiddenException();
+  const till = view === 'till';
+  if ((managed || till) && actor.lockedStation) throw new ForbiddenException();
   const managementRoles = managed
     ? actor.roles.filter(
         (role) =>
@@ -93,7 +137,7 @@ async function resolveHistoryScope(
     for (const grant of readGrants)
       managementRoles.push({ role: 'manager', propertyId, outletId: grant.outletId ?? undefined });
   }
-  const scope = assistedOutletScope(managed ? { ...actor, roles: managementRoles } : actor);
+  const scope = assistedOutletScope(managed ? { ...actor, roles: managementRoles } : actor, till);
   if (!actor.id || !scope.OR?.some((o) => o.propertyId === propertyId))
     throw new ForbiddenException();
   const property = await db.property.findFirstOrThrow({
@@ -127,9 +171,10 @@ async function resolveHistoryScope(
     throw new ForbiddenException();
   const sites = query.outletId ? [query.outletId] : outlets.map((o) => o.id);
   const shifts = byShift ? await orderShifts(db, actor, propertyId, sites, now) : undefined;
-  const sales = managed
-    ? null
-    : await saleScope(db, propertyId, sites, actor.id, period?.start, period?.end, shifts);
+  const sales =
+    view === 'mine'
+      ? await saleScope(db, propertyId, sites, actor.id, period?.start, period?.end, shifts)
+      : null;
   const moves = await db.$queryRaw<
     { id: string; outletId: string; name: string; matched: boolean; placedAt: Date }[]
   >`
@@ -172,13 +217,13 @@ async function resolveHistoryScope(
                 (w) =>
                   w.outletId === move.outletId && move.placedAt >= w.start && move.placedAt < w.end,
               )
-            : move.matched || (!managed && !query.outletId),
+            : move.matched || (view === 'mine' && !query.outletId),
         )
         .map((move) => move.id),
     },
     propertyId,
     isSynthetic: false,
-    ...(managed ? {} : creditedOrders(actor.id)),
+    ...(view === 'mine' ? creditedOrders(actor.id) : {}),
   };
   const where: Prisma.OrderWhereInput = {
     OR: [{ AND: [ordinary, { id: { notIn: [...moved.keys()] } }] }, moveScope],
@@ -304,7 +349,10 @@ async function readOrders(
     { isolationLevel: 'RepeatableRead' },
   );
   const ids = rows.map((r) => r.id);
-  const project = await sales?.load(ids);
+  const [project, modified] = await Promise.all([
+    sales?.load(ids),
+    modifiedOrders(db, propertyId, ids),
+  ]);
   const tags = ids.length
     ? await db.$queryRaw<{ id: string; breakfast: boolean; split: boolean }[]>`select o.id,
    exists(select 1 from breakfast_actions a where a."propertyId"=o."propertyId" and a."orderId"=o.id) as breakfast,
@@ -373,8 +421,8 @@ async function readOrders(
         dueMinor,
         ...orderDiscountLabels({ ...row, items: scopedItems }, !!share),
         paymentState:
-          share && dueMinor === share.totalMinor && dueMinor > 0
-            ? 'pending'
+          share && billPaymentState(row) && row.paymentMethod !== 'owner_internal'
+            ? portionPaymentState(share)
             : billPaymentState(row, dueMinor),
         ...order,
         ...(move && { registerOutletId: move.outletId, registerOutletName: move.name }),
@@ -392,6 +440,7 @@ async function readOrders(
               outletId: share.outletId,
             }
           : {}),
+        modified: !share && modified.has(row.id),
         breakfast: !!byId.get(row.id)?.breakfast,
         split: !!byId.get(row.id)?.split,
         table: table?.label ?? null,

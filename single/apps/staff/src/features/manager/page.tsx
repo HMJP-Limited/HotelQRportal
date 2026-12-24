@@ -1,3 +1,4 @@
+import { matchesOrderLabel } from '../assisted-orders/order-label-search.js';
 import { canSee, task } from '../../lib/portal-policy.js';
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -393,7 +394,7 @@ export function ManagerPage() {
         (serviceFilter === 'all' ||
           (serviceFilter === 'attention' && o.sla !== 'on_track') ||
           serviceFilter === o.status) &&
-        (!search.trim() ||
+        (matchesOrderLabel(search, o) ??
           `${o.number} ${nameOf(o.outlet.nameI18n)} ${o.items.map((i) => i.menuItemSnapshot.name ?? '').join(' ')}`
             .toLocaleLowerCase()
             .includes(search.trim().toLocaleLowerCase())),
@@ -768,7 +769,7 @@ export function ManagerPage() {
                 <input
                   type="search"
                   value={search}
-                  placeholder="Search order, outlet or item…"
+                  placeholder="Search order, outlet, label or item…"
                   onChange={(e) => setSearch(e.target.value)}
                 />
               </label>

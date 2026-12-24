@@ -1,3 +1,4 @@
+import { TillOrderSearch } from '../till/order-search.js';
 import { TillViewOptions, useTillView, type TillPeriod } from '../till/view-options.js';
 import { TillShiftRanges } from '../till/shift-range.js';
 import type { CampaignDiscount, PromoCodeState } from '@hotelqr/contracts';
@@ -522,6 +523,7 @@ export function OrderWorkspace({
   // Other tools can inspect a different outlet without redirecting the draft or its payment.
   const [tillView, setTillView] = useTillView(user.id);
   const [tillPeriod, setTillPeriod] = useState<TillPeriod>('shift');
+  const [tillSearch, setTillSearch] = useState('');
   const [toolOutlets, setToolOutlets] = useState<Record<string, string>>({});
   const allowedOutlets = outlets.data?.filter((o) => view !== 'cash' || canSettle(o)) ?? [];
   useEffect(() => {
@@ -1321,6 +1323,11 @@ export function OrderWorkspace({
         />
       </>
     );
+  const tillSearchSite =
+    view === 'cash' && !targetBill && !handover && !local
+      ? (toolOutlet ?? allowedOutlets[0])
+      : undefined;
+  const showingTillSearch = !!tillSearchSite && !!tillSearch.trim();
   const serviceOutlet = (
     <label
       className={view === 'cash' ? 'till-outlet-select' : 'assisted-panel assisted-outlet-select'}
@@ -1456,6 +1463,18 @@ export function OrderWorkspace({
             />
           )}
         </div>
+      )}
+      {tillSearchSite && (
+        <TillOrderSearch
+          key={tillSearchSite.propertyId + (toolOutlet?.id ?? '') + tillPeriod}
+          propertyId={tillSearchSite.propertyId}
+          outletId={toolOutlet?.id}
+          actor={user.id}
+          period={tillPeriod}
+          view={tillView}
+          term={tillSearch}
+          change={setTillSearch}
+        />
       )}
       {savedOrders}
       {draftError && (
@@ -2207,7 +2226,7 @@ export function OrderWorkspace({
           back={() => setHandover(false)}
         />
       )}
-      {!handover && multiple && !targetBill && !toolOutlet && (
+      {!showingTillSearch && !handover && multiple && !targetBill && !toolOutlet && (
         <OutletBalances
           outlets={allowedOutlets}
           actor={user.id}
@@ -2219,6 +2238,7 @@ export function OrderWorkspace({
         <p role="alert">Order unavailable. Check your cashier access for this outlet.</p>
       )}
       {view === 'cash' &&
+        !showingTillSearch &&
         !handover &&
         canSettle(toolOutlet) &&
         toolOutlet &&

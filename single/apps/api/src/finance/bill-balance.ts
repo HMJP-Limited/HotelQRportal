@@ -54,6 +54,16 @@ export function billPaymentState(
   return hasPayment ? 'paid' : 'no_charge';
 }
 
+export function portionPaymentState(portion: {
+  dueMinor: number;
+  totalMinor: number;
+  credit: number;
+}) {
+  const net = portion.totalMinor - portion.credit;
+  if (portion.dueMinor > 0) return portion.dueMinor < net ? 'partial' : 'pending';
+  return net > 0 ? 'paid' : 'no_charge';
+}
+
 export async function assertNoPendingCorrection(tx: Prisma.TransactionClient, orderId: string) {
   const count = await tx.managerActionRequest.count({
     where: { orderId, status: { in: ['pending', 'approved', 'executing', 'failed'] } },

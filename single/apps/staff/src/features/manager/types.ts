@@ -12,6 +12,12 @@ export interface LiveOrder {
   totalMinor: number;
   currency: string;
   paymentMethod: string;
+  paymentState?: 'paid' | 'pending' | 'partial' | 'owner' | 'no_charge' | null;
+  modified?: boolean;
+  breakfast?: boolean;
+  split?: boolean;
+  discountMinor?: number;
+  promotionMinor?: number;
   ageSeconds: number;
   sla: 'on_track' | 'at_risk' | 'breached';
   outlet: { nameI18n: Record<string, string> };

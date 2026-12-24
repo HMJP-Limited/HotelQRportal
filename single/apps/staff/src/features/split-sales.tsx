@@ -1,3 +1,4 @@
+import { matchesOrderLabel } from './assisted-orders/order-label-search.js';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -120,19 +121,24 @@ function SalesPanel({
           : filter === 'paid'
             ? s.active && !s.due
             : s.active && s.due > 0)) &&
-      [
-        s.number,
-        s.location,
-        s.code,
-        s.outlet,
-        s.sourceName,
-        s.name,
-        s.section,
-        ...s.items.map((i) => i.name),
-      ]
-        .join(' ')
-        .toLowerCase()
-        .includes(search.trim().toLowerCase()),
+      (matchesOrderLabel(search, {
+        paymentState: !s.active ? null : s.due > 0 ? 'pending' : 'paid',
+        status: s.status,
+        split: true,
+      }) ??
+        [
+          s.number,
+          s.location,
+          s.code,
+          s.outlet,
+          s.sourceName,
+          s.name,
+          s.section,
+          ...s.items.map((i) => i.name),
+        ]
+          .join(' ')
+          .toLowerCase()
+          .includes(search.trim().toLowerCase())),
   );
   const send = async (s: Sale, fields: FormData) => {
     if (busy) return;
