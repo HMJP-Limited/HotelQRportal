@@ -8,7 +8,14 @@ import { List, LayoutGrid, ChefHat, ArrowRight, Wine, RotateCw, ArrowLeft } from
 import { api } from '../lib/api.js';
 import { pos } from '../desktop/bridge.js';
 import './preparation.css';
-type Ticket = {
+export type Ticket = {
+  level: number;
+  managedPrint?: boolean;
+  seconds: number;
+  archived_at: string | null;
+  waiting_since: string | null;
+  accepted_at: string | null;
+  ready_at: string | null;
   source: string;
   order_id: string;
   orderStatus: string;
@@ -101,15 +108,17 @@ export function Preparation({
   user,
   playOnce,
   page = false,
+  initialMode = 'all',
 }: {
   property: string;
   user: string;
   playOnce?: (key: string) => void;
   page?: boolean;
+  initialMode?: string;
 }) {
   const navigate = useNavigate();
   const router = useRouter();
-  const onPage = useRouterState({ select: (s) => s.location.pathname === '/split-orders' });
+  const onPage = useRouterState({ select: (s) => s.location.pathname.startsWith('/split-') });
   const { fixed, station, choose, auto, printAt } = useSplitStation(property, user);
   const viewKey = 'hotelqr.split.view.' + property + '.' + user;
   const [layout, setLayout] = useState(() => {
@@ -119,7 +128,7 @@ export function Preparation({
       return 'grid';
     }
   });
-  const [mode, changeMode] = useState('all'),
+  const [mode, changeMode] = useState(initialMode),
     [search, find] = useState(''),
     [day, date] = useState('');
   const path = '/api/v1/staff/pos-operations/' + property + '/tickets';
@@ -130,18 +139,21 @@ export function Preparation({
     queryKey: ['preparation', property, user, station, day],
     refetchIntervalInBackground: true,
     queryFn: ({ signal }) =>
-      api<{ enabled: boolean; tickets: Ticket[]; outlets: { id: string; name: string }[] }>(
-        path + '?' + params,
-        { signal },
-      ),
+      api<{
+        enabled: boolean;
+        bound?: string;
+        tickets: Ticket[];
+        outlets: { id: string; name: string }[];
+      }>(path + '?' + params, { signal }),
     refetchInterval: (q) => (day ? false : q.state.data?.enabled ? 5000 : 45000),
     retry: false,
     gcTime: 0,
   });
   const sites = board.data?.outlets ?? [];
-  const target = station || (sites.length === 1 ? sites[0]?.id : '');
+  const bound = board.data?.bound;
+  const target = bound || station || (sites.length === 1 ? sites[0]?.id : '');
   const configured = sites.some((s) => s.id === target);
-  const receiver = auto === target ? auto : '';
+  const receiver = bound || (auto === target ? auto : '');
   const [message, tell] = useState(''),
     [busy, lock] = useState(false),
     working = useRef(false);
@@ -150,20 +162,29 @@ export function Preparation({
   const cross = tickets.filter((t) => t.source !== t.destination);
   const arrivals = cross.filter(
     (t) =>
-      configured &&
-      t.destination === target &&
-      t.incoming &&
+      ((configured && t.destination === target && t.incoming) || (t.manage && t.level >= 2)) &&
       (t.stage === 'waiting' || t.stage === 'cancelled'),
   );
   const [dismissed, dismiss] = useState('');
+  const levelText = [
+    'Incoming split order',
+    'Still waiting',
+    'Supervisor review',
+    'Manager review',
+    'Management escalation',
+  ];
   const identity = arrivals
-    .map((t) => t.id + ':' + t.revision + ':' + t.stage)
+    .map((t) => t.id + ':' + t.revision + ':' + t.stage + ':' + t.level)
     .sort()
     .join('|');
-  const latest = arrivals.at(-1);
+  const latest = arrivals
+    .slice()
+    .sort((a, b) => a.level - b.level)
+    .at(-1);
   useEffect(() => {
     if (!page && !board.error && board.isFetchedAfterMount && playOnce)
-      for (const t of arrivals) playOnce('prep:' + t.id + ':' + t.revision + ':' + t.stage);
+      for (const t of arrivals)
+        playOnce('prep:' + t.id + ':' + t.revision + ':' + t.stage + ':' + t.level);
   }, [identity, board.error, board.isFetchedAfterMount, playOnce, page]);
   const view = () => {
     dismiss(identity);
@@ -261,7 +282,9 @@ export function Preparation({
             <aside className="prep-arrival" role="status">
               <button onClick={view}>
                 <b>
-                  {latest.stage === 'cancelled' ? 'Split ticket cancelled' : 'Incoming split order'}{' '}
+                  {latest.stage === 'cancelled'
+                    ? 'Split ticket cancelled'
+                    : levelText[latest.level || 0]}{' '}
                   · {latest.receiving}
                 </b>
                 <span>
@@ -296,7 +319,7 @@ export function Preparation({
     <main className="prep-board" aria-label="Split orders">
       <header>
         <ChefHat />
-        <h2>Split orders</h2>
+        <h2>{mode === 'incoming' ? 'Incoming orders' : mode === 'outgoing' ? 'Outgoing orders' : 'Split orders'}</h2>
         <SplitSales property={property} initialDay={day} />
         <span className="split-tag">{day ? 'History · Read only' : 'Live queue'}</span>
         <div className="ticket-display" role="group" aria-label="Ticket layout">
@@ -334,11 +357,10 @@ export function Preparation({
         <label>
           Receive alerts here
           <select
-            disabled={!!fixed || sites.length < 2}
+            disabled={!!bound || !!fixed || sites.length < 2}
             value={configured ? target : ''}
             onChange={(e) => {
               choose(e.target.value);
-              changeMode('all');
               setStage('all');
               tell('');
             }}
@@ -428,8 +450,9 @@ export function Preparation({
           {pos &&
             !day &&
             configured &&
+            !bound &&
             (receiver || cross.some((t) => t.work && t.auto && t.destination === target)) && (
-              <label>
+              <label className="ticket-auto-print">
                 <input
                   type="checkbox"
                   checked={!!receiver}
@@ -441,15 +464,20 @@ export function Preparation({
                 Automatically print incoming split tickets here for this session
               </label>
             )}
+          {bound && (
+            <p role="status">
+              Automatic printing assigned here · {sites.find((o) => o.id === bound)?.name}
+            </p>
+          )}
           {message && <p role="status">{message}</p>}
-          {!shown.length && <p>No matching tickets.</p>}
+          {!shown.length && <p>{!configured && (mode === 'incoming' || mode === 'outgoing') ? 'Choose an outlet above to view these tickets.' : 'No matching tickets.'}</p>}
           <div className="split-tickets" data-layout={layout}>
             {shown.map((t) => (
               <article key={t.id} data-stage={t.stage}>
                 <div className="ticket-summary">
                   <div className="ticket-heading">
                     <strong>{t.location}</strong>
-                    <span className="split-tag">{t.stage}</span>
+                    <span className="split-tag">{t.archived_at ? 'Archived' : t.stage}</span>
                   </div>
                   <div className="ticket-route">
                     {t.section === 'food' ? (
@@ -483,7 +511,7 @@ export function Preparation({
                   {t.issue && <p className="ticket-alert">{t.issue}</p>}
                   {!day && t.late && (
                     <p className="ticket-alert" role="alert">
-                      Awaiting acceptance for over 5 minutes
+                      {levelText[t.level]} · waiting {Math.floor(t.seconds / 60)} minutes
                     </p>
                   )}
                   {!!t.delta?.length && (

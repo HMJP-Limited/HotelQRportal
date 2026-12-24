@@ -16,10 +16,25 @@ import { CurrentUser, type StaffUserData } from '../common/decorators/request.de
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
 import { assign, assignInput, ledger } from './settlement.js';
 import { bankSettings, prepBoard, ticketAction, updateTicket } from './pos-operations.js';
+import { correction, reconcile, review } from './split-reconciliation.js';
 @Controller('api/v1/staff/pos-operations')
 @UseGuards(JwtAuthGuard)
 export class PosOperationsController {
   constructor(private db: PrismaClient) {}
+  @Get(':property/reconciliation')
+  list(@Param('property', ParseUUIDPipe) p: string, @CurrentUser() a: StaffUserData) {
+    return review(this.db, p, a);
+  }
+  @Post(':property/reconciliation')
+  correct(
+    @Param('property', ParseUUIDPipe) p: string,
+    @CurrentUser() a: StaffUserData,
+    @Body(new ZodValidationPipe(correction)) input: z.infer<typeof correction>,
+  ) {
+    return this.db.$transaction((tx) => reconcile(tx, p, a, input), {
+      isolationLevel: 'Serializable',
+    });
+  }
   @Get(':property/sales')
   sales(
     @Param('property', ParseUUIDPipe) p: string,

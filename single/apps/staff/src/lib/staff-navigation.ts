@@ -44,7 +44,7 @@ export type StaffPage =
   | '/order-discounts'
   | '/summary'
   | '/my-orders'
-  | '/split-orders'
+  | import('./split-pages.js').SplitPagePath
   | '/breakfast'
   | '/breakfast-receipts'
   | '/management/brand'
@@ -62,6 +62,7 @@ export interface StaffNavItem {
     | StaffPortalPage['group']
     | 'Store & Inventory'
     | 'Team & service'
+    | 'Split Orders'
     | 'Support & AI'
     | 'Transaction Centre'
     | 'God View'
@@ -75,8 +76,7 @@ export function sidebarGroup({ to, group }: StaffNavItem) {
   if (
     to.startsWith('/assisted-orders') ||
     to === '/all-orders' ||
-    to === '/my-orders' ||
-    to === '/split-orders'
+    to === '/my-orders'
   )
     return 'Orders & payments';
   return group;

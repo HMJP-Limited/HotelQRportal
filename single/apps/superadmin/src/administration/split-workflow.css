@@ -1,0 +1,47 @@
+.split-config .sc-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+  gap: 14px;
+}
+.split-config .sc-grid label,
+.split-config > label {
+  display: grid;
+  gap: 6px;
+  text-align: left;
+}
+.split-config select,
+.split-config input[type='number'] {
+  min-width: 0;
+  width: 100%;
+}
+.split-config .sc-person,
+.split-config .sc-person label,
+.split-config .sc-toggle {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.split-config .sc-person {
+  border-bottom: 1px solid #d5e2dc;
+  padding: 10px 0;
+}
+.split-config .sc-person strong {
+  flex: 1;
+  min-width: 130px;
+}
+.split-config .sc-callout {
+  border-left: 3px solid #347459;
+  background: #edf6ef;
+  padding: 12px;
+}
+.split-config details {
+  border: 1px solid #d5e2dc;
+  border-radius: 10px;
+  padding: 14px;
+  margin: 14px 0;
+}
+.split-config summary {
+  cursor: pointer;
+  font-weight: 700;
+}

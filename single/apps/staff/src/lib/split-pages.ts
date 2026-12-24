@@ -1,0 +1,24 @@
+import {
+  ChartColumn,
+  ChefHat,
+  ClipboardCheck,
+  LayoutDashboard,
+  ArrowDownLeft,
+  ArrowUpRight,
+  UserRoundSearch,
+  Wallet,
+  Receipt,
+} from 'lucide-react';
+
+export const splitPages = [
+  { to: '/split-dashboard', label: 'Split dashboard', icon: LayoutDashboard },
+  { to: '/split-incoming', label: 'Incoming orders', icon: ArrowDownLeft },
+  { to: '/split-outgoing', label: 'Outgoing orders', icon: ArrowUpRight },
+  { to: '/split-orders', label: 'Preparation queue', icon: ChefHat },
+  { to: '/split-sales', label: 'Split sales', icon: Receipt },
+  { to: '/split-unassigned', label: 'Unassigned sales', icon: UserRoundSearch },
+  { to: '/split-collections', label: 'Collections', icon: Wallet },
+  { to: '/split-reconciliation', label: 'Reconciliation', icon: ClipboardCheck },
+  { to: '/split-reports', label: 'Split reports', icon: ChartColumn },
+] as const;
+export type SplitPagePath = (typeof splitPages)[number]['to'];

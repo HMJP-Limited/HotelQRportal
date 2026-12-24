@@ -375,3 +375,18 @@ main.prep-board {
     max-width: 100%;
   }
 }
+
+.prep-board label.ticket-auto-print {
+  display: flex;
+  align-items: center;
+  gap: .6rem;
+  margin: .6rem 0;
+  cursor: pointer;
+}
+.prep-board label.ticket-auto-print input[type=checkbox] {
+  width: 1.35rem;
+  height: 1.35rem;
+  min-height: 1.35rem;
+  margin: 0;
+  flex: none;
+}

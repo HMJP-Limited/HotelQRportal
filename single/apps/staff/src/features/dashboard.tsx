@@ -1,3 +1,4 @@
+import {SplitReminder} from './split-hub.js';
 import { matchesOrderLabel } from './assisted-orders/order-label-search.js';
 import { canSee } from '../lib/portal-policy.js';
 import { Transactions } from './transactions.js';
@@ -335,6 +336,7 @@ export function DashboardPage() {
   );
   return (
     <main className={`staff-page dashboard-page staff-overview dashboard-design--${design.id}`}>
+    {!pos?.practice&&user&&propertyId&&canSee(user,'/split-orders',propertyId)&&<SplitReminder property={propertyId}/>}
       <header
         className={`staff-page__header${design.id === 'concierge' ? ' dashboard-welcome' : ''}`}
       >

@@ -1,3 +1,4 @@
+import {SplitSales} from '../split-sales.js';
 import { ModifiedOrderLabel } from '../assisted-orders/order-change-history.js';
 import { OrderSavingsLabels, type OrderSavings } from './order-savings.js';
 import { TillOrderDetailsButton } from './order-details.js';
@@ -157,6 +158,7 @@ export function ManualPayments({
       </header>
       {bill ? (
         <>
+          {bill.split&&assignment&&<SplitSales property={assignment.propertyId} order={bill.id} label="Split sales · Pay"/>}
           {operator && assignment && (
             <OrderTransactionButton
               key={bill.id}
@@ -461,6 +463,7 @@ export function ManualPayments({
                       </small>
                     </div>
                     <strong className="cashier-balance till-bill-amount">{money(b)}</strong>
+                    {b.split&&assignment&&<SplitSales property={assignment.propertyId} order={b.id} label="Split sales"/>}
                     <TillOrderDetailsButton outletId={outletId} number={b.number} />
                     <PrintOrder outletId={outletId} reference={b.id} label="Print" />
                     <button

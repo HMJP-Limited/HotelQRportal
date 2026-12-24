@@ -628,6 +628,7 @@ export function MyOrders({
                 <SplitSales
                   key={order.id}
                   property={propertyId}
+                  label={cashier&&order.dueMinor>0?"Split sales · Pay":"Split sales"}
                   order={order.id}
                   site={order.outletId}
                 />

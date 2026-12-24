@@ -1529,7 +1529,7 @@ export function OrderWorkspace({
       )}
       {view === 'folios' && receptionAccess && <Folios />}
       {view === 'handover' && toolOutlet && (
-        <Handover key={toolOutlet.id} outletId={toolOutlet.id} />
+        <Handover property={toolOutlet.propertyId} key={toolOutlet.id} outletId={toolOutlet.id} />
       )}
       {view === 'order' && (
         <>

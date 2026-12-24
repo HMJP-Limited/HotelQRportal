@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { ownerApi } from '../api.js';
+import { WorkflowEditor, type RoutingOptions } from './split-workflow.js';
 import './pos-operations.css';
 type Rule = { source: string; food: string; drinks: string; autoPrint: boolean };
 type Terminal = { outlet: string; terminal: string; label: string };
@@ -9,11 +10,11 @@ const controls = {
   crossOutlet: 'Allow destination cashiers to collect the guest bill',
   portions: 'Allow payment of one portion',
   partial: 'Allow proportional part payments',
-  autoAssign: 'Assign to the sole eligible cashier with an open shift',
+  autoAssign: 'Use the receiving outlet’s automatic work shift assignment strategy',
   claimOnAccept: 'Assign on ticket acceptance when the staff member can take sales',
 };
 type Policy = Record<keyof typeof controls, boolean>;
-type Options = {
+type Options = RoutingOptions & {
   sales: {
     policy: Policy;
     history: { id: string; number: string }[];
@@ -197,6 +198,9 @@ export function PosOperations({ propertyId, bank }: { propertyId: string; bank: 
           tell('');
           save.mutate({
             ...data[area],
+            ...(!bank && draft?.workflow !== q.data?.workflow && draft
+              ? { workflow: draft.workflow }
+              : {}),
             area,
             reason,
             ...(!bank && imports.length ? { adopt: imports } : {}),
@@ -258,13 +262,15 @@ export function PosOperations({ propertyId, bank }: { propertyId: string; bank: 
             </>
           ) : (
             <>
+              {data.workflow && (
+                <WorkflowEditor data={data} change={(workflow) => edit({ ...data, workflow })} />
+              )}
               {policy && (
                 <article>
                   <h2>Split sales & settlement</h2>
                   <p>
-                    New routed orders keep one guest bill. The food portion carries the service
-                    charge, and the cashier records a collection once. Existing allocations stay in
-                    place when you disable new ones.
+                    New routed orders keep one guest bill. The cashier records each collection once.
+                    Existing allocations stay in place when you disable new ones.
                   </p>
                   {Object.entries(controls).map(([k, label]) => (
                     <div key={k} className="pc-bar">

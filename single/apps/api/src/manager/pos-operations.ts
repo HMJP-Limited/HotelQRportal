@@ -1,3 +1,12 @@
+import {
+  devices,
+  permitted,
+  saveWorkflow,
+  station,
+  workflow,
+  workflowSchema,
+} from './split-workflow.js';
+import { recipients } from '../order/order-attribution.js';
 import { automatic, profiles } from '../printer/profiles.js';
 import { reloadActor, scopedRoles } from './transaction-policy.js';
 import {
@@ -60,6 +69,7 @@ export const operationsEdit = z.discriminatedUnion('area', [
     ...base,
     area: z.literal('routing'),
     settings: route,
+    workflow: workflowSchema.optional(),
     adopt: z.array(z.uuid()).min(1).max(50).optional(),
     move: assignInput.required({ staffId: true, reason: true }).extend({ id: z.uuid() }).optional(),
   }),
@@ -125,6 +135,14 @@ export async function operations(tx: Tx, p: string, actor: string, edit?: Edit) 
     const before = await config(tx, p, area);
     if (revision !== before.revision)
       throw new ConflictException('Settings changed. Reload before saving.');
+    const previousFlow =
+      edit.area === 'routing' && edit.workflow ? await workflow(tx, p) : undefined;
+    if (edit.area === 'routing' && edit.workflow) {
+      const admin = await reloadActor(tx, actor);
+      if (!(await scopedRoles(tx, admin, p, '')).includes('group_admin'))
+        throw new ForbiddenException();
+      await saveWorkflow(tx, p, edit.workflow, ids);
+    }
     const changed =
       await tx.$executeRaw`insert into pos_options(property_id,area,settings,revision) values(${p},${area},${JSON.stringify(settings)}::jsonb,1)
    on conflict(property_id,area) do update set settings=excluded.settings,revision=pos_options.revision+1 where pos_options.revision=${revision}`;
@@ -138,8 +156,14 @@ export async function operations(tx: Tx, p: string, actor: string, edit?: Edit) 
         targetId: p,
         action: 'pos.options.' + area,
         reason: edit.reason,
-        after: { settings, revision: revision + 1 },
-        before: before.settings as Prisma.InputJsonValue | undefined,
+        after: {
+          settings,
+          revision: revision + 1,
+          ...(edit.area === 'routing' && edit.workflow ? { workflow: edit.workflow } : {}),
+        },
+        before: previousFlow
+          ? { settings: (before.settings ?? null) as Prisma.InputJsonValue, workflow: previousFlow }
+          : (before.settings as Prisma.InputJsonValue | undefined),
       },
     });
   }
@@ -191,6 +215,16 @@ export async function operations(tx: Tx, p: string, actor: string, edit?: Edit) 
     outlets,
     items,
     totals,
+    workflow: await workflow(tx, p),
+    stations: await devices(tx, p),
+    teams: Object.fromEntries(
+      await Promise.all(
+        sites.map(async (o) => [
+          o.id,
+          (await recipients(tx, p, [o.id], [])).map(({ id, name }) => ({ id, name })),
+        ]),
+      ),
+    ),
     sales: await adminSales(tx, p),
     signin: { revision: login.revision, settings: login.settings ?? { mode: 'both' } },
     routing: { revision: a.revision, settings: a.settings ?? { enabled: false, rules: [] } },
@@ -259,6 +293,7 @@ type Line = {
   amount: number;
 };
 type Ticket = {
+  archived_at: Date | null;
   id: string;
   destination: string;
   section: 'food' | 'drinks';
@@ -411,7 +446,7 @@ export async function routeItems(
     }
     const change = !lines.length ? 'CANCEL' : previous ? 'REVISED • REPLACES PRIOR TICKET' : 'NEW';
     const id = previous?.id ?? randomUUID();
-    await tx.$executeRaw`insert into prep_tickets(id,order_id,destination,section,lines,stage,change) values(${id},${orderId},${dest},${section},${JSON.stringify(lines)}::jsonb,${lines.length ? 'waiting' : 'cancelled'},${change}) on conflict(order_id,section) do update set lines=excluded.lines,stage=excluded.stage,revision=prep_tickets.revision+1,issue=null,change=excluded.change,print_state='pending',printed_by=null,updated=now()`;
+    await tx.$executeRaw`insert into prep_tickets(waiting_since,id,order_id,destination,section,lines,stage,change) values(now(),${id},${orderId},${dest},${section},${JSON.stringify(lines)}::jsonb,${lines.length ? 'waiting' : 'cancelled'},${change}) on conflict(order_id,section) do update set lines=excluded.lines,stage=excluded.stage,archived_at=null,waiting_since=now(),accepted_at=null,ready_at=null,revision=prep_tickets.revision+1,issue=null,change=excluded.change,print_state='pending',printed_by=null,updated=now()`;
     if (edit)
       await tx.auditLog.create({
         data: {
@@ -447,6 +482,7 @@ export const updateTicket = z.strictObject({
 });
 type Row = Ticket & {
   prior: Line[] | null;
+  seconds: number;
   source: string;
   auto: boolean;
   order_id: string;
@@ -513,10 +549,13 @@ export async function prepBoard(
     .filter((o) => allowed(o.id))
     .map((o) => ({ id: o.id, name: String((o.nameI18n as { en?: string }).en || o.type) }))
     .sort((a, b) => a.name.localeCompare(b.name));
-  const listening = receiver || (outlets.length === 1 ? outlets[0]?.id : undefined);
+  const w = await workflow(tx, p);
+  const machine = await station(tx, p, user, w);
+  const bound = outlets.find((o) => o.id === machine)?.id;
+  const listening = bound || receiver || (outlets.length === 1 ? outlets[0]?.id : undefined);
   const rows = await tx.$queryRaw<
     Row[]
-  >`select t.*,r.source, (t.stage='waiting' and greatest(t.updated,o."releaseAt" at time zone 'UTC')<now()-interval '5 minutes') as late,
+  >`select t.*,r.source, extract(epoch from now()-greatest(coalesce(t.waiting_since,t.updated),o."releaseAt" at time zone 'UTC'))::float8 as seconds, (t.stage='waiting' and greatest(t.updated,o."releaseAt" at time zone 'UTC')<now()-interval '5 minutes') as late,
  case when t.revision>1 and t.stage<>'cancelled' then (select a.before from audit_logs a where a."targetId"=t.id and a.action='pos.ticket.revised' order by "createdAt" desc limit 1) end as prior,(r.rule->>'autoPrint')::boolean as auto,o.number,o."dailyNumber",o.status as "orderStatus",o."placedAt",
  coalesce(s."nameI18n"->>'en',s.type) as origin,coalesce(d."nameI18n"->>'en',d.type) as receiving,
  coalesce('Room '||rm.number,'Table '||tb.label,'Pickup') as location
@@ -526,12 +565,19 @@ export async function prepBoard(
  where o."propertyId"=${p} and (o."releaseAt" is null or o."releaseAt"<=now())
  and (${all} or r.source=any(${ids}::text[]) or t.destination=any(${ids}::text[]))
  and (case when ${day || null}::text is null then
- (o.status in ('placed','accepted','preparing','ready') or (o.status in ('cancelled','voided','expired') and t.updated>now()-interval '8 hours'))
+ t.archived_at is null and (o.status in ('placed','accepted','preparing','ready') or (o.status in ('cancelled','voided','expired') and t.updated>now()-interval '8 hours'))
  else (o."placedAt" at time zone 'UTC' at time zone (select "timeZone" from properties where id=o."propertyId"))::date=${day || null}::date end)
  order by t.updated asc`;
   const print = rows.length ? automatic(await profiles(tx, p)) : null;
   const tickets = rows.flatMap((t) => {
-    const work = right(user, p, t.destination, t.section);
+    const work =
+      right(user, p, t.destination, t.section) || permitted(w, user, p, t.destination, t.section);
+    const assigned = w.outlets.find((o) => o.outlet === t.destination)?.terminal;
+    const manage = right(user, p, t.destination, t.section, true);
+    const level =
+      !day && t.stage === 'waiting' && t.source !== t.destination && w.reminders
+        ? w.thresholds.filter((m) => t.seconds >= m * 60).length
+        : 0;
     const monitor =
       !user.lockedStation &&
       roles.some(
@@ -583,11 +629,17 @@ export async function prepBoard(
     return [
       {
         ...publicTicket,
-        auto: t.auto && print?.[t.section === 'drinks' ? 'bar' : 'kitchen'] === true,
+        level,
+        late: level >= 2,
+        managedPrint: !!assigned,
+        auto:
+          (!assigned || bound === t.destination) &&
+          t.auto &&
+          print?.[t.section === 'drinks' ? 'bar' : 'kitchen'] === true,
         delta,
         incoming: !day && receiving && t.source !== t.destination && t.destination === listening,
         work,
-        manage: right(user, p, t.destination, t.section, true),
+        manage,
         lines: t.lines.map(({ amount, ...l }) => (monitor ? { ...l, amount } : l)),
       },
     ];
@@ -596,6 +648,7 @@ export async function prepBoard(
   return {
     enabled: !!tickets.length || !!(settings && route.parse(settings).enabled),
     tickets,
+    bound,
     outlets,
   };
 }
@@ -614,7 +667,15 @@ export async function ticketAction(
   const [ticket] = await tx.$queryRaw<
     Ticket[]
   >`select * from prep_tickets where id=${id} for update`;
-  if (!ticket || !right(user, p, ticket.destination, ticket.section))
+  const w = await workflow(tx, p);
+  if (
+    !ticket ||
+    ticket.archived_at ||
+    !(
+      right(user, p, ticket.destination, ticket.section) ||
+      permitted(w, user, p, ticket.destination, ticket.section)
+    )
+  )
     throw new ForbiddenException();
   if (
     ticket.revision !== input.revision ||
@@ -628,6 +689,11 @@ export async function ticketAction(
   if (['claim', 'auto_claim', 'sent', 'failed', 'reprint'].includes(action)) {
     const claim = action === 'claim' || action === 'auto_claim';
     if (action === 'auto_claim') {
+      if (
+        w.outlets.some((o) => o.outlet === ticket.destination && o.terminal) &&
+        (await station(tx, p, user, w)) !== ticket.destination
+      )
+        throw new ForbiddenException('Use the assigned receiving terminal.');
       const [source] = await tx.$queryRaw<{ auto: boolean; source: string }[]>`
         SELECT source,(rule->>'autoPrint')::boolean AS auto FROM prep_orders WHERE order_id=${order.id}`;
       const print = automatic(await profiles(tx, p));
@@ -678,7 +744,7 @@ export async function ticketAction(
       throw new ConflictException('Invalid preparation step. Check the ticket and permissions.');
     if (action === 'accept')
       await acceptSale(tx, p, user, o.id, ticket.section, ticket.destination);
-    await tx.$executeRaw`update prep_tickets set stage=${next},issue=${action === 'issue' ? input.reason : null},updated=now() where id=${id}`;
+    await tx.$executeRaw`update prep_tickets set stage=${next},waiting_since=case when ${next}='waiting' then now() else waiting_since end,accepted_at=case when ${next}='accepted' then now() else accepted_at end, ready_at=case when ${next}='ready' then now() else ready_at end,issue=${action === 'issue' ? input.reason : null},updated=now() where id=${id}`;
     const stages = await tx.$queryRaw<
       { stage: string }[]
     >`select stage from prep_tickets where order_id=${o.id} and stage<>'cancelled'`;

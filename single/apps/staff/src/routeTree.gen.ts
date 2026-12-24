@@ -40,7 +40,15 @@ import { Route as SecurityRouteImport } from './routes/security'
 import { Route as ServiceDispatchRouteImport } from './routes/service-dispatch'
 import { Route as SetupRouteImport } from './routes/setup'
 import { Route as ShiftHandoverRouteImport } from './routes/shift-handover'
+import { Route as SplitCollectionsRouteImport } from './routes/split-collections'
+import { Route as SplitDashboardRouteImport } from './routes/split-dashboard'
+import { Route as SplitIncomingRouteImport } from './routes/split-incoming'
 import { Route as SplitOrdersRouteImport } from './routes/split-orders'
+import { Route as SplitOutgoingRouteImport } from './routes/split-outgoing'
+import { Route as SplitReconciliationRouteImport } from './routes/split-reconciliation'
+import { Route as SplitReportsRouteImport } from './routes/split-reports'
+import { Route as SplitSalesRouteImport } from './routes/split-sales'
+import { Route as SplitUnassignedRouteImport } from './routes/split-unassigned'
 import { Route as StockRequestsRouteImport } from './routes/stock-requests'
 import { Route as SummaryRouteImport } from './routes/summary'
 import { Route as SupportRouteImport } from './routes/support'
@@ -238,9 +246,49 @@ const ShiftHandoverRoute = ShiftHandoverRouteImport.update({
   path: '/shift-handover',
   getParentRoute: () => rootRouteImport,
 } as any)
+const SplitCollectionsRoute = SplitCollectionsRouteImport.update({
+  id: '/split-collections',
+  path: '/split-collections',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SplitDashboardRoute = SplitDashboardRouteImport.update({
+  id: '/split-dashboard',
+  path: '/split-dashboard',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SplitIncomingRoute = SplitIncomingRouteImport.update({
+  id: '/split-incoming',
+  path: '/split-incoming',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const SplitOrdersRoute = SplitOrdersRouteImport.update({
   id: '/split-orders',
   path: '/split-orders',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SplitOutgoingRoute = SplitOutgoingRouteImport.update({
+  id: '/split-outgoing',
+  path: '/split-outgoing',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SplitReconciliationRoute = SplitReconciliationRouteImport.update({
+  id: '/split-reconciliation',
+  path: '/split-reconciliation',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SplitReportsRoute = SplitReportsRouteImport.update({
+  id: '/split-reports',
+  path: '/split-reports',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SplitSalesRoute = SplitSalesRouteImport.update({
+  id: '/split-sales',
+  path: '/split-sales',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SplitUnassignedRoute = SplitUnassignedRouteImport.update({
+  id: '/split-unassigned',
+  path: '/split-unassigned',
   getParentRoute: () => rootRouteImport,
 } as any)
 const StockRequestsRoute = StockRequestsRouteImport.update({
@@ -488,7 +536,15 @@ export interface FileRoutesByFullPath {
   '/service-dispatch': typeof ServiceDispatchRoute
   '/setup': typeof SetupRoute
   '/shift-handover': typeof ShiftHandoverRoute
+  '/split-collections': typeof SplitCollectionsRoute
+  '/split-dashboard': typeof SplitDashboardRoute
+  '/split-incoming': typeof SplitIncomingRoute
   '/split-orders': typeof SplitOrdersRoute
+  '/split-outgoing': typeof SplitOutgoingRoute
+  '/split-reconciliation': typeof SplitReconciliationRoute
+  '/split-reports': typeof SplitReportsRoute
+  '/split-sales': typeof SplitSalesRoute
+  '/split-unassigned': typeof SplitUnassignedRoute
   '/stock-requests': typeof StockRequestsRoute
   '/summary': typeof SummaryRoute
   '/support': typeof SupportRoute
@@ -563,7 +619,15 @@ export interface FileRoutesByTo {
   '/service-dispatch': typeof ServiceDispatchRoute
   '/setup': typeof SetupRoute
   '/shift-handover': typeof ShiftHandoverRoute
+  '/split-collections': typeof SplitCollectionsRoute
+  '/split-dashboard': typeof SplitDashboardRoute
+  '/split-incoming': typeof SplitIncomingRoute
   '/split-orders': typeof SplitOrdersRoute
+  '/split-outgoing': typeof SplitOutgoingRoute
+  '/split-reconciliation': typeof SplitReconciliationRoute
+  '/split-reports': typeof SplitReportsRoute
+  '/split-sales': typeof SplitSalesRoute
+  '/split-unassigned': typeof SplitUnassignedRoute
   '/stock-requests': typeof StockRequestsRoute
   '/summary': typeof SummaryRoute
   '/support': typeof SupportRoute
@@ -639,7 +703,15 @@ export interface FileRoutesById {
   '/service-dispatch': typeof ServiceDispatchRoute
   '/setup': typeof SetupRoute
   '/shift-handover': typeof ShiftHandoverRoute
+  '/split-collections': typeof SplitCollectionsRoute
+  '/split-dashboard': typeof SplitDashboardRoute
+  '/split-incoming': typeof SplitIncomingRoute
   '/split-orders': typeof SplitOrdersRoute
+  '/split-outgoing': typeof SplitOutgoingRoute
+  '/split-reconciliation': typeof SplitReconciliationRoute
+  '/split-reports': typeof SplitReportsRoute
+  '/split-sales': typeof SplitSalesRoute
+  '/split-unassigned': typeof SplitUnassignedRoute
   '/stock-requests': typeof StockRequestsRoute
   '/summary': typeof SummaryRoute
   '/support': typeof SupportRoute
@@ -716,7 +788,15 @@ export interface FileRouteTypes {
     | '/service-dispatch'
     | '/setup'
     | '/shift-handover'
+    | '/split-collections'
+    | '/split-dashboard'
+    | '/split-incoming'
     | '/split-orders'
+    | '/split-outgoing'
+    | '/split-reconciliation'
+    | '/split-reports'
+    | '/split-sales'
+    | '/split-unassigned'
     | '/stock-requests'
     | '/summary'
     | '/support'
@@ -791,7 +871,15 @@ export interface FileRouteTypes {
     | '/service-dispatch'
     | '/setup'
     | '/shift-handover'
+    | '/split-collections'
+    | '/split-dashboard'
+    | '/split-incoming'
     | '/split-orders'
+    | '/split-outgoing'
+    | '/split-reconciliation'
+    | '/split-reports'
+    | '/split-sales'
+    | '/split-unassigned'
     | '/stock-requests'
     | '/summary'
     | '/support'
@@ -866,7 +954,15 @@ export interface FileRouteTypes {
     | '/service-dispatch'
     | '/setup'
     | '/shift-handover'
+    | '/split-collections'
+    | '/split-dashboard'
+    | '/split-incoming'
     | '/split-orders'
+    | '/split-outgoing'
+    | '/split-reconciliation'
+    | '/split-reports'
+    | '/split-sales'
+    | '/split-unassigned'
     | '/stock-requests'
     | '/summary'
     | '/support'
@@ -942,7 +1038,15 @@ export interface RootRouteChildren {
   ServiceDispatchRoute: typeof ServiceDispatchRoute
   SetupRoute: typeof SetupRoute
   ShiftHandoverRoute: typeof ShiftHandoverRoute
+  SplitCollectionsRoute: typeof SplitCollectionsRoute
+  SplitDashboardRoute: typeof SplitDashboardRoute
+  SplitIncomingRoute: typeof SplitIncomingRoute
   SplitOrdersRoute: typeof SplitOrdersRoute
+  SplitOutgoingRoute: typeof SplitOutgoingRoute
+  SplitReconciliationRoute: typeof SplitReconciliationRoute
+  SplitReportsRoute: typeof SplitReportsRoute
+  SplitSalesRoute: typeof SplitSalesRoute
+  SplitUnassignedRoute: typeof SplitUnassignedRoute
   StockRequestsRoute: typeof StockRequestsRoute
   SummaryRoute: typeof SummaryRoute
   SupportRoute: typeof SupportRoute
@@ -1203,11 +1307,67 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ShiftHandoverRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/split-collections': {
+      id: '/split-collections'
+      path: '/split-collections'
+      fullPath: '/split-collections'
+      preLoaderRoute: typeof SplitCollectionsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/split-dashboard': {
+      id: '/split-dashboard'
+      path: '/split-dashboard'
+      fullPath: '/split-dashboard'
+      preLoaderRoute: typeof SplitDashboardRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/split-incoming': {
+      id: '/split-incoming'
+      path: '/split-incoming'
+      fullPath: '/split-incoming'
+      preLoaderRoute: typeof SplitIncomingRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/split-orders': {
       id: '/split-orders'
       path: '/split-orders'
       fullPath: '/split-orders'
       preLoaderRoute: typeof SplitOrdersRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/split-outgoing': {
+      id: '/split-outgoing'
+      path: '/split-outgoing'
+      fullPath: '/split-outgoing'
+      preLoaderRoute: typeof SplitOutgoingRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/split-reconciliation': {
+      id: '/split-reconciliation'
+      path: '/split-reconciliation'
+      fullPath: '/split-reconciliation'
+      preLoaderRoute: typeof SplitReconciliationRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/split-reports': {
+      id: '/split-reports'
+      path: '/split-reports'
+      fullPath: '/split-reports'
+      preLoaderRoute: typeof SplitReportsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/split-sales': {
+      id: '/split-sales'
+      path: '/split-sales'
+      fullPath: '/split-sales'
+      preLoaderRoute: typeof SplitSalesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/split-unassigned': {
+      id: '/split-unassigned'
+      path: '/split-unassigned'
+      fullPath: '/split-unassigned'
+      preLoaderRoute: typeof SplitUnassignedRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/stock-requests': {
@@ -1546,7 +1706,15 @@ const rootRouteChildren: RootRouteChildren = {
   ServiceDispatchRoute: ServiceDispatchRoute,
   SetupRoute: SetupRoute,
   ShiftHandoverRoute: ShiftHandoverRoute,
+  SplitCollectionsRoute: SplitCollectionsRoute,
+  SplitDashboardRoute: SplitDashboardRoute,
+  SplitIncomingRoute: SplitIncomingRoute,
   SplitOrdersRoute: SplitOrdersRoute,
+  SplitOutgoingRoute: SplitOutgoingRoute,
+  SplitReconciliationRoute: SplitReconciliationRoute,
+  SplitReportsRoute: SplitReportsRoute,
+  SplitSalesRoute: SplitSalesRoute,
+  SplitUnassignedRoute: SplitUnassignedRoute,
   StockRequestsRoute: StockRequestsRoute,
   SummaryRoute: SummaryRoute,
   SupportRoute: SupportRoute,

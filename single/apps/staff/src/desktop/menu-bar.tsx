@@ -97,6 +97,8 @@ export function DesktopMenuBar({
       ],
     },
     {
+      label:'Split Orders',icon:ClipboardList,entries:items.filter(i=>sidebarGroup(i)==='Split Orders')
+    },{
       label: 'Operations',
       icon: Store,
       entries: items.filter((item) => ops.includes(sidebarGroup(item)) && item.to !== '/security'),

@@ -1,3 +1,5 @@
+import {splitAccess} from '../lib/portal-policy.js';
+import {splitPages} from '../lib/split-pages.js';
 import { UsersRound } from 'lucide-react';
 import { useTargetCount } from '../lib/use-target-count.js';
 import { Target as TargetIcon } from 'lucide-react';
@@ -237,7 +239,7 @@ function StaffWorkspace({
       '/breakfast',
       '/breakfast-receipts',
       '/management/catalogue/sku',
-      '/split-orders',
+      ...splitPages.map(s=>s.to),
       '/my-orders',
       '/summary',
     ].includes(pathname) && user.roles.some((r) => r.propertyId === requestedHotel)
@@ -362,15 +364,7 @@ function StaffWorkspace({
         group: 'Operations',
         icon: ChartNoAxesCombined,
       });
-    if (canSee(user, '/split-orders', breakfastHotel))
-      items.push({
-        to: '/split-orders',
-        propertyId: breakfastHotel,
-        label: 'Split orders',
-        description: 'Routed food and drink tickets',
-        group: 'Operations',
-        icon: Split,
-      });
+    for(const page of splitPages)if(splitAccess(user,breakfastHotel,page.to))items.push({...page,propertyId:breakfastHotel,group:'Split Orders',description:'Split orders · '+page.label});
   }
   const pinKey = 'hotelqr.staff.pins.' + user.id + '.' + breakfastHotel;
   const [pinState, setPinState] = useState<{ key: string; paths: string[] }>();
@@ -597,6 +591,7 @@ function StaffWorkspace({
         {[
           'Operations',
           'Orders & payments',
+          'Split Orders',
           'Transaction Centre',
           'God View',
           'Tax & Compliance',

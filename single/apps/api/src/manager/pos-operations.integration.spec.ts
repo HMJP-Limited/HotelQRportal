@@ -1,3 +1,5 @@
+import { review, reconcile } from './split-reconciliation.js';
+import { workflowSchema, saveWorkflow, chooseStaff } from './split-workflow.js';
 import { assign, balances, ledger, divide } from './settlement.js';
 import { SummaryController } from '../finance/pos-summary.js';
 import {
@@ -164,6 +166,56 @@ it('routes mixed bills atomically and matches one payment with separate simulate
       db.$transaction((tx) => ticketAction(tx, propertyId, drinkTicket.id, bartender, print)),
     ).rejects.toThrow(/Automatic printing is disabled/);
     await db.$executeRaw`DELETE FROM print_profiles WHERE "propertyId"=${propertyId} AND kind='automatic'`;
+    const device = await db.staffDevice.create({
+      data: {
+        propertyId,
+        digest: uid(),
+        platform: 'windows',
+        lastUser: bartender.id,
+        status: 'approved',
+        terminal: { name: 'Bar QA', outletId: bar, printer: 'Xprinter XP-80' },
+      },
+    });
+    const session = await db.staffRefreshSession.create({
+      data: {
+        familyId: uid(),
+        userId: bartender.id,
+        mobilePlatform: 'windows',
+        mobileDeviceId: device.id,
+        expiresAt: new Date(Date.now() + 600000),
+        tokenHash: uid(),
+      },
+    });
+    const stationUser = { ...bartender, familyId: session.id };
+    const configuration = workflowSchema.parse({
+      outlets: [
+        {
+          outlet: bar,
+          terminal: device.id,
+          strategy: 'hybrid',
+          food: [],
+          drinks: [],
+        },
+      ],
+    });
+    await saveWorkflow(db, propertyId, configuration, new Set([source, bar]));
+    expect((await prepBoard(db, propertyId, bartender)).tickets[0]?.auto).toBe(false);
+    await expect(
+      db.$transaction((tx) => ticketAction(tx, propertyId, drinkTicket.id, bartender, print)),
+    ).rejects.toThrow(/assigned receiving terminal/);
+    const bound = await prepBoard(db, propertyId, stationUser);
+    expect(bound.bound).toBe(bar);
+    expect(bound.tickets[0]?.auto).toBe(true);
+    await db.$transaction((tx) => ticketAction(tx, propertyId, drinkTicket.id, stationUser, print));
+    await expect(
+      db.$transaction((tx) => ticketAction(tx, propertyId, drinkTicket.id, stationUser, print)),
+    ).rejects.toThrow(/current print job/);
+    await db.$transaction((tx) =>
+      ticketAction(tx, propertyId, drinkTicket.id, stationUser, { ...print, action: 'sent' }),
+    );
+    await db.staffRefreshSession.delete({ where: { id: session.id } });
+    await db.staffDevice.delete({ where: { id: device.id } });
+    await saveWorkflow(db, propertyId, workflowSchema.parse({}), new Set([source, bar]));
     expect(foodTicket.incoming).toBe(false);
     const multi = { ...cashier, roles: [...cashier.roles, ...bartender.roles] };
     for (const receiver of [undefined, source, uid()]) {
@@ -347,15 +399,15 @@ it('routes mixed bills atomically and matches one payment with separate simulate
         rules: [{ source: rooms, food: source, drinks: bar, autoPrint: false }],
       },
     });
-    const createBill = async () => {
+    const createBill = async (automatic = false, charge = 0) => {
       const sale = await db.order.create({
         data: {
           number: 'R-' + uid().slice(0, 8),
           propertyId,
           outletId: rooms,
           paymentMethod: 'manual_pos',
-          totalMinor: 2400000,
-          serviceChargeMinor: 0,
+          totalMinor: 2400000 + charge,
+          serviceChargeMinor: charge,
           taxMinor: 167442,
           subtotalMinor: 2400000,
           items: {
@@ -370,6 +422,7 @@ it('routes mixed bills atomically and matches one payment with separate simulate
         },
       });
       await db.$transaction((tx) => routeItems(tx, sale.id));
+      if (automatic) return sale.id;
       const [meal, beverage] = await balances(db, [sale.id]);
       for (const [s, user] of [
         [meal!, cashier],
@@ -432,6 +485,90 @@ it('routes mixed bills atomically and matches one payment with separate simulate
     expect((await board()).tickets.filter((t) => t.order_id === id).map((t) => t.stage)).toEqual([
       'cancelled',
       'cancelled',
+    ]);
+
+    // A work shift can assign sales even when no cashier till is open.
+    const grant = { outlet: source, strategy: 'hybrid', food: [cashier.id], drinks: [] };
+    const options = workflowSchema.parse({ outlets: [grant], service: 'proportional' });
+    await saveWorkflow(db, propertyId, options, new Set([source]));
+    const start = async (userId: string) =>
+      db.staffShift.create({
+        data: {
+          propertyId,
+          userId,
+          role: 'cashier',
+          outletId: source,
+          origin: 'staff_login',
+          createdBy: userId,
+          startsAt: new Date(Date.now() - 60000),
+          endsAt: new Date(Date.now() + 3600000),
+        },
+      });
+    const first = await start(cashier.id);
+    const auto = await createBill(true, 2400);
+    expect((await balances(db, [auto])).map((s) => [s.staff_id, s.service])).toEqual([
+      [cashier.id, 1500],
+      [null, 900],
+    ]);
+    const another = await login(source, 'cashier');
+    await start(another.id);
+    const pick = (strategy: string, designated?: string) =>
+      db.$transaction((tx) =>
+        chooseStaff(
+          tx,
+          propertyId,
+          source,
+          workflowSchema.parse({ outlets: [{ ...grant, strategy, designated }] }),
+        ),
+      );
+    expect(await pick('hybrid')).toBeNull();
+    expect(await pick('hybrid', another.id)).toBe(another.id);
+    expect(await pick('designated', barCash.id)).toBeNull();
+    expect(await pick('rotation')).not.toBe(await pick('rotation'));
+    expect(await pick('workload')).toBe(another.id);
+    expect(await pick('manual')).toBeNull();
+    const uncertainty = await createBill(true);
+    await db.$executeRaw`update prep_tickets set waiting_since=now()-interval '16 minutes' where order_id=${uncertainty}`;
+    const work = (await prepBoard(db, propertyId, cashier, source)).tickets.find(
+      (t) => t.order_id === uncertainty,
+    )!;
+    expect(work).toMatchObject({ work: true, level: 4, incoming: true });
+    await expect(
+      db.$transaction((tx) =>
+        ticketAction(tx, propertyId, work.id, another, {
+          revision: work.revision,
+          action: 'accept',
+        }),
+      ),
+    ).rejects.toThrow();
+    await db.$transaction((tx) =>
+      ticketAction(tx, propertyId, work.id, cashier, { revision: work.revision, action: 'accept' }),
+    );
+    expect((await balances(db, [uncertainty]))[0]?.staff_id).toBe(cashier.id);
+    await db.staffShift.update({ where: { id: first.id }, data: { status: 'completed' } });
+    expect(await pick('hybrid', cashier.id)).toBe(another.id);
+    // Simulate a paid pre-settlement order without writing another payment.
+    await db.$executeRaw`delete from split_receipts where order_id=${full}`;
+    await db.$executeRaw`delete from split_sales where order_id=${full}`;
+    await db.$executeRaw`update orders set "placedAt"=now()-interval '2 hours' where id=${full}`;
+    const lead = { ...supervisor, roles: [{ role: 'manager', propertyId }] };
+    await expect(review(db, propertyId, cashier)).rejects.toThrow();
+    expect(await review(db, propertyId, supervisor, full)).toEqual([]);
+    const [old] = await review(db, propertyId, lead, full);
+    expect(old).toMatchObject({ missing: true, canArchive: true });
+    const fix = { id: full, stamp: old!.stamp, reason, verified: true as const };
+    const apply = (mode: 'archive' | 'allocate') =>
+      db.$transaction((tx) => reconcile(tx, propertyId, lead, { ...fix, mode }));
+    await apply('allocate');
+    await expect(apply('allocate')).rejects.toThrow();
+    await apply('archive');
+    expect((await prepBoard(db, propertyId, lead)).tickets.some((t) => t.order_id === full)).toBe(
+      false,
+    );
+    expect(await db.payment.count({ where: { orderId: full } })).toBe(1);
+    expect((await balances(db, [full])).map((s) => [s.net, s.due])).toEqual([
+      [1500000, 0],
+      [900000, 0],
     ]);
   } finally {
     await db.$disconnect();

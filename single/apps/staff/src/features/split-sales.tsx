@@ -8,7 +8,7 @@ import { currentUser } from '../lib/auth.js';
 import { automaticReceipt, PrintOrder } from './assisted-orders/print-order.js';
 import './split-sales.css';
 
-type Sale = {
+export type Sale = {
   id: string;
   order_id: string;
   section: string;
@@ -49,17 +49,19 @@ export function SplitSales({
   order,
   site,
   initialDay = '',
+  label = 'Split sales',
 }: {
   property: string;
   order?: string;
   site?: string;
   initialDay?: string;
+  label?: string;
 }) {
   const [open, set] = useState(false);
   return (
     <>
       <button type="button" className="ops-button" onClick={() => set(true)}>
-        <ArrowRightLeft size={16} /> Split sales
+        <ArrowRightLeft size={16} /> {label}
       </button>
       {open &&
         createPortal(
@@ -75,7 +77,9 @@ export function SplitSales({
     </>
   );
 }
-function SalesPanel({
+export function SalesPanel({
+  inline,
+  initialFilter = '',
   property,
   order,
   site,
@@ -85,18 +89,21 @@ function SalesPanel({
   property: string;
   order?: string;
   site?: string;
+  inline?: string;
+  initialFilter?: string;
   initialDay: string;
   close: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
+    if (inline) return;
     const d = dialog.current!;
     d.showModal();
     return () => d.close();
   }, []);
   const [day, date] = useState(initialDay),
     [search, find] = useState(''),
-    [filter, show] = useState(''),
+    [filter, show] = useState(initialFilter),
     [selected, pick] = useState(''),
     [busy, wait] = useState(false),
     [notice, say] = useState('');
@@ -207,7 +214,8 @@ function SalesPanel({
   return (
     <dialog
       ref={dialog}
-      className="sales-dialog"
+      className={inline ? 'sales-dialog inline-sales' : 'sales-dialog'}
+      open={inline ? true : undefined}
       aria-label="Split sales"
       onCancel={(e) => {
         e.preventDefault();
@@ -215,13 +223,15 @@ function SalesPanel({
       }}
     >
       <header>
-        <h2>Split sales</h2>
+        <h2>{inline || 'Split sales'}</h2>
         <button aria-label="Refresh split sales" disabled={busy} onClick={() => void q.refetch()}>
           <RefreshCw size={17} />
         </button>
-        <button aria-label="Close split sales" disabled={busy} onClick={close}>
-          <X size={19} />
-        </button>
+        {!inline && (
+          <button aria-label="Close split sales" disabled={busy} onClick={close}>
+            <X size={19} />
+          </button>
+        )}
       </header>
       <div className="sales-filter">
         <input
@@ -246,7 +256,7 @@ function SalesPanel({
         <select aria-label="Sales filter" value={filter} onChange={(e) => show(e.target.value)}>
           <option value="">All portions</option>
           <option value="missing">Unassigned</option>
-          <option value="due">Pending</option>
+          <option value="due">Not Paid</option>
           <option value="paid">Paid</option>
         </select>
       </div>
@@ -258,8 +268,7 @@ function SalesPanel({
               ? 'Loading…'
               : !rows.length
                 ? 'No matching portions. Select a date to see settled bills.'
-                : rows.length +
-                  ' portions · Sales credit follows the assigned staff. Collections stay with the cashier.')}
+                : rows.length + (rows.length===1?' portion':' portions')+' · Sales credit follows the assigned staff. Collections stay with the cashier.')}
       </p>
       <section>
         {!q.isError &&
@@ -289,7 +298,7 @@ function SalesPanel({
                           ? 'Internal'
                           : s.status
                         : s.due
-                          ? (s.paid ? 'Partial · ' : 'Pending · ') + money(s.due)
+                          ? (s.paid ? 'Partial · ' : 'Not Paid · ') + money(s.due)
                           : s.net
                             ? 'Paid'
                             : 'No charge'}

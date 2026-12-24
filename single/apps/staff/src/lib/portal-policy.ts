@@ -1,3 +1,4 @@
+import { splitPages } from './split-pages.js';
 import { teamPage, teamPages } from './team-pages.js';
 import { deskRole } from '@hotelqr/contracts';
 import { storePages, storePage } from './store-pages.js';
@@ -47,7 +48,7 @@ export const secondary: Record<string, string> = {
   '/support-reminders': 'Balance follow-up',
   '/promotions': 'Promotions & codes',
   '/order-discounts': 'Order discounts',
-  '/split-orders': 'Split orders',
+  ...Object.fromEntries(splitPages.map(page=>[page.to,page.label])),
   '/breakfast': 'Breakfast register',
   '/breakfast-receipts': 'Breakfast receipts',
   ...Object.fromEntries(teamPages.map((p) => [p.to, p.label])),
@@ -59,6 +60,7 @@ export const accessPages: Record<string, string> = {
   ...secondary,
   ...Object.fromEntries(STAFF_PORTAL_PAGES.map((p) => [p.to, p.label])),
 };
+export const splitAccess=(u:StaffIdentity,p:string,path:string)=>canSee(u,path,p);
 export const ownerAt = (user: StaffIdentity, propertyId: string) =>
   !!propertyId &&
   user.roles.some((r) => r.propertyId === propertyId && !r.outletId && r.role === 'group_admin');
@@ -89,6 +91,16 @@ export function canSee(
     (r) =>
       (!property || r.propertyId === property) && (!outlet || !r.outletId || r.outletId === outlet),
   );
+  if(path!=='/split-orders'&&splitPages.some(page=>page.to===path)){
+    if(!canSee(user,'/split-orders',property,outlet))return false;
+    const lead=roles.some(r=>['manager','property_admin','group_admin'].includes(r.role));
+    const cashier=roles.some(r=>r.role==='cashier');
+    if(path==='/split-reconciliation'||path==='/split-reports')return lead;
+    if(path==='/split-collections')return cashier||lead;
+    if(path==='/split-sales'||path==='/split-unassigned')return lead||cashier||roles.some(r=>['waiter','front_desk'].includes(r.role))||
+      !!user.grants?.some(g=>(!property||property===g.propertyId)&&(!outlet||!g.outletId||outlet===g.outletId)&&g.tasks.includes('orders.take'));
+    return true;
+  }
   if (path === '/promotions')
     return roles.some(
       (r) =>
@@ -417,6 +429,14 @@ export function groupActions(path: string, role: StaffAccessRole, live?: AccessG
       return ['Prepare, preview and export approved QR cards'];
     case '/management/guest-information':
       return ['Preview and download the published guest card'];
+    case '/split-reports':return lead?['Review outlet response times and sales credit']:[];
+    case '/split-reconciliation':return lead?['Archive reviewed paid tickets and allocate historical sales']:[];
+    case '/split-collections':return role==='cashier'?['Collect verified balances']:lead?['Monitor outstanding balances']:[];
+    case '/split-unassigned':
+    case '/split-sales':return lead?['Assign or move sales credit']:['Review and take eligible sales'];
+    case '/split-dashboard':return ['Monitor routed orders and alerts'];
+    case '/split-incoming':
+    case '/split-outgoing':
     case '/split-orders':
       return lead
         ? ['Monitor and prepare tickets', 'Resolve preparation issues']

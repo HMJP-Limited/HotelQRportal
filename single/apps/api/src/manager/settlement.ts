@@ -1,3 +1,4 @@
+import { chooseStaff, workflow, type Workflow } from './split-workflow.js';
 import { ConflictException, ForbiddenException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
@@ -28,6 +29,7 @@ type Sale = {
   staff_id: string | null;
   section: string;
   line_ids: string[];
+  service_rule: Workflow['service'];
   version: number;
   name: string | null;
   outlet: string;
@@ -77,8 +79,16 @@ export async function registerSales(tx: Tx, id: string, entry?: string, legacy =
   const existing = await tx.$queryRaw<Sale[]>`select * from split_sales where order_id=${id}`;
   if (!existing.length && !config.enabled) return;
   const groups = tickets.some((t) => t.destination !== o.outletId) ? tickets : [];
+  const w = await workflow(tx, p);
+  const serviceRule = existing[0]?.service_rule ?? w.service;
   const extra = o.items.filter((i) => !groups.some((t) => t.lines.some((l) => l.id === i.id)));
-  if (groups.length && extra.length)
+  if (
+    groups.length &&
+    (extra.length ||
+      (serviceRule === 'source' &&
+        o.serviceChargeMinor > 0 &&
+        !groups.some((t) => t.destination === o.outletId)))
+  )
     groups.push({ section: 'services', destination: o.outletId, lines: extra });
   for (const prior of existing)
     if (!groups.some((t) => t.section === prior.section))
@@ -90,19 +100,11 @@ export async function registerSales(tx: Tx, id: string, entry?: string, legacy =
     if (!prior) {
       if (dest === o.outletId)
         staff = o.attribution?.staffId ?? entry ?? o.events[0]?.actorId ?? null;
-      else if (config.autoAssign && !legacy) {
-        const shifts = await tx.tillShift.findMany({
-          where: { businessDay: { outletId: dest, status: 'open' }, closedAt: null },
-          select: { cashierId: true },
-        });
-        const duty = new Set(shifts.map((s) => s.cashierId));
-        if (duty.size === 1)
-          staff = (await recipients(tx, p, [dest], [], shifts[0]!.cashierId))[0]?.id ?? null;
-      }
+      else if (config.autoAssign && !legacy) staff = await chooseStaff(tx, p, dest, w);
     }
     const lines = t.lines.map((l) => l.id);
     const saleId = prior?.id ?? randomUUID();
-    await tx.$executeRaw`insert into split_sales(id,order_id,destination,staff_id,section,line_ids) values(${saleId},${id},${dest},${staff},${t.section},${lines}::text[]) on conflict(order_id,section) do update set line_ids=excluded.line_ids,version=split_sales.version+1`;
+    await tx.$executeRaw`insert into split_sales(id,order_id,destination,staff_id,section,line_ids,service_rule) values(${saleId},${id},${dest},${staff},${t.section},${lines}::text[],${serviceRule}) on conflict(order_id,section) do update set line_ids=excluded.line_ids,version=split_sales.version+1`;
     if (!prior)
       await tx.auditLog.create({
         data: {
@@ -111,7 +113,15 @@ export async function registerSales(tx: Tx, id: string, entry?: string, legacy =
           action: 'split.open',
           targetType: 'split_sale',
           targetId: saleId,
-          after: { order: id, staff, dest, section: t.section, legacy },
+          after: {
+            order: id,
+            staff,
+            dest,
+            section: t.section,
+            legacy,
+            serviceRule,
+            strategy: w.outlets.find((r) => r.outlet === dest)?.strategy ?? 'hybrid',
+          },
         },
       });
   }
@@ -160,7 +170,18 @@ export async function balances(tx: Tx, ids: string[]) {
     const sub = divide(o.subtotalMinor, weights),
       tax = divide(o.taxMinor, weights),
       tip = divide(o.tipMinor ?? 0, weights);
-    const service = parts.map((_, i) => (i ? 0 : o.serviceChargeMinor));
+    const rule = parts[0]!.service_rule;
+    const serviceIndex =
+      rule === 'source'
+        ? Math.max(
+            0,
+            parts.findIndex((s) => s.destination === o.outletId),
+          )
+        : 0;
+    const service =
+      rule === 'proportional'
+        ? divide(o.serviceChargeMinor, weights)
+        : parts.map((_, i) => (i === serviceIndex ? o.serviceChargeMinor : 0));
     const base = divide(
       Math.max(0, o.totalMinor - o.serviceChargeMinor - (o.tipMinor ?? 0)),
       weights,
@@ -253,7 +274,7 @@ export function projection(parts: Share[]) {
     breakdown: parts.map((s) => ({
       outlet: s.outlet,
       staff: s.name,
-      staffId:s.staff_id,
+      staffId: s.staff_id,
       code: s.code,
       net: s.net,
       due: s.due,
@@ -348,6 +369,14 @@ export async function assign(
     throw new ForbiddenException();
   const staff = input.staffId ?? a.id;
   if (
+    !input.staffId &&
+    (await workflow(tx, p)).outlets.some(
+      (r) => r.outlet === s.destination && r.strategy === 'manual',
+    ) &&
+    !allowed(a, p, s.destination, 'manage')
+  )
+    throw new ForbiddenException('Ask a supervisor to assign this sale.');
+  if (
     (!input.staffId && s.staff_id) ||
     s.staff_id === staff ||
     s.version !== input.version ||
@@ -393,7 +422,14 @@ export async function acceptSale(
   const [s] = await tx.$queryRaw<
     Sale[]
   >`select * from split_sales where order_id=${id} and section=${section} and staff_id is null`;
-  if (s && (await policy(tx, p)).claimOnAccept)
+  const strategy =
+    (await workflow(tx, p)).outlets.find((r) => r.outlet === dest)?.strategy ?? 'hybrid';
+  if (
+    s &&
+    (await policy(tx, p)).claimOnAccept &&
+    ['hybrid', 'accept'].includes(strategy) &&
+    (await recipients(tx, p, [dest], [], a.id)).length
+  )
     await assign(tx, p, a, s.id, { version: s.version }, true);
 }
 export async function ledger(
@@ -418,6 +454,7 @@ export async function ledger(
   >`select distinct o.id,o."placedAt" from split_sales s join orders o on o.id=s.order_id join properties p on p.id=o."propertyId"
  where p.id=${p} and not o."isSynthetic" and (o."outletId"=any(${visible}::text[]) or s.destination=any(${visible}::text[]))
  and (${id ?? null}::text is null or o.id=${id ?? null}) and (${day ?? null}::text is null or to_char(o."placedAt" at time zone 'UTC' at time zone p."timeZone",'YYYY-MM-DD')=${day ?? null}) order by o."placedAt" desc`;
+  const w = await workflow(tx, p);
   const parts = await balances(
     tx,
     ids.map((r) => r.id),
@@ -455,7 +492,11 @@ export async function ledger(
     rows.push({
       ...s,
       manage,
-      claim: local && !s.staff_id && allowed(a, p, s.destination, 'claim'),
+      claim:
+        local &&
+        !s.staff_id &&
+        (manage || !w.outlets.some((r) => r.outlet === s.destination && r.strategy === 'manual')) &&
+        allowed(a, p, s.destination, 'claim'),
       collectors: [
         ...new Set([...(collect ? [s.destination] : []), ...(origin ? [s.source] : [])]),
       ],
