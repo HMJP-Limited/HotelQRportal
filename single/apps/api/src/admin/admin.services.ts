@@ -1,3 +1,4 @@
+import { checkDirectorCombination } from '../auth/director-access.js';
 import { saveTasks, type TaskEdit } from '../staff/tasks.js';
 import {
   operations,
@@ -1293,6 +1294,9 @@ export class AdminUserService {
         },
       });
       if (existing) return { assignment: existing, created: false };
+      checkDirectorCombination(data.role, await tx.roleAssignment.findMany({
+        where: { userId }, select: { role: true },
+      }));
       const role = await tx.roleAssignment.create({ data: { userId, ...data } });
       await this.refreshPermissions(tx, userId);
       return { assignment: role, created: true };
@@ -1378,6 +1382,9 @@ export class AdminUserService {
         })
       )
         throw new ConflictException('This role and outlet scope are already assigned.');
+      checkDirectorCombination(role, await tx.roleAssignment.findMany({
+        where: { userId, id: { not: id } }, select: { role: true },
+      }));
       if (role !== current.role || outletId) await this.requireReplacement(tx, current);
       const updated = await tx.roleAssignment.update({
         where: { id },

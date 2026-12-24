@@ -73,6 +73,11 @@ export function canSee(
   property?: string,
   outlet?: string,
 ) {
+  if (user.roles.some((r) => r.role === 'director')) {
+    return ['/god-view', '/transactions', '/tax-compliance', '/security'].includes(path) &&
+      user.roles.some((r) => r.role === 'director' && (!property || r.propertyId === property) &&
+        (!outlet || !r.outletId || r.outletId === outlet));
+  }
   const roles = user.roles.filter(
     (r) =>
       (!property || r.propertyId === property) && (!outlet || !r.outletId || r.outletId === outlet),

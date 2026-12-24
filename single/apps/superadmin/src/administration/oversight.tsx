@@ -24,7 +24,7 @@ export function OversightAccess({ property, user }: { property: string; user: st
         <>
           <p>
             Applies to assigned outlets in the Staff Portal and POS. These profiles grant reporting
-            access only. Custom replaces inherited reporting rights. Super admins retain access.
+            access only. To remove operational duties, edit the role below and choose Director. Custom replaces inherited reporting rights. Super admins retain access.
           </p>
           <select
             aria-label="Reporting profile"
@@ -33,7 +33,7 @@ export function OversightAccess({ property, user }: { property: string; user: st
           >
             <option value="default">Use assigned roles</option>
             <option value="supervisor">Supervisor · transactions</option>
-            <option value="director">Director / owner · read only</option>
+            <option value="director">Director reports · keeps existing duties</option>
             <option value="custom">Custom · selected rights only</option>
           </select>
           <p>Additional rights</p>

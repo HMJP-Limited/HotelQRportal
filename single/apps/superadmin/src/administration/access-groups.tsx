@@ -62,6 +62,15 @@ const views = {
       pageColumn('/security', 'Own security'),
     ],
   },
+  reporting: {
+    label: 'Reporting defaults',
+    columns: [
+      { id: 'transactions', label: 'Transaction Centre', allowed: (role) => ['director','group_admin','property_admin','manager','accountant'].includes(role) },
+      { id: 'god', label: 'God View', allowed: (role) => ['director','group_admin','manager','accountant'].includes(role) },
+      { id: 'tax', label: 'Tax & Compliance', allowed: (role) => ['director','group_admin','accountant'].includes(role) },
+      { id: 'export', label: 'Print and export', allowed: (role) => ['director','group_admin','manager','accountant'].includes(role) },
+    ] as Column[],
+  },
   management: {
     label: 'Management & admin',
     columns: [
@@ -122,6 +131,8 @@ function downloadMatrix() {
         group.scope,
         'Page visibility; scoped API permissions still apply.',
       ]);
+    for (const item of views.reporting.columns)
+      rows.push([group.name, group.role, 'Reporting defaults', item.label, item.allowed(group.role) ? 'Allowed' : 'Restricted', group.scope, 'Subject to assigned scope and reporting profile.']);
     for (const action of STAFF_ACTION_ACCESS)
       rows.push([
         group.name,
@@ -361,6 +372,10 @@ function GroupDetails({ group, close }: { group: Group; close: () => void }) {
           {group.category} · <code>{group.role}</code>
         </span>
         <p>{group.description}</p>
+        <section className="ag-scope">
+          <h3>Reporting defaults</h3>
+          <p>{views.reporting.columns.filter((item) => item.allowed(group.role)).map((item) => item.label).join(' · ') || 'No reporting access by default'}</p>
+        </section>
         <section className="ag-scope">
           <h3>Assignment scope</h3>
           <p>{group.scope}</p>

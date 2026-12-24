@@ -24,6 +24,7 @@ import { ownerIdentity as currentUser } from '../auth.js';
 const roles = [
   'front_desk',
   'accountant',
+  'director',
   'cashier',
   'waiter',
   'kitchen',
@@ -1078,7 +1079,13 @@ export function TeamPage({
               </section>
               <section hidden={detailTab !== 'roles'} className="access-person-panel">
                 <h3>Roles & scope</h3>{' '}
-                {detailTab === 'roles' &&
+                {selected.roleAssignments.some((r) => r.role === 'director') ? (
+                  <section className="access-notice">
+                    <strong>Director · Reports only</strong>
+                    <p>God View, Transaction Centre and Tax &amp; Compliance are available for the assigned outlets or property. Directors can print and export reports. No sales, shifts or approvals are required.</p>
+                    <p>Edit the scope below or add another Director assignment to include another outlet.</p>
+                  </section>
+                ) : detailTab === 'roles' &&
                   canGrantGroup &&
                   propertyId &&
                   selected.id !== signedIn?.id && (
@@ -1179,7 +1186,7 @@ export function TeamPage({
                 <button type="button" onClick={() => openRole(selected)}>
                   Assign role
                 </button>
-                {canGrantGroup &&
+                {canGrantGroup && !selected.roleAssignments.some((r) => r.role === 'director') &&
                   detailTab === 'roles' &&
                   selectedProperty &&
                   (selected.roleAssignments.some((r) => r.propertyId === propertyId) ? (
@@ -1543,6 +1550,9 @@ export function TeamPage({
                             ))}
                           </select>
                         </label>
+                        {roleDraft.role === 'director' && (
+                          <p>Reporting only. Select one outlet or the entire property. To switch an existing employee, edit their current role and remove other operational roles first.</p>
+                        )}
                         {roleDraft.outletId !== 'choose' && (
                           <section aria-live="polite" className="team-scope-preview">
                             <strong>New access · {roleLabel(roleDraft.role)}</strong>
@@ -1724,6 +1734,7 @@ function initials(name: string) {
 }
 function roleLabel(value: string) {
   if (value === 'group_admin') return 'Hotel Super Admin';
+  if (value === 'director') return 'Director · Reports only';
   return value.replaceAll('_', ' ').replace(/\b\w/g, (letter) => letter.toUpperCase());
 }
 function formatDate(value: string) {

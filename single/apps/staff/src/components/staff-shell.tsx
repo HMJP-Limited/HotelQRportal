@@ -1,3 +1,5 @@
+import { isReportingDirector } from '@hotelqr/contracts';
+import { DirectorWorkspace } from './director-workspace.js';
 import { ShiftDuty } from '../desktop/shift-duty.js';
 import { usePromotionWorkspace } from '../features/promotion-workspace.js';
 import { ClipboardCheck, BadgePercent, Tag } from 'lucide-react';
@@ -107,6 +109,7 @@ export function StaffShell(props: ShellProps) {
     if (!assistance) window.location.replace('/login');
   }
   if (signingOut) return <SignInSkeleton label="Signing out…" />;
+  if (isReportingDirector(props.user)) return <DirectorWorkspace {...props} onSignOut={signOut} />;
   return <StaffWorkspace {...props} onSignOut={signOut} />;
 }
 

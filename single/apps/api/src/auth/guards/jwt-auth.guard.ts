@@ -1,3 +1,4 @@
+import { checkDirectorRequest } from '../director-access.js';
 import { myTasks, taskMetadata } from '../../staff/tasks.js';
 import { assistanceActor } from '../staff-assistance.js';
 import { assertMobileDevice, deviceCookie } from '../mobile-device.js';
@@ -53,8 +54,10 @@ export class JwtAuthGuard implements CanActivate {
     if (isPublic) return true;
 
     const request = context.switchToHttp().getRequest();
+    const endpoint = String(request.routeOptions?.url ?? '');
     const delegated = nativeActor(request);
     if (delegated && delegated.propertyId) {
+      checkDirectorRequest(delegated.roles, request.method, endpoint);
       activateTenantScope([delegated.propertyId]);
       request.user = delegated;
       return true;
@@ -76,6 +79,7 @@ export class JwtAuthGuard implements CanActivate {
         request.method,
         request.routeOptions?.url,
       );
+      checkDirectorRequest(subject.roles, request.method, endpoint);
       activateTenantScope([subject.propertyId]);
       request.user = subject;
       return true;
@@ -130,7 +134,7 @@ export class JwtAuthGuard implements CanActivate {
       };
 
       // Load assignments only on handlers which explicitly support delegating a task.
-      const endpoint = String(request.routeOptions?.url ?? '');
+      checkDirectorRequest(user.roleAssignments, request.method, endpoint);
       if (
         !lockedStation &&
         ((typeof context.getHandler() === 'function' &&

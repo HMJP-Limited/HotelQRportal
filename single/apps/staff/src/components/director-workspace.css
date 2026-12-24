@@ -1,0 +1,38 @@
+.director-workspace {
+  height: calc(100vh - var(--pos-caption-height, 0px));
+  height: calc(100dvh - var(--pos-caption-height, 0px));
+  display: grid;
+  grid-template-rows: auto auto minmax(0,1fr);
+  color: var(--text, #183e34);
+  background: var(--bg, #f3f6f2);
+}
+.director-workspace > header, .director-workspace > nav, .director-properties {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.director-workspace > header {background:#123c31;color:#fff;padding:12px clamp(12px,2vw,30px)}
+.director-heading {display:grid;gap:4px;margin-right:auto}
+.director-heading strong {font: 20px Anta, sans-serif}
+.director-heading span {font-size:13px;color:#cfe5dc}
+.director-status {display:inline-flex;align-items:center;gap:6px;background:#245949;border:1px solid #4b7c6e;border-radius:18px;padding:7px 12px;font-size:12px;font-weight:650}
+.director-workspace > header :is(a,button), .director-workspace > nav a {
+  display:inline-flex;align-items:center;gap:8px;min-height:42px;padding:8px 12px;
+  background:transparent;color:inherit;border:0;border-radius:8px;cursor:pointer;
+  text-decoration:none;font-size:14px;font-weight:600;
+}
+.director-workspace > header :is(a,button):hover {background:#295549}
+.director-workspace > nav {padding:8px clamp(12px,2vw,30px);border-bottom:1px solid #86a19655;background:var(--surface,#fff)}
+.director-workspace > nav a:hover {background:#89ae9c33}
+.director-workspace > nav a[aria-current] {background:#20634c;color:#fff}
+.director-properties {margin-left:auto}
+.director-content {min-height:0;overflow:auto}
+html[data-pos-mode=dark] .director-workspace {color:#ebf3ef;background:#111b23;--surface:#192731}
+@media(max-width:740px){
+  .director-workspace > header a span {display:none}
+  .director-heading {width:100%}
+  .director-workspace > nav {gap:4px}
+  .director-workspace > nav a {font-size:13px;padding:6px}
+  .director-workspace > nav a svg {display:none}
+}

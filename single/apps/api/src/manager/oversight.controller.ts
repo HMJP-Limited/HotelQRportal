@@ -69,6 +69,7 @@ async function profile(tx: Tx, p: string, u: string) {
     : { profile: 'default' as const, grants: [] as Area[], revision: 0 };
 }
 export function permits(role: string, config: Settings, area: Area) {
+  if (role === 'director') return ['transactions', 'god', 'tax', 'export'].includes(area);
   if (role === 'group_admin') return true;
   if (config.grants.includes(area)) return true;
   if (config.profile === 'custom') return false;
@@ -153,7 +154,10 @@ export class OversightController {
         error: { code: 'STEP_UP_REQUIRED', message: 'Verify the reporting access change.' },
       });
     return this.db.$transaction(async (tx) => {
-      guard(await tx.roleAssignment.count({ where: { propertyId: p, userId: u } }));
+      const assignments = await tx.roleAssignment.findMany({
+        where: { propertyId: p, userId: u }, select: { role: true },
+      });
+      guard(assignments.length && !assignments.some((r) => r.role === 'director'));
       const before = await profile(tx, p, u);
       if (before.revision !== b.revision)
         throw new ConflictException('Access changed. Refresh first.');
@@ -173,6 +177,15 @@ export class OversightController {
         },
       });
       return profile(tx, p, u);
+    });
+  }
+  @Get('directory')
+  @Header('Cache-Control', 'private, no-store')
+  async directory(@CurrentUser() a: Actor, @Param('propertyId', ParseUUIDPipe) p: string) {
+    guard(!a.lockedStation && a.roles.some((r) => r.propertyId === p && r.role === 'director'));
+    const ids = a.roles.filter((r) => r.role === 'director').map((r) => r.propertyId);
+    return this.db.property.findMany({
+      where: { id: { in: ids } }, select: { id: true, name: true }, orderBy: { name: 'asc' },
     });
   }
   @Get('access')
@@ -216,6 +229,7 @@ export class OversightController {
       staff: staff.map((s) => s.user),
       shifts: key === 'tax' ? [] : shifts,
       full: full(key),
+      readOnly: a.roles.some((r) => r.role === 'director'),
       outlets: sites.map((s) => ({ id: s.id, name: (s.nameI18n as { en?: string }).en || s.id })),
       rights: areas.filter(
         (k) =>
@@ -247,7 +261,7 @@ export class OversightController {
   @Post('snapshot')
   async snapshot(@CurrentUser() a: Actor, @Param('propertyId', ParseUUIDPipe) p: string) {
     const { full, allowed } = await this.scope(a, p);
-    guard(full('god'));
+    guard(full('god') && !a.roles.some((r) => r.role === 'director'));
     const sites = allowed('god');
     guard(sites.length);
     const now = Temporal.Now.zonedDateTimeISO(sites[0]!.property.timeZone);

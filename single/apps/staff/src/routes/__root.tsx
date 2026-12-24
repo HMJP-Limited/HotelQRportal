@@ -1,3 +1,5 @@
+import { isReportingDirector } from '@hotelqr/contracts';
+import { redirect } from '@tanstack/react-router';
 import { api } from '../lib/api.js';
 import { assistance } from '../lib/assistance.js';
 import { createRootRouteWithContext, Outlet, useRouterState } from '@tanstack/react-router';
@@ -19,6 +21,12 @@ export const Route = createRootRouteWithContext<RouterContext>()({
       ['/activate', '/login', '/setup', '/sso/callback'].includes(location.pathname)
     )
       return;
+    if (isReportingDirector(user)) {
+      if (!['/god-view', '/transactions', '/tax-compliance', '/security'].includes(location.pathname)) {
+        throw redirect({ to: '/god-view', search: { propertyId: user.roles[0]!.propertyId }, replace: true });
+      }
+      return;
+    }
     try {
       const data = await context.queryClient.fetchQuery({
         queryKey: ['my-page-access', user.id],

@@ -165,3 +165,16 @@ describe('POS arrivals', () => {
     expect(kitchen).toHaveBeenCalledTimes(2);
   });
 });
+
+it('keeps live order subscriptions out of the reporting workspace', async () => {
+  const client = {
+    data: {
+      correlationId: 'director-test',
+      tenantPropertyIds: ['760a1de0-b82a-4c1b-9585-28b19a5f34b2'],
+      auth: { kind: 'staff', roles: [{ role: 'director' }] },
+    },
+  };
+  await expect(
+    gateway().handleOrderSubscribe(client as never, { orderId: 'sample', sinceRevision: 0 }),
+  ).rejects.toThrow('Order subscription not authorized');
+});

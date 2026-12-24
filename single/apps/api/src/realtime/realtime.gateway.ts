@@ -139,8 +139,12 @@ export class RealtimeGateway
             roles: user.roleAssignments,
             rooms: [] as string[],
           };
+          // Directors receive session revocation events only. Reports refresh via scoped HTTP reads.
           const authorizedRooms = new Set<string>();
-          for (const assignment of user.roleAssignments) {
+          const operationalRoles = user.roleAssignments.some((a) => a.role === 'director')
+            ? []
+            : user.roleAssignments;
+          for (const assignment of operationalRoles) {
             // A refresh hint only. The inbox checks current assignments on every request.
             if (
               ASSISTED_ORDER_ROLES.some((role) => role === assignment.role) ||
@@ -178,7 +182,7 @@ export class RealtimeGateway
             }
           }
           if (
-            user.roleAssignments.some(({ role, outletId }) => role === 'group_admin' && !outletId)
+            operationalRoles.some(({ role, outletId }) => role === 'group_admin' && !outletId)
           ) {
             const properties = [...tenantScope.propertyIds];
             for (const propertyId of properties) authorizedRooms.add(`manager:${propertyId}`);
@@ -305,6 +309,9 @@ export class RealtimeGateway
   }
 
   private async subscribeToOrder(client: Socket, data: { orderId: string; sinceRevision: number }) {
+    const auth = client.data.auth;
+    if (auth?.kind === 'staff' && auth.roles.some((r: { role: string }) => r.role === 'director'))
+      throw new WsException('Order subscription not authorized');
     const sinceRevision =
       Number.isInteger(data.sinceRevision) && data.sinceRevision >= 0 ? data.sinceRevision : 0;
     const order = await this.prisma.order.findUnique({
@@ -318,7 +325,6 @@ export class RealtimeGateway
         deliveryEtaSeconds: true,
       },
     });
-    const auth = client.data.auth;
     const allowed =
       order &&
       (auth?.kind === 'guest'

@@ -548,6 +548,7 @@ export const StaffRoleSchema = z.enum([
   'runner',
   'front_desk',
   'accountant',
+  'director',
   'cashier',
   'waiter',
   'bar',

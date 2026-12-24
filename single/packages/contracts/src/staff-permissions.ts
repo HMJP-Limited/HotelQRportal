@@ -52,6 +52,14 @@ export const STAFF_ACCESS_GROUPS = [
     scope: 'Assigned properties / outlets; delivery ownership and approval checks still apply.',
   },
   {
+    role: 'director',
+    name: 'Director',
+    label: 'Director',
+    category: 'Finance',
+    description: 'Read, print and export God View, Transaction Centre and tax reports. No shifts or operational actions.',
+    scope: 'Assigned outlets or the entire assigned property. Use this role on its own.',
+  },
+  {
     role: 'accountant',
     name: 'Accountant',
     label: 'Accountant',
@@ -89,6 +97,8 @@ export const STAFF_ACCESS_GROUPS = [
 export type StaffAccessRole = (typeof STAFF_ACCESS_GROUPS)[number]['role'];
 export type StaffRoleAssignment = { role: string; propertyId: string; outletId?: string | null };
 export type StaffAccessIdentity = { roles: StaffRoleAssignment[] };
+export const isReportingDirector = (user: StaffAccessIdentity) =>
+  user.roles.some((r) => r.role === 'director');
 export const isStaffHotelOwner = (user: StaffAccessIdentity) =>
   user.roles.some((r) => r.role === 'group_admin' && !r.outletId);
 export const hasStaffAccessRole = (user: StaffAccessIdentity, ...roles: string[]) =>
@@ -279,7 +289,7 @@ export const STAFF_PORTAL_PAGES = [
 ] as const;
 export type StaffPortalPage = (typeof STAFF_PORTAL_PAGES)[number];
 export const canOpenStaffPage = (user: StaffAccessIdentity, page: StaffPortalPage) =>
-  !page.roles.length || hasStaffAccessRole(user, ...page.roles);
+  isReportingDirector(user) ? page.to === '/security' : !page.roles.length || hasStaffAccessRole(user, ...page.roles);
 export function staffGroupIdentity(role: StaffAccessRole): StaffAccessIdentity {
   return { roles: [{ role, propertyId: 'reference-property', outletId: null }] };
 }

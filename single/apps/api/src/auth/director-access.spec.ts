@@ -1,0 +1,46 @@
+import { describe, expect, it } from 'vitest';
+import { ForbiddenException } from '@nestjs/common';
+import { checkDirectorCombination, checkDirectorRequest } from './director-access.js';
+import { permits } from '../manager/oversight.controller.js';
+
+const director = { role: 'director' };
+const cashier = { role: 'cashier' };
+const reports = '/api/v1/staff/oversight/:propertyId/';
+
+describe('Director access', () => {
+  it('permits multiple assignments without mixing operational and reporting-only duties', () => {
+    expect(() => checkDirectorCombination('director', [director])).not.toThrow();
+    expect(() => checkDirectorCombination('director', [cashier])).toThrow(ForbiddenException);
+    expect(() => checkDirectorCombination('manager', [director])).toThrow(ForbiddenException);
+    expect(() => checkDirectorCombination('manager', [cashier])).not.toThrow();
+  });
+
+  it('allows reports and personal security, including on shared terminals', () => {
+    for (const path of ['report', 'options/:area', 'history/:id', 'directory'])
+      expect(() => checkDirectorRequest([director], 'GET', reports + path)).not.toThrow();
+    expect(() => checkDirectorRequest([director], 'POST', '/api/v1/auth/logout')).not.toThrow();
+  });
+
+  it('rejects operational reads, mutations and mixed sessions', () => {
+    for (const method of ['POST', 'PUT', 'PATCH', 'DELETE'])
+      expect(() => checkDirectorRequest([director], method, reports + 'snapshot')).toThrow(
+        ForbiddenException,
+      );
+    for (const path of ['/api/v1/staff/orders', '/api/v1/admin/users', ''])
+      expect(() => checkDirectorRequest([director], 'GET', path)).toThrow(ForbiddenException);
+    expect(() => checkDirectorRequest([director, cashier], 'GET', reports + 'report')).toThrow(
+      ForbiddenException,
+    );
+  });
+
+  it('keeps prior overrides from granting filing or NRS privileges', () => {
+    const old = {
+      profile: 'custom' as const,
+      grants: ['file', 'prepare', 'nrs'] as ('file' | 'prepare' | 'nrs')[],
+      revision: 1,
+    };
+    for (const right of ['transactions', 'god', 'tax', 'export'] as const)
+      expect(permits('director', old, right)).toBe(true);
+    for (const right of old.grants) expect(permits('director', old, right)).toBe(false);
+  });
+});

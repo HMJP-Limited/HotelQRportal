@@ -15,7 +15,7 @@ import './oversight.css';
 type Area='transactions'|'god'|'tax';
 const names={transactions:'Transaction Centre',god:'God View',tax:'Tax & Compliance'};
 type Person={id:string;name:string};
-export type Options={zone:string;full:boolean;staff:Person[];outlets:Person[];rights:string[];shifts:{id:string;userId:string;outletId:string|null;startsAt:string;endsAt:string}[]};
+export type Options={readOnly?:boolean;zone:string;full:boolean;staff:Person[];outlets:Person[];rights:string[];shifts:{id:string;userId:string;outletId:string|null;startsAt:string;endsAt:string}[]};
 type Bill=Report['bills'][number]&{parts?:{outlet:string;staff:string;code:string;net:number;due:number}[];ref?:string;staff?:string;vat:number;credit:number;lines?:{qty:number;product:string;promotion:string;amount:number;status:string}[]};
 export type Data=Omit<Report,'bills'|'receipts'>&{nrs?:Queue;register?:Entry[]|null;pulse?:React.ComponentProps<typeof PulsePanel>['x'];receipts:(Report['receipts'][number]&{collector?:string;refunded?:number})[];bills:Bill[];shifts:{cashierId:string;registerName:string;openedAt:string;closedAt:string|null;openingMinor:number;expectedMinor:number|null;countedMinor:number|null;businessDay:{outletId:string;status:string}}[]};
 const choices=['Today','Yesterday','This week','This month','This quarter','Half year','This year','Financial year','Custom'];
@@ -77,7 +77,7 @@ function Results({base,user,area,o,property,stamp,r}:{base:string;user:string;ar
  <div className="ov-stats">{[['Orders',t.orders,'Orders'],['Sales',cash(t.sales),'Summary'],['Net collected',cash(t.net),'Payments'],['Outstanding',cash(t.outstanding),'Outstanding'],['Credits',cash(t.credits),'Discounts'],['VAT',cash(t.vat),'Summary']].map(([label,value,target])=><button key={label} onClick={()=>select(String(target))}>{label}<strong>{value}</strong></button>)}</div>
  {r.nrs&&<Nrs base={base} x={r.nrs} operate={o.rights.includes('nrs')}/>}
  {area==='tax'&&<TaxPanel {...{r,o,base,cash}}/>}
- {r.pulse&&<PulsePanel {...{base,r,cash,stamp}} x={r.pulse}/>}
+ {r.pulse&&<PulsePanel readOnly={o.readOnly} {...{base,r,cash,stamp}} x={r.pulse}/>}
  <div className="ov-row ov-tabs">{tabs.map(k=><button key={k} aria-pressed={tab===k} onClick={()=>{select(k);view(undefined);find('')}}>{k}</button>)}</div>
  <div className="ov-box">
  {tab==='Payments'?<Table columns={['Received','Order','Record','Method','Collector','Amount','Refunded']} rows={r.receipts.map(x=>[stamp(x.at),x.number,x.dailyNumber,x.method,staff(x.collector),cash(x.amount),cash(x.refunded)])}/>:tab==='Items sold'?<Table columns={['Product','Units','Gross']} rows={r.items.map(x=>[x.name,x.qty,cash(x.amount)])}/>:tab==='Summary'?<Table columns={['Measure','Value']} rows={Object.entries(t).map(([k,v])=>[k,['orders','cancelled'].includes(k)?v:cash(v)])}/>:tab==='Tills & handover'?<Table columns={['Till','Cashier','Opened','Closed','Float','Expected','Counted','Variance','Day']} rows={r.shifts.map(x=>[x.registerName,staff(x.cashierId),stamp(x.openedAt),x.closedAt?stamp(x.closedAt):'Open',cash(x.openingMinor),cash(x.expectedMinor),cash(x.countedMinor),cash(x.countedMinor==null||x.expectedMinor==null?null:x.countedMinor-x.expectedMinor),x.businessDay.status])}/>:<>
@@ -88,8 +88,8 @@ function Results({base,user,area,o,property,stamp,r}:{base:string;user:string;ar
  <p>{detail.destination} · {detail.method} · {cash(detail.amount)} · VAT {cash(detail.vat)} · Credits {cash(detail.credit)}</p>
  {detail.parts&&<Table columns={['Outlet','Credited to','Record','Sale','Due']} rows={detail.parts.map(p=>[p.outlet,p.staff,p.code,cash(p.net),cash(p.due)])}/>}
  <Table columns={['Item','Promo','Qty','Status','Price']} rows={(detail.lines??[]).map(i=>[i.product,i.promotion,i.qty,i.status,cash(i.amount)])}/>
- {area==='transactions'&&detail.ref&&<><button onClick={()=>act(true)}>Manage order</button><h3>Change history</h3>{history.error?.message}{history.data?.entries.length===0&&'No recorded changes.'}{history.data?.entries.map((x,i)=><section key={i}><b>{x.title} · {x.by}</b> · {stamp(x.at)}<p>{x.reason}</p>{x.changes.map((c,j)=><div key={j}>{c.label} · {c.before??'—'} → {c.after??'—'}</div>)}</section>)}{page>1&&<button onClick={()=>more(page-1)}>Previous</button>}{history.data?.next&&<button onClick={()=>more(page+1)}>Next</button>}</>}
- {manage&&<TransactionPanel property={property} sites={o.outlets.filter(s=>s.name===detail.outlet).length?o.outlets.filter(s=>s.name===detail.outlet):o.outlets} operator={user} initialNumber={detail.number} close={()=>act(false)} onSaved={()=>window.location.reload()}/>}</dialog>}
+ {area==='transactions'&&detail.ref&&<>{!o.readOnly&&<button onClick={()=>act(true)}>Manage order</button>}<h3>Change history</h3>{history.error?.message}{history.data?.entries.length===0&&'No recorded changes.'}{history.data?.entries.map((x,i)=><section key={i}><b>{x.title} · {x.by}</b> · {stamp(x.at)}<p>{x.reason}</p>{x.changes.map((c,j)=><div key={j}>{c.label} · {c.before??'—'} → {c.after??'—'}</div>)}</section>)}{page>1&&<button onClick={()=>more(page-1)}>Previous</button>}{history.data?.next&&<button onClick={()=>more(page+1)}>Next</button>}</>}
+ {manage&&!o.readOnly&&<TransactionPanel property={property} sites={o.outlets.filter(s=>s.name===detail.outlet).length?o.outlets.filter(s=>s.name===detail.outlet):o.outlets} operator={user} initialNumber={detail.number} close={()=>act(false)} onSaved={()=>window.location.reload()}/>}</dialog>}
  </>
 }
 export function Table({columns,rows}:{columns:string[];rows:React.ReactNode[][]}){
