@@ -20,7 +20,6 @@ import {
   Clock,
   ChartColumnBig,
   ChartNoAxesCombined,
-  Split,
   Coffee,
   ReceiptText as BreakfastReceipt,
 } from 'lucide-react';
