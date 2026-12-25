@@ -1,3 +1,4 @@
+import { requireRelease, unlocked } from './paystack-compliance.js';
 import {generationAction, generationStatus, changeGeneration} from './pool-generation.js';
 import {activate} from './paystack-health.js';
 import {propose} from './credit-cases.js';
@@ -353,6 +354,7 @@ export class CollectionAdmin {
     });
     return {
       settlement,
+      held: !await unlocked(this.db,p),
       configured,
       reserve,
       health,
@@ -389,6 +391,7 @@ export class CollectionAdmin {
         where: { id: p },
         select: profileSelect,
       });
+      if(input.enabled||input.wallets||input.autoExpand) await requireRelease(tx,p);
       const old = policyOf(hotel.collectionPolicy);
       if (old.version !== input.version)
         throw new ConflictException('Settings changed. Refresh first.');
@@ -417,6 +420,7 @@ export class CollectionAdmin {
     if (body.type === 'settlements')
       return syncSettlements(this.db, await this.service.gateway(p), p, actor.id);
     if (body.type === 'queue') {
+      await requireRelease(this.db,p);
       return this.db.$transaction(async (tx) => {
         let added = 0;
         for (const customer of new Set(body.customers)) {
@@ -474,6 +478,8 @@ export class CollectionAdmin {
         const a = await tx.collectionAccount.findFirstOrThrow({
           where: { id: body.id, propertyId: p },
         });
+        if (!a.memberId && body.state!=='suspended' && !(await tx.$queryRaw<unknown[]>`select 1 from ps_inventory where property_id=${p} and provider_id=${a.providerId} and eligible and retirement is null and beneficiary=${a.name} and confirmed_at is not null`).length) throw new ConflictException('Verify the beneficiary in Testing & Compliance first.');
+        if(['retiring','retired'].includes(a.status)) throw new ConflictException('Retired accounts cannot be reactivated.');
         if (
           body.state !== 'suspended' &&
           (await tx.collectionCredit.count({
@@ -532,6 +538,7 @@ export class CollectionEvents {
       sent = new Date(body.sent_at);
     if (sent > new Date(+now + 60000) || sent < new Date(+now - 300000)) return reject;
     const db = this.service.db;
+    if (!await unlocked(db,p)) return reject;
     const acct = await db.collectionAccount.findFirst({
       where: { propertyId: p, number: body.receiver_account_number, status: 'active' },
     });
@@ -596,6 +603,7 @@ export class CollectionEvents {
     if (!req.rawBody) throw new BadRequestException();
     const gw = await this.service.gateway(p);
     checkSignature(req.rawBody, signed, legacy, gw.keys);
+    if((req.body as {data?:{domain?:string}})?.data?.domain==='test') throw new BadRequestException('Use the Test Bank webhook.');
     return enqueue(this.service.db,p,req.body)
   }
   private timer?: NodeJS.Timeout

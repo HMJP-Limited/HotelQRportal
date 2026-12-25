@@ -53,6 +53,9 @@ it('protects generation, reserves one reference on concurrent submits and verifi
     expect(call).not.toHaveBeenCalled();
     await db.$executeRaw`INSERT INTO ps_diagnostics(property_id,checked,result,revision) VALUES(${p},now(),'{"environment":"Live","providers":["titan-paystack"],"missing":[],"endpoint":true}'::jsonb,0)`;
     await db.$executeRaw`INSERT INTO ps_inbox(property_id,id,received,payload,kind,state) VALUES(${p},${randomUUID()},now(),'{}'::jsonb,'ping','done')`;
+    await expect(changeGeneration(svc,p,actor,request)).rejects.toThrow('compliance hold');
+    expect(call).not.toHaveBeenCalled();
+    await db.$executeRaw`INSERT INTO ps_compliance(property_id,released) VALUES(${p},true)`;
     const results = await Promise.allSettled([
       changeGeneration(svc, p, actor, request),
       changeGeneration(svc, p, actor, request),
@@ -166,6 +169,86 @@ it('protects generation, reserves one reference on concurrent submits and verifi
     await db.$executeRaw`DELETE FROM ps_inbox WHERE property_id=${p}`;
     await db.$executeRaw`DELETE FROM ps_diagnostics WHERE property_id=${p}`;
     await db.property.deleteMany({ where: { id: p } });
+    await db.$disconnect();
+  }
+});
+
+it('reviews a verified transfer to a hotel-issued DVA before import without funding an order or claiming another hotel’s credit', async () => {
+  const db = new PrismaClient();
+  const p = randomUUID(),
+    other = randomUUID(),
+    customer_code = 'CUS_' + randomUUID().replaceAll('-', '');
+  const svc = new CollectionsService(db, {} as never, new ConfigService());
+  const number = '9' + String(Math.floor(100000000 + 899999999 * Math.random()));
+  const payment = {
+    id: randomUUID(),
+    reference: randomUUID(),
+    amount: 1500000,
+    currency: 'NGN' as const,
+    status: 'success' as const,
+    channel: 'dedicated_nuban',
+    paid_at: '',
+    customer: { customer_code },
+    authorization: { receiver_bank_account_number: number },
+  };
+  try {
+    for (const id of [p, other])
+      await db.property.create({
+        data: { id, name: 'Pre-import test', baseCurrency: 'NGN', timeZone: 'Africa/Lagos' },
+      });
+    await db.$executeRaw`insert into ps_pool_profiles(property_id,first_name,last_name,domain,phone) values(${p},'Example','Hotel','example.invalid','08000000000')`;
+    const reference = String(Math.floor(Math.random() * 900000000000) + 100000000000);
+    await db.$executeRaw`insert into ps_pool_issues(property_id,reference,state,customer,provider_id,last_four,created) values(${p},${reference},'verified',${customer_code},${randomUUID()},${number.slice(-4)},now()-interval '2 minutes')`;
+    payment.paid_at = new Date(Date.now() - 30000).toISOString();
+    await svc.receive(other, payment);
+    await svc.receive(p, {
+      ...payment,
+      authorization: {
+        receiver_bank_account_number: number.slice(0, 9) + (number.endsWith('7') ? '8' : '7'),
+      },
+    });
+    expect(await db.collectionCredit.count({ where: { ref: payment.reference } })).toBe(0);
+    await svc.receive(p, payment);
+    await svc.receive(p, payment);
+    const rows = await db.collectionCredit.findMany({ where: { ref: payment.reference } });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      propertyId: p,
+      state: 'review',
+      reason: 'Transfer before DVA import · ' + reference,
+      orderId: null,
+      allocationId: null,
+      accountId: null,
+      amount: payment.amount,
+    });
+    expect(await db.payment.count({ where: { providerRef: payment.reference } })).toBe(0);
+    expect(await db.collectionAccount.count({ where: { propertyId: p } })).toBe(0);
+    // A delayed webhook after import must not fund or quarantine the newly imported account.
+    const account = await db.collectionAccount.create({
+      data: {
+        propertyId: p,
+        providerId: randomUUID(),
+        number,
+        customer: customer_code,
+        bank: 'Test Bank',
+        name: 'Test Hotel',
+        status: 'active',
+      },
+    });
+    const delayed = { ...payment, reference: randomUUID(), id: randomUUID() };
+    await svc.receive(p, delayed);
+    expect(
+      await db.collectionCredit.findUniqueOrThrow({ where: { ref: delayed.reference } }),
+    ).toMatchObject({ state: 'review', accountId: null, orderId: null });
+    expect(
+      await db.collectionAccount.findUniqueOrThrow({ where: { id: account.id } }),
+    ).toMatchObject({ status: 'active' });
+  } finally {
+    await db.collectionCredit.deleteMany({ where: { propertyId: { in: [p, other] } } });
+    await db.collectionAccount.deleteMany({ where: { propertyId: p } });
+    await db.$executeRaw`delete from ps_pool_issues where property_id=${p}`;
+    await db.$executeRaw`delete from ps_pool_profiles where property_id=${p}`;
+    await db.property.deleteMany({ where: { id: { in: [p, other] } } });
     await db.$disconnect();
   }
 });

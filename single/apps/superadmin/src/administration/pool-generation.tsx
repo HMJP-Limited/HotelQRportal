@@ -17,6 +17,7 @@ type Exchange = {
   source: string;
 };
 type Status = {
+  held:boolean;
   profile: {
     first_name: string;
     last_name: string;
@@ -49,6 +50,7 @@ export function PoolGeneration({
   const path = '/api/v1/admin/properties/' + propertyId + '/collections/generation';
   const q = useQuery({
     queryKey: ['pool-generation', propertyId],
+    staleTime: 0,
     queryFn: () => ownerApi<Status>(path),
   });
   const [draft, edit] = useState<{ phone: string; revision: number; digits: number }>();
@@ -230,7 +232,7 @@ export function PoolGeneration({
               <button
                 className="apply"
                 disabled={
-                  !!draft || busy || q.isFetching || d.issues.some((i) => i.state === 'creating')
+                  d.held || !!draft || busy || q.isFetching || d.issues.some((i) => i.state === 'creating')
                 }
                 onClick={() => {
                   if (
@@ -259,6 +261,7 @@ export function PoolGeneration({
                 Create one DVA
               </button>
             </header>
+            {d.held && <button onClick={()=>navigate('paystack-lab/compliance')}>Generation on hold · View compliance checklist</button>}
             <details className="dva-preview">
               <summary>Preview request · PAY / {example}</summary>
               <p>Example only. The server reserves a unique reference when you confirm.</p>

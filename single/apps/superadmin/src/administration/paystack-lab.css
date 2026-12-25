@@ -1,0 +1,115 @@
+.ps-lab .lab-body,
+.ps-lab .lab-stack,
+.ps-lab .lab-columns {
+  min-width: 0;
+  display: grid;
+  gap: 18px;
+  align-items: start;
+  padding: 0;
+  margin: 0;
+  border: 0;
+}
+.ps-lab .lab-columns {
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+}
+.ps-lab progress {
+  width: 100%;
+  height: 10px;
+  accent-color: var(--ps-brand);
+}
+.ps-lab label.lab-check {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: #f5f9f6;
+  padding: 14px;
+  border-radius: 12px;
+  font-size: 14px;
+  font-weight: 550;
+  line-height: 1.35;
+}
+.ps-lab label.lab-check:has(:checked) {
+  color: #12593c;
+  background: #e6f5ed;
+}
+.ps-lab input[type='checkbox'] {
+  width: 19px;
+  height: 19px;
+  flex: none;
+  accent-color: var(--ps-brand);
+}
+.ps-lab .lab-danger {
+  border-color: #b9462a;
+  color: #9b3018;
+  background: #fff5ef;
+}
+.ps-lab code {
+  display: block;
+  background: #f0f5f3;
+  white-space: normal;
+  padding: 15px;
+  line-height: 1.7;
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+}
+.ps-lab .lab-scroll {
+  max-height: 480px;
+  overflow: auto;
+  min-width: 0;
+}
+.ps-lab table {
+  width: 100%;
+  border-collapse: collapse;
+  min-width: 620px;
+}
+.ps-lab table :is(td, th) {
+  padding: 12px;
+  text-align: left;
+  border-bottom: 1px solid var(--ps-line);
+}
+.ps-lab table th {
+  background: #edf4ef;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+.ps-lab table small {
+  min-width: 100px;
+  max-width: 220px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.ps-lab form {
+  align-items: end;
+}
+.ps-lab form label {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+.ps-lab label :is(input:not([type='checkbox']), textarea, select) {
+  width: 100%;
+  min-width: 0;
+  display: block;
+  margin-top: 6px;
+}
+.ps-lab label textarea {
+  border: 1px solid #bfcfc6;
+  border-radius: 10px;
+  padding: 10px;
+  resize: vertical;
+  font: inherit;
+}
+.ps-lab .lab-stack section button {
+  margin-right: 8px;
+}
+@container paystack (max-width:780px) {
+  .ps-lab .lab-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ps-lab nav button {
+    flex: 1 1 140px;
+  }
+  .ps-lab form > * {
+    flex-basis: 100%;
+  }
+}

@@ -155,6 +155,7 @@ export class IntegrationKeys {
           ...input.values,
         };
         for (const [name, label] of Object.entries(schema)) {
+          if(service==='paystack' && name==='secretKey' && /^sk_test_/i.test(values[name]?.trim() ?? "")) throw new BadRequestException('Use Testing & Compliance for test keys.');
           if(service==='paystack' && name==='previousWebhookSecret' && values[name]==='retire-previous') delete values[name];
           if (service==='paystack' && ['webhookSecret','previousWebhookSecret'].includes(name) && !values[name]) continue;
           const value = values[name];

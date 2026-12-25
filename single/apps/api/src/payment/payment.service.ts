@@ -1,3 +1,4 @@
+import { requireRelease } from './paystack-compliance.js';
 import { reserve } from './distribution-ledger.js';
 import { assertNoPendingCorrection } from '../finance/bill-balance.js';
 import { billPayments, dueOnBill } from '../finance/bill-balance.js';
@@ -148,6 +149,7 @@ export class PaymentService {
     }
     const requestedMinor = input.amountMinor ?? outstandingMinor;
     const adapter = await this.adapterForProperty(order.propertyId);
+    if (adapter.provider === 'paystack') await requireRelease(this.prisma, order.propertyId, true);
     if (requestedMinor > outstandingMinor) {
       throw new ConflictException({
         error: {

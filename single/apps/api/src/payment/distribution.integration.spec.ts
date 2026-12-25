@@ -167,6 +167,7 @@ it('verifies a destination, reserves a central pool payment, captures exactly on
       collectionPolicy: cfg,
     },
   });
+  await db.$executeRaw`INSERT INTO ps_compliance(property_id,released) VALUES(${p},true)`;
   await db.outlet.create({
     data: {
       id: outletId,

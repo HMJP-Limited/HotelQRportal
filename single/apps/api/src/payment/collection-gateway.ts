@@ -79,10 +79,10 @@ export class CollectionGateway {
     if (!keys?.secretKey)
       throw new ServiceUnavailableException('Configure Paystack in Payment Providers.');
   }
-  async call(path: string, body?: unknown, observe?: (status: number, data: unknown) => void) {
+  async call(path: string, body?: unknown, observe?: (status: number, data: unknown) => void, method?: 'DELETE') {
     try {
       const res = await fetch('https://api.paystack.co/' + path, {
-        method: body ? 'POST' : 'GET',
+        method: method ?? (body ? 'POST' : 'GET'),
         headers: {
           Authorization: 'Bearer ' + this.keys.secretKey,
           'Content-Type': 'application/json',

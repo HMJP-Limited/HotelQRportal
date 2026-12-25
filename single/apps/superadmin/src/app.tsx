@@ -1071,7 +1071,7 @@ function HotelCommandCenter({
               <PrivacyPage key={propertyId} initialPropertyId={propertyId} navigate={navigate} />
             ) : null}
             {section.startsWith('distribution/')&&<Distribution navigate={navigate} page={section.slice(13)} property={propertyId} key={propertyId}/>}
-            {(section.startsWith('paystack/')||section.startsWith('paystack-system/'))&&<PaystackOperationsPage navigate={navigate} section={section} propertyId={propertyId} key={propertyId+section}/>}
+            {(section.startsWith('paystack/')||section.startsWith('paystack-system/')||section.startsWith('paystack-lab/'))&&<PaystackOperationsPage navigate={navigate} section={section} propertyId={propertyId} key={propertyId+section}/>}
             {section==='payments/collections'&&<Collections navigate={navigate} propertyId={propertyId} key={propertyId}/>}
             {(section === 'settings/order-routing' || section === 'payments/moniepoint') && (
               <PosOperations

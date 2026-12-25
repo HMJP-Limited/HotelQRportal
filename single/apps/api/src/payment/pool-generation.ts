@@ -1,3 +1,4 @@
+import { requireRelease } from './paystack-compliance.js';
 import { ConflictException } from '@nestjs/common';
 import { randomInt } from 'node:crypto';
 import type { PrismaClient } from '@prisma/client';
@@ -49,10 +50,11 @@ export async function generationStatus(db: PrismaClient, p: string) {
   const [profile] = await db.$queryRaw<
     Profile[]
   >`SELECT first_name,last_name,phone,domain,revision,digits FROM ps_pool_profiles WHERE property_id=${p}`;
+  const [gate] = await db.$queryRaw<{released:boolean}[]>`SELECT released FROM ps_compliance WHERE property_id=${p}`;
   if (!profile) return { profile: null };
   const issues =
     await db.$queryRaw`SELECT i.reference,i.created,i.state,i.provider_id,i.bank,i.account_name,i.last_four,i.identified,jsonb_array_length(i.exchanges) AS steps,a.status AS imported FROM ps_pool_issues i LEFT JOIN collection_accounts a ON a."propertyId"=i.property_id AND a."providerId"=i.provider_id WHERE i.property_id=${p} ORDER BY i.created DESC LIMIT 100`;
-  return { profile, issues, provider: policyOf(hotel.collectionPolicy).provider };
+  return { held: !gate?.released,profile, issues, provider: policyOf(hotel.collectionPolicy).provider };
 }
 
 export async function changeGeneration(
@@ -103,6 +105,7 @@ export async function changeGeneration(
   // Replaying the same request can never issue another account.
   const { profile, ref } = await db.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM properties WHERE id=${p} FOR UPDATE`;
+    await requireRelease(tx,p);
     const current = policyOf(
       (
         await tx.property.findUniqueOrThrow({
@@ -126,11 +129,11 @@ export async function changeGeneration(
       );
     const [counts] = await tx.$queryRaw<
       { pending: number; unimported: number }[]
-    >`SELECT count(*) FILTER(WHERE i.state='creating')::int pending,count(*) FILTER(WHERE a.id IS NULL)::int unimported FROM ps_pool_issues i LEFT JOIN collection_accounts a ON a."propertyId"=i.property_id AND a."providerId"=i.provider_id WHERE i.property_id=${p}`;
+    >`SELECT count(*) FILTER(WHERE i.state='creating')::int pending,count(*) FILTER(WHERE a.id IS NULL AND NOT EXISTS(SELECT FROM ps_inventory s WHERE s.provider_id=i.provider_id AND s.property_id=i.property_id AND s.retirement='retired'))::int unimported FROM ps_pool_issues i LEFT JOIN collection_accounts a ON a."propertyId"=i.property_id AND a."providerId"=i.provider_id WHERE i.property_id=${p}`;
     if (counts.pending) throw new ConflictException('An account request is already in progress.');
     if (
       counts.unimported +
-        (await tx.collectionAccount.count({ where: { propertyId: p, memberId: null } })) >=
+        (await tx.collectionAccount.count({ where: { propertyId: p, memberId: null,status:{not:"retired"} } })) >=
       cfg.limit
     )
       throw new ConflictException('Pool capacity reached.');
@@ -138,7 +141,7 @@ export async function changeGeneration(
     for (let attempt = 0; attempt < 10; attempt++) {
       const ref = String(randomInt(lower, lower * 10));
       if (
-        await tx.$executeRaw`INSERT INTO ps_pool_issues(reference,property_id,state) VALUES (${ref},${p},'creating') ON CONFLICT DO NOTHING`
+        await tx.$executeRaw`INSERT INTO ps_pool_issues(reference,property_id,state) SELECT ${ref},${p},'creating' WHERE NOT EXISTS (SELECT FROM ps_reserved_refs WHERE reference=${ref}) ON CONFLICT DO NOTHING`
       ) {
         await audit(tx, p, actor, 'generation.requested', ref, { bank: input.provider });
         return { profile, ref };
@@ -173,6 +176,7 @@ export async function changeGeneration(
     const saved =
       await db.$executeRaw`UPDATE ps_pool_issues SET customer=${c.customer_code} WHERE reference=${ref} AND property_id=${p} AND state='creating'`;
     if (!saved) throw Error();
+    await requireRelease(db,p);
     const created = bankAccount.parse(
       await call('dedicated_account', {
         customer: c.customer_code,

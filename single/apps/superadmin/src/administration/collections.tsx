@@ -99,6 +99,7 @@ type Allocation = {
   createdAt: string;
 };
 export type Snapshot = {
+  held?: boolean;
   settlement?: {
     createdAt: string;
     action: string;
@@ -198,6 +199,7 @@ export function Collections({
   useSettingsGuard(!!draft, busy);
   const q = useQuery({
     queryKey: ['collections', p],
+    staleTime: 0,
     queryFn: () => ownerApi<Snapshot>(path),
     refetchInterval: 30000,
   });
@@ -295,6 +297,7 @@ export function Collections({
           </button>
         )}
       </WorkspaceHeader>
+      {d.held && <div className="ps-callout"><ShieldCheck size={18}/><span>Compliance hold · Direct collections and live generation are disabled.</span><button onClick={()=>navigate('paystack-lab/compliance')}>Review checklist</button></div>}
       {!d.configured && (
         <div className="ps-callout">
           <KeyRound size={18} />
@@ -400,6 +403,7 @@ export function Collections({
                       <input
                         type="checkbox"
                         checked={policy[k]}
+                        disabled={d.held && ['enabled','autoExpand','wallets'].includes(k)}
                         onChange={(e) => {
                           const enabled = e.target.checked;
                           if (
@@ -656,7 +660,7 @@ export function Collections({
           >
             <input
               name="account"
-              placeholder="DVA ID or CUS_…"
+              placeholder={d.held?"Verified DVA ID":"DVA ID or CUS_…"} pattern={d.held?"[0-9]+":undefined}
               aria-label="Paystack account"
               required
             />
@@ -688,7 +692,7 @@ export function Collections({
                 name="codes"
                 placeholder="CUS_… one per line"
               />
-              <button className="apply" disabled={busy}>
+              <button className="apply" disabled={busy||d.held}>
                 Queue customers
               </button>
             </form>
@@ -799,7 +803,7 @@ export function Collections({
                       <td>{active ? 'After closure' : date(a.availableAt)}</td>
                       <td>
                         {['active', 'suspended', ...(a.memberId ? [] : ['reserve'])]
-                          .filter((s) => s !== a.status)
+                          .filter((s) => s !== a.status && !['retired','retiring'].includes(a.status))
                           .map((s) => (
                             <button
                               key={s}

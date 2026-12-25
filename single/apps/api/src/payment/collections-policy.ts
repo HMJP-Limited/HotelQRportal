@@ -177,3 +177,11 @@ export function validityFor(
     }
   return cfg.validity;
 }
+
+export function mismatch(expected: number, amount: number, threshold: number) {
+  return amount < expected
+    ? 'Short payment'
+    : (amount - expected) * 100 >= expected * threshold
+      ? 'Large excess payment · priority verification'
+      : 'Excess payment';
+}

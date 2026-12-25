@@ -1,3 +1,4 @@
+import { requireRelease, unlocked } from './paystack-compliance.js';
 import { sync as syncDistribution } from './distribution-provider.js';
 import { reserve, post, splitCode, poolSignature } from './distribution-ledger.js';
 import { syncSettlements } from './collection-settlements.js';
@@ -23,7 +24,7 @@ import { billPayments, dueOnBill, assertNoPendingCorrection } from '../finance/b
 import { IntegrationKeys, deploymentGatewayFields } from '../integrations/integration-keys.js';
 import { RealtimeGateway } from '../realtime/realtime.gateway.js';
 import {
-  validityFor,policyOf,
+  validityFor,policyOf,mismatch,
   available,
   minute,
   releaseAt,
@@ -239,6 +240,7 @@ export async function assignAtPlacement(
     !['manual_pos', 'manual_transfer', 'cash_on_delivery'].includes(order.paymentMethod)
   )
     return;
+  if (!(await unlocked(tx, order.propertyId))) return;
   const bill = await lockBill(tx, order.propertyId, order.id);
   if (
     invalid(bill) ||
@@ -315,6 +317,7 @@ export class CollectionsService {
   ) {
     const gw = await this.gateway(p);
     const a = await this.db.$transaction(async (tx) => {
+      await requireRelease(tx,p);
       const o = await lockBill(tx, p, id);
       if (
         o.outletId !== owner.outlet ||
@@ -562,6 +565,22 @@ export class CollectionsService {
           dest && v.channel === 'dedicated_nuban'
             ? await tx.collectionAccount.findFirst({ where: { number: dest, propertyId: p } })
             : null;
+        // Bank transfers can arrive before a generated DVA joins the local pool.
+        // Only claim a pre-import credit with evidence from this property's issuance.
+        const beforeImport = !acct || paidAt < acct.createdAt;
+        const customer = v.customer?.customer_code;
+        const [issued] =
+          beforeImport && v.channel === 'dedicated_nuban' && customer && dest && /^\d{10}$/.test(dest)
+            ? await tx.$queryRaw<{ reference: string }[]>`
+                SELECT reference FROM ps_pool_issues
+                WHERE property_id=${p} AND state='verified' AND customer=${customer}
+                  AND last_four=${dest.slice(-4)} AND created <= ${paidAt}
+                  AND provider_id IS NOT NULL
+                UNION ALL
+                SELECT 'provider '||provider_id FROM ps_inventory
+                WHERE property_id=${p} AND customer=${customer} AND confirmed_at IS NOT NULL
+                  AND last_four=${dest.slice(-4)} AND confirmed_at<=${paidAt} LIMIT 1`
+            : [];
         const exact = await tx.collectionAllocation.findFirst({
           where: {
             propertyId: p,
@@ -570,7 +589,7 @@ export class CollectionsService {
               : { ref: v.reference }),
           },
         });
-        if (acct && paidAt < acct.createdAt) return;
+        if (acct && beforeImport && !issued) return;
         if (!acct && !exact && !['pos', 'dedicated_nuban'].includes(v.channel)) return;
         if (
           !exact &&
@@ -583,6 +602,7 @@ export class CollectionsService {
         )
           return;
         if (
+          !issued &&
           !acct &&
           !exact &&
           !(await tx.collectionAllocation.count({
@@ -594,17 +614,19 @@ export class CollectionsService {
           }))
         )
           return;
-        const a = acct
-          ? await tx.collectionAllocation.findFirst({
-              where: { propertyId: p, accountId: acct.id, state: { in: open } },
-            })
-          : exact;
+        const a = issued
+          ? null
+          : acct
+            ? await tx.collectionAllocation.findFirst({
+                where: { propertyId: p, accountId: acct.id, state: { in: open } },
+              })
+            : exact;
         const o = a ? await lockBill(tx, p, a.orderId) : null;
         const cfg = policyOf(
           (await tx.property.findUniqueOrThrow({ where: { id: p }, select: profileSelect }))
             .collectionPolicy,
         );
-        const accountId = acct?.id ?? a?.accountId;
+        const accountId = issued ? undefined : acct?.id ?? a?.accountId;
         if (accountId)
           await tx.$queryRaw`SELECT id FROM collection_accounts WHERE id=${accountId} AND "propertyId"=${p} FOR UPDATE`;
         const active =
@@ -624,7 +646,8 @@ export class CollectionsService {
           }));
         let reason = '';
         if (!wallet) {
-          if (!a || !o) reason = 'No matching active instruction';
+          if (issued) reason = 'Transfer before DVA import · ' + issued.reference;
+          else if (!a || !o) reason = 'No matching active instruction';
           else if (
             !(await tx.collectionAllocation.count({ where: { id: a.id, state: { in: open } } })) ||
             paidAt < a.createdAt ||
@@ -635,12 +658,7 @@ export class CollectionsService {
             reason = 'Late or inactive instruction';
           else if (changed(a, o)) reason = 'Bill changed or settled';
           else if (a.amount !== v.amount)
-            reason =
-              v.amount < a.amount
-                ? 'Short payment'
-                : (v.amount - a.amount) * 100 >= a.amount * cfg.largeExcessPercent
-                  ? 'Large excess payment · priority verification'
-                  : 'Excess payment';
+            reason = mismatch(a.amount,v.amount,cfg.largeExcessPercent);
           else if (a.mode === 'pool') {
             if (!active || !acct || acct.id !== a.accountId) reason = 'Account identity mismatch';
             else if (
@@ -713,7 +731,7 @@ export class CollectionsService {
         if (reason) {
           if (accountId)
             await tx.collectionAccount.updateMany({
-              where: { propertyId: p, id: accountId },
+              where: { propertyId: p, id: accountId, status:{notIn:['retiring','retired']} },
               data: { status: 'quarantine' },
             });
           if (a && open.includes(a.state)) await close(tx, a, cfg, 'review');
@@ -815,15 +833,18 @@ export class CollectionsService {
         )
           throw new ForbiddenException();
       } else if (
-        (await tx.collectionAccount.count({ where: { propertyId: p, memberId: null } })) >=
+        (await tx.collectionAccount.count({ where: { propertyId: p, memberId: null,status:{not:'retired'} } })) >=
         cfg.limit
       )
         throw new ConflictException('Pool limit reached.');
+      const [record] = await tx.$queryRaw<{retirement:string|null;confirmed:boolean}[]>`select retirement,(confirmed_at is not null and eligible and beneficiary=${account.account_name} and last_four=${account.account_number.slice(-4)} and bank=${account.bank.name} and customer=${account.customer.customer_code}) confirmed from ps_inventory where property_id=${p} and provider_id=${providerId}`;
+      if(record?.retirement) throw new ConflictException('Account retirement is in progress or complete.');
+      if (!memberId && !expectedCustomer && !record?.confirmed) throw new ConflictException('Sync and verify the beneficiary name in Testing & Compliance first.');
       const row = await tx.collectionAccount.create({
         data: {
           propertyId: p,
           providerId,
-          status: attached ? 'reserve' : 'active',
+          status: !memberId && !record?.confirmed ? 'suspended' : attached ? 'reserve' : 'active',
           number: account.account_number,
           bank: account.bank.name,
           name: account.account_name,
@@ -841,6 +862,7 @@ export class CollectionsService {
     });
   }
   async provision(p: string, actor: string, customer: string, memberId?: string) {
+    await requireRelease(this.db,p);
     const cfg = policyOf(
       (await this.db.property.findUniqueOrThrow({ where: { id: p }, select: profileSelect }))
         .collectionPolicy,
@@ -935,7 +957,7 @@ export class CollectionsService {
         )
           return;
         const total = await tx.collectionAccount.count({
-          where: { propertyId: p, memberId: null },
+          where: { propertyId: p, memberId: null,status:{not:'retired'} },
         });
         const [free] = await tx.$queryRaw<
           { n: number }[]
@@ -1037,7 +1059,7 @@ export class CollectionsService {
             await audit(this.db, p, null, 'settlement.failed', p);
           }
         }
-        if (cfg.enabled && cfg.mode === 'pool' && cfg.autoExpand) {
+        if (cfg.enabled && cfg.mode === 'pool' && cfg.autoExpand && await unlocked(this.db,p)) {
           await this.replenish(p, cfg);
           await this.generateReserve(p, cfg);
         }

@@ -1,3 +1,4 @@
+import {PaystackLab} from './paystack-lab.js';
 import { PoolGeneration } from './pool-generation.js';
 import { useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -33,6 +34,7 @@ const tabs: Record<string, Tab> = {
   wallets: 'Guest wallets',
 };
 export function PaystackOperationsPage(props: Props) {
+  if(props.section.startsWith('paystack-lab/'))return <PaystackLab {...props} />;
   const page = props.section.split('/')[1]!;
   if (page === 'generation') return <PoolGeneration {...props} />;
   return tabs[page] ? (
@@ -602,6 +604,7 @@ function Operations({ propertyId: p, section, page, navigate }: Props & { page: 
       {page === 'inventory' && (
         <section>
           <PanelTitle icon={KeyRound}>Dedicated account inventory</PanelTitle>
+          <p>Sync the live inventory and verify each beneficiary before import. {nav("paystack-lab/inventory")}</p>
           <p>
             Import verified corporate accounts only. Paystack details are checked again before each
             import.

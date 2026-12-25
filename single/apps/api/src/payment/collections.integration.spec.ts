@@ -81,6 +81,7 @@ beforeAll(async () => {
       collectionPolicy: policy,
     },
   });
+  await db.$executeRaw`INSERT INTO ps_compliance(property_id,released) VALUES(${propertyId},true)`;
   await db.outlet.create({
     data: {
       id: outletId,
