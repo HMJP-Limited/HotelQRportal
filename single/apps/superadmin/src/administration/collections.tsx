@@ -285,6 +285,7 @@ export function Collections({
       >
         <button onClick={()=>navigate('paystack-system/readiness')}><ShieldCheck size={16}/>Activation checks</button>
         {tab==='Exceptions'&&<button onClick={()=>navigate('paystack/refunds')}>Allocate & review refunds</button>}
+        {tab==='Account pool'&&<button onClick={()=>navigate('paystack/generation')}>DVA generation</button>}
         {tab==='Account pool'&&<button onClick={()=>navigate('paystack/inventory')}>Import accounts</button>}
         {tab==='Terminals'&&<button onClick={()=>navigate('paystack/devices')}>Discover terminals</button>}
         {d.configured && (

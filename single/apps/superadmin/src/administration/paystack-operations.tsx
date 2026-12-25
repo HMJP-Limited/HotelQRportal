@@ -1,3 +1,4 @@
+import { PoolGeneration } from './pool-generation.js';
 import { useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -33,6 +34,7 @@ const tabs: Record<string, Tab> = {
 };
 export function PaystackOperationsPage(props: Props) {
   const page = props.section.split('/')[1]!;
+  if (page === 'generation') return <PoolGeneration {...props} />;
   return tabs[page] ? (
     <Collections {...props} initialTab={tabs[page]} />
   ) : (

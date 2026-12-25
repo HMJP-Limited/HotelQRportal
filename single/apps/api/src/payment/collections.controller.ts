@@ -1,3 +1,4 @@
+import {generationAction, generationStatus, changeGeneration} from './pool-generation.js';
 import {activate} from './paystack-health.js';
 import {propose} from './credit-cases.js';
 import {drainInbox,enqueue,incident,type Envelope} from './paystack-inbox.js';
@@ -268,6 +269,20 @@ export class CollectionAdmin {
       throw new ForbiddenException({
         error: { code: 'STEP_UP_REQUIRED', message: 'Confirm collection changes with MFA.' },
       });
+  }
+  @Get('generation')
+  profile(@Param('id', ParseUUIDPipe) p: string) {
+    return generationStatus(this.db, p);
+  }
+  @Post('generation')
+  generate(
+    @Param('id', ParseUUIDPipe) p: string,
+    @Headers('x-step-up-token') token: string | undefined,
+    @CurrentUser() actor: StaffUserData,
+    @Body(new ZodValidationPipe(generationAction)) input: z.infer<typeof generationAction>,
+  ) {
+    this.proof(token, actor);
+    return changeGeneration(this.service, p, actor.id, input);
   }
   @Get() async dashboard(@Param('id', ParseUUIDPipe) p: string) {
     const where = { propertyId: p };
