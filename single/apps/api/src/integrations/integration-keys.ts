@@ -155,7 +155,8 @@ export class IntegrationKeys {
           ...input.values,
         };
         for (const [name, label] of Object.entries(schema)) {
-          if (service==='paystack' && name==='webhookSecret' && !values[name]) continue;
+          if(service==='paystack' && name==='previousWebhookSecret' && values[name]==='retire-previous') delete values[name];
+          if (service==='paystack' && ['webhookSecret','previousWebhookSecret'].includes(name) && !values[name]) continue;
           const value = values[name];
           if (
             !value ||

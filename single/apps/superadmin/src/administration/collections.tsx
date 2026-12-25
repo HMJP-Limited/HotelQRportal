@@ -43,6 +43,7 @@ const numbers = {
   target: 'Initial target',
   limit: 'Maximum accounts',
   batch: 'Expansion batch',
+  critical: 'Critical availability threshold',
   low: 'Low availability threshold',
 };
 const methods = {
@@ -57,6 +58,7 @@ const methods = {
 };
 type Rule = { outlet: string; surface: string; methods: string[] };
 type Policy = Record<keyof typeof numbers, number> & {
+  windows: {outlet:string;type:string;minutes:number}[];
   autoAssign: boolean;
   printSender: boolean;
   printReference: boolean;
@@ -96,7 +98,7 @@ type Allocation = {
   state: string;
   createdAt: string;
 };
-type Snapshot = {
+export type Snapshot = {
   settlement?: {
     createdAt: string;
     action: string;
@@ -142,7 +144,7 @@ const tabs = {
   Reconciliation: ListChecks,
   'Guest wallets': Wallet,
 };
-type Tab = keyof typeof tabs;
+export type Tab = keyof typeof tabs;
 const groups = [
   {
     name: 'Payment channels',
@@ -179,12 +181,14 @@ const groups = [
 export function Collections({
   propertyId: p,
   navigate,
+  initialTab,
 }: {
+  initialTab?:Tab;
   propertyId: string;
   navigate: Navigate;
 }) {
   const path = '/api/v1/admin/properties/' + p + '/collections';
-  const [tab, show] = useState<Tab>('Settings'),
+  const [tab, show] = useState<Tab>(initialTab??'Settings'),
     [draft, edit] = useState<Policy>(),
     [busy, lock] = useState(false),
     [notice, tell] = useState(''),
@@ -279,6 +283,10 @@ export function Collections({
         fetching={q.isFetching}
         refresh={() => void q.refetch()}
       >
+        <button onClick={()=>navigate('paystack-system/readiness')}><ShieldCheck size={16}/>Activation checks</button>
+        {tab==='Exceptions'&&<button onClick={()=>navigate('paystack/refunds')}>Allocate & review refunds</button>}
+        {tab==='Account pool'&&<button onClick={()=>navigate('paystack/inventory')}>Import accounts</button>}
+        {tab==='Terminals'&&<button onClick={()=>navigate('paystack/devices')}>Discover terminals</button>}
         {d.configured && (
           <button className="apply" onClick={() => navigate('payments/providers')}>
             <KeyRound size={16} />
@@ -475,7 +483,15 @@ export function Collections({
           </section>
           <section>
             <PanelTitle icon={Landmark}>Pool capacity & reuse</PanelTitle>
-            <div className="collection-fields">{numeric(['target', 'limit', 'batch', 'low'])}</div>
+            <div className="collection-fields">{numeric(['target', 'limit', 'batch', 'low','critical'])}</div>
+            <h3>Payment window overrides</h3>
+            <p>Choose a service and outlet. Specific rules take priority over the default window. Existing instructions keep their expiry.</p>
+            {(policy.windows??[]).map((w,i)=><div className="collection-fields" key={i}>
+            <label>Outlet<select value={w.outlet} onChange={e=>change({windows:policy.windows.map((a,j)=>j===i?{...a,outlet:e.target.value}:a)})}><option value="*">All outlets</option>{d.outlets.map(o=><option key={o.id} value={o.id}>{o.name}</option>)}</select></label>
+            <label>Service<select value={w.type} onChange={e=>change({windows:policy.windows.map((a,j)=>j===i?{...a,type:e.target.value}:a)})}>{['any','guest','room','table','pickup','breakfast'].map(t=><option key={t}>{t}</option>)}</select></label>
+            <label>Minutes<input type="number" min={15} max={480} value={w.minutes} onChange={e=>change({windows:policy.windows.map((a,j)=>j===i?{...a,minutes:Number(e.target.value)}:a)})}/></label>
+            <button onClick={()=>change({windows:policy.windows.filter((_,j)=>j!==i)})}>Remove</button></div>)}
+            <button onClick={()=>change({windows:[...(policy.windows??[]),{outlet:'*',type:'any',minutes:policy.validity}]})}><Plus size={15}/>Add override</button>
             <h3>Reuse safeguards</h3>
             <div className="collection-fields">{numeric(['paid', 'unpaid', 'same'])}</div>
           </section>
@@ -953,7 +969,7 @@ export function Collections({
                   />
                   <input
                     required
-                    minLength={4}
+                    minLength={5}
                     name="note"
                     aria-label="Review reason"
                     placeholder="Review reason"
@@ -967,7 +983,7 @@ export function Collections({
                     </button>
                   )}
                   <button disabled={busy} value="refund">
-                    Request refund
+                    Propose refund
                   </button>
                 </form>
               )}

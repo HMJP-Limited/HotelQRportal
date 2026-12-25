@@ -214,6 +214,7 @@ export async function payout(
   to: string,
   note: string,
   authorisedVersion?: number,
+  scheduled=false,
 ) {
   const transfer = 'ps-' + randomUUID();
   const { amount, details, code } = await db.$transaction(async (tx) => {
@@ -227,11 +228,17 @@ export async function payout(
     const [l] = await tx.$queryRaw<
       { amount: number; details: Bank; code: string; version: number }[]
     >`select l.amount,b.details,b.code,d.version from ps_lines l join ps_plans d using(ref) join payments t on t.id=d.payment_id join orders o on o.id=d.order_id join ps_banks b on b.property_id=d.property_id and b.code=(select e->>'bank' from jsonb_array_elements(d.plan->'entries') e where e->>'id'=l.recipient limit 1)
- where d.property_id=${p} and d.ref=${ref} and l.recipient=${to} and l.state='requested' and l.maker<>${actor} and d.issue is null and d.recovered=0 and d.plan->>'route'='central' and t.status='captured' and t.provider='paystack' and t."amountMinor"=d.amount and t.currency='NGN' and t."orderId"=o.id and coalesce(t."refundedAmountMinor",0)=0 and o.status not in ('cancelled','voided','refunded') and o."financialRevision"=(d.plan->>'revision')::int and not exists(select from manager_action_requests m where m."orderId"=o.id and m.status in ('approved','pending','executing')) for update of l,d,t,o`;
+ where d.property_id=${p} and d.ref=${ref} and l.recipient=${to} and l.state=${scheduled?'scheduled':'requested'} and l.maker<>${actor} and d.issue is null and d.recovered=0 and d.plan->>'route'='central' and t.status='captured' and t.provider='paystack' and t."amountMinor"=d.amount and t.currency='NGN' and t."orderId"=o.id and coalesce(t."refundedAmountMinor",0)=0 and o.status not in ('cancelled','voided','refunded') and o."financialRevision"=(d.plan->>'revision')::int and not exists(select from manager_action_requests m where m."orderId"=o.id and m.status in ('approved','pending','executing')) for update of l,d,t,o`;
     requireValid(
       l && v.config.members.some((m) => m.id === to && m.bank === l.code && m.status === 'active'),
       'Check the payment, beneficiary and independent approver.',
     );
+    if(scheduled){
+      const allowed=await tx.user.count({where:{id:actor,status:'active',isTestAccount:false,roleAssignments:{some:{propertyId:p,outletId:null,role:{in:v.config.approvers.includes(actor)?['group_admin','property_admin','accountant']:['group_admin']}}}}})
+      requireValid(allowed===1,'Payout authority changed')
+      const n=await tx.$executeRaw`update ps_payout_queue set state='submitted',updated=now() where property_id=${p} and ref=${ref} and recipient=${to} and actor=${actor} and version=${v.version} and due<=now() and state='scheduled'`
+      requireValid(n===1,'Schedule no longer active')
+    }
     await tx.$executeRaw`update ps_lines set state='processing',checker=${actor},transfer_ref=${transfer},updated=now() where ref=${ref} and recipient=${to}`;
     await event(tx, p, actor, 'transfer authorised', ref, to + ' ' + transfer + ' ' + note);
     return l;
@@ -270,6 +277,13 @@ export async function payout(
 }
 export async function sync(db: PrismaClient, p: string, gw: CollectionGateway) {
   await catchUp(db, p, gw);
+  const queue=await db.$queryRaw<{actor:string;ref:string;recipient:string;version:number;due:Date}[]>`select * from ps_payout_queue where property_id=${p} and state='scheduled' and due<=now() order by due limit 50`
+  for(const item of queue)try{
+    requireValid(Date.now()- +item.due<3600000,'Schedule expired')
+    await payout(db,gw,p,item.actor,item.ref,item.recipient,'Scheduled transfer',item.version,true)
+  }catch{
+    await db.$executeRaw`update ps_payout_queue set state='blocked',updated=now() where property_id=${p} and ref=${item.ref} and recipient=${item.recipient} and state='scheduled' and due<=now()`
+  }
   const v = await active(db, p);
   if (v?.config.enabled && v.config.pools.length) {
     for (const entry of v.config.pools) {
@@ -309,6 +323,7 @@ export async function sync(db: PrismaClient, p: string, gw: CollectionGateway) {
       { ref: string; providerRef: string; amount: number; recipient: string }[]
     >`select l.ref,t."providerRef",l.amount,l.recipient from ps_plans d join ps_lines l using(ref) join payments t on t.id=d.payment_id where d.property_id=${p} and l.state='expected' and exists(select from jsonb_array_elements(d.plan->'entries') e where e->>'id'=l.recipient and e->>'bank'=${b.code})`;
     if (!due.length) continue;
+    for(let batchPage=1;batchPage<=100;batchPage++){
     const batches = z
       .array(
         z.object({
@@ -320,7 +335,7 @@ export async function sync(db: PrismaClient, p: string, gw: CollectionGateway) {
         }),
       )
       .parse(
-        await gw.call('settlement?status=success&perPage=100&subaccount=' + b.details.provider),
+        await gw.call('settlement?status=success&perPage=100&subaccount=' + b.details.provider+'&page='+batchPage),
       );
     for (const batch of batches.filter((s) => s.currency === 'NGN' && s.status === 'success')) {
       const refs = new Set<string>();
@@ -341,6 +356,9 @@ export async function sync(db: PrismaClient, p: string, gw: CollectionGateway) {
         lines.reduce((s, r) => s + r.amount, 0) === batch.effective_amount;
       for (const l of lines)
         await db.$executeRaw`update ps_lines set state=${match ? 'settled' : 'variance'},evidence=${'Settlement ' + batch.id + ' • net ' + (batch.effective_amount ?? 'unavailable')},updated=now() where ref=${l.ref} and recipient=${l.recipient} and state='expected'`;
+    }
+    if(batches.length<100)break
+    requireValid(batchPage<100,'Settlement history incomplete')
     }
   }
 }

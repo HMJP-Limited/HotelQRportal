@@ -1,5 +1,6 @@
 import {StaffDirectory} from '@hotelqr/report-ui/staff-team';
 import {Distribution} from './administration/distribution.js';
+import {PaystackOperationsPage} from './administration/paystack-operations.js';
 import {Collections} from './administration/collections.js';
 import { AiProviders } from './administration/ai-providers.js';
 import { AiRouting } from './administration/ai-routing.js';
@@ -1070,6 +1071,7 @@ function HotelCommandCenter({
               <PrivacyPage key={propertyId} initialPropertyId={propertyId} navigate={navigate} />
             ) : null}
             {section.startsWith('distribution/')&&<Distribution navigate={navigate} page={section.slice(13)} property={propertyId} key={propertyId}/>}
+            {(section.startsWith('paystack/')||section.startsWith('paystack-system/'))&&<PaystackOperationsPage navigate={navigate} section={section} propertyId={propertyId} key={propertyId+section}/>}
             {section==='payments/collections'&&<Collections navigate={navigate} propertyId={propertyId} key={propertyId}/>}
             {(section === 'settings/order-routing' || section === 'payments/moniepoint') && (
               <PosOperations

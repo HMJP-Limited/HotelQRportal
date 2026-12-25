@@ -21,14 +21,27 @@ export const policySchema = z
     rulesOnly: z.boolean().default(false),
     enabled: z.boolean().default(false),
     wallets: z.boolean().default(false),
+    critical: positive.max(1000).default(20),
+    windows: z
+      .array(
+        z
+          .object({
+            outlet: z.union([z.literal('*'), z.string().uuid()]),
+            type: z.enum(['guest', 'pickup', 'table', 'room', 'breakfast', 'any']),
+            minutes: positive.min(15).max(480),
+          })
+          .strict(),
+      )
+      .max(500)
+      .default([]),
     validity: positive.min(15).max(480).default(30),
     paid: positive.max(10080).default(15),
     unpaid: positive.max(43200).default(720),
     same: positive.max(43200).default(1440),
-    target: positive.max(1000).default(100),
-    limit: positive.max(1000).default(250),
+    target: positive.max(1000).default(200),
+    limit: positive.max(1000).default(500),
     batch: positive.max(100).default(25),
-    low: positive.max(1000).default(25),
+    low: positive.max(1000).default(50),
     autoExpand: z.boolean().default(false),
     provider: z.enum(['titan-paystack', 'wema-bank']).default('titan-paystack'),
     autoAssign: z.boolean().default(true),
@@ -62,6 +75,7 @@ export const policySchema = z
   .strict()
   .refine(
     (p) =>
+      new Set(p.windows.map((w) => w.outlet + w.type)).size === p.windows.length &&
       p.target <= p.limit &&
       p.low <= p.limit &&
       new Set(p.rules.map((r) => r.outlet + r.surface)).size === p.rules.length &&
@@ -123,6 +137,10 @@ export const attempt = z
       .regex(/^HQ[A-F0-9]{18}$/)
       .optional(),
     channel: z.enum(['transfer', 'ussd', 'terminal']),
+    renewRef: z
+      .string()
+      .regex(/^HQ[A-F0-9]{18}$/)
+      .optional(),
     email: z.string().email().max(254).optional(),
     terminal: z.string().max(100).optional(),
   })
@@ -130,4 +148,32 @@ export const attempt = z
 export type Attempt = z.infer<typeof attempt>;
 export function lookupCode(id: string) {
   return 'HQ' + id.replaceAll('-', '').slice(0, 16).toUpperCase();
+}
+
+export function validityFor(
+  cfg: Policy,
+  o: {
+    outletId: string;
+    roomId: string | null;
+    tableId: string | null;
+    idempotencyKey: string | null;
+  },
+  surface: Surface,
+) {
+  const type =
+    surface === 'guest'
+      ? 'guest'
+      : o.idempotencyKey?.startsWith('breakfast:')
+        ? 'breakfast'
+        : o.roomId
+          ? 'room'
+          : o.tableId
+            ? 'table'
+            : 'pickup';
+  for (const outlet of [o.outletId, '*'])
+    for (const k of [type, 'any']) {
+      const rule = cfg.windows.find((w) => w.outlet === outlet && w.type === k);
+      if (rule) return rule.minutes;
+    }
+  return cfg.validity;
 }

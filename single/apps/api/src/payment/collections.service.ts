@@ -23,7 +23,7 @@ import { billPayments, dueOnBill, assertNoPendingCorrection } from '../finance/b
 import { IntegrationKeys, deploymentGatewayFields } from '../integrations/integration-keys.js';
 import { RealtimeGateway } from '../realtime/realtime.gateway.js';
 import {
-  policyOf,
+  validityFor,policyOf,
   available,
   minute,
   releaseAt,
@@ -42,7 +42,7 @@ const included = {
 type Bill = Prisma.OrderGetPayload<{ include: typeof included }>;
 const invalid = (o: Bill) =>
   o.currency !== 'NGN' ||
-  o.isSynthetic ||
+  o.isSynthetic || !!o.retiredBatchId ||
   ['owner_internal', 'room_charge'].includes(o.paymentMethod) ||
   ['refunded', 'expired', 'voided', 'cancelled'].includes(o.status) ||
   dueOnBill(o) <= 0;
@@ -94,6 +94,7 @@ async function close(tx: Tx, a: CollectionAllocation, p: Policy, state: string) 
       data: { availableAt: at },
     });
   }
+  if(a.mode==='terminal')await tx.$executeRaw`update ps_delivery set status=${state},updated=now() where property_id=${a.propertyId} and ref=${a.ref}`
   await audit(tx, a.propertyId, null, 'allocation.' + state, a.id, { order: a.orderId });
 }
 export async function invalidateAllocation(tx: Tx, orderId: string) {
@@ -129,7 +130,7 @@ async function allocate(
     id = o.id,
     now = new Date();
   const amount = dueOnBill(o);
-  const expires = new Date(+now + cfg.validity * minute);
+  const expires = new Date(+now + validityFor(cfg,o,surface) * minute);
   const ref = 'HQ' + randomBytes(9).toString('hex').toUpperCase();
   let accountId: string | undefined, details: Prisma.InputJsonObject | undefined;
   const distribution = await reserve(
@@ -263,11 +264,12 @@ export async function receiptTransfers(
 ) {
   if (!payments?.some((entry) => entry.provider === 'paystack')) return;
   const cfg = policyOf(policy);
-  const rows = await db.$queryRaw<{ ref: string; bank: string | null; last_four: string | null }[]>`
- SELECT c.ref,s.bank,s.last_four FROM collection_credits c LEFT JOIN collection_sender_evidence s ON c.id=s.credit_id
- WHERE c."propertyId"=${p} AND c."orderId"=${id} AND c.state='applied' AND c.channel IN ('bank_transfer','dedicated_nuban')`;
+  const rows = await db.$queryRaw<{ lookup:string;ref: string; bank: string | null; last_four: string | null }[]>`
+ SELECT c.ref,s.bank,s.last_four,c.ref AS lookup FROM collection_credits c LEFT JOIN collection_sender_evidence s ON c.id=s.credit_id
+ WHERE c."propertyId"=${p} AND c."orderId"=${id} AND c.state='applied' AND c.channel IN ('bank_transfer','dedicated_nuban')
+ UNION ALL SELECT c.ref,s.bank,s.last_four,t."providerRef" FROM collection_credits c join ps_cases x on x.credit=c.id join ps_applications a on a.case_id=x.id join payments t on t.id=a.payment_id LEFT JOIN collection_sender_evidence s ON c.id=s.credit_id where c."propertyId"=${p} and a.order_id=${id}`;
   for (const entry of payments) {
-    const row = rows.find((r) => r.ref === entry.reference);
+    const row = rows.find((r) => r.lookup === entry.reference);
     if (!row || entry.provider !== 'paystack') continue;
     entry.customerReference = undefined;
     if (cfg.printReference) entry.transferReference = row.ref;
@@ -296,7 +298,9 @@ export class CollectionsService {
       select: profileSelect,
     });
     const policy = policyOf(hotel.collectionPolicy);
+    const [preferred]=policy.terminals.length?await this.db.$queryRaw<{terminal:string}[]>`select terminal from ps_preferences where property_id=${p} and outlet=${outlet} and station='*'`:[]
     return {
+      preferred:preferred?.terminal,
       methods: available(hotel, outlet, surface),
       mode: policy.enabled ? policy.mode : 'off',
       terminals: policy.terminals.filter((t) => t.outlet === outlet).map((t) => t.terminal),
@@ -328,7 +332,7 @@ export class CollectionsService {
         await tx.collectionCredit.count({
           where: {
             propertyId: p,
-            state: { in: ['review', 'refund_pending'] },
+            state: { in: ['review','proposed','refund_pending','refund_failed'] },
             allocationId: {
               in: (
                 await tx.collectionAllocation.findMany({
@@ -355,6 +359,13 @@ export class CollectionsService {
       const current = await tx.collectionAllocation.findFirst({
         where: { propertyId: p, orderId: id, state: { in: open } },
       });
+      if(input.renewRef){
+        if(!owner.actor||input.channel!=='transfer'||input.replacePoolRef||cfg.mode!=='pool'||current?.ref!==input.renewRef||current.mode!=='pool'||current.state!=='active') throw new ConflictException('Refresh this payment instruction.')
+        await close(tx,current,cfg,'superseded')
+        const next=await allocate(tx,o,cfg,'pool',owner.actor,false,surface)
+        if(!next)throw new ConflictException('No replacement available')
+        return {allocation:next,fresh:false}
+      }
       if (
         input.replacePoolRef &&
         (!owner.actor ||
@@ -383,6 +394,7 @@ export class CollectionsService {
       if (mode !== 'pool' && !input.email)
         throw new BadRequestException('A customer email is required.');
       const allocation = await allocate(tx, o, cfg, mode, owner.actor, false, surface);
+      if(allocation && mode==='terminal')await tx.$executeRaw`insert into ps_delivery(property_id,ref,actor,terminal,status) values(${p},${allocation.ref},${owner.actor},${input.terminal!},'starting')`
       if (!allocation) throw new ConflictException('Account unavailable.');
       return { allocation, fresh: true };
     });
@@ -410,6 +422,7 @@ export class CollectionsService {
       },
       split,
     );
+    if(row.mode==='terminal')await this.db.$executeRaw`update ps_delivery set status='sent',updated=now() where property_id=${p} and ref=${row.ref} and status='starting'`
     const expiry = 'expiry' in details && details.expiry ? new Date(details.expiry) : row.expires;
     const updated = await this.db.collectionAllocation.updateMany({
       where: { id: row.id, propertyId: p, state: 'starting' },
@@ -439,6 +452,7 @@ export class CollectionsService {
       return { state: 'closed' };
     if (!dueOnBill(o)) return { state: 'paid' };
     if (!a) return { state: 'none' };
+    if(a.state==='review')return {state:'review'};
     if (a.expires <= new Date() || changed(a, o)) return { state: 'expired' };
     if (
       a.accountId &&
@@ -521,7 +535,7 @@ export class CollectionsService {
     });
     return { id: o.id, outlet: o.outletId, placed: o.status === 'cart_pending' };
   }
-  private async notify(result?: { id: string; outlet: string; placed: boolean }) {
+  async notify(result?: { id: string; outlet: string; placed: boolean }) {
     if (!result || !this.realtime) return;
     try {
       if (result.placed) await this.realtime.publishPlacedOrder(result.id);
@@ -925,7 +939,7 @@ export class CollectionsService {
         });
         const [free] = await tx.$queryRaw<
           { n: number }[]
-        >`SELECT count(*)::int AS n FROM collection_accounts c WHERE c."propertyId"=${p} AND c.status='active' AND c."memberId" IS NULL AND c."availableAt"<=now() AND NOT EXISTS(SELECT FROM collection_allocations a WHERE a."accountId"=c.id AND a.state IN ('starting','active'))`;
+        >`SELECT count(*)::int AS n FROM collection_accounts c WHERE c."propertyId"=${p} AND c.status='active' AND c."memberId" IS NULL AND c."availableAt"<=now() AND NOT EXISTS(select from ps_bindings where account_id=c.id) AND NOT EXISTS(SELECT FROM collection_allocations a WHERE a."accountId"=c.id AND a.state IN ('starting','active'))`;
         if (total >= cfg.limit || (total >= cfg.target && free.n >= cfg.low)) return;
         const [row] = await tx.$queryRaw<
           { customer: string; actor: string }[]

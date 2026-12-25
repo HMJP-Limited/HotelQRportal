@@ -1,3 +1,4 @@
+import {PaystackOperations} from './paystack-operations.controller.js';
 import { DistributionController } from './distribution.controller.js';
 import { CollectionsService } from './collections.service.js';
 import {
@@ -16,7 +17,7 @@ import { ConfigService } from '@nestjs/config';
 
 @Module({
   imports: [AuthModule],
-  controllers: [
+  controllers: [PaystackOperations,
     DistributionController,
     PaymentController,
     CollectionAdmin,

@@ -382,3 +382,8 @@ html[data-pos] .staff-shell .pos-history.history-page {
   .staff-shell .cashier-manual .manual-tools {grid-template-columns:1fr auto}
   .staff-shell .cashier-manual .manual-tools > select {grid-column:1/-1}
 }
+
+.pay-monitor{width:min(780px,94vw);max-height:80vh;margin:auto;border:1px solid #829c904d;border-radius:16px;background:Canvas;color:CanvasText;padding:20px}
+.pay-monitor::backdrop{background:#051c18a6}
+.pay-monitor article{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:6px 12px;padding:14px 0;border-bottom:1px solid #829c905e;overflow-wrap:anywhere}
+.pay-monitor .pay-counters{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}

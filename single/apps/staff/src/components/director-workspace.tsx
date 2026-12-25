@@ -15,6 +15,7 @@ import './director-workspace.css';
 const pages = [
   { to: '/god-view', label: 'God View', icon: ChartNoAxesCombined },
   { to: '/outlet-comparison', label: 'Outlet comparison', icon: ChartColumnBig },
+  { to: '/shift-reports', label: 'Shift reports', icon: FileText },
   { to: '/team', label: 'Staff', icon: UsersRound },
   { to: '/transactions', label: 'Transaction Centre', icon: Receipt },
   { to: '/tax-compliance', label: 'Tax & Compliance', icon: FileText },

@@ -154,11 +154,12 @@ function ProfileEditor({ service, name, legacy = false, onSaved }: ProfileProps)
                         minLength={field === 'token' ? 32 : hidden ? 8 : 1}
                         maxLength={hidden ? 2048 : 200}
                         defaultValue={hidden ? '' : (editing.fields[field] ?? '')}
-                        required={!(service==='paystack'&&field==='webhookSecret')&&(!hidden || !editing.revision)}
+                        required={!(service==='paystack'&&['webhookSecret','previousWebhookSecret'].includes(field))&&(!hidden || !editing.revision)}
                       />
                     </label>
                   );
                 })}
+              {service==='paystack' && !!editing.revision && <label><input type="checkbox" name="previousWebhookSecret" value="retire-previous"/> Retire the previous webhook secret</label>}
               </fieldset>
               <p>
                 Secrets are encrypted and cannot be displayed again. Confirm the change with MFA.

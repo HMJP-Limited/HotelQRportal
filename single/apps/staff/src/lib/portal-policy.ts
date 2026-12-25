@@ -35,6 +35,7 @@ export const secondary: Record<string, string> = {
   '/team': 'Staff management',
   '/my-access': 'My access',
   '/executive-analytics': 'Executive analytics',
+  '/shift-reports': 'Shift reports',
   '/god-view': 'God View',
   '/outlet-comparison': 'Outlet comparison',
   '/performance-targets': 'Performance targets',
@@ -84,7 +85,7 @@ export function canSee(
   outlet?: string,
 ) {
   if (user.roles.some((r) => r.role === 'director')) {
-    return ['/god-view', '/transactions', '/tax-compliance', '/security', '/my-access', '/executive-analytics', '/outlet-comparison', '/performance-targets', '/team'].includes(path) &&
+    return ['/shift-reports', '/god-view', '/transactions', '/tax-compliance', '/security', '/my-access', '/executive-analytics', '/outlet-comparison', '/performance-targets', '/team'].includes(path) &&
       user.roles.some((r) => r.role === 'director' && (!property || r.propertyId === property) &&
         (!outlet || !r.outletId || r.outletId === outlet));
   }
@@ -92,6 +93,7 @@ export function canSee(
     (r) =>
       (!property || r.propertyId === property) && (!outlet || !r.outletId || r.outletId === outlet),
   );
+  if(path==='/shift-reports')return roles.length>0;
   if(path==='/sales-archive')return roles.some(r=>!r.outletId&&['group_admin','property_admin'].includes(r.role));
   if(path!=='/split-orders'&&splitPages.some(page=>page.to===path)){
     if(!canSee(user,'/split-orders',property,outlet))return false;
@@ -241,6 +243,7 @@ export function groupActions(path: string, role: StaffAccessRole, live?: AccessG
   const owner = role === 'group_admin',
     admin = owner || role === 'property_admin',
     lead = admin || role === 'manager';
+  if (path === '/shift-reports') return [lead||role==='director'?'Review shifts within permitted outlets':'Review own shifts'];
   if (path === '/my-access') return ['View your own roles and additional permissions'];
   if (path === '/executive-analytics') return role === 'director' || owner ? ['Review executive statistics with register access'] : [];
   if (path === '/tax-compliance') return owner || role === 'director' || role === 'accountant' ? ['Review tax records within reporting access'] : [];

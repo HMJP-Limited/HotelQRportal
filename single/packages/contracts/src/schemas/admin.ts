@@ -771,7 +771,7 @@ const invoiceFields = {
   supplierState: 'State',
 };
 export const integrationFields = {
-  paystack: { secretKey: 'Secret API key', webhookSecret: 'Webhook signing secret (optional)' },
+  paystack: { secretKey: 'Secret API key', webhookSecret: 'Webhook signing secret (optional)', previousWebhookSecret:'Previous signing secret during rotation (optional)' },
   flutterwave: gatewayFields,
   stripe: gatewayFields,
   opera: bridgeFields,
@@ -786,7 +786,7 @@ export const IntegrationServiceSchema = z.enum(
   Object.keys(integrationFields) as [IntegrationService, ...IntegrationService[]],
 );
 export const privateIntegrationField = (field: string) =>
-  ['secretKey', 'webhookSecret', 'token', 'clientSecret'].includes(field);
+  ['secretKey', 'webhookSecret', 'previousWebhookSecret', 'token', 'clientSecret'].includes(field);
 export const IntegrationWriteSchema = z
   .object({
     revision: z.number().int().nonnegative(),

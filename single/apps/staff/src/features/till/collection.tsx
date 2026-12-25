@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect,useRef } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Landmark, ScanBarcode } from 'lucide-react';
 import { api } from '../../lib/api.js';
@@ -33,7 +33,7 @@ export function CollectionTools({
     path = base + '/' + id;
   const options = useQuery({
     queryKey: ['collection-options', outlet, currentUser()?.id],
-    queryFn: () => api<{ methods: string[]; mode: string; terminals: string[] }>(base),
+    queryFn: () => api<{ methods: string[]; mode: string; preferred?:string; terminals: string[] }>(base),
     retry: false,
   });
   const choices =
@@ -52,13 +52,20 @@ export function CollectionTools({
     retry: false,
   });
   const data = status.data;
+  const preference='paystack.terminal.'+outlet
+  const [device,setDevice]=useState(()=>localStorage.getItem(preference)||'')
+  const [now,tick]=useState(Date.now)
+  useEffect(()=>{if(data?.state!=='active')return;const t=setInterval(()=>tick(Date.now()),1000);return ()=>clearInterval(t)},[data?.state])
+
   useEffect(() => {
     if (data?.state === 'paid') done();
   }, [data?.state]);
   if (!choices.length) return null;
   const selected = choice || choices[0],
     terminals = options.data?.terminals ?? [];
-  const active = data?.state === 'active' && Date.parse(data.expires) > Date.now();
+  const favorite=[terminal,device,options.data?.preferred].find(id=>id&&terminals.includes(id))||terminals[0]
+  const seconds=data?Math.ceil((Date.parse(data.expires)-now)/1000):0
+  const active = data?.state === 'active' && seconds>0;
   const replacing = !!replace && active && data?.mode === 'pool' && data.ref === replace;
   const info = data?.details;
   const label = (m: string) =>
@@ -95,8 +102,15 @@ export function CollectionTools({
           )}
           {info.ussd && <b>{info.ussd}</b>}
           {info.invoice && <span>Terminal invoice {info.invoice}</span>}
+          {data.mode==='pool' && choices.includes('transfer') && <button className="ops-button" type="button" disabled={busy} onClick={async()=>{
+            if(!confirm('Confirm the guest has not transferred. The previous account will expire. Print a new check after renewal.'))return
+            wait(true);tell('')
+            try{await api(path,{method:'POST',body:JSON.stringify({channel:'transfer',renewRef:data.ref})});tell('Account renewed. Replace the old Guest Check.')}
+            catch(e){tell(e instanceof Error?e.message:'Unable to renew. Check account status.')}
+            finally{await status.refetch();wait(false)}
+          }}>Renew payment instructions</button>}
           <small>
-            Valid until {new Date(data.expires).toLocaleString()} · Awaiting verified payment
+            {Math.floor(seconds/60)}m {seconds%60}s remaining · Valid until {new Date(data.expires).toLocaleString()} · Awaiting verified payment
           </small>
         </>
       ) : replacing ||
@@ -123,16 +137,17 @@ export function CollectionTools({
                 </button>
               ))}
           </div>
-          {selected === 'terminal' && (
+          {selected === 'terminal' && (<>
             <select
               aria-label="Paystack terminal"
-              value={terminal || terminals[0]}
+              value={favorite}
               onChange={(e) => setTerminal(e.target.value)}
             >
               {terminals.map((t) => (
                 <option key={t}>{t}</option>
               ))}
             </select>
+            <button type="button" className="ops-button" disabled={!favorite} onClick={()=>{if(device===favorite){localStorage.removeItem(preference);setDevice('')}else if(favorite){localStorage.setItem(preference,favorite);setDevice(favorite)}}}>{device===favorite?'Clear device preference':'Use on this device'}</button></>
           )}
           {(selected !== 'transfer' || options.data?.mode !== 'pool') && (
             <input
@@ -163,7 +178,7 @@ export function CollectionTools({
                     channel: selected,
                     replacePoolRef: replacing ? replace : undefined,
                     email: email || undefined,
-                    terminal: selected === 'terminal' ? terminal || terminals[0] : undefined,
+                    terminal: selected === 'terminal' ? favorite : undefined,
                   }),
                 });
               } catch (e) {
@@ -178,7 +193,7 @@ export function CollectionTools({
           </button>
         </>
       ) : (
-        <span>Check payment status before collecting again.</span>
+        <span role="alert">{data?.state==='review'?'Payment under review. Contact Finance before collecting again.':data?.state==='active'?'Instruction expired. Refresh before taking payment.':'Check payment status before collecting again.'}</span>
       )}
       {error && <span role="alert">{error}</span>}
       <button className="ops-button" type="button" onClick={() => void status.refetch()}>
@@ -236,4 +251,24 @@ export function ScanCheck({ outlet }: { outlet: string }) {
       )}
     </details>
   );
+}
+
+type MonitorRow={ref:string;number:string;amount:number;mode:string;state:string;terminal?:string;cashier?:string;delivery?:string;expires:string}
+export function PaymentMonitor({outlet}:{outlet:string}){
+ const dialog=useRef<HTMLDialogElement>(null)
+ const [open,show]=useState(false)
+ const [filter,set]=useState('')
+ const q=useQuery({queryKey:['paystack-monitor',currentUser()?.id,outlet],enabled:open,refetchInterval:open?10000:false,queryFn:()=>api<{enabled:boolean;rows?:MonitorRow[];ok:boolean}>(url(outlet)+'/monitor'),retry:false})
+ const rows=q.data?.rows??[]
+ return <><button type="button" className="ops-button" onClick={()=>{show(true);dialog.current?.showModal()}}><Landmark size={16}/>Paystack activity</button>
+ <dialog className="pay-monitor" ref={dialog} onClose={()=>show(false)} aria-label="Paystack activity">
+ <div style={{display:'flex',alignItems:'center',gap:12}}><h2 style={{flex:1}}>Paystack activity</h2><button className="ops-button" type="button" onClick={()=>void q.refetch()}>Refresh</button><button type="button" className="ops-button" onClick={()=>dialog.current?.close()}>Close</button></div>
+ {q.isError?<p role="alert">Unable to confirm payments. Check with Finance before collecting again.</p>:!q.data?<p>Loading…</p>:!q.data.enabled?<p>Direct collections are off for this hotel. Use the authorised manual payment methods.</p>:<>
+ {!q.data.ok&&<p role="alert">Reconciliation pending. Verify receipts before retrying.</p>}
+ <p>Current outlet · Last 48 hours · Latest 150 requests</p>
+ <div className="pay-counters">{['active','paid','review'].map(state=><button type="button" className="ops-button" key={state} onClick={()=>set(filter===state?'':state)}>{state.toUpperCase()} · {rows.filter(r=>r.state===state).length}</button>)}</div>
+ <input style={{width:'100%'}} value={filter} onChange={e=>set(e.target.value)} aria-label="Search payment requests" placeholder="Order, cashier, reference, terminal or status"/>
+ {rows.filter(r=>Object.values(r).join(' ').toLowerCase().includes(filter.trim().toLowerCase())).map(r=><article key={r.ref}><strong>{r.number} · {money(r.amount)}</strong><b>{r.state==='active'&&Date.parse(r.expires)<=Date.now()?'EXPIRED':r.state.toUpperCase()}</b><small>{r.ref} · {r.mode} {r.terminal} {r.delivery} {r.cashier}</small><TillOrderDetailsButton outletId={outlet} number={r.number}/></article>)}
+ {!rows.length&&<p>No recent requests for this outlet.</p>}</>}
+ </dialog></>
 }

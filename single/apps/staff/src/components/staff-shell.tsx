@@ -224,6 +224,7 @@ function StaffWorkspace({
       '/support-reminders',
       '/transactions',
       '/sales-archive',
+      '/shift-reports',
       '/god-view',
       '/outlet-comparison',
       '/performance-targets',
@@ -250,6 +251,7 @@ function StaffWorkspace({
    queryKey:['oversight-access',user.id,propertyId],enabled:!!propertyId&&online&&!assistance&&!pos?.practice,
    queryFn:()=>api<Record<string,boolean>>('/api/v1/staff/oversight/'+propertyId+'/access'),retry:false,refetchInterval:60000
   });
+  if(online&&!assistance&&!pos?.practice&&propertyId&&!user.isTestAccount)items.push({to:'/shift-reports',propertyId,label:'Shift history',group:'Shift reports',icon:Receipt,description:'Review employee orders, payments and shift emails'});
   if(online&&!assistance&&!pos?.practice&&views.data?.transactions)items.push({to:'/transactions',propertyId,label:'Orders & reconciliation',group:'Transaction Centre',icon:Receipt,description:'Transaction Centre · Orders & reconciliation'});
   if(online&&!assistance&&!pos?.practice&&views.data?.god)items.push({to:'/god-view',propertyId,label:'Hotel performance',group:'God View',icon:ChartNoAxesCombined,description:'God View · Hotel performance'});
   if(online&&!assistance&&!pos?.practice&&views.data?.god)items.push({to:'/outlet-comparison',propertyId,label:'Outlet comparison',group:'God View',icon:ChartColumnBig,description:'God View · Outlet comparison'});
@@ -595,6 +597,7 @@ function StaffWorkspace({
           'Orders & payments',
           'Split Orders',
           'Transaction Centre',
+          'Shift reports',
           'God View',
           'Tax & Compliance',
           'Promotion & Discount',

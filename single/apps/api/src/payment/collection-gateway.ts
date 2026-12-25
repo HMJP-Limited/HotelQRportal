@@ -29,12 +29,13 @@ export function checkSignature(
       Math.abs(Math.floor(now / 1000) - Number(t)) > 300
     )
       deny();
-    const mac = createHmac('sha512', keys.webhookSecret)
+    const valid=[keys.webhookSecret,...(keys.previousWebhookSecret?[keys.previousWebhookSecret]:[])].some(secret=>{
+    const mac = createHmac('sha512', secret)
       .update(t + '.')
       .update(raw)
       .digest();
-    if (!fields.some((v) => /^v1=whk_[^:]+:/.test(v) && match(mac, v.slice(v.indexOf(':') + 1))))
-      deny();
+    return fields.some((v) => /^v1=whk_[^:]+:/.test(v) && match(mac, v.slice(v.indexOf(':') + 1)))
+    });if(!valid)deny();
   } else if (
     !keys.secretKey ||
     !match(createHmac('sha512', keys.secretKey).update(raw).digest(), legacy ?? '')

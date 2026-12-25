@@ -35,6 +35,7 @@ export type StaffPage =
   | '/support-requests'
   | '/support-reminders'
   | '/transactions'
+  | '/shift-reports'
   | '/god-view'
   | '/outlet-comparison'
   | '/performance-targets'
@@ -66,6 +67,7 @@ export interface StaffNavItem {
     | 'Split Orders'
     | 'Support & AI'
     | 'Transaction Centre'
+    | 'Shift reports'
     | 'God View'
     | 'Tax & Compliance'
     | 'Promotion & Discount';

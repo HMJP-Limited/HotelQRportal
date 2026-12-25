@@ -1,4 +1,4 @@
-import {CollectionTools,ScanCheck} from './collection.js';
+import {CollectionTools,ScanCheck,PaymentMonitor} from './collection.js';
 import {SplitSales} from '../split-sales.js';
 import { ModifiedOrderLabel } from '../assisted-orders/order-change-history.js';
 import { OrderSavingsLabels, type OrderSavings } from './order-savings.js';
@@ -411,7 +411,7 @@ export function ManualPayments({
         ))
       ) : (
         <>
-          <ScanCheck key={outletId} outlet={outletId}/><div className="manual-tools">
+          <div style={{display:"flex",gap:8,flexWrap:"wrap"}}><ScanCheck key={outletId} outlet={outletId}/><PaymentMonitor key={"payments-"+outletId} outlet={outletId}/></div><div className="manual-tools">
             <strong>{count} Not Paid</strong>
             <BulkPayments
               outletId={outletId}

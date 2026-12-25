@@ -1,3 +1,4 @@
+import { preferences, configure, shiftHistory, detail } from '../reports/shift-reports.js';
 import {
   BadRequestException,
   Body,
@@ -264,6 +265,37 @@ export class ShiftDutyController {
       throw new ForbiddenException({
         error: { code: 'STEP_UP_REQUIRED', message: 'Verify the shift change.' },
       });
+  }
+
+  @Get('staff/oversight/:propertyId/shift-reports')
+  @Header('Cache-Control', 'private, no-store')
+  history(
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @CurrentUser() a: Actor,
+    @Query() q: unknown,
+  ) {
+    allow(a, p);
+    return shiftHistory(this.db, p, a.id, q);
+  }
+  @Get('staff/oversight/:propertyId/shift-reports/:shift')
+  @Header('Cache-Control', 'private, no-store')
+  report(
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @CurrentUser() a: Actor,
+    @Param('shift', ParseUUIDPipe) id: string,
+  ) {
+    allow(a, p);
+    return detail(this.db, p, a.id, id);
+  }
+  @Put('staff/oversight/:propertyId/shift-reports')
+  mailSettings(
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @CurrentUser() a: Actor,
+    @Headers('x-step-up-token') token: string | undefined,
+    @Body(new ZodValidationPipe(preferences)) b: z.infer<typeof preferences>,
+  ) {
+    this.admin(a, p, token, true);
+    return configure(this.db, p, a.id, b);
   }
 
   @Get('staff/properties/:propertyId/shift-duty')

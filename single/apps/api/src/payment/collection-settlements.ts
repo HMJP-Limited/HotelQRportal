@@ -25,6 +25,7 @@ export async function syncSettlements(
   gw: CollectionGateway,
   propertyId: string,
   actor: string,
+  days = 7,
 ) {
   // A scheduled import retains the authorising operator on the existing finance ledger.
   const operator =
@@ -38,7 +39,7 @@ export async function syncSettlements(
         )?.actorId
       : actor;
   if (!operator) throw Error('No settlement authorisation');
-  const from = encodeURIComponent(new Date(Date.now() - 7 * 86400000).toISOString());
+  const from = encodeURIComponent(new Date(Date.now() - days * 86400000).toISOString());
   let matched = 0,
     conflicts = 0;
   for await (const batches of pages(gw, 'settlement?status=success&from=' + from, batch)) {
@@ -61,7 +62,76 @@ export async function syncSettlements(
             amountMinor: true,
           },
         });
+        // One settled reference can fund several reviewed bills. Attribute the
+        // captured slices once and keep mixed refunds/deposits in manual review.
+        const slices = await db.$queryRaw<
+          {
+            ref: string;
+            gross: number;
+            id: string;
+            amount: number;
+            outlet: string;
+            provider_ref: string;
+            valid: boolean;
+          }[]
+        >`
+          select c.ref,c.amount gross,t.id,a.amount,o."outletId" outlet,t."providerRef" provider_ref,
+          (t.status='captured' and t.provider='paystack' and t.currency='NGN' and t."amountMinor"=a.amount
+          and coalesce(t."refundedAmountMinor",0)=0 and x.state='resolved') valid
+          from ps_cases x join collection_credits c on c.id=x.credit join ps_applications a on x.id=a.case_id
+          join payments t on t.id=a.payment_id join orders o on o.id=t."orderId"
+          where x.property_id=${propertyId} and c."propertyId"=${propertyId} and o."propertyId"=${propertyId}
+          and c.ref=any(${items.map((i) => i.reference)}::text[])`;
         for (const item of items) {
+          const allocated = slices.filter((a) => a.ref === item.reference);
+          if (allocated.length) {
+            if (
+              item.currency !== 'NGN' ||
+              item.status !== 'success' ||
+              allocated.some((a) => !a.valid || a.gross !== item.amount) ||
+              allocated.reduce((n, a) => n + a.amount, 0) !== item.amount
+            ) {
+              conflicts++;
+              continue;
+            }
+            const complete = await db.$transaction(async (tx) => {
+              const prior = await tx.settlementLine.findMany({
+                where: { paymentId: { in: allocated.map((a) => a.id) } },
+              });
+              if (
+                prior.some(
+                  (r) =>
+                    !allocated.some(
+                      (a) =>
+                        a.id === r.paymentId &&
+                        a.provider_ref === r.reference &&
+                        r.batch === batchId &&
+                        r.currency === 'NGN' &&
+                        a.amount === r.amountMinor,
+                    ),
+                )
+              )
+                return false;
+              const missing = allocated.filter((a) => !prior.some((r) => r.paymentId === a.id));
+              if (missing.length)
+                await tx.settlementLine.createMany({
+                  data: missing.map((a) => ({
+                    paymentId: a.id,
+                    reference: a.provider_ref,
+                    provider: 'paystack',
+                    batch: batchId,
+                    currency: 'NGN',
+                    amountMinor: a.amount,
+                    outletId: a.outlet,
+                    recordedBy: operator,
+                  })),
+                });
+              return true;
+            });
+            if (complete) matched++;
+            else conflicts++;
+            continue;
+          }
           const payment = payments.find((r) => r.providerRef === item.reference);
           if (!payment) continue;
           if (

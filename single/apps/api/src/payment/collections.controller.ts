@@ -1,3 +1,6 @@
+import {activate} from './paystack-health.js';
+import {propose} from './credit-cases.js';
+import {drainInbox,enqueue,incident,type Envelope} from './paystack-inbox.js';
 import { checkTransfer } from './distribution-provider.js';
 import { syncSettlements } from './collection-settlements.js';
 import {
@@ -110,6 +113,16 @@ export class StaffCollections {
   ) {
     const { propertyId } = await this.outlet(outlet, actor);
     return this.service.options(propertyId, outlet, await staffSurface(this.service.db, actor));
+  }
+  @Get('monitor')
+  async monitor(@Param('outletId',ParseUUIDPipe) outlet:string,@CurrentUser() actor:StaffUserData){
+    const {propertyId:p}=await this.outlet(outlet,actor)
+    const db=this.service.db
+    const prop=await db.property.findUniqueOrThrow({where:{id:p},select:profileSelect})
+    if(!prop.collectionPolicy||!policyOf(prop.collectionPolicy).enabled)return {enabled:false}
+    const rows=await db.$queryRaw`select a.ref,a.mode,a.amount,a.state,a.expires,o.number,d.terminal,d.status delivery,u.name cashier from collection_allocations a join orders o on o.id=a."orderId" left join ps_delivery d on d.property_id=a."propertyId" and d.ref=a.ref left join users u on u.id=d.actor where a."propertyId"=${p} and a."outletId"=${outlet} and o."outletId"=${outlet} and o."retiredBatchId" is null and not o."isSynthetic" and a."createdAt">now()-interval '48 hours' order by a."createdAt" desc limit 150`
+    const [health]=await db.$queryRaw<{ok:boolean}[]>`select not failed and last_verified>now()-interval '35 minutes' as ok from collection_health where property_id=${p}`
+    return {enabled:true,rows,ok:!!health?.ok}
   }
   @Get('lookup') async lookup(
     @Param('outletId', ParseUUIDPipe) outlet: string,
@@ -366,11 +379,12 @@ export class CollectionAdmin {
         throw new ConflictException('Settings changed. Refresh first.');
       const ids = [
         ...new Set(
-          [...input.rules, ...input.terminals].map((r) => r.outlet).filter((id) => id !== '*'),
+          [...input.rules,...input.windows, ...input.terminals].map((r) => r.outlet).filter((id) => id !== '*'),
         ),
       ];
       if ((await tx.outlet.count({ where: { propertyId: p, id: { in: ids } } })) !== ids.length)
         throw new ForbiddenException();
+      if(input.enabled||input.rulesOnly||input.settlements||input.wallets)await activate(tx,p,input,hotel.checkoutMethods)
       const policy = { ...input, version: old.version + 1 };
       await tx.property.update({ where: { id: p }, data: { collectionPolicy: policy } });
       await audit(tx, p, actor.id, 'policy', p, { before: old, policy });
@@ -436,28 +450,9 @@ export class CollectionAdmin {
       await audit(this.db, p, actor.id, 'rechecked', body.ref);
       return { ok: true };
     }
-    if (body.type === 'refund') {
-      const gw = await this.service.gateway(p);
-      const credit = await this.db.$transaction(async (tx) => {
-        const row = await tx.collectionCredit.findFirstOrThrow({
-          where: { id: body.id, propertyId: p, state: 'review' },
-        });
-        if (row.proposer === actor.id) throw new ForbiddenException('Independent review required');
-        if (
-          !(await tx.collectionCredit
-            .updateMany({
-              where: { id: row.id, state: 'review' },
-              data: { state: 'refund_pending' },
-            })
-            .then((r) => r.count))
-        )
-          throw new ConflictException();
-        await audit(tx, p, actor.id, 'refund.request', row.id, { note: body.note });
-        return row;
-      });
-      // Never repeat a refund automatically after an uncertain network result.
-      await gw.call('refund', { transaction: credit.ref, amount: credit.amount, currency: 'NGN' });
-      return { ok: true };
+    if(body.type==='refund'){
+    const c=await this.db.collectionCredit.findFirstOrThrow({where:{id:body.id,propertyId:p,state:'review'}})
+    return propose(this.db,p,actor.id,{type:'propose',credit:c.id,refund:c.amount,deposit:0,lines:[],note:body.note})
     }
     return this.db.$transaction(
       async (tx) => {
@@ -467,7 +462,7 @@ export class CollectionAdmin {
         if (
           body.state !== 'suspended' &&
           (await tx.collectionCredit.count({
-            where: { propertyId: p, accountId: a.id, state: { in: ['review', 'refund_pending'] } },
+            where: { propertyId: p, accountId: a.id, state: { in: ['review','proposed','refund_pending','refund_failed'] } },
           }))
         )
           throw new ConflictException('Resolve all exceptions first');
@@ -586,35 +581,34 @@ export class CollectionEvents {
     if (!req.rawBody) throw new BadRequestException();
     const gw = await this.service.gateway(p);
     checkSignature(req.rawBody, signed, legacy, gw.keys);
-    const event = z.object({ event: z.string(), data: z.unknown() }).parse(req.body);
+    return enqueue(this.service.db,p,req.body)
+  }
+  private timer?: NodeJS.Timeout
+  private running=false
+  onModuleInit(){
+    this.timer=setInterval(()=>{void this.drain().catch(()=>console.warn('Paystack inbox unavailable'))},3000)
+    this.timer.unref()
+  }
+  onModuleDestroy(){clearInterval(this.timer)}
+  async drain(){
+    if(this.running)return
+    this.running=true
+    try{await drainInbox(this.service.db,(p,e)=>this.processEvent(p,e))}
+    finally{this.running=false}
+  }
+  private async processEvent(p:string,event:Envelope){
+    if(event.event==='ping')return
+    if(event.event.startsWith('refund.')||event.event.startsWith('charge.dispute.'))return incident(this.service.db,p,event)
+    const gw=await this.service.gateway(p)
     if (['transfer.success', 'transfer.failed', 'transfer.reversed'].includes(event.event)) {
       const transfer = z.object({ reference: z.string().min(1).max(160) }).parse(event.data);
       await checkTransfer(this.service.db, gw, p, transfer.reference);
-    }
-    if (
-      [
-        'charge.dispute.create',
-        'charge.dispute.remind',
-        'refund.processed',
-        'refund.pending',
-      ].includes(event.event)
-    ) {
-      const info = z
-        .object({
-          transaction_reference: z.string().optional(),
-          transaction: z.object({ reference: z.string() }).optional(),
-        })
-        .safeParse(event.data);
-      const ref = info.data?.transaction_reference ?? info.data?.transaction?.reference;
-      if (ref)
-        await this.service.db
-          .$executeRaw`update ps_plans d set issue=${event.event} from payments t where t.id=d.payment_id and d.property_id=${p} and t."providerRef"=${ref}`;
     }
     if (event.event === 'paymentrequest.success') {
       const inv = z.object({ request_code: z.string().min(1) }).parse(event.data);
       await this.service.invoice(p, inv.request_code);
     }
-    if (event.event === 'charge.success') {
+    if (event.event === 'charge.success'||event.event==='charge.failed') {
       const { reference } = z.object({ reference: z.string().min(1).max(200) }).parse(event.data);
       if (
         await this.service.db.collectionCredit.count({ where: { propertyId: p, ref: reference } })
@@ -625,30 +619,12 @@ export class CollectionEvents {
           where: { order: { propertyId: p }, providerRef: reference, provider: 'paystack' },
         })
       ) {
-        return this.hosted.handleWebhook(req.rawBody, req.body, legacy ?? '', 'paystack', p);
+        return this.hosted.handleWebhook(Buffer.from(JSON.stringify(event)),event,'','paystack',p);
       }
+      if(event.event==='charge.failed')return
       const verified = await gw.verify(reference);
       if (verified.channel === 'pos') await this.service.checkInvoices(p);
       await this.service.receive(p, verified);
-    }
-    if (event.event === 'refund.processed') {
-      const refund = z
-        .object({
-          transaction_reference: z.string(),
-          amount: z.number(),
-          currency: z.literal('NGN'),
-        })
-        .safeParse(event.data);
-      if (refund.success)
-        await this.service.db.collectionCredit.updateMany({
-          where: {
-            propertyId: p,
-            ref: refund.data.transaction_reference,
-            state: 'refund_pending',
-            amount: refund.data.amount,
-          },
-          data: { state: 'refunded' },
-        });
     }
     return { received: true };
   }

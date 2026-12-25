@@ -113,6 +113,8 @@ export function DesktopMenuBar({
     {
       label: 'Transaction Centre',icon:ClipboardList,entries:items.filter(i=>sidebarGroup(i)==='Transaction Centre')
     }, {
+      label:'Shift reports',icon:ClipboardList,entries:items.filter(i=>sidebarGroup(i)==='Shift reports')
+    }, {
       label: 'God View',icon:ClipboardList,entries:items.filter(i=>sidebarGroup(i)==='God View')
     }, {
       label: 'Tax & Compliance',icon:ClipboardList,entries:items.filter(i=>sidebarGroup(i)==='Tax & Compliance')
@@ -121,7 +123,7 @@ export function DesktopMenuBar({
       icon: Settings2,
       entries: items.filter(
         (item) =>
-          ![...ops, ...finance, 'Tax & Compliance', 'God View', 'Transaction Centre', 'Orders & payments'].includes(sidebarGroup(item)) &&
+          ![...ops, ...finance, 'Tax & Compliance', 'Shift reports', 'God View', 'Transaction Centre', 'Orders & payments'].includes(sidebarGroup(item)) &&
           item.to !== '/security',
       ),
     },

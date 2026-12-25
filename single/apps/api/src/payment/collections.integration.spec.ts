@@ -113,6 +113,7 @@ beforeAll(async () => {
 });
 afterAll(async () => {
   vi.unstubAllGlobals();
+  await db.$executeRaw`delete from ps_delivery where property_id=${propertyId}`;
   const where = { propertyId };
   await db.settlementLine.deleteMany({ where: { outletId } });
   await db.walletPosting.deleteMany({ where });
@@ -198,7 +199,9 @@ it('allocates once, declines wrong amounts, verifies payment, survives retries a
     events.webhook(propertyId, { body, rawBody } as never, undefined, 'bad'),
   ).rejects.toThrow();
   await webhook();
-  await webhook();
+  expect(await webhook()).toMatchObject({ duplicate: true });
+  expect(await db.payment.count({ where: { orderId: o.id } })).toBe(0);
+  await events.drain();
   expect(await db.payment.count({ where: { orderId: o.id } })).toBe(1);
   expect(await controller.status(s, o.id)).toMatchObject({ state: 'paid' });
   expect((await db.order.findUniqueOrThrow({ where: { id: o.id } })).status).toBe('placed');
@@ -459,3 +462,100 @@ it.each([
     expect((await proof(true, false)).transferReference).toBeUndefined();
   },
 );
+import { propose, decide } from './credit-cases.js';
+import { enqueue, drainInbox } from './paystack-inbox.js';
+import { activate } from './paystack-health.js';
+import { PaystackOperations } from './paystack-operations.controller.js';
+it('queues only projected fields, retries safely and refuses activation without provider evidence', async () => {
+  const e = {
+    event: 'charge.success',
+    data: { id: 12345788, reference: randomUUID(), authorization: { number: 'sensitive' } },
+  };
+  expect((await enqueue(db, propertyId, e)).duplicate).toBe(false);
+  expect((await enqueue(db, propertyId, e)).duplicate).toBe(true);
+  const mock = vi.fn().mockRejectedValueOnce(new Error('private error')).mockResolvedValue('ok');
+  await drainInbox(db, mock);
+  await db.$executeRaw`update ps_inbox set due=now() where property_id=${propertyId}`;
+  await drainInbox(db, mock);
+  expect(mock).toHaveBeenCalledTimes(2);
+  expect(JSON.stringify(mock.mock.calls)).not.toContain('sensitive');
+  const ops = new PaystackOperations(db, service, { verifyStepUp: () => false } as never);
+  const actor = { id: randomUUID() } as never;
+  const result = await ops.summary(propertyId, actor);
+  expect(result.health.verified).toBe(true);
+  expect(result.inbox).toContainEqual(
+    expect.objectContaining({ ref: e.data.reference, state: 'done', duplicates: 1, attempts: 2 }),
+  );
+  await expect(ops.act(propertyId, actor, undefined, { type: 'diagnose' })).rejects.toThrow();
+  await expect(activate(db, propertyId, policy, [])).rejects.toThrow('diagnostics');
+});
+it('requires exact conserved amounts and independent approval on reviewed credits, rejects stale bills and duplicates', async () => {
+  const a = await create(10000),
+    b = await create(30000);
+  await db.order.updateMany({
+    where: { id: { in: [a.id, b.id] } },
+    data: { status: 'placed', paymentMethod: 'manual_pos' },
+  });
+  const c = await db.collectionCredit.create({
+    data: {
+      propertyId,
+      ref: randomUUID(),
+      transactionId: randomUUID(),
+      amount: 20000,
+      channel: 'dedicated_nuban',
+      state: 'review',
+      paidAt: new Date(),
+      reason: 'unexpected',
+    },
+  });
+  const maker = randomUUID(),
+    checker = randomUUID();
+  const plan = {
+    type: 'propose' as const,
+    credit: c.id,
+    note: 'Allocate excess',
+    lines: [
+      { order: a.number, amount: 10000 },
+      { order: b.number, amount: 10000 },
+    ],
+    refund: 0,
+    deposit: 0,
+  };
+  await expect(propose(db, propertyId, maker, { ...plan, refund: 1 })).rejects.toThrow('exactly');
+  const first = await propose(db, propertyId, maker, plan);
+  const approve = { type: 'approve' as const, id: first.id, note: 'Confirmed bills' };
+  await expect(decide(service, propertyId, maker, approve)).rejects.toThrow('independent');
+  await db.order.update({ where: { id: b.id }, data: { financialRevision: { increment: 1 } } });
+  await expect(decide(service, propertyId, checker, approve)).rejects.toThrow('changed');
+  await decide(service, propertyId, checker, { ...approve, type: 'reject' });
+  const second = await propose(db, propertyId, maker, plan);
+  const confirm = { ...approve, id: second.id };
+  await decide(service, propertyId, checker, confirm);
+  await expect(decide(service, propertyId, checker, confirm)).rejects.toThrow();
+  expect(
+    await db.payment.count({
+      where: { orderId: { in: [a.id, b.id] }, status: 'captured', amountMinor: 10000 },
+    }),
+  ).toBe(2);
+  const { syncSettlements } = await import('./collection-settlements.js');
+  const op = await db.user.create({
+    data: { name: 'Reviewer', email: randomUUID() + '@example.invalid' },
+  });
+  try {
+    const gateway = {
+      call: async (path: string) =>
+        path.startsWith('settlement?')
+          ? [{ id: 51, status: 'success', currency: 'NGN' }]
+          : [{ reference: c.ref, amount: 20000, currency: 'NGN', status: 'success' }],
+    };
+    for (let i = 0; i < 2; i++)
+      expect(await syncSettlements(db, gateway as never, propertyId, op.id)).toEqual({
+        matched: 1,
+        conflicts: 0,
+      });
+    expect(await db.settlementLine.count({ where: { recordedBy: op.id } })).toBe(2);
+  } finally {
+    await db.settlementLine.deleteMany({ where: { recordedBy: op.id } });
+    await db.user.delete({ where: { id: op.id } });
+  }
+});

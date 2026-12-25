@@ -41,6 +41,7 @@ import { Route as SecurityRouteImport } from './routes/security'
 import { Route as ServiceDispatchRouteImport } from './routes/service-dispatch'
 import { Route as SetupRouteImport } from './routes/setup'
 import { Route as ShiftHandoverRouteImport } from './routes/shift-handover'
+import { Route as ShiftReportsRouteImport } from './routes/shift-reports'
 import { Route as SplitCollectionsRouteImport } from './routes/split-collections'
 import { Route as SplitDashboardRouteImport } from './routes/split-dashboard'
 import { Route as SplitIncomingRouteImport } from './routes/split-incoming'
@@ -250,6 +251,11 @@ const SetupRoute = SetupRouteImport.update({
 const ShiftHandoverRoute = ShiftHandoverRouteImport.update({
   id: '/shift-handover',
   path: '/shift-handover',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ShiftReportsRoute = ShiftReportsRouteImport.update({
+  id: '/shift-reports',
+  path: '/shift-reports',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SplitCollectionsRoute = SplitCollectionsRouteImport.update({
@@ -543,6 +549,7 @@ export interface FileRoutesByFullPath {
   '/service-dispatch': typeof ServiceDispatchRoute
   '/setup': typeof SetupRoute
   '/shift-handover': typeof ShiftHandoverRoute
+  '/shift-reports': typeof ShiftReportsRoute
   '/split-collections': typeof SplitCollectionsRoute
   '/split-dashboard': typeof SplitDashboardRoute
   '/split-incoming': typeof SplitIncomingRoute
@@ -627,6 +634,7 @@ export interface FileRoutesByTo {
   '/service-dispatch': typeof ServiceDispatchRoute
   '/setup': typeof SetupRoute
   '/shift-handover': typeof ShiftHandoverRoute
+  '/shift-reports': typeof ShiftReportsRoute
   '/split-collections': typeof SplitCollectionsRoute
   '/split-dashboard': typeof SplitDashboardRoute
   '/split-incoming': typeof SplitIncomingRoute
@@ -712,6 +720,7 @@ export interface FileRoutesById {
   '/service-dispatch': typeof ServiceDispatchRoute
   '/setup': typeof SetupRoute
   '/shift-handover': typeof ShiftHandoverRoute
+  '/shift-reports': typeof ShiftReportsRoute
   '/split-collections': typeof SplitCollectionsRoute
   '/split-dashboard': typeof SplitDashboardRoute
   '/split-incoming': typeof SplitIncomingRoute
@@ -798,6 +807,7 @@ export interface FileRouteTypes {
     | '/service-dispatch'
     | '/setup'
     | '/shift-handover'
+    | '/shift-reports'
     | '/split-collections'
     | '/split-dashboard'
     | '/split-incoming'
@@ -882,6 +892,7 @@ export interface FileRouteTypes {
     | '/service-dispatch'
     | '/setup'
     | '/shift-handover'
+    | '/shift-reports'
     | '/split-collections'
     | '/split-dashboard'
     | '/split-incoming'
@@ -966,6 +977,7 @@ export interface FileRouteTypes {
     | '/service-dispatch'
     | '/setup'
     | '/shift-handover'
+    | '/shift-reports'
     | '/split-collections'
     | '/split-dashboard'
     | '/split-incoming'
@@ -1051,6 +1063,7 @@ export interface RootRouteChildren {
   ServiceDispatchRoute: typeof ServiceDispatchRoute
   SetupRoute: typeof SetupRoute
   ShiftHandoverRoute: typeof ShiftHandoverRoute
+  ShiftReportsRoute: typeof ShiftReportsRoute
   SplitCollectionsRoute: typeof SplitCollectionsRoute
   SplitDashboardRoute: typeof SplitDashboardRoute
   SplitIncomingRoute: typeof SplitIncomingRoute
@@ -1325,6 +1338,13 @@ declare module '@tanstack/react-router' {
       path: '/shift-handover'
       fullPath: '/shift-handover'
       preLoaderRoute: typeof ShiftHandoverRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/shift-reports': {
+      id: '/shift-reports'
+      path: '/shift-reports'
+      fullPath: '/shift-reports'
+      preLoaderRoute: typeof ShiftReportsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/split-collections': {
@@ -1727,6 +1747,7 @@ const rootRouteChildren: RootRouteChildren = {
   ServiceDispatchRoute: ServiceDispatchRoute,
   SetupRoute: SetupRoute,
   ShiftHandoverRoute: ShiftHandoverRoute,
+  ShiftReportsRoute: ShiftReportsRoute,
   SplitCollectionsRoute: SplitCollectionsRoute,
   SplitDashboardRoute: SplitDashboardRoute,
   SplitIncomingRoute: SplitIncomingRoute,
