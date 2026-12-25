@@ -1,3 +1,4 @@
+import {Collections} from './administration/collections.js';
 import { AiProviders } from './administration/ai-providers.js';
 import { AiRouting } from './administration/ai-routing.js';
 import { AiActivity } from './administration/ai-activity.js';
@@ -1064,6 +1065,7 @@ function HotelCommandCenter({
             {section === 'access/privacy' ? (
               <PrivacyPage key={propertyId} initialPropertyId={propertyId} navigate={navigate} />
             ) : null}
+            {section==='payments/collections'&&<Collections propertyId={propertyId} key={propertyId}/>}
             {(section === 'settings/order-routing' || section === 'payments/moniepoint') && (
               <PosOperations
                 key={section + propertyId}

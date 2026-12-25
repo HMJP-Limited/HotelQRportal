@@ -87,6 +87,7 @@ export class PaymentService {
   ): Promise<PaymentIntentResponse> {
     const order = await this.prisma.order.findUnique({ where: { id: input.orderId } });
     if (!order || order.guestSessionId !== guestSessionId) this.orderNotFound();
+    if(order.directChannel)throw new ConflictException('Use the original collection instructions.');
     const tablePayment =
       assisted === 'open_check' &&
       order.paymentMethod === 'cash_on_delivery' &&
@@ -161,7 +162,11 @@ export class PaymentService {
         await tx.$executeRaw(Prisma.sql`
           SELECT pg_advisory_xact_lock(hashtext(${order.id}))
         `);
-        if (tablePayment) await assertNoPendingCorrection(tx, order.id);
+        if (tablePayment) {
+          await assertNoPendingCorrection(tx, order.id);
+          await tx.$queryRaw`SELECT id FROM orders WHERE id=${order.id} FOR UPDATE`;
+          if(await tx.collectionAllocation.count({where:{orderId:order.id,state:{in:['starting','active']}}}))throw new ConflictException('A collection is already in progress.');
+        }
         const payableOrder = await tx.order.findUniqueOrThrow({ where: { id: order.id } });
         if (['cancelled', 'voided'].includes(payableOrder.status))
           throw new ConflictException({
@@ -340,6 +345,7 @@ export class PaymentService {
     body: unknown,
     signature: string,
     provider?: 'paystack' | 'flutterwave' | 'stripe',
+    verifiedProperty?: string,
   ) {
     // Resolve only the key owner before verification. Nothing is recorded until the signature passes.
     const parser = this.adapterForProvider(provider ?? this.adapter.provider);
@@ -354,7 +360,7 @@ export class PaymentService {
       payment?.order && payment.provider === parser.provider
         ? await this.scopedAdapter(payment.order.propertyId, payment.provider)
         : parser;
-    if (!adapter.verifyWebhook(rawBody, signature)) {
+    if (!(verifiedProperty && provider==='paystack' && payment?.order.propertyId===verifiedProperty && payment.provider==='paystack') && !adapter.verifyWebhook(rawBody, signature)) {
       throw new UnauthorizedException({
         error: { code: 'INVALID_SIGNATURE', message: 'Webhook signature is invalid' },
       });

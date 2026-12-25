@@ -1,3 +1,4 @@
+import {available,staffSurface} from '../payment/collections-policy.js';
 import { ScopedTask } from '../staff/tasks.js';
 import { chargeSummary } from '../order/charge-report.js';
 import { issuePdf } from '../printer/snapshot.js';
@@ -261,9 +262,9 @@ export class CheckController {
     if (!order?.guestSessionId) throw new NotFoundException('Open round unavailable.');
     const settings = await this.db.property.findUniqueOrThrow({
       where: { id: order.propertyId },
-      select: { checkoutMethods: true },
+      select: { checkoutMethods: true,collectionPolicy:true },
     });
-    if (!settings.checkoutMethods.includes(input.method === 'room' ? 'room_charge' : 'card'))
+    if (!available(settings,outletId,await staffSurface(this.db,actor)).includes(input.method === 'room' ? 'room_charge' : 'card'))
       throw new ConflictException('This payment method is disabled.');
     const policy = await this.policy.forProperty(this.db, order.propertyId);
     if (input.method !== 'room') {

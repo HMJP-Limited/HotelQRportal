@@ -53,6 +53,7 @@ export const PlaceOrderInputSchema = z
     serviceUnits: serviceUnitsSchema.optional(),
     expectedTotalMinor: z.number().int().min(0).max(2147483647).optional(),
     paymentMethod: PaymentMethodSchema,
+    directChannel: z.enum(["transfer","ussd"]).optional(),
     scheduledFor: z.string().datetime().nullable(),
     allergenAcknowledgements: z.array(z.string().uuid()).default([]),
     buyer: BuyerForB2BSchema.nullable(),
@@ -97,6 +98,7 @@ export const OrderSchema = z.object({
     .regex(/^[0-9]{4,12}$/)
     .optional(),
   paymentMethod: PaymentMethodSchema.optional(),
+  directChannel:z.enum(['transfer','ussd']).optional(),
   posCollection: z.enum(['at_delivery', 'at_cashier']).nullable().optional(),
   transferAccount: TransferAccountSchema.nullable().optional(),
   status: OrderStatusSchema,

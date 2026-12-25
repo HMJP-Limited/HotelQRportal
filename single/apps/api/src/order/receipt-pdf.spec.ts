@@ -645,3 +645,17 @@ it('falls back to full Inter for names outside the compact font', async () => {
   });
   expect(bytes.byteLength).toBeGreaterThan(100000);
 });
+
+it.each(['barcode','qr'] as const)('prints active Guest Check instructions with %s lookup',async lookup=>{
+ const spy=vi.spyOn(PDFPage.prototype,'drawText');
+ try{
+ const options={...context,kind:'check' as const,lookup,payments:[],transfer:{bankName:'Test Bank',accountName:'Hotel',accountNumber:'9988776655',ref:'HQABC',expires:new Date(Date.now()+60000)}};
+ await buildReceiptPdf(sample,'Test Hotel',options);
+ const text=()=>spy.mock.calls.map(c=>c[0]).join(' ');
+ expect(text()).toContain('9988776655');
+ expect(text()).toContain('STAFF LOOKUP');
+ spy.mockClear();
+ await buildReceiptPdf(sample,'Test Hotel',{...options,transfer:{...options.transfer,expires:new Date(0)}});
+ expect(text()).not.toContain('9988776655');
+ }finally{spy.mockRestore()}
+});

@@ -558,6 +558,13 @@ export class OversightController {
         });
         return {
           ...result,
+          ...(!b.staff&&{collections:await tx.$queryRaw`
+          SELECT c.channel, count(*)::int AS count, sum(c.amount)::float8 AS gross, sum(c.fee)::float8 AS fees,
+          count(c.fee)::int AS reported FROM collection_credits c
+          JOIN orders o ON o.id=c."orderId" AND o."propertyId"=c."propertyId"
+          WHERE c."propertyId"=${p} AND c.state='applied' AND o."outletId" IN (${Prisma.join(ids)})
+          AND c."paidAt">=${start} AND c."paidAt"<${end}
+          GROUP BY c.channel ORDER BY c.channel`}),
           shifts,
           ...(b.area === 'god' && {
             pulse: await pulse(tx, sites, start, end, full('god') && !b.outlet, b.staff,a.roles.some(r=>r.role==='director')?(await directorScope(tx,p,a.id)).config.grants:undefined),

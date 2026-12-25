@@ -1,0 +1,132 @@
+.collections-page {
+  display: grid;
+  gap: 16px;
+  max-width: 1360px;
+  margin: auto;
+  padding: clamp(12px, 2vw, 32px);
+  box-sizing: border-box;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  color: #19372d;
+}
+.collections-page :is(header, form, nav) {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.collections-page header {
+  justify-content: space-between;
+}
+.collections-page :is(h1, h2, h3, p) {
+  margin: 0.45em 0;
+}
+.collections-page :is(p, small) {
+  color: #49665b;
+  line-height: 1.5;
+}
+.collections-page :is(button, input:not([type='checkbox']), select) {
+  border: 1px solid #c4d4cb;
+  border-radius: 9px;
+  color: inherit;
+  background: white;
+  padding: 10px 13px;
+  max-width: 100%;
+  min-height: 40px;
+}
+.collections-page button {
+  cursor: pointer;
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  font-weight: 600;
+}
+.collections-page button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.collections-page button:hover {
+  background: #eaf6ef;
+}
+.collections-page button:is(.apply, [aria-pressed='true']) {
+  color: white;
+  background: #16573e;
+  border-color: #16573e;
+}
+.collection-stats,
+.collection-fields {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 222px), 1fr));
+}
+.collections-page :is(article, section) {
+  padding: 18px;
+  background: white;
+  border: 1px solid #dae4dd;
+  border-radius: 14px;
+  overflow: auto;
+}
+.collections-page section article {
+  margin-top: 14px;
+}
+.collection-stats article {
+  background: #ebf5ef;
+}
+.collection-stats article:last-child,
+.collections-page [role='alert'] {
+  border-radius: 12px;
+  padding: 14px 18px;
+  background: #fff4df;
+  color: #7c460e;
+}
+.collection-stats svg {
+  width: 18px;
+  vertical-align: middle;
+  margin-right: 4px;
+}
+.collection-stats b {
+  display: block;
+  font-size: 25px;
+  margin-top: 10px;
+}
+.collections-page label {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-size: 14px;
+  font-weight: 600;
+}
+.collection-fields {
+  padding: 14px 0;
+}
+.collection-fields label:has(input[type='number'], select) {
+  align-items: stretch;
+  flex-direction: column;
+}
+.collection-fields input[type='checkbox'] {
+  width: 18px;
+  height: 18px;
+  accent-color: #16573e;
+}
+.collections-page table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 14px;
+  margin-top: 14px;
+}
+.collections-page :is(td, th) {
+  padding: 10px;
+  text-align: left;
+  border-bottom: 1px solid #e6ece9;
+}
+.collections-page th {
+  background: #f3f7f5;
+}
+.collections-page code {
+  overflow-wrap: anywhere;
+}
+.collections-page [role='status'] {
+  border-left: 4px solid #be8034;
+  background: white;
+  padding: 12px;
+}

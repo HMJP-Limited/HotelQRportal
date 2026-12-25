@@ -3,8 +3,16 @@ import { pos } from '../../desktop/bridge.js';
 import { currentUser } from '../../lib/auth.js';
 import { fetchPrintPdf } from '../../lib/api.js';
 
-export function orderDocument(outletId: string, reference: string, options = '') {
+export async function orderDocument(outletId: string, reference: string, options = '') {
   const id = currentUser()?.id;
+  const kind = new URLSearchParams(options).get('document');
+  const cashier=currentUser()?.roles.some(r=>r.role==='cashier'&&(!r.outletId||r.outletId===outletId));
+  if (id && cashier && (!kind || kind==='check')) {
+    // A plain check is still printable when the pool is unavailable.
+    await api('/api/v1/staff/outlets/'+encodeURIComponent(outletId)+'/collections/prepare-check',
+       {method:'POST',body:JSON.stringify({reference:reference.trim()})}).catch(()=>undefined);
+    if (currentUser()?.id !== id) throw Error('Sign in before printing.');
+  }
   const pdf = fetchPrintPdf(
     '/api/v1/staff/assisted-orders/outlets/' +
       encodeURIComponent(outletId) +

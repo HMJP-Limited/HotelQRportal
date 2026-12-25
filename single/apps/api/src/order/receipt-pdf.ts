@@ -1,3 +1,5 @@
+import JsBarcode from 'jsbarcode';
+import {lookupCode} from '../payment/collections-policy.js';
 import type { PrintStyle } from '@hotelqr/contracts';
 import { receiptFont, thermalLogo, receiptCode, invoiceImage } from './receipt-platform.js';
 import { PDFDocument, rgb, type PDFFont, type PDFImage, type PDFPage } from 'pdf-lib';
@@ -25,6 +27,8 @@ export const documentNames = {
 } as const;
 export type OrderDocument = keyof typeof documentNames;
 export interface ReceiptPrintContext {
+ lookup?:'qr'|'barcode'|'off';
+ transfer?:{bankName:string;accountName:string;accountNumber:string;expires:Date;ref:string};
   serviceCount?: {
     unit?: 'tray' | 'person';
     units?: number;
@@ -946,6 +950,34 @@ async function renderReceipt(
       } catch {
         text('Invoice verification image unavailable. Use the reference above.', false, grey, 8);
       }
+    }
+  }
+  if(kind==='check'&&!ownerMeal&&!context.local){
+    const transfer=context.transfer;
+    if(transfer&&transfer.expires>new Date()&&settlement.showBalance){
+      line();aligned('PAY BY TRANSFER','center',true);
+      aligned(transfer.bankName,'center');aligned(transfer.accountName,'center',false,9);
+      aligned(transfer.accountNumber,'center',true,15);
+      aligned('Send exactly '+money(settlement.balance),'center',true);
+      aligned('Narration '+transfer.ref,'center',true,9);
+      aligned('Valid until '+stamp(transfer.expires,zone),'center',false,8);
+      aligned('Use once for this order only','center',false,8);
+    }
+    if(context.lookup&&context.lookup!=='off'){
+      const code=lookupCode(receipt.order.id);
+      if(context.lookup==='qr'){
+        const img=await document.embedPng(await receiptCode(code,192));
+        ensure(94);page!.drawImage(img,{x:(pageWidth-72)/2,y:y-73,width:72,height:72});y-=78;
+      }else{
+        const bars:{encodings?:{data:string}[]}={};
+        JsBarcode(bars,code,{format:'CODE128',displayValue:false});
+        const bits=bars.encodings!.map(e=>e.data).join('');
+        const step=Math.min(content/(bits.length+24),1.2);
+        ensure(60);let x=(pageWidth-step*bits.length)/2;
+        for(const bit of bits){if(bit==='1')page!.drawRectangle({x,y:y-40,width:step,height:36,color:ink});x+=step;}
+        y-=47;
+      }
+      aligned('STAFF LOOKUP  '+code,'center',false,7,grey);
     }
   }
   // The lookup carries no payment or guest data. Staff must verify the live record.

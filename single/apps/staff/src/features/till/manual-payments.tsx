@@ -1,3 +1,4 @@
+import {CollectionTools,ScanCheck} from './collection.js';
 import {SplitSales} from '../split-sales.js';
 import { ModifiedOrderLabel } from '../assisted-orders/order-change-history.js';
 import { OrderSavingsLabels, type OrderSavings } from './order-savings.js';
@@ -158,6 +159,7 @@ export function ManualPayments({
       </header>
       {bill ? (
         <>
+          <CollectionTools key={bill.id} id={bill.id} outlet={outletId} done={()=>{select(null);notify('Paystack payment verified.');void bills.refetch();onConfirmed?.()}}/>
           {bill.split&&assignment&&<SplitSales property={assignment.propertyId} order={bill.id} label="Split sales · Pay"/>}
           {operator && assignment && (
             <OrderTransactionButton
@@ -215,7 +217,7 @@ export function ManualPayments({
                           },
                         }
                       : {}),
-                    reference: reference.trim() || undefined,
+                    tender:fields.get('tender')||undefined,reference: reference.trim() || undefined,
                     amountMinor: bill.dueMinor,
                     expectedMethod: bill.method,
                   }),
@@ -234,6 +236,7 @@ export function ManualPayments({
               }
             }}
           >
+            {bill.method==='manual_pos'&&!terminal&&<label>Terminal payment type<select name="tender"><option value="unknown">Unspecified</option><option value="card">Card</option><option value="transfer">Bank transfer</option></select></label>}
             <h3>
               {bill.destination} · {bill.number} · {checkoutLabels[bill.method]}{' '}
               <SplitLabel bill={bill} />
@@ -408,7 +411,7 @@ export function ManualPayments({
         ))
       ) : (
         <>
-          <div className="manual-tools">
+          <ScanCheck key={outletId} outlet={outletId}/><div className="manual-tools">
             <strong>{count} Not Paid</strong>
             <BulkPayments
               outletId={outletId}

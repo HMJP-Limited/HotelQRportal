@@ -7,6 +7,7 @@ import { guestApi, guestPropertyContext } from '../../lib/api';
 import { displayMoney, rateDisclosure } from '../../lib/display-money';
 import { GuestImage } from '../../components/guest-image';
 import { GuestLocation } from '../../components/guest-location';
+import {DirectPayment} from './direct-payment';
 import { PaymentRetry } from './payment-retry';
 import { ManualPayment } from '../../components/manual-payment';
 import { MenuIcon } from '../../menu/menu-icon';
@@ -61,7 +62,7 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
         servicesEnabled={context.presentation?.showServices ?? true}
         allergensEnabled={context.allergensEnabled !== false}
       />
-      {result.status === 'cart_pending' ? (
+      {result.status==='cart_pending'&&result.order.directChannel?<DirectPayment id={result.order.id} channel={result.order.directChannel}/>:result.status === 'cart_pending' ? (
         <PaymentRetry
           orderId={result.order.id}
           outstandingMinor={result.payment?.outstandingMinor ?? result.order.totalsMinor.total}

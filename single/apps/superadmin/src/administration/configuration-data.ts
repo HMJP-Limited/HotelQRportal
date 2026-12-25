@@ -219,6 +219,7 @@ export const configurationGroups = [
     description: 'Manage payments, scheduled reports and report access.',
     icon: Wallet,
     items: [
+      setting('payments/collections','Paystack accounts, terminals, channel rules and exception review.'),
       setting('payments/moniepoint', 'Map payment terminals and review manual or test matches.'),
       setting('payments/providers', 'Choose and configure the hotel payment provider.'),
       setting(

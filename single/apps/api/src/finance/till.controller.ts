@@ -1,3 +1,5 @@
+import {available,staffSurface} from '../payment/collections-policy.js';
+import {invalidateAllocation} from '../payment/collections.service.js';
 import { modifiedOrders } from '../order/order-change-history.js';
 import { discountLabelCredits, orderDiscountLabels } from '../order/discount-labels.js';
 import { tillOrderWindow } from './order-shift.js';
@@ -14,7 +16,7 @@ import { IntegrationConfigService } from '../integrations/integration-config.ser
 import { assertNoPendingCorrection } from './bill-balance.js';
 import { billPayments, dueOnBill, billNetDue } from './bill-balance.js';
 import {
-  BadRequestException,
+  ForbiddenException,BadRequestException,
   Body,
   ConflictException,
   Controller,
@@ -448,6 +450,11 @@ export class TillController {
         bulk.currency !== order.currency)
     )
       throw new ConflictException('Refresh changed bills and settle shared checks separately.');
+    const settings=await tx.property.findUniqueOrThrow({where:{id:order.propertyId},select:{checkoutMethods:true,collectionPolicy:true}});
+    if(settings.collectionPolicy){
+      if(!available(settings,id,await staffSurface(tx,actor)).includes('cash_on_delivery'))throw new ForbiddenException('Cash is disabled for this channel.');
+      await invalidateAllocation(tx,order.id);
+    }
     const row = await tx.cashCollection.create({ data: { ...input, collectorId: actor.id } });
     if (bulk)
       await tx.auditLog.create({

@@ -154,7 +154,7 @@ function ProfileEditor({ service, name, legacy = false, onSaved }: ProfileProps)
                         minLength={field === 'token' ? 32 : hidden ? 8 : 1}
                         maxLength={hidden ? 2048 : 200}
                         defaultValue={hidden ? '' : (editing.fields[field] ?? '')}
-                        required={!hidden || !editing.revision}
+                        required={!(service==='paystack'&&field==='webhookSecret')&&(!hidden || !editing.revision)}
                       />
                     </label>
                   );

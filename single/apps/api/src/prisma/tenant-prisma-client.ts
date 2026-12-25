@@ -4,6 +4,7 @@ import { addTenantProperty, currentTenantScope } from './tenant-context.js';
 type Where = Record<string, unknown>;
 
 const directPropertyModels = new Set([
+  "CollectionAccount", "CollectionAllocation", "CollectionCredit", "WalletPosting",
   'McpPolicy',
   'McpClient',
   'McpGrant',

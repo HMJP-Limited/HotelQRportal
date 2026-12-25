@@ -771,7 +771,7 @@ const invoiceFields = {
   supplierState: 'State',
 };
 export const integrationFields = {
-  paystack: { secretKey: 'Secret API key' },
+  paystack: { secretKey: 'Secret API key', webhookSecret: 'Webhook signing secret (optional)' },
   flutterwave: gatewayFields,
   stripe: gatewayFields,
   opera: bridgeFields,

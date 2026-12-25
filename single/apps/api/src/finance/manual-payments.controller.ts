@@ -1,3 +1,5 @@
+import {available,staffSurface} from '../payment/collections-policy.js';
+import {invalidateAllocation} from '../payment/collections.service.js';
 import { mayInspectChanges, modifiedOrders } from '../order/order-change-history.js';
 import { discountLabelCredits, orderDiscountLabels } from '../order/discount-labels.js';
 import { tillOrderWindow } from './order-shift.js';
@@ -67,7 +69,7 @@ const correction = z
 
 const confirmation = z
   .object({
-    expectedMethod: z.enum(['manual_pos', 'manual_transfer']).optional(),
+    expectedMethod: z.enum(['manual_pos', 'manual_transfer']).optional(), tender:z.enum(['card','transfer','unknown']).optional(),
     amountMinor: z.number().int().positive().max(2147483647),
     reference: bankRef.or(z.literal('')).optional(),
     moniepoint: evidence.optional(),
@@ -354,7 +356,7 @@ export class ManualPaymentsController {
         },
         include: {
           property: {
-            select: { checkoutMethods: true, posCollection: true, transferAccount: true },
+            select: { collectionPolicy:true, checkoutMethods: true, posCollection: true, transferAccount: true },
           },
           _count: {
             select: {
@@ -374,7 +376,7 @@ export class ManualPaymentsController {
       if (!order) throw new NotFoundException('Order unavailable in this outlet.');
       if (order.paymentMethod !== body.from || order.financialRevision !== body.revision)
         throw new ConflictException('This order changed. Refresh and check the method again.');
-      if (!order.property.checkoutMethods.includes(body.to))
+      if (!available(order.property,outletId,await staffSurface(tx,actor)).includes(body.to))
         throw new ConflictException('This method is disabled in payment settings.');
       if (
         !order.trackCashCollection ||
@@ -949,6 +951,9 @@ export class ManualPaymentsController {
     await assertNoPendingCorrection(tx, id);
     if (!split && dueOnBill(order) !== body.amountMinor)
       throw new ConflictException('The balance has changed. Check the receipt and amount again.');
+    const policy=await tx.property.findUniqueOrThrow({where:{id:order.propertyId},select:{collectionPolicy:true,checkoutMethods:true}});
+    if(policy.collectionPolicy&&!available(policy,outletId,await staffSurface(tx,actor)).includes(method)) throw new ForbiddenException('Disabled on this channel');
+    if(policy.collectionPolicy)await invalidateAllocation(tx,id);
     const paid = await tx.payment.create({
       data: {
         orderId: id,
@@ -991,7 +996,7 @@ export class ManualPaymentsController {
           ...(bulk ? { batchId: bulk.batchId } : {}),
           ...(!body.reference ? { generatedReference: true } : {}),
           ...(terminal ? { verifiedBy: 'terminal', target: terminal.target } : {}),
-          paymentId: paid.id,
+          paymentId: paid.id,tender:body.tender??"unknown",
           outletId,
           method,
           amountMinor: body.amountMinor,

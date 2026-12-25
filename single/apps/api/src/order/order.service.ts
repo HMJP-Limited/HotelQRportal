@@ -1,3 +1,4 @@
+import {instruction,policyOf,available,staffSurface} from '../payment/collections-policy.js';
 import { bookPromotion, quotePromotion, type CampaignLine } from '../promotion/campaigns.js';
 import type { CampaignDiscount, PromoCodeState } from '@hotelqr/contracts';
 import { enqueueChanges } from './change-tickets.js';
@@ -666,6 +667,15 @@ export class OrderService {
       order.currency,
       order.status,
     );
+    if(kind==='check'&&guestBill&&order.paymentMethod!=='owner_internal'&&order.property.collectionPolicy){
+      const policy=policyOf(order.property.collectionPolicy);
+      data.lookup=policy.code;
+      if(policy.print&&settlement.showBalance){
+        const a=await this.prisma.collectionAllocation.findFirst({where:{propertyId:order.propertyId,orderId:order.id,outletId:order.outletId,state:'active',mode:{in:['pool','instant']},amount:Number(settlement.balance),revision:order.financialRevision,expires:{gt:new Date(Date.now()+60000)}}});
+        const account=instruction.safeParse(a?.details);
+        if(a&&account.success&&(!a.accountId||await this.prisma.collectionAccount.count({where:{id:a.accountId,propertyId:order.propertyId,status:'active'}})))data.transfer={...account.data,ref:a.ref,expires:a.expires};
+      }
+    }
     if (kind === 'refund' && settlement.refunded <= 0n)
       throw new ConflictException('No confirmed refund for this order.');
     if (guestBill && (!settlement.showBalance || settlement.refunded > 0n))
@@ -883,7 +893,7 @@ export class OrderService {
               select: {
                 id: true,
                 propertyId: true,
-                property: { select: { checkoutMethods: true, serviceChargeRevision: true } },
+                property: { select: { checkoutMethods: true, collectionPolicy:true, serviceChargeRevision: true } },
               },
             });
             if (!outlet) throw new NotFoundException('Outlet unavailable');
@@ -952,7 +962,7 @@ export class OrderService {
               throw new BadRequestException('Choose a table at this outlet');
             const method = draft.payment?.method ?? 'cash_on_delivery';
             let stay: { stayId: string; verification: string } | undefined;
-            if (!internal && !outlet.property.checkoutMethods.includes(method))
+            if (!internal && !available(outlet.property,outlet.id,await staffSurface(tx,actor)).includes(method))
               throw new ConflictException('This payment method is disabled.');
             if (method === 'card' || method === 'room_charge') {
               const allowed = await this.assistedPolicy?.forProperty(tx, outlet.propertyId);
@@ -1139,7 +1149,7 @@ export class OrderService {
     }
     if (
       !assisted?.internal &&
-      !cart.outlet.property.checkoutMethods.includes(input.paymentMethod)
+      ((input.directChannel && (assisted||input.paymentMethod!=='card'))||!available(cart.outlet.property,cart.outletId,assisted?await staffSurface(tx,assisted.actor):'guest').includes(input.directChannel??input.paymentMethod))
     ) {
       throw new ConflictException(
         'This payment method has been disabled. Refresh checkout and choose an available method.',
@@ -1371,7 +1381,7 @@ export class OrderService {
         totalMinor: Number(totals.total),
         currency: cart.outlet.property.baseCurrency,
         trackCashCollection: !assisted?.internal,
-        paymentMethod: assisted?.internal ? 'owner_internal' : input.paymentMethod,
+        directChannel:input.directChannel, paymentMethod: assisted?.internal ? 'owner_internal' : input.paymentMethod,
         invoiceType: input.buyer?.kind ?? 'b2c',
         buyerTin: input.buyer?.tin,
         buyerName: input.buyer?.name,
@@ -2039,7 +2049,7 @@ export class OrderService {
     const credited = sum(order.managerActions);
     return {
       order: {
-        posCollection: order.posCollection,
+        directChannel:order.directChannel??undefined,posCollection: order.posCollection,
         transferAccount: order.transferAccount,
         id: order.id,
         number: order.number,

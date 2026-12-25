@@ -27,6 +27,7 @@ model OrderRecordIdAllocator {
 }
 
 model Property {
+  collectionPolicy Json?
   promoCampaigns PromoCampaign[]
   appOrderHandoffs AppOrderHandoff[]
   dailyNumberDigits Int @default(4)
@@ -1078,6 +1079,7 @@ model CartItem {
 }
 
 model Order {
+  directChannel String?
   promoRedemption PromoRedemption?
   attribution OrderAttribution?
   // Assigned by the daily_order_reference trigger, except for synthetic samples.
@@ -2540,4 +2542,70 @@ model AppOrderHandoff {
 
   @@index([expiresAt])
   @@map("app_order_handoffs")
+}
+
+// A bank account survives its allocations. Wallet accounts never join the pool.
+model CollectionAccount {
+  id String @id @default(uuid())
+  propertyId String
+  providerId String @unique
+  number String @unique
+  name String
+  bank String
+  customer String
+  memberId String? @unique
+  status String @default("active")
+  availableAt DateTime @default(now())
+  createdAt DateTime @default(now())
+  @@index([propertyId,status,availableAt])
+  @@map("collection_accounts")
+}
+model CollectionAllocation {
+  id String @id @default(uuid())
+  propertyId String
+  orderId String
+  outletId String
+  accountId String?
+  ref String @unique
+  mode String
+  amount Int
+  revision Int
+  state String
+  details Json?
+  createdAt DateTime @default(now())
+  expires DateTime
+  closedAt DateTime?
+  @@index([propertyId,orderId,state])
+  @@index([accountId,amount,createdAt])
+  @@map("collection_allocations")
+}
+model CollectionCredit {
+  id String @id @default(uuid())
+  propertyId String
+  ref String @unique
+  transactionId String @unique
+  accountId String?
+  allocationId String?
+  orderId String?
+  amount Int
+  fee Int?
+  channel String
+  state String
+  reason String
+  proposedOrder String?
+  proposer String?
+  paidAt DateTime
+  createdAt DateTime @default(now())
+  @@index([propertyId,state,createdAt])
+  @@map("collection_credits")
+}
+model WalletPosting {
+  id String @id @default(uuid())
+  propertyId String
+  memberId String
+  amount Int
+  ref String @unique
+  createdAt DateTime @default(now())
+  @@index([propertyId,memberId])
+  @@map("wallet_postings")
 }

@@ -1,3 +1,4 @@
+import {available} from "../payment/collections-policy.js";
 import { retiredReference } from './recorded-method.js';
 import {
   BadRequestException,
@@ -163,7 +164,7 @@ export class OfflineFinanceController {
         ...assistedOutletScope(actor, true),
       },
       select: {
-        property: { select: { timeZone: true, baseCurrency: true, checkoutMethods: true } },
+        property: { select: { timeZone: true, baseCurrency: true, checkoutMethods: true,collectionPolicy:true } },
       },
     });
     if (!outlet || outlet.property.baseCurrency !== 'NGN') throw new ForbiddenException();
@@ -171,7 +172,7 @@ export class OfflineFinanceController {
       deviceId: device.id,
       propertyId: device.propertyId,
       zone: outlet.property.timeZone,
-      methods: outlet.property.checkoutMethods.filter(
+      methods: available(outlet.property,outletId,device.platform==="windows"?"desktop":"mobile").filter(
         (m) =>
           m === 'manual_transfer' ||
           m === 'manual_pos' ||
