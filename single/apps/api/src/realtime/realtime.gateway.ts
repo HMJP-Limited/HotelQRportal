@@ -500,6 +500,13 @@ export class RealtimeGateway
     this.server.to(`guest:${sessionId}`).emit('order.eta', correlatedPayload(payload));
   }
 
+  // Invalidate authorised dashboards only. All financial details are fetched over scoped HTTP.
+  collectionsChanged(property:string,outlet?:string) {
+    const rooms=['manager:'+property]
+    if(outlet)rooms.push('arrival-outlet:'+outlet,'arrival-property:'+property)
+    this.server.to(rooms).emit('collections.changed')
+  }
+
   emitOrderUpdated(outletId: string, payload: unknown) {
     if ((payload as { amendment?: boolean })?.amendment) {
       void notifyMobile(

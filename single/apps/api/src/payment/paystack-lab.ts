@@ -1,6 +1,6 @@
 import { mismatch } from './collections-policy.js';
 import { BadRequestException, ConflictException } from '@nestjs/common';
-import type { PrismaClient } from '@prisma/client';
+import type { PrismaClient, Prisma } from '@prisma/client';
 import { createHmac, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { ReportCrypto } from '../reports/report-storage.js';
@@ -25,6 +25,7 @@ const credentials = z.object({
 const amount = z.int().min(100).max(1000000000);
 const scope = (p: string) => 'paystack-test:' + p;
 export const labInputs = [
+  z.object({ type: z.literal('terminal'), device: z.uuid(), enabled: z.boolean() }).strict(),
   z.object({ type: z.literal('testConnection') }).strict(),
   z
     .object({
@@ -68,7 +69,7 @@ async function sandbox(db: PrismaClient, p: string, crypto: ReportCrypto) {
 }
 
 async function record(
-  db: PrismaClient,
+  db: Prisma.TransactionClient,
   p: string,
   source: 'simulation' | 'sandbox',
   generation: number,
@@ -76,6 +77,7 @@ async function record(
   v: Verified,
   expected: number,
   late: boolean,
+  order: string | null = null,
 ) {
   const result = late
     ? 'Late or inactive instruction'
@@ -84,21 +86,30 @@ async function record(
       : mismatch(expected, v.amount, 20);
   const [row] = await db.$queryRaw<
     { deliveries: number; result: string }[]
-  >`insert into ps_lab_events(property_id,source,ref,generation,scenario,expected,amount,result)
- values(${p},${source},${v.reference},${generation},${scenario},${expected},${v.amount},${result})
+  >`insert into ps_lab_events(property_id,source,ref,generation,scenario,expected,amount,result,lab_order)
+ values(${p},${source},${v.reference},${generation},${scenario},${expected},${v.amount},${result},${order})
  on conflict(property_id,source,ref) do update set deliveries=ps_lab_events.deliveries+1,updated=now()
- where ps_lab_events.generation=excluded.generation and ps_lab_events.amount=excluded.amount
+ where ps_lab_events.generation=excluded.generation and ps_lab_events.amount=excluded.amount and (excluded.lab_order is null or ps_lab_events.lab_order=excluded.lab_order)
  returning deliveries,result`;
   if (!row) throw new ConflictException('Test reference conflict.');
+  if (order && row.deliveries === 1 && row.result === 'Matched') {
+    const paid =
+      await db.$executeRaw`update ps_lab_orders set paid=${new Date(v.paid_at)},reference=${v.reference} where property_id=${p} and id=${order} and amount=${v.amount} and paid is null and date_trunc('second',created)<=${new Date(v.paid_at)} and expires>${new Date(v.paid_at)}`;
+    if (!paid) {
+      row.result = 'Already paid or outside test window';
+      await db.$executeRaw`update ps_lab_events set result=${row.result} where property_id=${p} and source=${source} and ref=${v.reference}`;
+    }
+  }
   return row.deliveries > 1 ? 'Duplicate ignored' : row.result;
 }
 
-async function simulate(
-  db: PrismaClient,
+export async function simulate(
+  db: Prisma.TransactionClient,
   p: string,
   amount: number,
   scenario: string,
-  ref = 'SIM-' + randomUUID(),
+  ref: string = 'SIM-' + randomUUID(),
+  order: string | null = null,
 ) {
   const late = scenario === 'late',
     now = Date.now();
@@ -136,6 +147,7 @@ async function simulate(
       v,
       amount,
       Date.parse(v.paid_at) < now - 1800000,
+      order,
     );
   }
   const result = await deliver();
@@ -156,21 +168,28 @@ async function verifyTest(
   if (!v.success || v.data.reference !== ref)
     throw new BadRequestException('Could not verify this test transfer.');
   const payment = v.data;
-  const [row] = await db.$queryRaw<
-    { expected: number; created: Date }[]
-  >`select expected,created from ps_lab_accounts where property_id=${p} and generation=${generation} and state='ready' and number=${payment.authorization?.receiver_bank_account_number ?? ''} and customer=${payment.customer?.customer_code ?? ''}`;
-  if (!row) throw new ConflictException('No matching test account at this property.');
-  return record(
-    db,
-    p,
-    'sandbox',
-    generation,
-    'Test Bank',
-    payment,
-    row.expected,
-    Date.parse(payment.paid_at) < +row.created - 60000 ||
-      Date.parse(payment.paid_at) > +row.created + 1800000,
-  );
+  return db.$transaction(async (tx) => {
+    const [row] = await tx.$queryRaw<
+      { id: string; expected: number; created: Date }[]
+    >`update ps_lab_accounts set unused=false where property_id=${p} and generation=${generation} and exists(select from ps_compliance where property_id=${p} and test_revision=${generation} for share) and state='ready' and number=${payment.authorization?.receiver_bank_account_number ?? ''} and customer=${payment.customer?.customer_code ?? ''} returning id,expected,created`;
+    if (!row) throw new ConflictException('No matching test account at this property.');
+    const [order] = await tx.$queryRaw<
+      { id: string }[]
+    >`select id from ps_lab_orders where property_id=${p} and account=${row.id} for update`;
+    return record(
+      tx,
+      p,
+      'sandbox',
+      generation,
+      'Test Bank',
+      payment,
+      row.expected,
+      Date.parse(payment.paid_at) < +row.created - 60000 ||
+        Date.parse(payment.paid_at) >= +row.created + 1800000 ||
+        Date.parse(payment.paid_at) > Date.now() + 60000,
+      order?.id,
+    );
+  });
 }
 
 export async function testCallback(
@@ -211,6 +230,17 @@ export async function lab(
   b: Action,
 ) {
   await enroll(db, p);
+  if (b.type === 'terminal')
+    return db.$transaction(async (tx) => {
+      if (b.enabled) {
+        const added =
+          await tx.$executeRaw`insert into ps_lab_terminals(property_id,device,actor) select ${p},id,${actor} from staff_devices where "propertyId"=${p} and id=${b.device} and platform='windows' and status='approved' on conflict do nothing`;
+        if (!added) throw new ConflictException('Refresh and choose an approved Windows terminal.');
+      } else
+        await tx.$executeRaw`delete from ps_lab_terminals where property_id=${p} and device=${b.device}`;
+      await audit(tx, p, actor, 'lab.terminal', b.device, { enabled: b.enabled });
+      return { message: b.enabled ? 'Terminal testing enabled.' : 'Terminal testing disabled.' };
+    });
   if (b.type === 'testKeys' || b.type === 'removeKeys') {
     const value =
       b.type === 'testKeys' ? crypto.encrypt(JSON.stringify(credentials.parse(b)), scope(p)) : null;

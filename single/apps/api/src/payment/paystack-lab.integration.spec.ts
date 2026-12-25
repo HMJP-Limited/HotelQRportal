@@ -1,3 +1,5 @@
+import { desktopLab } from './desktop-lab.js';
+import { collectionWatch } from './collection-watch.js';
 import { createHmac, randomUUID } from 'node:crypto';
 import { PrismaClient } from '@prisma/client';
 import { ConfigService } from '@nestjs/config';
@@ -189,4 +191,81 @@ it('syncs without importing, verifies names and retires only reviewed suspended 
     }),
   ).rejects.toThrow();
   expect(await db.collectionAccount.count({ where: { propertyId: p } })).toBe(3);
+});
+it('binds the test till to a device, operator and outlet, with single-use test instructions and no live side effects', async () => {
+  await setup();
+  const outlet = randomUUID();
+  const device = randomUUID();
+  const session = randomUUID();
+  const profile = { id: actor, name: 'Fixture', propertyId: p, email: actor + '@example.invalid' };
+  const user = {
+    ...profile,
+    familyId: session,
+    roles: [{ role: 'cashier', propertyId: p, outletId: outlet }],
+  };
+  const run = (input?: unknown) => desktopLab(db, p, outlet, user, input);
+  await db.user.create({ data: { ...profile, passwordHash: 'unused' } });
+  try {
+    await db.staffDevice.create({
+      data: {
+        id: device,
+        lastUser: actor,
+        propertyId: p,
+        platform: 'windows',
+        status: 'approved',
+        digest: randomUUID(),
+        terminal: { name: 'Training', outletId: outlet, start: '', cash: false, printer: '' },
+      },
+    });
+    await db.staffRefreshSession.create({
+      data: {
+        id: session,
+        userId: actor,
+        familyId: session,
+        tokenHash: randomUUID(),
+        mobileDeviceId: device,
+        mobilePlatform: 'windows',
+        expiresAt: new Date(Date.now() + 60000),
+      },
+    });
+    const input = {
+      type: 'create',
+      id: randomUUID(),
+      source: 'simulation',
+      item: 'Lunch',
+      unit: 30000,
+      quantity: 2,
+    };
+    await expect(run(input)).rejects.toThrow('Enable testing');
+    await lab(db, p, actor, crypto, { type: 'terminal', device, enabled: true });
+    await expect(desktopLab(db, p, randomUUID(), user, input)).rejects.toThrow();
+    await expect(run(input)).resolves.toMatchObject({ orders: [{ amount: 60000, state: 'open' }] });
+    await run(input);
+    const transfer = { type: 'simulate', id: input.id };
+    for (const scenario of ['short', 'late', 'excess'])
+      expect(await run({ ...transfer, scenario })).toMatchObject({ orders: [{ state: 'open' }] });
+    expect(await run({ ...transfer, scenario: 'duplicate' })).toMatchObject({
+      orders: [{ state: 'paid' }],
+      message: 'Duplicate ignored',
+    });
+    await expect(run({ ...transfer, scenario: 'exact' })).rejects.toThrow();
+    await lab(db, p, actor, crypto, { type: 'testKeys', secretKey: fake, revision: 0 });
+    await db.$executeRaw`insert into ps_lab_accounts(property_id,id,generation,number,customer,bank,state,expected) values(${p},'account',1,'0000000022','CUS_sandbox','Test Bank','ready',60000)`;
+    const pending = { ...input, source: 'sandbox', id: randomUUID() };
+    const results = await Promise.allSettled([run(pending), run({ ...pending, id: randomUUID() })]);
+    expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+    await lab(db, p, actor, crypto, { type: 'removeKeys', revision: 1 });
+    expect(await run()).toMatchObject({ orders: [{ state: 'inactive' }, { state: 'paid' }] });
+    expect(await collectionWatch(db, p, 7, '', 'all')).toMatchObject({
+      pool: [],
+      credits: [],
+      requests: [],
+      totals: { transfers: 0 },
+    });
+    expect(await db.order.count({ where: { propertyId: p } })).toBe(0);
+    await lab(db, p, actor, crypto, { type: 'terminal', device, enabled: false });
+    expect(await run()).toEqual({ enabled: false });
+  } finally {
+    await db.user.delete({ where: { id: actor } });
+  }
 });

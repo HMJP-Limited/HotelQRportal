@@ -113,3 +113,44 @@
     flex-basis: 100%;
   }
 }
+.ps-lab .lab-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 205px), 1fr));
+  gap: 10px;
+  margin-block: 12px;
+}
+.ps-lab .lab-grid > div {
+  display: grid;
+  gap: 8px;
+  overflow-wrap: anywhere;
+  align-content: start;
+  padding: 16px;
+  border: 1px solid #d8e7de;
+  border-radius: 14px;
+  background: #f5f9f6;
+}
+.ps-lab .lab-grid small {
+  font-size: 13px;
+  color: #496259;
+}
+.ps-lab .watch-tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-block: 14px;
+}
+.ps-lab .watch-tools input {
+  flex: 1 1 280px;
+  min-width: 0;
+}
+.ps-lab .watch-tools button[aria-pressed='true'] {
+  background: #14583e;
+  color: white;
+}
+.ps-lab .watch-alert {
+  padding: 12px;
+  background: #fff3dc;
+  color: #804000;
+  border-radius: 10px;
+}

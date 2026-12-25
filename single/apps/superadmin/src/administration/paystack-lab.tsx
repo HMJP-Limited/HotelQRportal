@@ -1,5 +1,5 @@
-import { useState, type FormEvent } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useEffect, useState, type FormEvent } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ShieldCheck,
   LockKeyhole,
@@ -23,6 +23,8 @@ const sections = [
   'paystack-lab/sandbox',
   'paystack-lab/transfers',
   'paystack-lab/inventory',
+  'paystack-lab/terminals',
+  'paystack-lab/monitor',
 ] as const;
 const labels = {
   business: 'Business verification is complete',
@@ -54,6 +56,21 @@ type Entry = {
   available: string | null;
 };
 type Snapshot = {
+  terminals: { id: string; name: string; status: string; enabled: boolean }[];
+  orders: {
+    id: string;
+    actor: string;
+    station: string;
+    outlet: string;
+    created: string;
+    item: string;
+    quantity: number;
+    amount: number;
+    number?: string;
+    state: string;
+    result?: string;
+    reference?: string;
+  }[];
   settings: Settings;
   live: boolean;
   inventory: Entry[];
@@ -63,6 +80,7 @@ type Snapshot = {
     number: string;
     created: string;
     expected: number;
+    unused: boolean;
     state: string;
   }[];
   events: {
@@ -113,10 +131,16 @@ export function PaystackLab({
   navigate: Navigate;
 }) {
   const path = '/api/v1/admin/properties/' + propertyId + '/paystack-lab';
+  const client = useQueryClient();
   const q = useQuery({
     queryKey: ['paystack-lab', propertyId],
     staleTime: 0,
-    refetchInterval: section === sections[1] || section === sections[2] ? 10000 : false,
+    refetchInterval:
+      section === sections[4]
+        ? 4000
+        : section === sections[1] || section === sections[2]
+          ? 10000
+          : false,
     queryFn: () => ownerApi<Snapshot>(path),
   });
   const [busy, setBusy] = useState(false),
@@ -159,7 +183,11 @@ export function PaystackLab({
         title={adminPages[section as keyof typeof adminPages]}
         status={g.released ? 'Hold lifted' : 'Live on hold'}
         enabled={g.released}
-        refresh={() => q.refetch()}
+        refresh={() => {
+          if (section === sections[5])
+            void client.invalidateQueries({ queryKey: ['collection-watch', path] });
+          void q.refetch();
+        }}
         fetching={q.isFetching}
         description={
           g.released
@@ -173,7 +201,7 @@ export function PaystackLab({
       </WorkspaceHeader>
       <nav aria-label="Testing and compliance">
         {sections.map((s, i) => {
-          const Icon = [ShieldCheck, KeyRound, FlaskConical, Archive][i]!;
+          const Icon = [ShieldCheck, KeyRound, FlaskConical, Archive, FlaskConical, Landmark][i]!;
           return (
             <button key={s} aria-pressed={section === s} onClick={() => navigate(s)}>
               <Icon size={16} />
@@ -231,6 +259,89 @@ export function PaystackLab({
         )}
         {section === sections[2] && <Transfers d={d} send={send} />}
         {section === sections[3] && <Inventory d={d} send={send} navigate={navigate} />}
+        {section === sections[4] && (
+          <>
+            <section>
+              <PanelTitle icon={FlaskConical}>Approved Windows terminals</PanelTitle>
+              <p>
+                Allow cashiers to open Payment sandbox from Till. This permission is separate from
+                software updates and live collections. Use the simulator without credentials or
+                assign an unused Test Bank account for the exact total. Each test account is
+                reserved once.
+              </p>
+              {!d.terminals.length && (
+                <p>Approve a Windows terminal in POS Terminals to get started.</p>
+              )}
+              <div className="lab-grid">
+                {d.terminals.map((t) => (
+                  <div key={t.id}>
+                    <strong>{t.name || 'Windows POS'}</strong>
+                    <small>
+                      {t.id.slice(0, 8)} · {t.status} · Testing {t.enabled ? 'on' : 'off'}
+                    </small>
+                    <button
+                      disabled={!t.enabled && t.status !== 'approved'}
+                      onClick={() => send({ type: 'terminal', device: t.id, enabled: !t.enabled })}
+                    >
+                      {t.enabled ? 'Disable testing' : 'Enable testing'}
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </section>
+            <section>
+              <PanelTitle icon={History}>Desktop tests</PanelTitle>
+              <p>Latest 100 test orders only. These never enter the sales ledger.</p>
+              {!d.orders.length ? (
+                <p>No desktop tests yet.</p>
+              ) : (
+                <div className="lab-scroll">
+                  <table>
+                    <thead>
+                      <tr>
+                        {[
+                          'Test order',
+                          'Cashier / terminal',
+                          'Item',
+                          'Amount',
+                          'Route',
+                          'Status',
+                          'Reference',
+                        ].map((k) => (
+                          <th key={k}>{k}</th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {d.orders.map((o) => (
+                        <tr key={o.id}>
+                          <td>
+                            TEST-{o.id.slice(0, 8).toUpperCase()}
+                            <br />
+                            {when(o.created)}
+                          </td>
+                          <td>
+                            {o.actor} · {o.station} · {o.outlet}
+                          </td>
+                          <td>
+                            {o.quantity} × {o.item}
+                          </td>
+                          <td>{money(o.amount)}</td>
+                          <td>{o.number || 'Simulator'}</td>
+                          <td>
+                            {o.state} · {o.result || 'No transfer'}
+                          </td>
+                          <td>{o.reference || '—'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
+          </>
+        )}
+        {section === sections[5] && <Watch path={path} navigate={navigate} />}
       </fieldset>
       {q.isError && (
         <div role="alert">Refresh failed. Controls are paused until the connection recovers.</div>
@@ -482,7 +593,15 @@ function Sandbox({
                     <td>{a.number ?? '—'}</td>
                     <td>{a.name ?? a.id}</td>
                     <td>{money(a.expected)}</td>
-                    <td>{a.state}</td>
+                    <td>
+                      {a.state === 'ready'
+                        ? !a.unused
+                          ? 'Used / reserved'
+                          : Date.parse(a.created) + 1740000 <= Date.now()
+                            ? 'Unavailable'
+                            : 'Ready'
+                        : a.state}
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -821,6 +940,292 @@ function Inventory({ d, send, navigate }: { d: Snapshot; send: Send; navigate: N
           </>
         )}
       </section>
+    </>
+  );
+}
+type WatchResult = {
+  totals: { transfers: number; applied: string; pending: number; flagged: string };
+  pool: {
+    ending: string;
+    bank: string;
+    phase: string;
+    uses: number;
+    closed: string | null;
+    available: string;
+  }[];
+  requests: {
+    ref: string;
+    number: string;
+    outlet: string;
+    amount: number;
+    expires: string;
+    mode: string;
+    state: string;
+  }[];
+  credits: {
+    ref: string;
+    transaction: string;
+    amount: number;
+    at: string;
+    reason: string;
+    channel: string;
+    state: string;
+    request: string;
+    expected?: number;
+    number?: string;
+    outlet?: string;
+    investigation?: string;
+    batch?: string;
+  }[];
+};
+function Watch({ path, navigate }: { path: string; navigate: Navigate }) {
+  const [days, period] = useState('7'),
+    [review, focus] = useState(false),
+    [search, find] = useState(''),
+    [term, set] = useState(''),
+    [now, tick] = useState(Date.now);
+  useEffect(() => {
+    const timer = setInterval(() => tick(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  const q = useQuery({
+    queryKey: ['collection-watch', path, days, term, review],
+    refetchInterval: 10000,
+    queryFn: () =>
+      ownerApi<WatchResult>(
+        path +
+          '/monitor?days=' +
+          days +
+          '&q=' +
+          encodeURIComponent(term) +
+          '&scope=' +
+          (review ? 'review' : 'all'),
+      ),
+  });
+  const d = q.data;
+  const duration = (end: string) => {
+    const n = Math.ceil((Date.parse(end) - now) / 1000);
+    return n <= 0 ? 'Expired' : Math.floor(n / 60) + 'm ' + (n % 60) + 's';
+  };
+  const count = (phase: string) => d?.pool.filter((a) => a.phase === phase).length ?? 0;
+  return (
+    <>
+      <section>
+        <PanelTitle icon={Landmark}>Live payment investigation</PanelTitle>
+        <p>
+          Live records only · Refreshed every 10 seconds · Totals cover the entire selected period.
+        </p>
+        <div className="watch-tools">
+          {['1', '7', '30'].map((day) => (
+            <button aria-pressed={days === day} key={day} onClick={() => period(day)}>
+              {day === '1' ? 'Last 24 hours' : day + ' days'}
+            </button>
+          ))}
+          <button onClick={() => q.refetch()}>Refresh monitor</button>
+        </div>
+        {q.isError ? (
+          <p role="alert">
+            Could not refresh live records. Verify the connection before taking action.
+          </p>
+        ) : !d ? (
+          <p>Checking transfers…</p>
+        ) : (
+          <>
+            <div className="lab-grid">
+              {[
+                ['Credits', d.totals.transfers],
+                ['Applied', money(+d.totals.applied)],
+                ['Need review', d.totals.pending],
+                ['Under review', money(+d.totals.flagged)],
+              ].map(([k, v]) => (
+                <div key={k}>
+                  <small>{k}</small>
+                  <strong>{v}</strong>
+                </div>
+              ))}
+            </div>
+            <div role="status">
+              {d.totals.pending > 0 && (
+                <p className="watch-alert">
+                  {d.totals.pending} unresolved credits. Check the transfer and settlement evidence
+                  before allocating or refunding.
+                </p>
+              )}
+            </div>
+          </>
+        )}
+        <form
+          className="watch-tools"
+          onSubmit={(e) => {
+            e.preventDefault();
+            set(search.trim());
+          }}
+        >
+          <input
+            aria-label="Investigate payment"
+            placeholder="Order, reference, transaction, outlet or status"
+            maxLength={100}
+            value={search}
+            onChange={(e) => find(e.target.value)}
+          />
+          <button>Search</button>
+          <button type="button" aria-pressed={review} onClick={() => focus(!review)}>
+            Needs review
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              set('');
+              find('');
+              focus(false);
+            }}
+          >
+            Reset
+          </button>
+        </form>
+        {d &&
+          !q.isError &&
+          (d.credits.length ? (
+            <div className="lab-scroll">
+              <table>
+                <caption>Latest 100 matching credits</caption>
+                <thead>
+                  <tr>
+                    {[
+                      'Received',
+                      'Order / outlet',
+                      'Transfer',
+                      'Expected',
+                      'Received amount',
+                      'Review',
+                      'Settlement batch',
+                    ].map((k) => (
+                      <th key={k}>{k}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {d.credits.map((c) => (
+                    <tr key={c.ref}>
+                      <td>{when(c.at)}</td>
+                      <td>
+                        {c.number || 'Unassigned'}
+                        <br />
+                        {c.outlet}
+                      </td>
+                      <td>
+                        <details>
+                          <summary>{c.ref}</summary>
+                          {c.channel} · {c.transaction}
+                          <br />
+                          {c.request}
+                        </details>
+                      </td>
+                      <td>{c.expected ? money(c.expected) : '—'}</td>
+                      <td>{money(c.amount)}</td>
+                      <td>
+                        <strong>{c.state}</strong> {c.reason} {c.investigation}
+                      </td>
+                      <td>{c.batch || 'No matching line'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <p>No matching credits for this period.</p>
+          ))}
+        <div className="watch-tools">
+          <button onClick={() => navigate('paystack/exceptions')}>Unmatched credits</button>
+          <button onClick={() => navigate('paystack/refunds')}>Allocations & refunds</button>
+          <button onClick={() => navigate('paystack/reconciliation')}>Reconciliation</button>
+        </div>
+      </section>
+      {d && !q.isError && (
+        <>
+          <section>
+            <PanelTitle icon={History}>Open instructions</PanelTitle>
+            {!d.requests.length ? (
+              <p>No open payment instructions.</p>
+            ) : (
+              <>
+                <p>Next 100 expiries across all outlets.</p>
+                <div className="lab-grid">
+                  {d.requests.map((a) => (
+                    <div key={a.ref}>
+                      <strong>
+                        {a.number} · {money(a.amount)}
+                      </strong>
+                      <small>
+                        {a.outlet} · {a.mode} · {a.state}
+                      </small>
+                      <small>{a.ref}</small>
+                      <b>{duration(a.expires)}</b>
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
+          </section>
+          <section>
+            <PanelTitle icon={RotateCcw}>Account use & recycling</PanelTitle>
+            <p>
+              Current pool status · Assignments and reuse over the selected period. A released
+              account can still be restricted for the same amount.
+            </p>
+            <div className="lab-grid">
+              {[
+                ['Pool accounts', d.pool.length],
+                ['Available', count('available')],
+                ['Assigned', count('assigned')],
+                ['Cooling down', count('cooldown')],
+                ['Quarantined', count('quarantine')],
+                ['Used at least once', d.pool.filter((a) => a.uses > 0).length],
+                ['Repeat assignments', d.pool.reduce((n, a) => n + Math.max(0, a.uses - 1), 0)],
+                [
+                  'Utilisation',
+                  d.pool.length
+                    ? Math.round((d.pool.filter((a) => a.uses > 0).length * 100) / d.pool.length) +
+                      '%'
+                    : '—',
+                ],
+              ].map(([k, v]) => (
+                <div key={k}>
+                  <small>{k}</small>
+                  <strong>{v}</strong>
+                </div>
+              ))}
+            </div>
+            {!!d.pool.length && (
+              <div className="lab-scroll">
+                <table>
+                  <thead>
+                    <tr>
+                      {['Bank', 'Status', 'Uses', 'Last closed', 'Cooldown remaining'].map((k) => (
+                        <th key={k}>{k}</th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {d.pool.map((a, i) => (
+                      <tr key={i}>
+                        <td>
+                          {a.bank} ··{a.ending}
+                        </td>
+                        <td>{a.phase}</td>
+                        <td>{a.uses}</td>
+                        <td>{when(a.closed)}</td>
+                        <td>{a.phase === 'cooldown' ? duration(a.available) : '—'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            <button onClick={() => navigate('paystack/pool')}>View account pool</button>
+          </section>
+        </>
+      )}
     </>
   );
 }

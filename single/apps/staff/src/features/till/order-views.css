@@ -387,3 +387,12 @@ html[data-pos] .staff-shell .pos-history.history-page {
 .pay-monitor::backdrop{background:#051c18a6}
 .pay-monitor article{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:6px 12px;padding:14px 0;border-bottom:1px solid #829c905e;overflow-wrap:anywhere}
 .pay-monitor .pay-counters{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}
+
+.test-pay header{display:flex;align-items:center;justify-content:space-between;gap:8px;border-left:5px solid #e7a029;background:#e7a02924;padding:10px}
+.test-pay form{display:grid;gap:10px;grid-template-columns:1fr 1fr}
+.test-pay label{display:grid;gap:4px;min-width:0;font-size:13px;font-weight:650}
+.test-pay form button,.test-pay .pay-counters{grid-column:1/-1}
+.test-pay :is(input,select){min-width:0;width:100%}
+.test-pay [role=status]{padding:10px 0;font-weight:700}
+.test-pay .pay-counters button{text-transform:capitalize}
+@media(max-width:540px){.test-pay form{grid-template-columns:1fr}}

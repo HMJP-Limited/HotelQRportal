@@ -1,3 +1,4 @@
+import {desktopLab} from './desktop-lab.js';
 import { requireRelease, unlocked } from './paystack-compliance.js';
 import {generationAction, generationStatus, changeGeneration} from './pool-generation.js';
 import {activate} from './paystack-health.js';
@@ -116,13 +117,21 @@ export class StaffCollections {
     const { propertyId } = await this.outlet(outlet, actor);
     return this.service.options(propertyId, outlet, await staffSurface(this.service.db, actor));
   }
+  @Get('lab')
+  async lab(@Param('outletId',ParseUUIDPipe) outlet:string,@CurrentUser() user:StaffUserData){
+    return desktopLab(this.service.db,(await this.outlet(outlet,user)).propertyId,outlet,user)
+  }
+  @Post('lab')
+  async exercise(@Param('outletId',ParseUUIDPipe) outlet:string,@CurrentUser() user:StaffUserData,@Body() input:unknown){
+    return desktopLab(this.service.db,(await this.outlet(outlet,user)).propertyId,outlet,user,input??null)
+  }
   @Get('monitor')
   async monitor(@Param('outletId',ParseUUIDPipe) outlet:string,@CurrentUser() actor:StaffUserData){
     const {propertyId:p}=await this.outlet(outlet,actor)
     const db=this.service.db
     const prop=await db.property.findUniqueOrThrow({where:{id:p},select:profileSelect})
     if(!prop.collectionPolicy||!policyOf(prop.collectionPolicy).enabled)return {enabled:false}
-    const rows=await db.$queryRaw`select a.ref,a.mode,a.amount,a.state,a.expires,o.number,d.terminal,d.status delivery,u.name cashier from collection_allocations a join orders o on o.id=a."orderId" left join ps_delivery d on d.property_id=a."propertyId" and d.ref=a.ref left join users u on u.id=d.actor where a."propertyId"=${p} and a."outletId"=${outlet} and o."outletId"=${outlet} and o."retiredBatchId" is null and not o."isSynthetic" and a."createdAt">now()-interval '48 hours' order by a."createdAt" desc limit 150`
+    const rows=await db.$queryRaw`select a.ref,a.mode,a.amount,a.state,a.expires,o.number,issue.ref as exception,issue.reason,issue.amount as received,d.terminal,d.status delivery,u.name cashier from collection_allocations a join orders o on o.id=a."orderId" left join ps_delivery d on d.property_id=a."propertyId" and d.ref=a.ref left join users u on u.id=d.actor left join lateral (select c.ref,c.reason,c.amount from collection_credits c where c."propertyId"=a."propertyId" and c."allocationId"=a.id and c.state in ('review','proposed','refund_pending','refund_failed') order by c."createdAt" desc limit 1) issue on true where a."propertyId"=${p} and a."outletId"=${outlet} and o."outletId"=${outlet} and o."retiredBatchId" is null and not o."isSynthetic" and a."createdAt">now()-interval '48 hours' order by a."createdAt" desc limit 150`
     const [health]=await db.$queryRaw<{ok:boolean}[]>`select not failed and last_verified>now()-interval '35 minutes' as ok from collection_health where property_id=${p}`
     return {enabled:true,rows,ok:!!health?.ok}
   }

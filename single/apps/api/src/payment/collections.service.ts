@@ -547,6 +547,14 @@ export class CollectionsService {
       this.log.warn('Payment posted. Realtime refresh unavailable.');
     }
   }
+  private signalCollection(p: string, outlet?: string) {
+    // An unavailable socket must never turn a committed credit into a failed callback.
+    try {
+      this.realtime?.collectionsChanged(p, outlet);
+    } catch {
+      this.log.warn('Payment saved. Collection monitor will refresh on the next poll.');
+    }
+  }
   async receive(p: string, v: Verified, invoiceId?: string) {
     const paidAt = new Date(v.paid_at);
     const result = await this.db.$transaction(
@@ -736,7 +744,7 @@ export class CollectionsService {
             });
           if (a && open.includes(a.state)) await close(tx, a, cfg, 'review');
           await audit(tx, p, null, 'exception', credit.id, { reason, amount: v.amount });
-          return;
+          return {review:true,outlet:a?.outletId};
         }
         const posted = await this.capture(tx, o!, credit);
         await close(tx, a!, cfg, 'paid');
@@ -744,7 +752,8 @@ export class CollectionsService {
       },
       { isolationLevel: 'Serializable', timeout: 12000 },
     );
-    await this.notify(result);
+    if (result) this.signalCollection(p, result.outlet);
+    if(result && !('review' in result))await this.notify(result);
   }
   async resolve(
     p: string,
@@ -792,6 +801,7 @@ export class CollectionsService {
       },
       { isolationLevel: 'Serializable' },
     );
+    if (result) this.signalCollection(p, result.outlet);
     await this.notify(result);
     return { ok: true };
   }
