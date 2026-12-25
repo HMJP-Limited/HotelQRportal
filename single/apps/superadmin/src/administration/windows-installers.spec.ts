@@ -189,3 +189,21 @@ it('matches RC48.37 Auto Setup only to its signed Legacy update', () => {
   expect(installerName(payload)).toBe('HotelQR-POS-RC48.37-Legacy-Update-Windows7-SP1-x64.exe');
   expect(windowsInstallers([{ ...payload, sha256: 'a'.repeat(64) }])[0]?.sha256).toBe('a'.repeat(64));
 });
+
+it('matches RC48.55 Auto Setup only to its signed Legacy update', () => {
+  const current = { ...standard, version: '1.0.0-rc.48.55' };
+  const payload = {
+    ...legacy,
+    version: '1.0.0-rc.48.55-legacy',
+    sha256: '971a1828c33ea7d4b0eeb8e35a1891ea11c977a746f96883e6b7a44a28a696dd',
+  };
+  const [win, setup] = windowsInstallers([current, payload]);
+  expect(installerName(win!)).toBe('HotelQR-POS-RC48.55-Standard-Windows10-11-x64.exe');
+  expect(installerName(setup!)).toBe('HotelQR-POS-RC48.55-Legacy-AutoSetup-Windows7-SP1-x64.exe');
+  expect(setup).toMatchObject({
+    sha256: '931544335544c7109cb2a3f2b4c15a20d56867d88459842b1eaea66db48de124',
+    size: 378126864,
+  });
+  expect(installerName(payload)).toBe('HotelQR-POS-RC48.55-Legacy-Update-Windows7-SP1-x64.exe');
+  expect(windowsInstallers([{ ...payload, sha256: 'a'.repeat(64) }])[0]?.sha256).toBe('a'.repeat(64));
+});
