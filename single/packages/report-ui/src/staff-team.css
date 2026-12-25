@@ -153,3 +153,54 @@
     grid-template-columns: repeat(6, minmax(0, 1fr));
   }
 }
+.staff-team .test-reason {
+  white-space: normal;
+  min-width: 190px;
+  overflow-wrap: anywhere;
+}
+.staff-team .test-activity {
+  min-width: 0;
+  overflow: hidden;
+}
+.staff-team .test-activity .ov-row label {
+  flex: 1 1 185px;
+  min-width: 0;
+}
+.staff-team .test-activity input {
+  min-width: 0;
+  width: 100%;
+}
+.staff-team .test-totals {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(155px, 1fr));
+  gap: 10px;
+  margin-block: 16px;
+}
+.staff-team .test-totals div {
+  border: 1px solid #71978055;
+  border-radius: 10px;
+  border-top: 3px solid #518076;
+  padding: 14px;
+  display: grid;
+  gap: 6px;
+  background: #678faf0e;
+}
+.staff-team .test-totals div:nth-child(2) {
+  border-top-color: #6488bf;
+}
+.staff-team .test-totals div:nth-child(3) {
+  border-top-color: #1f9b74;
+}
+.staff-team .test-totals div:last-child {
+  border-top-color: #d18725;
+}
+.staff-team .test-activity a {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  text-decoration: underline;
+  color: inherit;
+}
+.staff-team .team-form {
+  overflow-wrap: anywhere;
+}

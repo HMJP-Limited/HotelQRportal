@@ -1,3 +1,4 @@
+import {StaffDirectory} from '@hotelqr/report-ui/staff-team';
 import {Distribution} from './administration/distribution.js';
 import {Collections} from './administration/collections.js';
 import { AiProviders } from './administration/ai-providers.js';
@@ -1044,6 +1045,7 @@ function HotelCommandCenter({
             {section === 'access/shifts' && (
               <ShiftManagement propertyId={propertyId} key={propertyId} navigate={navigate} />
             )}
+            {section === 'access/live-test' && propertyId && <StaffDirectory key={propertyId} actor={identity.id} property={propertyId} admin request={ownerApi}/>}
             {section === 'access/staff' ? (
               <TeamPage key={propertyId} initialPropertyId={propertyId} navigate={navigate} />
             ) : null}

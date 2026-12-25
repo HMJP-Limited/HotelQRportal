@@ -16,6 +16,8 @@ export const criteria = z.strictObject({
   outlet: z.uuid().optional(),
   staff: z.uuid().optional(),
   status: z.enum(['paid', 'due', 'executive', 'inactive']).optional(),
+  origin: z.enum(['test', 'regular']).optional(),
+  tester: z.uuid().optional(),
   search: z.string().trim().max(80).optional(),
 });
 type Filter = z.infer<typeof criteria>;
@@ -119,6 +121,8 @@ type Sale = {
   checking: boolean;
   blocked: boolean;
   test: boolean;
+  tester: string | null;
+  testerName: string | null;
   items: unknown;
   payments: unknown;
   actor: string;
@@ -141,7 +145,7 @@ export async function selectSales(tx: Tx, p: string, zone: string, f: Filter, id
  SELECT o.id,o.number,o."dailyNumber" as record,o.status stage,o."retiredBatchId" batch,o."placedAt" placed,
  o."paymentMethod" AS method,o.currency,o.revision,o."financialRevision" financial,
  o."totalMinor" gross,o."taxMinor" tax,o."serviceChargeMinor" service,
- loc."nameI18n"->>'en' outlet,loc.id "outletId",u.name staff,u.id actor,coalesce(u."isTestAccount",false) test,
+ loc."nameI18n"->>'en' outlet,loc.id "outletId",u.name staff,u.id actor,(lt.order_id IS NOT NULL) test,lt.operator_id tester,tu.name AS "testerName",
  coalesce('Room '||rm.number,'Table '||tb.label,'Pickup') destination,
  (select min("createdAt") from order_events where "orderId"=o.id) entered,
  exists(select from breakfast_actions where "orderId"=o.id) breakfast,
@@ -164,6 +168,8 @@ export async function selectSales(tx: Tx, p: string, zone: string, f: Filter, id
  (select jsonb_agg(jsonb_build_object('name',i."menuItemSnapshot"->>'name','qty',i.quantity,'value',i."linePriceMinor",'status',i.status) order by i.id) from order_items i where i."orderId"=o.id) items,
  (select jsonb_agg(jsonb_build_object('method',v.method,'amount',v."amountMinor",'status',v.status,'captured',v."capturedAt",'refund',v."refundedAmountMinor") order by v.id) from payments v where v."orderId"=o.id) payments
  FROM orders o left join paid_order_outlets po on po.order_id=o.id join outlets loc on loc.id=coalesce(po.outlet_id,o."outletId")
+ left join live_test_orders lt on lt.order_id=o.id and lt.property_id=o."propertyId"
+ left join users tu on tu.id=lt.operator_id
  left join rooms rm on rm.id=o."roomId" left join tables tb on tb.id=o."tableId"
  left join order_attributions a on a."orderId"=o.id left join users u on u.id=coalesce(a."staffId",(select "actorId" from order_events where "orderId"=o.id and revision=1 and "actorType"='staff'),o."createdByStaff")
  where o."propertyId"=${p} and not o."isSynthetic" and o.status<>'cart_pending' ${match} ${scope}
@@ -171,6 +177,8 @@ export async function selectSales(tx: Tx, p: string, zone: string, f: Filter, id
  ${until ? Prisma.sql`AND o."placedAt"<${until}` : Prisma.empty}
  ${f.batch ? Prisma.sql`AND o."retiredBatchId"=${f.batch}` : Prisma.empty}
  ${f.outlet ? Prisma.sql`AND loc.id=${f.outlet}` : Prisma.empty}
+ ${f.origin === 'test' ? Prisma.sql`AND lt.order_id IS NOT NULL` : f.origin === 'regular' ? Prisma.sql`AND lt.order_id IS NULL` : Prisma.empty}
+ ${f.tester ? Prisma.sql`AND lt.operator_id=${f.tester}` : Prisma.empty}
  ${f.staff ? Prisma.sql`AND u.id=${f.staff}` : Prisma.empty}
  ${f.search ? Prisma.sql`AND position(lower(${f.search}) in lower(concat_ws(' ',o.number,o."dailyNumber",u.name,rm.number,tb.label)))>0` : Prisma.empty}
  ), balances AS (select *,case when method='owner_internal' or stage in ('voided','cancelled','expired','refunded') then 0 else greatest(0,gross-discount-paid) end due from bills),

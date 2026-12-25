@@ -165,6 +165,20 @@ In Staff Web or the desktop workspace, open **Management → Staff management**.
 * Select an eligible staff record to edit the profile, change an existing assignment or update account status. Review the details, give a reason and complete verification. Users cannot change their own records here. Role changes and suspensions end existing sessions. Deactivation also revokes badges and outstanding setup links.
 * Super admins can open **Test accounts → Create test account**, choose a role and scope, review the account and send a setup invitation. Use **Resend invitation** to replace an unused link. The session shows **LIVE TEST**. Test identities cannot manage staff. Test accounts stay out of the ordinary directory and staff rankings. Live orders, stock movements, payments and audit history remain real. Use **Change status** to suspend or deactivate access when testing ends.
 
+### Switching between regular staff and LIVE TEST
+
+A property-wide Super Admin can use **Access & Audit → LIVE TEST Accounts** in QR Admin or **Management → Staff management** in Staff Web and the online POS.
+
+1. In QR Admin, choose **Convert existing staff**. In Staff Web or POS, start in the ordinary staff directory.
+2. Select the person and choose **Convert to LIVE TEST**. Check their email, roles and outlets. Give a reason, acknowledge the change and verify with MFA.
+3. To reverse the change, open **Test accounts** or the QR Admin test directory, select the person and choose **Convert to regular staff**. Review and verify again.
+
+Each switch ends existing server sessions. Sign in again with the same credentials. Badges, PINs, outlet access, account status and role assignments are retained. Super Admin identities, your own identity, externally managed SCIM accounts and identities with assignments outside the property cannot be switched. The append-only **Conversion history** records the administrator, person, time, direction and reason.
+
+**Test transactions** shows orders placed by test operators, including those who have since returned to regular staff. **Test sales** on a profile limits the view to that operator. Use the date, outlet, status and archive filters to reconcile the totals. The end time is exclusive in the hotel's time zone. Orders placed by ordinary staff stay regular when their account changes. Crediting a different staff member does not change the original test classification. Handling payment for another person's order does not reclassify it.
+
+In QR Admin use **Review active test orders for archiving** or **Data Management → Archive Sales → Order origin → LIVE TEST only**. Specify a past cutoff, review the selection, and verify with MFA. A conversion never archives or reverses any sale, payment or stock movement.
+
 ## Order review and breakfast records
 
 A modified order carries the **Modified** label. Inspecting the history requires a supervisor or higher role for the outlet. Use **Not Paid** to find outstanding balances. The previous search phrase **Pending Payment** still works. Use **Pay** for one bill or **Bulk Pay** for eligible bills.

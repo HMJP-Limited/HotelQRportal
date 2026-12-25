@@ -24,6 +24,7 @@ import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
 import { JwtAuthGuard } from './guards/jwt-auth.guard.js';
 import { AuthService } from './auth.service.js';
 import { StaffManagementService, applyStaffStatus } from './staff-management.service.js';
+import { criteria, selectSales } from '../manager/sales-retirement.js';
 import { teamScope } from './team-scope.js';
 import { reportingRoles } from '../manager/oversight-access.js';
 import { PhoneEncryptionService } from '../privacy/phone-encryption.service.js';
@@ -38,6 +39,14 @@ const revision = z.object({
   reason: UpdateStaffStatusSchema.shape.reason,
 });
 const change = z.discriminatedUnion('action', [
+  revision
+    .extend({
+      action: z.literal('convert'),
+      toTest: z.boolean(),
+      reviewed: z.literal(true),
+      reason: z.string().trim().min(8).max(500),
+    })
+    .strict(),
   revision.extend({ action: z.literal('profile'), profile }).strict(),
   revision
     .extend({ action: z.literal('status'), status: UpdateStaffStatusSchema.shape.status })
@@ -179,6 +188,33 @@ export class StaffTeamController {
       }),
     };
   }
+  @Get('conversions')
+  @Header('Cache-Control', 'private, no-store')
+  async conversions(@CurrentUser() a: Actor, @Param('propertyId', ParseUUIDPipe) p: string) {
+    await this.scope(this.db, a, p, true);
+    return this.db.$queryRaw`SELECT l.id,l."createdAt" AS at,l.after->>'name' AS name,
+      l."targetId" AS target,l.after->>'isTestAccount'='true' AS "toTest",
+      l.reason,COALESCE(l.after->>'operator',u.name) AS actor
+      FROM audit_logs l LEFT JOIN users u ON u.id=l."actorId"
+      WHERE l."propertyId"=${p} AND l.action='staff.team.convert'
+      ORDER BY l."createdAt" DESC,l.id DESC`;
+  }
+
+  @Get('test-orders')
+  @Header('Cache-Control', 'private, no-store')
+  async testOrders(
+    @CurrentUser() a: Actor,
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @Query(new ZodValidationPipe(criteria)) filters: z.infer<typeof criteria>,
+  ) {
+    await this.scope(this.db, a, p, true);
+    const hotel = await this.db.property.findUniqueOrThrow({
+      where: { id: p },
+      select: { timeZone: true },
+    });
+    return selectSales(this.db, p, hotel.timeZone, { ...filters, origin: 'test' });
+  }
+
   @Post('invite')
   async invite(
     @CurrentUser() a: Actor,
@@ -231,6 +267,11 @@ export class StaffTeamController {
   ) {
     if (a.id === id || (await this.scope(this.db, a, p, testing === 'true')).director)
       throw new ForbiddenException();
+    if (b.action === 'convert') {
+      await this.scope(this.db, a, p, true);
+      if (b.toTest === (testing === 'true'))
+        throw new BadRequestException('Choose the other account type.');
+    }
     this.verify(a, token);
     return this.db
       .$transaction(
@@ -242,6 +283,7 @@ export class StaffTeamController {
             select: {
               ...summary,
               activatedAt: true,
+              isTestAccount: true,
               email: true,
               roleAssignments: { select: assignment },
             },
@@ -251,7 +293,28 @@ export class StaffTeamController {
           const { email, activatedAt, ...before } = current;
           if (current.updatedAt.toISOString() !== b.updatedAt)
             throw new ConflictException('Staff details changed. Refresh and review again.');
-          if (b.action === 'status') {
+          if (b.action === 'convert') {
+            // Recheck both the live owner grant and the scope of this global identity.
+            if (
+              !scope.owner ||
+              current.isTestAccount === b.toTest ||
+              !(await tx.roleAssignment.count({
+                where: { userId: a.id, propertyId: p, role: 'group_admin', outletId: null },
+              }))
+            )
+              throw new ForbiddenException();
+            const changed = await tx.user.updateMany({
+              where: { id, updatedAt: current.updatedAt, isTestAccount: !b.toTest },
+              data: { isTestAccount: b.toTest, authVersion: { increment: 1 } },
+            });
+            if (changed.count !== 1)
+              throw new ConflictException('Account changed. Refresh and review again.');
+            await tx.staffRefreshSession.updateMany({
+              where: { userId: id, revokedAt: null },
+              data: { revokedAt: new Date() },
+            });
+            await tx.staffAuthChallenge.deleteMany({ where: { userId: id } });
+          } else if (b.action === 'status') {
             if (
               (current.status === 'invited' && !(testing === 'true' && b.status === 'inactive')) ||
               current.status === b.status ||
@@ -297,7 +360,7 @@ export class StaffTeamController {
           }
           const after = await tx.user.findUniqueOrThrow({
             where: { id },
-            select: { ...summary, roleAssignments: { select: assignment } },
+            select: { ...summary, isTestAccount: true, roleAssignments: { select: assignment } },
           });
           await tx.auditLog.create({
             data: {
@@ -309,7 +372,11 @@ export class StaffTeamController {
               targetId: id,
               reason: b.reason,
               before: { ...before, updatedAt: b.updatedAt },
-              after: { ...after, updatedAt: after.updatedAt.toISOString() },
+              after: {
+                ...after,
+                ...(b.action === 'convert' && { operator: a.name }),
+                updatedAt: after.updatedAt.toISOString(),
+              },
             },
           });
           return { id, status: after.status };

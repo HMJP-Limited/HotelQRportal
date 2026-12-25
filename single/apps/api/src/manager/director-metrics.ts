@@ -164,6 +164,15 @@ export async function metrics(
       })
     : [];
   const spent = expenses.reduce((n, row) => n + (row._sum.amountMinor ?? 0), 0);
+  const testOrders = new Set(
+    has('ranking')
+      ? (
+          await tx.$queryRaw<
+            { order_id: string }[]
+          >`SELECT order_id FROM live_test_orders WHERE property_id=${p}`
+        ).map((row) => row.order_id)
+      : [],
+  );
   const ranks = new Map<
     string,
     { id: string; name: string; orders: number; sales: number; due: number }
@@ -212,6 +221,7 @@ export async function metrics(
     if (internal) continue;
     const key = bucket(b.at);
     trend.set(key, (trend.get(key) ?? 0) + b.amount);
+    if (b.ref && testOrders.has(b.ref)) continue;
     const counted = new Set<string>();
     for (const part of b.parts ?? [{ staffId: b.staff, staff: null, net: b.amount, due: b.due }]) {
       const id = part.staffId ?? '';
@@ -234,7 +244,9 @@ export async function metrics(
     const people = await tx.user.findMany({
       where: { id: { in: [...ranks.keys()].filter(Boolean) } },
       select: {
-        id: true, name: true, isTestAccount: true,
+        id: true,
+        name: true,
+        isTestAccount: true,
         roleAssignments: { where: { role: 'group_admin' }, select: { id: true }, take: 1 },
       },
     });

@@ -32,7 +32,7 @@ it.runIf(process.env.POS_FIXTURE)(
     const action = (body: unknown) => admin.change(actor, p, 'valid', body);
     const suffix = process.env.POS_LEGACY === '1' ? '-legacy' : '';
     const a = '1.0.0-rc.' + (process.env.POS_FROM ?? '48.37') + suffix,
-      b = '1.0.0-rc.' + (process.env.POS_TO ?? '48.56') + suffix;
+      b = '1.0.0-rc.' + (process.env.POS_TO ?? '48.57') + suffix;
     try {
       await db.property.create({ data: { id: p, name: 'POS test ' + p } });
       await db.outlet.create({

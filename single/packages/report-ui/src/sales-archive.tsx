@@ -98,7 +98,7 @@ const flags = (r: Row) =>
     r.breakfast && 'Breakfast',
     r.backdated && 'Late entry',
     r.split && 'Split',
-    r.test && 'Test',
+    r.test && 'LIVE TEST',
   ]
     .filter(Boolean)
     .join(' · ');
@@ -146,9 +146,19 @@ function Workspace({
       timeStyle: 'short',
     });
   const batch = new URLSearchParams(location.search).get('batch');
-  const [filters, filter] = useState<Record<string, string>>(
-    restore && batch ? { batch } : retire && h.start ? { until: h.start } : {},
-  );
+  const [filters, filter] = useState<Record<string, string>>(() => {
+    if (restore && batch) return { batch } as Record<string, string>;
+    const initial: Record<string, string> = {};
+    const params = new URLSearchParams(location.search);
+    if (retire && params.get('origin') === 'test') {
+      initial.origin = 'test';
+      for (const key of ['from', 'until', 'tester', 'outlet', 'status', 'search']) {
+        const value = params.get(key);
+        if (value) initial[key] = value;
+      }
+    } else if (retire && h.start) initial.until = h.start;
+    return initial;
+  });
   const [selected, pick] = useState<string[]>([]),
     [review, show] = useState<Row[]>(),
     [detail, open] = useState<Row>();
@@ -176,6 +186,7 @@ function Workspace({
     review?.some((r) => r.split || r.backdated || r.status === 'due' || r.status === 'executive');
   const update = (name: string, value: string) => {
     const next = { ...filters };
+    if (name === 'origin') delete next.tester;
     if (value) next[name] = value;
     else delete next[name];
     filter(next);
@@ -406,6 +417,19 @@ function Workspace({
                   ))}
                 </select>
               </label>
+              {h.owner && (
+                <label>
+                  Order origin
+                  <select {...attr('origin')}>
+                    <option value="">All orders</option>
+                    <option value="test">LIVE TEST only</option>
+                    <option value="regular">Regular only</option>
+                  </select>
+                </label>
+              )}
+              {filters.tester && (
+                <button onClick={() => update('tester', '')}>Clear selected test operator ×</button>
+              )}
               <label>
                 Staff
                 <select {...attr('staff')}>

@@ -591,6 +591,7 @@ export function TeamPage({
       <div className="access-toolbar">
         <div>
           <h2>Staff Management</h2>
+          {navigate && <button type="button" onClick={() => navigate("access/live-test", propertyId)}>LIVE TEST Accounts</button>}
           <p>Use the directory to select a person and manage a focused task.</p>
         </div>
         <button

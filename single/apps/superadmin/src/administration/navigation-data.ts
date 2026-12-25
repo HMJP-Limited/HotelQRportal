@@ -1,6 +1,7 @@
 import {Archive as RetirementArchive,ArchiveRestore as RetirementArchiveRestore,Boxes as RetirementBoxes,Undo2 as RetirementUndo2,History as RetirementHistory,SlidersHorizontal as RetirementSlidersHorizontal} from 'lucide-react';
 import {
   Download,
+  FlaskConical,
   PackageCheck,
   CalendarClock,
   History,
@@ -132,6 +133,7 @@ export const adminPages = {
   'access/groups': 'Staff Access Groups',
   'access/security': 'Account Security',
   'access/staff': 'Staff Management',
+  'access/live-test': 'LIVE TEST Accounts',
   'access/shifts': 'Shift Management',
   'access/departments': 'Departments',
   'access/job-titles': 'Job Titles',
@@ -293,6 +295,7 @@ const icons: Record<keyof typeof adminPages, LucideIcon> = {
   'access/groups': Users,
   'access/security': ShieldCheck,
   'access/staff': Users,
+  'access/live-test': FlaskConical,
   'access/shifts': CalendarClock,
   'access/departments': Building2,
   'access/job-titles': BriefcaseBusiness,
@@ -308,6 +311,7 @@ const keywords: Partial<Record<keyof typeof adminPages, string>> = {
   'notifications/email': 'SMTP Resend Brevo mail sender provider notification delivery channel',
   'reports/recipients': 'report access grants verification recipients storage',
   'data/archive': 'Sales Archive retirement archived sales',
+  'access/live-test': 'testing transactions convert staff account history',
   'data/retire': 'Archive Sales retirement archived sales',
   'data/batches': 'Archive Batches retirement archived sales',
   'data/restore': 'Restore Transactions retirement archived sales',
