@@ -1,8 +1,37 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { RefreshCw, Landmark, ShieldCheck, TriangleAlert, ArrowDownUp } from 'lucide-react';
+import {
+  Activity,
+  ArrowRight,
+  Cable,
+  CircleOff,
+  CreditCard,
+  KeyRound,
+  ListChecks,
+  Plus,
+  ReceiptText,
+  Save,
+  Search,
+  Settings2,
+  SlidersHorizontal,
+  Wallet,
+  Webhook,
+  Zap,
+  Landmark,
+  ShieldCheck,
+  TriangleAlert,
+  ArrowDownUp,
+} from 'lucide-react';
 import { ownerApi } from '../api.js';
 import { useSettingsGuard } from './settings-studio.js';
+import {
+  Empty,
+  Endpoint,
+  Metric,
+  PanelTitle,
+  WorkspaceHeader,
+  type Navigate,
+} from './paystack-workspace.js';
 import './collections.css';
 
 const numbers = {
@@ -103,22 +132,63 @@ type Snapshot = {
 };
 const money = (v: number) => '₦' + (v / 100).toLocaleString('en-NG', { minimumFractionDigits: 2 });
 const date = (v: string) => new Date(v).toLocaleString('en-GB');
-const tabs = [
-  'Settings',
-  'Channels',
-  'Account pool',
-  'Terminals',
-  'Activity',
-  'Exceptions',
-  'Reconciliation',
-  'Guest wallets',
-];
-export function Collections({ propertyId: p }: { propertyId: string }) {
+const tabs = {
+  Settings: Settings2,
+  Channels: Cable,
+  'Account pool': Landmark,
+  Terminals: CreditCard,
+  Activity,
+  Exceptions: TriangleAlert,
+  Reconciliation: ListChecks,
+  'Guest wallets': Wallet,
+};
+type Tab = keyof typeof tabs;
+const groups = [
+  {
+    name: 'Payment channels',
+    icon: SlidersHorizontal,
+    items: [
+      ['enabled', 'Direct collections', 'Enable Paystack and channel rules.'],
+      ['rulesOnly', 'Always apply channel rules', 'Enforce rules even with collections off.'],
+      [
+        'autoAssign',
+        'Assign accounts at checkout',
+        'Include manual POS when direct transfer is allowed.',
+      ],
+    ],
+  },
+  {
+    name: 'Checks & receipts',
+    icon: ReceiptText,
+    items: [
+      ['print', 'Guest Check instructions', 'Print active transfer details.'],
+      ['printSender', 'Sender details', 'Show the bank and masked account on receipts.'],
+      ['printReference', 'Transfer reference', 'Include the Paystack reference on receipts.'],
+    ],
+  },
+  {
+    name: 'Account automation',
+    icon: Zap,
+    items: [
+      ['settlements', 'Match settlements', 'Check Paystack payouts every six hours.'],
+      ['autoExpand', 'Expand account pool', 'Activate verified reserves automatically.'],
+      ['wallets', 'Guest deposits', 'Accept deposits from registered guests.'],
+    ],
+  },
+] as const;
+export function Collections({
+  propertyId: p,
+  navigate,
+}: {
+  propertyId: string;
+  navigate: Navigate;
+}) {
   const path = '/api/v1/admin/properties/' + p + '/collections';
-  const [tab, show] = useState(tabs[0]),
+  const [tab, show] = useState<Tab>('Settings'),
     [draft, edit] = useState<Policy>(),
     [busy, lock] = useState(false),
     [notice, tell] = useState(''),
+    [failed, setFailed] = useState(false),
     [outlet, scope] = useState('*'),
     [search, find] = useState('');
   useSettingsGuard(!!draft, busy);
@@ -142,6 +212,7 @@ export function Collections({ propertyId: p }: { propertyId: string }) {
     if (busy) return;
     lock(true);
     tell('');
+    setFailed(false);
     try {
       await ownerApi(path + (save ? '/settings' : '/action'), {
         method: 'POST',
@@ -151,6 +222,7 @@ export function Collections({ propertyId: p }: { propertyId: string }) {
       await q.refetch();
       tell(save ? 'Payment settings saved.' : 'Request processed. Check the updated status.');
     } catch (e) {
+      setFailed(true);
       tell(e instanceof Error ? e.message : 'Could not complete this action.');
     } finally {
       lock(false);
@@ -171,40 +243,94 @@ export function Collections({ propertyId: p }: { propertyId: string }) {
   ));
   const filtered = (a: unknown) =>
     JSON.stringify(a).toLowerCase().includes(search.trim().toLowerCase());
+  const open = (name: Tab) => {
+    show(name);
+    find('');
+  };
+  const accounts = d.accounts.filter(
+    (a) => !!a.memberId === (tab === 'Guest wallets') && filtered(a),
+  );
+  const history = d.history.filter((a) => filtered({ ...a, number: order(a.orderId) }));
+  const credits = (tab === 'Exceptions' ? d.exceptions : d.credits).filter(filtered);
+  const numeric = (keys: (keyof typeof numbers)[]) =>
+    keys.map((k) => (
+      <label key={k}>
+        {numbers[k]}
+        <input
+          type="number"
+          min="1"
+          value={policy[k]}
+          onChange={(e) => change({ [k]: Number(e.target.value) })}
+        />
+      </label>
+    ));
   return (
     <div className="collections-page">
-      <header>
-        <div>
-          <small>PAYMENTS / PAYSTACK</small>
-          <h1>Collections & reconciliation</h1>
-          <p>
-            {d.configured
-              ? 'Gateway key stored'
-              : 'Add your key in Payment Providers before enabling collections.'}{' '}
-            · {d.policy.enabled ? 'Live settings enabled' : 'Automated collections off'}
-          </p>
+      <WorkspaceHeader
+        area="Paystack"
+        title="Collections & reconciliation"
+        enabled={d.policy.enabled}
+        status={d.policy.enabled ? 'Collections on' : 'Collections off'}
+        description={
+          d.configured
+            ? 'Gateway key stored. Manage payment channels and match incoming funds.'
+            : 'Manage payment channels, monitor transfers and match incoming funds.'
+        }
+        fetching={q.isFetching}
+        refresh={() => void q.refetch()}
+      >
+        {d.configured && (
+          <button className="apply" onClick={() => navigate('payments/providers')}>
+            <KeyRound size={16} />
+            Payment providers
+          </button>
+        )}
+      </WorkspaceHeader>
+      {!d.configured && (
+        <div className="ps-callout">
+          <KeyRound size={18} />
+          <span>
+            <strong>Gateway key required.</strong> Add your Paystack key before enabling
+            collections.
+          </span>
+          <button onClick={() => navigate('payments/providers')}>
+            Set up provider <ArrowRight size={15} />
+          </button>
         </div>
-        <button onClick={() => void q.refetch()}>
-          <RefreshCw size={16} /> Refresh
-        </button>
-      </header>
+      )}
       <div className="collection-stats">
-        <article>
-          <Landmark /> Pool size{' '}
-          <b>
-            {pool.length} / {policy.target}
-          </b>
-        </article>
-        <article>
-          <ShieldCheck /> Available <b>{ready}</b>
-        </article>
-        <article>
-          <ArrowDownUp /> Open requests <b>{d.allocations.length}</b>
-        </article>
-        <article>
-          <TriangleAlert /> For review · {d.exceptions.length}
-          <b>{money(d.exceptions.reduce((s, r) => s + r.amount, 0))}</b>
-        </article>
+        <Metric
+          name="Pool size"
+          icon={Landmark}
+          value={
+            <>
+              {pool.length} <em>/ {policy.target}</em>
+            </>
+          }
+          hint="Accounts against target"
+          open={() => open('Account pool')}
+        />
+        <Metric
+          name="Available"
+          icon={ShieldCheck}
+          value={ready}
+          hint="Ready to assign"
+          open={() => open('Account pool')}
+        />
+        <Metric
+          name="Open requests"
+          icon={ArrowDownUp}
+          value={d.allocations.length}
+          hint="Active allocations"
+          open={() => open('Activity')}
+        />
+        <Metric
+          name="For review"
+          icon={TriangleAlert}
+          value={money(d.exceptions.reduce((s, r) => s + r.amount, 0))}
+          hint={d.exceptions.length + ' unmatched credit' + (d.exceptions.length === 1 ? '' : 's')}
+          open={() => open('Exceptions')}
+        />
       </div>
       {ready < d.policy.low && d.policy.enabled && d.policy.mode === 'pool' && (
         <p role="alert">Pool below reserve threshold. No automatic switch to instant accounts.</p>
@@ -215,30 +341,27 @@ export function Collections({ propertyId: p }: { propertyId: string }) {
           {d.health.last_verified && date(d.health.last_verified)}
         </p>
       )}
-      <nav aria-label="Paystack workspace">
-        {tabs.map((t) => (
-          <button
-            key={t}
-            aria-pressed={tab === t}
-            onClick={() => {
-              show(t);
-              find('');
-            }}
-          >
-            {t}
-          </button>
-        ))}
+      <nav className="ps-tabs" aria-label="Paystack workspace">
+        {(Object.keys(tabs) as Tab[]).map((t) => {
+          const Icon = tabs[t];
+          return (
+            <button key={t} aria-pressed={tab === t} onClick={() => open(t)}>
+              <Icon size={16} />
+              {t}
+            </button>
+          );
+        })}
       </nav>
-      {notice && <p role="status">{notice}</p>}
+      {notice && <p role={failed ? 'alert' : 'status'}>{notice}</p>}
       {draft && (
-        <header>
+        <header className="ps-draft">
           <strong>Unsaved changes</strong>
           <div>
             <button disabled={busy} onClick={() => edit(undefined)}>
               Discard
             </button>{' '}
             <button className="apply" disabled={busy} onClick={() => void submit(policy, true)}>
-              Save settings
+              <Save size={15} /> Save settings
             </button>
           </div>
         </header>
@@ -246,76 +369,83 @@ export function Collections({ propertyId: p }: { propertyId: string }) {
       {tab === 'Settings' && (
         <>
           <section>
-            <h2>Collection controls</h2>
-            <div className="collection-fields">
-              {(
-                [
-                  ['enabled', 'Enable direct collections and channel rules'],
-                  ['rulesOnly', 'Enforce channel rules even when direct collections are off'],
-                  ['autoAssign', 'Assign pool accounts at placement, including manual POS'],
-                  ['printSender', 'Show sender bank and masked account on receipts'],
-                  ['printReference', 'Show Paystack transfer reference on receipts'],
-                  ['print', 'Print active transfers on Guest Checks'],
-                  ['settlements', 'Match Paystack settlements every six hours'],
-                  ['autoExpand', 'Automatically activate verified reserves'],
-                  ['wallets', 'Allow registered guest deposits'],
-                ] as const
-              ).map(([k, title]) => (
-                <label key={k}>
-                  <input
-                    type="checkbox"
-                    checked={policy[k]}
-                    onChange={(e) => {
-                      const enabled = e.target.checked;
-                      if (
-                        k === 'enabled' &&
-                        enabled &&
-                        !policy.rules.some((r) => r.surface === 'guest') &&
-                        policy.mode !== 'off'
-                      ) {
-                        change({
-                          enabled,
-                          rules: [
-                            ...policy.rules,
-                            { surface: 'guest', outlet: '*', methods: ['transfer'] },
-                          ],
-                        });
-                      } else change({ [k]: enabled });
-                    }}
-                  />
-                  {title}
-                </label>
+            <header>
+              <h2>Collection controls</h2>
+              <button onClick={() => open('Channels')}>
+                Manage channels <ArrowRight size={15} />
+              </button>
+            </header>
+            <div className="ps-switches">
+              {groups.map(({ name, icon: Icon, items }) => (
+                <div key={name}>
+                  <h3>
+                    <Icon size={17} />
+                    {name}
+                  </h3>
+                  {items.map(([k, title, detail]) => (
+                    <label key={k}>
+                      <span>
+                        {title}
+                        <small>{detail}</small>
+                      </span>
+                      <input
+                        type="checkbox"
+                        checked={policy[k]}
+                        onChange={(e) => {
+                          const enabled = e.target.checked;
+                          if (
+                            k === 'enabled' &&
+                            enabled &&
+                            !policy.rules.some((r) => r.surface === 'guest') &&
+                            policy.mode !== 'off'
+                          ) {
+                            change({
+                              enabled,
+                              rules: [
+                                ...policy.rules,
+                                { surface: 'guest', outlet: '*', methods: ['transfer'] },
+                              ],
+                            });
+                          } else change({ [k]: enabled });
+                        }}
+                      />
+                    </label>
+                  ))}
+                </div>
               ))}
             </div>
-            <p>
-              Enabling direct collections for the first time sets the Order Portal to bank transfer
-              only if no guest rules exist. Review Channels before saving. Staff Portal and Desktop
-              POS have separate switches.
+            <p className="ps-note">
+              With transfers on and no guest rules, enabling collections sets the Order Portal to
+              bank transfer only. Review staff and desktop channels separately.
             </p>
-            <p>
-              Automatic assignment requires Direct transfer on the originating channel. All short
-              and excess payments require review. The large excess threshold marks higher amounts
-              for priority review.
-            </p>
-            <h3>New transfer instructions</h3>
-            <nav>
-              {[
-                ['pool', 'Account Pool'],
-                ['instant', 'Instant Account'],
-                ['off', 'Off'],
-              ].map(([mode, name]) => (
+          </section>
+          <section>
+            <PanelTitle icon={ArrowDownUp}>New transfer instructions</PanelTitle>
+            <nav className="ps-modes" aria-label="Transfer mode">
+              {(
+                [
+                  ['pool', 'Account Pool', Landmark, 'Reuse verified hotel accounts'],
+                  ['instant', 'Instant Account', Zap, 'Issue an account per request'],
+                  ['off', 'Off', CircleOff, 'Stop new instructions'],
+                ] as const
+              ).map(([mode, name, Icon, hint]) => (
                 <button
                   key={mode}
+                  aria-label={name}
                   aria-pressed={policy.mode === mode}
                   onClick={() => change({ mode })}
                 >
-                  {name}
+                  <Icon size={19} />
+                  <span>
+                    {name}
+                    <small>{hint}</small>
+                  </span>
                 </button>
               ))}
             </nav>
             <p>
-              Existing instructions retain their original expiry. A depleted pool never switches to
-              instant charges.
+              Existing instructions keep their expiry. An empty pool never switches to instant
+              charges.
             </p>
             <div className="collection-fields">
               <label>
@@ -336,41 +466,39 @@ export function Collections({ propertyId: p }: { propertyId: string }) {
                   <option value="off">Off</option>
                 </select>
               </label>
-              {Object.entries(numbers).map(([k, title]) => (
-                <label key={k}>
-                  {title}
-                  <input
-                    type="number"
-                    min="1"
-                    value={policy[k as keyof typeof numbers]}
-                    onChange={(e) => change({ [k]: Number(e.target.value) })}
-                  />
-                </label>
-              ))}
+              {numeric(['validity', 'largeExcessPercent'])}
             </div>
+            <p>
+              Review all short and excess payments. Larger overpayments are flagged for priority
+              review.
+            </p>
           </section>
           <section>
-            <h2>Paystack Dashboard endpoints</h2>
-            <p>Payment webhook</p>
-            <code>{callback}/webhook</code>
-            <p>Inbound approval · Paystack-Titan only</p>
-            <code>{callback}/approval</code>
+            <PanelTitle icon={Landmark}>Pool capacity & reuse</PanelTitle>
+            <div className="collection-fields">{numeric(['target', 'limit', 'batch', 'low'])}</div>
+            <h3>Reuse safeguards</h3>
+            <div className="collection-fields">{numeric(['paid', 'unpaid', 'same'])}</div>
+          </section>
+          <section>
+            <PanelTitle icon={Webhook}>Paystack Dashboard endpoints</PanelTitle>
             <p>
               Verify both endpoints in test mode before live use. Approval timeouts can accept
               credits. Only verified payments post to orders.
             </p>
+            <Endpoint title="Payment webhook" url={callback + '/webhook'} />
+            <Endpoint title="Inbound approval · Paystack-Titan only" url={callback + '/approval'} />
           </section>
         </>
       )}
       {tab === 'Channels' && (
         <section>
-          <h2>Payment availability</h2>
+          <PanelTitle icon={Cable}>Payment availability</PanelTitle>
           <p>
             Classic methods must also be enabled in Payment Providers. Each outlet inherits its
             channel settings until you add an override. Clear all methods to block ordering on that
             channel.
           </p>
-          <label>
+          <label className="ps-scope">
             Apply to{' '}
             <select value={outlet} onChange={(e) => scope(e.target.value)}>
               <option value="*">Hotel defaults</option>
@@ -390,10 +518,13 @@ export function Collections({ propertyId: p }: { propertyId: string }) {
               d.classic;
             const rest = policy.rules.filter((r) => r !== own);
             return (
-              <article key={surface}>
+              <article className="ps-channel" key={surface}>
                 <header>
                   <h3>
-                    {title} · {own ? 'Custom' : 'Inherited'}
+                    {title}{' '}
+                    <span className="ps-state" data-active={!!own}>
+                      {own ? 'Custom' : 'Inherited'}
+                    </span>
                   </h3>
                   {own && (
                     <button onClick={() => change({ rules: rest })}>Reset to inherited</button>
@@ -436,7 +567,7 @@ export function Collections({ propertyId: p }: { propertyId: string }) {
       )}
       {tab === 'Terminals' && (
         <section>
-          <h2>Paystack physical terminals</h2>
+          <PanelTitle icon={CreditCard}>Paystack physical terminals</PanelTitle>
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -460,8 +591,16 @@ export function Collections({ propertyId: p }: { propertyId: string }) {
               placeholder="TERM_…"
               pattern="TERM_.+"
             />
-            <button>Map terminal</button>
+            <button className="apply">
+              <Plus size={15} />
+              Map terminal
+            </button>
           </form>
+          {!policy.terminals.length && (
+            <Empty icon={CreditCard} title="No terminals mapped">
+              Select an outlet and enter its Paystack terminal ID.
+            </Empty>
+          )}
           {policy.terminals.map((r, i) => (
             <header key={i}>
               <b>{terminalOutlet(r.outlet)}</b>
@@ -481,7 +620,7 @@ export function Collections({ propertyId: p }: { propertyId: string }) {
       )}
       {tab === 'Account pool' && (
         <section>
-          <h2>Verified hotel accounts</h2>
+          <PanelTitle icon={Landmark}>Verified hotel accounts</PanelTitle>
           <p>
             Import an existing Paystack dedicated account by ID, or provision one for a verified
             hotel collection customer. Guest accounts must stay separate.
@@ -504,7 +643,9 @@ export function Collections({ propertyId: p }: { propertyId: string }) {
               aria-label="Paystack account"
               required
             />
-            <button disabled={busy}>Add account</button>
+            <button className="apply" disabled={busy}>
+              Add account
+            </button>
           </form>
           <details>
             <summary>Batch provisioning · {d.reserve.length} outstanding</summary>
@@ -523,8 +664,16 @@ export function Collections({ propertyId: p }: { propertyId: string }) {
                   void submit({ type: 'queue', customers });
               }}
             >
-              <textarea required rows={5} name="codes" placeholder="CUS_… one per line" />
-              <button disabled={busy}>Queue customers</button>
+              <textarea
+                aria-label="Customer codes"
+                required
+                rows={5}
+                name="codes"
+                placeholder="CUS_… one per line"
+              />
+              <button className="apply" disabled={busy}>
+                Queue customers
+              </button>
             </form>
             {d.reserve.map((r) => (
               <p key={r.customer}>
@@ -535,16 +684,19 @@ export function Collections({ propertyId: p }: { propertyId: string }) {
         </section>
       )}
       {['Account pool', 'Guest wallets', 'Activity', 'Exceptions'].includes(tab) && (
-        <input
-          placeholder="Filter records"
-          aria-label="Filter records"
-          value={search}
-          onChange={(e) => find(e.target.value)}
-        />
+        <label className="ps-search">
+          <Search size={17} />
+          <input
+            placeholder="Filter records"
+            aria-label="Filter records"
+            value={search}
+            onChange={(e) => find(e.target.value)}
+          />
+        </label>
       )}
       {['Account pool', 'Guest wallets'].includes(tab) && (
         <section>
-          <h2>{tab}</h2>
+          <PanelTitle icon={tab === 'Account pool' ? Landmark : Wallet}>{tab}</PanelTitle>
           {tab === 'Guest wallets' && (
             <p>
               Permanent guest accounts are linked to verified members and excluded from recycling.
@@ -565,30 +717,41 @@ export function Collections({ propertyId: p }: { propertyId: string }) {
                   });
               }}
             >
-              <input required name="member" placeholder="Member code" />
-              <input required name="customer" placeholder="Paystack customer code" />
-              <input required name="id" placeholder="Dedicated account ID" />
+              <input required name="member" aria-label="Member code" placeholder="Member code" />
+              <input
+                required
+                name="customer"
+                aria-label="Paystack customer code"
+                placeholder="Paystack customer code"
+              />
+              <input
+                required
+                name="id"
+                aria-label="Dedicated account ID"
+                placeholder="Dedicated account ID"
+              />
               <label>
                 <input required type="checkbox" />
                 Member consent verified
               </label>
-              <button disabled={!d.policy.wallets || busy}>Link account</button>
+              <button className="apply" disabled={!d.policy.wallets || busy}>
+                Link account
+              </button>
             </form>
           )}
-          <table>
-            <thead>
-              <tr>
-                <th>Account</th>
-                <th>Status</th>
-                <th>Order</th>
-                <th>Available after</th>
-                <th>Manage</th>
-              </tr>
-            </thead>
-            <tbody>
-              {d.accounts
-                .filter((a) => !!a.memberId === (tab === 'Guest wallets') && filtered(a))
-                .map((a) => {
+          <div className="ps-table">
+            <table>
+              <thead>
+                <tr>
+                  <th>Account</th>
+                  <th>Status</th>
+                  <th>Order</th>
+                  <th>Available after</th>
+                  <th>Manage</th>
+                </tr>
+              </thead>
+              <tbody>
+                {accounts.map((a) => {
                   const active = live(a.id);
                   return (
                     <tr key={a.id}>
@@ -637,28 +800,29 @@ export function Collections({ propertyId: p }: { propertyId: string }) {
                     </tr>
                   );
                 })}
-            </tbody>
-          </table>
+              </tbody>
+            </table>
+          </div>
+          {!accounts.length && <Empty title="No accounts to display" />}
         </section>
       )}
       {tab === 'Activity' && (
         <section>
-          <h2>Latest 100 allocations</h2>
-          <table>
-            <thead>
-              <tr>
-                <th>Order</th>
-                <th>Reference</th>
-                <th>Account</th>
-                <th>Amount</th>
-                <th>Expires</th>
-                <th>State</th>
-              </tr>
-            </thead>
-            <tbody>
-              {d.history
-                .filter((a) => filtered({ ...a, number: order(a.orderId) }))
-                .map((a) => (
+          <PanelTitle icon={Activity}>Latest 100 allocations</PanelTitle>
+          <div className="ps-table">
+            <table>
+              <thead>
+                <tr>
+                  <th>Order</th>
+                  <th>Reference</th>
+                  <th>Account</th>
+                  <th>Amount</th>
+                  <th>Expires</th>
+                  <th>State</th>
+                </tr>
+              </thead>
+              <tbody>
+                {history.map((a) => (
                   <tr key={a.ref}>
                     <td>{order(a.orderId)}</td>
                     <td>{a.ref}</td>
@@ -668,18 +832,21 @@ export function Collections({ propertyId: p }: { propertyId: string }) {
                     <td>{a.state}</td>
                   </tr>
                 ))}
-            </tbody>
-          </table>
+              </tbody>
+            </table>
+          </div>
+          {!history.length && <Empty title="No allocations to display" />}
         </section>
       )}
       {tab === 'Reconciliation' && (
         <section>
-          <h2>Settlement matching</h2>
+          <PanelTitle icon={ListChecks}>Settlement matching</PanelTitle>
           <p>
             Compare the last seven days of successful Paystack payouts against captured hotel
             payments.
           </p>
           <button
+            className="apply"
             disabled={busy || !d.configured}
             onClick={() => void submit({ type: 'settlements' })}
           >
@@ -696,44 +863,56 @@ export function Collections({ propertyId: p }: { propertyId: string }) {
                   ' conflicts'}
             </p>
           )}
-          <h2>Verified credits · all time</h2>
+          <PanelTitle icon={ShieldCheck}>Verified credits · all time</PanelTitle>
           <form
             onSubmit={(e) => {
               e.preventDefault();
               void submit({ type: 'verify', ref: new FormData(e.currentTarget).get('ref') });
             }}
           >
-            <input required name="ref" placeholder="Paystack reference" />
-            <button disabled={busy}>Verify credit</button>
+            <input
+              required
+              name="ref"
+              aria-label="Paystack reference"
+              placeholder="Paystack reference"
+            />
+            <button className="apply" disabled={busy}>
+              Verify credit
+            </button>
           </form>
-          <table>
-            <thead>
-              <tr>
-                <th>State</th>
-                <th>Channel</th>
-                <th>Count</th>
-                <th>Gross</th>
-                <th>Reported fees</th>
-              </tr>
-            </thead>
-            <tbody>
-              {d.totals.map((r) => (
-                <tr key={r.state + r.channel}>
-                  <td>{r.state}</td>
-                  <td>{r.channel}</td>
-                  <td>{r._count}</td>
-                  <td>{money(r._sum.amount)}</td>
-                  <td>{r._sum.fee === null ? '—' : money(r._sum.fee)}</td>
+          <div className="ps-table">
+            <table>
+              <thead>
+                <tr>
+                  <th>State</th>
+                  <th>Channel</th>
+                  <th>Count</th>
+                  <th>Gross</th>
+                  <th>Reported fees</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {d.totals.map((r) => (
+                  <tr key={r.state + r.channel}>
+                    <td>{r.state}</td>
+                    <td>{r.channel}</td>
+                    <td>{r._count}</td>
+                    <td>{money(r._sum.amount)}</td>
+                    <td>{r._sum.fee === null ? '—' : money(r._sum.fee)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {!d.totals.length && <Empty title="No verified credits yet" />}
         </section>
       )}
       {['Exceptions', 'Reconciliation'].includes(tab) && (
         <section>
-          <h2>{tab === 'Exceptions' ? 'Unallocated credits' : 'Latest 150 credits'}</h2>
-          {(tab === 'Exceptions' ? d.exceptions : d.credits).filter(filtered).map((c) => (
+          <PanelTitle icon={ReceiptText}>
+            {tab === 'Exceptions' ? 'Unallocated credits' : 'Latest 150 credits'}
+          </PanelTitle>
+          {credits.map((c) => (
             <article key={c.id}>
               <header>
                 <strong>
@@ -769,9 +948,16 @@ export function Collections({ propertyId: p }: { propertyId: string }) {
                   <input
                     name="order"
                     defaultValue={c.proposedOrder ? order(c.proposedOrder) : ''}
+                    aria-label="Full order ID"
                     placeholder="Full order ID"
                   />
-                  <input required minLength={4} name="note" placeholder="Review reason" />
+                  <input
+                    required
+                    minLength={4}
+                    name="note"
+                    aria-label="Review reason"
+                    placeholder="Review reason"
+                  />
                   <button disabled={busy} value="propose">
                     Propose match
                   </button>
@@ -787,8 +973,16 @@ export function Collections({ propertyId: p }: { propertyId: string }) {
               )}
             </article>
           ))}
-          {tab === 'Exceptions' && !d.exceptions.length && (
-            <p>No unallocated payments need review.</p>
+          {!credits.length && (
+            <Empty
+              title={
+                search
+                  ? 'No matching credits'
+                  : tab === 'Exceptions'
+                    ? 'No unallocated payments need review.'
+                    : 'No recent credits'
+              }
+            />
           )}
         </section>
       )}

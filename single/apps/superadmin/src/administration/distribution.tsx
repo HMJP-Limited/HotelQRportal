@@ -1,10 +1,33 @@
 import { useState, useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { ShieldCheck, RefreshCw, Plus, Pause, ArrowUp, ArrowDown, Trash2 } from 'lucide-react';
+import {
+  ShieldCheck,
+  ArrowRight,
+  Activity,
+  ChartColumn,
+  Landmark,
+  Users,
+  Boxes,
+  Link2,
+  MapPin,
+  SlidersHorizontal,
+  History,
+  Workflow,
+  CalendarDays,
+  CircleCheck,
+  ChevronRight,
+  ReceiptText,
+  Plus,
+  Pause,
+  ArrowUp,
+  ArrowDown,
+  Trash2,
+} from 'lucide-react';
 import { DistributionReport, type DistributionRow } from '@hotelqr/report-ui';
 import type { Policy, Profile, Plan, Sample } from '../../../api/src/payment/distribution.js';
 import { ownerApi } from '../api.js';
 import './collections.css';
+import { Empty, Metric, PanelTitle, WorkspaceHeader, type Navigate } from './paystack-workspace.js';
 import './distribution.css';
 type Version = {
   config: Policy;
@@ -337,14 +360,39 @@ function Editor({
     </>
   );
 }
-export function Distribution({ property, page }: { property: string; page: string }) {
+const descriptions: Record<string, string> = {
+  overview: 'Track how payments are shared across outlets and beneficiaries.',
+  banks: 'Register verified bank destinations for Paystack payouts.',
+  beneficiaries: 'Manage who receives an allocation, their limits and eligible outlets.',
+  profiles: 'Define how payments are divided and how the balance is handled.',
+  rules: 'Set the order, recipients and thresholds for each allocation.',
+  outlets: 'Connect each selling outlet to its settlement profile.',
+  fees: 'Choose how processing costs are shared for each profile.',
+  pool: 'Connect dedicated accounts or use central settlement.',
+  simulator: 'Preview a split or replay historical orders without moving funds.',
+  transactions: 'Inspect captured payments, allocations and transfer progress.',
+  settlements: 'Compare beneficiary statements with Paystack settlements.',
+  exceptions: 'Investigate variances, failed transfers and pending payouts.',
+  approvals: 'Check proposed changes and inspect earlier versions.',
+  settings: 'Control distribution access and trace configuration changes.',
+};
+export function Distribution({
+  property,
+  page,
+  navigate,
+}: {
+  property: string;
+  page: string;
+  navigate: Navigate;
+}) {
   const path = '/api/v1/admin/properties/' + property + '/distribution';
   const [draft, edit] = useState<Policy>(),
     [selected, pick] = useState(''),
     [notice, tell] = useState(''),
+    [failed, setFailed] = useState(false),
     [busy, wait] = useState(false),
     [note, write] = useState(''),
-    [input, test] = useState(sample),
+    [input, setInput] = useState(sample),
     [result, show] = useState<
       Plan | { count: number; failed: number; unmapped: number; results: Record<string, number> }
     >(),
@@ -353,6 +401,10 @@ export function Distribution({ property, page }: { property: string; page: strin
     [index, turn] = useState(0),
     [query, find] = useState(''),
     [create, mode] = useState(false);
+  function test(next: Sample) {
+    setInput(next);
+    show(undefined);
+  }
   const dates = {
     from: from ? new Date(from).toISOString() : new Date(Date.now() - 30 * 86400000).toISOString(),
     to: to ? new Date(+new Date(to) + 86400000).toISOString() : new Date().toISOString(),
@@ -423,6 +475,7 @@ export function Distribution({ property, page }: { property: string; page: strin
       return;
     wait(true);
     tell('');
+    setFailed(false);
     try {
       const value = await ownerApi<Plan & { split_code?: string; code?: string }>(
         path + (body.type === 'preview' ? '/preview' : ''),
@@ -446,24 +499,28 @@ export function Distribution({ property, page }: { property: string; page: strin
       );
       await q.refetch();
     } catch (e) {
+      setFailed(true);
       tell(e instanceof Error ? e.message : 'Request failed. Reconcile before retrying.');
     } finally {
       wait(false);
     }
   };
   const profilePicker = (
-    <nav>
-      <label>
-        Working profile
-        <select value={profile?.id ?? ''} onChange={(e) => pick(e.target.value)}>
-          {c.profiles.map((x) => (
-            <option key={x.id} value={x.id}>
-              {x.name}
-            </option>
-          ))}
-        </select>
-      </label>
+    <nav className="ps-profile">
+      {profile && (
+        <label>
+          Working profile
+          <select value={profile?.id ?? ''} onChange={(e) => pick(e.target.value)}>
+            {c.profiles.map((x) => (
+              <option key={x.id} value={x.id}>
+                {x.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       <button
+        className="apply"
         onClick={() => {
           const id = uid();
           pick(id);
@@ -501,7 +558,8 @@ export function Distribution({ property, page }: { property: string; page: strin
     </label>
   );
   const period = (
-    <nav>
+    <nav className="ps-period" aria-label="Reporting period">
+      <CalendarDays size={18} />
       <label>
         From · UTC
         <input
@@ -509,6 +567,7 @@ export function Distribution({ property, page }: { property: string; page: strin
           value={from}
           onChange={(e) => {
             start(e.target.value);
+            show(undefined);
             turn(0);
           }}
         />
@@ -520,47 +579,107 @@ export function Distribution({ property, page }: { property: string; page: strin
           value={to}
           onChange={(e) => {
             end(e.target.value);
+            show(undefined);
             turn(0);
           }}
         />
       </label>
-      <small>Default · last 30 days. Reporting in {d.timeZone}.</small>
+      <div>
+        <strong>{from || to ? 'Custom period' : 'Last 30 days'}</strong>
+        <small>Reports in {d.timeZone}</small>
+      </div>
+      {(from || to) && (
+        <button
+          onClick={() => {
+            start('');
+            end('');
+            show(undefined);
+            turn(0);
+          }}
+        >
+          Reset dates
+        </button>
+      )}
     </nav>
   );
+  const visibleRows = d.rows
+    .slice(0, 100)
+    .filter(
+      (r) =>
+        (page === 'transactions' ||
+          r.issue ||
+          r.lines?.some((l) => ['variance', 'failed', 'processing'].includes(l.state))) &&
+        [r.ref, r.number, r.reference, r.plan.name]
+          .join(' ')
+          .toLowerCase()
+          .includes(query.toLowerCase()),
+    );
+  const setup = [
+    [
+      'Beneficiaries',
+      'distribution/beneficiaries',
+      c.members.length,
+      'Choose a bank or internal reserve',
+    ],
+    ['Split profiles', 'distribution/profiles', c.profiles.length, 'Define a distribution method'],
+    [
+      'Distribution rules',
+      'distribution/rules',
+      c.profiles.reduce((n, p) => n + p.rules.length, 0),
+      'Set percentages and thresholds',
+    ],
+    ['Outlet mapping', 'distribution/outlets', c.mappings.length, 'Assign profiles to outlets'],
+  ] as const;
+  const simulate = (
+    <button className="apply" onClick={() => navigate('distribution/simulator')}>
+      <Activity size={16} />
+      Open simulator
+    </button>
+  );
   return (
-    <main className="collections-page ps-config">
-      <header>
-        <div>
-          <small>
-            PAYSTACK SPLIT CONFIGURATION　/　{d.v?.config.enabled ? 'ACTIVE' : 'OFF'} · V
-            {d.v?.version ?? 0}
-          </small>
-          <h1>{titles[page]}</h1>
-        </div>
-        <nav>
-          <button onClick={() => q.refetch()}>
-            <RefreshCw size={16} />
-            Refresh
+    <div className="collections-page ps-config">
+      <WorkspaceHeader
+        area="Paystack split configuration"
+        title={titles[page]!}
+        enabled={!!d.v?.config.enabled}
+        status={(d.v?.config.enabled ? 'Active' : 'Off') + (d.v ? ' · V' + d.v.version : '')}
+        fetching={q.isFetching}
+        description={descriptions[page]!}
+        refresh={() => void q.refetch()}
+      >
+        {page === 'overview' ? (
+          simulate
+        ) : (
+          <button onClick={() => navigate('distribution/overview')}>
+            Overview <ArrowRight size={15} />
           </button>
-          {d.v?.config.enabled && d.operator && (
-            <button
-              onClick={() => {
-                const note = prompt('Why pause new distributions?');
-                if (note) void run({ type: 'pause', note });
-              }}
-            >
-              <Pause size={16} />
-              Emergency pause
+        )}
+        {d.v?.config.enabled && d.operator && (
+          <button
+            className="ps-danger"
+            onClick={() => {
+              const note = prompt('Why pause new distributions?');
+              if (note) void run({ type: 'pause', note });
+            }}
+          >
+            <Pause size={16} />
+            Emergency pause
+          </button>
+        )}
+      </WorkspaceHeader>
+      {notice && <div role={failed ? 'alert' : 'status'}>{notice}</div>}
+      {pending && (
+        <div className="ps-callout" role="status">
+          <ShieldCheck size={18} />
+          <span>
+            Version {pending.version} awaits independent review. Active rules remain unchanged.
+          </span>
+          {page !== 'approvals' && (
+            <button onClick={() => navigate('distribution/approvals')}>
+              View proposal <ArrowRight size={15} />
             </button>
           )}
-        </nav>
-      </header>
-      {notice && <div role="alert">{notice}</div>}
-      {pending && (
-        <p role="status">
-          Version {pending.version} awaits independent review in Approvals. Active rules remain
-          unchanged.
-        </p>
+        </div>
       )}
       {draft && (
         <div className="ps-draft">
@@ -576,6 +695,7 @@ export function Distribution({ property, page }: { property: string; page: strin
           <button
             onClick={() => {
               edit(undefined);
+              show(undefined);
               version(undefined);
             }}
           >
@@ -583,42 +703,92 @@ export function Distribution({ property, page }: { property: string; page: strin
           </button>
         </div>
       )}
-      {['overview', 'settlements', 'simulator', 'transactions', 'exceptions'].includes(page) &&
-        period}
+      {['settlements', 'simulator', 'transactions', 'exceptions'].includes(page) && period}
       {page === 'overview' && (
         <>
           <div className="collection-stats">
-            {[
-              ['Subaccounts', d.banks.length],
-              ['Beneficiaries', c.members.length],
-              ['Profiles', c.profiles.length],
-              ['Pool links', c.pools.length],
-            ].map(([k, n]) => (
-              <article key={k}>
-                {k}
-                <b>{n}</b>
-              </article>
-            ))}
+            <Metric
+              name="Subaccounts"
+              icon={Landmark}
+              value={d.banks.length}
+              hint={d.banks.filter((b) => b.details.verified).length + ' verified'}
+              open={() => navigate('distribution/banks')}
+            />
+            <Metric
+              name="Beneficiaries"
+              icon={Users}
+              value={c.members.length}
+              hint={c.members.filter((m) => m.status === 'active').length + ' active'}
+              open={() => navigate('distribution/beneficiaries')}
+            />
+            <Metric
+              name="Split profiles"
+              icon={Boxes}
+              value={c.profiles.length}
+              hint={c.mappings.length + ' outlet mappings'}
+              open={() => navigate('distribution/profiles')}
+            />
+            <Metric
+              name="Pool links"
+              icon={Link2}
+              value={c.pools.length}
+              hint="Dedicated account routing"
+              open={() => navigate('distribution/pool')}
+            />
           </div>
-          <section>
-            <h2>Distributions</h2>
-            <p>
-              Start with a verified bank or internal beneficiary, then create a profile, assign
-              outlets and simulate a payment. Enable distribution under Settings & audit and submit
-              for approval.
-            </p>
-            <DistributionReport rows={d.report} download />
-          </section>
+          <div className="ps-overview" data-report={!!d.report.length}>
+            <section>
+              <header>
+                <PanelTitle icon={ChartColumn}>Distributions</PanelTitle>
+                <button onClick={() => navigate('distribution/transactions')}>
+                  Transactions <ArrowRight size={15} />
+                </button>
+              </header>
+              {period}
+              {d.report.length ? (
+                <DistributionReport rows={d.report} download />
+              ) : (
+                <Empty icon={ChartColumn} title="No distributions in this period">
+                  Only captured payments with a split profile appear here.
+                </Empty>
+              )}
+            </section>
+            <section className="ps-setup">
+              <PanelTitle icon={Workflow}>
+                {draft ? 'Draft configuration' : 'Split configuration'}
+              </PanelTitle>
+              <p>Check each step before submitting a version for approval.</p>
+              {setup.map(([title, next, n, hint], i) => (
+                <button key={next} onClick={() => navigate(next)}>
+                  {n ? <CircleCheck size={21} /> : <span>{i + 1}</span>}
+                  <span>
+                    {title}
+                    <small>{n ? n + ' configured' : hint}</small>
+                  </span>
+                  <ChevronRight size={16} />
+                </button>
+              ))}
+              <button onClick={() => navigate('distribution/settings')}>
+                <SlidersHorizontal size={18} />
+                Settings & audit <ArrowRight size={15} />
+              </button>
+            </section>
+          </div>
         </>
       )}
       {page === 'banks' && (
         <>
           <section>
-            <h2>Settlement destinations</h2>
+            <PanelTitle icon={Landmark}>Settlement destinations</PanelTitle>
             <p>
               Bank details are verified with Paystack. To replace a destination, register a new one
               and submit the beneficiary change for approval. Reimport after Paystack verification.
             </p>
+            {!d.banks.length && (
+              <Empty icon={Landmark} title="No settlement destinations">
+                Import a Paystack code or create a subaccount below.
+              </Empty>
+            )}
             {d.banks.map(({ code, details: t }) => (
               <article key={code}>
                 <b>{t.name}</b> · {t.bank} •••• {t.last} · {code} ·{' '}
@@ -681,8 +851,9 @@ export function Distribution({ property, page }: { property: string; page: strin
       {page === 'beneficiaries' && (
         <section>
           <header>
-            <h2>Distribution beneficiaries</h2>
+            <PanelTitle icon={Users}>Distribution beneficiaries</PanelTitle>
             <button
+              className="apply"
               onClick={() =>
                 patch({
                   members: [
@@ -704,6 +875,11 @@ export function Distribution({ property, page }: { property: string; page: strin
               Add beneficiary
             </button>
           </header>
+          {!c.members.length && (
+            <Empty icon={Users} title="No beneficiaries yet">
+              Add a department, service, partner or reserve to start.
+            </Empty>
+          )}
           {c.members.map((m, i) => {
             const set = (x: Partial<typeof m>) =>
               patch({ members: c.members.map((t) => (t === m ? { ...m, ...x } : t)) });
@@ -775,7 +951,11 @@ export function Distribution({ property, page }: { property: string; page: strin
       {['profiles', 'rules', 'fees', 'pool'].includes(page) && (
         <section>
           {profilePicker}
-          {!profile && <p>Create a profile to start defining distributions.</p>}
+          {!profile && (
+            <Empty icon={Boxes} title="No split profiles yet">
+              Create a profile to start defining distributions.
+            </Empty>
+          )}
           {profile && page === 'profiles' && (
             <>
               <div className="collection-fields">
@@ -1010,11 +1190,16 @@ export function Distribution({ property, page }: { property: string; page: strin
       )}
       {page === 'outlets' && (
         <section>
-          <h2>Assign settlement profiles</h2>
+          <PanelTitle icon={MapPin}>Assign settlement profiles</PanelTitle>
           <p>
             Explicit outlet mappings take precedence over the hotel default. The order’s selling
             outlet determines the profile.
           </p>
+          {!c.profiles.length && (
+            <button className="apply" onClick={() => navigate('distribution/profiles')}>
+              Set up a profile <ArrowRight size={15} />
+            </button>
+          )}
           {[{ id: '*', nameI18n: { en: 'Hotel default' } }, ...d.outlets].map((o) => (
             <header key={o.id}>
               <b>{o.nameI18n.en}</b>
@@ -1044,11 +1229,12 @@ export function Distribution({ property, page }: { property: string; page: strin
 
       {page === 'simulator' && (
         <section>
-          <h2>Test a payment</h2>
+          <PanelTitle icon={Activity}>Test a payment</PanelTitle>
           <p>
             Uses the current draft. No funds move. History replays up to 1,000 orders in one outlet
             using the selected channel and surface, before processing fees.
           </p>
+          <h3>Order details</h3>
           <div className="collection-fields">
             <label>
               Outlet
@@ -1068,7 +1254,7 @@ export function Distribution({ property, page }: { property: string; page: strin
               customer: ['new', 'returning', 'unknown'],
             }).map(([k, opts]) => (
               <label key={k}>
-                {k}
+                {k.charAt(0).toUpperCase() + k.slice(1)}
                 <select
                   value={String(input[k as keyof Sample])}
                   onChange={(e) => test({ ...input, [k]: e.target.value })}
@@ -1077,19 +1263,25 @@ export function Distribution({ property, page }: { property: string; page: strin
                 </select>
               </label>
             ))}
+          </div>
+          <h3>Payment breakdown</h3>
+          <div className="collection-fields">
             {(['amount', 'fee', 'tax', 'discount', 'service', 'delivery', 'tip'] as const).map(
               (k) => (
                 <Num
                   key={k}
-                  name={k + ' (₦)'}
+                  name={k.charAt(0).toUpperCase() + k.slice(1) + ' (₦)'}
                   n={input[k]}
                   set={(v) => test({ ...input, [k]: v })}
                 />
               ),
             )}
+          </div>
+          <h3>Optional filters</h3>
+          <div className="collection-fields">
             {(['item', 'category'] as const).map((k) => (
               <label key={k}>
-                {k} IDs
+                {k.charAt(0).toUpperCase() + k.slice(1)} IDs
                 <input
                   value={input[k].join(',')}
                   onChange={(e) =>
@@ -1129,14 +1321,16 @@ export function Distribution({ property, page }: { property: string; page: strin
           </nav>
           {result &&
             ('entries' in result ? (
-              <article>
+              <article className="ps-result">
                 <h3>
                   {result.name} · {result.route}
                 </h3>
-                <p>Eligible base {money(result.base)}</p>
+                <p>
+                  Eligible base <strong>{money(result.base)}</strong>
+                </p>
                 {result.entries.map((e, i) => (
                   <p key={i}>
-                    {e.ruleName} → {e.name} · {money(e.amount)}
+                    {e.ruleName} → {e.name} <strong>{money(e.amount)}</strong>
                   </p>
                 ))}
                 {result.skipped.map((s) => (
@@ -1167,12 +1361,16 @@ export function Distribution({ property, page }: { property: string; page: strin
       {page === 'settlements' && (
         <section>
           <header>
-            <h2>Beneficiary statements</h2>
+            <PanelTitle icon={ReceiptText}>Beneficiary statements</PanelTitle>
             <button disabled={!d.operator || busy} onClick={() => run({ type: 'sync' })}>
               Reconcile Paystack
             </button>
           </header>
-          <DistributionReport rows={d.report} download />
+          {d.report.length ? (
+            <DistributionReport rows={d.report} download />
+          ) : (
+            <Empty title="No beneficiary statements for this period" />
+          )}
         </section>
       )}
       {['transactions', 'exceptions'].includes(page) && (
@@ -1184,113 +1382,111 @@ export function Distribution({ property, page }: { property: string; page: strin
               <input value={query} onChange={(e) => find(e.target.value)} />
             </label>
           </header>
-          {d.rows
-            .slice(0, 100)
-            .filter(
-              (r) =>
-                (page === 'transactions' ||
-                  r.issue ||
-                  r.lines?.some((l) => ['variance', 'failed', 'processing'].includes(l.state))) &&
-                [r.ref, r.number, r.reference, r.plan.name]
-                  .join(' ')
-                  .toLowerCase()
-                  .includes(query.toLowerCase()),
-            )
-            .map((r) => {
-              const action = (type: string, to = 'all', amount?: number) =>
-                run({ type, ref: r.ref, to, amount });
-              const disabled = busy || note.trim().length < 5;
-              return (
-                <article key={r.ref}>
-                  <header>
-                    <b>
-                      {r.number} · {money(r.amount)}
-                    </b>
-                    <span>
-                      {r.plan.name} · {r.plan.route} · V{r.version}
-                    </span>
-                  </header>
-                  <p>
-                    {time(r.created)} · {r.channel} · {r.paid ? 'Captured' : 'Instruction'} ·{' '}
-                    {r.ref} {r.reference}
-                  </p>
-                  {r.issue && <p role="alert">{r.issue}</p>}
-                  {r.lines?.map((l) => (
-                    <nav key={l.recipient}>
-                      <strong>
-                        {r.plan.entries.find((e) => e.id === l.recipient)?.name} · {money(l.amount)}
-                      </strong>
-                      {l.state} {l.transfer_ref} {l.evidence}
-                      {l.state === 'due' && d.operator && !r.issue && (
-                        <button disabled={disabled} onClick={() => action('request', l.recipient)}>
-                          Request payout
-                        </button>
-                      )}
-                      {l.state === 'requested' && (
-                        <>
-                          {d.approver && l.maker !== d.user && !r.issue && (
-                            <button
-                              className="apply"
-                              disabled={disabled}
-                              onClick={() => action('release', l.recipient)}
-                            >
-                              Approve and transfer {money(l.amount)}
-                            </button>
-                          )}
-                          {d.operator && (
-                            <button
-                              disabled={disabled}
-                              onClick={() => action('withdraw', l.recipient)}
-                            >
-                              Withdraw
-                            </button>
-                          )}
-                        </>
-                      )}
-                      {['failed', 'variance'].includes(l.state) && d.operator && (
-                        <button
-                          disabled={disabled}
-                          onClick={() => action('acknowledge', l.recipient)}
-                        >
-                          Record review
-                        </button>
-                      )}
-                    </nav>
+          {visibleRows.map((r) => {
+            const action = (type: string, to = 'all', amount?: number) =>
+              run({ type, ref: r.ref, to, amount });
+            const disabled = busy || note.trim().length < 5;
+            return (
+              <article key={r.ref}>
+                <header>
+                  <b>
+                    {r.number} · {money(r.amount)}
+                  </b>
+                  <span>
+                    {r.plan.name} · {r.plan.route} · V{r.version}
+                  </span>
+                </header>
+                <p>
+                  {time(r.created)} · {r.channel} · {r.paid ? 'Captured' : 'Instruction'} · {r.ref}{' '}
+                  {r.reference}
+                </p>
+                {r.issue && <p role="alert">{r.issue}</p>}
+                {r.lines?.map((l) => (
+                  <nav key={l.recipient}>
+                    <strong>
+                      {r.plan.entries.find((e) => e.id === l.recipient)?.name} · {money(l.amount)}
+                    </strong>
+                    {l.state} {l.transfer_ref} {l.evidence}
+                    {l.state === 'due' && d.operator && !r.issue && (
+                      <button disabled={disabled} onClick={() => action('request', l.recipient)}>
+                        Request payout
+                      </button>
+                    )}
+                    {l.state === 'requested' && (
+                      <>
+                        {d.approver && l.maker !== d.user && !r.issue && (
+                          <button
+                            className="apply"
+                            disabled={disabled}
+                            onClick={() => action('release', l.recipient)}
+                          >
+                            Approve and transfer {money(l.amount)}
+                          </button>
+                        )}
+                        {d.operator && (
+                          <button
+                            disabled={disabled}
+                            onClick={() => action('withdraw', l.recipient)}
+                          >
+                            Withdraw
+                          </button>
+                        )}
+                      </>
+                    )}
+                    {['failed', 'variance'].includes(l.state) && d.operator && (
+                      <button
+                        disabled={disabled}
+                        onClick={() => action('acknowledge', l.recipient)}
+                      >
+                        Record review
+                      </button>
+                    )}
+                  </nav>
+                ))}
+                <details>
+                  <summary>Calculation and evidence</summary>
+                  {r.plan.entries.map((e, i) => (
+                    <p key={i}>
+                      {e.name} · {e.ruleName} · {money(e.amount)}
+                    </p>
                   ))}
-                  <details>
-                    <summary>Calculation and evidence</summary>
-                    {r.plan.entries.map((e, i) => (
-                      <p key={i}>
-                        {e.name} · {e.ruleName} · {money(e.amount)}
-                      </p>
-                    ))}
-                    <p>Recovered {money(r.recovered)}</p>
-                    <pre>{JSON.stringify(r.plan, null, 2)}</pre>
-                  </details>
-                  {r.issue
-                    ? d.approver && (
-                        <button
-                          disabled={disabled}
-                          onClick={() => {
-                            const n = prompt(
-                              'Verified recovery (₦). Enter 0 if no recovery was needed.',
-                            );
-                            if (n !== null && n.trim())
-                              void action('resolve', 'all', Math.round(Number(n) * 100));
-                          }}
-                        >
-                          Record recovery
-                        </button>
-                      )
-                    : d.operator && (
-                        <button disabled={disabled} onClick={() => action('hold')}>
-                          Hold for review
-                        </button>
-                      )}
-                </article>
-              );
-            })}
-          {!d.rows.length && <p>No distributions for this period.</p>}
+                  <p>Recovered {money(r.recovered)}</p>
+                  <pre>{JSON.stringify(r.plan, null, 2)}</pre>
+                </details>
+                {r.issue
+                  ? d.approver && (
+                      <button
+                        disabled={disabled}
+                        onClick={() => {
+                          const n = prompt(
+                            'Verified recovery (₦). Enter 0 if no recovery was needed.',
+                          );
+                          if (n !== null && n.trim())
+                            void action('resolve', 'all', Math.round(Number(n) * 100));
+                        }}
+                      >
+                        Record recovery
+                      </button>
+                    )
+                  : d.operator && (
+                      <button disabled={disabled} onClick={() => action('hold')}>
+                        Hold for review
+                      </button>
+                    )}
+              </article>
+            );
+          })}
+          {!visibleRows.length && (
+            <Empty
+              title={
+                query
+                  ? 'No matching records on this page'
+                  : page === 'exceptions'
+                    ? 'No exceptions on this page'
+                    : 'No distributions for this period.'
+              }
+            />
+          )}
           <nav>
             <button disabled={!index} onClick={() => turn(index - 1)}>
               Previous
@@ -1304,7 +1500,7 @@ export function Distribution({ property, page }: { property: string; page: strin
       )}
       {page === 'approvals' && (
         <section>
-          <h2>Review configuration</h2>
+          <PanelTitle icon={ShieldCheck}>Review configuration</PanelTitle>
           <p>
             Only a different authorised reviewer can activate a submitted version. Review
             destinations, caps, thresholds, fee responsibility and outlet mappings.
@@ -1345,8 +1541,9 @@ export function Distribution({ property, page }: { property: string; page: strin
               </nav>
             </article>
           ) : (
-            <p>No pending proposals.</p>
+            <Empty icon={ShieldCheck} title="No pending proposals." />
           )}
+          {d.versions.length > 0 && <h3>Version history</h3>}
           {d.versions.map((v) => (
             <details key={v.version}>
               <summary>
@@ -1362,7 +1559,7 @@ export function Distribution({ property, page }: { property: string; page: strin
       {page === 'settings' && (
         <>
           <section>
-            <h2>Distribution controls</h2>
+            <PanelTitle icon={SlidersHorizontal}>Distribution controls</PanelTitle>
             <label>
               <input
                 type="checkbox"
@@ -1398,15 +1595,16 @@ export function Distribution({ property, page }: { property: string; page: strin
               ))}
           </section>
           <section>
-            <h2>Audit trail</h2>
+            <PanelTitle icon={History}>Audit trail</PanelTitle>
+            {!d.history.length && <Empty title="No configuration events yet" />}
             {d.history.map((h) => (
-              <p key={h.id}>
+              <p className="ps-event" key={h.id}>
                 {time(h.created)} · <b>{user(h.actor)}</b> · {h.action} · {h.subject} · {h.note}
               </p>
             ))}
           </section>
         </>
       )}
-    </main>
+    </div>
   );
 }

@@ -1067,8 +1067,8 @@ function HotelCommandCenter({
             {section === 'access/privacy' ? (
               <PrivacyPage key={propertyId} initialPropertyId={propertyId} navigate={navigate} />
             ) : null}
-            {section.startsWith('distribution/')&&<Distribution page={section.slice(13)} property={propertyId} key={propertyId}/>}
-            {section==='payments/collections'&&<Collections propertyId={propertyId} key={propertyId}/>}
+            {section.startsWith('distribution/')&&<Distribution navigate={navigate} page={section.slice(13)} property={propertyId} key={propertyId}/>}
+            {section==='payments/collections'&&<Collections navigate={navigate} propertyId={propertyId} key={propertyId}/>}
             {(section === 'settings/order-routing' || section === 'payments/moniepoint') && (
               <PosOperations
                 key={section + propertyId}

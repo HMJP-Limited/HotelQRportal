@@ -1,59 +1,215 @@
-.ps-config .ps-draft {
+.ps-config nav {
+  gap: 9px;
+}
+.ps-config nav:not(.ps-profile) {
+  align-items: end;
+}
+.ps-config nav > small {
+  align-self: center;
+}
+.ps-config .ps-profile,
+.ps-config .ps-period {
   display: flex;
-  gap: 12px;
-  align-items: center;
-  flex-wrap: wrap;
+  gap: 14px;
+  align-items: end;
+}
+.ps-config .ps-profile {
+  padding-bottom: 18px;
+  border-bottom: 1px solid var(--ps-line);
+}
+.ps-config .ps-profile label {
+  flex: 1 1 200px;
+  max-width: 450px;
+}
+.ps-config .ps-period {
+  padding: 16px 20px;
+}
+.ps-config section .ps-period {
   padding: 14px;
-  border-radius: 14px;
-  background: #e2f1e8;
-  border: 1px solid #9bbaa8;
+  background: #f5f8f6;
+  border-radius: 12px;
+  border: none;
 }
-.ps-config nav,
-.ps-config header {
-  margin-block: 12px;
+.ps-config .ps-period > :is(svg, div) {
+  align-self: center;
+  color: var(--ps-brand);
 }
-.ps-config .collection-fields label,
-.ps-config label:has(input:not([type='checkbox'])) {
-  align-items: stretch;
-  flex-direction: column;
-  min-width: 0;
+.ps-config .ps-period > div {
+  margin-left: auto;
+  font-size: 13px;
 }
-.ps-config input,
 .ps-config select {
   min-width: 0;
-  box-sizing: border-box;
 }
-.ps-config small,
-.ps-config article,
-.ps-config p {
-  overflow-wrap: anywhere;
+.ps-config section > header + header {
+  border-top: 1px solid var(--ps-line);
+  padding-top: 12px;
 }
-.ps-config summary {
-  cursor: pointer;
-  padding-block: 12px;
-  font-weight: 600;
+.ps-config section > header > select {
+  width: min(340px, 100%);
 }
-.ps-config details {
-  border-top: 1px solid #e1e9e5;
+.ps-config section > header label {
+  flex: 1 1 220px;
+}
+.ps-config article > header {
+  border-bottom: 1px solid var(--ps-line);
+  padding-bottom: 12px;
 }
 .ps-config pre {
   font-size: 13px;
-  background: #f3f7f4;
+  background: #102e24;
+  color: #d9f6e9;
+  border-radius: 10px;
   padding: 16px;
   overflow: auto;
   max-height: 420px;
 }
-.ps-config h1 {
-  letter-spacing: -0.035em;
+.ps-config .ps-overview {
+  display: grid;
+  grid-template-columns: minmax(0, 1.8fr) minmax(320px, 1fr);
+  gap: 18px;
 }
-.ps-config h3 {
-  font-size: 17px;
+.ps-config .ps-overview[data-report='true'] {
+  grid-template-columns: minmax(0, 1fr);
 }
-.ps-config section > header {
-  padding-block: 8px;
-  border-bottom: 1px solid #e1e9e5;
+.ps-config .ps-overview .ps-empty {
+  min-height: 230px;
+  background: radial-gradient(ellipse at center, #f0f9f4, transparent 74%);
 }
-.ps-config button:focus-visible {
-  outline: 3px solid #36815e;
-  outline-offset: 2px;
+.ps-config .ps-overview .ps-empty svg {
+  box-sizing: content-box;
+  border-radius: 20px;
+  padding: 17px;
+  background: #e2f4e9;
+  box-shadow:
+    0 0 0 7px #f9fffa,
+    0 6px 20px #112c1c12;
+  margin-bottom: 14px;
+}
+.ps-config .ps-setup {
+  background: #103e32;
+  color: white;
+  border: 0;
+}
+.ps-setup .ps-symbol {
+  background: #ffffff1a;
+  color: #a7ebc4;
+}
+.ps-config .ps-setup :is(p, small) {
+  color: #c7e1d5;
+}
+.ps-config .ps-setup button {
+  width: 100%;
+  background: transparent;
+  color: white;
+  justify-content: start;
+  text-align: left;
+  gap: 12px;
+  box-shadow: none;
+  border: 0;
+  border-radius: 0;
+  border-bottom: 1px solid #ffffff25;
+  padding: 13px 4px;
+  margin-top: 0;
+}
+.ps-config .ps-setup button:not(:disabled):hover {
+  background: #ffffff0c;
+}
+.ps-setup button > span:first-child {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  flex: none;
+  background: #ffffff14;
+  border-radius: 50%;
+  font-size: 12px;
+}
+.ps-setup button > svg {
+  color: #afeac6;
+}
+.ps-setup button > svg:last-child {
+  margin-left: auto;
+}
+.ps-setup button small {
+  margin-top: 3px;
+}
+.ps-config .ps-setup button:last-child {
+  border: 0;
+  padding-bottom: 4px;
+  color: #c1f2d7;
+  margin-top: 6px;
+}
+.ps-config .ps-setup button:focus-visible {
+  outline-color: #a7ebc4;
+}
+.ps-config .ps-result {
+  background: #f0f9f4;
+  border-color: #a0c9b3;
+}
+.ps-config .ps-result p {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-top: 12px;
+  border-top: 1px solid #d1e5dc;
+}
+.ps-config .ps-result strong {
+  color: #0d5438;
+}
+.ps-config .ps-event {
+  border-left: 3px solid #90bfa9;
+  padding: 10px 14px;
+  background: #f7faf8;
+}
+.ps-config article > label:has(input[type='checkbox']) {
+  padding: 8px;
+  border-top: 1px solid var(--ps-line);
+  margin-top: 6px;
+}
+@container paystack (max-width:1020px) {
+  .ps-config .ps-overview {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ps-config .ps-period > div {
+    margin-left: 0;
+  }
+}
+@container paystack (max-width:600px) {
+  .ps-config .ps-period > svg {
+    display: none;
+  }
+  .ps-config .ps-period label {
+    flex: 1 1 125px;
+    min-width: 0;
+  }
+  .ps-config .ps-period input[type='date'] {
+    padding-inline: 6px;
+    width: 100%;
+  }
+  .ps-config .ps-period > div {
+    width: 100%;
+  }
+  .ps-config nav > label {
+    width: 100%;
+  }
+}
+.ps-config .ps-danger {
+  color: #953929;
+  background: #fff7f5;
+  border-color: #eec5c0;
+}
+.ps-config .ps-danger:not(:disabled):hover {
+  background: #fee7e0;
+  border-color: #bf776d;
+}
+.ps-config .ps-overview[data-report='true'] .ps-setup {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+  gap: 12px;
+}
+.ps-config .ps-overview[data-report='true'] .ps-setup :is(h2, p) {
+  grid-column: 1/-1;
+  margin: 0;
 }

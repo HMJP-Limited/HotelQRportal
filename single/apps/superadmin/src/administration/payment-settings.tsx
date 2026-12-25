@@ -10,6 +10,8 @@ import {
   Receipt,
   FileText,
   Layers3,
+  Landmark,
+  Workflow,
   ShieldCheck,
   Wallet,
 } from 'lucide-react';
@@ -34,6 +36,8 @@ export function PaymentLinks({
 }) {
   const links = [
     ['payments/providers', 'Payment Providers', CreditCard],
+    ['payments/collections', 'Paystack Collections', Landmark],
+    ['distribution/overview', 'Paystack splits', Workflow],
     ['payments/vat-service-charges', 'VAT & Service Charges', Receipt],
     ['payments/business-days', 'Business days', Receipt],
     ['payments/firs', 'FIRS eInvoicing', FileText],
