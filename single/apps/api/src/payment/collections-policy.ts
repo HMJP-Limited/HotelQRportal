@@ -31,6 +31,10 @@ export const policySchema = z
     low: positive.max(1000).default(25),
     autoExpand: z.boolean().default(false),
     provider: z.enum(['titan-paystack', 'wema-bank']).default('titan-paystack'),
+    autoAssign: z.boolean().default(true),
+    printSender: z.boolean().default(true),
+    printReference: z.boolean().default(true),
+    largeExcessPercent: positive.max(10000).default(20),
     print: z.boolean().default(true),
     code: z.enum(['off', 'qr', 'barcode']).default('barcode'),
     terminals: z
@@ -114,6 +118,10 @@ export const instruction = z.object({
 });
 export const attempt = z
   .object({
+    replacePoolRef: z
+      .string()
+      .regex(/^HQ[A-F0-9]{18}$/)
+      .optional(),
     channel: z.enum(['transfer', 'ussd', 'terminal']),
     email: z.string().email().max(254).optional(),
     terminal: z.string().max(100).optional(),

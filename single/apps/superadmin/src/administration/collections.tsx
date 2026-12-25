@@ -6,6 +6,7 @@ import { useSettingsGuard } from './settings-studio.js';
 import './collections.css';
 
 const numbers = {
+  largeExcessPercent: 'Large excess alert (%)',
   validity: 'Payment window (minutes)',
   paid: 'Paid cooldown (minutes)',
   unpaid: 'Other outcomes (minutes)',
@@ -27,6 +28,9 @@ const methods = {
 };
 type Rule = { outlet: string; surface: string; methods: string[] };
 type Policy = Record<keyof typeof numbers, number> & {
+  autoAssign: boolean;
+  printSender: boolean;
+  printReference: boolean;
   settlements: boolean;
   rulesOnly: boolean;
   enabled: boolean;
@@ -41,6 +45,7 @@ type Policy = Record<keyof typeof numbers, number> & {
   terminals: { outlet: string; terminal: string }[];
 };
 type Credit = {
+  expected?: { amount: number; orderId: string };
   ref: string;
   amount: number;
   channel: string;
@@ -247,6 +252,9 @@ export function Collections({ propertyId: p }: { propertyId: string }) {
                 [
                   ['enabled', 'Enable direct collections and channel rules'],
                   ['rulesOnly', 'Enforce channel rules even when direct collections are off'],
+                  ['autoAssign', 'Assign pool accounts at placement, including manual POS'],
+                  ['printSender', 'Show sender bank and masked account on receipts'],
+                  ['printReference', 'Show Paystack transfer reference on receipts'],
                   ['print', 'Print active transfers on Guest Checks'],
                   ['settlements', 'Match Paystack settlements every six hours'],
                   ['autoExpand', 'Automatically activate verified reserves'],
@@ -259,16 +267,36 @@ export function Collections({ propertyId: p }: { propertyId: string }) {
                     checked={policy[k]}
                     onChange={(e) => {
                       const enabled = e.target.checked;
-                      if (k==='enabled' && enabled && !policy.rules.some(r=>r.surface==='guest') && policy.mode!=='off'){
-                        change({enabled,rules:[...policy.rules,{surface:'guest',outlet:'*',methods:['transfer']}]});
-                      } else change({[k]:enabled});
+                      if (
+                        k === 'enabled' &&
+                        enabled &&
+                        !policy.rules.some((r) => r.surface === 'guest') &&
+                        policy.mode !== 'off'
+                      ) {
+                        change({
+                          enabled,
+                          rules: [
+                            ...policy.rules,
+                            { surface: 'guest', outlet: '*', methods: ['transfer'] },
+                          ],
+                        });
+                      } else change({ [k]: enabled });
                     }}
                   />
                   {title}
                 </label>
               ))}
             </div>
-            <p>Enabling direct collections for the first time sets the Order Portal to bank transfer only if no guest rules exist. Review Channels before saving. Staff Portal and Desktop POS have separate switches.</p>
+            <p>
+              Enabling direct collections for the first time sets the Order Portal to bank transfer
+              only if no guest rules exist. Review Channels before saving. Staff Portal and Desktop
+              POS have separate switches.
+            </p>
+            <p>
+              Automatic assignment requires Direct transfer on the originating channel. All short
+              and excess payments require review. The large excess threshold marks higher amounts
+              for priority review.
+            </p>
             <h3>New transfer instructions</h3>
             <nav>
               {[
@@ -714,7 +742,14 @@ export function Collections({ propertyId: p }: { propertyId: string }) {
                 <span>{date(c.paidAt)}</span>
               </header>
               {c.channel} · {c.ref} · {order(c.orderId)}
-              <p>{c.reason}</p>
+              <p role={c.reason.startsWith('Large excess') ? 'alert' : undefined}>{c.reason}</p>
+              {c.expected && (
+                <p>
+                  Order {order(c.expected.orderId)} · Expected {money(c.expected.amount)} ·{' '}
+                  {c.amount >= c.expected.amount ? 'Excess' : 'Shortfall'}{' '}
+                  {money(Math.abs(c.amount - c.expected.amount))}
+                </p>
+              )}
               {c.state === 'review' && (
                 <form
                   onSubmit={(e) => {

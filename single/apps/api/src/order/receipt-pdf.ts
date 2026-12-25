@@ -94,6 +94,7 @@ export interface ReceiptPrintContext {
     method: string;
     provider: string;
     reference?: string | null;
+    sender?:string;transferReference?:string;
     status: string;
     amountMinor: string;
     refundedMinor?: string;
@@ -194,6 +195,7 @@ export function receiptSettlement(
 
 export function paymentLabel(method: string) {
   switch (method.toLowerCase()) {
+    case 'ussd': return 'USSD';
     case 'manual_transfer':
     case 'transfer':
     case 'bank_transfer':
@@ -236,6 +238,7 @@ export function customerPayments(context: ReceiptPrintContext) {
         amount: p.amountMinor,
         currency: p.currency,
         reference: p.customerReference,
+        sender:p.sender,transferReference:p.transferReference,
         time: stamp(p.paidAt ?? undefined, context.timeZone ?? 'UTC'),
         tendered: change > 0n ? tendered.toString() : null,
         change: change > 0n ? change.toString() : null,
@@ -871,6 +874,8 @@ async function renderReceipt(
         row('Tendered', money(entry.tendered, entry.currency));
         row('Change', money(entry.change, entry.currency));
       }
+      if(entry.sender) text('From '+entry.sender,false,grey);
+      if(entry.transferReference) text('Transfer ref '+entry.transferReference,false,grey);
       if (entry.reference) text('Ref ' + entry.reference, false, grey);
       if (kind === 'digital' && paid.length > 1 && entry.time) text(entry.time, false, grey);
     }

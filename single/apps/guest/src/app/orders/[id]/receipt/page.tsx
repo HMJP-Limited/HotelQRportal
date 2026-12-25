@@ -207,6 +207,8 @@ export default async function ReceiptPage({ params }: { params: Promise<{ id: st
               <dt>
                 {t(entry.method)}
                 {entry.time && <small style={{ display: 'block' }}>{entry.time}</small>}
+                {entry.sender && <small style={{ display: 'block' }}>From {entry.sender}</small>}
+                {entry.transferReference && <small style={{ display:'block',overflowWrap:'anywhere' }}>Transfer ref {entry.transferReference}</small>}
                 {entry.reference && (
                   <small style={{ display: 'block' }}>Ref {entry.reference}</small>
                 )}

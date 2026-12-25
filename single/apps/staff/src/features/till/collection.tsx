@@ -5,6 +5,7 @@ import { api } from '../../lib/api.js';
 import { currentUser } from '../../lib/auth.js';
 import { TillOrderDetailsButton } from './order-details.js';
 type State = {
+  mode: string;
   state: string;
   ref: string;
   expires: string;
@@ -37,6 +38,7 @@ export function CollectionTools({
   });
   const choices =
     options.data?.methods.filter((m) => ['transfer', 'ussd', 'terminal'].includes(m)) ?? [];
+  const [replace, setReplace] = useState('');
   const [choice, choose] = useState(''),
     [email, setEmail] = useState(''),
     [terminal, setTerminal] = useState(''),
@@ -57,6 +59,7 @@ export function CollectionTools({
   const selected = choice || choices[0],
     terminals = options.data?.terminals ?? [];
   const active = data?.state === 'active' && Date.parse(data.expires) > Date.now();
+  const replacing = !!replace && active && data?.mode === 'pool' && data.ref === replace;
   const info = data?.details;
   const label = (m: string) =>
     m === 'ussd' ? 'GTBank USSD' : m === 'terminal' ? 'Paystack POS' : 'Bank transfer';
@@ -67,7 +70,7 @@ export function CollectionTools({
       </strong>
       {status.isError ? (
         <span role="alert">Unable to check payments. Reconcile before collecting.</span>
-      ) : active && info ? (
+      ) : active && info && !replacing ? (
         <>
           <strong>{money(data.amount)}</strong>
           {info.accountNumber && (
@@ -78,27 +81,47 @@ export function CollectionTools({
               <span>Narration {data.ref}</span>
             </>
           )}
+          {data.mode === 'pool' && choices.some((m) => m !== 'transfer') && (
+            <button
+              type="button"
+              className="ops-button"
+              onClick={() => {
+                choose(choices.find((m) => m !== 'transfer')!);
+                setReplace(data.ref);
+              }}
+            >
+              Use another method
+            </button>
+          )}
           {info.ussd && <b>{info.ussd}</b>}
           {info.invoice && <span>Terminal invoice {info.invoice}</span>}
           <small>
             Valid until {new Date(data.expires).toLocaleString()} · Awaiting verified payment
           </small>
         </>
-      ) : data && ['none', 'expired', 'superseded', 'changed'].includes(data.state) ? (
+      ) : replacing ||
+        (data && ['none', 'expired', 'superseded', 'changed'].includes(data.state)) ? (
         <>
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-            {choices.map((m) => (
-              <button
-                type="button"
-                className="ops-button"
-                key={m}
-                onClick={() => choose(m)}
-                aria-pressed={selected === m}
-              >
-                {selected === m ? '✓ ' : ''}
-                {label(m)}
+            {replacing && (
+              <button type="button" className="ops-button" onClick={() => setReplace('')}>
+                Keep transfer account
               </button>
-            ))}
+            )}
+            {choices
+              .filter((m) => !replacing || m !== 'transfer')
+              .map((m) => (
+                <button
+                  type="button"
+                  className="ops-button"
+                  key={m}
+                  onClick={() => choose(m)}
+                  aria-pressed={selected === m}
+                >
+                  {selected === m ? '✓ ' : ''}
+                  {label(m)}
+                </button>
+              ))}
           </div>
           {selected === 'terminal' && (
             <select
@@ -124,6 +147,13 @@ export function CollectionTools({
             className="ops-button"
             disabled={busy}
             onClick={async () => {
+              if (
+                replacing &&
+                !confirm(
+                  'Confirm no transfer was sent. The printed account will expire and later credits will require review.',
+                )
+              )
+                return;
               wait(true);
               tell('');
               try {
@@ -131,6 +161,7 @@ export function CollectionTools({
                   method: 'POST',
                   body: JSON.stringify({
                     channel: selected,
+                    replacePoolRef: replacing ? replace : undefined,
                     email: email || undefined,
                     terminal: selected === 'terminal' ? terminal || terminals[0] : undefined,
                   }),

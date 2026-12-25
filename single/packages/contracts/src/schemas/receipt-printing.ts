@@ -113,6 +113,8 @@ export const DigitalReceiptDetailsSchema = z.object({
       currency: z.string(),
       time: z.string().nullable(),
       reference: z.string().optional(),
+      sender:z.string().optional(),
+      transferReference:z.string().optional(),
       tendered: z.string().nullable(),
       change: z.string().nullable(),
     }),

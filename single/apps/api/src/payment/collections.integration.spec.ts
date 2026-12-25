@@ -384,3 +384,78 @@ it('enforces overrides on classic methods while automation is disabled', () => {
     available({ collectionPolicy: p, checkoutMethods: ['cash_on_delivery'] }, outletId, 'desktop'),
   ).toEqual(['cash_on_delivery']);
 });
+
+it.each([
+  [100000, 100000, ''],
+  [110000, 109999, 'Short payment'],
+  [120000, 120001, 'Excess payment'],
+  [130000, 156000, 'Large excess payment'],
+] as const)(
+  'assigns manual POS on placement and safely handles ₦%i against %i',
+  async (amount, received, reason) => {
+    const { assignAtPlacement, receiptTransfers } = await import('./collections.service.js');
+    const hotel = await db.property.update({
+      where: { id: propertyId },
+      data: {
+        collectionPolicy: {
+          ...policy,
+          rules: [{ outlet: '*', surface: 'desktop', methods: ['manual_pos', 'transfer'] }],
+        },
+      },
+    });
+    const original = await create(amount);
+    const o = await db.order.update({
+      where: { id: original.id },
+      data: { paymentMethod: 'manual_pos', status: 'placed', directChannel: null },
+    });
+    await active();
+    const assign = async () =>
+      db.$transaction((tx) => assignAtPlacement(tx, o, hotel, 'desktop', randomUUID()));
+    await assign();
+    await assign();
+    const a = await db.collectionAllocation.findFirstOrThrow({ where: { orderId: o.id } });
+    expect(a.mode).toBe('pool');
+    expect(await db.collectionAllocation.count({ where: { orderId: o.id } })).toBe(1);
+    const v = makeCredit(received);
+    await service.receive(propertyId, {
+      ...v,
+      authorization: {
+        ...v.authorization,
+        narration: a.ref,
+        sender_bank: 'QA bank',
+        sender_bank_account_number: '1234567890',
+      },
+    });
+    const credit = await db.collectionCredit.findUniqueOrThrow({ where: { ref: v.reference } });
+    if (reason) {
+      expect(credit.reason).toContain(reason);
+      expect(credit.state).toBe('review');
+      expect(await db.payment.count({ where: { orderId: o.id } })).toBe(0);
+      expect((await db.collectionAccount.findUniqueOrThrow({ where: { id: acct } })).status).toBe(
+        'quarantine',
+      );
+      return;
+    }
+    expect(credit.state).toBe('applied');
+    expect((await db.payment.findFirstOrThrow({ where: { orderId: o.id } })).method).toBe(
+      'bank_transfer',
+    );
+    const proof = async (printSender: boolean, printReference: boolean) => {
+      const payments = [{ provider: 'paystack', reference: v.reference }];
+      await receiptTransfers(
+        db,
+        propertyId,
+        o.id,
+        { ...policy, printSender, printReference },
+        payments,
+      );
+      return payments[0] as { sender?: string; transferReference?: string };
+    };
+    expect(await proof(true, true)).toMatchObject({
+      sender: 'QA bank · ******7890',
+      transferReference: v.reference,
+    });
+    expect((await proof(false, true)).sender).toBeUndefined();
+    expect((await proof(true, false)).transferReference).toBeUndefined();
+  },
+);

@@ -114,6 +114,140 @@ const view = (a: CollectionAllocation) => ({
 });
 export const profileSelect = { collectionPolicy: true, checkoutMethods: true } as const;
 
+async function allocate(
+  tx: Tx,
+  o: Bill,
+  cfg: Policy,
+  mode: string,
+  actor: string | undefined,
+  optional: boolean,
+) {
+  const p = o.propertyId,
+    id = o.id,
+    now = new Date();
+  const amount = dueOnBill(o);
+  const expires = new Date(+now + cfg.validity * minute);
+  const ref = 'HQ' + randomBytes(9).toString('hex').toUpperCase();
+  let accountId: string | undefined, details: Prisma.InputJsonObject | undefined;
+  if (mode === 'pool') {
+    const [health] = await tx.$queryRaw<
+      { failed: boolean }[]
+    >`SELECT failed OR last_verified < now() - interval '35 minutes' AS failed FROM collection_health WHERE property_id=${p}`;
+    if (health?.failed && optional) return null;
+    if (health?.failed)
+      throw new ConflictException('Pool paused pending successful reconciliation.');
+    const cutoff = new Date(+now - cfg.same * minute);
+    const [account] = await tx.$queryRaw<
+      { id: string; name: string; bank: string; number: string }[]
+    >`
+ SELECT c.id,c.name,c.bank,c.number FROM collection_accounts c
+ WHERE c."propertyId"=${p} AND c.status='active' AND c."memberId" IS NULL AND c."availableAt"<=${now}
+ AND NOT EXISTS(SELECT 1 FROM collection_allocations a WHERE a."accountId"=c.id AND (a.state IN ('active','starting') OR (a.amount=${amount} AND a."closedAt">=${cutoff})))
+ ORDER BY c."availableAt",c.id FOR UPDATE SKIP LOCKED LIMIT 1`;
+    if (!account && optional) return null;
+    if (!account)
+      throw new ConflictException(
+        'No safe account is available. Try again later or ask the cashier.',
+      );
+    accountId = account.id;
+    details = {
+      accountNumber: account.number,
+      accountName: account.name,
+      bankName: account.bank,
+    };
+  }
+  const allocation = await tx.collectionAllocation.create({
+    data: {
+      propertyId: p,
+      orderId: id,
+      outletId: o.outletId,
+      mode,
+      ref,
+      accountId,
+      amount,
+      revision: o.financialRevision,
+      state: accountId ? 'active' : 'starting',
+      expires,
+      details,
+    },
+  });
+  await audit(tx, p, actor ?? null, 'allocated', allocation.id, {
+    order: id,
+    mode,
+    amount,
+  });
+
+  return allocation;
+}
+
+// New orders are already locked by the surrounding transaction. Never make a network call here.
+export async function assignAtPlacement(
+  tx: Tx,
+  order: {
+    id: string;
+    propertyId: string;
+    outletId: string;
+    paymentMethod: string;
+    directChannel: string | null;
+    isSynthetic: boolean;
+  },
+  hotel: { collectionPolicy: unknown; checkoutMethods: string[] },
+  surface: Surface,
+  actor?: string,
+) {
+  if (!hotel.collectionPolicy || order.isSynthetic) return;
+  const cfg = policyOf(hotel.collectionPolicy);
+  if (
+    !cfg.enabled ||
+    cfg.mode !== 'pool' ||
+    !cfg.autoAssign ||
+    !available(hotel, order.outletId, surface).includes('transfer')
+  )
+    return;
+  if (
+    order.directChannel !== 'transfer' &&
+    !['manual_pos', 'manual_transfer', 'cash_on_delivery'].includes(order.paymentMethod)
+  )
+    return;
+  const bill = await lockBill(tx, order.propertyId, order.id);
+  if (
+    invalid(bill) ||
+    (await tx.collectionAllocation.count({ where: { orderId: order.id, state: { in: open } } }))
+  )
+    return;
+  const created = await allocate(tx, bill, cfg, 'pool', actor, true);
+  if (!created)
+    await audit(tx, order.propertyId, actor ?? null, 'allocation.unavailable', order.id);
+}
+export async function receiptTransfers(
+  db: Tx,
+  p: string,
+  id: string,
+  policy: unknown,
+  payments?: Array<{
+    provider: string;
+    reference?: string | null;
+    customerReference?: string;
+    sender?: string;
+    transferReference?: string;
+  }>,
+) {
+  if (!payments?.some((entry) => entry.provider === 'paystack')) return;
+  const cfg = policyOf(policy);
+  const rows = await db.$queryRaw<{ ref: string; bank: string | null; last_four: string | null }[]>`
+ SELECT c.ref,s.bank,s.last_four FROM collection_credits c LEFT JOIN collection_sender_evidence s ON c.id=s.credit_id
+ WHERE c."propertyId"=${p} AND c."orderId"=${id} AND c.state='applied' AND c.channel IN ('bank_transfer','dedicated_nuban')`;
+  for (const entry of payments) {
+    const row = rows.find((r) => r.ref === entry.reference);
+    if (!row || entry.provider !== 'paystack') continue;
+    entry.customerReference = undefined;
+    if (cfg.printReference) entry.transferReference = row.ref;
+    if (cfg.printSender)
+      entry.sender =
+        [row.bank, row.last_four ? '******' + row.last_four : null].filter(Boolean).join(' · ') ||
+        undefined;
+  }
+}
 @Injectable()
 export class CollectionsService {
   constructor(
@@ -192,16 +326,24 @@ export class CollectionsService {
       const current = await tx.collectionAllocation.findFirst({
         where: { propertyId: p, orderId: id, state: { in: open } },
       });
+      if (
+        input.replacePoolRef &&
+        (!owner.actor ||
+          current?.mode !== 'pool' ||
+          current.ref !== input.replacePoolRef ||
+          input.channel === 'transfer')
+      )
+        throw new ConflictException('Refresh the active instruction.');
       if (current) {
-        if (current.expires > now && !changed(current, o)) {
+        if (input.replacePoolRef) await close(tx, current, cfg, 'superseded');
+        else if (current.expires > now && !changed(current, o)) {
           if (
             (current.mode === 'pool' || current.mode === 'instant' ? 'transfer' : current.mode) !==
             input.channel
           )
             throw new ConflictException('Another payment is in progress.');
           return { allocation: current, fresh: false };
-        }
-        await close(tx, current, cfg, 'expired');
+        } else await close(tx, current, cfg, 'expired');
       }
       const mode = input.channel === 'transfer' ? cfg.mode : input.channel;
       if (
@@ -211,55 +353,8 @@ export class CollectionsService {
         throw new ForbiddenException();
       if (mode !== 'pool' && !input.email)
         throw new BadRequestException('A customer email is required.');
-      const amount = dueOnBill(o);
-      const expires = new Date(+now + cfg.validity * minute);
-      const ref = 'HQ' + randomBytes(9).toString('hex').toUpperCase();
-      let accountId: string | undefined, details: Prisma.InputJsonObject | undefined;
-      if (mode === 'pool') {
-        const [health] = await tx.$queryRaw<
-          { failed: boolean }[]
-        >`SELECT failed OR last_verified < now() - interval '35 minutes' AS failed FROM collection_health WHERE property_id=${p}`;
-        if (health?.failed)
-          throw new ConflictException('Pool paused pending successful reconciliation.');
-        const cutoff = new Date(+now - cfg.same * minute);
-        const [account] = await tx.$queryRaw<
-          { id: string; name: string; bank: string; number: string }[]
-        >`
- SELECT c.id,c.name,c.bank,c.number FROM collection_accounts c
- WHERE c."propertyId"=${p} AND c.status='active' AND c."memberId" IS NULL AND c."availableAt"<=${now}
- AND NOT EXISTS(SELECT 1 FROM collection_allocations a WHERE a."accountId"=c.id AND (a.state IN ('active','starting') OR (a.amount=${amount} AND a."closedAt">=${cutoff})))
- ORDER BY c."availableAt",c.id FOR UPDATE SKIP LOCKED LIMIT 1`;
-        if (!account)
-          throw new ConflictException(
-            'No safe account is available. Try again later or ask the cashier.',
-          );
-        accountId = account.id;
-        details = {
-          accountNumber: account.number,
-          accountName: account.name,
-          bankName: account.bank,
-        };
-      }
-      const allocation = await tx.collectionAllocation.create({
-        data: {
-          propertyId: p,
-          orderId: id,
-          outletId: o.outletId,
-          mode,
-          ref,
-          accountId,
-          amount,
-          revision: o.financialRevision,
-          state: accountId ? 'active' : 'starting',
-          expires,
-          details,
-        },
-      });
-      await audit(tx, p, owner.actor ?? null, 'allocated', allocation.id, {
-        order: id,
-        mode,
-        amount,
-      });
+      const allocation = await allocate(tx, o, cfg, mode, owner.actor, false);
+      if (!allocation) throw new ConflictException('Account unavailable.');
       return { allocation, fresh: true };
     });
     const row = a.allocation;
@@ -483,7 +578,12 @@ export class CollectionsService {
             reason = 'Late or inactive instruction';
           else if (changed(a, o)) reason = 'Bill changed or settled';
           else if (a.amount !== v.amount)
-            reason = v.amount < a.amount ? 'Short payment' : 'Excess payment';
+            reason =
+              v.amount < a.amount
+                ? 'Short payment'
+                : (v.amount - a.amount) * 100 >= a.amount * cfg.largeExcessPercent
+                  ? 'Large excess payment · priority verification'
+                  : 'Excess payment';
           else if (a.mode === 'pool') {
             if (!active || !acct || acct.id !== a.accountId) reason = 'Account identity mismatch';
             else if (
@@ -535,6 +635,17 @@ export class CollectionsService {
             reason,
           },
         });
+        if (['dedicated_nuban', 'bank_transfer'].includes(v.channel)) {
+          const last =
+            v.authorization?.sender_bank_account_number?.trim().match(/([0-9]{4})$/)?.[1] ?? null;
+          const bank =
+            v.authorization?.sender_bank
+              ?.replace(/[\u0000-\u001f]/g, ' ')
+              .trim()
+              .slice(0, 96) || null;
+          if (last || bank)
+            await tx.$executeRaw`INSERT INTO collection_sender_evidence(credit_id,bank,last_four) VALUES (${credit.id},${bank},${last})`;
+        }
         if (wallet && acct?.memberId) {
           await tx.walletPosting.create({
             data: { propertyId: p, memberId: acct.memberId, amount: v.amount, ref: v.reference },

@@ -277,13 +277,20 @@ export class CollectionAdmin {
     const exceptions = await this.db.collectionCredit.findMany({
       where: { ...where, state: 'review' },
     });
+    const pending = await this.db.collectionAllocation.findMany({
+      where: {
+        propertyId: p,
+        id: { in: exceptions.flatMap((c) => (c.allocationId ? [c.allocationId] : [])) },
+      },
+      select: { id: true, orderId: true, amount: true },
+    });
     const orders = await this.db.order.findMany({
       where: {
         ...where,
         id: {
           in: [
             ...new Set(
-              [...history, ...allocations, ...credits, ...exceptions]
+              [...history, ...allocations, ...credits, ...exceptions, ...pending]
                 .flatMap((a) => [a.orderId, 'proposedOrder' in a ? a.proposedOrder : null])
                 .filter((s): s is string => !!s),
             ),
@@ -330,7 +337,10 @@ export class CollectionAdmin {
       accounts,
       allocations,
       credits,
-      exceptions,
+      exceptions: exceptions.map((c) => ({
+        ...c,
+        expected: pending.find((a) => a.id === c.allocationId),
+      })),
       history,
       totals,
       orders,

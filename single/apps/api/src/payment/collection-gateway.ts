@@ -53,6 +53,8 @@ export const verified = z.object({
   paid_at: z.string().datetime({ offset: true }),
   authorization: z
     .object({
+      sender_bank: z.string().nullish(),
+      sender_bank_account_number: z.string().nullish(),
       receiver_bank_account_number: z.string().nullish(),
       receiver_bank: z.string().nullish(),
       narration: z.string().nullish(),

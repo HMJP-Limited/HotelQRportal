@@ -1,3 +1,4 @@
+import {assignAtPlacement,receiptTransfers} from "../payment/collections.service.js";
 import {instruction,policyOf,available,staffSurface} from '../payment/collections-policy.js';
 import { bookPromotion, quotePromotion, type CampaignLine } from '../promotion/campaigns.js';
 import type { CampaignDiscount, PromoCodeState } from '@hotelqr/contracts';
@@ -439,7 +440,7 @@ export class OrderService {
             taxConfig: true,
             receiptPrintDesign: true,
             receiptPrintPaper: true,
-            receiptPrintMarginMm: true,
+            receiptPrintMarginMm: true,collectionPolicy:true,
           },
         },
         ...documentInclude,
@@ -451,6 +452,7 @@ export class OrderService {
       order.property.timeZone,
       this.receiptRate(order.property.taxConfig),
     );
+    await receiptTransfers(this.prisma,order.propertyId,order.id,order.property.collectionPolicy,data.payments);
     const issuer = invoiceIssuer(order);
     return {
       ...this.formatOrderResponse({
@@ -667,6 +669,7 @@ export class OrderService {
       order.currency,
       order.status,
     );
+    if(['digital','sales','vat'].includes(kind))await receiptTransfers(this.prisma,order.propertyId,order.id,order.property.collectionPolicy,data.payments);
     if(kind==='check'&&guestBill&&order.paymentMethod!=='owner_internal'&&order.property.collectionPolicy){
       const policy=policyOf(order.property.collectionPolicy);
       data.lookup=policy.code;
@@ -1438,6 +1441,7 @@ export class OrderService {
       data: { status: 'placed', scheduledFor: input.scheduledFor ? fulfilmentAt : null },
     });
     if (cartUpdate.count !== 1) this.revisionConflict();
+    if(cart.outlet.property.collectionPolicy)await assignAtPlacement(tx,order,cart.outlet.property,assisted?await staffSurface(tx,assisted.actor):'guest',assisted?.actor.id);
     return { order, checkoutVat };
   }
 
