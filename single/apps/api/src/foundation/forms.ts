@@ -228,6 +228,15 @@ form(
   true,
 );
 form(
+  'CertifyMonth',
+  'Certify monthly statements',
+  'Accounts',
+  'finance',
+  'day evidence',
+  'Select a closed month end and provide a supporting file reference. An accountant must submit or approve. All daily sign-offs and ledger balances must be current.',
+  true,
+);
+form(
   'Close',
   'Authorise period close',
   'Accounts',

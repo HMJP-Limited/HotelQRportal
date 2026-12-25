@@ -225,120 +225,142 @@ it('serializes competing holds, checks staff assignment, applies deposits only a
   expect((await get(worker)).bookings).toHaveLength(0);
 });
 
-it('requires seven distinct days, source matching and account sign-off and invalidates changed evidence', async () => {
-  const { p, outlet, department, owner, finance, admin, post, get, today } = await fixture();
-  const end = dayOffset(today, -1);
-  const centre = await post(admin, 'Centre', {
-    code: 'HQ',
-    name: 'Terrace',
-    category: 'Profit',
-    department,
-    head: admin.id,
-    budgetOwner: finance.id,
-    location: outlet,
-    start: dayOffset(end, -30),
-  });
-  await post(owner, 'Approve', { ticket: centre });
-  await post(owner, 'Enforce', { start: dayOffset(end, -10) });
-  const guard = () =>
-    db.$transaction((tx) => periodGuard(tx, p, 'ClosePeriod', end, 'Africa/Lagos'));
-  await expect(guard()).rejects.toMatchObject({ status: 400 });
-  for (let i = 6; i >= 0; i--) {
-    const day = dayOffset(end, -i),
-      at = new Date(day + 'T10:00:00Z');
-    await db.businessDay.create({
-      data: {
-        propertyId: p,
-        outletId: outlet,
-        businessDate: at,
-        currency: 'NGN',
-        status: 'closed',
-        openingFloatMinor: 0,
-        openedBy: owner.id,
-        closedAt: at,
-        closedBy: admin.id,
-        expectedClosingCashMinor: 0,
-        countedClosingCashMinor: 0,
-        varianceMinor: 0,
-      },
+it.each([false, true])(
+  'requires signed days, reconciliation and account sign-off for monthly certification %s',
+  async (monthly) => {
+    const { p, outlet, department, owner, finance, admin, post, get, today } = await fixture();
+    const end = dayOffset(monthly ? today.slice(0, 7) + '-01' : today, -1);
+    const centre = await post(admin, 'Centre', {
+      code: 'HQ',
+      name: 'Terrace',
+      category: 'Profit',
+      department,
+      head: admin.id,
+      budgetOwner: finance.id,
+      location: outlet,
+      start: dayOffset(end, -30),
     });
-    const order = await db.order.create({
-      data: {
-        propertyId: p,
-        outletId: outlet,
-        number: uuid(),
-        placedAt: at,
-        subtotalMinor: 10000,
-        taxMinor: 0,
-        serviceChargeMinor: 0,
-        totalMinor: 10000,
-        paymentMethod: 'manual_pos',
-      },
-    });
-    const pay = await db.payment.create({
-      data: {
-        orderId: order.id,
-        method: 'manual_pos',
-        provider: 'manual',
-        idempotencyKey: uuid(),
-        amountMinor: 10000,
-        status: 'captured',
-        capturedAt: at,
-      },
-    });
-    expect((await get(owner, day)).finance?.days[6].clear).toBe(false);
-    await db.order.update({ where: { id: order.id }, data: { status: 'completed' } });
-    await db.settlementLine.create({
-      data: {
-        outletId: outlet,
-        provider: 'manual',
-        paymentId: pay.id,
-        reference: uuid(),
-        currency: 'NGN',
-        amountMinor: 10000,
-        batch: uuid(),
-        recordedBy: finance.id,
-      },
-    });
-    const ticket = await post(finance, 'Daily', {
-      day,
-      counts: JSON.stringify([{ outlet, cash: '0', terminal: '100', transfer: '0', other: '0' }]),
-      evidence: 'Statement 1',
-    });
+    await post(owner, 'Approve', { ticket: centre });
+    await post(owner, 'Enforce', { start: dayOffset(end, -10) });
+    const guard = () =>
+      db.$transaction((tx) => periodGuard(tx, p, 'ClosePeriod', end, 'Africa/Lagos'));
+    await expect(guard()).rejects.toMatchObject({ status: 400 });
+    for (let i = monthly ? Number(end.slice(-2)) - 1 : 6; i >= 0; i--) {
+      const day = dayOffset(end, -i),
+        at = new Date(day + 'T10:00:00Z');
+      await db.businessDay.create({
+        data: {
+          propertyId: p,
+          outletId: outlet,
+          businessDate: at,
+          currency: 'NGN',
+          status: 'closed',
+          openingFloatMinor: 0,
+          openedBy: owner.id,
+          closedAt: at,
+          closedBy: admin.id,
+          expectedClosingCashMinor: 0,
+          countedClosingCashMinor: 0,
+          varianceMinor: 0,
+        },
+      });
+      const order = await db.order.create({
+        data: {
+          propertyId: p,
+          outletId: outlet,
+          number: uuid(),
+          placedAt: at,
+          subtotalMinor: 10000,
+          taxMinor: 0,
+          serviceChargeMinor: 0,
+          totalMinor: 10000,
+          paymentMethod: 'manual_pos',
+        },
+      });
+      const pay = await db.payment.create({
+        data: {
+          orderId: order.id,
+          method: 'manual_pos',
+          provider: 'manual',
+          idempotencyKey: uuid(),
+          amountMinor: 10000,
+          status: 'captured',
+          capturedAt: at,
+        },
+      });
+      expect((await get(owner, day)).finance?.days[6].clear).toBe(false);
+      await db.order.update({ where: { id: order.id }, data: { status: 'completed' } });
+      await db.settlementLine.create({
+        data: {
+          outletId: outlet,
+          provider: 'manual',
+          paymentId: pay.id,
+          reference: uuid(),
+          currency: 'NGN',
+          amountMinor: 10000,
+          batch: uuid(),
+          recordedBy: finance.id,
+        },
+      });
+      const ticket = await post(finance, 'Daily', {
+        day,
+        counts: JSON.stringify([{ outlet, cash: '0', terminal: '100', transfer: '0', other: '0' }]),
+        evidence: 'Statement 1',
+      });
+      await post(owner, 'Approve', { ticket });
+    }
+    const report = (await get(owner, end)).finance!;
+    expect(report.days.every((d) => d.signed)).toBe(true);
+    for (const a of report.statement) {
+      const ticket = await post(finance, 'Mapping', {
+        ledger: a.account,
+        code: 'A' + report.statement.indexOf(a),
+        centre: 'HQ',
+      });
+      await post(owner, 'Approve', { ticket });
+      const balance = await post(finance, 'Balance', {
+        day: end,
+        ledger: a.account,
+        actual: String(+a.balance / 100),
+        reference: 'Independent trial balance',
+      });
+      await post(owner, 'Approve', { ticket: balance });
+    }
+    const ticket = await post(finance, 'Close', { day: end, evidence: 'Test pack' });
     await post(owner, 'Approve', { ticket });
-  }
-  const report = (await get(owner, end)).finance!;
-  expect(report.days.every((d) => d.signed)).toBe(true);
-  for (const a of report.statement) {
-    const ticket = await post(finance, 'Mapping', {
-      ledger: a.account,
-      code: 'A' + report.statement.indexOf(a),
-      centre: 'HQ',
+    await guard();
+    await expect(guard()).rejects.toMatchObject({ status: 400 });
+    if (monthly) {
+      const period = uuid(),
+        day = end;
+      await expect(
+        post(finance, 'CertifyMonth', { day, evidence: 'QA month statement' }),
+      ).rejects.toThrow(/Close this month/);
+      await db.$executeRaw`insert into store_documents(id,property_id,kind,state,author,data)values(${period},${p},'ClosePeriod','Closed',${owner.id},'{}')`;
+      await db.$executeRaw`insert into store_closed24(document,property_id,location,created,event,reference,debit,credit,amount)select ${period},property_id,location,created,event,reference,debit,credit,amount from store_effective24 where property_id=${p}`;
+      await db.$executeRaw`insert into store_periods22 values(${p},${day}::date,${period},'[]',null,now())`;
+      const request = await post(finance, 'CertifyMonth', { day, evidence: 'QA month statement' });
+      await expect(post(finance, 'Approve', { ticket: request })).rejects.toMatchObject({
+        status: 403,
+      });
+      await post(owner, 'Approve', { ticket: request });
+      await expect(
+        post(finance, 'CertifyMonth', { day, evidence: 'QA month statement' }),
+      ).rejects.toThrow(/already certified/);
+      return;
+    }
+    const row = report.ledger.find((x) => x.credit === 'Sales')!;
+    const correction = await post(finance, 'Correction', {
+      event: row.event,
+      total: '50',
+      reference: 'CR1',
     });
-    await post(owner, 'Approve', { ticket });
-    const balance = await post(finance, 'Balance', {
-      day: end,
-      ledger: a.account,
-      actual: String(+a.balance / 100),
-      reference: 'Independent trial balance',
-    });
-    await post(owner, 'Approve', { ticket: balance });
-  }
-  const ticket = await post(finance, 'Close', { day: end, evidence: 'Test pack' });
-  await post(owner, 'Approve', { ticket });
-  await guard();
-  await expect(guard()).rejects.toMatchObject({ status: 400 });
-  const row = report.ledger.find((x) => x.credit === 'Sales')!;
-  const correction = await post(finance, 'Correction', {
-    event: row.event,
-    total: '50',
-    reference: 'CR1',
-  });
-  await post(owner, 'Approve', { ticket: correction });
-  expect((await get(admin)).finance!.ledger[0].debit).toBe('Sales');
-  await db.settlementLine.deleteMany({ where: { outletId: outlet } });
-  expect((await get(owner, end)).finance!.ready).toBe(false);
-});
+    await post(owner, 'Approve', { ticket: correction });
+    expect((await get(admin)).finance!.ledger[0].debit).toBe('Sales');
+    await db.settlementLine.deleteMany({ where: { outletId: outlet } });
+    expect((await get(owner, end)).finance!.ready).toBe(false);
+  },
+);
 
 it('binds an optional expense release to this expense revision, reviewer and decision', async () => {
   const { p, owner, finance, admin, post, today } = await fixture();

@@ -1,3 +1,4 @@
+import { DirectorController } from './director.controller.js';
 import { randomUUID } from 'node:crypto';
 import { PrismaClient } from '@prisma/client';
 import { expect, it } from 'vitest';
@@ -35,6 +36,15 @@ it('inherits the complete Director role for regular and live test users without 
     const team = new StaffTeamController(db, {} as never, {} as never, {} as never);
     const reports = new OversightController(db, {} as never, {} as never);
     const orders = new OwnerOrdersController(db, {} as never, {} as never);
+    const panel = new DirectorController(db, {} as never);
+    const range = { from: '2025-01-01T00:00', to: '2025-02-01T00:00' };
+    expect(await panel.trade(standard, p, range)).toMatchObject({
+      full: true,
+      departments: [{ name: 'Cafe', revenue: 0 }],
+    });
+    await expect(
+      panel.trade(standard, p, { ...range, outlet: randomUUID() }),
+    ).rejects.toMatchObject({ status: 403 });
     const old = await directorScope(db, p, standard.id);
     // Legacy settings must retain preferences without restricting the role.
     const legacy = { ...old.config, revision: 1, grants: ['finance'], target: 123 };

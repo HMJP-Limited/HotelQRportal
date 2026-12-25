@@ -122,6 +122,13 @@ export async function command(c: Ctx, request: Input) {
       );
       current(revision(c, t.kind, t.data) === t.policy.revision);
       validate(c, t.kind, t.data);
+      if (t.kind === 'CertifyMonth') {
+        const closed = (await periods(tx, p)).find((x) => x.day === t.data.day);
+        requireThat(
+          closed && closed.document === t.policy.period && closed.fingerprint === t.policy.snapshot,
+          'The closing snapshot changed. Reject this request and submit the new period.',
+        );
+      }
       if (state === 'Approved') result = await execute(c, t.kind, t.data, t.id);
     }
     if (state === 'Endorsed')
@@ -172,7 +179,23 @@ export async function command(c: Ctx, request: Input) {
         eligible.size >= (two ? 2 : 1),
         'Assign enough independent eligible reviewers before submitting',
       );
+      const snapshot =
+        k === 'CertifyMonth' ? (await periods(tx, p)).find((x) => x.day === v.day) : undefined;
+      if (k === 'CertifyMonth') {
+        requireThat(snapshot, 'Close this month and resolve pending changes first');
+        requireThat(
+          lookup(c, k, v.day)?.data.document !== snapshot.document,
+          'This closing snapshot is already certified',
+        );
+        requireThat(
+          c.staff.some(
+            (s) => s.role === 'accountant' && !s.outlet && (s.id === who || eligible.has(s.id)),
+          ),
+          'Assign a property accountant as submitter or independent reviewer',
+        );
+      }
       const rules = {
+        ...(snapshot && { period: snapshot.document, snapshot: snapshot.fingerprint }),
         ...policy,
         two: two ? 'yes' : 'no',
         blocked: blocked.join(','),

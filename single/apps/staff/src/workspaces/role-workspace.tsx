@@ -1,3 +1,4 @@
+import {FinanceControl,StockControl} from './control.js';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
@@ -56,6 +57,7 @@ type Accounts = {
   series: { date: string; sales: number; matched: number }[];
   stats: { id: string; name: string; sales: number; due: number; orders: number }[];
   payments: {
+    location:string;providerRef?:string|null;
     id: string;
     number: string;
     method: string;
@@ -259,12 +261,12 @@ function Workspace({
     [index, move] = useState(0),
     [focus, pick] = useState(''),
     [bucket, group] = useState(-1);
-  const [editor, edit] = useState<{ doc?: Document; form: StoreData['forms'][number] }>();
+  const [editor, edit] = useState<{ initial?:Record<string,string>;doc?: Document; form: StoreData['forms'][number] }>();
   const path = '/api/v1/staff/sku/' + p + '/stores';
   const stock = useQuery({
     queryKey: ['stores', p, user.id, 'dashboard'],
     queryFn: () => api<StoreData>(path + '?dashboard=1'),
-    enabled: canStock && (!f || modal === 'actions'),
+    enabled: canStock && (!f || modal === 'actions'||page==='control'||!!editor),
     refetchInterval: 60000,
     retry: 1,
     gcTime: 0,
@@ -452,8 +454,10 @@ function Workspace({
       hour: '2-digit',
       minute: '2-digit',
     });
+  const allowed=f?user.roles.some(r=>r.propertyId===p&&['accountant','group_admin','property_admin'].includes(r.role)&&(!r.outletId||r.outletId===outlet)):!!d&&!d.blind;
   const nav: Nav[] = [
     ['home', 'Dashboard', LayoutDashboard],
+    ...(allowed?[['control',f?'Financial control':'Stock planning',ClipboardCheck] as Nav]:[]),
     ...(f
       ? financeNav.filter(
           ([id]) => native || !['cash', 'planning', 'expenses', 'overview'].includes(id),
@@ -512,6 +516,27 @@ function Workspace({
   );
   const register = registers.find(([id]) => id === page);
   const current = storePages.find((t) => t.id === (register ? 'reports' : page));
+  const editorPanel=editor && s && (
+        <main className="staff-page ops-workspace stock-board">
+          <StoreEditor
+            data={s}
+            doc={editor.doc} initial={editor.initial}
+            path={path}
+            form={editor.form}
+            close={() => edit(undefined)}
+            saved={() => {
+              edit(undefined);
+              void client.invalidateQueries({queryKey:['trade-control']});
+              void client.invalidateQueries({ queryKey: ['stores', p] });
+              void data.refetch();
+            }}
+          />
+        </main>
+      );
+  const actions={data:s,go,launch:(key:string,initial?:Record<string,string>)=>{
+    const form=s?.forms.find(t=>t.action===key)
+    if(form)edit({form,initial})
+  }};
   if (page !== 'home')
     return (
       <>
@@ -523,7 +548,13 @@ function Workspace({
             <b>{name}</b>
           </div>
         </div>
-        {page === 'controls' && controls ? (
+        {page==='control'&&allowed?<>
+          {f?a?<FinanceControl url={base+'/dashboard?control=1&propertyId='+p+(outlet?'&outletId='+outlet:'')} user={user.id} day={a.day} receipts={a.payments} actions={actions} controls={controls&&books} close={<section><h3>Daily closing</h3>
+          <p>{a.day} · {a.payments.filter(t=>t.diff!==0||t.status==='Review').length} payments to review · {a.openDays.length} open business days</p>
+          {a.openDays.map(o=><div key={o.name+o.date}>{o.date} · {o.name}</div>)}
+          <button onClick={()=>go('cash')}>Review tills and reconcile</button></section>}/>:<p>Financial dashboard unavailable</p>:<StockControl actions={actions}/>}
+          {editorPanel}
+        </>:page === 'controls' && controls ? (
           <main className="staff-page ops-workspace hctrl">
             <HotelControls hotel={p} user={user.id} initialArea="Accounts" />
           </main>
@@ -1342,22 +1373,7 @@ function Workspace({
           </Dialog>
         )}
       </div>
-      {editor && s && (
-        <main className="staff-page ops-workspace stock-board">
-          <StoreEditor
-            data={s}
-            doc={editor.doc}
-            path={path}
-            form={editor.form}
-            close={() => edit(undefined)}
-            saved={() => {
-              edit(undefined);
-              void client.invalidateQueries({ queryKey: ['stores', p] });
-              void data.refetch();
-            }}
-          />
-        </main>
-      )}
+      {editorPanel}
     </>
   );
 }

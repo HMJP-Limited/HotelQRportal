@@ -26,6 +26,7 @@ import { outletSelect, summary } from '../finance/pos-summary.js';
 import { StaffAiService } from '../support/staff-ai.service.js';
 import { directorScope } from './director-policy.js';
 import { executiveReport } from './executive-report.js';
+import { tradeControl } from '../finance/trade-control.js';
 import { flags, metrics } from './director-metrics.js';
 
 const date = z
@@ -104,6 +105,33 @@ export class DirectorController {
         start,
         end,
         !!b.outlet,
+      );
+    });
+  }
+
+  @Get('trade-control')
+  @Header('Cache-Control', 'private, no-store')
+  trade(
+    @CurrentUser() a: Actor,
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @Query(new ZodValidationPipe(range)) b: z.infer<typeof range>,
+  ) {
+    return this.scopedReport(a, p, b, (tx, sites, scope, start, end) => {
+      ensure(scope.config.grants.includes('finance') && scope.config.grants.includes('inventory'));
+      const { timeZone, baseCurrency } = sites[0]!.property;
+      const day = new Intl.DateTimeFormat('sv-SE', { timeZone });
+      const until = new Date(Math.min(+end, Date.now()));
+      return tradeControl(
+        tx,
+        p,
+        sites.map((s) => s.id),
+        scope.full && !b.outlet,
+        start,
+        until,
+        day.format(start),
+        day.format(new Date(+until - 1)),
+        baseCurrency,
+        timeZone,
       );
     });
   }

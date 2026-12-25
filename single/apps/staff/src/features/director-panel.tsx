@@ -1,3 +1,4 @@
+import {FinanceControl} from '../workspaces/control.js';
 import { OwnerOrders, DistributionReport,type DistributionRow } from '@hotelqr/report-ui';
 import { saveOwnerStatement } from '../desktop/owner-statement.js';
 import { pos } from '../desktop/bridge.js';
@@ -81,6 +82,7 @@ type Dashboard = {
 const names = {
   overview: 'Revenue',
   finance: 'Profit & loss',
+  trade:'Accounts & stock',
   distribution:'Paystack distributions',
   ranking: 'Staff performance',
   rooms: 'Hotel performance',
@@ -152,7 +154,7 @@ export function DirectorPanel({
   if (!d) return <p>Preparing Director dashboard…</p>;
   const has = (grant: string) => d.grants.includes(grant);
   const optionsList = (Object.keys(names) as Tab[]).filter(
-    (k) => k === 'overview' || (has(k==='distribution'?'finance':k) && (k !== 'rooms' || d.rooms)),
+    (k) => k === 'overview' || ((k==='trade'?has('inventory')&&has('finance'):has(k==='distribution'?'finance':k)) && (k !== 'rooms' || d.rooms)),
   );
   const available = optionsList.filter(
     (k) => k === 'overview' || !has('customise') || !prefs.hidden.includes(k),
@@ -303,6 +305,7 @@ export function DirectorPanel({
           </button>
         ))}
       </div>
+      {tab==='trade'&&<FinanceControl url={path+'/trade-control?'+query} user={user}/>}
       {tab==='distribution'&&<DistributionPanel user={user} path={path+'/distributions?'+query}/>}
       {tab === 'overview' && (
         <>

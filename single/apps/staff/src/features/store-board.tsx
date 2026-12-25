@@ -57,7 +57,7 @@ type Row = {
 export type StoreData = Data;
 export { Editor as StoreEditor };
 type Data = {
-  dashboard?:{blind:boolean;binProgress:{document:string;total:number;done:number}[];health?:{item:string;location:string;free:number;low:boolean}[];codes?:{item:string;code:string}[];movement?:{day:string;received:number;issued:number}[]};
+  dashboard?:{blind:boolean;planning?:{item:string;location:string;source:string;blocked:boolean;free:number;cover:number|null;atRisk:number;expires:number|null;units:number;recent:number;reorder:number;pack:number;variance:number;waste:number;risks:string[]}[];binProgress:{document:string;total:number;done:number}[];health?:{item:string;location:string;free:number;low:boolean}[];codes?:{item:string;code:string}[];movement?:{day:string;received:number;issued:number}[]};
   activation?: {
     id: string;
     name: string;

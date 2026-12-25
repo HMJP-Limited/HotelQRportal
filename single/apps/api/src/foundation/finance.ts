@@ -289,6 +289,68 @@ export async function finance(c: Ctx, k: string, v: Data, id: string) {
     );
     return save(c, k, v.day + '/' + v.ledger, { ...v, key: a.fingerprint }, id);
   }
+  if (k === 'CertifyMonth') {
+    const day = v.day,
+      first = day.slice(0, 7) + '-01';
+    requireThat(day < c.today && dayOffset(day, 1).endsWith('-01'), 'Choose a completed month end');
+    const closed = (await periods(tx, p)).find((x) => x.day === day);
+    requireThat(closed, 'Close this month and resolve pending changes first');
+    const old = lookup(c, k, day);
+    requireThat(
+      old?.data.document !== closed.document,
+      'This closing snapshot is already certified',
+    );
+    const [request] = await tx.$queryRaw<
+      { author: string }[]
+    >`select author from hotel_requests where property_id=${p} and id=${id} and kind='CertifyMonth'`;
+    requireThat(
+      request &&
+        request.author !== c.who &&
+        c.staff.some(
+          (s) => s.role === 'accountant' && !s.outlet && [request.author, c.who].includes(s.id),
+        ),
+      'An assigned property accountant must submit or approve independently',
+    );
+    const state = await overview(c, day);
+    requireThat(
+      !state.checks.missing &&
+        !state.checks.currency &&
+        !state.checks.unposted &&
+        !state.drift.length &&
+        !state.exceptions.length &&
+        state.statement.length &&
+        state.statement.every((a) => a.verified && a.mapping && a.category !== 'Unclassified'),
+      'Resolve account sign-offs, costs and ledger differences before certification',
+    );
+    for (let cutoff = day; cutoff >= first; cutoff = dayOffset(cutoff, -7)) {
+      const days = await activity(c, cutoff);
+      requireThat(
+        days.every((d) => d.day < first || d.signed),
+        'Verify every trading day in the month',
+      );
+    }
+    const [gap] = await tx.$queryRaw<
+      unknown[]
+    >`select 1 from active_orders o join order_items i on i."orderId"=o.id left join store_fulfilled_cost f on f.line_id=i.id and f.property_id=o."propertyId"
+    where o."propertyId"=${p} and not o."isSynthetic" and o."paymentMethod"<>'owner_internal' and o.status in ('delivered','completed','completed_with_comp') and i.status not in ('voided','cancelled')
+    and (o."deliveredAt" at time zone 'UTC' at time zone ${c.zone})::date between ${first}::date and ${day}::date
+    and f.cost is null and exists(select from stock_reservations r where r."orderItemId"=i.id or starts_with(r."orderItemId",i.id||'#ingredient#')) limit 1`;
+    requireThat(!gap, 'Resolve missing fulfillment costs');
+    return save(
+      c,
+      k,
+      day,
+      {
+        ...v,
+        document: closed.document,
+        key: closed.fingerprint,
+        preparedBy: request.author,
+        approvedBy: c.who,
+        certifiedAt: new Date().toISOString(),
+      },
+      id,
+    );
+  }
   requireThat(['Close', 'Reopen'].includes(k), 'Check operation');
   return save(c, k, v.day, { ...v, key: await closing(c, k, v.day) }, id);
 }

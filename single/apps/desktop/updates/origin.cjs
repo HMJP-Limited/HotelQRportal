@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const { pipeline } = require('node:stream');
 
 function downloadName(version, autoSetup = false) {
-  const match = /^(\d+\.\d+\.\d+)(?:-rc\.(\d+|48\.(?:[1-9]|[1-5][0-9]|6[0-9])))?(-legacy)?$/.exec(version);
+  const match = /^(\d+\.\d+\.\d+)(?:-rc\.(\d+|48\.(?:[1-9]|[1-5][0-9]|6[0-9]|70)))?(-legacy)?$/.exec(version);
   if (!match || (autoSetup && !match[3])) throw Error('Unsupported POS version');
   const label = match[2] ? 'RC' + match[2] : 'v' + match[1];
   const edition = match[3]

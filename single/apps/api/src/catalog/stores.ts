@@ -1,3 +1,4 @@
+import { planStock, type Demand } from './stock-planning.js';
 import { builtins } from '../foundation/accounts.js';
 import { periodGuard } from '../foundation/finance.js';
 import { supplierLink } from './supplier25.js';
@@ -2094,7 +2095,7 @@ async function apply26(tx: Tx, p: string, c: Context, d: Doc, b: Command) {
   >`select coalesce(sum(i.quantity) filter(where m."menuItemId"=${v.alternate || ''}),0)::text servings,
  coalesce(sum(i.quantity*coalesce((select sum((part->>'quantity')::numeric) from jsonb_array_elements(r.parts) part where part->>'item'=${d.item}),0)),0)::text expected,
  count(*) filter(where r.line_id is null)::text legacy
- from orders o join order_items i on o.id=i."orderId" join outlet_menu_items m on m.id=i."outletMenuItemId" left join store_recipe25 r on r.line_id=i.id
+ from active_orders o join order_items i on o.id=i."orderId" join outlet_menu_items m on m.id=i."outletMenuItemId" left join store_recipe25 r on r.line_id=i.id
  where o."propertyId"=${p} and o."outletId"=${loc} and o."placedAt">=${d.created} and o."placedAt"<=now() and o.status in ('completed','delivered','closed','completed_with_comp') and not o."isSynthetic" and i.status not in ('voided','cancelled')`;
   const [moves] = await tx.$queryRaw<
     { net: string; wasted: string; changes: string }[]
@@ -2601,8 +2602,8 @@ async function bank24(tx: Tx, p: string, c: Context, d: Doc, post: boolean) {
      select t.id,t."amountMinor" paid,coalesce(t."refundedAmountMinor",0) refund,
      (case when r.payment is null then 0 else t."amountMinor" end + coalesce((select sum(amount) from store_settlements24 where payment=t.id and amount>0),0))::text applied,
      coalesce((select -sum(amount) from store_settlements24 where payment=t.id and amount<0),0)::text reversed
-     from payments t join orders o on o.id=t."orderId" left join store_reconciled23 r on r.payment=t.id
-     where (t.id=${ref} or t."providerRef"=${ref}) and o."propertyId"=${p} and o."outletId"=${d.source} and not o."isSynthetic" and o."paymentMethod"<>'owner_internal' and t.currency=o.currency and t.currency=${c.property.baseCurrency} and t.status in ('captured','refunded') for update of t`;
+     from payments t join active_orders o on o.id=t."orderId" left join store_reconciled23 r on r.payment=t.id
+     where (t.id=${ref} or t."providerRef"=${ref}) and o."propertyId"=${p} and o."outletId"=${d.source} and not o."isSynthetic" and o."paymentMethod"<>'owner_internal' and t.currency=o.currency and t.currency=${c.property.baseCurrency} and t.status in ('captured','refunded') and not exists(select from settlement_lines x where x."paymentId"=t.id) for update of t`;
     check(rows.length === 1, 'Find one captured or refunded payment in this outlet for ' + ref);
     const t = rows[0];
     check(!ids.has(t.id), 'Duplicate payment in batch');
@@ -3015,7 +3016,7 @@ async function post23(tx: Tx, p: string, c: Context, d: Doc, b: Command, user: s
   if (k === 'MatchBank') {
     const pay = await tx.$queryRaw<
       { id: string }[]
-    >`select t.id from payments t join orders o on o.id=t."orderId" where o."propertyId"=${p} and o."outletId"=${loc} and not o."isSynthetic" and o."paymentMethod"<>'owner_internal' and t.status='captured' and t.currency=${c.property.baseCurrency} and o.currency=t.currency and coalesce(t."refundedAmountMinor",0)=0 and (t.id=${v.paymentRef} or t."providerRef"=${v.paymentRef}) and t."amountMinor"=${money(v.total)} for update of t`;
+    >`select t.id from payments t join active_orders o on o.id=t."orderId" where o."propertyId"=${p} and o."outletId"=${loc} and not o."isSynthetic" and o."paymentMethod"<>'owner_internal' and t.status='captured' and t.currency=${c.property.baseCurrency} and o.currency=t.currency and coalesce(t."refundedAmountMinor",0)=0 and (t.id=${v.paymentRef} or t."providerRef"=${v.paymentRef}) and t."amountMinor"=${money(v.total)} and not exists(select from settlement_lines x where x."paymentId"=t.id) for update of t`;
     check(pay.length === 1, 'Match one captured payment by location, amount and reference');
     const [split] = await tx.$queryRaw<
       unknown[]
@@ -5295,9 +5296,17 @@ export async function storeRead(
       actor: string;
     }[]
   >`select m."balanceId" balance,m.kind,m.quantity qty,m."createdAt" at,m.reason,c.price,c.closing,u.name actor from stock_movements m left join store_costs c on c.movement=m.id left join users u on u.id=m."actorId" where m."propertyId"=${p} and m."balanceId"=any(${balances.map((b) => b.id)}::text[]) and m."createdAt">=now()-interval '90 days' order by m."createdAt" desc limit 5000`;
-  const demand = await db.$queryRaw<
-    { id: string; units: number; waste: number; counted: number }[]
-  >`select "balanceId" id, -sum(case when kind in ('fulfill','production_use') then quantity else 0 end)::int units,-sum(case when kind='waste' then quantity else 0 end)::int waste,sum(case when kind='count' then quantity else 0 end)::int counted from stock_movements where "propertyId"=${p} and "createdAt">=now()-interval '30 days' group by 1`;
+  const demand = await db.$queryRaw<(Demand&{id:string})[]>`
+ select "balanceId" id,
+ coalesce(-sum(quantity) filter(where kind in ('fulfill','production_use','department_issue')),0)::int units,
+ coalesce(-sum(quantity) filter(where kind in ('fulfill','production_use','department_issue') and "createdAt">=(now() at time zone 'UTC')-interval '7 days'),0)::int recent,
+ coalesce(max(-quantity) filter(where kind in ('fulfill','production_use','department_issue')),0)::int peak,
+ coalesce(-sum(quantity) filter(where kind='waste'),0)::int waste,
+ count(*) filter(where kind in ('count','adjustment') and quantity<>0)::int changes,
+ coalesce(sum(quantity) filter(where kind in ('count','adjustment')),0)::int counted
+ from stock_movements where "propertyId"=${p} and "createdAt">=(now() at time zone 'UTC')-interval '30 days' group by 1`;
+ const usage=new Map(demand.map(r=>[r.id,r]))
+ const planning:(ReturnType<typeof planStock>&{item:string;location:string;source:string;blocked:boolean})[]=[]
   const byId = new Map(balances.map((b) => [b.id, b]));
   const rows: Values[] = [];
   function row(
@@ -6069,7 +6078,11 @@ export async function storeRead(
           lot.expires,
         );
     }
-    const need = demand.find((r) => r.id === b.id)?.units || 0;
+    if (dashboard && i.isActive && i.stockTracked && !b.locationKey.startsWith('transit:')) {
+ const exp=here.flatMap(l=>l.expires?[{days:Math.round((Date.parse(l.expires)-Date.parse(c.today))/86400000),units:l.remaining}]:[])
+ planning.push({item:i.id,location:location(b.locationKey),source:b.locationKey,blocked:!!held.length,...planStock(left,rule,usage.get(b.id),exp)})
+    }
+    const need = usage.get(b.id)?.units || 0;
     const valuePerUnit = unitPrice(i.id, b.locationKey);
     stockFlows.push({
       product: i.id,
@@ -7301,7 +7314,7 @@ export async function storeRead(
     outstanding,
     supplierNames,
     ...(dashboard ? {dashboard:{
-        blind:false,health,binProgress,
+        blind:false,health,binProgress,planning,
         codes:await db.$queryRaw<{item:string;code:string}[]>`select item_id item,code from sku_links where property_id=${p} and state='active' and item_id=any(${c.products.filter(i=>i.isActive).map(i=>i.id)}::text[])`,
         movement:await db.$queryRaw<{day:string;received:number;issued:number}[]>`
         select (m."createdAt" at time zone 'UTC' at time zone ${c.property.timeZone})::date::text as "day",
@@ -8171,7 +8184,7 @@ async function statements23(
       matched: string | null;
       status: string;
     }[]
-  >`select t.id,o."outletId" outlet,o.number,(t."amountMinor"-coalesce(t."refundedAmountMinor",0)-coalesce(a.paid,0))::int amount,t."providerRef" ref,coalesce(r.reference,case when a.paid=t."amountMinor"-coalesce(t."refundedAmountMinor",0) then a.refs end) matched,t.status from payments t join orders o on o.id=t."orderId" left join store_reconciled23 r on r.payment=t.id left join lateral (select sum(amount) paid,string_agg(reference,', ') refs from store_settlements24 where payment=t.id) a on true where o."propertyId"=${p} and not o."isSynthetic" and o."paymentMethod"<>'owner_internal' and t.currency=${c.property.baseCurrency} and t.status in ('captured','refunded','refund_pending') and coalesce(t."capturedAt",t."createdAt")>=${from}::date::timestamp at time zone ${tz} and coalesce(t."capturedAt",t."createdAt")<(${to}::date+1)::timestamp at time zone ${tz} order by t."createdAt" desc limit 500`;
+  >`select t.id,o."outletId" outlet,o.number,(t."amountMinor"-coalesce(t."refundedAmountMinor",0)-coalesce(a.paid,0))::int amount,t."providerRef" ref,coalesce(r.reference,case when a.paid=t."amountMinor"-coalesce(t."refundedAmountMinor",0) then a.refs end) matched,t.status from payments t join active_orders o on o.id=t."orderId" left join store_reconciled23 r on r.payment=t.id left join lateral (select sum(amount) paid,string_agg(reference,', ') refs from store_settlements24 where payment=t.id) a on true where o."propertyId"=${p} and not o."isSynthetic" and o."paymentMethod"<>'owner_internal' and t.currency=${c.property.baseCurrency} and t.status in ('captured','refunded','refund_pending') and coalesce(t."capturedAt",t."createdAt")>=${from}::date::timestamp at time zone ${tz} and coalesce(t."capturedAt",t."createdAt")<(${to}::date+1)::timestamp at time zone ${tz} order by t."createdAt" desc limit 500`;
   for (const r of payments)
     row(
       'Bank reconciliation',
@@ -8374,7 +8387,7 @@ export async function inventoryHistory(
         outstanding: string;
         refund: string;
       }[]
-    >`select * from (select t.id,t."createdAt",o."outletId" location,coalesce(t."providerRef",t.id) ref,(t."amountMinor" - case when r.payment is null then coalesce(a.applied,0) else t."amountMinor" end)::text outstanding,(coalesce(t."refundedAmountMinor",0)-coalesce(a.reversed,0))::text refund from payments t join orders o on o.id=t."orderId" left join store_reconciled23 r on r.payment=t.id left join lateral(select sum(amount) filter(where amount>0) applied,-sum(amount) filter(where amount<0) reversed from store_settlements24 where payment=t.id) a on true where o."propertyId"=${p} and not o."isSynthetic" and o."paymentMethod"<>'owner_internal' and t.currency=${c.property.baseCurrency} and t.status in ('captured','refunded')) q where (outstanding::bigint<>0 or refund::bigint<>0) and strpos(lower(concat_ws(' ',id,ref)),${term})>0 order by "createdAt" desc,id limit 101 offset ${offset}`;
+    >`select * from (select t.id,t."createdAt",o."outletId" location,coalesce(t."providerRef",t.id) ref,(t."amountMinor" - case when r.payment is null then coalesce(a.applied,0) else t."amountMinor" end)::text outstanding,(coalesce(t."refundedAmountMinor",0)-coalesce(a.reversed,0))::text refund from payments t join active_orders o on o.id=t."orderId" left join store_reconciled23 r on r.payment=t.id left join lateral(select sum(amount) filter(where amount>0) applied,-sum(amount) filter(where amount<0) reversed from store_settlements24 where payment=t.id) a on true where o."propertyId"=${p} and not o."isSynthetic" and o."paymentMethod"<>'owner_internal' and t.currency=${c.property.baseCurrency} and t.status in ('captured','refunded')) q where (outstanding::bigint<>0 or refund::bigint<>0) and strpos(lower(concat_ws(' ',id,ref)),${term})>0 order by "createdAt" desc,id limit 101 offset ${offset}`;
     for (const r of due)
       rows.push({
         section: 'Settlement',
@@ -8570,7 +8583,7 @@ async function insights24(
     );
   const due = await db.$queryRaw<
     { id: string; location: string; ref: string; outstanding: string; refund: string }[]
-  >`select t.id,o."outletId" location,coalesce(t."providerRef",t.id) ref,(t."amountMinor" - case when r.payment is null then coalesce(a.applied,0) else t."amountMinor" end)::text outstanding,(coalesce(t."refundedAmountMinor",0)-coalesce(a.reversed,0))::text refund from payments t join orders o on o.id=t."orderId" left join store_reconciled23 r on r.payment=t.id left join lateral(select sum(amount) filter(where amount>0) applied,-sum(amount) filter(where amount<0) reversed from store_settlements24 where payment=t.id) a on true where o."propertyId"=${p} and not o."isSynthetic" and o."paymentMethod"<>'owner_internal' and t.currency=${c.property.baseCurrency} and t.status in ('captured','refunded') and t."createdAt">=now()-interval '90 days' order by t."createdAt" desc limit 1000`;
+  >`select t.id,o."outletId" location,coalesce(t."providerRef",t.id) ref,(t."amountMinor" - case when r.payment is null then coalesce(a.applied,0) else t."amountMinor" end)::text outstanding,(coalesce(t."refundedAmountMinor",0)-coalesce(a.reversed,0))::text refund from payments t join active_orders o on o.id=t."orderId" left join store_reconciled23 r on r.payment=t.id left join lateral(select sum(amount) filter(where amount>0) applied,-sum(amount) filter(where amount<0) reversed from store_settlements24 where payment=t.id) a on true where o."propertyId"=${p} and not o."isSynthetic" and o."paymentMethod"<>'owner_internal' and t.currency=${c.property.baseCurrency} and t.status in ('captured','refunded') and t."createdAt">=now()-interval '90 days' order by t."createdAt" desc limit 1000`;
   for (const t of due)
     if (+t.outstanding || +t.refund)
       row(

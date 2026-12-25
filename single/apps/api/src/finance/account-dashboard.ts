@@ -8,10 +8,13 @@ import { COMPLETED } from '../superadmin/system-overview.js';
 import { balances } from '../manager/settlement.js';
 import { billPayments, dueOnBill } from './bill-balance.js';
 
+import { tradeControl } from './trade-control.js';
 const input = z.object({
   propertyId: z.string().uuid(),
   outletId: z.string().uuid().optional(),
   day: z.iso.date().optional(),
+  from: z.iso.date().optional(),
+  control: z.literal('1').optional(),
   days: z.enum(['7', '14', '30']).default('7'),
 });
 export async function accountDashboard(db: PrismaClient, actor: StaffUserData, query: unknown) {
@@ -57,6 +60,33 @@ export async function accountDashboard(db: PrismaClient, actor: StaffUserData, q
         day = parsed.data.day || today;
       const from = Temporal.PlainDate.from(day).subtract({ days: Number(days) - 1 });
       const { start, end } = dateWindow(from.toString(), day, zone);
+      if (parsed.data.control) {
+        if (
+          !actor.roles.some(
+            (r) =>
+              r.propertyId === p &&
+              (!r.outletId || r.outletId === outletId) &&
+              ['group_admin', 'property_admin', 'accountant'].includes(r.role),
+          )
+        )
+          throw new ForbiddenException();
+        const first = parsed.data.from || from.toString();
+        if (first > day || day > today || Date.parse(day) - Date.parse(first) > 366 * 86400000)
+          throw new BadRequestException('Select up to one year through today');
+        const window = dateWindow(first, day, zone);
+        return tradeControl(
+          tx,
+          p,
+          [...names.keys()],
+          !outletId,
+          window.start,
+          window.end,
+          first,
+          day,
+          currency,
+          zone,
+        );
+      }
       const series = Array.from({ length: Number(days) }, (_, i) => ({
         date: from.add({ days: i }).toString(),
         sales: 0,
@@ -132,6 +162,7 @@ export async function accountDashboard(db: PrismaClient, actor: StaffUserData, q
       const paymentRows = await tx.$queryRaw<
         {
           id: string;
+          providerRef: string | null;
           number: string;
           location: string;
           method: string;
@@ -142,7 +173,7 @@ export async function accountDashboard(db: PrismaClient, actor: StaffUserData, q
           reference: string | null;
         }[]
       >`
- select t.id,o.number,o."outletId" location,t.method,coalesce(t."capturedAt",t."createdAt") as "at",
+ select t.id,t."providerRef",o.number,o."outletId" location,t.method,coalesce(t."capturedAt",t."createdAt") as "at",
  t."amountMinor"-coalesce(t."refundedAmountMinor",0) amount,
  (case when l.id is not null and l."amountMinor"=t."amountMinor"-coalesce(t."refundedAmountMinor",0) then l."amountMinor"
  else (case when r.payment is not null then t."amountMinor" else 0 end)+coalesce(a.paid,0) end)::float8 settled,

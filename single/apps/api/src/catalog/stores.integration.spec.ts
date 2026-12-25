@@ -76,8 +76,8 @@ it('keeps a shortage in transit until review and does not post a receipt twice',
   await expect(
     post(receiver, 'Receive', { ...receive, actual: '5' }, transfer.id, 3, request),
   ).rejects.toMatchObject({ status: 409 });
-  const state = await storeRead(db, p, sender, true, undefined,true);
-  expect(state.dashboard).toMatchObject({blind:false,movement:expect.any(Array),health:[]});
+  const state = await storeRead(db, p, sender, true, undefined, true);
+  expect(state.dashboard).toMatchObject({ blind: false, movement: expect.any(Array), health: [] });
   expect(state.records.find((d) => d.id === transfer.id)?.state).toBe('Discrepancy');
   await post(sender, 'Resolve', { note: 'Returned to store' }, transfer.id, 4);
   const balances = await db.stockBalance.findMany({ where: { propertyId: p } });
@@ -205,7 +205,8 @@ it('keeps a shortage in transit until review and does not post a receipt twice',
     data: {
       propertyId: p,
       outletId: outlet,
-      deliveredAt:new Date(), number: 'BANK-QA-' + randomUUID(),
+      deliveredAt: new Date(),
+      number: 'BANK-QA-' + randomUUID(),
       status: 'completed',
       currency: 'NGN',
       paymentMethod: 'manual_pos',
@@ -321,12 +322,33 @@ it('keeps a shortage in transit until review and does not post a receipt twice',
   const batch = await post(sender, 'BankBatch', settle);
   await post(receiver, 'Approve', {}, batch.id, 1);
   await expect(post(sender, 'BankBatch', { ...settle, credit: 'B102' })).rejects.toThrow('exceeds');
-  const ledgerClerk={...sender,roles:[{role:'accountant',propertyId:p,outletId:outlet}]};
-  await expect(accountDashboard(db,ledgerClerk,{propertyId:p})).rejects.toMatchObject({status:403});
-  await expect(accountDashboard(db,ledgerClerk,{propertyId:p,outletId:randomUUID()})).rejects.toMatchObject({status:403});
-  const dashboard=await accountDashboard(db,ledgerClerk,{propertyId:p,outletId:outlet});
-  expect(dashboard.stats).toMatchObject([{sales:1200,due:0}]);
-  expect(dashboard.payments.find(t=>t.id===part.id)).toMatchObject({status:'Partial',settled:700,diff:500});
+  const ledgerClerk = {
+    ...sender,
+    roles: [{ role: 'accountant', propertyId: p, outletId: outlet }],
+  };
+  await expect(accountDashboard(db, ledgerClerk, { propertyId: p })).rejects.toMatchObject({
+    status: 403,
+  });
+  await expect(
+    accountDashboard(db, ledgerClerk, { propertyId: p, outletId: randomUUID() }),
+  ).rejects.toMatchObject({ status: 403 });
+  const dashboard = await accountDashboard(db, ledgerClerk, { propertyId: p, outletId: outlet });
+  if (!('stats' in dashboard)) throw Error('Expected daily summary');
+  const trading = await accountDashboard(db, ledgerClerk, {
+    propertyId: p,
+    outletId: outlet,
+    control: '1',
+  });
+  expect(trading).toMatchObject({ full: false, departments: [{ name: 'Bar', revenue: 1200 }] });
+  await expect(
+    accountDashboard(db, ledgerClerk, { propertyId: p, control: '1' }),
+  ).rejects.toMatchObject({ status: 403 });
+  expect(dashboard.stats).toMatchObject([{ sales: 1200, due: 0 }]);
+  expect(dashboard.payments.find((t) => t.id === part.id)).toMatchObject({
+    status: 'Partial',
+    settled: 700,
+    diff: 500,
+  });
   expect(dashboard.series.at(-1)?.matched).toBe(1900);
   const rest = await post(sender, 'BankBatch', {
     ...settle,
@@ -1668,4 +1690,167 @@ it('routes room sales to the lending outlet and protects partial returns and imp
   const updated = await storeRead(db, p, sender, true);
   expect(updated.rows.some((r) => r.section === 'Store day')).toBe(true);
   expect(updated.rows.some((r) => r.section === 'Stock planning')).toBe(true);
+});
+
+it('reconciles a beer purchase through receipt, transfer, sale, COGS and bank match', async () => {
+  const { id: p } = await db.property.create({ data: { name: 'Inventory cycle' } });
+  async function operator(name: string) {
+    const u = await db.user.create({
+      data: { name, email: randomUUID() + '@example.invalid', propertyId: p },
+    });
+    return { ...u, propertyId: p, roles: [{ role: 'property_admin', propertyId: p }] };
+  }
+  const lead = await operator('Lead'),
+    other = await operator('Checker'),
+    third = await operator('Manager');
+  const submit = async (
+    user: typeof lead,
+    action: string,
+    values: Record<string, string>,
+    id?: string,
+    preview = false,
+  ) => {
+    const latest = id
+      ? (await storeRead(db, p, user, true)).records.find((r) => r.id === id)
+      : null;
+    return storeWrite(db, p, user, true, {
+      request: randomUUID(),
+      action,
+      id,
+      revision: latest?.revision,
+      values,
+      preview,
+    });
+  };
+  const source = 'shared',
+    note = 'Testing';
+
+  const { id: outlet } = await db.outlet.create({
+    data: { propertyId: p, nameI18n: { en: 'Bar' }, type: 'restaurant' },
+  });
+  const { id: item } = await db.menuItem.create({
+    data: {
+      propertyId: p,
+      sku: 'BEER',
+      baseNameI18n: { en: 'Beer' },
+      baseDescI18n: {},
+      stockTracked: true,
+      stockUnit: 'bottle',
+      alcoholic: true,
+      dietaryTags: [],
+      allergenTags: [],
+    },
+  });
+  const binding = await db.outletMenuItem.create({
+    data: { outletId: outlet, menuItemId: item, stockMode: 'outlet', priceMinor: 1200 },
+  });
+  const { today } = await storeRead(db, p, lead, true);
+  const { id: supplier } = await db.supplier.create({ data: { propertyId: p, name: 'Supply' } });
+  const { id: expense } = await db.expenseCategory.create({
+    data: { propertyId: p, name: 'Supplies', code: 'SUP' },
+  });
+  const { id: budget } = await db.budget.create({
+    data: {
+      propertyId: p,
+      name: 'Weekly',
+      periodStart: new Date(today),
+      periodEnd: new Date(today),
+      currency: (await storeRead(db, p, lead, true)).currency,
+      amountMinor: 4000,
+      categoryId: expense,
+      createdBy: lead.id,
+    },
+  });
+
+  const po = await submit(lead, 'Order', { source, supplier, budget, lines: 'BEER,6,5', note });
+  await submit(other, 'Approve', {}, po.id);
+  await submit(third, 'Unload', { note, lines: 'BEER,6,5,L001' }, po.id);
+  await submit(
+    third,
+    'Bill',
+    { due: today, expense, lines: 'BEER,6', invoice: 'QA100', total: '30' },
+    po.id,
+  );
+  await submit(other, 'Post', { note }, po.id);
+  const transfer = await submit(lead, 'Transfer', {
+    source,
+    destination: outlet,
+    item,
+    qty: '4',
+    note,
+  });
+  await submit(other, 'Approve', {}, transfer.id);
+  await submit(lead, 'Dispatch', { note }, transfer.id);
+  await submit(third, 'Receive', { actual: '4', note }, transfer.id);
+  const { reserveOrderStock, settleOrderStock } = await import('./catalog-inventory.js');
+  const sale = await db.order.create({
+    data: {
+      propertyId: p,
+      outletId: outlet,
+      deliveredAt: new Date(),
+      number: randomUUID(),
+      status: 'completed',
+      currency: 'NGN',
+      paymentMethod: 'manual_pos',
+      subtotalMinor: 1200,
+      totalMinor: 1200,
+      taxMinor: 0,
+      serviceChargeMinor: 0,
+    },
+  });
+  await db.orderItem.create({
+    data: {
+      orderId: sale.id,
+      outletMenuItemId: binding.id,
+      menuItemSnapshot: {},
+      quantity: 1,
+      unitPriceMinor: 1200,
+      linePriceMinor: 1200,
+    },
+  });
+  await db.$transaction((tx) => reserveOrderStock(tx, sale.id));
+
+  await db.$transaction((tx) => settleOrderStock(tx, sale.id, 'fulfill', lead.id));
+  expect(
+    await db.stockBalance.findFirst({
+      where: { propertyId: p, locationKey: outlet, menuItemId: item },
+    }),
+  ).toMatchObject({ onHand: 3, reserved: 0 });
+  const part = await db.payment.create({
+    data: {
+      orderId: sale.id,
+      amountMinor: 1200,
+      currency: 'NGN',
+      status: 'captured',
+      provider: 'manual',
+      method: 'manual_pos',
+      idempotencyKey: randomUUID(),
+      capturedAt: new Date(),
+    },
+  });
+
+  const deposit = await submit(lead, 'BankBatch', {
+    source: outlet,
+    credit: 'BANKQA',
+    allocation: part.id + ',12',
+    fees: '0.10',
+    net: '11.90',
+    note,
+  });
+  await submit(other, 'Approve', {}, deposit.id);
+  const report = await accountDashboard(db, lead, { propertyId: p, control: '1' });
+  expect(report).toMatchObject({
+    products: [{ sku: 'BEER', units: 1, revenue: 1200, cost: 500, missing: 0 }],
+    bills: [{ amount: 3000 }],
+  });
+  expect(report.journal).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ account: 'Bank', delta: 1190 }),
+      expect.objectContaining({ account: 'Cost of sales', delta: 500 }),
+      expect.objectContaining({ account: 'Settlement clearing', delta: 0 }),
+    ]),
+  );
+  expect(report.journal.reduce((n: number, j: { delta: number }) => n + j.delta, 0)).toBe(0);
+  const dashboard = await accountDashboard(db, lead, { propertyId: p });
+  expect(dashboard.payments).toMatchObject([{ status: 'Matched', diff: 0 }]);
 });
