@@ -57,6 +57,6 @@ export async function guestDocumentScope(
   if (!properties.length) return base;
   const [linked] = await tx.$queryRaw<
     { id: string }[]
-  >`select o.id from orders o join split_sales s on s.order_id=o.id join pos_options c on c.property_id=o."propertyId" and c.area='routing' where o."propertyId"=any(${properties}::text[]) and o.id=${reference} and s.destination=${outletId} and o."outletId"<>s.destination and not o."isSynthetic" and coalesce((c.settings->'settlement'->>'crossOutlet')::boolean,true) limit 1`;
+  >`select o.id from active_orders o join split_sales s on s.order_id=o.id join pos_options c on c.property_id=o."propertyId" and c.area='routing' where o."propertyId"=any(${properties}::text[]) and o.id=${reference} and s.destination=${outletId} and o."outletId"<>s.destination and not o."isSynthetic" and coalesce((c.settings->'settlement'->>'crossOutlet')::boolean,true) limit 1`;
   return linked ? { id: linked.id, isSynthetic: false, propertyId: { in: properties } } : base;
 }

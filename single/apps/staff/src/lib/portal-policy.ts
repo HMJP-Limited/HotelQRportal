@@ -48,6 +48,7 @@ export const secondary: Record<string, string> = {
   '/support-reminders': 'Balance follow-up',
   '/promotions': 'Promotions & codes',
   '/order-discounts': 'Order discounts',
+  '/sales-archive':'Sales archive',
   ...Object.fromEntries(splitPages.map(page=>[page.to,page.label])),
   '/breakfast': 'Breakfast register',
   '/breakfast-receipts': 'Breakfast receipts',
@@ -91,6 +92,7 @@ export function canSee(
     (r) =>
       (!property || r.propertyId === property) && (!outlet || !r.outletId || r.outletId === outlet),
   );
+  if(path==='/sales-archive')return roles.some(r=>!r.outletId&&['group_admin','property_admin'].includes(r.role));
   if(path!=='/split-orders'&&splitPages.some(page=>page.to===path)){
     if(!canSee(user,'/split-orders',property,outlet))return false;
     const lead=roles.some(r=>['manager','property_admin','group_admin'].includes(r.role));
@@ -429,6 +431,7 @@ export function groupActions(path: string, role: StaffAccessRole, live?: AccessG
       return ['Prepare, preview and export approved QR cards'];
     case '/management/guest-information':
       return ['Preview and download the published guest card'];
+    case '/sales-archive':return ['View archived sales when enabled by the hotel owner'];
     case '/split-reports':return lead?['Review outlet response times and sales credit']:[];
     case '/split-reconciliation':return lead?['Archive reviewed paid tickets and allocate historical sales']:[];
     case '/split-collections':return role==='cashier'?['Collect verified balances']:lead?['Monitor outstanding balances']:[];

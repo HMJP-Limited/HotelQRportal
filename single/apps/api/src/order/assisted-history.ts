@@ -182,7 +182,7 @@ async function resolveHistoryScope(
     SELECT o.id, m.outlet_id AS "outletId", d."nameI18n"->>'en' AS name,
       m.outlet_id = ANY(${sites}::text[]) AS matched, o."placedAt"
     FROM paid_order_outlets m
-    JOIN orders o ON o.id=m.order_id
+    JOIN active_orders o ON o.id=m.order_id
     JOIN outlets d ON d.id=m.outlet_id
     WHERE o."propertyId"=${propertyId} AND d."propertyId"=${propertyId}
       AND (m.outlet_id=ANY(${sites}::text[]) OR o."outletId"=ANY(${sites}::text[]))
@@ -358,7 +358,7 @@ async function readOrders(
     ? await db.$queryRaw<{ id: string; breakfast: boolean; split: boolean }[]>`select o.id,
    exists(select 1 from breakfast_actions a where a."propertyId"=o."propertyId" and a."orderId"=o.id) as breakfast,
    exists(select 1 from prep_tickets t where t.order_id=o.id and t.destination<>o."outletId" and t.stage<>'cancelled') as split
-   from orders o where o."propertyId"=${propertyId} and o.id=any(${ids}::text[])`
+   from active_orders o where o."propertyId"=${propertyId} and o.id=any(${ids}::text[])`
     : [];
   const staffIds = [
     ...new Set(

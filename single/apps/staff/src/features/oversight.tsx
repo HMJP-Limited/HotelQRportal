@@ -40,7 +40,9 @@ function Workspace({property,base,user,area,o}:{property:string;base:string;user
  const stamp=(v:string)=>new Date(v).toLocaleString('en-GB',{timeZone:o.zone,dateStyle:'medium',timeStyle:'short'});
  const [period,choose]=useState('Today'),[custom,range]=useState(interval(today,'Today')),[fiscal,month]=useState(1),[staff,person]=useState(''),[outlet,location]=useState(''),[shift,duty]=useState('');
  const dates=period==='Custom'?custom:interval(today,period,fiscal);
- const q=new URLSearchParams({area,...dates,...(staff&&{staff}),...(outlet&&{outlet}),...(shift&&{shift})});
+ const [history,setHistory]=useState(false);
+ const allowHistory=area!=='tax'&&currentUser()?.roles.some(r=>r.role==='group_admin'&&r.propertyId===property&&!r.outletId);
+ const q=new URLSearchParams({area,...(allowHistory&&history&&{archived:'yes'}),...dates,...(staff&&{staff}),...(outlet&&{outlet}),...(shift&&{shift})});
  const path=base+'/report?'+q.toString();
  const report=useQuery({queryKey:[user,path],queryFn:()=>api<Data>(path),retry:false,gcTime:0,refetchInterval:area==='god'?30000:false});
  const r=report.data;
@@ -53,6 +55,7 @@ function Workspace({property,base,user,area,o}:{property:string;base:string;user
  <label>Outlet<select value={outlet} onChange={e=>{location(e.target.value);duty('')}}><option value="">All authorised</option>{o.outlets.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
  {area!=='tax'&&<><label>Staff<select value={staff} onChange={e=>{person(e.target.value);duty('')}}><option value="">All staff</option>{o.staff.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
  <label>Actual shift<select value={shift} onChange={e=>{const s=o.shifts.find(x=>x.id===e.target.value);duty(e.target.value);if(s){person(s.userId);location(s.outletId??'')}}}><option value="">Use period</option>{o.shifts.filter(s=>!staff||staff===s.userId).map(s=><option key={s.id} value={s.id}>{+new Date(s.endsAt)>Date.now()?'Current · ':o.shifts.find(v=>v.userId===s.userId&&+new Date(v.endsAt)<=Date.now())?.id===s.id?'Previous · ':''}{o.staff.find(x=>x.id===s.userId)?.name} · {stamp(s.startsAt)} – {stamp(s.endsAt)}</option>)}</select></label></>}
+  {allowHistory&&<label><input type="checkbox" checked={history} onChange={e=>setHistory(e.target.checked)}/>Include archived transactions</label>}
  <button onClick={()=>void report.refetch()} disabled={report.isFetching}><RefreshCw/>Refresh</button></div>
  {report.isError?<p role="alert">{report.error.message}</p>:r?<Results filter={q.toString()} key={path} {...{base,user,area,o,property,stamp}} r={{...r,outlet:title,scope:'selected',title:names[area]}}/>:<p>Preparing report…</p>}
  </>
@@ -93,7 +96,7 @@ function Results({base,user,area,o,property,stamp,r,filter}:{filter:string;base:
  <p>{detail.destination} · {detail.method} · {cash(detail.amount)} · VAT {cash(detail.vat)} · Credits {cash(detail.credit)}</p>
  {detail.parts&&<Table columns={['Outlet','Credited to','Record','Sale','Due']} rows={detail.parts.map(p=>[p.outlet,p.staff,p.code,cash(p.net),cash(p.due)])}/>}
  <Table columns={['Item','Promo','Qty','Status','Price']} rows={(detail.lines??[]).map(i=>[i.product,i.promotion,i.qty,i.status,cash(i.amount)])}/>
- {area==='transactions'&&detail.ref&&<>{!o.readOnly&&<button onClick={()=>act(true)}>Manage order</button>}</>}{area==='transactions'&&detail.ref&&detail.canViewChanges&&<><h3>Change history</h3>{history.error?.message}{history.data?.entries.length===0&&'No recorded changes.'}{history.data?.entries.map((x,i)=><section key={i}><b>{x.title} · {x.by}</b> · {stamp(x.at)}<p>{x.reason}</p>{x.changes.map((c,j)=><div key={j}>{c.label} · {c.before??'—'} → {c.after??'—'}</div>)}</section>)}{page>1&&<button onClick={()=>more(page-1)}>Previous</button>}{history.data?.next&&<button onClick={()=>more(page+1)}>Next</button>}</>}
+ {area==='transactions'&&detail.ref&&<>{new URLSearchParams(filter).get('archived')!=='yes'&&!o.readOnly&&<button onClick={()=>act(true)}>Manage order</button>}</>}{area==='transactions'&&detail.ref&&detail.canViewChanges&&<><h3>Change history</h3>{history.error?.message}{history.data?.entries.length===0&&'No recorded changes.'}{history.data?.entries.map((x,i)=><section key={i}><b>{x.title} · {x.by}</b> · {stamp(x.at)}<p>{x.reason}</p>{x.changes.map((c,j)=><div key={j}>{c.label} · {c.before??'—'} → {c.after??'—'}</div>)}</section>)}{page>1&&<button onClick={()=>more(page-1)}>Previous</button>}{history.data?.next&&<button onClick={()=>more(page+1)}>Next</button>}</>}
  {manage&&!o.readOnly&&<TransactionPanel property={property} sites={o.outlets.filter(s=>s.name===detail.outlet).length?o.outlets.filter(s=>s.name===detail.outlet):o.outlets} operator={user} initialNumber={detail.number} close={()=>act(false)} onSaved={()=>window.location.reload()}/>}</dialog>}
  </>
 }

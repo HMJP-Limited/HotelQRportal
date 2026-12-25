@@ -310,7 +310,7 @@ export async function saleScope(
     : Prisma.empty;
   const rows = await tx.$queryRaw<
     { order_id: string; destination: string; mine: boolean }[]
-  >`select distinct s.order_id, s.destination, (s.destination=any(${sites}::text[]) and (${staff ?? null}::text is null or s.staff_id=${staff ?? null}) ${windowFor}) as mine from split_sales s join orders o on o.id=s.order_id where o."propertyId"=${p} and not o."isSynthetic" and (o."outletId"=any(${sites}::text[]) or s.destination=any(${sites}::text[])) and (${from ?? null}::timestamptz is null or o."placedAt">=${from ?? null}) and (${to ?? null}::timestamptz is null or o."placedAt"<${to ?? null})`;
+  >`select distinct s.order_id, s.destination, (s.destination=any(${sites}::text[]) and (${staff ?? null}::text is null or s.staff_id=${staff ?? null}) ${windowFor}) as mine from split_sales s join active_orders o on o.id=s.order_id where o."propertyId"=${p} and not o."isSynthetic" and (o."outletId"=any(${sites}::text[]) or s.destination=any(${sites}::text[])) and (${from ?? null}::timestamptz is null or o."placedAt">=${from ?? null}) and (${to ?? null}::timestamptz is null or o."placedAt"<${to ?? null})`;
   const mine = new Set(rows.filter((r) => r.mine).map((r) => r.order_id));
   const portions = new Set(rows.filter((r) => r.mine).map((r) => r.order_id + ':' + r.destination));
   return {
@@ -364,7 +364,7 @@ export async function assign(
 ) {
   const [s] = await tx.$queryRaw<
     Sale[]
-  >`select s.* from split_sales s join orders o on o.id=s.order_id where s.id=${id} and o."propertyId"=${p} for update of o,s`;
+  >`select s.* from split_sales s join active_orders o on o.id=s.order_id where s.id=${id} and o."propertyId"=${p} for update of o,s`;
   if (!s || !allowed(a, p, s.destination, input.staffId ? 'manage' : 'claim'))
     throw new ForbiddenException();
   const staff = input.staffId ?? a.id;
@@ -451,7 +451,7 @@ export async function ledger(
   const config = await policy(tx, p);
   const ids = await tx.$queryRaw<
     { id: string }[]
-  >`select distinct o.id,o."placedAt" from split_sales s join orders o on o.id=s.order_id join properties p on p.id=o."propertyId"
+  >`select distinct o.id,o."placedAt" from split_sales s join active_orders o on o.id=s.order_id join properties p on p.id=o."propertyId"
  where p.id=${p} and not o."isSynthetic" and (o."outletId"=any(${visible}::text[]) or s.destination=any(${visible}::text[]))
  and (${id ?? null}::text is null or o.id=${id ?? null}) and (${day ?? null}::text is null or to_char(o."placedAt" at time zone 'UTC' at time zone p."timeZone",'YYYY-MM-DD')=${day ?? null}) order by o."placedAt" desc`;
   const w = await workflow(tx, p);
@@ -561,10 +561,10 @@ export async function allocate(
 export async function adminSales(tx: Tx, p: string) {
   const recent = await tx.$queryRaw<
     { id: string }[]
-  >`select o.id from orders o where o."propertyId"=${p} and not o."isSynthetic" and exists(select from split_sales s where s.order_id=o.id) order by o."placedAt" desc limit 100`;
+  >`select o.id from active_orders o where o."propertyId"=${p} and not o."isSynthetic" and exists(select from split_sales s where s.order_id=o.id) order by o."placedAt" desc limit 100`;
   const history = await tx.$queryRaw<
     { id: string; number: string }[]
-  >`select o.id,o.number from orders o join prep_orders r on r.order_id=o.id where o."propertyId"=${p} and not o."isSynthetic" and o.status in ('placed','accepted','preparing','ready','delivered') and o."paymentMethod" in ('manual_pos','manual_transfer') and o."diningCheckId" is null
+  >`select o.id,o.number from active_orders o join prep_orders r on r.order_id=o.id where o."propertyId"=${p} and not o."isSynthetic" and o.status in ('placed','accepted','preparing','ready','delivered') and o."paymentMethod" in ('manual_pos','manual_transfer') and o."diningCheckId" is null
  and not exists(select from split_sales s where s.order_id=o.id)
  and not exists(select from payments x where x."orderId"=o.id)
  and exists(select from prep_tickets t where t.order_id=o.id and t.destination<>o."outletId" and t.stage<>'cancelled')
@@ -583,7 +583,7 @@ export async function adminSales(tx: Tx, p: string) {
 
 export async function adopt(tx: Tx, p: string, ids: string[], actor: string, reason: string) {
   if (!(await policy(tx, p)).enabled) throw new ConflictException('Enable split sales first.');
-  await tx.$queryRaw`select id from orders where "propertyId"=${p} and id=any(${ids}::text[]) order by id for update`;
+  await tx.$queryRaw`select id from active_orders where "propertyId"=${p} and id=any(${ids}::text[]) order by id for update`;
   const eligible = (await adminSales(tx, p)).history;
   for (const id of ids) {
     if (!eligible.some((o) => o.id === id))

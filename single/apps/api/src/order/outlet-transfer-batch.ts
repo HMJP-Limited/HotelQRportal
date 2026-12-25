@@ -82,7 +82,7 @@ export async function bulkMoveOutlet(
             : (matches ?? []).map((order) => order.id);
       if (input.action === 'move') {
         await tx.$queryRaw`
-        SELECT id FROM orders WHERE "propertyId"=${propertyId} AND id=ANY(${ids}::text[])
+        SELECT id FROM active_orders WHERE "propertyId"=${propertyId} AND id=ANY(${ids}::text[])
         ORDER BY id FOR UPDATE
       `;
         const moved = [];

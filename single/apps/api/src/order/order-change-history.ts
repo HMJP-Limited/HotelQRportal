@@ -72,18 +72,18 @@ const idValues = (rows: Audit[], keys: string[]) => [
 function auditChanges(orderIds: string[], propertyId: string) {
   return Prisma.sql`
     SELECT a.*, o.id AS "orderId"
-    FROM orders o JOIN audit_logs a ON a."propertyId"=o."propertyId" AND a."targetId"=o.id
+    FROM active_orders o JOIN audit_logs a ON a."propertyId"=o."propertyId" AND a."targetId"=o.id
     WHERE o."propertyId"=${propertyId} AND o.id=ANY(${orderIds}::text[])
       AND a."targetType"='order' AND a.action=ANY(${Object.keys(orderActions)}::text[])
     UNION ALL
     SELECT a.*, o.id AS "orderId"
-    FROM orders o JOIN payments p ON p."orderId"=o.id
+    FROM active_orders o JOIN payments p ON p."orderId"=o.id
     JOIN audit_logs a ON a."propertyId"=o."propertyId" AND a."targetId"=p.id
     WHERE o."propertyId"=${propertyId} AND o.id=ANY(${orderIds}::text[])
       AND a."targetType"='payment' AND a.action=ANY(${Object.keys(paymentActions)}::text[])
     UNION ALL
     SELECT a.*, o.id AS "orderId"
-    FROM orders o JOIN manager_action_requests m ON m."orderId"=o.id AND m."propertyId"=o."propertyId"
+    FROM active_orders o JOIN manager_action_requests m ON m."orderId"=o.id AND m."propertyId"=o."propertyId"
     JOIN audit_logs a ON a."propertyId"=o."propertyId" AND a."targetId"=m.id
     WHERE o."propertyId"=${propertyId} AND o.id=ANY(${orderIds}::text[])
       AND a."targetType"='manager_action_request' AND a.action=ANY(${Object.keys(adjustmentActions)}::text[])

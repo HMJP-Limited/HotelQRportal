@@ -395,7 +395,7 @@ export class MobilePrintController {
       changes === '1' && !review
         ? await this.db.$queryRaw<
             { id: string; station: string }[]
-          >`SELECT j.id,j.station FROM change_tickets j JOIN orders o ON o.id=j."orderId"
+          >`SELECT j.id,j.station FROM change_tickets j JOIN active_orders o ON o.id=j."orderId"
     WHERE j.outlet=${outletId} AND o."propertyId"=${propertyId} AND o.status IN ('placed','accepted','preparing','ready')
     AND j.delivery='waiting' AND j."ackAt" IS NULL AND j."createdAt">now()-interval '10 minutes'
     AND ((j.station='bar' AND ${routes.some((r) => r.route === 'bar')}) OR (j.station!='bar' AND ${routes.some((r) => r.route === 'kitchen')}))

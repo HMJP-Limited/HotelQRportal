@@ -64,7 +64,7 @@ export class TransactionsController {
     const options = (await rights(this.db, user, p, o)).filter((a) => a.allowed);
     const reviews = roles.some(admin)
       ? await this.db
-          .$queryRaw`select t.id,t.action,t."amountMinor",t.payload,u.name,o.number,o.currency from transaction_reviews t join users u on u.id=t."requestedBy" join orders o on o.id=t."orderId" where t."outletId"=${o} and t.status='pending' and t."requestedBy"<>${user.id} order by t."createdAt" limit 100`
+          .$queryRaw`select t.id,t.action,t."amountMinor",t.payload,u.name,o.number,o.currency from transaction_reviews t join users u on u.id=t."requestedBy" join active_orders o on o.id=t."orderId" where t."outletId"=${o} and t.status='pending' and t."requestedBy"<>${user.id} order by t."createdAt" limit 100`
       : [];
     if (!number) return { options, reviews };
     const owner = await ownsProperty(this.db, user, p);
@@ -102,7 +102,7 @@ export class TransactionsController {
       options: editable ? options : options.filter((item) => item.action !== 'discount'),
       reviews,
       order: { ...order, totalMinor: order.totalMinor - (discount._sum.amountMinor ?? 0) },
-      deletion: preview?.deletion,
+      ...(preview?.deletion && {deletion:preview.deletion}),
       discount:
         offer && privilege && editable
           ? {
@@ -202,7 +202,7 @@ export class TransactionsController {
     return this.db.$transaction(async (tx) => {
       const id = b.orderId;
       await tx.$executeRaw`select pg_advisory_xact_lock(hashtext(${id}))`;
-      await tx.$queryRaw`select id from orders where id=${id} for update`;
+      await tx.$queryRaw`select id from active_orders where id=${id} for update`;
       const o = await tx.order.findUniqueOrThrow({
         where: { id },
         include: {

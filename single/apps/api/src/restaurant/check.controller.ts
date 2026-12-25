@@ -87,6 +87,7 @@ export class CheckController {
         },
         orders: {
           where: {
+            retiredBatchId:null,
             isSynthetic: false,
             status: { notIn: ['cancelled', 'voided', 'expired', 'cart_pending'] },
           },
@@ -380,7 +381,7 @@ export class CheckController {
       await tx.$queryRaw`SELECT id FROM tables WHERE id=${check.tableId} FOR UPDATE`;
       const current = await tx.diningCheck.findUniqueOrThrow({
         where: { id },
-        include: { orders: { include: billPayments } },
+        include: { orders: { where:{retiredBatchId:null},include: billPayments } },
       });
       if (current.closedAt) return { id, closedAt: current.closedAt };
       if (current.orders.some((o) => billNetDue(o) !== 0 || o.status === 'cart_pending'))

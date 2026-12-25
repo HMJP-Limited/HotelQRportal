@@ -114,7 +114,7 @@ export async function transferOrder(
   if (!manages(source) || (destination && !manages(destination)))
     throw new ForbiddenException('Move outlet permission is required at both outlets.');
   if (change && !batch)
-    await tx.$queryRaw`select id from orders where id=${id} and "propertyId"=${propertyId} for update`;
+    await tx.$queryRaw`select id from active_orders where id=${id} and "propertyId"=${propertyId} for update`;
   const order = await tx.order.findFirst({
     where: {
       id,

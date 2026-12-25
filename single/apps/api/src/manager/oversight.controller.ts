@@ -1,3 +1,4 @@
+import {salesLedger} from '../prisma/tenant-prisma-client.js';
 import { acknowledgeTarget,acknowledgeInput,saveTarget,targetInput,targetView } from './outlet-targets.js';
 import { outletComparison } from './outlet-comparison.js';
 import {directorScope,directorAdmin, directorPolicy,saveDirector,type DirectorPolicy} from './director-policy.js';
@@ -43,6 +44,7 @@ const operation = z.strictObject({
 import {areas, permits, settings, profile, reportingRoles, type Area, type Settings} from './oversight-access.js';
 export {permits} from './oversight-access.js';
 const input = z.strictObject({
+  archived:z.literal('yes').optional(),
   area: z.enum(['transactions', 'god', 'tax']),
   from: z.string().regex(/^\d{4}-\d\d-\d\dT\d\d:\d\d$/),
   to: z.string().regex(/^\d{4}-\d\d-\d\dT\d\d:\d\d$/),
@@ -165,7 +167,9 @@ export class OversightController {
   @Header('Cache-Control', 'private, no-store')
   async access(@CurrentUser() a: Actor, @Param('propertyId', ParseUUIDPipe) p: string) {
     const { allowed, roles } = await this.scope(a, p);
-    return {team: roles.some(r=>['property_admin','group_admin','manager'].includes(r.role)), ...Object.fromEntries(
+    const archive = admin(a,p) || (!a.lockedStation && a.roles.some(r=>r.propertyId===p&&!r.outletId&&r.role==='property_admin') &&
+      (await this.db.$queryRaw<unknown[]>`SELECT property_id FROM sales_retirement_settings WHERE property_id=${p} AND allow_admin_read`).length>0);
+    return {archive,team: roles.some(r=>['property_admin','group_admin','manager'].includes(r.role)), ...Object.fromEntries(
       ['transactions', 'god', 'tax'].map((k) => [k, allowed(k as Area).length > 0]),
     )};
   }
@@ -487,8 +491,11 @@ export class OversightController {
       );
     const historyOutlets = sites.filter(s => mayInspectChanges(a.roles, p, s.id)).map(s => s.id);
     const w = { start, end, scope: 'hotel', operator: b.staff, timed: true, oversight: true, historyOutlets };
-    return this.db.$transaction(
+    const include = b.area==='tax' || b.archived==='yes';
+    if(b.archived==='yes') guard(admin(a,p));
+    return salesLedger(include,()=>this.db.$transaction(
       async (tx) => {
+        if(include) await tx.$queryRaw`select set_config('hotelqr.include_archived','on',true)`;
         const result = await summary(tx, sites, w);
         if (b.area === 'tax') {
           guard(!b.staff && !b.shift);
@@ -561,7 +568,7 @@ export class OversightController {
           ...(!b.staff&&{collections:await tx.$queryRaw`
           SELECT c.channel, count(*)::int AS count, sum(c.amount)::float8 AS gross, sum(c.fee)::float8 AS fees,
           count(c.fee)::int AS reported FROM collection_credits c
-          JOIN orders o ON o.id=c."orderId" AND o."propertyId"=c."propertyId"
+          JOIN active_orders o ON o.id=c."orderId" AND o."propertyId"=c."propertyId"
           WHERE c."propertyId"=${p} AND c.state='applied' AND o."outletId" IN (${Prisma.join(ids)})
           AND c."paidAt">=${start} AND c."paidAt"<${end}
           GROUP BY c.channel ORDER BY c.channel`}),
@@ -572,6 +579,6 @@ export class OversightController {
         };
       },
       { timeout: 30000, isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
-    );
+    ));
   }
 }

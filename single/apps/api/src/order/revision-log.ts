@@ -87,7 +87,7 @@ export async function revisions(
     throw new ForbiddenException();
   const rows = await db.$queryRaw<Entry[]>`
  SELECT a.id,a."createdAt",a.reason,a.before,a.after,a.action,u.name AS actor,o.number,o."dailyNumber",o.currency,o.status
- FROM audit_logs a JOIN orders o ON o.id=a."targetId" AND o."propertyId"=a."propertyId"
+ FROM audit_logs a JOIN active_orders o ON o.id=a."targetId" AND o."propertyId"=a."propertyId"
  LEFT JOIN users u ON u.id=a."actorId"
  WHERE o."outletId"=${outletId} AND o."propertyId"=${outlet.propertyId} AND NOT o."isSynthetic"
  AND a."targetType"='order' AND a.action IN ('order.unpaid_edited','order.service_charge_waived')

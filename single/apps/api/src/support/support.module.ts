@@ -354,8 +354,8 @@ class SupportService {
       direct.some((role) => !role.outletId) || (await ownsProperty(this.db, actor, p));
     const outlets = direct.flatMap((role) => (role.outletId ? [role.outletId] : []));
     const rows = await this.db.$queryRaw<RequestRow[]>`
-      SELECT r.* FROM staff_support_requests r LEFT JOIN orders o ON o.id=r.order_id
-      WHERE r.property_id=${p} AND (r.requester_id=${actor.id} OR
+      SELECT r.* FROM staff_support_requests r LEFT JOIN active_orders o ON o.id=r.order_id
+      WHERE r.property_id=${p} AND (r.order_id IS NULL OR o.id IS NOT NULL) AND (r.requester_id=${actor.id} OR
         ((r.state='open' OR r.decided_by=${actor.id}) AND o."propertyId"=${p}
           AND (${allOutlets} OR o."outletId"=any(${outlets}::text[]))))
       ORDER BY r.state='open' DESC, r.created_at DESC LIMIT 250

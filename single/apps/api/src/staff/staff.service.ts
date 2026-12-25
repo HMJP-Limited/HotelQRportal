@@ -208,7 +208,7 @@ export class StaffService {
     const station = actor ? this.kdsStation(actor, outlet.propertyId, outletId) : undefined;
     const routed = await this.prisma.$queryRaw<
       { id: string }[]
-    >`select distinct o.id from orders o join prep_tickets t on t.order_id=o.id where o."outletId"=${outletId} and o.status in ('placed','accepted','preparing')`;
+    >`select distinct o.id from active_orders o join prep_tickets t on t.order_id=o.id where o."outletId"=${outletId} and o.status in ('placed','accepted','preparing')`;
     const rawTickets = await this.prisma.order.findMany({
       where: {
         outletId,

@@ -61,7 +61,7 @@ export function balances(scope: Prisma.Sql) {
  +coalesce((SELECT sum(c."amountMinor") FROM cash_payouts c WHERE c."orderId"=o.id),0)
  -coalesce((SELECT sum(p."amountMinor"-coalesce(p."refundedAmountMinor",0)) FROM payments p WHERE p."orderId"=o.id AND p.status IN (${Prisma.join(captureStates)})),0)
  -coalesce((SELECT sum(p."amountMinor") FROM pms_postings p WHERE p."orderId"=o.id AND p.status='posted'),0) AS due
- FROM orders o WHERE ${scope} AND o.status IN (${Prisma.join([...ACTIVE, ...COMPLETED])})`;
+ FROM active_orders o WHERE ${scope} AND o.status IN (${Prisma.join([...ACTIVE, ...COMPLETED])})`;
 }
 export async function dashboard(db: PrismaClient, user: Viewer, p: string, input: unknown) {
   const opts = await check(db, user, p);
@@ -122,7 +122,7 @@ export async function dashboard(db: PrismaClient, user: Viewer, p: string, input
         )._sum.totalMinor ?? 0;
       const series = await tx.$queryRaw<
         { bucket: string; amount: number }[]
-      >`SELECT to_char(o."deliveredAt" AT TIME ZONE 'UTC' AT TIME ZONE ${zone},${w.from === w.to ? 'HH24' : 'YYYY-MM-DD'}) AS bucket,sum(o."totalMinor")::float8 AS amount FROM orders o WHERE ${completeSql} GROUP BY 1 ORDER BY 1`;
+      >`SELECT to_char(o."deliveredAt" AT TIME ZONE 'UTC' AT TIME ZONE ${zone},${w.from === w.to ? 'HH24' : 'YYYY-MM-DD'}) AS bucket,sum(o."totalMinor")::float8 AS amount FROM active_orders o WHERE ${completeSql} GROUP BY 1 ORDER BY 1`;
       const live = await tx.order.groupBy({
         by: ['outletId', 'status'],
         where: { ...order, status: { in: ACTIVE } },
@@ -169,9 +169,9 @@ export async function dashboard(db: PrismaClient, user: Viewer, p: string, input
         _sum: { totalMinor: true },
       });
       const charges =
-        await tx.$queryRaw`SELECT coalesce(rule->>'unit',case when o."serviceChargeIsFixed" then 'fixed' else 'standard' end) AS kind, coalesce(rule->>'waived','false') AS waived,count(*)::int AS count,sum(coalesce((rule->>'units')::int,0))::float8 AS units,sum(o."serviceChargeMinor")::float8 AS amount,sum(coalesce((rule->>'rateMinor')::numeric*(rule->>'units')::numeric,0))::float8 AS nominal FROM orders o LEFT JOIN LATERAL (SELECT i."menuItemSnapshot"->'serviceCount' AS rule FROM order_items i WHERE i."orderId"=o.id AND i."menuItemSnapshot" ? 'serviceCount' LIMIT 1) x ON true WHERE ${completeSql} AND (o."serviceChargeMinor">0 OR rule->>'waived'='true') GROUP BY 1,2`;
+        await tx.$queryRaw`SELECT coalesce(rule->>'unit',case when o."serviceChargeIsFixed" then 'fixed' else 'standard' end) AS kind, coalesce(rule->>'waived','false') AS waived,count(*)::int AS count,sum(coalesce((rule->>'units')::int,0))::float8 AS units,sum(o."serviceChargeMinor")::float8 AS amount,sum(coalesce((rule->>'rateMinor')::numeric*(rule->>'units')::numeric,0))::float8 AS nominal FROM active_orders o LEFT JOIN LATERAL (SELECT i."menuItemSnapshot"->'serviceCount' AS rule FROM order_items i WHERE i."orderId"=o.id AND i."menuItemSnapshot" ? 'serviceCount' LIMIT 1) x ON true WHERE ${completeSql} AND (o."serviceChargeMinor">0 OR rule->>'waived'='true') GROUP BY 1,2`;
       const products =
-        await tx.$queryRaw`SELECT i."menuItemSnapshot"->>'name' AS name,sum(i.quantity)::float8 AS qty,sum(i."linePriceMinor")::float8 AS amount, sum(CASE WHEN i."menuItemSnapshot"->>'costCurrency'=o.currency AND i."menuItemSnapshot"->>'costPriceMinor' ~ '^[0-9]+$' THEN (i."menuItemSnapshot"->>'costPriceMinor')::numeric*i.quantity END)::float8 AS cost, count(*) FILTER(WHERE i."menuItemSnapshot"->>'costCurrency' IS DISTINCT FROM o.currency OR coalesce(i."menuItemSnapshot"->>'costPriceMinor','') !~ '^[0-9]+$')::int AS missing FROM order_items i JOIN orders o ON o.id=i."orderId" WHERE ${completeSql} AND i.status NOT IN ('voided','cancelled','rejected','unavailable') GROUP BY 1 ORDER BY 3 DESC`;
+        await tx.$queryRaw`SELECT i."menuItemSnapshot"->>'name' AS name,sum(i.quantity)::float8 AS qty,sum(i."linePriceMinor")::float8 AS amount, sum(CASE WHEN i."menuItemSnapshot"->>'costCurrency'=o.currency AND i."menuItemSnapshot"->>'costPriceMinor' ~ '^[0-9]+$' THEN (i."menuItemSnapshot"->>'costPriceMinor')::numeric*i.quantity END)::float8 AS cost, count(*) FILTER(WHERE i."menuItemSnapshot"->>'costCurrency' IS DISTINCT FROM o.currency OR coalesce(i."menuItemSnapshot"->>'costPriceMinor','') !~ '^[0-9]+$')::int AS missing FROM order_items i JOIN active_orders o ON o.id=i."orderId" WHERE ${completeSql} AND i.status NOT IN ('voided','cancelled','rejected','unavailable') GROUP BY 1 ORDER BY 3 DESC`;
       const flags = await tx.order.count({
         where: { ...order, cancelledAt: period, totalMinor: { gte: opts.cancellation * 100 } },
       });
@@ -572,7 +572,7 @@ export async function drill(
       ...page,
     });
     const counts = await db.$queryRaw<{ staff: string; count: number }[]>`
-      SELECT ${attributedStaff} AS staff, count(*)::int AS count FROM orders o
+      SELECT ${attributedStaff} AS staff, count(*)::int AS count FROM active_orders o
       WHERE o."propertyId"=${p} AND o.currency=${currency} AND NOT o."isSynthetic"
         AND o."paymentMethod"<>'owner_internal' AND o."placedAt">=${w.start} AND o."placedAt"<${w.end}
         ${q.outlet ? Prisma.sql`AND o."outletId"=${q.outlet}` : Prisma.empty}

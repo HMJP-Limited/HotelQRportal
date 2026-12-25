@@ -25,14 +25,14 @@ export class DepartmentDispatch {
     this.working = true;
     try {
       await this.db
-        .$executeRaw`UPDATE service_requests r SET status='open',"updatedAt"=now() FROM order_items i JOIN orders o ON o.id=i."orderId"
+        .$executeRaw`UPDATE service_requests r SET status='open',"updatedAt"=now() FROM order_items i JOIN active_orders o ON o.id=i."orderId"
  WHERE r."paidItemId"=i.id AND r.status='scheduled' AND o.status IN ('placed','accepted','preparing','ready','out_for_delivery','delivered','collected') AND o."releaseAt"<=now()`;
       await this.db
-        .$executeRaw`UPDATE service_requests r SET "escalatedAt"=now() WHERE status in ('open','claimed') AND "escalatedAt" IS NULL AND COALESCE("requestedFor",GREATEST("createdAt",COALESCE((select o."releaseAt" from orders o join order_items i on i."orderId"=o.id where i.id=r."paidItemId"),"createdAt"))+make_interval(mins=>coalesce((select minutes from service_teams t where t."outletId"=r."outletId" and t.team=coalesce(r.routed,r."serviceTeam")),15)))<=now()`;
+        .$executeRaw`UPDATE service_requests r SET "escalatedAt"=now() WHERE status in ('open','claimed') AND "escalatedAt" IS NULL AND COALESCE("requestedFor",GREATEST("createdAt",COALESCE((select o."releaseAt" from active_orders o join order_items i on i."orderId"=o.id where i.id=r."paidItemId"),"createdAt"))+make_interval(mins=>coalesce((select minutes from service_teams t where t."outletId"=r."outletId" and t.team=coalesce(r.routed,r."serviceTeam")),15)))<=now()`;
       // Service-only orders have no kitchen actor. Keep financial completion and delivery under staff control.
       const ready = await this.db.$queryRaw<
         { id: string; status: string }[]
-      >`select o.id,o.status from orders o where o.status in ('placed','accepted','preparing') and (o."releaseAt" is null or o."releaseAt"<=now())
+      >`select o.id,o.status from active_orders o where o.status in ('placed','accepted','preparing') and (o."releaseAt" is null or o."releaseAt"<=now())
  and exists(select 1 from order_items i join service_requests r on r."paidItemId"=i.id where i."orderId"=o.id and r.status='completed')
  and not exists(select 1 from order_items i left join service_requests r on r."paidItemId"=i.id where i."orderId"=o.id and i.status not in ('cancelled','voided') and r.status is distinct from 'completed') limit 30`;
       for (const row of ready) {

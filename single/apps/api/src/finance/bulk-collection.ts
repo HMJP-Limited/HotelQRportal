@@ -42,6 +42,6 @@ export async function lockBatch(
 ) {
   for (const { orderId } of rows) {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${orderId}))`;
-    await tx.$queryRaw`SELECT id FROM orders WHERE id=${orderId} AND "outletId"=${outletId} FOR UPDATE`;
+    await tx.$queryRaw`SELECT id FROM active_orders WHERE id=${orderId} AND "outletId"=${outletId} FOR UPDATE`;
   }
 }

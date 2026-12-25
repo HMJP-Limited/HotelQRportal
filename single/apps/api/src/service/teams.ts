@@ -198,7 +198,7 @@ export class Departments {
     from service_requests r join order_items i on i.id=r."paidItemId"
     where r."outletId"=${c.oid} and r.status in ('open','claimed','completed') and r."createdAt">=now()-make_interval(days=>${days}::int)
     group by i."orderId"), batch as (select o.id,o.number,o.currency,o."totalMinor" as total,o."placedAt",l.services,l.teams
-    from lines l join orders o on o.id=l.sale where o."outletId"=${c.oid}
+    from lines l join active_orders o on o.id=l.sale where o."outletId"=${c.oid}
     order by o."placedAt" desc,o.id limit 25 offset ${(page - 1) * 25})
     select b.*,coalesce(p.gross,0)::text as captured,coalesce(p.refunded,0)::text as refunds,
     coalesce((select sum("amountMinor") from cash_collections where "orderId"=b.id),0)::text as cash,
@@ -371,7 +371,7 @@ export class Departments {
       .$queryRaw`select team,station,checked,case when checked<now()-interval '3 minutes' then 'stale' else state end state from service_printer_pulses where "outletId"=${c.oid} and checked>now()-interval '7 days' order by team,station`;
     const revenue = await this.db.$queryRaw`with sales as (
     select distinct o.id,o.currency,o."totalMinor",coalesce((select sum(p."amountMinor"-coalesce(p."refundedAmountMinor",0)) from payments p where p."orderId"=o.id and p.status='captured' and p.currency=o.currency),0)+coalesce((select sum("amountMinor") from cash_collections where "orderId"=o.id),0)-coalesce((select sum("amountMinor") from cash_payouts where "orderId"=o.id),0) net
-    from service_requests r join order_items i on i.id=r."paidItemId" join orders o on o.id=i."orderId" where r."outletId"=${c.oid} and r.status in ('open','claimed','completed') and r."createdAt">=now()-make_interval(days=>${days}::int))
+    from service_requests r join order_items i on i.id=r."paidItemId" join active_orders o on o.id=i."orderId" where r."outletId"=${c.oid} and r.status in ('open','claimed','completed') and r."createdAt">=now()-make_interval(days=>${days}::int))
     select coalesce(r.routed,r."serviceTeam") team,s.currency,sum(i."linePriceMinor")::text ordered,coalesce(sum(i."linePriceMinor") filter(where s.net=s."totalMinor" and s.net>0),0)::text covered,count(*) filter(where s.net<>s."totalMinor" or s.net<=0)::int unresolved
     from sales s join order_items i on i."orderId"=s.id join service_requests r on r."paidItemId"=i.id where r."outletId"=${c.oid} and r.status in ('open','claimed','completed') and r."createdAt">=now()-make_interval(days=>${days}::int) group by 1,2`;
     return { fleet, revenue };

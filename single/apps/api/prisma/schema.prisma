@@ -1079,6 +1079,7 @@ model CartItem {
 }
 
 model Order {
+  retiredBatchId String?
   directChannel String?
   promoRedemption PromoRedemption?
   attribution OrderAttribution?

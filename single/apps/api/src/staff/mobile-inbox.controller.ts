@@ -347,7 +347,7 @@ export class MobileInboxController {
     if (!row) throw new ForbiddenException('Order is no longer waiting or available.');
     await this.db.$executeRaw`
       INSERT INTO "mobile_alert_reads" ("userId", "outletId", "kind", "orderId")
-      SELECT ${actor.id}, "outletId", 'arrival', id FROM orders
+      SELECT ${actor.id}, "outletId", 'arrival', id FROM active_orders
       WHERE id=${orderId} AND "propertyId"=${propertyId} AND "outletId"=${row.outletId}
         AND status='placed' AND "createdByStaff" IS NULL AND NOT "isSynthetic"
       ON CONFLICT DO NOTHING`;
@@ -379,7 +379,7 @@ export class MobileInboxController {
     if (acknowledged.length)
       await this.db.$executeRaw`
  INSERT INTO "mobile_alert_reads" ("userId","outletId","kind","orderId")
- SELECT ${actor.id},${outletId},${kind},id FROM orders WHERE "outletId"=${outletId}
+ SELECT ${actor.id},${outletId},${kind},id FROM active_orders WHERE "outletId"=${outletId}
  AND id IN (${Prisma.join(acknowledged)}) AND NOT "isSynthetic"
  ON CONFLICT DO NOTHING`;
     const rows = ids.length

@@ -53,6 +53,7 @@ describe('Windows releases', () => {
         '48.37',
         '48.45',
         '48.55',
+        '48.56',
         '49',
       ].map((n) => rank('1.0.0-rc.' + n + edition));
       expect(sequence.every((value, i) => !i || value > sequence[i - 1]!)).toBe(true);

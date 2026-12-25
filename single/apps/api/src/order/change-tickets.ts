@@ -95,7 +95,7 @@ export async function changeQueue(
     Job[]
   >`SELECT j.id,j."orderId",j.station,j.revision,j."createdAt",j.delivery,j."ackAt",j.reminders,o.number,o.status,
  CASE WHEN o.status IN ('cancelled','expired','voided') THEN '[]'::jsonb ELSE j.delta END delta
- FROM change_tickets j JOIN orders o ON o.id=j."orderId" LEFT JOIN order_attributions oa ON oa."orderId"=o.id
+ FROM change_tickets j JOIN active_orders o ON o.id=j."orderId" LEFT JOIN order_attributions oa ON oa."orderId"=o.id
  WHERE j.outlet=${outlet} AND o."outletId"=${outlet} AND o."propertyId"=${p.propertyId}
  AND (${station}='' OR j.station=${station})
  AND ((${p.kitchen} AND j.station!='bar') OR (${p.bar} AND j.station='bar') OR (${p.operator} AND (oa."staffId"=${user.id} OR (oa."orderId" IS NULL AND (o."createdByStaff"=${user.id} OR EXISTS (SELECT 1 FROM order_events e WHERE e."orderId"=o.id AND e."actorType"='staff' AND e.revision=1 AND e."actorId"=${user.id}))))))
@@ -205,7 +205,7 @@ export async function act(
   const job = await db.$transaction(async (tx) => {
     const [j] = await tx.$queryRaw<
       (Job & { attempt: string; claimedBy: string })[]
-    >`SELECT j.*,o.number,o.status FROM change_tickets j JOIN orders o ON j."orderId"=o.id WHERE j.id=${id} AND j.outlet=${outlet} AND o."outletId"=${outlet} AND o."propertyId"=${p.propertyId} FOR UPDATE OF j,o`;
+    >`SELECT j.*,o.number,o.status FROM change_tickets j JOIN active_orders o ON j."orderId"=o.id WHERE j.id=${id} AND j.outlet=${outlet} AND o."outletId"=${outlet} AND o."propertyId"=${p.propertyId} FOR UPDATE OF j,o`;
     if (!j || !p.can(j.station)) throw new NotFoundException();
     if (['cancelled', 'voided', 'expired', 'delivered'].includes(j.status))
       throw new ConflictException('Order closed');
@@ -268,7 +268,7 @@ export async function act(
 }
 export async function reminders(db: PrismaClient) {
   const tasks = await db.$queryRaw<{ outlet: string; orderId: string }[]>`WITH due AS (
- SELECT j.id FROM change_tickets j JOIN orders o ON o.id=j."orderId" WHERE j."ackAt" IS NULL AND j."remindAt"<=now() AND j.reminders<3 AND o.status IN ('placed','accepted','preparing','ready') AND j."createdAt">now()-interval '12 hours' ORDER BY j."remindAt" LIMIT 50 FOR UPDATE OF j SKIP LOCKED)
+ SELECT j.id FROM change_tickets j JOIN active_orders o ON o.id=j."orderId" WHERE j."ackAt" IS NULL AND j."remindAt"<=now() AND j.reminders<3 AND o.status IN ('placed','accepted','preparing','ready') AND j."createdAt">now()-interval '12 hours' ORDER BY j."remindAt" LIMIT 50 FOR UPDATE OF j SKIP LOCKED)
  UPDATE change_tickets j SET reminders=reminders+1,"remindAt"=now()+greatest(interval '2 minutes',(j."remindAt"-j."createdAt")) FROM due WHERE j.id=due.id RETURNING j.outlet,j."orderId"`;
   for (const [id, outlet] of new Map(tasks.map((t) => [t.orderId, t.outlet])))
     await notifyMobile(db, outlet, 'amended', id, undefined, true);

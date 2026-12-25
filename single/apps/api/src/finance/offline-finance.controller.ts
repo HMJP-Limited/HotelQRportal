@@ -370,7 +370,7 @@ export class OfflineFinanceController {
           fail('Duplicate order. Check the shift.');
         for (const { id } of bills.sort((a, b) => a.id.localeCompare(b.id))) {
           await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${id}))`;
-          await tx.$queryRaw`SELECT id FROM orders WHERE id=${id} FOR UPDATE`;
+          await tx.$queryRaw`SELECT id FROM active_orders WHERE id=${id} FOR UPDATE`;
         }
         const [lock] = await tx.$queryRaw<
           { id: string }[]

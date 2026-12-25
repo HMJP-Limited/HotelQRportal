@@ -159,7 +159,7 @@ export async function chooseStaff(tx: Tx, p: string, dest: string, w: Workflow) 
     const counts = await tx.$queryRaw<
       { id: string; n: number }[]
     >`select s.staff_id id,count(*)::int n from split_sales s join prep_tickets t using(order_id,section)
-  join orders o on o.id=s.order_id where s.destination=${dest} and s.staff_id=any(${ids}::text[]) and o.status in ('placed','accepted','preparing')
+  join active_orders o on o.id=s.order_id where s.destination=${dest} and s.staff_id=any(${ids}::text[]) and o.status in ('placed','accepted','preparing')
   and t.archived_at is null and t.stage not in ('ready','cancelled') group by s.staff_id`;
     const load = (id: string) => counts.find((c) => c.id === id)?.n ?? 0;
     return ids.sort((a, b) => load(a) - load(b))[0]!;

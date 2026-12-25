@@ -98,7 +98,7 @@ export async function orderAttribution(
   return db.$transaction(async (tx) => {
     // A stable lock order prevents overlapping bulk moves from deadlocking.
     if (change)
-      await tx.$queryRaw`SELECT id FROM orders WHERE id=ANY(${ids}::text[]) AND "propertyId"=${propertyId} ORDER BY id FOR UPDATE`;
+      await tx.$queryRaw`SELECT id FROM active_orders WHERE id=ANY(${ids}::text[]) AND "propertyId"=${propertyId} ORDER BY id FOR UPDATE`;
     const rows = await tx.order.findMany({
       where: {
         propertyId,

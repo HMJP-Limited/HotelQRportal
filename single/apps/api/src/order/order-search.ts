@@ -115,7 +115,7 @@ export async function orderSearch(
   }
   const pattern = '%' + escape(q) + '%';
   const matches = await db.$queryRaw<{ id: string }[]>`
-    SELECT o.id FROM orders o JOIN outlets s ON s.id=o."outletId"
+    SELECT o.id FROM active_orders o JOIN outlets s ON s.id=o."outletId"
     LEFT JOIN paid_order_outlets m ON m.order_id=o.id AND o.id=ANY(${registered}::text[])
     LEFT JOIN outlets r ON r.id=m.outlet_id
     WHERE NOT o."isSynthetic" AND ((exists(select 1 from split_sales ss join outlets d on d.id=ss.destination where ss.order_id=o.id and ss.destination=any(${outlets}::text[]) and (d."nameI18n"->>'en' ilike ${pattern} or exists(select 1 from order_items i where i.id=any(ss.line_ids) and i."menuItemSnapshot"->>'name' ilike ${pattern})))) or ( (o."outletId"=ANY(${outlets}::text[]) OR m.order_id IS NOT NULL) AND
@@ -163,10 +163,10 @@ export async function orderSearch(
     const ids = key.startsWith('breakfast')
       ? await db.$queryRaw<
           { id: string }[]
-        >`SELECT DISTINCT o.id FROM orders o JOIN breakfast_actions a ON a."orderId"=o.id AND a."propertyId"=o."propertyId" WHERE o."outletId"=ANY(${outlets}::text[]) OR o.id=ANY(${registered}::text[])`
+        >`SELECT DISTINCT o.id FROM active_orders o JOIN breakfast_actions a ON a."orderId"=o.id AND a."propertyId"=o."propertyId" WHERE o."outletId"=ANY(${outlets}::text[]) OR o.id=ANY(${registered}::text[])`
       : await db.$queryRaw<
           { id: string }[]
-        >`SELECT DISTINCT o.id FROM orders o JOIN prep_tickets t ON t.order_id=o.id WHERE (o."outletId"=ANY(${outlets}::text[]) OR t.destination=ANY(${outlets}::text[]) OR o.id=ANY(${registered}::text[])) AND t.destination<>o."outletId" AND t.stage<>'cancelled'`;
+        >`SELECT DISTINCT o.id FROM active_orders o JOIN prep_tickets t ON t.order_id=o.id WHERE (o."outletId"=ANY(${outlets}::text[]) OR t.destination=ANY(${outlets}::text[]) OR o.id=ANY(${registered}::text[])) AND t.destination<>o."outletId" AND t.stage<>'cancelled'`;
     or.push({ id: { in: ids.map((r) => r.id) } });
   }
   if (['promo', 'promotion', 'promotions', 'promo code', 'promoted order'].includes(key)) {

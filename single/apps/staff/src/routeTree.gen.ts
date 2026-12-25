@@ -36,6 +36,7 @@ import { Route as PromotionsRouteImport } from './routes/promotions'
 import { Route as ReportsRouteImport } from './routes/reports'
 import { Route as RestaurantRouteImport } from './routes/restaurant'
 import { Route as RunnerRouteImport } from './routes/runner'
+import { Route as SalesArchiveRouteImport } from './routes/sales-archive'
 import { Route as SecurityRouteImport } from './routes/security'
 import { Route as ServiceDispatchRouteImport } from './routes/service-dispatch'
 import { Route as SetupRouteImport } from './routes/setup'
@@ -224,6 +225,11 @@ const RestaurantRoute = RestaurantRouteImport.update({
 const RunnerRoute = RunnerRouteImport.update({
   id: '/runner',
   path: '/runner',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SalesArchiveRoute = SalesArchiveRouteImport.update({
+  id: '/sales-archive',
+  path: '/sales-archive',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SecurityRoute = SecurityRouteImport.update({
@@ -532,6 +538,7 @@ export interface FileRoutesByFullPath {
   '/reports': typeof ReportsRoute
   '/restaurant': typeof RestaurantRoute
   '/runner': typeof RunnerRoute
+  '/sales-archive': typeof SalesArchiveRoute
   '/security': typeof SecurityRoute
   '/service-dispatch': typeof ServiceDispatchRoute
   '/setup': typeof SetupRoute
@@ -615,6 +622,7 @@ export interface FileRoutesByTo {
   '/reports': typeof ReportsRoute
   '/restaurant': typeof RestaurantRoute
   '/runner': typeof RunnerRoute
+  '/sales-archive': typeof SalesArchiveRoute
   '/security': typeof SecurityRoute
   '/service-dispatch': typeof ServiceDispatchRoute
   '/setup': typeof SetupRoute
@@ -699,6 +707,7 @@ export interface FileRoutesById {
   '/reports': typeof ReportsRoute
   '/restaurant': typeof RestaurantRoute
   '/runner': typeof RunnerRoute
+  '/sales-archive': typeof SalesArchiveRoute
   '/security': typeof SecurityRoute
   '/service-dispatch': typeof ServiceDispatchRoute
   '/setup': typeof SetupRoute
@@ -784,6 +793,7 @@ export interface FileRouteTypes {
     | '/reports'
     | '/restaurant'
     | '/runner'
+    | '/sales-archive'
     | '/security'
     | '/service-dispatch'
     | '/setup'
@@ -867,6 +877,7 @@ export interface FileRouteTypes {
     | '/reports'
     | '/restaurant'
     | '/runner'
+    | '/sales-archive'
     | '/security'
     | '/service-dispatch'
     | '/setup'
@@ -950,6 +961,7 @@ export interface FileRouteTypes {
     | '/reports'
     | '/restaurant'
     | '/runner'
+    | '/sales-archive'
     | '/security'
     | '/service-dispatch'
     | '/setup'
@@ -1034,6 +1046,7 @@ export interface RootRouteChildren {
   ReportsRoute: typeof ReportsRoute
   RestaurantRoute: typeof RestaurantRoute
   RunnerRoute: typeof RunnerRoute
+  SalesArchiveRoute: typeof SalesArchiveRoute
   SecurityRoute: typeof SecurityRoute
   ServiceDispatchRoute: typeof ServiceDispatchRoute
   SetupRoute: typeof SetupRoute
@@ -1277,6 +1290,13 @@ declare module '@tanstack/react-router' {
       path: '/runner'
       fullPath: '/runner'
       preLoaderRoute: typeof RunnerRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/sales-archive': {
+      id: '/sales-archive'
+      path: '/sales-archive'
+      fullPath: '/sales-archive'
+      preLoaderRoute: typeof SalesArchiveRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/security': {
@@ -1702,6 +1722,7 @@ const rootRouteChildren: RootRouteChildren = {
   ReportsRoute: ReportsRoute,
   RestaurantRoute: RestaurantRoute,
   RunnerRoute: RunnerRoute,
+  SalesArchiveRoute: SalesArchiveRoute,
   SecurityRoute: SecurityRoute,
   ServiceDispatchRoute: ServiceDispatchRoute,
   SetupRoute: SetupRoute,

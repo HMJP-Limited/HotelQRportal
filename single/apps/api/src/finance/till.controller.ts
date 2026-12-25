@@ -380,7 +380,7 @@ export class TillController {
     bulk?: { revision: number; currency: string; batchId: string },
   ) {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${input.orderId}))`;
-    await tx.$queryRaw`SELECT id FROM orders WHERE id=${input.orderId} AND "outletId"=${id} FOR UPDATE`;
+    await tx.$queryRaw`SELECT id FROM active_orders WHERE id=${input.orderId} AND "outletId"=${id} FOR UPDATE`;
     const shift = await tx.tillShift.findFirst({
       where: { id: input.shiftId, cashierId: actor.id, businessDay: { outletId: id } },
     });
@@ -510,7 +510,7 @@ export class TillController {
     await this.outlet(id, actor);
     return this.db.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${input.orderId}))`;
-      await tx.$queryRaw`SELECT id FROM orders WHERE id=${input.orderId} AND "outletId"=${id} FOR UPDATE`;
+      await tx.$queryRaw`SELECT id FROM active_orders WHERE id=${input.orderId} AND "outletId"=${id} FOR UPDATE`;
       const replay = await tx.cashPayout.findUnique({
         where: { requestId: input.requestId },
         include: { shift: { include: { businessDay: true } } },

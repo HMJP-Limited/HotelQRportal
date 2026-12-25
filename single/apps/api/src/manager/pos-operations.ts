@@ -202,7 +202,7 @@ export async function operations(tx: Tx, p: string, actor: string, edit?: Edit) 
   );
   const totals =
     await tx.$queryRaw`select r.source,t.destination,t.section,sum((l->>'qty')::int)::int as units,sum((l->>'amount')::int)::float8 as amount,count(distinct t.order_id)::int as orders
- from prep_tickets t join prep_orders r using(order_id) join orders o on o.id=t.order_id join properties p on p.id=o."propertyId" cross join lateral jsonb_array_elements(t.lines) l
+ from prep_tickets t join prep_orders r using(order_id) join active_orders o on o.id=t.order_id join properties p on p.id=o."propertyId" cross join lateral jsonb_array_elements(t.lines) l
  where p.id=${p} and t.stage<>'cancelled' and o.status not in ('cancelled','voided','expired','cart_pending') and o."placedAt">=((now() at time zone p."timeZone")::date::timestamp at time zone p."timeZone") at time zone 'UTC'
  group by 1,2,3 order by 1,2,3`;
   const a = await config(tx, p, 'routing'),
@@ -559,7 +559,7 @@ export async function prepBoard(
  case when t.revision>1 and t.stage<>'cancelled' then (select a.before from audit_logs a where a."targetId"=t.id and a.action='pos.ticket.revised' order by "createdAt" desc limit 1) end as prior,(r.rule->>'autoPrint')::boolean as auto,o.number,o."dailyNumber",o.status as "orderStatus",o."placedAt",
  coalesce(s."nameI18n"->>'en',s.type) as origin,coalesce(d."nameI18n"->>'en',d.type) as receiving,
  coalesce('Room '||rm.number,'Table '||tb.label,'Pickup') as location
- from prep_tickets t join prep_orders r using(order_id) join orders o on o.id=t.order_id
+ from prep_tickets t join prep_orders r using(order_id) join active_orders o on o.id=t.order_id
  join outlets s on s.id=r.source join outlets d on d.id=t.destination
  left join rooms rm on rm.id=o."roomId" left join tables tb on tb.id=o."tableId"
  where o."propertyId"=${p} and (o."releaseAt" is null or o."releaseAt"<=now())
@@ -661,7 +661,7 @@ export async function ticketAction(
 ) {
   const [o] = await tx.$queryRaw<
     { id: string }[]
-  >`select o.id from orders o join prep_tickets t on t.order_id=o.id where t.id=${id} and o."propertyId"=${p} for update of o`;
+  >`select o.id from active_orders o join prep_tickets t on t.order_id=o.id where t.id=${id} and o."propertyId"=${p} for update of o`;
   if (!o) throw new ForbiddenException();
   const order = await tx.order.findUniqueOrThrow({ where: { id: o.id } });
   const [ticket] = await tx.$queryRaw<

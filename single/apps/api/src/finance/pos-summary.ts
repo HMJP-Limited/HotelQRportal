@@ -183,7 +183,7 @@ export async function summary(tx: Tx, sites: Site[], w: Window) {
   const links = internalIds.length
     ? await tx.$queryRaw<
         { order_id: string; state: string; purpose: string }[]
-      >`SELECT order_id,state,snapshot->>'purpose' AS purpose FROM owner_orders WHERE property_id=${propertyId} AND order_id=ANY(${internalIds}::text[])`
+      >`SELECT order_id,state,snapshot->>'purpose' AS purpose FROM active_owner_orders WHERE property_id=${propertyId} AND order_id=ANY(${internalIds}::text[])`
     : [];
   const byOrder = new Map(links.map((r) => [r.order_id, r]));
   const ids = orders.map((o) => o.id);
@@ -191,7 +191,7 @@ export async function summary(tx: Tx, sites: Site[], w: Window) {
     ? await tx.$queryRaw<{ id: string; split: boolean; breakfast: boolean }[]>`select o.id,
     exists(select 1 from breakfast_actions a where a."propertyId"=o."propertyId" and a."orderId"=o.id) as breakfast,
     exists(select 1 from prep_tickets t where t.order_id=o.id and t.destination<>o."outletId" and t.stage<>'cancelled') as split
-    from orders o where o."propertyId"=${propertyId} and o.id=any(${ids}::text[])`
+    from active_orders o where o."propertyId"=${propertyId} and o.id=any(${ids}::text[])`
     : [];
   const tags = new Map(flags.map((f) => [f.id, { split: f.split, breakfast: f.breakfast }]));
   const totals = {
@@ -295,7 +295,7 @@ export async function summary(tx: Tx, sites: Site[], w: Window) {
   // Requests never dispatched have no order number or sale. Keep their audit trail out of receipts.
   const unplaced = await tx.$queryRaw<
     { id: string; state: string; amount: number; created: Date; title: string; purpose: string }[]
-  >`SELECT id, state,amount,created,snapshot->>'outlet' AS title,snapshot->>'purpose' AS purpose FROM owner_orders WHERE property_id=${propertyId} AND outlet_id=ANY(${base.outletId.in}::text[]) AND order_id IS NULL AND created>=${w.start} AND created<${w.end} ${who ? Prisma.sql`AND creator=${who}` : Prisma.empty}`;
+  >`SELECT id, state,amount,created,snapshot->>'outlet' AS title,snapshot->>'purpose' AS purpose FROM active_owner_orders WHERE property_id=${propertyId} AND outlet_id=ANY(${base.outletId.in}::text[]) AND order_id IS NULL AND created>=${w.start} AND created<${w.end} ${who ? Prisma.sql`AND creator=${who}` : Prisma.empty}`;
   for (const r of unplaced) {
     if (['requested', 'correction'].includes(r.state)) totals.review += r.amount;
     bills.push({
@@ -367,7 +367,7 @@ export async function summary(tx: Tx, sites: Site[], w: Window) {
     // the original cashier from the confirmation, independent of later edits.
     const cross = await tx.$queryRaw<
       { payment_id: string; collector: string }[]
-    >`select r.payment_id,r.collector from split_receipts r join orders o on r.order_id=o.id join payments p on p.id=r.payment_id where o."propertyId"=${propertyId} and not o."isSynthetic" and o."paymentMethod"<>'owner_internal' and p."paidAt">=${w.start} and p."paidAt"<${w.end}`;
+    >`select r.payment_id,r.collector from split_receipts r join active_orders o on r.order_id=o.id join payments p on p.id=r.payment_id where o."propertyId"=${propertyId} and not o."isSynthetic" and o."paymentMethod"<>'owner_internal' and p."paidAt">=${w.start} and p."paidAt"<${w.end}`;
     const payments = await tx.payment.findMany({
       where: {
         AND: [

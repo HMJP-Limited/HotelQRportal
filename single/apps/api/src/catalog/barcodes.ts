@@ -651,7 +651,7 @@ export class BarcodeController {
                     lots: await this.db
                       .$queryRaw`select l.id,b."menuItemId" item,b."locationKey" source,l.lot,l.remaining,l.expires::text expires,l.unit_cost cost,l.receipt from sku_lots l join stock_balances b on b.id=l.balance_id where l.property_id=${p} and l.remaining>0 order by l.expires,l.created`,
                     sales: await this.db
-                      .$queryRaw`select m."menuItemId" as item,m."outletId" as outlet, m.currency,sum(i.quantity)::int units,sum(i."linePriceMinor")::text revenue,case when count(c.line_id)=count(*) then sum(c.unit_cost::bigint*i.quantity)::text end cost from order_items i left join sku_sale_cost c on c.line_id=i.id join orders o on o.id=i."orderId" join outlet_menu_items m on m.id=i."outletMenuItemId" where o."propertyId"=${p} and o."placedAt">=now()-interval '30 days' and o.status in ('completed','delivered','closed') and not o."isSynthetic" and i.status not in ('voided','cancelled') group by 1,2,3`,
+                      .$queryRaw`select m."menuItemId" as item,m."outletId" as outlet, m.currency,sum(i.quantity)::int units,sum(i."linePriceMinor")::text revenue,case when count(c.line_id)=count(*) then sum(c.unit_cost::bigint*i.quantity)::text end cost from order_items i left join sku_sale_cost c on c.line_id=i.id join active_orders o on o.id=i."orderId" join outlet_menu_items m on m.id=i."outletMenuItemId" where o."propertyId"=${p} and o."placedAt">=now()-interval '30 days' and o.status in ('completed','delivered','closed') and not o."isSynthetic" and i.status not in ('voided','cancelled') group by 1,2,3`,
                   }
                 : {}),
               languages: LanguageTagSchema.options,

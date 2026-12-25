@@ -165,7 +165,7 @@ export class ManagerService {
     }
 
     const request = await this.prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT id FROM orders WHERE id=${orderId} FOR UPDATE`;
+      await tx.$queryRaw`SELECT id FROM active_orders WHERE id=${orderId} FOR UPDATE`;
       const fresh = await tx.order.findUniqueOrThrow({ where: { id: orderId } });
       if (
         fresh.financialRevision !== order.financialRevision ||
@@ -467,7 +467,7 @@ export class ManagerService {
         SELECT o.id,
           EXISTS(SELECT 1 FROM prep_tickets t WHERE t.order_id=o.id AND t.destination<>o."outletId" AND t.stage<>'cancelled') AS split,
           EXISTS(SELECT 1 FROM breakfast_actions a WHERE a."orderId"=o.id AND a."propertyId"=o."propertyId") AS breakfast
-        FROM orders o WHERE o."propertyId"=${propertyId} AND o.id=ANY(${ids}::text[])
+        FROM active_orders o WHERE o."propertyId"=${propertyId} AND o.id=ANY(${ids}::text[])
       `
         : [],
     ]);

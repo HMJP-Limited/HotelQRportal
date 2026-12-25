@@ -223,6 +223,7 @@ function StaffWorkspace({
       '/support-requests',
       '/support-reminders',
       '/transactions',
+      '/sales-archive',
       '/god-view',
       '/outlet-comparison',
       '/performance-targets',
@@ -239,7 +240,7 @@ function StaffWorkspace({
       '/breakfast',
       '/breakfast-receipts',
       '/management/catalogue/sku',
-      ...splitPages.map(s=>s.to),
+      '/sales-archive',...splitPages.map(s=>s.to),
       '/my-orders',
       '/summary',
     ].includes(pathname) && user.roles.some((r) => r.propertyId === requestedHotel)
@@ -364,6 +365,7 @@ function StaffWorkspace({
         group: 'Operations',
         icon: ChartNoAxesCombined,
       });
+    if(online&&!assistance&&views.data?.archive&&canSee(user,'/sales-archive',breakfastHotel))items.push({to:'/sales-archive',propertyId:breakfastHotel,label:'Sales archive',group:'Transaction Centre',description:'Find and print archived sales',icon:Receipt});
     for(const page of splitPages)if(splitAccess(user,breakfastHotel,page.to))items.push({...page,propertyId:breakfastHotel,group:'Split Orders',description:'Split orders · '+page.label});
   }
   const pinKey = 'hotelqr.staff.pins.' + user.id + '.' + breakfastHotel;

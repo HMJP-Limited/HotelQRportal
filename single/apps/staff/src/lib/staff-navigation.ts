@@ -44,6 +44,7 @@ export type StaffPage =
   | '/order-discounts'
   | '/summary'
   | '/my-orders'
+  | '/sales-archive'
   | import('./split-pages.js').SplitPagePath
   | '/breakfast'
   | '/breakfast-receipts'

@@ -86,7 +86,7 @@ export async function recordedMethod(
     if (!lead && !roles.some((r) => r.role === 'cashier')) throw new ForbiddenException();
     if (change) {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${id}))`;
-      await tx.$queryRaw`SELECT id FROM orders WHERE id=${id} AND "outletId"=${outletId} FOR UPDATE`;
+      await tx.$queryRaw`SELECT id FROM active_orders WHERE id=${id} AND "outletId"=${outletId} FOR UPDATE`;
       // Serialize with closeout and till sealing before checking their status.
       await tx.$queryRaw`SELECT id FROM business_days WHERE "outletId"=${outletId} AND status='open' FOR UPDATE`;
       await tx.$queryRaw`SELECT id FROM payments WHERE "orderId"=${id} FOR UPDATE`;

@@ -182,7 +182,7 @@ export class ServiceCallService {
       throw new ConflictException('Unsupported service request status');
     }
     await this.prisma.$executeRaw`UPDATE service_requests r SET status='open',"updatedAt"=now()
-      FROM order_items i JOIN orders o ON i."orderId"=o.id
+      FROM order_items i JOIN active_orders o ON i."orderId"=o.id
       WHERE r."paidItemId"=i.id AND r."outletId"=${outletId} AND r.status='scheduled'
       AND o.status IN ('placed','accepted','preparing','ready','out_for_delivery','delivered','collected') AND o."releaseAt"<=now()`;
     const requests = await this.prisma.serviceRequest.findMany({

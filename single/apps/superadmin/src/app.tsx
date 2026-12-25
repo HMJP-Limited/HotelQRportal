@@ -38,6 +38,7 @@ import { SystemOverviewPanel } from './administration/system-overview.js';
 import { HotelLogo, useHotelBrand } from '@hotelqr/auth-ui/brand';
 import { Suspense, lazy, useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import {SalesArchive} from '@hotelqr/report-ui/sales-archive';
 import { ownerApi } from './api.js';
 import { loadOwnerSetupStatus } from './owner-setup-status.js';
 import QRCode from 'qrcode';
@@ -1075,6 +1076,7 @@ function HotelCommandCenter({
                 bank={section === 'payments/moniepoint'}
               />
             )}
+            {section.startsWith('data/') && <SalesArchive key={section+propertyId} property={propertyId} admin view={section.slice(5)} request={ownerApi}/>}
             {section === 'ai/providers' && <AiProviders key={propertyId} propertyId={propertyId} />}
             {section === 'ai/routing' && <AiRouting key={propertyId} propertyId={propertyId} />}
             {section === 'ai/activity' && <AiActivity key={propertyId} propertyId={propertyId} />}

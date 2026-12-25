@@ -63,7 +63,7 @@ export async function pulse(
     ? []
     : await tx.$queryRaw<
         { stage: string; count: number }[]
-      >`select t.stage,count(*)::int as count from prep_tickets t join orders o on o.id=t.order_id where o."propertyId"=${p} and not o."isSynthetic" and t.destination=any(${ids}::text[]) and o."placedAt">=${start} and o."placedAt"<${end} group by t.stage`;
+      >`select t.stage,count(*)::int as count from prep_tickets t join active_orders o on o.id=t.order_id where o."propertyId"=${p} and not o."isSynthetic" and t.destination=any(${ids}::text[]) and o."placedAt">=${start} and o."placedAt"<${end} group by t.stage`;
   const allowRooms = !grants || grants.includes('rooms');
   const rooms = context && allowRooms ? await tx.room.count({ where: { propertyId: p } }) : null;
   const occupied =

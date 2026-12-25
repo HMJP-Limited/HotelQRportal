@@ -1469,7 +1469,7 @@ export class OrderService {
               select: { id: true },
             });
             if (!target) throw new NotFoundException('Order unavailable in this outlet.');
-            await tx.$queryRaw`SELECT id FROM orders WHERE id=${target.id} AND "outletId"=${outletId} FOR UPDATE`;
+            await tx.$queryRaw`SELECT id FROM active_orders WHERE id=${target.id} AND "outletId"=${outletId} FOR UPDATE`;
             reference = target.id;
           }
           const order = await editableOrder(tx, actor, outletId, reference);

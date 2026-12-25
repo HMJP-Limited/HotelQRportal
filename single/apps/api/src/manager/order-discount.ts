@@ -133,7 +133,7 @@ export async function applyOrderDiscount(
   const { orderId, reason, kind, value } = input;
   return db.$transaction(async (tx) => {
     await tx.$executeRaw`select pg_advisory_xact_lock(hashtext(${orderId}))`;
-    await tx.$queryRaw`select id from orders where id=${orderId} for update`;
+    await tx.$queryRaw`select id from active_orders where id=${orderId} for update`;
     const order = await tx.order.findUniqueOrThrow({ where: { id: orderId } });
     const user = await reloadActor(tx, actor.id);
     const amountMinor =

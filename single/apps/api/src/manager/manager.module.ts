@@ -1,3 +1,4 @@
+import {SalesRetirementController} from "./sales-retirement.controller.js";
 import {DirectorController} from "./director.controller.js";
 import {StaffAiService} from "../support/staff-ai.service.js";
 import {ReportCrypto} from "../reports/report-storage.js";
@@ -28,6 +29,7 @@ import { LoyaltyModule } from '../loyalty/loyalty.module.js';
     LoyaltyModule,
   ],
   controllers: [
+    SalesRetirementController,
     DirectorController,
     OversightController,
     ShiftPlanController,

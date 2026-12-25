@@ -190,7 +190,7 @@ async function cap(tx: Tx, p: string, amount: number) {
   const { start, end } = dateWindow(day, day, hotel.timeZone);
   const [used] = await tx.$queryRaw<
     { n: bigint }[]
-  >`SELECT coalesce(sum(amount),0) AS n FROM owner_orders WHERE property_id=${p} AND exception_at>=${start} AND exception_at<${end}`;
+  >`SELECT coalesce(sum(amount),0) AS n FROM active_owner_orders WHERE property_id=${p} AND exception_at>=${start} AND exception_at<${end}`;
   check(
     cfg.perOrder > 0 &&
       cfg.daily > 0 &&
@@ -235,7 +235,7 @@ async function subject(tx: Tx, p: string, id: string) {
 async function find(tx: Tx, p: string, id: string) {
   const [row] = await tx.$queryRaw<
     RecordRow[]
-  >`SELECT * FROM owner_orders WHERE property_id=${p} AND id=${id}`;
+  >`SELECT * FROM active_owner_orders WHERE property_id=${p} AND id=${id}`;
   allowed(row);
   return row;
 }
@@ -315,7 +315,7 @@ export async function eligibleExecutiveBill(
     'This business day is closed. Contact Finance.',
   );
   const conflicts = await tx.$queryRaw<{ id: string }[]>`
-    SELECT order_id AS id FROM owner_orders WHERE order_id=${q.id}
+    SELECT order_id AS id FROM active_owner_orders WHERE order_id=${q.id}
     UNION ALL SELECT "orderId" FROM transaction_reviews WHERE "orderId"=${q.id} AND status='pending'
     UNION ALL SELECT "originalId" FROM order_links WHERE "originalId"=${q.id} OR "duplicateId"=${q.id}
     UNION ALL SELECT "orderId" FROM breakfast_actions WHERE "orderId"=${q.id}
@@ -421,7 +421,7 @@ export class OwnerOrdersController {
     const rows = await this.db.$queryRaw<
       (RecordRow & { dailyNumber: string | null; number: string | null; status: string | null })[]
     >`
-   SELECT r.*,o.number,o."dailyNumber",o.status FROM owner_orders r LEFT JOIN orders o ON o.id=r.order_id
+   SELECT r.*,o.number,o."dailyNumber",o.status FROM active_owner_orders r LEFT JOIN active_orders o ON o.id=r.order_id
    WHERE r.property_id=${p} AND (${full} OR r.outlet_id=ANY(${outlets}::text[]) OR (${!reporting} AND (r.creator=${a.id} OR r.beneficiary=${a.id})))
     AND ${allDates ? Prisma.sql`TRUE` : view === 'inbox' ? Prisma.sql`r.state IN ('requested','released','correction','disputed') AND (o.status IS NULL OR o.status NOT IN ('cancelled','expired','voided'))` : Prisma.sql`r.created<${end} AND (r.created>=${start} OR r.changed>=${start} OR r.state IN ('requested','released','disputed','correction'))`}
    ORDER BY r.created DESC`;
@@ -733,7 +733,7 @@ export class OwnerOrdersController {
         if (admin) allowed(role(await subject(tx, p, a.id), p, ['group_admin']));
         const [prior] = await tx.$queryRaw<
           RecordRow[]
-        >`SELECT * FROM owner_orders WHERE id=${b.id}`;
+        >`SELECT * FROM active_owner_orders WHERE id=${b.id}`;
         if (prior) {
           check(
             prior.property_id === p &&
@@ -760,7 +760,7 @@ export class OwnerOrdersController {
           order: string | null = null,
           source: string | undefined;
         if (b.action === 'convert') {
-          await tx.$queryRaw`SELECT id FROM orders WHERE id=${b.guestOrder} AND "propertyId"=${p} FOR UPDATE`;
+          await tx.$queryRaw`SELECT id FROM active_orders WHERE id=${b.guestOrder} AND "propertyId"=${p} FOR UPDATE`;
           const q = await conversionBill(tx, p, a, { id: b.guestOrder });
           check(
             q.totalMinor === b.expected &&

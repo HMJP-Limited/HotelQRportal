@@ -41,7 +41,7 @@ export async function executiveReport(
     SELECT r.id,r.order_id,r.beneficiary as beneficiary_id,r.creator as creator_id,b.name as beneficiary,c.name as creator,r.state,
       r.snapshot->>'purpose' AS purpose, r.created, r.snapshot->>'outlet' AS outlet,
       r.amount,r.exception_at IS NOT NULL AS urgent
-    FROM owner_orders r LEFT JOIN users b ON b.id=r.beneficiary LEFT JOIN users c ON c.id=r.creator
+    FROM active_owner_orders r LEFT JOIN users b ON b.id=r.beneficiary LEFT JOIN users c ON c.id=r.creator
     WHERE r.property_id=${p} AND r.outlet_id=ANY(${ids}::text[]) AND
       (r.order_id=ANY(${orders}::text[]) OR
         (r.order_id IS NULL AND r.created>=${start} AND r.created<${end}))

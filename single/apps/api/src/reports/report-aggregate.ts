@@ -61,10 +61,10 @@ export async function collectAggregateReport(
   const operation = ['management', 'operations'].includes(input.pack),
     financial = ['management', 'finance', 'payments'].includes(input.pack);
   const demand = await query(
-    Prisma.sql`SELECT ${local(Prisma.sql`o."placedAt"`)} AS day,o."outletId" AS outlet,o.currency,o.status,count(*)::int AS orders,sum(o."totalMinor")::text AS "totalMinor" FROM orders o WHERE ${scope} AND o."placedAt">=${start} AND o."placedAt"<${end} GROUP BY day,o."outletId",o.currency,o.status ORDER BY day,o."outletId",o.currency,o.status`,
+    Prisma.sql`SELECT ${local(Prisma.sql`o."placedAt"`)} AS day,o."outletId" AS outlet,o.currency,o.status,count(*)::int AS orders,sum(o."totalMinor")::text AS "totalMinor" FROM active_orders o WHERE ${scope} AND o."placedAt">=${start} AND o."placedAt"<${end} GROUP BY day,o."outletId",o.currency,o.status ORDER BY day,o."outletId",o.currency,o.status`,
   );
   const completed = await query(
-    Prisma.sql`SELECT ${local(Prisma.sql`o."deliveredAt"`)} AS day,o."outletId" AS outlet,o.currency,count(*)::int AS orders,sum(o."totalMinor")::text AS "totalMinor",sum(o."taxMinor")::text AS "taxMinor",sum(o."serviceChargeMinor")::text AS "serviceMinor",round(avg(extract(epoch from (o."deliveredAt"-o."placedAt"))/60)::numeric,2)::text AS "meanMinutes" FROM orders o WHERE ${scope} AND o.status IN ('delivered','closed','partial_void') AND o."deliveredAt">=${start} AND o."deliveredAt"<${end} GROUP BY day,o."outletId",o.currency ORDER BY day,o."outletId",o.currency`,
+    Prisma.sql`SELECT ${local(Prisma.sql`o."deliveredAt"`)} AS day,o."outletId" AS outlet,o.currency,count(*)::int AS orders,sum(o."totalMinor")::text AS "totalMinor",sum(o."taxMinor")::text AS "taxMinor",sum(o."serviceChargeMinor")::text AS "serviceMinor",round(avg(extract(epoch from (o."deliveredAt"-o."placedAt"))/60)::numeric,2)::text AS "meanMinutes" FROM active_orders o WHERE ${scope} AND o.status IN ('delivered','closed','partial_void') AND o."deliveredAt">=${start} AND o."deliveredAt"<${end} GROUP BY day,o."outletId",o.currency ORDER BY day,o."outletId",o.currency`,
   );
   const label = (rows: Row[]) =>
     rows.map((r) => ({
@@ -123,7 +123,7 @@ export async function collectAggregateReport(
   }
   if (financial) {
     const payments = await query(
-      Prisma.sql`SELECT ${local(Prisma.sql`p."capturedAt"`)} AS day,o."outletId" AS outlet,p.currency,p.status,count(*)::int AS payments,sum(p."amountMinor")::text AS "amountMinor",sum(coalesce(p."refundedAmountMinor",0))::text AS "refundMinor",count(*) FILTER(WHERE p.status IN ('refunded','partially_refunded') AND p."refundedAmountMinor" IS NULL)::int AS "missingRefunds" FROM payments p JOIN orders o ON o.id=p."orderId" WHERE ${scope} AND p."capturedAt">=${start} AND p."capturedAt"<${end} GROUP BY day,o."outletId",p.currency,p.status ORDER BY day`,
+      Prisma.sql`SELECT ${local(Prisma.sql`p."capturedAt"`)} AS day,o."outletId" AS outlet,p.currency,p.status,count(*)::int AS payments,sum(p."amountMinor")::text AS "amountMinor",sum(coalesce(p."refundedAmountMinor",0))::text AS "refundMinor",count(*) FILTER(WHERE p.status IN ('refunded','partially_refunded') AND p."refundedAmountMinor" IS NULL)::int AS "missingRefunds" FROM payments p JOIN active_orders o ON o.id=p."orderId" WHERE ${scope} AND p."capturedAt">=${start} AND p."capturedAt"<${end} GROUP BY day,o."outletId",p.currency,p.status ORDER BY day`,
     );
     const expenses = await query(
       Prisma.sql`SELECT to_char("incurredOn",'YYYY-MM-DD') AS day,"outletId" AS outlet,currency,status,count(*)::int AS expenses,sum("amountMinor")::text AS "amountMinor" FROM expenses WHERE "propertyId"=${input.propertyId} ${outletScope} AND "incurredOn">=${new Date(from + 'T00:00Z')} AND "incurredOn"<${new Date(new Date(to + 'T00:00Z').getTime() + 86400000)} GROUP BY day,"outletId",currency,status ORDER BY day`,
@@ -291,7 +291,7 @@ export async function collectAggregateReport(
   }
   if (input.pack === 'products' || financial) {
     const products = await query(
-      Prisma.sql`SELECT coalesce(i."menuItemSnapshot"->>'name',i."menuItemSnapshot"->'nameI18n'->>'en','Unnamed product') AS product,o.currency,sum(i.quantity)::text AS units,sum(i."linePriceMinor")::text AS "salesMinor",sum(CASE WHEN i."menuItemSnapshot"->>'costCurrency'=o.currency AND i."menuItemSnapshot"->>'costPriceMinor' ~ '^[0-9]+$' THEN (i."menuItemSnapshot"->>'costPriceMinor')::numeric*i.quantity ELSE 0 END)::text AS "costMinor",count(*) FILTER(WHERE i."menuItemSnapshot"->>'costCurrency' IS DISTINCT FROM o.currency OR coalesce(i."menuItemSnapshot"->>'costPriceMinor','') !~ '^[0-9]+$')::int AS "missingCostLines" FROM order_items i JOIN orders o ON o.id=i."orderId" WHERE ${scope} AND o.status IN ('delivered','closed','partial_void') AND i.status NOT IN ('voided','cancelled','rejected','unavailable') AND o."deliveredAt">=${start} AND o."deliveredAt"<${end} GROUP BY product,o.currency ORDER BY product,o.currency LIMIT 35001`,
+      Prisma.sql`SELECT coalesce(i."menuItemSnapshot"->>'name',i."menuItemSnapshot"->'nameI18n'->>'en','Unnamed product') AS product,o.currency,sum(i.quantity)::text AS units,sum(i."linePriceMinor")::text AS "salesMinor",sum(CASE WHEN i."menuItemSnapshot"->>'costCurrency'=o.currency AND i."menuItemSnapshot"->>'costPriceMinor' ~ '^[0-9]+$' THEN (i."menuItemSnapshot"->>'costPriceMinor')::numeric*i.quantity ELSE 0 END)::text AS "costMinor",count(*) FILTER(WHERE i."menuItemSnapshot"->>'costCurrency' IS DISTINCT FROM o.currency OR coalesce(i."menuItemSnapshot"->>'costPriceMinor','') !~ '^[0-9]+$')::int AS "missingCostLines" FROM order_items i JOIN active_orders o ON o.id=i."orderId" WHERE ${scope} AND o.status IN ('delivered','closed','partial_void') AND i.status NOT IN ('voided','cancelled','rejected','unavailable') AND o."deliveredAt">=${start} AND o."deliveredAt"<${end} GROUP BY product,o.currency ORDER BY product,o.currency LIMIT 35001`,
     );
     add(
       'product_totals',
@@ -363,7 +363,7 @@ export async function collectAggregateReport(
       ['firs_invoice_records', 'invoice_totals', 'FIRS invoice states'],
     ] as const) {
       const records = await query(
-        Prisma.sql`SELECT ${local(Prisma.sql`p."createdAt"`)} AS day,p.status,count(*)::int AS records FROM ${Prisma.raw(table)} p JOIN orders o ON o.id=p."orderId" WHERE ${scope} AND p."createdAt">=${start} AND p."createdAt"<${end} GROUP BY day,p.status ORDER BY day,p.status`,
+        Prisma.sql`SELECT ${local(Prisma.sql`p."createdAt"`)} AS day,p.status,count(*)::int AS records FROM ${Prisma.raw(table)} p JOIN active_orders o ON o.id=p."orderId" WHERE ${scope} AND p."createdAt">=${start} AND p."createdAt"<${end} GROUP BY day,p.status ORDER BY day,p.status`,
       );
       add(
         id,

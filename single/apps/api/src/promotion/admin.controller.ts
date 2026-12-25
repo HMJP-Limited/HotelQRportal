@@ -294,7 +294,7 @@ export class PromotionAdminController {
              sum(r."listSubtotalMinor")::text AS list, sum(r."discountMinor")::text AS discounts,
              sum(r."netSubtotalMinor")::text AS net
       FROM promo_redemptions r JOIN promo_campaigns c ON c.id=r."campaignId"
-      JOIN orders o ON o.id=r."orderId" LEFT JOIN outlets d ON d.id=r."outletId"
+      JOIN active_orders o ON o.id=r."orderId" LEFT JOIN outlets d ON d.id=r."outletId"
       WHERE c."propertyId"=${propertyId} AND (${start}::timestamp IS NULL OR r."createdAt">=${start})
         AND (${until}::timestamp IS NULL OR r."createdAt"<${until})
       GROUP BY r."campaignId",r."campaignName",r.channel,d."nameI18n",r."outletId",r.currency

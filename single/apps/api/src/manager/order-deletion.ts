@@ -180,7 +180,7 @@ export async function removeOrder(
       await tx.$executeRaw`select pg_advisory_xact_lock(hashtext(${id}))`;
       const locked = await tx.$queryRaw<
         { id: string }[]
-      >`select id from orders where id=${id} and "outletId"=${b.outletId} and "propertyId"=${site.propertyId} and not "isSynthetic" for update`;
+      >`select id from active_orders where id=${id} and "outletId"=${b.outletId} and "propertyId"=${site.propertyId} and not "isSynthetic" for update`;
       if (!locked.length) throw new NotFoundException('Order no longer available at this outlet.');
       await tx.$queryRaw`select id from payments where "orderId"=${id} for update`;
       await tx.$queryRaw`select id from manager_action_requests where "orderId"=${id} for update`;

@@ -45,7 +45,7 @@ export async function review(tx: Tx, p: string, a: StaffUserData, only?: string)
  bool_and(not exists(select from business_days b where b."propertyId"=o."propertyId" and b."outletId" in (o."outletId",t.destination)
  and b.status<>'open' and b."openedAt"<=o."placedAt" and (b."closedAt" is null or b."closedAt">=o."placedAt"))) as open
  from orders o join prep_tickets t on t.order_id=o.id join outlets d on d.id=t.destination
- where o."propertyId"=${p} and not o."isSynthetic" and (${only ?? null}::text is null or o.id=${only ?? null})
+ where o."retiredBatchId" is null and o."propertyId"=${p} and not o."isSynthetic" and (${only ?? null}::text is null or o.id=${only ?? null})
  and o."diningCheckId" is null and o."paymentMethod" in ('manual_pos','manual_transfer')
  and o.status in ('placed','accepted','preparing','ready','delivered','completed')
  and t.stage<>'cancelled' and o."totalMinor">0
@@ -66,7 +66,7 @@ export async function reconcile(
   input: z.infer<typeof correction>,
 ) {
   const { id, stamp, mode, reason } = input;
-  await tx.$queryRaw`select id from orders where id=${id} and "propertyId"=${p} for update`;
+  await tx.$queryRaw`select id from active_orders where id=${id} and "propertyId"=${p} for update`;
   const [c] = await review(tx, p, a, id);
   if (!c || c.stamp !== stamp)
     throw new ConflictException('Order changed or outside your scope. Refresh the review.');

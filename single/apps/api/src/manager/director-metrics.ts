@@ -304,7 +304,7 @@ export async function metrics(
       >`
  select r.id,r.revision,r.amount,r.created,case when o.status in ('cancelled','voided','expired') then 'cancelled' else r.state end as state,r.snapshot->>'purpose' purpose,r.snapshot->>'outlet' outlet,r.snapshot->>'creatorName' creator,r.snapshot->'lines' as lines,o.number,
  (not exists(select 1 from owner_order_policy op where op.property_id=${p} and (${u}=any(op.disabled_accounts) or ${u}=any(op.removed_accounts))) and r.creator<>${u} and r.state in ('requested','released') and coalesce(o.status,'') not in ('cancelled','voided','expired','refunded')) decision,(r.created>=${start} and r.created<${end}) as within
- from owner_orders r left join orders o on o.id=r.order_id and o."propertyId"=${p} where r.property_id=${p} and r.outlet_id=any(${ids}::text[]) and r.beneficiary=${u} and ((r.created>=${start} and r.created<${end}) or r.state in ('requested','released')) order by r.created desc`
+ from active_owner_orders r left join active_orders o on o.id=r.order_id and o."propertyId"=${p} where r.property_id=${p} and r.outlet_id=any(${ids}::text[]) and r.beneficiary=${u} and ((r.created>=${start} and r.created<${end}) or r.state in ('requested','released')) order by r.created desc`
     : [];
   return {
     grants: config.grants,

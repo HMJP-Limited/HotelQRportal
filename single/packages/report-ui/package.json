@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./sales-archive": "./src/sales-archive.tsx",
     ".": "./src/index.tsx",
     "./report-link": "./src/report-link.ts"
   },

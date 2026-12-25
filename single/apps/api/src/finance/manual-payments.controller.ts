@@ -129,7 +129,7 @@ export class ManualPaymentsController {
       : methods.filter((m) => enabled.includes(m));
     const partial = await this.db.$queryRaw<
       { id: string }[]
-    >`select o.id from orders o join payments p on p."orderId"=o.id and p.status='captured' where o."outletId"=${outletId} and exists(select from split_receipts r where r.order_id=o.id) group by o.id having sum(p."amountMinor"-coalesce(p."refundedAmountMinor",0))<o."totalMinor"`;
+    >`select o.id from active_orders o join payments p on p."orderId"=o.id and p.status='captured' where o."outletId"=${outletId} and exists(select from split_receipts r where r.order_id=o.id) group by o.id,o."totalMinor" having sum(p."amountMinor"-coalesce(p."refundedAmountMinor",0))<o."totalMinor"`;
     const property =
       settings?.propertyId ??
       (period === 'shift'
@@ -347,7 +347,7 @@ export class ManualPaymentsController {
       throw new BadRequestException('Choose a different payment method at a cashier station.');
     return this.db.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${id}))`;
-      await tx.$queryRaw`SELECT id FROM orders WHERE id=${id} AND "outletId"=${outletId} FOR UPDATE`;
+      await tx.$queryRaw`SELECT id FROM active_orders WHERE id=${id} AND "outletId"=${outletId} FOR UPDATE`;
       const order = await tx.order.findFirst({
         where: {
           id,
@@ -775,7 +775,7 @@ export class ManualPaymentsController {
     split?: { collector: string; review: z.infer<typeof splitReview> },
   ) {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${id}))`;
-    await tx.$queryRaw`SELECT id FROM orders WHERE id=${id} AND "outletId"=${outletId} FOR UPDATE`;
+    await tx.$queryRaw`SELECT id FROM active_orders WHERE id=${id} AND "outletId"=${outletId} FOR UPDATE`;
     const order = await tx.order.findFirst({
       where: {
         id,

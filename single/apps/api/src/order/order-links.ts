@@ -121,7 +121,7 @@ export function orderNotes(
           );
         if (other.id === order.id)
           throw new ConflictException('Choose a different original order.');
-        await tx.$queryRaw`SELECT id FROM orders WHERE id IN (${order.id},${other.id}) ORDER BY id FOR UPDATE`;
+        await tx.$queryRaw`SELECT id FROM active_orders WHERE id IN (${order.id},${other.id}) ORDER BY id FOR UPDATE`;
         const existing = await tx.$queryRaw<
           { id: string }[]
         >`SELECT "duplicateId" AS id FROM order_links
