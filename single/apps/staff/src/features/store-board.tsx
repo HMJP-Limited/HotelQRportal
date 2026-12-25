@@ -54,7 +54,10 @@ type Row = {
   alert: string;
   date: string;
 };
+export type StoreData = Data;
+export { Editor as StoreEditor };
 type Data = {
+  dashboard?:{blind:boolean;binProgress:{document:string;total:number;done:number}[];health?:{item:string;location:string;free:number;low:boolean}[];codes?:{item:string;code:string}[];movement?:{day:string;received:number;issued:number}[]};
   activation?: {
     id: string;
     name: string;
@@ -79,7 +82,7 @@ type Data = {
     coded?: boolean;
     opened?: string[];
     missingCost?: boolean;
-    tracked?: boolean;
+    tracked?: boolean; active?:boolean;
     sku: string;
     name: string;
     unit: string;
@@ -1625,7 +1628,7 @@ function DayDesk({
     </section>
   );
 }
-export function StoreBoard({ id, user, page }: { id: string; user: string; page: StorePage }) {
+export function StoreBoard({ id, user, page, initialSection, initialSearch }: { id: string; user: string; page: StorePage;initialSection?:string;initialSearch?:string }) {
   const area = page.id;
   const home = area === 'overview';
   const primary = primaryReports[area];
@@ -1648,9 +1651,9 @@ export function StoreBoard({ id, user, page }: { id: string; user: string; page:
     retry: false,
   });
   const [step, go] = useState(0);
-  const [section, set] = useState(primary[0]),
+  const [section, set] = useState(initialSection || primary[0]),
     [search, find] = useState(() =>
-      area === 'documents' ? new URLSearchParams(window.location.search).get('document') || '' : '',
+      initialSearch ? initialSearch : area === 'documents' ? new URLSearchParams(window.location.search).get('document') || '' : '',
     ),
     [location, select] = useState(''),
     [limit, more] = useState(30),

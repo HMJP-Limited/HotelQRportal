@@ -370,8 +370,8 @@ export class BarcodeController {
   async properties(@CurrentUser() actor: StaffUserData) {
     if (actor.lockedStation || !actor.roles.length) return [];
     const ids = [...new Set(actor.roles.map((role) => role.propertyId))];
-    const rows = await this.db.$queryRaw<{ id: string; name: string; grant: string | null }[]>`
-      SELECT p.id, p.name, o.settings->'grants'->>${actor.id}::text AS "grant"
+    const rows = await this.db.$queryRaw<{ id: string; name: string; grant: string | null; assigned:boolean }[]>`
+      SELECT p.id, p.name, o.settings->'grants'->>${actor.id}::text AS "grant", exists(select 1 from store_delegations d where d.property_id=p.id and d.staff=${actor.id}) as assigned
       FROM properties p LEFT JOIN sku_options o ON o.property_id=p.id
       WHERE p.id = ANY(${ids}::text[]) ORDER BY p.name, p.id`;
     return rows
@@ -381,7 +381,8 @@ export class BarcodeController {
             grants: grant === 'registrar' || grant === 'inventory' ? { [actor.id]: grant } : {},
           }).read,
       )
-      .map(({ id, name, grant }) => ({
+      .map(({ id, name, grant, assigned }) => ({
+        ...(((assigned && grant === 'inventory') || actor.grants?.some(g=>g.propertyId===id&&!g.outletId&&g.tasks.includes('stock.manage'))) ? {storeDuty:true}:{}),
         id,
         name,
         inventory:
@@ -412,6 +413,7 @@ export class BarcodeController {
     @Query('end') end?: string,
     @Query('account') account?: string,
     @Query('reconcile') reconcile?: string,
+    @Query('dashboard') dashboard?: string,
   ) {
     if (reconcile !== undefined) {
       if (
@@ -481,6 +483,7 @@ export class BarcodeController {
       actor,
       rights(actor, p, (await policy(this.db, p)).settings).stock,
       start || end ? { start: start ?? '', end: end ?? '' } : undefined,
+      dashboard==='1',
     );
   }
   @Post(':property/stores')

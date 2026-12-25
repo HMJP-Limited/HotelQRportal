@@ -32,6 +32,8 @@ export const handoffs: Record<string, string> = {
   '/settings/retention': 'Data retention',
 };
 export const secondary: Record<string, string> = {
+  '/accounts': 'Accounts dashboard',
+  '/stores': 'Stores dashboard',
   '/team': 'Staff management',
   '/my-access': 'My access',
   '/executive-analytics': 'Executive analytics',
@@ -71,7 +73,7 @@ export const groupName = (role: string) =>
   role === 'group_admin'
     ? 'Super Admin'
     : (STAFF_ACCESS_GROUPS.find((g) => g.role === role)?.name ?? 'Staff');
-export const policyPath = (path: string) => (storePage(path) ? '/management/inventory' : path);
+export const policyPath = (path: string) => path==='/accounts'?'/finance':(path==='/stores'||storePage(path) ? '/management/inventory' : path);
 export const viewFor = (path: string) =>
   ({
     '/breakfast': 'breakfast',
@@ -94,6 +96,11 @@ export function canSee(
     (r) =>
       (!property || r.propertyId === property) && (!outlet || !r.outletId || r.outletId === outlet),
   );
+  if (path === '/accounts'||path==='/stores') {
+    const finance=path==='/accounts';
+    return roles.some(r=>(finance||!r.outletId)&&['group_admin','property_admin','manager','accountant'].includes(r.role))||
+      !!user.grants?.some(g=>(!property||g.propertyId===property)&&(!g.outletId||(finance&&(!outlet||outlet===g.outletId)))&&g.tasks.includes(finance?'finance.read':'stock.manage'));
+  }
   if (path === '/staff-shifts' && roles.some(r => ['manager','property_admin','group_admin'].includes(r.role))) return true;
   if(path==='/shift-reports')return roles.length>0;
   if(path==='/sales-archive')return roles.some(r=>!r.outletId&&['group_admin','property_admin'].includes(r.role));
@@ -330,7 +337,8 @@ export function groupActions(path: string, role: StaffAccessRole, live?: AccessG
       : role === 'accountant'
         ? ['Look up products and codes']
         : [];
-  if (storePage(path))
+  if (path === '/accounts') return lead||role==='accountant'?['Review scoped sales, receipts and closing tasks']:[];
+  if (path === '/stores'||storePage(path))
     return admin
       ? ['Manage stores, stock and purchases', 'Review transfers, counts and production']
       : role === 'accountant'

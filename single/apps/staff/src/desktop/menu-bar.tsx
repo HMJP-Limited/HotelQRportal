@@ -58,7 +58,7 @@ export function DesktopMenuBar({
   executive: boolean;
 }) {
   const ops = ['Operations', 'Breakfast'];
-  const finance = ['Finance & reports'];
+  const finance = ['Accounting','Finance & reports'];
   const groups: Group[] = [
     {
       label: 'File',

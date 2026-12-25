@@ -1,5 +1,5 @@
 import { ScopedTask } from '../staff/tasks.js';
-import { Body, Controller, Get, Param, Post, Put, Query, UseGuards } from '@nestjs/common';
+import { Header, Body, Controller, Get, Param, Post, Put, Query, UseGuards } from '@nestjs/common';
 import {
   BusinessDayQuerySchema,
   CloseBusinessDaySchema,
@@ -45,6 +45,14 @@ import { FinanceService } from './finance.service.js';
 @UseGuards(JwtAuthGuard, RolesGuard)
 export class FinanceController {
   constructor(private readonly finance: FinanceService) {}
+
+  @Get('dashboard')
+  @Header('Cache-Control','no-store')
+  @ScopedTask('accountant','finance.read')
+  @Roles('accountant','manager','property_admin','group_admin')
+  dashboard(@Query() query: Record<string,string>,@CurrentUser() actor:StaffUserData) {
+    return this.finance.dashboard(actor,query);
+  }
 
   @Get('workspace')
   @ScopedTask('accountant', 'finance.read', 'finance.expenses')

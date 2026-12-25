@@ -64,11 +64,11 @@ const titleOf = (edit: Edit) =>
               : edit.kind.startsWith('toggle-')
                 ? 'Change availability'
                 : `${'item' in edit && edit.item ? 'Edit' : 'New'} ${edit.kind === 'recurring' ? 'recurring schedule' : edit.kind}`;
-export function FinancePage() {
+export function FinancePage({hotel,initialTab,initialOutlet,initialDate}:{hotel?:string;initialTab?:string;initialOutlet?:string;initialDate?:string}={}) {
   const client = useQueryClient(),
     online = useOnline();
   const [selectedProperty, setProperty] = useState(
-      () => new URLSearchParams(window.location.search).get('propertyId') || '',
+      () => hotel || new URLSearchParams(window.location.search).get('propertyId') || '',
     ),
     [scopeOutlet, setScopeOutlet] = useState(''),
     [cashSelection, setCashSelection] = useState(''),
@@ -231,19 +231,19 @@ export function FinancePage() {
     setEdit(next);
   };
   useEffect(() => {
-    setScopeOutlet('');
+    setScopeOutlet(initialOutlet || '');
     const params = new URLSearchParams(window.location.search);
     const target =
       params.get('propertyId') === propertyId && params.has('expense')
         ? params.get('incurred')
         : null;
-    setTab(target ? 'expenses' : 'overview');
-    setFrom(target || undefined);
-    setTo(target || undefined);
-    setCashSelection('');
+    setTab(target ? 'expenses' : initialTab || 'overview');
+    setFrom(target || initialDate || undefined);
+    setTo(target || initialDate || undefined);
+    setCashSelection(initialOutlet || '');
     setEdit(null);
     setNotice('');
-  }, [propertyId]);
+  }, [propertyId,initialDate,initialTab,initialOutlet]);
   const [status, setStatus] = useState('all');
   const list = useList(
     [...(expenses.data ?? [])].sort((a, b) => {

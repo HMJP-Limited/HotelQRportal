@@ -27,6 +27,18 @@ describe('page permission coverage', () => {
     expect(canSee(granted, path, 'A', 'bar')).toBe(true);
     expect(canSee(granted, path, 'A', 'rooms')).toBe(false);
   });
+  it('keeps operational dashboards scoped and away from Director-only logins',()=>{
+    const user={roles:[{role:'accountant',propertyId:'A',outletId:'bar'}]};
+    expect(canSee(user,'/accounts','A','bar')).toBe(true);
+    expect(canSee(user,'/accounts','A','restaurant')).toBe(false);
+    expect(canSee(user,'/stores','A')).toBe(false);
+    for(const path of ['/accounts','/stores']){
+      expect(canSee({roles:[{role:'director',propertyId:'A'}]},path,'A')).toBe(false);
+      expect(canSee(runner,path,'A')).toBe(false);
+    }
+    expect(canSee({...runner,grants:[{propertyId:'A',tasks:['stock.manage']}]},'/stores','A')).toBe(true);
+    expect(canSee({...runner,grants:[{propertyId:'A',tasks:['finance.expenses']}]},'/accounts','A')).toBe(false);
+  });
   it('accounts for every staff route, excluding redirects and sign-in', () => {
     const routes = Object.keys(import.meta.glob('../routes/*.tsx'))
       .map((f) => f.split('/').pop()!.slice(0, -4))

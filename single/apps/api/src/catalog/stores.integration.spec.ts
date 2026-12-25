@@ -1,3 +1,4 @@
+import { accountDashboard } from '../finance/account-dashboard.js';
 import { SupplierReplyController } from './supplier25.js';
 import { dispatch25 } from './stores.js';
 import { requiresStepUp, toolsFor, type ToolContext } from '../mcp/tools.js';
@@ -75,7 +76,8 @@ it('keeps a shortage in transit until review and does not post a receipt twice',
   await expect(
     post(receiver, 'Receive', { ...receive, actual: '5' }, transfer.id, 3, request),
   ).rejects.toMatchObject({ status: 409 });
-  const state = await storeRead(db, p, sender, true);
+  const state = await storeRead(db, p, sender, true, undefined,true);
+  expect(state.dashboard).toMatchObject({blind:false,movement:expect.any(Array),health:[]});
   expect(state.records.find((d) => d.id === transfer.id)?.state).toBe('Discrepancy');
   await post(sender, 'Resolve', { note: 'Returned to store' }, transfer.id, 4);
   const balances = await db.stockBalance.findMany({ where: { propertyId: p } });
@@ -203,7 +205,7 @@ it('keeps a shortage in transit until review and does not post a receipt twice',
     data: {
       propertyId: p,
       outletId: outlet,
-      number: 'BANK-QA-' + randomUUID(),
+      deliveredAt:new Date(), number: 'BANK-QA-' + randomUUID(),
       status: 'completed',
       currency: 'NGN',
       paymentMethod: 'manual_pos',
@@ -319,6 +321,13 @@ it('keeps a shortage in transit until review and does not post a receipt twice',
   const batch = await post(sender, 'BankBatch', settle);
   await post(receiver, 'Approve', {}, batch.id, 1);
   await expect(post(sender, 'BankBatch', { ...settle, credit: 'B102' })).rejects.toThrow('exceeds');
+  const ledgerClerk={...sender,roles:[{role:'accountant',propertyId:p,outletId:outlet}]};
+  await expect(accountDashboard(db,ledgerClerk,{propertyId:p})).rejects.toMatchObject({status:403});
+  await expect(accountDashboard(db,ledgerClerk,{propertyId:p,outletId:randomUUID()})).rejects.toMatchObject({status:403});
+  const dashboard=await accountDashboard(db,ledgerClerk,{propertyId:p,outletId:outlet});
+  expect(dashboard.stats).toMatchObject([{sales:1200,due:0}]);
+  expect(dashboard.payments.find(t=>t.id===part.id)).toMatchObject({status:'Partial',settled:700,diff:500});
+  expect(dashboard.series.at(-1)?.matched).toBe(1900);
   const rest = await post(sender, 'BankBatch', {
     ...settle,
     credit: 'B103',

@@ -31,6 +31,7 @@ import {
 
 export type StaffPage =
   | StaffPortalPage['to']
+  | '/stores' | '/accounts'
   | '/support'
   | '/support-requests'
   | '/support-reminders'
@@ -64,6 +65,7 @@ export interface StaffNavItem {
   group:
     | StaffPortalPage['group']
     | 'Store & Inventory'
+    | 'Accounting'
     | 'Team & service'
     | 'Split Orders'
     | 'Support & AI'

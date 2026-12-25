@@ -1,3 +1,4 @@
+import { accountDashboard } from './account-dashboard.js';
 import { expenseGuard } from '../foundation/expenses.js';
 import { hotelTrading } from './trading.js';
 import { seal } from './pos-summary.js';
@@ -39,6 +40,9 @@ export class FinanceService {
     private readonly audit: AuditService,
   ) {}
 
+  dashboard(actor: StaffUserData,query:unknown) {
+    return accountDashboard(this.prisma,actor,query);
+  }
   async workspace(actor: StaffUserData) {
     const roles = actor.roles.filter(
       (r) =>

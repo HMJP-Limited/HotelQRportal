@@ -5099,6 +5099,7 @@ export async function storeRead(
   user: StaffUserData,
   grant: boolean,
   range?: { start: string; end: string },
+  dashboard = false,
 ) {
   const c = await context(db, p, user, grant);
   const names = new Map(c.locations.map((o) => [o.id, o.name]));
@@ -5239,8 +5240,11 @@ export async function storeRead(
       })),
     };
   });
+  // Count progress is document-scoped. Never expose quantities to a blind counter.
+  const binProgress = dashboard ? await db.$queryRaw<{document:string; total:number; done:number}[]>`select document,count(*)::int total,count(quantity)::int done from store_bins26 where property_id=${p} and document=any(${documents.filter(d=>d.kind==='BinRound'&&d.state==='Counting bins').map(d=>d.id)}::text[]) group by document` : [];
   if (c.blindOnly)
     return {
+      ...(dashboard ? { dashboard: {blind:true,binProgress} } : {}),
       proposals: [],
       readiness: 0,
       property: c.property.name,
@@ -6002,6 +6006,7 @@ export async function storeRead(
     );
   }
 
+  const health: {item:string;location:string;free:number;low:boolean}[]=[];
   let riskValue = 0;
   let valuation = 0,
     missing = 0;
@@ -6033,6 +6038,8 @@ export async function storeRead(
         'Quarantine',
       );
     const low = !b.locationKey.startsWith('transit:') && left <= (rule?.minimum ?? 0);
+    if (dashboard && i.isActive && i.stockTracked && !b.locationKey.startsWith('transit:'))
+      health.push({item:i.id, location:location(b.locationKey),free:left,low});
     for (const lot of here) {
       const days = lot.expires
         ? Math.round((Date.parse(lot.expires) - Date.parse(c.today)) / 86400000)
@@ -6444,7 +6451,7 @@ export async function storeRead(
  sum(case when kind='fulfill' then -quantity else 0 end)::int sales,
  sum(greatest(quantity,0))::int incoming,sum(case when kind='waste' then -quantity else 0 end)::int waste,
  sum(case when kind in ('count','adjustment') then quantity else 0 end)::int adjust
- from stock_movements m join stock_balances s on s.id=m."balanceId" where m."propertyId"=${p} and m."createdAt">=(${c.today}::date::timestamp at time zone ${c.property.timeZone}) group by 1,2`;
+ from stock_movements m join stock_balances s on s.id=m."balanceId" where m."propertyId"=${p} and m."createdAt">=(${c.today}::date::timestamp at time zone ${c.property.timeZone} at time zone 'UTC') group by 1,2`;
   for (const b of balances) {
     if (!itemMap.has(b.menuItemId)) continue;
     const day = changes.find((i) => i.location === b.locationKey && i.item === b.menuItemId);
@@ -7293,11 +7300,22 @@ export async function storeRead(
     reportEnd: range?.end ?? c.today,
     outstanding,
     supplierNames,
+    ...(dashboard ? {dashboard:{
+        blind:false,health,binProgress,
+        codes:await db.$queryRaw<{item:string;code:string}[]>`select item_id item,code from sku_links where property_id=${p} and state='active' and item_id=any(${c.products.filter(i=>i.isActive).map(i=>i.id)}::text[])`,
+        movement:await db.$queryRaw<{day:string;received:number;issued:number}[]>`
+        select (m."createdAt" at time zone 'UTC' at time zone ${c.property.timeZone})::date::text as "day",
+        count(*) filter(where m.quantity>0)::int received,count(*) filter(where m.quantity<0)::int issued
+        from stock_movements m join stock_balances b on b.id=m."balanceId" where m."propertyId"=${p}
+        and b.id=any(${balances.filter(b=>!b.locationKey.startsWith('transit:')).map(b=>b.id)}::text[])
+        and m.kind not in ('opening','count','adjustment') and m."createdAt">=((${c.today}::date-29)::timestamp at time zone ${c.property.timeZone} at time zone 'UTC') group by 1 order by 1`
+    }}:{}),
     readiness,
     property: c.property.name,
     staffName: user.name,
     products: c.products.map((i) => ({
       id: i.id,
+      ...(dashboard ? {active:i.isActive}:{}),
       tracked: i.stockTracked,
       coded: coded.has(i.id),
       ...(costing ? { costMinor: i.costPriceMinor } : {}),

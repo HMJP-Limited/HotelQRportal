@@ -5,6 +5,7 @@ import { useTargetCount } from '../lib/use-target-count.js';
 import { Target as TargetIcon } from 'lucide-react';
 import { MyAccessLink } from './my-access-link.js';
 import { isReportingDirector } from '@hotelqr/contracts';
+import { RoleWorkspace } from '../workspaces/role-workspace.js';
 import { DirectorWorkspace } from './director-workspace.js';
 import { ShiftDuty } from '../desktop/shift-duty.js';
 import { usePromotionWorkspace } from '../features/promotion-workspace.js';
@@ -93,6 +94,7 @@ import { useWorkspaceLayout } from '../lib/workspace-layout.js';
 type Panel = 'profile' | 'notifications';
 type ShellProps = { children: ReactNode; user: StaffIdentity };
 export function StaffShell(props: ShellProps) {
+  const pathname = useRouterState({select:s=>s.location.pathname});
   const [signingOut, setSigningOut] = useState(false);
   const client = useQueryClient();
   async function signOut() {
@@ -116,6 +118,7 @@ export function StaffShell(props: ShellProps) {
   }
   if (signingOut) return <SignInSkeleton label="Signing out…" />;
   if (isReportingDirector(props.user)) return <DirectorWorkspace {...props} onSignOut={signOut} />;
+  if (!assistance && !pos?.practice && (pathname==='/accounts'||pathname==='/stores')) return <RoleWorkspace key={pathname} user={props.user} finance={pathname==='/accounts'} signOut={signOut}/>;
   return <StaffWorkspace {...props} onSignOut={signOut} />;
 }
 
@@ -147,6 +150,10 @@ function StaffWorkspace({
     ),
     owner = isHotelOwner(user),
     role = staffRoleLabel(user);
+  if(!assistance && !pos?.practice){
+    if(sku.data?.some(h=>h.inventory)) items.unshift({to:'/stores',group:'Store & Inventory',icon:ClipboardCheck,label:'Stores dashboard',description:'Goods, stock movements and cycle counts'});
+    if(user.roles.some(r=>['accountant','manager','group_admin','property_admin'].includes(r.role))||user.grants?.some(g=>g.tasks.includes('finance.read'))) items.unshift({to:'/accounts',group:'Accounting',icon:Receipt,label:'Accounts dashboard',description:'Revenue, settlements and close checks'});
+  }
   if (controlHotels.data?.length && !controlHotels.isError)
     items.push({
       to: '/management/hotel-controls',
@@ -606,6 +613,7 @@ function StaffWorkspace({
           'Promotion & Discount',
           'Support & AI',
           'Breakfast',
+          'Accounting',
           'Finance & reports',
           'Team & service',
           'Product Catalogue',

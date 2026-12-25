@@ -11,7 +11,7 @@ import {
   type AuthenticatorEnrollment,
 } from '../components/authenticator-form.js';
 import { RecoveryCodesPanel } from '../components/recovery-codes-panel.js';
-import { mobileStart } from '../lib/mobile.js';
+import { loginStart } from '../lib/mobile.js';
 import { currentUser, saveSession, type StaffIdentity } from '../lib/auth.js';
 export const Route = createFileRoute('/sso/callback')({
   validateSearch: (search: Record<string, unknown>) => ({
@@ -38,7 +38,7 @@ function SsoCallbackPage() {
     const badge = consumeBadgeLink();
     if (badge) await navigate({ to: '/security', hash: badgeSection, replace: true });
     else if (report) window.location.assign(report);
-    else await navigate({ to: mobileStart(currentUser()), replace: true });
+    else await navigate({ to: await loginStart(currentUser()), replace: true });
   };
   const [enrollment, setEnrollment] = useState<AuthenticatorEnrollment | null>(null),
     [account, setAccount] = useState('Company account'),

@@ -10,6 +10,7 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as AccountsRouteImport } from './routes/accounts'
 import { Route as ActivateRouteImport } from './routes/activate'
 import { Route as AllOrdersRouteImport } from './routes/all-orders'
 import { Route as ApprovalsRouteImport } from './routes/approvals'
@@ -53,6 +54,7 @@ import { Route as SplitSalesRouteImport } from './routes/split-sales'
 import { Route as SplitUnassignedRouteImport } from './routes/split-unassigned'
 import { Route as StaffShiftsRouteImport } from './routes/staff-shifts'
 import { Route as StockRequestsRouteImport } from './routes/stock-requests'
+import { Route as StoresRouteImport } from './routes/stores'
 import { Route as SummaryRouteImport } from './routes/summary'
 import { Route as SupportRouteImport } from './routes/support'
 import { Route as SupportRemindersRouteImport } from './routes/support-reminders'
@@ -97,6 +99,11 @@ import { Route as ManagementCatalogueSkuRouteImport } from './routes/management.
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AccountsRoute = AccountsRouteImport.update({
+  id: '/accounts',
+  path: '/accounts',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ActivateRoute = ActivateRouteImport.update({
@@ -314,6 +321,11 @@ const StockRequestsRoute = StockRequestsRouteImport.update({
   path: '/stock-requests',
   getParentRoute: () => rootRouteImport,
 } as any)
+const StoresRoute = StoresRouteImport.update({
+  id: '/stores',
+  path: '/stores',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const SummaryRoute = SummaryRouteImport.update({
   id: '/summary',
   path: '/summary',
@@ -524,6 +536,7 @@ const ManagementCatalogueSkuRoute = ManagementCatalogueSkuRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/accounts': typeof AccountsRoute
   '/activate': typeof ActivateRoute
   '/all-orders': typeof AllOrdersRoute
   '/approvals': typeof ApprovalsRoute
@@ -567,6 +580,7 @@ export interface FileRoutesByFullPath {
   '/split-unassigned': typeof SplitUnassignedRoute
   '/staff-shifts': typeof StaffShiftsRoute
   '/stock-requests': typeof StockRequestsRoute
+  '/stores': typeof StoresRoute
   '/summary': typeof SummaryRoute
   '/support': typeof SupportRoute
   '/support-reminders': typeof SupportRemindersRoute
@@ -610,6 +624,7 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/accounts': typeof AccountsRoute
   '/activate': typeof ActivateRoute
   '/all-orders': typeof AllOrdersRoute
   '/approvals': typeof ApprovalsRoute
@@ -653,6 +668,7 @@ export interface FileRoutesByTo {
   '/split-unassigned': typeof SplitUnassignedRoute
   '/staff-shifts': typeof StaffShiftsRoute
   '/stock-requests': typeof StockRequestsRoute
+  '/stores': typeof StoresRoute
   '/summary': typeof SummaryRoute
   '/support': typeof SupportRoute
   '/support-reminders': typeof SupportRemindersRoute
@@ -697,6 +713,7 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/accounts': typeof AccountsRoute
   '/activate': typeof ActivateRoute
   '/all-orders': typeof AllOrdersRoute
   '/approvals': typeof ApprovalsRoute
@@ -740,6 +757,7 @@ export interface FileRoutesById {
   '/split-unassigned': typeof SplitUnassignedRoute
   '/staff-shifts': typeof StaffShiftsRoute
   '/stock-requests': typeof StockRequestsRoute
+  '/stores': typeof StoresRoute
   '/summary': typeof SummaryRoute
   '/support': typeof SupportRoute
   '/support-reminders': typeof SupportRemindersRoute
@@ -785,6 +803,7 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/accounts'
     | '/activate'
     | '/all-orders'
     | '/approvals'
@@ -828,6 +847,7 @@ export interface FileRouteTypes {
     | '/split-unassigned'
     | '/staff-shifts'
     | '/stock-requests'
+    | '/stores'
     | '/summary'
     | '/support'
     | '/support-reminders'
@@ -871,6 +891,7 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/accounts'
     | '/activate'
     | '/all-orders'
     | '/approvals'
@@ -914,6 +935,7 @@ export interface FileRouteTypes {
     | '/split-unassigned'
     | '/staff-shifts'
     | '/stock-requests'
+    | '/stores'
     | '/summary'
     | '/support'
     | '/support-reminders'
@@ -957,6 +979,7 @@ export interface FileRouteTypes {
   id:
     | '__root__'
     | '/'
+    | '/accounts'
     | '/activate'
     | '/all-orders'
     | '/approvals'
@@ -1000,6 +1023,7 @@ export interface FileRouteTypes {
     | '/split-unassigned'
     | '/staff-shifts'
     | '/stock-requests'
+    | '/stores'
     | '/summary'
     | '/support'
     | '/support-reminders'
@@ -1044,6 +1068,7 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  AccountsRoute: typeof AccountsRoute
   ActivateRoute: typeof ActivateRoute
   AllOrdersRoute: typeof AllOrdersRoute
   ApprovalsRoute: typeof ApprovalsRoute
@@ -1087,6 +1112,7 @@ export interface RootRouteChildren {
   SplitUnassignedRoute: typeof SplitUnassignedRoute
   StaffShiftsRoute: typeof StaffShiftsRoute
   StockRequestsRoute: typeof StockRequestsRoute
+  StoresRoute: typeof StoresRoute
   SummaryRoute: typeof SummaryRoute
   SupportRoute: typeof SupportRoute
   SupportRemindersRoute: typeof SupportRemindersRoute
@@ -1134,6 +1160,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/accounts': {
+      id: '/accounts'
+      path: '/accounts'
+      fullPath: '/accounts'
+      preLoaderRoute: typeof AccountsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/activate': {
@@ -1437,6 +1470,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof StockRequestsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/stores': {
+      id: '/stores'
+      path: '/stores'
+      fullPath: '/stores'
+      preLoaderRoute: typeof StoresRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/summary': {
       id: '/summary'
       path: '/summary'
@@ -1736,6 +1776,7 @@ const AssistedOrdersRouteWithChildren = AssistedOrdersRoute._addFileChildren(
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  AccountsRoute: AccountsRoute,
   ActivateRoute: ActivateRoute,
   AllOrdersRoute: AllOrdersRoute,
   ApprovalsRoute: ApprovalsRoute,
@@ -1779,6 +1820,7 @@ const rootRouteChildren: RootRouteChildren = {
   SplitUnassignedRoute: SplitUnassignedRoute,
   StaffShiftsRoute: StaffShiftsRoute,
   StockRequestsRoute: StockRequestsRoute,
+  StoresRoute: StoresRoute,
   SummaryRoute: SummaryRoute,
   SupportRoute: SupportRoute,
   SupportRemindersRoute: SupportRemindersRoute,

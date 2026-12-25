@@ -205,6 +205,7 @@ Generated from controller decorators, not an authorization guarantee. Inspect gu
 | `DELETE` | `/api/v1/consent/:scope` | [`single/apps/api/src/consent/consent.controller.ts`](../single/apps/api/src/consent/consent.controller.ts) |
 | `GET` | `/api/v1/admin/properties/:id/checkout-methods` | [`single/apps/api/src/finance/checkout-methods.controller.ts`](../single/apps/api/src/finance/checkout-methods.controller.ts) |
 | `PUT` | `/api/v1/admin/properties/:id/checkout-methods` | [`single/apps/api/src/finance/checkout-methods.controller.ts`](../single/apps/api/src/finance/checkout-methods.controller.ts) |
+| `GET` | `/api/v1/admin/finance/dashboard` | [`single/apps/api/src/finance/finance.controller.ts`](../single/apps/api/src/finance/finance.controller.ts) |
 | `GET` | `/api/v1/admin/finance/workspace` | [`single/apps/api/src/finance/finance.controller.ts`](../single/apps/api/src/finance/finance.controller.ts) |
 | `GET` | `/api/v1/admin/finance/expense-categories` | [`single/apps/api/src/finance/finance.controller.ts`](../single/apps/api/src/finance/finance.controller.ts) |
 | `POST` | `/api/v1/admin/finance/expense-categories` | [`single/apps/api/src/finance/finance.controller.ts`](../single/apps/api/src/finance/finance.controller.ts) |

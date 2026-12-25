@@ -182,9 +182,9 @@ function Accounts({
   );
 }
 
-export function HotelControls({ hotel, user }: { hotel: string; user: string }) {
+export function HotelControls({ hotel, user,initialArea }: { hotel: string; user: string;initialArea?:string }) {
   const [date, setDate] = useState('');
-  const [area, select] = useState('');
+  const [area, select] = useState(initialArea||'');
   const [kind, pick] = useState('');
   const [room, choose] = useState('');
   const [filter, search] = useState('');

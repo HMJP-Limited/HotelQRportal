@@ -19,7 +19,7 @@ import {
   StaffAuthThemeSchema,
   type StaffAuthTheme,
 } from '@hotelqr/contracts';
-import { mobileStart } from '../lib/mobile.js';
+import { loginStart } from '../lib/mobile.js';
 import { currentUser, saveSession } from '../lib/auth.js';
 import type { StaffIdentity } from '../lib/auth.js';
 import { useStaffI18n } from '../lib/i18n.js';
@@ -84,7 +84,7 @@ function LoginForm({ settings }: { settings?: SsoStatus }) {
     const badge = consumeBadgeLink();
     if (badge) await navigate({ to: '/security', hash: badgeSection, replace: true });
     else if (report) window.location.assign(report);
-    else await navigate({ to: mobileStart(currentUser()), replace: true });
+    else await navigate({ to: await loginStart(currentUser()), replace: true });
   };
   const queryTheme = previewTheme();
   const [configuredTheme, setTheme] = useState<AuthTheme>(queryTheme ?? settings?.theme ?? 'aura');

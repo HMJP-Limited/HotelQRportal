@@ -45,6 +45,15 @@ export const Route = createRootRouteWithContext<RouterContext>()({
     } catch {
       setPageTasks(user.id);
     }
+    if(location.pathname==='/'&&!window.hotelPOS?.practice&&!location.searchStr.includes('operations=1')&&user.roles.length){
+      if(user.roles.every(r=>r.role==='accountant')) throw redirect({to:'/accounts',replace:true});
+      if(user.roles.every(r=>!['property_admin','group_admin','manager','accountant'].includes(r.role))){
+        const grants=currentUser()?.grants;
+        const store=grants?.some(g=>!g.outletId&&g.tasks.includes('stock.manage'));
+        const directory=store?[]:await context.queryClient.fetchQuery({queryKey:['sku-properties',user.id],queryFn:()=>api<{id:string;inventory?:boolean;storeDuty?:boolean}[]>('/api/v1/staff/sku/properties',{signal:AbortSignal.timeout(3500)}),staleTime:30000,retry:false,networkMode:'always'}).catch(()=>[]);
+        if(store||directory.some(h=>h.inventory&&h.storeDuty))throw redirect({to:'/stores',replace:true});
+      }
+    }
   },
   component: RootLayout,
 });
