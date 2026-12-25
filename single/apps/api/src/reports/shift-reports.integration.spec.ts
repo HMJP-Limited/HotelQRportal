@@ -23,7 +23,9 @@ it('finalizes extended shifts an hour after the new end, respects staff visibili
       user = await create('cashier'),
       manager = await create('manager'),
       other = await create('waiter'),
-      director = await create('director');
+      director = await create('director'),
+      testDirector = await create('director');
+    await db.user.update({ where: { id: testDirector.id }, data: { isTestAccount: true } });
     const d = await db.staffShift.create({
       data: {
         propertyId,
@@ -52,7 +54,7 @@ it('finalizes extended shifts an hour after the new end, respects staff visibili
         revision: 1,
       },
     });
-    for (const a of [user, manager, director])
+    for (const a of [user, manager, director, testDirector])
       await db.reportRecipient.create({
         data: {
           userId: a.id,
@@ -66,7 +68,7 @@ it('finalizes extended shifts an hour after the new end, respects staff visibili
       });
     await configure(db, propertyId, admin.id, {
       revision: 0,
-      recipients: [manager.id, director.id],
+      recipients: [manager.id, director.id, testDirector.id],
       employee: true,
     });
     await db.$executeRaw`update shift_mail_policy set changed=now()-interval '2 hours' where property_id=${propertyId}`;
@@ -74,7 +76,7 @@ it('finalizes extended shifts an hour after the new end, respects staff visibili
     await shiftDigests(db, mail, now);
     await shiftDigests(db, mail, now);
     expect(mail.send.mock.calls.map((v) => v[1]).sort()).toEqual(
-      [user.email, manager.email].sort(),
+      [user.email, manager.email, director.email, testDirector.email].sort(),
     );
     expect((await detail(db, propertyId, user.id, d.id)).totals.sales).toBe(0);
     expect((await detail(db, propertyId, user.id, d.id)).deliveries).toHaveLength(0);

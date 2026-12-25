@@ -33,7 +33,7 @@ export function DirectorWorkspace({ user, children, onSignOut }: {
   const varianceCount=useTargetCount(propertyId,user.id,true);
   const directory = useQuery({
     queryKey: ['director-properties', user.id, assignments[0]!.propertyId],
-    queryFn: () => api<{ id: string; name: string; executive: boolean }[]>('/api/v1/staff/oversight/' + assignments[0]!.propertyId + '/directory'),
+    queryFn: () => api<{ id: string; name: string }[]>('/api/v1/staff/oversight/' + assignments[0]!.propertyId + '/directory'),
     retry: false,
     gcTime: 0,
   });
@@ -54,13 +54,13 @@ export function DirectorWorkspace({ user, children, onSignOut }: {
         <button onClick={() => void onSignOut()}><LogOut size={17} />Sign out</button>
       </header>
       <nav aria-label="Director reports">
-        {pages.filter(p=>!user.isTestAccount||p.to!=='/team').map(({to,label,icon: Icon}) =>
+        {pages.map(({to,label,icon: Icon}) =>
           <Link key={to} to={to} search={{propertyId}} aria-current={location.pathname === to ? 'page' : undefined}>
             <Icon size={18} />{label}
           </Link>
         )}
         <Link to="/performance-targets" search={{propertyId}} aria-current={location.pathname === "/performance-targets" ? "page" : undefined}><TargetIcon size={18}/>Targets{varianceCount>0 && " ("+varianceCount+")"}</Link>
-        {property?.executive && <Link to="/executive-analytics" search={{propertyId}} aria-current={location.pathname === "/executive-analytics" ? "page" : undefined}><ChartPie size={18}/>Executive analytics</Link>}
+        <Link to="/executive-analytics" search={{propertyId}} aria-current={location.pathname === "/executive-analytics" ? "page" : undefined}><ChartPie size={18}/>Executive analytics</Link>
         {(directory.data?.length ?? 0) > 1 && <div className="director-properties">
           {directory.data?.map((p) => <Link key={p.id} to="/god-view" search={{propertyId:p.id}}
             aria-current={p.id === propertyId ? 'true' : undefined}>{p.name}</Link>)}

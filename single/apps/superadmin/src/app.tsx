@@ -1,3 +1,4 @@
+import { DirectorAccess } from './administration/director-access.js';
 import {StaffDirectory} from '@hotelqr/report-ui/staff-team';
 import {Distribution} from './administration/distribution.js';
 import {PaystackOperationsPage} from './administration/paystack-operations.js';
@@ -1046,7 +1047,16 @@ function HotelCommandCenter({
             {section === 'access/shifts' && (
               <ShiftManagement propertyId={propertyId} key={propertyId} navigate={navigate} />
             )}
-            {section === 'access/live-test' && propertyId && <StaffDirectory key={propertyId} actor={identity.id} property={propertyId} admin request={ownerApi}/>}
+            {section === 'access/live-test' && propertyId && (
+              <StaffDirectory
+                key={propertyId}
+                actor={identity.id}
+                property={propertyId}
+                admin
+                request={ownerApi}
+                directorSettings={(id) => <DirectorAccess key={id} property={propertyId} user={id} />}
+              />
+            )}
             {section === 'access/staff' ? (
               <TeamPage key={propertyId} initialPropertyId={propertyId} navigate={navigate} />
             ) : null}

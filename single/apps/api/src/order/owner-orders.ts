@@ -148,20 +148,23 @@ const event = (a: Actor, action: string, reason?: string) => ({
   reason,
 });
 async function directory(tx: Tx, p: string, config: Policy, all = false) {
-  const approved = all
-    ? []
-    : await tx.$queryRaw<
-        { id: string }[]
-      >`select user_id as id from director_settings d where property_id=${p} and config->'grants' @> '["approve"]'::jsonb and assignments=array(select a.id||':'||coalesce(a."outletId",'*') from role_assignments a where a."propertyId"=${p} and a."userId"=d.user_id and a.role='director' order by a.id)`;
+  const director = {
+    roleAssignments: {
+      some: { propertyId: p, role: 'director' },
+      none: { propertyId: p, role: { not: 'director' } },
+    },
+  };
   return tx.user.findMany({
-    where: { isTestAccount: false,
+    where: {
+      AND: [{ OR: [{ isTestAccount: false }, director] }],
       status: 'active',
       roleAssignments: { some: { propertyId: p } },
       ...(!all
         ? {
             id: { notIn: [...config.disabled, ...config.removed] },
             OR: [
-              { id: { in: [...config.directors, ...approved.map((r) => r.id)] } },
+              director,
+              { id: { in: config.directors } },
               { roleAssignments: { some: { propertyId: p, role: 'group_admin', outletId: null } } },
             ],
           }

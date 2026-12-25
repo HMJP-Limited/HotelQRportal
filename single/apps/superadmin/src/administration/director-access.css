@@ -9,7 +9,7 @@
 .director-access legend,
 .director-access h4,
 .da-target,
-.da-cards label,
+.da-cards > div,
 .da-target label,
 .da-target button {
   display: flex;
@@ -27,17 +27,13 @@
   gap: 8px;
   margin: 14px 0;
 }
-.da-cards label {
+.da-cards > div {
   align-items: flex-start;
   flex-wrap: nowrap;
-  cursor: pointer;
-  border: 1px solid #a4b4aa66;
+  border: 1px solid #43866380;
   border-radius: 9px;
   padding: 12px;
-}
-.da-cards label[data-selected='true'] {
   background: #4797660d;
-  border-color: #43866380;
 }
 .da-cards small,
 .director-access > small {

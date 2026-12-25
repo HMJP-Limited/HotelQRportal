@@ -1316,7 +1316,7 @@ export class AdminUserService {
     return assignment;
   }
 
-  // Returning to an earlier outlet scope must never revive optional Director privileges.
+  // Scope changes invalidate the previous report delivery schedule and target.
   private async resetDirector(tx: Prisma.TransactionClient, propertyId: string, userId: string) {
     await tx.$executeRaw`UPDATE director_settings
       SET assignments=ARRAY[]::text[], config='{}'::jsonb, revision=revision+1, changed=now()

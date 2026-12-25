@@ -31,7 +31,7 @@ export function closedPeriod(
 export async function directorDigests(db: PrismaClient, mail: Pick<ReportMail, 'send'>, now: Date) {
   const rows = await db.$queryRaw<{ p: string; u: string; zone: string }[]>`
  select d.property_id p,d.user_id u,h."timeZone" zone from director_settings d join properties h on h.id=d.property_id
- where d.config->'grants' @> '["email"]'::jsonb and jsonb_array_length(d.config->'schedules')>0
+ where d.config->>'address' is not null and jsonb_array_length(d.config->'schedules')>0
  and exists(select 1 from role_assignments a join users s on s.id=a."userId" where a.role='director' and a."userId"=d.user_id and a."propertyId"=d.property_id and s.status='active')`;
   for (const { p, u, zone } of rows)
     await runWithTenantScope([p], async () => {

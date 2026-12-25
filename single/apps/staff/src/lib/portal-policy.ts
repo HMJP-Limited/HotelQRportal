@@ -249,7 +249,7 @@ export function groupActions(path: string, role: StaffAccessRole, live?: AccessG
   if (path === '/staff-shifts') return lead ? ['Review shifts and transactions', 'Print staff summaries', 'Extend shifts and decide requests'] : [];
   if (path === '/shift-reports') return [lead||role==='director'?'Review shifts within permitted outlets':'Review own shifts'];
   if (path === '/my-access') return ['View your own roles and additional permissions'];
-  if (path === '/executive-analytics') return role === 'director' || owner ? ['Review executive statistics with register access'] : [];
+  if (path === '/executive-analytics') return role === 'director' || owner ? ['Review executive statistics within assigned outlets'] : [];
   if (path === '/tax-compliance') return owner || role === 'director' || role === 'accountant' ? ['Review tax records within reporting access'] : [];
   if (path === '/transactions') return lead || role === 'director' || role === 'accountant' ? ['Review orders and payments within reporting access'] : [];
   if (['/god-view','/outlet-comparison','/performance-targets'].includes(path))

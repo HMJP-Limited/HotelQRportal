@@ -2,7 +2,7 @@ import { ForbiddenException } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { ASSISTED_ORDER_ROLES, STAFF_TASKS } from '@hotelqr/contracts';
 import type { StaffUserData as Actor } from '../common/decorators/request.decorators.js';
-import { directorDefaults, directorScope } from '../manager/director-policy.js';
+import { directorScope } from '../manager/director-policy.js';
 import { areas, permits, reportingRoles } from '../manager/oversight-access.js';
 import { rights } from '../manager/transaction-policy.js';
 import { breakfastAccess, capabilities } from '../order/breakfast-access.js';
@@ -132,14 +132,14 @@ export async function personalAccess(db: DB, actor: Actor) {
           add(
             'Director workspace',
             director[key],
-            !directorDefaults.includes(key),
+            false,
             key === 'approve' ? 'God View → My Executive orders' : undefined,
             r.outletId,
           );
       }
       if (!blocked && (manual || settings.grants.includes('approve')))
         for (const r of roles)
-          add(executive, 'Receive executive orders as a beneficiary', true, undefined, r.outletId);
+          add(executive, 'Receive executive orders as a beneficiary', false, undefined, r.outletId);
       continue;
     }
     for (const g of grants.filter((g) => g.propertyId === p))

@@ -50,10 +50,14 @@ async function settings(db: PrismaClient, p: string) {
   >`select employee,recipients,revision from shift_mail_policy where property_id=${p}`;
   return row ?? { employee: false, recipients: [], revision: 0 };
 }
+// Live test Directors have the same delivery eligibility. Verified opt-in is still required.
+const recipientType = (propertyId: string) => ({
+  OR: [{ isTestAccount: false }, { roleAssignments: { some: { propertyId, role: 'director' } } }],
+});
 const people = (db: PrismaClient, p: string) =>
   db.user.findMany({
     where: {
-      isTestAccount: false,
+      ...recipientType(p),
       status: 'active',
       roleAssignments: { some: { propertyId: p, role: { in: [...leads, 'director'] } } },
     },
@@ -285,7 +289,7 @@ export async function shiftDigests(db: PrismaClient, mail: Pick<ReportMail, 'sen
       let state = 'Blocked';
       try {
         const person = await db.user.findFirst({
-          where: { id: recipient, status: 'active', isTestAccount: false },
+          where: { id: recipient, status: 'active', ...recipientType(p) },
           select: { email: true },
         });
         const preference = await db.reportRecipient.findUnique({

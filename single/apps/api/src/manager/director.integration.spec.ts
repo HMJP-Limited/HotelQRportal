@@ -3,7 +3,7 @@ import { Temporal } from '@js-temporal/polyfill';
 import { PrismaClient } from '@prisma/client';
 import { expect, it, vi } from 'vitest';
 import { directorDigests } from '../reports/director-digest.js';
-import { directorScope, saveDirector } from './director-policy.js';
+import { directorScope, rights, saveDirector } from './director-policy.js';
 import { roomMetrics } from './director-metrics.js';
 
 it('calculates room nights and sends closed reports once, bound to the authorised user and scope', async () => {
@@ -49,7 +49,8 @@ it('calculates room nights and sends closed reports once, bound to the authorise
       await roomMetrics(db, propertyId, zone, 'NGN', date('2027-01-29'), date('2027-01-30'), now),
     ).toMatchObject({ available: 2, sold: 1, adr: 300000, revpar: 150000, occupancy: 0.5 });
     const { config } = await directorScope(db, propertyId, id);
-    expect(config.grants).not.toContain('email');
+    expect(config.grants).toEqual(rights);
+    expect(config.schedules).toEqual([]);
     await db.reportEmailChannel.create({
       data: {
         propertyId,

@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, ForbiddenException } from '@nestjs/common';
+import { ConflictException, ForbiddenException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 
@@ -21,21 +21,17 @@ export const frequencies = ['daily', 'weekly', 'monthly'] as const;
 export const directorPolicy = z.strictObject({
   director: z.literal(true),
   revision: z.number().int().nonnegative(),
-  grants: z.array(z.enum(rights)).max(rights.length),
+  // Accept older clients' grant lists, but the role is the only source of privileges.
+  grants: z
+    .array(z.enum(rights))
+    .max(rights.length)
+    .optional()
+    .transform(() => [...rights]),
   schedules: z.array(z.enum(frequencies)).max(3),
   hour: z.number().int().min(0).max(23),
   target: z.number().int().min(0).max(10000000000000),
 });
 export type DirectorPolicy = z.infer<typeof directorPolicy>;
-export const directorDefaults: DirectorPolicy['grants'] = [
-  'finance',
-  'ranking',
-  'rooms',
-  'inventory',
-  'exceptions',
-  'statement',
-  'customise',
-];
 export type DirectorScope = Awaited<ReturnType<typeof directorScope>>;
 export async function directorScope(tx: Tx, p: string, u: string, lock = false) {
   const roles = await tx.roleAssignment.findMany({
@@ -58,7 +54,7 @@ export async function directorScope(tx: Tx, p: string, u: string, lock = false) 
     : {
         director: true,
         revision: row?.revision ?? 0,
-        grants: [...directorDefaults],
+        grants: [...rights],
         hour: 8,
         schedules: [],
         target: 0,
@@ -103,17 +99,14 @@ export async function saveDirector(
   const { config: before, assignments } = await directorScope(tx, p, u);
   if (before.revision !== b.revision)
     throw new ConflictException('Settings changed. Refresh before saving.');
-  if (b.grants.includes('review') && !b.grants.includes('exceptions'))
-    throw new BadRequestException('Enable exception indicators before review.');
-  if (b.grants.includes('approve') && !b.grants.includes('statement'))
-    throw new BadRequestException('Enable the personal statement before approvals.');
   const person = await tx.user.findUniqueOrThrow({ where: { id: u }, select: { email: true } });
   const settings = {
     ...b,
     revision: b.revision + 1,
-    schedules: b.grants.includes('email') ? [...new Set(b.schedules)] : [],
+    grants: [...rights],
+    schedules: [...new Set(b.schedules)],
   };
-  const value = { ...settings, address: b.grants.includes('email') ? person.email : undefined };
+  const value = { ...settings, address: settings.schedules.length ? person.email : undefined };
   const saved =
     await tx.$executeRaw`insert into director_settings(property_id,user_id,assignments,revision,config) values(${p},${u},${assignments}::text[],${settings.revision},${JSON.stringify(value)}::jsonb)
  on conflict(property_id,user_id) do update set config=excluded.config,revision=excluded.revision,assignments=excluded.assignments,changed=now() where director_settings.revision=${before.revision}`;

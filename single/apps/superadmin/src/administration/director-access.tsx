@@ -40,7 +40,6 @@ type View = {
   currency: string;
   recent: { frequency: string; period: string; state: string }[];
 };
-const depends: Record<string, string> = { approve: 'statement', review: 'exceptions' };
 export function DirectorAccess({ property, user }: { property: string; user: string }) {
   const path = '/api/v1/staff/oversight/' + property + '/permissions/' + user;
   const [data, set] = useState<View>(),
@@ -76,8 +75,6 @@ export function DirectorAccess({ property, user }: { property: string; user: str
   async function save() {
     if (!/^\d{1,12}(\.\d{1,2})?$/.test(amount) || Number(amount) > 100000000000)
       return say('Enter a non-negative target with up to two decimal places.');
-    if (c.grants.includes('email') && !c.schedules.length)
-      return say('Choose at least one email frequency.');
     wait(true);
     say('');
     try {
@@ -100,35 +97,20 @@ export function DirectorAccess({ property, user }: { property: string; user: str
         <ShieldCheck size={18} /> Director privileges
       </legend>
       <p>
-        God View, Transaction Centre, tax reports and exports stay available. These controls apply
-        to the assigned outlets in this property. Changing the assignment resets optional grants.
+        All Directors automatically receive these privileges within their assigned scope. Only
+        report delivery and the monthly target are personal settings.
       </p>
-      {data.reset && <strong>Assignment changed. Review these defaults before saving.</strong>}
+      {data.reset && <strong>Assignment changed. Review the target and email schedule.</strong>}
       <div className="da-cards">
-        {rights.map(([key, label, detail]) => {
-          const active = c.grants.includes(key),
-            parent = depends[key];
-          return (
-            <label key={key} data-selected={active}>
-              <input
-                type="checkbox"
-                checked={active}
-                disabled={!!parent && !c.grants.includes(parent)}
-                onChange={() =>
-                  change({
-                    grants: active
-                      ? c.grants.filter((k) => k !== key && depends[k] !== key)
-                      : [...c.grants, key],
-                  })
-                }
-              />
-              <span>
-                <b>{label}</b>
-                <small>{detail}</small>
-              </span>
-            </label>
-          );
-        })}
+        {rights.map(([key, label, detail]) => (
+          <div key={key}>
+            <Check size={17} aria-hidden="true" />
+            <span>
+              <b>{label}</b>
+              <small>{detail}</small>
+            </span>
+          </div>
+        ))}
       </div>
       <label className="da-target">
         <ChartNoAxesCombined size={18} /> Monthly POS sales target ({data.currency}){' '}
@@ -147,48 +129,45 @@ export function DirectorAccess({ property, user }: { property: string; user: str
         Use 0 to turn targets off. The current goal applies to all assigned outlets combined,
         prorated by calendar days.
       </small>
-      {c.grants.includes('email') && (
-        <section>
-          <h4>
-            <Mail size={16} /> Send to {data.email}
-          </h4>
-          <p>
-            Previous day, Monday to Sunday or previous calendar month. Delivery on the first day of
-            the next period, in hotel time.
-          </p>
-          {!data.ready && (
-            <strong>Enable and verify the hotel email channel before delivery.</strong>
-          )}
-          <div className="da-target">
-            {['daily', 'weekly', 'monthly'].map((f) => (
-              <label key={f}>
-                <input
-                  type="checkbox"
-                  checked={c.schedules.includes(f)}
-                  onChange={(e) =>
-                    change({
-                      schedules: e.target.checked
-                        ? [...c.schedules, f]
-                        : c.schedules.filter((k) => k !== f),
-                    })
-                  }
-                />{' '}
-                {f}
-              </label>
-            ))}
-            <label>
-              Send at{' '}
-              <select value={c.hour} onChange={(e) => change({ hour: Number(e.target.value) })}>
-                {Array.from({ length: 24 }, (_, i) => (
-                  <option key={i} value={i}>
-                    {String(i).padStart(2, '0')}:00
-                  </option>
-                ))}
-              </select>
+      <section>
+        <h4>
+          <Mail size={16} /> Send to {data.email}
+        </h4>
+        <p>
+          Previous day, Monday to Sunday or previous calendar month. Delivery on the first day of
+          the next period, in hotel time. Leave all frequencies unchecked to keep email delivery
+          off.
+        </p>
+        {!data.ready && <strong>Enable and verify the hotel email channel before delivery.</strong>}
+        <div className="da-target">
+          {['daily', 'weekly', 'monthly'].map((f) => (
+            <label key={f}>
+              <input
+                type="checkbox"
+                checked={c.schedules.includes(f)}
+                onChange={(e) =>
+                  change({
+                    schedules: e.target.checked
+                      ? [...c.schedules, f]
+                      : c.schedules.filter((k) => k !== f),
+                  })
+                }
+              />{' '}
+              {f}
             </label>
-          </div>
-        </section>
-      )}
+          ))}
+          <label>
+            Send at{' '}
+            <select value={c.hour} onChange={(e) => change({ hour: Number(e.target.value) })}>
+              {Array.from({ length: 24 }, (_, i) => (
+                <option key={i} value={i}>
+                  {String(i).padStart(2, '0')}:00
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+      </section>
       {data.recent.length > 0 && (
         <details>
           <summary>Recent email deliveries</summary>

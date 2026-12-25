@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useState, type FormEvent, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
   UsersRound,
@@ -99,11 +99,13 @@ export function StaffDirectory({
   actor,
   request: api,
   admin = false,
+  directorSettings,
 }: {
   property: string;
   actor: string;
   request: <T>(path: string, init?: RequestInit) => Promise<T>;
   admin?: boolean;
+  directorSettings?: (id: string) => ReactNode;
 }) {
   const [testing, setTesting] = useState(admin);
   const [view, setView] = useState<'directory' | 'sales' | 'history'>('directory');
@@ -649,6 +651,8 @@ export function StaffDirectory({
                       )}
                   </div>
                 ))}
+                {admin && testing && person.roleAssignments.some((r) => r.role === 'director') &&
+                  directorSettings?.(person.id)}
                 {!person.roleAssignments.length && <p>No active assignments</p>}
                 <h3>{person.inShift ? 'Current shift' : 'Shift schedule'}</h3>
                 {shift ? (
