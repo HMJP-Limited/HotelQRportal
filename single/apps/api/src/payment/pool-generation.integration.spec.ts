@@ -3,6 +3,8 @@ import { ConfigService } from '@nestjs/config';
 import { PrismaClient } from '@prisma/client';
 import { it, expect, vi } from 'vitest';
 import { changeGeneration, generationAction, generationStatus } from './pool-generation.js';
+import { CollectionGateway } from './collection-gateway.js';
+import { recordPoolCalls } from './pool-exchanges.js';
 import { CollectionAdmin } from './collections.controller.js';
 import { CollectionsService } from './collections.service.js';
 
@@ -42,7 +44,7 @@ it('protects generation, reserves one reference on concurrent submits and verifi
     });
     await db.$executeRaw`INSERT INTO ps_pool_profiles(property_id,first_name,last_name,domain,phone) VALUES (${p},'Example','Hotel','example.invalid','08000000001')`;
     expect(() => admin.generate(p, undefined, { id: actor } as never, phone)).toThrow(
-      expect.objectContaining({status: 403}),
+      expect.objectContaining({ status: 403 }),
     );
     expect(generationAction.safeParse({ ...phone, phone: '123' }).success).toBe(false);
     await changeGeneration(svc, p, actor, phone);
@@ -67,6 +69,8 @@ it('protects generation, reserves one reference on concurrent submits and verifi
     >`SELECT * FROM ps_pool_issues WHERE property_id=${p}`;
     expect(issue.reference).toMatch(/^[1-9]\d{7}$/);
     expect(customer).toMatchObject({
+      first_name: 'PAY',
+      last_name: issue.reference,
       phone: phone.phone,
       email: issue.reference + '@example.invalid',
       metadata: { reference: issue.reference },
@@ -84,6 +88,21 @@ it('protects generation, reserves one reference on concurrent submits and verifi
     });
     expect(await db.collectionAccount.count({ where: { propertyId: p } })).toEqual(0);
     expect((await db.property.findUniqueOrThrow({ where: { id: p } })).collectionPolicy).toBeNull();
+    expect(generationAction.safeParse({ ...phone, digits: 11 }).success).toBe(false);
+    const getCalls = { type: 'exchanges' as const, reference: issue.reference };
+    expect(() => admin.generate(p, undefined, { id: actor } as never, getCalls)).toThrow(
+      expect.objectContaining({ status: 403 }),
+    );
+    const trace = await changeGeneration(svc, p, actor, getCalls);
+    expect(trace).toMatchObject({
+      exchanges: expect.arrayContaining([
+        expect.objectContaining({
+          method: 'POST',
+          path: 'customer',
+          request: expect.objectContaining({ first_name: 'PAY', last_name: issue.reference }),
+        }),
+      ]),
+    });
     call.mockRejectedValueOnce(new Error('timeout'));
     await expect(changeGeneration(svc, p, actor, { ...request, revision: 3 })).rejects.toThrow(
       'not imported',
@@ -91,7 +110,57 @@ it('protects generation, reserves one reference on concurrent submits and verifi
     expect(await generationStatus(db, p)).toMatchObject({
       issues: [{ state: 'review' }, { state: 'verified' }],
     });
+    let rev = 4;
+    for (const digits of [4, 5, 6, 7, 8, 9, 10, 12]) {
+      await changeGeneration(svc, p, actor, { ...phone, digits, revision: rev++ });
+      const profile = await generationStatus(db, p);
+      expect(profile.profile?.digits).toBe(digits);
+      call.mockImplementationOnce(async (_, body) => {
+        customer = { ...body, customer_code: 'CUS_' + randomUUID().replaceAll('-', '') };
+        return customer;
+      });
+      call.mockRejectedValueOnce(new Error('bank unavailable'));
+      await expect(
+        changeGeneration(svc, p, actor, { ...request, revision: rev++ }),
+      ).rejects.toThrow('not imported');
+      expect(String(customer.last_name)).toHaveLength(digits);
+      expect(customer.email).toBe(customer.last_name + '@example.invalid');
+    }
+    const gw = new CollectionGateway({ secretKey: 'sk_test_local' });
+    const last = String(customer.last_name);
+    await db.$executeRaw`update ps_pool_issues set state='creating' where reference=${last} and property_id=${p}`;
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValue(
+          Response.json(
+            {
+              status: false,
+              message: 'Invalid field',
+              data: {
+                account_number: '1234567890',
+                bvn: 'private',
+                authorization: 'private',
+                secret: 'private',
+              },
+            },
+            { status: 422 },
+          ),
+        ),
+    );
+    await expect(
+      recordPoolCalls(db, p, last, gw)('customer', { first_name: 'PAY' }),
+    ).rejects.toThrow();
+    const json = JSON.stringify(
+      await changeGeneration(svc, p, actor, { ...getCalls, reference: last }),
+    );
+    expect(json).toContain('422');
+    expect(json).toContain('Invalid field');
+    expect(json).toContain('******7890');
+    expect(json).not.toMatch(/private|1234567890|sk_test_local/);
   } finally {
+    vi.unstubAllGlobals();
     await db.$executeRaw`DELETE FROM ps_pool_issues WHERE property_id=${p}`;
     await db.$executeRaw`DELETE FROM ps_pool_profiles WHERE property_id=${p}`;
     await db.$executeRaw`DELETE FROM ps_inbox WHERE property_id=${p}`;

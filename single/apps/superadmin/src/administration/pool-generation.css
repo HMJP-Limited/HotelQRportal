@@ -1,0 +1,72 @@
+.collections-page .dva-length {
+  margin-block: 18px;
+}
+.dva-length legend {
+  font-size: 14px;
+  font-weight: 700;
+  margin-bottom: 8px;
+}
+.collections-page.ps-ops .dva-length label:has(input[type='radio']) {
+  flex-direction: row;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  cursor: pointer;
+  border: 1px solid #c7d7cb;
+  border-radius: 10px;
+  padding: 12px;
+  font-size: 13px;
+  min-height: 48px;
+}
+.collections-page .dva-length label:has(:checked) {
+  background: #f1f8f3;
+  border-color: #99bca9;
+  color: #184d38;
+}
+.collections-page .dva-length input[type='radio'] {
+  flex: none;
+  min-width: 0;
+  min-height: 0;
+  width: 17px;
+  height: 17px;
+  padding: 0;
+  margin: 0;
+  accent-color: #14664a;
+}
+.dva-json {
+  width: min(760px, 92vw);
+  max-height: 86vh;
+  border: 0;
+  border-radius: 16px;
+  padding: 20px;
+  color: #143528;
+}
+.dva-json::backdrop {
+  background: rgb(5 26 17 / 55%);
+}
+.dva-json header {
+  position: sticky;
+  top: -20px;
+  background: white;
+  padding-block: 12px;
+}
+.dva-json h3 {
+  overflow-wrap: anywhere;
+}
+.dva-json pre,
+.dva-preview pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: #112f26;
+  color: #eefff6;
+  border-radius: 10px;
+  padding: 14px;
+  font: 13px/1.6 monospace;
+}
+.dva-preview summary {
+  cursor: pointer;
+  color: #14664a;
+  font-weight: 650;
+  margin-block: 12px;
+}

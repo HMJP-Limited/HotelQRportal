@@ -79,7 +79,7 @@ export class CollectionGateway {
     if (!keys?.secretKey)
       throw new ServiceUnavailableException('Configure Paystack in Payment Providers.');
   }
-  async call(path: string, body?: unknown) {
+  async call(path: string, body?: unknown, observe?: (status: number, data: unknown) => void) {
     try {
       const res = await fetch('https://api.paystack.co/' + path, {
         method: body ? 'POST' : 'GET',
@@ -91,7 +91,9 @@ export class CollectionGateway {
         signal: AbortSignal.timeout(8500),
         redirect: 'error',
       });
+      observe?.(res.status, null);
       const json = (await res.json()) as { status: boolean; data: unknown };
+      observe?.(res.status, json);
       if (!res.ok || json.status !== true) throw Error();
       return json.data;
     } catch {

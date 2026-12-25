@@ -1,6 +1,8 @@
 import { ConflictException } from '@nestjs/common';
 import { randomInt } from 'node:crypto';
 import type { PrismaClient } from '@prisma/client';
+import { RecordIdDigits } from '@hotelqr/contracts';
+import { recordPoolCalls } from './pool-exchanges.js';
 import { z } from 'zod';
 import { bankAccount } from './collection-gateway.js';
 import { type CollectionsService, audit } from './collections.service.js';
@@ -13,18 +15,23 @@ type Profile = {
   phone: string;
   domain: string;
   revision: number;
+  digits: number;
 };
 const revision = z.number().int().positive();
 export const generationAction = z.discriminatedUnion('type', [
   z
     .object({
       type: z.literal('phone'),
+      digits: RecordIdDigits.optional(),
       revision,
       phone: z
         .string()
         .trim()
         .regex(/^(?:0|\+234)[789]\d{9}$/),
     })
+    .strict(),
+  z
+    .object({ type: z.literal('exchanges'), reference: z.string().regex(/^[1-9][0-9]{3,11}$/) })
     .strict(),
   z
     .object({
@@ -41,10 +48,10 @@ export async function generationStatus(db: PrismaClient, p: string) {
   });
   const [profile] = await db.$queryRaw<
     Profile[]
-  >`SELECT first_name,last_name,phone,domain,revision FROM ps_pool_profiles WHERE property_id=${p}`;
+  >`SELECT first_name,last_name,phone,domain,revision,digits FROM ps_pool_profiles WHERE property_id=${p}`;
   if (!profile) return { profile: null };
   const issues =
-    await db.$queryRaw`SELECT i.reference,i.created,i.state,i.provider_id,i.bank,i.account_name,i.last_four,i.identified,a.status AS imported FROM ps_pool_issues i LEFT JOIN collection_accounts a ON a."propertyId"=i.property_id AND a."providerId"=i.provider_id WHERE i.property_id=${p} ORDER BY i.created DESC LIMIT 100`;
+    await db.$queryRaw`SELECT i.reference,i.created,i.state,i.provider_id,i.bank,i.account_name,i.last_four,i.identified,jsonb_array_length(i.exchanges) AS steps,a.status AS imported FROM ps_pool_issues i LEFT JOIN collection_accounts a ON a."propertyId"=i.property_id AND a."providerId"=i.provider_id WHERE i.property_id=${p} ORDER BY i.created DESC LIMIT 100`;
   return { profile, issues, provider: policyOf(hotel.collectionPolicy).provider };
 }
 
@@ -60,12 +67,23 @@ export async function changeGeneration(
     select: { collectionPolicy: true },
   });
   const cfg = policyOf(hotel.collectionPolicy);
+  if (input.type === 'exchanges') {
+    const [row] = await db.$queryRaw<
+      { exchanges: unknown[] }[]
+    >`SELECT exchanges FROM ps_pool_issues WHERE property_id=${p} AND reference=${input.reference}`;
+    if (!row) throw new ConflictException('Refresh the request history.');
+    await audit(db, p, actor, 'generation.exchanges_viewed', input.reference);
+    return row;
+  }
   if (input.type === 'phone') {
     return db.$transaction(async (tx) => {
       const changed =
-        await tx.$executeRaw`UPDATE ps_pool_profiles SET phone=${input.phone},revision=revision+1 WHERE property_id=${p} AND revision=${input.revision}`;
+        await tx.$executeRaw`UPDATE ps_pool_profiles SET phone=${input.phone},digits=coalesce(${input.digits ?? null}::integer,digits),revision=revision+1 WHERE property_id=${p} AND revision=${input.revision}`;
       if (!changed) throw new ConflictException('Refresh the generation settings first.');
-      await audit(tx, p, actor, 'generation.phone', p, { lastFour: input.phone.slice(-4) });
+      await audit(tx, p, actor, 'generation.settings', p, {
+        lastFour: input.phone.slice(-4),
+        digits: input.digits ?? null,
+      });
       return { message: 'Saved for future customers. Existing accounts are unchanged.' };
     });
   }
@@ -116,8 +134,9 @@ export async function changeGeneration(
       cfg.limit
     )
       throw new ConflictException('Pool capacity reached.');
+    const lower = 10 ** (profile.digits - 1);
     for (let attempt = 0; attempt < 10; attempt++) {
-      const ref = String(randomInt(10000000, 100000000));
+      const ref = String(randomInt(lower, lower * 10));
       if (
         await tx.$executeRaw`INSERT INTO ps_pool_issues(reference,property_id,state) VALUES (${ref},${p},'creating') ON CONFLICT DO NOTHING`
       ) {
@@ -128,16 +147,19 @@ export async function changeGeneration(
     throw new ConflictException('Could not reserve a unique reference.');
   });
   const email = ref + '@' + profile.domain;
+  const call = recordPoolCalls(db, p, ref, gw);
   try {
     const customer = z.object({
       email: z.string(),
       customer_code: z.string().regex(/^CUS_[A-Za-z0-9]+$/),
+      first_name: z.literal('PAY'),
+      last_name: z.literal(ref),
       metadata: z.object({ reference: z.literal(ref) }),
     });
     const c = customer.parse(
-      await gw.call('customer', {
-        first_name: profile.first_name,
-        last_name: profile.last_name + ' (' + ref + ')',
+      await call('customer', {
+        first_name: 'PAY',
+        last_name: ref,
         phone: profile.phone,
         email,
         metadata: {
@@ -152,13 +174,13 @@ export async function changeGeneration(
       await db.$executeRaw`UPDATE ps_pool_issues SET customer=${c.customer_code} WHERE reference=${ref} AND property_id=${p} AND state='creating'`;
     if (!saved) throw Error();
     const created = bankAccount.parse(
-      await gw.call('dedicated_account', {
+      await call('dedicated_account', {
         customer: c.customer_code,
         preferred_bank: input.provider,
       }),
     );
     const confirmed = bankAccount.parse(
-      await gw.call('dedicated_account/' + encodeURIComponent(created.id)),
+      await call('dedicated_account/' + encodeURIComponent(created.id)),
     );
     if (
       confirmed.id !== created.id ||
@@ -169,7 +191,7 @@ export async function changeGeneration(
       throw Error();
     const detail = customer
       .extend({ identified: z.boolean().nullish() })
-      .parse(await gw.call('customer/' + c.customer_code));
+      .parse(await call('customer/' + c.customer_code));
     if (detail.email !== email || detail.customer_code !== c.customer_code) throw Error();
     await db.$transaction(async (tx) => {
       await tx.$executeRaw`UPDATE ps_pool_issues SET provider_id=${confirmed.id},bank=${confirmed.bank.name},account_name=${confirmed.account_name},last_four=${confirmed.account_number.slice(-4)},identified=${detail.identified ?? null},state='verified' WHERE property_id=${p} AND reference=${ref}`;

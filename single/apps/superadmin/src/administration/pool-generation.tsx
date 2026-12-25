@@ -1,10 +1,21 @@
-import { useState } from 'react';
+import { recordIdDigits } from '@hotelqr/contracts';
+import './pool-generation.css';
+import { useState, useRef } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Building2, Landmark, Plus, Save, ShieldCheck } from 'lucide-react';
 import { ownerApi } from '../api.js';
 import { PanelTitle, WorkspaceHeader, type Navigate } from './paystack-workspace.js';
 import { useSettingsGuard } from './settings-studio.js';
 
+type Exchange = {
+  method: string;
+  path: string;
+  at?: string;
+  http: number | null;
+  request: unknown;
+  response: unknown;
+  source: string;
+};
 type Status = {
   profile: {
     first_name: string;
@@ -12,10 +23,12 @@ type Status = {
     domain: string;
     phone: string;
     revision: number;
+    digits: number;
   } | null;
   provider: string;
   issues: {
     reference: string;
+    steps: number;
     created: string;
     state: string;
     account_name: string | null;
@@ -38,7 +51,26 @@ export function PoolGeneration({
     queryKey: ['pool-generation', propertyId],
     queryFn: () => ownerApi<Status>(path),
   });
-  const [draft, edit] = useState<{ phone: string; revision: number }>();
+  const [draft, edit] = useState<{ phone: string; revision: number; digits: number }>();
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [details, setDetails] = useState<{ ref: string; calls: Exchange[] }>();
+  async function showCalls(reference: string) {
+    if (busy) return;
+    lock(true);
+    tell('');
+    try {
+      const result = await ownerApi<{ exchanges: Exchange[] }>(path, {
+        method: 'POST',
+        body: JSON.stringify({ type: 'exchanges', reference }),
+      });
+      setDetails({ ref: reference, calls: result.exchanges });
+      dialog.current?.showModal();
+    } catch (e) {
+      tell(e instanceof Error ? e.message : 'Could not read Paystack request.');
+    } finally {
+      lock(false);
+    }
+  }
   const [busy, lock] = useState(false),
     [notice, tell] = useState('');
   useSettingsGuard(!!draft, busy);
@@ -50,6 +82,8 @@ export function PoolGeneration({
       </p>
     );
   const profile = d.profile;
+  const digits = draft?.digits ?? profile?.digits ?? 8;
+  const example = '123456789012'.slice(0, digits);
   const bank = d.provider === 'titan-paystack' ? 'Paystack-Titan' : 'Wema Bank';
   async function submit(body: object) {
     if (busy) return;
@@ -110,7 +144,7 @@ export function PoolGeneration({
               <div>
                 <small>CUSTOMER EMAIL</small>
                 <p>
-                  <strong>{'XXXXXXXX@' + profile.domain}</strong>
+                  <strong>{'X'.repeat(digits) + '@' + profile.domain}</strong>
                 </p>
               </div>
               <div>
@@ -120,6 +154,31 @@ export function PoolGeneration({
                 </p>
               </div>
             </div>
+            <fieldset className="hi-record-options dva-length" disabled={busy}>
+              <legend>Reference digits</legend>
+              <div>
+                {recordIdDigits.map((n) => (
+                  <label key={n}>
+                    <input
+                      type="radio"
+                      name="poolDigits"
+                      value={n}
+                      checked={digits === n}
+                      onChange={() =>
+                        edit({
+                          phone: draft?.phone ?? profile.phone,
+                          revision: draft?.revision ?? profile.revision,
+                          digits: n,
+                        })
+                      }
+                    />
+                    <span>
+                      {n} digits · {'123456789012'.slice(0, n)}
+                    </span>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
             <form
               onSubmit={(e) => {
                 e.preventDefault();
@@ -136,17 +195,23 @@ export function PoolGeneration({
                   disabled={busy}
                   value={draft?.phone ?? profile.phone}
                   onChange={(e) =>
-                    edit({ phone: e.target.value, revision: draft?.revision ?? profile.revision })
+                    edit({
+                      digits,
+                      phone: e.target.value,
+                      revision: draft?.revision ?? profile.revision,
+                    })
                   }
                 />
               </label>
               <button
                 type="submit"
-                disabled={!draft || busy || draft.phone === profile.phone}
+                disabled={
+                  !draft || busy || (draft.phone === profile.phone && digits === profile.digits)
+                }
                 className="apply"
               >
                 <Save size={16} />
-                Save phone
+                Save settings
               </button>
               {draft && (
                 <button type="button" disabled={busy} onClick={() => edit(undefined)}>
@@ -155,8 +220,8 @@ export function PoolGeneration({
               )}
             </form>
             <p>
-              Changes apply only to future customers. Each new account gets a permanent eight-digit
-              reference in its email and customer record.
+              Changes apply only to future customers. References are unique and never reset. Each
+              reference has exactly {digits} digits.
             </p>
           </section>
           <section>
@@ -176,7 +241,9 @@ export function PoolGeneration({
                         profile.first_name +
                         ' ' +
                         profile.last_name +
-                        ' using ' +
+                        ' with first name PAY and a ' +
+                        profile.digits +
+                        '-digit last name using ' +
                         profile.phone +
                         '? This will not enable collections.',
                     )
@@ -192,6 +259,27 @@ export function PoolGeneration({
                 Create one DVA
               </button>
             </header>
+            <details className="dva-preview">
+              <summary>Preview request · PAY / {example}</summary>
+              <p>Example only. The server reserves a unique reference when you confirm.</p>
+              <pre>
+                {JSON.stringify(
+                  {
+                    first_name: 'PAY',
+                    last_name: example,
+                    phone: draft?.phone ?? profile.phone,
+                    email: example + '@' + profile.domain,
+                    metadata: {
+                      type: 'hotel_collection_pool',
+                      reference: example,
+                      company: profile.first_name + ' ' + profile.last_name,
+                    },
+                  },
+                  null,
+                  2,
+                )}
+              </pre>
+            </details>
             <p>
               Paystack determines the beneficiary name. Review the returned name and bank before
               importing. Creating an account leaves checkout settings unchanged.
@@ -213,6 +301,7 @@ export function PoolGeneration({
                       <th>Bank beneficiary</th>
                       <th>Customer identity</th>
                       <th>Pool status</th>
+                      <th>Paystack data</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -251,6 +340,15 @@ export function PoolGeneration({
                                   : 'Creating')}
                           </span>
                         </td>
+                        <td>
+                          {i.steps ? (
+                            <button disabled={busy} onClick={() => void showCalls(i.reference)}>
+                              View JSON
+                            </button>
+                          ) : (
+                            'No capture'
+                          )}
+                        </td>
                       </tr>
                     ))}
                   </tbody>
@@ -260,6 +358,42 @@ export function PoolGeneration({
           </section>
         </>
       )}
+      <dialog
+        ref={dialog}
+        className="dva-json"
+        aria-labelledby="dva-json-title"
+        onClose={() => setDetails(undefined)}
+      >
+        <header>
+          <h2 id="dva-json-title">Paystack · {details?.ref}</h2>
+          <button type="button" onClick={() => dialog.current?.close()}>
+            Close
+          </button>
+        </header>
+        <p>
+          Request bodies and filtered responses. Authentication headers are excluded and bank
+          numbers are masked.
+        </p>
+        {details?.calls.map((entry, index) => (
+          <article key={index}>
+            <h3>
+              {entry.method} /{entry.path} · {entry.http ?? 'No response'}
+            </h3>
+            <p>
+              {entry.source}
+              {entry.at ? ' · ' + new Date(entry.at).toLocaleString() : ''}
+            </p>
+            {entry.request != null && (
+              <>
+                <strong>Request</strong>
+                <pre>{JSON.stringify(entry.request, null, 2)}</pre>
+              </>
+            )}
+            <strong>Response</strong>
+            <pre>{JSON.stringify(entry.response, null, 2)}</pre>
+          </article>
+        ))}
+      </dialog>
     </div>
   );
 }
