@@ -74,7 +74,6 @@ async function team(db: Prisma.TransactionClient, p: string) {
   return db.user.findMany({
     where: {
       status: 'active',
-      isTestAccount: false,
       roleAssignments: {
         some: {
           propertyId: p,

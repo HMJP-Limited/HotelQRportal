@@ -66,7 +66,7 @@ export async function configureTransactions(
     await tx.$executeRaw`select pg_advisory_xact_lock(hashtext(${'transaction-policy:' + p}))`;
   const before = await read(tx, p);
   const assignments = await tx.roleAssignment.findMany({
-    where: { propertyId: p, user: { status: 'active', isTestAccount: false } },
+    where: { propertyId: p, user: { status: 'active' } },
     select: { id: true, role: true, outletId: true, user: { select: { name: true } } },
     orderBy: { user: { name: 'asc' } },
   });

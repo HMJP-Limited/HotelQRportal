@@ -18,7 +18,7 @@ export async function staffPageAccess(
   if (!['standard', 'breakfast', 'receipts', 'inventory', 'sku'].includes(view))
     throw new BadRequestException('Unknown page type.');
   const rows = await db.roleAssignment.findMany({
-    where: { propertyId, user: { status: 'active', isTestAccount: false } },
+    where: { propertyId, user: { status: 'active' } },
     select: { userId: true, role: true, outletId: true },
   });
   const breakfast = view === 'breakfast' || view === 'receipts';
@@ -74,7 +74,7 @@ export async function staffPageAccess(
      CASE WHEN g.property_id=a."propertyId" AND g.user_id=u.id AND g.role=a.role AND g.outlet_id IS NOT DISTINCT FROM a."outletId" THEN g.tasks ELSE '{}'::text[] END AS tasks
     FROM role_assignments a JOIN users u ON u.id=a."userId" LEFT JOIN outlets o ON o.id=a."outletId" AND o."propertyId"=a."propertyId"
      LEFT JOIN staff_page_grants g ON g.assignment_id=a.id
-    WHERE a."propertyId"=${propertyId} AND NOT u."isTestAccount" AND u.status='active'  AND u.id<>${actor.id} AND (a."outletId" IS NULL OR o.status='active')
+    WHERE a."propertyId"=${propertyId} AND u.status='active'  AND u.id<>${actor.id} AND (a."outletId" IS NULL OR o.status='active')
     AND NOT EXISTS(SELECT 1 FROM role_assignments b WHERE b."userId"=u.id AND b.role='group_admin' AND b."propertyId"=a."propertyId")
     ORDER BY u.name,a.role,outlet,a.id`
     : [];

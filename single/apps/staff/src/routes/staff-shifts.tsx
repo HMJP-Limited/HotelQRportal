@@ -11,7 +11,7 @@ export const Route = createFileRoute('/staff-shifts')({
   beforeLoad: ({ search }) => {
     const property = promotionProperty(search.propertyId);
     const user = currentUser()!;
-    if (user.isTestAccount || !canSee(user, '/staff-shifts', property)) throw redirect({ to: '/' });
+    if (!canSee(user, '/staff-shifts', property)) throw redirect({ to: '/' });
     return { property };
   },
   component: Page,

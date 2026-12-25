@@ -156,7 +156,6 @@ async function directory(tx: Tx, p: string, config: Policy, all = false) {
   };
   return tx.user.findMany({
     where: {
-      AND: [{ OR: [{ isTestAccount: false }, director] }],
       status: 'active',
       roleAssignments: { some: { propertyId: p } },
       ...(!all

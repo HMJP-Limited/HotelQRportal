@@ -252,16 +252,16 @@ function StaffWorkspace({
    queryKey:['oversight-access',user.id,propertyId],enabled:!!propertyId&&online&&!assistance&&!pos?.practice,
    queryFn:()=>api<Record<string,boolean>>('/api/v1/staff/oversight/'+propertyId+'/access'),retry:false,refetchInterval:60000
   });
-  if (online && !assistance && !pos?.practice && propertyId && !user.isTestAccount && canSee(user, '/staff-shifts', propertyId))
+  if (online && !assistance && !pos?.practice && propertyId && canSee(user, '/staff-shifts', propertyId))
     items.push({ to: '/staff-shifts', propertyId, label: 'Staff shifts', group: 'Shift reports', icon: Clock,
       description: 'Extend shifts, review transactions and print staff summaries' });
-  if(online&&!assistance&&!pos?.practice&&propertyId&&!user.isTestAccount)items.push({to:'/shift-reports',propertyId,label:'Shift history',group:'Shift reports',icon:Receipt,description:'Review employee orders, payments and shift emails'});
+  if(online&&!assistance&&!pos?.practice&&propertyId)items.push({to:'/shift-reports',propertyId,label:'Shift history',group:'Shift reports',icon:Receipt,description:'Review employee orders, payments and shift emails'});
   if(online&&!assistance&&!pos?.practice&&views.data?.transactions)items.push({to:'/transactions',propertyId,label:'Orders & reconciliation',group:'Transaction Centre',icon:Receipt,description:'Transaction Centre · Orders & reconciliation'});
   if(online&&!assistance&&!pos?.practice&&views.data?.god)items.push({to:'/god-view',propertyId,label:'Hotel performance',group:'God View',icon:ChartNoAxesCombined,description:'God View · Hotel performance'});
   if(online&&!assistance&&!pos?.practice&&views.data?.god)items.push({to:'/outlet-comparison',propertyId,label:'Outlet comparison',group:'God View',icon:ChartColumnBig,description:'God View · Outlet comparison'});
   const varianceCount=useTargetCount(propertyId,user.id,!!(online&&!assistance&&!pos?.practice&&views.data?.god));
   if(online&&!assistance&&!pos?.practice&&views.data?.god)items.push({to:'/performance-targets',propertyId,label:'Performance targets'+(varianceCount?' ('+varianceCount+')':''),group:'God View',icon:TargetIcon,description:'God View · Performance targets and variance alerts'});
-  if(online && !assistance && !pos?.practice && !user.isTestAccount && views.data?.team) items.push({to:'/team',propertyId,label:'Staff management',group:'Management',icon:UsersRound,description:'Staff profiles, roles, invitations and account status'});
+  if(online && !assistance && !pos?.practice && views.data?.team) items.push({to:'/team',propertyId,label:'Staff management',group:'Management',icon:UsersRound,description:'Staff profiles, roles, invitations and account status'});
   if(online&&!assistance&&!pos?.practice&&views.data?.tax)items.push({to:'/tax-compliance',propertyId,label:'Tax workspace',group:'Tax & Compliance',icon:ClipboardCheck,description:'Tax & Compliance · Tax workspace'});
   const support = useSupportConfig(propertyId, user.id, online && !assistance);
   const supportEnabled = online && !!support.data && Object.values(support.data).some(Boolean);

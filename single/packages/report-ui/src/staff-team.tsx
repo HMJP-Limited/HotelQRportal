@@ -309,7 +309,7 @@ export function StaffDirectory({
       </div>
       {testing && (
         <p className="team-warning">
-          Live testing uses real orders, payments and stock. These accounts stay out of staff lists.
+          Live test accounts have the same role permissions as regular staff. Orders, payments and stock are real.
           Their actions remain in the audit trail. Disable access when testing ends.
         </p>
       )}
@@ -462,7 +462,7 @@ export function StaffDirectory({
               <p>
                 {testing
                   ? 'This account will return to the regular staff directory. New orders will be regular sales.'
-                  : 'This account will leave the regular directory and staff rankings. It cannot manage staff while testing. New orders still affect real payments and stock.'}
+                  : 'This account will move to the test directory and leave staff rankings. Role permissions stay the same. New orders still affect real payments and stock.'}
               </p>
               <p>
                 All sessions will end. Credentials, badges, roles, permissions and past sales stay

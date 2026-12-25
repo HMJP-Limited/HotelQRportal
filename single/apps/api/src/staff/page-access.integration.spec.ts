@@ -1,3 +1,4 @@
+import { STAFF_ACCESS_GROUPS } from '@hotelqr/contracts';
 import { ReportPermissions } from '../reports/report-permissions.js';
 import { randomUUID as id } from 'node:crypto';
 import { it, expect } from 'vitest';
@@ -43,6 +44,7 @@ it('binds tasks to a current hotel assignment with scoped edits, audit, immediat
           await tx.user.create({
             data: {
               id: actor.id,
+              isTestAccount: actor === user,
               name: actor.name,
               email: actor.email,
               propertyId: p,
@@ -80,7 +82,7 @@ it('binds tasks to a current hotel assignment with scoped edits, audit, immediat
         await expect(staffPageAccess(tx, user, p)).rejects.toThrow();
         for (const view of ['breakfast', 'receipts', 'inventory', 'sku']) {
           const hotel = await staffPageAccess(tx, owner, p, view);
-          expect(hotel.groups).toHaveLength(10);
+          expect(hotel.groups.map((g) => g.role)).toEqual(STAFF_ACCESS_GROUPS.map((g) => g.role));
         }
         const grants = await myTasks(tx, user);
         const authorize = (

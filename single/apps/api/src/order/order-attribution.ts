@@ -69,7 +69,7 @@ export async function recipients(
    JOIN unnest(${outlets}::text[]) site(id) ON r."outletId" IS NULL OR r."outletId"=site.id
    LEFT JOIN staff_page_grants g ON g.assignment_id=r.id AND g.user_id=u.id
       AND g.role=r.role AND g.property_id=r."propertyId" AND g.outlet_id IS NOT DISTINCT FROM r."outletId"
-   WHERE NOT u."isTestAccount" AND u.status='active'  AND NOT u.id=ANY(${exclude}::text[])
+   WHERE u.status='active'  AND NOT u.id=ANY(${exclude}::text[])
       AND (${only ?? null}::text IS NULL OR u.id=${only ?? null})
       AND (r.role=ANY(${[...ASSISTED_ORDER_ROLES]}::text[]) OR (r.role='group_admin' AND r."outletId" IS NULL)
         OR 'orders.take'=ANY(g.tasks))

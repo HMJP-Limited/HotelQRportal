@@ -204,7 +204,7 @@ async function audit(tx: Tx, p: string, a: Actor, id: string, action: string) {
 }
 async function people(db: Tx, p: string, oid: string, role?: string) {
   return db.user.findMany({
-    where: { isTestAccount: false,
+    where: {
       status: 'active',
       roleAssignments: {
         some: { propertyId: p, role, OR: [{ outletId: null }, { outletId: oid }] },

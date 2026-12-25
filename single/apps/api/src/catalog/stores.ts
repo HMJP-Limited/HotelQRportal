@@ -449,7 +449,7 @@ async function context(tx: Tx, p: string, user: StaffUserData, grant: boolean) {
       name: 'Room ' + s.room.number + ' · ' + s.folioRef,
     }));
     options.member = await tx.user.findMany({
-      where: { isTestAccount: false, status: 'active', roleAssignments: { some: { propertyId: p } } },
+      where: { status: 'active', roleAssignments: { some: { propertyId: p } } },
       select: { id: true, name: true },
     });
     options.asset = await tx.$queryRaw<

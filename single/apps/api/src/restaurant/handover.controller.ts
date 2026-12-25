@@ -58,7 +58,7 @@ export class HandoverController {
       OR: [{ outletId: id }, { outletId: null }],
     };
     const runners = await this.db.user.findMany({
-      where: { isTestAccount: false, status: 'active', roleAssignments: { some: scope } },
+      where: { status: 'active', roleAssignments: { some: scope } },
       select: { id: true, name: true },
       orderBy: { name: 'asc' },
     });

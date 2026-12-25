@@ -185,7 +185,9 @@ export class OversightController {
     const sites = allowed(key);
     guard(sites.length);
     const ids = sites.map((s) => s.id);
-    const directoryFilter={user:{isTestAccount:false,...(a.roles.some(r=>r.role==='director') && {roleAssignments:{none:{role:'group_admin'}}})}};
+    const directoryFilter = a.roles.some(r => r.role === 'director')
+      ? { user: { roleAssignments: { none: { role: 'group_admin' } } } }
+      : {};
     const staff = await this.db.roleAssignment.findMany({
       where: { propertyId: p, ...directoryFilter, OR: [{ outletId: null }, { outletId: { in: ids } }] },
       select: { user: { select: { id: true, name: true } } },

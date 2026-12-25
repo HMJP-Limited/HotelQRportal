@@ -584,7 +584,7 @@ export class BarcodeController {
       links(this.db, p),
       access.admin
         ? this.db.user.findMany({
-            where: { isTestAccount: false, roleAssignments: { some: { propertyId: p } }, status: 'active' },
+            where: { roleAssignments: { some: { propertyId: p } }, status: 'active' },
             select: { id: true, name: true },
             orderBy: { name: 'asc' },
           })

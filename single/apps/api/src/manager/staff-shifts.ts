@@ -49,7 +49,7 @@ async function roster(tx: Tx, p: string, a: Actor, where: Prisma.StaffShiftWhere
     a.lockedStation ||
     (!read.all && !read.ids.length) ||
     a.roles.some((r) => r.role === 'director') ||
-    !(await tx.user.count({ where: { id: a.id, status: 'active', isTestAccount: false } }))
+    !(await tx.user.count({ where: { id: a.id, status: 'active' } }))
   )
     throw new ForbiddenException();
   const shifts = await tx.staffShift.findMany({
@@ -58,7 +58,6 @@ async function roster(tx: Tx, p: string, a: Actor, where: Prisma.StaffShiftWhere
       propertyId: p,
       status: { not: 'cancelled' },
       user: {
-        isTestAccount: false,
         roleAssignments: { none: { role: 'group_admin' } },
       },
     },

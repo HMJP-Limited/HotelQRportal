@@ -83,10 +83,7 @@ export class StaffTeamController {
   private async scope(db: Prisma.TransactionClient, a: Actor, p: string, testing = false) {
     if (a.lockedStation || !a.roles.some((r) => r.propertyId === p)) throw new ForbiddenException();
     const { roles } = await reportingRoles(db, a, p);
-    const scope = teamScope(roles, p, testing);
-    if (!scope.director && (await db.user.count({ where: { id: a.id, isTestAccount: true } })))
-      throw new ForbiddenException('Live test accounts cannot manage staff.');
-    return scope;
+    return teamScope(roles, p, testing);
   }
   private verify(a: Actor, token?: string) {
     if (!this.auth.verifyStepUp(token, a.id))

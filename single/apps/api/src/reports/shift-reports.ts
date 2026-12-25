@@ -17,7 +17,7 @@ export const preferences = z
 type Settings = z.infer<typeof preferences>;
 const leads = ['group_admin', 'property_admin', 'manager'];
 type Role = { role: string; outletId: string | null };
-const visible = { isTestAccount: false, roleAssignments: { none: { role: 'group_admin' } } };
+const visible = { roleAssignments: { none: { role: 'group_admin' } } };
 async function access(db: PrismaClient, p: string, u: string, email = false) {
   const roles = await db.roleAssignment.findMany({
     where: { propertyId: p, userId: u },
@@ -50,14 +50,9 @@ async function settings(db: PrismaClient, p: string) {
   >`select employee,recipients,revision from shift_mail_policy where property_id=${p}`;
   return row ?? { employee: false, recipients: [], revision: 0 };
 }
-// Live test Directors have the same delivery eligibility. Verified opt-in is still required.
-const recipientType = (propertyId: string) => ({
-  OR: [{ isTestAccount: false }, { roleAssignments: { some: { propertyId, role: 'director' } } }],
-});
 const people = (db: PrismaClient, p: string) =>
   db.user.findMany({
     where: {
-      ...recipientType(p),
       status: 'active',
       roleAssignments: { some: { propertyId: p, role: { in: [...leads, 'director'] } } },
     },
@@ -253,7 +248,7 @@ export async function shiftDigests(db: PrismaClient, mail: Pick<ReportMail, 'sen
   const rows = await db.$queryRaw<
     { id: string; p: string; userId: string; endsAt: Date; outletId: string | null }[]
   >`select s.id,s."propertyId" p,s."userId",s."endsAt",s."outletId" from staff_shifts s join users u on u.id=s."userId"
- where s.status<>'cancelled' and not u."isTestAccount" and s."endsAt"<=${due} and s."endsAt">${new Date(+due - 86400000)}
+ where s.status<>'cancelled' and s."endsAt"<=${due} and s."endsAt">${new Date(+due - 86400000)}
  and not exists(select from role_assignments a where a."userId"=s."userId" and a.role='group_admin')
  and exists(select from role_assignments a where a."userId"=s."userId" and a."propertyId"=s."propertyId" and (s."outletId" is null or a."outletId" is null or a."outletId"=s."outletId"))
  and not exists(select from shift_report r where r.property_id=s."propertyId" and r.shift_id=s.id and r.ends=s."endsAt" and r.starts=s."startsAt" and r.staff_id=s."userId" and r.scope=coalesce(s."outletId",'*'))
@@ -289,7 +284,7 @@ export async function shiftDigests(db: PrismaClient, mail: Pick<ReportMail, 'sen
       let state = 'Blocked';
       try {
         const person = await db.user.findFirst({
-          where: { id: recipient, status: 'active', ...recipientType(p) },
+          where: { id: recipient, status: 'active' },
           select: { email: true },
         });
         const preference = await db.reportRecipient.findUnique({

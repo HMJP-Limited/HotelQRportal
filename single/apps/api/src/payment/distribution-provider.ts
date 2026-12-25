@@ -234,7 +234,7 @@ export async function payout(
       'Check the payment, beneficiary and independent approver.',
     );
     if(scheduled){
-      const allowed=await tx.user.count({where:{id:actor,status:'active',isTestAccount:false,roleAssignments:{some:{propertyId:p,outletId:null,role:{in:v.config.approvers.includes(actor)?['group_admin','property_admin','accountant']:['group_admin']}}}}})
+      const allowed=await tx.user.count({where:{id:actor,status:'active',roleAssignments:{some:{propertyId:p,outletId:null,role:{in:v.config.approvers.includes(actor)?['group_admin','property_admin','accountant']:['group_admin']}}}}})
       requireValid(allowed===1,'Payout authority changed')
       const n=await tx.$executeRaw`update ps_payout_queue set state='submitted',updated=now() where property_id=${p} and ref=${ref} and recipient=${to} and actor=${actor} and version=${v.version} and due<=now() and state='scheduled'`
       requireValid(n===1,'Schedule no longer active')

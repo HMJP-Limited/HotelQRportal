@@ -6,6 +6,7 @@ import type { ReactNode } from 'react';
 import { Link, useRouterState } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
 import { ChartColumnBig, ChartNoAxesCombined, FileText, LockKeyhole, LogOut, Receipt, ShieldCheck, ChartPie } from 'lucide-react';
+import { HotelLogo } from '@hotelqr/auth-ui/brand';
 import { SessionClock } from '@hotelqr/auth-ui/session-clock';
 import { accessToken, clearSession, type StaffIdentity } from '../lib/auth.js';
 import { api } from '../lib/api.js';
@@ -43,9 +44,12 @@ export function DirectorWorkspace({ user, children, onSignOut }: {
     <div className="director-workspace">
       <SessionClock request={api} token={accessToken} clear={clearSession} />
       <header>
-        <div className="director-heading">
-          <strong>{property?.name ?? 'Director reports'}</strong>
-          <span>{user.isTestAccount && 'LIVE TEST · '}{user.name} · {full ? 'Entire property' : 'Assigned outlets'}</span>
+        <div className="director-brand">
+          <HotelLogo hotelName={property?.name} surface="dark" />
+          <div className="director-heading">
+            <strong>{property?.name ?? 'Director reports'}</strong>
+            <span>{user.isTestAccount && 'LIVE TEST · '}{user.name} · {full ? 'Entire property' : 'Assigned outlets'}</span>
+          </div>
         </div>
         <span className="director-status"><LockKeyhole size={14} /> Director · Oversight</span>
         <DisplayMode />

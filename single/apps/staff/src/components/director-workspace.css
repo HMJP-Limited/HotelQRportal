@@ -13,7 +13,11 @@
   flex-wrap: wrap;
 }
 .director-workspace > header {background:#123c31;color:#fff;padding:12px clamp(12px,2vw,30px)}
-.director-heading {display:grid;gap:4px;margin-right:auto}
+.director-brand {display:flex;align-items:center;gap:14px;min-width:0;margin-right:auto}
+.director-brand .director-heading {display:grid;gap:4px;min-width:0;overflow-wrap:anywhere}
+.director-workspace .director-brand .hotel-logo {flex:none;width:min(var(--auth-logo-width),150px);max-width:32vw}
+.director-workspace .director-brand .hotel-logo > img {max-height:54px}
+.director-workspace .director-brand .hotel-logo:is([data-variant='icon'],[data-image='false']) {width:44px}
 .director-heading strong {font: 20px Anta, sans-serif}
 .director-heading span {font-size:13px;color:#cfe5dc}
 .director-status {display:inline-flex;align-items:center;gap:6px;background:#245949;border:1px solid #4b7c6e;border-radius:18px;padding:7px 12px;font-size:12px;font-weight:650}
@@ -31,7 +35,9 @@
 html[data-pos-mode=dark] .director-workspace {color:#ebf3ef;background:#111b23;--surface:#192731}
 @media(max-width:740px){
   .director-workspace > header a span {display:none}
-  .director-heading {width:100%}
+  .director-brand {width:100%;gap:10px}
+  .director-heading strong {font-size:16px}
+  .director-heading span {font-size:12px}
   .director-workspace > nav {gap:4px}
   .director-workspace > nav a {font-size:13px;padding:6px}
   .director-workspace > nav a svg {display:none}
