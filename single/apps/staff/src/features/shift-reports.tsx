@@ -123,12 +123,12 @@ function Grid({ columns, rows }: { columns: string[]; rows: ReactNode[][] }) {
     <p>No records for this period.</p>
   );
 }
-export function ShiftReports({ property }: { property: string }) {
+export function ShiftReports({ property, outlet='',initialFrom='',initialTo='' }: { property: string; outlet?:string;initialFrom?:string;initialTo?:string }) {
   const path = '/api/v1/staff/oversight/' + property + '/shift-reports',
     staff = currentUser()!.id;
   const [id, pick] = useState(''),
     [page, turn] = useState(1),
-    [params, search] = useState(''),
+    [params, search] = useState(()=>new URLSearchParams({...(initialFrom&&{from:initialFrom}),...(initialTo&&{to:initialTo})}).toString()),
     [tab, show] = useState('Summary');
   const [draft, edit] = useState<Policy>(),
     [busy, lock] = useState(false),
@@ -144,8 +144,8 @@ export function ShiftReports({ property }: { property: string }) {
     }
   }, [id]);
   const history = useQuery({
-    queryKey: ['shift-reports', property, staff, params, page],
-    queryFn: () => api<History>(path + '?page=' + page + '&' + params),
+    queryKey: ['shift-reports', property, staff, params, page, outlet],
+    queryFn: () => api<History>(path + '?page=' + page + '&' + params+(outlet?'&outlet='+encodeURIComponent(outlet):'')),
     refetchInterval: 60000,
   });
   const report = useQuery({
@@ -279,11 +279,11 @@ export function ShiftReports({ property }: { property: string }) {
           </label>
           <label>
             Starts from
-            <input type="date" name="from" />
+            <input type="date" name="from" defaultValue={initialFrom} />
           </label>
           <label>
             Through
-            <input type="date" name="to" />
+            <input type="date" name="to" defaultValue={initialTo} />
           </label>
           <button type="submit" className="shift-apply">
             Apply filters
@@ -305,7 +305,7 @@ export function ShiftReports({ property }: { property: string }) {
         ) : (
           <div className="shift-list">
             <Grid
-              columns={['Employee', 'Outlet', 'Shift start', 'Shift end', 'Report']}
+              columns={['Employee', 'Outlet', 'Shift start', 'Shift end', 'Status', 'Report']}
               rows={h.rows.map((r) => {
                 const due = Date.parse(r.endsAt) + 3600000;
                 return [
@@ -319,6 +319,7 @@ export function ShiftReports({ property }: { property: string }) {
                     {format(r.endsAt)}
                     {r.extensions.some((a) => a.status === 'approved') && <small>Extended</small>}
                   </>,
+                  Date.parse(r.endsAt)>Date.now()?'Active':'Ended',
                   due <= Date.now() ? (
                     <button
                       onClick={(event) => {

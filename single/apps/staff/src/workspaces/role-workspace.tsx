@@ -1,3 +1,7 @@
+import {Activity,type TradingDay} from './activity.js';
+import {ShiftReports} from '../features/shift-reports.js';
+import {HotelLogo} from '@hotelqr/auth-ui/brand';
+import {PanelLeftOpen,PanelLeftClose} from 'lucide-react';
 import {FinanceControl,StockControl} from './control.js';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -51,6 +55,7 @@ type FinanceScope = {
   outlets: { id: string; propertyId: string; nameI18n: { en?: string } }[];
 };
 type Accounts = {
+  activity?: TradingDay[];
   hotel: { timeZone: string; baseCurrency: string };
   day: string;
   today: string;
@@ -317,7 +322,7 @@ function Workspace({
       ),
     products = new Map(s?.products.map((i) => [i.id, i]));
   const amount = (n: number) =>
-    (a?.hotel.baseCurrency === 'NGN' ? '₦' : (a?.hotel.baseCurrency || '') + ' ') + num(n / 100);
+    new Intl.NumberFormat('en-NG',{style:'currency',currency:a?.hotel.baseCurrency || 'NGN',minimumFractionDigits:0,maximumFractionDigits:2}).format(n/100);
   const sum = (key: 'sales' | 'due') => a?.stats.reduce((v, r) => v + r[key], 0) || 0;
   const payments = a?.payments || [],
     unmatched = payments.filter((t) => t.status !== 'Matched');
@@ -412,6 +417,7 @@ function Workspace({
     : [];
   const financeNav: Nav[] = [
     ['sales', 'Sales', Banknote],
+    ['staff-shifts','Staff shifts',Clock],
     ['bank', 'Banking', Landmark],
     ...registers.slice(0, 1),
     ['expenses', 'Expenses', Files],
@@ -537,8 +543,27 @@ function Workspace({
     const form=s?.forms.find(t=>t.action===key)
     if(form)edit({form,initial})
   }};
+  const railKey='accounts.sidebar.'+p+'.'+user.id;
+  const [mini,collapse]=useState(()=>{try{return localStorage.getItem(railKey)==='mini'}catch{return false}});
+  const frame=(content:ReactNode)=>{
+    if(desk||!f)return content;
+    const label=mini?'Expand sidebar':'Collapse sidebar';
+    return <div className={'acct-frame'+(mini?' is-mini':'')}>
+      <nav aria-label="Accounting navigation">
+        <button aria-expanded={!mini} aria-label={label} title={label} onClick={()=>{
+          collapse(!mini);
+          try{localStorage.setItem(railKey,mini?'full':'mini')}catch{/* Session only */}
+        }}>{mini?<PanelLeftOpen/>:<PanelLeftClose/>}<span>Accounts</span></button>
+        {nav.map(([id,text,Icon])=><button key={id} aria-label={text} title={text} aria-current={id===page?'page':undefined} disabled={!!editor} onClick={()=>{
+          if(page!=='home'&&['actions','bank','close','sales'].includes(id))go('home');
+          run(id);
+        }}><Icon/><span>{text}</span></button>)}
+      </nav>
+      <div className="acct-body">{content}</div>
+    </div>;
+  };
   if (page !== 'home')
-    return (
+    return frame(
       <>
         <div className={shell}>
           <div className="between return">
@@ -548,7 +573,7 @@ function Workspace({
             <b>{name}</b>
           </div>
         </div>
-        {page==='control'&&allowed?<>
+        {page==='staff-shifts'&&f?<ShiftReports property={p} outlet={outlet} initialFrom={a?.activity?.[0]?.date} initialTo={a?.day}/>:page==='control'&&allowed?<>
           {f?a?<FinanceControl url={base+'/dashboard?control=1&propertyId='+p+(outlet?'&outletId='+outlet:'')} user={user.id} day={a.day} receipts={a.payments} actions={actions} controls={controls&&books} close={<section><h3>Daily closing</h3>
           <p>{a.day} · {a.payments.filter(t=>t.diff!==0||t.status==='Review').length} payments to review · {a.openDays.length} open business days</p>
           {a.openDays.map(o=><div key={o.name+o.date}>{o.date} · {o.name}</div>)}
@@ -808,7 +833,7 @@ function Workspace({
     close: 'Review close',
     alerts: 'Stock alerts',
   };
-  return (
+  return frame(
     <>
       <div className={shell}>
         <header className={desk ? 'titlebar' : ''}>
@@ -816,8 +841,7 @@ function Workspace({
             <Menu />
           </button>
           <div className="brand">
-            <Boxes />
-            Ternopil Dew
+            <HotelLogo hotelName={name} surface={desk?'dark':'light'}/>
           </div>
           <button className="role" onClick={() => open('more')}>
             {title}
@@ -831,7 +855,7 @@ function Workspace({
                 </button>
               ))}
             </div>
-          ) : (
+          ) : f?null: (
             <div className="tabs">{drawNav(nav.slice(0, 4))}</div>
           )}
           <span className="grow" />
@@ -933,6 +957,11 @@ function Workspace({
                     Blind count · Only assigned count documents are visible.
                   </section>
                 ) : (
+                  <>
+                  {f&&!!a?.activity?.length&&<>
+                    <Activity days={a.activity} period={setDays} property={p} user={user.id} outlet={outlet} zone={a.hotel.timeZone} currency={a.hotel.baseCurrency} amount={amount} shifts={()=>go('staff-shifts')} select={setDay}/>
+                    <h2>Daily close · {a.day}</h2>
+                  </>}
                   <div className="metrics">
                     {f ? (
                       <>
@@ -1005,6 +1034,7 @@ function Workspace({
                       </>
                     )}
                   </div>
+                  </>
                 )}
                 {!f && !d?.blind && !health.length && (
                   <div className="box between">
@@ -1016,7 +1046,7 @@ function Workspace({
                     </button>
                   </div>
                 )}
-                {!desk && !d?.blind && (
+                {!desk && !d?.blind && !(f&&a?.activity?.length) && (
                   <div className="panels">
                     <Graph
                       series={series}
@@ -1108,7 +1138,7 @@ function Workspace({
             <button className="live" onClick={() => data.refetch()}>
               <RefreshCw />
               {data.dataUpdatedAt
-                ? 'Updated ' + new Date(data.dataUpdatedAt).toLocaleTimeString()
+                ? 'Updated ' + new Date(data.dataUpdatedAt).toLocaleTimeString('en-GB',{timeZone:a?.hotel.timeZone??duty.data?.zone})
                 : 'Refresh'}
             </button>
             <span className="grow" />

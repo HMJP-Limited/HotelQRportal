@@ -16,10 +16,11 @@ it('finalizes extended shifts an hour after the new end, respects staff visibili
       },
     });
   try {
-    await db.outlet.create({
+    const site=await db.outlet.create({
       data: { propertyId, nameI18n: { en: 'Outlet' }, type: 'restaurant' },
     });
     const admin = await create('property_admin'),
+      accountant=await create('accountant'),
       user = await create('cashier'),
       manager = await create('manager'),
       other = await create('waiter'),
@@ -42,6 +43,10 @@ it('finalizes extended shifts an hour after the new end, respects staff visibili
     expect(mail.send).not.toHaveBeenCalled();
     expect((await shiftHistory(db, propertyId, other.id, {})).count).toBe(0);
     expect((await shiftHistory(db, propertyId, director.id, {})).count).toBe(1);
+    const list = await shiftHistory(db, propertyId, accountant.id, {});
+    expect(list.count).toBe(1);
+    expect(list.settings).toBeUndefined();
+    expect((await shiftHistory(db,propertyId,accountant.id,{outlet:site.id})).count).toBe(0);
     await expect(detail(db, propertyId, user.id, d.id)).rejects.toThrow('one hour');
     await expect(detail(db, propertyId, other.id, d.id)).rejects.toThrow();
     await db.reportEmailChannel.create({
@@ -81,6 +86,10 @@ it('finalizes extended shifts an hour after the new end, respects staff visibili
     expect((await detail(db, propertyId, user.id, d.id)).totals.sales).toBe(0);
     expect((await detail(db, propertyId, user.id, d.id)).deliveries).toHaveLength(0);
     expect((await detail(db, propertyId, director.id, d.id)).operator).toBe(user.name);
+    expect((await detail(db,propertyId,accountant.id,d.id)).operator).toBe(user.name);
+    await db.roleAssignment.updateMany({where:{propertyId,userId:accountant.id},data:{scope:'outlet',outletId:site.id}});
+    expect((await shiftHistory(db,propertyId,accountant.id,{})).count).toBe(0);
+    await expect(detail(db,propertyId,accountant.id,d.id)).rejects.toThrow();
   } finally {
     const where = { propertyId };
     await db.staffShift.deleteMany({ where });

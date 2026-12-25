@@ -2113,3 +2113,69 @@
 .tdx .tablebox .tabs button {
   min-width: 42px;
 }
+
+.acct-frame {display:grid;grid-template-columns:222px minmax(0,1fr);background:#102e2d;min-height:100vh;align-items:start}
+.acct-frame.is-mini {grid-template-columns:62px minmax(0,1fr)}
+.acct-frame > nav {position:sticky;top:0;display:grid;grid-auto-rows:minmax(43px,auto);gap:3px;padding:10px 8px;max-height:100vh;overflow-y:auto;scrollbar-width:thin}
+.acct-frame > nav button {display:flex;align-items:center;gap:11px;background:transparent;color:#cedfdd;font:500 14px/1.3 system-ui;text-align:left;border:0;padding:9px 12px;border-radius:8px;cursor:pointer}
+.acct-frame > nav button:first-child {color:white;font:600 16px 'Oxanium',sans-serif;margin-bottom:8px}
+.acct-frame > nav svg {width:19px;height:19px;flex:none}
+.acct-frame > nav button:hover,.acct-frame > nav button:focus-visible {background:#254743;color:white}
+.acct-frame > nav [aria-current] {background:#bcf4dc;color:#08382e;font-weight:700}
+.acct-frame.is-mini > nav span {display:none}
+.acct-frame.is-mini > nav button {padding-inline:0;justify-content:center}
+.acct-body {background:var(--background,#f2f6f6);min-height:100vh;min-width:0}
+.tdx .brand .hotel-logo {max-width:152px;max-height:42px;overflow:hidden}
+.tdx .brand .hotel-logo img {object-fit:contain;max-height:40px}
+.tdx .titlebar .brand .hotel-logo img {max-height:30px}
+.tdx .book {display:grid;gap:var(--gap);margin-bottom:24px;grid-template-columns:minmax(0,1fr)}
+.tdx .book-top,.tdx .book .head {justify-content:space-between;flex-wrap:wrap}
+.tdx .book h2 {margin:0}
+.tdx .book-blocks {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.tdx .book-blocks>div {background:var(--panel);border:1px solid var(--line);border-radius:var(--rad);padding:16px;display:grid;gap:8px;align-content:start}
+.tdx .book-blocks span,.tdx .book-state {text-transform:uppercase;letter-spacing:.07em;font:600 12px var(--tech)}
+.tdx .book-blocks b {font:700 clamp(18px,1.55vw,28px) var(--mono);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.tdx .book-blocks small,.tdx .book p {font-size:13px;line-height:1.5;color:var(--mut)}
+.tdx .book-blocks>div:first-child {background:#12493f;color:white;border-color:#24615a}
+.tdx .book-blocks>div:first-child small {color:#c9e9df}
+.tdx .book-blocks>div:nth-child(3) b,.tdx .book .attention {color:var(--warn)}
+.tdx .book-layout {display:grid;grid-template-columns:minmax(0,1.65fr) minmax(290px,1fr);gap:var(--gap)}
+.tdx .book-layout .row {width:100%;text-align:left}
+.tdx .book .row small {display:block}
+.tdx .book-state,.tdx .book button[aria-pressed=true] {background:var(--active);color:var(--accent);border-radius:8px}
+.tdx .book-state {padding:6px 8px;font-size:11px}
+.tdx .book p {margin:14px 0 0}
+.tdx .book-rows {min-width:0}
+.tdx .book-rows .head button {padding:8px 10px;display:inline-flex;align-items:center;gap:6px}
+.tdx .book-scroll {max-height:356px;overflow:auto}
+.tdx .book-scroll table {width:100%;border-collapse:collapse;font:500 13px var(--mono);color:var(--fg);background:var(--panel)}
+.tdx .book-scroll :is(td,th) {text-align:right;white-space:nowrap;padding:13px 10px;border-bottom:1px solid var(--line)}
+.tdx .book-scroll :is(td,th):first-child {text-align:left;font-family:inherit;position:sticky;left:0;background:var(--panel)}
+.tdx .book-scroll th {position:sticky;top:0;background:var(--deep);font:600 13px var(--tech);z-index:1}
+.tdx .book-scroll th:first-child {z-index:2}
+@media(max-width:1180px){
+.tdx .book-layout {grid-template-columns:minmax(0,1fr)}
+.tdx .book-blocks {grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:960px){
+.acct-frame,.acct-frame.is-mini {display:block}
+.acct-frame>nav {display:none}
+.acct-frame .tdx.web header .mobile {display:inline-flex}
+}
+@media(max-width:550px){
+.tdx .book-blocks {gap:6px}
+.tdx .book-blocks>div {padding:10px}
+.tdx .book-blocks b {font-size:16px}
+.tdx .book-blocks small {font-size:12px}
+}
+@media(max-width:550px){
+.tdx.web .brand .hotel-logo {max-width:96px}
+.tdx.web .brand .hotel-logo img {max-width:100%}
+}
+.tdx .desktop-grid aside button {
+  white-space:normal;
+  line-height:1.15;
+  text-align:center;
+  overflow-wrap:anywhere;
+  min-width:0;
+}

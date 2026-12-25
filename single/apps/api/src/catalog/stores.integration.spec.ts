@@ -1853,4 +1853,14 @@ it('reconciles a beer purchase through receipt, transfer, sale, COGS and bank ma
   expect(report.journal.reduce((n: number, j: { delta: number }) => n + j.delta, 0)).toBe(0);
   const dashboard = await accountDashboard(db, lead, { propertyId: p });
   expect(dashboard.payments).toMatchObject([{ status: 'Matched', diff: 0 }]);
+  await db.order.create({data:{
+    propertyId:p,outletId:outlet,number:randomUUID(),status:'placed',currency:'NGN',
+    paymentMethod:'manual_pos',subtotalMinor:3300,totalMinor:3300,taxMinor:0,serviceChargeMinor:0,
+  }});
+  const current=await accountDashboard(db,lead,{propertyId:p,days:'7'});
+  expect(current.activity).toHaveLength(7);
+  expect(current.activity.at(-1)).toMatchObject({orders:2,outlets:[{
+    id:outlet,sales:4500,paid:1200,due:3300,delivered:1200,receipts:1200,review:0,
+  }]});
+  expect(current.stats[0]?.sales).toBe(1200);
 });

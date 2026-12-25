@@ -52,12 +52,14 @@ export function Metric({
   );
 }
 export function Graph({
+  operational = false,
   series,
   finance,
   setDays,
   currency,
 }: {
   series: Point[];
+  operational?: boolean;
   finance: boolean;
   setDays: (n: number) => void;
   currency: string;
@@ -73,7 +75,7 @@ export function Graph({
     x = (i: number) => 85 + dx * (i + (finance ? 0 : 0.5)),
     y = (v: number) => 171 - ((v - base) / step / scale) * 150;
   const names = finance
-    ? ['Delivered sales', 'Matched receipts']
+    ? operational ? ['Orders taken', 'Receipts'] : ['Delivered sales', 'Matched receipts']
     : ['Inbound lines', 'Outbound lines'];
   const fmt = (n: number) =>
     finance
@@ -84,7 +86,7 @@ export function Graph({
   return (
     <section className="box">
       <div className="head">
-        <h2>{finance ? 'Sales & receipts · ' + currency : 'Stock movement'}</h2>
+        <h2>{finance ? (operational?'Orders & receipts · ':'Sales & receipts · ') + currency : 'Stock movement'}</h2>
         <select
           aria-label="Chart period"
           className="filter"

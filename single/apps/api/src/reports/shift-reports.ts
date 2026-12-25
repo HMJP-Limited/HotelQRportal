@@ -25,7 +25,7 @@ async function access(db: PrismaClient, p: string, u: string, email = false) {
   });
   if (!roles.length) throw new ForbiddenException();
   const admin = roles.some((r) => !r.outletId && leads.slice(0, 2).includes(r.role));
-  let managers: Role[] = roles.filter((r) => leads.includes(r.role));
+  let managers: Role[] = roles.filter((r) => leads.includes(r.role) || (!email && r.role==='accountant'));
   if (roles.some((r) => r.role === 'director')) {
     const { config } = await directorScope(db, p, u);
     if (
@@ -93,10 +93,11 @@ export async function shiftHistory(db: PrismaClient, p: string, u: string, query
       from: z.string().date().optional(),
       to: z.string().date().optional(),
       employee: z.string().uuid().optional(),
+      outlet:z.string().uuid().optional(),
     })
     .safeParse(query);
   if (!parsed.success) throw new BadRequestException();
-  const { employee, page, from, to } = parsed.data;
+  const { employee, page, from, to, outlet } = parsed.data;
   const rights = await access(db, p, u);
   const { timeZone } = await db.property.findUniqueOrThrow({
     where: { id: p },
@@ -115,6 +116,7 @@ export async function shiftHistory(db: PrismaClient, p: string, u: string, query
     },
     ...(!rights.all && { OR: [{ userId: u }, { outletId: { in: rights.ids } }] }),
     ...(employee && { userId: employee }),
+    ...(outlet && { outletId:outlet }),
   };
   const [rows, count, team] = await Promise.all([
     db.staffShift.findMany({

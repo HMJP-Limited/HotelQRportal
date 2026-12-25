@@ -102,20 +102,27 @@ export async function accountDashboard(db: PrismaClient, actor: StaffUserData, q
         orders: 0,
       }));
       const byOutlet = new Map(stats.map((s) => [s.id, s]));
+      // Keep the operational order book separate from delivered revenue and captured tenders.
+      const activity = series.map(({date})=>({
+        date, orders:0,
+        outlets:stats.map(s=>({...s,paid:0,delivered:0,executive:0,receipts:0,review:0})),
+      }))
+      const trading=new Map(activity.map(d=>[d.date,d]))
       const orders = await tx.order.findMany({
         where: {
           propertyId: p,
           currency,
           isSynthetic: false,
           retiredBatchId: null,
-          paymentMethod: { not: 'owner_internal' },
-          status: { in: COMPLETED },
-          deliveredAt: { gte: start, lt: end },
+          OR:[
+            {status:{notIn:['cart_pending','voided','cancelled','expired','refunded']},placedAt:{gte:start,lt:end}},
+            {status:{in:COMPLETED},deliveredAt:{gte:start,lt:end}}
+          ],
         },
         select: {
           id: true,
           outletId: true,
-          totalMinor: true,
+          totalMinor: true, placedAt:true, paymentMethod:true,
           deliveredAt: true,
           status: true,
           ...billPayments,
@@ -134,7 +141,9 @@ export async function accountDashboard(db: PrismaClient, actor: StaffUserData, q
         }
       }
       for (const o of orders) {
-        const date = format.format(o.deliveredAt!);
+        const placed=trading.get(format.format(o.placedAt))
+        const date = o.deliveredAt && COMPLETED.includes(o.status) ? format.format(o.deliveredAt) : ''
+        const delivered=trading.get(date)
         const parts = shares.get(o.id) ?? [
           {
             destination: o.outletId,
@@ -149,13 +158,28 @@ export async function accountDashboard(db: PrismaClient, actor: StaffUserData, q
         for (const part of parts) {
           const outlet = byOutlet.get(part.destination);
           if (!outlet) continue;
-          byDate.get(date)!.sales += part.net;
+          const row=placed?.outlets.find(t=>t.id===outlet.id)
+          if(o.paymentMethod==='owner_internal'){
+            if(row) row.executive+=part.net
+            continue
+          }
+          if(row && placed){
+            if(!credited.size)placed.orders++
+            if(!credited.has(outlet.id))row.orders++
+            row.sales+=part.net
+            row.due+=Math.max(0,part.due)
+            row.paid+=Math.max(0,part.net-Math.max(0,part.due))
+          }
+          if(delivered){
+            byDate.get(date)!.sales+=part.net
+            delivered.outlets.find(t=>t.id===outlet.id)!.delivered+=part.net
+          }
           if (date === day) {
             outlet.sales += part.net;
             outlet.due += Math.max(0, part.due);
             if (!credited.has(outlet.id)) outlet.orders++;
-            credited.add(outlet.id);
           }
+          credited.add(outlet.id);
         }
       }
       // Match by payment, retaining partial allocations and reversing refunded amounts. A second evidence source cannot count the same amount twice.
@@ -198,6 +222,8 @@ export async function accountDashboard(db: PrismaClient, actor: StaffUserData, q
                 ? 'Partial'
                 : 'Unmatched';
         if (!r.pending && diff >= 0 && r.settled > 0) byDate.get(date)!.matched += r.settled;
+        const row=trading.get(date)?.outlets.find(t=>t.id===r.location)
+        if(row){row.receipts+=r.amount; if(status!=='Matched')row.review++}
         return date === day ? [{ ...r, status, diff, outlet: names.get(r.location) }] : [];
       });
       const openDays = await tx.businessDay.findMany({
@@ -216,6 +242,7 @@ export async function accountDashboard(db: PrismaClient, actor: StaffUserData, q
         today,
         day,
         series,
+        activity,
         stats,
         payments,
         openDays: openDays.map((o) => ({
