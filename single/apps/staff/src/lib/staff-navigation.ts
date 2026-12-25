@@ -35,6 +35,7 @@ export type StaffPage =
   | '/support-requests'
   | '/support-reminders'
   | '/transactions'
+  | '/staff-shifts'
   | '/shift-reports'
   | '/god-view'
   | '/outlet-comparison'

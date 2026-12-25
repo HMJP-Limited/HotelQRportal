@@ -1,3 +1,5 @@
+import { AllowTask } from '../staff/tasks.js';
+import { boardQuery, boardShift, outputQuery, shiftBoard, shiftOutput } from './staff-shifts.js';
 import { preferences, configure, shiftHistory, detail } from '../reports/shift-reports.js';
 import {
   BadRequestException,
@@ -45,6 +47,12 @@ const localTime = z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/);
 const selection = z.strictObject({ day: z.iso.date(), outletId: z.uuid() });
 const startInput = selection.extend({ startsAt: z.iso.datetime(), endsAt: z.iso.datetime() });
 const requestInput = z.strictObject({ requestedEnd: localTime, reason });
+const change = z.strictObject({ updatedAt: z.iso.datetime(), reason });
+const extendInput = z.discriminatedUnion('decision', [
+  change.extend({ decision: z.literal('extend'), endsAt: localTime }),
+  change.extend({ decision: z.literal('approved'), requestId: z.uuid(), endsAt: localTime }),
+  change.extend({ decision: z.literal('declined'), requestId: z.uuid() }),
+]);
 const adjustInput = z.strictObject({
   startsAt: localTime,
   endsAt: localTime,
@@ -265,6 +273,99 @@ export class ShiftDutyController {
       throw new ForbiddenException({
         error: { code: 'STEP_UP_REQUIRED', message: 'Verify the shift change.' },
       });
+  }
+
+  @Get('staff/oversight/:propertyId/staff-shifts')
+  @AllowTask('shifts.review', 'shifts.manage')
+  @Header('Cache-Control', 'private, no-store')
+  board(
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @CurrentUser() a: Actor,
+    @Query(new ZodValidationPipe(boardQuery)) q: z.infer<typeof boardQuery>,
+  ) {
+    allow(a, p);
+    return shiftBoard(this.db, p, a, q);
+  }
+
+  @Get('staff/oversight/:propertyId/staff-shifts/:shiftId')
+  @AllowTask('shifts.review', 'shifts.manage')
+  @Header('Cache-Control', 'private, no-store')
+  shiftSummary(
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @Param('shiftId', ParseUUIDPipe) id: string,
+    @CurrentUser() a: Actor,
+    @Query(new ZodValidationPipe(outputQuery)) q: z.infer<typeof outputQuery>,
+  ) {
+    allow(a, p);
+    return shiftOutput(this.db, p, a, id, q);
+  }
+
+  @Post('staff/oversight/:propertyId/staff-shifts/:shiftId')
+  @AllowTask('shifts.manage')
+  async extend(
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @Param('shiftId', ParseUUIDPipe) id: string,
+    @CurrentUser() a: Actor,
+    @Body(new ZodValidationPipe(extendInput)) input: z.infer<typeof extendInput>,
+    @Headers('x-step-up-token') token?: string,
+  ) {
+    allow(a, p);
+    await transaction(this.db, async (tx) => {
+      const s = await boardShift(tx, p, a, id, input.updatedAt, true);
+      if (!this.auth.verifyStepUp(token, a.id))
+        throw new ForbiddenException({
+          error: { code: 'STEP_UP_REQUIRED', message: 'Verify the shift change.' },
+        });
+      const { zone, now } = await hotel(tx, p);
+      const pending = s.extension?.status === 'pending' ? s.extension : null;
+      if (
+        (input.decision === 'extend' && pending) ||
+        (input.decision !== 'extend' &&
+          (pending?.id !== input.requestId || +pending.baseEnd !== +s.endsAt))
+      )
+        throw new ConflictException('The extension request changed. Refresh and review it.');
+      let endsAt = s.endsAt;
+      if (input.decision !== 'declined') {
+        endsAt = localShiftTime(input.endsAt, zone);
+        if (endsAt <= s.endsAt) throw new BadRequestException('Choose a later shift end.');
+        await checkOverlap(tx, s.userId, s.startsAt, endsAt, id);
+        await tx.staffShift.update({ where: { id, propertyId: p }, data: { endsAt } });
+      }
+      const decision = { decidedBy: a.id, decidedAt: now, decisionReason: input.reason };
+      const request =
+        input.decision === 'extend'
+          ? await tx.staffShiftExtension.create({
+              data: {
+                ...decision,
+                propertyId: p,
+                shiftId: id,
+                requestedBy: a.id,
+                baseEnd: s.endsAt,
+                requestedEnd: endsAt,
+                status: 'approved',
+                reason: input.reason,
+              },
+            })
+          : await tx.staffShiftExtension.update({
+              where: { id: input.requestId, propertyId: p },
+              data: { ...decision, status: input.decision },
+            });
+      await audit(
+        tx,
+        a,
+        p,
+        id,
+        input.decision === 'extend' ? 'extended' : 'extension_' + input.decision,
+        snapshot(s),
+        {
+          requestId: request.id,
+          requestedEnd: request.requestedEnd.toISOString(),
+          endsAt: endsAt.toISOString(),
+        },
+        input.reason,
+      );
+    });
+    return { saved: true };
   }
 
   @Get('staff/oversight/:propertyId/shift-reports')

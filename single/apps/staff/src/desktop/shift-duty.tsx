@@ -22,7 +22,7 @@ const stamp = (date: string, zone: string) =>
     dateStyle: 'medium',
     timeStyle: 'short',
   }).format(new Date(date));
-const localInput = (date: Date, zone: string) => {
+export const localInput = (date: Date, zone: string) => {
   const parts = new Intl.DateTimeFormat('sv-SE', {
     timeZone: zone,
     year: 'numeric',

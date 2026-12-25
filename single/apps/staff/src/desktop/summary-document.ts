@@ -168,6 +168,7 @@ export function heading(r: Report) {
       mine: 'My activity',
       mine_all: 'My activity',
       shift: 'Till shift',
+      staff_shift: 'Staff shift',
       day: 'Business day',
       hotel: 'Hotel',
       outlet: 'Outlet',
@@ -897,7 +898,9 @@ export async function documentPdf(
           dailyNumber: b.dailyNumber,
           label:
             b.number +
-            (b.outlet && ['mine_all', 'hotel'].includes(r.scope) ? ' · ' + b.outlet : ''),
+            (b.outlet && ['mine_all', 'hotel', 'staff_shift'].includes(r.scope)
+              ? ' · ' + b.outlet
+              : ''),
           extra: [
             stamp(b.at, r.zone),
             b.status.replaceAll('_', ' ').replace(/^./, (c) => c.toUpperCase()),

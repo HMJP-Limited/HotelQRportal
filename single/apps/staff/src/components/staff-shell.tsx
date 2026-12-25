@@ -224,6 +224,7 @@ function StaffWorkspace({
       '/support-reminders',
       '/transactions',
       '/sales-archive',
+      '/staff-shifts',
       '/shift-reports',
       '/god-view',
       '/outlet-comparison',
@@ -251,6 +252,9 @@ function StaffWorkspace({
    queryKey:['oversight-access',user.id,propertyId],enabled:!!propertyId&&online&&!assistance&&!pos?.practice,
    queryFn:()=>api<Record<string,boolean>>('/api/v1/staff/oversight/'+propertyId+'/access'),retry:false,refetchInterval:60000
   });
+  if (online && !assistance && !pos?.practice && propertyId && !user.isTestAccount && canSee(user, '/staff-shifts', propertyId))
+    items.push({ to: '/staff-shifts', propertyId, label: 'Staff shifts', group: 'Shift reports', icon: Clock,
+      description: 'Extend shifts, review transactions and print staff summaries' });
   if(online&&!assistance&&!pos?.practice&&propertyId&&!user.isTestAccount)items.push({to:'/shift-reports',propertyId,label:'Shift history',group:'Shift reports',icon:Receipt,description:'Review employee orders, payments and shift emails'});
   if(online&&!assistance&&!pos?.practice&&views.data?.transactions)items.push({to:'/transactions',propertyId,label:'Orders & reconciliation',group:'Transaction Centre',icon:Receipt,description:'Transaction Centre · Orders & reconciliation'});
   if(online&&!assistance&&!pos?.practice&&views.data?.god)items.push({to:'/god-view',propertyId,label:'Hotel performance',group:'God View',icon:ChartNoAxesCombined,description:'God View · Hotel performance'});

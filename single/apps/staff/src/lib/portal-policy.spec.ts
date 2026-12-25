@@ -11,6 +11,22 @@ const runner: StaffIdentity = {
   grants: [{ propertyId: 'A', outletId: 'bar', tasks: ['kitchen.items'] }],
 };
 describe('page permission coverage', () => {
+  it('limits shift oversight to leads and explicit grants in the selected hotel and outlet', () => {
+    const path = '/staff-shifts';
+    for (const role of ['manager', 'property_admin', 'group_admin'] as const) {
+      const lead = { roles: [{ role, propertyId: 'A' }] };
+      expect(canSee(lead, path, 'A')).toBe(true);
+      expect(canSee(lead, path, 'B')).toBe(false);
+      expect(groupActions(path, role)).toContain('Extend shifts and decide requests');
+    }
+    expect(canSee(runner, path, 'A')).toBe(false);
+    const granted = {
+      ...runner,
+      grants: [{ propertyId: 'A', outletId: 'bar', tasks: ['shifts.review' as const] }],
+    };
+    expect(canSee(granted, path, 'A', 'bar')).toBe(true);
+    expect(canSee(granted, path, 'A', 'rooms')).toBe(false);
+  });
   it('accounts for every staff route, excluding redirects and sign-in', () => {
     const routes = Object.keys(import.meta.glob('../routes/*.tsx'))
       .map((f) => f.split('/').pop()!.slice(0, -4))

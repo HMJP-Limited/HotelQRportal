@@ -35,6 +35,7 @@ export const secondary: Record<string, string> = {
   '/team': 'Staff management',
   '/my-access': 'My access',
   '/executive-analytics': 'Executive analytics',
+  '/staff-shifts': 'Staff shifts',
   '/shift-reports': 'Shift reports',
   '/god-view': 'God View',
   '/outlet-comparison': 'Outlet comparison',
@@ -93,6 +94,7 @@ export function canSee(
     (r) =>
       (!property || r.propertyId === property) && (!outlet || !r.outletId || r.outletId === outlet),
   );
+  if (path === '/staff-shifts' && roles.some(r => ['manager','property_admin','group_admin'].includes(r.role))) return true;
   if(path==='/shift-reports')return roles.length>0;
   if(path==='/sales-archive')return roles.some(r=>!r.outletId&&['group_admin','property_admin'].includes(r.role));
   if(path!=='/split-orders'&&splitPages.some(page=>page.to===path)){
@@ -225,6 +227,7 @@ export const notes: Record<string, string> = {
     'Only explicitly shared reports within the permitted pack and outlet scope can be opened.',
   '/finance':
     'Reporting and cash scope are separate. Expense approvals require a different authorised person.',
+  '/staff-shifts': 'Supervisors use manager access. Changes require verification and a reason. Staff cannot extend their own shifts.',
   '/summary': 'The selected period and assignment limit the available reports.',
   '/management/inventory':
     'Inventory access covers the whole Store & Inventory group. Store duties and independent approvals still apply.',
@@ -243,6 +246,7 @@ export function groupActions(path: string, role: StaffAccessRole, live?: AccessG
   const owner = role === 'group_admin',
     admin = owner || role === 'property_admin',
     lead = admin || role === 'manager';
+  if (path === '/staff-shifts') return lead ? ['Review shifts and transactions', 'Print staff summaries', 'Extend shifts and decide requests'] : [];
   if (path === '/shift-reports') return [lead||role==='director'?'Review shifts within permitted outlets':'Review own shifts'];
   if (path === '/my-access') return ['View your own roles and additional permissions'];
   if (path === '/executive-analytics') return role === 'director' || owner ? ['Review executive statistics with register access'] : [];
