@@ -1,0 +1,59 @@
+.ps-config .ps-draft {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  flex-wrap: wrap;
+  padding: 14px;
+  border-radius: 14px;
+  background: #e2f1e8;
+  border: 1px solid #9bbaa8;
+}
+.ps-config nav,
+.ps-config header {
+  margin-block: 12px;
+}
+.ps-config .collection-fields label,
+.ps-config label:has(input:not([type='checkbox'])) {
+  align-items: stretch;
+  flex-direction: column;
+  min-width: 0;
+}
+.ps-config input,
+.ps-config select {
+  min-width: 0;
+  box-sizing: border-box;
+}
+.ps-config small,
+.ps-config article,
+.ps-config p {
+  overflow-wrap: anywhere;
+}
+.ps-config summary {
+  cursor: pointer;
+  padding-block: 12px;
+  font-weight: 600;
+}
+.ps-config details {
+  border-top: 1px solid #e1e9e5;
+}
+.ps-config pre {
+  font-size: 13px;
+  background: #f3f7f4;
+  padding: 16px;
+  overflow: auto;
+  max-height: 420px;
+}
+.ps-config h1 {
+  letter-spacing: -0.035em;
+}
+.ps-config h3 {
+  font-size: 17px;
+}
+.ps-config section > header {
+  padding-block: 8px;
+  border-bottom: 1px solid #e1e9e5;
+}
+.ps-config button:focus-visible {
+  outline: 3px solid #36815e;
+  outline-offset: 2px;
+}

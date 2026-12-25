@@ -1,4 +1,4 @@
-import { OwnerOrders } from '@hotelqr/report-ui';
+import { OwnerOrders, DistributionReport,type DistributionRow } from '@hotelqr/report-ui';
 import { saveOwnerStatement } from '../desktop/owner-statement.js';
 import { pos } from '../desktop/bridge.js';
 import { useState } from 'react';
@@ -81,6 +81,7 @@ type Dashboard = {
 const names = {
   overview: 'Revenue',
   finance: 'Profit & loss',
+  distribution:'Paystack distributions',
   ranking: 'Staff performance',
   rooms: 'Hotel performance',
   inventory: 'Inventory & waste',
@@ -151,7 +152,7 @@ export function DirectorPanel({
   if (!d) return <p>Preparing Director dashboard…</p>;
   const has = (grant: string) => d.grants.includes(grant);
   const optionsList = (Object.keys(names) as Tab[]).filter(
-    (k) => k === 'overview' || (has(k) && (k !== 'rooms' || d.rooms)),
+    (k) => k === 'overview' || (has(k==='distribution'?'finance':k) && (k !== 'rooms' || d.rooms)),
   );
   const available = optionsList.filter(
     (k) => k === 'overview' || !has('customise') || !prefs.hidden.includes(k),
@@ -302,6 +303,7 @@ export function DirectorPanel({
           </button>
         ))}
       </div>
+      {tab==='distribution'&&<DistributionPanel user={user} path={path+'/distributions?'+query}/>}
       {tab === 'overview' && (
         <>
           <div className="dr-cols">
@@ -685,4 +687,9 @@ export function DirectorPanel({
       )}
     </section>
   );
+}
+
+function DistributionPanel({user,path}:{user:string;path:string}){
+ const q=useQuery({queryKey:[user,path],queryFn:()=>api<DistributionRow[]>(path),retry:false,gcTime:0,refetchInterval:60000});
+ return <div className="dr-chart"><h3>Paystack distributions</h3>{q.data?<DistributionReport rows={q.data}/>:<p>{q.isError?'Could not load distributions. Check finance access.':'Loading…'}</p>}</div>
 }

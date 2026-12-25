@@ -1,3 +1,4 @@
+import {manual as recordDistribution} from '../payment/distribution-ledger.js';
 import {available,staffSurface} from '../payment/collections-policy.js';
 import {invalidateAllocation} from '../payment/collections.service.js';
 import { mayInspectChanges, modifiedOrders } from '../order/order-change-history.js';
@@ -969,6 +970,7 @@ export class ManualPaymentsController {
         capturedAt: new Date(),
       },
     });
+    await recordDistribution(tx,order.propertyId,id,paid.id,paid.amountMinor,await staffSurface(tx,actor),paid.id);
     if (split)
       await tx.$executeRaw`insert into split_receipts(payment_id,order_id,collector,staff_id,target,allocations) values(${paid.id},${id},${split.collector},${actor.id},${split.review.mode === 'portion' ? split.review.sale : null},${JSON.stringify(allocation)}::jsonb)`;
     if (body.moniepoint)

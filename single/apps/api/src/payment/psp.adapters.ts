@@ -5,6 +5,7 @@ import { correlationHeaders } from '../telemetry/correlation.js';
 type Fetcher = typeof fetch;
 
 export interface PaymentIntentInput {
+  split?: unknown;
   reference: string;
   orderId: string;
   amountMinor: number;
@@ -100,6 +101,7 @@ export class PaystackAdapter implements PspAdapter {
         currency: input.currency,
         email: input.email,
         callback_url: input.callbackUrl,
+        split: input.split,
         channels: input.channels,
         metadata: JSON.stringify({ orderId: input.orderId }),
       }),

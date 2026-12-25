@@ -1,3 +1,4 @@
+import { checkTransfer } from './distribution-provider.js';
 import { syncSettlements } from './collection-settlements.js';
 import {
   Controller,
@@ -586,6 +587,29 @@ export class CollectionEvents {
     const gw = await this.service.gateway(p);
     checkSignature(req.rawBody, signed, legacy, gw.keys);
     const event = z.object({ event: z.string(), data: z.unknown() }).parse(req.body);
+    if (['transfer.success', 'transfer.failed', 'transfer.reversed'].includes(event.event)) {
+      const transfer = z.object({ reference: z.string().min(1).max(160) }).parse(event.data);
+      await checkTransfer(this.service.db, gw, p, transfer.reference);
+    }
+    if (
+      [
+        'charge.dispute.create',
+        'charge.dispute.remind',
+        'refund.processed',
+        'refund.pending',
+      ].includes(event.event)
+    ) {
+      const info = z
+        .object({
+          transaction_reference: z.string().optional(),
+          transaction: z.object({ reference: z.string() }).optional(),
+        })
+        .safeParse(event.data);
+      const ref = info.data?.transaction_reference ?? info.data?.transaction?.reference;
+      if (ref)
+        await this.service.db
+          .$executeRaw`update ps_plans d set issue=${event.event} from payments t where t.id=d.payment_id and d.property_id=${p} and t."providerRef"=${ref}`;
+    }
     if (event.event === 'paymentrequest.success') {
       const inv = z.object({ request_code: z.string().min(1) }).parse(event.data);
       await this.service.invoice(p, inv.request_code);

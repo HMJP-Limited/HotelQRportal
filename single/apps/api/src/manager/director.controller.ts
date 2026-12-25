@@ -1,3 +1,4 @@
+import { distributionReport } from '../payment/distribution.controller.js';
 import {
   BadRequestException,
   Body,
@@ -103,6 +104,25 @@ export class DirectorController {
         start,
         end,
         !!b.outlet,
+      );
+    });
+  }
+
+  @Get('distributions')
+  @Header('Cache-Control', 'private, no-store')
+  distributions(
+    @CurrentUser() a: Actor,
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @Query(new ZodValidationPipe(range)) b: z.infer<typeof range>,
+  ) {
+    return this.scopedReport(a, p, b, (tx, sites, scope, start, end) => {
+      ensure(scope.config.grants.includes('finance'));
+      return distributionReport(
+        tx,
+        p,
+        sites.map((v) => v.id),
+        start,
+        end,
       );
     });
   }

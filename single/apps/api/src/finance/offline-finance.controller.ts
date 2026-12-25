@@ -1,3 +1,4 @@
+import {manual as recordDistribution} from '../payment/distribution-ledger.js';
 import {available} from "../payment/collections-policy.js";
 import { retiredReference } from './recorded-method.js';
 import {
@@ -459,6 +460,7 @@ export class OfflineFinanceController {
                 collectedAt: new Date(e.at),
               },
             });
+            await recordDistribution(tx,propertyId,id,cash.id,cash.amountMinor,'desktop',null);
             posted.push({
               id: e.id,
               collectionId: cash.id,
@@ -488,6 +490,7 @@ export class OfflineFinanceController {
                 capturedAt: new Date(),
               },
             });
+            await recordDistribution(tx,propertyId,id,payment.id,payment.amountMinor,'desktop',payment.id);
             await tx.auditLog.create({
               data: {
                 propertyId,

@@ -330,3 +330,4 @@ export function ReportInbox({
 }
 export { ReportLibrary, ReportPreferences } from './library.js';
 export { OwnerOrders, OwnerRequest } from './owner-orders.js';
+export {DistributionReport,type DistributionRow} from './distribution-report.js';

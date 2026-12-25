@@ -1,3 +1,4 @@
+import {DistributionReview} from './distribution-review.js';
 import { task } from '../../lib/portal-policy.js';
 import { Settlements } from '../till/settlements.js';
 import { useEffect, useState } from 'react';
@@ -372,10 +373,12 @@ export function FinancePage() {
       {item.status === 'voided' && <span>No further actions</span>}
     </div>
   );
+  const financeReview=roles.some(r=>r.propertyId===propertyId&&!r.outletId&&['accountant','group_admin','property_admin'].includes(r.role));
   const tabs = [
     { id: 'overview', label: 'Financial overview' },
     { id: 'expenses', label: 'Expenses & approvals' },
     ...(nativeFinance ? [{ id: 'cash', label: 'Cash & closeout' }] : []),
+    ...(financeReview?[{id:'distributions',label:'Paystack approvals'}]:[]),
     { id: 'planning', label: 'Budgets & recurring' },
     ...(isAdmin ? [{ id: 'setup', label: 'Categories & suppliers' }] : []),
   ];
@@ -618,7 +621,8 @@ export function FinancePage() {
                 <QueryNotice query={report} label="Financial report" />
               )}
 
-              <TabPanel id="overview" active={tab}>
+              {financeReview&&tab==='distributions'&&<TabPanel id="distributions" active={tab}><DistributionReview key={propertyId} property={propertyId}/></TabPanel>}
+              <TabPanel id="overview"  active={tab}>
                 <Panel
                   title="Financial performance"
                   description={`${selectedOutlet ? outletName(outlets.data?.find((o) => o.id === selectedOutlet)) : 'Entire property'} · ${from} to ${to}`}

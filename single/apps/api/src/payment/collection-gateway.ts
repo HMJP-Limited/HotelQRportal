@@ -113,6 +113,7 @@ export class CollectionGateway {
     amount: number,
     expires: Date,
     beforePush: (data: Record<string, string>) => Promise<void>,
+    split_code?: string,
   ) {
     if (input.channel === 'terminal') {
       const customer = z
@@ -127,6 +128,7 @@ export class CollectionGateway {
             currency: 'NGN',
             description: ref,
             send_notification: false,
+            split_code,
           }),
         );
       await beforePush({
@@ -161,6 +163,7 @@ export class CollectionGateway {
       .parse(
         await this.call('charge', {
           email: input.email,
+          split_code,
           reference: ref,
           amount,
           currency: 'NGN',

@@ -1,3 +1,4 @@
+import {manual as recordDistribution} from '../payment/distribution-ledger.js';
 import {available,staffSurface} from '../payment/collections-policy.js';
 import {invalidateAllocation} from '../payment/collections.service.js';
 import { modifiedOrders } from '../order/order-change-history.js';
@@ -456,6 +457,7 @@ export class TillController {
       await invalidateAllocation(tx,order.id);
     }
     const row = await tx.cashCollection.create({ data: { ...input, collectorId: actor.id } });
+    await recordDistribution(tx,order.propertyId,order.id,row.id,row.amountMinor,await staffSurface(tx,actor),null);
     if (bulk)
       await tx.auditLog.create({
         data: {

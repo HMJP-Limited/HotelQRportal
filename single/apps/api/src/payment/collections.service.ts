@@ -1,3 +1,5 @@
+import { sync as syncDistribution } from './distribution-provider.js';
+import { reserve, post, splitCode, poolSignature } from './distribution-ledger.js';
 import { syncSettlements } from './collection-settlements.js';
 import {
   Injectable,
@@ -121,6 +123,7 @@ async function allocate(
   mode: string,
   actor: string | undefined,
   optional: boolean,
+  surface: Surface,
 ) {
   const p = o.propertyId,
     id = o.id,
@@ -129,11 +132,30 @@ async function allocate(
   const expires = new Date(+now + cfg.validity * minute);
   const ref = 'HQ' + randomBytes(9).toString('hex').toUpperCase();
   let accountId: string | undefined, details: Prisma.InputJsonObject | undefined;
+  const distribution = await reserve(
+    tx,
+    p,
+    id,
+    ref,
+    amount,
+    mode as 'pool' | 'instant' | 'ussd' | 'terminal',
+    surface,
+  );
   if (mode === 'pool') {
+    const dedicated = distribution?.plan.route === 'native' ? distribution : null;
+    const pool =
+      dedicated?.config.pools
+        .filter((a) => a.profile === dedicated.profile.id)
+        .map((a) => a.account) ?? [];
+    const signature = dedicated ? poolSignature(dedicated.config, dedicated.profile.id) : '';
     const [health] = await tx.$queryRaw<
       { failed: boolean }[]
     >`SELECT failed OR last_verified < now() - interval '35 minutes' AS failed FROM collection_health WHERE property_id=${p}`;
-    if (health?.failed && optional) return null;
+    if (health?.failed && optional) {
+      if (distribution)
+        await tx.$executeRaw`delete from ps_plans where property_id=${p} and ref=${ref}`;
+      return null;
+    }
     if (health?.failed)
       throw new ConflictException('Pool paused pending successful reconciliation.');
     const cutoff = new Date(+now - cfg.same * minute);
@@ -141,10 +163,17 @@ async function allocate(
       { id: string; name: string; bank: string; number: string }[]
     >`
  SELECT c.id,c.name,c.bank,c.number FROM collection_accounts c
- WHERE c."propertyId"=${p} AND c.status='active' AND c."memberId" IS NULL AND c."availableAt"<=${now}
+ WHERE c."propertyId"=${p}
+ AND (CASE WHEN ${!!dedicated} THEN c.id=any(${pool}::text[]) and exists(select from ps_bindings b where b.property_id=${p} and b.account_id=c.id and b.signature=${signature})
+ ELSE not exists(select from ps_bindings b where b.account_id=c.id) END)
+ AND c.status='active' AND c."memberId" IS NULL AND c."availableAt"<=${now}
  AND NOT EXISTS(SELECT 1 FROM collection_allocations a WHERE a."accountId"=c.id AND (a.state IN ('active','starting') OR (a.amount=${amount} AND a."closedAt">=${cutoff})))
  ORDER BY c."availableAt",c.id FOR UPDATE SKIP LOCKED LIMIT 1`;
-    if (!account && optional) return null;
+    if (!account && optional) {
+      if (distribution)
+        await tx.$executeRaw`delete from ps_plans where property_id=${p} and ref=${ref}`;
+      return null;
+    }
     if (!account)
       throw new ConflictException(
         'No safe account is available. Try again later or ask the cashier.',
@@ -215,7 +244,7 @@ export async function assignAtPlacement(
     (await tx.collectionAllocation.count({ where: { orderId: order.id, state: { in: open } } }))
   )
     return;
-  const created = await allocate(tx, bill, cfg, 'pool', actor, true);
+  const created = await allocate(tx, bill, cfg, 'pool', actor, true, surface);
   if (!created)
     await audit(tx, order.propertyId, actor ?? null, 'allocation.unavailable', order.id);
 }
@@ -353,26 +382,34 @@ export class CollectionsService {
         throw new ForbiddenException();
       if (mode !== 'pool' && !input.email)
         throw new BadRequestException('A customer email is required.');
-      const allocation = await allocate(tx, o, cfg, mode, owner.actor, false);
+      const allocation = await allocate(tx, o, cfg, mode, owner.actor, false, surface);
       if (!allocation) throw new ConflictException('Account unavailable.');
       return { allocation, fresh: true };
     });
     const row = a.allocation;
     if (!a.fresh || row.accountId) return view(row);
     // A timeout is an unknown outcome. Keep the reservation, never send a second push.
-    const details = await gw.open(input, row.ref, row.amount, row.expires, async (invoice) => {
-      // Persist the invoice first so a lost push response can still be reconciled.
-      await this.db.$transaction(async (tx) => {
-        const bill = await lockBill(tx, p, id);
-        if (changed(row, bill) || row.expires <= new Date())
-          throw new ConflictException('The order has changed.');
-        const result = await tx.collectionAllocation.updateMany({
-          where: { id: row.id, propertyId: p, state: 'starting' },
-          data: { details: invoice },
+    const split = await splitCode(this.db, p, row.ref, gw);
+    const details = await gw.open(
+      input,
+      row.ref,
+      row.amount,
+      row.expires,
+      async (invoice) => {
+        // Persist the invoice first so a lost push response can still be reconciled.
+        await this.db.$transaction(async (tx) => {
+          const bill = await lockBill(tx, p, id);
+          if (changed(row, bill) || row.expires <= new Date())
+            throw new ConflictException('The order has changed.');
+          const result = await tx.collectionAllocation.updateMany({
+            where: { id: row.id, propertyId: p, state: 'starting' },
+            data: { details: invoice },
+          });
+          if (!result.count) throw new ConflictException('The payment is no longer active.');
         });
-        if (!result.count) throw new ConflictException('The payment is no longer active.');
-      });
-    });
+      },
+      split,
+    );
     const expiry = 'expiry' in details && details.expiry ? new Date(details.expiry) : row.expires;
     const updated = await this.db.collectionAllocation.updateMany({
       where: { id: row.id, propertyId: p, state: 'starting' },
@@ -456,6 +493,12 @@ export class CollectionsService {
         idempotencyKey: 'paystack-collection:' + c.transactionId,
       },
     });
+    if (c.allocationId) {
+      const allocation = await tx.collectionAllocation.findFirst({
+        where: { id: c.allocationId, propertyId: o.propertyId, orderId: o.id, amount: c.amount },
+      });
+      if (allocation) await post(tx, o.propertyId, allocation.ref, payment.id, c.fee, c.paidAt);
+    }
     const next = o.status === 'cart_pending' ? 'placed' : o.status;
     await tx.order.update({
       where: { id: o.id },
@@ -728,9 +771,16 @@ export class CollectionsService {
     expectedCustomer?: string,
   ) {
     const gw = await this.gateway(p);
-    const account = bankAccount.parse(
-      await gw.call('dedicated_account/' + encodeURIComponent(providerId)),
-    );
+    const response = await gw.call('dedicated_account/' + encodeURIComponent(providerId));
+    const account = bankAccount.parse(response);
+    const raw = (response as { split_config?: unknown }).split_config;
+    const attached =
+      raw &&
+      raw !== 'null' &&
+      raw !== '{}' &&
+      Object.keys(typeof raw === 'string' ? JSON.parse(raw) : raw).length;
+    if (memberId && attached)
+      throw new ConflictException('Use a standalone account for wallet deposits.');
     if (
       account.id !== providerId ||
       (expectedCustomer && expectedCustomer !== account.customer.customer_code)
@@ -759,6 +809,7 @@ export class CollectionsService {
         data: {
           propertyId: p,
           providerId,
+          status: attached ? 'reserve' : 'active',
           number: account.account_number,
           bank: account.bank.name,
           name: account.account_name,
@@ -766,6 +817,8 @@ export class CollectionsService {
           memberId,
         },
       });
+      if (attached)
+        await tx.$executeRaw`insert into ps_bindings(property_id,account_id,signature,code) values(${p},${row.id},'pending','pending')`;
       await audit(tx, p, actor, 'account.imported', row.id, {
         memberId: memberId ?? null,
         providerId,
@@ -825,13 +878,21 @@ export class CollectionsService {
       await tx.$queryRaw`SELECT id FROM properties WHERE id=${p} FOR UPDATE`;
       const spare = await tx.$queryRaw<
         { count: number }[]
-      >`SELECT count(*)::int as count FROM collection_accounts c WHERE c."propertyId"=${p} AND c.status='active' AND c."memberId" IS NULL AND c."availableAt"<=now() AND NOT EXISTS(SELECT FROM collection_allocations a WHERE a."accountId"=c.id AND a.state IN ('starting','active'))`;
+      >`SELECT count(*)::int as count FROM collection_accounts c WHERE c."propertyId"=${p} AND c.status='active' AND c."memberId" IS NULL AND c."availableAt"<=now() AND NOT EXISTS(select from ps_bindings b where b.account_id=c.id) AND NOT EXISTS(SELECT FROM collection_allocations a WHERE a."accountId"=c.id AND a.state IN ('starting','active'))`;
       if (spare[0].count >= cfg.low) return;
       const active = await tx.collectionAccount.count({
         where: { propertyId: p, memberId: null, status: 'active' },
       });
+      const dedicated = await tx.$queryRaw<
+        { account_id: string }[]
+      >`select account_id from ps_bindings where property_id=${p}`;
       const rows = await tx.collectionAccount.findMany({
-        where: { propertyId: p, status: 'reserve', memberId: null },
+        where: {
+          propertyId: p,
+          status: 'reserve',
+          memberId: null,
+          id: { notIn: dedicated.map((a) => a.account_id) },
+        },
         orderBy: { availableAt: 'asc' },
         take: Math.min(Math.max(0, cfg.limit - active), cfg.batch),
       });
@@ -886,6 +947,15 @@ export class CollectionsService {
   }
   async reconcile() {
     await this.expire();
+    const scopes = await this.db.$queryRaw<
+      { property_id: string }[]
+    >`select distinct property_id from ps_policies where status='active' and (config->>'enabled'='true' or exists(select from ps_plans d where d.property_id=ps_policies.property_id and d.channel<>'manual'))`;
+    for (const s of scopes)
+      try {
+        await syncDistribution(this.db, s.property_id, await this.gateway(s.property_id));
+      } catch {
+        this.log.warn('Paystack distribution reconciliation needs attention for ' + s.property_id);
+      }
     const hotels = await this.db.property.findMany({
       where: { collectionPolicy: { not: Prisma.DbNull } },
       select: { id: true, collectionPolicy: true },

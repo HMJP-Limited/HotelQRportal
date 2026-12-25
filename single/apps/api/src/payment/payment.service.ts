@@ -1,3 +1,4 @@
+import { reserve } from './distribution-ledger.js';
 import { assertNoPendingCorrection } from '../finance/bill-balance.js';
 import { billPayments, dueOnBill } from '../finance/bill-balance.js';
 import {
@@ -87,7 +88,8 @@ export class PaymentService {
   ): Promise<PaymentIntentResponse> {
     const order = await this.prisma.order.findUnique({ where: { id: input.orderId } });
     if (!order || order.guestSessionId !== guestSessionId) this.orderNotFound();
-    if(order.directChannel)throw new ConflictException('Use the original collection instructions.');
+    if (order.directChannel)
+      throw new ConflictException('Use the original collection instructions.');
     const tablePayment =
       assisted === 'open_check' &&
       order.paymentMethod === 'cash_on_delivery' &&
@@ -156,6 +158,7 @@ export class PaymentService {
       });
     }
 
+    let split: unknown;
     let payment;
     try {
       payment = await this.prisma.$transaction(async (tx) => {
@@ -165,7 +168,12 @@ export class PaymentService {
         if (tablePayment) {
           await assertNoPendingCorrection(tx, order.id);
           await tx.$queryRaw`SELECT id FROM orders WHERE id=${order.id} FOR UPDATE`;
-          if(await tx.collectionAllocation.count({where:{orderId:order.id,state:{in:['starting','active']}}}))throw new ConflictException('A collection is already in progress.');
+          if (
+            await tx.collectionAllocation.count({
+              where: { orderId: order.id, state: { in: ['starting', 'active'] } },
+            })
+          )
+            throw new ConflictException('A collection is already in progress.');
         }
         const payableOrder = await tx.order.findUniqueOrThrow({ where: { id: order.id } });
         if (['cancelled', 'voided'].includes(payableOrder.status))
@@ -257,6 +265,22 @@ export class PaymentService {
             resourceId: created.id,
           },
         });
+        if (
+          adapter.provider === 'paystack' &&
+          created.currency === 'NGN' &&
+          !payableOrder.isSynthetic
+        ) {
+          const plan = await reserve(
+            tx,
+            order.propertyId,
+            order.id,
+            'hqr-' + created.id.replaceAll('-', ''),
+            requestedMinor,
+            'hosted',
+            assisted ? 'staff' : 'guest',
+          );
+          if (plan?.plan.route === 'native') split = plan.plan.split;
+        }
         return created;
       });
     } catch (error) {
@@ -272,6 +296,7 @@ export class PaymentService {
     try {
       const intent = await adapter.createIntent({
         reference: providerRef,
+        split,
         orderId: order.id,
         amountMinor: requestedMinor,
         currency: order.currency,
@@ -360,7 +385,15 @@ export class PaymentService {
       payment?.order && payment.provider === parser.provider
         ? await this.scopedAdapter(payment.order.propertyId, payment.provider)
         : parser;
-    if (!(verifiedProperty && provider==='paystack' && payment?.order.propertyId===verifiedProperty && payment.provider==='paystack') && !adapter.verifyWebhook(rawBody, signature)) {
+    if (
+      !(
+        verifiedProperty &&
+        provider === 'paystack' &&
+        payment?.order.propertyId === verifiedProperty &&
+        payment.provider === 'paystack'
+      ) &&
+      !adapter.verifyWebhook(rawBody, signature)
+    ) {
       throw new UnauthorizedException({
         error: { code: 'INVALID_SIGNATURE', message: 'Webhook signature is invalid' },
       });
