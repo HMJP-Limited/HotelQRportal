@@ -1,8 +1,20 @@
-import { useState, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Clock3, Mail, RefreshCw, ChevronLeft, ChevronRight } from 'lucide-react';
+import {
+  Clock3,
+  Mail,
+  RefreshCw,
+  ChevronLeft,
+  ChevronRight,
+  ArrowRight,
+  CalendarDays,
+  Wallet,
+  Receipt,
+  ClipboardList,
+} from 'lucide-react';
 import { api } from '../lib/api.js';
 import { currentUser } from '../lib/auth.js';
+import './oversight.css';
 import './shift-reports.css';
 type Person = { name: string; id: string };
 type Policy = { employee: boolean; recipients: string[]; revision: number };
@@ -63,6 +75,24 @@ const labels: Record<string, string> = {
   disputed: 'Internal · disputed',
   waste: 'Waste',
 };
+const breakdowns = [
+  {
+    title: 'Payment methods',
+    icon: Wallet,
+    keys: ['cash', 'terminal', 'transfer', 'online', 'room'],
+  },
+  {
+    title: 'Adjustments and tax',
+    icon: Receipt,
+    keys: ['payout', 'refunded', 'credits', 'service', 'vat'],
+  },
+  {
+    title: 'Exceptions and internal use',
+    icon: ClipboardList,
+    keys: ['cancelled', 'covered', 'review', 'disputed', 'waste'],
+  },
+];
+
 function Grid({ columns, rows }: { columns: string[]; rows: ReactNode[][] }) {
   return rows.length ? (
     <div className="shift-scroll">
@@ -70,7 +100,9 @@ function Grid({ columns, rows }: { columns: string[]; rows: ReactNode[][] }) {
         <thead>
           <tr>
             {columns.map((c) => (
-              <th key={c}>{c}</th>
+              <th key={c} scope="col">
+                {c}
+              </th>
             ))}
           </tr>
         </thead>
@@ -78,7 +110,9 @@ function Grid({ columns, rows }: { columns: string[]; rows: ReactNode[][] }) {
           {rows.map((r, i) => (
             <tr key={i}>
               {r.map((v, j) => (
-                <td key={j}>{v}</td>
+                <td key={j} data-column={columns[j]}>
+                  {v}
+                </td>
               ))}
             </tr>
           ))}
@@ -99,6 +133,16 @@ export function ShiftReports({ property }: { property: string }) {
   const [draft, edit] = useState<Policy>(),
     [busy, lock] = useState(false),
     [notice, tell] = useState('');
+  const heading = useRef<HTMLHeadingElement>(null);
+  const opener = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    if (id) {
+      heading.current?.focus({ preventScroll: true });
+      heading.current?.scrollIntoView({ block: 'nearest' });
+    } else {
+      opener.current?.focus();
+    }
+  }, [id]);
   const history = useQuery({
     queryKey: ['shift-reports', property, staff, params, page],
     queryFn: () => api<History>(path + '?page=' + page + '&' + params),
@@ -138,25 +182,35 @@ export function ShiftReports({ property }: { property: string }) {
     }
   }
   return (
-    <div className="shift-reports">
+    <main className="ov shift-reports">
       <header>
-        <Clock3 />
-        <h1>Shift reports</h1>
+        <h1 ref={heading} tabIndex={-1}>
+          <Clock3 size={24} /> Shift reports
+        </h1>
+        {id && (
+          <button onClick={() => pick('')}>
+            <ChevronLeft /> Shift history
+          </button>
+        )}
         <button
+          title="Refresh"
+          aria-label="Refresh"
           onClick={() => {
             void history.refetch();
             if (id) void report.refetch();
           }}
         >
-          <RefreshCw size={16} /> Refresh
+          <RefreshCw size={16} /> <span>Refresh</span>
         </button>
       </header>
-      <p>
-        Reports close one hour after the actual end of each shift. Dates use{' '}
-        {h?.timeZone ?? 'hotel time'}. Orders and collections are attributed separately.
-      </p>
+      {!id && (
+        <p className="shift-note">
+          Reports are available one hour after each shift ends. All times use{' '}
+          {h?.timeZone ?? 'hotel time'}.
+        </p>
+      )}
       {h?.settings && policy && (
-        <details>
+        <details className="ov-box">
           <summary>
             <Mail size={16} /> Email delivery
           </summary>
@@ -199,8 +253,9 @@ export function ShiftReports({ property }: { property: string }) {
           <span role="status">{notice}</span>
         </details>
       )}
-      <section hidden={!!id}>
+      <section className="shift-history" hidden={!!id}>
         <form
+          className="ov-row ov-controls"
           onSubmit={(e) => {
             e.preventDefault();
             const q = new URLSearchParams();
@@ -230,7 +285,9 @@ export function ShiftReports({ property }: { property: string }) {
             Through
             <input type="date" name="to" />
           </label>
-          <button>Apply filters</button>
+          <button type="submit" className="shift-apply">
+            Apply filters
+          </button>
           <button
             type="reset"
             onClick={() => {
@@ -246,7 +303,7 @@ export function ShiftReports({ property }: { property: string }) {
         ) : !h ? (
           <p>Loading shifts…</p>
         ) : (
-          <>
+          <div className="shift-list">
             <Grid
               columns={['Employee', 'Outlet', 'Shift start', 'Shift end', 'Report']}
               rows={h.rows.map((r) => {
@@ -260,27 +317,31 @@ export function ShiftReports({ property }: { property: string }) {
                   format(r.startsAt),
                   <>
                     {format(r.endsAt)}
-                    <small>
-                      {r.extensions.some((a) => a.status === 'approved') ? 'Extended' : ''}
-                    </small>
+                    {r.extensions.some((a) => a.status === 'approved') && <small>Extended</small>}
                   </>,
                   due <= Date.now() ? (
                     <button
-                      onClick={() => {
+                      onClick={(event) => {
+                        opener.current = event.currentTarget;
                         pick(r.id);
                         show('Summary');
                       }}
                     >
-                      View report
+                      View report <ArrowRight />
                     </button>
                   ) : (
-                    <>Available {format(due)}</>
+                    <span className="shift-pending">
+                      <Clock3 size={15} /> Available {format(due)}
+                    </span>
                   ),
                 ];
               })}
             />
             <footer>
-              {h.count} shifts · Page {page} of {Math.max(1, Math.ceil(h.count / 30))}
+              <span>
+                {h.count} {h.count === 1 ? 'shift' : 'shifts'}
+              </span>
+              Page {page} of {Math.max(1, Math.ceil(h.count / 30))}
               <button
                 aria-label="Previous page"
                 disabled={page <= 1}
@@ -296,28 +357,33 @@ export function ShiftReports({ property }: { property: string }) {
                 <ChevronRight />
               </button>
             </footer>
-          </>
+          </div>
         )}
       </section>
       {id && (
-        <section>
-          <button onClick={() => pick('')}>
-            <ChevronLeft size={16} />
-            Shift history
-          </button>
+        <section className="shift-detail">
           {report.isError ? (
             <p role="alert">{String(report.error)}</p>
           ) : !d ? (
             <p>Preparing report…</p>
           ) : (
             <>
-              <h2>
-                {d.operator} · {format(d.starts)} — {format(d.ends)}
-              </h2>
-              <p>
-                {d.property} · Generated {format(d.issued)} · Report ID {id}
-              </p>
-              <nav>
+              <div className="shift-info">
+                <div>
+                  <h2>{d.operator}</h2>
+                  <p>
+                    <CalendarDays size={16} />
+                    {format(d.starts)} – {format(d.ends)} · {h?.timeZone}
+                  </p>
+                </div>
+                <div>
+                  <p>
+                    {d.property} · Generated {format(d.issued)}
+                  </p>
+                  <p>Report ID {id}</p>
+                </div>
+              </div>
+              <nav aria-label="Shift report sections" className="ov-row">
                 {['Summary', 'Orders', 'Items', 'Collections'].map((t) => (
                   <button key={t} aria-pressed={tab === t} onClick={() => show(t)}>
                     {t}
@@ -326,15 +392,38 @@ export function ShiftReports({ property }: { property: string }) {
               </nav>
               {tab === 'Summary' && (
                 <>
-                  <div className="shift-values">
-                    {Object.entries(labels).map(([key, label]) => (
-                      <article key={key}>
-                        {label}
+                  <div className="shift-highlights">
+                    {['orders', 'sales', 'net', 'outstanding'].map((key) => (
+                      <article key={key} data-metric={key}>
+                        <span>{labels[key]}</span>
                         <strong>
-                          {['orders', 'cancelled'].includes(key)
-                            ? d.totals[key]
-                            : money(d.totals[key] ?? 0)}
+                          {key === 'orders' ? d.totals.orders : money(d.totals[key] ?? 0)}
                         </strong>
+                      </article>
+                    ))}
+                  </div>
+                  <p className="shift-note">
+                    Sales and collections are tracked separately. Payments appear under the staff
+                    member who collected them.
+                  </p>
+                  <div className="shift-breakdowns">
+                    {breakdowns.map(({ title, icon: Icon, keys }) => (
+                      <article key={title}>
+                        <h3>
+                          <Icon size={18} /> {title}
+                        </h3>
+                        <dl>
+                          {keys.map((key) => (
+                            <div key={key}>
+                              <dt>{labels[key]}</dt>
+                              <dd>
+                                {key === 'cancelled'
+                                  ? d.totals.cancelled
+                                  : money(d.totals[key] ?? 0)}
+                              </dd>
+                            </div>
+                          ))}
+                        </dl>
                       </article>
                     ))}
                   </div>
@@ -380,6 +469,6 @@ export function ShiftReports({ property }: { property: string }) {
           )}
         </section>
       )}
-    </div>
+    </main>
   );
 }

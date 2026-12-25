@@ -5,7 +5,7 @@ import {TaxPanel,taxRows,type Entry} from './oversight-tax.js';
 import {PulsePanel} from './oversight-pulse.js';
 import {useQuery} from '@tanstack/react-query';
 import {useState} from 'react';
-import {RefreshCw,Printer,FileDown,FileSpreadsheet} from 'lucide-react';
+import {ChartNoAxesCombined,RefreshCw,Printer,FileDown,FileSpreadsheet} from 'lucide-react';
 import {api} from '../lib/api.js';
 import {currentUser} from '../lib/auth.js';
 import {pos} from '../desktop/bridge.js';
@@ -33,7 +33,7 @@ export function interval(day:string,kind:string,fiscal=1){
 export function Oversight({property,area}:{property:string;area:Area}){
  const base='/api/v1/staff/oversight/'+property,user=currentUser()!.id;
  const options=useQuery({queryKey:[base,user,area],queryFn:()=>api<Options>(base+'/options/'+area),retry:false,gcTime:0});
- return <main className="ov"><h1>{names[area]}</h1>{options.isError?<p role="alert">{options.error.message}</p>:options.data?<Workspace {...{property,base,user,area}} o={options.data}/>:<p>Checking access…</p>}</main>
+ return <main className={area==='god'?'ov ov-god':'ov'}><h1>{area==='god'&&<ChartNoAxesCombined size={24}/>}{names[area]}</h1>{options.isError?<p role="alert">{options.error.message}</p>:options.data?<Workspace {...{property,base,user,area}} o={options.data}/>:<p>Checking access…</p>}</main>
 }
 function Workspace({property,base,user,area,o}:{property:string;base:string;user:string;area:Area;o:Options}){
  const today=new Intl.DateTimeFormat('sv-SE',{timeZone:o.zone}).format(new Date());

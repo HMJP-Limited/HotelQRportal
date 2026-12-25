@@ -2,6 +2,7 @@
   height: calc(100vh - var(--pos-caption-height, 0px));
   height: calc(100dvh - var(--pos-caption-height, 0px));
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto auto minmax(0,1fr);
   color: var(--text, #183e34);
   background: var(--bg, #f3f6f2);
@@ -31,9 +32,32 @@
 .director-workspace > nav a:hover {background:#89ae9c33}
 .director-workspace > nav a[aria-current] {background:#20634c;color:#fff}
 .director-properties {margin-left:auto}
-.director-content {min-height:0;overflow:auto}
+.director-content {min-width:0;min-height:0;overflow:auto}
+.director-content > .ov {
+  height: auto;
+  overflow: visible;
+}
+/* Web reports scroll with the page. Keep the terminal's fixed workspace. */
+html:not([data-pos]) .director-workspace:has(> .director-content > .ov) {
+  height: auto;
+  min-height: 100dvh;
+  grid-template-rows: auto auto 1fr;
+}
+html:not([data-pos]) .director-content:has(> .ov) {
+  overflow: visible;
+}
+@media (min-width: 741px) {
+  html:not([data-pos]) .director-workspace > nav {
+    position: sticky;
+    top: 0;
+    z-index: 5;
+  }
+}
 html[data-pos-mode=dark] .director-workspace {color:#ebf3ef;background:#111b23;--surface:#192731}
 @media(max-width:740px){
+  .director-workspace > header {gap:4px}
+  .director-workspace > header :is(a,button) {padding:6px 8px;font-size:13px}
+  .director-status {padding:6px 8px;font-size:11px}
   .director-workspace > header a span {display:none}
   .director-brand {width:100%;gap:10px}
   .director-heading strong {font-size:16px}

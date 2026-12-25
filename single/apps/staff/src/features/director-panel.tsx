@@ -218,7 +218,7 @@ export function DirectorPanel({
     </span>
   );
   return (
-    <section className="ov-box dr" aria-label="Director dashboard">
+    <section className="dr" aria-label="Director dashboard">
       <div className="dr-title">
         <h2>
           <ChartColumn size={20} /> Director dashboard

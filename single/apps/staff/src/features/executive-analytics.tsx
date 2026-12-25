@@ -71,9 +71,15 @@ export function ExecutiveAnalytics({ property }: { property: string }) {
 }
 
 function Period({ base, user, o }: { base: string; user: string; o: Options }) {
-  const today = new Intl.DateTimeFormat('sv-SE', { timeZone: o.zone }).format(new Date());
-  const [period, choose] = useState('Today'),
-    [custom, range] = useState(interval(today, 'Today')),
+  const now = new Date();
+  const today = new Intl.DateTimeFormat('sv-SE', { timeZone: o.zone }).format(now);
+  const currentMonth = now.toLocaleDateString('en-GB', {
+    timeZone: o.zone,
+    month: 'long',
+    year: 'numeric',
+  });
+  const [period, choose] = useState('This month'),
+    [custom, range] = useState(() => interval(today, 'This month')),
     [fiscal, month] = useState(1),
     [outlet, site] = useState('');
   const dates = period === 'Custom' ? custom : interval(today, period, fiscal);
@@ -101,7 +107,9 @@ function Period({ base, user, o }: { base: string; user: string; o: Options }) {
             }}
           >
             {choices.map((c) => (
-              <option key={c}>{c}</option>
+              <option key={c} value={c}>
+                {c === 'This month' ? `Monthly · ${currentMonth}` : c}
+              </option>
             ))}
           </select>
         </label>
