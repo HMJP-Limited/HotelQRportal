@@ -41,6 +41,34 @@ def menu_disks(base, mounts):
         pass
 
 
+# Publication evidence, never a workspace name alone, authorises POS cleanup.
+WORKSPACE = re.compile(r'[a-z0-9][a-z0-9-]{0,79}')
+PROTECTED = {'20261218-rc21', '20261218-rc26'}
+PUBLICATION_LOGS = ('published.log', 'publish.log')
+
+
+def web_assets(base):
+    # Only fingerprinted, reproducible web output. No source, downloads or APKs.
+    for portal in ('staff', 'admin', 'superadmin'):
+        for tree in ('', 'build-edge', 'image-edge', 'edge', 'overlay/edge', 'rollout/edge', 'bundle-edge'):
+            yield 'duplicates', base/tree/portal/'assets', ASSET
+        if portal != 'admin':
+            for tree in ('repo/single', 'source/single'):
+                yield 'duplicates', base/tree/'apps'/portal/'dist/assets', ASSET
+
+
+def native_intermediates(tree, mounts):
+    # Android Gradle builds also generate objects inside pnpm's private dependency tree.
+    # Never follow the project's node_modules links or touch package binaries.
+    modules = tree/'node_modules/.pnpm'
+    for entry in names(modules, mounts):
+        package = entry.partition('@')[0]
+        if package in ('expo-modules-core', 'expo-sqlite', 'react-native-svg') and re.match(
+                re.escape(package) + r'@[0-9]', entry):
+            generated = modules/entry/'node_modules'/package/'android/build/intermediates'
+            yield 'builds', generated, r'.+\.(?:o|so|pcm|o.d)'
+
+
 def roots(groups, releases, mounts):
     if 'development' in groups:
         yield 'development', TMP/'metro-cache', r'[0-9a-f]{64,96}\.mp'
@@ -51,35 +79,42 @@ def roots(groups, releases, mounts):
             if 'HOLD' not in names(ROOT/name, mounts):
                 yield from menu_disks(ROOT/name, mounts)
             continue
-        if name in ('20261218-rc21','20261218-rc26'):
-            continue
-        if not re.fullmatch(r'(?:20[0-9]{6}-[a-z0-9-]+|(?:sku|pilot)[0-9]+)', name):
+        if name in PROTECTED or not WORKSPACE.fullmatch(name):
             continue
         base = ROOT/name
+        entries = names(base, mounts)
+        if not entries or 'HOLD' in entries:
+            continue
+        # Unverified, recent and protected releases must not enter the generic path.
+        if 'release' in entries or {'standard','legacy','origin'} <= set(entries):
+            continue
+        if 'duplicates' in groups:
+            yield from web_assets(base)
+        if not re.fullmatch(r'(?:20[0-9]{6}-[a-z0-9-]+|(?:sku|pilot)[0-9]+|red-menu-review-[a-z0-9-]+)', name):
+            continue
         if 'testing' in groups and re.fullmatch(r'(?:20[0-9]{6}-)?pilot[0-9]+', name):
             yield 'testing', base/'avd/Pilot8.avd', r'(?:cache|userdata-qemu|sdcard)\.img(?:\.qcow2)?'
             yield from menu_disks(base, mounts)
-        if 'duplicates' in groups:
-            for portal in ('staff', 'superadmin'):
-                yield 'duplicates', base/'build-edge'/portal/'assets', ASSET
-        for tree in ('single', 'source/single', 'stage/single', 'qa-src', 'guest-src', 'release-src'):
+        if 'builds' in groups and re.fullmatch(r'20[0-9]{6}-pilot[0-9]+', name):
+            yield 'builds', base/'guest/cache1/cache/webpack', r'.+\.pack(?:\.gz|\.old)?'
+        for tree in ('single', 'source/single', 'repo/single', 'guest/source/single', 'stage/single',
+                     'qa-src', 'guest-src', 'release-src'):
+            if 'builds' in groups and tree in ('source/single', 'repo/single'):
+                yield from native_intermediates(base/tree, mounts)
             for group, rel, pattern in GENERATED:
                 if group in groups:
                     yield group, base/tree/rel, pattern
 
     for base in releases:
-        for group, rel, pattern in GENERATED:
-            if group in groups:
-                yield group, base/'source/single'/rel, pattern
+        work = base.parent if base.name == 'release' else base
+        for tree in ('source/single', 'repo/single'):
+            for group, rel, pattern in GENERATED:
+                if group in groups:
+                    yield group, work/tree/rel, pattern
         if 'duplicates' in groups:
-            for portal in ('staff', 'admin'):
-                yield 'duplicates', base/portal/'assets', ASSET
-                yield 'duplicates', base/'image-edge'/portal/'assets', ASSET
-            for edition in ('standard', 'legacy'):
-                yield 'duplicates', base/('renderer-'+edition)/'assets', ASSET
-            if base.name == 'release':
-                for portal in ('staff', 'admin'):
-                    yield 'duplicates', base.parent/'rollout/edge'/portal/'assets', ASSET
+            yield from web_assets(work)
+            for renderer in ('renderer-standard', 'renderer-legacy', 'app/renderer'):
+                yield 'duplicates', base/renderer/'assets', ASSET
         if 'testing' in groups:
             for edition in ('standard', 'legacy'):
                 extracted = base/('extract-'+edition)
@@ -385,7 +420,7 @@ def early_release(base, v, mounts):
 
 
 def flat_release(work, mounts):
-    """Validate committed deployments in both dated POS workspace layouts."""
+    """Validate committed deployments in both flat and nested POS workspaces."""
     with ExitStack() as stack:
         def hold(fd):
             stack.callback(os.close, fd)
@@ -407,12 +442,15 @@ def flat_release(work, mounts):
         if not match:
             raise ExcludedPath()
         v = match[1]
-        if (not nested or work.name[9:].startswith('rc')) and work.name[9:] not in (
+        if (not nested or re.match(r'20\d{6}-rc', work.name)) and work.name[9:] not in (
                 'rc'+v.replace('.', '-'), 'rc'+v.replace('.', '-')+'-print'):
             raise ExcludedPath()
         if nested:
             logs = hold(directory(work/'rollout', mounts))
-            log = 'published.log'
+            matches = set(PUBLICATION_LOGS).intersection(os.listdir(logs))
+            if len(matches) != 1:
+                raise ExcludedPath()
+            log = matches.pop()
             success = 'Published Standard and Legacy pilot updates and verified all three installer URLs. No terminal assignments.'
         else:
             logs = root
@@ -454,9 +492,9 @@ def verified_releases(mounts, staging=None):
     public_ready = PUBLISHED != Path('/run/hotelqr-published') or (
         str(PUBLISHED) in mounts and os.statvfs(PUBLISHED).f_flag & os.ST_RDONLY)
     for day in sorted(os.listdir(ROOT)):
-        if (public_ready and day not in ('20261218-rc21','20261218-rc26')
-                and re.fullmatch(r'20\d{6}-[a-z0-9-]+', day)
-                and ('release' in names(ROOT/day, mounts) or re.fullmatch(r'rc[0-9-]+(?:-print)?', day[9:]))):
+        if (public_ready and day not in PROTECTED
+                and WORKSPACE.fullmatch(day)
+                and ('release' in names(ROOT/day, mounts) or re.fullmatch(r'20\d{6}-rc[0-9-]+(?:-print)?', day))):
             try:
                 base, data = flat_release(ROOT/day, mounts)
                 found[base] = data
@@ -466,15 +504,15 @@ def verified_releases(mounts, staging=None):
                 entries = names(work, mounts)
                 nested = 'release' in entries
                 outputs = names(work/'release', mounts) if nested else entries
-                logged = ('published.log' in names(work/'rollout', mounts) if nested else
+                logged = (set(PUBLICATION_LOGS).intersection(names(work/'rollout', mounts)) if nested else
                           'deploy.log' in entries or 'deploy-retry.log' in entries)
                 if (staging is not None and logged and 'HOLD' not in entries and 'HOLD' not in outputs
                         and {'standard', 'legacy', 'origin'} <= set(outputs)):
                     staging['skipped'] += 1
                     print(f'Unverified POS staging workspace retained: {day}', file=sys.stderr)
-        if not re.fullmatch(r'20\d{6}-pos\d+', day):
+        if not re.fullmatch(r'20\d{6}-pos\d+', day) or 'HOLD' in names(ROOT/day, mounts):
             continue
-        if public_ready and day == '20261221-pos38':
+        if public_ready and day == '20261221-pos38' and 'HOLD' not in names(ROOT/day/'next', mounts):
             for name, v in (('final','41'), ('rc42','42'), ('rc43','43'), ('rc44','44'), ('rc45/final','45'),
                             ('rc46','46'), ('rc47','47'), ('rc48','48'), ('quick-pay','48.4')):
                 base = ROOT/day/'next'/name
@@ -483,7 +521,10 @@ def verified_releases(mounts, staging=None):
                 except (OSError, ExcludedPath, UnicodeError):
                     continue
         for parent in (ROOT/day, ROOT/day/'next'):
-            for name in names(parent, mounts):
+            children = names(parent, mounts)
+            if 'HOLD' in children:
+                continue
+            for name in children:
                 match = RELEASE.fullmatch(name)
                 if not match:
                     continue
@@ -704,7 +745,7 @@ def scan(days, groups, apply, idleMinutes=None):
         mature = [base for base, (_, _, done) in releases.items() if done < cutoff]
         for group, path, pattern in roots(groups, mature, mounts):
             limit = (8*1024**3 if group == 'testing' else
-                     512*1024**2 if path.name == 'webpack' else LIMIT)
+                     512*1024**2 if path.name in ('webpack', 'intermediates') else LIMIT)
             row = rows[group]
             try:
                 fd = directory(path, mounts)

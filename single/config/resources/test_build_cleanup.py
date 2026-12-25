@@ -77,6 +77,42 @@ class Maintenance(unittest.TestCase):
         self.assertEqual(c.read_bytes(),b'b'*5000)
         self.assertEqual(self.work()[1]['files'],0)
 
+    @unittest.skipUnless(os.getuid()==0,'Only root-owned files are eligible')
+    def test_generated_build_paths(self):
+        module = 'source/single/node_modules/.pnpm/expo-sqlite@1.2/node_modules/expo-sqlite/android/'
+        obj = self.put(module+'build/intermediates/cxx/obj/test.o')
+        binary = self.put(module+'libs/test.so')
+        cache = self.put('guest/source/single/apps/guest/.next/cache/webpack/client/0.pack')
+        asset = 'assets/index-Ab12cd34.js.map'
+        data = b'q'*6000
+        a = self.put('rollout/edge/staff/'+asset,self.one,data)
+        named = self.root/'ui-updates70'
+        other = self.put('repo/single/apps/staff/dist/'+asset,named,data)
+        held = self.put('edge/staff/'+asset,self.two,data)
+        self.put('HOLD',self.two)
+        self.assertEqual([r['files'] for r in self.work()],[2,1,0])
+        self.assertTrue(a.samefile(other))
+        self.assertFalse(a.samefile(held))
+        self.assertTrue(binary.exists())
+        self.assertFalse(obj.exists() or cache.exists())
+
+    @unittest.skipUnless(os.getuid()==0,'Only root-owned files are eligible')
+    def test_publish_log_names_and_version_pins(self):
+        for version, name in [('48.55','20261225-rc48-55'), ('48.57','live-test-57'),
+                              ('48.66','pay66'), ('48.68','ps68'), ('48.69','workspaces69')]:
+            work = self.flat(version,True)[0].parent.rename(self.root/name)
+            if name != 'live-test-57':
+                (work/'rollout/published.log').rename(work/'rollout/publish.log')
+        bad = self.root/'pay66'
+        self.put('rollout/published.log',bad,b'failed')
+        self.assertEqual({v[0] for v in b.verified_releases(set()).values()},{'48.55','48.57'})
+        self.assertEqual(self.work(False,['staging'])[0]['skipped'],1)
+        (bad/'rollout/published.log').unlink()
+        self.assertEqual(self.work(groups=['staging'])[0]['files'],9)
+        for name in ('ps68','workspaces69'):
+            self.assertTrue(list((self.root/name/'release/standard').glob('*.exe')))
+        self.assertEqual(self.work(groups=['staging'])[0]['files'],0)
+
     def test_guards(self):
         with self.guard.open() as busy:
             fcntl.flock(busy, fcntl.LOCK_EX)
