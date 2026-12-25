@@ -2,8 +2,9 @@ import { LoadingSkeleton } from '@hotelqr/auth-ui/loading-skeleton';
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { OwnerSection } from './navigation-data.js';
-import { PaymentLinks } from './payment-settings.js';
-import { ChevronDown, Receipt } from 'lucide-react';
+import { PaymentTop } from './payment-settings.js';
+import { Metric } from './paystack-workspace.js';
+import { ChevronDown, Receipt, Percent, Store, Tags } from 'lucide-react';
 import {
   ServiceChargePlanSchema,
   defaultOutletCharge,
@@ -65,14 +66,51 @@ export function OutletServiceCharges({
       });
   }
   return (
-    <div className="owner-page admin-workspace policy-settings-page">
-      <header className="staff-page__header">
-        <span className="staff-eyebrow">Payment Settings</span>
-        <h1>VAT &amp; Service Charges</h1>
-        <p>Manage hotel-wide VAT and the service charge guests pay at each outlet.</p>
-      </header>
+    <div className="owner-page admin-workspace policy-settings-page payment-surface">
       <div className="policy-settings studio-settings payment-settings">
-        <PaymentLinks current="payments/vat-service-charges" navigate={navigate} />
+        <PaymentTop
+          current="payments/vat-service-charges"
+          navigate={navigate}
+          title="VAT & Service Charges"
+          description="Manage hotel VAT, outlet charges and special rates for new orders."
+          status={draft ? 'Unsaved changes' : 'Hotel rates'}
+          enabled={!draft}
+          refresh={() => void saved.refetch()}
+          fetching={saved.isFetching || busy || !!draft}
+        >
+          {saved.data && (
+            <div className="collection-stats">
+              <Metric
+                name="Hotel VAT"
+                icon={Receipt}
+                value={saved.data.vatPercent + '%'}
+                hint="Included in prices"
+                open={() => document.getElementById('hotel-vat')?.scrollIntoView()}
+              />
+              <Metric
+                name="Service charge"
+                icon={Percent}
+                value={saved.data.defaultPercent + '%'}
+                hint="Standard rate"
+                open={() => document.getElementById('outlet-rates')?.scrollIntoView()}
+              />
+              <Metric
+                name="Outlets"
+                icon={Store}
+                value={saved.data.outlets.length}
+                hint="Individual rates"
+                open={() => document.getElementById('outlet-rates')?.scrollIntoView()}
+              />
+              <Metric
+                name="Special rates"
+                icon={Tags}
+                value={saved.data.plan.specialRates.length}
+                hint={saved.data.plan.specialRates.filter((r) => r.enabled).length + ' enabled'}
+                open={() => document.getElementById('special-rates')?.scrollIntoView()}
+              />
+            </div>
+          )}
+        </PaymentTop>
         <PolicyCard
           title="Order rates"
           description="Set the automatic charge on new guest and staff orders. Percentage charges use the subtotal before VAT."
@@ -110,7 +148,7 @@ export function OutletServiceCharges({
                 }
               }}
             >
-              <fieldset className="charge-editor" disabled={busy}>
+              <fieldset id="hotel-vat" className="charge-editor" disabled={busy}>
                 <legend>Hotel VAT</legend>
                 <label>
                   VAT included in item prices (%)
@@ -132,7 +170,7 @@ export function OutletServiceCharges({
                   subtotal.
                 </p>
               </fieldset>
-              <fieldset className="charge-editor" disabled={busy}>
+              <fieldset id="outlet-rates" className="charge-editor" disabled={busy}>
                 <legend>Rates by outlet</legend>
                 <p>
                   The standard service charge is {current.defaultPercent}%. Select an outlet to edit
@@ -232,7 +270,7 @@ export function OutletServiceCharges({
                   );
                 })}
               </fieldset>
-              <fieldset className="charge-editor" disabled={busy}>
+              <fieldset id="special-rates" className="charge-editor" disabled={busy}>
                 <legend>Special rates</legend>
                 <p>
                   Create a rate, then assign it to one or more outlets above. Disabling it restores

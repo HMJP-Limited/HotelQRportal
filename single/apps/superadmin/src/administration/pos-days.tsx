@@ -1,10 +1,11 @@
 import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { Clock } from 'lucide-react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Clock, Store, CalendarCheck, CalendarDays, AlertTriangle, WifiOff } from 'lucide-react';
 import { LoadingSkeleton } from '@hotelqr/auth-ui/loading-skeleton';
 import { ownerApi } from '../api.js';
 import { useAccessMutation } from './access-ui.js';
-import { PaymentLinks } from './payment-settings.js';
+import { PaymentTop } from './payment-settings.js';
+import { Metric } from './paystack-workspace.js';
 import { PolicyCard } from './policy-ui.js';
 import type { OwnerSection } from './navigation-data.js';
 
@@ -26,6 +27,7 @@ export function PosDays({
   propertyId: string;
   navigate: (s: OwnerSection) => void;
 }) {
+  const queries = useQueryClient();
   const path = '/api/v1/admin/properties/' + propertyId + '/pos-days';
   const query = useQuery({
     queryKey: [path],
@@ -52,16 +54,63 @@ export function PosDays({
     },
   );
   return (
-    <div className="owner-page admin-workspace policy-settings-page">
-      <header className="staff-page__header">
-        <span className="staff-eyebrow">Payment Settings</span>
-        <h1>Business days</h1>
-        <p>
-          Choose when each outlet starts collecting cash. Cashiers still count their own floats.
-        </p>
-      </header>
+    <div className="owner-page admin-workspace policy-settings-page payment-surface">
       <div className="policy-settings studio-settings payment-settings">
-        <PaymentLinks current="payments/business-days" navigate={navigate} />
+        <PaymentTop
+          current="payments/business-days"
+          navigate={navigate}
+          title="Business days"
+          description="Schedule cash collection by outlet and reconcile uploaded shifts."
+          status={data ? data.today + ' · ' + data.timeZone : 'Schedules'}
+          enabled={!!data}
+          fetching={query.isFetching || save.isPending}
+          refresh={() => {
+            void query.refetch();
+            void queries.invalidateQueries({ queryKey: [path + '/offline'] });
+          }}
+        >
+          {data && (
+            <div className="collection-stats">
+              <Metric
+                icon={Store}
+                name="Outlets"
+                value={data.outlets.length}
+                hint="At this hotel"
+                open={() => document.getElementById('day-schedules')?.scrollIntoView()}
+              />
+              <Metric
+                icon={CalendarDays}
+                name="Scheduled"
+                value={data.outlets.filter((o) => o.enabled).length}
+                hint="Automatic opening"
+                open={() => document.getElementById('day-schedules')?.scrollIntoView()}
+              />
+              <Metric
+                icon={CalendarCheck}
+                name="Open today"
+                value={data.outlets.filter((o) => o.open === data.today).length}
+                hint="Current business day"
+                open={() =>
+                  (
+                    document.querySelector('.day-open') ?? document.getElementById('day-schedules')
+                  )?.scrollIntoView()
+                }
+              />
+              <Metric
+                icon={AlertTriangle}
+                name="Overdue"
+                value={data.outlets.filter((o) => o.open && o.open < data.today).length}
+                hint="Prior days still open"
+                open={() =>
+                  (
+                    document.querySelector('.day-overdue') ??
+                    document.getElementById('day-schedules')
+                  )?.scrollIntoView()
+                }
+              />
+            </div>
+          )}
+        </PaymentTop>
         {data && <OfflineReviews key={path} path={path + '/offline'} outlets={data.outlets} />}
         <PolicyCard
           title="Automatic opening"
@@ -74,25 +123,20 @@ export function PosDays({
             <button onClick={() => void query.refetch()}>Retry schedules</button>
           ) : (
             <>
-              <p>
-                <strong>
-                  {data.today} · {data.timeZone}
-                </strong>{' '}
-                · {data.outlets.filter((o) => o.enabled).length} of {data.outlets.length} scheduled
-              </p>
-              <p role="status">{save.error?.message ?? notice}</p>
-              <div
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: 'repeat(auto-fit,minmax(min(100%,340px),1fr))',
-                  gap: 16,
-                }}
-              >
+              {(save.error || notice) && (
+                <p role={save.error ? 'alert' : 'status'}>{save.error?.message ?? notice}</p>
+              )}
+              <div id="day-schedules" className="day-schedules">
                 {data.outlets.map((o) => (
                   <form
                     key={o.outletId + '-' + o.revision}
-                    className="staff-panel"
-                    style={{ padding: 18, display: 'grid', gap: 12 }}
+                    className={
+                      o.open && o.open < data.today
+                        ? 'day-overdue'
+                        : o.open === data.today
+                          ? 'day-open'
+                          : ''
+                    }
                     onSubmit={(e) => {
                       e.preventDefault();
                       const f = new FormData(e.currentTarget);
@@ -122,7 +166,7 @@ export function PosDays({
                     }}
                   >
                     <h3>{o.name}</h3>
-                    <span>
+                    <span className="day-status">
                       {!o.active
                         ? 'Inactive'
                         : o.open && o.open < data.today
@@ -213,7 +257,7 @@ function OfflineReviews({ path, outlets }: { path: string; outlets: Row[] }) {
   return (
     <PolicyCard
       title="Offline shift reconciliation"
-      icon={Clock}
+      icon={WifiOff}
       description="Up to 100 uploaded shifts, pending first. Cashiers verify payments on the originating POS. Check all terminals before closing the day. Disconnected tills may still have unsent records."
     >
       <p role="status">{review.error?.message ?? notice}</p>
@@ -222,7 +266,7 @@ function OfflineReviews({ path, outlets }: { path: string; outlets: Row[] }) {
       ) : !query.data ? (
         <LoadingSkeleton label="Loading shifts" />
       ) : !query.data.length ? (
-        <p>No shifts uploaded yet.</p>
+        <p className="day-empty">No shifts uploaded yet.</p>
       ) : (
         query.data.map((row) => (
           <details

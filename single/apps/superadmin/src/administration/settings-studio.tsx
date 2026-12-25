@@ -148,6 +148,7 @@ export function StudioSaveBar({
   reset,
   label,
   disabled = false,
+  idleLabel = 'All changes saved',
   detail,
   onSave,
 }: {
@@ -158,6 +159,7 @@ export function StudioSaveBar({
   reset: () => void;
   label: string;
   disabled?: boolean;
+  idleLabel?: string;
   detail: string;
   onSave?: () => void;
 }) {
@@ -184,7 +186,7 @@ export function StudioSaveBar({
                 ? 'Unsaved changes'
                 : saved
                   ? 'Changes saved.'
-                  : 'All changes saved'}
+                  : idleLabel}
           </span>
           <p>{detail}</p>
         </div>

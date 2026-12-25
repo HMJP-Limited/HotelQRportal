@@ -1,0 +1,530 @@
+/* Keep the payment pages aligned with the collections and distribution workspaces. */
+.owner-page.payment-surface {
+  max-width: 1440px;
+  padding: clamp(14px, 2.2vw, 36px);
+  grid-template-columns: minmax(0, 1fr);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.payment-surface .payment-settings {
+  gap: 18px;
+  grid-template-columns: minmax(0, 1fr);
+  container: payment / inline-size;
+}
+.payment-surface .payment-top {
+  padding: 0;
+  width: 100%;
+  margin: 0;
+}
+.payment-top .ps-tools button:not(.apply) {
+  background: white;
+  border-color: #cddbd3;
+  color: #142e25;
+}
+.payment-top button.ps-metric {
+  background: white;
+  border: 1px solid #dce6df;
+  color: #3e574e;
+}
+.payment-surface :is([id], .day-schedules form),
+.mp-page :is(section, input, select) {
+  scroll-margin-top: 115px;
+}
+.collections-page nav.payment-section-nav {
+  display: grid;
+  grid-template-columns: repeat(8, auto);
+  gap: 4px;
+  width: 100%;
+  padding: 5px;
+  background: white;
+  border: 1px solid var(--ps-line);
+  border-radius: 13px;
+  box-shadow: 0 2px 4px #163d2d05;
+}
+.payment-section-nav a {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 42px;
+  border-radius: 9px;
+  padding: 8px 6px;
+  color: #496259;
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+  text-align: center;
+}
+.payment-section-nav a svg {
+  width: 16px;
+  height: 16px;
+}
+.payment-section-nav a:hover {
+  background: #f1f8f4;
+  color: #0c5039;
+}
+.payment-section-nav a:focus-visible {
+  outline: 3px solid #278062;
+}
+.payment-section-nav a[aria-current='page'] {
+  background: #124e3c;
+  color: white;
+}
+.payment-surface .policy-card {
+  border-color: #dce6df;
+  border-radius: 16px;
+  box-shadow: 0 2px 4px #163d2d05;
+}
+.payment-surface .policy-card > header {
+  padding: 20px 22px;
+  flex-wrap: wrap;
+  row-gap: 10px;
+}
+.payment-surface .policy-card > header > div {
+  flex: 1 1 186px;
+}
+.payment-surface .policy-section-icon {
+  background: #e1f4ea;
+  color: #106947;
+}
+.payment-surface .policy-card > header h2 {
+  font-size: 18px;
+  letter-spacing: -0.025em;
+  font-weight: 700;
+}
+.payment-surface .policy-card > header p,
+.payment-surface .payment-context-note {
+  font-size: 13px;
+  line-height: 1.55;
+}
+.payment-surface .policy-card-body {
+  padding: 22px;
+  overflow-wrap: anywhere;
+}
+.payment-surface .policy-card-body input:not([type='checkbox'], [type='radio']),
+.payment-surface .policy-card-body select {
+  border-color: #cddbd3;
+  border-radius: 9px;
+  min-height: 42px;
+  font-size: 14px;
+}
+.payment-surface :is(.method-count, .payment-selection-tag, .payment-saved-tag, .day-status) {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  background: #e4f5ed;
+  color: #0e6243;
+  border: 0;
+  border-radius: 20px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.payment-surface .payment-saved-tag {
+  margin-left: 6px;
+  padding: 2px 7px;
+  font-size: 11px;
+}
+.payment-surface .payment-settings-layout {
+  gap: 18px;
+}
+.payment-surface .payment-saved-card {
+  background: #103e32;
+  border: 0;
+  border-radius: 16px;
+  color: white;
+}
+.payment-surface .payment-saved-card :is(h2, dd) {
+  color: white;
+}
+.payment-surface .payment-saved-card :is(dt, p, .policy-eyebrow) {
+  color: #c7e1d5;
+}
+.payment-surface .payment-saved-card :is(.studio-saved-values > div, .payment-saved-note) {
+  border-color: #ffffff30;
+}
+.payment-surface .payment-saved-card :is(dd, p) {
+  font-size: 13px;
+  line-height: 1.55;
+}
+.payment-surface .payment-credential-help {
+  background: #e8f4ed;
+  border-color: #cfe5d8;
+  border-radius: 15px;
+}
+.payment-surface .payment-credential-help p {
+  font-size: 13px;
+}
+.payment-surface .payment-credential-help code {
+  overflow-wrap: anywhere;
+}
+.payment-surface .payment-settings .checkout-options {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+.payment-surface .payment-settings .provider-options {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.payment-surface :is(.checkout-options, .provider-options) label {
+  transition: border-color 0.15s;
+}
+.payment-surface
+  .payment-settings
+  :is(.checkout-options, .provider-options)
+  label[data-selected='true'] {
+  background: #f1faf5;
+  border-color: #5caa88;
+  box-shadow: inset 0 0 0 1px #5caa88;
+}
+.payment-surface .checkout-options label:not([data-selected='true']) .method-icon {
+  background: #eff3f3;
+  color: #506963;
+}
+.payment-surface label[data-provider='paystack'] .payment-provider-mark {
+  background: #dff5ff;
+  color: #076893;
+}
+.payment-surface label[data-provider='stripe'] .payment-provider-mark {
+  background: #eeeaff;
+  color: #5943a8;
+}
+.payment-surface label[data-provider='flutterwave'] .payment-provider-mark {
+  background: #fff0d2;
+  color: #975100;
+}
+.payment-surface .collection-grid {
+  padding: 0;
+  border: none;
+  gap: 14px;
+}
+.payment-surface .payment-settings :is(.bank-instructions, .terminal-choice) {
+  display: block;
+  background: #f6f9f7;
+  border: 1px solid #e1ebe5;
+  border-radius: 12px;
+  padding: 16px;
+  margin: 0;
+  min-width: 0;
+}
+.payment-surface .payment-settings .bank-instructions legend {
+  float: left;
+  width: 100%;
+}
+.payment-surface .bank-instructions p {
+  clear: both;
+}
+.payment-surface :is(.bank-instructions, .terminal-choice) svg {
+  vertical-align: middle;
+  color: #14664a;
+  margin-right: 4px;
+}
+.payment-surface .terminal-choice small {
+  margin: 8px 0;
+  font-weight: 400;
+}
+.payment-surface .method-footer {
+  border-top: 1px solid #e3ebe6;
+  padding-top: 16px;
+}
+.payment-surface .connection-profile {
+  padding: 17px;
+  border: 1px solid #dbe6df;
+  border-radius: 12px;
+  background: #f6f9f7;
+}
+.payment-surface .connection-profile > div {
+  width: 100%;
+}
+.payment-surface .connection-profile .payment-selection-tag {
+  margin-left: auto;
+}
+.payment-surface .payment-related-link {
+  border-radius: 14px;
+}
+.payment-surface .payment-related-link :is(strong, a) {
+  font-size: 13px;
+}
+.payment-surface .payment-related-link p {
+  font-size: 12px;
+}
+.admin-dialog .profile-form {
+  gap: 15px;
+  padding: 20px;
+  font-family: 'Inter Variable', Inter, sans-serif;
+}
+.admin-dialog .profile-form > strong {
+  background: #103e32;
+  color: white;
+  border-radius: 10px;
+  padding: 12px 15px;
+}
+.admin-dialog .profile-form p {
+  font-size: 13px;
+}
+.admin-dialog .profile-form fieldset {
+  gap: 14px;
+}
+.admin-dialog .profile-form input {
+  font-size: 14px;
+  border-radius: 9px;
+}
+.payment-surface .charge-editor {
+  padding: 16px;
+  border: 1px solid #dce6df;
+  border-radius: 12px;
+  background: #f7faf8;
+}
+.payment-surface .charge-editor > legend {
+  padding: 0 6px;
+  font-size: 15px;
+}
+.payment-surface .charge-editor > label {
+  max-width: 360px;
+}
+.payment-surface .charge-outlet,
+.payment-surface .charge-row {
+  background: white;
+}
+.payment-surface .charge-outlet[open] {
+  border-color: #86b59e;
+}
+.payment-surface .charge-outlet[open] summary {
+  color: #106947;
+}
+.payment-surface .day-schedules {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr));
+  gap: 14px;
+}
+.payment-surface .day-schedules form {
+  display: grid;
+  padding: 16px;
+  gap: 14px;
+  border: 1px solid #dae6de;
+  background: #f7faf8;
+  border-radius: 12px;
+  min-width: 0;
+}
+.day-schedules h3 {
+  font-size: 16px;
+  letter-spacing: -0.02em;
+  margin: 0;
+}
+.payment-surface .day-status {
+  justify-self: start;
+  background: #e8eeeb;
+  color: #354c41;
+}
+.payment-surface .day-open .day-status {
+  background: #daf1e4;
+  color: #075838;
+}
+.payment-surface .day-overdue .day-status {
+  background: #fff0d6;
+  color: #874800;
+}
+.payment-surface .day-empty {
+  background: #f6faf8;
+  color: #566c63;
+  border-radius: 10px;
+  padding: 16px;
+  text-align: center;
+  margin: 0;
+}
+.payment-surface .studio-summary {
+  border-radius: 15px;
+  background: #fff;
+  border-color: #dce6df;
+}
+.payment-surface .studio-summary:first-child {
+  background: #e8f6ef;
+}
+.payment-surface .payment-mode-option.is-selected {
+  background: #eef9f3;
+  border-color: #3c936f;
+}
+
+/* Moniepoint */
+.mp-page .mp-editor,
+.mp-page .mp-editor > fieldset {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px;
+  padding: 0;
+  background: none;
+}
+.mp-page fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.mp-page .mp-test,
+.mp-terminal {
+  display: grid;
+  align-items: end;
+  gap: 14px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  width: 100%;
+}
+.mp-page .mp-terminal {
+  grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
+  border-radius: 12px;
+  padding: 15px;
+  background: #f5f9f7;
+}
+.mp-page .ps-note,
+.mp-filters,
+.mp-event {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.mp-page .mp-remove {
+  color: #983721;
+  border-color: #eac1ba;
+}
+.mp-page .mp-remove:not(:disabled):hover {
+  background: #fff4f2;
+  border-color: #bd7b71;
+}
+.mp-filters {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.mp-filters .ps-search {
+  flex: 1 1 260px;
+  max-width: 480px;
+}
+.mp-event {
+  border-left: 3px solid #8bbda7;
+  padding: 12px 14px;
+  background: #f7faf8;
+  flex-wrap: wrap;
+}
+.mp-page .ps-table :is(td, th) {
+  white-space: nowrap;
+}
+.mp-page .mp-test button {
+  min-height: 41px;
+}
+@container paystack (max-width:1120px) {
+  .collections-page nav.payment-section-nav {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+@container paystack (max-width:760px) {
+  .mp-page .mp-test,
+  .mp-page .mp-terminal {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@container paystack (max-width:640px) {
+  .collections-page nav.payment-section-nav {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .payment-section-nav a {
+    justify-content: start;
+    padding-inline: 9px;
+  }
+}
+@container paystack (max-width:500px) {
+  .mp-page .mp-test,
+  .mp-page .mp-terminal {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .mp-filters nav {
+    width: 100%;
+    gap: 5px;
+  }
+  .mp-filters nav button {
+    padding: 8px;
+    flex: 1;
+  }
+}
+@container payment (max-width:970px) {
+  .payment-surface .payment-settings .checkout-options {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@container payment (max-width:680px) {
+  .payment-surface .payment-settings :is(.checkout-options, .provider-options) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .payment-surface .payment-settings :is(.checkout-options, .provider-options) > label {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    padding: 12px;
+    gap: 10px;
+  }
+  .payment-surface
+    .payment-settings
+    :is(.checkout-options, .provider-options)
+    > label
+    > span:nth-child(2) {
+    grid-area: auto;
+  }
+  .payment-surface .policy-card-body,
+  .payment-surface .policy-card > header {
+    padding: 15px;
+  }
+  .payment-surface .policy-card > header h2 {
+    font-size: 16px;
+  }
+  .payment-surface .policy-card > header .method-count {
+    margin-left: 44px;
+  }
+  .payment-surface .payment-settings .payment-settings-aside,
+  .payment-surface .payment-settings .payment-field-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .payment-surface .payment-saved-tag {
+    margin: 4px 0;
+    display: table;
+  }
+  .payment-surface .payment-settings .charge-editor {
+    padding: 10px;
+  }
+  .payment-surface .charge-outlet .charge-row {
+    margin: 0 6px 8px;
+    padding: 10px;
+  }
+  .payment-surface .method-footer button {
+    width: 100%;
+  }
+  .payment-surface .policy-card-body input:not([type='checkbox'], [type='radio']),
+  .payment-surface .policy-card-body select {
+    font-size: 16px;
+  }
+}
+
+@container paystack (max-width: 760px) {
+  .mp-page .ps-table thead {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  .mp-page .ps-table :is(table, tbody) {
+    display: block;
+  }
+  .mp-page .ps-table tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    padding: 14px;
+  }
+  .mp-page .ps-table td {
+    display: block;
+    padding: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .mp-page .ps-table td::before {
+    content: attr(data-label);
+    display: block;
+    font-size: 11px;
+    color: var(--ps-muted);
+    margin-bottom: 4px;
+  }
+}

@@ -1071,6 +1071,7 @@ function HotelCommandCenter({
             {section==='payments/collections'&&<Collections navigate={navigate} propertyId={propertyId} key={propertyId}/>}
             {(section === 'settings/order-routing' || section === 'payments/moniepoint') && (
               <PosOperations
+                navigate={navigate}
                 key={section + propertyId}
                 propertyId={propertyId}
                 bank={section === 'payments/moniepoint'}

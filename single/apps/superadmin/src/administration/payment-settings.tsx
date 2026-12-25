@@ -1,17 +1,22 @@
+import { useQueryClient } from '@tanstack/react-query';
 import { ConnectionProfile } from './connection-profile.js';
 import { IntegrationServiceSchema } from '@hotelqr/contracts';
-import { CheckoutMethods } from './checkout-methods.js';
+import { CheckoutMethods, useCheckoutSettings } from './checkout-methods.js';
 import { type MouseEvent, type ReactNode } from 'react';
 import {
   AlertCircle,
   ArrowUpRight,
   Building2,
   CreditCard,
-  Receipt,
   FileText,
   Layers3,
   Landmark,
   Workflow,
+  Monitor,
+  CalendarDays,
+  Percent,
+  KeyRound,
+  ArrowRight,
   ShieldCheck,
   Wallet,
 } from 'lucide-react';
@@ -25,7 +30,11 @@ import { usePaymentDraft } from './payment-draft.js';
 import { PolicyCard, PolicyForm } from './policy-ui.js';
 import { StudioSaveBar } from './settings-studio.js';
 import type { OwnerSection } from './navigation-data.js';
+import { Metric, WorkspaceHeader } from './paystack-workspace.js';
+import { PaymentMethodSchema } from '@hotelqr/contracts';
+import './collections.css';
 import './payment-settings.css';
+import './payment-workspace.css';
 
 export function PaymentLinks({
   current,
@@ -35,13 +44,14 @@ export function PaymentLinks({
   navigate?: (section: OwnerSection) => void;
 }) {
   const links = [
-    ['payments/providers', 'Payment Providers', CreditCard],
-    ['payments/collections', 'Paystack Collections', Landmark],
+    ['payments/providers', 'Providers', CreditCard],
+    ['payments/moniepoint', 'Moniepoint', Monitor],
+    ['payments/collections', 'Collections', Landmark],
     ['distribution/overview', 'Paystack splits', Workflow],
-    ['payments/vat-service-charges', 'VAT & Service Charges', Receipt],
-    ['payments/business-days', 'Business days', Receipt],
-    ['payments/firs', 'FIRS eInvoicing', FileText],
-    ['payments/room-charges', 'Room Charges & PMS', Building2],
+    ['payments/vat-service-charges', 'VAT & charges', Percent],
+    ['payments/business-days', 'Business days', CalendarDays],
+    ['payments/firs', 'eInvoicing', FileText],
+    ['payments/room-charges', 'Room charges', Building2],
   ] as const;
   return (
     <nav className="payment-section-nav" aria-label="Payment settings pages">
@@ -59,6 +69,52 @@ export function PaymentLinks({
     </nav>
   );
 }
+export function PaymentTop({
+  current,
+  navigate,
+  title,
+  description,
+  status,
+  enabled,
+  refresh,
+  fetching,
+  children,
+  action,
+}: {
+  current: OwnerSection;
+  navigate?: (section: OwnerSection) => void;
+  title: string;
+  description: string;
+  status: string;
+  enabled: boolean;
+  refresh: () => void;
+  fetching: boolean;
+  children?: ReactNode;
+  action?: ReactNode;
+}) {
+  return (
+    <div className="collections-page payment-top">
+      <WorkspaceHeader
+        area="Payments & reconciliation"
+        title={title}
+        description={description}
+        status={status}
+        enabled={enabled}
+        refresh={refresh}
+        fetching={fetching}
+      >
+        {action}
+      </WorkspaceHeader>
+      {children}
+      <PaymentLinks current={current} navigate={navigate} />
+    </div>
+  );
+}
+
+function openPanel(id: string) {
+  document.getElementById(id)?.scrollIntoView({ block: 'start' });
+}
+
 export function paymentNavigate(
   event: MouseEvent<HTMLAnchorElement>,
   section: OwnerSection,
@@ -275,13 +331,113 @@ export function ConnectionSettings({
     active = choices.find((option) => option.id === read(integration).provider),
     selected = choices.find((option) => option.id === editor.draft.provider);
   const service = IntegrationServiceSchema.safeParse(editor.draft.provider);
+  const queries = useQueryClient();
+  const checkout = useCheckoutSettings(propertyId, !isPms);
+  const saved = checkout.saved.data;
+  const terminal =
+    saved?.posCollection === 'at_cashier'
+      ? 'Cashier'
+      : saved?.posCollection === 'at_delivery'
+        ? 'Delivery'
+        : 'Staff';
+  const header = isPms ? 'Room Charges & PMS' : 'Payment Providers';
   return (
     <div className="policy-settings studio-settings payment-settings">
-      <PaymentLinks
+      <PaymentTop
         current={isPms ? 'payments/room-charges' : 'payments/providers'}
         navigate={navigate}
-      />
-      {!isPms && <CheckoutMethods key={propertyId} propertyId={propertyId} />}
+        title={header}
+        description={
+          isPms
+            ? 'Manage how staff post room charges to guest folios.'
+            : 'Manage hotel checkout methods, receiving instructions and online payments.'
+        }
+        enabled={isPms ? !!active && active.id !== 'none' : !!saved?.checkoutMethods.length}
+        status={
+          isPms
+            ? 'Saved · ' + (active?.name ?? 'Unselected')
+            : !saved
+              ? checkout.saved.isError
+                ? 'Checkout unavailable'
+                : 'Checking checkout'
+              : saved.checkoutMethods.length
+                ? 'Methods selected'
+                : 'Checkout paused'
+        }
+        fetching={editor.busy || integrationConfig.isFetching || checkout.saved.isFetching}
+        refresh={() => {
+          void integrationConfig.refetch();
+          if (service.success)
+            void queries.invalidateQueries({
+              queryKey: [
+                `/api/v1/admin/properties/${propertyId}/integrations/credentials/${service.data}`,
+              ],
+            });
+          if (!isPms) void checkout.saved.refetch();
+        }}
+        action={
+          !isPms && (
+            <button className="apply" type="button" onClick={() => openPanel('payment-connection')}>
+              <KeyRound size={16} />
+              Manage gateway
+            </button>
+          )
+        }
+      >
+        {!isPms && (
+          <div className="collection-stats">
+            <Metric
+              icon={CreditCard}
+              name="Checkout methods"
+              value={
+                saved ? (
+                  <>
+                    {saved.checkoutMethods.length} <em>/ {PaymentMethodSchema.options.length}</em>
+                  </>
+                ) : (
+                  '—'
+                )
+              }
+              hint="Saved for all outlets"
+              open={() => openPanel('checkout-options')}
+            />
+            <Metric
+              icon={Landmark}
+              name="Guest bank details"
+              value={!saved ? '—' : saved.transferAccount ? 'Saved' : 'None'}
+              hint="Transfer instructions"
+              open={() => openPanel('bank-instructions')}
+            />
+            <Metric
+              icon={Monitor}
+              name="POS collection"
+              value={saved ? terminal : '—'}
+              hint={
+                saved?.checkoutMethods.includes('manual_pos')
+                  ? 'POS enabled'
+                  : saved
+                    ? 'POS disabled'
+                    : 'Checking settings'
+              }
+              open={() => openPanel('terminal-choice')}
+            />
+            <Metric
+              icon={Wallet}
+              name="Online gateway"
+              value={active?.name ?? '—'}
+              hint={
+                saved?.checkoutMethods.includes('card')
+                  ? 'Online checkout enabled'
+                  : saved
+                    ? 'Online checkout disabled'
+                    : 'Saved provider'
+              }
+              open={() => openPanel('payment-connection')}
+            />
+          </div>
+        )}
+      </PaymentTop>
+      {!isPms && <CheckoutMethods key={propertyId} settings={checkout} />}
       <PolicyForm
         label={isPms ? 'Room-charge settings' : 'Payment provider settings'}
         submit={(event) => {
@@ -290,6 +446,7 @@ export function ConnectionSettings({
         }}
         footer={
           <StudioSaveBar
+            idleLabel={isPms ? 'Room-charge selection saved' : 'Gateway selection saved'}
             dirty={editor.dirty}
             busy={editor.busy}
             saved={editor.saved}
@@ -302,7 +459,7 @@ export function ConnectionSettings({
         }
       >
         <PaymentFeedback {...editor} />
-        <div className="payment-settings-layout">
+        <div className="payment-settings-layout" id="payment-connection">
           <fieldset className="payment-controls" disabled={editor.busy}>
             <legend className="policy-sr-only">
               {isPms ? 'Room-charge connection' : 'Online payment connection'}
@@ -321,12 +478,21 @@ export function ConnectionSettings({
                   {isPms ? 'PMS provider' : 'Payment provider'}
                 </legend>
                 {choices.map((option) => (
-                  <label key={option.id} data-selected={option.id === editor.draft.provider}>
+                  <label
+                    key={option.id}
+                    data-provider={option.id}
+                    data-selected={option.id === editor.draft.provider}
+                  >
                     <span className="payment-provider-mark" aria-hidden="true">
                       {option.mark}
                     </span>
                     <span>
-                      <strong>{option.name}</strong>
+                      <strong>
+                        {option.name}
+                        {option.id === active?.id && (
+                          <span className="payment-saved-tag">Saved</span>
+                        )}
+                      </strong>
                       <small>{option.description}</small>
                     </span>
                     <input
@@ -360,6 +526,21 @@ export function ConnectionSettings({
                 </p>
               )}
             </PolicyCard>
+            {!isPms && active?.id === 'paystack' && (
+              <div className="payment-related-link">
+                <Landmark aria-hidden="true" />
+                <div>
+                  <strong>Paystack transfers</strong>
+                  <p>Manage account assignments, payment channels and reconciliation.</p>
+                </div>
+                <a
+                  href="/payments/collections"
+                  onClick={(event) => paymentNavigate(event, 'payments/collections', navigate)}
+                >
+                  View collections <ArrowRight aria-hidden="true" />
+                </a>
+              </div>
+            )}
             <div className="payment-related-link">
               <Wallet aria-hidden="true" />
               <div>
@@ -395,7 +576,7 @@ export function ConnectionSettings({
               </p>
               {!isPms && (
                 <>
-                  <strong>Webhook path</strong>
+                  <strong>Online checkout webhook</strong>
                   <code>/api/v1/payments/webhook</code>
                 </>
               )}
