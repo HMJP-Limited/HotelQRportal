@@ -1,6 +1,7 @@
 import { HotelSkuDownload } from './hotel-sku-download.js';
 import { HotelView } from './hotel-view.js';
 import { RepairDownload, TerminalLog } from './pos-diagnostics.js';
+import { ReleaseRetention } from './release-retention.js';
 import { Resources } from './resources.js';
 import { BackupSettings } from './backup-settings.js';
 import { useState } from 'react';
@@ -33,6 +34,7 @@ type Device = {
   reason?: string;
 };
 type Fleet = {
+  archived?: { version: string; sha: string; notes: string; kind: string; retiredAt: string }[];
   policy: Policy;
   timeZone: string;
   publisher: string;
@@ -125,6 +127,7 @@ const tabs = [
   'software/hotel-view',
   'software/hotel-sku',
   'software/releases',
+  'software/retention',
   'software/policy',
   'software/history',
   'software/signing',
@@ -283,6 +286,18 @@ export function Software(props: Parameters<typeof SoftwarePanel>[0]) {
       >
         <SoftwareTabs page={props.page} navigate={props.navigate} />
         <HotelView key={props.propertyId} propertyId={props.propertyId} />
+      </StudioPage>
+    );
+  if (props.page === 'software/retention')
+    return (
+      <StudioPage
+        eyebrow="Software & Devices"
+        title="Release Retention"
+        description="Keep Windows updates and recovery packages available while managing disk space."
+        className="sw-page"
+      >
+        <SoftwareTabs page={props.page} navigate={props.navigate} />
+        <ReleaseRetention key={props.propertyId} propertyId={props.propertyId} />
       </StudioPage>
     );
   if (props.page === 'software/resources')
@@ -702,7 +717,10 @@ function SoftwarePanel({
           )}
           {page === 'software/releases' && (
             <section className="sw-box">
-              <h2>Signed update packages</h2>
+              <div className="sw-line">
+                <h2>Signed update packages</h2>
+                <button onClick={() => navigate('software/retention')}>Release retention</button>
+              </div>
               <p>
                 For manual installation, use the downloads above. The Legacy update package below
                 requires a prepared PC. Choose eligible terminals in Software Updates to approve
@@ -726,6 +744,21 @@ function SoftwarePanel({
                 </article>
               ))}
               {!f.releases.length && <p>No verified releases available.</p>}
+              {!!f.archived?.length && (
+                <details>
+                  <summary>Archived packages ({f.archived.length})</summary>
+                  {f.archived.map((a) => (
+                    <article key={a.sha}>
+                      <strong>
+                        {a.version} · {a.kind} · ARCHIVED
+                      </strong>
+                      <small>{accessDate(a.retiredAt)}</small>
+                      <p>{a.notes}</p>
+                      <code>SHA-256 {a.sha}</code>
+                    </article>
+                  ))}
+                </details>
+              )}
               <button onClick={() => navigate('software/updates')}>Select computers</button>
             </section>
           )}

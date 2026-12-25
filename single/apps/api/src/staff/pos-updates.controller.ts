@@ -144,7 +144,8 @@ type Tx = Prisma.TransactionClient;
 async function catalogue(tx: Tx, p: string) {
   const rows = await tx.$queryRaw<
     { version: string; envelope: Envelope }[]
-  >`SELECT version,envelope FROM pos_releases WHERE "propertyId" IS NULL OR "propertyId"=${p}`;
+  >`SELECT version,envelope FROM pos_releases r WHERE ("propertyId" IS NULL OR "propertyId"=${p})
+    AND NOT EXISTS (SELECT 1 FROM pos_release_archive a WHERE a.version=r.version AND a.kind <> 'setup')`;
   return rows
     .flatMap((row) => {
       const meta = unpack(row);
@@ -184,6 +185,96 @@ export class UpdateAdmin {
     const roles = actor.roles.filter((r) => r.role === 'group_admin' && !r.outletId);
     if (!roles.length || !(await resolveStaffTenantScope(this.db, roles)).propertyIds.has(p))
       throw new ForbiddenException();
+  }
+  @Get('retention')
+  @Header('Cache-Control', 'no-store')
+  async retention(
+    @CurrentUser() actor: StaffUserData,
+    @Param('propertyId', ParseUUIDPipe) p: string,
+  ) {
+    await this.owner(actor, p);
+    const [state] = await this.db.$queryRaw<Record<string, unknown>[]>`
+      SELECT revision,settings,pins,requested,queue,snapshot,
+        (SELECT coalesce(sum(freed),0)::float8 FROM pos_release_archive) AS recovered,checked_at as "checkedAt",fault
+      FROM pos_retention WHERE property_id=${p}`;
+    if (!state)
+      throw new ForbiddenException('Only the designated update host can manage this archive.');
+    return {
+      ...state,
+      history: await this.db
+        .$queryRaw`SELECT at, actor, action, details FROM pos_retention_log ORDER BY id DESC LIMIT 100`,
+    };
+  }
+
+  @Post('retention')
+  async retain(
+    @CurrentUser() actor: StaffUserData,
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @Headers('x-step-up-token') step: string,
+    @Body() body: unknown,
+  ) {
+    await this.owner(actor, p);
+    if (!this.auth.verifyStepUp(step, actor.id))
+      throw new ForbiddenException({
+        error: {
+          code: 'STEP_UP_REQUIRED',
+          message: 'Verify your identity to manage release retention.',
+        },
+      });
+    const revision = z.number().int().positive();
+    const count = z.number().int().min(3).max(100);
+    const parsed = z
+      .union([
+        z.object({ action: z.enum(['preview', 'run']), revision }).strict(),
+        z.object({ action: z.literal('pin'), revision, version, protect: z.boolean() }).strict(),
+        z
+          .object({
+            action: z.literal('save'),
+            revision,
+            settings: z
+              .object({
+                enabled: z.boolean(),
+                standard: count,
+                legacy: count,
+                setup: count,
+                grace: z.number().int().min(1).max(720),
+                postPublish: z.boolean(),
+                daily: z.boolean(),
+                threshold: z.union([
+                  z.literal(0),
+                  z.literal(80),
+                  z.literal(85),
+                  z.literal(90),
+                  z.literal(95),
+                ]),
+              })
+              .strict(),
+          })
+          .strict(),
+      ])
+      .safeParse(body);
+    if (!parsed.success) throw new BadRequestException('Check the release retention settings.');
+    const c = parsed.data;
+    await this.db.$transaction(async (tx) => {
+      const [row] = await tx.$queryRaw<
+        { pins: string[]; requested: string | null }[]
+      >`SELECT pins,requested FROM pos_retention WHERE property_id=${p} AND revision=${c.revision} FOR UPDATE`;
+      if (!row) throw new BadRequestException('Refresh retention before changing this policy.');
+      if (c.action === 'pin') {
+        const set = new Set(row.pins);
+        if (c.protect) {
+          if (!(await catalogue(tx, p)).some((r) => r.meta.version === c.version)) invalid();
+          set.add(c.version);
+        } else set.delete(c.version);
+        await tx.$executeRaw`UPDATE pos_retention SET pins=${[...set]}::text[],queue=queue-${c.version}::text WHERE property_id=${p}`;
+      }
+      if (c.action === 'save')
+        await tx.$executeRaw`UPDATE pos_retention SET settings=${JSON.stringify(c.settings)}::jsonb,queue='{}'::jsonb WHERE property_id=${p}`;
+      const request = c.action === 'run' ? 'run' : 'preview';
+      await tx.$executeRaw`UPDATE pos_retention SET revision=revision+1,requested=${request} WHERE property_id=${p}`;
+      await tx.$executeRaw`INSERT INTO pos_retention_log(actor,action,details) VALUES (${actor.id},${c.action},${JSON.stringify(c)}::jsonb)`;
+    });
+    return { queued: true };
   }
   @Get(':deviceId/diagnostics')
   @Header('Cache-Control', 'no-store')
@@ -262,6 +353,10 @@ export class UpdateAdmin {
         };
       }),
       releases: (await catalogue(this.db, p)).map((r) => r.meta),
+      archived: await this.db
+        .$queryRaw`SELECT a.version,kind,sha,retired_at AS "retiredAt",details->>'notes' AS notes
+        FROM pos_release_archive a JOIN pos_releases r ON r.version=a.version
+        WHERE r."propertyId" IS NULL OR r."propertyId"=${p} ORDER BY retired_at DESC`,
       publisher,
       certExpires,
       history: await this.db.auditLog.findMany({
@@ -290,6 +385,8 @@ export class UpdateAdmin {
     const dispatch = c.action === 'assign' && c.dispatch;
     if (dispatch && !c.immediate) invalid();
     const saved = await this.db.$transaction(async (tx) => {
+      // Serialize assignment decisions with the short catalogue retirement commit.
+      await tx.$queryRaw`SELECT singleton FROM pos_retention FOR SHARE`;
       if (dispatch) {
         const config = await policy(tx, p);
         if (!config.enabled || config.rapid === false) invalid();

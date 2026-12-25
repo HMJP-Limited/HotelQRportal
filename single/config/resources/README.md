@@ -65,3 +65,27 @@ journalctl -u hotelqr-archive -u hotelqr-resources -n 25
 ```
 
 Check the saved schedule, preview, activity and recovery card. For a service downgrade preserve the current state file, restore the previous version of the service and its matching state snapshot, and disable the new timer and socket. There is no database rollback step.
+
+## Windows Release Retention
+
+QR Admin → Software & Devices → Release Retention operates the global update store. Set the single operator property to match /etc/hotelqr-resources/property. Only a hotel-wide group administrator for that property can change policy, request a scan or manage holds. Changes require fresh MFA. The host checks requests every minute under the production release lock. A missed or busy scan retries. The daily scan uses UTC, a catalogue change triggers a publication scan and pressure checks run at most hourly. Clean now works with automation disabled and observes the grace period. Preview never starts a grace period. A policy edit resets pending periods.
+
+Keep at least three Standard, Legacy update and Legacy Auto Setup versions. The larger Legacy count applies to the pair. Every terminal version, previous version and target is reserved across properties, including blocked and paused terminals. Release pins, workspace HOLD files, repair packages and the newest release per channel also stay. A new reference invalidates the queued date immediately. Maintain the signed manifests and renew them before expiry. A missing required release, invalid signature, changed inventory, open installer or unsafe file stops retirement. Investigate host faults in the systemd journal.
+
+The active catalogue excludes archived packages. The original signed manifests, notes, checksums, retirement details and operator events remain in PostgreSQL. There is no automatic restoration of a retired binary. Its old direct URL can stop working. Reinstall older systems from a retained edition. Before downgrading the API, retain the catalogue exclusion query so an older API cannot offer archived releases. Never republish an archived version over an existing digest. Publish a new signed version instead.
+
+The worker commits catalogue exclusion before unlinking. It retries interrupted retirements. Only content-addressed installers and recognised staging names that point to the same inode qualify. The worker preserves the historical downloads directory and reports only allocated blocks whose last link was removed. Other host writes can change the filesystem free-space delta. Do not give the API a Docker socket or shell access.
+
+Apply the release retention migration and deploy the API and admin bundle first. Create the singleton with the operator property and requested set to preview. Install the worker and run a manual preview before enabling the timer.
+
+```sh
+node --test retention.test.cjs
+install -m 755 retention.cjs /usr/local/libexec/hotelqr-retention.cjs
+install -m 644 hotelqr-retention.service hotelqr-retention.timer /etc/systemd/system/
+systemctl daemon-reload
+systemctl start hotelqr-retention.service
+journalctl -u hotelqr-retention.service -n 10
+systemctl enable --now hotelqr-retention.timer
+```
+
+Stop the timer to suspend host processing. Wait for an active pass to finish before changing the deployment. Never backdate an eligibility timestamp or bypass a hold to reclaim space.

@@ -1,0 +1,8 @@
+[Unit]
+Description=Check HotelQR release retention requests and grace periods
+[Timer]
+OnBootSec=2min
+OnUnitInactiveSec=1min
+AccuracySec=5s
+[Install]
+WantedBy=timers.target

@@ -1,4 +1,11 @@
-import {Archive as RetirementArchive,ArchiveRestore as RetirementArchiveRestore,Boxes as RetirementBoxes,Undo2 as RetirementUndo2,History as RetirementHistory,SlidersHorizontal as RetirementSlidersHorizontal} from 'lucide-react';
+import {
+  Archive as RetirementArchive,
+  ArchiveRestore as RetirementArchiveRestore,
+  Boxes as RetirementBoxes,
+  Undo2 as RetirementUndo2,
+  History as RetirementHistory,
+  SlidersHorizontal as RetirementSlidersHorizontal,
+} from 'lucide-react';
 import {
   Download,
   FlaskConical,
@@ -54,6 +61,7 @@ export const adminPages = {
   'software/history': 'Update History',
   'software/policy': 'Update Policies',
   'software/releases': 'Release Management',
+  'software/retention': 'Release Retention',
   'software/updates': 'Software Updates',
   'software/mobile': 'Mobile Updates',
   'software/hotel-view': 'Hotel View',
@@ -337,6 +345,7 @@ const icons: Record<keyof typeof adminPages, LucideIcon> = {
   'software/updates': Download,
   'software/mobile': Smartphone,
   'software/releases': PackageCheck,
+  'software/retention': ShieldCheck,
   'software/policy': CalendarClock,
   'software/history': History,
   'software/signing': Certificate,
@@ -385,7 +394,8 @@ const keywords: Partial<Record<keyof typeof adminPages, string>> = {
   'settings/currencies': 'exchange rates NGN USD EUR GBP',
   'settings/appearance': 'theme dashboard design authentication',
   'settings/guest-ordering': 'menu customer design',
-  'payments/collections':'accounts pool USSD transfer terminal guest wallet exceptions reconciliation',
+  'payments/collections':
+    'accounts pool USSD transfer terminal guest wallet exceptions reconciliation',
   'payments/moniepoint': 'manual terminal transfers reconciliation',
   'payments/providers': 'paystack flutterwave stripe gateway',
   'payments/vat-service-charges': 'VAT tax percentage fee outlet rate fixed special',
@@ -404,6 +414,8 @@ const keywords: Partial<Record<keyof typeof adminPages, string>> = {
     'shift management rota staff roster times schedule templates outlets individual overrides',
   'access/departments': 'staff department directory profile invitation',
   'access/job-titles': 'staff employment job title position profile invitation',
+  'software/retention':
+    'windows automatic installer cleanup archive grace rollback protection storage',
   'software/resources': 'disk usage memory cpu ram storage monitoring alerts cleanup schedule',
   'software/backups':
     'storage box object s3 backup signing keys google drive onedrive dropbox ftp schedule',
@@ -421,10 +433,10 @@ export const navigationGroups = [
   { id: 'notifications', label: 'Notification Settings', icon: Bell },
   { id: 'printing', label: 'Print & Document Management', icon: Printer },
   { id: 'settings', label: 'Settings', icon: Settings2 },
-  { id:'paystack',label:'Paystack Collections',icon:CreditCard },
-  { id:'paystack-lab',label:'Paystack Testing & Compliance',icon:FlaskConical },
-  { id:'paystack-system',label:'Paystack Monitoring',icon:Activity },
-  { id:'distribution',label:'Paystack Split Configuration',icon:Workflow },
+  { id: 'paystack', label: 'Paystack Collections', icon: CreditCard },
+  { id: 'paystack-lab', label: 'Paystack Testing & Compliance', icon: FlaskConical },
+  { id: 'paystack-system', label: 'Paystack Monitoring', icon: Activity },
+  { id: 'distribution', label: 'Paystack Split Configuration', icon: Workflow },
   { id: 'payments', label: 'Payments & Reconciliation', icon: CreditCard },
   { id: 'access', label: 'Access & Audit', icon: ShieldCheck },
 ].map((group) => ({
