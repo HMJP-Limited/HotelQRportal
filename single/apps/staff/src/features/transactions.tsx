@@ -25,7 +25,25 @@ type Deletion = {
   method: keyof typeof paymentLabels;
   blocked: string | null;
 };
+type VoidLine = {
+  id: string;
+  name: string;
+  qty: number;
+  code: string;
+  outlet: string;
+  staff: string | null;
+  amount: number;
+};
+type VoidOffer = {
+  eligible: boolean;
+  lines: VoidLine[];
+  orderRevision: number;
+  remaining: number;
+  assign: { id: string; amount: number } | null;
+  canAssign: boolean;
+};
 type Data = {
+  voidOffer?: VoidOffer;
   deletion?: Deletion;
   discount?: {
     subtotalMinor: number;
@@ -37,7 +55,14 @@ type Data = {
     action: Action;
     name: string;
     amountMinor: number;
-    payload: { reason: string; from?: string; to?: string; reference?: string };
+    payload: {
+      selected?: VoidLine[];
+      amountMinor?: number;
+      reason: string;
+      from?: string;
+      to?: string;
+      reference?: string;
+    };
   })[];
   order?: Entry & { financialRevision: number; totalMinor: number; status: string };
 };
@@ -261,15 +286,21 @@ export function TransactionPanel({
         body: JSON.stringify(payload),
       });
       show(
-        result.status === 'discounted'
-          ? 'Discount saved. Use the updated balance for payment.'
-          : result.status === 'discount_removed'
-            ? 'Discount removed. Use the updated balance for payment.'
-            : result.status === 'deleted'
-              ? 'Order ' + number + ' permanently deleted. The audit record was saved.'
-              : result.pending || result.status === 'pending'
-                ? 'Awaiting a different administrator. Review cancellations and corrections here, and other adjustments in Manager approvals.'
-                : 'Transaction status · ' + result.status,
+        result.status === 'assigned'
+          ? 'Earlier void assigned to the selected items. The bill balance is unchanged.'
+          : result.status === 'partial_void'
+            ? 'Items voided. The remaining items are still on the bill.'
+            : result.status === 'voided'
+              ? 'Full bill voided. No sales or balances remain.'
+              : result.status === 'discounted'
+                ? 'Discount saved. Use the updated balance for payment.'
+                : result.status === 'discount_removed'
+                  ? 'Discount removed. Use the updated balance for payment.'
+                  : result.status === 'deleted'
+                    ? 'Order ' + number + ' permanently deleted. The audit record was saved.'
+                    : result.pending || result.status === 'pending'
+                      ? 'Awaiting a different administrator. Review cancellations and corrections here, and other adjustments in Manager approvals.'
+                      : 'Transaction status · ' + result.status,
       );
       lookup(initialNumber && result.status !== 'deleted' ? initialNumber : '');
       choose(onlyAction);
@@ -418,7 +449,9 @@ export function TransactionPanel({
                     <option key={item.action} value={item.action}>
                       {item.action === 'discount' && query.data?.discount?.current
                         ? 'Correct discount'
-                        : labels[item.action]}
+                        : item.action === 'partial_void' && query.data?.voidOffer?.assign
+                          ? 'Partial void · Assign earlier void'
+                          : labels[item.action]}
                     </option>
                   ))}
                 </select>
@@ -433,49 +466,71 @@ export function TransactionPanel({
                 submit={(body) => void send('discount', body)}
               />
             )}
-            {option && option.action !== 'discount' && (
-              <form
-                key={o.id + action + o.financialRevision}
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  const f = new FormData(e.currentTarget);
-                  void send('request', {
-                    orderId: o.id,
-                    revision: o.financialRevision,
-                    action,
-                    amountMinor:
-                      action === 'partial_void'
-                        ? Math.round(Number(f.get('amount')) * 100)
-                        : o.totalMinor,
-                    reason: f.get('reason'),
-                  });
-                }}
-              >
-                {action === 'partial_void' && (
+            {option &&
+            (option.action === 'partial_void' || option.action === 'void') &&
+            query.data?.voidOffer ? (
+              <VoidItems
+                key={o.id + action + query.data.voidOffer.orderRevision}
+                order={o}
+                option={option}
+                offer={query.data.voidOffer}
+                busy={busy}
+                submit={(body) => void send('item-void', body)}
+              />
+            ) : (
+              option &&
+              option.action !== 'discount' && (
+                <form
+                  key={o.id + action + o.financialRevision}
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const f = new FormData(e.currentTarget);
+                    void send('request', {
+                      orderId: o.id,
+                      revision: o.financialRevision,
+                      action,
+                      amountMinor:
+                        action === 'partial_void'
+                          ? Math.round(Number(f.get('amount')) * 100)
+                          : o.totalMinor,
+                      reason: f.get('reason'),
+                    });
+                  }}
+                >
+                  {action === 'partial_void' && (
+                    <label>
+                      Amount ({o.currency})
+                      <input
+                        type="number"
+                        min=".01"
+                        step=".01"
+                        max={(o.totalMinor - 1) / 100}
+                        name="amount"
+                        required
+                      />
+                    </label>
+                  )}
+                  {option.limit !== null && (
+                    <small>Limit · {money(option.limit, o.currency)}</small>
+                  )}
                   <label>
-                    Amount ({o.currency})
-                    <input
-                      type="number"
-                      min=".01"
-                      step=".01"
-                      max={(o.totalMinor - 1) / 100}
-                      name="amount"
+                    Reason
+                    <ReasonField
+                      category="order"
+                      name="reason"
                       required
+                      minLength={5}
+                      maxLength={200}
                     />
                   </label>
-                )}
-                {option.limit !== null && <small>Limit · {money(option.limit, o.currency)}</small>}
-                <label>
-                  Reason
-                  <ReasonField category="order" name="reason" required minLength={5} maxLength={200} />
-                </label>
-                <label className="verify">
-                  <input type="checkbox" required /> I checked the order and amount
-                </label>
-                <button className="ops-button is-primary">
-                  {option.review ? 'Request approval' : labels[option.action]}
-                </button>
-              </form>
+                  <label className="verify">
+                    <input type="checkbox" required /> I checked the order and amount
+                  </label>
+                  <button className="ops-button is-primary">
+                    {option.review ? 'Request approval' : labels[option.action]}
+                  </button>
+                </form>
+              )
             )}
           </section>
         )}
@@ -506,8 +561,14 @@ export function TransactionPanel({
               }}
             >
               <strong>
-                {labels[r.action]} · {r.number} · {money(r.amountMinor, r.currency)}
+                {labels[r.action]} · {r.number} ·{' '}
+                {money(r.payload.amountMinor ?? r.amountMinor, r.currency)}
               </strong>
+              {r.payload.selected?.map((l, i) => (
+                <small key={i}>
+                  {l.outlet} · {l.code} · {l.qty} × {l.name} · {money(l.amount, r.currency)}
+                </small>
+              ))}
               {r.payload.to && (
                 <span>
                   {r.payload.from} → {r.payload.to} · {r.payload.reference}
@@ -518,7 +579,13 @@ export function TransactionPanel({
               </span>
               <label>
                 Review reason
-                <ReasonField category="order" name="reason" required minLength={5} maxLength={200} />
+                <ReasonField
+                  category="order"
+                  name="reason"
+                  required
+                  minLength={5}
+                  maxLength={200}
+                />
               </label>
               <div>
                 <button value="no" className="ops-button">
@@ -635,6 +702,181 @@ function DeleteOrder({
         }}
       >
         Keep order
+      </button>
+    </form>
+  );
+}
+
+function VoidItems({
+  order,
+  option,
+  offer,
+  busy,
+  submit,
+}: {
+  order: NonNullable<Data['order']>;
+  option: Data['options'][number];
+  offer: VoidOffer;
+  busy: boolean;
+  submit: (body: object) => void;
+}) {
+  const [picked, setPicked] = useState<Record<string, number>>({});
+  const full = option.action === 'void';
+  const { lines, remaining, assign } = offer;
+  const fmt = (v: number) => money(v, order.currency);
+  if (!offer.eligible)
+    return (
+      <p role="status">
+        Item voids require an open, unpaid bill with waiting items. Review adjustments, protected
+        bills or collected payments with Finance.
+      </p>
+    );
+  if (assign && (!offer.canAssign || full))
+    return (
+      <p role="status">
+        This bill has an earlier void of {fmt(assign.amount)}. A Super Admin must assign it to the
+        original items using Partial void before further changes.
+      </p>
+    );
+  const qty = (l: VoidLine) => (full ? l.qty : (picked[l.id] ?? 0));
+  const value = (l: VoidLine) => Math.round((l.amount * qty(l)) / l.qty);
+  const selected = lines.filter((l) => qty(l) > 0);
+  const amount = selected.reduce((n, l) => n + value(l), 0);
+  const all = lines.every((l) => qty(l) === l.qty);
+  const valid =
+    amount > 0 &&
+    full === all &&
+    (!assign || amount === assign.amount) &&
+    (option.limit === null || amount <= option.limit) &&
+    lines.every((l) => Number.isInteger(qty(l)) && qty(l) >= 0 && qty(l) <= l.qty);
+  const selection = selected.map((l) => ({ id: l.id, qty: qty(l) }));
+  const codes = [...new Set(lines.map((l) => l.code))];
+  return (
+    <form
+      className="void-selection"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!valid || busy) return;
+        const form = new FormData(e.currentTarget);
+        submit({
+          orderId: order.id,
+          revision: order.financialRevision,
+          orderRevision: offer.orderRevision,
+          action: option.action,
+          amountMinor: amount,
+          items: selection,
+          assign: assign?.id,
+          reason: form.get('reason'),
+        });
+      }}
+    >
+      <div>
+        <strong>
+          {full ? 'Void the whole bill' : assign ? 'Assign earlier void' : 'Choose items to void'}
+        </strong>
+        <p>
+          {full
+            ? 'This removes every remaining item from all staff and outlet sales. History is kept.'
+            : assign
+              ? 'Match the existing ' +
+                fmt(assign.amount) +
+                ' credit exactly. No new credit will be issued.'
+              : 'Choose a complete portion or enter how many units to remove. Unselected items stay on the bill.'}
+        </p>
+      </div>
+      {codes.map((code) => {
+        const group = lines.filter((l) => l.code === code),
+          first = group[0]!;
+        const complete = group.every((l) => qty(l) === l.qty);
+        return (
+          <section className="void-group" key={code}>
+            <header>
+              <span>
+                <strong>{first.outlet}</strong>
+                <small>
+                  {code}
+                  {first.staff ? ' · ' + first.staff : ''}
+                </small>
+              </span>
+              {!full && (
+                <button
+                  type="button"
+                  className="ops-button"
+                  aria-pressed={complete}
+                  onClick={() =>
+                    setPicked((p) => ({
+                      ...p,
+                      ...Object.fromEntries(group.map((l) => [l.id, complete ? 0 : l.qty])),
+                    }))
+                  }
+                >
+                  {complete ? 'Clear portion' : 'Select portion'}
+                </button>
+              )}
+            </header>
+            {group.map((l) => (
+              <div key={l.id} className="void-row">
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={qty(l) > 0}
+                    disabled={full}
+                    onChange={(e) => setPicked({ ...picked, [l.id]: e.target.checked ? l.qty : 0 })}
+                  />
+                  <span>
+                    {l.name}
+                    <small>
+                      {l.qty} on bill · {fmt(l.amount)}
+                    </small>
+                  </span>
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  max={l.qty}
+                  step="1"
+                  disabled={full}
+                  aria-label={'Void quantity for ' + l.name + ' · ' + code}
+                  value={qty(l) || ''}
+                  placeholder="0"
+                  onChange={(e) => setPicked({ ...picked, [l.id]: Number(e.target.value) })}
+                />
+                <b>{fmt(value(l))}</b>
+              </div>
+            ))}
+            <footer>
+              Remaining for {first.outlet}{' '}
+              <b>{fmt(group.reduce((n, l) => n + l.amount - value(l), 0))}</b>
+            </footer>
+          </section>
+        );
+      })}
+      <div className="void-preview" aria-live="polite">
+        <span>
+          {assign ? 'Assigned' : 'Void amount'} <b>{fmt(amount)}</b>
+        </span>
+        <span>
+          Bill after void <b>{fmt(remaining - (assign ? 0 : amount))}</b>
+        </span>
+        {all && !full && <small>Use Full void to remove every item.</small>}
+        {option.limit !== null && <small>Limit · {fmt(option.limit)}</small>}
+      </div>
+      <label>
+        Reason
+        <ReasonField category="order" name="reason" required minLength={5} maxLength={200} />
+      </label>
+      <label className="verify">
+        <input type="checkbox" key={JSON.stringify(selection)} required /> I checked the items,
+        quantities and outlet balances
+      </label>
+      <button type="submit" disabled={busy || !valid} className="ops-button is-primary">
+        {assign
+          ? 'Assign earlier void'
+          : option.review
+            ? 'Request approval'
+            : full
+              ? 'Confirm full void'
+              : 'Void selected items'}
       </button>
     </form>
   );

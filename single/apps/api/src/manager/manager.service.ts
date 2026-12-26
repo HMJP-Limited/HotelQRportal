@@ -25,7 +25,7 @@ type ManagerAction = 'refund' | 'void' | 'comp';
 
 @Injectable()
 export class ManagerService {
-  private readonly approvalThresholdMinor: number;
+  readonly approvalThresholdMinor: number;
 
   constructor(
     private readonly prisma: PrismaClient,
@@ -112,6 +112,15 @@ export class ManagerService {
     });
     const billAmount = order.totalMinor - (discount._sum.amountMinor ?? 0);
     const amountMinor = line?.linePriceMinor ?? input.amountMinor ?? billAmount;
+    if (
+      action === 'void' &&
+      amountMinor < billAmount &&
+      !line &&
+      ['placed', 'partial_void'].includes(order.status)
+    )
+      throw new ConflictException(
+        'Select the items and quantities in Manage order to void an open bill.',
+      );
     if (!Number.isSafeInteger(amountMinor) || amountMinor <= 0 || amountMinor > billAmount) {
       throw new BadRequestException({
         error: { code: 'INVALID_AMOUNT', message: 'Amount must be a positive order amount' },

@@ -88,7 +88,7 @@ export async function assistedOrderChanges(
   page: number,
 ) {
   if (actor.lockedStation) throw new ForbiddenException();
-  const { where, sales, moved } = await resolveHistoryScope(
+  const { where } = await resolveHistoryScope(
     db,
     actor,
     propertyId,
@@ -100,9 +100,8 @@ export async function assistedOrderChanges(
     where: { AND: [where, { id: orderId }] },
     select: { id: true, propertyId: true, currency: true, outletId: true },
   });
-  // A receiving outlet's credited portion is a separate scope from the full order.
-  if (!order || (!moved.has(orderId) && sales?.includes(orderId)))
-    throw new NotFoundException('Order history unavailable in this scope.');
+  // A receiving outlet alone does not grant access to the full bill history.
+  if (!order) throw new NotFoundException('Order history unavailable in this scope.');
   if (!mayInspectChanges(actor.roles, propertyId, order.outletId)) throw new ForbiddenException();
   return orderChanges(db, order, page);
 }
@@ -408,7 +407,9 @@ async function readOrders(
       } = row;
       const dueMinor =
         row.paymentMethod === 'owner_internal' ? 0 : (share?.dueMinor ?? dueOnBill(row));
-      const scopedItems = share ? items.filter((item) => share.lines.has(item.id)) : items;
+      const scopedItems = share
+        ? items.filter((item) => share.lines.has(item.id))
+        : items.filter((item) => item.status !== 'voided');
       return {
         staffName: share
           ? (names.get(actor.id) ?? null)
@@ -421,8 +422,9 @@ async function readOrders(
             : null,
         dueMinor,
         ...orderDiscountLabels({ ...row, items: scopedItems }, !!share),
-        paymentState:
-          share && billPaymentState(row) && row.paymentMethod !== 'owner_internal'
+        paymentState: share?.voided
+          ? null
+          : share && billPaymentState(row) && row.paymentMethod !== 'owner_internal'
             ? portionPaymentState(share)
             : billPaymentState(row, dueMinor),
         ...order,
@@ -432,8 +434,12 @@ async function readOrders(
           ? {
               portion: share.codes,
               sourceOutlet: row.outletId,
-              masterTotal: row.totalMinor,
-              totalMinor: share.totalMinor,
+              ...(share.voided && { status: 'voided' }),
+              masterTotal: Math.max(
+                0,
+                row.totalMinor - _managerActions.reduce((n, a) => n + a.amountMinor, 0),
+              ),
+              totalMinor: share.totalMinor - share.itemCredit,
               subtotalMinor: share.subtotalMinor,
               serviceChargeMinor: share.serviceChargeMinor,
               tipMinor: share.tipMinor,
@@ -441,8 +447,8 @@ async function readOrders(
               outletId: share.outletId,
             }
           : {}),
-        canViewChanges: !share && mayInspectChanges(actor.roles, propertyId, row.outletId),
-        modified: !share && modified.has(row.id),
+        canViewChanges: mayInspectChanges(actor.roles, propertyId, row.outletId),
+        modified: modified.has(row.id),
         breakfast: !!byId.get(row.id)?.breakfast,
         split: !!byId.get(row.id)?.split,
         table: table?.label ?? null,
@@ -588,7 +594,7 @@ export async function personalStats(
     const project = await sales.load(batch.map((o) => o.id));
     for (const row of batch) {
       const share = project(row.id);
-      if (sales.includes(row.id) && !share) continue;
+      if (sales.includes(row.id) && (!share || share.voided)) continue;
       total++;
       if (['cancelled', 'voided', 'expired'].includes(row.status)) {
         cancelled++;
@@ -612,7 +618,7 @@ export async function personalStats(
       else paid++;
       if (['delivered', 'completed', 'completed_with_comp'].includes(row.status)) {
         fulfilled++;
-        value.minor += row.totalMinor;
+        value.minor += sale;
       }
     }
     if (batch.length < 500) break;

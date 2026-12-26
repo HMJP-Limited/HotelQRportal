@@ -16,6 +16,9 @@ export function mayInspectChanges(
 }
 
 const orderActions = {
+  'order.void_assigned': 'Previous void assigned to items',
+  'order.full_void': 'Full bill voided',
+  'order.items_voided': 'Items voided',
   'order.unpaid_edited': 'Order edited',
   'order.service_charge_waived': 'Service charge waived',
   'order.payment_method.corrected': 'Payment method changed',
@@ -243,6 +246,22 @@ export async function orderChanges(db: Prisma.TransactionClient, order: OrderRef
         monetary('Balance after discount', undefined, after.dueMinor);
       } else {
         monetary('Amount', undefined, after.amountMinor ?? after.amount);
+      }
+      if (Array.isArray(after.voidLines)) {
+        monetary('Balance due', before.remaining, after.remaining);
+        for (const entry of after.voidLines) {
+          const l = json(entry);
+          const title = [text(l.code), text(l.outlet), text(l.staff)].filter(Boolean).join(' · ');
+          field(
+            title,
+            undefined,
+            String(amount(l.qty)) +
+              ' × ' +
+              text(l.name) +
+              ' · ' +
+              formatMoney(amount(l.amount) ?? 0),
+          );
+        }
       }
       if (row.action.startsWith('split.')) {
         field('Portion', undefined, text(after.code));

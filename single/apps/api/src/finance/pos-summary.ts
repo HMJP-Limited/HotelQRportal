@@ -1,3 +1,4 @@
+import { voidAllocations } from '../manager/void-lines.js';
 import { reportingDuty } from '../manager/shift-duty.controller.js';
 import { dailyReporting, offset, startsOn } from '../manager/shift-plan.js';
 import { saleScope } from '../manager/settlement.js';
@@ -215,11 +216,14 @@ export async function summary(tx: Tx, sites: Site[], w: Window) {
     refunded: 0,
     net: 0,
   };
+  const allocated = await voidAllocations(tx, ids);
   const project = await sales.load(ids);
   const bills = orders.map((o) => {
     const share = project(o.id);
     const due = share?.dueMinor ?? dueOnBill(o);
-    const cancelled = ['voided', 'cancelled', 'expired'].includes(o.status);
+    const cancelled = !!share?.voided || ['voided', 'cancelled', 'expired'].includes(o.status);
+    const cuts = allocated(o.id).flatMap((r) => r.lines);
+    const netTax = share?.taxMinor ?? Math.max(0, o.taxMinor - cuts.reduce((n, l) => n + l.tax, 0));
     const internal = o.paymentMethod === 'owner_internal';
     const link = byOrder.get(o.id);
     const state =
@@ -240,8 +244,10 @@ export async function summary(tx: Tx, sites: Site[], w: Window) {
       } else {
         totals.credits += credit;
         totals.sales += amount;
-        totals.vat += share?.taxMinor ?? o.taxMinor;
-        totals.service += share?.serviceChargeMinor ?? o.serviceChargeMinor;
+        totals.vat += netTax;
+        totals.service +=
+          share?.serviceChargeMinor ??
+          Math.max(0, o.serviceChargeMinor - cuts.reduce((n, l) => n + l.service, 0));
         totals.outstanding += due;
       }
       for (const i of o.items) {
@@ -264,7 +270,7 @@ export async function summary(tx: Tx, sites: Site[], w: Window) {
         ref: base.outletId.in.includes(o.outletId) ? o.id : null,
         parts: share?.breakdown,
         staff: share ? null : (o.attribution?.staffId ?? o.events[0]?.actorId),
-        vat: cancelled || internal ? 0 : (share?.taxMinor ?? o.taxMinor),
+        vat: cancelled || internal ? 0 : netTax,
         credit: share?.credit ?? o.managerActions.reduce((n, a) => n + a.amountMinor, 0),
         lines: o.items
           .filter((i) => !share || share.lines.has(i.id))
@@ -286,9 +292,11 @@ export async function summary(tx: Tx, sites: Site[], w: Window) {
       dailyNumber: share?.codes ?? o.dailyNumber,
       at: o.placedAt,
       outlet: label(sites.find((s) => s.id === (share?.outletId ?? o.outletId)) ?? site),
-      status: internal
-        ? 'Internal · ' + (cancelled ? o.status : state) + ' · ' + (link?.purpose ?? '')
-        : o.status,
+      status: share?.voided
+        ? 'voided'
+        : internal
+          ? 'Internal · ' + (cancelled ? o.status : state) + ' · ' + (link?.purpose ?? '')
+          : o.status,
       amount,
     };
   });

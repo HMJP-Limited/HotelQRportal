@@ -417,7 +417,7 @@ it('routes mixed bills atomically and matches one payment with separate simulate
         rules: [{ source: rooms, food: source, drinks: bar, autoPrint: false }],
       },
     });
-    const createBill = async (automatic = false, charge = 0) => {
+    const createBill = async (automatic = false, charge = 0, units = 1) => {
       const sale = await db.order.create({
         data: {
           number: 'R-' + uid().slice(0, 8),
@@ -431,8 +431,8 @@ it('routes mixed bills atomically and matches one payment with separate simulate
           items: {
             create: products.map((i, k) => ({
               outletMenuItemId: i.id,
-              quantity: 1,
-              unitPriceMinor: k ? 900000 : 1500000,
+              quantity: units,
+              unitPriceMinor: (k ? 900000 : 1500000) / units,
               linePriceMinor: k ? 900000 : 1500000,
               menuItemSnapshot: { menuSection: k ? 'drinks' : 'food', name: k ? 'Juice' : 'Pasta' },
             })),
@@ -697,6 +697,144 @@ it('routes mixed bills atomically and matches one payment with separate simulate
     expect(await db.order.findUnique({ where: { id: ticket } })).toMatchObject({
       status: 'voided',
     });
+    {
+      const { voidItems, itemOffer } = await import('./item-void.js');
+      const mixed = await createBill(true, 0, 2);
+      await db.$transaction((tx) => reserveOrderStock(tx, mixed));
+      const form = async (id: string) => {
+        const { o, offer } = await itemOffer(db, id, true);
+        expect(offer.eligible).toBe(true);
+        return {
+          orderId: id,
+          action: 'void' as 'partial_void' | 'void',
+          revision: o.financialRevision,
+          orderRevision: o.revision,
+          amountMinor: offer.remaining,
+          reason: 'Duplicate items in test order',
+          items: offer.lines.map((l) => ({ id: l.id, qty: l.qty })),
+        };
+      };
+      await db.$executeRaw`update split_sales set staff_id=case when section='drinks' then ${barCash.id} else ${cashier.id} end where order_id=${mixed}`;
+      const mixedOrder = await db.order.findUniqueOrThrow({ where: { id: mixed } });
+      const myBill = async (actor: typeof cashier, site: string) =>
+        (await register.read(actor, { site, mode: 'mine' })).bills.find(
+          (b) => b.number === mixedOrder.number,
+        );
+      const searchUnpaid = async (actor: typeof cashier) =>
+        (
+          await personalOrders(
+            db,
+            actor,
+            propertyId,
+            historyQuery.parse({ q: 'Not Paid', pageSize: 100 }),
+          )
+        ).orders.find((b) => b.number === mixedOrder.number);
+      const start = await form(mixed);
+      const [food, juice] = await balances(db, [mixed]);
+      const single = {
+        ...start,
+        amountMinor: 450000,
+        action: 'partial_void' as const,
+        items: [{ id: juice!.line_ids[0]!, qty: 1 }],
+      };
+      const applyVoid = (b: typeof start, step = true) =>
+        voidItems(db, b, uid(), owner, step, 500000);
+      await expect(voidItems(db, single, uid(), cashier, true, 500000)).rejects.toMatchObject({
+        status: 403,
+      });
+      await expect(applyVoid(single, false)).rejects.toMatchObject({ status: 403 });
+      await expect(applyVoid({ ...start, action: 'partial_void' })).rejects.toMatchObject({
+        status: 409,
+      });
+      await expect(
+        applyVoid({ ...single, items: [...single.items, ...single.items] }),
+      ).rejects.toMatchObject({ status: 409 });
+      await expect(applyVoid({ ...single, amountMinor: 449999 })).rejects.toMatchObject({
+        status: 409,
+      });
+      const race = await Promise.allSettled([applyVoid(single), applyVoid(single)]);
+      if (race.every((v) => v.status === 'rejected'))
+        throw (race[0] as PromiseRejectedResult).reason;
+      expect(race.filter((v) => v.status === 'fulfilled')).toHaveLength(1);
+      expect(await balances(db, [mixed])).toMatchObject([
+        { net: 1500000, due: 1500000, tax: food!.tax },
+        { net: 450000, due: 450000, items: [{ qty: 1, amount: 450000 }] },
+      ]);
+      expect(await db.stockBalance.findUnique({ where: { id: balance.id } })).toMatchObject({
+        reserved: 1,
+      });
+      const [prep] = await db.$queryRaw<
+        { lines: { qty: number }[] }[]
+      >`select lines from prep_tickets where order_id=${mixed} and section='drinks'`;
+      expect(prep!.lines[0]!.qty).toBe(1);
+      expect(await myBill(cashier, source)).toMatchObject({ amount: 1500000, due: 1500000 });
+      expect(await myBill(barCash, bar)).toMatchObject({ amount: 450000, due: 450000 });
+      expect(await searchUnpaid(barCash)).toMatchObject({
+        totalMinor: 450000,
+        dueMinor: 450000,
+        modified: true,
+        items: [{ quantity: 1 }],
+      });
+      await applyVoid(await form(mixed));
+      expect(await searchUnpaid(cashier)).toBeUndefined();
+      expect(await searchUnpaid(barCash)).toBeUndefined();
+      expect(await myBill(cashier, source)).toMatchObject({ amount: 0, due: 0 });
+      expect(await myBill(barCash, bar)).toMatchObject({ amount: 0, due: 0 });
+      const { orderChanges } = await import('../order/order-change-history.js');
+      const changes = JSON.stringify(await orderChanges(db, mixedOrder, 1));
+      expect(changes).toContain('Full bill voided');
+      expect(changes).toContain('Items voided');
+      expect(changes).toContain('Juice');
+      expect(changes).toContain('Duplicate items in test order');
+      expect(await balances(db, [mixed])).toMatchObject([
+        { due: 0, active: false, net: 0, tax: 0, items: [] },
+        { due: 0, active: false, net: 0, tax: 0, items: [] },
+      ]);
+      expect(await db.stockBalance.findUnique({ where: { id: balance.id } })).toMatchObject({
+        reserved: 0,
+      });
+      const prior = await createBill(true);
+      await db.order.update({ where: { id: prior }, data: { status: 'partial_void' } });
+      const old = await db.managerActionRequest.create({
+        data: {
+          orderId: prior,
+          propertyId,
+          action: 'void',
+          requestedBy: owner.id,
+          status: 'completed',
+          reason: 'Old partial void',
+          amountMinor: 1500000,
+          idempotencyKey: uid(),
+        },
+      });
+      const { offer } = await itemOffer(db, prior, true);
+      const meal = offer.lines.find((l) => l.amount === 1500000)!;
+      const assignment = {
+        ...(await form(prior)),
+        assign: old.id,
+        action: 'partial_void' as const,
+        amountMinor: 1500000,
+        items: [{ id: meal.id, qty: 1 }],
+      };
+      await expect(
+        applyVoid({
+          ...assignment,
+          amountMinor: 900000,
+          items: [{ id: offer.lines.find((l) => l.amount === 900000)!.id, qty: 1 }],
+        }),
+      ).rejects.toMatchObject({ status: 409 });
+      await expect(applyVoid(assignment)).resolves.toMatchObject({ remaining: 900000 });
+      expect(await db.managerActionRequest.count({ where: { orderId: prior } })).toBe(1);
+      expect(await balances(db, [prior])).toMatchObject([
+        { net: 0, due: 0, voided: true },
+        { net: 900000, due: 900000, voided: false },
+      ]);
+      const whole = await createBill(true);
+      await applyVoid(await form(whole));
+      expect(
+        (await balances(db, [whole])).every((s) => s.net === 0 && s.due === 0 && !s.active),
+      ).toBe(true);
+    }
   } finally {
     await db.$disconnect();
   }

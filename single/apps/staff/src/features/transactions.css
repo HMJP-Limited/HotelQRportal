@@ -182,3 +182,79 @@ dialog.transactions-panel {
     font-size: 1rem;
   }
 }
+
+.transactions-panel .void-selection {
+  display: grid;
+  gap: 0.85rem;
+}
+.void-selection p {
+  margin: 0.35rem 0 0;
+  line-height: 1.45;
+}
+.void-group {
+  border: 1px solid var(--staff-line);
+  border-radius: 0.7rem;
+  overflow: hidden;
+}
+.void-group header,
+.void-group footer,
+.void-preview span {
+  display: flex;
+  gap: 0.55rem;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.void-group header,
+.void-group footer,
+.void-preview {
+  padding: 0.75rem;
+  background: var(--staff-paper);
+}
+.void-group footer,
+.void-preview {
+  font-variant-numeric: tabular-nums;
+}
+.void-group small,
+.void-preview small {
+  display: block;
+  margin-top: 0.25rem;
+}
+.void-row {
+  padding: 0.75rem;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 4.4rem auto;
+  align-items: center;
+  gap: 0.65rem;
+  border-top: 1px solid var(--staff-line);
+}
+.transactions-panel .void-row label {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+  text-transform: none;
+}
+.void-row input[type='number'] {
+  width: 100%;
+  min-width: 0;
+  text-align: center;
+}
+.void-row b {
+  font-variant-numeric: tabular-nums;
+}
+.void-preview {
+  border: 1px solid var(--staff-line);
+  border-radius: 0.65rem;
+  line-height: 1.6;
+}
+@media (max-width: 510px) {
+  .void-row {
+    grid-template-columns: minmax(0, 1fr) 4.4rem;
+  }
+  .void-row b {
+    grid-column: 1/-1;
+    text-align: end;
+  }
+}

@@ -210,7 +210,7 @@ export type Review = {
   requestedBy: string;
   outletId: string;
   orderId: string;
-  action: 'cancel' | 'correction';
+  action: 'cancel' | 'correction' | 'partial_void' | 'void';
   revision: number;
   payload: Record<string, unknown>;
   amountMinor: number;

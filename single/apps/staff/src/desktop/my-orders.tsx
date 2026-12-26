@@ -475,7 +475,7 @@ export function MyOrders({
                   <span className="record-label">Record ID:</span> <span className="desk-id">{order.dailyNumber}</span>
                 </div>
               )}
-              {order.canViewChanges && !order.portion && (
+              {order.canViewChanges && (
                 <OrderChangeHistory
                   key={order.id}
                   propertyId={propertyId}
@@ -646,12 +646,12 @@ export function MyOrders({
                     disabled={print.isPending || search.trim() !== query}
                   />
                 )}
-              {!order.portion && (
+              {(!order.portion || (order.sourceOutlet && order.canViewChanges)) && (
                 <OrderTransactionButton
                   key={order.id}
                   property={propertyId}
                   operator={userId}
-                  site={{ id: order.outletId, name: outletName(order) }}
+                  site={{id:order.sourceOutlet??order.outletId,name:order.portion?'Original bill':outletName(order)}}
                   number={order.number}
                   disabled={print.isPending || search.trim() !== query}
                 />
@@ -661,7 +661,7 @@ export function MyOrders({
                   key={order.id + '-discount'}
                   property={propertyId}
                   operator={userId}
-                  site={{ id: order.outletId, name: outletName(order) }}
+                  site={{id:order.sourceOutlet??order.outletId,name:order.portion?'Original bill':outletName(order)}}
                   number={order.number}
                   correctDiscount
                 />

@@ -15,6 +15,7 @@ import './split-sales.css';
 
 export type Sale = {
   canCorrect: boolean;
+  itemCredit?: number;
   voided: boolean;
   corrections: {
     id: string;
@@ -22,6 +23,14 @@ export type Sale = {
     action: string;
     reason: string;
     actor: string;
+    lines?: {
+      code: string;
+      name: string;
+      staff: string | null;
+      outlet: string;
+      qty: number;
+      amount: number;
+    }[];
     amount: number;
     code: string;
   }[];
@@ -394,6 +403,7 @@ export function SalesPanel({
                   </div>
                 </div>
                 <p>
+                  {!!s.itemCredit && <b>Voided · {money(s.itemCredit)} </b>}
                   {s.items.map((i) => i.qty + ' × ' + i.name).join(' · ')}
                   {s.service ? ' · Service ' + money(s.service) : ''}
                 </p>
@@ -488,15 +498,20 @@ export function SalesPanel({
                   <>
                     {s.active && !s.shared && (
                       <div className="sale-line">
-                        {s.status === 'placed' && s.due > 0 && !s.paid && s.due === s.net && (
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() => pick(key + 'correct')}
-                          >
-                            <Ban size={16} /> Void portion · {money(s.due)}
-                          </button>
-                        )}
+                        {s.status === 'placed' &&
+                          s.due > 0 &&
+                          !s.paid &&
+                          s.due === s.net &&
+                          !s.itemCredit &&
+                          !s.corrections.some((c) => c.lines?.length) && (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => pick(key + 'correct')}
+                            >
+                              <Ban size={16} /> Void portion · {money(s.due)}
+                            </button>
+                          )}
                         {s.tenders.map((t) => (
                           <button
                             key={t.id}
@@ -579,9 +594,29 @@ export function SalesPanel({
                         <summary>Correction history · {s.corrections.length}</summary>
                         {s.corrections.map((c) => (
                           <p key={c.id}>
-                            {c.code} · {c.action === 'split.payment.voided' ? 'Payment' : 'Portion'}{' '}
-                            voided · {money(c.amount)} · {c.actor} ·{' '}
-                            {new Date(c.at).toLocaleString()} · {c.reason}
+                            <strong>
+                              {c.action === 'order.full_void'
+                                ? 'Full bill voided'
+                                : c.action === 'order.void_assigned'
+                                  ? 'Previous void assigned'
+                                  : c.action === 'order.items_voided'
+                                    ? 'Items voided'
+                                    : c.code +
+                                      ' · ' +
+                                      (c.action === 'split.payment.voided'
+                                        ? 'Payment voided'
+                                        : 'Portion voided')}{' '}
+                              · {money(c.amount)}
+                            </strong>
+                            {c.lines?.map((l, i) => (
+                              <small key={i} style={{ display: 'block' }}>
+                                {l.code} · {l.outlet} · {l.staff ?? 'Unassigned'} · {l.qty} ×{' '}
+                                {l.name} · {money(l.amount)}
+                              </small>
+                            ))}
+                            <small style={{ display: 'block' }}>
+                              {c.actor} · {new Date(c.at).toLocaleString()} · {c.reason}
+                            </small>
                           </p>
                         ))}
                       </details>

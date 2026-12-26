@@ -179,7 +179,7 @@ export async function balanceRows(
     hasSplit.map((r) => r.id),
   )) {
     const rows = parts.get(s.order_id) ?? [];
-    rows.push({ staff: s.staff_id, outlet: s.destination, due: s.due, net: s.net });
+    if(!s.voided) rows.push({ staff: s.staff_id, outlet: s.destination, due: s.due, net: s.net });
     parts.set(s.order_id, rows);
   }
   const deadline = await deadlines(tx, p, zone);

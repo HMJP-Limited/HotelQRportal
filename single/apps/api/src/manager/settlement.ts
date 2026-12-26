@@ -1,3 +1,4 @@
+import { voidAllocations } from './void-lines.js';
 import { cashierAccess } from '@hotelqr/contracts';
 import { chooseStaff, workflow, type Workflow } from './split-workflow.js';
 import { ConflictException, ForbiddenException } from '@nestjs/common';
@@ -160,6 +161,10 @@ export async function balances(tx: Tx, ids: string[]) {
     Sale[]
   >`select s.*,u.name,d."nameI18n"->>'en' as outlet from split_sales s left join users u on u.id=s.staff_id join outlets d on d.id=s.destination where s.order_id=any(${ids}::text[]) order by s.order_id,case s.section when 'food' then 1 when 'drinks' then 2 else 3 end`;
   if (!sales.length) return [];
+  const allocated = await voidAllocations(
+    tx,
+    sales.map((s) => s.order_id),
+  );
   const receipts = await tx.$queryRaw<
     { payment_id: string; collector: string; allocations: Record<string, number> }[]
   >`select * from split_receipts where order_id=any(${ids}::text[])`;
@@ -170,10 +175,18 @@ export async function balances(tx: Tx, ids: string[]) {
       ...billLocation,
       managerActions: {
         ...billPayments.managerActions,
-        select: { amountMinor: true, idempotencyKey: true },
+        select: { id: true, amountMinor: true, idempotencyKey: true },
       },
       payments: { ...billPayments.payments, select: { ...billPayments.payments.select, id: true } },
-      items: { select: { id: true, linePriceMinor: true, menuItemSnapshot: true, quantity: true } },
+      items: {
+        select: {
+          id: true,
+          status: true,
+          linePriceMinor: true,
+          menuItemSnapshot: true,
+          quantity: true,
+        },
+      },
       outlet: { select: { nameI18n: true } },
     },
     orderBy: { placedAt: 'desc' },
@@ -181,7 +194,12 @@ export async function balances(tx: Tx, ids: string[]) {
   return orders.flatMap((o) => {
     const parts = sales.filter((s) => s.order_id === o.id);
     const items = parts.map((s) => o.items.filter((i) => s.line_ids.includes(i.id)));
-    const weights = items.map((g) => sum(g.map((i) => i.linePriceMinor)));
+    const records = allocated(o.id);
+    const voids = records.flatMap((r) => r.lines);
+    // Use the original weights even when a multi-unit line has been reduced.
+    const weights = items.map((g) =>
+      sum(g.map((i) => voids.find((l) => l.id === i.id)?.original ?? i.linePriceMinor)),
+    );
     const sub = divide(o.subtotalMinor, weights),
       tax = divide(o.taxMinor, weights),
       tip = divide(o.tipMinor ?? 0, weights);
@@ -204,13 +222,22 @@ export async function balances(tx: Tx, ids: string[]) {
     const gross = base.map((v, i) => v + service[i]! + tip[i]!);
     const inactive = ['voided', 'expired', 'cancelled', 'cart_pending'].includes(o.status);
     // A void of a named portion is never redistributed across sibling outlets.
+    const reduction = (i: number, key: 'amount' | 'tax' | 'service' | 'tip' | 'sub') =>
+      sum(voids.filter((l) => l.sale === parts[i]!.id).map((l) => l[key]));
     const targeted = parts.map((s, i) =>
-      o.managerActions.some((a) => a.idempotencyKey === 'split-void:' + s.id) ? gross[i]! : 0,
+      o.managerActions.some((a) => a.idempotencyKey === 'split-void:' + s.id)
+        ? gross[i]!
+        : reduction(i, 'amount'),
     );
+    const removed = (i: number) => inactive || (targeted[i]! > 0 && targeted[i] === gross[i]);
     const open = gross.map((n, i) => n - targeted[i]!);
     const other = sum(
       o.managerActions
-        .filter((a) => !a.idempotencyKey.startsWith('split-void:'))
+        .filter(
+          (a) =>
+            !a.idempotencyKey.startsWith('split-void:') &&
+            !records.some((r) => r.action_id === a.id),
+        )
         .map((a) => a.amountMinor),
     );
     const credit = inactive
@@ -267,23 +294,27 @@ export async function balances(tx: Tx, ids: string[]) {
       total: o.totalMinor,
       remaining: due,
       shared: !!o.diningCheckId,
-      active: !inactive && !targeted[i] && o.paymentMethod !== 'owner_internal',
-      voided: !!targeted[i],
+      active: !removed(i) && o.paymentMethod !== 'owner_internal',
+      voided: o.status === 'voided' || (targeted[i]! > 0 && targeted[i] === gross[i]),
+      itemCredit: targeted[i]!,
       gross: gross[i]!,
       credit: credit[i]!,
       net: net[i]!,
       due: net[i]! - paid[i]!,
       paid: paid[i]!,
-      sub: sub[i]!,
-      tax: targeted[i] ? 0 : tax[i]!,
-      service: targeted[i] ? 0 : service[i]!,
-      tip: tip[i]!,
+      sub: removed(i) ? 0 : sub[i]! - reduction(i, 'sub'),
+      tax: removed(i) ? 0 : tax[i]! - reduction(i, 'tax'),
+      service: removed(i) ? 0 : service[i]! - reduction(i, 'service'),
+      tip: removed(i) ? 0 : tip[i]! - reduction(i, 'tip'),
       collected: Object.fromEntries(sources[i]!),
-      items: items[i]!.map((l) => ({
-        name: String((l.menuItemSnapshot as { name?: string }).name ?? 'Item'),
-        qty: l.quantity,
-        amount: l.linePriceMinor,
-      })),
+      line_ids: removed(i) ? [] : items[i]!.filter((l) => l.status !== 'voided').map((l) => l.id),
+      items: removed(i)
+        ? []
+        : items[i]!.filter((l) => l.status !== 'voided').map((l) => ({
+            name: String((l.menuItemSnapshot as { name?: string }).name ?? 'Item'),
+            qty: l.quantity,
+            amount: l.linePriceMinor,
+          })),
     }));
   });
 }
@@ -294,14 +325,18 @@ export function projection(parts: Share[]) {
     sum(parts.map((s) => s[key]));
   return {
     outletId: parts[0]!.destination,
-    breakdown: parts.map((s) => ({
-      outlet: s.outlet,
-      staff: s.name,
-      staffId: s.staff_id,
-      code: s.code,
-      net: s.net,
-      due: s.due,
-    })),
+    voided: parts.every((s) => s.voided),
+    itemCredit: sum(parts.map((s) => s.itemCredit)),
+    breakdown: parts
+      .filter((s) => !s.voided)
+      .map((s) => ({
+        outlet: s.outlet,
+        staff: s.name,
+        staffId: s.staff_id,
+        code: s.code,
+        net: s.net,
+        due: s.due,
+      })),
     totalMinor: total('gross'),
     dueMinor: total('due'),
     taxMinor: total('tax'),
@@ -516,8 +551,8 @@ export async function ledger(
             amount: number;
           }[]
         >`
-   select a.id,a."targetId" as "orderId",u.name as actor,a.reason,a."createdAt" as at,a.action,a.after->>'code' as code,(a.after->>'amountMinor')::int as amount
-   from audit_logs a join users u on u.id=a."actorId" where a."propertyId"=${p} and a."targetType"='order' and a."targetId"=any(${ids.map((x) => x.id)}::text[]) and a.action in ('split.payment.voided','split.portion.voided') order by a."createdAt" desc`
+   select a.id,a."targetId" as "orderId",u.name as actor,a.reason,a."createdAt" as at,a.action,a.after->'voidLines' as lines,a.after->>'code' as code,(a.after->>'amountMinor')::int as amount
+   from audit_logs a join users u on u.id=a."actorId" where a."propertyId"=${p} and a."targetType"='order' and a."targetId"=any(${ids.map((x) => x.id)}::text[]) and a.action in ('split.payment.voided','split.portion.voided','order.full_void','order.items_voided','order.void_assigned') order by a."createdAt" desc`
       : [];
   const operators: Record<string, { id: string; name: string }[]> = {};
   const rows = [];

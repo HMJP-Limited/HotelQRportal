@@ -1,3 +1,5 @@
+import { itemOffer, itemVoidRequest, voidItems } from './item-void.js';
+import { mayInspectChanges } from '../order/order-change-history.js';
 import { splitCorrection, correctSplit } from './split-correction.js';
 import { deletion, deletionPreview, ownsProperty, removeOrder } from './order-deletion.js';
 import {
@@ -53,6 +55,22 @@ export class TransactionsController {
     private manager: ManagerService,
     private auth: AuthService,
   ) {}
+  @Post('item-void')
+  async itemVoid(
+    @Body(new ZodValidationPipe(itemVoidRequest)) body: z.infer<typeof itemVoidRequest>,
+    @Headers('idempotency-key') key: string,
+    @Headers('x-step-up-token') token: string,
+    @CurrentUser() user: StaffUserData,
+  ) {
+    return voidItems(
+      this.db,
+      body,
+      key,
+      user,
+      this.auth.verifyStepUp(token, user.id),
+      this.manager.approvalThresholdMinor,
+    );
+  }
   @Post('split-correction')
   split(
     @CurrentUser() user: StaffUserData,
@@ -96,6 +114,12 @@ export class TransactionsController {
         },
       }));
     if (!order) throw new NotFoundException('No such order at this outlet.');
+    const editableVoid =
+      options.some((a) => a.action === 'partial_void' || a.action === 'void') &&
+      ['placed', 'partial_void'].includes(order.status);
+    const voidOffer = editableVoid
+      ? (await itemOffer(this.db, order.id, mayInspectChanges(user.roles, p, o))).offer
+      : undefined;
     const privilege = options.find((item) => item.action === 'discount');
     const offer = privilege ? await discountOffer(this.db, order.id) : null;
     const editable = !!(
@@ -110,6 +134,7 @@ export class TransactionsController {
     return {
       options: editable ? options : options.filter((item) => item.action !== 'discount'),
       reviews,
+      ...(voidOffer && { voidOffer: { ...voidOffer, canAssign: owner && !!user.mfaAt } }),
       order: { ...order, totalMinor: order.totalMinor - (discount._sum.amountMinor ?? 0) },
       ...(preview?.deletion && { deletion: preview.deletion }),
       discount:
@@ -196,6 +221,18 @@ export class TransactionsController {
       return { status: 'rejected' };
     }
     const actor = await reloadActor(this.db, r.requestedBy);
+    if (r.action === 'void' || r.action === 'partial_void')
+      return voidItems(
+        this.db,
+        itemVoidRequest.parse(
+          Object.fromEntries(Object.entries(r.payload).filter(([k]) => k !== 'selected')),
+        ),
+        r.id,
+        actor,
+        false,
+        this.manager.approvalThresholdMinor,
+        d,
+      );
     if (r.action === 'cancel') return this.cancel(actor, request.parse(r.payload), d);
     await recordedMethod(
       this.db,

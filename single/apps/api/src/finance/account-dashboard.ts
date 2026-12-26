@@ -137,6 +137,7 @@ export async function accountDashboard(db: PrismaClient, actor: StaffUserData, q
         ];
         const credited = new Set<string>();
         for (const part of parts) {
+          if ('voided' in part && part.voided) continue;
           const outlet = byOutlet.get(part.destination);
           if (!outlet) continue;
           const row=placed?.outlets.find(t=>t.id===outlet.id)

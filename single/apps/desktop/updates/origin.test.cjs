@@ -46,10 +46,10 @@ test('manual downloads use the approved filename and identical updater bytes', a
   assert.equal((await fetch(link, { method: 'POST' })).status, 405);
 });
 
-test('RC48.78 names isolate Standard, Legacy updates and Legacy Auto Setup', () => {
-  const version = '1.0.0-rc.48.78';
-  assert.equal(downloadName(version), 'HotelQR-POS-RC48.78-Standard-Windows10-11-x64.exe');
-  assert.equal(downloadName(version + '-legacy'), 'HotelQR-POS-RC48.78-Legacy-Update-Windows7-SP1-x64.exe');
-  assert.equal(downloadName(version + '-legacy', true), 'HotelQR-POS-RC48.78-Legacy-AutoSetup-Windows7-SP1-x64.exe');
-  for (const invalid of ['48.0', '48.05', '48.79']) assert.throws(() => downloadName('1.0.0-rc.' + invalid));
+test('RC48.79 names isolate Standard, Legacy updates and Legacy Auto Setup', () => {
+  const version = '1.0.0-rc.48.79';
+  assert.equal(downloadName(version), 'HotelQR-POS-RC48.79-Standard-Windows10-11-x64.exe');
+  assert.equal(downloadName(version + '-legacy'), 'HotelQR-POS-RC48.79-Legacy-Update-Windows7-SP1-x64.exe');
+  assert.equal(downloadName(version + '-legacy', true), 'HotelQR-POS-RC48.79-Legacy-AutoSetup-Windows7-SP1-x64.exe');
+  for (const invalid of ['48.0', '48.05', '48.80']) assert.throws(() => downloadName('1.0.0-rc.' + invalid));
 });
