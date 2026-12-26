@@ -62,8 +62,9 @@ export function displayTheme(base: StaffPortalTheme, mode: ReturnType<typeof sav
 }
 function applyAppearance(base: StaffPortalTheme) {
   portalTheme = base;
-  const theme = displayTheme(base, preference);
-  document.documentElement.dataset.posMode = theme === 'graphite_night' ? 'dark' : 'light';
+  const forced=document.documentElement.dataset.deskMode;
+  const theme = forced ? base : displayTheme(base, preference);
+  document.documentElement.dataset.posMode = forced ?? (theme === 'graphite_night' ? 'dark' : 'light');
   const design = staffPortalDesign(theme);
   const root = document.documentElement;
   root.dataset.staffTheme = theme;

@@ -1134,6 +1134,7 @@ function HotelCommandCenter({
             ) : null}
             {section === 'settings/appearance' ? (
               <PortalAppearancePage
+                propertyId={propertyId}
                 key={propertyId}
                 staffOrigin={overview.data.navigation.staffPortalOrigin ?? ''}
               />

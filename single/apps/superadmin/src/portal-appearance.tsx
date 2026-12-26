@@ -1,3 +1,4 @@
+import { DisplayPolicy } from './display-policy.js';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Fingerprint, PanelsTopLeft } from 'lucide-react';
@@ -12,8 +13,16 @@ import { StaffAuthThemeSettings } from '@hotelqr/auth-ui';
 import { StaffAppearanceSettings } from './staff-appearance.js';
 import { ownerApi } from './api.js';
 import { StudioPage, StudioSummary, useSettingsGuard } from './administration/settings-studio.js';
-export function PortalAppearancePage({ staffOrigin }: { staffOrigin: string }) {
-  const [tab, setTab] = useState<'dashboard' | 'authentication'>('dashboard');
+export function PortalAppearancePage({
+  staffOrigin,
+  propertyId,
+}: {
+  staffOrigin: string;
+  propertyId: string;
+}) {
+  const [tab, setTab] = useState<'style' | 'dashboard' | 'authentication'>('dashboard');
+  const [styleDirty, setStyleDirty] = useState(false),
+    [styleBusy, setStyleBusy] = useState(false);
   const [dashboardDirty, setDashboardDirty] = useState(false),
     [authDirty, setAuthDirty] = useState(false),
     [dashboardBusy, setDashboardBusy] = useState(false),
@@ -28,7 +37,10 @@ export function PortalAppearancePage({ staffOrigin }: { staffOrigin: string }) {
     queryFn: async () =>
       UpdateStaffAuthAppearanceSchema.parse(await ownerApi('/api/v1/staff/auth-appearance')),
   });
-  useSettingsGuard(dashboardDirty || authDirty, dashboardBusy || authBusy);
+  useSettingsGuard(
+    dashboardDirty || authDirty || styleDirty,
+    dashboardBusy || authBusy || styleBusy,
+  );
   const activeDashboard = STAFF_PORTAL_THEMES.find(
     (theme) => theme.id === dashboard.data?.theme,
   )?.name;
@@ -64,6 +76,9 @@ export function PortalAppearancePage({ staffOrigin }: { staffOrigin: string }) {
           <PanelsTopLeft aria-hidden="true" />
           Staff dashboard{dashboardDirty && <span className="studio-unsaved">Unsaved</span>}
         </button>
+        <button type="button" aria-pressed={tab === 'style'} onClick={() => setTab('style')}>
+          Themes &amp; typography{styleDirty && <span className="studio-unsaved">Unsaved</span>}
+        </button>
         <button
           type="button"
           aria-label="Staff authentication"
@@ -73,6 +88,9 @@ export function PortalAppearancePage({ staffOrigin }: { staffOrigin: string }) {
           <Fingerprint aria-hidden="true" />
           Staff authentication{authDirty && <span className="studio-unsaved">Unsaved</span>}
         </button>
+      </div>
+      <div hidden={tab !== 'style'}>
+        <DisplayPolicy propertyId={propertyId} onDirty={setStyleDirty} onBusy={setStyleBusy} />
       </div>
       <div className="studio-appearance-pane" hidden={tab !== 'dashboard'}>
         <StaffAppearanceSettings

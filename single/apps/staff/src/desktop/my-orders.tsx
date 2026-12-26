@@ -383,7 +383,7 @@ export function MyOrders({
                       {place(o)} · {outletName(o)} <Indicators order={o} />
                     </b>
                     <small>
-                      {o.portion && <b>{o.portion} · </b>}#{o.number} ·{' '}
+                      {o.portion && <b>{o.portion} · </b>}<span className="desk-id">#{o.number}</span> ·{' '}
                       {paymentLabels[o.paymentMethod as Method] ?? label(o.paymentMethod)}
                     </small>
                     <small>{format.format(new Date(o.placedAt))}</small>
@@ -463,7 +463,7 @@ export function MyOrders({
                 {place(order)} <Indicators order={order} />{' '}
                 <span className="history-badge">{label(order.status)}</span>
               </h3>
-              <strong>#{order.number}</strong>
+              <strong className="desk-id">#{order.number}</strong>
               {order.portion && (
                 <small>
                   Portion {order.portion} · Guest bill {price(order, order.masterTotal)}
@@ -471,7 +471,7 @@ export function MyOrders({
               )}
               {order.dailyNumber && (
                 <div>
-                  <span className="record-label">Record ID:</span> {order.dailyNumber}
+                  <span className="record-label">Record ID:</span> <span className="desk-id">{order.dailyNumber}</span>
                 </div>
               )}
               {order.canViewChanges && !order.portion && (

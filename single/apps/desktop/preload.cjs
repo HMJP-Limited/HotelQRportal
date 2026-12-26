@@ -11,6 +11,7 @@ if (process.isMainFrame && location.origin === 'https://staff.ternopildew.ltd.ng
     staffSignIn: () => ipcRenderer.invoke('pos:staffSignIn'),
     version: sync('version'),
     windowOverlay: sync('windowOverlay'),
+    captionColours: (color, text) => ipcRenderer.invoke('pos:captionColours', color, text),
     headerLayout: () => sync('headerLayout'),
     onHeaderLayout: (notify) => {
       const update = () => notify();

@@ -47,10 +47,10 @@ export class StaffController {
 
   @Patch('workspace-theme')
   @Header('Cache-Control', 'private, no-store')
-  changeWorkspaceTheme(@CurrentUser() user: StaffUserData, @Body() body: {theme?:unknown}) {
-    if (!body || Object.keys(body).length!==1 || (body.theme!=='accounts' && body.theme!=='stores'))
+  changeWorkspaceTheme(@CurrentUser() user: StaffUserData, @Body() body: {theme?:unknown;propertyId?:string}) {
+    if (!body || Object.keys(body).some(k=>k!=='theme'&&k!=='propertyId') || (body.propertyId!==undefined && typeof body.propertyId!=='string') || (body.theme!=='accounts' && body.theme!=='stores'))
       throw new BadRequestException('Choose a workspace theme.');
-    return this.staffService.workspaceTheme(user, body.theme);
+    return this.staffService.workspaceTheme(user, body.theme,body.propertyId);
   }
 
   @Get('my-access')

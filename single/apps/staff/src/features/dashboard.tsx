@@ -36,7 +36,7 @@ import { PrintOrder } from './assisted-orders/print-order.js';
 import { staffNavigation } from '../lib/staff-navigation.js';
 import { currentUser } from '../lib/auth.js';
 import { useWorkspaceScope } from '../lib/workspace-scope.js';
-import { useStaffAppearance, useDisplayMode, displayTheme } from '../lib/appearance.js';
+import { useStaffAppearance } from '../lib/appearance.js';
 
 interface Outlet {
   id: string;
@@ -122,7 +122,7 @@ export function DashboardPage() {
   const user = currentUser();
   const appearance = useStaffAppearance();
   const design = staffPortalDesign(
-    displayTheme(appearance.data?.theme ?? 'slate_operations', useDisplayMode()),
+    appearance.data?.theme ?? 'slate_operations',
   );
   const graphite = design.id === 'graphite_night';
   const quickOutletFilters = true;

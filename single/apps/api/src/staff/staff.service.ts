@@ -1,3 +1,4 @@
+import { displayPolicy } from '../superadmin/display-policy.js';
 import { personalAccess } from './my-access.js';
 import { myTasks } from './tasks.js';
 import { staffPageAccess } from './page-access.js';
@@ -37,9 +38,12 @@ export class StaffService {
     private readonly pms: PmsService,
   ) {}
 
-  async workspaceTheme(user: StaffUserData, theme?: 'accounts'|'stores') {
+  async workspaceTheme(user: StaffUserData, theme?: 'accounts'|'stores',propertyId?:string) {
     if(user.lockedStation || user.id.startsWith('assist_') || !user.roles.length) throw new ForbiddenException();
     if(theme){
+      const id=propertyId??user.propertyId??user.roles[0]?.propertyId;
+      if(!id || !(await displayPolicy(this.prisma,user,id)).allowWorkspace)
+        throw new ForbiddenException('Workspace selection is managed by your hotel.');
       await this.prisma.$executeRaw`INSERT INTO staff_workspace_themes (staff_id,theme)
         VALUES (${user.id},${theme}) ON CONFLICT (staff_id) DO UPDATE SET theme=excluded.theme`;
       return {theme};

@@ -69,12 +69,12 @@ type Report = {
   ticks: string[];
 };
 const palette = [
-  '#238364',
-  '#4277bd',
-  '#cb7925',
-  '#965bb3',
-  '#ba5465',
-  '#248b9c',
+  'var(--desk-brand,#238364)',
+  'var(--series-2,#4277bd)',
+  'var(--series-3,#cb7925)',
+  'var(--series-4,#965bb3)',
+  'var(--series-5,#ba5465)',
+  'var(--series-6,#248b9c)',
   '#948337',
   '#686baf',
 ];

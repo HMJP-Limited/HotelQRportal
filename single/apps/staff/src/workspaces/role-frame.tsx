@@ -5,7 +5,7 @@ import {ProfileSettings} from '../desktop/profiles.js';
 import {PosGuide} from '../desktop/guide.js';
 import {StaffSupport} from '../features/staff-support.js';
 import {canSee} from '../lib/portal-policy.js';
-import {deskSetting} from '../desktop/bridge.js';
+import {TerminalInfo} from '../desktop/dock.js';
 import {useStaffAlerts} from '../lib/use-staff-alerts.js';
 import type {AlertOutlet} from '../lib/staff-alerts.js';
 import {useQuery} from '@tanstack/react-query';
@@ -43,7 +43,7 @@ import { accessToken, clearSession, type StaffIdentity } from '../lib/auth.js';
 import { api } from '../lib/api.js';
 import { DesktopMenuBar, type DesktopMenuGroup } from '../desktop/menu-bar.js';
 import { usePosHeaderLayout } from '../desktop/window-header.js';
-import { DisplayMode } from '../desktop/display-mode.js';
+import { DeskStyle,useDeskPolicy } from '../lib/desk-style.js';
 import { pos } from '../desktop/bridge.js';
 import { groupPages, section, workspaceLabel, type Nav } from './navigation.js';
 import './role-frame.css';
@@ -97,9 +97,10 @@ export function RoleFrame({
 }) {
   const client = useQueryClient();
   const layout = usePosHeaderLayout();
+  const settings=useDeskPolicy(user.id,property);
   const { theme, picker, notice, switchLabel, switchTheme, canSwitch } = useWorkspaceTheme(
     user.id,
-    finance ? 'accounts' : 'stores',
+    finance ? 'accounts' : 'stores',property,settings.policy,
   );
   useEffect(()=>{
     const html=document.documentElement;
@@ -332,6 +333,7 @@ export function RoleFrame({
           >
             <Menu />
           </button>
+          {pos&&<TerminalInfo hotel={hotel}/>}
           <div className="rf-context">
             <strong>
               <Building2 />
@@ -343,7 +345,7 @@ export function RoleFrame({
               {title}
             </small>
           </div>
-          {pos&&<DeskClock/>}
+
           {!director&&online&&!pos?.practice&&canSee(user,'/split-orders',property)&&<OrderTools key={property+user.id} property={property} user={user}/>}
           {online&&!pos?.practice&&<OwnerOrders key={'executive'+property+user.id} request={api} propertyId={property} operator={user.id}
             save={pos?lines=>saveOwnerStatement(lines,user.id):undefined}/>}
@@ -373,7 +375,8 @@ export function RoleFrame({
             <UserRoundCheck />
           </button>
           {picker}
-          <DisplayMode />
+          <DeskStyle user={user} property={property} id={theme} settings={settings}
+            section={director?'director':!finance?'stock_keeper':label==='Management'?'manager':'accountant'}/>
           {nav.some(([id]) => id === 'notifications') && (
             <button
               className="rf-bell"
@@ -404,7 +407,7 @@ export function RoleFrame({
                 <small>
                   {hotel} · {label}
                 </small>
-                <button
+                {settings.policy.allowWorkspace&&<button
                   type="button"
                   disabled={!canSwitch}
                   onClick={() => {
@@ -414,7 +417,7 @@ export function RoleFrame({
                 >
                   <Palette />
                   {switchLabel}
-                </button>
+                </button>}
                 <button onClick={() => jump('access')}>
                   <UserRoundCheck />
                   My access
@@ -493,12 +496,6 @@ export function RoleFrame({
       </dialog>
     </div>
   );
-}
-
-function DeskClock(){
- const [now,set]=useState(()=>new Date());
- useEffect(()=>{const timer=setInterval(()=>set(new Date()),10000);return ()=>clearInterval(timer)},[]);
- return <time className="rf-clock" title={deskSetting('name')}>{now.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}<small>{deskSetting('name')}</small></time>
 }
 
 function OrderTools({user,property}:{user:StaffIdentity;property:string}){

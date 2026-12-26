@@ -989,11 +989,11 @@ export function OwnerOrders(p: Props) {
                   </button>
                 </>
               )}
-              {!rows.length && <p>No matching requests.</p>}
+              {!rows.length && <p className="oo-empty">No matching requests.</p>}
               {rows.map((r) => (
                 <details key={r.id}>
                   <summary>
-                    {r.name} · {r.outlet} · {ref(r)} · {money(r.amount)} <b>{r.state}</b>{' '}
+                    {r.name} · {r.outlet} · <span className="desk-id">{ref(r)}</span> · {money(r.amount)} <b>{r.state}</b>{' '}
                     {r.reminder}
                   </summary>
                   <p>

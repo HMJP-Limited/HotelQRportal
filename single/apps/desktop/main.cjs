@@ -462,6 +462,11 @@ async function start() {
     }
     return transfer.begin((fragment) => shell.openExternal(origin + '/login' + fragment));
   });
+  ipc('captionColours', (color, symbolColor) => {
+    if (!windowOverlay || !win || win.isDestroyed()) return;
+    if (![color,symbolColor].every(v => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v))) return;
+    win.setTitleBarOverlay({color, symbolColor, height:38});
+  });
   ipc('cancelSignIn', () => transfer.cancel());
   ipcMain.on('pos:storage', (event, op, k, v) => {
     try {

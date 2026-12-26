@@ -447,7 +447,7 @@ export function ManualPayments({
                   <li key={b.id}>
                     <div className="cashier-order-identity till-bill-identity">
                       <strong>
-                        {b.number} <SplitLabel bill={b} />
+                        <span className="desk-id">{b.number}</span> <SplitLabel bill={b} />
                         <OrderSavingsLabels bill={b} />
                         <ModifiedOrderLabel modified={b.modified} />
                       </strong>

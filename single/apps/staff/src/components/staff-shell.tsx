@@ -43,7 +43,7 @@ import { DesktopMenuBar } from '../desktop/menu-bar.js';
 import { StaffSupport, useSupportAttention, useSupportConfig } from '../features/staff-support.js';
 import { TerminalInfo, TerminalDock } from '../desktop/dock.js';
 import { DesktopActions, LockTerminal, TerminalSettings } from '../desktop/toolbar.js';
-import { DisplayMode } from '../desktop/display-mode.js';
+import {DeskStyle,useDeskPolicy} from '../lib/desk-style.js';
 import { ProfileSettings } from '../desktop/profiles.js';
 import { pos } from '../desktop/bridge.js';
 import { MobileDock } from './mobile-dock.js';
@@ -246,6 +246,7 @@ function StaffWorkspace({
       ? requestedHotel
       : '';
   const propertyId = pagePropertyId || visibleScope?.propertyId || defaultPropertyId;
+  const deskPolicy=useDeskPolicy(user.id,propertyId);
   const breakfastHotel =
     [
       '/breakfast',
@@ -815,7 +816,7 @@ function StaffWorkspace({
           <div className="staff-topbar__actions">
             {!assistance && !pos?.practice && <MyAccessLink />}
             {!pos && guide}
-            {!pos && <DisplayMode/>}
+            <DeskStyle user={user} property={propertyId} settings={deskPolicy} id={appearance.data?.theme??'slate_operations'}/>
             {!pos && supportItems.length > 0 && (
               <Link
                 className="staff-shell-icon support-launch"
@@ -871,7 +872,7 @@ function StaffWorkspace({
                   />
                   <TerminalSettings user={user} />
                   {!pos.practice && <ProfileSettings name={user.name} />}
-                  <DisplayMode />
+
                   {searchPages}
                   {refreshWorkspace}
                   {canSee(user, '/reports') && (

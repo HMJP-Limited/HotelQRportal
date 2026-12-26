@@ -1,7 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { beforeAll, afterAll, describe, it, expect } from 'vitest';
 import { PrismaClient } from '@prisma/client';
-import { STAFF_PORTAL_THEMES, UpdateStaffAppearanceSchema } from '@hotelqr/contracts';
+import {
+  defaultDeskPolicy,
+  STAFF_PORTAL_THEMES,
+  UpdateStaffAppearanceSchema,
+} from '@hotelqr/contracts';
 import { TenantPrismaClient } from '../prisma/tenant-prisma-client.js';
 import { runWithTenantScope } from '../prisma/tenant-context.js';
 import type { StaffUserData } from '../common/decorators/request.decorators.js';
@@ -139,6 +143,37 @@ describe.sequential(
         name: 'Theme hotel anchor',
         baseCurrency: 'NGN',
         staffPortalTheme: 'slate_operations',
+      });
+    });
+    it('scopes display policy revisions, locks and audits to the selected hotel', async () => {
+      const id = ids[0]!;
+      const settings = defaultDeskPolicy();
+      expect(await inHotel(() => service.policy(owner, id))).toEqual(settings);
+      settings.allowWorkspace = false;
+      settings.themes.accounts.header = 'white';
+      settings.sections.cashier = 'inter';
+      const cashier = { ...owner, roles: [{ role: 'cashier', propertyId: id }] };
+      await expect(inHotel(() => service.policy(cashier, id, settings))).rejects.toMatchObject({
+        status: 403,
+      });
+      await expect(inHotel(() => service.policy(owner, ids[2]!, settings))).rejects.toMatchObject({
+        status: 403,
+      });
+      const saved = await inHotel(() => service.policy(owner, id, settings));
+      expect(saved).toEqual({ ...settings, revision: 1 });
+      expect(await inHotel(() => service.policy(cashier, id))).toEqual(saved);
+      expect(await inHotel(() => service.policy(owner, ids[1]!))).toEqual(defaultDeskPolicy());
+      await expect(inHotel(() => service.policy(owner, id, settings))).rejects.toMatchObject({
+        status: 409,
+      });
+      const updates = await setup.auditLog.findMany({
+        where: { actorId: owner.id, action: 'staff_portal.display_policy_changed' },
+      });
+      expect(updates).toHaveLength(1);
+      expect(updates[0]).toMatchObject({
+        propertyId: id,
+        before: defaultDeskPolicy(),
+        after: saved,
       });
     });
   },

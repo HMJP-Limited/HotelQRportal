@@ -1,3 +1,5 @@
+import { displayPolicy } from './display-policy.js';
+import type { DeskPolicy } from '@hotelqr/contracts';
 import { ForbiddenException, Injectable } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
 import { StaffPortalThemeSchema, type StaffAppearance } from '@hotelqr/contracts';
@@ -7,6 +9,18 @@ import { resolveStaffTenantScope } from '../prisma/tenant-context.js';
 @Injectable()
 export class StaffAppearanceService {
   constructor(private readonly prisma: PrismaClient) {}
+
+  async currentPolicy(actor: StaffUserData, id: string) {
+    const policy = await this.policy(actor, id);
+    const person = actor.roles.some((r) => r.propertyId === id && r.role === 'manager')
+      ? await this.prisma.user.findUnique({ where: { id: actor.id }, select: { jobTitle: true } })
+      : null;
+    return { policy, supervisor: /\bsupervisor\b/i.test(person?.jobTitle ?? '') };
+  }
+
+  policy(actor: StaffUserData, id: string, input?: DeskPolicy) {
+    return displayPolicy(this.prisma, actor, id, input);
+  }
 
   async read(actor: StaffUserData): Promise<StaffAppearance> {
     const scope = await resolveStaffTenantScope(this.prisma, actor.roles);

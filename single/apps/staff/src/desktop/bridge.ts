@@ -1,6 +1,7 @@
 type TerminalBridge = {
   version: string;
   windowOverlay?: boolean;
+  captionColours?: (color:string,text:string)=>Promise<void>;
   headerLayout?: () => unknown;
   onHeaderLayout?: (notify: () => void) => () => void;
   practice: boolean;
