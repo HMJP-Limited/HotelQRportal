@@ -142,6 +142,21 @@ def snapshot():
     return path.name,blob
 
 
+def managed_hetzner_key(cfg, folder):
+    # Only root can provision this binding. Never accept key paths from the API.
+    binding=json.loads((ROOT/'hetzner-identity.json').read_text())
+    require(all(binding[k]==cfg[k] for k in ('host','user','hostKey')),
+            'The managed key is bound to a different Storage Box.')
+    key=Path(binding['identity'])
+    info=key.stat()
+    require(key.is_absolute() and info.st_uid==os.geteuid() and not info.st_mode & 0o077)
+    temp=folder/'identity'
+    with temp.open('xb') as out:
+        temp.chmod(0o600)
+        out.write(key.read_bytes())
+    return str(temp)
+
+
 def remote_config(name, entry, folder, run):
     cfg=entry['config']
     kind=TYPES[name]
@@ -157,7 +172,10 @@ def remote_config(name, entry, folder, run):
         addresses=socket.getaddrinfo(host,None,proto=socket.IPPROTO_TCP)
         require(addresses and all(ipaddress.ip_address(a[4][0]).is_global and not ipaddress.ip_address(a[4][0]).is_multicast for a in addresses),'The server must use a public IP address.')
         settings.update(host=host,user=cfg['user'])
-        settings['pass']=run('obscure','-',data=entry['secret'].encode()).decode().strip()
+        if name=='hetzner' and entry['secret']=='@managed-hetzner-key':
+            settings['key_file']=managed_hetzner_key(cfg,folder)
+        else:
+            settings['pass']=run('obscure','-',data=entry['secret'].encode()).decode().strip()
         if kind=='sftp':
             port=23 if name=='hetzner' else 22
             hosts=folder/'known_hosts'
@@ -170,6 +188,33 @@ def remote_config(name, entry, folder, run):
         if kind=='onedrive':
             settings.update(drive_id=cfg['drive'],drive_type=cfg['type'])
     return settings,'store:'+base+'/'
+
+
+def pinned_transfer(user,folder,settings,base,filename,blob,probe):
+    # OpenSSH explicitly negotiates the pinned key type. Older rclone SFTP
+    # clients may negotiate a different server key before checking known_hosts.
+    require(re.fullmatch(r'[a-zA-Z0-9][a-zA-Z0-9.-]*',filename))
+    parts=base.removeprefix('store:').rstrip('/').split('/')
+    require(all(re.fullmatch(r'[A-Za-z0-9 _.-]+',p) and p not in ('.','..') for p in parts))
+    commands=[]
+    for part in parts:
+        commands.extend([f'-mkdir "{part}"',f'cd "{part}"'])
+    stage='upload-'+secrets.token_hex(16)
+    # Rename without replacement. An existing file is accepted only if identical.
+    commands.extend([f'put archive {stage}',f'-rename {stage} {filename}',f'-rm {stage}',
+                     f'get {filename} readback'])
+    if probe:
+        commands.append('rm '+filename)
+    subprocess.run(['/usr/bin/sftp','-q','-F','/dev/null','-P','23','-i',settings['key_file'],
+        '-o','IdentitiesOnly=yes','-o','IdentityAgent=none','-o','HostKeyAlgorithms=ssh-ed25519',
+        '-o','StrictHostKeyChecking=yes','-o','GlobalKnownHostsFile=/dev/null',
+        '-o','UserKnownHostsFile='+settings['known_hosts_file'],'-o','ConnectTimeout=12',
+        '-b','-','--',settings['user']+'@'+settings['host']],
+        input=('\n'.join(commands)+'\n').encode(),user=user.pw_uid,group=user.pw_gid,
+        extra_groups=[],env={'HOME':str(folder),'PATH':'/usr/bin:/bin'},cwd=folder,
+        timeout=100,check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+    with os.fdopen(os.open(folder/'readback',os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK),'rb') as f:
+        require(f.read(len(blob)+1)==blob,'Read-back verification failed.')
 
 
 def transfer(name,entry,filename,blob,probe):
@@ -190,6 +235,8 @@ def transfer(name,entry,filename,blob,probe):
         for f in folder.iterdir():
             os.chown(f,user.pw_uid,user.pw_gid)
         os.chown(folder,user.pw_uid,user.pw_gid)
+        if 'key_file' in settings:
+            return pinned_transfer(user,folder,settings,base,filename,blob,probe)
         dest=base+filename
         try:
             run('copyto',str(src),dest,'--ignore-existing')
