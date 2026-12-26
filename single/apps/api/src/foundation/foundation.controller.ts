@@ -1,3 +1,4 @@
+import { financialReview, statementAction } from './statements.js';
 import {
   BadRequestException,
   Body,
@@ -74,6 +75,43 @@ export class FoundationController {
       { isolationLevel: 'RepeatableRead', timeout: 20000 },
     );
   }
+  @Get(':propertyId/statements')
+  @Header('Cache-Control', 'no-store')
+  statements(
+    @CurrentUser() user: StaffUserData,
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @Query('from') from?: string,
+    @Query('through') through?: string,
+  ) {
+    return this.db.$transaction((tx) => financialReview(tx, p, user, from, through), {
+      isolationLevel: 'RepeatableRead',
+      timeout: 25000,
+    });
+  }
+
+  @Post(':propertyId/statements')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  async review(
+    @CurrentUser() user: StaffUserData,
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @Body(new ZodValidationPipe(statementAction)) input: z.infer<typeof statementAction>,
+    @Headers('x-step-up-token') proof?: string,
+  ) {
+    if (!this.auth.verifyStepUp(proof, user.id))
+      throw new ForbiddenException({
+        error: { code: 'STEP_UP_REQUIRED', message: 'Verify your identity to continue.' },
+      });
+    await this.db.$transaction(
+      async (tx) => {
+        await lock(tx, p);
+        await financialReview(tx, p, user, input.from, input.through, input);
+      },
+      { isolationLevel: 'Serializable', timeout: 25000 },
+    );
+    return { recorded: true };
+  }
+
   @Get(':propertyId/rollout')
   @Header('Cache-Control', 'no-store')
   readiness(

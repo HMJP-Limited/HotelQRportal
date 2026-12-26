@@ -676,3 +676,271 @@ it('reconciles two independent registers against seven signed days without chang
   await db.stockBalance.update({ where: { id: balance.id }, data: { revision: { increment: 1 } } });
   expect((await readRun(owner)).ready).toBe(false);
 });
+it('reconciles exact cash, prior earnings and statement sign-off with independent review and invalidation', async () => {
+  const { financialReview } = await import('./statements.js');
+  const { p, finance, admin, worker, owner, member, today, outlet } = await fixture();
+  const manager = await member('manager');
+  const get = (a: typeof owner, cmd?: Parameters<typeof financialReview>[5]) =>
+    db.$transaction((tx) => financialReview(tx, p, a, today, today, cmd));
+  const post = (a: typeof owner, action: 'submit' | 'approve' | 'return', version: string) =>
+    get(a, {
+      action,
+      from: today,
+      through: today,
+      version,
+      note: 'Reviewed with daily registers',
+    });
+  await expect(get(worker)).rejects.toThrow();
+  await expect(get(await member('accountant', outlet))).rejects.toThrow();
+  await expect(get({ ...finance, lockedStation: true })).rejects.toThrow();
+  await expect(
+    db.$transaction((tx) => financialReview(tx, p, finance, '2000-01-01', today)),
+  ).rejects.toThrow();
+  const add = async (event: string, debit: string, credit: string, value: number, dt = today) => {
+    await db.$executeRaw`insert into store_postings(property_id,location,event,reference,created,debit,credit,amount) values(${p},${outlet},${event},'test',${dt}::date::timestamp at time zone 'Africa/Lagos',${debit},${credit},${value})`;
+  };
+  await add('opening28/1', 'Bank', 'Opening balances', 10000, dayOffset(today, -1));
+  await add('other/1', 'Bank', 'Sales', 5000, dayOffset(today, -1));
+  await add('other/2', 'Cash', 'Sales', 17500);
+  await add('other/3', 'Bank', 'Cash', 5000);
+  await add('other/4', 'Operating expenses', 'Bank', 1000);
+  const r = await get(finance);
+  expect(r.book).toMatchObject({
+    debit: '235.00',
+    credit: '235.00',
+    income: '175.00',
+    expense: '10.00',
+    previous: '50.00',
+    result: '165.00',
+    openingCash: '150.00',
+    closingCash: '315.00',
+    flow: '165.00',
+    netEquity: '315.00',
+    variance: '0.00',
+    balanced: true,
+  });
+  expect(r.blockers).toEqual([]);
+  await expect(post(manager, 'submit', r.version)).rejects.toThrow();
+  await post(admin, 'submit', r.version);
+  const s = await get(manager);
+  await expect(post(admin, 'approve', s.version)).rejects.toThrow();
+  await expect(post(manager, 'approve', r.version)).rejects.toThrow();
+  await post(manager, 'return', s.version);
+  const back = await get(finance);
+  expect(back.status).toBe('Returned');
+  await post(finance, 'submit', back.version);
+  await post(manager, 'approve', (await get(manager)).version);
+  expect((await get(finance)).status).toBe('Approved');
+  await add('other/5', 'Operating expenses', 'Cash', 100);
+  const changed = await get(finance);
+  expect(changed.status).toBe('Changed');
+  expect(changed.history).toHaveLength(4);
+  expect(
+    await db.auditLog.count({
+      where: { propertyId: p, targetType: 'statement' },
+    }),
+  ).toBe(4);
+  await add('other/6', 'Cash', 'Unknown', 100);
+  await post(finance, 'submit', (await get(finance)).version);
+  await expect(post(manager, 'approve', (await get(manager)).version)).rejects.toThrow(
+    /outstanding controls/,
+  );
+});
+it('merges one verified tender across scoped checks with atomic rollback, replay and one receipt', async () => {
+  const { ManualPaymentsController } = await import('../finance/manual-payments.controller.js');
+  const { TillController } = await import('../finance/till.controller.js');
+  const { p, member, outlet, today } = await fixture();
+  const actor = await member('cashier'),
+    scoped = await member('cashier', outlet);
+  const other = (
+    await db.outlet.create({
+      data: { propertyId: p, nameI18n: { en: 'Bar' }, type: 'bar' },
+    })
+  ).id;
+  const make = async (site: string, total: number, method = 'manual_pos') =>
+    db.order.create({
+      data: {
+        number: uuid().toUpperCase(),
+        propertyId: p,
+        outletId: site,
+        paymentMethod: method,
+        trackCashCollection: true,
+        totalMinor: total,
+        subtotalMinor: total,
+        taxMinor: 0,
+        serviceChargeMinor: 0,
+      },
+    });
+  const one = await make(outlet, 10000),
+    two = await make(other, 25000);
+  const pay = new ManualPaymentsController(db);
+  const lines = [one, two].map((o) => ({
+    orderId: o.id,
+    revision: 1,
+    expectedMethod: 'manual_pos' as const,
+    amountMinor: o.totalMinor,
+  }));
+  const input = {
+    batchId: uuid(),
+    currency: 'NGN',
+    verified: true as const,
+    totalMinor: 35000,
+    lines,
+    singlePayer: 'BANK-PAID-123',
+  };
+  await expect(pay.bulkConfirm(outlet, scoped, input)).rejects.toThrow();
+  await expect(
+    pay.bulkConfirm(outlet, actor, {
+      ...input,
+      lines: [lines[0], { ...lines[1], expectedMethod: 'manual_transfer' }],
+    }),
+  ).rejects.toThrow();
+  await expect(
+    pay.bulkConfirm(outlet, actor, {
+      ...input,
+      lines: lines.map((v, i) => ({ ...v, revision: i + 1 })),
+    }),
+  ).rejects.toThrow();
+  expect(await db.payment.count({ where: { orderId: { in: [one.id, two.id] } } })).toBe(0);
+  const first = await Promise.all([
+    pay.bulkConfirm(outlet, actor, input),
+    pay.bulkConfirm(outlet, actor, input),
+  ]);
+  expect(first.map((r) => r.repeated).sort()).toEqual([false, true]);
+  const receipt = await pay.receipt(outlet, actor, one.number);
+  expect(receipt.totalMinor).toBe(35000);
+  expect(receipt.lines).toHaveLength(2);
+  await expect(pay.receipt(outlet, scoped, one.number)).rejects.toThrow();
+  await expect(
+    pay.bulkConfirm(outlet, actor, { ...input, singlePayer: 'OTHER' }),
+  ).rejects.toThrow();
+  const third = await make(outlet, 10000),
+    fourth = await make(outlet, 25000);
+  await expect(
+    pay.bulkConfirm(outlet, actor, {
+      ...input,
+      batchId: uuid(),
+      lines: lines.map((l, i) => ({
+        ...l,
+        orderId: i ? third.id : fourth.id,
+        amountMinor: i ? 10000 : 25000,
+      })),
+    }),
+  ).rejects.toThrow();
+  const payments = await db.payment.findMany({
+    where: { order: { propertyId: p } },
+  });
+  expect(payments).toHaveLength(2);
+  expect(payments.reduce((s, a) => s + a.amountMinor, 0)).toBe(35000);
+  expect(payments.every((a) => a.providerTransactionId === input.singlePayer)).toBe(true);
+  const { storeWrite } = await import('../catalog/stores.js');
+  const { financialReview } = await import('./statements.js');
+  const lead = await member('property_admin'),
+    approver = await member('property_admin');
+  const readGroup = () => db.$transaction((tx) => financialReview(tx, p, lead, today, today));
+  expect((await readGroup()).merged[0]).toMatchObject({ available: true, count: 2, total: 35000 });
+  const values = {
+    source: outlet,
+    allocation: 'MERGED/' + input.batchId,
+    fees: '5.00',
+    net: '345.00',
+    credit: 'BANK-001',
+    note: 'Bank credit',
+  };
+  const matchBank = (v: typeof values) =>
+    storeWrite(db, p, lead, true, { action: 'BankBatch', values: v, request: uuid() });
+  await expect(matchBank({ ...values, net: '346.00' })).rejects.toThrow();
+  const settlement = await matchBank(values);
+  await storeWrite(db, p, approver, true, {
+    action: 'Approve',
+    id: settlement.id,
+    revision: 1,
+    values: {},
+    request: uuid(),
+  });
+  const after = await readGroup();
+  expect(after.merged[0].available).toBe(false);
+  expect(after.bank.unmatched).toBe(0);
+  expect(after.book.closingCash).toBe('345.00');
+  expect(after.book.trial.find((a) => a.account === 'Settlement clearing').closing).toBe('0.00');
+  await expect(matchBank({ ...values, credit: 'BANK-002' })).rejects.toThrow();
+  const { AssistedOrderController } = await import('../order/assisted.controller.js');
+  const printer = new AssistedOrderController(
+    db,
+    undefined!,
+    undefined!,
+    undefined!,
+    undefined!,
+    undefined!,
+    undefined!,
+  );
+  const printed = {
+    kind: 'receipt' as const,
+    reference: input.batchId,
+    submitted: true,
+    reprint: false,
+  };
+  await expect(printer.printResult(scoped, outlet, printed)).rejects.toThrow();
+  await printer.printResult(actor, outlet, printed);
+  expect(
+    await db.auditLog.count({ where: { targetType: 'merged_receipt', targetId: input.batchId } }),
+  ).toBe(1);
+  const bankOrders = [
+    await make(outlet, 10000, 'manual_transfer'),
+    await make(outlet, 25000, 'manual_transfer'),
+  ];
+  const bankPayment = {
+    ...input,
+    batchId: uuid(),
+    singlePayer: 'TRF-002',
+    lines: bankOrders.map((o) => ({
+      orderId: o.id,
+      revision: 1,
+      amountMinor: o.totalMinor,
+      expectedMethod: 'manual_transfer' as const,
+    })),
+  };
+  const transfer = await pay.bulkConfirm(outlet, actor, bankPayment);
+  expect(transfer.receipt.method).toBe('manual_transfer');
+  expect(transfer.receipt.totalMinor).toBe(35000);
+  const till = new TillController(db);
+  const day = await db.businessDay.create({
+    data: {
+      propertyId: p,
+      outletId: outlet,
+      businessDate: new Date(today),
+      currency: 'NGN',
+      status: 'open',
+      openingFloatMinor: 0,
+      openedBy: actor.id,
+      collectionMode: 'explicit',
+    },
+  });
+  const shift = await db.tillShift.create({
+    data: {
+      businessDayId: day.id,
+      cashierId: actor.id,
+      openingMinor: 0,
+      registerName: 'cash',
+    },
+  });
+  const cash = [
+    await make(outlet, 10000, 'cash_on_delivery'),
+    await make(outlet, 25000, 'cash_on_delivery'),
+  ];
+  const request = {
+    ...input,
+    singlePayer: true as const,
+    batchId: uuid(),
+    shiftId: shift.id,
+    lines: cash.map((o) => ({
+      orderId: o.id,
+      requestId: uuid(),
+      revision: 1,
+      amountMinor: o.totalMinor,
+    })),
+  };
+  expect((await till.bulkCollect(outlet, actor, request)).repeated).toBe(false);
+  expect((await till.bulkCollect(outlet, actor, request)).repeated).toBe(true);
+  expect(await db.cashCollection.count({ where: { shiftId: shift.id } })).toBe(2);
+});

@@ -2613,7 +2613,20 @@ async function bank24(tx: Tx, p: string, c: Context, d: Doc, post: boolean) {
     credit = v.credit.toLowerCase(),
     fees = amount24(v.fees),
     net = amount24(v.net, true);
-  const parts = v.allocation.split(/\r?\n/);
+  const sites = new Map<string,string>();
+  let parts = v.allocation.split(/\r?\n/);
+  // An approved hotel-wide deposit can span outlets only via a single,
+  // immutable merged receipt. Never trust client-supplied allocation amounts.
+  if (v.allocation.startsWith('MERGED/')) {
+    check(c.admin || c.accounts,'Hotel-wide accounting access required');
+    const group = await tx.auditLog.findFirst({where:{propertyId:p,action:'payment.merged',targetId:v.allocation.slice(7)}});
+    const receipt = (group?.after as unknown as {receipt:import('../finance/merged-payment.js').Receipt}|null)?.receipt;
+    check(receipt && receipt.method!=='cash_on_delivery' && receipt.outletId===d.source && receipt.currency===c.property.baseCurrency,'Check the merged payment and collection outlet');
+    parts=receipt!.lines.map(l=>{
+      sites.set(l.allocation,l.outletId);
+      return l.allocation+','+(l.amountMinor/100).toFixed(2);
+    });
+  }
   check(parts.length > 0 && parts.length <= 200, 'Use up to 200 payment lines');
   const [taken] = await tx.$queryRaw<
     unknown[]
@@ -2633,7 +2646,7 @@ async function bank24(tx: Tx, p: string, c: Context, d: Doc, post: boolean) {
      (case when r.payment is null then 0 else t."amountMinor" end + coalesce((select sum(amount) from store_settlements24 where payment=t.id and amount>0),0))::text applied,
      coalesce((select -sum(amount) from store_settlements24 where payment=t.id and amount<0),0)::text reversed
      from payments t join active_orders o on o.id=t."orderId" left join store_reconciled23 r on r.payment=t.id
-     where (t.id=${ref} or t."providerRef"=${ref}) and o."propertyId"=${p} and o."outletId"=${d.source} and not o."isSynthetic" and o."paymentMethod"<>'owner_internal' and t.currency=o.currency and t.currency=${c.property.baseCurrency} and t.status in ('captured','refunded') and not exists(select from settlement_lines x where x."paymentId"=t.id) for update of t`;
+     where (t.id=${ref} or t."providerRef"=${ref}) and o."propertyId"=${p} and o."outletId"=${sites.get(ref)??d.source} and not o."isSynthetic" and o."paymentMethod"<>'owner_internal' and t.currency=o.currency and t.currency=${c.property.baseCurrency} and t.status in ('captured','refunded') and not exists(select from settlement_lines x where x."paymentId"=t.id) for update of t`;
     check(rows.length === 1, 'Find one captured or refunded payment in this outlet for ' + ref);
     const t = rows[0];
     check(!ids.has(t.id), 'Duplicate payment in batch');
@@ -2644,6 +2657,21 @@ async function bank24(tx: Tx, p: string, c: Context, d: Doc, post: boolean) {
         : +t.reversed - amount <= Math.min(t.refund, +t.applied),
       'Amount exceeds remaining capture or settled refund for ' + ref,
     );
+    if (sites.size) {
+      check(!t.refund && !+t.applied && t.paid===amount,'A merged payment was adjusted or settled. Review the individual allocations.');
+      const site=sites.get(ref)!;
+      if(post && site!==d.source){
+        // Clear the receipt in its own outlet. The matching due-to and
+        // due-from cancel at property level, leaving one net bank deposit.
+        for(const [location,debit,creditAccount] of [
+          [site,'Department clearing','Settlement clearing'],
+          [d.source,'Settlement clearing','Department clearing']
+        ]){
+          await tx.$executeRaw`insert into store_postings(property_id,location,event,reference,debit,credit,amount)
+          values(${p},${location},${'batch/'+d.id+'/'+location+'/'+t.id},${v.credit},${debit},${creditAccount},${amount})`;
+        }
+      }
+    }
     gross += amount;
     if (post)
       await tx.$executeRaw`insert into store_settlements24 values(${p},${d.id},${credit},${t.id},${amount})`;

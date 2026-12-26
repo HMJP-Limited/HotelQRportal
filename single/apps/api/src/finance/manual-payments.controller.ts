@@ -1,3 +1,4 @@
+import {mergedPayment,mergedReceipt} from './merged-payment.js';
 import { financials, displayAmounts } from './order-financials.js';
 import {cashierAccess} from '@hotelqr/contracts';
 import {assertCollectionWindow} from './shift-balances.js';
@@ -31,6 +32,7 @@ import {
   ConflictException,
   Controller,
   Get,
+  Header,
   NotFoundException,
   Param,
   ParseUUIDPipe,
@@ -87,6 +89,7 @@ const splitConfirmation = confirmation
   .strict();
 const manualBatch = batchInfo
   .extend({
+    singlePayer: manualReference.optional(),
     lines: z
       .array(
         dueLine
@@ -192,6 +195,7 @@ export class ManualPaymentsController {
         id: order.id,
         number: order.number,
         dailyNumber: order.dailyNumber,
+        diningCheckId:order.diningCheckId,
         breakfast: order.idempotencyKey?.startsWith('breakfast:') ?? false,
         split: split.has(order.id),
         modified: modified.has(order.id),
@@ -705,6 +709,11 @@ export class ManualPaymentsController {
     return this.record(outletId, id, actor, body, undefined, true);
   }
 
+  @Get('merged-receipt')
+  @Header('Cache-Control', 'no-store')
+  async receipt(@Param('outletId', ParseUUIDPipe) outletId: string, @CurrentUser() actor: StaffUserData, @Query('number',new ZodValidationPipe(z.string().trim().min(1).max(100))) number:string){
+    return this.db.$transaction(tx=>mergedReceipt(tx,actor,outletId,number));
+  }
   @Post('bulk-confirm')
   async bulkConfirm(
     @Param('outletId', ParseUUIDPipe) outletId: string,
@@ -739,6 +748,16 @@ export class ManualPaymentsController {
       throw new ForbiddenException();
     return this.db.$transaction(
       async (tx) => {
+        if(input.singlePayer){
+          if(breakfastOnly||lines.some(l=>l.reference))throw new BadRequestException('Use one payment reference for a merged check.');
+          const reference=input.singlePayer.toUpperCase();
+          return mergedPayment(tx,actor,outletId,input,lines,reference,async(line,site,index)=>{
+            const result=await this.recordWithin(tx,site,line.orderId,actor,
+              {amountMinor:line.amountMinor,reference,expectedMethod:lines[0]!.expectedMethod},undefined,false,
+              {batchId:input.batchId,currency:input.currency,revision:line.revision,allocation:index});
+            return result.paymentId;
+          });
+        }
         await lockBatch(tx, lines, outletId);
         const payments = [];
         for (const line of lines) {
@@ -786,7 +805,7 @@ export class ManualPaymentsController {
     body: z.infer<typeof confirmation>,
     terminal?: { revision: number; currency: string; target: string },
     breakfastOnly = false,
-    bulk?: { batchId: string; revision: number; currency: string },
+    bulk?: { batchId: string; revision: number; currency: string; allocation?:number },
     split?: { collector: string; review: z.infer<typeof splitReview> },
     verifiedLate=false,
   ) {
@@ -873,10 +892,13 @@ export class ManualPaymentsController {
         order.currency !== 'NGN')
     )
       throw new ConflictException('Select a POS bill and enter the verified reference.');
-    const key = ['manual', order.propertyId, method, reference].join(':');
+    // Anchor the bank reference on the first allocation to enforce normal duplicate protection.
+    // Other allocations share the external reference but have distinct internal keys.
+    const key = bulk?.allocation ? 'allocation:'+bulk.batchId+':'+id : ['manual', order.propertyId, method, reference].join(':');
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${key},1))`;
     const prior = await tx.payment.findUnique({ where: { providerRef: key } });
     if (prior) {
+      if(bulk?.allocation!==undefined)throw new ConflictException('This payment reference was already used.');
       if (split || verifiedLate)
         throw new ConflictException('Reference already recorded. Refresh before collecting.');
       if (
@@ -1014,7 +1036,7 @@ export class ManualPaymentsController {
         targetId: id,
         after: {
           ...(split ? { collector: split.collector, mode: split.review.mode, allocation } : {}),
-          ...(bulk ? { batchId: bulk.batchId } : {}),
+          ...(bulk ? { batchId: bulk.batchId, ...(bulk.allocation!==undefined?{singlePayer:true}:{}) } : {}),
           ...(!body.reference ? { generatedReference: true } : {}),
           ...(terminal ? { verifiedBy: 'terminal', target: terminal.target } : {}),
           paymentId: paid.id,tender:body.tender??"unknown",

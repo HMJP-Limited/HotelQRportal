@@ -1,3 +1,4 @@
+import { mergedReceipt } from '../finance/merged-payment.js';
 import {takesOrders} from '@hotelqr/contracts';
 import {available,staffSurface} from '../payment/collections-policy.js';
 import { changeHistoryPage } from './order-change-history.js';
@@ -539,7 +540,7 @@ export class AssistedOrderController {
       new ZodValidationPipe(
         z
           .object({
-            kind: z.enum(['sales', 'check', 'refund', 'combined', 'kot', 'bot', 'vat']),
+            kind: z.enum(['sales', 'check', 'refund', 'combined', 'receipt', 'kot', 'bot', 'vat']),
             reference: z.string().min(1).max(100),
             submitted: z.boolean(),
             reprint: z.boolean(),
@@ -548,12 +549,42 @@ export class AssistedOrderController {
       ),
     )
     result: {
-      kind: 'sales' | 'check' | 'refund' | 'combined' | 'kot' | 'bot' | 'vat';
+      kind: 'sales' | 'check' | 'refund' | 'combined' | 'receipt' | 'kot' | 'bot' | 'vat';
       reference: string;
       submitted: boolean;
       reprint: boolean;
     },
   ) {
+    // Combined checks use a checkout UUID, not an individual order number.
+    // A pre-payment print is only a draft and never constitutes evidence of payment.
+    const logCheckout = async (paid: boolean) => {
+      if (actor.lockedStation || !actor.familyId || !z.string().uuid().safeParse(result.reference).success)
+        throw new NotFoundException();
+      return this.db.$transaction(async (tx) => {
+        const site = await tx.outlet.findFirst({
+          where: { ...assistedOutletScope(actor, true), id: outletId },
+          select: { propertyId: true },
+        });
+        if (!site) throw new NotFoundException();
+        if (paid) {
+          const receipt = await mergedReceipt(tx, actor, outletId, result.reference);
+          if (receipt.batchId !== result.reference) throw new NotFoundException();
+        }
+        await tx.auditLog.create({
+          data: {
+            actorType: 'staff',
+            actorId: actor.id,
+            propertyId: site.propertyId,
+            action: result.submitted ? 'document.submitted' : 'document.unconfirmed',
+            targetType: paid ? 'merged_receipt' : 'draft_check',
+            targetId: result.reference,
+            after: { outletId, reprint: result.reprint },
+          },
+        });
+        return { ok: true };
+      });
+    };
+    if (result.kind === 'receipt') return logCheckout(true);
     const order = await this.db.order.findFirst({
       where: {
         ...(await guestDocumentScope(this.db, actor, outletId, result.reference, result.kind)),
@@ -561,6 +592,7 @@ export class AssistedOrderController {
       },
       select: { propertyId: true, number: true },
     });
+    if (!order && result.kind === 'check') return logCheckout(false);
     if (!order) throw new NotFoundException();
     await recordDocument(
       this.db,

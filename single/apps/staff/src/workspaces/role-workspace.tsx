@@ -1,3 +1,4 @@
+import { FinancialReview } from './financial-review.js';
 import {ShiftBalances,balancePages,useBalanceRights} from '../features/shift-balances.js';
 import { InventoryOnboarding } from './inventory-onboarding.js';
 import { Rollout } from './rollout.js';
@@ -273,7 +274,7 @@ function Workspace({
     queryKey: ['stores', p, user.id, 'dashboard'],
     queryFn: () => api<StoreData>(path + '?dashboard=1'),
     enabled:
-      canStock && (!f || ['actions', 'detail', 'inventory-onboarding'].includes(page) || page === 'control' || !!editor),
+      canStock && (!f || ['actions', 'detail', 'inventory-onboarding', 'financial-statements'].includes(page) || page === 'control' || !!editor),
     refetchInterval: 60000,
     retry: 1,
     gcTime: 0,
@@ -512,6 +513,7 @@ function Workspace({
     ...balancePages.filter(([, , ,view])=>view==='mine'?balanceRights?.mine:(view==='verify'?balanceRights?.verify:balanceRights?.team)).map(([id,label,icon]):Nav=>[id,label,icon]),
     ...(!outlet && launchAccess.data?.inventory ? [['inventory-onboarding', 'Inventory onboarding', Boxes] as Nav] : []),
     ...(!outlet && launchAccess.data?.visible ? [['rollout', 'Parallel operations', CalendarCheck] as Nav] : []),
+    ...(!outlet && launchAccess.data?.financial ? [['financial-statements', 'Financial statements', FileCheck] as Nav] : []),
     ...(!outlet && launchAccess.data?.financial ? [['certification', 'Opening certification', FileCheck] as Nav] : []),
     ['search', f ? 'Find receipts' : 'Find stock & documents', Search],
     ...(allowed
@@ -579,6 +581,7 @@ function Workspace({
         saved={() => {
           edit(undefined);
           void client.invalidateQueries({ queryKey: ['inventory-onboarding', p] });
+          void client.invalidateQueries({ queryKey: ['statements', p] });
           void client.invalidateQueries({ queryKey: ['trade-control'] });
           void client.invalidateQueries({ queryKey: ['stores', p] });
           void data.refetch();
@@ -670,6 +673,11 @@ function Workspace({
         <button onClick={() => go('home')}>Return to dashboard</button>
       </main>,
     );
+  if (page === 'financial-statements') return frame(<>
+    <FinancialReview key={p+user.id} user={user.id} p={p}
+      match={s?.forms.some(t=>t.action==='BankBatch')?initial=>actions.launch('BankBatch',initial):undefined}/>
+    {editorPanel}
+  </>);
   if (page === 'inventory-onboarding')
     return frame(<>
       <InventoryOnboarding key={p+user.id} user={user.id} p={p} canConfigure={canSee(user,'/duty-stock',p)} {...actions}/>

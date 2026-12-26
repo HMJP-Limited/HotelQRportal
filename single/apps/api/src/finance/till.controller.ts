@@ -1,3 +1,4 @@
+import {mergedPayment} from './merged-payment.js';
 import { financials, displayAmounts } from './order-financials.js';
 import {assertCollectionWindow} from './shift-balances.js';
 import {manual as recordDistribution} from '../payment/distribution-ledger.js';
@@ -58,6 +59,7 @@ const collectionSchema = z
   .refine((x) => x.tenderedMinor >= x.amountMinor, 'Cash received must cover the amount applied');
 const cashBatch = batchInfo
   .extend({
+    singlePayer:z.literal(true).optional(),
     shiftId: z.string().uuid(),
     lines: z
       .array(dueLine.extend({ requestId: z.string().uuid() }).strict())
@@ -277,6 +279,8 @@ export class TillController {
         destination: billDestination(order),
         status: order.status,
         revision: order.financialRevision,
+        diningCheckId:order.diningCheckId,
+        breakfast:order.idempotencyKey?.startsWith("breakfast:")??false,
         totalMinor: order.totalMinor,
         ...chargeSummary(order),
         ...displayAmounts(figures.get(order.id)),
@@ -343,6 +347,16 @@ export class TillController {
   ) {
     const outlet = await this.outlet(id, actor);
     const lines = reviewed(input.lines, input.totalMinor);
+    if(input.singlePayer){
+      const payment=await this.db.$transaction(tx=>mergedPayment(tx,actor,id,input,lines,'',async(line)=>{
+        const result=await this.collectWithin(tx,id,actor,{orderId:line.orderId,amountMinor:line.amountMinor,tenderedMinor:line.amountMinor,shiftId:input.shiftId,requestId:line.requestId!},
+          {revision:line.revision,currency:input.currency,batchId:input.batchId});
+        if(!result.created)throw new ConflictException('Cash already recorded.');
+        return result.row.id;
+      }),{timeout:20000});
+      const drawer=payment.repeated?null:await this.drawer(outlet,{id:payment.receipt.lines[0]!.allocation},true);
+      return {...payment,drawerFailed:!!(drawer&&'drawerFailed' in drawer&&drawer.drawerFailed)};
+    }
     const paid = await this.db.$transaction(
       async (tx) => {
         await lockBatch(tx, lines, id);

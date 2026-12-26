@@ -106,7 +106,7 @@ export async function periods(tx: Tx, p: string) {
  from store_periods22 s join store_closed24 f using(document,property_id)
  where s.property_id=${p} and s.opened_by is null group by 1,2 order by 2 desc`;
 }
-async function ledgerNames(tx: Tx, p: string) {
+export async function ledgerNames(tx: Tx, p: string) {
   const custom = await tx.$queryRaw<
     { account: string; category: string }[]
   >`select account,category from store_accounts22 where property_id=${p}`;

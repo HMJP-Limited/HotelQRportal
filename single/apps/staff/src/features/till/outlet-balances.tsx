@@ -1,3 +1,4 @@
+import { BulkPayments } from './bulk-payments.js';
 import { ModifiedOrderLabel } from '../assisted-orders/order-change-history.js';
 import { OrderSavingsLabels } from './order-savings.js';
 import { TillOrderDetailsButton } from './order-details.js';
@@ -100,6 +101,14 @@ export function OutletBalances({
             Open a bill to see the items and who took the order. Check for payments waiting to sync
             before collecting.
           </p>
+        )}
+        {!handover && outlets[0] && (
+          <BulkPayments
+            outletId={outlets[0].id}
+            outlets={outlets}
+            bills={rows.filter(o=>o.method!=='cash_on_delivery').map(o=>({...o,outletId:o.site.id}))}
+            disabled={loading}
+          />
         )}
         <PaymentFilter
           outstanding
