@@ -777,7 +777,7 @@ export function ExportList({
         ' ' +
         esc(translate(report.count === 1 ? 'product' : 'products')) +
         '</p><p>' +
-        esc(report.date) +
+        report.dates.map(([label, value]) => esc(label) + " · " + esc(value)).join("<br>") +
         '</p></header>' +
         report.categories
           .map(

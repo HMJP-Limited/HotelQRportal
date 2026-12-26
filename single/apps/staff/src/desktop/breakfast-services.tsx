@@ -473,7 +473,7 @@ function ServiceForm({
                     </option>
                     {guests.map((i) => (
                       <option key={i} value={i}>
-                        {room.people![i].guest} · {room.people![i].status}
+                        {room.people![i]!.guest} · {room.people![i]!.status}
                       </option>
                     ))}
                   </select>
@@ -721,7 +721,7 @@ function BulkExtras({ data, propertyId, disabled, done, close }: Props & { close
               {rows.map(({ line, due, slot, room }) => (
                 <section key={line.requestId}>
                   <b>
-                    Room {line.number} · {room!.people![slot!].guest}
+                    Room {line.number} · {room!.people![slot!]!.guest}
                   </b>
                   <span>
                     Extra Complimentary Breakfast × {line.extras.extraBreakfast || 0} · Extra
@@ -813,7 +813,7 @@ function BulkExtras({ data, propertyId, disabled, done, close }: Props & { close
                               <option value="">Choose guest</option>
                               {slots.map((s) => (
                                 <option key={s} value={s}>
-                                  {room!.people![s].guest}
+                                  {room!.people![s]!.guest}
                                 </option>
                               ))}
                             </select>

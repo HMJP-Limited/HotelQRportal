@@ -34,11 +34,11 @@ describe('Access boundary', () => {
     if (r !== 'group_admin')
       expect(scope(u, { ...outlet, propertyId: 'another' }).pages).toHaveLength(0);
   });
-  it('does not borrow cashier rights from another outlet or owner', () => {
+  it('keeps cashier access within its outlet and honours the hotel owner override', () => {
     expect(scope(user, outlet).has('cashier')).toBe(false);
     expect(scope(user, { ...outlet, id: 'elsewhere' }).has('cashier')).toBe(true);
     expect(scope({ ...user, roles: [role('group_admin', null)] }, outlet).has('cashier')).toBe(
-      false,
+      true,
     );
     expect(scope(user, { ...outlet, id: 'third' }).pages).toHaveLength(0);
   });
@@ -84,6 +84,23 @@ it('prevents outbox replay after user, outlet, role, request or method change', 
     { body: { ...body, payment: { method: 'card' } } },
   ])
     expect(replayable({ ...job, ...changed }, user, outlet)).toBe(false);
+});
+it('blocks management order entry and replay across outlets even with an explicit grant', () => {
+  const grants = [{ propertyId: 'hotel', outletId: outlet.id, tasks: ['orders.take' as const] }];
+  for (const staff of [
+    { ...user, grants, supervisor: true },
+    ...['manager', 'accountant', 'director', 'supervisor', 'property_admin'].map((name) => ({
+      ...user,
+      grants,
+      roles: [...user.roles, role(name, 'elsewhere')],
+    })),
+  ]) {
+    expect(scope(staff, outlet).basic('/assisted-orders')).toBe(false);
+    expect(scope(staff, outlet).pages.some((p) => p.to === '/assisted-orders')).toBe(false);
+    expect(replayable(job, staff, outlet)).toBe(false);
+  }
+  const other = { ...role('manager', null), propertyId: 'other' };
+  expect(replayable(job, { ...user, roles: [...user.roles, other] }, outlet)).toBe(true);
 });
 it('ignores initial backlog and duplicate alerts', () => {
   expect(freshIds(undefined, [{ id }])).toHaveLength(0);

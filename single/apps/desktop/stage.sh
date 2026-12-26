@@ -16,7 +16,7 @@ if [[ "${HQR_LEGACY:-0}" == 1 ]]; then
   cp "$pdf/legacy/build/pdf.min.mjs" "$target/pdf.mjs"
   cp "$pdf/legacy/build/pdf.worker.min.mjs" "$target/pdf.worker.mjs"
   mkdir -p "$target/node_modules"
-  cp -r "$deps/node_modules"/{undici,@fastify,set-cookie-parser} "$target/node_modules/"
+  cp -r "$deps/node_modules"/{node-fetch,whatwg-url,webidl-conversions,tr46,set-cookie-parser} "$target/node_modules/"
   cp "$deps/node_modules/sql.js/dist/sql-asm.js" "$target/"
   cp "$deps/node_modules/sql.js/LICENSE" "$target/LICENSE.sqlitejs"
   cp legacy.cjs legacy/compat.js "$target/"

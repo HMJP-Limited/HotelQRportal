@@ -136,7 +136,15 @@ it.each(STAFF_ACCESS_GROUPS.map((g) => g.role))(
         expect(permittedDesk(desk, scope(user, { ...o, id: 'bar' }), 'p', false)).toBe(false);
     }
     expect(permittedDesk('service-dispatch', here, 'p', false)).toBe(
-      !['kitchen', 'bar', 'accountant'].includes(role),
+      [
+        'group_admin',
+        'property_admin',
+        'manager',
+        'front_desk',
+        'waiter',
+        'runner',
+        'cashier',
+      ].includes(role),
     );
     expect(permittedDesk('approvals', here, 'p', false)).toBe(
       ['group_admin', 'property_admin', 'manager'].includes(role),

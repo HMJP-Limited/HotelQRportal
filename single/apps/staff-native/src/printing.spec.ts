@@ -17,7 +17,7 @@ describe('Print centre', () => {
     expect(choices('bar')).toEqual(['bot']);
     expect(choices('runner')).toEqual([]);
     expect(choices('accountant')).toEqual(['reconciliation']);
-    expect(choices('manager')).toHaveLength(9);
+    expect(choices('manager')).toEqual(['kot', 'bot', 'reconciliation']);
     expect(choices('cashier')).toEqual(['auto', 'check', 'sales', 'vat', 'digital', 'refund']);
     expect(choices('manager', 'b')).toEqual([]);
   });

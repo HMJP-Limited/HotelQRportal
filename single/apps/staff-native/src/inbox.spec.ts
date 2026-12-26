@@ -9,7 +9,7 @@ const who = (role: string, outletId: string | null = 'a') => ({
 });
 describe('Inbox access', () => {
   for (const [role, kinds] of Object.entries({
-    group_admin: ['placed', 'ready'],
+    group_admin: ['placed', 'ready', 'payment'],
     property_admin: ['placed'],
     manager: ['placed', 'ready'],
     kitchen: ['placed'],
