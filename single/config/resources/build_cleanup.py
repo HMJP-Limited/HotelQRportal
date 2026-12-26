@@ -1,6 +1,7 @@
 """One bounded scan per root-only socket request. Never accept paths from QR Admin."""
 from contextlib import ExitStack
 import fcntl
+import gzip
 import hashlib
 import json
 import os
@@ -10,6 +11,7 @@ import stat
 import sys
 import time
 import uuid
+import zlib
 
 ROOT = Path('/srv/hotelqr-provisioning')
 TMP = Path('/tmp')
@@ -23,9 +25,11 @@ GENERATED = (
     ('builds', 'apps/guest/.next/cache/webpack', r'.+\.pack(?:\.gz|\.old)?'),
     ('development', '.turbo/cache', r'[a-f0-9]{16,64}(?:\.tar\.zst|-meta\.json)'),
 )
-ASSET = re.compile(r'[\w.-]+-[a-zA-Z0-9_-]{8}\.(?:js(?:\.map)?|css|woff2|png|wav|webp)')
+ASSET = re.compile(r'[\w.-]+-[a-zA-Z0-9_-]{8}\.(?:m?js(?:\.map)?|css|woff2|ttf|png|wav|webp)')
 FLAGS = os.O_DIRECTORY | os.O_NOFOLLOW | os.O_RDONLY
 LIMIT = 64 * 1024 * 1024
+ASSET_SCAN_LIMIT = 200_000
+MAP_INPUT_LIMIT = 1024**3
 
 
 def menu_disks(base, mounts):
@@ -47,14 +51,111 @@ PROTECTED = {'20261218-rc21', '20261218-rc26'}
 PUBLICATION_LOGS = ('published.log', 'publish.log')
 
 
-def web_assets(base):
-    # Only fingerprinted, reproducible web output. No source, downloads or APKs.
+MAP = re.compile(r'[\w.-]+-[a-zA-Z0-9_-]{8}\.m?js\.map')
+
+
+# Old portal tests kept their Vite output directly in these directories.
+WEB_PREVIEWS = ('focused-staff', 'trial-staff', 'final-staff', 'previous-qa-staff',
+                'push-staff-dist', 'staff-first-preview', 'staff-old', 'staff-build',
+                'baseline-superadmin')
+WEB_TREES = ('', 'build', 'context', 'build-edge', 'image-edge', 'edge', 'overlay/edge',
+             'rollout/edge', 'bundle-edge', 'final-build-edge', 'overlay', 'first-build',
+             'image/edge', 'compact-edge', 'edge-first', 'previous/build-edge')
+
+
+def private_web_roots(base, entries):
+    # These are image inputs, not mounted portal roots.
+    for folder in WEB_PREVIEWS:
+        if folder in entries:
+            yield base/folder/'assets'
     for portal in ('staff', 'admin', 'superadmin'):
-        for tree in ('', 'build-edge', 'image-edge', 'edge', 'overlay/edge', 'rollout/edge', 'bundle-edge'):
-            yield 'duplicates', base/tree/portal/'assets', ASSET
+        for tree in WEB_TREES:
+            if (tree or portal).split('/')[0] in entries:
+                yield base/tree/portal/'assets'
         if portal != 'admin':
-            for tree in ('repo/single', 'source/single'):
-                yield 'duplicates', base/tree/'apps'/portal/'dist/assets', ASSET
+            for tree in ('repo', 'source', 'stage'):
+                if tree in entries:
+                    yield base/tree/'single/apps'/portal/'dist/assets'
+
+
+def web_assets(base, groups, entries):
+    if not {'duplicates','builds'}.intersection(groups):
+        return
+    for path in private_web_roots(base, entries):
+        if 'builds' in groups:
+            yield 'builds', path, MAP
+        if 'duplicates' in groups:
+            yield 'duplicates', path, ASSET
+
+
+def pack_map(path, fd, name, st, cutoff, active, mounts, apply):
+    """Pack only a debug sidecar explicitly referenced by its adjacent generated script."""
+    if st.st_size < 65536 or st.st_gid or st.st_blocks * 512 < st.st_size:
+        return 0
+    script, target = name[:-4], name+'.gz'
+    if (str(path/script) in mounts or str(path/target) in mounts or
+            (path/target).is_symlink() or (path/target).exists()):
+        return 0
+    flags = os.O_NOFOLLOW | os.O_NOATIME | os.O_NONBLOCK
+    with ExitStack() as stack:
+        src = stack.enter_context(os.fdopen(os.open(name, flags, dir_fd=fd), 'rb'))
+        js = stack.enter_context(os.fdopen(os.open(script, flags, dir_fd=fd), 'rb'))
+        code = os.fstat(js.fileno())
+        if (version(os.fstat(src.fileno())) != version(st) or os.listxattr(src.fileno())
+                or not stat.S_ISREG(code.st_mode) or code.st_uid or code.st_mode & 0o022
+                or (code.st_dev,code.st_ino) in active or code.st_dev != st.st_dev
+                or max(code.st_mtime,code.st_ctime,code.st_atime) >= cutoff):
+            return 0
+        js.seek(max(0, code.st_size - 512))
+        if (not js.read().rstrip().endswith(b'//# sourceMappingURL=' + os.fsencode(name))
+                or not src.read(64).startswith(b'{"version":3,')):
+            return 0
+        src.seek(0)
+        encoder = zlib.compressobj(1, zlib.DEFLATED, 31)
+        size = 0
+        temp = '.hqr-' + uuid.uuid4().hex
+        if apply:
+            if os.fstatvfs(fd).f_bavail * os.fstatvfs(fd).f_frsize < st.st_size + 64*1024**2:
+                raise OSError('Insufficient temporary space')
+            tmp = os.open(temp, os.O_CREAT | os.O_EXCL | os.O_RDWR | flags, 0o600, dir_fd=fd)
+            stack.callback(os.unlink, temp, dir_fd=fd)
+            out = stack.enter_context(os.fdopen(tmp, 'w+b'))
+        while chunk := src.read(131072):
+            data = encoder.compress(chunk)
+            size += len(data)
+            if apply:
+                out.write(data)
+        tail = encoder.flush()
+        size += len(tail)
+        saved = st.st_blocks * 512 - ((size+4095)//4096)*4096
+        if saved <= 0 or not apply:
+            return max(0, saved)
+        out.write(tail)
+        out.flush()
+        os.fsync(tmp)
+        saved = (st.st_blocks - os.fstat(tmp).st_blocks)*512
+        if saved <= 0:
+            return 0
+        src.seek(0)
+        out.seek(0)
+        with gzip.GzipFile(fileobj=out, mode='rb') as check:
+            while chunk := src.read(131072):
+                if chunk != check.read(len(chunk)):
+                    raise OSError('Map verification failed')
+            if check.read(1):
+                raise OSError('Map size mismatch')
+        for item,meta in ((name,st),(script,code)):
+            if version(os.stat(item, dir_fd=fd, follow_symlinks=False)) != version(meta):
+                raise PermissionError()
+        if 'HOLD' in os.listdir(fd) or not os.path.samestat(os.fstat(tmp), os.lstat(temp, dir_fd=fd)):
+            return 0
+        # Publish without overwriting another archive. A crash may leave two copies.
+        os.link(temp, target, src_dir_fd=fd, dst_dir_fd=fd, follow_symlinks=False)
+        os.fsync(fd)
+        if version(os.lstat(name, dir_fd=fd)) != version(st):
+            raise PermissionError()
+        os.unlink(name, dir_fd=fd)
+        return saved
 
 
 def guest_bundles(base, mounts):
@@ -79,8 +180,12 @@ def guest_bundles(base, mounts):
 
 
 def samples(base):
-    for rel in ('receipts/qa/samples', 'receipts/app/samples', 'app/samples'):
-        yield 'duplicates', base/rel, r'TDH-(?:BLUE|RED)-[0-9]{3}\.webp'
+    # QA renderers contain copies. No paths under config/hotel or the app source.
+    for rel in ('receipts/qa', 'receipts/app', 'app', 'ui-legacy/app',
+                'qa/qa', 'qa/initial', 'qa/app', 'previous-test/qa'):
+        yield 'duplicates', base/rel/'samples', r'TDH-(?:BLUE|RED)-[0-9]{3}\.webp'
+        if rel != 'app':
+            yield 'duplicates', base/rel/'renderer/assets', ASSET
 
 
 def native_intermediates(tree, mounts):
@@ -114,13 +219,16 @@ def roots(groups, releases, mounts):
         # Unverified, recent and protected releases must not enter the generic path.
         if 'release' in entries or {'standard','legacy','origin'} <= set(entries):
             continue
-        if 'duplicates' in groups:
-            yield from web_assets(base)
+        yield from web_assets(base, groups, entries)
         if not re.fullmatch(r'(?:20[0-9]{6}-[a-z0-9-]+|(?:sku|pilot)[0-9]+|red-menu-review-[a-z0-9-]+)', name):
             continue
         if 'duplicates' in groups:
             yield from guest_bundles(base, mounts)
             yield from samples(base)
+            if name == '20261216-windows-pos':
+                for folder in sorted(entries):
+                    if re.fullmatch(r'rc[1-9][0-9]?|easycheck', folder):
+                        yield from samples(base/folder)
         if 'testing' in groups and re.fullmatch(r'(?:20[0-9]{6}-)?pilot[0-9]+', name):
             yield 'testing', base/'avd/Pilot8.avd', r'(?:cache|userdata-qemu|sdcard)\.img(?:\.qcow2)?'
             yield from menu_disks(base, mounts)
@@ -140,8 +248,8 @@ def roots(groups, releases, mounts):
             for group, rel, pattern in GENERATED:
                 if group in groups:
                     yield group, work/tree/rel, pattern
+        yield from web_assets(work, groups, names(work, mounts))
         if 'duplicates' in groups:
-            yield from web_assets(work)
             yield from guest_bundles(work, mounts)
             yield from samples(base)
             if work != base:
@@ -738,9 +846,14 @@ def scan(days, groups, apply, idleMinutes=None):
     active = active_files()
     pool = {}
     cutoff = time.time() - (idleMinutes*60 if idleMinutes else days*86400)
+    # The two flat Vite rules inspect the same directory. Bound distinct
+    # entries, not the number of enabled rules matching a directory.
+    visited = set()
     budget = 100000
+    asset_budget = ASSET_SCAN_LIMIT
+    map_budget = MAP_INPUT_LIMIT
     def visit(path, fd, level):
-        nonlocal budget
+        nonlocal budget, asset_budget, map_budget
         parent = os.fstat(fd)
         if (parent.st_dev, parent.st_ino) in active:
             return
@@ -754,16 +867,28 @@ def scan(days, groups, apply, idleMinutes=None):
                 if ((meta.st_dev, meta.st_ino) in active or stat.S_ISLNK(meta.st_mode)
                         or max(meta.st_ctime, meta.st_mtime, meta.st_atime if '.img' in item else 0) >= cutoff):
                     return
+        key = parent.st_dev, parent.st_ino
+        if key not in visited:
+            if pattern is MAP or group == 'duplicates':
+                # A large flat build history must not starve the cache scans.
+                if len(entries) > asset_budget:
+                    row['skipped'] += 1
+                    return
+                asset_budget -= len(entries)
+            else:
+                budget -= len(entries)
+                if budget < 0:
+                    raise RuntimeError('Scan budget exceeded')
+            visited.add(key)
         for name in entries:
-            budget -= 1
-            if budget < 0:
-                raise RuntimeError('Scan budget exceeded')
+            if (pattern is MAP or group in ('duplicates', 'testing')) and not re.fullmatch(pattern, name):
+                continue
             try:
                 st = os.stat(name, dir_fd=fd, follow_symlinks=False)
                 if (st.st_dev != parent.st_dev or st.st_uid or st.st_mode & 0o022
                         or (st.st_dev, st.st_ino) in active or str(path/name) in mounts):
                     continue
-                if stat.S_ISDIR(st.st_mode) and level and group not in ('duplicates','testing'):
+                if stat.S_ISDIR(st.st_mode) and level and pattern is not MAP and group not in ('duplicates','testing'):
                     child = os.open(name, FLAGS, dir_fd=fd)
                     try:
                         visit(path/name, child, level-1)
@@ -773,7 +898,23 @@ def scan(days, groups, apply, idleMinutes=None):
                         or not re.fullmatch(pattern, name) or not 0 < st.st_size <= limit
                         or max(st.st_mtime, st.st_atime, st.st_ctime) >= cutoff):
                     continue
+                if pattern is MAP:
+                    if st.st_size > map_budget:
+                        row['skipped'] += 1
+                        continue
+                    try:
+                        saved = pack_map(path, fd, name, st, cutoff, active, mounts, apply)
+                    except (EOFError, zlib.error):
+                        row['skipped'] += 1
+                        continue
+                    if saved:
+                        map_budget -= st.st_size
+                        row['files'] += 1
+                        row['bytes'] += saved
+                    continue
                 if group == 'duplicates':
+                    if 'builds' in groups and MAP.fullmatch(name) and st.st_size >= 65536:
+                        continue
                     if st.st_size < 4096:
                         continue
                     package = path.relative_to(ROOT).parts
@@ -817,6 +958,9 @@ def scan(days, groups, apply, idleMinutes=None):
             try:
                 fd = directory(path, mounts)
                 try:
+                    if path.name in ('assets', 'samples') and path.is_relative_to(ROOT):
+                        if any(os.path.lexists(p/'HOLD') for p in path.parents if p.is_relative_to(ROOT)):
+                            continue
                     visit(path, fd, 18)
                 finally:
                     os.close(fd)

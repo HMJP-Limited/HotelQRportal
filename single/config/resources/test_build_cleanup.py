@@ -476,3 +476,95 @@ class Maintenance(unittest.TestCase):
             self.assertEqual((self.out/path).stat().st_nlink,1)
         self.assertTrue(all(f.stat().st_nlink==1 for f in keep))
         self.assertEqual(self.work(True,['duplicates'])[0]['files'],0)
+
+    def web_map(self, workspace, folder='edge/staff/assets', stem='report-ABCD1234'):
+        name = stem+'.js'
+        data = b'{"version":3,"mappings":"' + b'AAAA;'*24000 + b'"}'
+        js = self.put(folder+'/'+name,workspace,b'code();\n//# sourceMappingURL='+name.encode()+b'.map\n')
+        source = self.put(folder+'/'+name+'.map',workspace,data)
+        return js, source, source.with_suffix('.map.gz')
+
+    @unittest.skipUnless(os.getuid()==0,'Only root-owned files are eligible')
+    def test_private_web_map_roundtrip_and_preview(self):
+        import gzip
+        js, source, compressed = self.web_map(self.one)
+        data, code = source.read_bytes(), js.read_bytes()
+        self.assertEqual(b.scan(3,['builds'],True)[0]['files'],0)
+        pending = self.work(False,['builds'])[0]
+        self.assertEqual(pending['files'],1)
+        self.assertGreater(pending['bytes'],0)
+        self.assertTrue(source.exists() and not compressed.exists())
+        self.assertEqual(self.work(True,['builds'])[0],pending)
+        self.assertEqual(gzip.decompress(compressed.read_bytes()),data)
+        self.assertEqual(js.read_bytes(),code)
+        self.assertFalse(source.exists())
+        self.assertEqual(self.work(False,['builds'])[0]['files'],0)
+
+    @unittest.skipUnless(os.getuid()==0,'Only root-owned files are eligible')
+    def test_map_and_duplicates_share_scan_budget(self):
+        _, source, _ = self.web_map(self.one)
+        with patch.object(b, 'ASSET_SCAN_LIMIT', 2):
+            rows = self.work(False, ['builds','duplicates'])
+            self.assertEqual([r['skipped'] for r in rows], [0,0])
+            self.assertEqual([r['files'] for r in rows], [1,0])
+        with patch.object(b, 'MAP_INPUT_LIMIT', source.stat().st_size - 1):
+            row = self.work(True, ['builds'])[0]
+            self.assertEqual((row['files'], row['skipped']), (0,1))
+            self.assertTrue(source.exists())
+        self.put('stage/single/.turbo/cache/0123456789abcdef.tar.zst')
+        with patch.object(b, 'ASSET_SCAN_LIMIT', 1):
+            rows = self.work(False)
+            self.assertEqual([r['skipped'] for r in rows], [1,1,0])
+            self.assertEqual(rows[2]['files'], 1)
+
+    @unittest.skipUnless(os.getuid()==0,'Only root-owned files are eligible')
+    def test_maps_require_inactive_generated_pair(self):
+        js,source,_ = self.web_map(self.one)
+        wrong,_,_ = self.web_map(self.one,stem='wrong-ABCD1234')
+        wrong.write_bytes(b'//# sourceMappingURL=another.map')
+        _,_,existing = self.web_map(self.two)
+        existing.write_bytes(b'first')
+        self.web_map(self.out)
+        self.put('edge/HOLD',self.out)
+        self.web_map(self.two,folder='edge/staff/assets/other')
+        self.web_map(self.one,folder='edge/staff/downloads')
+        self.web_map(self.root/'20261218-rc21')
+        self.web_map(self.one,stem='manual')
+        _,alias,_ = self.web_map(self.one,stem='linked-ABCD1234')
+        os.link(alias,self.root/'elsewhere')
+        with js.open():
+            self.assertEqual(self.work(True,['builds'])[0]['files'],0)
+        with source.open():
+            self.assertEqual(self.work(True,['builds'])[0]['files'],0)
+        self.assertEqual(existing.read_bytes(),b'first')
+        self.assertTrue(source.exists())
+        with patch.object(b.os,'fsync',side_effect=OSError()):
+            row = self.work(True,['builds'])[0]
+            self.assertEqual(row['files'],0)
+            self.assertEqual(row['skipped'],1)
+        self.assertTrue(source.exists())
+        self.assertFalse(list(source.parent.glob('.hqr-*')))
+
+    @unittest.skipUnless(os.getuid()==0,'Only root-owned files are eligible')
+    def test_copied_mjs_matches_and_held_context(self):
+        p='context/admin/assets/pdf.worker.min-ABCD1234.mjs'
+        first=self.put(p,self.one,b'x'*8000)
+        second=self.put(p,self.two,b'x'*8000)
+        held=self.put(p,self.out,b'x'*8000)
+        self.put('context/HOLD',self.out)
+        self.assertEqual(self.work(True,['duplicates'])[0]['files'],1)
+        self.assertTrue(first.samefile(second))
+        self.assertFalse(first.samefile(held))
+
+    @unittest.skipUnless(os.getuid()==0,'Only root-owned files are eligible')
+    def test_qa_receipt_copies_respect_intermediate_hold(self):
+        parent = self.root/'20261216-windows-pos'
+        path='receipts/qa/samples/TDH-BLUE-123.webp'
+        files=[self.put(path,parent/name,b'Q'*8192) for name in ('rc3','rc4','rc5','other')]
+        self.put('rc5/receipts/HOLD',parent)
+        assets=[self.put('trial-staff/assets/inter-400-BMa5IoM-.ttf',d,b'F'*8192)
+                for d in (self.one,self.two)]
+        self.assertEqual(self.work(True,['duplicates'])[0]['files'],2)
+        self.assertTrue(files[0].samefile(files[1]))
+        self.assertTrue(assets[0].samefile(assets[1]))
+        self.assertTrue(all(f.stat().st_nlink==1 for f in files[2:]))
