@@ -2114,20 +2114,6 @@
   min-width: 42px;
 }
 
-.acct-frame {display:grid;grid-template-columns:222px minmax(0,1fr);background:#102e2d;min-height:100vh;align-items:start}
-.acct-frame.is-mini {grid-template-columns:62px minmax(0,1fr)}
-.acct-frame > nav {position:sticky;top:0;display:grid;grid-auto-rows:minmax(43px,auto);gap:3px;padding:10px 8px;max-height:100vh;overflow-y:auto;scrollbar-width:thin}
-.acct-frame > nav button {display:flex;align-items:center;gap:11px;background:transparent;color:#cedfdd;font:500 14px/1.3 system-ui;text-align:left;border:0;padding:9px 12px;border-radius:8px;cursor:pointer}
-.acct-frame > nav button:first-child {color:white;font:600 16px 'Oxanium',sans-serif;margin-bottom:8px}
-.acct-frame > nav svg {width:19px;height:19px;flex:none}
-.acct-frame > nav button:hover,.acct-frame > nav button:focus-visible {background:#254743;color:white}
-.acct-frame > nav [aria-current] {background:#bcf4dc;color:#08382e;font-weight:700}
-.acct-frame.is-mini > nav span {display:none}
-.acct-frame.is-mini > nav button {padding-inline:0;justify-content:center}
-.acct-body {background:var(--background,#f2f6f6);min-height:100vh;min-width:0}
-.tdx .brand .hotel-logo {max-width:152px;max-height:42px;overflow:hidden}
-.tdx .brand .hotel-logo img {object-fit:contain;max-height:40px}
-.tdx .titlebar .brand .hotel-logo img {max-height:30px}
 .tdx .book {display:grid;gap:var(--gap);margin-bottom:24px;grid-template-columns:minmax(0,1fr)}
 .tdx .book-top,.tdx .book .head {justify-content:space-between;flex-wrap:wrap}
 .tdx .book h2 {margin:0}
@@ -2157,25 +2143,58 @@
 .tdx .book-layout {grid-template-columns:minmax(0,1fr)}
 .tdx .book-blocks {grid-template-columns:repeat(2,minmax(0,1fr))}
 }
-@media(max-width:960px){
-.acct-frame,.acct-frame.is-mini {display:block}
-.acct-frame>nav {display:none}
-.acct-frame .tdx.web header .mobile {display:inline-flex}
-}
 @media(max-width:550px){
 .tdx .book-blocks {gap:6px}
 .tdx .book-blocks>div {padding:10px}
 .tdx .book-blocks b {font-size:16px}
 .tdx .book-blocks small {font-size:12px}
 }
-@media(max-width:550px){
-.tdx.web .brand .hotel-logo {max-width:96px}
-.tdx.web .brand .hotel-logo img {max-width:100%}
+
+.rf[data-desk] .workbar {
+  display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;
+  padding:14px clamp(14px,3cqw,36px);color:var(--staff-ink);background:var(--staff-paper);
+  border-bottom:1px solid var(--staff-line);
 }
-.tdx .desktop-grid aside button {
-  white-space:normal;
-  line-height:1.15;
-  text-align:center;
-  overflow-wrap:anywhere;
-  min-width:0;
+.workbar-title,.workbar-tools,.workbar-tools button,.workbar-tools label {display:flex;align-items:center;gap:9px}
+.workbar-title>span {background:var(--staff-bg);padding:10px;border:1px solid var(--staff-line);border-radius:12px;display:flex}
+.workbar-title strong {font:650 18px 'Oxanium',sans-serif}
+.workbar-title small {display:block;color:var(--staff-muted);font-size:12px}
+.workbar-tools {flex-wrap:wrap;min-width:0}
+.workbar-tools button,.workbar-tools select,.workbar-tools input {
+  min-height:42px;border:1px solid var(--staff-line);border-radius:9px;
+  background:var(--staff-paper);color:var(--staff-ink);font:600 13px system-ui;padding:8px 11px;
+  min-width:0;max-width:min(185px,55vw);
+}
+.workbar-tools label {font-size:12px;font-weight:600;color:var(--staff-muted)}
+.workbar-tools button {cursor:pointer}
+.workbar-tools svg {width:17px;height:17px}
+.workbar-tools button:hover {background:var(--staff-bg)}
+.workbar-tools b {font:600 12px 'Plex',monospace;border-radius:6px;padding:3px 6px;background:#146455;color:white}
+.rf[data-desk] .tdx {min-height:auto}
+.rf[data-desk] .tdx main {max-width:1550px;width:100%;padding:22px clamp(14px,3cqw,36px);margin:0 auto}
+.tdx .desk-page h1 {margin:0 0 10px}
+.tdx .desk-records {padding:clamp(16px,2.5cqw,30px)}
+.tdx .desk-records .row {width:100%;padding-block:14px;text-align:left;white-space:normal;min-height:54px}
+.tdx .desk-records .row b {font-size:14px}
+.tdx .desk-records input {width:100%;min-height:44px;padding:10px 14px;border:1px solid var(--line);border-radius:9px;color:var(--fg);background:var(--deep);margin-bottom:12px}
+.tdx .desk-records p {color:var(--mut);line-height:1.55}
+.tdx .desk-records .work-warning {background:var(--warm);color:var(--warn);border-radius:9px;padding:12px 16px}
+@container staff-workspace (max-width:1050px) {
+  .workbar-title small, .workbar-tools button span {display:none}
+  .rf[data-desk] .tdx .book-layout {grid-template-columns:minmax(0,1fr)}
+  .rf[data-desk] .tdx .book-blocks {grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@container staff-workspace (max-width:800px) {
+  .rf[data-desk] .tdx .metrics {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .rf[data-desk] .workbar {gap:7px;padding-block:10px}
+  .workbar-tools label {flex-direction:column;align-items:start;gap:3px}
+  .workbar-tools {align-items:end;gap:6px}
+  .workbar-tools select,.workbar-tools input {max-width:150px}
+}
+@container staff-workspace (max-width:520px) {
+  .workbar-title {display:none}
+  .workbar-tools {width:100%}
+  .workbar-tools label {flex:auto}
+  .workbar-tools select,.workbar-tools input {width:100%}
+  .workbar-tools button span {display:inline}
 }

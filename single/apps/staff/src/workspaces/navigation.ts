@@ -1,0 +1,57 @@
+import type { LucideIcon } from 'lucide-react';
+export type Nav = [string, string, LucideIcon];
+const groups: Record<string, string> = {
+  home: 'Workspace',
+  search: 'Workspace',
+  alerts: 'Workspace',
+  scan: 'Workspace',
+  actions: 'Workspace',
+  sales: 'Sales & collections',
+  transactions: 'Sales & collections',
+  bank: 'Sales & collections',
+  cash: 'Sales & collections',
+  close: 'Sales & collections',
+  distributions: 'Sales & collections',
+  expenses: 'Expenditure',
+  planning: 'Expenditure',
+  Payables: 'Expenditure',
+  'Supplier statements': 'Expenditure',
+  'Petty cash': 'Expenditure',
+  levels: 'Stock operations',
+  movements: 'Stock operations',
+  counts: 'Stock operations',
+  shifts: 'Stock operations',
+  purchasing: 'Procurement',
+  receive: 'Procurement',
+  documents: 'Procurement',
+  'stock-requests': 'Procurement',
+  controls: 'Administration',
+  setup: 'Administration',
+  sku: 'Catalogue',
+  'staff-shifts': 'Shifts & team',
+  'my-shifts': 'Shifts & team',
+  'shift-handover': 'Shifts & team',
+  approvals: 'Shifts & team',
+  'service-dispatch': 'Shifts & team',
+  library: 'Reports & analytics',
+  god: 'Reports & analytics',
+  comparison: 'Reports & analytics',
+  targets: 'Reports & analytics',
+  tax: 'Reports & analytics',
+  chat: 'Support & AI',
+  requests: 'Support & AI',
+  reminders: 'Support & AI',
+  notifications: 'My account',
+  access: 'My account',
+  security: 'My account',
+};
+export const section = (id: string, finance: boolean) =>
+  groups[id] ?? (finance ? 'Ledger & reports' : 'Stock operations');
+export function groupPages(nav: Nav[], finance: boolean) {
+  const result = new Map<string, Nav[]>();
+  for (const item of nav) {
+    const key = section(item[0], finance);
+    result.set(key, [...(result.get(key) ?? []), item]);
+  }
+  return result;
+}

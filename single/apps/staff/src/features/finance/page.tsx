@@ -64,17 +64,21 @@ const titleOf = (edit: Edit) =>
               : edit.kind.startsWith('toggle-')
                 ? 'Change availability'
                 : `${'item' in edit && edit.item ? 'Edit' : 'New'} ${edit.kind === 'recurring' ? 'recurring schedule' : edit.kind}`;
-export function FinancePage({hotel,initialTab,initialOutlet,initialDate}:{hotel?:string;initialTab?:string;initialOutlet?:string;initialDate?:string}={}) {
+export function FinancePage() {
+  return <FinanceOperations/>;
+}
+
+export function FinanceOperations({hotel,initialTab,initialOutlet,initialDate,openPage}:{hotel?:string;initialTab?:string;initialOutlet?:string;initialDate?:string;openPage?:(id:string)=>void}) {
   const client = useQueryClient(),
     online = useOnline();
   const [selectedProperty, setProperty] = useState(
       () => hotel || new URLSearchParams(window.location.search).get('propertyId') || '',
     ),
-    [scopeOutlet, setScopeOutlet] = useState(''),
-    [cashSelection, setCashSelection] = useState(''),
+    [scopeOutlet, setScopeOutlet] = useState(initialOutlet || ''),
+    [cashSelection, setCashSelection] = useState(initialOutlet || ''),
     [rangeStart, setFrom] = useState<string>(),
     [rangeEnd, setTo] = useState<string>(),
-    [tab, setTab] = useState('overview'),
+    [tab, selectTab] = useState(initialTab || 'overview'),
     [edit, setEdit] = useState<Edit | null>(null),
     [notice, setNotice] = useState(''),
     [noticeTone, setNoticeTone] = useState('success');
@@ -84,9 +88,9 @@ export function FinancePage({hotel,initialTab,initialOutlet,initialDate}:{hotel?
     queryFn: () => api<{ properties: Property[]; outlets: Outlet[] }>(root + '/workspace'),
   });
   const properties = { ...workspace, data: workspace.data?.properties };
-  const propertyId = properties.data?.some((p) => p.id === selectedProperty)
+  const propertyId = hotel || (properties.data?.some((p) => p.id === selectedProperty)
     ? selectedProperty
-    : (properties.data?.[0]?.id ?? '');
+    : (properties.data?.[0]?.id ?? ''));
   const property = properties.data?.find((p) => p.id === propertyId);
   const outlets = {
     ...workspace,
@@ -234,10 +238,10 @@ export function FinancePage({hotel,initialTab,initialOutlet,initialDate}:{hotel?
     setScopeOutlet(initialOutlet || '');
     const params = new URLSearchParams(window.location.search);
     const target =
-      params.get('propertyId') === propertyId && params.has('expense')
+      params.get('propertyId') === propertyId && (openPage ? initialTab==='expenses' && params.has('record') : params.has('expense'))
         ? params.get('incurred')
         : null;
-    setTab(target ? 'expenses' : initialTab || 'overview');
+    selectTab(target ? 'expenses' : initialTab || 'overview');
     setFrom(target || initialDate || undefined);
     setTo(target || initialDate || undefined);
     setCashSelection(initialOutlet || '');
@@ -247,7 +251,7 @@ export function FinancePage({hotel,initialTab,initialOutlet,initialDate}:{hotel?
   const [status, setStatus] = useState('all');
   const list = useList(
     [...(expenses.data ?? [])].sort((a, b) => {
-      const id = new URLSearchParams(window.location.search).get('expense');
+      const id = new URLSearchParams(window.location.search).get(openPage ? 'record' : 'expense');
       return Number(b.id === id) - Number(a.id === id);
     }),
     (e) =>
@@ -374,6 +378,7 @@ export function FinancePage({hotel,initialTab,initialOutlet,initialDate}:{hotel?
     </div>
   );
   const financeReview=roles.some(r=>r.propertyId===propertyId&&!r.outletId&&['accountant','group_admin','property_admin'].includes(r.role));
+  const setTab = openPage || selectTab;
   const tabs = [
     { id: 'overview', label: 'Financial overview' },
     { id: 'expenses', label: 'Expenses & approvals' },
@@ -387,7 +392,7 @@ export function FinancePage({hotel,initialTab,initialOutlet,initialDate}:{hotel?
       <header className="staff-page__header">
         <div>
           <span className="staff-eyebrow">Accounts</span>
-          <h1>Finance & closeout</h1>
+          <h1>{openPage ? tabs.find(t=>t.id===tab)?.label : 'Finance & closeout'}</h1>
           <p>
             {property
               ? property.name + ' · ' + property.timeZone + ' · ' + property.baseCurrency
@@ -440,9 +445,9 @@ export function FinancePage({hotel,initialTab,initialOutlet,initialDate}:{hotel?
       <QueryNotice query={properties} label="Properties" />
       {property && (
         <>
-          {canFinance && <Tabs items={tabs} active={tab} onChange={setTab} label="Finance views" />}
+          {!openPage && canFinance && <Tabs items={tabs} active={tab} onChange={setTab} label="Finance views" />}
           <div className="ops-scope">
-            <label>
+            {!openPage && <label>
               Property
               <select
                 value={propertyId}
@@ -455,8 +460,8 @@ export function FinancePage({hotel,initialTab,initialOutlet,initialDate}:{hotel?
                   </option>
                 ))}
               </select>
-            </label>
-            {tab !== 'cash' && (
+            </label>}
+            {!openPage && tab !== 'cash' && (
               <label>
                 Reporting scope
                 <select
@@ -521,7 +526,7 @@ export function FinancePage({hotel,initialTab,initialOutlet,initialDate}:{hotel?
                 Cash outlet
                 <select
                   value={cashOutlet}
-                  disabled={days.isFetching || !!edit}
+                  disabled={!!(openPage && initialOutlet) || days.isFetching || !!edit}
                   onChange={(e) => setCashSelection(e.target.value)}
                 >
                   {outlets.data?.map((o) => (

@@ -85,7 +85,7 @@ export function useSupportConfig(property: string, user?: string, online = true)
   });
 }
 
-function useSupportInbox(p: string, user: string, available: boolean) {
+export function useSupportInbox(p: string, user: string, available: boolean) {
   return useQuery({
     queryKey: ['staff-support-inbox', user, p],
     enabled: available,

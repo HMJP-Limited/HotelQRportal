@@ -1,0 +1,484 @@
+.rf {
+  --rail: 18rem;
+  --rail-bg: #102e28;
+  --rail-ink: #d4e8df;
+  background: var(--staff-bg);
+  color: var(--staff-ink);
+  min-height: 100dvh;
+  line-height: 1.45;
+}
+.rf[data-desk='stores'] {
+  --rail-bg: #102e37;
+  --rail-ink: #daebee;
+}
+.rf-mini {
+  --rail: 72px;
+}
+.rf-body {
+  margin-left: var(--rail);
+}
+.rf-content {
+  container: staff-workspace / inline-size;
+  outline: none;
+  min-width: 0;
+}
+.rf-side,
+.rf-header,
+.rf-search {
+  font: 500 14px/1.45 system-ui;
+}
+.rf :is(.rf-side, .rf-header, .rf-search) :is(a, button) {
+  border: none;
+  color: inherit;
+  background: none;
+  font: inherit;
+  text-decoration: none;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 9px 12px;
+  min-height: 42px;
+  border-radius: 8px;
+  text-align: left;
+  transition: background 0.15s;
+}
+.rf :is(.rf-side, .rf-header, .rf-search) svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+.rf-side {
+  position: fixed;
+  top: var(--pos-caption-height, 0px);
+  bottom: 0;
+  left: 0;
+  width: var(--rail);
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  padding: 12px;
+  background: var(--rail-bg);
+  color: var(--rail-ink);
+}
+.rf-brand,
+.rf-header,
+.rf-search > div,
+.rf-context > * {
+  display: flex;
+  align-items: center;
+}
+.rf-brand {
+  min-height: 78px;
+  justify-content: space-between;
+}
+.rf-brand :is(img, svg) {
+  width: auto;
+  max-width: 185px;
+  height: auto;
+  max-height: 60px;
+  object-fit: contain;
+}
+.rf .rf-side .rf-find {
+  margin: 10px 0 4px;
+  border: 1px solid #ffffff38;
+  background: #ffffff0a;
+}
+.rf-side kbd,
+.rf-side b {
+  margin-left: auto;
+  border-radius: 5px;
+  padding: 2px 5px;
+  background: #ffffff1a;
+  font-size: 11px;
+}
+.rf-side nav {
+  flex: 1;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #ffffff38 transparent;
+}
+.rf-side section,
+.rf-foot {
+  padding: 10px 0;
+}
+.rf-side section + section,
+.rf-foot {
+  border-top: 1px solid #ffffff26;
+}
+.rf-side h3 {
+  font:
+    650 11px 'Oxanium',
+    system-ui;
+  text-transform: uppercase;
+  letter-spacing: 0.09em;
+  margin: 10px 12px;
+  color: #afcbc4;
+}
+.rf-side nav button {
+  width: 100%;
+  margin: 2px 0;
+}
+.rf-side :is(button, a):hover {
+  background: #ffffff18;
+}
+.rf .rf-side button[aria-current] {
+  background: #d9f3df;
+  color: #0f3d32;
+  font-weight: 650;
+}
+.rf-mini > .rf-side :is(span, kbd, h3, nav b) {
+  display: none;
+}
+.rf-mini > .rf-side :is(a, button) {
+  padding: 9px;
+  justify-content: center;
+  width: 100%;
+}
+.rf-mini > .rf-side img {
+  max-width: 34px;
+}
+.rf-header {
+  gap: 4px;
+  position: sticky;
+  top: var(--pos-caption-height, 0px);
+  z-index: 36;
+  padding: 10px clamp(10px, 2vw, 32px);
+  min-height: 74px;
+  background: var(--staff-paper);
+  border-bottom: 1px solid var(--staff-line);
+}
+.rf .rf-header .rf-mobile {
+  display: none;
+}
+.rf-context {
+  flex: 1;
+  min-width: 0;
+  margin: 0 8px;
+}
+.rf-context > * {
+  gap: 6px;
+}
+.rf-context small,
+.rf-account small,
+.rf-search small,
+.rf-search p {
+  color: var(--staff-muted);
+  font-size: 12px;
+}
+.rf-context small svg {
+  width: 12px;
+}
+.rf-connection {
+  color: #157557;
+  background: #ddf5e9;
+  border-radius: 30px;
+  padding: 5px 10px;
+  font-size: 12px;
+}
+.rf-connection.offline {
+  color: #984105;
+  background: #fff5db;
+}
+.rf-account,
+.rf-bell {
+  position: relative;
+}
+.rf-bell b {
+  position: absolute;
+  top: 0;
+  right: 0;
+  background: #ac392c;
+  border-radius: 20px;
+  color: white;
+  padding: 1px 5px;
+  font-size: 10px;
+}
+.rf-account > button b {
+  border-radius: 50%;
+  width: 36px;
+  height: 36px;
+  background: #e2eee4;
+  color: #123831;
+  display: grid;
+  place-items: center;
+}
+.rf-account > button span {
+  max-width: 150px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rf-account small {
+  display: block;
+}
+.rf-popup,
+.rf-search {
+  box-shadow: 0 14px 48px #071c1529;
+  border-radius: 14px;
+  background: var(--staff-paper);
+  border: 1px solid var(--staff-line);
+  color: var(--staff-ink);
+  padding: 14px;
+}
+.rf-popup {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  width: min(280px, 90vw);
+  overflow-wrap: anywhere;
+}
+.rf-popup small {
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--staff-line);
+}
+.rf-popup button {
+  width: 100%;
+}
+.rf :is(.rf-header, .rf-search) button:is(:hover, [aria-pressed='true']) {
+  background: var(--staff-bg);
+}
+.rf-drawer {
+  padding: 0;
+  margin: 0;
+  width: min(88vw, 18rem);
+  border: none;
+  height: 100dvh;
+  max-height: none;
+}
+.rf-drawer .rf-side {
+  position: relative;
+  top: 0;
+  width: 100%;
+  height: 100%;
+}
+.rf dialog::backdrop {
+  background: #051c1880;
+}
+.rf-search {
+  margin: 10vh auto;
+  width: min(94vw, 580px);
+  max-height: 76vh;
+  overflow: auto;
+}
+.rf-search > div:first-child {
+  position: sticky;
+  top: -14px;
+  padding: 5px;
+  background: var(--staff-paper);
+  border-bottom: 1px solid var(--staff-line);
+}
+.rf-search input,
+.rf-search > div:not(:first-child) > button:first-child {
+  flex: 1;
+  min-width: 0;
+}
+.rf-search input {
+  background: transparent;
+  color: inherit;
+  border: 0;
+  padding: 10px;
+  font-size: 16px;
+}
+.rf-search small {
+  margin-left: auto;
+}
+.rf-spin {
+  animation: rf-spin 1s infinite linear;
+}
+@keyframes rf-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (max-width: 1190px) {
+  .rf-top-search span,
+  .rf-account > button span {
+    display: none;
+  }
+}
+@media (max-width: 900px) {
+  .rf > .rf-side,
+  .rf .rf-header .rf-collapse {
+    display: none;
+  }
+  .rf-body {
+    margin-left: 0;
+  }
+  .rf .rf-header .rf-mobile {
+    display: flex;
+  }
+}
+@media (max-width: 650px) {
+  .rf-header {
+    gap: 0;
+    padding: 5px;
+    min-height: 60px;
+  }
+  .rf .rf-header > button,
+  .rf .rf-account > button {
+    padding: 8px;
+  }
+  .rf-connection,
+  .rf-account > button svg,
+  .rf-context svg,
+  .rf .rf-header > button[title='My access'] {
+    display: none;
+  }
+  .rf-context > * {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .rf-search small {
+    display: none;
+  }
+}
+@media print {
+  .rf-side,
+  .rf-header,
+  .rf .workbar {
+    display: none !important;
+  }
+  .rf-body {
+    margin: 0;
+  }
+}
+.rf .rk {
+  max-width: 1480px;
+  margin: auto;
+  padding: clamp(14px, 3cqw, 32px);
+  overflow-wrap: anywhere;
+}
+.rk > h1,
+.rk-card h2 {
+  font:
+    650 clamp(24px, 3cqw, 32px) 'Oxanium',
+    system-ui;
+  margin: 4px 0 12px;
+}
+.rk-card h2 {
+  font-size: 19px;
+}
+.rk > p,
+.rk-card small {
+  color: var(--staff-muted);
+}
+.rk-card {
+  background: var(--staff-paper);
+  border: 1px solid var(--staff-line);
+  border-radius: 14px;
+  padding: 18px;
+  margin: 14px 0;
+}
+.rk-tools {
+  display: flex;
+  gap: 12px;
+  align-items: end;
+  flex-wrap: wrap;
+  min-width: 0;
+  margin: 12px 0;
+  padding: 0;
+  border: 0;
+}
+.rk-tools label {
+  display: grid;
+  gap: 5px;
+  font-size: 13px;
+  font-weight: 650;
+  min-width: 0;
+  flex: 1 1 160px;
+}
+.rk-tools :is(input, select, button) {
+  border: 1px solid var(--staff-line);
+  border-radius: 9px;
+  min-width: 0;
+  min-height: 44px;
+  max-width: 100%;
+  padding: 8px 12px;
+  font: inherit;
+  background: var(--staff-paper);
+  color: var(--staff-ink);
+}
+.rk-tools input[type='checkbox'] {
+  width: 22px;
+}
+.rk-tools button {
+  background: #14634f;
+  color: white;
+  cursor: pointer;
+  font-weight: 600;
+}
+.rk-tools button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.rk-card summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.rf .role-section {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.rf .role-section :is(.staff-page, .ops-workspace) {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+}
+.rf .rf-brand button {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+}
+.rf-brand .hotel-logo {
+  min-width: 0;
+  max-width: 100%;
+  width: auto;
+  display: flex;
+  justify-content: flex-start;
+}
+.rf .rf-brand img {
+  max-width: 100%;
+  width: auto;
+  max-height: 56px;
+}
+.rf-mini > .rf-side .rf-brand .hotel-logo {
+  width: 34px;
+}
+.rk-table {
+  overflow: auto;
+}
+.rk-table table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 14px;
+  min-width: 550px;
+}
+.rk-table :is(th, td) {
+  text-align: left;
+  padding: 12px;
+  border-bottom: 1px solid var(--staff-line);
+  max-width: 36ch;
+}
+.rk-table th {
+  font:
+    650 12px 'Oxanium',
+    system-ui;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+.rk-table button {
+  background: none;
+  border: none;
+  text-decoration: underline;
+  color: inherit;
+  cursor: pointer;
+}
+
+@media (max-width: 650px) {
+  .rf-context small span {
+    display: none;
+  }
+}
