@@ -1,6 +1,15 @@
 import { useState, useRef } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Archive, Cloud, HardDrive, RefreshCw, ShieldCheck, CalendarClock } from 'lucide-react';
+import {
+  Archive,
+  Database,
+  KeyRound,
+  Cloud,
+  HardDrive,
+  RefreshCw,
+  ShieldCheck,
+  CalendarClock,
+} from 'lucide-react';
 import { ownerApi } from '../api.js';
 import { useSettingsGuard } from './settings-studio.js';
 import './backup-settings.css';
@@ -28,7 +37,31 @@ type Config = Record<string, string>;
 type Plan = { frequency: string; day: number; time: string; enabled: boolean };
 type Job = { action: string; provider: string; actor: string; started: string };
 type Entry = { config: Config; tested: string | null };
+type DbPlan = Plan & { retention: number };
+type Copy = { at: string; name: string; sha256: string; bytes: number; key: string };
+type DbStatus = {
+  plan: DbPlan;
+  revision: number;
+  next: string | null;
+  retry: { at: string } | null;
+  job: { started?: string; kind: string } | null;
+  ready: boolean;
+  escrow: { at: string; key: string } | null;
+  key: string | null;
+  restore: { key: string; at: string; tables: number } | null;
+  count: number;
+  removed: number;
+  latest: Copy | null;
+  history: ({
+    event: string;
+    at: string;
+    ok?: boolean;
+    actor: string;
+    plan?: DbPlan;
+  } & Partial<Copy>)[];
+};
 type State = {
+  database?: DbStatus;
   providers: Record<string, Entry>;
   active: string;
   busy: Job | null;
@@ -339,6 +372,285 @@ function Schedule({ value, submit, blocked }: { value: Plan; submit: Submit; blo
   );
 }
 
+function DatabasePanel({
+  db,
+  submit,
+  blocked,
+  refresh,
+}: {
+  db: DbStatus;
+  submit: Submit;
+  blocked: boolean;
+  refresh: () => void;
+}) {
+  const [draft, edit] = useState<DbPlan>();
+  const [message, tell] = useState('');
+  const p = draft ?? db.plan;
+  const dirty = JSON.stringify(db.plan) !== JSON.stringify(p);
+  const locked = blocked || !!db.job;
+  useSettingsGuard(dirty, !!db.job && !!draft);
+  const update = (patch: Partial<DbPlan>) => {
+    edit({ ...p, ...patch });
+    tell('');
+  };
+  const latest = db.latest;
+  const failed = db.history.find((event) => event.ok !== undefined);
+  return (
+    <section className="bk-db" aria-label="Database backups">
+      <div className="sw-line">
+        <div>
+          <h2>
+            <Database size={20} /> Database backups
+          </h2>
+          <p>Hotel records · PostgreSQL · Hetzner Storage Box</p>
+        </div>
+        <div className="bk-actions">
+          <button onClick={refresh} disabled={blocked} aria-label="Refresh database backups">
+            <RefreshCw size={16} />
+          </button>
+          <button
+            className="bk-primary"
+            disabled={locked || dirty || !db.ready}
+            onClick={async () => {
+              if (await submit({ action: 'database_run', dbRevision: db.revision })) tell('');
+            }}
+          >
+            <Cloud size={16} />
+            Back up database now
+          </button>
+        </div>
+      </div>
+      <div className="sw-grid">
+        <div className="sw-tile">
+          <span>
+            <ShieldCheck size={16} />
+            Last verified upload
+          </span>
+          <b>{latest ? stamp(latest.at) : 'No verified upload'}</b>
+          <small>
+            {latest
+              ? (latest.bytes / 1048576).toFixed(1) + ' MB · SHA-256 matched'
+              : 'Awaiting first backup'}
+          </small>
+        </div>
+        <div className="sw-tile">
+          <span>
+            <CalendarClock size={16} />
+            Next run · Lagos
+          </span>
+          <b>{db.next ? stamp(db.next) : 'Paused'}</b>
+          <small>
+            {db.retry
+              ? 'Retry due ' + stamp(db.retry.at)
+              : db.plan.enabled
+                ? 'Automatic backups enabled'
+                : 'Automatic backups disabled'}
+          </small>
+        </div>
+        <div className="sw-tile">
+          <span>
+            <Archive size={16} />
+            Retained backups
+          </span>
+          <b>{db.count} on Hetzner</b>
+          <small>
+            {db.plan.retention} day retention · {db.removed} expired copies removed
+          </small>
+        </div>
+      </div>
+      {failed?.ok === false && (
+        <p role="alert">
+          {failed.event} · {stamp(failed.at)}
+        </p>
+      )}
+      <div role="status">
+        {db.job
+          ? db.job.kind +
+            ' backup ' +
+            (db.job.started
+              ? 'running since ' + stamp(db.job.started)
+              : 'queued for the next worker check')
+          : message}
+      </div>
+      <div className="bk-db-settings">
+        <form
+          className="sw-box"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (
+              p.retention < db.plan.retention &&
+              !confirm(
+                'Shorten retention? Older copies may be deleted after the next verified upload.',
+              )
+            )
+              return;
+            if (await submit({ action: 'database_schedule', dbRevision: db.revision, plan: p })) {
+              edit(undefined);
+              tell('Database schedule saved.');
+            }
+          }}
+        >
+          <div className="sw-line">
+            <h3>Schedule & retention</h3>
+            <label>
+              <input
+                type="checkbox"
+                checked={p.enabled}
+                disabled={locked || (!db.ready && !p.enabled)}
+                onChange={(e) => update({ enabled: e.target.checked })}
+              />{' '}
+              Enabled
+            </label>
+          </div>
+          <div className="bk-db-fields">
+            <label>
+              Frequency
+              <select
+                value={p.frequency}
+                disabled={locked}
+                onChange={(e) => update({ frequency: e.target.value, day: 1 })}
+              >
+                <option value="daily">Daily</option>
+                <option value="weekly">Weekly</option>
+                <option value="monthly">Monthly</option>
+              </select>
+            </label>
+            {p.frequency !== 'daily' && (
+              <label>
+                {p.frequency === 'weekly' ? 'Day of week' : 'Day of month'}
+                <select
+                  value={p.day}
+                  disabled={locked}
+                  onChange={(e) => update({ day: Number(e.target.value) })}
+                >
+                  {(p.frequency === 'weekly'
+                    ? ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
+                    : Array.from({ length: 28 }, (_, i) => String(i + 1))
+                  ).map((label, index) => (
+                    <option key={label} value={index + 1}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            <label>
+              Time · Lagos
+              <input
+                type="time"
+                required
+                disabled={locked}
+                value={p.time}
+                onChange={(e) => update({ time: e.target.value })}
+              />
+            </label>
+            <label>
+              Keep for (days)
+              <input
+                type="number"
+                min={3}
+                max={3650}
+                step={1}
+                required
+                disabled={locked}
+                value={p.retention || ''}
+                onChange={(e) => update({ retention: Number(e.target.value) })}
+              />
+            </label>
+          </div>
+          <small>
+            Cleanup follows a verified upload and keeps at least three copies. It leaves manual
+            recovery archives and signing backups untouched.
+          </small>
+          <div className="bk-actions">
+            <button disabled={!dirty || locked} className="bk-primary">
+              Save database schedule
+            </button>
+            <button type="button" disabled={!dirty || locked} onClick={() => edit(undefined)}>
+              Discard
+            </button>
+          </div>
+        </form>
+        <div className="sw-box bk-custody">
+          <h3>
+            <KeyRound size={17} /> Recovery key
+          </h3>
+          <b className={db.ready && db.escrow ? '' : 'bk-warn'}>
+            {!db.ready
+              ? 'Setup incomplete'
+              : db.escrow
+                ? 'Private Dropbox copy verified'
+                : 'Dropbox verification pending'}
+          </b>
+          <p>
+            {!db.ready
+              ? 'Complete a full restore test before running backups.'
+              : db.escrow
+                ? 'Key retrieval verified on ' +
+                  stamp(db.escrow.at) +
+                  '. Scheduled backups use the public key only.'
+                : 'The recovery key is still on this server. If the server is lost, backups may be unreadable.'}
+          </p>
+          {db.key && (
+            <small>
+              Key fingerprint · <code>{db.key}</code>
+            </small>
+          )}
+          {db.restore && (
+            <small>
+              Last restore test · {stamp(db.restore.at)} · {db.restore.tables} tables
+            </small>
+          )}
+        </div>
+      </div>
+      <section className="sw-box">
+        <div className="sw-line">
+          <h3>Database history</h3>
+          <small>Latest 25 events · Lagos time</small>
+        </div>
+        {db.history.length ? (
+          <div className="sw-table">
+            <table>
+              <thead>
+                <tr>
+                  <th>Time</th>
+                  <th>Event</th>
+                  <th>Size</th>
+                  <th>Details</th>
+                </tr>
+              </thead>
+              <tbody>
+                {db.history.map((event, i) => (
+                  <tr key={event.at + i}>
+                    <td>{stamp(event.at)}</td>
+                    <td className={event.ok === false ? 'bk-warn' : ''}>{event.event}</td>
+                    <td>{event.bytes ? (event.bytes / 1048576).toFixed(1) + ' MB' : '—'}</td>
+                    <td>
+                      <details>
+                        <summary>View details</summary>
+                        <small>{event.actor}</small>
+                        {event.plan && (
+                          <p>
+                            {event.plan.frequency} · {event.plan.time} · {event.plan.retention} days
+                          </p>
+                        )}
+                        {event.name && <p>{event.name}</p>}
+                        {event.sha256 && <p>SHA-256 · {event.sha256}</p>}
+                      </details>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <small>No database jobs yet.</small>
+        )}
+      </section>
+    </section>
+  );
+}
+
 export function BackupSettings({ propertyId }: { propertyId: string }) {
   const path = '/api/v1/superadmin/backup-settings/' + propertyId;
   const cache = useQueryClient();
@@ -346,7 +658,8 @@ export function BackupSettings({ propertyId }: { propertyId: string }) {
     queryKey: [path],
     queryFn: () => ownerApi<State>(path),
     retry: false,
-    refetchInterval: (query) => (query.state.data?.busy ? 2000 : 30000),
+    refetchInterval: (query) =>
+      query.state.data?.busy || query.state.data?.database?.job ? 2000 : 30000,
   });
   const [sel, select] = useState(''),
     [pending, setPending] = useState(false),
@@ -393,6 +706,21 @@ export function BackupSettings({ propertyId }: { propertyId: string }) {
   };
   return (
     <div className="bk">
+      {(error || q.isError) && (
+        <p role="alert">{error || 'Connection lost. Refresh to see the latest settings.'}</p>
+      )}
+      {data.database && (
+        <DatabasePanel
+          db={data.database}
+          submit={submit}
+          blocked={blocked}
+          refresh={() => void q.refetch()}
+        />
+      )}
+      <div>
+        <h2>Windows signing backups</h2>
+        <p>These destinations and settings apply only to the desktop signing keys.</p>
+      </div>
       <div className="sw-grid">
         {(
           [
@@ -446,9 +774,7 @@ export function BackupSettings({ propertyId }: { propertyId: string }) {
           </button>
         </div>
       </div>
-      {(error || q.isError) && (
-        <p role="alert">{error || 'Connection lost. Refresh to see the latest settings.'}</p>
-      )}
+
       <div className="bk-layout">
         <section className="sw-box">
           <h3>Storage providers</h3>

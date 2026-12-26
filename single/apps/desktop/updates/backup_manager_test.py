@@ -12,6 +12,7 @@ class BackupTests(unittest.TestCase):
         self.temp=tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         m.ROOT=Path(self.temp.name)
+        self.enterContext(patch.object(m.database,"ROOT",m.ROOT))
         m.PROPERTY='hotel'
         m.save(m.initial())
 

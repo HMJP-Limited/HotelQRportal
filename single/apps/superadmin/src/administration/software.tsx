@@ -307,7 +307,7 @@ export function Software(props: Parameters<typeof SoftwarePanel>[0]) {
       <StudioPage
         eyebrow="Software & Devices"
         title="Backup Settings"
-        description="Manage encrypted backups of the Windows POS signing keys. Hotel records and order data are excluded."
+        description="Manage database recovery and Windows signing backups on independent schedules."
         className="sw-page"
       >
         <BackupSettings key={props.propertyId} propertyId={props.propertyId} />

@@ -6,6 +6,9 @@ from pathlib import Path
 from http.server import BaseHTTPRequestHandler
 from socketserver import ThreadingUnixStreamServer
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import hotelqr_database as database
 import grp, configparser, hashlib, ipaddress, json, os, pwd, re, secrets, socket
 import subprocess, tempfile, threading, time
 
@@ -82,7 +85,7 @@ def save(state):
 
 
 def public(state):
-    return {**state,'providers':{name:{k:v for k,v in entry.items() if k!='secret'}
+    return {**state,'database':database.status(),'providers':{name:{k:v for k,v in entry.items() if k!='secret'}
                                    for name,entry in state['providers'].items()}}
 
 
@@ -302,6 +305,12 @@ def dispatch(actor,command):
             return public(state)
         require(not state['busy'],'A backup operation is running.')
         require(command.get('revision')==state['revision'],'Settings changed. Refresh and retry.')
+        if action in ('database_schedule','database_run'):
+            try:
+                database.command(action, actor, command)
+            except ValueError as err:
+                raise Invalid(str(err)) from err
+            return public(state)
         name=command.get('provider',state['active'])
         require(isinstance(name,str) and (name in TYPES or name=='local'))
         require(action in ('save','remove','test','activate','run','schedule') or (action=='scheduled' and actor=='scheduler'))

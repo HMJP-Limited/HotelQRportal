@@ -418,7 +418,7 @@ const keywords: Partial<Record<keyof typeof adminPages, string>> = {
     'windows automatic installer cleanup archive grace rollback protection storage',
   'software/resources': 'disk usage memory cpu ram storage monitoring alerts cleanup schedule',
   'software/backups':
-    'storage box object s3 backup signing keys google drive onedrive dropbox ftp schedule',
+    'database recovery retention postgres storage box object s3 backup signing keys google drive onedrive dropbox ftp schedule',
   'access/groups': 'roles permissions access groups matrix comparison responsibilities',
   'access/cards': 'badge PIN staff employee ID card issuance',
   'access/sso': 'Microsoft Entra Google Workspace Okta sign in',
