@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Clock3, RefreshCw } from 'lucide-react';
 import { ownerApi } from '../api.js';
+import { clockLabel, extensionReview, hotelMinute } from './shift-end.js';
 import './shift-duty.css';
 
 type Extension = {
@@ -153,8 +154,22 @@ function ShiftActivity({
     explain('');
     save.reset();
   }
+  const hint = useId();
+  const review =
+    operation === 'decision'
+      ? extensionReview(row.endsLocal, end, hotelMinute(data.now, data.zone))
+      : null;
+  function changeEnd(value: string) {
+    until(value);
+    save.reset();
+  }
   function decide(decision: 'approved' | 'declined') {
-    if (!extension || reason.trim().length < 3 || (decision === 'approved' && !end)) return;
+    if (
+      !extension ||
+      reason.trim().length < 3 ||
+      (decision === 'approved' && (!review || review.invalid))
+    )
+      return;
     save.mutate({
       method: 'POST',
       url: path + '/extensions/' + extension.id,
@@ -246,7 +261,9 @@ function ShiftActivity({
                 required
                 disabled={disabled}
                 value={end}
-                onChange={(event) => until(event.target.value)}
+                aria-invalid={review?.invalid}
+                aria-describedby={review ? hint : undefined}
+                onChange={(event) => changeEnd(event.target.value)}
               />
             </label>
             <label>
@@ -261,6 +278,51 @@ function ShiftActivity({
               />
             </label>
           </div>
+          {review && extension && (
+            <div className="qr-duty-guidance">
+              <div id={hint} aria-live="polite">
+                <small>{data.zone} · 24-hour time</small>
+                {review.invalid ? (
+                  <p role="alert">
+                    {end && <>You selected {clockLabel(end)}. </>}
+                    Choose a time after {time.format(new Date(row.endsAt))}.
+                  </p>
+                ) : (
+                  <p>
+                    New end · {end.slice(0, 10)} at <strong>{clockLabel(end)}</strong>
+                    {review.ended && (
+                      <>
+                        . This time has passed. Approval updates the record and leaves the shift
+                        ended.
+                      </>
+                    )}
+                  </p>
+                )}
+              </div>
+              <div className="qr-duty-actions">
+                {review.suggestion && (
+                  <button
+                    type="button"
+                    className="ops-button"
+                    disabled={disabled}
+                    onClick={() => changeEnd(review.suggestion!)}
+                  >
+                    Use {clockLabel(review.suggestion)}
+                  </button>
+                )}
+                {end !== extension.endLocal && (
+                  <button
+                    type="button"
+                    className="ops-button"
+                    disabled={disabled}
+                    onClick={() => changeEnd(extension.endLocal)}
+                  >
+                    Use requested time · {time.format(new Date(extension.requestedEnd))}
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
           <footer className="qr-duty-actions">
             <button
               className="ops-button"
@@ -283,7 +345,7 @@ function ShiftActivity({
             <button
               className="ops-button is-primary"
               type="submit"
-              disabled={disabled || reason.trim().length < 3}
+              disabled={disabled || reason.trim().length < 3 || review?.invalid}
             >
               {operation === 'decision' ? 'Approve extension' : 'Save shift hours'}
             </button>
