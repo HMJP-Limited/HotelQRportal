@@ -538,7 +538,7 @@ def verify_origin(store, origin, sha, download, *, cleared=False):
             or small_text(store, sha+'.name') != download):
         raise ExcludedPath()
     if cleared:
-        if small_text(origin, sha+'.name') != download:
+        if origin is not None and small_text(origin, sha+'.name') != download:
             raise ExcludedPath()
     elif not os.path.samestat(public, os.stat(sha+'.exe', dir_fd=origin, follow_symlinks=False)):
         raise ExcludedPath()
@@ -605,6 +605,8 @@ def flat_release(work, mounts):
             raise ExcludedPath()
         if nested:
             logs = hold(directory(work/'rollout', mounts))
+            if 'HOLD' in os.listdir(logs):
+                raise ExcludedPath()
             matches = set(PUBLICATION_LOGS).intersection(os.listdir(logs))
             if len(matches) != 1:
                 raise ExcludedPath()
@@ -625,16 +627,24 @@ def flat_release(work, mounts):
                 or 'All embedded SHA-256 checks passed.' not in small_text(stage, 'setup-verify.log').splitlines()):
             raise ExcludedPath()
         store = hold(os.open(PUBLISHED, FLAGS))
-        origin = hold(directory(base/'origin', mounts))
+        # Some completed rollouts removed the entire private origin and
+        # both setup output directories. Never treat a partial set as empty.
+        stripped = nested and 'origin' not in os.listdir(stage)
+        origin = None if stripped else hold(directory(base/'origin', mounts))
         # A completed rollout may already have removed all private installer
         # files. Count it for newest-version protection only with full download
         # evidence. Never accept a partially missing set or unexpected alias.
-        origin_files = set(os.listdir(origin))
+        origin_files = set() if stripped else set(os.listdir(origin))
         if 'HOLD' in origin_files:
             raise ExcludedPath()
         cleared = nested and not any(n.lower().endswith('.exe') for n in origin_files)
         if cleared:
-            for folder in ('standard', 'legacy', 'setup/bin', 'setup/payload'):
+            if stripped:
+                setup_dir = hold(directory(base/'setup', mounts))
+                if os.listdir(setup_dir):
+                    raise ExcludedPath()
+            folders = ('standard', 'legacy') if stripped else ('standard', 'legacy', 'setup/bin', 'setup/payload')
+            for folder in folders:
                 output = hold(directory(base/folder, mounts))
                 files = set(os.listdir(output))
                 if folder == 'setup/payload':
@@ -662,16 +672,17 @@ def flat_release(work, mounts):
                 raise ExcludedPath()
             verify_origin(store, origin, sha, download, cleared=cleared)
             checks[kind] = sha
-        if cleared and origin_files != {sha+'.name' for sha in checks.values()}:
+        if cleared and not stripped and origin_files != {sha+'.name' for sha in checks.values()}:
             raise ExcludedPath()
         done = os.stat(log, dir_fd=logs, follow_symlinks=False)
-        return base, (v, checks, max(done.st_mtime, done.st_ctime))
+        return base, (v, checks, max(done.st_mtime, done.st_ctime)), stripped
 
 
-def verified_releases(mounts, staging=None):
+def verified_releases(mounts, staging=None, *, web_only=None):
     # Only completed production releases. Pin the newest two distinct versions
     # across dated workspaces, even when a newer build is only partly published.
     found = {}
+    stripped_web = {}
     public_ready = PUBLISHED != Path('/run/hotelqr-published') or (
         str(PUBLISHED) in mounts and os.statvfs(PUBLISHED).f_flag & os.ST_RDONLY)
     for day in sorted(os.listdir(ROOT)):
@@ -679,8 +690,13 @@ def verified_releases(mounts, staging=None):
                 and WORKSPACE.fullmatch(day)
                 and ('release' in names(ROOT/day, mounts) or re.fullmatch(r'20\d{6}-rc[0-9-]+(?:-print)?', day))):
             try:
-                base, data = flat_release(ROOT/day, mounts)
-                found[base] = data
+                base, data, stripped = flat_release(ROOT/day, mounts)
+                # Stripped historical contexts may compact private web assets only.
+                # Never use them to displace either protected packaging workspace.
+                if stripped:
+                    stripped_web[base] = data
+                else:
+                    found[base] = data
             except (OSError, ExcludedPath, ValueError, RecursionError):
                 # Surface publication format drift in the QR Admin skipped count.
                 work = ROOT/day
@@ -736,12 +752,140 @@ def verified_releases(mounts, staging=None):
                 except (OSError, ExcludedPath, UnicodeError, StopIteration):
                     continue
     versions = sorted({r[0] for r in found.values()}, key=lambda v: tuple(map(int, v.split('.'))))
-    return {path: data for path, data in found.items() if data[0] not in versions[-2:]}
+    pinned = versions[-2:]
+    if web_only is not None and len(pinned) == 2:
+        floor = tuple(map(int, pinned[0].split('.')))
+        for path, data in stripped_web.items():
+            if tuple(map(int, data[0].split('.'))) < floor:
+                web_only[path.parent] = data[2]
+    return {path: data for path, data in found.items() if data[0] not in pinned}
 
 
-def installer_copies(releases, row, cutoff, mounts, active, apply):
+def draft_outputs(base, v, published, done, store, budget, row, mounts, active, apply):
+    """Discard superseded QA output only next to a verified, unpinned release.
+
+    Packaging moves the first attempt to draft/ before rebuilding. Its
+    checksums differ from the final installers, so these must never enter
+    the normal published-copy matcher or share links with the public store.
+    """
+    draft = base.parent/'draft'
+    with ExitStack() as stack:
+        def folder(path):
+            fd = directory(path, mounts)
+            stack.callback(os.close, fd)
+            meta = os.fstat(fd)
+            if 'HOLD' in os.listdir(fd) or (meta.st_dev, meta.st_ino) in active:
+                raise ExcludedPath()
+            return fd
+
+        root = folder(draft)
+        origin = folder(draft/'origin')
+        folder(draft/'setup')
+        payload = folder(draft/'setup/payload')
+        output = folder(draft/'setup/bin')
+        if (set(PUBLICATION_LOGS).intersection(os.listdir(root)) or
+                any(n.lower().endswith('.exe') for n in os.listdir(output))):
+            raise ExcludedPath()
+        # Some historic cleanups already cleared both installers and the
+        # metadata. A directory with no output is not a skipped candidate.
+        if ('Legacy.exe' not in os.listdir(payload) and
+                not any(template.format(v=v) in names(draft/rel, mounts)
+                        for kind, rel, template, _ in STAGES if kind != 'setup')):
+            return budget
+        metadata = json.loads(small_text(root, 'setup-metadata.json'))
+        if not isinstance(metadata, dict) or metadata.get('version') != '1.0.0-rc.'+v+'-legacy':
+            raise ExcludedPath()
+        # The three unlinked origin name files are the abandonment evidence.
+        # No original payload may remain in the public store, even as a sidecar.
+        expected_names = set()
+        candidates = []
+        public = set(os.listdir(store))
+        for kind, rel, template, edition in STAGES:
+            parent = output if kind == 'setup' else folder(draft/rel)
+            filename = template.format(v=v)
+            manifest = filename+'.sha256' if kind == 'setup' else 'SHA256SUMS.txt'
+            sha, name = small_text(parent, manifest).split()
+            download = f'HotelQR-POS-RC{v}-{edition}-x64.exe'
+            if (name != filename or not re.fullmatch('[0-9a-f]{64}', sha) or sha in published.values()
+                    or {sha+'.exe', sha+'.name'}.intersection(public)
+                    or small_text(origin, sha+'.name') != download
+                    or (kind == 'legacy' and metadata.get('payload') != sha)
+                    or (kind == 'setup' and metadata.get('sha256') != sha)):
+                raise ExcludedPath()
+            expected_names.add(sha+'.name')
+            if kind != 'setup' and filename in os.listdir(parent):
+                links = [(parent, filename, draft/rel/filename)]
+                if kind == 'legacy':
+                    links.append((payload, 'Legacy.exe', draft/'setup/payload/Legacy.exe'))
+                candidates.append((links, sha))
+        if set(os.listdir(origin)) != expected_names or len(expected_names) != 3:
+            raise ExcludedPath()
+        if len(candidates) != 2:
+            raise ExcludedPath()
+        # The published replacements must themselves be intact. This runs
+        # only for complete abandoned drafts, never for normal releases.
+        flags = os.O_NOFOLLOW | os.O_NOATIME | os.O_NONBLOCK
+        for sha in published.values():
+            with os.fdopen(os.open(sha+'.exe', flags, dir_fd=store), 'rb') as binary:
+                st = os.fstat(binary.fileno())
+                if not stat.S_ISREG(st.st_mode) or not 0 < st.st_size <= 1024**3:
+                    raise ExcludedPath()
+                if st.st_size > budget:
+                    row['skipped'] += 1
+                    return budget
+                budget -= st.st_size
+                if hashlib.file_digest(binary, 'sha256').hexdigest() != sha:
+                    raise ExcludedPath()
+        # Validate the whole remaining set before unlinking anything.
+        plan = []
+        for links, sha in candidates:
+            first = None
+            for fd, name, path in links:
+                st = os.lstat(name, dir_fd=fd)
+                if (not stat.S_ISREG(st.st_mode) or st.st_uid or st.st_gid or st.st_mode & 0o7022
+                        or st.st_nlink != len(links) or str(path) in mounts
+                        or st.st_dev != os.fstat(fd).st_dev or (st.st_dev, st.st_ino) in active
+                        or not 0 < st.st_size <= 1024**3
+                        or max(st.st_mtime, st.st_ctime, st.st_atime) >= done
+                        or (first is not None and version(first) != version(st))):
+                    raise ExcludedPath()
+                first = st
+            if first.st_size > budget:
+                row['skipped'] += 1
+                return budget
+            budget -= first.st_size
+            fd, name, _ = links[0]
+            with os.fdopen(os.open(name, flags, dir_fd=fd), 'rb') as src:
+                if (version(os.fstat(src.fileno())) != version(first) or os.listxattr(src.fileno())
+                        or hashlib.file_digest(src, 'sha256').hexdigest() != sha):
+                    raise ExcludedPath()
+            plan.append((links, first))
+        if apply:
+            occupied = active_files()
+            if building() or any((st.st_dev, st.st_ino) in occupied for _, st in plan):
+                raise ExcludedPath()
+            for links, st in plan:
+                for fd, name, path in links:
+                    if (version(os.lstat(name, dir_fd=fd)) != version(st)
+                            or any(os.path.lexists(p/'HOLD') for p in path.parents if p.is_relative_to(ROOT))):
+                        raise ExcludedPath()
+        for links, st in plan:
+            if apply:
+                for left, (fd, name, _) in enumerate(reversed(links)):
+                    current = os.lstat(name, dir_fd=fd)
+                    if (not os.path.samestat(current, st) or current.st_nlink != len(links)-left
+                            or current.st_mtime_ns != st.st_mtime_ns or current.st_size != st.st_size):
+                        raise ExcludedPath()
+                    os.unlink(name, dir_fd=fd)
+            row['files'] += len(links)
+            row['bytes'] += st.st_blocks*512
+        return budget
+
+
+def installer_copies(releases, row, cutoff, mounts, active, apply, *, builds=None):
     # Bound hashing on a busy server. The next run continues with remaining files.
     budget = 3 * 1024**3
+    draft_budget = budget // 2
     try:
         if PUBLISHED == Path('/run/hotelqr-published') and not (
                 str(PUBLISHED) in mounts and os.statvfs(PUBLISHED).f_flag & os.ST_RDONLY):
@@ -755,6 +899,16 @@ def installer_copies(releases, row, cutoff, mounts, active, apply):
         for base, (v, checks, done) in releases.items():
             if done >= cutoff:
                 continue
+            if builds is not None and base.name == 'release' and 'draft' in names(base.parent, mounts):
+                # Reserve at least half the I/O allowance for ordinary copies.
+                allowance = min(budget, draft_budget)
+                try:
+                    unused = draft_outputs(base, v, checks, done, store, allowance, builds, mounts, active, apply)
+                except (OSError, ExcludedPath, ValueError, RecursionError):
+                    unused = 0
+                    builds['skipped'] += 1
+                draft_budget -= allowance - unused
+                budget -= allowance - unused
             for kind, rel, template, edition in STAGES:
                 try:
                     with ExitStack() as stack:
@@ -959,11 +1113,19 @@ def scan(days, groups, apply, idleMinutes=None):
                     work = ROOT/name
                     if 'HOLD' not in names(work, mounts):
                         temporary_image(rows['testing'], cutoff, mounts, active, apply, work/'sdk')
-        releases = verified_releases(mounts, rows.get("staging"))
+        web_only = {}
+        releases = verified_releases(mounts, rows.get("staging"), web_only=web_only)
         if 'staging' in groups:
-            installer_copies(releases, rows['staging'], cutoff, mounts, active, apply)
-        mature = [base for base, (_, _, done) in releases.items() if done < cutoff]
-        for group, path, pattern in roots(groups, mature, mounts, idle=idleMinutes is not None):
+            installer_copies(releases, rows['staging'], cutoff, mounts, active, apply, builds=rows.get('builds'))
+
+        def candidates():
+            for work, done in web_only.items():
+                if done < cutoff:
+                    yield from web_assets(work, groups, names(work, mounts))
+            mature = [base for base, (_, _, done) in releases.items() if done < cutoff]
+            yield from roots(groups, mature, mounts, idle=idleMinutes is not None)
+
+        for group, path, pattern in candidates():
             limit = (8*1024**3 if group == 'testing' else
                      512*1024**2 if path.name in ('webpack', 'intermediates') else LIMIT)
             row = rows[group]

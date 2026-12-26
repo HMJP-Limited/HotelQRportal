@@ -630,3 +630,125 @@ class Maintenance(unittest.TestCase):
         self.assertTrue(files[0].samefile(files[1]))
         self.assertTrue(assets[0].samefile(assets[1]))
         self.assertTrue(all(f.stat().st_nlink==1 for f in files[2:]))
+
+    def draft(self, v='48.70'):
+        import hashlib
+        import json
+        work = self.root/('20261225-rc'+v.replace('.', '-'))
+        draft = work/'draft'
+        files = []
+        hashes = {}
+        for kind, rel, template, edition in b.STAGES:
+            blob = ('draft '+kind).encode()
+            sha = hashes[kind] = hashlib.sha256(blob).hexdigest()
+            name = template.format(v=v)
+            self.put('origin/'+sha+'.name', draft, f'HotelQR-POS-RC{v}-{edition}-x64.exe'.encode())
+            sums = name+'.sha256' if kind == 'setup' else 'SHA256SUMS.txt'
+            self.put(rel+'/'+sums, draft, f'{sha}  {name}'.encode())
+            if kind != 'setup':
+                files.append(self.put(rel+'/'+name, draft, blob))
+        files.append(draft/'setup/payload/Legacy.exe')
+        files[-1].parent.mkdir()
+        os.link(files[1], files[-1])
+        self.put('setup-metadata.json', draft, json.dumps(dict(version='1.0.0-rc.'+v+'-legacy',
+                 payload=hashes['legacy'],sha256=hashes['setup'])).encode())
+        # Ensure all draft metadata predates the publication evidence.
+        time.sleep(.02)
+        self.flat(v, True)
+        return draft, files, hashes
+
+    @unittest.skipUnless(os.getuid()==0,'Only root-owned files are eligible')
+    def test_draft_requires_verified_publication_both_settings_and_version_pins(self):
+        _, files, _ = self.draft()
+        _, pin, _ = self.draft('48.71')
+        groups = ['builds', 'staging']
+        self.assertEqual(self.work(groups=groups)[0]['files'], 0)
+        self.flat('48.72', True)
+        self.assertEqual(self.work(groups=['builds'])[0]['files'], 0)
+        self.assertEqual(b.scan(3, groups, True, 60)[0]['files'], 0)
+        before = {p:p.read_bytes() for p in self.public.iterdir()}
+        self.work(groups=['staging'])
+        self.assertTrue(all(p.exists() for p in files))
+        expected = sum(p.stat().st_blocks*512 for p in files[:2])
+        preview = self.work(False, groups)[0]
+        self.assertEqual((preview['files'],preview['bytes']), (3,expected))
+        self.assertTrue(all(p.exists() for p in files))
+        with files[1].open():
+            self.assertEqual(self.work(groups=groups)[0]['files'], 0)
+        with patch.object(b.time, 'time', return_value=self.later):
+            result = b.scan(3, groups, True, 60)[0]
+        self.assertEqual(result, preview)
+        self.assertFalse(any(p.exists() for p in files))
+        self.assertTrue(all(p.exists() for p in pin))
+        (files[0].parents[1]/'setup-metadata.json').unlink()
+        again = self.work(groups=groups)[0]
+        self.assertEqual((again['files'], again['skipped']), (0,0))
+        self.assertEqual(before, {p:p.read_bytes() for p in self.public.iterdir()})
+
+    @unittest.skipUnless(os.getuid()==0,'Only root-owned files are eligible')
+    def test_draft_fails_closed(self):
+        draft, files, sha = self.draft()
+        self.flat('48.71', True)
+        self.flat('48.72', True)
+        def check():
+            self.assertEqual(self.work(groups=['builds','staging'])[0]['files'], 0)
+            self.assertTrue(all(p.exists() for p in files))
+        for path in (self.public/(sha['standard']+'.exe'), draft/'HOLD', draft/'setup/HOLD',
+                     draft/'published.log', draft/'origin/other.name', draft.parent/'rollout/HOLD'):
+            path.touch()
+            check()
+            path.unlink()
+        self.assertEqual(self.work(False,['builds','staging'])[0]['files'], 3)
+        os.link(files[1], draft/'unrecognised-link')
+        check()
+
+    @unittest.skipUnless(os.getuid()==0,'Only root-owned files are eligible')
+    def test_draft_mismatched_checksum_retains_both(self):
+        draft, files, _ = self.draft()
+        self.flat('48.71', True)
+        self.flat('48.72', True)
+        sums = draft/'legacy/SHA256SUMS.txt'
+        sums.write_text('0'*64+'  '+files[1].name)
+        self.assertEqual(self.work(groups=['builds','staging'])[0]['files'], 0)
+        self.assertTrue(all(p.exists() for p in files))
+
+    @unittest.skipUnless(os.getuid()==0,'Only root-owned files are eligible')
+    def test_stripped_release_only_compacts_web_with_complete_download_proof(self):
+        base, files = self.flat('48.70',True)
+        proof = []
+        for binary in (base/'origin').glob('*.exe'):
+            name = (self.public/(binary.stem+'.name')).read_text().strip()
+            proof += ['200 '+name+' https://updates.ternopildew.com/downloads/'+binary.name,
+                      'SHA-256 verified '+name]
+            binary.unlink()
+        (base/'origin').rmdir()
+        for f in files:
+            f.unlink()
+        (base/'setup/bin').rmdir()
+        log = self.put('rollout/download-check.log', base.parent, '\n'.join(proof).encode())
+        other = self.put('extract-standard/HotelQR POS.exe',base)
+        web = [self.put(f'{folder}/staff/assets/a-ABCDEFGH.js',base.parent,b'x'*8192)
+               for folder in ('edge','overlay/edge')]
+        groups = ['duplicates','testing']
+        self.flat('48.71',True)
+        self.assertEqual(self.work(groups=groups)[0]['files'],0)
+        self.flat('48.72',True)
+        log.write_text('\n'.join(proof[:-1]))
+        self.assertEqual(self.work(groups=groups)[0]['files'],0)
+        log.write_text('\n'.join(proof))
+        files[0].touch()
+        self.assertEqual(self.work(groups=groups)[0]['files'],0)
+        files[0].unlink()
+        self.assertEqual(self.work(groups=groups)[0]['files'],1)
+        self.assertTrue(web[0].samefile(web[1]) and other.exists())
+
+    @unittest.skipUnless(os.getuid()==0,'Only root-owned files are eligible')
+    def test_corrupt_replacement_blocks_draft_cleanup(self):
+        draft, files, _ = self.draft()
+        self.flat('48.71',True)
+        self.flat('48.72',True)
+        next((draft.parent/'release/origin').glob('*.exe')).write_bytes(b'corrupt')
+        preview = self.work(False,['builds','staging'])[0]
+        self.assertEqual((preview['files'],preview['skipped']), (0,1))
+        self.assertEqual(self.work(groups=['builds','staging'])[0]['files'],0)
+        self.assertTrue(all(p.exists() for p in files))
