@@ -237,3 +237,74 @@ it('counts drinks only at the supplying bar and records a single waste movement 
     }),
   ).rejects.toMatchObject({ status: 409 });
 });
+
+it('audits split drinks at the physical bar once, with food outside a drinks-only plan', async () => {
+  const { inventoryPlan, supplyGapsFor } = await import('../foundation/inventory-onboarding.js');
+  const { p, o, actor } = await setup();
+  const manager = await actor('manager');
+  const { id: bar } = await db.outlet.create({
+    data: { propertyId: p, type: 'bar', nameI18n: { en: 'Bar' } },
+  });
+  for (const sku of ['TDH-RED-WATER', 'TDH-BLUE-RICE'])
+    await db.menuItem.create({
+      data: {
+        propertyId: p,
+        sku,
+        baseNameI18n: { en: sku },
+        baseDescI18n: {},
+        dietaryTags: [],
+        allergenTags: [],
+        costPriceMinor: 0,
+        outletMenuItems: { create: [o, bar].map((outletId) => ({ outletId, priceMinor: 5000 })) },
+      },
+    });
+  const rules = [{ source: o, food: o, drinks: bar, autoPrint: false }];
+  await db.$executeRaw`insert into pos_options(property_id,area,settings,revision) values(${p},'routing',${JSON.stringify({ enabled: true, rules })}::jsonb,1)`;
+  const read = () => db.$transaction((tx) => inventoryPlan(tx, p));
+  const original = await read();
+  expect(supplyGapsFor(original)).toEqual(
+    expect.arrayContaining([expect.objectContaining({ name: 'Bar', reason: 'Counting disabled' })]),
+  );
+  expect(original.requirements).toHaveLength(1);
+  expect(original.requirements[0]).toMatchObject({
+    site: bar,
+    origins: [o],
+    locations: ['shared'],
+    issues: expect.arrayContaining(['Missing cost', 'Stock drawn elsewhere', 'Tracking off']),
+  });
+  expect(original.routes.filter((r) => r.section === 'food').every((r) => !r.required)).toBe(true);
+  await dutyWrite(db, p, bar, manager, {
+    action: 'configure',
+    enabled: true,
+    revision: 0,
+    menuScope: 'drinks',
+  });
+  const id = original.requirements[0]!.id;
+  await db.menuItem.update({ where: { id }, data: { costPriceMinor: 1234, stockTracked: true } });
+  await db.outletMenuItem.updateMany({
+    where: { menuItemId: id, outletId: bar },
+    data: { supplyLocation: bar },
+  });
+  await db.stockBalance.create({
+    data: { propertyId: p, menuItemId: id, locationKey: bar, onHand: 5 },
+  });
+  const counted = await read();
+  expect(counted.requirements).toHaveLength(1);
+  expect(counted.requirements[0]).toMatchObject({
+    origins: expect.arrayContaining([o, bar]),
+    locations: [bar],
+    card: { qty: 5 },
+    issues: expect.arrayContaining(['Unsigned opening', 'No reorder rule']),
+  });
+  expect(counted.requirements[0]!.issues).not.toContain('Missing cost');
+  await db.outletMenuItem.updateMany({
+    where: { menuItemId: id, outletId: bar },
+    data: { isAvailable: false },
+  });
+  expect(
+    supplyGapsFor(await read()).some((g) => g.reason.includes('Unavailable at supplier')),
+  ).toBe(true);
+  await db.$executeRaw`update pos_options set settings='{"enabled":false,"rules":[]}'::jsonb where property_id=${p} and area='routing'`;
+  expect((await read()).requirements).toHaveLength(0);
+  expect(await db.stockMovement.count({ where: { propertyId: p } })).toBe(0);
+});

@@ -1,6 +1,4 @@
-import { menuSection } from '../menu/menu-section.js';
-import { splitRoutes } from '../manager/pos-operations.js';
-import { productCatalogueGroup } from '@hotelqr/contracts';
+import { inventoryPlan, supplyGapsFor } from './inventory-onboarding.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { StaffUserData } from '../common/decorators/request.decorators.js';
@@ -148,55 +146,17 @@ export async function rollout(
     select coalesce(sum(amount),0)::text as journal,encode(sha256(convert_to(string_agg(to_jsonb(e)::text,',' order by event),'UTF8')),'hex') as "journalKey",
     (select count(*)::int from menu_items i where i."propertyId"=${p} and i."isActive" and i."stockTracked" and not exists(select from stock_balances b where b."menuItemId"=i.id)) as missing,
     (select count(*)::int from store_sessions where property_id=${p} and closed_at is null) +
-    (select count(*)::int from store_documents where property_id=${p} and kind in ('Opening','OpeningLedger','Certificate') and state in ('Requested','Pending')) as pending,
+    (select count(*)::int from store_documents where property_id=${p} and kind in ('Opening','Intake','CostSheet','Classify','SupplyRoute','OpeningLedger','Certificate') and state in ('Requested','Pending')) as pending,
     exists(select from role_assignments a join users u on u.id=a."userId" where a."propertyId"=${p} and a.role='stock_keeper' and coalesce(a.scope,'')<>'unassigned' and a."outletId" is null and u.status='active' and not u."isTestAccount") as keeper,
     exists(select from suppliers where "propertyId"=${p} and status='active') as suppliers
     from store_effective24 e where property_id=${p} and event like 'opening28/%' and (created at time zone ${hotel.zone})::date<=${end}::date`;
-  // Only outlets opted into inventory controls participate in the supply audit.
-  const split = await splitRoutes(tx, p);
-  const missingSupply = await tx.$queryRaw<
-    {
-      name: string;
-      sku: string;
-      outlet: string;
-      menu: string;
-      sourceData: unknown;
-      category: { code: string } | null;
-    }[]
-  >`
-    select distinct coalesce(o."nameI18n"->>'en',o.id) name,i.sku,o.id as outlet,c.menu_scope as menu,i."sourceData",case when cat.id is null then null else jsonb_build_object('code',cat.code) end as category
-    from outlets o join outlet_stock_controls c on c.property_id=o."propertyId" and c.outlet_id=o.id and c.enabled
-    join outlet_menu_items m on m."outletId"=o.id and m."isAvailable"
-    join menu_items i on i.id=m."menuItemId" and i."isActive" and i."propertyId"=o."propertyId"
-    left join menu_categories cat on cat.id=i."categoryId"
-    left join store_policy27 policy on policy.property_id=o."propertyId" and policy.item=i.id
-    left join lateral store_recipe_for25(${p},i.id) recipe on true
-    where o."propertyId"=${p} and o.status='active' and (
-      policy.category is null or
-      (policy.category='Non-stock' and (i."stockTracked" or recipe.payload->>'consume'='true')) or
-      (policy.category<>'Non-stock' and (
-        (policy.category='Prepared meal' and coalesce(jsonb_array_length(recipe.payload->'ingredients'),0)=0) or
-        case when recipe.payload->>'consume'='true' then
-          coalesce(jsonb_array_length(recipe.payload->'ingredients'),0)=0 or exists(
-           select from jsonb_array_elements(recipe.payload->'ingredients') part
-           left join menu_items raw on raw.id=part->>'item' and raw."propertyId"=${p}
-           left join outlet_menu_items b on b."menuItemId"=raw.id and b."outletId"=o.id
-           where raw."stockTracked" is not true or not exists(
-             select from stock_balances s where s."menuItemId"=raw.id and s."locationKey"=coalesce(m."supplyLocation",b."supplyLocation",case when b."stockMode"='outlet' then o.id else 'shared' end)))
-        else not i."stockTracked" or not exists(select from stock_balances s where s."menuItemId"=i.id
-          and s."locationKey"=coalesce(m."supplyLocation",case when m."stockMode"='outlet' then o.id else 'shared' end)) end)))
-    order by 1,2`;
-  const supplyGaps = missingSupply
-    .filter((item) => {
-      const section = menuSection(item);
-      const route = split.rules.find((r) => r.source === item.outlet);
-      return (
-        productCatalogueGroup(item) !== 'services' &&
-        (item.menu === 'all' || item.menu === section) &&
-        (!route || route[section] === item.outlet)
-      );
-    })
-    .map(({ name, sku }) => ({ name, sku }));
+  const plan = await inventoryPlan(tx, p);
+  const supplyGaps = supplyGapsFor(plan);
+  const costs = plan.products.filter(
+    (i) =>
+      i.active &&
+      i.issues.some((x) => x.includes('cost') || x.includes('unit') || x.includes('recipe value')),
+  );
   const days = report.days.map((d) => {
     const certs = certificates.filter((c) => c.day === d.day);
     const lines = balances.map((b) => {
@@ -257,7 +217,7 @@ export async function rollout(
   const gates = [
     ['Opening journal posted', Number(setup.journal) > 0],
     ['Checked through the last completed hotel day', end === dayOffset(hotel.today, -1)],
-    ['Product classifications and supply locations for stock outlets', !supplyGaps.length],
+    ['Product costs, classifications and stock sources', !supplyGaps.length && !costs.length],
     [
       'Mapped and verified accounts, balanced ledger and seven signed days',
       report.ready && report.statement.reduce((n, r) => n + Number(r.balance), 0) === 0,
@@ -291,6 +251,11 @@ export async function rollout(
     setup,
     get('return')?.revision,
     supplyGaps,
+    plan.products,
+    plan.revision,
+    plan.sites,
+    plan.routes,
+    plan.requirements,
     balances,
     report.statement,
     days.map((d) => [d.accountsKey, d.stockKey, d.accountsOK, d.stockOK]),
@@ -452,7 +417,8 @@ export async function rollout(
     gates: access.financial ? gates : gates.slice(2, 7),
     opening: access.financial ? money(setup.journal) : null,
     gaps: [
-      ...supplyGaps.map((g) => [g.name, g.sku, 'classification or supply']),
+      ...costs.map((i) => ['Product catalogue', i.sku, ...i.issues]),
+      ...supplyGaps.map((g) => [g.name, g.sku, g.reason]),
       ...issues.map((b) => [
         b.name,
         b.sku,

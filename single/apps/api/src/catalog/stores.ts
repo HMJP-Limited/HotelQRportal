@@ -6,6 +6,7 @@ import { ConfigService } from '@nestjs/config';
 import { ReportCrypto } from '../reports/report-storage.js';
 import { ReportMail } from '../reports/report-mail.js';
 import { stayStatement } from '../pms/folio-pdf.js';
+import { inventoryPlan } from '../foundation/inventory-onboarding.js';
 import { guardLocation } from './catalog-inventory.js';
 import { firebase } from '../realtime/firebase.js';
 import {
@@ -601,6 +602,7 @@ async function context(tx: Tx, p: string, user: StaffUserData, grant: boolean) {
           'DepositTill',
           'PostStay',
           'StatementCase',
+          'CostSheet',
           'OpeningLedger',
           'Closing25',
           'Briefing',
@@ -1420,7 +1422,7 @@ async function controls27(tx: Tx, p: string, c: Context, d: Doc, cmd?: Command) 
     check(!pending, 'Finish the active stock count first');
     const [unpriced] = await tx.$queryRaw<
       unknown[]
-    >`select 1 from stock_balances b join menu_items m on m.id=b."menuItemId" where b."propertyId"=${p} and b."locationKey"=${loc} and m."stockTracked" and (m."costPriceMinor" is null or trim(m."stockUnit")='') limit 1`;
+    >`select 1 from stock_balances b join menu_items m on m.id=b."menuItemId" where b."propertyId"=${p} and b."locationKey"=${loc} and m."stockTracked" and (coalesce(m."costPriceMinor",0)<=0 or trim(m."stockUnit")='') limit 1`;
     check(!unpriced, 'Complete product costs and stock units first');
     const previous = await tx.$queryRaw<
       { id: string }[]
@@ -2713,7 +2715,7 @@ async function request24(tx: Tx, p: string, c: Context, d: Doc) {
       'Returned and wasted portions exceed service',
     );
     const i = c.products.find((x) => x.id === d.item);
-    check(i?.stockTracked && i.costPriceMinor != null, 'Choose a tracked, costed finished product');
+    check(i?.stockTracked && i.costPriceMinor != null && i.costPriceMinor > 0, 'Choose a tracked, costed finished product');
     v.served = String(used - +v.discarded);
     v.perGuest =
       c.property.baseCurrency + ' ' + ((used * i.costPriceMinor) / (100 * +v.covers)).toFixed(2);
@@ -2965,7 +2967,7 @@ async function request23(tx: Tx, p: string, c: Context, d: Doc) {
     const a = c.products.find((i) => i.id === d.item),
       b = c.products.find((i) => i.id === v.alternate);
     check(
-      a && b && a.id !== b.id && a.costPriceMinor != null && b.costPriceMinor != null,
+      a && b && a.id !== b.id && a.costPriceMinor != null && a.costPriceMinor > 0 && b.costPriceMinor != null && b.costPriceMinor > 0,
       'Select two costed ingredients',
     );
     const diff = +v.measure * b.costPriceMinor - +v.qty * a.costPriceMinor;
@@ -3705,7 +3707,8 @@ async function register(tx: Tx, p: string, c: Context, d: Doc) {
       }
     }
     if (kind === 'Shipment') check(loc !== d.destination, 'Choose a different destination');
-    if (kind === 'Intake')
+    if (kind === 'Intake') {
+      await checkOpeningWindow(tx,p);
       for (const l of lines) {
         const existing = await tx.stockBalance.findFirst({
           where: { propertyId: p, menuItemId: l.item, locationKey: loc! },
@@ -3718,6 +3721,7 @@ async function register(tx: Tx, p: string, c: Context, d: Doc) {
             'Already opened ' + l.sku,
           );
       }
+    }
     if (kind !== 'Offer') d.state = 'Requested';
     if (kind === 'Order' || kind === 'Shipment')
       check(
@@ -3873,6 +3877,7 @@ async function advanceBulk(tx: Tx, p: string, c: Context, d: Doc, user: string, 
   if (a === 'Approve') {
     v.approver = user;
     if (d.kind === 'Intake') {
+      await checkOpeningWindow(tx,p);
       for (const l of lines) {
         check(!l.expires || l.expires >= c.today, 'Expired intake batch ' + l.sku);
         const bal = await balance(tx, p, l.item, loc);
@@ -3895,7 +3900,7 @@ async function advanceBulk(tx: Tx, p: string, c: Context, d: Doc, user: string, 
           data: { stockTracked: true, revision: { increment: 1 } },
         });
         await tx.menuItem.updateMany({
-          where: { id: l.item, propertyId: p, costPriceMinor: null },
+          where: { id: l.item, propertyId: p, OR: [{costPriceMinor:null},{costPriceMinor:0}] },
           data: { costPriceMinor: l.cost },
         });
       }
@@ -4684,7 +4689,7 @@ async function progress(tx: Tx, p: string, c: Context, d: Doc, user: string, b: 
         data: { stockTracked: true, revision: { increment: 1 } },
       });
       await tx.menuItem.updateMany({
-        where: { id: item, propertyId: p, costPriceMinor: null },
+        where: { id: item, propertyId: p, OR: [{costPriceMinor:null},{costPriceMinor:0}] },
         data: { costPriceMinor: money(v.cost) },
       });
     }
@@ -4831,7 +4836,7 @@ async function progress(tx: Tx, p: string, c: Context, d: Doc, user: string, b: 
     for (const part of parts) {
       const raw = c.products.find((i) => i.id === part.item);
       check(
-        raw?.stockTracked && raw.stockUnit === part.unit && raw.costPriceMinor != null,
+        raw?.stockTracked && raw.stockUnit === part.unit && (raw.costPriceMinor ?? 0) > 0,
         'Check ingredient stock units and costs.',
       );
       const qty = units(v.qty) * part.quantity;
@@ -5364,7 +5369,7 @@ export async function storeRead(
       live.filter((i) => balances.some((b) => b.menuItemId === i.id)).length,
     ],
     ...(costing
-      ? [['Active products with costs', live.filter((i) => i.costPriceMinor != null).length]]
+      ? [['Active products with costs', live.filter((i) => (i.costPriceMinor ?? 0) > 0).length]]
       : []),
   ] as [string, number][];
   const readiness = live.length
@@ -5379,7 +5384,7 @@ export async function storeRead(
       ...(!i.stockTracked ? ['Tracking off'] : []),
       ...(!balances.some((b) => b.menuItemId === i.id) ? ['No opening balance'] : []),
       ...(!coded.has(i.id) ? ['No barcode'] : []),
-      ...(costing && i.costPriceMinor == null ? ['Add cost'] : []),
+      ...(costing && (i.costPriceMinor ?? 0) <= 0 ? ['Add cost'] : []),
     ];
     if (todo.length) row('Setup', i.id, '', todo.join(' · '));
   }
@@ -5599,7 +5604,7 @@ export async function storeRead(
     const bindings = item.outletMenuItems.filter((m) => !c.scope || c.scope.has(m.outletId));
     const problems = [
       !coded.has(item.id) && 'barcode',
-      costing && item.costPriceMinor == null && 'cost',
+      costing && (item.costPriceMinor ?? 0) <= 0 && 'cost',
       !item.stockTracked && 'tracking',
       !bindings.length && 'outlet',
     ].filter(Boolean);
@@ -6319,7 +6324,7 @@ export async function storeRead(
         complete = true;
       const parts = profile.parts.map((part) => {
         const ingredient = itemMap.get(part.item);
-        if (ingredient?.costPriceMinor == null || (part.unit && part.unit !== ingredient.stockUnit))
+        if (!ingredient?.costPriceMinor || ingredient.costPriceMinor < 0 || (part.unit && part.unit !== ingredient.stockUnit))
           complete = false;
         total += part.quantity * (ingredient?.costPriceMinor ?? 0);
         return (
@@ -6836,6 +6841,10 @@ export async function storeRead(
     gaps: string[];
     shared: number;
   }[] = [];
+  // Use the same supplying outlet and physical count plan as opening certification.
+  const supply = costing && c.property && await db.property.count({where:{id:p,status:'active'}})
+    ? await inventoryPlan(db,p) : null;
+  const planned = supply?.routes.some(r=>r.required) ? supply : null;
   if (costing) {
     const policy = await db.$queryRaw<
       { item: string; category: string }[]
@@ -7050,7 +7059,7 @@ export async function storeRead(
       const problems = [
         !name ? 'Missing name' : (names28.get(name) || 0) > 1 ? 'Possible duplicate name' : '',
         !i.stockUnit.trim() ? 'Missing stock unit' : '',
-        i.costPriceMinor == null ? 'Missing cost' : '',
+        (i.costPriceMinor ?? 0) <= 0 ? 'Missing cost' : '',
         i.outletMenuItems.some((m) => m.isAvailable && m.priceMinor <= 0)
           ? 'Check selling price'
           : '',
@@ -7095,7 +7104,28 @@ export async function storeRead(
         shared: 0,
         gaps: [] as string[],
       };
-      for (const i of live) {
+      if (planned) {
+        const demand = new Map<string,Set<string>>();
+        for(const route of planned.routes.filter(r=>r.required&&r.target===outlet.id)){
+          for(const line of route.lines){
+            const reasons = demand.get(line.id) ?? new Set<string>();
+            for(const message of [...route.issues,...line.issues]) reasons.add(message);
+            demand.set(line.id,reasons);
+          }
+        }
+        if(!demand.size)continue;
+        for(const [id,issues] of demand){
+          const i=itemMap.get(id);
+          if(!i)continue;
+          const category=categories.get(id);
+          if(category==='Non-stock'&&!issues.size)continue;
+          stat.total++;
+          if(['Retail','Beverage','Returnable','Minibar'].includes(category||'')&&!coded.has(id)) issues.add('barcode');
+          if(planned.requirements.some(r=>r.site===outlet.id&&r.items.includes(id)&&r.locations.includes('shared')))stat.shared++;
+          if(issues.size)stat.gaps.push(i.sku+' · '+Array.from(issues).join(', '));
+          else stat.ready++;
+        }
+      } else for (const i of live) {
         const binding = i.outletMenuItems.find((m) => m.outletId === outlet.id && m.isAvailable);
         if (!binding) continue;
         const category = categories.get(i.id),
@@ -7123,7 +7153,7 @@ export async function storeRead(
             (stock?.stockMode === 'outlet' ? outlet.id : 'shared');
           if (source === 'shared') usesShared = true;
           if (!raw?.stockTracked) issues.add('tracking');
-          if (raw?.costPriceMinor == null) issues.add('cost');
+          if ((raw?.costPriceMinor ?? 0) <= 0) issues.add('cost');
           if (!openings.has(part.item + '/' + source)) issues.add('balance');
           if (!rules.has(part.item + '/' + source)) issues.add('reorder rule');
         }
@@ -7278,7 +7308,7 @@ export async function storeRead(
     : [];
 
   for (const place of c.options.source) {
-    const items = live.filter((i) =>
+    const items = planned ? c.products.filter(i=>planned.requirements.some(r=>r.id===i.id&&r.site===place.id)) : live.filter((i) =>
       i.outletMenuItems.some(
         (m) =>
           (m.supplyLocation ?? (m.stockMode === 'outlet' ? m.outletId : 'shared')) === place.id &&
@@ -7293,8 +7323,9 @@ export async function storeRead(
       c.rules.some((r) => r.location === place.id && r.item === i.id),
     ).length;
     const tracked = items.filter((i) => i.stockTracked).length;
-    const missing = items.filter((i) => i.costPriceMinor == null).length;
+    const missing = items.filter((i) => (i.costPriceMinor ?? 0) <= 0).length;
     const valid =
+      (!planned || !planned.routes.some(r=>r.target===place.id && (r.issues.length || r.lines.some(l=>l.issues.length)))) &&
       tracked === items.length &&
       open === items.length &&
       covered === items.length &&
@@ -7365,7 +7396,7 @@ export async function storeRead(
       ...(costing ? { costMinor: i.costPriceMinor } : {}),
       ...(c.admin
         ? {
-            missingCost: i.costPriceMinor == null,
+            missingCost: (i.costPriceMinor ?? 0) <= 0,
             opened: balances.filter((b) => b.menuItemId === i.id).map((b) => b.locationKey),
           }
         : {}),

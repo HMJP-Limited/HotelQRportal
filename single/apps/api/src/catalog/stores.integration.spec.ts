@@ -539,6 +539,12 @@ it('runs a two-item stock cycle and rolls back simulations and invalid receipts'
   expect((await storeRead(db, p, lead, true)).records).toHaveLength(2);
   const { id } = await submit(lead, 'Intake', opening);
   await expect(submit(lead, 'Approve', {}, id)).rejects.toMatchObject({ status: 403 });
+  // A draft made before activation must not bypass the closed opening window.
+  await db.$executeRaw`insert into hotel_controls(property_id,id,kind,code,data,author) values(${p},${randomUUID()},'Rollout','activate','{}'::jsonb,${lead.id})`;
+  await expect(submit(other, 'Approve', {}, id)).rejects.toThrow(/certified/);
+  await expect(submit(lead, 'Intake', opening)).rejects.toThrow(/certified/);
+  expect(await db.stockBalance.count({where:{propertyId:p}})).toBe(0);
+  await db.$executeRaw`delete from hotel_controls where property_id=${p} and kind='Rollout' and code='activate'`;
   await submit(other, 'Approve', {}, id);
   const { today, products } = await storeRead(db, p, lead, true);
   const count = await submit(lead, 'Stocktake', {

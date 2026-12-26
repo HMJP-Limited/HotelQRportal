@@ -764,6 +764,7 @@ function Editor({
     </dialog>
   );
 }
+export { download as downloadStock };
 function download(lines: string[][], title: string, excel = false) {
   const file = excel
     ? new Blob([new Uint8Array(stockWorkbook(lines))], {

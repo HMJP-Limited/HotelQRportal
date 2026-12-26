@@ -1,4 +1,5 @@
 import {ShiftBalances,balancePages,useBalanceRights} from '../features/shift-balances.js';
+import { InventoryOnboarding } from './inventory-onboarding.js';
 import { Rollout } from './rollout.js';
 import { Activity, type TradingDay } from './activity.js';
 import { ShiftReports } from '../features/shift-reports.js';
@@ -272,7 +273,7 @@ function Workspace({
     queryKey: ['stores', p, user.id, 'dashboard'],
     queryFn: () => api<StoreData>(path + '?dashboard=1'),
     enabled:
-      canStock && (!f || ['actions', 'detail'].includes(page) || page === 'control' || !!editor),
+      canStock && (!f || ['actions', 'detail', 'inventory-onboarding'].includes(page) || page === 'control' || !!editor),
     refetchInterval: 60000,
     retry: 1,
     gcTime: 0,
@@ -293,7 +294,7 @@ function Workspace({
   });
   const launchAccess = useQuery({
     queryKey: ['rollout-access',user.id,p],
-    queryFn: () => api<{visible:boolean;financial:boolean}>('/api/v1/staff/hotel-controls/'+p+'/rollout/access'),
+    queryFn: () => api<{visible:boolean;financial:boolean;inventory:boolean}>('/api/v1/staff/hotel-controls/'+p+'/rollout/access'),
     enabled: !outlet,
     retry: false,
   });
@@ -509,6 +510,7 @@ function Workspace({
   const nav: Nav[] = [
     ['home', management ? 'Management dashboard' : f ? 'Accounts dashboard' : 'Stores dashboard', LayoutDashboard],
     ...balancePages.filter(([, , ,view])=>view==='mine'?balanceRights?.mine:(view==='verify'?balanceRights?.verify:balanceRights?.team)).map(([id,label,icon]):Nav=>[id,label,icon]),
+    ...(!outlet && launchAccess.data?.inventory ? [['inventory-onboarding', 'Inventory onboarding', Boxes] as Nav] : []),
     ...(!outlet && launchAccess.data?.visible ? [['rollout', 'Parallel operations', CalendarCheck] as Nav] : []),
     ...(!outlet && launchAccess.data?.financial ? [['certification', 'Opening certification', FileCheck] as Nav] : []),
     ['search', f ? 'Find receipts' : 'Find stock & documents', Search],
@@ -576,6 +578,7 @@ function Workspace({
         close={() => edit(undefined)}
         saved={() => {
           edit(undefined);
+          void client.invalidateQueries({ queryKey: ['inventory-onboarding', p] });
           void client.invalidateQueries({ queryKey: ['trade-control'] });
           void client.invalidateQueries({ queryKey: ['stores', p] });
           void data.refetch();
@@ -667,6 +670,11 @@ function Workspace({
         <button onClick={() => go('home')}>Return to dashboard</button>
       </main>,
     );
+  if (page === 'inventory-onboarding')
+    return frame(<>
+      <InventoryOnboarding key={p+user.id} user={user.id} p={p} canConfigure={canSee(user,'/duty-stock',p)} {...actions}/>
+      {editorPanel}
+    </>);
   if(page==='rollout'||page==='certification') return frame(<Rollout approval={page==='certification'} key={p+user.id+page} p={p} user={user.id} finance={f}/>);
   if (tools.content)
     return frame(

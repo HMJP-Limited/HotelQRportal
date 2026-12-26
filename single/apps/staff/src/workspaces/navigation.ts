@@ -2,6 +2,7 @@ import type { StaffIdentity } from '../lib/auth.js';
 import type { LucideIcon } from 'lucide-react';
 export type Nav = [string, string, LucideIcon, number?];
 const groups: Record<string, string> = {
+  'inventory-onboarding': 'Go-live controls',
   rollout: 'Go-live controls',
   certification: 'Go-live controls',
   'duty-stock':'Outlet stock',credentials:'Credentials',

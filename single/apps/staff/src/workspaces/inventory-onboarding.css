@@ -1,0 +1,55 @@
+.inventory-start nav {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr));
+  gap: 10px;
+  margin-top: 14px;
+}
+.inventory-start nav button {
+  padding: 14px;
+  text-align: left;
+  background: var(--staff-paper);
+}
+.inventory-start small {
+  display: block;
+  font-size: 13px;
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+.inventory-start .run-status button {
+  background: transparent;
+  color: inherit;
+}
+.inventory-start td {
+  vertical-align: top;
+}
+.inventory-start th {
+  white-space: nowrap;
+}
+.inventory-start input,
+.inventory-start select {
+  max-width: 100%;
+  color: inherit;
+  background: var(--staff-bg);
+  border: 1px solid var(--staff-line);
+  border-radius: 8px;
+  padding: 10px;
+  font: inherit;
+}
+.inventory-start .inventory-sheet {
+  padding-block: 16px;
+  border-top: 1px solid var(--staff-line);
+}
+.inventory-start li {
+  margin-bottom: 12px;
+}
+.inventory-start label {
+  max-width: 100%;
+}
+.inventory-start details {
+  max-width: 480px;
+  padding: 0;
+}
+.inventory-start a {
+  color: inherit;
+  text-decoration: underline;
+}
