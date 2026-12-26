@@ -30,15 +30,16 @@ import { pos } from './bridge.js';
 import { captionId } from './window-header.js';
 import './menu-bar.css';
 
-type Command = { label: string; icon: LucideIcon; run: () => void };
+type Command = { active?: boolean; count?: number; label: string; icon: LucideIcon; run: () => void };
 type Entry = StaffNavItem | Command;
-type Group = { label: string; icon: LucideIcon; entries: Entry[] };
+export type DesktopMenuGroup = { label: string; icon: LucideIcon; entries: Entry[] };
 const openButton = (label: string) =>
   document
     .querySelector<HTMLButtonElement>('.staff-topbar button[aria-label="' + label + '"]')
     ?.click();
 
 export function DesktopMenuBar({
+  workspaceGroups,
   layout,
   items,
   guide,
@@ -48,6 +49,7 @@ export function DesktopMenuBar({
   attention,
   executive,
 }: {
+  workspaceGroups?: DesktopMenuGroup[];
   layout: PosHeaderLayout;
   items: StaffNavItem[];
   guide: () => void;
@@ -59,7 +61,7 @@ export function DesktopMenuBar({
 }) {
   const ops = ['Operations', 'Breakfast'];
   const finance = ['Accounting','Finance & reports'];
-  const groups: Group[] = [
+  const groups: DesktopMenuGroup[] = workspaceGroups ?? [
     {
       label: 'File',
       icon: UserRound,
@@ -113,6 +115,10 @@ export function DesktopMenuBar({
     {
       label: 'Transaction Centre',icon:ClipboardList,entries:items.filter(i=>sidebarGroup(i)==='Transaction Centre')
     }, {
+      label:'Outlet stock',icon:ClipboardList,entries:items.filter(i=>sidebarGroup(i)==='Outlet stock')
+    }, {
+      label:'Credentials',icon:KeyRound,entries:items.filter(i=>sidebarGroup(i)==='Credentials')
+    }, {
       label:'Shift reports',icon:ClipboardList,entries:items.filter(i=>sidebarGroup(i)==='Shift reports')
     }, {
       label: 'God View',icon:ClipboardList,entries:items.filter(i=>sidebarGroup(i)==='God View')
@@ -123,7 +129,7 @@ export function DesktopMenuBar({
       icon: Settings2,
       entries: items.filter(
         (item) =>
-          ![...ops, ...finance, 'Tax & Compliance', 'Shift reports', 'God View', 'Transaction Centre', 'Orders & payments'].includes(sidebarGroup(item)) &&
+          ![...ops, ...finance,'Credentials','Outlet stock', 'Tax & Compliance', 'Shift reports', 'God View', 'Transaction Centre', 'Orders & payments'].includes(sidebarGroup(item)) &&
           item.to !== '/security',
       ),
     },
@@ -169,6 +175,9 @@ export function DesktopMenuBar({
     },
   ].filter((group) => group.entries.length);
 
+  const breakpoint = workspaceGroups
+    ? 420 + groups.reduce((n,g)=>n+46+g.label.length*8,0) + (layout==='title_bar'?138:0)
+    : layout==='title_bar'?1510:1370;
   const title = layout === 'title_bar';
   const inline = layout === 'compact';
   const [narrow, setNarrow] = useState(false);
@@ -184,12 +193,12 @@ export function DesktopMenuBar({
   const [focused, setFocused] = useState('File');
 
   useEffect(() => {
-    const media = matchMedia(title ? '(max-width: 1510px)' : '(max-width: 1370px)');
+    const media = matchMedia('(max-width: '+breakpoint+'px)');
     const update = () => setNarrow(media.matches);
     update();
     media.addEventListener('change', update);
     return () => media.removeEventListener('change', update);
-  }, [title]);
+  }, [breakpoint]);
   useEffect(() => {
     select(null);
     expand(false);
@@ -288,7 +297,7 @@ export function DesktopMenuBar({
     }
   }
 
-  function entries(group: Group) {
+  function entries(group: DesktopMenuGroup) {
     return group.entries.map((entry) =>
       'to' in entry ? (
         <Link
@@ -305,6 +314,7 @@ export function DesktopMenuBar({
       ) : (
         <button
           key={entry.label}
+          aria-current={entry.active ? "page" : undefined}
           role="menuitem"
           tabIndex={compact ? 0 : -1}
           type="button"
@@ -314,6 +324,7 @@ export function DesktopMenuBar({
           }}
         >
           <entry.icon size={16} aria-hidden /> {entry.label}
+          {!!entry.count && <span className="pos-menu-attention">{entry.count}</span>}
           {inline && entry.run === search && version}
         </button>
       ),

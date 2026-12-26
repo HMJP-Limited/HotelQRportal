@@ -34,6 +34,8 @@ export const handoffs: Record<string, string> = {
 export const secondary: Record<string, string> = {
   '/accounts': 'Accounts dashboard',
   '/stores': 'Stores dashboard',
+  '/duty-stock': 'Shift counts & balances',
+  '/credentials': 'Credential vault',
   '/team': 'Staff management',
   '/my-access': 'My access',
   '/executive-analytics': 'Executive analytics',
@@ -97,8 +99,14 @@ export function canSee(
     (r) =>
       (!property || r.propertyId === property) && (!outlet || !r.outletId || r.outletId === outlet),
   );
+  if(path==='/credentials') return roles.some(r=>r.role==='group_admin'&&!r.outletId);
+  if(path==='/duty-stock')return roles.some(r=>['group_admin','property_admin','accountant','manager','cashier','stock_keeper'].includes(r.role)) ||
+    !!user.grants?.some(g=>(!property||property===g.propertyId)&&(!outlet||!g.outletId||g.outletId===outlet)&&
+      g.tasks.some(k=>['stock.count','stock.adjust','stock.manage','stock.view'].includes(k)));
   if (path === '/accounts'||path==='/stores') {
     const finance=path==='/accounts';
+    if(!finance && (roles.some(r=>r.role==='stock_keeper'&&(!outlet||!r.outletId||r.outletId===outlet)) ||
+      user.grants?.some(g=>(!property||g.propertyId===property)&&(!outlet||!g.outletId||g.outletId===outlet)&&g.tasks.includes('stock.view'))))return true;
     return roles.some(r=>(finance||!r.outletId)&&['group_admin','property_admin','manager','accountant'].includes(r.role))||
       !!user.grants?.some(g=>(!property||g.propertyId===property)&&(!g.outletId||(finance&&(!outlet||outlet===g.outletId)))&&g.tasks.includes(finance?'finance.read':'stock.manage'));
   }
@@ -338,10 +346,13 @@ export function groupActions(path: string, role: StaffAccessRole, live?: AccessG
       : role === 'accountant'
         ? ['Look up products and codes']
         : [];
+  if (path === '/credentials') return owner ? ['Manage encrypted credentials with additional verification'] : [];
+  if (path === '/duty-stock') return lead || role === 'accountant' ? ['Review outlet stock and authorised changes'] : role === 'cashier' || role === 'stock_keeper' ? ['Count stock at the start and end of your shift'] : [];
   if (path === '/accounts') return lead||role==='accountant'?['Review scoped sales, receipts and closing tasks']:[];
   if (path === '/stores'||storePage(path))
     return admin
       ? ['Manage stores, stock and purchases', 'Review transfers, counts and production']
+      : role === 'stock_keeper' ? ['Record stock within assigned locations', 'Receive goods, count stock and request transfers']
       : role === 'accountant'
         ? ['Review inventory and accounts']
         : role === 'manager'

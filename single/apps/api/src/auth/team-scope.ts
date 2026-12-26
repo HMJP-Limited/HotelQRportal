@@ -2,7 +2,7 @@ import { ForbiddenException } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import type { StaffUserData } from '../common/decorators/request.decorators.js';
 
-const operatingRoles = ['waiter', 'bar', 'cashier', 'front_desk', 'kitchen', 'runner'];
+const operatingRoles = ['stock_keeper', 'waiter', 'bar', 'cashier', 'front_desk', 'kitchen', 'runner'];
 export function teamScope(roles: StaffUserData['roles'], propertyId: string, testing = false) {
   const director = roles.some((r) => r.role === 'director');
   const grants = roles.filter(

@@ -1,68 +1,44 @@
-.director-workspace {
-  height: calc(100vh - var(--pos-caption-height, 0px));
-  height: calc(100dvh - var(--pos-caption-height, 0px));
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: auto auto minmax(0,1fr);
-  color: var(--text, #183e34);
-  background: var(--bg, #f3f6f2);
+.director-content {
+  min-width: 0;
+  min-height: 0;
 }
-.director-workspace > header, .director-workspace > nav, .director-properties {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-.director-workspace > header {background:#123c31;color:#fff;padding:12px clamp(12px,2vw,30px)}
-.director-brand {display:flex;align-items:center;gap:14px;min-width:0;margin-right:auto}
-.director-brand .director-heading {display:grid;gap:4px;min-width:0;overflow-wrap:anywhere}
-.director-workspace .director-brand .hotel-logo {flex:none;width:min(var(--auth-logo-width),150px);max-width:32vw}
-.director-workspace .director-brand .hotel-logo > img {max-height:54px}
-.director-workspace .director-brand .hotel-logo:is([data-variant='icon'],[data-image='false']) {width:44px}
-.director-heading strong {font: 20px Anta, sans-serif}
-.director-heading span {font-size:13px;color:#cfe5dc}
-.director-status {display:inline-flex;align-items:center;gap:6px;background:#245949;border:1px solid #4b7c6e;border-radius:18px;padding:7px 12px;font-size:12px;font-weight:650}
-.director-workspace > header :is(a,button), .director-workspace > nav a {
-  display:inline-flex;align-items:center;gap:8px;min-height:42px;padding:8px 12px;
-  background:transparent;color:inherit;border:0;border-radius:8px;cursor:pointer;
-  text-decoration:none;font-size:14px;font-weight:600;
-}
-.director-workspace > header :is(a,button):hover {background:#295549}
-.director-workspace > nav {padding:8px clamp(12px,2vw,30px);border-bottom:1px solid #86a19655;background:var(--surface,#fff)}
-.director-workspace > nav a:hover {background:#89ae9c33}
-.director-workspace > nav a[aria-current] {background:#20634c;color:#fff}
-.director-properties {margin-left:auto}
-.director-content {min-width:0;min-height:0;overflow:auto}
 .director-content > .ov {
   height: auto;
   overflow: visible;
 }
-/* Web reports scroll with the page. Keep the terminal's fixed workspace. */
-html:not([data-pos]) .director-workspace:has(> .director-content > .ov) {
-  height: auto;
-  min-height: 100dvh;
-  grid-template-rows: auto auto 1fr;
+.director-scope {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  align-items: center;
+  padding: 12px clamp(12px, 2vw, 32px);
+  background: var(--staff-paper);
+  border-bottom: 1px solid var(--staff-line);
+  color: var(--staff-ink);
+  font: 500 14px/1.4 system-ui;
 }
-html:not([data-pos]) .director-content:has(> .ov) {
-  overflow: visible;
+.director-scope strong {
+  font:
+    650 16px/1.3 Oxanium,
+    system-ui;
 }
-@media (min-width: 741px) {
-  html:not([data-pos]) .director-workspace > nav {
-    position: sticky;
-    top: 0;
-    z-index: 5;
+.director-scope svg {
+  color: var(--staff-brand);
+}
+.director-scope span {
+  color: var(--staff-muted);
+}
+.director-scope select {
+  margin-inline-start: auto;
+  max-width: 100%;
+  padding: 9px;
+  background: var(--staff-bg);
+  color: inherit;
+  border: 1px solid var(--staff-line);
+  border-radius: 7px;
+}
+@media print {
+  .director-scope {
+    display: none;
   }
-}
-html[data-pos-mode=dark] .director-workspace {color:#ebf3ef;background:#111b23;--surface:#192731}
-@media(max-width:740px){
-  .director-workspace > header {gap:4px}
-  .director-workspace > header :is(a,button) {padding:6px 8px;font-size:13px}
-  .director-status {padding:6px 8px;font-size:11px}
-  .director-workspace > header a span {display:none}
-  .director-brand {width:100%;gap:10px}
-  .director-heading strong {font-size:16px}
-  .director-heading span {font-size:12px}
-  .director-workspace > nav {gap:4px}
-  .director-workspace > nav a {font-size:13px;padding:6px}
-  .director-workspace > nav a svg {display:none}
 }

@@ -1,3 +1,4 @@
+import {credentials} from './credentials.js';
 import { checkDirectorCombination } from '../auth/director-access.js';
 import { saveTasks, type TaskEdit } from '../staff/tasks.js';
 import {
@@ -1161,6 +1162,10 @@ export class AdminUserService {
       throw new ForbiddenException();
     return this.prisma.$transaction((tx) => configureTransactions(tx, propertyId, actor.id, edit));
   }
+  credentialVault(p:string,actor:StaffUserData,input?:unknown){
+    return credentials(this.prisma,p,actor,input);
+  }
+
   savePageAccess(p: string, actor: StaffUserData, edit: TaskEdit) {
     return this.prisma.$transaction((tx) => saveTasks(tx, actor, p, edit));
   }

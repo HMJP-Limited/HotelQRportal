@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { EggFried, Utensils, Tags, X } from 'lucide-react';
+import { EggFried, ListPlus, Utensils, Tags, X } from 'lucide-react';
 import { api } from '../lib/api.js';
 import type { Board, Command } from './breakfast.js';
 import './breakfast-services.css';
@@ -217,6 +217,7 @@ type Task = (typeof keys)[number] | 'prices';
 export function ServiceButtons(props: Props) {
   const [task, open] = useState<Task>();
   const [prompt, showPrompt] = useState(false);
+  const [bulk, setBulk] = useState<'empty' | 'open'>();
   const { data, disabled } = props;
   if (!data.prices) return null;
   const canBill = data.canRecord && data.methods.length > 0;
@@ -231,6 +232,7 @@ export function ServiceButtons(props: Props) {
             key={k}
             disabled={disabled}
             onClick={() => {
+              setBulk(undefined);
               if (props.selected.length) open(k);
               else showPrompt(true);
             }}
@@ -239,6 +241,29 @@ export function ServiceButtons(props: Props) {
             <b>{money(data.prices![k])}</b>
           </button>
         ))}
+      {canBill && (
+        <>
+          <button
+            type="button"
+            className="ops-button"
+            disabled={disabled}
+            onClick={() => {
+              showPrompt(false);
+              setBulk(eligibleRooms(data).length ? 'open' : 'empty');
+            }}
+          >
+            <ListPlus size={17} /> Bulk extras
+          </button>
+          {bulk === 'empty' && !eligibleRooms(data).length && (
+            <span role="alert">
+              No rooms have been served for this date. Record breakfast service first.
+            </span>
+          )}
+          {bulk === 'open' && (
+            <BulkExtras key={data.day} {...props} close={() => setBulk(undefined)} />
+          )}
+        </>
+      )}
       {data.canPrice && (
         <button
           className="ops-button"
@@ -520,6 +545,339 @@ function ServiceForm({
                       : 'Create unpaid bill') +
                   ' · ' +
                   money(due)}
+          </button>
+        </fieldset>
+      </form>
+    </dialog>
+  );
+}
+
+type Room = Board['rooms'][number];
+function servedSlots(room?: Room) {
+  return (room?.people ?? []).flatMap((g, i) =>
+    g.status === 'served' && !g.pending && !g.correction && !g.scheduled ? [i] : [],
+  );
+}
+function eligibleRooms(data: Board) {
+  return data.rooms.filter((r) => servedSlots(r).length);
+}
+function newLine(data: Board) {
+  return {
+    requestId: crypto.randomUUID(),
+    number: '',
+    slot: '',
+    method: data.methods[0]!,
+    extras: {} as Extras,
+    kind: 'unpaid' as Options['kind'],
+    verified: '',
+    reference: '',
+    beneficiary: '',
+  };
+}
+type Line = ReturnType<typeof newLine>;
+function BulkExtras({ data, propertyId, disabled, done, close }: Props & { close: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const client = useQueryClient();
+  const [source] = useState(data);
+  const [lines, setLines] = useState<Line[]>([]);
+  const [numbers, type] = useState('');
+  const [review, preview] = useState(false);
+  function addRooms() {
+    const entered = numbers
+      .trim()
+      .split(/[,;\s]+/)
+      .filter(Boolean);
+    const found = entered.map((n) => rooms.find((r) => r.number.toLowerCase() === n.toLowerCase()));
+    const unknown = entered.filter((_, i) => !found[i]);
+    if (unknown.length) {
+      warn('Not served or unavailable for this date · ' + unknown.join(', '));
+      return;
+    }
+    const unique = new Set(found.map((r) => r!.number));
+    lines.forEach((l) => unique.delete(l.number));
+    if (lines.length + unique.size > 100) {
+      warn('Enter up to 100 rooms per batch.');
+      return;
+    }
+    setLines([...lines, ...Array.from(unique, (number) => ({ ...newLine(source), number }))]);
+    type('');
+    warn('');
+  }
+  const [reason, setReason] = useState('');
+  const [busy, lock] = useState(false);
+  const [error, warn] = useState('');
+  const rooms = eligibleRooms(source);
+  useEffect(() => {
+    const d = dialog.current!;
+    d.showModal();
+    return () => d.close();
+  }, []);
+  const rows = lines.map((line) => {
+    const room = rooms.find((r) => r.number.toLowerCase() === line.number.trim().toLowerCase());
+    const slots = servedSlots(room);
+    const slot = slots.length === 1 ? slots[0] : line.slot === '' ? undefined : Number(line.slot);
+    const due = serviceTotal(source, line.extras);
+    const patch = (v: Partial<Line>) =>
+      setLines((prev) =>
+        prev.map((l) => (l.requestId === line.requestId ? { ...l, verified: '', ...v } : l)),
+      );
+    const b: Options = {
+      ...line,
+      choose: (v) => patch({ kind: typeof v === 'function' ? v(line.kind) : v }),
+      pick: (v) => patch({ beneficiary: typeof v === 'function' ? v(line.beneficiary) : v }),
+      ref: (v) => patch({ reference: typeof v === 'function' ? v(line.reference) : v }),
+      verify: (v) => patch({ verified: typeof v === 'function' ? v(line.verified) : v }),
+    };
+    const message = !room
+      ? line.number
+        ? 'Enter a served room number for this date.'
+        : ''
+      : lines.some((l) => l !== line && l.number.trim().toLowerCase() === room.number.toLowerCase())
+        ? 'This room is already in the batch.'
+        : room.revision !== data.rooms.find((r) => r.id === room.id)?.revision
+          ? 'Room updated. Reopen bulk extras.'
+          : '';
+    return { room, line, slots, slot, due, patch, b, message };
+  });
+  const total = rows.reduce((sum, r) => sum + r.due, 0);
+  const stale = source.policy.revision !== data.policy.revision || source.day !== data.day;
+  const valid =
+    !disabled &&
+    !busy &&
+    !stale &&
+    rows.length > 0 &&
+    !numbers.trim() &&
+    rows.every((r) => r.room && !r.message && r.slot !== undefined && r.due > 0);
+  async function save() {
+    if (!valid) return;
+    if (!review) {
+      preview(true);
+      warn('');
+      return;
+    }
+    lock(true);
+    warn('');
+    try {
+      await api('/api/v1/staff/breakfast/' + propertyId + '/past-rooms?propertyId=' + propertyId, {
+        method: 'POST',
+        body: JSON.stringify({
+          day: source.day,
+          policyRevision: source.policy.revision,
+          reason: reason.trim() || 'Bulk breakfast extras',
+          rooms: rows.map(({ room, line, slot, b, due }) => ({
+            roomId: room!.id,
+            revision: room!.revision,
+            slots: [slot],
+            requestId: line.requestId,
+            servedOnly: true,
+            mode: 'restaurant',
+            method: line.method,
+            ...line.extras,
+            settlement: settlement(b, due),
+          })),
+        }),
+      });
+      await client.invalidateQueries({
+        predicate: (q) => /breakfast|payment/.test(String(q.queryKey[0])),
+      });
+      done('Extras recorded for ' + rows.length + ' room(s) · ' + money(total), '');
+      close();
+    } catch (e) {
+      warn(e instanceof Error ? e.message : 'Check the register before retrying.');
+      lock(false);
+    }
+  }
+  return (
+    <dialog
+      className="bf-service-form bf-bulk-extras"
+      ref={dialog}
+      aria-labelledby="bulk-extras-title"
+      onCancel={(e) => {
+        e.preventDefault();
+        if (!busy) close();
+      }}
+    >
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          void save();
+        }}
+      >
+        <div>
+          <h2 id="bulk-extras-title">Bulk extras</h2>
+          <button type="button" onClick={close} disabled={busy} aria-label="Close">
+            <X size={18} />
+          </button>
+        </div>
+        <p>
+          {source.day} · {rooms.length} served room(s). Enter each room once. Each gets a separate
+          bill.
+        </p>
+        <fieldset disabled={busy}>
+          {review ? (
+            <article className="bf-extra-review">
+              <strong>Review entries · {money(total)}</strong>
+              {rows.map(({ line, due, slot, room }) => (
+                <section key={line.requestId}>
+                  <b>
+                    Room {line.number} · {room!.people![slot!].guest}
+                  </b>
+                  <span>
+                    Extra Complimentary Breakfast × {line.extras.extraBreakfast || 0} · Extra
+                    Breakfast Protein × {line.extras.extraProtein || 0}
+                  </span>
+                  <strong>
+                    {money(due)} ·{' '}
+                    {line.kind === 'executive'
+                      ? (source.executiveDirect ? 'Executive order' : 'Executive request') +
+                        ' · ' +
+                        source.beneficiaries?.find((u) => u.id === line.beneficiary)?.name
+                      : (line.kind === 'paid' ? 'Paid' : 'Unpaid') +
+                        ' · ' +
+                        (line.method === 'manual_pos' ? 'POS terminal' : 'Bank transfer')}
+                  </strong>
+                </section>
+              ))}
+              <button type="button" onClick={() => preview(false)}>
+                Edit entries
+              </button>
+            </article>
+          ) : (
+            <>
+              <article className="bf-extra-layout">
+                <aside>
+                  <label>
+                    Room numbers
+                    <input
+                      autoComplete="off"
+                      placeholder="101, 102, 314"
+                      value={numbers}
+                      onChange={(e) => {
+                        type(e.target.value);
+                        warn('');
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          addRooms();
+                        }
+                      }}
+                    />
+                  </label>
+                  <button type="button" disabled={!numbers.trim()} onClick={addRooms}>
+                    Add rooms
+                  </button>
+                  <div>
+                    {rooms.map((r) => {
+                      const checked = lines.some((l) => l.number === r.number);
+                      return (
+                        <label key={r.id}>
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            disabled={!checked && lines.length >= 100}
+                            onChange={() => {
+                              warn('');
+                              setLines(
+                                checked
+                                  ? lines.filter((l) => l.number !== r.number)
+                                  : [...lines, { ...newLine(source), number: r.number }],
+                              );
+                            }}
+                          />
+                          Room {r.number}
+                        </label>
+                      );
+                    })}
+                  </div>
+                </aside>
+                <div>
+                  {!lines.length && (
+                    <p>Enter room numbers or tick the served rooms that requested extras.</p>
+                  )}
+                  {rows.map(({ line, slots, slot, room, b, due, message, patch }) => (
+                    <section key={line.requestId}>
+                      <div>
+                        <strong>
+                          Room {line.number} · {money(due)}
+                        </strong>
+                        {slots.length > 1 && (
+                          <label>
+                            Served guest
+                            <select
+                              required
+                              value={slot ?? ''}
+                              onChange={(e) => patch({ slot: e.target.value })}
+                            >
+                              <option value="">Choose guest</option>
+                              {slots.map((s) => (
+                                <option key={s} value={s}>
+                                  {room!.people![s].guest}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                        )}
+                        <label>
+                          Payment method
+                          <select
+                            value={line.method}
+                            onChange={(e) => patch({ method: e.target.value })}
+                          >
+                            {source.methods.map((m) => (
+                              <option key={m} value={m}>
+                                {m === 'manual_pos' ? 'POS terminal' : 'Bank transfer'}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                        {rows.length > 0 && (
+                          <button
+                            type="button"
+                            aria-label={'Remove room ' + line.number}
+                            onClick={() => setLines(lines.filter((l) => l !== line))}
+                          >
+                            <X size={16} />
+                          </button>
+                        )}
+                      </div>
+                      {message && <strong role="alert">{message}</strong>}
+                      <ExtraFields
+                        data={source}
+                        value={line.extras}
+                        change={(v) => patch({ extras: { ...line.extras, ...v } })}
+                      />
+                      <BillingChoice data={source} b={b} due={due} method={line.method} />
+                    </section>
+                  ))}
+                </div>
+              </article>
+              {source.day !== source.today && (
+                <label>
+                  Reason for date
+                  <input
+                    required
+                    minLength={3}
+                    maxLength={160}
+                    value={reason}
+                    onChange={(e) => setReason(e.target.value)}
+                  />
+                </label>
+              )}
+            </>
+          )}
+          {(error || stale) && (
+            <strong role="alert">
+              {stale ? 'Prices or date changed. Reopen bulk extras.' : error}
+            </strong>
+          )}
+          <button type="submit" className="bf-main" disabled={!valid}>
+            {busy
+              ? 'Saving…'
+              : (review ? 'Record extras · ' : 'Review entries · ') +
+                rows.length +
+                ' room(s) · ' +
+                money(total)}
           </button>
         </fieldset>
       </form>

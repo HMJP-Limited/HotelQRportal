@@ -10,6 +10,7 @@ import {
   Delete,
   ForbiddenException,
   Get,
+  Header,
   Headers,
   Param,
   Patch,
@@ -670,6 +671,23 @@ export class AdminController {
     this.requireStepUp(proof, actor.id);
     return this.userService.transactionSettings(p, actor, body);
   }
+  @Get('properties/:propertyId/credentials')
+  @Roles('group_admin')
+  @Header('Cache-Control','private, no-store')
+  vault(@Param('propertyId',ParseUUIDPipe) p:string,@CurrentUser() actor:StaffUserData) {
+    return this.userService.credentialVault(p,actor);
+  }
+
+  @Post('properties/:propertyId/credentials')
+  @Roles('group_admin')
+  @Header('Cache-Control','private, no-store')
+  @HttpCode(200)
+  updateVault(@Param('propertyId',ParseUUIDPipe) p:string,@CurrentUser() actor:StaffUserData,
+    @Headers('x-step-up-token') proof:string|undefined,@Body() body:unknown) {
+    this.requireStepUp(proof,actor.id);
+    return this.userService.credentialVault(p,actor,body??null);
+  }
+
   @Put('properties/:propertyId/page-access')
   @Roles('group_admin')
   savePageAccess(

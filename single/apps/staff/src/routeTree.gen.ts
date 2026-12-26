@@ -19,6 +19,8 @@ import { Route as AuditRouteImport } from './routes/audit'
 import { Route as BreakfastRouteImport } from './routes/breakfast'
 import { Route as BreakfastReceiptsRouteImport } from './routes/breakfast-receipts'
 import { Route as CatalogRouteImport } from './routes/catalog'
+import { Route as CredentialsRouteImport } from './routes/credentials'
+import { Route as DutyStockRouteImport } from './routes/duty-stock'
 import { Route as ExecutiveAnalyticsRouteImport } from './routes/executive-analytics'
 import { Route as FinanceRouteImport } from './routes/finance'
 import { Route as GodViewRouteImport } from './routes/god-view'
@@ -144,6 +146,16 @@ const BreakfastReceiptsRoute = BreakfastReceiptsRouteImport.update({
 const CatalogRoute = CatalogRouteImport.update({
   id: '/catalog',
   path: '/catalog',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CredentialsRoute = CredentialsRouteImport.update({
+  id: '/credentials',
+  path: '/credentials',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DutyStockRoute = DutyStockRouteImport.update({
+  id: '/duty-stock',
+  path: '/duty-stock',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ExecutiveAnalyticsRoute = ExecutiveAnalyticsRouteImport.update({
@@ -545,6 +557,8 @@ export interface FileRoutesByFullPath {
   '/breakfast': typeof BreakfastRoute
   '/breakfast-receipts': typeof BreakfastReceiptsRoute
   '/catalog': typeof CatalogRoute
+  '/credentials': typeof CredentialsRoute
+  '/duty-stock': typeof DutyStockRoute
   '/executive-analytics': typeof ExecutiveAnalyticsRoute
   '/finance': typeof FinanceRoute
   '/god-view': typeof GodViewRoute
@@ -633,6 +647,8 @@ export interface FileRoutesByTo {
   '/breakfast': typeof BreakfastRoute
   '/breakfast-receipts': typeof BreakfastReceiptsRoute
   '/catalog': typeof CatalogRoute
+  '/credentials': typeof CredentialsRoute
+  '/duty-stock': typeof DutyStockRoute
   '/executive-analytics': typeof ExecutiveAnalyticsRoute
   '/finance': typeof FinanceRoute
   '/god-view': typeof GodViewRoute
@@ -722,6 +738,8 @@ export interface FileRoutesById {
   '/breakfast': typeof BreakfastRoute
   '/breakfast-receipts': typeof BreakfastReceiptsRoute
   '/catalog': typeof CatalogRoute
+  '/credentials': typeof CredentialsRoute
+  '/duty-stock': typeof DutyStockRoute
   '/executive-analytics': typeof ExecutiveAnalyticsRoute
   '/finance': typeof FinanceRoute
   '/god-view': typeof GodViewRoute
@@ -812,6 +830,8 @@ export interface FileRouteTypes {
     | '/breakfast'
     | '/breakfast-receipts'
     | '/catalog'
+    | '/credentials'
+    | '/duty-stock'
     | '/executive-analytics'
     | '/finance'
     | '/god-view'
@@ -900,6 +920,8 @@ export interface FileRouteTypes {
     | '/breakfast'
     | '/breakfast-receipts'
     | '/catalog'
+    | '/credentials'
+    | '/duty-stock'
     | '/executive-analytics'
     | '/finance'
     | '/god-view'
@@ -988,6 +1010,8 @@ export interface FileRouteTypes {
     | '/breakfast'
     | '/breakfast-receipts'
     | '/catalog'
+    | '/credentials'
+    | '/duty-stock'
     | '/executive-analytics'
     | '/finance'
     | '/god-view'
@@ -1077,6 +1101,8 @@ export interface RootRouteChildren {
   BreakfastRoute: typeof BreakfastRoute
   BreakfastReceiptsRoute: typeof BreakfastReceiptsRoute
   CatalogRoute: typeof CatalogRoute
+  CredentialsRoute: typeof CredentialsRoute
+  DutyStockRoute: typeof DutyStockRoute
   ExecutiveAnalyticsRoute: typeof ExecutiveAnalyticsRoute
   FinanceRoute: typeof FinanceRoute
   GodViewRoute: typeof GodViewRoute
@@ -1223,6 +1249,20 @@ declare module '@tanstack/react-router' {
       path: '/catalog'
       fullPath: '/catalog'
       preLoaderRoute: typeof CatalogRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/credentials': {
+      id: '/credentials'
+      path: '/credentials'
+      fullPath: '/credentials'
+      preLoaderRoute: typeof CredentialsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/duty-stock': {
+      id: '/duty-stock'
+      path: '/duty-stock'
+      fullPath: '/duty-stock'
+      preLoaderRoute: typeof DutyStockRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/executive-analytics': {
@@ -1785,6 +1825,8 @@ const rootRouteChildren: RootRouteChildren = {
   BreakfastRoute: BreakfastRoute,
   BreakfastReceiptsRoute: BreakfastReceiptsRoute,
   CatalogRoute: CatalogRoute,
+  CredentialsRoute: CredentialsRoute,
+  DutyStockRoute: DutyStockRoute,
   ExecutiveAnalyticsRoute: ExecutiveAnalyticsRoute,
   FinanceRoute: FinanceRoute,
   GodViewRoute: GodViewRoute,

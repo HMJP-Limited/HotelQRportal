@@ -39,6 +39,20 @@ export class StaffController {
     private readonly deliveryProof: DeliveryProofService,
   ) {}
 
+  @Get('workspace-theme')
+  @Header('Cache-Control', 'private, no-store')
+  workspaceTheme(@CurrentUser() user: StaffUserData) {
+    return this.staffService.workspaceTheme(user);
+  }
+
+  @Patch('workspace-theme')
+  @Header('Cache-Control', 'private, no-store')
+  changeWorkspaceTheme(@CurrentUser() user: StaffUserData, @Body() body: {theme?:unknown}) {
+    if (!body || Object.keys(body).length!==1 || (body.theme!=='accounts' && body.theme!=='stores'))
+      throw new BadRequestException('Choose a workspace theme.');
+    return this.staffService.workspaceTheme(user, body.theme);
+  }
+
   @Get('my-access')
   @Header('Cache-Control', 'private, no-store')
   myAccess(@CurrentUser() user: StaffUserData, @Query() query: Record<string,unknown>) {

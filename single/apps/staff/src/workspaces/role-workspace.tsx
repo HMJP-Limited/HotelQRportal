@@ -447,12 +447,15 @@ function Workspace({
     ...registers.slice(1),
     ['overview', 'Finance reports', ChartColumn],
   ];
+  const receiving = /^(Intake|Receive|Unload|Deliver|Accept|Inspect)$/;
+  const canReceive = !d?.blind && (s?.forms.some(t=>receiving.test(t.action)) ||
+    docs.some(doc=>doc.actions.some(t=>receiving.test(t.action))));
   const storeNav: Nav[] = [
     ['scan', 'Scan SKU', ScanLine],
     ['alerts', 'Stock alerts', TriangleAlert],
     ['levels', 'Inventory', Boxes],
     ['movements', 'Movements', ArrowRightLeft],
-    ['receive', 'Receive', PackagePlus],
+    ...(canReceive ? [['receive', 'Receive', PackagePlus] as Nav] : []),
     ['counts', 'Counts', ScanLine],
     ['purchasing', 'Purchases', ShoppingCart],
     ['reports', 'Reports', ChartColumn],
@@ -509,7 +512,7 @@ function Workspace({
     ...(controls && (f || (d && !d.blind))
       ? [['controls', 'Hotel controls', BookOpen] as Nav]
       : []),
-    ...((f ? books : canStock)
+    ...((f ? books : !!s?.forms.length)
       ? [['actions', f ? 'Accounting forms' : 'New document', Files] as Nav]
       : []),
     ...tools.pages,
@@ -922,7 +925,7 @@ function Workspace({
     panel === 'counts'
       ? /Count|Stocktake|Round|Recount/i
       : panel === 'receive'
-        ? /^(Receive|Unload|Deliver|Accept|Inspect)$/
+        ? receiving
         : f
           ? /Bank|Settlement|Payment|Invoice|Vendor|Supplier|Payable|Ledger|Journal|Clos|Cash|Credit|Bill|Deposit|Post|Match|Reconcile|Expense|Tax|Allocat|Account|Entry|GuestAdvance|Company|SpreadCost|Period|Petty|StatementCase/i
           : /.*/;
@@ -993,17 +996,17 @@ function Workspace({
                     onChange={(e) => setDay(e.target.value)}
                   />
                 ) : (
-                  <button className="secondary" onClick={() => open(f ? 'bank' : 'scan')}>
+                  !d?.blind && <button className="secondary" onClick={() => open(f ? 'bank' : 'scan')}>
                     <ScanLine />
                     {f ? 'Match receipts' : 'Scan SKU'}
                     {desk && <kbd>F2</kbd>}
                   </button>
                 )}
-                <button className="primary" onClick={() => open(f ? 'close' : 'receive')}>
+                {(f || canReceive) && <button className="primary" onClick={() => open(f ? 'close' : 'receive')}>
                   {f ? <ClipboardCheck /> : <PackagePlus />}
                   {f ? 'Review close' : 'Receive goods'}
                   {desk && <kbd>F4</kbd>}
-                </button>
+                </button>}
               </div>
             </div>
             {data.isError || !date ? (

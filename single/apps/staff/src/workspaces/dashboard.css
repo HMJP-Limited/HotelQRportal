@@ -37,7 +37,7 @@
     sans-serif;
   -webkit-font-smoothing: antialiased;
 }
-.tdx.web.fin {
+.rf[data-work-theme=accounts] .tdx {
   --bg: #f3f5fa;
   --deep: #f7f9fd;
   --fg: #122344;
@@ -50,7 +50,7 @@
   --paint: #4464e5;
   --other: #149c91;
 }
-.tdx.desk {
+html[data-pos-mode=dark] .rf .tdx {
   color-scheme: dark;
   --bg: #0d1419;
   --panel: #151f26;
@@ -73,7 +73,7 @@
   --rad: 10px;
   --gap: 14px;
 }
-.tdx.desk.fin {
+html[data-pos-mode=dark] .rf[data-work-theme=accounts] .tdx {
   --bg: #0c111d;
   --panel: #151e30;
   --deep: #101827;
@@ -467,7 +467,7 @@
   height: 36px;
   color: var(--tone, var(--paint));
 }
-.tdx.fin .spark {
+.rf[data-work-theme=accounts] .tdx .spark {
   height: 27px;
   width: 23%;
   bottom: 17px;

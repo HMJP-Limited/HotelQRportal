@@ -60,6 +60,14 @@ export const STAFF_ACCESS_GROUPS = [
     scope: 'Assigned outlets or the entire assigned property. Use this role on its own.',
   },
   {
+    role: 'stock_keeper',
+    name: 'Stock Keeper',
+    label: 'Stock Keeper',
+    category: 'Operations',
+    description: 'Receive goods, keep stock records, count stock and request transfers. Approval and purchasing duties are assigned separately.',
+    scope: 'Assigned outlets or the entire property. Explicit location duties take precedence.',
+  },
+  {
     role: 'accountant',
     name: 'Accountant',
     label: 'Accountant',

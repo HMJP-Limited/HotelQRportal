@@ -7,7 +7,7 @@
   min-height: 100dvh;
   line-height: 1.45;
 }
-.rf[data-desk='stores'] {
+.rf[data-work-theme='stores'] {
   --rail-bg: #102e37;
   --rail-ink: #daebee;
 }
@@ -27,7 +27,7 @@
 .rf-search {
   font: 500 14px/1.45 system-ui;
 }
-.rf :is(.rf-side, .rf-header, .rf-search) :is(a, button) {
+.rf :is(.rf-side, .rf-header, .rf-search) :is(a, button):not(:where(.pos-menubar *)) {
   border: none;
   color: inherit;
   background: none;
@@ -481,4 +481,180 @@
   .rf-context small span {
     display: none;
   }
+}
+
+.rf[data-work-theme='accounts'] {
+  --rail-bg: #142543;
+  --rail-ink: #e3ebff;
+  --selected: #dbe6ff;
+  --selected-ink: #19377b;
+  --staff-bg: #f3f5fa;
+  --staff-ink: #122344;
+  --staff-muted: #516381;
+  --staff-line: #dfe5ef;
+  --staff-brand: #304fc2;
+  --staff-brand-dark: #233d9d;
+}
+.rf[data-work-theme='stores'] {
+  --selected: #cdf4e9;
+  --selected-ink: #0e493b;
+  --staff-bg: #f2f6f6;
+  --staff-ink: #11272b;
+  --staff-muted: #50666c;
+  --staff-line: #dfe7e8;
+  --staff-brand: #007964;
+  --staff-brand-dark: #005746;
+}
+html[data-pos-mode='dark'] .rf {
+  --staff-bg: #0d1419;
+  --staff-paper: #151f26;
+  --staff-ink: #edf4f6;
+  --staff-muted: #a8bbc4;
+  --staff-line: #334553;
+  --staff-brand: #51e1ba;
+  --staff-brand-dark: #8ff2d2;
+}
+html[data-pos-mode='dark'] .rf[data-work-theme='accounts'] {
+  --staff-bg: #0c111d;
+  --staff-paper: #151e30;
+  --staff-ink: #f1f5ff;
+  --staff-muted: #afbed8;
+  --staff-line: #35445e;
+  --staff-brand: #a6bbff;
+  --staff-brand-dark: #c6d5ff;
+}
+.rf .rf-side button[aria-current],
+.rf .rf-account button > b {
+  background: var(--selected);
+  color: var(--selected-ink);
+}
+.rf-side nav h3 {
+  color: var(--rail-ink);
+}
+.rf-theme {
+  position: relative;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  padding: 0 8px;
+  border: 1px solid var(--staff-line);
+  border-radius: 8px;
+  color: var(--staff-brand);
+  background: var(--staff-bg);
+}
+.rf .rf-theme select {
+  font: 600 13px system-ui;
+  border: 0;
+  background: transparent;
+  color: var(--staff-ink);
+  min-height: 38px;
+  cursor: pointer;
+  padding: 0;
+}
+.rf-theme option {
+  background: var(--staff-paper);
+}
+.rf-theme span[role='alert'] {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  min-width: 170px;
+  background: var(--staff-paper);
+  color: var(--staff-warn);
+  padding: 8px;
+}
+.rf-context > * {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rf-context svg {
+  display: inline;
+  vertical-align: middle;
+}
+.rf .rf-header .pos-mode span {
+  display: none;
+}
+@media screen {
+  .rf[data-pos-header='command_row'] {
+    --pos-menu-height: 38px;
+  }
+  .rf > .pos-menubar--command_row {
+    top: var(--pos-caption-height, 0px);
+    z-index: 55;
+  }
+  .rf[data-pos-header='command_row'] > .rf-side,
+  .rf[data-pos-header='command_row'] .rf-header {
+    top: calc(var(--pos-caption-height, 0px) + var(--pos-menu-height));
+  }
+}
+@media (max-width: 1100px) {
+  .rf .rf-header {
+    gap: 2px;
+    padding-inline: 7px;
+  }
+  .rf .rf-header :is(button, a):not(:where(.pos-menubar *)) {
+    padding-inline: 7px;
+  }
+}
+@media (max-width: 650px), (min-width: 901px) and (max-width: 1100px) {
+  .rf-theme {
+    width: 36px;
+    min-width: 36px;
+    height: 38px;
+    justify-content: center;
+  }
+  .rf-theme select {
+    opacity: 0;
+    position: absolute;
+    inset: 0;
+    width: 100%;
+  }
+  .rf-theme:focus-within {
+    outline: 2px solid var(--staff-brand);
+  }
+}
+@media print {
+  .rf-theme {
+    display: none;
+  }
+}
+.rf .rf-context svg {
+  margin-inline-end: 5px;
+}
+.rf .rf-context small svg {
+  margin-inline: 4px;
+}
+.rf[data-work-theme='accounts'] {
+  --work-action: #304fc2;
+}
+.rf[data-work-theme='stores'] {
+  --work-action: #007964;
+}
+.rf .ov {
+  --surface: var(--staff-paper);
+  --ink: var(--staff-ink);
+}
+.rf .ov th {
+  background: var(--rail-bg);
+}
+.rf .ov h1,
+.rf .ov h2,
+.rf .ov-stats strong {
+  font-family: Oxanium, system-ui;
+}
+.rf .ov-stats button:not(:nth-child(4)) {
+  border-top-color: var(--work-action);
+}
+.rf .ov button:is(:hover, [aria-pressed='true']) {
+  background: var(--work-action);
+  color: white;
+}
+.rf .bf-date-bar label > span {
+  white-space: nowrap;
+}
+.rf .rf-header .rf-account button > b {
+  background: var(--selected);
+  color: var(--selected-ink);
 }

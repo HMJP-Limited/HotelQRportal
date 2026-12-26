@@ -1,3 +1,4 @@
+import { WorkspaceGrants } from './workspace-grants.js';
 import { DirectorAccess } from "./director-access.js";
 import { OversightAccess } from './oversight.js';
 import { StaffAssistance } from './assistance.js';
@@ -25,6 +26,7 @@ import { ownerIdentity as currentUser } from '../auth.js';
 const roles = [
   'front_desk',
   'accountant',
+  'stock_keeper',
   'director',
   'cashier',
   'waiter',
@@ -1193,13 +1195,15 @@ export function TeamPage({
                   detailTab === 'roles' &&
                   selectedProperty &&
                   (selected.roleAssignments.some((r) => r.propertyId === propertyId) ? (
+                    <>
+                    {signedIn?.id !== selected.id && !selected.roleAssignments.some(r => r.role === "group_admin") && <WorkspaceGrants key={selected.id + propertyId + JSON.stringify(selected.roleAssignments)} userId={selected.id} propertyId={propertyId} />}
                     <BreakfastPermissions
                       key={selected.id + propertyId + JSON.stringify(selected.roleAssignments)}
                       id={selected.id}
                       name={selected.name}
                       propertyId={propertyId}
                       hotel={selectedProperty.name}
-                    />
+                    /></>
                   ) : (
                     <p>Assign a staff role at this property to configure breakfast permissions.</p>
                   ))}

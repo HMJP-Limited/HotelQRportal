@@ -6,7 +6,8 @@ type Assignment = { role: string };
 // privileges from another assignment, an old task grant, or a reporting override.
 export function checkDirectorRequest(assignments: Assignment[], method: string, route: string) {
   if (!assignments.some((r) => r.role === 'director')) return;
-  const ownAccount = route.startsWith('/api/v1/auth/');
+  const ownAccount = route.startsWith('/api/v1/auth/') ||
+    (route === '/api/v1/staff/workspace-theme' && (method==='GET'||method==='PATCH'));
   const read =
     method === 'GET' &&
     (route.startsWith('/api/v1/staff/oversight/') ||

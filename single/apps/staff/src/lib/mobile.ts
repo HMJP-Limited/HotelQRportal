@@ -55,6 +55,7 @@ export function preferred(user: StaffIdentity, saved?: string | null) {
     manager: '/manager',
     cashier: '/assisted-orders/cashier',
     accountant: '/finance',
+    stock_keeper: '/stores',
     waiter: '/assisted-orders',
     front_desk: '/assisted-orders',
     kitchen: '/kds',
@@ -100,7 +101,7 @@ export function draftQuantity(id: string): number {
 export const stationKey = (id: string) => 'hotelqr.mobile.station.' + id;
 export function mobileStart(user: StaffIdentity | null) {
   if (user?.roles.some((r) => r.role === 'director')) return '/';
-  if (user?.roles.length && user.roles.every(r=>r.role==='accountant')) return '/' as const;
+  if (user?.roles.length && user.roles.every(r=>['stock_keeper','accountant','manager'].includes(r.role))) return '/' as const;
   if (user && window.hotelPOS) return preferred(user, window.hotelPOS.read('settings.start')).to;
   if (!user || !inApp()) return '/';
   return preferred(user, localStorage.getItem(stationKey(user.id))).to;
@@ -119,7 +120,7 @@ export async function printPDF(blob: Blob) {
 
 export async function loginStart(user:StaffIdentity|null){
  const preferred=mobileStart(user);
- if(!user||!window.hotelPOS||window.hotelPOS.practice||preferred==='/'||user.roles.some(r=>['director','group_admin','property_admin','accountant','manager'].includes(r.role)))return preferred;
+ if(!user||!window.hotelPOS||window.hotelPOS.practice||preferred==='/'||user.roles.some(r=>['director','group_admin','property_admin','accountant','manager','stock_keeper'].includes(r.role)))return preferred;
  const {api}=await import('./api.js');
  const properties=await api<{inventory?:boolean;storeDuty?:boolean}[]>('/api/v1/staff/sku/properties',{signal:AbortSignal.timeout(3500)}).catch(()=>[]);
  return properties.some(h=>h.inventory&&h.storeDuty)?'/stores':preferred;

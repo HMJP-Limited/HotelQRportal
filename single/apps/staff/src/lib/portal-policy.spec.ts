@@ -103,3 +103,17 @@ describe('page permission coverage', () => {
     }
   });
 });
+
+it('separates stock and accounting access for roles and scoped tasks', () => {
+  const keeper = { roles: [{ role: 'stock_keeper', propertyId: 'A', outletId: 'bar' }] };
+  const delegated: StaffIdentity = { ...runner, grants: [
+    {propertyId:'A',outletId:'bar',tasks:['stock.view']},
+  ] };
+  for (const staff of [keeper,delegated]){
+    expect(canSee(staff,'/stores','A','bar')).toBe(true);
+    expect(canSee(staff,'/stores','B')).toBe(false);
+    expect(canSee(staff,'/stores','A','pool')).toBe(false);
+    expect(canSee(staff,'/accounts','A','bar')).toBe(false);
+  }
+  expect(canSee(runner,'/stores','A','bar')).toBe(false);
+});

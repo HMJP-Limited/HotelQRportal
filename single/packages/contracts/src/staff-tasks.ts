@@ -64,13 +64,16 @@ export const STAFF_TASKS = {
     'Preview and print the published guest card',
   ],
   'sku.register': ['/management/catalogue/sku', 'Look up and register product codes for review'],
+  'stock.count': ['/management/inventory', 'Record opening and closing stock counts on own shifts'],
+  'stock.adjust': ['/management/inventory', 'Add, reduce and correct outlet balances with a reason'],
+  'stock.view': ['/management/inventory', 'View stock balances and movements within the assigned scope'],
   'stock.manage': ['/management/inventory', 'Manage stock with inventory operator permissions'],
 } as const;
 export type StaffTask = keyof typeof STAFF_TASKS;
 export type StaffGrant = { propertyId: string; outletId?: string | null; tasks: StaffTask[] };
 export const staffTaskKeys = Object.keys(STAFF_TASKS) as StaffTask[];
 export const propertyTask = (id: StaffTask) =>
-  /^(breakfast|rota|approvals|supplies|manager|finance|qr|reports|restaurant|catalogue|outlets|destinations|menus|information|sku|stock)\./.test(
+  !['stock.view', 'stock.count', 'stock.adjust'].includes(id) && /^(breakfast|rota|approvals|supplies|manager|finance|qr|reports|restaurant|catalogue|outlets|destinations|menus|information|sku|stock)\./.test(
     id,
   );
 export function tasksForPath(path: string) {

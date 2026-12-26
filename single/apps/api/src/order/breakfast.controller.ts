@@ -849,6 +849,7 @@ export class BreakfastController {
             {
               ...common,
               ...room,
+              ...(room.settlement ? { servedOnly: true } : {}),
               ...(room.mode === 'restaurant'
                 ? {
                     ...(!extras(room) && !extras(common) ? { method: undefined } : {}),

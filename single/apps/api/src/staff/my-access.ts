@@ -214,6 +214,10 @@ export async function personalAccess(db: DB, actor: Actor) {
       { grant: string }[]
     >`SELECT settings->'grants'->>${actor.id} AS "grant" FROM sku_options WHERE property_id=${p}`;
     const tasks = grants.filter((g) => g.propertyId === p && !g.outletId).flatMap((g) => g.tasks);
+    for(const r of roles.filter(r=>r.role==='stock_keeper'))
+      add('Storekeeping','Receive goods, record stock, request transfers and complete handovers',false,'Location duties and independent approval limits apply.',r.outletId??undefined);
+    for(const g of grants.filter(g=>g.propertyId===p && g.tasks.includes('stock.view')))
+      add('Storekeeping','View inventory',true,'Read only',g.outletId??undefined);
     const stock = sku?.grant === 'inventory' || tasks.includes('stock.manage');
     const manager = role(actor, p, supervisor);
     const admin = role(actor, p, ['group_admin', 'property_admin']);

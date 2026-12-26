@@ -1,3 +1,6 @@
+import {OutletStock,ProjectVault} from '@hotelqr/report-ui/operations';
+import {Boxes} from 'lucide-react';
+import {KeyRound} from 'lucide-react';
 import { Breakfast } from '../desktop/breakfast.js';
 import { BreakfastReceipts } from '../desktop/breakfast-receipts.js';
 import { Coffee, FileChartColumn } from 'lucide-react';
@@ -208,7 +211,7 @@ export function useDeskTools(
   );
   for (const t of team) pages.push([t.id, t.label, t.icon]);
   if (!blind && visible('/reports')) pages.push(['library', 'Shared reports', BookText]);
-  if (!f && !blind && !sku.isError && sku.data?.some((x) => x.id === p))
+  if (!f && !blind && !sku.isError && sku.data?.some((x) => x.id === p && !x.storesOnly))
     pages.push(['sku', 'SKU & barcodes', ScanBarcode]);
   if (!f && visible('/shift-reports')) pages.push(['staff-shifts', 'Shift history', Clock]);
   if (f && !reports.isError) {
@@ -228,6 +231,8 @@ export function useDeskTools(
     if (!blind && support.data.reminders && visible('/support-reminders'))
       pages.push(['reminders', 'Balance reminders', Wallet]);
   }
+  if(!blind&&visible('/duty-stock'))pages.push(['duty-stock','Shift counts & balances',Boxes]);
+  if(visible('/credentials'))pages.push(['credentials','Credential vault',KeyRound]);
   pages.push(['access', 'My access', BadgeCheck], ['security', 'Account security', ShieldCheck]);
   const active = pages.find(([id]) => id === page),
     item = team.find((t) => t.id === page);
@@ -289,6 +294,10 @@ export function useDeskTools(
         case 'security':
           body = <AccountSecurityPage />;
           break;
+        case 'duty-stock':
+          body=<OutletStock key={p+user.id+outlet} api={api} property={p} user={user.id} outlet={outlet}/>;break;
+        case 'credentials':
+          body=<ProjectVault key={p+user.id} api={api} property={p} user={user.id}/>;break;
         case 'access':
           body = <Permissions p={p} user={user.id} />;
           break;
@@ -347,7 +356,7 @@ export function useDeskTools(
     unread: inbox.isError ? 0 : (inbox.data?.rows.filter((r) => r.status === 'unread').length ?? 0),
     content: active ? (
       <main className="rk">
-        {!['comparison', 'staff-shifts', 'security'].includes(page) && <h1>{active[1]}</h1>}
+        {!['comparison', 'staff-shifts', 'security','credentials','duty-stock'].includes(page) && <h1>{active[1]}</h1>}
         {item && (
           <p>
             {item.id === 'approvals'

@@ -47,3 +47,10 @@ describe('Director access', () => {
     for (const right of old.grants) expect(permits('director', old, right)).toBe(false);
   });
 });
+
+it('allows a director to save only their own workspace preference', () => {
+  for (const method of ['GET', 'PATCH'])
+    expect(() => checkDirectorRequest([director], method, '/api/v1/staff/workspace-theme')).not.toThrow();
+  for (const path of ['/api/v1/staff/workspace-theme/other', '/api/v1/staff/page-access'])
+    expect(() => checkDirectorRequest([director], 'PATCH', path)).toThrow(ForbiddenException);
+});

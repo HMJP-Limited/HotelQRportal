@@ -42,6 +42,7 @@ import { HotelLogo, useHotelBrand } from '@hotelqr/auth-ui/brand';
 import { Suspense, lazy, useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {SalesArchive} from '@hotelqr/report-ui/sales-archive';
+import {OutletStock,ProjectVault} from '@hotelqr/report-ui/operations';
 import { ownerApi } from './api.js';
 import { loadOwnerSetupStatus } from './owner-setup-status.js';
 import QRCode from 'qrcode';
@@ -1009,6 +1010,8 @@ function HotelCommandCenter({
             {section === 'access/staff-mcp' && (
               <StaffMcpPlan navigate={navigate} propertyId={propertyId} />
             )}
+            {section==='inventory/outlets'&&propertyId&&<OutletStock key={propertyId+identity.id} user={identity.id} api={ownerApi} property={propertyId} settings/>}
+            {section==='credentials/vault'&&propertyId&&identity.roles.some(r=>r.propertyId===propertyId&&r.role==='group_admin'&&!r.outletId)&&<ProjectVault key={propertyId+identity.id} user={identity.id} api={ownerApi} property={propertyId}/>}
             {section === 'access/groups' ? <AccessGroupsPage navigate={navigate} /> : null}
             {section === 'access/security' ? <OwnerAccountSecurity navigate={navigate} /> : null}
             {section.startsWith('printing/') && propertyId && (

@@ -1,3 +1,4 @@
+import {command,dutyRead,dutyWrite} from './duty-stock.js';
 import { context as hotelScope } from '../foundation/model.js';
 import { overview as financeOverview } from '../foundation/finance.js';
 import {
@@ -374,19 +375,22 @@ export class BarcodeController {
       SELECT p.id, p.name, o.settings->'grants'->>${actor.id}::text AS "grant", exists(select 1 from store_delegations d where d.property_id=p.id and d.staff=${actor.id}) as assigned
       FROM properties p LEFT JOIN sku_options o ON o.property_id=p.id
       WHERE p.id = ANY(${ids}::text[]) ORDER BY p.name, p.id`;
+    const isKeeper = (p:string) => actor.roles.some(r=>r.propertyId===p && r.role==='stock_keeper');
+    const storeReadAccess = (p:string) => isKeeper(p) || actor.grants?.some(g=>g.propertyId===p && g.tasks.includes('stock.view'));
     return rows
       .filter(
         ({ id, grant }) =>
-          rights(actor, id, {
+          storeReadAccess(id) || rights(actor, id, {
             grants: grant === 'registrar' || grant === 'inventory' ? { [actor.id]: grant } : {},
           }).read,
       )
       .map(({ id, name, grant, assigned }) => ({
-        ...(((assigned && grant === 'inventory') || actor.grants?.some(g=>g.propertyId===id&&!g.outletId&&g.tasks.includes('stock.manage'))) ? {storeDuty:true}:{}),
+        ...(storeReadAccess(id) && !rights(actor,id,{grants:grant==='inventory'||grant==='registrar'?{[actor.id]:grant}:{}}).read ? {storesOnly:true}:{}),
+        ...((isKeeper(id) || (assigned && grant === 'inventory') || actor.grants?.some(g=>g.propertyId===id&&!g.outletId&&g.tasks.includes('stock.manage'))) ? {storeDuty:true}:{}),
         id,
         name,
         inventory:
-          grant === 'inventory' ||
+          !!storeReadAccess(id) || grant === 'inventory' ||
           actor.grants?.some(
             (g) => g.propertyId === id && !g.outletId && g.tasks.includes('stock.manage'),
           ) ||
@@ -397,6 +401,18 @@ export class BarcodeController {
               ['group_admin', 'property_admin', 'manager', 'accountant'].includes(r.role),
           ),
       }));
+  }
+
+  @Get(':property/duty-stock')
+  @Header('Cache-Control','private, no-store')
+  dutyStock(@Param('property',ParseUUIDPipe) p:string,@CurrentUser() actor:StaffUserData,@Query('outlet') o?:string){
+    return dutyRead(this.db,p,actor,o);
+  }
+
+  @Post(':property/duty-stock/:outlet')
+  changeDutyStock(@Param('property',ParseUUIDPipe) p:string,@Param('outlet',ParseUUIDPipe) o:string,
+    @CurrentUser() actor:StaffUserData,@Body(new ZodValidationPipe(command)) body:z.infer<typeof command>){
+    return dutyWrite(this.db,p,o,actor,body);
   }
 
   @Get(':property/stores')

@@ -37,6 +37,17 @@ export class StaffService {
     private readonly pms: PmsService,
   ) {}
 
+  async workspaceTheme(user: StaffUserData, theme?: 'accounts'|'stores') {
+    if(user.lockedStation || user.id.startsWith('assist_') || !user.roles.length) throw new ForbiddenException();
+    if(theme){
+      await this.prisma.$executeRaw`INSERT INTO staff_workspace_themes (staff_id,theme)
+        VALUES (${user.id},${theme}) ON CONFLICT (staff_id) DO UPDATE SET theme=excluded.theme`;
+      return {theme};
+    }
+    const [row]=await this.prisma.$queryRaw<{theme:string}[]>`SELECT theme FROM staff_workspace_themes WHERE staff_id=${user.id}`;
+    return {theme:row?.theme??null};
+  }
+
   myAccess(user: StaffUserData) {
     return personalAccess(this.prisma, user);
   }

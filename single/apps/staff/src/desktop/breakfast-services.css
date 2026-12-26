@@ -110,6 +110,7 @@
   gap: 0.3rem;
   grid-template-columns: 1fr 1fr 1.5fr;
 }
+.bf-service-form .bf-disposition button[aria-pressed='true'],
 .bf-disposition [aria-pressed='true'] {
   background: #245d4b;
   color: white;
@@ -123,4 +124,77 @@
 .bf-verify input[type='checkbox'] {
   width: 20px;
   min-width: 20px;
+}
+.bf-bulk-extras {
+  width: min(96vw, 62rem);
+}
+.bf-bulk-extras section {
+  display: grid;
+  gap: 0.55rem;
+  padding: 1rem;
+  border: 1px solid #81948980;
+  border-radius: 0.7rem;
+  min-width: 0;
+}
+.bf-bulk-extras section > div:first-child {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  align-items: end;
+}
+.bf-bulk-extras section > div:first-child label {
+  flex: 1 1 8rem;
+}
+.bf-bulk-extras :is(select, input) {
+  min-width: 0;
+}
+.bf-bulk-extras [role='alert'] {
+  color: var(--danger, #b34224);
+}
+.bf-extra-layout {
+  display: grid;
+  grid-template-columns: minmax(10rem, 14rem) minmax(0, 1fr);
+  gap: 1rem;
+}
+.bf-extra-layout aside,
+.bf-extra-review {
+  display: grid;
+  align-content: start;
+  gap: 0.6rem;
+}
+.bf-extra-layout aside > div,
+.bf-extra-layout > div {
+  max-height: 48vh;
+  overflow: auto;
+}
+.bf-extra-layout aside > div {
+  max-height: 32vh;
+}
+.bf-extra-layout aside > div label {
+  display: flex;
+  align-items: center;
+  padding: 0.3rem;
+  cursor: pointer;
+}
+.bf-extra-layout aside > div label:has(:checked) {
+  background: #38967224;
+}
+.bf-extra-layout aside > div input {
+  min-height: 0;
+  width: 1.2rem;
+  height: 1.2rem;
+}
+.bf-extra-layout section + section {
+  margin-top: 0.6rem;
+}
+@media (max-width: 740px) {
+  .bf-extra-layout {
+    grid-template-columns: 100%;
+  }
+  .bf-extra-layout aside > div {
+    max-height: 8rem;
+  }
+  .bf-extra-layout > div {
+    max-height: none;
+  }
 }

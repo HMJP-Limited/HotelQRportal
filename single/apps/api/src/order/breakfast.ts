@@ -81,6 +81,7 @@ export const breakfastInput = z
         }),
       ])
       .optional(),
+    servedOnly: z.literal(true).optional(),
     extraBreakfast: z.int().min(0).max(99).optional(),
     extraProtein: z.int().min(0).max(99).optional(),
     quantity: z.int().min(1).max(12).optional(),
@@ -113,6 +114,8 @@ export const pastRoomsInput = breakfastInput
           slots: true,
           mode: true,
           method: true,
+          servedOnly: true,
+          settlement: true,
           extraBreakfast: true,
           extraProtein: true,
           quantity: true,
@@ -142,6 +145,21 @@ export function changeBreakfast(
   future = false,
 ): { people: Entry[]; delivery: boolean } {
   const { action, guests, slots, reason } = input;
+  if (input.servedOnly) {
+    const guest = slots?.length === 1 ? previous?.[slots[0]] : undefined;
+    if (
+      !extras(input) ||
+      future ||
+      action !== 'recordPastService' ||
+      input.mode === 'delivery' ||
+      guest?.status !== 'served' ||
+      guest.correction ||
+      guest.pending ||
+      guest.scheduled ||
+      guest.stay !== stay
+    )
+      throw new ConflictException('Record breakfast service for this room before adding extras.');
+  }
   if (extras(input)) {
     if (
       input.attendance ||

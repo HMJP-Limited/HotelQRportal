@@ -46,6 +46,7 @@ export const Route = createRootRouteWithContext<RouterContext>()({
       setPageTasks(user.id);
     }
     if(location.pathname==='/'&&!window.hotelPOS?.practice&&!location.searchStr.includes('operations=1')&&user.roles.length){
+      if(user.roles.every(r=>r.role==='stock_keeper')) throw redirect({to:'/stores',replace:true});
       if(user.roles.every(r=>['accountant','manager'].includes(r.role))) throw redirect({to:'/accounts',replace:true});
       if(user.roles.every(r=>!['property_admin','group_admin','manager','accountant'].includes(r.role))){
         const grants=currentUser()?.grants;

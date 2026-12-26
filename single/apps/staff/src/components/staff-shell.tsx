@@ -1,3 +1,4 @@
+import {KeyRound} from 'lucide-react';
 import {splitAccess} from '../lib/portal-policy.js';
 import {splitPages} from '../lib/split-pages.js';
 import { UsersRound } from 'lucide-react';
@@ -254,6 +255,10 @@ function StaffWorkspace({
     ].includes(pathname) && user.roles.some((r) => r.propertyId === requestedHotel)
       ? requestedHotel
       : propertyId;
+  if(online&&!assistance&&!pos?.practice&&propertyId){
+    if(canSee(user,'/duty-stock',propertyId))items.push({to:'/duty-stock',propertyId,label:'Shift counts & balances',group:'Outlet stock',icon:ClipboardCheck,description:'Record opening and closing stock and review differences'});
+    if(ownerAt(user,propertyId))items.push({to:'/credentials',propertyId,label:'Credential vault',group:'Credentials',icon:KeyRound,description:'Manage encrypted project credentials'});
+  }
   const views=useQuery({
    queryKey:['oversight-access',user.id,propertyId],enabled:!!propertyId&&online&&!assistance&&!pos?.practice,
    queryFn:()=>api<Record<string,boolean>>('/api/v1/staff/oversight/'+propertyId+'/access'),retry:false,refetchInterval:60000
@@ -607,6 +612,7 @@ function StaffWorkspace({
           'Orders & payments',
           'Split Orders',
           'Transaction Centre',
+          'Outlet stock', 'Credentials',
           'Shift reports',
           'God View',
           'Tax & Compliance',

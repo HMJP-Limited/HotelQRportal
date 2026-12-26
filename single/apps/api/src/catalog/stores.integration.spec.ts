@@ -92,6 +92,22 @@ it('keeps a shortage in transit until review and does not post a receipt twice',
   >`select remaining from sku_lots where property_id=${p} and remaining>0 and lot='001' order by remaining`;
   expect(lots.map((l) => l.remaining)).toEqual([1, 4, 5]);
   const keeper = await staff();
+  const native = { ...keeper, roles: [
+    { role: 'stock_keeper', propertyId: p, outletId: outlet },
+    { role: 'waiter', propertyId: p },
+  ] };
+  const nativeData = await storeRead(db, p, native, false);
+  expect(nativeData.forms.map(f => f.action)).toEqual(expect.arrayContaining(['Intake','Count','Transfer']));
+  expect(nativeData.forms.some(f=>['Delegate','Order','Payment','Stocktake'].includes(f.action))).toBe(false);
+  const intake = (source: string) => ({request: randomUUID(), action:'Intake',
+    values: { source, lines: 'STORE-1,10,2,B1', note: 'Receipt' }});
+  await expect(storeWrite(db,p,native,false,intake('shared'))).rejects.toThrow();
+  const viewer = { ...keeper, roles:[{role:'waiter',propertyId:p,outletId:outlet}],
+    grants:[{propertyId:p,outletId:outlet,tasks:['stock.view' as const]}]};
+  const viewed=await storeRead(db,p,viewer,false);
+  expect(viewed.forms).toHaveLength(0);
+  await expect(storeWrite(db,p,viewer,false,intake(outlet))).rejects.toThrow();
+  await expect(storeRead(db,p,{...viewer,grants:[]},false)).rejects.toThrow();
   const scoped = { ...keeper, roles: [{ role: 'waiter', propertyId: p, outletId: outlet }] };
   await db.roleAssignment.create({
     data: { userId: keeper.id, role: 'waiter', propertyId: p, outletId: outlet },

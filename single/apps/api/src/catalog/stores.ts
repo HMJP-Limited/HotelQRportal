@@ -300,10 +300,14 @@ async function context(tx: Tx, p: string, user: StaffUserData, grant: boolean) {
   const global = (role: string) => roles.some((r) => r.role === role && !r.outletId);
   const admin = global('property_admin') || global('group_admin'),
     accounts = global('accountant');
-  const stock = admin || grant;
-  if (!stock && !accounts && !roles.some((r) => r.role === 'manager'))
-    throw new ForbiddenException();
-  const permitted = stock || accounts ? roles : roles.filter((r) => r.role === 'manager');
+  const keepers = roles.filter((r) => r.role === 'stock_keeper');
+  const viewers = (user.grants ?? []).filter(g=>g.propertyId===p && g.tasks.includes('stock.view'));
+  const stock = admin || grant || keepers.length > 0;
+  // A second job (for example, hotel-wide waiter) cannot widen a keeper's authority.
+  const permitted = admin || grant || accounts ? roles : keepers.length
+    ? keepers
+    : [...roles.filter(r=>r.role==='manager'), ...viewers];
+  if (!permitted.length) throw new ForbiddenException();
   const scope = permitted.some((r) => !r.outletId)
     ? null
     : new Set(permitted.map((r) => r.outletId!));
@@ -424,6 +428,13 @@ async function context(tx: Tx, p: string, user: StaffUserData, grant: boolean) {
         >`select location,duty,ceiling from store_delegations where property_id=${p} and staff=${user.id}`
       ).filter((d) => !scope || scope.has(d.location))
     : [];
+  // Never replace an explicit assignment or silently expand a blind count.
+  if (keepers.length && !duties.some(d=>d.duty==='Counter')) {
+    for (const loc of visible) {
+      if (keepers.some(r=>!r.outletId||r.outletId===loc.id) && !duties.some(d=>d.location===loc.id))
+        duties.push({location:loc.id,duty:'Storekeeper',ceiling:0});
+    }
+  }
   const keeper = duties.some((d) => d.duty === 'Storekeeper');
   const manager = duties.some((d) => d.duty === 'Store manager');
   const procurement = manager || duties.some((d) => d.duty === 'Procurement');
@@ -2219,7 +2230,17 @@ async function prepare25(tx: Tx, p: string, c: Context, d: Doc) {
     });
     const [delegated] = await tx.$queryRaw<
       unknown[]
-    >`select from store_delegations a join sku_options o on o.property_id=a.property_id join users u on u.id=a.staff and u.status='active' join role_assignments r on r."userId"=a.staff and r."propertyId"=a.property_id where a.property_id=${p} and a.staff=${v.member} and a.location=${loc} and a.duty in ('Storekeeper','Store manager','Custodian') and o.settings->'grants'->>a.staff='inventory' and (r."outletId" is null or r."outletId"=a.location)`;
+    >`select from role_assignments r
+      join users u on u.id=r."userId" and u.status='active'
+      left join store_delegations a on a.property_id=r."propertyId" and a.staff=u.id and a.location=${loc}
+      left join sku_options o on o.property_id=r."propertyId"
+      left join staff_page_grants g on g.assignment_id=r.id and g.role=r.role and g.user_id=u.id
+        and g.property_id=r."propertyId" and g.outlet_id is null and r."outletId" is null
+      where r."propertyId"=${p} and u.id=${v.member} and (r."outletId" is null or r."outletId"=${loc})
+      and ((r.role='stock_keeper' and (a.duty is null or a.duty in ('Storekeeper','Store manager','Custodian'))
+        and not exists(select from store_delegations z where z.property_id=${p} and z.staff=u.id and z.duty='Counter'))
+        or (a.duty in ('Storekeeper','Store manager','Custodian')
+          and (o.settings->'grants'->>a.staff='inventory' or 'stock.manage'=any(g.tasks)))) limit 1`;
     check(
       (u || delegated) && v.member !== d.author,
       'Choose another administrator, accountant or delegated inventory operator at this location',
@@ -4099,6 +4120,7 @@ function highValue(c: Context, loc: string, item: string, delta: number) {
   return limit > 0 && delta !== 0 && (cost == null || Math.abs(delta) * cost >= limit * 100);
 }
 function allowed(c: Context, d: Doc, who: string) {
+  if (!c.stock && !c.accounts) return [];
   return (
     access27(c, d, who) ??
     access26(c, d, who) ??
@@ -7662,7 +7684,7 @@ async function alertDevices(db: PrismaClient) {
     if (
       !roles.some(
         (r) =>
-          setting.inventory ||
+          setting.inventory || r.role === 'stock_keeper' ||
           (!r.outletId && ['accountant', 'property_admin', 'group_admin'].includes(r.role)),
       )
     ) {

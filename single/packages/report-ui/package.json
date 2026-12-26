@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./operations": "./src/operations.tsx",
     "./oversight.css": "./src/oversight.css",
     "./staff-team": "./src/staff-team.tsx",
     "./sales-archive": "./src/sales-archive.tsx",

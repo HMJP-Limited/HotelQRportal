@@ -718,6 +718,9 @@ it('tracks one morning, guards room scope, charges only once on delivery and set
     expect(() => breakfastInput.parse({ ...combined, extraBreakfast: -1 })).toThrow();
     expect(() => breakfastInput.parse({ ...combined, extraProtein: 1.5 })).toThrow();
     await expect(c.change(p, director, combined)).rejects.toThrow();
+    await expect(
+      c.change(p, cashier, { ...combined, servedOnly: true, mode: 'restaurant' }),
+    ).rejects.toThrow(/before adding extras/);
     const result = await c.change(p, cashier, combined);
     expect(await c.change(p, cashier, combined)).toEqual(result);
     const billFor = async (id: string | null) =>
@@ -753,7 +756,11 @@ it('tracks one morning, guards room scope, charges only once on delivery and set
       extraProtein: 2,
     });
     await expect(c.change(p, cashier, more)).rejects.toThrow(/settings changed/);
-    const second = await c.change(p, cashier, { ...more, policyRevision: rev + 1 });
+    const second = await c.change(p, cashier, {
+      ...more,
+      servedOnly: true,
+      policyRevision: rev + 1,
+    });
     expect(await billFor(second.orderId)).toMatchObject({
       total: 230000,
       due: 230000,

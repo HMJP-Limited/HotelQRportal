@@ -1,3 +1,4 @@
+import { useWorkspaceTheme } from './theme.js';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import { useQueryClient } from '@tanstack/react-query';
@@ -26,6 +27,9 @@ import {
 } from 'lucide-react';
 import { accessToken, clearSession, type StaffIdentity } from '../lib/auth.js';
 import { api } from '../lib/api.js';
+import { DesktopMenuBar, type DesktopMenuGroup } from '../desktop/menu-bar.js';
+import { usePosHeaderLayout } from '../desktop/window-header.js';
+import { DisplayMode } from '../desktop/display-mode.js';
 import { pos } from '../desktop/bridge.js';
 import { groupPages, section, type Nav } from './navigation.js';
 import './role-frame.css';
@@ -49,6 +53,7 @@ function save(key: string, v: string[]) {
 export function RoleFrame({
   children,
   finance,
+  director = false,
   property,
   hotel,
   user,
@@ -63,6 +68,7 @@ export function RoleFrame({
 }: {
   children: ReactNode;
   finance: boolean;
+  director?: boolean;
   property: string;
   hotel: string;
   user: StaffIdentity;
@@ -76,7 +82,19 @@ export function RoleFrame({
   title: string;
 }) {
   const client = useQueryClient();
-  const label = finance ? 'Accounting' : 'Storekeeping';
+  const layout = usePosHeaderLayout();
+  const { theme, picker } = useWorkspaceTheme(user.id, finance ? 'accounts' : 'stores');
+  const manager =
+    finance &&
+    user.roles.some((r) => r.propertyId === property && r.role === 'manager') &&
+    !user.roles.some((r) => r.propertyId === property && r.role === 'accountant');
+  const label = director
+    ? 'Director oversight'
+    : manager
+      ? 'Management'
+      : finance
+        ? 'Accounting'
+        : 'Storekeeping';
   const key = label + '.navigation.' + property + '.' + user.id;
   const [collapsed, fold] = useState(() => read(key).includes('collapsed'));
   const [pinned, pin] = useState(() => read(key + '.pins'));
@@ -143,6 +161,47 @@ export function RoleFrame({
       setBusy(false);
     }
   };
+  // Sidebar, page finder and all three desktop layouts share the same authorised entries.
+  const desktopMenu = () => {
+    const menu: DesktopMenuGroup[] = [
+      {
+        label: 'File',
+        icon: Building2,
+        entries: [
+          { label: 'Find a page', icon: Search, run: lookup },
+          { label: 'Refresh workspace', icon: RefreshCw, run: () => void refresh() },
+          { label: 'Lock terminal', icon: LockKeyhole, run: () => void pos?.lock() },
+          { label: 'Sign out', icon: LogOut, run: () => void signOut() },
+        ],
+      },
+    ];
+    for (const [name, links] of groups) {
+      menu.push({
+        label: name,
+        icon: links[0]![2],
+        entries: links.map(([id, text, icon, count]) => ({
+          label: text,
+          icon,
+          count: id === 'notifications' ? unread : count,
+          active: id === page,
+          run: () => jump(id),
+        })),
+      });
+    }
+    return (
+      <DesktopMenuBar
+        layout={layout}
+        workspaceGroups={menu}
+        items={[]}
+        search={lookup}
+        refresh={() => void refresh()}
+        guide={lookup}
+        support={false}
+        attention={0}
+        executive={false}
+      />
+    );
+  };
   const rows = (links: Nav[]) =>
     links.map(([id, text, Icon, count]) => (
       <button
@@ -155,7 +214,7 @@ export function RoleFrame({
       >
         <Icon />
         <span>{text}</span>
-        {!!count && <b title={count+' outstanding requests'}>{count}</b>}
+        {!!count && <b title={count + ' outstanding requests'}>{count}</b>}
         {id === 'notifications' && unread > 0 && <b>{unread}</b>}
       </button>
     ));
@@ -210,10 +269,12 @@ export function RoleFrame({
             <span>{finance ? 'Storekeeping' : 'Accounting'}</span>
           </Link>
         )}
-        <Link to="/" search={{ operations: 1 }} title="Staff home">
-          <ArrowLeft />
-          <span>Staff home</span>
-        </Link>
+        {!director && (
+          <Link to="/" search={{ operations: 1 }} title="Staff home">
+            <ArrowLeft />
+            <span>Staff home</span>
+          </Link>
+        )}
       </div>
     </>
   );
@@ -226,15 +287,19 @@ export function RoleFrame({
   return (
     <div
       className={'rf' + (collapsed ? ' rf-mini' : '')}
-      data-desk={finance ? 'accounts' : 'stores'}
+      data-desk={director ? 'director' : finance ? 'accounts' : 'stores'}
+      data-work-theme={theme}
+      data-pos-header={pos ? layout : undefined}
     >
       <SessionClock request={api} token={accessToken} clear={clearSession} />
+      {pos && layout !== 'compact' && desktopMenu()}
       <aside className="rf-side">{side()}</aside>
       <dialog ref={drawer} className="rf-drawer" aria-label={label + ' menu'}>
         <div className="rf-side">{side(true)}</div>
       </dialog>
       <div className="rf-body">
         <header className="rf-header">
+          {pos && layout === 'compact' && desktopMenu()}
           <button
             className="rf-collapse"
             aria-expanded={!collapsed}
@@ -282,15 +347,19 @@ export function RoleFrame({
           <button title="My access" aria-label="My access" onClick={() => jump('access')}>
             <UserRoundCheck />
           </button>
-          <button
-            className="rf-bell"
-            aria-label={'Notifications, ' + unread + ' unread'}
-            title="Notifications"
-            onClick={() => jump('notifications')}
-          >
-            <Bell />
-            {unread > 0 && <b>{unread}</b>}
-          </button>
+          {picker}
+          <DisplayMode />
+          {nav.some(([id]) => id === 'notifications') && (
+            <button
+              className="rf-bell"
+              aria-label={'Notifications, ' + unread + ' unread'}
+              title="Notifications"
+              onClick={() => jump('notifications')}
+            >
+              <Bell />
+              {unread > 0 && <b>{unread}</b>}
+            </button>
+          )}
           <div ref={account} className="rf-account">
             <button
               aria-expanded={profile}
@@ -318,10 +387,12 @@ export function RoleFrame({
                   <ShieldCheck />
                   Account security
                 </button>
-                <button onClick={() => jump('my-shifts')}>
-                  <Check />
-                  My shifts
-                </button>
+                {nav.some(([id]) => id === 'my-shifts') && (
+                  <button onClick={() => jump('my-shifts')}>
+                    <Check />
+                    My shifts
+                  </button>
+                )}
                 {pos && (
                   <button onClick={() => void pos?.lock()}>
                     <LockKeyhole />

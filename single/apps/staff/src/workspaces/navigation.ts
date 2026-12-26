@@ -1,6 +1,9 @@
 import type { LucideIcon } from 'lucide-react';
 export type Nav = [string, string, LucideIcon, number?];
 const groups: Record<string, string> = {
+  'duty-stock':'Outlet stock',credentials:'Credentials',
+  'director-staff': 'Shifts & team',
+  'director-executive': 'Reports & analytics',
   'bf-register':'Breakfast','bf-receipts':'Breakfast','bf-reports':'Breakfast',home: 'Workspace',
   search: 'Workspace',
   alerts: 'Workspace',
@@ -49,7 +52,7 @@ const groups: Record<string, string> = {
   security: 'My account',
 };
 export const section = (id: string, finance: boolean) =>
-  groups[id] ?? (finance ? 'Ledger & reports' : 'Stock operations');
+  (id==='setup' && finance ? 'Administration' : groups[id]) ?? (finance ? 'Ledger & reports' : 'Stock operations');
 export function groupPages(nav: Nav[], finance: boolean) {
   const result = new Map<string, Nav[]>();
   for (const item of nav) {
