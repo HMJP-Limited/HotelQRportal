@@ -383,10 +383,11 @@ export class ShiftDutyController {
   report(
     @Param('propertyId', ParseUUIDPipe) p: string,
     @CurrentUser() a: Actor,
+    @Query('live') live: string | undefined,
     @Param('shift', ParseUUIDPipe) id: string,
   ) {
     allow(a, p);
-    return detail(this.db, p, a.id, id);
+    return detail(this.db, p, a.id, id,false,live==='1');
   }
   @Put('staff/oversight/:propertyId/shift-reports')
   mailSettings(

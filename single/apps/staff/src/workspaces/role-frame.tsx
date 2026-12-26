@@ -144,7 +144,7 @@ export function RoleFrame({
     }
   };
   const rows = (links: Nav[]) =>
-    links.map(([id, text, Icon]) => (
+    links.map(([id, text, Icon, count]) => (
       <button
         type="button"
         key={id}
@@ -155,6 +155,7 @@ export function RoleFrame({
       >
         <Icon />
         <span>{text}</span>
+        {!!count && <b title={count+' outstanding requests'}>{count}</b>}
         {id === 'notifications' && unread > 0 && <b>{unread}</b>}
       </button>
     ));

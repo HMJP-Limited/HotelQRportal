@@ -18,7 +18,7 @@ export const billPayments = {
 type BalanceInput = Prisma.OrderGetPayload<{
   select: typeof billPayments & { totalMinor: true; status: true };
 }>;
-function netCollected(order: BalanceInput) {
+export function netCollected(order: BalanceInput) {
   const collected = order.cashCollections.reduce((sum, c) => sum + c.amountMinor, 0);
   const captured = order.payments.reduce(
     (sum, p) => sum + p.amountMinor - (p.refundedAmountMinor ?? 0),

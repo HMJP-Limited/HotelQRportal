@@ -16,11 +16,11 @@ it('finalizes extended shifts an hour after the new end, respects staff visibili
       },
     });
   try {
-    const site=await db.outlet.create({
+    const site = await db.outlet.create({
       data: { propertyId, nameI18n: { en: 'Outlet' }, type: 'restaurant' },
     });
     const admin = await create('property_admin'),
-      accountant=await create('accountant'),
+      accountant = await create('accountant'),
       user = await create('cashier'),
       manager = await create('manager'),
       other = await create('waiter'),
@@ -38,6 +38,24 @@ it('finalizes extended shifts an hour after the new end, respects staff visibili
         endsAt: new Date(+now - 30 * 60000),
       },
     });
+    const order = await db.order.create({
+      data: {
+        propertyId,
+        outletId: site.id,
+        number: randomUUID(),
+        status: 'placed',
+        currency: 'NGN',
+        paymentMethod: 'manual_pos',
+        placedAt: new Date(+now - 7200000),
+        subtotalMinor: 150000,
+        totalMinor: 150000,
+        taxMinor: 0,
+        serviceChargeMinor: 0,
+        events: {
+          create: { toStatus: 'placed', revision: 1, actorType: 'staff', actorId: user.id },
+        },
+      },
+    });
     const mail = { send: vi.fn().mockResolvedValue({}) };
     await shiftDigests(db, mail, now);
     expect(mail.send).not.toHaveBeenCalled();
@@ -46,8 +64,17 @@ it('finalizes extended shifts an hour after the new end, respects staff visibili
     const list = await shiftHistory(db, propertyId, accountant.id, {});
     expect(list.count).toBe(1);
     expect(list.settings).toBeUndefined();
-    expect((await shiftHistory(db,propertyId,accountant.id,{outlet:site.id})).count).toBe(0);
+    expect((await shiftHistory(db, propertyId, accountant.id, { outlet: site.id })).count).toBe(0);
     await expect(detail(db, propertyId, user.id, d.id)).rejects.toThrow('one hour');
+    expect(await detail(db, propertyId, accountant.id, d.id, false, true)).toMatchObject({
+      live: true,
+      firstRun: null,
+      lastRun: null,
+    });
+    await expect(detail(db, propertyId, other.id, d.id, false, true)).rejects.toThrow();
+    expect(
+      (await shiftHistory(db, propertyId, accountant.id, {})).rows[0]?.firstRun,
+    ).toBeUndefined();
     await expect(detail(db, propertyId, other.id, d.id)).rejects.toThrow();
     await db.reportEmailChannel.create({
       data: {
@@ -83,15 +110,41 @@ it('finalizes extended shifts an hour after the new end, respects staff visibili
     expect(mail.send.mock.calls.map((v) => v[1]).sort()).toEqual(
       [user.email, manager.email, director.email, testDirector.email].sort(),
     );
-    expect((await detail(db, propertyId, user.id, d.id)).totals.sales).toBe(0);
+    expect((await detail(db, propertyId, user.id, d.id)).totals.outstanding).toBe(150000);
     expect((await detail(db, propertyId, user.id, d.id)).deliveries).toHaveLength(0);
     expect((await detail(db, propertyId, director.id, d.id)).operator).toBe(user.name);
-    expect((await detail(db,propertyId,accountant.id,d.id)).operator).toBe(user.name);
-    await db.roleAssignment.updateMany({where:{propertyId,userId:accountant.id},data:{scope:'outlet',outletId:site.id}});
-    expect((await shiftHistory(db,propertyId,accountant.id,{})).count).toBe(0);
-    await expect(detail(db,propertyId,accountant.id,d.id)).rejects.toThrow();
+    expect((await detail(db, propertyId, accountant.id, d.id)).operator).toBe(user.name);
+    const sends = mail.send.mock.calls.length;
+    await db.payment.create({
+      data: {
+        orderId: order.id,
+        amountMinor: 150000,
+        currency: 'NGN',
+        status: 'captured',
+        provider: 'manual',
+        method: 'manual_pos',
+        idempotencyKey: randomUUID(),
+        capturedAt: new Date(),
+      },
+    });
+    await db.$executeRaw`update shift_report set issued=now()-interval '3 minutes' where shift_id=${d.id}`;
+    await shiftDigests(db, mail, new Date());
+    const refreshed = (await shiftHistory(db, propertyId, accountant.id, {})).rows[0]!;
+    expect(refreshed.outstanding).toBe(0);
+    expect(+refreshed.lastRun!).toBeGreaterThan(+refreshed.firstRun!);
+    expect((await detail(db, propertyId, accountant.id, d.id)).lastRun).toEqual(refreshed.lastRun);
+    expect(mail.send.mock.calls.length).toBe(sends);
+    await db.roleAssignment.updateMany({
+      where: { propertyId, userId: accountant.id },
+      data: { scope: 'outlet', outletId: site.id },
+    });
+    expect((await shiftHistory(db, propertyId, accountant.id, {})).count).toBe(0);
+    await expect(detail(db, propertyId, accountant.id, d.id)).rejects.toThrow();
   } finally {
     const where = { propertyId };
+    await db.payment.deleteMany({ where: { order: { propertyId } } });
+    await db.orderEvent.deleteMany({ where: { order: { propertyId } } });
+    await db.order.deleteMany({ where });
     await db.staffShift.deleteMany({ where });
     await db.reportRecipient.deleteMany({ where });
     await db.reportEmailChannel.deleteMany({ where });

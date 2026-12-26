@@ -1,3 +1,4 @@
+import { accountOrders } from './account-orders.js';
 import { accountDashboard } from './account-dashboard.js';
 import { expenseGuard } from '../foundation/expenses.js';
 import { hotelTrading } from './trading.js';
@@ -39,6 +40,10 @@ export class FinanceService {
     private readonly prisma: PrismaClient,
     private readonly audit: AuditService,
   ) {}
+
+  orders(actor: StaffUserData,query:unknown) {
+    return accountOrders(this.prisma,actor,query);
+  }
 
   dashboard(actor: StaffUserData,query:unknown) {
     return accountDashboard(this.prisma,actor,query);

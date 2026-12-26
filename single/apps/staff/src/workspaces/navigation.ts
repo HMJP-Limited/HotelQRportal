@@ -1,11 +1,14 @@
 import type { LucideIcon } from 'lucide-react';
-export type Nav = [string, string, LucideIcon];
+export type Nav = [string, string, LucideIcon, number?];
 const groups: Record<string, string> = {
   home: 'Workspace',
   search: 'Workspace',
   alerts: 'Workspace',
   scan: 'Workspace',
   actions: 'Workspace',
+  'all-orders':'Orders & adjustments',
+  'refund-requests':'Orders & adjustments',
+  'order-changes':'Orders & adjustments',
   sales: 'Sales & collections',
   transactions: 'Sales & collections',
   bank: 'Sales & collections',

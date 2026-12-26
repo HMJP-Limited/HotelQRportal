@@ -21,26 +21,7 @@ export async function accountDashboard(db: PrismaClient, actor: StaffUserData, q
   const parsed = input.safeParse(query);
   if (!parsed.success) throw new BadRequestException('Select a property and valid reporting dates');
   const { propertyId: p, outletId, days } = parsed.data;
-  if (actor.lockedStation) throw new ForbiddenException();
-  if (
-    !actor.roles.some(
-      (r) =>
-        r.propertyId === p &&
-        ['group_admin', 'property_admin', 'accountant', 'manager'].includes(r.role) &&
-        (!r.outletId || r.outletId === outletId),
-    )
-  ) {
-    const anchors = actor.roles
-      .filter((r) => !r.outletId && r.role === 'group_admin')
-      .map((r) => r.propertyId);
-    if (!anchors.length) throw new ForbiddenException();
-    const property = await db.property.findUnique({ where: { id: p }, select: { groupId: true } });
-    if (
-      !property?.groupId ||
-      !(await db.property.count({ where: { id: { in: anchors }, groupId: property.groupId } }))
-    )
-      throw new ForbiddenException();
-  }
+  await requireAccountScope(db,actor,p,outletId);
   return db.$transaction(
     async (tx) => {
       const hotel = await tx.property.findUniqueOrThrow({
@@ -258,4 +239,27 @@ export async function accountDashboard(db: PrismaClient, actor: StaffUserData, q
     },
     { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, timeout: 20000 },
   );
+}
+
+export async function requireAccountScope(db:PrismaClient, actor:StaffUserData, p:string, outletId?:string){
+  if (actor.lockedStation) throw new ForbiddenException();
+  if (
+    !actor.roles.some(
+      (r) =>
+        r.propertyId === p &&
+        ['group_admin', 'property_admin', 'accountant', 'manager'].includes(r.role) &&
+        (!r.outletId || r.outletId === outletId),
+    )
+  ) {
+    const anchors = actor.roles
+      .filter((r) => !r.outletId && r.role === 'group_admin')
+      .map((r) => r.propertyId);
+    if (!anchors.length) throw new ForbiddenException();
+    const property = await db.property.findUnique({ where: { id: p }, select: { groupId: true } });
+    if (
+      !property?.groupId ||
+      !(await db.property.count({ where: { id: { in: anchors }, groupId: property.groupId } }))
+    )
+      throw new ForbiddenException();
+  }
 }

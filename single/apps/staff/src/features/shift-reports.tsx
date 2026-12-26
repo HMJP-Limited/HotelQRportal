@@ -27,6 +27,9 @@ type History = {
   rows: {
     id: string;
     user: Person;
+    firstRun?: string;
+    lastRun?: string;
+    outstanding?: number;
     role: string;
     startsAt: string;
     endsAt: string;
@@ -37,6 +40,9 @@ type History = {
 type Detail = {
   operator: string;
   property: string;
+  live: boolean;
+  firstRun: string | null;
+  lastRun: string | null;
   issued: string;
   starts: string;
   ends: string;
@@ -123,12 +129,29 @@ function Grid({ columns, rows }: { columns: string[]; rows: ReactNode[][] }) {
     <p>No records for this period.</p>
   );
 }
-export function ShiftReports({ property, outlet='',initialFrom='',initialTo='' }: { property: string; outlet?:string;initialFrom?:string;initialTo?:string }) {
+export function ShiftReports({
+  property,
+  initialId = '',
+  outlet = '',
+  initialFrom = '',
+  initialTo = '',
+}: {
+  property: string;
+  initialId?: string;
+  outlet?: string;
+  initialFrom?: string;
+  initialTo?: string;
+}) {
   const path = '/api/v1/staff/oversight/' + property + '/shift-reports',
     staff = currentUser()!.id;
-  const [id, pick] = useState(''),
+  const [id, pick] = useState(initialId),
     [page, turn] = useState(1),
-    [params, search] = useState(()=>new URLSearchParams({...(initialFrom&&{from:initialFrom}),...(initialTo&&{to:initialTo})}).toString()),
+    [params, search] = useState(() =>
+      new URLSearchParams({
+        ...(initialFrom && { from: initialFrom }),
+        ...(initialTo && { to: initialTo }),
+      }).toString(),
+    ),
     [tab, show] = useState('Summary');
   const [draft, edit] = useState<Policy>(),
     [busy, lock] = useState(false),
@@ -145,12 +168,22 @@ export function ShiftReports({ property, outlet='',initialFrom='',initialTo='' }
   }, [id]);
   const history = useQuery({
     queryKey: ['shift-reports', property, staff, params, page, outlet],
-    queryFn: () => api<History>(path + '?page=' + page + '&' + params+(outlet?'&outlet='+encodeURIComponent(outlet):'')),
+    queryFn: () =>
+      api<History>(
+        path +
+          '?page=' +
+          page +
+          '&' +
+          params +
+          (outlet ? '&outlet=' + encodeURIComponent(outlet) : ''),
+      ),
     refetchInterval: 60000,
   });
   const report = useQuery({
     queryKey: ['shift-report', property, staff, id],
-    queryFn: () => api<Detail>(path + '/' + id),
+    queryFn: () => api<Detail>(path + '/' + encodeURIComponent(id) + '?live=1'),
+    refetchInterval: (q) =>
+      q.state.data?.live || (q.state.data?.totals.outstanding ?? 0) > 0 ? 30000 : false,
     enabled: !!id,
     retry: false,
   });
@@ -205,8 +238,8 @@ export function ShiftReports({ property, outlet='',initialFrom='',initialTo='' }
       </header>
       {!id && (
         <p className="shift-note">
-          Reports are available one hour after each shift ends. All times use{' '}
-          {h?.timeZone ?? 'hotel time'}.
+          View live activity now. Scheduled reports start one hour after shift end and refresh until
+          balanced. All times use {h?.timeZone ?? 'hotel time'}.
         </p>
       )}
       {h?.settings && policy && (
@@ -305,7 +338,16 @@ export function ShiftReports({ property, outlet='',initialFrom='',initialTo='' }
         ) : (
           <div className="shift-list">
             <Grid
-              columns={['Employee', 'Outlet', 'Shift start', 'Shift end', 'Status', 'Report']}
+              columns={[
+                'Employee',
+                'Outlet',
+                'Shift start',
+                'Shift end',
+                'Status',
+                'First run',
+                'Last run',
+                'Report',
+              ]}
               rows={h.rows.map((r) => {
                 const due = Date.parse(r.endsAt) + 3600000;
                 return [
@@ -319,8 +361,18 @@ export function ShiftReports({ property, outlet='',initialFrom='',initialTo='' }
                     {format(r.endsAt)}
                     {r.extensions.some((a) => a.status === 'approved') && <small>Extended</small>}
                   </>,
-                  Date.parse(r.endsAt)>Date.now()?'Active':'Ended',
-                  due <= Date.now() ? (
+                  Date.parse(r.startsAt) > Date.now()
+                    ? 'Scheduled'
+                    : Date.parse(r.endsAt) > Date.now()
+                      ? 'Active'
+                      : !r.firstRun
+                        ? 'Awaiting report'
+                        : r.outstanding
+                          ? 'Processing'
+                          : 'Balanced',
+                  r.firstRun ? format(r.firstRun) : '—',
+                  r.lastRun ? format(r.lastRun) : '—',
+                  Date.parse(r.startsAt) <= Date.now() ? (
                     <button
                       onClick={(event) => {
                         opener.current = event.currentTarget;
@@ -328,11 +380,11 @@ export function ShiftReports({ property, outlet='',initialFrom='',initialTo='' }
                         show('Summary');
                       }}
                     >
-                      View report <ArrowRight />
+                      {due > Date.now() ? 'Live report' : 'View report'} <ArrowRight />
                     </button>
                   ) : (
                     <span className="shift-pending">
-                      <Clock3 size={15} /> Available {format(due)}
+                      <Clock3 size={15} /> Starts {format(r.startsAt)}
                     </span>
                   ),
                 ];
@@ -379,7 +431,18 @@ export function ShiftReports({ property, outlet='',initialFrom='',initialTo='' }
                 </div>
                 <div>
                   <p>
-                    {d.property} · Generated {format(d.issued)}
+                    {d.property} ·{' '}
+                    {d.live
+                      ? 'Live as of'
+                      : d.totals.outstanding
+                        ? 'Processing · Updated'
+                        : 'Balanced · Updated'}{' '}
+                    {format(d.issued)}
+                    {d.firstRun && d.lastRun && (
+                      <small>
+                        First run {format(d.firstRun)} · Last run {format(d.lastRun)}
+                      </small>
+                    )}
                   </p>
                   <p>Report ID {id}</p>
                 </div>

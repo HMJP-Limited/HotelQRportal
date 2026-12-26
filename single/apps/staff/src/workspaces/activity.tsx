@@ -59,7 +59,7 @@ export function Activity({
   outlet: string;
   user: string;
   currency: string;
-  shifts: () => void;
+  shifts: (id?:string) => void;
   select: (v: string) => void;
   zone: string;
 }) {
@@ -109,7 +109,7 @@ export function Activity({
             {start} – {end} · {zone}
           </span>
         </div>
-        <button className="secondary" onClick={shifts}>
+        <button className="secondary" onClick={()=>shifts()}>
           <Users />
           Staff shifts{shift ? ' · ' + shift.count : ''}
           <ChevronRight />
@@ -138,7 +138,7 @@ export function Activity({
         <section className="box">
           <div className="head">
             <h2>Staff shifts</h2>
-            <button className="link" onClick={shifts}>
+            <button className="link" onClick={()=>shifts()}>
               History ↗
             </button>
           </div>
@@ -152,7 +152,7 @@ export function Activity({
             shift.rows.slice(0, 4).map((s) => {
               const remaining = Date.parse(s.endsAt) - Date.now();
               return (
-                <button className="row" key={s.id} onClick={shifts}>
+                <button className="row" key={s.id} onClick={()=>shifts(s.id)}>
                   <Clock />
                   <span className="grow">
                     <b>{s.user.name}</b>

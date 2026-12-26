@@ -96,7 +96,7 @@ type Entry = {
   open: () => void;
   out: boolean;
 };
-type Nav = [string, string, LucideIcon];
+import type { Nav } from './navigation.js';
 const accounting = ['accountant', 'manager', 'group_admin', 'property_admin'];
 const base = '/api/v1/admin/finance';
 const caption = (s: string) => s.replace(/([a-z])([A-Z])/g, '$1 $2').replaceAll('_', ' ');
@@ -659,7 +659,7 @@ function Workspace({
     return frame(
       <div className="role-section" key={page}>
         {page === 'staff-shifts' && f ? (
-          <ShiftReports
+          <ShiftReports initialId={focus} key={focus+outlet}
             property={p}
             outlet={outlet}
             initialFrom={a?.activity?.[0]?.date}
@@ -1032,7 +1032,7 @@ function Workspace({
                           zone={a.hotel.timeZone}
                           currency={a.hotel.baseCurrency}
                           amount={amount}
-                          shifts={() => go('staff-shifts')}
+                          shifts={id => go('staff-shifts',id)}
                           select={setDay}
                         />
                         <h2>Daily close · {a.day}</h2>

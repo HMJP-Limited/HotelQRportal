@@ -25,7 +25,9 @@ async function access(db: PrismaClient, p: string, u: string, email = false) {
   });
   if (!roles.length) throw new ForbiddenException();
   const admin = roles.some((r) => !r.outletId && leads.slice(0, 2).includes(r.role));
-  let managers: Role[] = roles.filter((r) => leads.includes(r.role) || (!email && r.role==='accountant'));
+  let managers: Role[] = roles.filter(
+    (r) => leads.includes(r.role) || (!email && r.role === 'accountant'),
+  );
   if (roles.some((r) => r.role === 'director')) {
     const { config } = await directorScope(db, p, u);
     if (
@@ -93,7 +95,7 @@ export async function shiftHistory(db: PrismaClient, p: string, u: string, query
       from: z.string().date().optional(),
       to: z.string().date().optional(),
       employee: z.string().uuid().optional(),
-      outlet:z.string().uuid().optional(),
+      outlet: z.string().uuid().optional(),
     })
     .safeParse(query);
   if (!parsed.success) throw new BadRequestException();
@@ -116,7 +118,7 @@ export async function shiftHistory(db: PrismaClient, p: string, u: string, query
     },
     ...(!rights.all && { OR: [{ userId: u }, { outletId: { in: rights.ids } }] }),
     ...(employee && { userId: employee }),
-    ...(outlet && { outletId:outlet }),
+    ...(outlet && { outletId: outlet }),
   };
   const [rows, count, team] = await Promise.all([
     db.staffShift.findMany({
@@ -142,15 +144,24 @@ export async function shiftHistory(db: PrismaClient, p: string, u: string, query
       select: { user: { select: member } },
     }),
   ]);
+  const runs = rows.length
+    ? await db.$queryRaw<{ id: string; firstRun: Date; lastRun: Date; outstanding: number }[]>`
+    select s.id,r.issued as "firstRun",coalesce((r.detail->'latest'->>'issued')::timestamptz,r.issued) as "lastRun",
+    (coalesce(r.detail->'latest',r.detail)->'totals'->>'outstanding')::double precision as outstanding
+    from shift_report r join staff_shifts s on s.id=r.shift_id and s."propertyId"=r.property_id
+      and s."userId"=r.staff_id and s."startsAt"=r.starts and s."endsAt"=r.ends and coalesce(s."outletId",'*')=r.scope
+    where r.property_id=${p} and s.id=any(${rows.map((row) => row.id)}::text[])`
+    : [];
+  const byShift = new Map(runs.map((run) => [run.id, run]));
   return {
-    rows,
+    rows: rows.map((row) => ({ ...row, ...byShift.get(row.id) })),
     count,
     team: team.map((t) => t.user),
     timeZone,
     ...(rights.admin && { settings: await settings(db, p), people: await people(db, p) }),
   };
 }
-async function compute(db: PrismaClient, s: StaffShift) {
+async function compute(db: PrismaClient, s: StaffShift, end = s.endsAt) {
   const sites = await db.outlet.findMany({
     where: { propertyId: s.propertyId, ...(s.outletId && { id: s.outletId }) },
     select: outletSelect,
@@ -160,7 +171,7 @@ async function compute(db: PrismaClient, s: StaffShift) {
     (tx) =>
       summary(tx, sites, {
         start: s.startsAt,
-        end: s.endsAt,
+        end,
         operator: s.userId,
         scope: 'mine_all',
         timed: true,
@@ -193,7 +204,14 @@ async function compute(db: PrismaClient, s: StaffShift) {
     })),
   };
 }
-export async function detail(db: PrismaClient, p: string, u: string, id: string, mail = false) {
+export async function detail(
+  db: PrismaClient,
+  p: string,
+  u: string,
+  id: string,
+  mail = false,
+  preview = false,
+) {
   const [s, r] = await Promise.all([
     db.staffShift.findFirst({
       where: { id, propertyId: p, user: visible, status: { not: 'cancelled' } },
@@ -208,22 +226,39 @@ export async function detail(db: PrismaClient, p: string, u: string, id: string,
     s.outletId
   )
     throw new ForbiddenException();
-  if (+s.endsAt + 3600000 > Date.now())
+  const now = Date.now();
+  if (+s.startsAt > now) throw new ForbiddenException();
+  const early = +s.endsAt + 3600000 > now;
+  if (early && (!preview || mail))
     throw new ConflictException('Report available one hour after shift end.');
   const scope = s.outletId ?? '*';
-  type RecordRow = { detail: Awaited<ReturnType<typeof compute>> };
+  type Snapshot = Awaited<ReturnType<typeof compute>>;
   const get = async () =>
     (
-      await db.$queryRaw<
-        RecordRow[]
-      >`select detail from shift_report where property_id=${p} and shift_id=${id} and staff_id=${s.userId} and starts=${s.startsAt} and ends=${s.endsAt} and scope=${scope}`
-    )[0]?.detail;
-  let data = await get();
-  if (!data) {
+      await db.$queryRaw<{ firstRun: Date; detail: Snapshot; lastRun: Date }[]>`
+    select issued as "firstRun",coalesce(detail->'latest',detail) as detail,
+      coalesce((detail->'latest'->>'issued')::timestamptz,issued) as "lastRun"
+    from shift_report where property_id=${p} and shift_id=${id} and staff_id=${s.userId}
+      and starts=${s.startsAt} and ends=${s.endsAt} and scope=${scope}`
+    )[0];
+  let stored = early ? undefined : await get();
+  if (!early && !stored) {
     const snapshot = await compute(db, s);
-    await db.$executeRaw`insert into shift_report(property_id,shift_id,staff_id,starts,ends,scope,detail) values(${p},${id},${s.userId},${s.startsAt},${s.endsAt},${scope},${JSON.stringify(snapshot)}::jsonb) on conflict do nothing`;
-    data = await get();
+    await db.$executeRaw`insert into shift_report(property_id,shift_id,staff_id,starts,ends,scope,detail)
+      values(${p},${id},${s.userId},${s.startsAt},${s.endsAt},${scope},${JSON.stringify(snapshot)}::jsonb) on conflict do nothing`;
+    stored = await get();
+  } else if (stored && stored.detail.totals.outstanding > 0 && +stored.lastRun <= now - 30000) {
+    // Keep the issued snapshot unchanged, replace just the rolling result. A slower
+    // worker must not overwrite a later run or reopen a balanced report.
+    const fresh = await compute(db, s);
+    await db.$executeRaw`update shift_report set detail=jsonb_set(detail,'{latest}',${JSON.stringify(fresh)}::jsonb)
+      where property_id=${p} and shift_id=${id} and staff_id=${s.userId} and scope=${scope}
+      and starts=${s.startsAt} and ends=${s.endsAt}
+      and (coalesce(detail->'latest',detail)->'totals'->>'outstanding')::numeric>0
+      and date_trunc('milliseconds',coalesce((detail->'latest'->>'issued')::timestamptz,issued))=${stored.lastRun}`;
+    stored = await get();
   }
+  const data = early ? await compute(db, s, new Date(Math.min(now, +s.endsAt))) : stored?.detail;
   if (
     !data ||
     !(await db.staffShift.count({
@@ -242,7 +277,15 @@ export async function detail(db: PrismaClient, p: string, u: string, id: string,
         { name: string; state: string }[]
       >`select u.name,m.state from shift_report_mail m join users u on u.id=m.recipient where m.property_id=${p} and m.shift_id=${id} and m.ends=${s.endsAt}`
     : [];
-  return { ...data, starts: s.startsAt, ends: s.endsAt, deliveries };
+  return {
+    ...data,
+    live: early,
+    firstRun: stored?.firstRun ?? null,
+    lastRun: stored?.lastRun ?? null,
+    starts: s.startsAt,
+    ends: s.endsAt,
+    deliveries,
+  };
 }
 // Never send historical mail on opt-in. Claim each delivery once, including uncertain responses.
 export async function shiftDigests(db: PrismaClient, mail: Pick<ReportMail, 'send'>, now: Date) {
@@ -250,7 +293,7 @@ export async function shiftDigests(db: PrismaClient, mail: Pick<ReportMail, 'sen
   const rows = await db.$queryRaw<
     { id: string; p: string; userId: string; endsAt: Date; outletId: string | null }[]
   >`select s.id,s."propertyId" p,s."userId",s."endsAt",s."outletId" from staff_shifts s join users u on u.id=s."userId"
- where s.status<>'cancelled' and s."endsAt"<=${due} and s."endsAt">${new Date(+due - 86400000)}
+ where s.status<>'cancelled' and s."endsAt"<=${due}
  and not exists(select from role_assignments a where a."userId"=s."userId" and a.role='group_admin')
  and exists(select from role_assignments a where a."userId"=s."userId" and a."propertyId"=s."propertyId" and (s."outletId" is null or a."outletId" is null or a."outletId"=s."outletId"))
  and not exists(select from shift_report r where r.property_id=s."propertyId" and r.shift_id=s.id and r.ends=s."endsAt" and r.starts=s."startsAt" and r.staff_id=s."userId" and r.scope=coalesce(s."outletId",'*'))
@@ -261,6 +304,26 @@ export async function shiftDigests(db: PrismaClient, mail: Pick<ReportMail, 'sen
         await detail(db, row.p, row.userId, row.id);
       } catch {
         /* A former employee may no longer have a reporting role. */
+      }
+    });
+  // This queue is independent of the 24-hour mail window. Match the exact
+  // shift revision so an extension cannot settle the earlier cutoff.
+  const open = await db.$queryRaw<{ p: string; id: string; userId: string }[]>`
+    select r.property_id p,s.id,s."userId" from shift_report r join staff_shifts s
+      on r.property_id=s."propertyId" and s.id=r.shift_id and s."userId"=r.staff_id
+      and s."startsAt"=r.starts and s."endsAt"=r.ends and coalesce(s."outletId",'*')=r.scope
+    where s.status<>'cancelled' and r.ends<=${due}
+      and (coalesce(r.detail->'latest',r.detail)->'totals'->>'outstanding')::numeric>0
+      and coalesce((r.detail->'latest'->>'issued')::timestamptz,r.issued)<=${new Date(+now - 60000)}
+      and not exists(select from role_assignments a where a."userId"=s."userId" and a.role='group_admin')
+      and exists(select from role_assignments a where a."userId"=s."userId" and a."propertyId"=s."propertyId" and (s."outletId" is null or a."outletId" is null or a."outletId"=s."outletId"))
+    order by coalesce((r.detail->'latest'->>'issued')::timestamptz,r.issued) limit 25`;
+  for (const row of open)
+    await runWithTenantScope([row.p], async () => {
+      try {
+        await detail(db, row.p, row.userId, row.id);
+      } catch {
+        /* Retry after transient errors. */
       }
     });
   const queue = await db.$queryRaw<

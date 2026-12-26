@@ -2,6 +2,8 @@ import { useState, type ReactNode } from 'react';
 import { useQuery, useMutation } from '@tanstack/react-query';
 import {
   BadgeCheck,
+  Undo2,
+  ListChecks,
   BookText,
   ChartColumn,
   Clock,
@@ -25,6 +27,7 @@ import { accessRows } from '../features/my-access.js';
 import { AccountSecurityPage } from '../features/security/page.js';
 import { DeskSupport } from './desk-support.js';
 import { useSupportConfig } from '../features/staff-support.js';
+import { AccountOrders, orderPath } from './account-orders.js';
 import { ShiftReports } from '../features/shift-reports.js';
 import { OutletComparison } from '../features/outlet-comparison.js';
 import { TeamQueue, useQueue } from './desk-team.js';
@@ -159,6 +162,27 @@ export function useDeskTools(
   const support = useSupportConfig(p, user.id);
   const sku = useSkuProperties(user.id);
   const pages: Nav[] = [];
+  const orderAccess =
+    f &&
+    user.roles.some(
+      (r) =>
+        ['group_admin', 'property_admin', 'manager', 'accountant'].includes(r.role) &&
+        (r.propertyId === p || r.role === 'group_admin') &&
+        (!r.outletId || r.outletId === outlet),
+    );
+  const badges = useQuery({
+    queryKey: ['account-order-counts', p, outlet, user.id],
+    queryFn: () => api<{ refunds: number; changes: number }>(orderPath(p, outlet, 'counts')),
+    enabled: orderAccess,
+    refetchInterval: 30000,
+    retry: false,
+  });
+  if (orderAccess)
+    pages.push(
+      ['all-orders', 'All orders', Receipt],
+      ['refund-requests', 'Refund requests', Undo2, badges.data?.refunds],
+      ['order-changes', 'Order changes', ListChecks, badges.data?.changes],
+    );
   let body: ReactNode = null;
   const team = teamPages.filter(
     (t) =>
@@ -238,6 +262,19 @@ export function useDeskTools(
           break;
         case 'sku':
           body = <SkuPanel propertyId={p} api={api} imageUrl={productImageUrl} />;
+          break;
+        case 'all-orders':
+        case 'refund-requests':
+        case 'order-changes':
+          body = (
+            <AccountOrders
+              key={page + p + outlet + user.id}
+              view={page}
+              p={p}
+              outlet={outlet}
+              user={user.id}
+            />
+          );
           break;
         case 'staff-shifts':
           body = <ShiftReports property={p} />;

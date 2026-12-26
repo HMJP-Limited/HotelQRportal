@@ -46,6 +46,14 @@ import { FinanceService } from './finance.service.js';
 export class FinanceController {
   constructor(private readonly finance: FinanceService) {}
 
+  @Get('orders')
+  @Header('Cache-Control','no-store')
+  @ScopedTask('accountant','finance.read')
+  @Roles('accountant','manager','property_admin','group_admin')
+  orders(@Query() query: Record<string,string>,@CurrentUser() actor:StaffUserData) {
+    return this.finance.orders(actor,query);
+  }
+
   @Get('dashboard')
   @Header('Cache-Control','no-store')
   @ScopedTask('accountant','finance.read')
