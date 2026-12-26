@@ -24,6 +24,7 @@ DEFAULT = dict(enabled=True, time="03:45", frequency="daily", weekday=0, days=30
 EXTRA = dict(buildDays=3, builds=True, duplicates=True, development=True)
 AUTOMATION = dict(emergency90=True, emergency95=True, postBuild=True, testing=True, idleMinutes=60)
 DEFAULT.update(EXTRA, **AUTOMATION, staging=True)
+BUILD_GROUPS = ("builds", "duplicates", "development", "testing", "staging")
 worker = {"status": "checking", "at": None}
 COOLDOWN = {90: 6*3600, 95: 3600}
 RETRY = 300
@@ -215,8 +216,7 @@ def build_scan(settings, delete, idle=False):
 
 
 def request_scan(settings, delete, idle):
-    keys = ("development", "testing", "staging") if idle else ("builds", "duplicates", "development", "testing", "staging")
-    groups = [k for k in keys if settings[k]]
+    groups = [k for k in BUILD_GROUPS if settings[k]]
     if not groups:
         return []
     with socket.socket(socket.AF_UNIX) as s:
@@ -342,11 +342,11 @@ def emergency(now, percent):
 
 
 def post_build(now):
-    """Probe only disposable QA and compiler caches. Revalidate under the release lock on apply."""
+    """Probe idle caches, tests and verified release output. Revalidate under the release lock on apply."""
     global next_probe
     s = state["settings"].copy()
     if (now < next_probe or not s["postBuild"] or state["pending"] or refreshing
-            or not (s["testing"] or s["development"] or s["staging"])):
+            or not any(s[k] for k in BUILD_GROUPS)):
         return
     next_probe = now + RETRY
     revision = state["revision"]
@@ -403,7 +403,7 @@ def command(body, actor):
             start(now, False, actor)
         else:
             raise ValueError("Unknown operation")
-    enabled = any(state["settings"][k] for k in ("builds","development","duplicates","testing","staging"))
+    enabled = any(state["settings"][k] for k in BUILD_GROUPS)
     status = worker if enabled else dict(status="off", at=None)
     return json.dumps(dict(**state, metrics=current, preview=preview, thresholds=LEVELS,
                            scanning=refreshing, archive=archive_report(), worker=status)).encode()

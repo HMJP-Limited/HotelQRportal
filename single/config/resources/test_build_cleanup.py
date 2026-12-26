@@ -223,7 +223,7 @@ class Maintenance(unittest.TestCase):
                 self.assertEqual([x['files'] for x in run()],[5,1])
                 self.assertFalse(image.exists() or avd.exists() or dev.exists())
                 self.assertTrue(all(x.exists() for x in keep))
-        for groups,minutes in [(['duplicates'],30),(['testing'],0),(['builds'],90),(['development'],True)]:
+        for groups,minutes in [(['duplicates'],29),(['testing'],0),(['builds'],1441),(['development'],True)]:
             with self.assertRaises(ValueError):
                 b.scan(3,groups,True,minutes)
 
@@ -476,6 +476,68 @@ class Maintenance(unittest.TestCase):
             self.assertEqual((self.out/path).stat().st_nlink,1)
         self.assertTrue(all(f.stat().st_nlink==1 for f in keep))
         self.assertEqual(self.work(True,['duplicates'])[0]['files'],0)
+
+    @unittest.skipUnless(os.getuid()==0,'Only root-owned files are eligible')
+    def test_idle_web_only_compacts_verified_release_assets(self):
+        import gzip
+        released, pairs = self.release('48.41')
+        older, _ = self.release('48.40')
+        recent, _ = self.release('48.42')
+        self.release('48.43')
+        unfinished, _ = self.release('48.44')
+        (unfinished/'verify-prod.log').unlink()
+        script, source, compressed = self.web_map(released)
+        data = source.read_bytes()
+        untouched = [self.web_map(folder)[1] for folder in (self.one, recent, unfinished)]
+        cache = self.put('source/single/apps/guest/.next/cache/webpack/client/0.pack',released)
+        asset = 'edge/admin/assets/sales-ABCD1234.css'
+        a,beta,c = [self.put(asset,base,b'q'*5000) for base in (older,released,self.one)]
+        self.put('HOLD', older/'edge')
+        with patch.object(b.time,'time',return_value=time.time()+3700):
+            def scan(apply=True,groups=None):
+                return [r['files'] for r in b.scan(3,groups or ['builds','duplicates'],apply,60)]
+            self.assertEqual(scan(False),[1,0])
+            (older/'edge/HOLD').unlink()
+            self.assertEqual(scan(False),[1,1])
+            self.assertTrue(source.exists() and not a.samefile(beta))
+            with script.open():
+                self.assertEqual(scan(groups=['builds']),[0])
+            self.assertEqual(scan(groups=['builds']),[1])
+            self.assertFalse(a.samefile(beta))
+            self.assertEqual(scan(),[0,1])
+            self.assertEqual(scan(),[0,0])
+        self.assertEqual(gzip.decompress(compressed.read_bytes()),data)
+        self.assertTrue(a.samefile(beta) and not c.samefile(beta))
+        self.assertTrue(all(x.exists() for x in [cache,*untouched]))
+        self.assertTrue(all(a.read_bytes()==p.read_bytes() for a,p in pairs))
+
+    @unittest.skipUnless(os.getuid()==0,'Only root-owned files are eligible')
+    def test_print_and_map_copies_are_private_and_scoped(self):
+        old, _ = self.release('48.41')
+        recent, _ = self.release('48.42')
+        self.release('48.43')
+        library = 'pdf.worker.mjs'
+        data = b'lib!'*2300
+        left = self.put('print-standard/'+library,old,data)
+        right = self.put('print-legacy/'+library,old,data)
+        kept = [self.put('print-standard/'+library,recent,data),
+                self.put('node_modules/'+library,old,data),
+                self.put('print-legacy/print.mjs',old,data),
+                self.put('print-standard/print.mjs',old,data)]
+        # Keep the gzip result above the duplicate rule's 4 KiB minimum.
+        mappings = ','.join(str(i) for i in range(18000)).encode()
+        for folder in ('portal/staff','edge-context/admin'):
+            _, source, _ = self.web_map(self.one,folder+'/assets')
+            source.write_bytes(b'{"version":3,"mappings":"' + mappings + b'"}')
+        self.assertEqual(self.work(groups=['builds'])[0]['files'],2)
+        with patch.object(b.time,'time',return_value=time.time()+3700):
+            self.assertEqual(b.scan(3,['duplicates'],True,60)[0]['files'],1)
+        self.assertTrue(left.samefile(right))
+        self.assertTrue(all(item.stat().st_nlink==1 for item in kept))
+        self.assertEqual(self.work(groups=['duplicates'])[0]['files'],1)
+        copies=list(self.one.rglob('*.js.map.gz'))
+        self.assertEqual(len(copies),2)
+        self.assertTrue(copies[0].samefile(copies[1]))
 
     def web_map(self, workspace, folder='edge/staff/assets', stem='report-ABCD1234'):
         name = stem+'.js'

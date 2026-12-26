@@ -25,7 +25,8 @@ GENERATED = (
     ('builds', 'apps/guest/.next/cache/webpack', r'.+\.pack(?:\.gz|\.old)?'),
     ('development', '.turbo/cache', r'[a-f0-9]{16,64}(?:\.tar\.zst|-meta\.json)'),
 )
-ASSET = re.compile(r'[\w.-]+-[a-zA-Z0-9_-]{8}\.(?:m?js(?:\.map)?|css|woff2|ttf|png|wav|webp)')
+ASSET = re.compile(r'[\w.-]+-[a-zA-Z0-9_-]{8}\.(?:m?js(?:\.map(?:\.gz)?)?|css|woff2|ttf|png|wav|webp)')
+PRINT_LIB = re.compile(r'(?:pdf(?:\.worker)?\.mjs|pdf-lib\.min\.js)')
 FLAGS = os.O_DIRECTORY | os.O_NOFOLLOW | os.O_RDONLY
 LIMIT = 64 * 1024 * 1024
 ASSET_SCAN_LIMIT = 200_000
@@ -57,16 +58,18 @@ MAP = re.compile(r'[\w.-]+-[a-zA-Z0-9_-]{8}\.m?js\.map')
 # Old portal tests kept their Vite output directly in these directories.
 WEB_PREVIEWS = ('focused-staff', 'trial-staff', 'final-staff', 'previous-qa-staff',
                 'push-staff-dist', 'staff-first-preview', 'staff-old', 'staff-build',
-                'baseline-superadmin')
+                'baseline-superadmin', 'deployed-staff', 'staff2', 'final/build-edge')
 WEB_TREES = ('', 'build', 'context', 'build-edge', 'image-edge', 'edge', 'overlay/edge',
              'rollout/edge', 'bundle-edge', 'final-build-edge', 'overlay', 'first-build',
-             'image/edge', 'compact-edge', 'edge-first', 'previous/build-edge')
+             'image/edge', 'compact-edge', 'edge-first', 'previous/build-edge',
+             'edge489', 'build/build-edge', 'build2/build-edge', 'web2-edge', 'hot26/old-candidate',
+             'portal', 'final', 'edge/build-edge', 'edge-context', 'overlay-edge')
 
 
 def private_web_roots(base, entries):
     # These are image inputs, not mounted portal roots.
     for folder in WEB_PREVIEWS:
-        if folder in entries:
+        if folder.split('/')[0] in entries:
             yield base/folder/'assets'
     for portal in ('staff', 'admin', 'superadmin'):
         for tree in WEB_TREES:
@@ -183,6 +186,8 @@ def samples(base):
     # QA renderers contain copies. No paths under config/hotel or the app source.
     for rel in ('receipts/qa', 'receipts/app', 'app', 'ui-legacy/app',
                 'qa/qa', 'qa/initial', 'qa/app', 'previous-test/qa'):
+        if rel in ('receipts/qa', 'receipts/app', 'app', 'ui-legacy/app'):
+            yield 'duplicates', base/rel, PRINT_LIB
         yield 'duplicates', base/rel/'samples', r'TDH-(?:BLUE|RED)-[0-9]{3}\.webp'
         if rel != 'app':
             yield 'duplicates', base/rel/'renderer/assets', ASSET
@@ -200,7 +205,12 @@ def native_intermediates(tree, mounts):
             yield 'builds', generated, r'.+\.(?:o|so|pcm|o.d)'
 
 
-def roots(groups, releases, mounts):
+def roots(groups, releases, mounts, *, idle=False):
+    # A short post-build interval is safe for private web output only after
+    # verified publication. Leave generic build and duplicate rules on days.
+    web_groups = set(groups).intersection(('builds', 'duplicates'))
+    if idle:
+        groups = set(groups) - web_groups
     if 'development' in groups:
         yield 'development', TMP/'metro-cache', r'[0-9a-f]{64,96}\.mp'
         yield 'development', TMP/'node-compile-cache', r'[a-f0-9]{8}'
@@ -248,7 +258,10 @@ def roots(groups, releases, mounts):
             for group, rel, pattern in GENERATED:
                 if group in groups:
                     yield group, work/tree/rel, pattern
-        yield from web_assets(work, groups, names(work, mounts))
+        yield from web_assets(work, web_groups, names(work, mounts))
+        if 'duplicates' in web_groups:
+            for edition in ('print-standard', 'print-legacy'):
+                yield 'duplicates', base/edition, PRINT_LIB
         if 'duplicates' in groups:
             yield from guest_bundles(work, mounts)
             yield from samples(base)
@@ -831,8 +844,7 @@ def scan(days, groups, apply, idleMinutes=None):
     if (type(days) is not int or not 1 <= days <= 180 or type(apply) is not bool
             or type(groups) is not list or len(groups) > len(NAMES) or len(set(groups)) != len(groups) or not set(groups) <= NAMES.keys()):
         raise ValueError('Invalid cleanup request')
-    if idleMinutes is not None and (type(idleMinutes) is not int or not 30 <= idleMinutes <= 1440
-                                     or not set(groups) <= {"testing", "development", "staging"}):
+    if idleMinutes is not None and (type(idleMinutes) is not int or not 30 <= idleMinutes <= 1440):
         raise ValueError('Invalid idle policy')
     rows = {k: dict(name=NAMES[k], files=0, bytes=0, skipped=0) for k in groups}
     mounts = {x.split()[4] for x in Path('/proc/self/mountinfo').read_text().splitlines()}
@@ -919,7 +931,7 @@ def scan(days, groups, apply, idleMinutes=None):
                         continue
                     package = path.relative_to(ROOT).parts
                     scope = (package[package.index('.pnpm')+1] if '.pnpm' in package
-                             else 'samples' if path.name == 'samples' else 'assets')
+                             else 'print' if pattern is PRINT_LIB else 'samples' if path.name == 'samples' else 'assets')
                     key = (scope, name, st.st_size, st.st_mode, st.st_gid)
                     entry = [path/name, st]
                     if key not in pool:
@@ -951,14 +963,14 @@ def scan(days, groups, apply, idleMinutes=None):
         if 'staging' in groups:
             installer_copies(releases, rows['staging'], cutoff, mounts, active, apply)
         mature = [base for base, (_, _, done) in releases.items() if done < cutoff]
-        for group, path, pattern in roots(groups, mature, mounts):
+        for group, path, pattern in roots(groups, mature, mounts, idle=idleMinutes is not None):
             limit = (8*1024**3 if group == 'testing' else
                      512*1024**2 if path.name in ('webpack', 'intermediates') else LIMIT)
             row = rows[group]
             try:
                 fd = directory(path, mounts)
                 try:
-                    if path.name in ('assets', 'samples') and path.is_relative_to(ROOT):
+                    if (path.name in ('assets', 'samples') or pattern is PRINT_LIB) and path.is_relative_to(ROOT):
                         if any(os.path.lexists(p/'HOLD') for p in path.parents if p.is_relative_to(ROOT)):
                             continue
                     visit(path, fd, 18)

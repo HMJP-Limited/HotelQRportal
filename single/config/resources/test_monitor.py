@@ -134,6 +134,8 @@ class Tests(unittest.TestCase):
             thread.assert_not_called()
 
     def test_idle_trigger(self):
+        # Web compaction can run with all three older post-build groups off.
+        m.state['settings'].update(testing=False, development=False, staging=False, duplicates=False, builds=True)
         class Inline:
             def __init__(self,target,daemon=None):
                 self.start=target
