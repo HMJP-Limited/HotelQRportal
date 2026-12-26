@@ -1,3 +1,5 @@
+import { menuSection } from '../menu/menu-section.js';
+import { productCatalogueGroup } from '@hotelqr/contracts';
 import { BadRequestException, ConflictException } from '@nestjs/common';
 import type { MenuItem, OutletMenuItem, Prisma, StockBalance } from '@prisma/client';
 
@@ -42,9 +44,69 @@ export async function loadSupply(
 ) {
   const short = new Set<string>();
   if (!bindings.length || !p || !tx.$queryRaw) return short;
-  const parts = await tx.$queryRaw<
-    { binding: string; component: string; location: string; needed: number; free: number }[]
-  >`select binding,component,location,sum(needed)::float8 needed,min(free) free from store_supply28(${p},${outlet}) group by binding,component,location`;
+  // Resolve stock at the supplying outlet while keeping the guest-facing binding and price.
+  const [rule] =
+    (await tx.$queryRaw<{ food: string; drinks: string }[]>`
+   select r->>'food' as food,r->>'drinks' as drinks from pos_options c cross join lateral jsonb_array_elements(c.settings->'rules') r
+   where c.property_id=${p} and c.area='routing' and c.settings->>'enabled'='true' and r->>'source'=${outlet}`) ??
+    [];
+  const aliases = new Map<string, string>();
+  const locations = new Set([outlet]);
+  if (rule?.food && rule.drinks) {
+    const source = await tx.outletMenuItem.findMany({
+      where: {
+        id: { in: bindings.map((i) => i.id) },
+        outletId: outlet,
+        menuItem: { propertyId: p },
+      },
+      select: {
+        id: true,
+        menuItem: {
+          select: {
+            sku: true,
+            sourceData: true,
+            category: { select: { code: true } },
+            outletMenuItems: {
+              where: {
+                outletId: { in: [rule.food, rule.drinks] },
+                outlet: { propertyId: p, status: 'active' },
+              },
+              select: { id: true, outletId: true },
+            },
+          },
+        },
+      },
+    });
+    for (const b of source) {
+      if (productCatalogueGroup(b.menuItem) === 'services') continue;
+      const destination = rule[menuSection(b.menuItem)];
+      if (destination === outlet) continue;
+      const target = b.menuItem.outletMenuItems.find((i) => i.outletId === destination);
+      if (target) {
+        aliases.set(target.id, b.id);
+        locations.add(destination);
+      }
+    }
+  }
+  const routed = new Set(aliases.values());
+  const parts = (
+    (await tx.$queryRaw<
+      {
+        binding: string;
+        component: string;
+        location: string;
+        needed: number;
+        free: number;
+        site: string;
+      }[]
+    >`
+    select site,binding,component,location,sum(needed)::float8 needed,min(free) free from unnest(${[...locations]}::text[]) site
+    cross join lateral store_supply28(${p},site) group by site,binding,component,location`) ?? []
+  ).flatMap((row) => {
+    const source = aliases.get(row.binding);
+    if (source) return [{ ...row, binding: source }];
+    return (!row.site || row.site === outlet) && !routed.has(row.binding) ? [row] : [];
+  });
   const capacities = new Map<string, number>(),
     demand = new Map<string, number>(),
     quantities = new Map<string, number>();
@@ -159,7 +221,13 @@ export async function reserveStockLine(
 ) {
   const [routed] = await tx.$queryRaw<
     { destination: string; binding: string }[]
-  >`select s.destination,d.id as binding from split_sales s join outlet_menu_items b on b.id=${bindingId} join outlet_menu_items d on d."menuItemId"=b."menuItemId" and d."outletId"=s.destination where s.order_id=${order.id} and ${reservationKey}=any(s.line_ids)`;
+  >`select s.destination,d.id as binding from (
+       select destination from split_sales where order_id=${order.id} and ${reservationKey}=any(line_ids)
+       union
+       select destination from prep_tickets where order_id=${order.id} and stage<>'cancelled' and lines @> jsonb_build_array(jsonb_build_object('id',${reservationKey}::text))
+     ) s join outlet_menu_items b on b.id=${bindingId} left join outlet_menu_items d on d."menuItemId"=b."menuItemId" and d."outletId"=s.destination`;
+  if (routed && !routed.binding)
+    throw new ConflictException('Check the stock binding at the supplying outlet.');
   if (routed) {
     order = { ...order, outletId: routed.destination };
     bindingId = routed.binding;

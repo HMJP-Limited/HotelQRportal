@@ -116,6 +116,7 @@ async function inspect(
     blocked = 'Resolve the payment or adjustment with Finance before deleting.';
   else {
     const [link] = await tx.$queryRaw<{ reason: string | null }[]>`select case
+      when exists(select from manager_action_requests where "orderId"=${id} and "idempotencyKey" like 'split-void:%') then 'Keep this order for split correction history.'
       when exists(select from breakfast_actions where "orderId"=${id}) then 'This order is linked to the breakfast register.'
       when exists(select from owner_orders where order_id=${id}) then 'Resolve this order through Executive Orders.'
       when exists(select from settlement_lines s join payments p on p.id=s."paymentId" where p."orderId"=${id})

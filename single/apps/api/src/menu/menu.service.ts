@@ -4,23 +4,14 @@ import { canSellProduct, availableStock, loadSupply } from '../catalog/catalog-i
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PrismaClient } from '@prisma/client';
-import { productCatalogueGroup, type GuestMenuSection, type LanguageTag } from '@hotelqr/contracts';
+import { type LanguageTag } from '@hotelqr/contracts';
 import type { GuestSessionData } from '../common/decorators/request.decorators.js';
 import { availableDayparts, parseItemDayparts, resolveOutletDaypart } from './daypart.js';
 import { localisedPromotionName, resolvePromotion } from './promotion.js';
 import { resolvePropertyContext } from '../common/property-context.js';
 
-export function menuSection(item: {
-  sku: string;
-  sourceData: unknown;
-  category: { code: string } | null;
-}): GuestMenuSection {
-  const group = productCatalogueGroup(item);
-  return group === 'red' || (group === 'ungrouped' && item.category?.code.startsWith('tdh-red-'))
-    ? 'drinks'
-    : 'food';
-}
-
+import { menuSection } from './menu-section.js';
+export { menuSection };
 @Injectable()
 export class MenuService {
   constructor(

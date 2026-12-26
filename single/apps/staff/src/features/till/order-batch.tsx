@@ -1,3 +1,4 @@
+import {cashierAccess} from '@hotelqr/contracts';
 import { Printer } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -36,7 +37,7 @@ export function OrderBatch({
         r.propertyId === propertyId &&
         (!r.outletId || r.outletId === id) &&
         (action === 'pay'
-          ? r.role === 'cashier'
+          ? cashierAccess(r)
           : ASSISTED_ORDER_ROLES.some((v) => v === r.role) ||
             (r.role === 'group_admin' && !r.outletId)),
     );

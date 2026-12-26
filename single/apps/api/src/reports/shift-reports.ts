@@ -187,15 +187,19 @@ async function compute(db: PrismaClient, s: StaffShift, end = s.endsAt) {
     totals,
     items,
     issued,
-    bills: data.bills.map(({ number, at, status, due, amount, outlet, method }) => ({
-      number,
-      at,
-      status,
-      due,
-      amount,
-      outlet,
-      method,
-    })),
+    bills: data.bills.map(
+      ({ number, at, status, due, amount, outlet, method, dailyNumber, destination }) => ({
+        dailyNumber,
+        destination,
+        number,
+        at,
+        status,
+        due,
+        amount,
+        outlet,
+        method,
+      }),
+    ),
     receipts: data.receipts.map(({ number, at, method, amount }) => ({
       number,
       at,
@@ -235,8 +239,10 @@ export async function detail(
   type Snapshot = Awaited<ReturnType<typeof compute>>;
   const get = async () =>
     (
-      await db.$queryRaw<{ firstRun: Date; detail: Snapshot; lastRun: Date }[]>`
-    select issued as "firstRun",coalesce(detail->'latest',detail) as detail,
+      await db.$queryRaw<
+        { firstRun: Date; detail: Snapshot; correction: string | null; lastRun: Date }[]
+      >`
+    select detail->>'correction' as correction,issued as "firstRun",coalesce(detail->'latest',detail) as detail,
       coalesce((detail->'latest'->>'issued')::timestamptz,issued) as "lastRun"
     from shift_report where property_id=${p} and shift_id=${id} and staff_id=${s.userId}
       and starts=${s.startsAt} and ends=${s.endsAt} and scope=${scope}`
@@ -247,14 +253,17 @@ export async function detail(
     await db.$executeRaw`insert into shift_report(property_id,shift_id,staff_id,starts,ends,scope,detail)
       values(${p},${id},${s.userId},${s.startsAt},${s.endsAt},${scope},${JSON.stringify(snapshot)}::jsonb) on conflict do nothing`;
     stored = await get();
-  } else if (stored && stored.detail.totals.outstanding > 0 && +stored.lastRun <= now - 30000) {
+  } else if (
+    stored &&
+    (stored.correction || (stored.detail.totals.outstanding > 0 && +stored.lastRun <= now - 30000))
+  ) {
     // Keep the issued snapshot unchanged, replace just the rolling result. A slower
     // worker must not overwrite a later run or reopen a balanced report.
     const fresh = await compute(db, s);
-    await db.$executeRaw`update shift_report set detail=jsonb_set(detail,'{latest}',${JSON.stringify(fresh)}::jsonb)
+    await db.$executeRaw`update shift_report set detail=jsonb_set(detail-'correction','{latest}',${JSON.stringify(fresh)}::jsonb)
       where property_id=${p} and shift_id=${id} and staff_id=${s.userId} and scope=${scope}
       and starts=${s.startsAt} and ends=${s.endsAt}
-      and (coalesce(detail->'latest',detail)->'totals'->>'outstanding')::numeric>0
+      and (detail->>'correction') is not distinct from ${stored.correction}::text
       and date_trunc('milliseconds',coalesce((detail->'latest'->>'issued')::timestamptz,issued))=${stored.lastRun}`;
     stored = await get();
   }
@@ -279,6 +288,22 @@ export async function detail(
     : [];
   return {
     ...data,
+    losses: await db.$queryRaw<
+      {
+        at: Date;
+        outlet: string;
+        name: string;
+        sku: string;
+        quantity: number;
+        unit: string;
+        reason: string;
+        actor: string;
+        deducted: boolean;
+      }[]
+    >`
+    select l.recorded_at as at, o."nameI18n"->>'en' as outlet,l.name,l.sku,l.quantity,l.unit,l.reason,u.name as actor,l.movement_id is not null as deducted
+    from duty_stock_losses l join users u on u.id=l.recorded_by join outlets o on o.id=l.outlet_id
+    where l.property_id=${p} and l.shift_id=${id} and l.staff_id=${s.userId} and (${r.all || s.userId === u} or l.outlet_id=any(${r.ids}::text[])) order by l.recorded_at desc`,
     live: early,
     firstRun: stored?.firstRun ?? null,
     lastRun: stored?.lastRun ?? null,
@@ -313,7 +338,7 @@ export async function shiftDigests(db: PrismaClient, mail: Pick<ReportMail, 'sen
       on r.property_id=s."propertyId" and s.id=r.shift_id and s."userId"=r.staff_id
       and s."startsAt"=r.starts and s."endsAt"=r.ends and coalesce(s."outletId",'*')=r.scope
     where s.status<>'cancelled' and r.ends<=${due}
-      and (coalesce(r.detail->'latest',r.detail)->'totals'->>'outstanding')::numeric>0
+      and (r.detail ? 'correction' or (coalesce(r.detail->'latest',r.detail)->'totals'->>'outstanding')::numeric>0)
       and coalesce((r.detail->'latest'->>'issued')::timestamptz,r.issued)<=${new Date(+now - 60000)}
       and not exists(select from role_assignments a where a."userId"=s."userId" and a.role='group_admin')
       and exists(select from role_assignments a where a."userId"=s."userId" and a."propertyId"=s."propertyId" and (s."outletId" is null or a."outletId" is null or a."outletId"=s."outletId"))

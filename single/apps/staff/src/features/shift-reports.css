@@ -261,3 +261,28 @@
     scroll-margin-top: 1rem;
   }
 }
+.shift-reports .shift-search input {
+  flex: 1 1 19rem;
+  min-width: 0;
+  max-width: 32rem;
+}
+.shift-reports .shift-search span,
+.shift-detail td {
+  font-variant-numeric: tabular-nums;
+}
+.shift-reports .shift-detail th button.shift-sort {
+  background: transparent;
+  color: inherit;
+  border: 0;
+  min-height: 32px;
+  padding: 0;
+  text-transform: inherit;
+  font: inherit;
+  white-space: nowrap;
+}
+.shift-reports .shift-detail th button.shift-sort:hover {
+  text-decoration: underline;
+}
+.shift-reports .shift-detail th button.shift-sort:focus-visible {
+  outline: 2px solid currentColor;
+}

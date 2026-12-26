@@ -1,3 +1,6 @@
+import { menuSection } from '../menu/menu-section.js';
+import { splitRoutes } from '../manager/pos-operations.js';
+import { productCatalogueGroup } from '@hotelqr/contracts';
 import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { StaffUserData } from '../common/decorators/request.decorators.js';
@@ -150,11 +153,22 @@ export async function rollout(
     exists(select from suppliers where "propertyId"=${p} and status='active') as suppliers
     from store_effective24 e where property_id=${p} and event like 'opening28/%' and (created at time zone ${hotel.zone})::date<=${end}::date`;
   // Only outlets opted into inventory controls participate in the supply audit.
-  const supplyGaps = await tx.$queryRaw<{ name: string; sku: string }[]>`
-    select distinct coalesce(o."nameI18n"->>'en',o.id) name,i.sku
+  const split = await splitRoutes(tx, p);
+  const missingSupply = await tx.$queryRaw<
+    {
+      name: string;
+      sku: string;
+      outlet: string;
+      menu: string;
+      sourceData: unknown;
+      category: { code: string } | null;
+    }[]
+  >`
+    select distinct coalesce(o."nameI18n"->>'en',o.id) name,i.sku,o.id as outlet,c.menu_scope as menu,i."sourceData",case when cat.id is null then null else jsonb_build_object('code',cat.code) end as category
     from outlets o join outlet_stock_controls c on c.property_id=o."propertyId" and c.outlet_id=o.id and c.enabled
     join outlet_menu_items m on m."outletId"=o.id and m."isAvailable"
     join menu_items i on i.id=m."menuItemId" and i."isActive" and i."propertyId"=o."propertyId"
+    left join menu_categories cat on cat.id=i."categoryId"
     left join store_policy27 policy on policy.property_id=o."propertyId" and policy.item=i.id
     left join lateral store_recipe_for25(${p},i.id) recipe on true
     where o."propertyId"=${p} and o.status='active' and (
@@ -172,6 +186,17 @@ export async function rollout(
         else not i."stockTracked" or not exists(select from stock_balances s where s."menuItemId"=i.id
           and s."locationKey"=coalesce(m."supplyLocation",case when m."stockMode"='outlet' then o.id else 'shared' end)) end)))
     order by 1,2`;
+  const supplyGaps = missingSupply
+    .filter((item) => {
+      const section = menuSection(item);
+      const route = split.rules.find((r) => r.source === item.outlet);
+      return (
+        productCatalogueGroup(item) !== 'services' &&
+        (item.menu === 'all' || item.menu === section) &&
+        (!route || route[section] === item.outlet)
+      );
+    })
+    .map(({ name, sku }) => ({ name, sku }));
   const days = report.days.map((d) => {
     const certs = certificates.filter((c) => c.day === d.day);
     const lines = balances.map((b) => {

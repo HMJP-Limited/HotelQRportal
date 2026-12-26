@@ -1,3 +1,4 @@
+import {cashierAccess} from '@hotelqr/contracts';
 import { splitPages } from './split-pages.js';
 import { teamPage, teamPages } from './team-pages.js';
 import { deskRole } from '@hotelqr/contracts';
@@ -124,7 +125,7 @@ export function canSee(
   if(path!=='/split-orders'&&splitPages.some(page=>page.to===path)){
     if(!canSee(user,'/split-orders',property,outlet))return false;
     const lead=roles.some(r=>['manager','property_admin','group_admin'].includes(r.role));
-    const cashier=roles.some(r=>r.role==='cashier');
+    const cashier=roles.some(r=>cashierAccess(r));
     if(path==='/split-reconciliation'||path==='/split-reports')return lead;
     if(path==='/split-collections')return cashier||lead||!!user.grants?.some(g=>(!property||property===g.propertyId)&&(!outlet||!g.outletId||outlet===g.outletId)&&g.tasks.includes('split.collect'));
     if(path==='/split-actions'||path==='/split-sales'||path==='/split-unassigned')return lead||cashier||roles.some(r=>['waiter','front_desk'].includes(r.role))||
@@ -238,9 +239,9 @@ export const notes: Record<string, string> = {
   '/': 'Live property data needs a property-wide management assignment.',
   '/assisted-orders': 'Menu availability, outlet rules and cashier restrictions apply.',
   '/assisted-orders/cashier':
-    'Payment collection requires an explicit cashier assignment, including for Super Admin.',
+    'Cashiers and hotel-wide super admins with MFA can collect payments.',
   '/assisted-orders/table-checks':
-    'Only an assigned cashier can confirm a payment. A check must be settled before closing.',
+    'An assigned cashier or hotel-wide super admin with MFA can confirm payment. A check must be settled before closing.',
   '/kds': 'Station filters and order status determine which tickets can change.',
   '/runner': 'Delivery ownership, proof and approval checks still apply.',
   '/manager':
@@ -389,7 +390,7 @@ export function groupActions(path: string, role: StaffAccessRole, live?: AccessG
       return [
         'Open checks and review rounds',
         'Print bills and close settled checks',
-        ...(role === 'cashier' ? ['Settle rounds and split payments'] : []),
+        ...(cashierAccess({role}) ? ['Settle rounds and split payments'] : []),
       ];
     case '/kds':
       return [
@@ -469,7 +470,7 @@ export function groupActions(path: string, role: StaffAccessRole, live?: AccessG
     case '/sales-archive':return ['View archived sales when enabled by the hotel owner'];
     case '/split-reports':return lead?['Review outlet response times and sales credit']:[];
     case '/split-reconciliation':return lead?['Archive reviewed paid tickets and allocate historical sales']:[];
-    case '/split-collections':return role==='cashier'?['Collect verified balances']:lead?['Monitor outstanding balances']:[];
+    case '/split-collections':return cashierAccess({role})?['Collect verified balances']:lead?['Monitor outstanding balances']:[];
     case '/split-unassigned':
     case '/split-actions': return ['Review split orders, confirm authorised payments and request changes'];
     case '/split-sales':return lead?['Assign or move sales credit']:['Review and take eligible sales'];

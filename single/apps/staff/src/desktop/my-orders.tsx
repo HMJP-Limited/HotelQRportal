@@ -1,3 +1,4 @@
+import {cashierAccess} from '@hotelqr/contracts';
 import { ArrowLeftRight, WalletCards } from 'lucide-react';
 import { OrderSearchHints } from '../features/assisted-orders/order-label-search.js';
 import {
@@ -236,7 +237,7 @@ export function MyOrders({
     order &&
     user.roles.some(
       (r) =>
-        r.role === 'cashier' &&
+        cashierAccess(r) &&
         r.propertyId === propertyId &&
         (!r.outletId || r.outletId === order.outletId),
     );

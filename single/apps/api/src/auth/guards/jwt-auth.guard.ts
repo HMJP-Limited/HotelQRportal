@@ -105,6 +105,17 @@ export class JwtAuthGuard implements CanActivate {
         });
       }
 
+      if (
+        user.roleAssignments.some((r) => r.role === 'group_admin' && !r.outletId) &&
+        (!Number.isSafeInteger(payload.mfaAt) ||
+          !payload.mfaAt ||
+          payload.mfaAt < 1 ||
+          payload.mfaAt > Date.now() + 30000)
+      ) {
+        throw new UnauthorizedException({
+          error: { code: 'MFA_REQUIRED', message: 'Sign in with multi-factor authentication.' },
+        });
+      }
       let lockedStation;
       if (payload.fid) {
         await sessionDeadline(this.prisma, user.id, payload.fid);

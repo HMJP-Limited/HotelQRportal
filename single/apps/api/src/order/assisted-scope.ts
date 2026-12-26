@@ -1,3 +1,4 @@
+import {cashierAccess} from '@hotelqr/contracts';
 import { ASSISTED_ORDER_ROLES } from '@hotelqr/contracts';
 import type { Prisma } from '@prisma/client';
 import type { StaffUserData } from '../common/decorators/request.decorators.js';
@@ -10,7 +11,7 @@ export function assistedOutletScope(
     OR: actor.roles
       .filter((assignment) =>
         cashierOnly
-          ? assignment.role === 'cashier'
+          ? cashierAccess(assignment)
           : (assignment.role === 'group_admin' && !assignment.outletId) ||
             ASSISTED_ORDER_ROLES.some((role) => role === assignment.role),
       )
@@ -52,7 +53,7 @@ export async function guestDocumentScope(
   const base = { outletId, outlet: documentScope(actor, kind), isSynthetic: false };
   if (actor.lockedStation || (kind && !['sales', 'check', 'combined'].includes(kind))) return base;
   const properties = actor.roles
-    .filter((r) => r.role === 'cashier' && (!r.outletId || r.outletId === outletId))
+    .filter((r) => cashierAccess(r) && (!r.outletId || r.outletId === outletId))
     .map((r) => r.propertyId);
   if (!properties.length) return base;
   const [linked] = await tx.$queryRaw<

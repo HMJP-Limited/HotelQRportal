@@ -1,3 +1,4 @@
+import {cashierAccess} from '@hotelqr/contracts';
 import {
   BadRequestException,
   Body,
@@ -335,7 +336,11 @@ class SupportService {
     try {
       const scoped = await scopedRoles(tx, actor, order.propertyId, order.outletId);
       const routing = type !== 'executive' ? current.voidRoles : current.executiveRoles;
-      if (routing.length && !scoped.some((role) => routing.some((selected) => selected === role)))
+      if (
+        routing.length &&
+        !scoped.some((role) => routing.some((selected) => selected === role)) &&
+        !(actor.mfaAt && (await ownsProperty(this.db, actor, order.propertyId)))
+      )
         return false;
       if (type === 'executive') return scoped.some((role) => leaders.includes(role));
       // The final transaction form applies all business-day, payment, revision and MFA rules.
@@ -531,7 +536,7 @@ class SupportService {
         cashier: actor.roles.some(
           (r) =>
             r.propertyId === p &&
-            r.role === 'cashier' &&
+            cashierAccess(r) &&
             (!r.outletId || r.outletId === order.outletId),
         ),
       }))

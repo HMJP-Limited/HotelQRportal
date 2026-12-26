@@ -83,7 +83,7 @@ export const STAFF_ACCESS_GROUPS = [
     category: 'Finance',
     description:
       'Operate the till, confirm manual payments, settle table checks and print receipts.',
-    scope: 'An explicit cashier assignment is required for the outlet.',
+    scope: 'Cashiers at the assigned outlet and hotel-wide super admins with MFA.',
   },
   {
     role: 'waiter',
@@ -109,8 +109,12 @@ export const isReportingDirector = (user: StaffAccessIdentity) =>
   user.roles.some((r) => r.role === 'director');
 export const isStaffHotelOwner = (user: StaffAccessIdentity) =>
   user.roles.some((r) => r.role === 'group_admin' && !r.outletId);
+// Shared by POS, Staff Web and API. The API authenticates owner sessions with MFA.
+// Outlet and hotel membership must still be checked for each operation.
+export const cashierAccess = (role:{role:string;outletId?:string|null}) =>
+  role.role==='cashier' || (role.role==='group_admin'&&!role.outletId);
 export const hasStaffAccessRole = (user: StaffAccessIdentity, ...roles: string[]) =>
-  (isStaffHotelOwner(user) && !requiresCashier(roles)) ||
+  isStaffHotelOwner(user) ||
   user.roles.some((r) => roles.includes(r.role));
 export const CASHIER_ROLES = ['cashier'] as const;
 export const requiresCashier = (roles: readonly string[]) =>
@@ -310,7 +314,7 @@ export const STAFF_ACTION_ACCESS = [
     controller: 'manualPayments',
     label: 'Confirm a transfer or terminal payment',
     roles: CASHIER_ROLES,
-    note: 'Requires a cashier assignment for the outlet receiving the payment.',
+    note: 'Receiving outlet cashier or a hotel-wide super admin with MFA.',
   },
   {
     id: 'correctMethod',

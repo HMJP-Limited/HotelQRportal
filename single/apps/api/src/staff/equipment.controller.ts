@@ -1,3 +1,4 @@
+import {cashierAccess} from '@hotelqr/contracts';
 import { registerOutput } from '../printer/register.js';
 import { copies } from '../printer/profiles.js';
 import { terminalBridge } from '../integrations/hotel-bridge.js';
@@ -152,7 +153,7 @@ export class EquipmentController {
         !!r.cashier &&
         actor.roles.some(
           (v) =>
-            v.role === 'cashier' &&
+            cashierAccess(v) &&
             v.propertyId === o.propertyId &&
             (!v.outletId || v.outletId === outletId),
         ),
@@ -164,7 +165,7 @@ export class EquipmentController {
         !!terminalBridge(o.propertyId, outletId, r.terminal) &&
         actor.roles.some(
           (v) =>
-            v.role === 'cashier' &&
+            cashierAccess(v) &&
             v.propertyId === o.propertyId &&
             (!v.outletId || v.outletId === outletId),
         ),
@@ -173,7 +174,7 @@ export class EquipmentController {
         !!r.terminal &&
         actor.roles.some(
           (role) =>
-            role.role === 'cashier' &&
+            cashierAccess(role) &&
             role.propertyId === o.propertyId &&
             (!role.outletId || role.outletId === outletId),
         ),

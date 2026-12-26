@@ -86,10 +86,14 @@ export async function bankSettings(tx: Tx, p: string) {
   const { settings } = await config(tx, p, 'moniepoint');
   return bank.parse(settings ?? { mode: 'off', terminals: [] });
 }
-export async function routing(tx: Tx, p: string, o: string) {
+export async function splitRoutes(tx: Tx, p: string) {
   const { settings, revision } = await config(tx, p, 'routing');
   const policy = route.parse(settings ?? { enabled: false, rules: [] });
-  return { rule: policy.enabled ? policy.rules.find((r) => r.source === o) : undefined, revision };
+  return { rules: policy.enabled ? policy.rules : [], revision };
+}
+export async function routing(tx: Tx, p: string, o: string) {
+  const { rules,revision } = await splitRoutes(tx,p);
+  return { rule: rules.find((r) => r.source === o), revision };
 }
 export async function operations(tx: Tx, p: string, actor: string, edit?: Edit) {
   const sites = await tx.outlet.findMany({

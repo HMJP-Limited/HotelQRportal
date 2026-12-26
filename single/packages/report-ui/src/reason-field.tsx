@@ -20,6 +20,8 @@ const reasons = {
     'Missed register entry',
   ],
   order: [
+    'Payment recorded in error',
+    'Wrong split portion',
     'Guest requested cancellation',
     'Duplicate order',
     'Wrong order entered',
@@ -45,6 +47,12 @@ const reasons = {
     'Unconfirmed transfer',
   ],
   stock: [
+    'Broken during service',
+    'Spillage during handling',
+    'Spoilage or contamination',
+    'Packaging damaged',
+    'Damaged during delivery',
+    'Equipment failure',
     'Opening count',
     'Closing count',
     'Supplier delivery',

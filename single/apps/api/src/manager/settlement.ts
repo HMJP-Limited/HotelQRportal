@@ -1,3 +1,4 @@
+import { cashierAccess } from '@hotelqr/contracts';
 import { chooseStaff, workflow, type Workflow } from './split-workflow.js';
 import { ConflictException, ForbiddenException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
@@ -41,14 +42,23 @@ export function allowed(
   action: 'manage' | 'collect' | 'claim' | 'read',
 ) {
   if (a.lockedStation) return false;
-  if((action==='collect'||action==='read') && a.grants?.some(g=>g.propertyId===p&&(!g.outletId||g.outletId===o)&&g.tasks.includes('split.collect')))return true;
+  if (
+    (action === 'collect' || action === 'read') &&
+    a.grants?.some(
+      (g) =>
+        g.propertyId === p &&
+        (!g.outletId || g.outletId === o) &&
+        g.tasks.includes('split.collect'),
+    )
+  )
+    return true;
   return (
     a.roles.some(
       (r) =>
         r.propertyId === p &&
         (!r.outletId || r.outletId === o) &&
         (action === 'collect'
-          ? r.role === 'cashier'
+          ? cashierAccess(r)
           : ['manager', 'property_admin', 'group_admin'].includes(r.role) ||
             (action !== 'manage' &&
               (['waiter', 'front_desk', 'cashier'].includes(r.role) ||
@@ -158,6 +168,10 @@ export async function balances(tx: Tx, ids: string[]) {
     include: {
       ...billPayments,
       ...billLocation,
+      managerActions: {
+        ...billPayments.managerActions,
+        select: { amountMinor: true, idempotencyKey: true },
+      },
       payments: { ...billPayments.payments, select: { ...billPayments.payments.select, id: true } },
       items: { select: { id: true, linePriceMinor: true, menuItemSnapshot: true, quantity: true } },
       outlet: { select: { nameI18n: true } },
@@ -189,12 +203,19 @@ export async function balances(tx: Tx, ids: string[]) {
     );
     const gross = base.map((v, i) => v + service[i]! + tip[i]!);
     const inactive = ['voided', 'expired', 'cancelled', 'cart_pending'].includes(o.status);
-    const credit = divide(
-      inactive
-        ? o.totalMinor
-        : Math.min(o.totalMinor, sum(o.managerActions.map((a) => a.amountMinor))),
-      gross,
+    // A void of a named portion is never redistributed across sibling outlets.
+    const targeted = parts.map((s, i) =>
+      o.managerActions.some((a) => a.idempotencyKey === 'split-void:' + s.id) ? gross[i]! : 0,
     );
+    const open = gross.map((n, i) => n - targeted[i]!);
+    const other = sum(
+      o.managerActions
+        .filter((a) => !a.idempotencyKey.startsWith('split-void:'))
+        .map((a) => a.amountMinor),
+    );
+    const credit = inactive
+      ? gross
+      : divide(Math.min(sum(open), other), open).map((n, i) => n + targeted[i]!);
     const net = gross.map((v, i) => v - credit[i]!);
     const due = inactive || o.paymentMethod === 'owner_internal' ? 0 : dueOnBill(o);
     const paid = net.map(() => 0);
@@ -246,15 +267,16 @@ export async function balances(tx: Tx, ids: string[]) {
       total: o.totalMinor,
       remaining: due,
       shared: !!o.diningCheckId,
-      active: !inactive && o.paymentMethod !== 'owner_internal',
+      active: !inactive && !targeted[i] && o.paymentMethod !== 'owner_internal',
+      voided: !!targeted[i],
       gross: gross[i]!,
       credit: credit[i]!,
       net: net[i]!,
       due: net[i]! - paid[i]!,
       paid: paid[i]!,
       sub: sub[i]!,
-      tax: tax[i]!,
-      service: service[i]!,
+      tax: targeted[i] ? 0 : tax[i]!,
+      service: targeted[i] ? 0 : service[i]!,
       tip: tip[i]!,
       collected: Object.fromEntries(sources[i]!),
       items: items[i]!.map((l) => ({
@@ -460,6 +482,43 @@ export async function ledger(
     tx,
     ids.map((r) => r.id),
   );
+  const canCorrect =
+    !!a.mfaAt &&
+    !a.lockedStation &&
+    a.roles.some((r) => r.propertyId === p && !r.outletId && r.role === 'group_admin');
+  const payments =
+    canCorrect && parts.length
+      ? await tx.$queryRaw<
+          {
+            id: string;
+            orderId: string;
+            method: string;
+            amount: number;
+            ref: string;
+            at: Date;
+            allocations: Record<string, number> | null;
+          }[]
+        >`
+   select t.id,t."orderId",t.method,t."amountMinor" as amount,t."providerTransactionId" as ref,t."capturedAt" as at,r.allocations
+   from payments t left join split_receipts r on r.payment_id=t.id where t."orderId"=any(${ids.map((x) => x.id)}::text[]) and t.status='captured' and t.provider='hotel_manual' and coalesce(t."refundedAmountMinor",0)=0 order by t."capturedAt"`
+      : [];
+  const history =
+    canCorrect && parts.length
+      ? await tx.$queryRaw<
+          {
+            id: string;
+            orderId: string;
+            actor: string;
+            reason: string;
+            at: Date;
+            action: string;
+            code: string;
+            amount: number;
+          }[]
+        >`
+   select a.id,a."targetId" as "orderId",u.name as actor,a.reason,a."createdAt" as at,a.action,a.after->>'code' as code,(a.after->>'amountMinor')::int as amount
+   from audit_logs a join users u on u.id=a."actorId" where a."propertyId"=${p} and a."targetType"='order' and a."targetId"=any(${ids.map((x) => x.id)}::text[]) and a.action in ('split.payment.voided','split.portion.voided') order by a."createdAt" desc`
+      : [];
   const operators: Record<string, { id: string; name: string }[]> = {};
   const rows = [];
   for (const s of parts) {
@@ -468,9 +527,27 @@ export async function ledger(
     const source = visible.includes(s.source);
     if (!local && !source) continue;
     // Credit belongs to the assignee. The participating outlets still own the bill.
-    const activeRoles=(site:string)=>a.roles.filter(r=>r.propertyId===p&&(!r.outletId||r.outletId===site)).map(r=>r.role);
-    const canServe=(site:string)=>activeRoles(site).some(r=>['manager','group_admin','property_admin','cashier','front_desk'].includes(r));
-    const operator=source&&canServe(s.source)?s.source:local&&config.crossOutlet&&activeRoles(s.destination).includes('cashier')?s.destination:null;
+    const activeRoles = (site: string) =>
+      a.roles
+        .filter((r) => r.propertyId === p && (!r.outletId || r.outletId === site))
+        .map((r) => r.role);
+    const canServe = (site: string) =>
+      activeRoles(site).some((r) =>
+        ['manager', 'group_admin', 'property_admin', 'cashier', 'front_desk'].includes(r),
+      );
+    const operator =
+      source && canServe(s.source)
+        ? s.source
+        : local &&
+            config.crossOutlet &&
+            a.roles.some(
+              (r) =>
+                r.propertyId === p &&
+                (!r.outletId || r.outletId === s.destination) &&
+                cashierAccess(r),
+            )
+          ? s.destination
+          : null;
     const manage = local && allowed(a, p, s.destination, 'manage');
     const collect =
       local &&
@@ -481,17 +558,31 @@ export async function ledger(
       operators[s.destination] = await recipients(tx, p, [s.destination], []);
     rows.push({
       ...s,
-      operator,sourceAccess:source,destinationAccess:local,
-      canRequest: [s.source,s.destination].some(site=>visible.includes(site)&&(allowed(a,p,site,'claim')||allowed(a,p,site,'collect'))),
+      canCorrect,
+      corrections: history.filter((h) => h.orderId === s.order_id),
+      tenders: payments
+        .filter((t) => t.orderId === s.order_id && (!t.allocations || t.allocations[s.id]))
+        .map(({ allocations, ...t }) => ({
+          ...t,
+          shared: !allocations || allocations[s.id] !== t.amount,
+        })),
+      operator,
+      sourceAccess: source,
+      destinationAccess: local,
+      canRequest: [s.source, s.destination].some(
+        (site) =>
+          visible.includes(site) &&
+          (allowed(a, p, site, 'claim') || allowed(a, p, site, 'collect')),
+      ),
       manage,
       claim:
         local &&
         !s.staff_id &&
         (manage || !w.outlets.some((r) => r.outlet === s.destination && r.strategy === 'manual')) &&
         allowed(a, p, s.destination, 'claim'),
-      collectors: !config.enabled?[]:[
-        ...new Set([...(collect ? [s.destination] : []), ...(origin ? [s.source] : [])]),
-      ],
+      collectors: !config.enabled
+        ? []
+        : [...new Set([...(collect ? [s.destination] : []), ...(origin ? [s.source] : [])])],
       collected: Object.entries(s.collected).map(([k, n]) => ({
         name: (sites.find((o) => o.id === k)?.nameI18n as { en: string })?.en,
         amount: n,

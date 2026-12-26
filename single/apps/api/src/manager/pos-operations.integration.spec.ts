@@ -1,3 +1,5 @@
+import { loadSupply, reserveOrderStock } from '../catalog/catalog-inventory.js';
+import { correctSplit } from './split-correction.js';
 import { review, reconcile } from './split-reconciliation.js';
 import { workflowSchema, saveWorkflow, chooseStaff } from './split-workflow.js';
 import { assign, balances, ledger, divide } from './settlement.js';
@@ -586,6 +588,115 @@ it('routes mixed bills atomically and matches one payment with separate simulate
       [1500000, 0],
       [900000, 0],
     ]);
+    const owner = {
+      ...supervisor,
+      roles: [{ propertyId, role: 'group_admin' }],
+      mfaAt: Date.now(),
+    };
+    const ticket = await createBill(true);
+    await db.menuItem.update({ where: { id: drink }, data: { stockTracked: true } });
+    await db.outletMenuItem.updateMany({
+      where: { menuItemId: drink },
+      data: { stockMode: 'outlet' },
+    });
+    const balance = await db.stockBalance.create({
+      data: { propertyId, menuItemId: drink, locationKey: bar, onHand: 4 },
+    });
+    expect(
+      (
+        await loadSupply(db, propertyId, rooms, products, [
+          { outletMenuItemId: products[1]!.id, quantity: 1 },
+        ])
+      ).size,
+    ).toBe(0);
+    expect(
+      (
+        await loadSupply(db, propertyId, rooms, products, [
+          { outletMenuItemId: products[1]!.id, quantity: 5 },
+        ])
+      ).has(products[1]!.id),
+    ).toBe(true);
+    await db.$transaction((tx) => reserveOrderStock(tx, ticket));
+    expect(await db.stockBalance.findUnique({ where: { id: balance.id } })).toMatchObject({
+      reserved: 1,
+    });
+    const receipt = await post(ticket, 'portion', 900000, 1);
+    const [foodPart, testDrink] = await balances(db, [ticket]);
+    const body = {
+      orderId: ticket,
+      sale: testDrink!.id,
+      version: testDrink!.version,
+      revision: testDrink!.revision,
+      amountMinor: 900000,
+      remaining: 1500000,
+      reason: 'Wrong payment entered',
+      confirm: true as const,
+      paymentId: receipt.paymentId,
+    };
+    await expect(correctSplit(db, cashier, body, true)).rejects.toMatchObject({ status: 403 });
+    await expect(correctSplit(db, owner, body, false)).rejects.toMatchObject({ status: 403 });
+    await expect(
+      correctSplit(
+        db,
+        { ...owner, roles: [{ propertyId: uid(), role: 'group_admin' }] },
+        body,
+        true,
+      ),
+    ).rejects.toMatchObject({ status: 403 });
+    await expect(
+      correctSplit(db, owner, { ...body, amountMinor: 4200 }, true),
+    ).rejects.toMatchObject({ status: 409 });
+    const voidRace = await Promise.allSettled([
+      correctSplit(db, owner, body, true),
+      correctSplit(db, owner, body, true),
+    ]);
+    expect(voidRace.filter((x) => x.status === 'fulfilled')).toHaveLength(1);
+    expect(await db.payment.findUnique({ where: { id: receipt.paymentId } })).toMatchObject({
+      status: 'voided',
+    });
+    expect((await balances(db, [ticket])).map((x) => x.due)).toEqual([1500000, 900000]);
+    const { paymentId, ...voidBody } = body;
+    expect(
+      await correctSplit(
+        db,
+        owner,
+        { ...voidBody, revision: body.revision + 1, remaining: 2400000 },
+        true,
+      ),
+    ).toMatchObject({ remaining: 1500000 });
+    expect((await balances(db, [ticket])).map((x) => [x.active, x.net, x.due])).toEqual([
+      [true, 1500000, 1500000],
+      [false, 0, 0],
+    ]);
+    expect(await db.stockBalance.findUnique({ where: { id: balance.id } })).toMatchObject({
+      reserved: 0,
+      onHand: 4,
+    });
+    expect(
+      await db.auditLog.count({
+        where: {
+          targetId: ticket,
+          action: { in: ['split.payment.voided', 'split.portion.voided'] },
+        },
+      }),
+    ).toBe(2);
+    expect(
+      await correctSplit(
+        db,
+        owner,
+        {
+          ...voidBody,
+          sale: foodPart!.id,
+          version: foodPart!.version,
+          amountMinor: 1500000,
+          revision: body.revision + 2,
+        },
+        true,
+      ),
+    ).toMatchObject({ remaining: 0 });
+    expect(await db.order.findUnique({ where: { id: ticket } })).toMatchObject({
+      status: 'voided',
+    });
   } finally {
     await db.$disconnect();
   }

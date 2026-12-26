@@ -1,3 +1,4 @@
+import {cashierAccess} from '@hotelqr/contracts';
 import {assertCollectionWindow} from './shift-balances.js';
 import {manual as recordDistribution} from '../payment/distribution-ledger.js';
 import {available,staffSurface} from '../payment/collections-policy.js';
@@ -728,7 +729,7 @@ export class ManualPaymentsController {
     const lines = reviewed(input.lines, input.totalMinor);
     if (
       !breakfastOnly &&
-      !actor.roles.some((r) => r.role === 'cashier' && (!r.outletId || r.outletId === outletId))
+      !actor.roles.some((r) => cashierAccess(r) && (!r.outletId || r.outletId === outletId))
     )
       throw new ForbiddenException();
     return this.db.$transaction(

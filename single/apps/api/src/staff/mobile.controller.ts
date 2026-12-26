@@ -1,3 +1,4 @@
+import {cashierAccess} from '@hotelqr/contracts';
 import { presets, readPresets } from '../catalog/sku-presets.js';
 import { readSkuAccess, skuPlatform, skuAccess } from '../auth/hotel-sku-access.js';
 import { board, change, changeStation } from './station.js';
@@ -349,7 +350,7 @@ export class MobileController {
       this.db.order.count({ where: { ...order, deliveredAt: day, claimedByStaff: actor.id } }),
       actor.roles.some(
         (r) =>
-          r.role === 'cashier' &&
+          cashierAccess(r) &&
           r.propertyId === outlet.propertyId &&
           (!r.outletId || r.outletId === outletId),
       )

@@ -14,6 +14,25 @@ import { automaticReceipt, PrintOrder } from './assisted-orders/print-order.js';
 import './split-sales.css';
 
 export type Sale = {
+  canCorrect: boolean;
+  voided: boolean;
+  corrections: {
+    id: string;
+    at: string;
+    action: string;
+    reason: string;
+    actor: string;
+    amount: number;
+    code: string;
+  }[];
+  tenders: {
+    id: string;
+    at: string;
+    amount: number;
+    method: string;
+    ref: string;
+    shared: boolean;
+  }[];
   id: string;
   order_id: string;
   section: string;
@@ -41,10 +60,10 @@ export type Sale = {
   claim: boolean;
   manage: boolean;
   collectors: string[];
-  operator:string|null;
-  sourceAccess:boolean;
-  destinationAccess:boolean;
-  canRequest:boolean;
+  operator: string | null;
+  sourceAccess: boolean;
+  destinationAccess: boolean;
+  canRequest: boolean;
   items: { name: string; qty: number; amount: number }[];
   collected: { name: string; amount: number }[];
 };
@@ -111,7 +130,7 @@ export function SalesPanel({
     return () => d.close();
   }, []);
   const [day, date] = useState(initialDay),
-    [direction,side]=useState('all'),
+    [direction, side] = useState('all'),
     [search, find] = useState(''),
     [filter, show] = useState(initialFilter),
     [selected, pick] = useState(''),
@@ -132,7 +151,9 @@ export function SalesPanel({
   });
   const rows = (q.data?.rows ?? []).filter(
     (s) =>
-      (direction==='all'||(direction==='sent'?s.sourceAccess:s.destinationAccess)&&s.source!==s.destination)&&
+      (direction === 'all' ||
+        ((direction === 'sent' ? s.sourceAccess : s.destinationAccess) &&
+          s.source !== s.destination)) &&
       (!filter ||
         (filter === 'missing'
           ? !s.name
@@ -164,13 +185,48 @@ export function SalesPanel({
     say('');
     try {
       const mode = fields.get('mode');
-      const request=fields.get('request');
-      if(request){
-        await api('/api/v1/staff/support/'+property+'/requests',{method:'POST',body:JSON.stringify({
-          kind:request,orderNumber:s.number,reason:fields.get('reason'),split:{order:s.order_id,sale:s.id,revision:s.revision}
-        })});
+      const request = fields.get('request');
+      if (fields.has('correction')) {
+        const paymentId = String(fields.get('correction') || '');
+        const payment = s.tenders.find((t) => t.id === paymentId);
+        if (!s.canCorrect || !fields.has('confirm') || (paymentId && !payment))
+          throw new Error('Refresh and review the split bill first.');
+        const result = await api<{ remaining: number }>(
+          '/api/v1/staff/transactions/split-correction',
+          {
+            method: 'POST',
+            body: JSON.stringify({
+              orderId: s.order_id,
+              sale: s.id,
+              version: s.version,
+              revision: s.revision,
+              remaining: s.remaining,
+              amountMinor: payment?.amount ?? s.due,
+              paymentId: paymentId || undefined,
+              confirm: true,
+              reason: fields.get('reason'),
+            }),
+          },
+        );
+        say(
+          (payment ? 'Payment voided. ' : 'Portion voided. ') +
+            'Bill balance ' +
+            new Intl.NumberFormat('en-NG', { style: 'currency', currency: s.currency }).format(
+              result.remaining / 100,
+            ),
+        );
+      } else if (request) {
+        await api('/api/v1/staff/support/' + property + '/requests', {
+          method: 'POST',
+          body: JSON.stringify({
+            kind: request,
+            orderNumber: s.number,
+            reason: fields.get('reason'),
+            split: { order: s.order_id, sale: s.id, revision: s.revision },
+          }),
+        });
         say('Sent for independent review. Track the request in Staff support.');
-      }else if (mode) {
+      } else if (mode) {
         const collector = String(fields.get('collector'));
         const amountMinor =
           mode === 'portion'
@@ -270,9 +326,17 @@ export function SalesPanel({
             </button>
           </>
         )}
-        {!order&&<select aria-label="Order direction" value={direction} onChange={e=>side(e.target.value)}>
-          <option value="all">Both sides</option><option value="sent">Sent</option><option value="received">Received</option>
-        </select>}
+        {!order && (
+          <select
+            aria-label="Order direction"
+            value={direction}
+            onChange={(e) => side(e.target.value)}
+          >
+            <option value="all">Both sides</option>
+            <option value="sent">Sent</option>
+            <option value="received">Received</option>
+          </select>
+        )}
         <select aria-label="Sales filter" value={filter} onChange={(e) => show(e.target.value)}>
           <option value="">All portions</option>
           <option value="missing">Unassigned</option>
@@ -288,7 +352,9 @@ export function SalesPanel({
               ? 'Loading…'
               : !rows.length
                 ? 'No matching portions. Select a date to see settled bills.'
-                : rows.length + (rows.length===1?' portion':' portions')+' · Sales credit follows the assigned staff. Collections stay with the cashier.')}
+                : rows.length +
+                  (rows.length === 1 ? ' portion' : ' portions') +
+                  ' · Sales credit follows the assigned staff. Collections stay with the cashier.')}
       </p>
       <section>
         {!q.isError &&
@@ -314,9 +380,11 @@ export function SalesPanel({
                     <strong>{money(s.net)}</strong>
                     <small>
                       {!s.active
-                        ? s.method === 'owner_internal'
-                          ? 'Internal'
-                          : s.status
+                        ? s.voided
+                          ? 'Portion voided'
+                          : s.method === 'owner_internal'
+                            ? 'Internal'
+                            : s.status
                         : s.due
                           ? (s.paid ? 'Partial · ' : 'Not Paid · ') + money(s.due)
                           : s.net
@@ -360,34 +428,195 @@ export function SalesPanel({
                     s.remaining > 0 &&
                     ['manual_pos', 'manual_transfer'].includes(s.method) && (
                       <button disabled={busy} onClick={() => pick(selected === key ? '' : key)}>
-                        <WalletCards size={16}/> Pay
+                        <WalletCards size={16} /> Pay
                       </button>
                     )}
-                  {s.operator&&<>
-                    <OrderNotes outletId={s.operator} reference={s.order_id}/>
-                    {s.active&&!s.shared&&s.remaining===s.total&&s.total>0&&['placed','accepted','preparing'].includes(s.status)&&
-                      <EditUnpaid outletId={s.operator} reference={s.order_id} disabled={busy}/>}
-                    {s.sourceAccess&&<OrderTransactionButton property={property} operator={currentUser()!.id} site={{id:s.source,name:s.sourceName}} number={s.number} disabled={busy}/>}
-                  </>}
-                  {s.canRequest&&s.active&&!s.shared&&<>
-                   {s.status==='placed'&&s.remaining===s.total&&<button disabled={busy} type="button" aria-label="Request cancellation" title="Request cancellation" onClick={()=>pick(key+'cancel')}><Ban size={17}/></button>}
-                   <button disabled={busy} type="button" aria-label="Request void" title="Request void" onClick={()=>pick(key+'void')}><ReceiptText size={17}/></button>
-                  </>}
+                  {s.operator && (
+                    <>
+                      <OrderNotes outletId={s.operator} reference={s.order_id} />
+                      {s.active &&
+                        !s.shared &&
+                        s.remaining === s.total &&
+                        s.total > 0 &&
+                        ['placed', 'accepted', 'preparing'].includes(s.status) && (
+                          <EditUnpaid
+                            outletId={s.operator}
+                            reference={s.order_id}
+                            disabled={busy}
+                          />
+                        )}
+                      {s.sourceAccess && (
+                        <OrderTransactionButton
+                          property={property}
+                          operator={currentUser()!.id}
+                          site={{ id: s.source, name: s.sourceName }}
+                          number={s.number}
+                          disabled={busy}
+                        />
+                      )}
+                    </>
+                  )}
+                  {s.canRequest && s.active && !s.shared && (
+                    <>
+                      {s.status === 'placed' && s.remaining === s.total && (
+                        <button
+                          disabled={busy}
+                          type="button"
+                          aria-label="Request cancellation"
+                          title="Request cancellation"
+                          onClick={() => pick(key + 'cancel')}
+                        >
+                          <Ban size={17} />
+                        </button>
+                      )}
+                      <button
+                        disabled={busy}
+                        type="button"
+                        aria-label="Request void"
+                        title="Request void"
+                        onClick={() => pick(key + 'void')}
+                      >
+                        <ReceiptText size={17} />
+                      </button>
+                    </>
+                  )}
                   {s.operator && s.active && (
-                    <PrintOrder
-                      outletId={s.operator}
-                      reference={s.order_id}
-                      label="Print"
-                    />
+                    <PrintOrder outletId={s.operator} reference={s.order_id} label="Print" />
                   )}
                 </div>
-                {[key+'cancel',key+'void'].includes(selected)&&<form key={selected} onSubmit={e=>{e.preventDefault();void send(s,new FormData(e.currentTarget))}}>
-                  <input type="hidden" name="request" value={selected.slice(key.length)}/>
-                  <strong>Request {selected.endsWith('cancel')?'cancellation':'void'} of the entire order · {s.number} · {money(s.total)}</strong>
-                  <label>Reason<ReasonField category="order" name="reason" required minLength={6} maxLength={500}/></label>
-                  <button type="button" onClick={()=>pick('')} disabled={busy}>Back</button>
-                  <button disabled={busy}>Send request</button>
-                </form>}
+                {s.canCorrect && (
+                  <>
+                    {s.active && !s.shared && (
+                      <div className="sale-line">
+                        {s.status === 'placed' && s.due > 0 && !s.paid && s.due === s.net && (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => pick(key + 'correct')}
+                          >
+                            <Ban size={16} /> Void portion · {money(s.due)}
+                          </button>
+                        )}
+                        {s.tenders.map((t) => (
+                          <button
+                            key={t.id}
+                            type="button"
+                            disabled={busy}
+                            onClick={() => pick(key + 'correct' + t.id)}
+                          >
+                            <Ban size={16} /> Void payment · {money(t.amount)} ·{' '}
+                            {t.ref || t.id.slice(-8)}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                    {s.active &&
+                      selected.startsWith(key + 'correct') &&
+                      (() => {
+                        const ref = selected.slice((key + 'correct').length);
+                        const t = s.tenders.find((x) => x.id === ref);
+                        if (ref && !t)
+                          return (
+                            <p role="alert">The payment has changed. Refresh and check again.</p>
+                          );
+                        return (
+                          <form
+                            key={selected}
+                            onSubmit={(e) => {
+                              e.preventDefault();
+                              void send(s, new FormData(e.currentTarget));
+                            }}
+                          >
+                            <input type="hidden" name="correction" value={ref} />
+                            <strong>
+                              {t ? 'Void manual payment' : 'Void unpaid portion'} · {s.number} ·{' '}
+                              {s.code}
+                            </strong>
+                            {t ? (
+                              <p>
+                                {t.method.replaceAll('_', ' ')} · {t.ref} ·{' '}
+                                {new Date(t.at).toLocaleString()} · {money(t.amount)}.{' '}
+                                {t.shared
+                                  ? 'The full receipt will be reversed across the bill. '
+                                  : ''}
+                                No money will be refunded. Use Finance for actual funds received.
+                              </p>
+                            ) : (
+                              <p>
+                                Cancel the waiting {s.section} ticket for {s.outlet} and release its
+                                reserved stock. Other portions keep their balances.
+                              </p>
+                            )}
+                            <strong>
+                              Bill balance {money(s.remaining)} →{' '}
+                              {money(t ? s.remaining + t.amount : s.remaining - s.due)}
+                            </strong>
+                            <label>
+                              Reason
+                              <ReasonField
+                                category="order"
+                                name="reason"
+                                required
+                                minLength={5}
+                                maxLength={200}
+                              />
+                            </label>
+                            <label>
+                              <input type="checkbox" name="confirm" required />
+                              {t
+                                ? 'I verified this entry was made in error and no funds were received.'
+                                : 'I verified this portion has not been prepared or served.'}
+                            </label>
+                            <button type="button" onClick={() => pick('')} disabled={busy}>
+                              Back
+                            </button>
+                            <button disabled={busy}>Confirm void</button>
+                          </form>
+                        );
+                      })()}
+                    {!!s.corrections.length && (
+                      <details>
+                        <summary>Correction history · {s.corrections.length}</summary>
+                        {s.corrections.map((c) => (
+                          <p key={c.id}>
+                            {c.code} · {c.action === 'split.payment.voided' ? 'Payment' : 'Portion'}{' '}
+                            voided · {money(c.amount)} · {c.actor} ·{' '}
+                            {new Date(c.at).toLocaleString()} · {c.reason}
+                          </p>
+                        ))}
+                      </details>
+                    )}
+                  </>
+                )}
+                {[key + 'cancel', key + 'void'].includes(selected) && (
+                  <form
+                    key={selected}
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      void send(s, new FormData(e.currentTarget));
+                    }}
+                  >
+                    <input type="hidden" name="request" value={selected.slice(key.length)} />
+                    <strong>
+                      Request {selected.endsWith('cancel') ? 'cancellation' : 'void'} of the entire
+                      order · {s.number} · {money(s.total)}
+                    </strong>
+                    <label>
+                      Reason
+                      <ReasonField
+                        category="order"
+                        name="reason"
+                        required
+                        minLength={6}
+                        maxLength={500}
+                      />
+                    </label>
+                    <button type="button" onClick={() => pick('')} disabled={busy}>
+                      Back
+                    </button>
+                    <button disabled={busy}>Send request</button>
+                  </form>
+                )}
                 {selected === key + 'move' && (
                   <form
                     onSubmit={(e) => {
@@ -405,7 +634,8 @@ export function SalesPanel({
                         </option>
                       ))}
                     </select>
-                    <ReasonField category="order"
+                    <ReasonField
+                      category="order"
                       required
                       name="reason"
                       minLength={5}

@@ -1,3 +1,4 @@
+import {cashierAccess} from '@hotelqr/contracts';
 import { TillOrderSearch } from '../till/order-search.js';
 import { TillViewOptions, useTillView, type TillPeriod } from '../till/view-options.js';
 import { TillShiftRanges } from '../till/shift-range.js';
@@ -338,7 +339,7 @@ export function OrderWorkspace({
 }) {
   const client = useQueryClient();
   const user = local?.user ?? currentUser()!;
-  const cashierRoles = user.roles.filter((r) => r.role === 'cashier');
+  const cashierRoles = user.roles.filter((r) => cashierAccess(r));
   const canSettle = (outlet?: Outlet) =>
     !!outlet &&
     cashierRoles.some(

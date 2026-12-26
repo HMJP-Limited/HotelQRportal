@@ -285,7 +285,14 @@ export function ProjectVault({ property, user, api }: Props) {
   );
 }
 
+type StockMenu = 'drinks' | 'food' | 'all';
+const menus = { all: 'Food and drinks', drinks: 'Drinks only', food: 'Food only' };
 type Site = {
+  menuScope: StockMenu;
+  routes: { revision: number } & Record<
+    'drinks' | 'food',
+    { id: string; name: string; enabled: boolean; sources: string[] }
+  >;
   id: string;
   name: string;
   enabled: boolean;
@@ -303,11 +310,33 @@ type Row = {
   onHand: number;
   reserved: number;
   revision: number;
+  section: string;
+  initialized: boolean;
   active: boolean;
   local: boolean;
 };
 type Sheet = {
   site: Site;
+  onDuty: {
+    id: string;
+    name: string;
+    from: string;
+    to: string;
+    sections: string[];
+    location: string;
+  }[];
+  losses: {
+    id: string;
+    at: string;
+    staff: string;
+    actor: string;
+    name: string;
+    sku: string;
+    unit: string;
+    quantity: number;
+    reason: string;
+    deducted: boolean;
+  }[];
   items: Row[];
   shifts: { id: string; startsAt: string; endsAt: string }[];
   counts: {
@@ -419,6 +448,12 @@ function StockSheet({
   settings: boolean;
 }) {
   const { site, items, counts, movements, shifts } = sheet;
+  const [menu, setMenu] = useState<StockMenu>(site.menuScope);
+  const saveScope = (enabled: boolean) => {
+    const action = enabled ? (site.enabled ? 'Update' : 'Enable') : 'Disable';
+    if (confirm(action + ' stocktaking at ' + site.name + ' · ' + menus[menu] + '?'))
+      void send({ action: 'configure', enabled, menuScope: menu, revision: site.revision });
+  };
   const [phase, setPhase] = useState('opening'),
     [shift, selectShift] = useState(shifts[0]?.id || '');
   const [panel, setPanel] = useState(
@@ -428,6 +463,8 @@ function StockSheet({
     [lines, setLines] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false),
     [error, fail] = useState('');
+  const [lossProduct, chooseProduct] = useState('');
+  const product = items.find((i) => i.id === lossProduct && i.local);
   const [target, select] = useState<Row>();
   const [reason, note] = useState('');
   const [key] = useState(() => crypto.randomUUID());
@@ -455,36 +492,64 @@ function StockSheet({
   );
   return (
     <>
-      {site.configure && (
-        <section className="hq-record">
-          <div className="hq-line">
-            <div>
-              <strong>Stocktaking and keeping · {site.enabled ? 'On' : 'Off'}</strong>
-              <small>
-                Opening and closing checks for {site.name}. Existing balances and history are
-                retained. This setting does not change sales availability.
-              </small>
-            </div>
-            <button
-              disabled={busy}
-              onClick={() => {
-                if (
-                  confirm(
-                    (site.enabled ? 'Disable' : 'Enable') + ' stocktaking at ' + site.name + '?',
-                  )
-                )
-                  void send({
-                    action: 'configure',
-                    enabled: !site.enabled,
-                    revision: site.revision,
-                  });
-              }}
-            >
-              {site.enabled ? 'Disable' : 'Enable'} stocktaking
-            </button>
+      <section className="hq-record">
+        <div className="hq-line">
+          <div>
+            <strong>Stocktaking and keeping · {site.enabled ? 'On' : 'Off'}</strong>
+            <small>
+              {site.name} · {menus[site.menuScope]}. Count stock once at the supplying outlet.
+            </small>
           </div>
-        </section>
-      )}
+          {site.configure && (
+            <>
+              <label>
+                Menus to count
+                <select
+                  disabled={busy}
+                  value={menu}
+                  onChange={(e) => setMenu(e.target.value as StockMenu)}
+                >
+                  {Object.entries(menus).map(([value, name]) => (
+                    <option key={value} value={value}>
+                      {name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {site.enabled && menu !== site.menuScope && (
+                <button disabled={busy} onClick={() => saveScope(true)}>
+                  Save menus
+                </button>
+              )}
+              <button disabled={busy} onClick={() => saveScope(!site.enabled)}>
+                {site.enabled ? 'Disable' : 'Enable'} stocktaking
+              </button>
+            </>
+          )}
+        </div>
+        {(['drinks', 'food'] as const).map((key) => {
+          const route = site.routes[key];
+          return (
+            <div className="hq-line" key={key}>
+              <strong>{key === 'drinks' ? 'Drinks' : 'Food'}</strong>
+              <div>
+                {route.id === site.id ? 'Local supply' : 'Supplied by ' + route.name}
+                <small>
+                  {route.enabled ? 'Count at ' + route.name : 'Counting off at ' + route.name}
+                  {route.sources.length ? ' · Also supplies ' + route.sources.join(', ') : ''}
+                </small>
+              </div>
+            </div>
+          );
+        })}
+        {site.configure && (
+          <small>
+            Split Orders determines the supplying outlet. This controls counts and stock
+            adjustments. Sales availability, recipe settings, existing balances and history stay
+            unchanged.
+          </small>
+        )}
+      </section>
       {error && <p role="alert">{error}</p>}
       {!settings && (
         <>
@@ -501,11 +566,150 @@ function StockSheet({
                 Shift count
               </button>
             )}
+            {(site.adjust || sheet.losses?.length > 0) && (
+              <button aria-pressed={panel === 'loss'} onClick={() => setPanel('loss')}>
+                Destroyed items
+              </button>
+            )}
             <button aria-pressed={panel === 'history'} onClick={() => setPanel('history')}>
               <History />
               History
             </button>
           </nav>
+          {panel === 'loss' && (
+            <section className="hq-record">
+              <h2>Destroyed items · {site.name}</h2>
+              <p>
+                Record each incident once at the supplying outlet. This does not charge the employee
+                or alter a sale.
+              </p>
+              {site.adjust &&
+                (!sheet.onDuty?.length ? (
+                  <p>No eligible staff on duty at this outlet.</p>
+                ) : (
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      const values = new FormData(e.currentTarget);
+                      const shift = String(values.get('shift')),
+                        staff = sheet.onDuty.find((s) => s.id === shift);
+                      const quantity = Number(values.get('quantity'));
+                      if (
+                        !product ||
+                        !staff ||
+                        !confirm(
+                          'Record ' +
+                            quantity +
+                            ' × ' +
+                            product.name +
+                            ' against ' +
+                            staff.name +
+                            '? ' +
+                            (product.initialized
+                              ? 'Stock will be reduced.'
+                              : 'Incident only. No stock balance.'),
+                        )
+                      )
+                        return;
+                      void send({
+                        action: 'destroy',
+                        shift,
+                        request: key,
+                        line: { id: product.id, quantity, revision: product.revision },
+                        reason: values.get('reason'),
+                        deduct: product.initialized,
+                        routingRevision: site.routes.revision,
+                      });
+                    }}
+                  >
+                    <div className="hq-fields">
+                      <label>
+                        Product
+                        <select
+                          required
+                          value={lossProduct}
+                          onChange={(e) => chooseProduct(e.target.value)}
+                        >
+                          <option value="">Choose a local product</option>
+                          {items
+                            .filter((i) => i.local)
+                            .map((i) => (
+                              <option key={i.id} value={i.id}>
+                                {i.name} · {i.sku}
+                              </option>
+                            ))}
+                        </select>
+                      </label>
+                      <label>
+                        Staff on shift
+                        <select
+                          disabled={!product}
+                          key={lossProduct}
+                          required
+                          name="shift"
+                          defaultValue=""
+                        >
+                          <option value="">Select staff</option>
+                          {sheet.onDuty
+                            .filter((s) => !product || s.sections.includes(product.section))
+                            .map((s) => (
+                              <option key={s.id} value={s.id}>
+                                {s.name} · {s.location} · {new Date(s.from).toLocaleString()} –{' '}
+                                {new Date(s.to).toLocaleString()}
+                              </option>
+                            ))}
+                        </select>
+                      </label>
+                      <label>
+                        Quantity
+                        <input type="number" name="quantity" min="1" step="1" required />
+                      </label>
+                      <label>
+                        Reason
+                        <ReasonField
+                          category="stock"
+                          name="reason"
+                          minLength={5}
+                          maxLength={300}
+                          required
+                        />
+                      </label>
+                    </div>
+                    {product && (
+                      <p>
+                        {product.initialized
+                          ? 'Posts waste against available stock · ' +
+                            (product.onHand - product.reserved) +
+                            ' ' +
+                            product.unit
+                          : 'No opening balance. This is an incident record only.'}
+                      </p>
+                    )}
+                    <button disabled={busy || !product}>Record destroyed items</button>
+                  </form>
+                ))}
+              <h3>Recent incidents</h3>
+              {!sheet.losses.length && <p>No incidents recorded.</p>}
+              {sheet.losses.map((l) => (
+                <div className="hq-line" key={l.id}>
+                  <div>
+                    <strong>
+                      {l.staff} · {l.quantity} × {l.name}
+                    </strong>
+                    <small>
+                      {l.sku} · {l.reason}
+                    </small>
+                  </div>
+                  <div>
+                    {l.deducted ? 'Waste posted' : 'Incident only'}
+                    <small>
+                      {new Date(l.at).toLocaleString()} · {l.actor}
+                    </small>
+                  </div>
+                </div>
+              ))}
+            </section>
+          )}
           {site.enabled && panel === 'balance' && site.adjust && (
             <section className="hq-record">
               <h2>Outlet balances</h2>
@@ -522,6 +726,8 @@ function StockSheet({
                     if (confirm('Update ' + target.name + ' at ' + site.name + '?'))
                       void send({
                         action: 'adjust',
+                        routingRevision: site.routes.revision,
+                        siteRevision: site.revision,
                         mode: data.get('mode'),
                         request: key,
                         line: {
@@ -552,7 +758,13 @@ function StockSheet({
                   </div>
                   <label>
                     Reason
-                    <ReasonField category="order" name="reason" minLength={4} maxLength={300} required />
+                    <ReasonField
+                      category="order"
+                      name="reason"
+                      minLength={4}
+                      maxLength={300}
+                      required
+                    />
                   </label>
                   <button type="button" onClick={() => select(undefined)}>
                     Cancel
@@ -610,7 +822,10 @@ function StockSheet({
                   your shift.
                 </p>
               ) : !current.length ? (
-                <p>Ask Accounts or Management to enter opening stock.</p>
+                <p>
+                  No local stock to count. Check the supply routes above and ask Accounts to verify
+                  opening stock.
+                </p>
               ) : (
                 <>
                   <div className="hq-fields">
@@ -655,6 +870,8 @@ function StockSheet({
                         if (confirm('Submit ' + phase + ' count for ' + site.name + '?'))
                           void send({
                             action: 'count',
+                            routingRevision: site.routes.revision,
+                            siteRevision: site.revision,
                             phase,
                             shift,
                             note: reason,
@@ -689,7 +906,8 @@ function StockSheet({
                       ))}
                       <label>
                         Handover notes
-                        <ReasonField category="order"
+                        <ReasonField
+                          category="order"
                           value={reason}
                           maxLength={400}
                           onValueChange={(reasonText) => note(reasonText)}

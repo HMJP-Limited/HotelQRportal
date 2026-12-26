@@ -209,3 +209,25 @@ describe('unassigned staff invitation scope', () => {
     expect(lookup).toHaveBeenCalledOnce();
   });
 });
+
+it('requires an unrestricted MFA owner for cashier privileges without a cashier assignment', async () => {
+  const check = (mfaAt?: number, outletId?: string, lockedStation?: string) =>
+    new RolesGuard(reflector('cashier'), {} as PrismaClient).canActivate(
+      context({
+        routeOptions: { url: '/api/v1/staff/property/:id/analytics' },
+        params: { id: 'property-a' },
+        query: {},
+        body: {},
+        user: {
+          id: 'a',
+          mfaAt,
+          lockedStation,
+          roles: [{ role: 'group_admin', propertyId: 'property-a', outletId }],
+        },
+      }),
+    );
+  await expect(check(Date.now())).resolves.toBe(true);
+  await expect(check()).rejects.toMatchObject({ status: 403 });
+  await expect(check(Date.now(), 'bar')).rejects.toMatchObject({ status: 403 });
+  await expect(check(Date.now(), undefined, 'kitchen')).rejects.toMatchObject({ status: 403 });
+});

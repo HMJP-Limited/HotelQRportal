@@ -1,4 +1,5 @@
 import { BadRequestException, ConflictException, ForbiddenException } from '@nestjs/common';
+import { resolveStaffTenantScope } from '../prisma/tenant-context.js';
 import type { Prisma } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
@@ -128,6 +129,13 @@ export async function scopedRoles(tx: Tx, user: StaffUserData, p: string, o: str
 }
 export async function rights(tx: Tx, user: StaffUserData, p: string, o: string, explain = false) {
   const roles = await scopedRoles(tx, user, p, o);
+  // Only the full owner assignment can override local policy. Never promote a
+  // delegated grant, a single-outlet assignment or a support session.
+  const anchors = user.roles.filter((r) => r.role === 'group_admin' && !r.outletId);
+  const owner =
+    !!user.mfaAt &&
+    anchors.length > 0 &&
+    (await resolveStaffTenantScope(tx, anchors)).propertyIds.has(p);
   const { settings } = await read(tx, p);
   const assigned = Object.values(settings).some((r) => r.exceptions.length)
     ? await tx.roleAssignment.findMany({
@@ -150,14 +158,14 @@ export async function rights(tx: Tx, user: StaffUserData, p: string, o: string, 
     const cap = Math.min(rule?.limit ?? Infinity, ...match.map((x) => x.limit ?? Infinity));
     return {
       action,
-      allowed,
+      allowed: owner || allowed,
       ...(explain ? { personal: match.length > 0 } : {}),
       direct: roles.some((r) => leaders.includes(r)),
       review:
         action !== 'discount' &&
         !roles.some((r) => leaders.includes(r)) &&
         (!!rule?.review || match.some((x) => x.review)),
-      limit: Number.isFinite(cap) ? cap : null,
+      limit: !owner && Number.isFinite(cap) ? cap : null,
       delivery:
         action === 'partial_void' &&
         roles.includes('runner') &&

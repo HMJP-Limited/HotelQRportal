@@ -16,6 +16,7 @@ import { api } from '../lib/api.js';
 import { currentUser } from '../lib/auth.js';
 import './oversight.css';
 import './shift-reports.css';
+import { shiftRows, type ShiftCell } from './shift-table.js';
 type Person = { name: string; id: string };
 type Policy = { employee: boolean; recipients: string[]; revision: number };
 type History = {
@@ -54,10 +55,24 @@ type Detail = {
     status: string;
     amount: number;
     due: number;
+    method?: string;
+    dailyNumber?: string;
+    destination?: string;
     outlet: string;
   }[];
   items: { name: string; qty: number; amount: number; executive: boolean }[];
   receipts: { number: string; at: string; amount: number; method: string }[];
+  losses?: {
+    at: string;
+    outlet: string;
+    name: string;
+    sku: string;
+    unit: string;
+    quantity: number;
+    reason: string;
+    actor: string;
+    deducted: boolean;
+  }[];
   deliveries: { name: string; state: string }[];
 };
 const labels: Record<string, string> = {
@@ -99,15 +114,179 @@ const breakdowns = [
   },
 ];
 
-function Grid({ columns, rows }: { columns: string[]; rows: ReactNode[][] }) {
+function ReportTable({
+  tab,
+  d,
+  format,
+  money,
+}: {
+  tab: string;
+  d: Detail;
+  format: (s: string) => string;
+  money: (n: number) => string;
+}) {
+  const orders = tab === 'Orders' || tab === 'Not Paid';
+  const columns = orders
+    ? ['Order', 'Outlet', 'Placed', 'Status', 'Amount', 'Due']
+    : tab === 'Items'
+      ? ['Item', 'Type', 'Qty', 'Value']
+      : ['Order', 'Time', 'Method', 'Amount'];
+  const [query, setQuery] = useState('');
+  const [sort, change] = useState({
+    column: tab === 'Not Paid' ? 5 : orders ? 2 : tab === 'Items' ? 0 : 1,
+    desc: tab === 'Not Paid',
+  });
+  type Row = { cells: ShiftCell[]; search?: string; due?: number };
+  const rows: Row[] = orders
+    ? d.bills
+        .filter((b) => tab !== 'Not Paid' || b.due > 0)
+        .map((b) => ({
+          cells: [
+            b.number + (b.dailyNumber ? ' · ' + b.dailyNumber : ''),
+            b.outlet,
+            Date.parse(b.at),
+            b.status +
+              (b.due > 0
+                ? b.amount > b.due
+                  ? ' · Part paid'
+                  : ' · Not Paid'
+                : b.amount > 0 && !b.status.startsWith('Internal')
+                  ? ' · Paid'
+                  : ''),
+            b.amount / 100,
+            b.due / 100,
+          ],
+          search: [
+            format(b.at),
+            b.method,
+            b.dailyNumber,
+            b.destination,
+            b.due > 0 ? 'Not Paid outstanding' + (b.amount > b.due ? ' partial' : '') : '',
+            money(b.amount),
+            money(b.due),
+          ].join(' '),
+          due: b.due,
+        }))
+    : tab === 'Items'
+      ? d.items.map((b) => ({
+          cells: [b.name, b.executive ? 'Executive' : 'Sale', b.qty, b.amount / 100],
+          search: money(b.amount),
+        }))
+      : d.receipts.map((b) => ({
+          cells: [b.number, Date.parse(b.at), b.method, b.amount / 100],
+          search: format(b.at) + ' ' + money(b.amount),
+        }));
+  const matches = shiftRows(rows, query, sort.column, sort.desc);
+  return (
+    <>
+      <div className="ov-row ov-controls shift-search">
+        <input
+          type="search"
+          aria-label={'Search ' + tab}
+          value={query}
+          placeholder={
+            orders
+              ? 'Search order, outlet, status or amount'
+              : tab === 'Items'
+                ? 'Search item, type, quantity or value'
+                : 'Search order, time, method or amount'
+          }
+          onChange={(e) => setQuery(e.target.value)}
+        />
+        <span role="status">
+          {matches.length} of {rows.length}
+          {orders && (
+            <>
+              {' '}
+              · Balance due{' '}
+              <strong>{money(matches.reduce((sum, r) => sum + (r.due ?? 0), 0))}</strong>
+            </>
+          )}
+        </span>
+        {query && (
+          <button type="button" onClick={() => setQuery('')}>
+            Clear
+          </button>
+        )}
+      </div>
+      <Grid
+        columns={columns}
+        sort={sort}
+        toggle={(column) =>
+          change({
+            column,
+            desc:
+              column === sort.column
+                ? !sort.desc
+                : ['Due', 'Amount', 'Value', 'Qty'].includes(columns[column]!),
+          })
+        }
+        empty={
+          query
+            ? 'No matches. Try another search.'
+            : tab === 'Not Paid'
+              ? 'No outstanding orders for this shift.'
+              : undefined
+        }
+        rows={matches.map((r) =>
+          r.cells.map((v, i) =>
+            typeof v === 'string' || columns[i] === 'Qty' ? (
+              v
+            ) : ['Time', 'Placed'].includes(columns[i]!) ? (
+              format(new Date(v).toISOString())
+            ) : columns[i] === 'Due' && v > 0 ? (
+              <strong>{money(Math.round(v * 100))}</strong>
+            ) : (
+              money(Math.round(v * 100))
+            ),
+          ),
+        )}
+      />
+    </>
+  );
+}
+function Grid({
+  columns,
+  rows,
+  sort,
+  toggle,
+  empty,
+}: {
+  columns: string[];
+  rows: ReactNode[][];
+  sort?: { column: number; desc: boolean };
+  toggle?: (i: number) => void;
+  empty?: string | undefined;
+}) {
   return rows.length ? (
     <div className="shift-scroll">
       <table>
         <thead>
           <tr>
-            {columns.map((c) => (
-              <th key={c} scope="col">
-                {c}
+            {columns.map((c, i) => (
+              <th
+                key={c}
+                scope="col"
+                aria-sort={
+                  !sort
+                    ? undefined
+                    : sort.column !== i
+                      ? 'none'
+                      : sort.desc
+                        ? 'descending'
+                        : 'ascending'
+                }
+              >
+                {toggle ? (
+                  <button type="button" className="shift-sort" onClick={() => toggle(i)}>
+                    {c}{' '}
+                    <span aria-hidden="true">
+                      {sort?.column === i ? (sort.desc ? '↓' : '↑') : '↕'}
+                    </span>
+                  </button>
+                ) : (
+                  c
+                )}
               </th>
             ))}
           </tr>
@@ -126,7 +305,7 @@ function Grid({ columns, rows }: { columns: string[]; rows: ReactNode[][] }) {
       </table>
     </div>
   ) : (
-    <p>No records for this period.</p>
+    <p>{empty ?? 'No records for this period.'}</p>
   );
 }
 export function ShiftReports({
@@ -448,9 +627,10 @@ export function ShiftReports({
                 </div>
               </div>
               <nav aria-label="Shift report sections" className="ov-row">
-                {['Summary', 'Orders', 'Items', 'Collections'].map((t) => (
+                {['Summary', 'Orders', 'Not Paid', 'Items', 'Collections'].map((t) => (
                   <button key={t} aria-pressed={tab === t} onClick={() => show(t)}>
                     {t}
+                    {t === 'Not Paid' && <> · {d.bills.filter((b) => b.due > 0).length}</>}
                   </button>
                 ))}
               </nav>
@@ -491,6 +671,31 @@ export function ShiftReports({
                       </article>
                     ))}
                   </div>
+                  {!!d.losses?.length && (
+                    <>
+                      <h3>Destroyed items · {d.losses.length} incidents</h3>
+                      <Grid
+                        columns={[
+                          'Time',
+                          'Outlet',
+                          'Item',
+                          'Quantity',
+                          'Stock',
+                          'Reason',
+                          'Recorded by',
+                        ]}
+                        rows={d.losses.map((l) => [
+                          format(l.at),
+                          l.outlet,
+                          l.name + ' · ' + l.sku,
+                          l.quantity + ' ' + l.unit,
+                          l.deducted ? 'Waste posted' : 'Incident only',
+                          l.reason,
+                          l.actor,
+                        ])}
+                      />
+                    </>
+                  )}
                   {!!d.deliveries.length && (
                     <Grid
                       columns={['Email recipient', 'Delivery']}
@@ -499,35 +704,8 @@ export function ShiftReports({
                   )}
                 </>
               )}
-              {tab === 'Orders' && (
-                <Grid
-                  columns={['Order', 'Outlet', 'Placed', 'Status', 'Amount', 'Due']}
-                  rows={d.bills.map((b) => [
-                    b.number,
-                    b.outlet,
-                    format(b.at),
-                    b.status,
-                    money(b.amount),
-                    money(b.due),
-                  ])}
-                />
-              )}
-              {tab === 'Collections' && (
-                <Grid
-                  columns={['Order', 'Time', 'Method', 'Amount']}
-                  rows={d.receipts.map((b) => [b.number, format(b.at), b.method, money(b.amount)])}
-                />
-              )}
-              {tab === 'Items' && (
-                <Grid
-                  columns={['Item', 'Type', 'Qty', 'Value']}
-                  rows={d.items.map((b) => [
-                    b.name,
-                    b.executive ? 'Executive' : 'Sale',
-                    b.qty,
-                    money(b.amount),
-                  ])}
-                />
+              {tab !== 'Summary' && (
+                <ReportTable key={id + tab} tab={tab} d={d} money={money} format={format} />
               )}
             </>
           )}

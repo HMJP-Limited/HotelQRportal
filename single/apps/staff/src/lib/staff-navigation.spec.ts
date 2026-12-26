@@ -81,9 +81,9 @@ describe('staff navigation access policy', () => {
     expect(visible).toContain('/finance');
     expect(visible).not.toContain('/runner');
   });
-  it('unrestricted owners inherit the operational pages except the cashier workspace', () => {
+  it('unrestricted owners inherit the operational pages including the cashier workspace', () => {
     expect(paths(user('group_admin'))).toEqual(
-      STAFF_PORTAL_PAGES.filter((p) => p.to !== '/assisted-orders/cashier').map((page) => page.to),
+      STAFF_PORTAL_PAGES.map((page) => page.to),
     );
     expect(paths(user('group_admin', 'outlet'))).toEqual(['/', '/security']);
     expect(isHotelOwner(user('group_admin', 'outlet'))).toBe(false);

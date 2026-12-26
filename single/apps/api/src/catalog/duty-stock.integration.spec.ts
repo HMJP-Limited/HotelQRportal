@@ -142,3 +142,98 @@ it('restricts the vault to active hotel owners, filters secrets and checks revis
     vi.unstubAllEnvs();
   }
 });
+it('counts drinks only at the supplying bar and records a single waste movement for an active employee', async () => {
+  const { p, o, actor } = await setup();
+  const manager = await actor('manager'),
+    staff = await actor('cashier');
+  const { id: bar } = await db.outlet.create({
+    data: { propertyId: p, type: 'bar', nameI18n: { en: 'Inner Bar' } },
+  });
+  const [drink, food] = await Promise.all(
+    ['TDH-RED-WATER', 'TDH-BLUE-RICE'].map((sku) =>
+      db.menuItem.create({
+        data: {
+          propertyId: p,
+          sku,
+          baseNameI18n: { en: sku },
+          baseDescI18n: {},
+          dietaryTags: [],
+          allergenTags: [],
+          outletMenuItems: {
+            create: [o, bar].map((outletId) => ({ outletId, priceMinor: 5000, currency: 'NGN' })),
+          },
+        },
+      }),
+    ),
+  );
+  const policy = { enabled: true, rules: [{ source: o, food: o, drinks: bar, autoPrint: false }] };
+  await db.$executeRaw`insert into pos_options(property_id,area,settings,revision) values(${p},'routing',${JSON.stringify(policy)}::jsonb,1)`;
+  for (const outlet of [bar, o])
+    await dutyWrite(db, p, outlet, manager, {
+      action: 'configure',
+      enabled: true,
+      revision: 0,
+      menuScope: 'drinks',
+    });
+  expect(await dutyRead(db, p, staff, o)).toMatchObject({
+    items: [],
+    site: { routes: { drinks: { name: 'Inner Bar', enabled: true } } },
+  });
+  expect(await dutyRead(db, p, staff, bar)).toMatchObject({
+    items: [{ id: drink!.id, active: true }],
+  });
+  const add = {
+    action: 'adjust' as const,
+    mode: 'add' as const,
+    line: { id: drink!.id, revision: 0, quantity: 7 },
+    request: randomUUID(),
+    reason: 'Opening balance',
+  };
+  await expect(dutyWrite(db, p, o, manager, add)).rejects.toMatchObject({ status: 409 });
+  await expect(
+    dutyWrite(db, p, bar, manager, { ...add, line: { ...add.line, id: food!.id } }),
+  ).rejects.toMatchObject({ status: 409 });
+  await dutyWrite(db, p, bar, manager, add);
+  const shift = await db.staffShift.create({
+    data: {
+      propertyId: p,
+      userId: staff.id,
+      role: 'cashier',
+      origin: 'staff_login',
+      createdBy: staff.id,
+      startsAt: new Date(Date.now() - 60000),
+      endsAt: new Date(Date.now() + 600000),
+    },
+  });
+  const loss = {
+    action: 'destroy' as const,
+    shift: shift.id,
+    line: { id: drink!.id, revision: 1, quantity: 2 },
+    reason: 'Broken bottles',
+    request: randomUUID(),
+    deduct: true,
+    routingRevision: 1,
+  };
+  await expect(dutyWrite(db, p, bar, staff, loss)).rejects.toMatchObject({ status: 403 });
+  await expect(
+    dutyWrite(db, p, bar, manager, { ...loss, shift: randomUUID() }),
+  ).rejects.toMatchObject({ status: 403 });
+  await dutyWrite(db, p, bar, manager, loss);
+  await expect(dutyWrite(db, p, bar, manager, loss)).rejects.toMatchObject({ status: 409 });
+  expect(await dutyRead(db, p, staff, bar)).toMatchObject({
+    items: [{ id: drink!.id, onHand: 5 }],
+    losses: [{ actor: 'manager', staff: 'cashier', quantity: 2, deducted: true }],
+  });
+  expect(
+    await db.stockMovement.count({ where: { propertyId: p, kind: 'waste', quantity: -2 } }),
+  ).toBe(1);
+  await db.$executeRaw`update pos_options set revision=2,settings=jsonb_set(settings,'{enabled}','false') where property_id=${p} and area='routing'`;
+  expect(await dutyRead(db, p, staff, o)).toMatchObject({ items: [{ id: drink!.id }] });
+  await expect(
+    dutyWrite(db, p, bar, manager, {
+      ...loss,
+      request: randomUUID(),
+      line: { ...loss.line, revision: 2 },
+    }),
+  ).rejects.toMatchObject({ status: 409 });
+});

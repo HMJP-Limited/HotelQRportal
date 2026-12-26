@@ -1,3 +1,4 @@
+import { splitCorrection, correctSplit } from './split-correction.js';
 import { deletion, deletionPreview, ownsProperty, removeOrder } from './order-deletion.js';
 import {
   Controller,
@@ -52,6 +53,14 @@ export class TransactionsController {
     private manager: ManagerService,
     private auth: AuthService,
   ) {}
+  @Post('split-correction')
+  split(
+    @CurrentUser() user: StaffUserData,
+    @Headers('x-step-up-token') token: string,
+    @Body(new ZodValidationPipe(splitCorrection)) body: z.infer<typeof splitCorrection>,
+  ) {
+    return correctSplit(this.db, user, body, this.auth.verifyStepUp(token, user.id));
+  }
   @Get(':outlet')
   async options(
     @Param('outlet', ParseUUIDPipe) o: string,
@@ -102,7 +111,7 @@ export class TransactionsController {
       options: editable ? options : options.filter((item) => item.action !== 'discount'),
       reviews,
       order: { ...order, totalMinor: order.totalMinor - (discount._sum.amountMinor ?? 0) },
-      ...(preview?.deletion && {deletion:preview.deletion}),
+      ...(preview?.deletion && { deletion: preview.deletion }),
       discount:
         offer && privilege && editable
           ? {
@@ -262,6 +271,7 @@ export class TransactionsController {
           note: b.reason,
         },
       });
+      await tx.$executeRaw`update prep_tickets set stage='cancelled',change='CANCEL',revision=revision+1,print_state='pending',printed_by=null,updated=now() where order_id=${id} and stage<>'cancelled'`;
       await settleOrderStock(tx, id, 'release', user.id);
       await enqueueOrderNotification(tx, { ...o, status: 'cancelled', revision });
       await tx.auditLog.create({

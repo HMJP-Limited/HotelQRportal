@@ -1,3 +1,4 @@
+import {cashierAccess} from '@hotelqr/contracts';
 import { ReasonField } from '@hotelqr/report-ui';
 import {
   ServiceButtons,
@@ -1351,7 +1352,7 @@ export function Breakfast({
                         data.rights.payment &&
                         (!b.outletId || b.outletId === outletId);
                       const cashier = roles.some(
-                        (r) => r.role === 'cashier' && (!r.outletId || r.outletId === outletId),
+                        (r) => cashierAccess(r) && (!r.outletId || r.outletId === outletId),
                       );
                       return (
                         <div key={b.id} className="bf-bill">

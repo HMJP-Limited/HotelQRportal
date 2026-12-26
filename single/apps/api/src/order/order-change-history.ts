@@ -3,13 +3,15 @@ import { z } from 'zod';
 
 // Reporting grants and payment responsibilities do not confer supervisory access.
 export function mayInspectChanges(
-  roles: readonly {role: string; propertyId: string; outletId?: string}[],
+  roles: readonly { role: string; propertyId: string; outletId?: string }[],
   property: string,
   outlet: string,
 ) {
-  return roles.some((r) =>
-    r.propertyId === property && (!r.outletId || r.outletId === outlet) &&
-    ['supervisor', 'manager', 'property_admin', 'group_admin', 'director'].includes(r.role)
+  return roles.some(
+    (r) =>
+      r.propertyId === property &&
+      (!r.outletId || r.outletId === outlet) &&
+      ['supervisor', 'manager', 'property_admin', 'group_admin', 'director'].includes(r.role),
   );
 }
 
@@ -23,6 +25,8 @@ const orderActions = {
   'order.runner_assigned': 'Runner changed',
   'order.converted_to_owner': 'Converted to Executive Order',
   'order.duplicate.linked': 'Duplicate cancelled and linked',
+  'split.payment.voided': 'Split payment voided',
+  'split.portion.voided': 'Split portion voided',
   'transaction.cancelled': 'Order cancelled',
   'manager_action.void.completed': 'Void completed',
   'manager_action.refund.completed': 'Refund completed',
@@ -239,6 +243,12 @@ export async function orderChanges(db: Prisma.TransactionClient, order: OrderRef
         monetary('Balance after discount', undefined, after.dueMinor);
       } else {
         monetary('Amount', undefined, after.amountMinor ?? after.amount);
+      }
+      if (row.action.startsWith('split.')) {
+        field('Portion', undefined, text(after.code));
+        if (text(after.paymentId)) field('Payment ID', undefined, text(after.paymentId));
+        monetary('Value', undefined, after.amountMinor);
+        monetary('Balance due', before.remaining, after.remaining);
       }
       if (row.action === 'transaction.cancelled') field('Status', undefined, 'Cancelled');
       appendItemChanges(changes, before, after, formatMoney);
