@@ -426,3 +426,53 @@ class Maintenance(unittest.TestCase):
         row = self.work(groups=['staging'])[0]
         self.assertEqual((row['files'],row['skipped']),(0,1))
         self.assertTrue(all(p.exists() for p in files))
+
+    @unittest.skipUnless(os.getuid()==0,'Only root-owned files are eligible')
+    def test_cleared_publication_requires_complete_evidence(self):
+        older, private = self.flat('48.73', True)
+        self.flat('48.74', True)
+        base, staged = self.flat('48.75', True)
+        (base/'setup/payload').mkdir()
+        for path in staged:
+            path.unlink()
+        proof = []
+        for binary in (base/'origin').glob('*.exe'):
+            name = (self.public/(binary.stem+'.name')).read_bytes()
+            self.put('origin/'+binary.stem+'.name', base, name)
+            proof += ['200 '+name.decode().strip()+' https://updates.ternopildew.com/downloads/'+binary.name,
+                      'SHA-256 verified '+name.decode().strip()]
+            binary.unlink()
+        log = self.put('rollout/download-check.log', base.parent, '\n'.join(proof[:-1]).encode())
+        self.assertEqual(self.work(False,['staging'])[0]['skipped'],1)
+        self.assertEqual(self.work(groups=['staging'])[0]['files'],0)
+        log.write_text('\n'.join(proof))
+        staged[0].touch()
+        self.assertEqual(self.work(groups=['staging'])[0]['files'],0)
+        staged[0].unlink()
+        self.assertTrue(all(p.exists() for p in private))
+        self.assertEqual(self.work(groups=['staging'])[0]['files'],3)
+        self.assertTrue((older/'setup-metadata.json').exists())
+        self.assertEqual(len(list(self.public.glob('*.exe'))),9)
+
+    @unittest.skipUnless(os.getuid()==0,'Only root-owned files are eligible')
+    def test_generated_guest_copies_and_receipt_samples_only(self):
+        bundle='build-guest/standalone/'
+        dep='node_modules/.pnpm/typescript@5.9.3/node_modules/typescript/lib/typescript.js'
+        sample='receipts/qa/samples/TDH-RED-034.webp'
+        data=b'z'*6500
+        for base in (self.one,self.two,self.out):
+            self.put(bundle+'apps/guest/server.js',base)
+            self.put(bundle+dep,base,data)
+            self.put(sample,base,data)
+        self.put('HOLD',self.out)
+        keep=[self.put(dep,self.one,data), self.put('source/single/config/hotel/product-images/TDH-RED-034.webp',self.two,data),
+              self.put(bundle+dep.replace('5.9.3','5.9.4'),self.two,data)]
+        self.assertEqual(b.scan(3,['duplicates'],True)[0]['files'],0)
+        self.assertEqual(self.work(False,['duplicates'])[0]['files'],2)
+        self.assertEqual(self.work(True,['duplicates'])[0]['files'],2)
+        for path in (bundle+dep,sample):
+            self.assertTrue((self.one/path).samefile(self.two/path))
+            self.assertEqual((self.two/path).read_bytes(),data)
+            self.assertEqual((self.out/path).stat().st_nlink,1)
+        self.assertTrue(all(f.stat().st_nlink==1 for f in keep))
+        self.assertEqual(self.work(True,['duplicates'])[0]['files'],0)

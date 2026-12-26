@@ -57,6 +57,32 @@ def web_assets(base):
                 yield 'duplicates', base/tree/'apps'/portal/'dist/assets', ASSET
 
 
+def guest_bundles(base, mounts):
+    # Only the copied Next.js standalone output. Never link the dependency
+    # store or a working installation. Restrict comparisons to a package version.
+    for rel in ('build-guest', 'build', 'build/guest', 'image', 'image-pretest', 'image-final',
+                'image-release', 'release-r1/build-guest', 'attempt-r1/build-guest',
+                'qa-final/apps/guest/.next', 'qa-release/apps/guest/.next',
+                'source/single/apps/guest/.next', 'repo/single/apps/guest/.next'):
+        bundle = base/rel/'standalone'
+        if ('server.js' not in names(bundle/'apps/guest', mounts)
+                or 'HOLD' in names(bundle, mounts) or 'HOLD' in names(bundle.parent, mounts)):
+            continue
+        packages = bundle/'node_modules/.pnpm'
+        for folder in names(packages, mounts):
+            lib = re.fullmatch(r'@img\+(sharp-libvips-linux(?:musl)?-x64)@\d+\.\d+\.\d+', folder)
+            modules = packages/folder/'node_modules'
+            if lib:
+                yield 'duplicates', modules/'@img'/lib[1]/'lib', r'libvips-cpp\.so\.\d+\.\d+\.\d+'
+            elif re.fullmatch(r'typescript@\d+\.\d+\.\d+', folder):
+                yield 'duplicates', modules/'typescript/lib', r'typescript\.js'
+
+
+def samples(base):
+    for rel in ('receipts/qa/samples', 'receipts/app/samples', 'app/samples'):
+        yield 'duplicates', base/rel, r'TDH-(?:BLUE|RED)-[0-9]{3}\.webp'
+
+
 def native_intermediates(tree, mounts):
     # Android Gradle builds also generate objects inside pnpm's private dependency tree.
     # Never follow the project's node_modules links or touch package binaries.
@@ -92,6 +118,9 @@ def roots(groups, releases, mounts):
             yield from web_assets(base)
         if not re.fullmatch(r'(?:20[0-9]{6}-[a-z0-9-]+|(?:sku|pilot)[0-9]+|red-menu-review-[a-z0-9-]+)', name):
             continue
+        if 'duplicates' in groups:
+            yield from guest_bundles(base, mounts)
+            yield from samples(base)
         if 'testing' in groups and re.fullmatch(r'(?:20[0-9]{6}-)?pilot[0-9]+', name):
             yield 'testing', base/'avd/Pilot8.avd', r'(?:cache|userdata-qemu|sdcard)\.img(?:\.qcow2)?'
             yield from menu_disks(base, mounts)
@@ -113,6 +142,10 @@ def roots(groups, releases, mounts):
                     yield group, work/tree/rel, pattern
         if 'duplicates' in groups:
             yield from web_assets(work)
+            yield from guest_bundles(work, mounts)
+            yield from samples(base)
+            if work != base:
+                yield from samples(work)
             for renderer in ('renderer-standard', 'renderer-legacy', 'app/renderer'):
                 yield 'duplicates', base/renderer/'assets', ASSET
         if 'testing' in groups:
@@ -378,11 +411,15 @@ def small_text(fd, name):
         os.close(file)
 
 
-def verify_origin(store, origin, sha, download):
+def verify_origin(store, origin, sha, download, *, cleared=False):
     public = os.stat(sha+'.exe', dir_fd=store, follow_symlinks=False)
     if (not stat.S_ISREG(public.st_mode) or public.st_uid or public.st_mode & 0o022 or not public.st_size
-            or not os.path.samestat(public, os.stat(sha+'.exe', dir_fd=origin, follow_symlinks=False))
             or small_text(store, sha+'.name') != download):
+        raise ExcludedPath()
+    if cleared:
+        if small_text(origin, sha+'.name') != download:
+            raise ExcludedPath()
+    elif not os.path.samestat(public, os.stat(sha+'.exe', dir_fd=origin, follow_symlinks=False)):
         raise ExcludedPath()
 
 
@@ -468,6 +505,24 @@ def flat_release(work, mounts):
             raise ExcludedPath()
         store = hold(os.open(PUBLISHED, FLAGS))
         origin = hold(directory(base/'origin', mounts))
+        # A completed rollout may already have removed all private installer
+        # files. Count it for newest-version protection only with full download
+        # evidence. Never accept a partially missing set or unexpected alias.
+        origin_files = set(os.listdir(origin))
+        if 'HOLD' in origin_files:
+            raise ExcludedPath()
+        cleared = nested and not any(n.lower().endswith('.exe') for n in origin_files)
+        if cleared:
+            for folder in ('standard', 'legacy', 'setup/bin', 'setup/payload'):
+                output = hold(directory(base/folder, mounts))
+                files = set(os.listdir(output))
+                if folder == 'setup/payload':
+                    files.discard('net48.exe')
+                if 'HOLD' in files or any(n.lower().endswith('.exe') for n in files):
+                    raise ExcludedPath()
+            proof = small_text(logs, 'download-check.log').splitlines()
+            if len(proof) != len(STAGES)*2:
+                raise ExcludedPath()
         checks = {}
         for kind, rel, template, edition in STAGES:
             if kind == 'setup':
@@ -479,8 +534,15 @@ def flat_release(work, mounts):
                     raise ExcludedPath()
             if not re.fullmatch('[a-f0-9]{64}', sha):
                 raise ExcludedPath()
-            verify_origin(store, origin, sha, f'HotelQR-POS-RC{v}-{edition}-x64.exe')
+            download = f'HotelQR-POS-RC{v}-{edition}-x64.exe'
+            if cleared and not any(proof[i:i+2] == [
+                    f'200 {download} https://updates.ternopildew.com/downloads/{sha}.exe',
+                    f'SHA-256 verified {download}'] for i in range(0, len(proof), 2)):
+                raise ExcludedPath()
+            verify_origin(store, origin, sha, download, cleared=cleared)
             checks[kind] = sha
+        if cleared and origin_files != {sha+'.name' for sha in checks.values()}:
+            raise ExcludedPath()
         done = os.stat(log, dir_fd=logs, follow_symlinks=False)
         return base, (v, checks, max(done.st_mtime, done.st_ctime))
 
@@ -683,6 +745,8 @@ def scan(days, groups, apply, idleMinutes=None):
         if (parent.st_dev, parent.st_ino) in active:
             return
         entries = os.listdir(fd)
+        if 'HOLD' in entries:
+            return
         if group == 'testing' and path.suffix == '.avd':
             # A newer overlay can still depend on an older base disk.
             for item in entries:
@@ -712,7 +776,10 @@ def scan(days, groups, apply, idleMinutes=None):
                 if group == 'duplicates':
                     if st.st_size < 4096:
                         continue
-                    key = (name, st.st_size, st.st_mode, st.st_gid)
+                    package = path.relative_to(ROOT).parts
+                    scope = (package[package.index('.pnpm')+1] if '.pnpm' in package
+                             else 'samples' if path.name == 'samples' else 'assets')
+                    key = (scope, name, st.st_size, st.st_mode, st.st_gid)
                     entry = [path/name, st]
                     if key not in pool:
                         pool[key] = entry
