@@ -1,3 +1,4 @@
+import { takesOrders } from '@hotelqr/contracts';
 import { BadRequestException } from '@nestjs/common';
 import { z } from 'zod';
 import type { Prisma } from '@prisma/client';
@@ -116,20 +117,7 @@ export function permitted(w: Workflow, a: StaffUserData, p: string, dest: string
   return (
     !!r &&
     (section === 'food' ? r.food : r.drinks).includes(a.id) &&
-    (a.roles.some(
-      (g) =>
-        g.propertyId === p &&
-        (!g.outletId || g.outletId === dest) &&
-        ['cashier', 'waiter', 'front_desk', 'manager', 'property_admin', 'group_admin'].includes(
-          g.role,
-        ),
-    ) ||
-      !!a.grants?.some(
-        (g) =>
-          g.propertyId === p &&
-          (!g.outletId || g.outletId === dest) &&
-          g.tasks.includes('orders.take'),
-      ))
+    takesOrders(a, p, dest)
   );
 }
 export async function chooseStaff(tx: Tx, p: string, dest: string, w: Workflow) {

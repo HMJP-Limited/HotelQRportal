@@ -1,4 +1,4 @@
-import { voidAllocations } from '../manager/void-lines.js';
+import { financials } from './order-financials.js';
 import { reportingDuty } from '../manager/shift-duty.controller.js';
 import { dailyReporting, offset, startsOn } from '../manager/shift-plan.js';
 import { saleScope } from '../manager/settlement.js';
@@ -216,14 +216,16 @@ export async function summary(tx: Tx, sites: Site[], w: Window) {
     refunded: 0,
     net: 0,
   };
-  const allocated = await voidAllocations(tx, ids);
+  // The register also prorates legacy amount-only voids pending item assignment.
+  // Split projections already contain each outlet's share of the net amounts.
+  const adjusted = await financials(tx, orders);
   const project = await sales.load(ids);
   const bills = orders.map((o) => {
     const share = project(o.id);
     const due = share?.dueMinor ?? dueOnBill(o);
     const cancelled = !!share?.voided || ['voided', 'cancelled', 'expired'].includes(o.status);
-    const cuts = allocated(o.id).flatMap((r) => r.lines);
-    const netTax = share?.taxMinor ?? Math.max(0, o.taxMinor - cuts.reduce((n, l) => n + l.tax, 0));
+    const net = adjusted.get(o.id);
+    const netTax = share?.taxMinor ?? net?.taxMinor ?? o.taxMinor;
     const internal = o.paymentMethod === 'owner_internal';
     const link = byOrder.get(o.id);
     const state =
@@ -245,9 +247,7 @@ export async function summary(tx: Tx, sites: Site[], w: Window) {
         totals.credits += credit;
         totals.sales += amount;
         totals.vat += netTax;
-        totals.service +=
-          share?.serviceChargeMinor ??
-          Math.max(0, o.serviceChargeMinor - cuts.reduce((n, l) => n + l.service, 0));
+        totals.service += share?.serviceChargeMinor ?? net?.serviceChargeMinor ?? o.serviceChargeMinor;
         totals.outstanding += due;
       }
       for (const i of o.items) {

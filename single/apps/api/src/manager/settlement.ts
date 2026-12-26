@@ -1,5 +1,6 @@
+import { financials } from '../finance/order-financials.js';
 import { voidAllocations } from './void-lines.js';
-import { cashierAccess } from '@hotelqr/contracts';
+import { cashierAccess, takesOrders } from '@hotelqr/contracts';
 import { chooseStaff, workflow, type Workflow } from './split-workflow.js';
 import { ConflictException, ForbiddenException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
@@ -43,6 +44,7 @@ export function allowed(
   action: 'manage' | 'collect' | 'claim' | 'read',
 ) {
   if (a.lockedStation) return false;
+  if (action === 'claim') return takesOrders(a, p, o);
   if (
     (action === 'collect' || action === 'read') &&
     a.grants?.some(
@@ -65,7 +67,7 @@ export function allowed(
               (['waiter', 'front_desk', 'cashier'].includes(r.role) ||
                 (action === 'read' && r.role === 'accountant')))),
     ) ||
-    ((action === 'claim' || action === 'read') &&
+    (action === 'read' &&
       !!a.grants?.some(
         (g) =>
           g.propertyId === p &&
@@ -155,7 +157,7 @@ export function divide(total: number, weights: number[]) {
   return result;
 }
 const sum = (a: number[]) => a.reduce((x, y) => x + y, 0);
-export async function balances(tx: Tx, ids: string[]) {
+export async function balances(tx: Tx, ids: string[], purpose: 'report' | 'assign-void' = 'report') {
   if (!ids.length) return [];
   const sales = await tx.$queryRaw<
     Sale[]
@@ -175,7 +177,7 @@ export async function balances(tx: Tx, ids: string[]) {
       ...billLocation,
       managerActions: {
         ...billPayments.managerActions,
-        select: { id: true, amountMinor: true, idempotencyKey: true },
+        select: { id: true, action: true, amountMinor: true, idempotencyKey: true },
       },
       payments: { ...billPayments.payments, select: { ...billPayments.payments.select, id: true } },
       items: {
@@ -191,6 +193,13 @@ export async function balances(tx: Tx, ids: string[]) {
     },
     orderBy: { placedAt: 'desc' },
   });
+  const historical = await financials(tx, purpose === 'assign-void' ? [] : orders.filter((o) =>
+    o.managerActions.some((a) =>
+      ['void', 'partial_void'].includes(a.action) &&
+      !a.idempotencyKey.startsWith('split-void:') &&
+      !allocated(o.id).some((record) => record.action_id === a.id),
+    ),
+  ));
   return orders.flatMap((o) => {
     const parts = sales.filter((s) => s.order_id === o.id);
     const items = parts.map((s) => o.items.filter((i) => s.line_ids.includes(i.id)));
@@ -243,6 +252,19 @@ export async function balances(tx: Tx, ids: string[]) {
     const credit = inactive
       ? gross
       : divide(Math.min(sum(open), other), open).map((n, i) => n + targeted[i]!);
+    // Old amount-only voids have no line allocation. Conserve the register's
+    // exact component totals across the surviving portions, including odd kobo.
+    // After assignment the original line-specific components take precedence.
+    const projected = historical.get(o.id);
+    const component = (key: 'sub' | 'tax' | 'service' | 'tip', values: number[], target?: number) => {
+      const weights = values.map((v, i) => removed(i) ? 0 : Math.max(0, v - reduction(i, key)));
+      if (inactive || target === undefined || !projected?.unassigned || !sum(weights)) return weights;
+      return divide(target, weights);
+    };
+    const subtotal = component('sub', sub, projected?.subtotalMinor);
+    const vat = component('tax', tax, projected?.taxMinor);
+    const charge = component('service', service, projected?.serviceChargeMinor);
+    const gratuity = component('tip', tip, projected?.tipMinor);
     const net = gross.map((v, i) => v - credit[i]!);
     const due = inactive || o.paymentMethod === 'owner_internal' ? 0 : dueOnBill(o);
     const paid = net.map(() => 0);
@@ -302,10 +324,10 @@ export async function balances(tx: Tx, ids: string[]) {
       net: net[i]!,
       due: net[i]! - paid[i]!,
       paid: paid[i]!,
-      sub: removed(i) ? 0 : sub[i]! - reduction(i, 'sub'),
-      tax: removed(i) ? 0 : tax[i]! - reduction(i, 'tax'),
-      service: removed(i) ? 0 : service[i]! - reduction(i, 'service'),
-      tip: removed(i) ? 0 : tip[i]! - reduction(i, 'tip'),
+      sub: subtotal[i]!,
+      tax: vat[i]!,
+      service: charge[i]!,
+      tip: gratuity[i]!,
       collected: Object.fromEntries(sources[i]!),
       line_ids: removed(i) ? [] : items[i]!.filter((l) => l.status !== 'voided').map((l) => l.id),
       items: removed(i)

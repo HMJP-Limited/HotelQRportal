@@ -807,6 +807,10 @@ it('routes mixed bills atomically and matches one payment with separate simulate
           idempotencyKey: uid(),
         },
       });
+      const beforeAssignment = await balances(db, [prior]);
+      expect(beforeAssignment.reduce((n, s) => n + s.tax, 0)).toBe(62791);
+      expect(beforeAssignment.reduce((n, s) => n + s.sub, 0)).toBe(900000);
+      expect(beforeAssignment.reduce((n, s) => n + s.due, 0)).toBe(900000);
       const { offer } = await itemOffer(db, prior, true);
       const meal = offer.lines.find((l) => l.amount === 1500000)!;
       const assignment = {

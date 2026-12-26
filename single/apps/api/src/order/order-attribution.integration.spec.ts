@@ -76,6 +76,15 @@ it('moves a batch atomically and preserves entry and payment evidence across sta
     await expect(
       move({ ...owner, roles: [{ propertyId: randomUUID(), role: 'group_admin' }] }),
     ).rejects.toThrow();
+    const mixed = await make('cashier');
+    await db.roleAssignment.create({ data: { userId: mixed.id, propertyId: p, role: 'manager', outletId: b } });
+    const leadCashier = await make('cashier');
+    await db.staffJobTitle.create({data:{propertyId: p, name: 'Bar SUPERVISOR'}});
+    await db.user.update({ where: { id: leadCashier.id }, data: { jobTitle: 'Bar SUPERVISOR' } });
+    const options = await orderAttribution(db, owner, p, { orders: [first] });
+    expect(options.staff?.map((u) => u.id).sort()).toEqual([dest.id, local.id].sort());
+    for (const u of [mixed, leadCashier, manager, owner])
+      await expect(move(owner, [first], u.id)).rejects.toThrow(/active order taker/);
     await expect(move(owner, orders, inactive.id)).rejects.toThrow();
     await expect(move(owner, orders, local.id)).rejects.toThrow();
     await expect(move(owner, [first, { ...second, total: 1 }])).rejects.toThrow();

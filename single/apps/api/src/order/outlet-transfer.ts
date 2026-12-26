@@ -28,7 +28,7 @@ export async function outletMoveScope(
     actor.roles.some(
       (role) =>
         role.propertyId === propertyId &&
-        (role.role === 'manager' || (role.role === 'property_admin' && !role.outletId)),
+        ['manager', 'property_admin'].includes(role.role) && !role.outletId,
     ) || (await resolveStaffTenantScope(tx, owners)).propertyIds.has(propertyId);
   if (all) return { all, outlets: [] };
   const grants = (await myTasks(tx, actor)).filter(
@@ -40,7 +40,7 @@ export async function outletMoveScope(
       ...new Set(
         [
           ...actor.roles
-            .filter((role) => role.propertyId === propertyId && role.role === 'property_admin')
+            .filter((role) => role.propertyId === propertyId && ['manager', 'property_admin'].includes(role.role))
             .map((role) => role.outletId),
           ...grants.map((grant) => grant.outletId),
         ].filter((outlet): outlet is string => Boolean(outlet)),

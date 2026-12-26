@@ -30,6 +30,11 @@ it('keeps preparation, assignment and collection distinct and scoped', () => {
   expect(allowed(actor('cashier'), 'p', 'bar', 'manage')).toBe(false);
   expect(allowed(actor('cashier'), 'p', 'bar', 'collect')).toBe(true);
   expect(allowed(actor('manager'), 'p', 'bar', 'manage')).toBe(true);
+  expect(allowed(actor('manager'), 'p', 'bar', 'claim')).toBe(false);
+  expect(allowed({ ...actor('cashier'), supervisor: true }, 'p', 'bar', 'claim')).toBe(false);
+  const mixed = { ...actor('cashier'), roles: [...actor('cashier').roles, ...actor('manager').roles] };
+  expect(allowed(mixed, 'p', 'bar', 'claim')).toBe(false);
+  expect(allowed(mixed, 'p', 'bar', 'read')).toBe(true);
   expect(allowed(actor('manager'), 'p', 'other', 'manage')).toBe(false);
   expect(allowed(actor('group_admin'), 'other', 'bar', 'manage')).toBe(false);
 });

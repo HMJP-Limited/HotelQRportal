@@ -5,7 +5,7 @@ import {
   ForbiddenException,
   NotFoundException,
 } from '@nestjs/common';
-import { ASSISTED_ORDER_ROLES } from '@hotelqr/contracts';
+import { ORDER_TAKER_ROLES, OVERSIGHT_ROLES } from '@hotelqr/contracts';
 import type { PrismaClient, Prisma } from '@prisma/client';
 import { z } from 'zod';
 import type { StaffUserData } from '../common/decorators/request.decorators.js';
@@ -71,8 +71,12 @@ export async function recipients(
       AND g.role=r.role AND g.property_id=r."propertyId" AND g.outlet_id IS NOT DISTINCT FROM r."outletId"
    WHERE u.status='active'  AND NOT u.id=ANY(${exclude}::text[])
       AND (${only ?? null}::text IS NULL OR u.id=${only ?? null})
-      AND (r.role=ANY(${[...ASSISTED_ORDER_ROLES]}::text[]) OR (r.role='group_admin' AND r."outletId" IS NULL)
-        OR 'orders.take'=ANY(g.tasks))
+      AND coalesce(u."jobTitle",'') !~* '\\msupervisor\\M'
+      AND NOT EXISTS (
+        SELECT 1 FROM role_assignments m WHERE m."userId"=u.id AND m."propertyId"=r."propertyId"
+          AND m.role=ANY(${[...OVERSIGHT_ROLES]}::text[])
+      )
+      AND (r.role=ANY(${[...ORDER_TAKER_ROLES]}::text[]) OR 'orders.take'=ANY(g.tasks))
    GROUP BY u.id HAVING count(DISTINCT site.id)=${outlets.length} ORDER BY u.name,u.id`;
 }
 

@@ -120,8 +120,13 @@ export const hasStaffAccessRole = (user: StaffAccessIdentity, ...roles: string[]
 export const CASHIER_ROLES = ['cashier'] as const;
 export const requiresCashier = (roles: readonly string[]) =>
   roles.length === 1 && roles[0] === 'cashier';
+export const ORDER_TAKER_ROLES = ['waiter', 'cashier', 'front_desk'] as const;
+export const OVERSIGHT_ROLES = [
+  'supervisor', 'manager', 'accountant', 'property_admin', 'group_admin', 'director',
+] as const;
+// Managers retain history and correction rights on existing orders.
 const operators = ['manager', 'property_admin'] as const;
-export const ASSISTED_ORDER_ROLES = ['waiter', 'front_desk', 'cashier', ...operators] as const;
+export const ASSISTED_ORDER_ROLES = [...ORDER_TAKER_ROLES, ...operators] as const;
 // A management assignment takes precedence over operational roles and task grants at the same hotel.
 export function managementOnly(
   user: StaffAccessIdentity & { supervisor?: boolean },
@@ -132,14 +137,7 @@ export function managementOnly(
     user.roles.some(
       (r) =>
         r.propertyId === propertyId &&
-        [
-          'supervisor',
-          'manager',
-          'accountant',
-          'property_admin',
-          'group_admin',
-          'director',
-        ].includes(r.role),
+        (OVERSIGHT_ROLES as readonly string[]).includes(r.role),
     )
   );
 }
@@ -156,7 +154,7 @@ export function takesOrders(
       (!propertyId || r.propertyId === propertyId) &&
       !managementOnly(user, r.propertyId) &&
       (((!r.outletId || !outlet || r.outletId === outlet) &&
-        ['waiter', 'cashier', 'front_desk'].includes(r.role)) ||
+        (ORDER_TAKER_ROLES as readonly string[]).includes(r.role)) ||
         user.grants?.some(
           (g) =>
             g.propertyId === r.propertyId &&

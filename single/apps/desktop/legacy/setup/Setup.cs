@@ -10,14 +10,14 @@ using System.Threading;
 using Microsoft.Win32;
 
 internal static class Setup {
-    const string Title = "LadyLynx POS | RC48.82 Legacy setup";
+    const string Title = "LadyLynx POS | RC48.83 Legacy setup";
     const string Components = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing";
     const string TlsKey = @"SYSTEM\CurrentControlSet\Control\SecurityProviders\SCHANNEL\Protocols\TLS 1.2\Client";
     const string Uninstall = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\HotelQRPOS";
     const string RunOnce = @"SOFTWARE\Microsoft\Windows\CurrentVersion\RunOnce";
     const string ResumeName = "HotelQRLegacySetup47";
-    const string Target = "1.0.0-rc.48.82-legacy";
-    const string UpdaterHash = "f2383a237f3052bd6cdac1d60bb5fe51d13ae773d8bca7f032c4a33e2ab805d4";
+    const string Target = Plan.Target;
+    const string UpdaterHash = "f64a4480ea07257be6b45de74f7775f7300400a0265e5af91bce6737b3501feb";
     static string folder, cache, log, lastRestart, task = "Initial checks";
     static readonly string self = Assembly.GetExecutingAssembly().Location;
     static readonly string system = Environment.SystemDirectory;
@@ -168,10 +168,10 @@ internal static class Setup {
     static bool CurrentFiles() {
         string pos=Path.Combine(programs,"HotelQR POS");
         return Value(Uninstall,"DisplayVersion")==Target &&
-          Match(Path.Combine(pos,"HotelQR POS.exe"),"f7128195d2a3b1c8a9b01ac30835037b49e277989cfa85c38f3dcdb15a3a6bde") &&
-          Match(Path.Combine(pos,@"resources\app.asar"),"a37f7be5af0d746abb5546bb7cde5cfd08ea27cf9a6307d7f7f5d44604e1b297") &&
-          Match(Path.Combine(pos,@"resources\HotelQRRepair.exe"),"9112aca6d241ad11fc8d581c54d6c3e24548828e378b04fb78b16dd37210020e") &&
-          Match(Path.Combine(pos,@"resources\HotelQRDevice.exe"),"1079f6605460d6ff39173ca114685846e43583587694926d48ecb9323ad75818");
+          Match(Path.Combine(pos,"HotelQR POS.exe"),"a5c6a0c57b307a7843b0c04823a878748ee89f024232ded5a014d6f9d6a751c6") &&
+          Match(Path.Combine(pos,@"resources\app.asar"),"818ff64d6a883ec006cbd2332cacd55a93fa058b0fa6781c5c127a7cbc195d69") &&
+          Match(Path.Combine(pos,@"resources\HotelQRRepair.exe"),"63e854f9c8988aa7694e006f22891c2b0521975db5adf41305d736e35eb84bca") &&
+          Match(Path.Combine(pos,@"resources\HotelQRDevice.exe"),"8567bcf288c11e68b050fb546c0b9aeede4062ff1ac08145e5f7b9d19b5c1521");
     }
     static int Execute(bool resume) {
         Version os=Environment.OSVersion.Version;
@@ -179,7 +179,7 @@ internal static class Setup {
         new Plan().Validate(IntPtr.Size*8,os,kind);
         Check(new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator),"Run setup as administrator.");
         Plan p=Inspect(); p.Validate(64,os,kind);
-        folder=Path.Combine(programs,"HotelQR Legacy Setup RC48.82");
+        folder=Path.Combine(programs,"HotelQR Legacy Setup RC48.83");
         cache=Path.Combine(folder,"Continue.exe");
         string version=Value(Uninstall,"DisplayVersion");
         Check(Plan.CanInstallOver(version),"A different or newer POS release is installed. Contact IT to avoid a downgrade.");
@@ -194,7 +194,7 @@ internal static class Setup {
             lastRestart=File.ReadAllText(marker);
         } else {
             string plan=string.Join("\n",p.Steps());
-            if(!Confirm("Windows 7 SP1 x64   |   HotelQR RC48.82 Legacy\n\n"+(plan==""?"Prerequisites already installed.":plan)+
+            if(!Confirm("Windows 7 SP1 x64   |   HotelQR RC48.83 Legacy\n\n"+(plan==""?"Prerequisites already installed.":plan)+
              "\n\nInstall missing components and POS for all users? You must have approval to accept the Microsoft licence terms and install certificates for HotelQR, Microsoft 2011, ISRG Root X1 USERTrust RSA and the two Sectigo timestamp intermediates on this PC.\n\nVerify the HotelQR CA SHA-256 with IT\n"+Payload.Files["HotelQR-CA.cer"]+
              "\n\nWindows 7 is out of support. Use a pilot till and close POS before continuing."))return 1602;
         }
@@ -202,7 +202,7 @@ internal static class Setup {
         if(File.Exists(marker))File.Delete(marker);
         using(RegistryKey startup=Registry.LocalMachine.CreateSubKey(RunOnce))startup.DeleteValue(ResumeName,false);
         log=Path.Combine(folder,"setup.log");
-        Write("RC48.82 Legacy setup "+(resume?"resumed":"started"));
+        Write("RC48.83 Legacy setup "+(resume?"resumed":"started"));
         if(p.Pending)return Restart("An earlier Windows update");
         task="Certificate verification";
         Trust("ms2011.crt",StoreName.Root);
@@ -253,7 +253,7 @@ internal static class Setup {
         bool online=PS("[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; $r=Invoke-WebRequest -UseBasicParsing -TimeoutSec 15 -MaximumRedirection 0 -Uri 'https://updates.ternopildew.com/health'; if($r.StatusCode -ne 200){exit 1}")==0;
         string status=online?"Secure update connection verified.":"Update connectivity unverified. Check network, time, TLS and trusted roots before use.";
         Write("Installed. "+status);
-        MessageBox(IntPtr.Zero,"LadyLynx POS RC48.82 Legacy installed for all users.\n\n"+status+"\n\nOpen POS as a normal user. Confirm terminal approval and test receipt printing.",Title,online?64u:48u);
+        MessageBox(IntPtr.Zero,"LadyLynx POS RC48.83 Legacy installed for all users.\n\n"+status+"\n\nOpen POS as a normal user. Confirm terminal approval and test receipt printing.",Title,online?64u:48u);
         return 0;
     }
     public static int Main(string[] args) {

@@ -16,6 +16,7 @@ function fixture(change: object = {}, user = actor) {
     ...change,
   };
   const db = {
+    $queryRaw: async () => [],
     order: { findFirst: vi.fn(async (): Promise<typeof order | null> => order) },
     businessDay: { findFirst: vi.fn(async () => null) },
   };
@@ -47,7 +48,8 @@ describe('unpaid order revisions', () => {
         where: expect.objectContaining({
           outletId: 'bar',
           isSynthetic: false,
-          outlet: { OR: [{ propertyId: 'hotel', id: 'bar' }], status: 'active' },
+          outlet: { OR: [{ propertyId: 'hotel', id: 'bar' }] },
+          AND: [{ outlet: { status: 'active' } }],
         }),
       }),
     );

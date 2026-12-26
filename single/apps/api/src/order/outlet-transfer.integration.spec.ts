@@ -37,7 +37,8 @@ it('transfers an unpaid room order once and preserves order details and enforces
         data: { propertyId: p, id, type: 'restaurant', nameI18n: { en: id } },
       });
     const owner = await make('group_admin'),
-      manager = await make('manager', a),
+      manager = await make('manager'),
+      sourceManager = await make('manager', a),
       dest = await make('waiter'),
       src = await make('waiter'),
       local = await make('front_desk', a),
@@ -142,6 +143,11 @@ it('transfers an unpaid room order once and preserves order details and enforces
     await db.$executeRaw`DELETE FROM staff_page_grants WHERE assignment_id=${secondGrant}`;
     await expect(move(local)).rejects.toMatchObject({ status: 403 });
     await expect(
+      moveOutlet(db, sourceManager, p, {id: o.id, source: a, destination: b}),
+    ).rejects.toMatchObject({status: 403});
+    await expect(allOrders(db, sourceManager, p, {day:'all', page:1, outletId:b}))
+      .rejects.toMatchObject({status:403});
+    await expect(
       moveOutlet(db, manager, p, { id: o.id, source: a, destination: b }),
     ).resolves.toMatchObject({ total: 60000 });
 
@@ -227,7 +233,9 @@ it('transfers an unpaid room order once and preserves order details and enforces
         source: b,
         destination: a,
       }),
-    ).resolves.toMatchObject({ paid: true, outlets: [{ id: a }] });
+    ).rejects.toMatchObject({status:403});
+    await expect(moveOutlet(db, manager, p, {id:o.id, source:b, destination:a}))
+      .resolves.toMatchObject({ paid: true, outlets: [{ id: a }] });
     await expect(moveOutlet(db, admin, p, back)).resolves.toMatchObject({
       moved: true,
       paid: true,

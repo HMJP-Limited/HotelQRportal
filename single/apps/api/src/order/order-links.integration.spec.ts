@@ -44,7 +44,7 @@ it('limits notes by outlet and reconciles a duplicate only after supervisor revi
         data: { id, outletId: id, menuItemId, priceMinor: 50000, currency: 'NGN' },
       });
     }
-    const create = (outletId: string) =>
+    const create = (outletId: string, hot = false) =>
       db.order.create({
         data: {
           propertyId,
@@ -58,7 +58,7 @@ it('limits notes by outlet and reconciles a duplicate only after supervisor revi
           items: {
             create: {
               outletMenuItemId: outletId,
-              menuItemSnapshot: { name: 'Chicken' },
+              menuItemSnapshot: { name: 'Chicken', ...(hot && { modifiers: [{ groupId: 'sauce', optionId: 'hot', qty: 1 }] }) },
               quantity: 1,
               unitPriceMinor: 50000,
               linePriceMinor: 50000,
@@ -109,20 +109,9 @@ it('limits notes by outlet and reconciles a duplicate only after supervisor revi
     });
     await expect(orderNotes(db, actor, b, input)).rejects.toThrow(/quantities/);
     await db.orderItem.updateMany({ where: { orderId: other.id }, data: { quantity: 1 } });
-    await db.orderItem.updateMany({
-      where: { orderId: other.id },
-      data: {
-        menuItemSnapshot: {
-          name: 'Chicken',
-          modifiers: [{ groupId: 'sauce', optionId: 'hot', qty: 1 }],
-        },
-      },
-    });
-    await expect(orderNotes(db, actor, b, input)).rejects.toThrow(/quantities/);
-    await db.orderItem.updateMany({
-      where: { orderId: other.id },
-      data: { menuItemSnapshot: { name: 'Chicken' } },
-    });
+    // Cost and modifier snapshots are immutable after posting.
+    const spicy = await create(b, true);
+    await expect(orderNotes(db, actor, b, { ...input, reference: spicy.number })).rejects.toThrow(/quantities/);
     const final = await orderNotes(db, actor, b, input);
     const result = await orderNotes(db, actor, b, { ...confirmation, review: final.review! });
     expect(result.links?.[0]?.number).toBe(paid.number);

@@ -51,10 +51,11 @@ export async function itemOffer(tx: Tx, id: string, includeNames: boolean) {
   });
   const records = (await voidAllocations(tx, [id]))(id);
   const previous = records.flatMap((r) => r.lines);
-  const parts = await balances(tx, [id]);
+  // Allocate the original credit against pre-void values, never against a prorated preview.
+  const parts = await balances(tx, [id], 'assign-void');
   const legacy = o.managerActions.filter(
     (a) =>
-      a.action === 'void' &&
+      ['void', 'partial_void'].includes(a.action) &&
       a.status === 'completed' &&
       !a.idempotencyKey.startsWith('split-void:') &&
       !records.some((r) => r.action_id === a.id),

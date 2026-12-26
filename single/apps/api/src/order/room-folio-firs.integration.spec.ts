@@ -80,6 +80,9 @@ let stayId: string;
 let successfulOrderId: string;
 let blockedOrderId: string;
 
+const operator = (): StaffUserData => ({
+  ...staff(), id: "cashier-"+marker, email: "cashier-"+marker+"@integration.invalid", roles:[{role:"cashier",propertyId}],
+});
 const staff = (): StaffUserData => ({
   id: `front-desk-${marker}`,
   email: `front-desk-${marker}@integration.invalid`,
@@ -179,7 +182,7 @@ describe.sequential('M-2 verified room charge → FIRS clearance → local folio
       email: randomUUID() + '@example.invalid',
       roles: [{ role: 'group_admin', propertyId }],
     };
-    for (const account of [manager, owner])
+    for (const account of [manager, owner, operator()])
       await prisma.user.create({
         data: {
           id: account.id,
@@ -206,7 +209,7 @@ describe.sequential('M-2 verified room charge → FIRS clearance → local folio
     };
     for (const decision of ['confirm', 'personal'] as const) {
       const id = randomUUID();
-      await controller.change(propertyId, manager, {
+      await controller.change(propertyId, operator(), {
         action: 'request',
         id,
         beneficiary: owner.id,
@@ -294,23 +297,23 @@ describe.sequential('M-2 verified room charge → FIRS clearance → local folio
       payment: { method: 'cash_on_delivery' as const },
     };
     await expect(
-      orders.assistedOrder(staff(), { ...draft, destination: { kind: 'pickup' } }),
+      orders.assistedOrder(operator(), { ...draft, destination: { kind: 'pickup' } }),
     ).resolves.toMatchObject({ serviceCharge: '0', total: '2150000' });
-    await expect(orders.assistedOrder(staff(), draft)).resolves.toMatchObject({
+    await expect(orders.assistedOrder(operator(), draft)).resolves.toMatchObject({
       serviceCharge: '100000',
       total: '2250000',
     });
     await expect(
-      orders.assistedOrder(staff(), {
+      orders.assistedOrder(operator(), {
         ...draft,
         requestId: randomUUID(),
         expectedTotalMinor: 2_150_000,
       }),
     ).rejects.toMatchObject({ response: { error: { code: 'TOTAL_CHANGED' } } });
     const placement = { ...draft, requestId: randomUUID(), expectedTotalMinor: 2_250_000 };
-    const result = await orders.assistedOrder(staff(), placement);
+    const result = await orders.assistedOrder(operator(), placement);
     expect(result).toMatchObject({ totalMinor: 2_250_000, paymentMethod: 'cash_on_delivery' });
-    expect(await orders.assistedOrder(staff(), placement)).toEqual(result);
+    expect(await orders.assistedOrder(operator(), placement)).toEqual(result);
     expect(await prisma.order.findMany({ where: { outletId, roomId } })).toMatchObject([
       { serviceChargeIsFixed: true, serviceChargeMinor: 100_000, totalMinor: 2_250_000 },
     ]);
@@ -326,7 +329,7 @@ describe.sequential('M-2 verified room charge → FIRS clearance → local folio
     };
     const lineIds = new Set<string>();
     for (const count of [2, 1]) {
-      const placed = await orders.assistedOrder(staff(), {
+      const placed = await orders.assistedOrder(operator(), {
         outletId,
         destination: { kind: 'pickup' },
         items: [item],
@@ -341,11 +344,11 @@ describe.sequential('M-2 verified room charge → FIRS clearance → local folio
         additions: Array.from({ length: count }, () => ({ ...item })),
         reductions: [],
       };
-      const preview = await orders.changeUnpaid(staff(), outletId, original.id, edit);
+      const preview = await orders.changeUnpaid(operator(), outletId, original.id, edit);
       expect(preview.totalMinor).toBe((count + 1) * item.unitPriceMinor);
       const confirm = { ...edit, expectedTotalMinor: preview.totalMinor };
-      await orders.changeUnpaid(staff(), outletId, original.id, confirm);
-      await expect(orders.changeUnpaid(staff(), outletId, original.id, confirm)).rejects.toThrow();
+      await orders.changeUnpaid(operator(), outletId, original.id, confirm);
+      await expect(orders.changeUnpaid(operator(), outletId, original.id, confirm)).rejects.toThrow();
       const saved = await prisma.order.findUniqueOrThrow({
         where: { id: original.id },
         include: { items: true },
@@ -384,14 +387,14 @@ describe.sequential('M-2 verified room charge → FIRS clearance → local folio
       ],
     };
     await expect(
-      orders.assistedOrder(staff(), { ...draft, items: [{ ...base, scanSku: 'WRONG' }] }),
+      orders.assistedOrder(operator(), { ...draft, items: [{ ...base, scanSku: 'WRONG' }] }),
     ).rejects.toThrow(/assignment changed/);
     const placement = { ...draft, requestId: randomUUID(), expectedTotalMinor: 2150000 };
-    const placed = await orders.assistedOrder(staff(), placement);
+    const placed = await orders.assistedOrder(operator(), placement);
     await prisma.$executeRaw`update sku_links set state='retired' where id=${link}`;
-    await expect(orders.assistedOrder(staff(), placement)).resolves.toEqual(placed);
+    await expect(orders.assistedOrder(operator(), placement)).resolves.toEqual(placed);
     await expect(
-      orders.assistedOrder(staff(), { ...placement, requestId: randomUUID() }),
+      orders.assistedOrder(operator(), { ...placement, requestId: randomUUID() }),
     ).rejects.toThrow(/assignment changed/);
     const events = await prisma.$queryRaw<{ code: string; line: string }[]>`
       select e.details->'data'->>'code' code, i.id line from sku_events e
@@ -719,13 +722,13 @@ describe.sequential('M-2 verified room charge → FIRS clearance → local folio
       items: [line],
       payment: { method: 'cash_on_delivery' as const },
     };
-    await expect(orders.assistedOrder(staff(), draft)).rejects.toThrow(/trays/);
+    await expect(orders.assistedOrder(operator(), draft)).rejects.toThrow(/trays/);
     const two = { ...draft, serviceUnits: 2 };
-    await expect(orders.assistedOrder(staff(), two)).resolves.toMatchObject({
+    await expect(orders.assistedOrder(operator(), two)).resolves.toMatchObject({
       total: '3425000',
       serviceCharge: '200000',
     });
-    await orders.assistedOrder(staff(), {
+    await orders.assistedOrder(operator(), {
       ...two,
       requestId: randomUUID(),
       expectedTotalMinor: 3425000,
@@ -741,10 +744,10 @@ describe.sequential('M-2 verified room charge → FIRS clearance → local folio
       serviceUnits: 2,
     };
     await expect(
-      orders.changeUnpaid(staff(), outletId, order.id, { ...edit, expectedTotalMinor: 4500000 }),
+      orders.changeUnpaid(operator(), outletId, order.id, { ...edit, expectedTotalMinor: 4500000 }),
     ).resolves.toMatchObject({ serviceChargeMinor: 200000, totalMinor: 4500000 });
     await expect(
-      orders.changeUnpaid(staff(), outletId, order.id, {
+      orders.changeUnpaid(operator(), outletId, order.id, {
         ...edit,
         revision: order.revision + 1,
         additions: [],
@@ -768,14 +771,10 @@ describe.sequential('M-2 verified room charge → FIRS clearance → local folio
     await expect(
       orders.assistedOrder({ ...staff(), roles: [{ role: 'cashier', propertyId }] }, waived),
     ).rejects.toThrow(/manager/);
-    await expect(orders.assistedOrder(staff(), waived)).resolves.toMatchObject({
-      totalMinor: 3225000,
-    });
-    expect(
-      await prisma.auditLog.findFirst({
-        where: { propertyId, action: 'order.service_charge_waived' },
-      }),
-    ).toMatchObject({ reason: waived.waiverReason, actorId: staff().id });
+    await expect(orders.assistedOrder(staff(), waived)).rejects.toThrow(/order taker/);
+    expect(await prisma.auditLog.count({
+      where: { propertyId, action: 'order.service_charge_waived' },
+    })).toBe(0);
     const cart = await carts.getOrCreateCart(guestSessionId, outletId);
     expect(cart.serviceChargeBasis).toMatchObject({ unit: 'tray', minor: '100000' });
     const input = {
@@ -845,8 +844,8 @@ describe.sequential('M-2 verified room charge → FIRS clearance → local folio
       payment: { method: 'cash_on_delivery' as const },
     };
     const placement = { ...draft, requestId: randomUUID(), expectedTotalMinor: 1275000 };
-    const sale = await orders.assistedOrder(staff(), placement);
-    expect(await orders.assistedOrder(staff(), placement)).toEqual(sale);
+    const sale = await orders.assistedOrder(operator(), placement);
+    expect(await orders.assistedOrder(operator(), placement)).toEqual(sale);
     const view = async () => (await prepBoard(prisma, propertyId, staff())).tickets;
     expect(await view()).toHaveLength(2);
     const original = (await view()).find((t) => t.section === 'drinks')!;
@@ -864,7 +863,7 @@ describe.sequential('M-2 verified room charge → FIRS clearance → local folio
         include: { items: true },
       });
       const line = order.items.find((i) => i.outletMenuItemId === local.id)!;
-      await orders.changeUnpaid(staff(), outletId, order.id, {
+      await orders.changeUnpaid(operator(), outletId, order.id, {
         revision: order.revision,
         reason: 'Wrong quantity',
         additions: [],

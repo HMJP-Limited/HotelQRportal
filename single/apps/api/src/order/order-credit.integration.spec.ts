@@ -83,8 +83,9 @@ it('moves only order credit, verifies eligible staff and preserves the creator, 
           change: change && { staffId: change.staffId, reason: change.reason },
         }),
       );
+    const relief = await staff('cashier');
     const choices = await send(admin, order.id);
-    expect(choices.staff?.map((c) => c.id).sort()).toEqual([lead.id, waiter.id].sort());
+    expect(choices.staff?.map((c) => c.id).sort()).toEqual([relief.id, waiter.id].sort());
     const transfer = { revision: 0, staffId: waiter.id, reason: 'Entered on behalf of waiter' };
     for (const actor of [
       wrong,
@@ -92,7 +93,7 @@ it('moves only order credit, verifies eligible staff and preserves the creator, 
       { ...admin, lockedStation: true } as unknown as StaffUserData,
     ])
       await expect(send(actor, order.id, transfer)).rejects.toThrow();
-    for (const staffId of [wrong.id, off.id, runner.id, admin.id])
+    for (const staffId of [wrong.id, off.id, runner.id, admin.id, lead.id])
       await expect(send(lead, order.id, { ...transfer, staffId })).rejects.toThrow();
     expect((await history(admin)).total).toBe(1);
     await send(admin, order.id, transfer);
@@ -117,8 +118,8 @@ it('moves only order credit, verifies eligible staff and preserves the creator, 
       totalMinor: 100000,
       events: [{ actorId: admin.id }],
     });
-    await send(lead, order.id, { ...transfer, revision: 1, staffId: admin.id });
-    expect((await history(admin)).total).toBe(1);
+    await send(lead, order.id, { ...transfer, revision: 1, staffId: relief.id });
+    expect((await history(relief)).total).toBe(1);
     expect((await history(waiter)).total).toBe(0);
     expect(
       await db.auditLog.count({
@@ -144,16 +145,17 @@ it('moves only order credit, verifies eligible staff and preserves the creator, 
       quantity: 1,
       guests: ['Room 105'],
     });
-    const delivery = await service.change(p, admin, command);
+    await expect(service.change(p, admin, command)).rejects.toMatchObject({status:403});
+    const delivery = await service.change(p, await supervisor(), command);
     await expect(send(await supervisor(), delivery.orderId!, transfer)).rejects.toThrow(
       /supervisor/,
     );
     await send(admin, delivery.orderId!, transfer);
-    const list = await service.list(p, admin, day);
+    const list = await service.list(p, await supervisor(), day);
     expect(list.bills).toMatchObject([
       {
         staffName: 'waiter',
-        originalName: 'group_admin',
+        originalName: 'runner',
         ownDelivery: true,
         due: 100000,
         assignmentVersion: 1,
@@ -169,7 +171,7 @@ it('moves only order credit, verifies eligible staff and preserves the creator, 
         { id: order.id, version: 3, total: 100000 },
         { id: delivery.orderId!, version: 1, total: 100000 },
       ],
-      change: { staffId: lead.id, reason: 'Shift change' },
+      change: { staffId: relief.id, reason: 'Shift change' },
     });
     expect(
       transferInput.safeParse({ ...group, orders: [group.orders[0], group.orders[0]] }).success,
@@ -186,7 +188,7 @@ it('moves only order credit, verifies eligible staff and preserves the creator, 
       unchanged: 0,
     });
     expect((await history(waiter)).total).toBe(0);
-    expect((await history(lead)).total).toBe(2);
+    expect((await history(relief)).total).toBe(2);
     const mixed = await db.order.create({
       data: {
         propertyId: p,
@@ -198,7 +200,7 @@ it('moves only order credit, verifies eligible staff and preserves the creator, 
         totalMinor: 0,
         paymentMethod: 'manual_pos',
         events: {
-          create: { revision: 1, actorId: admin.id, actorType: 'staff', toStatus: 'placed' },
+          create: { revision: 1, actorId: relief.id, actorType: 'staff', toStatus: 'placed' },
         },
       },
     });
@@ -215,13 +217,14 @@ it('moves only order credit, verifies eligible staff and preserves the creator, 
         change: { staffId: waiter.id, reason: 'Change' },
       }),
     ).rejects.toThrow();
+    const cover = await staff('front_desk');
     expect((await orderAttribution(db, admin, p, cross)).staff?.map((c) => c.id)).toEqual([
-      admin.id,
+      cover.id,
     ]);
     await expect(
-      orderAttribution(db, admin, p, { ...cross, change: { staffId: admin.id, reason: 'Cover' } }),
-    ).resolves.toMatchObject({ count: 1, unchanged: 1 });
-    expect((await history(admin)).total).toBe(2);
+      orderAttribution(db, admin, p, { ...cross, change: { staffId: cover.id, reason: 'Cover' } }),
+    ).resolves.toMatchObject({ count: 2, unchanged: 0 });
+    expect((await history(cover)).total).toBe(2);
     await db.$executeRaw`DELETE FROM staff_page_grants WHERE user_id=${runner.id}`;
     await expect(send(await supervisor(), order.id)).rejects.toThrow();
   } finally {

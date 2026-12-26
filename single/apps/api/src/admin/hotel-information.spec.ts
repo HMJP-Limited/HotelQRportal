@@ -163,13 +163,19 @@ describe('Hotel information', () => {
       totalMinor: 1075,
       currency: 'NGN',
       number: 'S1',
+      managerActions: [],
+      payments: [],
+      cashCollections: [],
+      cashPayouts: [],
+      pmsPostings: [],
       financialRevision: 1,
       placedAt: new Date(),
       invoiceType: 'b2c',
     };
-    const upsert = vi.fn().mockResolvedValue({});
+    const upsert = vi.fn().mockResolvedValue({invoiceType: 'b2c'});
+    const db = { order: { findUnique: async () => order }, firsInvoiceRecord: { upsert }, $queryRaw: async () => [] };
     const service = new FirsService(
-      { order: { findUnique: async () => order }, firsInvoiceRecord: { upsert } } as never,
+      { ...db, $transaction: (work: (tx: typeof db) => unknown) => work(db) } as never,
       new ConfigService({
         firs: { mode: 'sandbox', provider: 'local_sandbox', merchantTin: '10000000' },
       }),
