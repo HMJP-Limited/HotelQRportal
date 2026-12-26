@@ -43,7 +43,10 @@ export class FoundationController {
   @Get(':propertyId/rollout/access')
   @Header('Cache-Control', 'no-store')
   access(@CurrentUser() user: StaffUserData, @Param('propertyId', ParseUUIDPipe) p: string) {
-    return this.db.$transaction(async (tx) => ({ visible: !!(await rolloutAccess(tx, p, user)) }));
+    return this.db.$transaction(async (tx) => {
+      const access = await rolloutAccess(tx, p, user);
+      return { visible: !!access, financial: !!access?.financial };
+    });
   }
   @Get(':propertyId/rollout')
   @Header('Cache-Control', 'no-store')

@@ -805,6 +805,12 @@ async function authorizeCost(tx: Tx, p: string, loc: string, amount: number) {
   >`select (data->>'limit')::int cap from store_documents where property_id=${p} and kind='Limit' and source=${loc} and state='Closed' order by updated desc limit 1`;
   check(!cap || amount <= cap.cap * 100, 'Above approved location limit');
 }
+// After sign-off, additional stock must use a receipt or an audited adjustment.
+async function checkOpeningWindow(tx: Tx, p: string) {
+  await tx.$queryRaw`select 1 from pg_advisory_xact_lock(hashtextextended(${'hotel-controls/' + p},0))`;
+  const [activation] = await tx.$queryRaw<unknown[]>`select 1 from hotel_controls where property_id=${p} and kind='Rollout' and code='activate'`;
+  check(!activation,'Opening is certified. Use an approved receipt or correction.');
+}
 async function stockSnapshot(tx: Tx, p: string, loc: string) {
   const lines = await tx.$queryRaw<
     { sku: string; qty: number; revision: number; reserved: number }[]
@@ -1432,6 +1438,7 @@ async function controls27(tx: Tx, p: string, c: Context, d: Doc, cmd?: Command) 
     }
   }
   if (k === 'OpeningLedger') {
+    await checkOpeningWindow(tx,p);
     const rows = v.lines
       .trim()
       .split(/\r?\n/)
@@ -4468,6 +4475,7 @@ async function openDoc(tx: Tx, p: string, c: Context, d: Doc) {
     const product = c.products.find((i) => i.id === item);
     check(product, 'Select a product');
     if (kind === 'Opening') {
+      await checkOpeningWindow(tx,p);
       const [active] = await tx.$queryRaw<
         { consumes: boolean }[]
       >`select payload->>'consume'='true' as consumes from sku_operations where property_id=${p} and kind='profile' and payload->>'item'=${item} order by created desc limit 1`;
@@ -4655,6 +4663,7 @@ async function progress(tx: Tx, p: string, c: Context, d: Doc, user: string, b: 
       await move(+v.variance, 'count');
     }
     if (kind === 'Opening') {
+      await checkOpeningWindow(tx,p);
       const [active] = await tx.$queryRaw<
         { consumes: boolean }[]
       >`select payload->>'consume'='true' as consumes from sku_operations where property_id=${p} and kind='profile' and payload->>'item'=${item} order by created desc limit 1`;

@@ -5,7 +5,7 @@ import { api } from '../lib/api.js';
 import './rollout.css';
 type Row = { id: string; name: string; values: string[] };
 type Area = 'accounts' | 'stock';
-type Action = Area | 'start';
+type Action = Area | 'start' | 'certify' | 'approve' | 'return' | 'activate';
 type Report = {
   access: Record<Area | 'manage' | 'financial' | 'owner', boolean>;
   today: string;
@@ -18,6 +18,23 @@ type Report = {
   allowed: boolean;
   started?: string;
   opening: string | null;
+  effective?: string;
+  certification: null | {
+    certified: boolean;
+    approved: boolean;
+    canCertify: boolean;
+    canApprove: boolean;
+    canReturn: boolean;
+    canActivate: boolean;
+    totals: Row[];
+    statement: {
+      account: string;
+      category: string;
+      balance: string;
+      verified: boolean;
+      mapping?: { code: string };
+    }[];
+  };
   gates: [string, boolean][];
   gaps: string[][];
   days: {
@@ -49,6 +66,7 @@ type Report = {
   }[];
 };
 type Input = {
+  confirmation?: string;
   action: Action;
   reference: string;
   values: { id: string; amounts: string[] }[];
@@ -57,7 +75,17 @@ type Input = {
 };
 const columns = { accounts: ['Net cash', 'POS', 'Transfer', 'Other receipts'], stock: ['Units'] };
 const format = (n: string) => Number(n).toLocaleString('en-GB', { maximumFractionDigits: 2 });
-export function Rollout({ p, user, finance }: { p: string; user: string; finance: boolean }) {
+export function Rollout({
+  p,
+  user,
+  finance,
+  approval,
+}: {
+  approval: boolean;
+  p: string;
+  user: string;
+  finance: boolean;
+}) {
   const [through, date] = useState('');
   const [message, notify] = useState('');
   const path = '/api/v1/staff/hotel-controls/' + p + '/rollout';
@@ -93,12 +121,36 @@ export function Rollout({ p, user, finance }: { p: string; user: string; finance
   const last = r.days[r.days.length - 1];
   const financial = r.access.financial;
   const canEdit = !save.isPending && !query.isFetching;
-  const submit = (action: Action, reference: string, values: Input['values'] = []) => {
+  const submit = (
+    action: Action,
+    reference: string,
+    values: Input['values'] = [],
+    confirmation?: string,
+  ) => {
     notify('');
-    save.mutate({ action, reference, values, through: r.end, version: r.version });
+    save.mutate({ action, reference, values, confirmation, through: r.end, version: r.version });
   };
   const actions: { action: Action; caption: string; hint: string }[] = [];
-  if (!r.started && r.access.manage)
+  const c = r.certification;
+  if (approval && c?.canApprove)
+    actions.push({
+      action: 'approve',
+      caption: 'Management sign-off',
+      hint: 'Confirm the signed trial balance, bank reconciliation, physical counts, supplier and customer balances, cash floats and independent registers. Use the management approval reference.',
+    });
+  if (approval && c?.canActivate)
+    actions.push({
+      action: 'activate',
+      caption: 'Activate production',
+      hint: 'This permanently seals opening entries and requires verified period closes. New deliveries use receipts. Corrections require approval. This does not deploy terminals or change payment settings.',
+    });
+  if (approval && c?.canReturn)
+    actions.push({
+      action: 'return',
+      caption: 'Return for correction',
+      hint: 'Explain the discrepancy. Certification and management approval must be repeated.',
+    });
+  if (!approval && !r.started && r.access.manage)
     actions.push({
       action: 'start',
       caption: 'Start parallel run',
@@ -111,7 +163,7 @@ export function Rollout({ p, user, finance }: { p: string; user: string; finance
           <small>
             ENTIRE HOTEL · {r.zone} · {r.currency}
           </small>
-          <h1>Parallel operations</h1>
+          <h1>{approval ? 'Opening certification' : 'Parallel operations'}</h1>
         </div>
         <input
           aria-label="Through date"
@@ -133,7 +185,7 @@ export function Rollout({ p, user, finance }: { p: string; user: string; finance
       <div className="run-status">
         <b>
           {r.active
-            ? 'Production active'
+            ? 'Production active · ' + r.effective
             : r.started
               ? 'Parallel since ' + r.started
               : 'Preparation'}
@@ -147,10 +199,75 @@ export function Rollout({ p, user, finance }: { p: string; user: string; finance
           </span>
         )}
       </div>
-      <p>
-        Compare independent records with HotelQR. Recording checks never posts a second sale,
-        payment or inventory movement.
-      </p>
+      {approval && c ? (
+        <section>
+          <h2>Production approval</h2>
+          <p>
+            Certification requires the last seven completed hotel days and three different people. A
+            change to the evidence before activation requires a fresh review.
+          </p>
+          <div className="run-gates">
+            {(
+              [
+                ['1 · Accountant certification', c.certified],
+                ['2 · Management sign-off', c.approved],
+                ['3 · Super admin activation', r.active],
+              ] as const
+            ).map(([text, done]) => (
+              <div key={text} data-pass={done}>
+                {done ? <CheckCircle2 size={18} /> : <Clock size={18} />} {text}
+                <strong>{done ? 'Signed' : 'Pending'}</strong>
+              </div>
+            ))}
+          </div>
+          <h2>{r.active ? 'Certified balances' : 'Trial balance for review'}</h2>
+          <div className="run-table">
+            <table>
+              <thead>
+                <tr>
+                  <th>Account</th>
+                  <th>Mapping</th>
+                  <th>Debit</th>
+                  <th>Credit</th>
+                  <th>Verified</th>
+                </tr>
+              </thead>
+              <tbody>
+                {c.statement.map((a) => (
+                  <tr key={a.account}>
+                    <td>{a.account}</td>
+                    <td>{a.mapping?.code || 'Unmapped'}</td>
+                    <td>{Number(a.balance) > 0 ? format(String(Number(a.balance) / 100)) : '—'}</td>
+                    <td>
+                      {Number(a.balance) < 0 ? format(String(-Number(a.balance) / 100)) : '—'}
+                    </td>
+                    <td>{a.verified ? 'Yes' : 'Pending'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {c.totals.map((row) => (
+            <p key={row.id}>
+              {row.name} · {r.currency} {format(row.values[0])}
+            </p>
+          ))}
+          {c.canCertify && (
+            <Certify key={r.version} disabled={!canEdit} rows={c.totals} submit={submit} />
+          )}
+          {!r.active && !r.ready && (
+            <p>
+              Resolve the checks below. Complete comparisons in Parallel operations and return to
+              the last completed hotel day.
+            </p>
+          )}
+        </section>
+      ) : (
+        <p>
+          Compare independent records with HotelQR. Recording checks never posts a second sale,
+          payment or inventory movement.
+        </p>
+      )}
       <section>
         <h2>Readiness</h2>
         <div className="run-gates">
@@ -244,7 +361,8 @@ export function Rollout({ p, user, finance }: { p: string; user: string; finance
       {!r.active && r.started && !r.allowed && (
         <p>Choose a date on or after {r.started} to enter checks.</p>
       )}
-      {r.allowed &&
+      {!approval &&
+        r.allowed &&
         ((finance ? ['accounts', 'stock'] : ['stock', 'accounts']) as Area[])
           .filter((k) => r.access[k])
           .map((k) => (
@@ -285,7 +403,50 @@ export function Rollout({ p, user, finance }: { p: string; user: string; finance
     </main>
   );
 }
-type Submit = (action: Action, ref: string, values?: Input['values']) => void;
+type Submit = (
+  action: Action,
+  ref: string,
+  values?: Input['values'],
+  confirmation?: string,
+) => void;
+function Certify({ rows, disabled, submit }: { rows: Row[]; disabled: boolean; submit: Submit }) {
+  const [entries, set] = useState<Record<string, string>>({});
+  const matches = rows.every(
+    (r) =>
+      /^\d{1,12}(\.\d{1,2})?$/.test(entries[r.id] || '') &&
+      Number(entries[r.id]) === Number(r.values[0]),
+  );
+  return (
+    <>
+      <div className="run-row">
+        {rows.map((r) => (
+          <label key={r.id}>
+            {r.name}
+            <br />
+            <input
+              inputMode="decimal"
+              placeholder="Signed amount"
+              value={entries[r.id] || ''}
+              onChange={(e) => set({ ...entries, [r.id]: e.target.value })}
+            />
+          </label>
+        ))}
+      </div>
+      {matches ? (
+        <Confirm
+          action="certify"
+          caption="Certify opening balances"
+          hint="Confirm the signed opening journal and inventory valuation. Attach the reference of your reconciliation pack."
+          values={rows.map((r) => ({ id: r.id, amounts: [entries[r.id]] }))}
+          disabled={disabled}
+          submit={submit}
+        />
+      ) : (
+        <p>Both independently entered amounts must match the records before certification.</p>
+      )}
+    </>
+  );
+}
 function Confirm({
   action,
   caption,
@@ -303,6 +464,7 @@ function Confirm({
 }) {
   const [ref, set] = useState('');
   const [confirmed, check] = useState(false);
+  const [phrase, type] = useState('');
   return (
     <section>
       <h2>{caption}</h2>
@@ -319,14 +481,31 @@ function Confirm({
             check(false);
           }}
         />
+        {action === 'activate' && (
+          <label>
+            Type ACTIVATE{' '}
+            <input
+              value={phrase}
+              onChange={(e) => {
+                type(e.target.value);
+                check(false);
+              }}
+            />
+          </label>
+        )}
         <label>
           <input type="checkbox" checked={confirmed} onChange={(e) => check(e.target.checked)} /> I
           have reviewed these records
         </label>
         <button
           className="run-cta"
-          disabled={disabled || !confirmed || ref.trim().length < 5}
-          onClick={() => submit(action, ref, values)}
+          disabled={
+            disabled ||
+            (action === 'activate' && phrase !== 'ACTIVATE') ||
+            !confirmed ||
+            ref.trim().length < 5
+          }
+          onClick={() => submit(action, ref, values, action === 'activate' ? phrase : undefined)}
         >
           {caption}
           <ArrowRight size={16} />

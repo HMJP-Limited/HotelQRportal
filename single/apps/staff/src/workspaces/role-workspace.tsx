@@ -292,7 +292,7 @@ function Workspace({
   });
   const launchAccess = useQuery({
     queryKey: ['rollout-access',user.id,p],
-    queryFn: () => api<{visible:boolean}>('/api/v1/staff/hotel-controls/'+p+'/rollout/access'),
+    queryFn: () => api<{visible:boolean;financial:boolean}>('/api/v1/staff/hotel-controls/'+p+'/rollout/access'),
     enabled: !outlet,
     retry: false,
   });
@@ -506,6 +506,7 @@ function Workspace({
   const nav: Nav[] = [
     ['home', management ? 'Management dashboard' : f ? 'Accounts dashboard' : 'Stores dashboard', LayoutDashboard],
     ...(!outlet && launchAccess.data?.visible ? [['rollout', 'Parallel operations', CalendarCheck] as Nav] : []),
+    ...(!outlet && launchAccess.data?.financial ? [['certification', 'Opening certification', FileCheck] as Nav] : []),
     ['search', f ? 'Find receipts' : 'Find stock & documents', Search],
     ...(allowed
       ? [['control', f ? 'Financial control' : 'Stock planning', ClipboardCheck] as Nav]
@@ -662,7 +663,7 @@ function Workspace({
         <button onClick={() => go('home')}>Return to dashboard</button>
       </main>,
     );
-  if(page==='rollout') return frame(<Rollout key={p+user.id} p={p} user={user.id} finance={f}/>);
+  if(page==='rollout'||page==='certification') return frame(<Rollout approval={page==='certification'} key={p+user.id+page} p={p} user={user.id} finance={f}/>);
   if (tools.content)
     return frame(
       <div key={page} className="role-section">

@@ -529,15 +529,29 @@ it('reconciles two independent registers against seven signed days without chang
     version?: string,
   ) => {
     const report = await readRun(who, day);
-    const rows = action === 'accounts' ? report.accounts : action === 'stock' ? report.stock : [];
+    const rows =
+      action === 'accounts'
+        ? report.accounts
+        : action === 'stock'
+          ? report.stock
+          : action === 'certify'
+            ? [
+                { id: 'opening', values: ['100'] },
+                { id: 'stock', values: ['100'] },
+              ]
+            : [];
     return db.$transaction(async (tx) => {
       await lock(tx, p);
       return rollout(tx, p, who, day, {
         action,
+        confirmation: action === 'activate' && !override ? 'ACTIVATE' : undefined,
         reference: 'QA signed sheet 1',
         through: day,
         version: version ?? report.version,
-        values: rows.map((r) => ({ id: r.id, amounts: override !== undefined ? [override] : r.values })),
+        values: rows.map((r) => ({
+          id: r.id,
+          amounts: override !== undefined ? [override] : r.values,
+        })),
       });
     });
   };
@@ -635,6 +649,28 @@ it('reconciles two independent registers against seven signed days without chang
   const checked = await readRun(owner);
   expect(checked.gates.filter((g) => !g[1])).toEqual([]);
   expect(checked.ready).toBe(true);
+  await expect(submit(keeper, 'certify')).rejects.toMatchObject({ status: 403 });
+  await expect(submit(admin, 'certify', end, '0')).rejects.toMatchObject({ status: 400 });
+  await submit(admin, 'certify');
+  await expect(submit(admin, 'approve')).rejects.toMatchObject({ status: 403 });
+  await submit(manager, 'return');
+  await expect(submit(manager, 'approve')).rejects.toMatchObject({ status: 403 });
+  await submit(finance, 'certify');
+  await submit(manager, 'approve');
+  await submit(keeper, 'stock', end, '9');
+  await expect(submit(owner, 'activate')).rejects.toMatchObject({ status: 403 });
+  await submit(keeper, 'stock');
+  await submit(finance, 'certify');
+  await submit(manager, 'approve');
+  await expect(submit(manager, 'activate')).rejects.toMatchObject({ status: 403 });
+  await expect(submit(owner, 'activate', end, 'missing')).rejects.toMatchObject({ status: 400 });
+  await submit(owner, 'activate');
+  expect((await readRun(owner)).active).toBe(true);
+  await expect(submit(owner, 'activate')).rejects.toMatchObject({ status: 400 });
+  expect(await db.auditLog.count({ where: { propertyId: p, action: 'rollout.activate' } })).toBe(1);
+  await expect(
+    db.$transaction((tx) => periodGuard(tx, p, 'ClosePeriod', today, 'Africa/Lagos')),
+  ).rejects.toMatchObject({ status: 400 });
   expect(await db.stockMovement.count({ where: { propertyId: p } })).toBe(0);
   expect(await db.order.count({ where: { propertyId: p } })).toBe(0);
   await db.stockBalance.update({ where: { id: balance.id }, data: { revision: { increment: 1 } } });
