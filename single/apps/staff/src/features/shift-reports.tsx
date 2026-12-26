@@ -799,7 +799,6 @@ export function ShiftReports({
                       </article>
                     ))}
                   </div>
-                  <SettlementSummary d={d} money={money} />
                   <div className="shift-breakdowns">
                     {breakdowns.map(({ title, icon: Icon, keys }) => (
                       <article key={title}>
@@ -821,6 +820,7 @@ export function ShiftReports({
                       </article>
                     ))}
                   </div>
+                  <SettlementSummary d={d} money={money} />
                   {!!d.losses?.length && (
                     <>
                       <h3>Destroyed items · {d.losses.length} incidents</h3>

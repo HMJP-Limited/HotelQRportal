@@ -61,8 +61,8 @@ it.each(STAFF_ACCESS_GROUPS)(
         expect(history.count).toBe(1);
       }
       const lead = ['manager', 'property_admin', 'group_admin'].includes(role);
-      if (lead || role === 'director') {
-        expect((await team.list(actor, propertyId)).readOnly).toBe(role === 'director');
+      if (lead || role === 'director' || role === 'accountant') {
+        expect((await team.list(actor, propertyId)).readOnly).toBe(!lead);
       } else await expect(team.list(actor, propertyId)).rejects.toMatchObject({ status: 403 });
       const board = shiftBoard(db, propertyId, actor, { page: 1 });
       if (lead) await expect(board).resolves.toBeDefined();
@@ -72,3 +72,45 @@ it.each(STAFF_ACCESS_GROUPS)(
     expect(await profile(true)).toEqual(await profile(false));
   },
 );
+
+it('keeps delegated directory views at the assigned outlet and protects contact details and actions', async () => {
+  const { id: outletId } = await db.outlet.findFirstOrThrow({ where: { propertyId } });
+  const person = async (role: string) => {
+    const { id } = await db.user.create({
+      data: {
+        name: 'Scoped ' + role,
+        email: randomUUID() + '@example.invalid',
+        propertyId,
+        roleAssignments: { create: { propertyId, role, outletId, scope: 'outlet' } },
+      },
+    });
+    return reloadActor(db, id);
+  };
+  const waiter = await person('waiter');
+  const target = await person('cashier');
+  const actor = { ...waiter, grants: [{ propertyId, outletId, tasks: ['team.read' as const] }] };
+  expect((await oversight.access(waiter, propertyId)).team).toBe(false);
+  expect((await oversight.access(actor, propertyId)).team).toBe(true);
+  const view = await team.list(actor, propertyId);
+  expect(view.staff.map((r) => r.id).sort()).toEqual([waiter.id, target.id].sort());
+  expect(
+    view.staff.every((r) => !r.editable && !r.email && !r.phone && !r.lastAuthenticatedAt),
+  ).toBe(true);
+  expect(view.roles).toEqual([]);
+  expect(view.canTest).toBe(false);
+  await expect(team.list(actor, propertyId, 'true')).rejects.toMatchObject({ status: 403 });
+  await expect(
+    team.resend(actor, propertyId, target.id, {
+      email: target.email,
+      invitedAt: new Date().toISOString(),
+    }),
+  ).rejects.toMatchObject({ status: 403 });
+  await expect(
+    team.manage(actor, propertyId, target.id, {
+      action: 'status',
+      updatedAt: new Date().toISOString(),
+      reason: 'Testing directory access',
+      status: 'inactive',
+    }),
+  ).rejects.toMatchObject({ status: 403 });
+});

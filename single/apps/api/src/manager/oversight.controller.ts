@@ -1,3 +1,5 @@
+import { teamAccess } from '../auth/team-scope.js';
+import { AllowTask } from '../staff/tasks.js';
 import {transactionLabel} from '@hotelqr/contracts';
 import {salesLedger} from '../prisma/tenant-prisma-client.js';
 import { acknowledgeTarget,acknowledgeInput,saveTarget,targetInput,targetView } from './outlet-targets.js';
@@ -165,12 +167,13 @@ export class OversightController {
     })));
   }
   @Get('access')
+  @AllowTask('team.read')
   @Header('Cache-Control', 'private, no-store')
   async access(@CurrentUser() a: Actor, @Param('propertyId', ParseUUIDPipe) p: string) {
     const { allowed, roles } = await this.scope(a, p);
     const archive = admin(a,p) || (!a.lockedStation && a.roles.some(r=>r.propertyId===p&&!r.outletId&&r.role==='property_admin') &&
       (await this.db.$queryRaw<unknown[]>`SELECT property_id FROM sales_retirement_settings WHERE property_id=${p} AND allow_admin_read`).length>0);
-    return {archive,team: roles.some(r=>['property_admin','group_admin','manager'].includes(r.role)), ...Object.fromEntries(
+    return {archive,team: teamAccess(roles,p,a.grants).allowed, ...Object.fromEntries(
       ['transactions', 'god', 'tax'].map((k) => [k, allowed(k as Area).length > 0]),
     )};
   }

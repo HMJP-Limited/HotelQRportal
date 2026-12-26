@@ -62,7 +62,7 @@ export function DirectorWorkspace({
     ['transactions', 'Transaction Centre', Receipt],
     ...balancePages.map(([id,text,icon]):Nav=>[id,text,icon]),
     ['staff-shifts', 'Shift reports', FileText],
-    ['director-staff', 'Staff', UsersRound],
+    ['director-staff', 'Staff directory', UsersRound],
   ];
   if (full)
     entries.push(

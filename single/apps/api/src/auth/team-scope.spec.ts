@@ -5,9 +5,36 @@ import { teamScope } from './team-scope.js';
 const role = (role: string, outletId?: string) => ({ role, propertyId: 'hotel', outletId });
 describe('Staff management boundaries', () => {
   it('does not inherit administrative access from operational and reporting groups', () => {
-    for (const r of ['cashier', 'supervisor', 'waiter', 'accountant'])
+    for (const r of ['cashier', 'supervisor', 'waiter'])
       expect(() => teamScope([role(r)], 'hotel')).toThrow(ForbiddenException);
     expect(() => teamScope([role('group_admin')], 'other')).toThrow(ForbiddenException);
+  });
+  it('offers a scoped, read-only directory to accountants and explicit grants', () => {
+    const grant = { propertyId: 'hotel', outletId: 'bar', tasks: ['team.read' as const] };
+    for (const d of [
+      teamScope([role('accountant', 'bar')], 'hotel'),
+      teamScope([role('waiter', 'bar')], 'hotel', false, [grant]),
+    ]) {
+      expect(d.readOnly).toBe(true);
+      expect(d.assignable).toEqual([]);
+      expect(d.visible).toMatchObject({ outletId: { in: ['bar'] } });
+      expect(d.canViewContact([{ outletId: 'bar' }])).toBe(false);
+      expect(() => d.checkGrant('cashier', 'bar')).toThrow();
+    }
+    expect(() =>
+      teamScope([role('waiter')], 'hotel', false, [{ ...grant, propertyId: 'other' }]),
+    ).toThrow();
+    expect(() => teamScope([role('accountant')], 'hotel', true)).toThrow();
+  });
+  it('does not convert a wider read scope into management authority', () => {
+    const m = teamScope([role('manager', 'bar'), role('accountant')], 'hotel');
+    expect(m.full).toBe(true);
+    expect(m.manageFull).toBe(false);
+    expect(m.canViewContact([{ outletId: 'rooms' }])).toBe(false);
+    expect(m.canViewContact([{ outletId: 'bar' }])).toBe(true);
+    expect(() => m.checkGrant('waiter', null)).toThrow();
+    expect(() => m.checkGrant('waiter', 'rooms')).toThrow();
+    m.checkGrant('waiter', 'bar');
   });
   it('keeps Director access read-only and excludes hidden identities', () => {
     const d = teamScope([role('director', 'bar')], 'hotel');

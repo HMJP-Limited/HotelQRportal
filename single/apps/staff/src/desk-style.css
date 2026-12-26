@@ -228,6 +228,21 @@
     ) {
     color: var(--desk-headerText) !important;
   }
+  html[data-desk-style] .staff-shell .staff-topbar :is(
+    .staff-topbar__property, .staff-topbar__property svg,
+    .staff-topbar__breadcrumb, .staff-topbar__breadcrumb strong, .staff-topbar__breadcrumb svg,
+    .staff-connection:not(.is-offline), .staff-profile-trigger, .staff-profile-trigger__text small, .staff-profile-trigger > svg
+  ) {
+    color: var(--desk-headerText);
+  }
+  html[data-desk-style] .staff-shell .staff-topbar .staff-profile-trigger:is(:hover,[aria-expanded=true]) {
+    background: var(--desk-tint);
+    color: var(--desk-ink);
+  }
+  html[data-desk-style] .staff-shell .staff-topbar .staff-profile-trigger:is(:hover,[aria-expanded=true]) :is(small,svg) {
+    color: inherit;
+  }
+  html[data-desk-style] .staff-shell .staff-topbar .staff-topbar__leading { overflow:hidden; }
   html[data-desk-style] .rf-header .rf-theme {
     background: transparent;
     border-color: currentColor;
@@ -513,7 +528,7 @@
       button[aria-pressed='true'],
       button[type='submit']
     ),
-  html[data-desk-style] .rf .ov button[aria-pressed='true']:not(.oc-rank) {
+  html[data-desk-style] .rf .ov:not(.staff-team) button[aria-pressed='true']:not(.oc-rank) {
     background: var(--desk-action);
     border-color: var(--desk-action);
     color: white;

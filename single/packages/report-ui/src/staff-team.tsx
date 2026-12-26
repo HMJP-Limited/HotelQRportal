@@ -1,8 +1,23 @@
 import { ReasonField } from './reason-field.js';
-import { useState, type FormEvent, type ReactNode } from 'react';
+import { useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
   UsersRound,
+  UserRoundCheck,
+  UserRoundX,
+  UserRoundMinus,
+  Mail,
+  Clock3,
+  CalendarDays,
+  MapPin,
+  Search,
+  ArrowDownAZ,
+  RotateCcw,
+  ChevronRight,
+  ContactRound,
+  LockKeyhole,
+  BriefcaseBusiness,
+  History,
   FlaskConical,
   UserPlus,
   RefreshCw,
@@ -19,7 +34,8 @@ type Assignment = { id: string; role: string; outletId: string | null };
 type Person = {
   id: string;
   name: string;
-  email: string;
+  email: string | null;
+  contact: boolean;
   phone: string | null;
   employeeNumber: string | null;
   jobTitle: string | null;
@@ -47,6 +63,8 @@ type Person = {
 type Directory = {
   hotel: { name: string; timeZone: string };
   full: boolean;
+  manageFull: boolean;
+  managedOutlets: string[];
   readOnly: boolean;
   canTest: boolean;
   testing: boolean;
@@ -64,6 +82,7 @@ const roleNames: Record<string, string> = {
   bar: 'Bar team',
   front_desk: 'Front desk',
   accountant: 'Accountant',
+  stock_keeper: 'Stock keeper',
 };
 const label = (v: string) =>
   roleNames[v] ?? v.charAt(0).toUpperCase() + v.slice(1).replaceAll('_', ' ');
@@ -79,12 +98,14 @@ const options = (values: string[]) =>
   ));
 const scopes = (d: Directory) => (
   <>
-    {d.full && <option value="property">Entire property</option>}
-    {d.outlets.map((o) => (
-      <option key={o.id} value={o.id}>
-        {o.name}
-      </option>
-    ))}
+    {d.manageFull && <option value="property">Entire property</option>}
+    {d.outlets
+      .filter((o) => d.manageFull || d.managedOutlets.includes(o.id))
+      .map((o) => (
+        <option key={o.id} value={o.id}>
+          {o.name}
+        </option>
+      ))}
   </>
 );
 const titles = {
@@ -98,16 +119,19 @@ const titles = {
 export function StaffDirectory({
   property,
   actor,
+  outletId = '',
   request: api,
   admin = false,
   directorSettings,
 }: {
   property: string;
   actor: string;
+  outletId?: string;
   request: <T>(path: string, init?: RequestInit) => Promise<T>;
   admin?: boolean;
   directorSettings?: (id: string) => ReactNode;
 }) {
+  const profileRef = useRef<HTMLElement>(null);
   const [testing, setTesting] = useState(admin);
   const [view, setView] = useState<'directory' | 'sales' | 'history'>('directory');
   const [focus, setFocus] = useState('');
@@ -133,11 +157,15 @@ export function StaffDirectory({
   const [filter, search] = useState('');
   const [state, status] = useState('');
   const [site, scope] = useState('');
+  const [sort, orderBy] = useState('name');
+  const [position, filterRole] = useState('');
   const [selected, select] = useState('');
   const reset = () => {
     search('');
     status('');
     scope('');
+    filterRole('');
+    orderBy('name');
     select('');
   };
   function open(action: Operation, person?: Person, assignment?: Assignment) {
@@ -183,7 +211,7 @@ export function StaffDirectory({
     fail('');
     try {
       const result = await api<{ delivery?: string }>(
-        root + '/' + (u?.id ?? 'invite') + (resend ? '/resend-test' : mode),
+        root + '/' + (u?.id ?? 'invite') + (resend ? (testing ? '/resend-test' : '/resend') : mode),
         {
           method: 'POST',
           body: JSON.stringify(body),
@@ -228,53 +256,99 @@ export function StaffDirectory({
           timeZone: d.hotel.timeZone,
         })
       : '—';
+  const location = outletId || site;
+  const roles = Array.from(
+    new Set(d.staff.flatMap((u) => u.roleAssignments.map((r) => role(u, r)))),
+  ).sort();
+  const terms = filter.trim().toLowerCase().split(/\s+/);
   const matches = d.staff.filter(
     (u) =>
-      (!site || u.roleAssignments.some((r) => !r.outletId || r.outletId === site)) &&
-      [
-        u.name,
-        u.employeeNumber,
-        u.email,
-        u.phone,
-        u.department,
-        u.jobTitle,
-        ...u.roleAssignments.flatMap((r) => [role(u, r), outlet(d, r.outletId)]),
-      ]
-        .join(' ')
-        .toLowerCase()
-        .includes(filter.trim().toLowerCase()),
+      ((!location && !position) ||
+        u.roleAssignments.some(
+          (r) =>
+            (!location || !r.outletId || r.outletId === location) &&
+            (!position || role(u, r) === position),
+        )) &&
+      terms.every((term) =>
+        [
+          u.name,
+          u.employeeNumber,
+          u.email,
+          u.phone,
+          u.department,
+          u.jobTitle,
+          ...u.roleAssignments.flatMap((r) => [role(u, r), outlet(d, r.outletId)]),
+        ]
+          .join(' ')
+          .toLowerCase()
+          .includes(term),
+      ),
   );
   const test = (u: Person, key: string) => !key || (key === 'shift' ? u.inShift : u.status === key);
-  const shown = matches.filter((u) => test(u, state));
+  const shown = matches
+    .filter((u) => test(u, state))
+    .sort((a, b) => {
+      const byName = a.name.localeCompare(b.name);
+      if (sort === 'reverse') return -byName;
+      if (sort === 'recent') return b.updatedAt.localeCompare(a.updatedAt) || byName;
+      if (sort === 'shift') return Number(b.inShift) - Number(a.inShift) || byName;
+      return byName;
+    });
   const person = shown.find((u) => u.id === selected) ?? shown[0];
   const cards = [
-    ['', testing ? 'Test accounts' : 'Staff'],
-    ['active', 'Active'],
-    ['shift', 'In shift window'],
-    ['invited', 'Invited'],
-    ['suspended', 'Suspended'],
-    ['inactive', 'Inactive'],
+    ['', testing ? 'Test accounts' : 'All staff', UsersRound],
+    ['active', 'Active', UserRoundCheck],
+    ['shift', 'In shift window', Clock3],
+    ['invited', 'Invited', Mail],
+    ['suspended', 'Suspended', UserRoundX],
+    ['inactive', 'Inactive', UserRoundMinus],
   ] as const;
+  const initials = (name: string) =>
+    name
+      .trim()
+      .split(/\s+/)
+      .slice(0, 2)
+      .map((n) => n.charAt(0))
+      .join('')
+      .toUpperCase();
+  const badge = (row: Person) => (
+    <span className="team-state" data-status={row.status}>
+      {label(row.status)}
+    </span>
+  );
   const u = form?.person;
   const action = form?.action;
   const shift = person?.shift;
   return (
     <main className="ov staff-team">
-      <div className="team-head">
+      <div className="team-head team-title">
+        <span className="team-symbol">
+          <UsersRound size={24} />
+        </span>
         <div>
           <h1>
-            {testing ? 'Live test accounts' : d.readOnly ? 'Staff oversight' : 'Staff management'}
+            {testing ? 'Live test accounts' : d.readOnly ? 'Staff directory' : 'Staff management'}
           </h1>
           <p>
-            {d.hotel.name} · {d.full ? 'Entire property' : 'Assigned outlets'} · {d.hotel.timeZone}{' '}
-            {d.readOnly && ' · Read only'}
+            {d.hotel.name} ·{' '}
+            {outletId ? outlet(d, outletId) : d.full ? 'Entire property' : 'Assigned outlets'} ·{' '}
+            {d.hotel.timeZone}{' '}
           </p>
         </div>
+        {d.readOnly && (
+          <span className="team-lock">
+            <LockKeyhole size={14} /> Read only
+          </span>
+        )}
         {!form && (
           <>
             {view === 'directory' && (
-              <button onClick={() => q.refetch()} aria-label="Refresh staff">
-                <RefreshCw />
+              <button
+                onClick={() => q.refetch()}
+                aria-label="Refresh staff"
+                disabled={q.isFetching}
+              >
+                <RefreshCw /> Refresh
               </button>
             )}
             {d.canTest && (
@@ -310,8 +384,8 @@ export function StaffDirectory({
       </div>
       {testing && (
         <p className="team-warning">
-          Live test accounts have the same role permissions as regular staff. Orders, payments and stock are real.
-          Their actions remain in the audit trail. Disable access when testing ends.
+          Live test accounts have the same role permissions as regular staff. Orders, payments and
+          stock are real. Their actions remain in the audit trail. Disable access when testing ends.
         </p>
       )}
       {d.canTest && !form && (
@@ -509,171 +583,306 @@ export function StaffDirectory({
         </form>
       ) : (
         <>
-          <div className="ov-row ov-controls">
+          <div className="directory-filters">
             <label>
               Find staff
-              <input
-                type="search"
-                placeholder="Name, staff number, department or role"
-                value={filter}
-                onChange={(e) => search(e.target.value)}
-              />
+              <span className="team-search">
+                <Search size={17} />
+                <input
+                  type="search"
+                  placeholder="Name, number, role or department"
+                  value={filter}
+                  onChange={(e) => search(e.target.value)}
+                />
+              </span>
             </label>
             <label>
-              Outlet
-              <select value={site} onChange={(e) => scope(e.target.value)}>
-                <option value="">All assigned outlets</option>
-                {d.outlets.map((o) => (
-                  <option key={o.id} value={o.id}>
-                    {o.name}
-                  </option>
+              Role
+              <select value={position} onChange={(e) => filterRole(e.target.value)}>
+                <option value="">All roles</option>
+                {roles.map((r) => (
+                  <option key={r}>{r}</option>
                 ))}
               </select>
             </label>
-            <button onClick={reset}>Reset filters</button>
+            {!outletId && (
+              <label>
+                Outlet
+                <select value={site} onChange={(e) => scope(e.target.value)}>
+                  <option value="">All assigned outlets</option>
+                  {d.outlets.map((o) => (
+                    <option key={o.id} value={o.id}>
+                      {o.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            <button onClick={reset}>
+              <RotateCcw />
+              Reset filters
+            </button>
           </div>
-          <div className="ov-stats">
-            {cards.map(([k, text]) => (
+          <div className="team-counts" role="group" aria-label="Filter staff by status">
+            {cards.map(([k, text, Icon]) => (
               <button key={k} aria-pressed={k === state} onClick={() => status(k)}>
+                <Icon />
+                <span>{text}</span>
                 <strong>{matches.filter((u) => test(u, k)).length}</strong>
-                {text}
               </button>
             ))}
           </div>
-          <div className="team-body">
-            <div className="ov-box team-list">
-              <h2>
-                {shown.length} {shown.length === 1 ? 'record' : 'records'}
-              </h2>
-              {shown.map((row) => (
-                <button key={row.id} aria-pressed={person === row} onClick={() => select(row.id)}>
-                  <span>
-                    <b>{row.name}</b>
-                    <small>
-                      {[
-                        row.employeeNumber,
-                        row.jobTitle ||
-                          row.roleAssignments.map((r) => role(row, r)).join(', ') ||
-                          'No role',
-                      ]
-                        .filter(Boolean)
-                        .join(' · ')}
-                    </small>
-                  </span>
-                  <span className="team-state">{label(row.status)}</span>
-                </button>
-              ))}
-              {!shown.length && <p>No matching records.</p>}
+          {shown.length === 0 ? (
+            <div className="team-empty">
+              <UsersRound size={32} />
+              <h2>{d.staff.length === 0 ? 'No staff in this directory' : 'No matching staff'}</h2>
+              {(filter || state || position || site) && (
+                <button onClick={reset}>Clear filters</button>
+              )}
             </div>
-            {person && (
-              <section className="ov-box team-info">
+          ) : (
+            <div className="team-body">
+              <div className="team-index">
                 <div className="team-head">
-                  <div>
-                    <h2>{person.name}</h2>
-                    <p>
-                      {[person.jobTitle, person.department, label(person.employmentType)]
-                        .filter(Boolean)
-                        .join(' · ')}
-                    </p>
+                  <h2 aria-live="polite">
+                    {shown.length} {shown.length === 1 ? 'record' : 'records'}
+                  </h2>
+                  <div className="team-sort">
+                    <ArrowDownAZ size={16} />
+                    <select
+                      value={sort}
+                      onChange={(e) => orderBy(e.target.value)}
+                      aria-label="Sort staff"
+                    >
+                      <option value="name">Name A–Z</option>
+                      <option value="reverse">Name Z–A</option>
+                      <option value="recent">Last updated</option>
+                      <option value="shift">In shift first</option>
+                    </select>
                   </div>
-                  <span className="team-state">{label(person.status)}</span>
                 </div>
-                {person.editable && (
-                  <div className="ov-row">
-                    <button onClick={() => open('profile', person)}>
-                      <Pencil />
-                      Edit profile
+                <div
+                  className="directory-people"
+                  key={[filter, state, site, sort, position].join('|')}
+                  aria-label="Staff records"
+                  role="group"
+                >
+                  {shown.map((row) => (
+                    <button
+                      key={row.id}
+                      aria-pressed={person === row}
+                      aria-controls="staff-profile"
+                      onClick={(e) => {
+                        select(row.id);
+                        const panel = profileRef.current;
+                        if (
+                          panel &&
+                          panel.getBoundingClientRect().top >
+                            e.currentTarget.getBoundingClientRect().bottom
+                        ) {
+                          panel.focus({ preventScroll: true });
+                          panel.scrollIntoView({ block: 'start' });
+                        }
+                      }}
+                    >
+                      <span className="directory-avatar" aria-hidden="true">
+                        {initials(row.name)}
+                      </span>
+                      <span className="team-person">
+                        <b>{row.name}</b>
+                        <small>
+                          {[
+                            row.employeeNumber,
+                            row.jobTitle ||
+                              row.roleAssignments.map((r) => role(row, r)).join(', ') ||
+                              'No role',
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')}
+                        </small>
+                        {row.inShift && (
+                          <small className="team-duty">
+                            <Clock3 size={13} /> In shift window
+                          </small>
+                        )}
+                      </span>
+                      {badge(row)}
+                      <ChevronRight />
                     </button>
-                    {d.canTest && (
-                      <>
-                        <button onClick={() => open('convert', person)}>
-                          <FlaskConical />
-                          {testing ? 'Convert to regular staff' : 'Convert to LIVE TEST'}
-                        </button>
-                        <button
-                          onClick={() => {
-                            setFocus(person.id);
-                            setView('sales');
-                          }}
-                        >
-                          Test sales
-                        </button>
-                      </>
-                    )}
-                    {testing && person.status === 'invited' && person.invitedAt && (
-                      <button onClick={() => open('resend', person)}>Resend invitation</button>
-                    )}
-                    {(person.status !== 'invited' || testing) &&
-                      !(testing && person.status === 'inactive' && !person.activatedAt) && (
-                        <button onClick={() => open('status', person)}>
-                          <UserRoundCog />
-                          Change status
-                        </button>
-                      )}
-                  </div>
-                )}
-                <dl>
-                  {Object.entries({
-                    'Employee number': person.employeeNumber,
-                    Email: person.email,
-                    Phone: person.phone,
-                    'Last sign-in': person.lastAuthenticatedAt
-                      ? time(person.lastAuthenticatedAt)
-                      : 'No sign-in recorded',
-                    Created: time(person.createdAt),
-                    'Last updated': time(person.updatedAt),
-                    Invited: person.invitedAt && time(person.invitedAt),
-                    Activated: person.activatedAt && time(person.activatedAt),
-                    Suspended: person.suspendedAt && time(person.suspendedAt),
-                    Deactivated: person.deactivatedAt && time(person.deactivatedAt),
-                  })
-                    .filter(([key, v]) => !!v || key === 'Employee number' || key === 'Phone')
-                    .map(([k, v]) => (
-                      <div key={k}>
-                        <dt>{k}</dt>
-                        <dd>{v || '—'}</dd>
-                      </div>
-                    ))}
-                </dl>
-                <h3>Roles and outlets</h3>
-                {person.roleAssignments.map((r) => (
-                  <div className="team-grant" key={r.id}>
-                    <ShieldCheck size={17} />
-                    <span>
-                      {role(person, r)} · {outlet(d, r.outletId)}
+                  ))}
+                </div>
+              </div>
+              {person && (
+                <section
+                  ref={profileRef}
+                  tabIndex={-1}
+                  id="staff-profile"
+                  className="team-info"
+                  aria-label="Staff profile"
+                >
+                  <div className="team-head team-profile">
+                    <span className="directory-avatar" aria-hidden="true">
+                      {initials(person.name)}
                     </span>
-                    {person.editable &&
-                      person.roleAssignments.every(
-                        (v) => d.roles.includes(v.role) && v.role !== 'director',
-                      ) && (
-                        <button onClick={() => open('assignment', person, r)}>
-                          Change assignment
+                    <div>
+                      <h2>{person.name}</h2>
+                      <p>
+                        {[person.jobTitle, person.department, label(person.employmentType)]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </p>
+                    </div>
+                    {badge(person)}
+                  </div>
+                  {person.editable && (
+                    <div className="team-actions">
+                      <button onClick={() => open('profile', person)}>
+                        <Pencil />
+                        Edit profile
+                      </button>
+                      {d.canTest && (
+                        <>
+                          <button onClick={() => open('convert', person)}>
+                            <FlaskConical />
+                            {testing ? 'Convert to regular staff' : 'Convert to LIVE TEST'}
+                          </button>
+                          <button
+                            onClick={() => {
+                              setFocus(person.id);
+                              setView('sales');
+                            }}
+                          >
+                            Test sales
+                          </button>
+                        </>
+                      )}
+                      {d.canTest && person.status === 'invited' && person.invitedAt && (
+                        <button onClick={() => open('resend', person)}>
+                          <Mail /> Resend invitation
                         </button>
                       )}
+                      {(person.status !== 'invited' || testing) &&
+                        !(testing && person.status === 'inactive' && !person.activatedAt) && (
+                          <button onClick={() => open('status', person)}>
+                            <UserRoundCog />
+                            Change status
+                          </button>
+                        )}
+                    </div>
+                  )}
+
+                  <div className="team-facts">
+                    <div>
+                      <h3>
+                        <BriefcaseBusiness /> Roles and outlets
+                      </h3>
+                      {person.roleAssignments.map((r) => (
+                        <div className="team-grant" key={r.id}>
+                          <ShieldCheck size={17} />
+                          <span>
+                            {role(person, r)} · {outlet(d, r.outletId)}
+                          </span>
+                          {person.editable &&
+                            person.roleAssignments.every(
+                              (v) => d.roles.includes(v.role) && v.role !== 'director',
+                            ) && (
+                              <button onClick={() => open('assignment', person, r)}>
+                                Change assignment
+                              </button>
+                            )}
+                        </div>
+                      ))}
+                      {admin &&
+                        testing &&
+                        person.roleAssignments.some((r) => r.role === 'director') &&
+                        directorSettings?.(person.id)}
+                      {!person.roleAssignments.length && <p>No active assignments</p>}
+                    </div>
+                    <div>
+                      <h3>
+                        <CalendarDays /> {person.inShift ? 'Current shift' : 'Shift schedule'}
+                      </h3>
+                      {shift ? (
+                        <>
+                          <p>
+                            <b>
+                              {time(shift.startsAt)} – {time(shift.endsAt)}
+                            </b>
+                          </p>
+                          <p className="team-location">
+                            <MapPin size={14} />
+                            {outlet(d, shift.outletId)} · {label(shift.origin)}
+                          </p>
+                          {shift.extensions.map((x) => (
+                            <p key={x.requestedEnd}>
+                              Extension requested until {time(x.requestedEnd)}
+                            </p>
+                          ))}
+                        </>
+                      ) : (
+                        <p>No current or upcoming shift recorded.</p>
+                      )}
+                    </div>
                   </div>
-                ))}
-                {admin && testing && person.roleAssignments.some((r) => r.role === 'director') &&
-                  directorSettings?.(person.id)}
-                {!person.roleAssignments.length && <p>No active assignments</p>}
-                <h3>{person.inShift ? 'Current shift' : 'Shift schedule'}</h3>
-                {shift ? (
-                  <>
-                    <p>
-                      {time(shift.startsAt)} – {time(shift.endsAt)}
-                    </p>
-                    <p>
-                      {outlet(d, shift.outletId)} · {label(shift.origin)}
-                    </p>
-                    {shift.extensions.map((x) => (
-                      <p key={x.requestedEnd}>Extension requested until {time(x.requestedEnd)}</p>
-                    ))}
-                  </>
-                ) : (
-                  <p>No current or upcoming shift recorded.</p>
-                )}
-              </section>
-            )}
-          </div>
+                  <div className="team-details">
+                    <h3>
+                      <ContactRound /> Employee details
+                    </h3>
+                    <dl>
+                      <div>
+                        <dt>Employee number</dt>
+                        <dd>{person.employeeNumber || '—'}</dd>
+                      </div>
+                      <div>
+                        <dt>Department</dt>
+                        <dd>{person.department || 'Unassigned'}</dd>
+                      </div>
+                      {person.contact && (
+                        <>
+                          <div>
+                            <dt>Email</dt>
+                            <dd>{person.email || '—'}</dd>
+                          </div>
+                          <div>
+                            <dt>Phone</dt>
+                            <dd>{person.phone || '—'}</dd>
+                          </div>
+                        </>
+                      )}
+                    </dl>
+                  </div>
+                  <div className="team-details">
+                    <h3>
+                      <History /> Account activity
+                    </h3>
+                    <dl>
+                      {Object.entries({
+                        'Last sign-in':
+                          person.contact &&
+                          (person.lastAuthenticatedAt
+                            ? time(person.lastAuthenticatedAt)
+                            : 'No sign-in recorded'),
+                        'Last updated': time(person.updatedAt),
+                        Created: time(person.createdAt),
+                        Invited: person.invitedAt && time(person.invitedAt),
+                        Activated: person.activatedAt && time(person.activatedAt),
+                        Suspended: person.suspendedAt && time(person.suspendedAt),
+                        Deactivated: person.deactivatedAt && time(person.deactivatedAt),
+                      }).map(
+                        ([k, v]) =>
+                          v && (
+                            <div key={k}>
+                              <dt>{k}</dt>
+                              <dd>{v}</dd>
+                            </div>
+                          ),
+                      )}
+                    </dl>
+                  </div>
+                </section>
+              )}
+            </div>
+          )}
         </>
       )}
     </main>

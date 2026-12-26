@@ -8,6 +8,7 @@ import { useState, type ReactNode } from 'react';
 import { useQuery, useMutation } from '@tanstack/react-query';
 import {
   BadgeCheck,
+  UsersRound,
   Undo2,
   ListChecks,
   BookText,
@@ -34,6 +35,7 @@ import { AccountSecurityPage } from '../features/security/page.js';
 import { DeskSupport } from './desk-support.js';
 import { useSupportConfig } from '../features/staff-support.js';
 import { AccountOrders, orderPath } from './account-orders.js';
+import { StaffTeam } from '../features/staff-team.js';
 import { ShiftReports } from '../features/shift-reports.js';
 import { OutletComparison } from '../features/outlet-comparison.js';
 import { TeamQueue, useQueue } from './desk-team.js';
@@ -160,7 +162,7 @@ export function useDeskTools(
   const inbox = useQueue(p, user.id, 'notifications', visible('/notifications'));
   const reports = useQuery({
     queryKey: ['oversight-access', user.id, p],
-    enabled: f,
+    enabled: f || visible('/team'),
     queryFn: () => api<Record<string, boolean>>('/api/v1/staff/oversight/' + p + '/access'),
     retry: false,
     refetchInterval: 60000,
@@ -213,6 +215,8 @@ export function useDeskTools(
   if (!blind && visible('/reports')) pages.push(['library', 'Shared reports', BookText]);
   if (!f && !blind && !sku.isError && sku.data?.some((x) => x.id === p && !x.storesOnly))
     pages.push(['sku', 'SKU & barcodes', ScanBarcode]);
+  if (visible('/team') && !reports.isError && reports.data?.team)
+    pages.push(['staff-directory', 'Staff directory', UsersRound]);
   if (!f && visible('/shift-reports')) pages.push(['staff-shifts', 'Shift history', Clock]);
   if (f && !reports.isError) {
     if (reports.data?.transactions) pages.push(['transactions', 'Order reconciliation', Receipt]);
@@ -332,6 +336,9 @@ export function useDeskTools(
             />
           );
           break;
+        case 'staff-directory':
+          body = <StaffTeam key={p + outlet} property={p} outletId={outlet} />;
+          break;
         case 'staff-shifts':
           body = <ShiftReports property={p} />;
           break;
@@ -355,7 +362,7 @@ export function useDeskTools(
     pages,
     unread: inbox.isError ? 0 : (inbox.data?.rows.filter((r) => r.status === 'unread').length ?? 0),
     content: active ? (
-      <main className="rk">
+      page === 'staff-directory' ? body : <main className="rk">
         {!['comparison', 'staff-shifts', 'security','credentials','duty-stock'].includes(page) && <h1>{active[1]}</h1>}
         {item && (
           <p>

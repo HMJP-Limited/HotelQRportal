@@ -1,3 +1,4 @@
+import { AllowTask } from '../staff/tasks.js';
 import {
   BadRequestException,
   Body,
@@ -83,7 +84,7 @@ export class StaffTeamController {
   private async scope(db: Prisma.TransactionClient, a: Actor, p: string, testing = false) {
     if (a.lockedStation || !a.roles.some((r) => r.propertyId === p)) throw new ForbiddenException();
     const { roles } = await reportingRoles(db, a, p);
-    return teamScope(roles, p, testing);
+    return teamScope(roles, p, testing, a.grants);
   }
   private verify(a: Actor, token?: string) {
     if (!this.auth.verifyStepUp(token, a.id))
@@ -92,6 +93,7 @@ export class StaffTeamController {
       });
   }
   @Get()
+  @AllowTask('team.read')
   @Header('Cache-Control', 'private, no-store')
   async list(
     @CurrentUser() a: Actor,
@@ -147,15 +149,15 @@ export class StaffTeamController {
           },
         },
       }),
-      scope.director ? [] : this.db.user.findMany({ where: scope.writable, select: { id: true } }),
-      scope.director
+      scope.readOnly ? [] : this.db.user.findMany({ where: scope.writable, select: { id: true } }),
+      scope.readOnly
         ? []
         : this.db.staffDepartment.findMany({
             where: property,
             select: { name: true },
             orderBy: { name: 'asc' },
           }),
-      scope.director
+      scope.readOnly
         ? []
         : this.db.staffJobTitle.findMany({
             where: property,
@@ -166,19 +168,25 @@ export class StaffTeamController {
     const edit = new Set(writable.map((r) => r.id));
     return {
       hotel,
-      readOnly: scope.director,
+      readOnly: scope.readOnly,
       canTest: scope.owner,
       testing: testing === 'true',
       full: scope.full,
+      manageFull: scope.manageFull,
+      managedOutlets: scope.managedOutlets,
       roles: scope.assignable,
       departments: departments.map((r) => r.name),
       titles: titles.map((r) => r.name),
       outlets: outlets.map((o) => ({ id: o.id, name: (o.nameI18n as { en?: string }).en || o.id })),
       staff: staff.map(({ staffShifts, staffPhoneEnc, ...u }) => {
         const shift = staffShifts[0];
+        const contact = scope.canViewContact(u.roleAssignments);
         return {
           ...u,
-          phone: staffPhoneEnc ? this.phones.decrypt(staffPhoneEnc) : null,
+          contact,
+          email: contact ? u.email : null,
+          lastAuthenticatedAt: contact ? u.lastAuthenticatedAt : null,
+          phone: contact && staffPhoneEnc ? this.phones.decrypt(staffPhoneEnc) : null,
           editable: edit.has(u.id) && u.id !== a.id,
           shift: shift ?? null,
           inShift: u.status === 'active' && !!shift && shift.startsAt <= now,
@@ -234,7 +242,29 @@ export class StaffTeamController {
     body: { email: string; invitedAt: string },
     @Headers('x-step-up-token') token?: string,
   ) {
-    const scope = await this.scope(this.db, a, p, true);
+    return this.replaceInvite(a, p, id, body, true, token);
+  }
+  @Post(':userId/resend')
+  async resend(
+    @CurrentUser() a: Actor,
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @Param('userId', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(z.strictObject({ email: z.email(), invitedAt: z.iso.datetime() })))
+    body: { email: string; invitedAt: string },
+    @Headers('x-step-up-token') token?: string,
+  ) {
+    return this.replaceInvite(a, p, id, body, false, token);
+  }
+  private async replaceInvite(
+    a: Actor,
+    p: string,
+    id: string,
+    body: { email: string; invitedAt: string },
+    testing: boolean,
+    token?: string,
+  ) {
+    const scope = await this.scope(this.db, a, p, testing);
+    if (!scope.owner) throw new ForbiddenException();
     this.verify(a, token);
     const target = await this.db.user.findFirst({
       where: { ...scope.writable, id, status: 'invited' },
@@ -263,7 +293,7 @@ export class StaffTeamController {
     @Headers('x-step-up-token') token?: string,
     @Query('testing') testing?: string,
   ) {
-    if (a.id === id || (await this.scope(this.db, a, p, testing === 'true')).director)
+    if (a.id === id || (await this.scope(this.db, a, p, testing === 'true')).readOnly)
       throw new ForbiddenException();
     if (b.action === 'convert') {
       await this.scope(this.db, a, p, true);
@@ -286,7 +316,7 @@ export class StaffTeamController {
               roleAssignments: { select: assignment },
             },
           });
-          if (!current || scope.director)
+          if (!current || scope.readOnly)
             throw new ForbiddenException('This staff record is outside your management access.');
           const { email, activatedAt, ...before } = current;
           if (current.updatedAt.toISOString() !== b.updatedAt)

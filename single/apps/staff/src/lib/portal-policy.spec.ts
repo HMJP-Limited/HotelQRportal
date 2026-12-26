@@ -11,6 +11,18 @@ const runner: StaffIdentity = {
   grants: [{ propertyId: 'A', outletId: 'bar', tasks: ['kitchen.items'] }],
 };
 describe('page permission coverage', () => {
+  it('shows the staff directory only for eligible roles or a scoped directory task', () => {
+    for (const role of ['accountant', 'manager', 'director', 'group_admin','property_admin']) {
+      const user = { roles: [{ propertyId: 'A', role, outletId: 'bar' }] };
+      expect(canSee(user, '/team', 'A', 'bar')).toBe(true);
+      expect(canSee(user, '/team', 'A', 'rooms')).toBe(false);
+    }
+    const granted = { ...runner, grants: [{ propertyId: 'A', outletId: 'bar', tasks: ['team.read' as const] }] };
+    expect(canSee(granted, '/team', 'A', 'bar')).toBe(true);
+    expect(canSee(granted, '/team', 'A', 'rooms')).toBe(false);
+    expect(canSee(granted, '/team', 'B')).toBe(false);
+    expect(canSee(runner, '/team', 'A')).toBe(false);
+  });
   it('limits shift oversight to leads and explicit grants in the selected hotel and outlet', () => {
     const path = '/staff-shifts';
     for (const role of ['manager', 'property_admin', 'group_admin'] as const) {

@@ -113,6 +113,10 @@ export async function personalAccess(db: DB, actor: Actor) {
     const fullTax = reportRoles.some((r) => !r.outletId && permits(r.role, config, 'tax'));
     for (const r of reportRoles) {
       if (r.outletId && !outlets.some((o) => o.id === r.outletId)) continue;
+      if (['director','accountant','property_admin','group_admin','manager'].includes(r.role)) {
+        const read = r.role === 'director' || r.role === 'accountant';
+        add('Shifts & team', read ? 'View staff directory' : 'Manage staff within assigned outlets', false, undefined, r.outletId);
+      }
       for (const area of areas) {
         if (!permits(r.role, config, area)) continue;
         if (['prepare', 'file', 'nrs'].includes(area) && (r.outletId || !fullTax)) continue;

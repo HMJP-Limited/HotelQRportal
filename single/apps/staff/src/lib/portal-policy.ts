@@ -138,7 +138,8 @@ export function canSee(
         ASSISTED_ORDER_ROLES.some((allowed) => allowed === r.role) ||
         (r.role === 'group_admin' && !r.outletId),
     );
-  if (path === '/order-discounts' || path === '/team')
+  if (path === '/team' && roles.some((r) => ['group_admin','property_admin','manager','accountant'].includes(r.role))) return true;
+  if (path === '/order-discounts')
     return roles.some((r) => ['group_admin', 'property_admin', 'manager'].includes(r.role));
   if (['/support', '/support-requests', '/support-reminders'].includes(path))
     return roles.length > 0;
@@ -279,7 +280,7 @@ export function groupActions(path: string, role: StaffAccessRole, live?: AccessG
   if (path === '/transactions') return lead || role === 'director' || role === 'accountant' ? ['Review orders and payments within reporting access'] : [];
   if (['/god-view','/outlet-comparison','/performance-targets'].includes(path))
     return owner || role === 'manager' || role === 'accountant' || role === 'director' ? ['View performance within reporting access'] : [];
-  if (path === '/team') return lead ? ['Manage staff within assigned outlets (managers and administrators)'] : role === 'director' ? ['Read staff records within assigned outlets'] : [];
+  if (path === '/team') return lead ? ['Manage staff within assigned outlets (managers and administrators)'] : ['director','accountant'].includes(role) ? ['Read staff records within assigned outlets'] : [];
   const desk = teamPage(path);
   if (desk) {
     if (!deskRole(desk.id, role, false)) return [];

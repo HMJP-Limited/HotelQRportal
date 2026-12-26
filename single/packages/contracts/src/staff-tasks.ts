@@ -43,6 +43,7 @@ export const STAFF_TASKS = {
     'Read financial reports, expenses, suppliers, budgets and business days',
   ],
   'finance.expenses': ['/finance', 'Read finance, record and submit expenses'],
+  'team.read': ['/team', 'View staff names, roles, status and shifts in assigned outlets'],
   'shifts.review': [
     '/staff-shifts',
     'Review staff shifts, transactions and print Daily Summary reports',

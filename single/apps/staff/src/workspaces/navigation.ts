@@ -5,6 +5,7 @@ const groups: Record<string, string> = {
   rollout: 'Go-live controls',
   certification: 'Go-live controls',
   'duty-stock':'Outlet stock',credentials:'Credentials',
+  'staff-directory': 'Shifts & team',
   'director-staff': 'Shifts & team',
   'director-executive': 'Reports & analytics',
   'bf-register':'Breakfast','bf-receipts':'Breakfast','bf-reports':'Breakfast',home: 'Workspace',

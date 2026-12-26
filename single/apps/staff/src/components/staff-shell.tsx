@@ -277,7 +277,7 @@ function StaffWorkspace({
   if(online&&!assistance&&!pos?.practice&&views.data?.god)items.push({to:'/outlet-comparison',propertyId,label:'Outlet comparison',group:'God View',icon:ChartColumnBig,description:'God View · Outlet comparison'});
   const varianceCount=useTargetCount(propertyId,user.id,!!(online&&!assistance&&!pos?.practice&&views.data?.god));
   if(online&&!assistance&&!pos?.practice&&views.data?.god)items.push({to:'/performance-targets',propertyId,label:'Performance targets'+(varianceCount?' ('+varianceCount+')':''),group:'God View',icon:TargetIcon,description:'God View · Performance targets and variance alerts'});
-  if(online && !assistance && !pos?.practice && views.data?.team) items.push({to:'/team',propertyId,label:'Staff management',group:'Management',icon:UsersRound,description:'Staff profiles, roles, invitations and account status'});
+  if(online && !assistance && !pos?.practice && views.data?.team) items.push({to:'/team',propertyId,label:'Staff directory',group:'Shifts & team',icon:UsersRound,description:'Staff profiles, roles, invitations and account status'});
   if(online&&!assistance&&!pos?.practice&&views.data?.tax)items.push({to:'/tax-compliance',propertyId,label:'Tax workspace',group:'Tax & Compliance',icon:ClipboardCheck,description:'Tax & Compliance · Tax workspace'});
   const support = useSupportConfig(propertyId, user.id, online && !assistance);
   const supportEnabled = online && !!support.data && Object.values(support.data).some(Boolean);
