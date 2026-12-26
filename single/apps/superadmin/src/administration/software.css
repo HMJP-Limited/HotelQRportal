@@ -414,3 +414,67 @@
 .sw-sku-setup[open] > * + * {
   margin-top: 14px;
 }
+.sw-control .sw-summary {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 8px;
+}
+.sw-control .sw-summary button {
+  display: grid;
+  gap: 4px;
+  text-align: left;
+  justify-content: start;
+  padding: 10px 12px;
+  color: var(--sw);
+  background: white;
+  border: 1px solid #d5e5da;
+  border-radius: 9px;
+}
+.sw-control .sw-summary button[aria-pressed='true'] {
+  background: var(--sw);
+  color: white;
+}
+.sw-control .sw-summary strong {
+  font-variant-numeric: tabular-nums;
+  font-size: 22px;
+}
+.sw-control .sw-line input {
+  padding: 10px 12px;
+  border: 1px solid #c3d9cc;
+  border-radius: 8px;
+  width: min(340px, 100%);
+}
+.sw-control a,
+.sw-troubleshoot summary {
+  color: var(--sw);
+  font-weight: 650;
+  cursor: pointer;
+}
+.sw-control .sw-table {
+  max-height: 390px;
+  overflow: auto;
+}
+.sw-control p,
+.sw-control h2 {
+  margin: 0;
+}
+#windows-actions {
+  scroll-margin-top: 100px;
+}
+.sw-control {
+  container-type: inline-size;
+}
+@container (max-width:1120px) {
+  .sw-control .sw-summary {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+@container (max-width:580px) {
+  .sw-control .sw-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.sw-control .sw-summary button {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

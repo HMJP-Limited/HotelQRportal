@@ -16,7 +16,7 @@ export const certExpires = '2028-12-17T00:03:22.000Z';
 export const version = z
   .string()
   .regex(
-    /^(0|[1-9]\d{0,3})\.(0|[1-9]\d{0,3})\.(0|[1-9]\d{0,3})(?:-rc\.(?:[1-9]\d{0,3}|48\.(?:[1-9]|[1-5][0-9]|6[0-9]|70|71|72|73|74|75|76|77|78|79|80|81|82|83|84|85)))?(?:-legacy)?$/,
+    /^(0|[1-9]\d{0,3})\.(0|[1-9]\d{0,3})\.(0|[1-9]\d{0,3})(?:-rc\.(?:[1-9]\d{0,3}|48\.(?:[1-9]|[1-7][0-9]|8[0-6])))?(?:-legacy)?$/,
   );
 export const sameEdition = (a: string, b: string) =>
   a.endsWith('-legacy') === b.endsWith('-legacy');
@@ -27,7 +27,7 @@ export const rank = (v: string) => {
     .split('-rc.');
   // 48.10 follows 48.9. Reserve consecutive integer slots for the RC48 patches.
   const [series, patch] = (rc ?? '10000').split('.').map(Number);
-  const patches = 85;
+  const patches = 86;
   const ordinal = series + (series > 48 ? patches : (patch ?? 0));
   return base.split('.').reduce((n, x) => n * 10000 + Number(x), 0) * (10000 + patches) + ordinal;
 };
@@ -50,12 +50,19 @@ const metadata = z
   })
   .strict();
 export type Envelope = { data: string; signature: string };
+// Cache only the signature and parse result of an identical signed envelope.
+// Eligibility, property scope, archive state and time are evaluated on each request.
+const verified = new Map<string, Envelope & { meta: Readonly<z.infer<typeof metadata>> }>();
 export function unpack(row: { version: string; envelope: Envelope }) {
   try {
-    const bytes = Buffer.from(row.envelope.data, 'base64');
-    if (!verify('sha256', bytes, signingKey, Buffer.from(row.envelope.signature, 'base64')))
-      return null;
-    const p = metadata.parse(JSON.parse(bytes.toString()));
+    const { data, signature } = row.envelope;
+    const hit = verified.get(row.version);
+    let p = hit && hit.data === data && hit.signature === signature ? hit.meta : undefined;
+    if (!p) {
+      const bytes = Buffer.from(data, 'base64');
+      if (!verify('sha256', bytes, signingKey, Buffer.from(signature, 'base64'))) return null;
+      p = Object.freeze(metadata.parse(JSON.parse(bytes.toString())));
+    }
     const now = Date.now() / 1000;
     if (
       p.version !== row.version ||
@@ -65,6 +72,10 @@ export function unpack(row: { version: string; envelope: Envelope }) {
       (p.version.includes('-rc.') && p.channel !== 'pilot')
     )
       return null;
+    if (p !== hit?.meta && data.length < 16384 && signature.length < 2048) {
+      if (verified.size >= 256) verified.delete(verified.keys().next().value!);
+      verified.set(row.version, { data, signature, meta: p });
+    }
     return p;
   } catch {
     return null;

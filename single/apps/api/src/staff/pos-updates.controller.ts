@@ -149,9 +149,9 @@ async function catalogue(tx: Tx, p: string) {
   return rows
     .flatMap((row) => {
       const meta = unpack(row);
-      return meta ? [{ meta, envelope: row.envelope }] : [];
+      return meta ? [{ meta, envelope: row.envelope, order: rank(meta.version) }] : [];
     })
-    .sort((a, b) => rank(b.meta.version) - rank(a.meta.version));
+    .sort((a, b) => b.order - a.order);
 }
 async function policy(tx: Tx, p: string): Promise<z.infer<typeof settings>> {
   const [row] = await tx.$queryRaw<
@@ -335,7 +335,7 @@ export class UpdateAdmin {
     });
     return {
       timeZone,
-      policy: await policy(this.db, p),
+      policy: config,
       devices: devices.map((d, index) => {
         const event = latest.find((e) => e.targetId === d.id);
         const info = event?.after as { version?: string; target?: string; reason?: string } | null;

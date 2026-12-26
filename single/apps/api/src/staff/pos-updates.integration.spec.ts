@@ -1,11 +1,11 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { PrismaClient } from '@prisma/client';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { UpdateAdmin, UpdateClient } from './pos-updates.controller.js';
 import { digest } from '../auth/mobile-device.js';
 import { expireTraces } from './pos-diagnostics.js';
-import { defaults } from './pos-release.js';
+import { defaults, unpack } from './pos-release.js';
 import type { AuthService } from '../auth/auth.service.js';
 it.runIf(process.env.POS_FIXTURE)(
   'restricts assignments to approved devices and owners, respects shifts, pauses, rollback and status validation',
@@ -65,6 +65,23 @@ it.runIf(process.env.POS_FIXTURE)(
             '/release.json',
           'utf8',
         );
+        const envelope = JSON.parse(payload);
+        const row = { version: v, envelope };
+        const meta = unpack(row)!;
+        expect(meta.version).toBe(v);
+        expect(unpack(row)).toBe(meta);
+        expect(unpack({ ...row, envelope: { ...envelope, signature: 'invalid' } })).toBeNull();
+        expect(unpack({ ...row, envelope: { ...envelope, data: 'e30=' } })).toBeNull();
+        expect(unpack({ ...row, version: '1.0.0' })).toBeNull();
+        const clock = vi.spyOn(Date, 'now');
+        try {
+          clock.mockReturnValue(meta.expires * 1000);
+          expect(unpack(row)).toBeNull();
+          clock.mockReturnValue(meta.issued * 1000 - 1);
+          expect(unpack(row)).toBeNull();
+        } finally {
+          clock.mockRestore();
+        }
         await db.$executeRaw`INSERT INTO pos_releases VALUES (${v},${payload}::jsonb,${p})`;
       }
       await expect(client.check('', {})).rejects.toThrow();

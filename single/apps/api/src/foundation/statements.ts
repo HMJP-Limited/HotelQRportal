@@ -3,8 +3,7 @@ import { z } from 'zod';
 import type { StaffUserData } from '../common/decorators/request.decorators.js';
 import { type Tx, permit, requireThat, current, days, dayOffset } from './model.js';
 import { ledgerNames } from './finance.js';
-import { rolloutAccess } from './rollout.js';
-import { counterOnly } from '../catalog/stores.js';
+import { rolloutAccess } from './rollout-access.js';
 
 const hash = (v: unknown) => createHash('sha256').update(JSON.stringify(v)).digest('hex');
 export const statementAction = z.strictObject({
@@ -151,7 +150,7 @@ export async function financialReview(
   command?: Command,
 ) {
   const access = await rolloutAccess(tx, p, user);
-  permit(access?.financial && !(await counterOnly(tx, p, user.id)));
+  permit(access?.financial);
   const [hotel] = await tx.$queryRaw<
     { today: string; zone: string; currency: string; name: string }[]
   >`select (now() at time zone "timeZone")::date::text today,"timeZone" zone,"baseCurrency" currency,name from properties where id=${p} and status='active'`;
@@ -318,7 +317,9 @@ export async function financialReview(
     last.valid &&
     submitted?.valid &&
     submitted.data.key === key &&
-    submitted.data.action === 'submit';
+    submitted.data.action === 'submit' &&
+    (last.data.action !== 'approve' ||
+      (last.author !== submitted.author && last.data.preparer === submitted.author));
   const status = !last
     ? 'Draft'
     : last.data.action === 'return'

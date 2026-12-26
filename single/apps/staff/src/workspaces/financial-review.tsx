@@ -240,15 +240,18 @@ function sections(r: Review): Section[][] {
   ];
 }
 export function FinancialReview({
+  week,
   p,
   user,
   match,
 }: {
   p: string;
+  week?: string;
   user: string;
   match?: (init: Record<string, string>) => void;
 }) {
-  const [range, setRange] = useState(''),
+  const pair = week?.match(/^(\d{4}-\d{2}-\d{2})_(\d{4}-\d{2}-\d{2})$/);
+  const [range, setRange] = useState(pair ? '?from=' + pair[1] + '&through=' + pair[2] : ''),
     [tab, choose] = useState(0),
     [message, tell] = useState(''),
     [note, edit] = useState('');

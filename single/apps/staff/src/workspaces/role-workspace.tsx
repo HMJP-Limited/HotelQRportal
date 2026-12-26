@@ -1,7 +1,4 @@
-import { FinancialReview } from './financial-review.js';
 import {ShiftBalances,balancePages,useBalanceRights} from '../features/shift-balances.js';
-import { InventoryOnboarding } from './inventory-onboarding.js';
-import { Rollout } from './rollout.js';
 import { Activity, type TradingDay } from './activity.js';
 import { ShiftReports } from '../features/shift-reports.js';
 import { RoleFrame } from './role-frame.js';
@@ -9,7 +6,7 @@ import { useDeskTools } from './desk-tools.js';
 import { canSee } from '../lib/portal-policy.js';
 import { useNavigate, useRouterState } from '@tanstack/react-router';
 import { FinanceControl, StockControl } from './control.js';
-import { useEffect, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import {
@@ -58,6 +55,9 @@ import { HotelControls } from '../features/hotel-controls.js';
 import { Metric, Graph, Health, Rack, num } from './visuals.js';
 import './dashboard.css';
 
+const FinancialReview = lazy(async () => ({ default: (await import('./financial-review.js')).FinancialReview }));
+const InventoryOnboarding = lazy(async () => ({ default: (await import('./inventory-onboarding.js')).InventoryOnboarding }));
+const Rollout = lazy(async () => ({ default: (await import('./rollout.js')).Rollout }));
 type Props = { user: StaffIdentity; finance: boolean; signOut: () => Promise<void> };
 type FinanceScope = {
   properties: { id: string; name: string }[];
@@ -661,7 +661,7 @@ function Workspace({
         </div>
       }
     >
-      {body}
+      <Suspense fallback={<p role="status">Loading workspace…</p>}>{body}</Suspense>
     </RoleFrame>
   );
   if (!permitted)
@@ -674,7 +674,7 @@ function Workspace({
       </main>,
     );
   if (page === 'financial-statements') return frame(<>
-    <FinancialReview key={p+user.id} user={user.id} p={p}
+    <FinancialReview key={p+user.id+focus} user={user.id} p={p} week={focus}
       match={s?.forms.some(t=>t.action==='BankBatch')?initial=>actions.launch('BankBatch',initial):undefined}/>
     {editorPanel}
   </>);
@@ -683,7 +683,7 @@ function Workspace({
       <InventoryOnboarding key={p+user.id} user={user.id} p={p} canConfigure={canSee(user,'/duty-stock',p)} {...actions}/>
       {editorPanel}
     </>);
-  if(page==='rollout'||page==='certification') return frame(<Rollout approval={page==='certification'} key={p+user.id+page} p={p} user={user.id} finance={f}/>);
+  if(page==='rollout'||page==='certification') return frame(<Rollout go={go} approval={page==='certification'} key={p+user.id+page} p={p} user={user.id} finance={f}/>);
   if (tools.content)
     return frame(
       <div key={page} className="role-section">

@@ -21,7 +21,6 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
 import { CurrentUser, type StaffUserData } from '../common/decorators/request.decorators.js';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
 import { inventoryPlan } from './inventory-onboarding.js';
-import { counterOnly } from '../catalog/stores.js';
 import { context, input, type Input } from './model.js';
 import { rollout, rolloutAccess, rolloutRequest, type RolloutInput } from './rollout.js';
 import { lock } from './finance.js';
@@ -51,7 +50,7 @@ export class FoundationController {
       return {
         visible: !!access,
         financial: !!access?.financial,
-        inventory: !!access && !(await counterOnly(tx, p, user.id)),
+        inventory: !!access,
       };
     });
   }
@@ -61,7 +60,7 @@ export class FoundationController {
     return this.db.$transaction(
       async (tx) => {
         const access = await rolloutAccess(tx, p, user);
-        if (!access || (await counterOnly(tx, p, user.id))) throw new ForbiddenException();
+        if (!access) throw new ForbiddenException();
         const plan = await inventoryPlan(tx, p);
         // Match the existing Stores cost boundary even when a manager can sign off.
         if (!access.accounts) {

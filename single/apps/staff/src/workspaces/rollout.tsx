@@ -7,6 +7,7 @@ type Row = { id: string; name: string; values: string[] };
 type Area = 'accounts' | 'stock';
 type Action = Area | 'start' | 'certify' | 'approve' | 'return' | 'activate';
 type Report = {
+  name: string;
   access: Record<Area | 'manage' | 'financial' | 'owner', boolean>;
   today: string;
   end: string;
@@ -20,6 +21,19 @@ type Report = {
   opening: string | null;
   effective?: string;
   certification: null | {
+    certificateId: string | null;
+    periodDays?: Report['days'];
+    proof: null | {
+      from: string;
+      through: string;
+      version: string;
+      status: string;
+      entries: number;
+      dueMinor: string;
+      unmatched: number;
+      blockers: [string, number][];
+      signers: { action: string; name: string; at: string; note: string }[];
+    };
     certified: boolean;
     approved: boolean;
     canCertify: boolean;
@@ -76,16 +90,19 @@ type Input = {
 const columns = { accounts: ['Net cash', 'POS', 'Transfer', 'Other receipts'], stock: ['Units'] };
 const format = (n: string) => Number(n).toLocaleString('en-GB', { maximumFractionDigits: 2 });
 export function Rollout({
+  go,
   p,
   user,
   finance,
   approval,
 }: {
+  go: (page: string, record?: string) => void;
   approval: boolean;
   p: string;
   user: string;
   finance: boolean;
 }) {
+  const [exporting, setExporting] = useState(false);
   const [through, date] = useState('');
   const [message, notify] = useState('');
   const path = '/api/v1/staff/hotel-controls/' + p + '/rollout';
@@ -132,6 +149,125 @@ export function Rollout({
   };
   const actions: { action: Action; caption: string; hint: string }[] = [];
   const c = r.certification;
+  const proof = c?.proof;
+  const verified = r.gates.filter(([, ok]) => ok).length;
+  const state = r.active
+    ? 'Production active'
+    : c?.approved
+      ? 'Awaiting activation'
+      : c?.certified
+        ? 'Awaiting management'
+        : r.ready
+          ? 'Ready for certification'
+          : 'Preparation incomplete';
+  const due = proof
+    ? (Number(proof.dueMinor) / 100).toLocaleString('en-GB', {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      })
+    : '';
+  async function download() {
+    if (!r || !c || !proof || exporting) return;
+    setExporting(true);
+    try {
+      const { saveA4 } = await import('../features/a4-report.js');
+      notify(
+        (await saveA4({
+          hotel: r.name,
+          zone: r.zone,
+          name: 'readiness-' + proof.from + '-' + proof.through,
+          title: r.active ? 'Production activation record' : 'Production readiness review',
+          description: proof.from + ' – ' + proof.through + '  ·  ' + state + '  ·  ' + r.currency,
+          sections: [
+            {
+              title: 'Certification record',
+              headers: ['Evidence', 'Result'],
+              widths: [1, 3],
+              rows: [
+                ['Certificate revision', c.certificateId || 'No current certificate'],
+                ['Activation', r.effective || 'Pending'],
+                [
+                  'Financial review',
+                  proof.status +
+                    ' · ' +
+                    proof.entries +
+                    ' entries · ' +
+                    r.currency +
+                    ' ' +
+                    due +
+                    ' due',
+                ],
+                ['Statement revision', proof.version],
+                ...c.totals.map((t) => [t.name, t.values[0]]),
+              ],
+            },
+            {
+              title: 'Checks',
+              headers: ['Control', 'Result'],
+              widths: [4, 1],
+              rows: r.gates.map(([a, ok]) => [a, ok ? 'Verified' : 'Pending']),
+            },
+            {
+              title: 'Parallel operations',
+              headers: ['Hotel date', 'Accounts', 'Stock'],
+              widths: [2, 1, 1],
+              rows: (c.periodDays || r.days).map((d) => [
+                d.day,
+                d.accountsOK ? 'Matched' : 'Pending',
+                d.stockOK ? 'Matched' : 'Pending',
+              ]),
+            },
+            ...(proof.blockers.length
+              ? [
+                  {
+                    title: 'Statement exceptions',
+                    headers: ['Check', 'Count'],
+                    widths: [4, 1],
+                    rows: proof.blockers,
+                  },
+                ]
+              : []),
+            {
+              title: 'Recorded decisions · prior decisions may have been superseded',
+              headers: ['Action', 'Staff', 'Hotel time', 'Reference'],
+              widths: [1, 1.5, 1.5, 2],
+              rows: [
+                ...proof.signers.map((x) => [
+                  'Statement ' + x.action,
+                  x.name,
+                  new Date(x.at).toLocaleString('en-GB', { timeZone: r.zone }),
+                  x.note,
+                ]),
+                ...r.entries
+                  .filter((e) => !e.code.includes('/'))
+                  .map((e) => [
+                    e.code,
+                    e.name,
+                    new Date(e.at).toLocaleString('en-GB', { timeZone: r.zone }),
+                    e.reference,
+                  ]),
+              ],
+            },
+            {
+              title: 'Trial balance · ' + r.currency,
+              headers: ['Ledger account', 'Mapping', 'Balance', 'Verified'],
+              widths: [3, 2, 2, 1],
+              rows: c.statement.map((a) => [
+                a.account,
+                a.mapping?.code || 'Unmapped',
+                format(String(Number(a.balance) / 100)),
+                a.verified ? 'Yes' : 'Pending',
+              ]),
+            },
+          ],
+        })) || 'PDF prepared.',
+      );
+    } catch {
+      notify('Could not prepare the readiness PDF. Refresh and try again.');
+    } finally {
+      setExporting(false);
+    }
+  }
   if (approval && c?.canApprove)
     actions.push({
       action: 'approve',
@@ -177,6 +313,12 @@ export function Rollout({
             save.reset();
           }}
         />
+        {approval && proof && (
+          <button disabled={!canEdit || exporting} onClick={download}>
+            <FileDown size={16} />
+            {exporting ? 'Preparing PDF…' : 'Readiness PDF'}
+          </button>
+        )}
         <button disabled={!canEdit} onClick={() => void query.refetch()}>
           <RefreshCw size={16} />
           Refresh
@@ -199,6 +341,82 @@ export function Rollout({
           </span>
         )}
       </div>
+      {approval && proof && (
+        <section className="run-proof">
+          <div className="run-row">
+            <div>
+              <small>
+                {proof.from} – {proof.through} ·{' '}
+                {r.active ? 'Activation record' : 'Seven-day review'}
+              </small>
+              <h2>{state}</h2>
+            </div>
+            <button
+              disabled={!canEdit}
+              onClick={() => go('financial-statements', proof.from + '_' + proof.through)}
+            >
+              Review statements <ArrowRight size={16} />
+            </button>
+          </div>
+          <div className="run-measures">
+            <div>
+              Readiness checks
+              <strong>
+                {verified} / {r.gates.length}
+              </strong>
+              <progress aria-label="Verified checks" value={verified} max={r.gates.length} />
+            </div>
+            <div>
+              Financial review<strong>{proof.status}</strong>
+              {proof.entries} journal entries
+            </div>
+            <div>
+              Customer balance
+              <strong>
+                {r.currency} {due}
+              </strong>
+              For orders in this period
+            </div>
+            <div>
+              Unmatched allocations<strong>{proof.unmatched}</strong>Review original payment
+              evidence
+            </div>
+          </div>
+          {proof.blockers.length > 0 && (
+            <details open>
+              <summary>Resolve {proof.blockers.length} financial checks before approval</summary>
+              <div className="run-gates">
+                {proof.blockers.map(([a, n]) => (
+                  <div key={a}>
+                    <Clock size={16} />
+                    <span>{a}</span>
+                    <strong>{n}</strong>
+                  </div>
+                ))}
+              </div>
+            </details>
+          )}
+          {proof.status === 'Changed' && (
+            <p>
+              Evidence or signing authority changed. Submit the updated statements for a fresh
+              review.
+            </p>
+          )}
+          {proof.signers.map((x) => (
+            <p key={x.action}>
+              {x.action === 'approve' ? 'Approved' : 'Submitted'} by {x.name} ·{' '}
+              {new Date(x.at).toLocaleString('en-GB', { timeZone: r.zone })}
+            </p>
+          ))}
+          {c.certificateId && <p>Certificate revision · {c.certificateId}</p>}
+          {!r.active && (
+            <p>
+              Complete the checks below, then have Accounts submit the seven-day statements for
+              independent approval. Publishing a desktop update leaves these decisions unchanged.
+            </p>
+          )}
+        </section>
+      )}
       {approval && c ? (
         <section>
           <h2>Production approval</h2>
@@ -264,7 +482,7 @@ export function Rollout({
         </section>
       ) : (
         <p>
-          Compare independent records with HotelQR. Recording checks never posts a second sale,
+          Compare independent records with LadyLynx POS. Recording checks never posts a second sale,
           payment or inventory movement.
         </p>
       )}

@@ -646,6 +646,35 @@ it('reconciles two independent registers against seven signed days without chang
     });
     await post(owner, 'Approve', { ticket: review });
   }
+  const draft = await readRun(owner);
+  expect(draft.ready).toBe(false);
+  expect(draft.certification?.proof).toMatchObject({
+    from: start,
+    through: end,
+    status: 'Draft',
+    blockers: [],
+  });
+  expect((await readRun(keeper)).certification).toBeNull();
+  await expect(submit(finance, 'certify')).rejects.toMatchObject({ status: 403 });
+  const { financialReview } = await import('./statements.js');
+  const sign = async (actor: typeof owner, action: 'approve' | 'submit', from = start) =>
+    db.$transaction(async (tx) => {
+      const r = await financialReview(tx, p, actor, from, end);
+      await financialReview(tx, p, actor, from, end, {
+        action,
+        from,
+        through: end,
+        note: 'QA approved statement evidence',
+        version: r.version,
+      });
+    });
+  await sign(finance, 'submit');
+  expect((await readRun(owner)).ready).toBe(false);
+  const reviewer = await member('manager');
+  await sign(reviewer, 'approve');
+  await expect(submit(finance, 'certify', end, undefined, draft.version)).rejects.toMatchObject({
+    status: 409,
+  });
   const checked = await readRun(owner);
   expect(checked.gates.filter((g) => !g[1])).toEqual([]);
   expect(checked.ready).toBe(true);
@@ -664,8 +693,24 @@ it('reconciles two independent registers against seven signed days without chang
   await submit(manager, 'approve');
   await expect(submit(manager, 'activate')).rejects.toMatchObject({ status: 403 });
   await expect(submit(owner, 'activate', end, 'missing')).rejects.toMatchObject({ status: 400 });
+  const firstId = (await readRun(owner)).certification?.certificateId;
+  expect(firstId).toBeTruthy();
+  await db.roleAssignment.delete({ where: { id: reviewer.assignment } });
+  expect((await readRun(owner)).certification?.proof.status).toBe('Changed');
+  await expect(submit(owner, 'activate')).rejects.toMatchObject({ status: 403 });
+  await sign(finance, 'submit');
+  await sign(manager, 'approve');
+  await expect(submit(owner, 'activate')).rejects.toMatchObject({ status: 403 });
+  await submit(finance, 'certify');
+  await submit(manager, 'approve');
   await submit(owner, 'activate');
-  expect((await readRun(owner)).active).toBe(true);
+  const activated = await readRun(owner);
+  expect(activated.active).toBe(true);
+  expect(activated.certification?.certificateId).not.toBe(firstId);
+  expect(activated.certification?.proof.signers).toHaveLength(2);
+  expect((await readRun(owner, start)).certification?.proof).toEqual(
+    activated.certification?.proof,
+  );
   await expect(submit(owner, 'activate')).rejects.toMatchObject({ status: 400 });
   expect(await db.auditLog.count({ where: { propertyId: p, action: 'rollout.activate' } })).toBe(1);
   await expect(

@@ -6,7 +6,8 @@ import { Resources } from './resources.js';
 import { BackupSettings } from './backup-settings.js';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Monitor, Download, ShieldCheck, AlertCircle, RefreshCw, History } from 'lucide-react';
+import { Download, RefreshCw, History } from 'lucide-react';
+import { deploymentStatus } from './deployment-status.js';
 import { ownerApi } from '../api.js';
 import { StudioPage, useSettingsGuard } from './settings-studio.js';
 import { accessDate, useAccessMutation, type AccessNavigation } from './access-ui.js';
@@ -90,8 +91,11 @@ function WindowsDownloads({ releases }: { releases: Fleet['releases'] }) {
   const installers = windowsInstallers(releases);
   return (
     <section className="sw-downloads" aria-label="Windows POS installers">
-      <h2>Download HotelQR POS</h2>
-      <RepairDownload />
+      <h2>Download LadyLynx POS</h2>
+      <p>
+        Use the installer for the PC’s Windows edition. Publishing a release leaves all existing
+        terminal assignments unchanged.
+      </p>
       {!installers.length && <p>No current Windows installers are available.</p>}
       <div className="sw-editions">
         {installers.map((item) => (
@@ -112,6 +116,10 @@ function WindowsDownloads({ releases }: { releases: Fleet['releases'] }) {
           </section>
         ))}
       </div>
+      <details className="sw-troubleshoot">
+        <summary>Repair an existing Windows updater</summary>
+        <RepairDownload />
+      </details>
       <p>
         Close POS in every session, verify the download and run as administrator. Windows 7 is a
         compatibility pilot only. Neither installer supports Windows 7 without SP1, Windows 8 or
@@ -245,7 +253,8 @@ function PolicyEditor({
       <p>
         Leave Windows on and connected. RC30 or later can close an idle sign-in screen, Home or an
         empty order after a 60-second countdown. Staff can postpone for 30 minutes. Finish shifts,
-        sync pending work and finish active printing first. Exit older POS versions in all Windows sessions.
+        sync pending work and finish active printing first. Exit older POS versions in all Windows
+        sessions.
       </p>
       {p.start === p.end && <p role="alert">Choose different start and end times.</p>}
       <button disabled={pending || !dirty || p.start === p.end}>Save update policy</button>
@@ -363,6 +372,30 @@ function SoftwarePanel({
   const offline = (d: Device) =>
     !d.listening &&
     (!d.seenAt || Date.now() - Date.parse(d.seenAt) > ((f?.policy.minutes ?? 30) * 2 + 2) * 60000);
+  const [term, search] = useState('');
+  const [filter, filterBy] = useState('All');
+  const assess = deploymentStatus(f?.releases ?? []);
+  const summary = devices.map((d) => ({ d, ...assess(d, offline(d)) }));
+  const categories = [
+    'All',
+    'Current',
+    'Other version',
+    'Pending',
+    'Review',
+    'Paused',
+    'Awaiting setup',
+    'Offline',
+  ];
+  const matches = (row: (typeof summary)[number], id: string) =>
+    id === 'All' || (id === 'Offline' ? row.offline : row.state === id);
+  const visible = summary.filter(
+    (row) =>
+      matches(row, filter) &&
+      [row.d.name, row.d.version, row.d.target, row.d.previous, row.d.channel]
+        .join(' ')
+        .toLowerCase()
+        .includes(term.toLowerCase().trim()),
+  );
   const [inspected, inspect] = useState('');
   const device = devices.find((d) => d.id === inspected);
   const eligible = devices.filter(
@@ -379,6 +412,8 @@ function SoftwarePanel({
       f.releases.findIndex((r) => r.version === target) <
         f.releases.findIndex((r) => r.version === d.version),
   );
+  const visibleIds = new Set(visible.map((row) => row.d.id));
+  const options = eligible.filter((d) => visibleIds.has(d.id));
   const title = adminPages[page as keyof typeof adminPages];
   return (
     <StudioPage
@@ -415,7 +450,123 @@ function SoftwarePanel({
             </button>
           </div>
           {message && <p role="status">{message}</p>}
-          {change.error && <p role="alert">{change.error.message}</p>}
+          {change.error &&
+            (change.error.message === 'Verify your identity to manage updates.' ? (
+              <div role="alert" className="sw-box">
+                <strong>Identity verification was not completed</strong>
+                Review the selection and repeat the action with a fresh verification code. The
+                request was refused.
+                <div className="sw-line">
+                  <button onClick={() => navigate('access/security')}>Account security</button>
+                  <button onClick={() => change.reset()}>Dismiss</button>
+                </div>
+              </div>
+            ) : (
+              <p role="alert">{change.error.message}</p>
+            ))}
+          {q.isRefetchError && (
+            <p role="alert">
+              Refresh failed. Last known terminal status is shown. Refresh before approving updates.
+            </p>
+          )}
+          {page === 'software/updates' && (
+            <section className="sw-box sw-control">
+              <div className="sw-line">
+                <h2>Deployment overview</h2>
+                <span>Checked {accessDate(new Date(q.dataUpdatedAt).toISOString())}</span>
+              </div>
+              <div className="sw-summary">
+                {categories.map((id) => (
+                  <button
+                    key={id}
+                    aria-pressed={filter === id}
+                    onClick={() => {
+                      select([]);
+                      filterBy(id);
+                    }}
+                  >
+                    {id}
+                    <strong>{summary.filter((row) => matches(row, id)).length}</strong>
+                  </button>
+                ))}
+              </div>
+              <p>
+                Current means the latest signed release for this edition and channel. Offline can
+                overlap other groups. Rollback checks use the signed catalogue. Verify the local
+                copy on the PC before recovery.
+              </p>
+              <div className="sw-line">
+                <input
+                  type="search"
+                  aria-label="Find a terminal or version"
+                  placeholder="Find a terminal or version"
+                  value={term}
+                  onChange={(e) => {
+                    search(e.target.value);
+                    select([]);
+                  }}
+                />
+                <span>
+                  {visible.length} of {devices.length} terminals ·{' '}
+                  {summary.filter((row) => row.rollback && !row.problem).length} with a signed
+                  previous version
+                </span>
+                <button
+                  onClick={() => {
+                    select([]);
+                    filterBy('All');
+                    search('');
+                  }}
+                >
+                  Reset filters
+                </button>
+              </div>
+              {visible.length ? (
+                <div className="sw-table">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Terminal</th>
+                        <th>Installed</th>
+                        <th>Assigned</th>
+                        <th>Latest eligible</th>
+                        <th>Previous version</th>
+                        <th>Next step</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {visible.map(({ d, state, next, advice, problem, rollback }) => (
+                        <tr key={d.id}>
+                          <td>
+                            <strong>{d.name}</strong>
+                            <small>
+                              {state} · {d.channel}
+                            </small>
+                          </td>
+                          <td>{d.version || 'Unknown'}</td>
+                          <td>{d.target || 'Unassigned'}</td>
+                          <td>{next || '—'}</td>
+                          <td>
+                            {rollback || 'None reported'}
+                            {problem && <small>Unavailable</small>}
+                          </td>
+                          <td>{advice}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <p>No matching terminals.</p>
+              )}
+              <div className="sw-line">
+                <a href="#windows-actions">Manage filtered terminals ↓</a>
+                <button onClick={() => navigate('software/retention')}>
+                  Check release retention
+                </button>
+              </div>
+            </section>
+          )}
           {failed.length > 0 && (
             <p role="alert">
               {failed.length} terminal(s) need attention. Select View failure log beside a terminal.
@@ -427,30 +578,6 @@ function SoftwarePanel({
           )}
           {page === 'software/updates' && (
             <>
-              <div className="sw-grid">
-                {[
-                  { label: 'Approved terminals', icon: Monitor, n: devices.length },
-                  {
-                    label: 'Reporting',
-                    icon: ShieldCheck,
-                    n: devices.filter((d) => !offline(d)).length,
-                  },
-                  {
-                    label: 'Pending updates',
-                    icon: Download,
-                    n: devices.filter(
-                      (d) => d.target && d.version !== d.target && !d.paused && !failed.includes(d),
-                    ).length,
-                  },
-                  { label: 'Needs attention', icon: AlertCircle, n: failed.length },
-                ].map((m) => (
-                  <div key={m.label} className="sw-tile">
-                    <m.icon size={20} />
-                    {m.label}
-                    <strong>{m.n}</strong>
-                  </div>
-                ))}
-              </div>
               {device && (
                 <TerminalLog
                   key={path + device.id}
@@ -477,7 +604,9 @@ function SoftwarePanel({
               )}
               <section className="sw-box">
                 <div className="sw-line">
-                  <h2>Windows terminals</h2>
+                  <h2 id="windows-actions">
+                    Windows terminals · {filter} ({visible.length})
+                  </h2>
                   <button onClick={() => navigate('access/terminals')}>Manage terminals</button>
                 </div>
                 <p>
@@ -521,11 +650,12 @@ function SoftwarePanel({
                   </label>
                   <button
                     disabled={
+                      q.isRefetchError ||
                       !selected.length ||
                       change.isPending ||
                       !f.policy.enabled ||
                       (timing === 'push' && f.policy.rapid === false) ||
-                      selected.some((id) => !eligible.some((d) => d.id === id))
+                      selected.some((id) => !options.some((d) => d.id === id))
                     }
                     onClick={() =>
                       send(
@@ -569,7 +699,7 @@ function SoftwarePanel({
                     Choose Immediate to send approval to connected updaters now.
                   </p>
                 )}
-                {devices.length ? (
+                {visible.length ? (
                   <div className="sw-table">
                     <table>
                       <thead>
@@ -578,10 +708,12 @@ function SoftwarePanel({
                             <input
                               type="checkbox"
                               aria-label="Select eligible terminals"
-                              disabled={!eligible.length}
-                              checked={!!eligible.length && eligible.length === selected.length}
+                              disabled={!options.length}
+                              checked={
+                                !!options.length && options.every((d) => selected.includes(d.id))
+                              }
                               onChange={(e) =>
-                                select(e.target.checked ? eligible.map((d) => d.id) : [])
+                                select(e.target.checked ? options.map((d) => d.id) : [])
                               }
                             />
                           </th>
@@ -594,7 +726,7 @@ function SoftwarePanel({
                         </tr>
                       </thead>
                       <tbody>
-                        {devices.map((d) => (
+                        {visible.map(({ d }) => (
                           <tr key={d.id}>
                             <td>
                               <input
@@ -710,7 +842,7 @@ function SoftwarePanel({
                     </table>
                   </div>
                 ) : (
-                  <p>No approved Windows terminals yet.</p>
+                  <p>No terminals in this view. Reset filters to see all approved PCs.</p>
                 )}
               </section>
             </>

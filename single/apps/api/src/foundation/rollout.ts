@@ -2,7 +2,9 @@ import { inventoryPlan, supplyGapsFor } from './inventory-onboarding.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { StaffUserData } from '../common/decorators/request.decorators.js';
-import { reportingRoles } from '../manager/oversight-access.js';
+import { rolloutAccess } from './rollout-access.js';
+import { financialReview } from './statements.js';
+export { rolloutAccess } from './rollout-access.js';
 import {
   dayOffset,
   current,
@@ -60,32 +62,6 @@ function compare(lines: Line[], submitted: RolloutInput['values'], stock: boolea
   return { differences: String(differences), evidence: JSON.stringify(evidence) };
 }
 
-export async function rolloutAccess(tx: Tx, p: string, user: StaffUserData) {
-  if (!user.familyId || user.lockedStation || user.roles.some((r) => r.role === 'director'))
-    return null;
-  const person = await tx.user.findUnique({
-    where: { id: user.id },
-    select: { status: true, isTestAccount: true },
-  });
-  if (!person || person.status !== 'active' || person.isTestAccount) return null;
-  const { roles, config } = await reportingRoles(tx, user, p);
-  const assigned = await tx.roleAssignment.findMany({
-    where: { propertyId: p, userId: user.id, outletId: null },
-    select: { role: true, scope: true },
-  });
-  const has = (role: string) =>
-    roles.some((r) => r.role === role && !r.outletId) &&
-    assigned.some((r) => r.role === role && r.scope !== 'unassigned');
-  const owner = has('group_admin'),
-    admin = owner || has('property_admin');
-  const manage = admin || (has('manager') && config.profile !== 'supervisor');
-  const accounts = admin || has('accountant'),
-    stock = admin || has('stock_keeper');
-  return manage || accounts || stock
-    ? { owner, manage, accounts, stock, financial: manage || accounts }
-    : null;
-}
-
 export async function rollout(
   tx: Tx,
   p: string,
@@ -95,8 +71,23 @@ export async function rollout(
 ) {
   const access = await rolloutAccess(tx, p, user);
   permit(access);
-  const [hotel] = await tx.$queryRaw<{ today: string; zone: string; currency: string }[]>`
-    select (now() at time zone "timeZone")::date::text today,"timeZone" zone,"baseCurrency" currency from properties where id=${p} and status='active'`;
+  // Reject the action before inspecting a revision from another role's view.
+  if (command) {
+    const duty = {
+      start: access.manage,
+      accounts: access.accounts,
+      stock: access.stock,
+      certify: access.accounts,
+      approve: access.manage,
+      return: access.manage,
+      activate: access.owner,
+    };
+    permit(duty[command.action]);
+  }
+  const [hotel] = await tx.$queryRaw<
+    { today: string; zone: string; currency: string; name: string }[]
+  >`
+    select name,(now() at time zone "timeZone")::date::text today,"timeZone" zone,"baseCurrency" currency from properties where id=${p} and status='active'`;
   permit(hotel);
   const end = through || dayOffset(hotel.today, -1);
   requireThat(
@@ -106,7 +97,8 @@ export async function rollout(
   const controls = await tx.$queryRaw<Entry[]>`
     select h.id,h.kind,h.code,h.revision,h.data,h.author,u.name,h.updated as at from hotel_controls h join users u on u.id=h.author where h.property_id=${p} and kind in ('Rollout','Daily','Balance','Mapping','Enforce') order by h.updated desc,h.id`;
   const entries = controls.filter((c) => c.kind === 'Rollout');
-  const get = (code: string) => entries.find((x) => x.code === code);
+  const controlsByCode = new Map(entries.map((x) => [x.code, x]));
+  const get = (code: string) => controlsByCode.get(code);
   const start = get('start'),
     live = get('activate');
   const report = await overview({ tx, p, controls, zone: hotel.zone }, end);
@@ -159,8 +151,9 @@ export async function rollout(
   );
   const days = report.days.map((d) => {
     const certs = certificates.filter((c) => c.day === d.day);
+    const counts = new Map(certs.map((c) => [c.location, new Map(c.rows.map((r) => [r.sku, r]))]));
     const lines = balances.map((b) => {
-      const proof = certs.find((c) => c.location === b.location)?.rows.find((r) => r.sku === b.sku);
+      const proof = counts.get(b.location)?.get(b.sku);
       return {
         id: b.id,
         name: b.name + ' · ' + b.sku + ' · ' + b.unit,
@@ -214,6 +207,25 @@ export async function rollout(
   const issues = balances.filter(
     (b) => !b.cost || !b.unit.trim() || !b.rule || !b.opening || b.qty < 0,
   );
+  // Use exactly the same property-local period and the same transaction as activation.
+  // A new approval, a changed ledger or a revoked signer invalidates earlier evidence.
+  const from = dayOffset(end, -6);
+  const review =
+    access.financial && !live && from >= '2000-01-01'
+      ? await financialReview(tx, p, user, from, end)
+      : null;
+  const statementProof = review && {
+    from,
+    through: end,
+    status: review.status,
+    version: review.version,
+    entries: review.entries,
+    blockers: review.blockers,
+    dueMinor: review.billing.due,
+    unmatched: review.bank.unmatched,
+    signers: review.status === 'Approved' ? review.history.slice(0, 2) : [],
+  };
+  const inventoryMinor = balances.reduce((sum, b) => sum + b.qty * (b.cost ?? 0), 0);
   const gates = [
     ['Opening journal posted', Number(setup.journal) > 0],
     ['Checked through the last completed hotel day', end === dayOffset(hotel.today, -1)],
@@ -232,8 +244,17 @@ export async function rollout(
       'Seven consecutive days reconciled in both registers',
       days.every((d) => d.accountsOK && d.stockOK),
     ],
+    [
+      'Opening totals within reporting precision',
+      Number.isSafeInteger(inventoryMinor) && Number.isSafeInteger(Number(setup.journal)),
+    ],
+    [
+      'Independent financial approval for these seven days',
+      review?.status === 'Approved' && review.blockers.length === 0,
+    ],
+    ['Customer balances for these seven days settled', review?.billing.due === '0'],
   ] as const;
-  const inventoryMinor = balances.reduce((sum, b) => sum + b.qty * (b.cost ?? 0), 0);
+
   const totals: Line[] = [
     { id: 'opening', name: 'Opening journal control total', values: [money(setup.journal)] },
     {
@@ -242,13 +263,11 @@ export async function rollout(
       values: [money(String(inventoryMinor))],
     },
   ];
-  const ready =
-    Number.isSafeInteger(inventoryMinor) &&
-    Number.isSafeInteger(Number(setup.journal)) &&
-    gates.every(([, ok]) => ok);
+  const ready = gates.every(([, ok]) => ok);
   const key = hash([
     end,
     setup,
+    statementProof?.version,
     get('return')?.revision,
     supplyGaps,
     plan.products,
@@ -337,6 +356,15 @@ export async function rollout(
         ...comparison,
         snapshot: JSON.stringify({
           statement: report.statement,
+          statementProof,
+          gates,
+          periodDays: days.map(({ day, signed, counted, accountsOK, stockOK }) => ({
+            day,
+            signed,
+            counted,
+            accountsOK,
+            stockOK,
+          })),
           balances,
           setup,
           days: days.map((d) => ({ day: d.day, accountsKey: d.accountsKey, stockKey: d.stockKey })),
@@ -389,6 +417,8 @@ export async function rollout(
     });
     return { saved: true };
   }
+  const snapshot =
+    access.financial && live && certification ? JSON.parse(certification.data.snapshot) : null;
   return {
     access,
     ...hotel,
@@ -400,6 +430,12 @@ export async function rollout(
     effective: live?.data.effective,
     certification: access.financial
       ? {
+          certificateId:
+            (live || certified) && certification
+              ? certification.id + '/' + certification.revision
+              : null,
+          proof: live ? (snapshot?.statementProof ?? null) : statementProof,
+          periodDays: snapshot?.periodDays,
           certified: !!live || certified,
           approved: !!live || approved,
           canCertify,
@@ -407,14 +443,13 @@ export async function rollout(
           canActivate,
           canReturn,
           totals: live && certification ? JSON.parse(certification.data.evidence) : totals,
-          statement:
-            live && certification
-              ? JSON.parse(certification.data.snapshot).statement
-              : report.statement,
+          statement: live && certification ? snapshot.statement : report.statement,
         }
       : null,
     allowed,
-    gates: access.financial ? gates : gates.slice(2, 7),
+    gates: access.financial
+      ? (snapshot?.gates ?? (live ? gates.slice(0, 8) : gates))
+      : gates.slice(2, 7),
     opening: access.financial ? money(setup.journal) : null,
     gaps: [
       ...costs.map((i) => ['Product catalogue', i.sku, ...i.issues]),

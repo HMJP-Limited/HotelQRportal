@@ -141,3 +141,36 @@
   box-shadow: 0 4px 24px #0002;
   z-index: 2;
 }
+.run-proof {
+  border-top: 3px solid var(--work-action);
+  overflow-wrap: anywhere;
+}
+.run-proof h2 {
+  margin: 2px 0 0;
+}
+.run-measures {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(222px, 100%), 1fr));
+  gap: 12px;
+  margin: 16px 0;
+}
+.run-measures > div {
+  background: var(--staff-bg);
+  border: 1px solid var(--staff-line);
+  border-radius: 10px;
+  padding: 14px;
+}
+.run-measures strong {
+  display: block;
+  font-size: clamp(18px, 1.6vw, 24px);
+  font-variant-numeric: tabular-nums;
+}
+.run-measures progress {
+  width: 100%;
+  accent-color: var(--work-action);
+  height: 10px;
+}
+.run-proof details {
+  border-top: 1px solid var(--staff-line);
+  padding-top: 14px;
+}
