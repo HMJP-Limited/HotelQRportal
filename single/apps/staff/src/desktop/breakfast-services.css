@@ -1,0 +1,126 @@
+.bf-service-buttons,
+.bf-service-buttons > button,
+.bf-step,
+.bf-service-form form > div,
+.bf-extras > div {
+  display: flex;
+  gap: 0.6rem;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.bf-service-buttons {
+  margin: 0.65rem 0;
+}
+.bf-service-buttons > button b {
+  background: #daf3e6;
+  border-radius: 0.4rem;
+  padding: 0.2rem 0.45rem;
+  color: #17503d;
+}
+.bf-service-form {
+  border: 1px solid #77887a60;
+  background: var(--surface, Canvas);
+  color: inherit;
+  padding: 1.2rem;
+  border-radius: 1rem;
+  width: min(94vw, 36rem);
+  max-height: 90dvh;
+  overflow: auto;
+  margin: auto;
+}
+.bf-service-form::backdrop {
+  background: #0e241dc0;
+}
+.bf-service-form form > div,
+.bf-extras > div {
+  justify-content: space-between;
+}
+.bf-service-form h2 {
+  font-size: 1.22rem;
+  margin: 0;
+}
+.bf-service-form fieldset,
+.bf-service-form label,
+.bf-lines,
+.bf-extras span:first-child {
+  display: grid;
+  gap: 0.4rem;
+  min-width: 0;
+}
+.bf-service-form fieldset {
+  border: none;
+  margin: 1rem 0 0;
+  gap: 1rem;
+  padding: 0;
+}
+.bf-service-form input,
+.bf-service-form select,
+.bf-service-form button,
+.bf-step button,
+.bf-step input {
+  padding: 0.5rem;
+  border: 1px solid #81948980;
+  border-radius: 0.5rem;
+  min-height: 44px;
+  background: transparent;
+  color: inherit;
+}
+.bf-service-form select option {
+  background: Canvas;
+  color: CanvasText;
+}
+.bf-service-form .bf-main {
+  background: #225c49;
+  color: white;
+}
+.bf-extras {
+  width: 100%;
+  grid-column: 1/-1;
+}
+.bf-extras > div {
+  border-block-start: 1px solid #77887a50;
+  padding: 0.65rem 0;
+  font-size: 0.86rem;
+}
+.bf-extras .bf-step {
+  display: flex;
+  gap: 0.2rem;
+  flex-wrap: nowrap;
+}
+.bf-extras .bf-step input {
+  width: 4rem;
+  text-align: center;
+}
+.bf-extras .bf-step button {
+  width: 2.6rem;
+  min-width: 0;
+}
+.bf-lines {
+  font-size: 0.8rem;
+  text-align: left;
+  white-space: nowrap;
+}
+.bf-disposition {
+  display: grid;
+  gap: 0.65rem;
+  grid-column: 1/-1;
+}
+.bf-disposition [role='group'] {
+  display: grid;
+  gap: 0.3rem;
+  grid-template-columns: 1fr 1fr 1.5fr;
+}
+.bf-disposition [aria-pressed='true'] {
+  background: #245d4b;
+  color: white;
+}
+.bf-disposition .bf-verify {
+  display: flex;
+  align-items: center;
+  text-transform: none;
+  gap: 0.6rem;
+}
+.bf-verify input[type='checkbox'] {
+  width: 20px;
+  min-width: 20px;
+}

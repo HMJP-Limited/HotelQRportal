@@ -53,15 +53,15 @@ it.each(Object.keys(RECEIPT_PAPERS) as ReceiptPaper[])(
         'Breakfast lead',
       );
       const printed = draw.mock.calls.map(([text]) => text).join(' ');
-      expect(printed).toContain('DAILY SUMMARY');
+      expect(printed).toContain('BREAKFAST DAILY SUMMARY');
       expect(printed).toContain('Report ID');
       expect(printed).toContain('BF-20240201-ABCDEF98');
       expect(printed).toContain('CONFIRMED ROOMS 003, 105, 211, 314');
-      expect(printed).toContain('ROOM DELIVERED TO 314');
+      expect(printed).toContain('ROOMS DELIVERED TO 314');
       expect(printed).toContain('UNCONFIRMED ROOMS (NO SHOW)');
       expect(printed).toContain('UNCONFIRMED ROOMS (NO SHOW) 078, 105');
       expect(printed).not.toMatch(/Unconfirmed:|No show:/);
-      expect(printed).not.toMatch(/ROOM REGISTER|PRIVATE|115|DELIVERY CHARGES|Example Hotel/);
+      expect(printed).not.toMatch(/ROOM REGISTER|PRIVATE|115|DAILY PAYMENTS REPORT|Example Hotel/);
       draw.mockClear();
       const rooms = Array.from({ length: 48 }, (_, i) => ({
         number: String(i + 1).padStart(3, '0'),
@@ -278,10 +278,10 @@ it('groups shared delivery orders once and keeps separate trips and partial paym
     ],
   } as unknown as Board;
   const groups = reportSections(day, 'Staff');
-  expect(groups.find((g) => g.title === 'ROOMS & SERVICE')?.tiles).toHaveLength(9);
+  expect(groups.find((g) => g.title === 'ROOMS & SERVICE')?.tiles).toHaveLength(12);
   for (const total of [0, 99_999_899, 99_999_900, 100_000_000]) {
     const report = reportSections({ ...day, bills: [{ ...day.bills[0]!, total }] }, 'Staff');
-    expect(report.find((g) => g.title.startsWith('DELIVERY CHARGES'))?.columns).toBe(
+    expect(report.find((g) => g.title.startsWith('DAILY PAYMENTS REPORT'))?.columns).toBe(
       total < 99_999_900 ? 3 : 2,
     );
   }
@@ -293,8 +293,70 @@ it('groups shared delivery orders once and keeps separate trips and partial paym
     ['007', 'CCC', 'VOIDED'],
     ['007', 'Unavailable', 'CHECK'],
   ]);
-  expect(groups.find((g) => g.title.startsWith('DELIVERY CHARGES'))?.tiles).toContainEqual([
+  expect(groups.find((g) => g.title.startsWith('DAILY PAYMENTS REPORT'))?.tiles).toContainEqual([
     'Billed',
     '2,000.00',
   ]);
+});
+
+it('lists repeat extras once per room and order, separating executive value from billed sales', async () => {
+  const { reportSections } = await import('./breakfast-summary.js');
+  const day = {
+    rights: { financial: true },
+    rooms: [
+      {
+        number: '101',
+        people: [0, 1].map(() => ({
+          status: 'served',
+          mode: 'delivery',
+          orderId: '1',
+          extraOrderIds: ['2'],
+        })),
+      },
+    ],
+    bills: [
+      {
+        id: '1',
+        number: 'A',
+        dailyNumber: '00001',
+        quantity: 1,
+        total: 1000000,
+        due: 0,
+        method: 'manual_pos',
+        lines: [
+          { service: 'delivery', quantity: 1, total: 100000 },
+          { service: 'breakfast', quantity: 2, total: 600000 },
+          { service: 'protein', quantity: 3, total: 300000 },
+        ],
+      },
+      {
+        id: '2',
+        number: 'B',
+        quantity: 0,
+        total: 200000,
+        due: 0,
+        method: 'owner_internal',
+        lines: [{ service: 'protein', quantity: 2, total: 200000 }],
+      },
+    ],
+  } as unknown as Board;
+  const groups = reportSections(day, 'Staff');
+  const find = (title: string) => groups.find((g) => g.title === title)!;
+  expect(find('ROOMS DELIVERED TO').deliveries).toHaveLength(1);
+  expect(find('EXTRA COMPLIMENTARY BREAKFAST').deliveries).toMatchObject([
+    { room: '101', order: 'A', quantity: 2, record: '00001', status: 'PAID' },
+  ]);
+  expect(find('EXTRA BREAKFAST PROTEIN').deliveries).toMatchObject([
+    { room: '101', order: 'A', quantity: 3, status: 'PAID' },
+    { room: '101', order: 'B', quantity: 2, status: 'EXECUTIVE' },
+  ]);
+  expect(find('ROOMS & SERVICE').tiles).toContainEqual(['Extra Breakfast Protein', 5]);
+  expect(find('DAILY PAYMENTS REPORT · NGN').tiles).toEqual(
+    expect.arrayContaining([
+      ['Billed', '10,000.00'],
+      ['Extra Complimentary Breakfast', '6,000.00'],
+      ['Extra Breakfast Protein', '3,000.00'],
+      ['Executive', '2,000.00'],
+    ]),
+  );
 });

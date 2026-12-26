@@ -1,3 +1,4 @@
+import { ExtraFields, serviceTotal } from './breakfast-services.js';
 import { useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useQueryClient } from '@tanstack/react-query';
@@ -16,6 +17,8 @@ const outcomes = {
 type Outcome = keyof typeof outcomes;
 type Room = Board['rooms'][number];
 type Pick = {
+  extraBreakfast?: number;
+  extraProtein?: number;
   room: Room;
   guest: string;
   slots: number[];
@@ -121,6 +124,10 @@ export function BreakfastBatch({
     set([...picks, ...rows]);
     warn('');
   }
+  const amount = (p: Pick) =>
+    p.outcome === 'delivery' || p.outcome === 'restaurant'
+      ? serviceTotal(data, { ...p, mode: p.outcome, quantity: p.units })
+      : 0;
   const invalid = (p: Pick) => {
     if (data.rooms.find((r) => r.id === p.room.id)?.revision !== p.room.revision)
       return 'Room changed. Remove and select again.';
@@ -128,12 +135,10 @@ export function BreakfastBatch({
       return 'Select a guest or enter a reference.';
     if (!options(data, p.room, p.slots).includes(p.outcome))
       return 'Choose a valid outcome for this room.';
+    if (receipts && !amount(p)) return 'Choose delivery or add breakfast extras.';
     return '';
   };
-  const total = picks.reduce(
-    (n, p) => n + (p.outcome === 'delivery' ? p.units * data.deliveryMinor : 0),
-    0,
-  );
+  const total = picks.reduce((n, p) => n + amount(p), 0);
   const valid =
     !!picks.length &&
     revision === data.policy.revision &&
@@ -156,7 +161,13 @@ export function BreakfastBatch({
             requestId: p.requestId,
             ...(p.room.people?.length ? { slots: p.slots } : { guests: [p.guest.trim()] }),
             ...(p.outcome === 'restaurant' || p.outcome === 'delivery'
-              ? { mode: p.outcome, meal: meal.trim() || undefined }
+              ? {
+                  mode: p.outcome,
+                  extraBreakfast: p.extraBreakfast,
+                  extraProtein: p.extraProtein,
+                  ...(amount(p) ? { method: p.method } : {}),
+                  meal: meal.trim() || undefined,
+                }
               : { attendance: p.outcome }),
             ...(p.outcome === 'delivery' ? { quantity: p.units, method: p.method } : {}),
           })),
@@ -397,7 +408,10 @@ export function BreakfastBatch({
                         <X size={15} />
                       </button>
                     )}
-                    {p.outcome === 'delivery' && (
+                    {(p.outcome === 'delivery' || p.outcome === 'restaurant') && (
+                      <ExtraFields data={data} value={p} change={patch} disabled={review} />
+                    )}
+                    {!!amount(p) && (
                       <div className="bf-batch-charge">
                         {review ? (
                           <span>{p.method === 'manual_pos' ? 'POS' : 'Bank transfer'}</span>
@@ -414,20 +428,23 @@ export function BreakfastBatch({
                             ))}
                           </select>
                         )}
-                        {!review && data.policy.multiUnit && p.slots.length > 1 && (
-                          <select
-                            aria-label={'Quantity ' + p.room.number}
-                            value={p.units}
-                            onChange={(e) => patch({ units: Number(e.target.value) })}
-                          >
-                            {p.slots.map((_, i) => (
-                              <option key={i} value={i + 1}>
-                                {i + 1} ×
-                              </option>
-                            ))}
-                          </select>
-                        )}
-                        <strong>{money(data.deliveryMinor * p.units)}</strong>
+                        {!review &&
+                          p.outcome === 'delivery' &&
+                          data.policy.multiUnit &&
+                          p.slots.length > 1 && (
+                            <select
+                              aria-label={'Quantity ' + p.room.number}
+                              value={p.units}
+                              onChange={(e) => patch({ units: Number(e.target.value) })}
+                            >
+                              {p.slots.map((_, i) => (
+                                <option key={i} value={i + 1}>
+                                  {i + 1} ×
+                                </option>
+                              ))}
+                            </select>
+                          )}
+                        <strong>{money(amount(p))}</strong>
                       </div>
                     )}
                     {invalid(p) && <small role="alert">{invalid(p)}</small>}

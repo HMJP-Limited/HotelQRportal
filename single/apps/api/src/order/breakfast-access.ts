@@ -73,7 +73,7 @@ export async function breakfastAccess(
     managesBreakfast: grants.some(
       (g) =>
         (g.role === 'manager' && (!g.outletId || eligible.some((o) => o.id === g.outletId))) ||
-        (!g.outletId && ['property_admin', 'group_admin'].includes(g.role)),
+        (!g.outletId && ['accountant', 'property_admin', 'group_admin'].includes(g.role)),
     ),
     superAdmin,
     policyRevision,
@@ -104,9 +104,10 @@ export function breakfastRoleRights(
   const coversRooms = (...names: string[]) =>
     grants.some((r) => names.includes(r.role) && (!r.outletId || r.outletId === roomOutlet?.id));
   const supervisor = grants.some(
-    (r) => !r.outletId && ['manager', 'property_admin', 'group_admin'].includes(r.role),
+    (r) =>
+      !r.outletId && ['accountant', 'manager', 'property_admin', 'group_admin'].includes(r.role),
   );
-  const reception = supervisor || has('front_desk');
+  const reception = supervisor || has('front_desk') || coversRooms('cashier');
   const service = reception || has('waiter', 'runner', 'cashier', 'manager');
   const kitchen = service || has('kitchen');
   const defaults: Rights = {
@@ -122,12 +123,13 @@ export function breakfastRoleRights(
         'front_desk',
         'waiter',
         'runner',
+        'accountant',
         'cashier',
         'manager',
         'property_admin',
         'group_admin',
       ),
-    payment: coversRooms('cashier'),
+    payment: supervisor || coversRooms('cashier'),
     correct: supervisor,
     reports: kitchen,
     identity: service,
@@ -136,6 +138,26 @@ export function breakfastRoleRights(
     audit: supervisor,
     afterHours: false,
   };
+  // Directors can inspect the full register and payment status, never operate the till.
+  if (grants.some((g) => g.role === 'director')) {
+    for (const k of capabilities) defaults[k] = false;
+    if (grants.some((g) => g.role === 'director' && !g.outletId))
+      Object.assign(defaults, {
+        view: true,
+        identity: true,
+        financial: true,
+        reports: true,
+        audit: true,
+      });
+    return {
+      superAdmin: false,
+      approveLimit: 0,
+      constraints: capabilities.filter((k) => !defaults[k]),
+      rights: { ...defaults },
+      defaults,
+      overrides: {} as Overrides,
+    };
+  }
   const roleRules = grants
     .filter((g) => !g.outletId || eligible.some((o) => o.id === g.outletId))
     .flatMap((g) =>

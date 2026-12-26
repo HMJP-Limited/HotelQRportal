@@ -29,8 +29,16 @@ const delegate = z.strictObject({
   end: z.iso.date(),
   limit: z.int().min(1).max(11),
 });
+const rate = z.int().min(1).max(5000000);
+export const breakfastPrices = z.strictObject({ delivery: rate, breakfast: rate, protein: rate });
+export const standardPrices = { delivery: 100000, breakfast: 300000, protein: 100000 };
+export const priceChange = z.strictObject({
+  revision: z.int().nonnegative(),
+  prices: breakfastPrices,
+});
 export const policy = z
   .strictObject({
+    prices: breakfastPrices.optional(),
     start: time.default('00:00'),
     end: time.default('23:59'),
     extras: z.enum(['approval', 'automatic', 'blocked']).default('approval'),
@@ -91,7 +99,7 @@ export async function configure(
   if (edit) {
     if (edit.revision !== before.revision)
       throw new ConflictException('Settings changed. Reload before editing.');
-    const s = edit.settings;
+    const s = { ...edit.settings, prices: before.settings.prices };
     if (s.outlet && !outlets.some((o) => o.id === s.outlet))
       throw new BadRequestException('Choose an active restaurant.');
     if (

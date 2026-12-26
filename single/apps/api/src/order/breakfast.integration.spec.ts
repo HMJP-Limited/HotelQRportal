@@ -18,7 +18,7 @@ it('tracks one morning, guards room scope, charges only once on delivery and set
     name: 'Breakfast assistant',
     email: randomUUID() + '@example.invalid',
     propertyId: p,
-    roles: [{ role: 'accountant', propertyId: p }],
+    roles: [{ role: 'bar', propertyId: p }],
   };
   const actor = {
     id: randomUUID(),
@@ -165,7 +165,7 @@ it('tracks one morning, guards room scope, charges only once on delivery and set
         name: helper.name,
         propertyId: p,
         passwordHash: 'disabled',
-        roleAssignments: { create: { propertyId: p, role: 'accountant', scope: 'hotel' } },
+        roleAssignments: { create: { propertyId: p, role: 'bar', scope: 'hotel' } },
       },
     });
     expect(await c.available(p, helper)).toEqual({ view: false, receipts: false });
@@ -694,6 +694,97 @@ it('tracks one morning, guards room scope, charges only once on delivery and set
     } finally {
       vi.useRealTimers();
     }
+    // One combined charge, then an independent bill for a repeat serving.
+    const serviceRoom = randomUUID();
+    await db.room.create({ data: { id: serviceRoom, number: '775', propertyId: p } });
+    const role = (role: string) => ({ ...actor, roles: [{ propertyId: p, role }] });
+    const cashier = role('cashier'),
+      director = role('director'),
+      accountant = role('accountant');
+    const snapshot = await c.list(p, cashier);
+    const rev = snapshot.policy.revision;
+    expect(snapshot.canRecord).toBe(true);
+    const combined = action(0, 'recordPastService', {
+      roomId: serviceRoom,
+      amendHistory: true,
+      policyRevision: rev,
+      guests: ['Room 775'],
+      mode: 'delivery',
+      method: 'manual_pos',
+      reason: 'Breakfast',
+      extraBreakfast: 2,
+      extraProtein: 3,
+    });
+    expect(() => breakfastInput.parse({ ...combined, extraBreakfast: -1 })).toThrow();
+    expect(() => breakfastInput.parse({ ...combined, extraProtein: 1.5 })).toThrow();
+    await expect(c.change(p, director, combined)).rejects.toThrow();
+    const result = await c.change(p, cashier, combined);
+    expect(await c.change(p, cashier, combined)).toEqual(result);
+    const billFor = async (id: string | null) =>
+      (await c.list(p, director, day, '1')).bills.find((b) => b.id === id)!;
+    expect(await billFor(result.orderId)).toMatchObject({
+      total: 1000000,
+      due: 1000000,
+      quantity: 1,
+    });
+    expect((await billFor(result.orderId)).lines).toContainEqual(
+      expect.objectContaining({ name: 'Extra Breakfast Protein', quantity: 3, total: 300000 }),
+    );
+    await till.confirmBreakfast(outletId, result.orderId!, owner, {
+      expectedMethod: 'manual_pos',
+      amountMinor: 1000000,
+      reference: randomUUID(),
+    });
+    const rates = {
+      revision: rev,
+      prices: { delivery: 110000, breakfast: 305000, protein: 115000 },
+    };
+    for (const who of [cashier, director]) await expect(c.prices(p, who, rates)).rejects.toThrow();
+    await c.prices(p, accountant, rates);
+    await expect(c.prices(p, manager, rates)).rejects.toThrow(/changed/);
+    const more = action(1, 'recordPastService', {
+      roomId: serviceRoom,
+      amendHistory: true,
+      slots: [0],
+      policyRevision: rev,
+      reason: 'Another serving',
+      mode: 'restaurant',
+      method: 'manual_pos',
+      extraProtein: 2,
+    });
+    await expect(c.change(p, cashier, more)).rejects.toThrow(/settings changed/);
+    const second = await c.change(p, cashier, { ...more, policyRevision: rev + 1 });
+    expect(await billFor(second.orderId)).toMatchObject({
+      total: 230000,
+      due: 230000,
+      quantity: 0,
+    });
+    expect(await billFor(result.orderId)).toMatchObject({ total: 1000000, due: 0 });
+    expect((await c.report(p, director, day, day)).totals).toMatchObject({
+      extraProtein: 5,
+      extraBreakfast: 2,
+      proteinMinor: 530000,
+      breakfastMinor: 600000,
+    });
+    // A rejected settlement must roll back the room revision, order and action together.
+    const retry = { ...more, revision: 2, requestId: randomUUID(), policyRevision: rev + 1 };
+    const count = await db.order.count({ where: { propertyId: p } });
+    await expect(
+      c.change(p, cashier, {
+        ...retry,
+        settlement: { kind: 'paid', verified: true, amount: 230001, reference: randomUUID() },
+      }),
+    ).rejects.toThrow(/amount changed/);
+    await expect(
+      c.change(p, cashier, {
+        ...retry,
+        settlement: { kind: 'executive', amount: 230000, beneficiary: randomUUID() },
+      }),
+    ).rejects.toThrow();
+    expect(await db.order.count({ where: { propertyId: p } })).toBe(count);
+    const retried = await c.change(p, cashier, retry);
+    expect(await billFor(retried.orderId)).toMatchObject({ due: 230000 });
+    await c.prices(p, manager, { ...rates, revision: rev + 1 });
   } finally {
     await db.roleAssignment.deleteMany({ where: { userId: helper.id } });
     await db.user.deleteMany({ where: { id: helper.id } });

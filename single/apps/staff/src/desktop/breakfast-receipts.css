@@ -57,7 +57,7 @@
 
 .bf-receipt-views {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 0.65rem;
 }
 
@@ -73,6 +73,7 @@
   --accent: #c06a14;
   --tint: #fff0db;
 }
+.bf-receipt-views [data-view='executive']{--accent:#654111;--tint:#fff2ba}
 .bf-receipt-views [data-view='inactive'] {
   --accent: #8452bc;
   --tint: #f3ebff;

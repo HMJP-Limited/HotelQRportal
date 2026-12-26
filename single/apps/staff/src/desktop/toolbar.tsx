@@ -238,7 +238,7 @@ export function TerminalSettings({ user }: { user: StaffIdentity }) {
                     </p>
                   ))}
                   <small>
-                    Submitted jobs went to the print queue. Check the paper before printing again.
+                    Submitted jobs went to the print queue. Check the paper before printing again. Reviews are kept through updates.
                   </small>
                 </details>
                 {message && <p role="status">{message}</p>}
@@ -274,7 +274,7 @@ const progress: Record<string, string> = {
   installing: 'Installation in progress.',
   unavailable: 'This release or its recovery package needs review in QR Admin.',
   shift: 'Close open till shifts before installing.',
-  printing: 'Review outstanding print jobs first.',
+  printing: 'Wait for active printing to finish. Saved reviews can wait.',
 };
 function DesktopUpdates() {
   const [release, setRelease] = useState<Release>();

@@ -130,6 +130,7 @@ type RecordRow = {
     creatorName: string;
     adminCreator?: string;
     source?: string;
+    breakfastRevision?: number;
   };
 };
 import {type Policy,supervisor,finance,role,policy,transferRoles} from './executive-access.js';
@@ -243,6 +244,49 @@ async function find(tx: Tx, p: string, id: string) {
 }
 
 // Check scope before returning any order details. Repeat the checks under lock on conversion.
+// A cashier can propose an executive breakfast. It stays a collectible bill until
+// the beneficiary or an authorised reviewer accepts it under the executive policy.
+export async function breakfastBeneficiaries(tx:Tx,p:string,a:Actor,site:string) {
+  const admin=role(a,p,['group_admin']);
+  const people=await directory(tx,p,await policy(tx,p));
+  const sites=await tx.roleAssignment.findMany({where:{propertyId:p,role:'director',userId:{in:people.map(x=>x.id)}},select:{userId:true,outletId:true}})
+  return people.filter(u=>{
+    const scope=sites.filter(x=>x.userId===u.id)
+    return (admin||u.id!==a.id)&&(!scope.length||scope.some(x=>!x.outletId||x.outletId===site))
+  }).map(({id,name})=>({id,name}))
+}
+async function acceptBreakfast(tx:Tx,p:string,order:string,amount:number,site:string,revision:number){
+  await tx.$queryRaw`SELECT id FROM active_orders WHERE id=${order} AND "propertyId"=${p} FOR UPDATE`;
+  const changed=await tx.order.updateMany({
+    where:{id:order,propertyId:p,outletId:site,status:'completed',isSynthetic:false,
+      idempotencyKey:{startsWith:'breakfast:'+p+':'},financialRevision:revision,totalMinor:amount,
+      paymentMethod:{in:['manual_pos','manual_transfer']},payments:{none:{}},cashCollections:{none:{}},
+      cashMovements:{none:{}},cashPayouts:{none:{}},managerActions:{none:{}},pmsPostings:{none:{}},firsRecords:{none:{}},diningCheckId:null},
+    data:{paymentMethod:'owner_internal',taxMinor:0,appliedVatRate:'0',trackCashCollection:false,
+      transferAccount:Prisma.DbNull,posCollection:null,financialRevision:{increment:1},revision:{increment:1}}
+  })
+  check(changed.count===1,'Breakfast was already paid or changed. Review the original bill.')
+}
+export async function executiveBreakfast(tx:Tx,p:string,a:Actor,site:string,id:string,order:string,beneficiary:string,reason:string){
+  await lock(tx,p);
+  const admin=role(a,p,['group_admin'])
+  if(admin)allowed(role(await subject(tx,p,a.id),p,['group_admin']))
+  const person=(await breakfastBeneficiaries(tx,p,a,site)).find(u=>u.id===beneficiary)
+  allowed(person)
+  const q=await tx.order.findFirstOrThrow({where:{id:order,propertyId:p,outletId:site,createdByStaff:a.id},include:{room:true,outlet:true,items:true}})
+  const snapshot:RecordRow['snapshot']={
+    breakfastRevision:q.financialRevision,checkoutVat:{taxMinor:q.taxMinor,appliedVatRate:q.appliedVatRate},
+    lines:q.items.map(i=>({name:(i.menuItemSnapshot as {name:string}).name,qty:i.quantity,amount:i.linePriceMinor})),
+    charges:{vat:0,service:0},purpose:'Personal meal',occasion:reason,guests:1,destination:'Room '+q.room?.number,
+    source:q.number,name:person.name,creatorName:a.name,adminCreator:admin?a.id:undefined,outlet:(q.outlet.nameI18n as {en:string}).en||'Rooms'
+  }
+  if(admin)await acceptBreakfast(tx,p,order,q.totalMinor,site,q.financialRevision)
+  const state=admin?'approved':'requested'
+  const history=[{...event(a,admin?'confirm':'request',reason),state,...(admin?{authority:'group_admin'}:{})}]
+  await tx.$executeRaw`INSERT INTO owner_orders(id,property_id,outlet_id,creator,beneficiary,order_id,state,amount,snapshot,history) VALUES(${id},${p},${site},${a.id},${person.id},${order},${state},${q.totalMinor},${JSON.stringify(snapshot)}::jsonb,${JSON.stringify(history)}::jsonb)`
+  await record(tx,p,a,id,admin?'confirm':'request',reason)
+}
+
 export async function conversionBill(
   tx: Tx,
   p: string,
@@ -468,7 +512,8 @@ export class OwnerOrdersController {
           people.some((u) => u.id === r.beneficiary) &&
           ['requested', 'released'].includes(state)
         )
-          actions.push('confirm', 'personal', 'correct', 'reject');
+          if (state==='requested' && r.snapshot.breakfastRevision!==undefined) actions.push('confirm','reject');
+          else actions.push('confirm', 'personal', 'correct', 'reject');
         if (manager && state === 'requested' && config.daily && r.amount <= config.perOrder)
           actions.push('release');
 
@@ -963,6 +1008,22 @@ export class OwnerOrdersController {
           },
         });
         return;
+      }
+      if (r.snapshot.breakfastRevision!==undefined && r.state==='requested' && r.order_id) {
+        const release=choice==='release'
+        allowed(release?manager:((self||admin)&&(choice==='confirm'||choice==='reject')))
+        const approved=choice!=='reject'
+        const exception=release&&!admin
+        if(approved){
+          allowed(eligible.some(u=>u.id===r.beneficiary)&&await executiveOutlet(tx,p,r.beneficiary,r.outlet_id))
+          if(exception)await cap(tx,p,r.amount)
+          await acceptBreakfast(tx,p,r.order_id,r.amount,r.outlet_id,r.snapshot.breakfastRevision)
+        }
+        const state=exception?'released':approved?'approved':'rejected'
+        const change={...event(a,choice,b.reason),state,...(admin?{authority:'group_admin'}:{})}
+        await tx.$executeRaw`UPDATE owner_orders SET state=${state},revision=revision+1,changed=now(),history=history||${JSON.stringify([change])}::jsonb,exception_at=${exception?new Date():null},exception_by=${exception?a.id:null} WHERE id=${r.id}`
+        await record(tx,p,a,r.id,choice,b.reason)
+        return
       }
       const linked = r.order_id ?? placed;
       const order = linked

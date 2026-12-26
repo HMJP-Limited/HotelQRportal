@@ -1,3 +1,4 @@
+import { bankRef } from '../manager/pos-operations.js';
 import type { Policy } from './breakfast-policy.js';
 import type { Rights } from './breakfast-access.js';
 import { BadRequestException, ConflictException, ForbiddenException } from '@nestjs/common';
@@ -21,6 +22,7 @@ const entry = z.object({
   mode: mode.optional(),
   meal: z.string().max(120).optional(),
   orderId: z.string().optional(),
+  extraOrderIds: z.array(z.string().uuid()).optional(),
   by: z.string(),
   at: z.string(),
   stay: z.string().nullable(),
@@ -64,6 +66,23 @@ export const breakfastInput = z
     meal: z.string().trim().max(120).optional(),
     reason: z.string().trim().min(3).max(160).optional(),
     method: method.optional(),
+    settlement: z
+      .discriminatedUnion('kind', [
+        z.strictObject({
+          kind: z.literal('paid'),
+          verified: z.literal(true),
+          amount: z.int().positive(),
+          reference: bankRef.optional(),
+        }),
+        z.strictObject({
+          kind: z.literal('executive'),
+          beneficiary: z.string().uuid(),
+          amount: z.int().positive(),
+        }),
+      ])
+      .optional(),
+    extraBreakfast: z.int().min(0).max(99).optional(),
+    extraProtein: z.int().min(0).max(99).optional(),
     quantity: z.int().min(1).max(12).optional(),
   })
   .strict();
@@ -76,6 +95,8 @@ export const pastRoomsInput = breakfastInput
     policyRevision: true,
     mode: true,
     method: true,
+    extraBreakfast: true,
+    extraProtein: true,
     quantity: true,
   })
   .required({ reason: true, policyRevision: true })
@@ -92,6 +113,8 @@ export const pastRoomsInput = breakfastInput
           slots: true,
           mode: true,
           method: true,
+          extraBreakfast: true,
+          extraProtein: true,
           quantity: true,
         }),
       )
@@ -105,7 +128,8 @@ export const pastRoomsInput = breakfastInput
     'Select each room only once.',
   );
 export type PastRooms = z.infer<typeof pastRoomsInput>;
-export const deliveryMinor = 100000;
+export const extras = (input: Pick<Change, 'extraBreakfast' | 'extraProtein'>) =>
+  !!(input.extraBreakfast || input.extraProtein);
 export function changeBreakfast(
   previous: Entry[] | undefined,
   input: Change,
@@ -118,6 +142,16 @@ export function changeBreakfast(
   future = false,
 ): { people: Entry[]; delivery: boolean } {
   const { action, guests, slots, reason } = input;
+  if (extras(input)) {
+    if (
+      input.attendance ||
+      !['recordPastService', 'serve'].includes(action) ||
+      input.policyRevision === undefined
+    )
+      throw new BadRequestException('Choose a service and review current breakfast prices.');
+    if (!rights.payment && !rights.delivery)
+      throw new ForbiddenException('Breakfast billing access required.');
+  }
   if (input.quantity !== undefined && action !== 'serve' && action !== 'recordPastService')
     throw new BadRequestException('Quantity applies only to delivery.');
   const audit = { by: actor, at: now.toISOString(), stay };
@@ -195,7 +229,8 @@ export function changeBreakfast(
     const charged = mode === 'delivery';
     if (charged && (!rights.delivery || !policy.delivery))
       throw new ForbiddenException('Room delivery is disabled.');
-    if (!charged && (input.method || input.quantity)) invalid('Choose delivery to add a charge.');
+    if (!charged && ((input.method && !extras(input)) || input.quantity))
+      invalid('Choose delivery to add a charge.');
     if (input.instructions) invalid('Use the meal field for this entry.');
     if (!people.length) {
       if (!rights.occupancy) throw new ForbiddenException();
@@ -206,13 +241,27 @@ export function changeBreakfast(
       throw new BadRequestException('Select the guests for breakfast.');
     }
     const chosen = slots ?? [0];
-    const booked = people[chosen[0]]?.orderId;
-    if (charged && !booked && !input.method)
-      invalid('Choose a payment method for the delivery bill.');
+    const first = people[chosen[0]];
+    if (!future && extras(input) && !charged && first?.status === 'served') {
+      if (
+        !input.method ||
+        chosen.length !== 1 ||
+        first.stay !== stay ||
+        first.pending ||
+        first.correction ||
+        first.scheduled
+      )
+        conflict('Select one served guest and a payment method for additional items.');
+      return { people, delivery: true };
+    }
+    const booked = first?.orderId;
+    if ((charged || extras(input)) && !booked && !input.method)
+      invalid('Choose a payment method for breakfast services.');
     if (
       booked &&
       (future ||
-        !charged ||
+        people[chosen[0]]?.mode !== mode ||
+        extras(input) ||
         input.method ||
         input.quantity ||
         people.filter((p) => p.orderId === booked).length !== chosen.length)
@@ -244,7 +293,7 @@ export function changeBreakfast(
         meal: input.meal || person.meal,
       });
     }
-    return { people, delivery: charged && !booked };
+    return { people, delivery: (charged || extras(input)) && !booked };
   }
   if (action === 'register' || action === 'vacant') {
     if (!rights.occupancy) throw new ForbiddenException();
@@ -422,11 +471,14 @@ export function changeBreakfast(
     action === 'serve' &&
     (selected.some((e) => e.orderId !== booked) ||
       (booked &&
-        (input.quantity || people.filter((e) => e.orderId === booked).length !== slots.length)))
+        (extras(input) ||
+          input.quantity ||
+          people.filter((e) => e.orderId === booked).length !== slots.length)))
   )
     conflict('Select the whole delivery and use its existing bill.');
-  const delivery = action === 'serve' && selected[0].mode === 'delivery' && !booked;
+  const delivery =
+    action === 'serve' && (selected[0].mode === 'delivery' || extras(input)) && !booked;
   if (delivery !== !!input.method)
-    invalid('Select the payment method only when confirming delivery.');
+    invalid('Select a payment method for chargeable breakfast services only.');
   return { people, delivery };
 }

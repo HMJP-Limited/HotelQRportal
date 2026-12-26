@@ -395,7 +395,7 @@ export async function documentPdf(
   let page = pdf.addPage([media, height]),
     y = pad;
   const title = breakfast
-    ? 'DAILY SUMMARY'
+    ? 'BREAKFAST DAILY SUMMARY'
     : variant === 'pending'
       ? 'NOT PAID'
       : variant === 'orders'
@@ -548,7 +548,7 @@ export async function documentPdf(
     }
   }
   if (r.style?.staff !== false) pair('Staff', (r.operator || 'All staff').toUpperCase());
-  const tileH = breakfast ? (roll ? 25 : 31) : roll ? 32 : 42;
+  const tileH = breakfast ? (roll ? 36 : 35) : roll ? 32 : 42;
   const gutter = breakfast ? 3 : 5;
   const defaultCols = roll ? 2 : 4;
   const tileSpace = (n: number, cols = defaultCols) => 5 + (tileH + gutter) * Math.ceil(n / cols);
@@ -565,13 +565,22 @@ export async function documentPdf(
         (tile - (breakfast ? 3 : 6)) / measure(number, 1, true),
       );
       text(number, x + tile / 2, y + (roll ? 2 : 4), size, true, 'center');
-      text(
-        label,
-        x + tile / 2,
-        y + tileH - small - (breakfast ? 3 : 5),
-        Math.min(small, (tile - 5) / measure(label, 1, true)),
-        true,
-        'center',
+      const rows =
+        breakfast && label.startsWith('Extra ') && measure(label, small, true) > tile - 5
+          ? narrow
+            ? label.split(' ')
+            : [label.slice(0, label.lastIndexOf(' ')), label.slice(label.lastIndexOf(' ') + 1)]
+          : [label];
+      const step = Math.min(small + 1, (tileH - size - 6) / rows.length);
+      rows.forEach((part, index) =>
+        text(
+          part,
+          x + tile / 2,
+          y + tileH - (rows.length - index) * step - (breakfast ? 2 : 4),
+          Math.min(small, step - 0.5, (tile - 5) / measure(part, 1, true)),
+          true,
+          'center',
+        ),
       );
       if ((i + 1) % cols === 0 || i === counts.length - 1) y += tileH + gutter;
     });
@@ -637,7 +646,12 @@ export async function documentPdf(
         };
         header();
         for (const entry of group.deliveries) {
-          const number = wrap(entry.room, orderX - 5, font, true);
+          const number = wrap(
+            entry.room + (entry.quantity ? ' x' + entry.quantity : ''),
+            orderX - 5,
+            font,
+            true,
+          );
           const badgeSize = narrow ? 6 : small;
           const badgeWidth = measure(entry.status, badgeSize, true) + 6;
           const x = width - badgeWidth;

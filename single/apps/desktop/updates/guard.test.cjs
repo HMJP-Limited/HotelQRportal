@@ -58,10 +58,23 @@ test('a print review survives sign-out, restart and another operator reviewing t
     ['jobs.a', '[{"state":"check output"}]'],
     ['print.1', '1'],
   ]);
-  assert.equal(marker(), true);
+  assert.equal(marker(), false);
+  fs.writeFileSync(path.join(dir, 'pending-work'), '1');
   const b = guardedVault(store, dir);
+  assert.equal(marker(), false);
+  b('write', 'hotelqr.cash.pending.b', '[1]');
   b('write', 'jobs.b', '[]');
   assert.equal(marker(), true);
-  b('write', 'jobs.a', '[{"state":"checked"}]');
+  const c = guardedVault(store, dir);
+  assert.equal(marker(), true);
+  c('write', 'hotelqr.cash.pending.b', '[]');
   assert.equal(marker(), false);
+  assert.equal(c('read', 'jobs.a'), '[{"state":"check output"}]');
+  assert.equal(c('read', 'print.1'), '1');
+  assert.throws(() =>
+    guardedVault(() => {
+      throw Error('vault damaged');
+    }, dir),
+  );
+  assert.equal(marker(), true);
 });

@@ -1,3 +1,16 @@
+import {
+  ServiceButtons,
+  useBilling,
+  settlement,
+  BillingChoice,
+  resultText,
+  type Settlement,
+  ExtraFields,
+  BillLines,
+  serviceTotal,
+  type Rates,
+  type ServiceLine,
+} from './breakfast-services.js';
 import { type BreakfastReport, reportSections } from './breakfast-summary.js';
 import { createPortal } from 'react-dom';
 import { BreakfastBatch } from './breakfast-batch.js';
@@ -5,7 +18,7 @@ import { PeriodPicker, bounds, titles, type Selection } from './report-period.js
 import type { BreakfastPeriod, ExceptionsReport } from './breakfast-document.js';
 import { pos } from './bridge.js';
 import { browserDocument } from '../features/assisted-orders/order-document.js';
-import { useRef, useState } from 'react';
+import { useRef, useState, useEffect } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import {
@@ -57,6 +70,7 @@ type Person = {
   mode?: Mode;
   meal?: string;
   orderId?: string;
+  extraOrderIds?: string[];
   at: string;
 };
 type Room = {
@@ -103,6 +117,10 @@ export type Board = {
   today: string;
   zone: string;
   deliveryMinor: number;
+  prices?: Rates;
+  canPrice?: boolean;
+  executiveDirect?: boolean;
+  beneficiaries?: { id: string; name: string }[];
   methods: string[];
   rights: Record<
     | 'identity'
@@ -130,10 +148,12 @@ export type Board = {
     dailyNumber?: string;
     outletId?: string;
     ownDelivery: boolean;
+    executivePending?: boolean;
     financialRevision: number;
     due: number;
     paymentState?: 'paid' | 'pending' | 'partial' | 'no_charge' | 'owner' | null;
     collected?: Record<'pos' | 'cash' | 'transfer' | 'online' | 'room' | 'credits', number>;
+    lines?: ServiceLine[];
     total: number;
     quantity: number;
     status: string;
@@ -141,6 +161,7 @@ export type Board = {
   })[];
 };
 export type Command = {
+  settlement?: Settlement;
   action:
     | 'claim'
     | 'fail'
@@ -163,6 +184,8 @@ export type Command = {
     | 'reset';
   instructions?: string;
   guests?: string[];
+  extraBreakfast?: number;
+  extraProtein?: number;
   quantity?: number;
   reason?: string;
   slots?: number[];
@@ -172,7 +195,12 @@ export type Command = {
 };
 const money = (n: number) =>
   '₦' + (n / 100).toLocaleString('en-NG', { minimumFractionDigits: n % 100 ? 2 : 0 });
-const methodName = (m: string) => (m === 'manual_pos' ? 'POS terminal' : 'Bank transfer');
+const methodName = (m: string) =>
+  m === 'owner_internal'
+    ? 'Executive account'
+    : m === 'manual_pos'
+      ? 'POS terminal'
+      : 'Bank transfer';
 const filters = { all: 'Rooms', unknown: 'Unconfirmed', vacant: 'Vacant', ...labels };
 type Filter = keyof typeof filters;
 function matches(room: Room, filter: Filter) {
@@ -194,11 +222,15 @@ function summary(room: Room) {
 }
 export function Breakfast({
   propertyId,
+  openReceipts,
+  initialReports = false,
   initialDay = '',
   user,
   close,
 }: {
   propertyId: string;
+  openReceipts?: (day: string) => void;
+  initialReports?: boolean;
   initialDay?: string;
   user: StaffIdentity;
   close: () => void;
@@ -295,7 +327,9 @@ export function Breakfast({
           : queue === 'approval'
             ? p.status === 'pending' || p.correction
             : queue === 'unpaid'
-              ? data?.bills.some((b) => b.id === p.orderId && b.due > 0)
+              ? data?.bills.some(
+                  (b) => (b.id === p.orderId || p.extraOrderIds?.includes(b.id)) && b.due > 0,
+                )
               : p.status === 'waiting' || p.status === 'ready',
     );
   }
@@ -314,7 +348,7 @@ export function Breakfast({
               .replace(/^room\s+/, ''),
           ),
     ) ?? [];
-  const room = results.find((record) => record.id === selected) ?? results[0];
+  const room = results.find((record) => record.id === selected);
   const historical = !!data && data.day !== data.today;
   const future = !!data && data.day > data.today;
   const canRecord = data?.canRecord ?? data?.canAmendHistory;
@@ -325,6 +359,14 @@ export function Breakfast({
     if (batch) setSelection({ ...batch, picks: updated });
     setRoomError('');
   };
+  const activeRoomIds = batch
+    ? picks.map((p) => p.room.id)
+    : selected && selected === room?.id
+      ? [selected]
+      : [];
+  useEffect(() => {
+    if (data) client.setQueryData(['bf-selection', propertyId, user.id, data.day], activeRoomIds);
+  }, [client, propertyId, user.id, data?.day, activeRoomIds.join(',')]);
   const editingPast = historical && !!data.canAmendHistory && amend;
   const readOnly = !online || query.isError || saving;
   const roomReadOnly = readOnly || (historical ? !editingPast : !!data?.closedAt);
@@ -370,7 +412,7 @@ export function Breakfast({
           data.day +
           (choices.some((c) => c.method)
             ? ' · ' +
-              money(data.deliveryMinor * choices.reduce((sum, c) => sum + (c.quantity ?? 0), 0)) +
+              money(choices.reduce((sum, c) => sum + serviceTotal(data, c), 0)) +
               ' billed, unpaid.'
             : '.'),
       );
@@ -437,7 +479,10 @@ export function Breakfast({
             ' on ' +
             data.day +
             (response.orderId
-              ? ' · ' + money(data.deliveryMinor * (command.quantity ?? 1)) + ' billed, unpaid.'
+              ? ' · ' +
+                money(serviceTotal(data, command)) +
+                ' · ' +
+                resultText(command.settlement, data.executiveDirect)
               : '.'),
         );
       else {
@@ -461,7 +506,7 @@ export function Breakfast({
   const bills = (data?.bills ?? []).filter(
     (b) => !['voided', 'expired', 'cancelled'].includes(b.status),
   );
-  const [reports, showReports] = useState(false);
+  const [reports, showReports] = useState(initialReports);
   const [period, changePeriod] = useState<Selection>({ kind: 'week' });
   const dates = bounds(period, data?.today ?? '');
   const previewSource = useRef({ multi: false, audit: false });
@@ -603,9 +648,11 @@ export function Breakfast({
                     ? preview.title + ' breakfast summary'
                     : 'events' in preview
                       ? 'Breakfast exceptions'
-                      : 'Daily breakfast summary')}
+                      : 'Breakfast daily summary')}
               </h2>
-              {preview && 'day' in preview && preview.reportId && <strong>Report ID: {preview.reportId}</strong>}
+              {preview && 'day' in preview && preview.reportId && (
+                <strong>Report ID: {preview.reportId}</strong>
+              )}
             </div>
             <button
               type="button"
@@ -648,9 +695,12 @@ export function Breakfast({
                           </tr>
                         </thead>
                         <tbody>
-                          {group.deliveries.map(({ room, order, record, status }, i) => (
+                          {group.deliveries.map(({ room, order, record, status, quantity }, i) => (
                             <tr key={i}>
-                              <th scope="row">{room}</th>
+                              <th scope="row">
+                                {room}
+                                {quantity && <small> × {quantity}</small>}
+                              </th>
                               <td>
                                 <div>
                                   <span>
@@ -736,7 +786,12 @@ export function Breakfast({
             <button
               disabled={saving}
               onClick={() =>
-                void navigate({ to: '/breakfast-receipts', search: { propertyId, day: data.day } })
+                openReceipts
+                  ? openReceipts(data.day)
+                  : void navigate({
+                      to: '/breakfast-receipts',
+                      search: { propertyId, day: data.day },
+                    })
               }
             >
               <ReceiptText size={16} aria-hidden /> Receipts
@@ -750,7 +805,7 @@ export function Breakfast({
                 disabled={saving || !data.rooms.length}
                 onClick={() => void printWorksheet()}
               >
-                <FileText size={16} aria-hidden /> Manual worksheet (A4)
+                <FileText size={16} aria-hidden /> Worksheet A4
               </button>
               <button
                 type="button"
@@ -762,8 +817,7 @@ export function Breakfast({
                 disabled={saving || !data.rooms.length}
                 onClick={() => void printWorksheet(true)}
               >
-                <Printer size={16} aria-hidden />{' '}
-                {pos ? 'Print worksheet on Xprinter' : 'Thermal worksheet'}
+                <Printer size={16} aria-hidden /> Print Worksheet
               </button>
               <button
                 aria-label="Daily summary"
@@ -792,6 +846,25 @@ export function Breakfast({
           </button>
         </div>
       </header>
+      {data && (
+        <ServiceButtons
+          key={data.day}
+          data={data}
+          propertyId={propertyId}
+          selected={activeRoomIds}
+          disabled={readOnly}
+          done={(msg, id) => {
+            setSuccess(msg);
+            if (id) {
+              setSelection(undefined);
+              search('');
+              show('all');
+              chooseLane('all');
+              select(id);
+            }
+          }}
+        />
+      )}
       <div className="bf-date-bar">
         <label>
           <CalendarDays size={17} aria-hidden />
@@ -1106,7 +1179,7 @@ export function Breakfast({
                         !picks.some((p) => p.room.id === r.id) &&
                         (picks.length >= 100 || (!!r.people?.length && !eligibleDiners(r).length)))
                     }
-                    aria-pressed={batch ? picks.some((p) => p.room.id === r.id) : room?.id === r.id}
+                    aria-pressed={activeRoomIds.includes(r.id)}
                     onClick={(event) => {
                       roomTrigger.current = event.currentTarget;
                       if (batch) {
@@ -1264,7 +1337,11 @@ export function Breakfast({
                     historyMode={editingPast}
                   />
                   {bills
-                    .filter((b) => room.people?.some((p) => p.orderId === b.id))
+                    .filter((b) =>
+                      room.people?.some(
+                        (p) => p.orderId === b.id || p.extraOrderIds?.includes(b.id),
+                      ),
+                    )
                     .map((b) => {
                       const outletId = data.paymentOutlet ?? data.outlet;
                       const needsReviewer = b.ownDelivery && data.policy.independentPayment;
@@ -1286,43 +1363,56 @@ export function Breakfast({
                               </small>
                             </div>
                             <strong className="bf-chip" data-tone={b.due ? 'warning' : 'good'}>
-                              {b.due ? 'Payment due' : 'Paid'}
+                              {b.method === 'owner_internal'
+                                ? 'Executive order'
+                                : b.executivePending
+                                  ? 'Executive review'
+                                  : b.due
+                                    ? 'Payment due'
+                                    : 'Paid'}
                             </strong>
                           </div>
-                          {b.quantity > 1
-                            ? b.quantity + ' × ' + money(data.deliveryMinor) + ' = '
-                            : ''}
-                          {money(b.total)} · {b.due ? money(b.due) + ' due' : 'Paid'}
+                          <BillLines bill={b} />
+                          {money(b.total)} ·{' '}
+                          {b.method === 'owner_internal'
+                            ? 'Internal'
+                            : b.due
+                              ? money(b.due) + ' due'
+                              : 'Paid'}
                           {b.due > 0 && needsReviewer && (
                             <small>Another employee must verify this payment.</small>
                           )}
-                          {b.due > 0 && !needsReviewer && canSettle && outletId && (
-                            <>
-                              {(superAdmin || !cashier) && (
-                                <BreakfastSettlement
-                                  key={b.id + ':' + b.due + b.method}
-                                  bill={b}
-                                  outlet={outletId}
-                                  disabled={readOnly}
-                                  refresh={() => query.refetch()}
-                                  busy={busy}
-                                />
-                              )}
-                              {cashier && (
-                                <button
-                                  disabled={readOnly}
-                                  onClick={() =>
-                                    void navigate({
-                                      to: '/assisted-orders/cashier',
-                                      search: { outletId, bill: b.number, collection: 'manual' },
-                                    })
-                                  }
-                                >
-                                  Open in till
-                                </button>
-                              )}
-                            </>
-                          )}
+                          {b.due > 0 &&
+                            !b.executivePending &&
+                            !needsReviewer &&
+                            canSettle &&
+                            outletId && (
+                              <>
+                                {(superAdmin || !cashier) && (
+                                  <BreakfastSettlement
+                                    key={b.id + ':' + b.due + b.method}
+                                    bill={b}
+                                    outlet={outletId}
+                                    disabled={readOnly}
+                                    refresh={() => query.refetch()}
+                                    busy={busy}
+                                  />
+                                )}
+                                {cashier && (
+                                  <button
+                                    disabled={readOnly}
+                                    onClick={() =>
+                                      void navigate({
+                                        to: '/assisted-orders/cashier',
+                                        search: { outletId, bill: b.number, collection: 'manual' },
+                                      })
+                                    }
+                                  >
+                                    Open in till
+                                  </button>
+                                )}
+                              </>
+                            )}
                         </div>
                       );
                     })}
@@ -1342,9 +1432,11 @@ export function Breakfast({
               </span>
               {data.rights.financial && (
                 <b>
-                  {bills.length} deliveries · {bills.reduce((s, b) => s + b.quantity, 0)} units ·{' '}
-                  {money(bills.reduce((s, b) => s + b.total, 0))} billed ·{' '}
-                  {money(bills.reduce((s, b) => s + b.due, 0))} due
+                  {bills.length} bills · {bills.reduce((s, b) => s + b.quantity, 0)} units ·{' '}
+                  {money(
+                    bills.reduce((s, b) => s + (b.method === 'owner_internal' ? 0 : b.total), 0),
+                  )}{' '}
+                  billed · {money(bills.reduce((s, b) => s + b.due, 0))} due
                 </b>
               )}
             </footer>
@@ -1373,7 +1465,10 @@ type PickedRoom = {
   slots: number[];
   choice?: DeliveryChoice;
 };
-type DeliveryChoice = Pick<Command, 'mode' | 'method' | 'quantity'>;
+type DeliveryChoice = Pick<
+  Command,
+  'mode' | 'method' | 'quantity' | 'extraBreakfast' | 'extraProtein'
+>;
 function ServiceType({
   data,
   choice,
@@ -1382,7 +1477,6 @@ function ServiceType({
   count,
   required,
   billed,
-  deliveryOnly,
 }: {
   data: Board;
   choice: DeliveryChoice;
@@ -1397,13 +1491,13 @@ function ServiceType({
   if (billed) return <p>Delivery already billed. Confirm service using the existing bill.</p>;
   return (
     <div className="bf-mode">
-      {!deliveryOnly && (
+      {
         <div className="bf-row">
           <button
             type="button"
             disabled={required}
             aria-pressed={!delivery}
-            onClick={() => change({ mode: 'restaurant' })}
+            onClick={() => change({ ...choice, mode: 'restaurant', quantity: undefined })}
           >
             Restaurant · Included
           </button>
@@ -1411,14 +1505,17 @@ function ServiceType({
             type="button"
             disabled={!data.policy.delivery}
             aria-pressed={delivery}
-            onClick={() => change({ mode: 'delivery', method: data.methods[0], quantity: 1 })}
+            onClick={() =>
+              change({ ...choice, mode: 'delivery', method: data.methods[0], quantity: 1 })
+            }
           >
             Room delivery · {money(data.deliveryMinor)}
           </button>
         </div>
-      )}
-      {delivery &&
-        (!data.methods.length || !data.policy.delivery ? (
+      }
+      <ExtraFields data={data} value={choice} change={(e) => change({ ...choice, ...e })} />
+      {(delivery || !!serviceTotal(data, choice)) &&
+        (!data.methods.length || (delivery && !data.policy.delivery) ? (
           <strong role="alert">
             Enable room delivery, an active Rooms outlet and POS or transfer in hotel settings.
           </strong>
@@ -1429,7 +1526,7 @@ function ServiceType({
               <select
                 required
                 value={choice.method ?? data.methods[0]}
-                onChange={(e) => change({ ...choice, mode: 'delivery', method: e.target.value })}
+                onChange={(e) => change({ ...choice, method: e.target.value })}
               >
                 {data.methods.map((m) => (
                   <option key={m} value={m}>
@@ -1438,7 +1535,7 @@ function ServiceType({
                 ))}
               </select>
             </label>
-            {units > 1 && data.policy.multiUnit && (
+            {delivery && units > 1 && data.policy.multiUnit && (
               <label>
                 Delivery units per room
                 <select
@@ -1452,10 +1549,10 @@ function ServiceType({
               </label>
             )}
             <strong>
-              {count} × {money(data.deliveryMinor * (choice.quantity ?? 1))} ·{' '}
-              {money(data.deliveryMinor * (choice.quantity ?? 1) * count)} due
+              {count} × {money(serviceTotal(data, choice))} ·{' '}
+              {money(serviceTotal(data, choice) * count)} due
             </strong>
-            <small>One unpaid bill per room, created immediately. Verify payment separately.</small>
+            <small>One bill per room. Verify payment before marking a bill paid.</small>
           </>
         ))}
     </div>
@@ -1487,13 +1584,22 @@ function PastGroup({
   const choices: DeliveryChoice[] = picks.map((p) =>
     needsDelivery(p) || p.choice?.mode === 'delivery'
       ? {
+          ...p.choice,
           mode: 'delivery',
           method: p.choice?.method ?? data.methods[0],
           quantity: Math.min(Math.max(1, p.slots.length), p.choice?.quantity ?? 1),
         }
-      : { mode: 'restaurant' },
+      : {
+          ...p.choice,
+          mode: 'restaurant',
+          quantity: undefined,
+          method:
+            p.choice?.extraBreakfast || p.choice?.extraProtein
+              ? (p.choice?.method ?? data.methods[0])
+              : undefined,
+        },
   );
-  const due = choices.reduce((sum, c) => sum + (c.quantity ?? 0) * data.deliveryMinor, 0);
+  const due = choices.reduce((sum, c) => sum + serviceTotal(data, c), 0);
   const stale = (pick: PickedRoom) =>
     data.rooms.find((r) => r.id === pick.room.id)?.revision !== pick.room.revision;
   const valid =
@@ -1635,34 +1741,44 @@ export function PastBreakfast({
   save: (command: Command) => void;
 }) {
   const future = day > data.today;
+  const billing = useBilling();
   const eligible = entryGuests(room, future, deliveryOnly);
-  const [choice, change] = useState<DeliveryChoice>({});
+  const [choice, change] = useState<DeliveryChoice>(
+    deliveryOnly && data.policy.delivery ? { mode: 'delivery' } : {},
+  );
   const needsGuest = !room.people?.length;
   const [guest, setGuest] = useState('Room ' + room.number);
   const [meal, setMeal] = useState('');
-  const [reason, setReason] = useState(
-    deliveryOnly && day === data.today ? 'Breakfast delivery' : '',
-  );
+  const [reason, setReason] = useState(day === data.today ? 'Breakfast service' : '');
   const [slots, setSlots] = useState(() => (eligible.length === 1 ? [eligible[0]!.index] : []));
   if (!needsGuest && !eligible.length)
     return <p>No eligible guests. Check existing bills or correct the register first.</p>;
-  const required =
-    deliveryOnly ||
-    slots.some(
-      (i) => room.people?.[i]?.mode === 'delivery' || room.people?.[i]?.status === 'served',
-    );
+  const required = slots.some(
+    (i) => room.people?.[i]?.mode === 'delivery' || room.people?.[i]?.status === 'served',
+  );
   const billed = slots.some((i) => !!room.people?.[i]?.orderId);
   const units = Math.max(1, slots.length);
   const service: DeliveryChoice = billed
-    ? { mode: 'delivery' }
+    ? { mode: room.people?.[slots[0]!]?.mode }
     : required || choice.mode === 'delivery'
       ? {
           mode: 'delivery',
+          extraBreakfast: choice.extraBreakfast,
+          extraProtein: choice.extraProtein,
           method: choice.method ?? data.methods[0],
           quantity: Math.min(units, choice.quantity ?? 1),
         }
-      : { mode: 'restaurant' };
+      : {
+          ...choice,
+          mode: 'restaurant',
+          quantity: undefined,
+          method:
+            choice.extraBreakfast || choice.extraProtein
+              ? (choice.method ?? data.methods[0])
+              : undefined,
+        };
   const valid =
+    (!deliveryOnly || !!serviceTotal(data, service)) &&
     (billed || service.mode !== 'delivery' || (data.policy.delivery && !!service.method)) &&
     reason.trim().length >= 3 &&
     (needsGuest ? !!guest.trim() : slots.length > 0);
@@ -1675,6 +1791,8 @@ export function PastBreakfast({
           save({
             action: 'recordPastService',
             ...service,
+            settlement:
+              !billed && !future ? settlement(billing, serviceTotal(data, service)) : undefined,
             ...(needsGuest ? { guests: [guest.trim()] } : { slots }),
             meal: meal.trim() || undefined,
             reason: reason.trim(),
@@ -1727,6 +1845,14 @@ export function PastBreakfast({
           billed={billed}
           deliveryOnly={deliveryOnly}
         />
+        {!billed && (
+          <BillingChoice
+            b={billing}
+            data={data}
+            due={serviceTotal(data, service)}
+            method={service.method}
+          />
+        )}
         <label>
           Meal (optional)
           <input value={meal} onChange={(event) => setMeal(event.target.value)} maxLength={120} />
@@ -1746,7 +1872,7 @@ export function PastBreakfast({
           {deliveryOnly
             ? future
               ? 'Schedule and create bill'
-              : 'Confirm delivery and create bill'
+              : 'Create breakfast bill'
             : future
               ? 'Schedule breakfast'
               : 'Confirm breakfast served'}
@@ -1779,6 +1905,7 @@ function RoomEditor({
     [meal, choose] = useState(''),
     [mode, setMode] = useState<Mode>('restaurant'),
     [method, setMethod] = useState('');
+  const [extras, addExtras] = useState<Pick<Command, 'extraBreakfast' | 'extraProtein'>>({});
   const [slots, pick] = useState<number[]>(people.length === 1 ? [0] : []);
   const [quantity, setQuantity] = useState(1);
   const first = people[slots[0] ?? -1];
@@ -1856,6 +1983,7 @@ function RoomEditor({
                 setUpdatedGuest('');
                 choose('');
                 setMethod('');
+                addExtras({});
                 pick(slots.includes(i) ? slots.filter((x) => x !== i) : [...slots, i]);
               }}
             />
@@ -2100,6 +2228,27 @@ function RoomEditor({
                   status === 'ready' &&
                   (delivery ? rights.delivery && canDeliver : rights.requests) && (
                     <>
+                      {!first.orderId && (rights.payment || rights.delivery) && (
+                        <ExtraFields
+                          data={data}
+                          value={extras}
+                          change={(e) => addExtras({ ...extras, ...e })}
+                        />
+                      )}
+                      {!delivery && !first.orderId && !!serviceTotal(data, extras) && (
+                        <select
+                          aria-label="Payment method"
+                          value={method}
+                          onChange={(e) => setMethod(e.target.value)}
+                        >
+                          <option value="">Choose payment method</option>
+                          {methods.map((m) => (
+                            <option key={m} value={m}>
+                              {methodName(m)}
+                            </option>
+                          ))}
+                        </select>
+                      )}
                       {delivery &&
                         !first.orderId &&
                         (methods.length ? (
@@ -2148,21 +2297,34 @@ function RoomEditor({
                         ))}
                       <button
                         className="bf-main"
-                        disabled={delivery && !first.orderId && !methods.includes(method)}
+                        disabled={
+                          (delivery || !!serviceTotal(data, extras)) &&
+                          !first.orderId &&
+                          !methods.includes(method)
+                        }
                         onClick={() =>
                           save({
                             action: 'serve',
                             slots,
                             quantity: delivery && !first.orderId ? quantity : undefined,
-                            method: delivery && !first.orderId ? method : undefined,
+                            ...(!first.orderId && extras),
+                            method:
+                              (delivery || serviceTotal(data, extras)) && !first.orderId
+                                ? method
+                                : undefined,
                           })
                         }
                       >
                         {delivery
                           ? first.orderId
                             ? 'Confirm delivery · already billed'
-                            : 'Confirm delivery · bill ' + money(data.deliveryMinor * quantity)
-                          : 'Confirm served · Free'}
+                            : 'Confirm delivery · bill ' +
+                              money(data.deliveryMinor * quantity + serviceTotal(data, extras))
+                          : first.orderId
+                            ? 'Confirm served · already billed'
+                            : serviceTotal(data, extras)
+                              ? 'Confirm served · bill ' + money(serviceTotal(data, extras))
+                              : 'Confirm served · Free'}
                       </button>
                     </>
                   )}

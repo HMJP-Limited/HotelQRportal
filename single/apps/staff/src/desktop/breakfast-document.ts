@@ -21,7 +21,19 @@ type Counts = Record<
   | 'billed'
   | 'due',
   number
->;
+> &
+  Partial<
+    Record<
+      | 'executiveMinor'
+      | 'executiveOrders'
+      | 'extraBreakfast'
+      | 'extraProtein'
+      | 'breakfastMinor'
+      | 'proteinMinor'
+      | 'deliveryMinor',
+      number
+    >
+  >;
 export type ExceptionsReport = Pick<Board, 'propertyName' | 'paper' | 'zone' | 'reportOutlet'> & {
   from: string;
   through: string;

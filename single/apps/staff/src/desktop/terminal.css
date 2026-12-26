@@ -65,26 +65,23 @@
     padding-inline: 12px;
     border-right: 1px solid var(--staff-line);
   }
-  .pos-mark {
-    display: flex;
-    align-items: center;
-    gap: 7px;
-    padding: 4px 10px;
-    line-height: 1.15;
-    flex-shrink: 0;
-    background: var(--staff-brand);
-    color: var(--staff-on-brand);
-    border-radius: 8px;
-    font-size: 13px;
-    font-weight: 800;
-    letter-spacing: 1px;
+  .pos-hotel-emblem,
+  .pos-hotel-emblem .hotel-logo,
+  .pos-hotel-emblem img {
+    display: grid;
+    place-items: center;
+    width: 38px;
+    height: 38px;
+    max-width: 38px;
+    padding: 0;
+    flex: none;
+    object-fit: contain;
   }
-  .pos-mark .pos-version {
-    display: block;
-    font-size: 11px;
-    font-weight: 500;
-    letter-spacing: normal;
-    white-space: nowrap;
+  .pos-hotel-emblem {
+    border-radius: 50%;
+    color: #12372e;
+    background: #fff;
+    overflow: hidden;
   }
   html[data-pos] .pos-shortcuts {
     position: fixed;

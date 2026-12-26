@@ -22,7 +22,13 @@ export function dailyRooms(data: Board) {
     }),
   };
 }
-type DeliveryRow = { room: string; order: string; record?: string; status: string };
+type DeliveryRow = {
+  room: string;
+  order: string;
+  record?: string;
+  status: string;
+  quantity?: number;
+};
 type Group = {
   title: string;
   lines: { text: string; strong: boolean; center: boolean }[];
@@ -31,30 +37,49 @@ type Group = {
   deliveries?: DeliveryRow[];
 };
 
-function deliveryRows(data: Board): DeliveryRow[] {
+function deliveryRows(
+  data: Board,
+  service: 'delivery' | 'breakfast' | 'protein' = 'delivery',
+): DeliveryRow[] {
   const bills = new Map(data.bills.map((b) => [b.id, b]));
   return data.rooms
     .flatMap((room) => {
-      const orders = new Set(
-        room.people
-          ?.filter(
-            (p) => p.status === 'served' && p.mode === 'delivery' && p.decision !== 'rejected',
-          )
-          .map((p) => p.orderId),
-      );
-      return Array.from(orders, (id) => {
+      const orders = new Set<string | undefined>();
+      for (const person of room.people ?? []) {
+        if (person.decision === 'rejected') continue;
+        if (service === 'delivery') {
+          if (person.status === 'served' && person.mode === 'delivery') orders.add(person.orderId);
+        } else {
+          if (person.orderId) orders.add(person.orderId);
+          for (const id of person.extraOrderIds ?? []) orders.add(id);
+        }
+      }
+      return Array.from(orders).flatMap((id): DeliveryRow[] => {
         const bill = id && bills.get(id);
-        if (!bill) return { room: room.number, order: 'Unavailable', status: 'CHECK' };
+        if (!bill)
+          return service === 'delivery'
+            ? [{ room: room.number, order: 'Unavailable', status: 'CHECK' }]
+            : [];
+        const qty = bill.lines?.reduce((n, l) => n + (l.service === service ? l.quantity : 0), 0);
+        if (service !== 'delivery' && !qty) return [];
         const status = ['cancelled', 'voided', 'expired', 'refunded'].includes(bill.status)
           ? bill.status.toUpperCase()
-          : bill.paymentState === 'owner'
-            ? 'OWNER'
+          : bill.paymentState === 'owner' || bill.method === 'owner_internal'
+            ? 'EXECUTIVE'
             : bill.paymentState === 'no_charge' || !bill.total
               ? 'NO CHARGE'
               : bill.due > 0
                 ? 'NOT PAID'
                 : 'PAID';
-        return { room: room.number, order: bill.number, record: bill.dailyNumber, status };
+        return [
+          {
+            room: room.number,
+            order: bill.number,
+            record: bill.dailyNumber,
+            status,
+            ...(service !== 'delivery' && qty ? { quantity: qty } : {}),
+          },
+        ];
       });
     })
     .sort(
@@ -110,12 +135,29 @@ export function reportSections(data: BreakfastReport, staff: string) {
           (t.rejected ?? 0) +
           ' rejected',
       );
+    if (data.financial !== false) {
+      line('Extra Complimentary Breakfast · ' + (t.extraBreakfast ?? 0));
+      line('Extra Breakfast Protein · ' + (t.extraProtein ?? 0));
+    }
     section('MEALS SERVED');
     if (!data.meals.length) line('No meals served');
     for (const m of data.meals) line(m.count + ' x ' + m.name);
     if (data.financial !== false) {
-      section('DELIVERY CHARGES · NGN');
-      line(t.deliveries + ' bills · ' + t.units + ' charge units');
+      section('PAYMENTS REPORT · NGN');
+      if (t.executiveOrders)
+        line('Executive orders · ' + t.executiveOrders + ' · ' + money(t.executiveMinor ?? 0));
+      if (t.extraBreakfast || t.extraProtein) {
+        line('Room delivery · ' + t.units + ' × · ' + money(t.deliveryMinor ?? 0));
+        line(
+          'Extra Complimentary Breakfast · ' +
+            (t.extraBreakfast ?? 0) +
+            ' · ' +
+            money(t.breakfastMinor ?? 0),
+        );
+        line(
+          'Extra Breakfast Protein · ' + (t.extraProtein ?? 0) + ' · ' + money(t.proteinMinor ?? 0),
+        );
+      } else line(t.deliveries + ' bills · ' + t.units + ' charge units');
       for (const m of data.methods)
         line(
           (m.method === 'manual_pos'
@@ -156,7 +198,7 @@ export function reportSections(data: BreakfastReport, staff: string) {
   const rooms = dailyRooms(data);
   const bills = data.bills.filter((b) => !['voided', 'expired', 'cancelled'].includes(b.status));
   line(data.propertyName, true, true);
-  line('BREAKFAST SUMMARY', true, true);
+  line('BREAKFAST DAILY SUMMARY', true, true);
   line(data.day + ' · ' + data.zone, false, true);
   line('Prepared by ' + staff);
   line('Internal use only');
@@ -173,6 +215,18 @@ export function reportSections(data: BreakfastReport, staff: string) {
     ['Served', served.length],
     ['Dine-in', served.filter((p) => p.mode === 'restaurant').length],
   ];
+  const extras = [
+    ['breakfast', 'Extra Complimentary Breakfast'],
+    ['protein', 'Extra Breakfast Protein'],
+  ] as const;
+  const items = bills.flatMap((b) =>
+    (b.lines ?? []).map((l) => ({ ...l, total: b.method === 'owner_internal' ? 0 : l.total })),
+  );
+  if (data.rights.financial) {
+    for (const [key, label] of extras)
+      service.push([label, items.reduce((n, l) => n + (l.service === key ? l.quantity : 0), 0)]);
+    service.push(['Delivery units', bills.reduce((n, b) => n + b.quantity, 0)]);
+  }
   groups.push({ title: 'ROOMS & SERVICE', columns: 3, tiles: service, lines: [] });
   section('MEALS SERVED');
   const meals = new Map<string, number>();
@@ -183,12 +237,18 @@ export function reportSections(data: BreakfastReport, staff: string) {
   if (!meals.size) line('No meals served');
   for (const [meal, n] of meals) line(n + ' x ' + meal);
   if (data.rights.financial) {
-    const total = (key: 'total' | 'due') => bills.reduce((n, b) => n + b[key], 0);
+    const commercial = bills.filter((b) => b.method !== 'owner_internal');
+    const total = (key: 'total' | 'due') => commercial.reduce((n, b) => n + b[key], 0);
     let largest = Math.max(Math.abs(total('total')), Math.abs(total('due')));
     const charges: NonNullable<Group['tiles']> = [
       ['Billed', money(total('total'))],
       ['Balance due', money(total('due'))],
     ];
+    if (commercial.length !== bills.length)
+      charges.push([
+        'Executive',
+        money(bills.filter((b) => b.method === 'owner_internal').reduce((s, b) => s + b.total, 0)),
+      ]);
     if (bills.every((b) => b.collected)) {
       const labels = {
         pos: 'POS',
@@ -205,8 +265,13 @@ export function reportSections(data: BreakfastReport, staff: string) {
           charges.push([labels[key], money(amount)]);
       }
     }
+    for (const [key, label] of [['delivery', 'Room delivery'], ...extras] as const) {
+      const value = items.reduce((n, l) => n + (l.service === key ? l.total : 0), 0);
+      largest = Math.max(largest, Math.abs(value));
+      charges.push([label, money(value)]);
+    }
     groups.push({
-      title: 'DELIVERY CHARGES · NGN',
+      title: 'DAILY PAYMENTS REPORT · NGN',
       columns: largest < 99_999_900 ? 3 : 2,
       tiles: charges,
       lines: [],
@@ -216,10 +281,21 @@ export function reportSections(data: BreakfastReport, staff: string) {
   section('CONFIRMED ROOMS');
   line(list(rooms.confirmed));
   if (data.rights.financial && rooms.delivered.length) {
-    groups.push({ title: 'ROOM DELIVERED TO', deliveries: deliveryRows(data), lines: [] });
+    groups.push({ title: 'ROOMS DELIVERED TO', deliveries: deliveryRows(data), lines: [] });
   } else {
-    section('ROOM DELIVERED TO');
+    section('ROOMS DELIVERED TO');
     line(list(rooms.delivered));
+  }
+  if (data.rights.financial) {
+    for (const [key, label] of extras) {
+      const rows = deliveryRows(data, key);
+      const title = label.toUpperCase();
+      if (rows.length) groups.push({ title, deliveries: rows, lines: [] });
+      else {
+        section(title);
+        line('None');
+      }
+    }
   }
   section('UNCONFIRMED ROOMS (NO SHOW)');
   line(

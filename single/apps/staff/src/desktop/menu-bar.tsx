@@ -184,7 +184,7 @@ export function DesktopMenuBar({
   const [focused, setFocused] = useState('File');
 
   useEffect(() => {
-    const media = matchMedia(title ? '(max-width: 1370px)' : '(max-width: 1230px)');
+    const media = matchMedia(title ? '(max-width: 1510px)' : '(max-width: 1370px)');
     const update = () => setNarrow(media.matches);
     update();
     media.addEventListener('change', update);
@@ -314,6 +314,7 @@ export function DesktopMenuBar({
           }}
         >
           <entry.icon size={16} aria-hidden /> {entry.label}
+          {inline && entry.run === search && version}
         </button>
       ),
     );
@@ -326,6 +327,7 @@ export function DesktopMenuBar({
       {attention}
     </span>
   );
+  const version = <span className="pos-menu-version" dir="ltr">POS v{pos?.version}</span>;
   const bar = (
     <div
       className={'pos-menubar pos-menubar--' + layout}
@@ -440,6 +442,7 @@ export function DesktopMenuBar({
           <Search size={15} aria-hidden /> <span>Find a page</span> <kbd>Ctrl K</kbd>
         </button>
       )}
+      {!inline && version}
     </div>
   );
   return frame ? createPortal(bar, frame) : bar;

@@ -763,6 +763,9 @@ export class ManualPaymentsController {
       this.recordWithin(tx, outletId, id, actor, body, terminal, breakfastOnly),
     );
   }
+  async settleNewBreakfast(tx:Prisma.TransactionClient,outlet:string,id:string,actor:StaffUserData,input:unknown){
+    return this.recordWithin(tx,outlet,id,actor,confirmation.required({expectedMethod:true}).parse(input),undefined,true)
+  }
   private async recordWithin(
     tx: Prisma.TransactionClient,
     outletId: string,
@@ -821,6 +824,8 @@ export class ManualPaymentsController {
         (order.createdByStaff === actor.id || order.attribution?.staffId === actor.id)
       )
         throw new ForbiddenException('A different employee must verify this delivery payment.');
+      if((await tx.$queryRaw`SELECT id FROM active_owner_orders WHERE order_id=${id} AND state='requested'` as {id:string}[]).length)
+        throw new ConflictException('Resolve the executive breakfast request before taking payment.');
       if (!linked.length || !rights.payment || roomOutlet?.id !== outletId)
         throw new ForbiddenException('Breakfast payment access required.');
     }

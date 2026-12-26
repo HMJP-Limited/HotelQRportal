@@ -1,3 +1,6 @@
+import { Breakfast } from '../desktop/breakfast.js';
+import { BreakfastReceipts } from '../desktop/breakfast-receipts.js';
+import { Coffee, FileChartColumn } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { useQuery, useMutation } from '@tanstack/react-query';
 import {
@@ -162,6 +165,19 @@ export function useDeskTools(
   const support = useSupportConfig(p, user.id);
   const sku = useSkuProperties(user.id);
   const pages: Nav[] = [];
+  const [bfDate, setBfDate] = useState('');
+  const access = useQuery({
+    queryKey: ['breakfast-access', user.id, p],
+    enabled: !!p && f,
+    queryFn: () =>
+      api<{ view: boolean; receipts?: boolean }>('/api/v1/staff/breakfast/' + p + '/access'),
+    retry: false,
+  });
+  if (f && access.data?.view) {
+    pages.push(['bf-register', 'Breakfast register', Coffee]);
+    if (access.data.receipts) pages.push(['bf-receipts', 'Breakfast receipts', Receipt]);
+    pages.push(['bf-reports', 'Breakfast reports', FileChartColumn]);
+  }
   const orderAccess =
     f &&
     user.roles.some(
@@ -239,6 +255,37 @@ export function useDeskTools(
       );
     else
       switch (page) {
+        case 'bf-register':
+        case 'bf-reports':
+          body = (
+            <Breakfast
+              key={p + page}
+              propertyId={p}
+              user={user}
+              initialDay={bfDate}
+              initialReports={page === 'bf-reports'}
+              openReceipts={(d) => {
+                setBfDate(d);
+                go('bf-receipts');
+              }}
+              close={() => go('home')}
+            />
+          );
+          break;
+        case 'bf-receipts':
+          body = (
+            <BreakfastReceipts
+              key={p}
+              propertyId={p}
+              day={bfDate}
+              changeDay={setBfDate}
+              register={(d) => {
+                setBfDate(d);
+                go('bf-register');
+              }}
+            />
+          );
+          break;
         case 'security':
           body = <AccountSecurityPage />;
           break;

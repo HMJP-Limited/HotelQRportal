@@ -146,11 +146,11 @@ const updateFailure: Record<string, string> = {
 };
 const explain: Record<string, string> = {
   open_shift: 'Waiting for shift close',
-  printing: 'Waiting for prints',
+  printing: 'Finishing active printing',
   waiting: 'Waiting for POS to close or sync',
   running: 'Waiting for POS to be idle in all Windows sessions',
-  sync: 'Sync pending work or review print output on the PC',
-  review: 'Check the paper and review My recent print jobs',
+  sync: 'Sync pending orders, payments and offline actions',
+  review: 'Older POS reports print review. Upgrade to preserve reviews without a hold.',
   draft: 'Finish the current task or return to Home',
   busy: 'Waiting for two minutes of inactivity',
   countdown: 'Closing soon · Staff can postpone',
@@ -245,7 +245,7 @@ function PolicyEditor({
       <p>
         Leave Windows on and connected. RC30 or later can close an idle sign-in screen, Home or an
         empty order after a 60-second countdown. Staff can postpone for 30 minutes. Finish shifts,
-        sync pending work and review prints first. Exit older POS versions in all Windows sessions.
+        sync pending work and finish active printing first. Exit older POS versions in all Windows sessions.
       </p>
       {p.start === p.end && <p role="alert">Choose different start and end times.</p>}
       <button disabled={pending || !dirty || p.start === p.end}>Save update policy</button>

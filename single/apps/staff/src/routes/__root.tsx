@@ -22,7 +22,7 @@ export const Route = createRootRouteWithContext<RouterContext>()({
     )
       return;
     if (isReportingDirector(user)) {
-      if (!['/shift-reports', '/god-view', '/transactions', '/tax-compliance', '/security', '/my-access', '/executive-analytics', '/outlet-comparison', '/performance-targets', '/team'].includes(location.pathname)) {
+      if (!['/breakfast','/breakfast-receipts','/shift-reports', '/god-view', '/transactions', '/tax-compliance', '/security', '/my-access', '/executive-analytics', '/outlet-comparison', '/performance-targets', '/team'].includes(location.pathname)) {
         throw redirect({ to: '/god-view', search: { propertyId: user.roles[0]!.propertyId }, replace: true });
       }
       return;
@@ -46,7 +46,7 @@ export const Route = createRootRouteWithContext<RouterContext>()({
       setPageTasks(user.id);
     }
     if(location.pathname==='/'&&!window.hotelPOS?.practice&&!location.searchStr.includes('operations=1')&&user.roles.length){
-      if(user.roles.every(r=>r.role==='accountant')) throw redirect({to:'/accounts',replace:true});
+      if(user.roles.every(r=>['accountant','manager'].includes(r.role))) throw redirect({to:'/accounts',replace:true});
       if(user.roles.every(r=>!['property_admin','group_admin','manager','accountant'].includes(r.role))){
         const grants=currentUser()?.grants;
         const store=grants?.some(g=>!g.outletId&&g.tasks.includes('stock.manage'));

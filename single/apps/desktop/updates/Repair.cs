@@ -63,7 +63,7 @@ class Repair {
    foreach(var name in profiles.GetSubKeyNames())using(var key=profiles.OpenSubKey(name)){
     string profile=key.GetValue("ProfileImagePath") as string;
     if(!String.IsNullOrEmpty(profile))
-     Require(!File.Exists(Path.Combine(profile,@"AppData\Roaming\HotelQR Shared POS\pending-work")),"Sync pending work and review print jobs in all Windows profiles before repair.");
+     Require(!File.Exists(Path.Combine(profile,@"AppData\Roaming\HotelQR Shared POS\pending-work")),"Sync pending orders, payments and offline work in all Windows profiles before repair.");
    }
   }
   Require(Process.GetProcessesByName("HotelQR POS").Length==0,"Sync and close HotelQR POS in every session first.");

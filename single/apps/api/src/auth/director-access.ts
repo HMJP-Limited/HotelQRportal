@@ -10,6 +10,7 @@ export function checkDirectorRequest(assignments: Assignment[], method: string, 
   const read =
     method === 'GET' &&
     (route.startsWith('/api/v1/staff/oversight/') ||
+      /^\/api\/v1\/staff\/breakfast\/:propertyId(?:\/(?:access|report|exceptions))?$/.test(route) ||
       route === '/api/v1/staff/owner-orders/:propertyId' ||
       ['/api/v1/staff/my-access', '/api/v1/staff/appearance', '/api/v1/staff/auth-appearance'].includes(route));
   const optional =

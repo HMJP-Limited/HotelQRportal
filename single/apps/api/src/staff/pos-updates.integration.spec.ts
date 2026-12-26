@@ -207,8 +207,11 @@ it.runIf(process.env.POS_FIXTURE)(
         where: { id: familyId },
         data: { pendingPrints: 1, mobileSeenAt: new Date(Date.now() - 60000) },
       });
-      expect(await observe()).toMatchObject({ ready: false });
-      expect((await admin.read(actor, p)).devices[0]).toMatchObject({ hold: 'printing' });
+      expect(await observe()).toMatchObject({ ready: true });
+      expect((await admin.read(actor, p)).devices[0]?.hold).toBeUndefined();
+      await db.$executeRaw`UPDATE pos_updates SET status='printing' WHERE "deviceId"=${id}`;
+      expect(await observe()).toMatchObject({ready:true});
+      expect(await check(a,'staged',job)).toMatchObject({ready:true});
       await db.staffRefreshSession.create({
         data: {
           familyId: randomUUID(),

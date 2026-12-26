@@ -88,6 +88,7 @@ export function canSee(
   outlet?: string,
 ) {
   if (user.roles.some((r) => r.role === 'director')) {
+    if(path==='/breakfast'||path==='/breakfast-receipts')return user.roles.some(r=>r.role==='director'&&!r.outletId&&(!property||r.propertyId===property));
     return ['/shift-reports', '/god-view', '/transactions', '/tax-compliance', '/security', '/my-access', '/executive-analytics', '/outlet-comparison', '/performance-targets', '/team'].includes(path) &&
       user.roles.some((r) => r.role === 'director' && (!property || r.propertyId === property) &&
         (!outlet || !r.outletId || r.outletId === outlet));

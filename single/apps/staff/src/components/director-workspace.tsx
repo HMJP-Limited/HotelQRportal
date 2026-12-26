@@ -1,4 +1,4 @@
-import {UsersRound} from 'lucide-react';
+import {Coffee,UsersRound} from 'lucide-react';
 import { useTargetCount } from '../lib/use-target-count.js';
 import { Target as TargetIcon } from 'lucide-react';
 import { MyAccessLink } from './my-access-link.js';
@@ -58,6 +58,7 @@ export function DirectorWorkspace({ user, children, onSignOut }: {
         <button onClick={() => void onSignOut()}><LogOut size={17} />Sign out</button>
       </header>
       <nav aria-label="Director reports">
+        {full&&<><Link to="/breakfast" search={{propertyId}} aria-current={location.pathname==='/breakfast'?'page':undefined}><Coffee size={18}/>Breakfast register</Link><Link to="/breakfast-receipts" search={{propertyId}} aria-current={location.pathname==='/breakfast-receipts'?'page':undefined}><Receipt size={18}/>Breakfast receipts</Link></>}
         {pages.map(({to,label,icon: Icon}) =>
           <Link key={to} to={to} search={{propertyId}} aria-current={location.pathname === to ? 'page' : undefined}>
             <Icon size={18} />{label}

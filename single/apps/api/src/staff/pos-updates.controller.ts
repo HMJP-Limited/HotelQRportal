@@ -311,15 +311,13 @@ export class UpdateAdmin {
           ['failed', 'recovered', 'installed', 'rolled_back'].includes(d.status)
         )
           return {};
-        const gate = await readiness(this.db, p, d.id, d, config);
+        const gate = await readiness(this.db, p, d, config);
         const hint = details(d.id, d.job);
         return {
           ...hint,
           hold: gate.open
             ? 'open_shift'
-            : gate.printing
-              ? 'printing'
-              : !gate.ready
+            : !gate.ready
                 ? 'scheduled'
                 : undefined,
         };
@@ -476,7 +474,6 @@ export class UpdateAdmin {
 async function readiness(
   tx: Tx,
   p: string,
-  id: string,
   d: Awaited<ReturnType<typeof fleet>>[number],
   config: typeof defaults,
 ) {
@@ -490,20 +487,9 @@ async function readiness(
       businessDay: { propertyId: p, ...(d.outlet ? { outletId: d.outlet } : {}) },
     },
   });
-  // The job list belongs to the operator on this device. A newer explicit
-  // review snapshot supersedes their older sessions, never another operator.
-  // An absent report, or the passage of time alone, cannot confirm a print.
-  const [snapshot] = await tx.$queryRaw<{ pending: boolean }[]>`
-    SELECT EXISTS (SELECT 1 FROM (
-      SELECT DISTINCT ON ("userId") "pendingPrints"
-      FROM staff_refresh_sessions
-      WHERE "mobileDeviceId"=${id} AND "mobilePlatform"='windows'
-        AND "revokedAt" IS NULL AND "expiresAt">now() AND "pendingPrints" IS NOT NULL
-      ORDER BY "userId", "mobileSeenAt" DESC NULLS LAST, "createdAt" DESC, "pendingPrints" DESC
-    ) latest WHERE "pendingPrints">0) AS pending`;
-  const printing = snapshot.pending;
-  const ready = !open && !printing && (d.immediate || inWindow(config, timeZone));
-  return { ready, open, printing, timeZone };
+  // The POS interlocks active submission locally. Historical print telemetry never gates a release.
+  const ready = !open && (d.immediate || inWindow(config, timeZone));
+  return { ready, open, timeZone };
 }
 @Controller('api/v1/staff/pos-updates')
 export class UpdateClient {
@@ -631,15 +617,13 @@ export class UpdateClient {
         !(d.rollback ? d.previous === d.target : rank(d.target) > rank(d.version))
       )
         return { state: 'unavailable' };
-      const gate = await readiness(tx, p, id, d, config);
+      const gate = await readiness(tx, p, d, config);
       return {
         state: gate.ready
           ? 'ready'
           : gate.open
             ? 'shift'
-            : gate.printing
-              ? 'printing'
-              : 'scheduled',
+            : 'scheduled',
         target: d.target,
         rollback: d.rollback,
         phase: d.status,
@@ -721,7 +705,7 @@ export class UpdateClient {
           (d.channel !== 'stable' || t.meta.channel !== 'pilot') &&
           (d.rollback ? d.previous === d.target : rank(d.target) > rank(b.version))
         ) {
-          const { ready, open, printing } = await readiness(tx, p, id, d, config);
+          const { ready, open } = await readiness(tx, p, d, config);
           if (observing) {
             if (b.job) observe(id, d.job, b.percent, b.blocker);
             return {
@@ -740,7 +724,7 @@ export class UpdateClient {
           }
           if (b.percent != null || b.blocker) observe(id, d.job, b.percent, b.blocker);
           if (!ready && ['staged', 'installing'].includes(status))
-            status = open ? 'open_shift' : printing ? 'printing' : 'scheduled';
+            status = open ? 'open_shift' : 'scheduled';
           await save();
           return {
             job: d.job,

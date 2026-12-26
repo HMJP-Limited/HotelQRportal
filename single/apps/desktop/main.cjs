@@ -524,7 +524,7 @@ async function start() {
           return 'Wait for POS to finish its current operation.';
         if (printing) return 'Finish printing before repairing.';
         if (fs.existsSync(path.join(folder, 'pending-work')))
-          return 'Sync pending work and review print jobs first.';
+          return 'Sync pending orders, payments and offline work before repair.';
         const clean = await wc.executeJavaScript(`(() =>
           !!document.querySelector('.terminal-settings[open]') &&
           (location.pathname === '/' || !!document.querySelector('.pos-desk[data-pos-clean=yes]')) &&
@@ -575,8 +575,8 @@ async function start() {
     const signal = () => fs.writeFileSync(path.join(folder, 'check-updates'), '1');
     const check = () => {
       if (locking || closing || access.operator() !== operator) throw Error('Session changed');
-      if (printing || jobs(operator).some(j => j.state === 'check output'))
-        return 'Finish printing and review pending print jobs first.';
+      if (printing)
+        return 'Finish printing before updating.';
       if (fs.existsSync(path.join(folder, 'pending-work'))) return 'Sync pending work first.';
       try {
         if (version && version !== app.getVersion() &&
@@ -763,7 +763,7 @@ async function start() {
     local:()=>{
       if(repairing||locking||closing||win.isDestroyed()||wc.isLoading()||BrowserWindow.getAllWindows().some(w=>w!==win&&w.isVisible()))return 'busy';
       if(printing)return 'printing';
-      if(fs.existsSync(path.join(folder,'pending-work')))return store('keys','jobs.').some(key=>JSON.parse(store('read',key)||'[]').some(j=>j.state==='check output'))?'review':'sync';
+      if(fs.existsSync(path.join(folder,'pending-work')))return 'sync';
       return null;
     }
   });

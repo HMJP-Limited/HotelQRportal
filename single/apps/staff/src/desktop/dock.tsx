@@ -1,3 +1,4 @@
+import { HotelLogo } from '@hotelqr/auth-ui/brand';
 import { OfflineTill } from './offline-till.js';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useRouterState } from '@tanstack/react-router';
@@ -13,7 +14,6 @@ import {
   Table2,
   X,
   Search,
-  Monitor,
 } from 'lucide-react';
 import type { StaffIdentity } from '../lib/auth.js';
 import type { StaffNavItem } from '../lib/staff-navigation.js';
@@ -31,14 +31,8 @@ export function TerminalInfo({ hotel }: { hotel: string }) {
   }, []);
   return (
     <div className="pos-identity">
-      <span className="pos-mark">
-        <Monitor size={18} />
-        <span>
-          POS
-          <span className="pos-version" dir="ltr">
-            v{pos!.version}
-          </span>
-        </span>
+      <span className="pos-hotel-emblem" aria-hidden="true">
+        <HotelLogo hotelName={hotel} variant="icon" />
       </span>
       <div>
         <strong className="pos-hotel-wordmark" title={hotel}>{hotel === 'Ternopil Dew Hotel & Suite' ? 'Ternopil Dew' : hotel}</strong>

@@ -167,3 +167,20 @@
     }
   }
 }
+@media screen {
+  .pos-menu-version {
+    flex: none;
+    margin-inline: 5px 9px;
+    padding-inline-start: 10px;
+    border-inline-start: 1px solid color-mix(in srgb, currentColor 30%, transparent);
+    font: 600 11px/1.5 'Inter Variable', sans-serif;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    letter-spacing: .02em;
+  }
+  .pos-menubar--compact .pos-menu-version {
+    margin-inline: auto 0;
+    padding: 0;
+    border: 0;
+  }
+}

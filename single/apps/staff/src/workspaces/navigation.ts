@@ -1,7 +1,7 @@
 import type { LucideIcon } from 'lucide-react';
 export type Nav = [string, string, LucideIcon, number?];
 const groups: Record<string, string> = {
-  home: 'Workspace',
+  'bf-register':'Breakfast','bf-receipts':'Breakfast','bf-reports':'Breakfast',home: 'Workspace',
   search: 'Workspace',
   alerts: 'Workspace',
   scan: 'Workspace',
