@@ -86,7 +86,7 @@ export async function insights(
       if (!opts.highBill) return { orders: [] };
       return {
         orders:
-          await db.$queryRaw`SELECT o.number,o.id AS "orderId",o."placedAt",o.status,o."totalMinor",u.name AS staff FROM active_orders o LEFT JOIN users u ON u.id=${attributedStaff} WHERE ${placed} AND o."totalMinor">=${opts.highBill * 100} ORDER BY o."totalMinor" DESC,o.id ${limit}`,
+          await db.$queryRaw`SELECT o.number,o.id AS "orderId",o."placedAt",o.status,o.net_total AS "totalMinor",u.name AS staff FROM financial_orders o LEFT JOIN users u ON u.id=${attributedStaff} WHERE ${placed} AND o.net_total>=${opts.highBill * 100} ORDER BY o.net_total DESC,o.id ${limit}`,
       };
     }
     case 'hospitality': {
@@ -159,7 +159,7 @@ export async function insights(
       return manager.getShiftReport(outletId, q.to);
     case 'people': {
       const activity =
-        await db.$queryRaw`SELECT coalesce(u.name,'Guest / unassigned') AS name, count(*)::int AS orders,count(*) FILTER(WHERE o."cancelledAt" IS NOT NULL)::int AS cancellations,coalesce(sum(o."totalMinor") FILTER(WHERE o.status IN (${Prisma.join(COMPLETED)})),0)::float8 AS "completedMinor",round(avg(o."totalMinor") FILTER(WHERE o.status IN (${Prisma.join(COMPLETED)})))::float8 AS "averageMinor", round(avg(extract(epoch FROM (o."deliveredAt"-o."placedAt"))/60),1)::float8 AS "serviceMinutes",count(*) FILTER(WHERE EXISTS(SELECT 1 FROM order_items i WHERE i."orderId"=o.id AND i."menuItemSnapshot"->'serviceCount'->>'waived'='true'))::int AS waived FROM active_orders o LEFT JOIN users u ON u.id=${attributedStaff} WHERE ${placed} GROUP BY u.id,u.name ORDER BY 4 DESC`;
+        await db.$queryRaw`SELECT coalesce(u.name,'Guest / unassigned') AS name, count(*)::int AS orders,count(*) FILTER(WHERE o."cancelledAt" IS NOT NULL)::int AS cancellations,coalesce(sum(o.net_total) FILTER(WHERE o.status IN (${Prisma.join(COMPLETED)})),0)::float8 AS "completedMinor",round(avg(o.net_total) FILTER(WHERE o.status IN (${Prisma.join(COMPLETED)})))::float8 AS "averageMinor", round(avg(extract(epoch FROM (o."deliveredAt"-o."placedAt"))/60),1)::float8 AS "serviceMinutes",count(*) FILTER(WHERE EXISTS(SELECT 1 FROM order_items i WHERE i."orderId"=o.id AND i."menuItemSnapshot"->'serviceCount'->>'waived'='true'))::int AS waived FROM financial_orders o LEFT JOIN users u ON u.id=${attributedStaff} WHERE ${placed} GROUP BY u.id,u.name ORDER BY 4 DESC`;
       const approvals =
         await db.$queryRaw`SELECT u.name AS staff,m.action,m.status,count(*)::int AS count,sum(m."amountMinor")::float8 AS "amountMinor" FROM manager_action_requests m JOIN active_orders o ON o.id=m."orderId" LEFT JOIN users u ON u.id=m."requestedBy" WHERE ${sql} AND m."requestedAt">=${w.start} AND m."requestedAt"<${w.end} GROUP BY u.id,u.name,m.action,m.status ORDER BY 4 DESC`;
       const shifts = await db.staffShift.findMany({
@@ -331,16 +331,14 @@ export async function insights(
       };
     }
     case 'tax': {
-      const rows = await db.order.groupBy({
-        by: ['outletId', 'appliedVatRate', 'serviceChargeIsFixed'],
-        where: { ...order, status: { in: COMPLETED }, deliveredAt: period },
-        _sum: { serviceChargeMinor: true, taxMinor: true, totalMinor: true },
-        _count: true,
-      });
+      const rows = await db.$queryRaw<{outletId:string;appliedVatRate:number|null;serviceChargeIsFixed:boolean;_count:number;_sum:Record<string,number>}[]>`
+        SELECT o."outletId",o."appliedVatRate",o."serviceChargeIsFixed",count(*)::int AS _count,
+        jsonb_build_object('serviceChargeMinor',sum(net_service),'taxMinor',sum(net_tax),'totalMinor',sum(net_total)) AS _sum
+        FROM financial_orders o WHERE ${done} GROUP BY 1,2,3`;
       const details =
-        await db.$queryRaw`SELECT o.number,o.id AS "orderId",o."taxMinor",o."serviceChargeMinor",o."deliveredAt",coalesce(rule->>'unit',case when o."serviceChargeIsFixed" then 'fixed' else 'standard' end) AS kind,coalesce(rule->>'waived','false') AS waived,rule->>'units' AS units,rule->>'rateMinor' AS "unitRateMinor",rule->>'reason' AS reason FROM active_orders o LEFT JOIN LATERAL (SELECT i."menuItemSnapshot"->'serviceCount' AS rule FROM order_items i WHERE i."orderId"=o.id AND i."menuItemSnapshot" ? 'serviceCount' LIMIT 1) x ON true WHERE ${done} ${q.unit ? Prisma.sql`AND coalesce(rule->>'unit',case when o."serviceChargeIsFixed" then 'fixed' else 'standard' end)=${q.unit} AND coalesce(rule->>'waived','false')=${q.waived ?? 'false'} AND (o."serviceChargeMinor">0 OR rule->>'waived'='true')` : Prisma.empty} ORDER BY o."deliveredAt" DESC,o.id ${limit}`;
+        await db.$queryRaw`SELECT o.number,o.id AS "orderId",o.net_tax AS "taxMinor",o.net_service AS "serviceChargeMinor",o."deliveredAt",coalesce(rule->>'unit',case when o."serviceChargeIsFixed" then 'fixed' else 'standard' end) AS kind,coalesce(rule->>'waived','false') AS waived,rule->>'units' AS units,rule->>'rateMinor' AS "unitRateMinor",rule->>'reason' AS reason FROM financial_orders o LEFT JOIN LATERAL (SELECT i."menuItemSnapshot"->'serviceCount' AS rule FROM order_items i WHERE i."orderId"=o.id AND i."menuItemSnapshot" ? 'serviceCount' LIMIT 1) x ON true WHERE ${done} ${q.unit ? Prisma.sql`AND coalesce(rule->>'unit',case when o."serviceChargeIsFixed" then 'fixed' else 'standard' end)=${q.unit} AND coalesce(rule->>'waived','false')=${q.waived ?? 'false'} AND (o.net_service>0 OR rule->>'waived'='true')` : Prisma.empty} ORDER BY o."deliveredAt" DESC,o.id ${limit}`;
       const accountability =
-        await db.$queryRaw`SELECT o."outletId" AS outlet,coalesce(u.name,'No waiver recorded') AS staff,count(*)::int bills,sum(o."serviceChargeMinor")::float8 AS "chargedMinor",sum(CASE WHEN rule->>'waived'='true' THEN COALESCE((rule->>'units')::numeric*(rule->>'rateMinor')::numeric,0) ELSE 0 END)::float8 AS "waivedMinor",count(*) FILTER(WHERE a."actorId" IS NOT NULL)::int AS waivers FROM active_orders o LEFT JOIN LATERAL(SELECT i."menuItemSnapshot"->'serviceCount' AS rule FROM order_items i WHERE i."orderId"=o.id AND i."menuItemSnapshot" ? 'serviceCount' LIMIT 1) r ON true LEFT JOIN LATERAL(SELECT l."actorId" FROM audit_logs l WHERE l."targetId"=o.id AND l."propertyId"=${p} AND l.action='order.service_charge_waived' ORDER BY l."createdAt" DESC LIMIT 1) a ON true LEFT JOIN users u ON u.id=a."actorId" WHERE ${done} GROUP BY 1,2`;
+        await db.$queryRaw`SELECT o."outletId" AS outlet,coalesce(u.name,'No waiver recorded') AS staff,count(*)::int bills,sum(o.net_service)::float8 AS "chargedMinor",sum(CASE WHEN rule->>'waived'='true' THEN COALESCE((rule->>'units')::numeric*(rule->>'rateMinor')::numeric,0) ELSE 0 END)::float8 AS "waivedMinor",count(*) FILTER(WHERE a."actorId" IS NOT NULL)::int AS waivers FROM financial_orders o LEFT JOIN LATERAL(SELECT i."menuItemSnapshot"->'serviceCount' AS rule FROM order_items i WHERE i."orderId"=o.id AND i."menuItemSnapshot" ? 'serviceCount' LIMIT 1) r ON true LEFT JOIN LATERAL(SELECT l."actorId" FROM audit_logs l WHERE l."targetId"=o.id AND l."propertyId"=${p} AND l.action='order.service_charge_waived' ORDER BY l."createdAt" DESC LIMIT 1) a ON true LEFT JOIN users u ON u.id=a."actorId" WHERE ${done} GROUP BY 1,2`;
       return {
         ...(!q.unit
           ? {
@@ -358,27 +356,27 @@ export async function insights(
         unpaidBills:
           q.unit || q.waived
             ? []
-            : await db.$queryRaw`SELECT o.number,o.id AS "orderId",o."taxMinor",o."serviceChargeMinor",b.due::float8 AS "billBalanceMinor" FROM (${balances(done)}) b JOIN active_orders o ON o.id=b.id WHERE b.due>0 ORDER BY b.due DESC,o.id ${limit}`,
+            : await db.$queryRaw`SELECT o.number,o.id AS "orderId",o.net_tax AS "taxMinor",o.net_service AS "serviceChargeMinor",b.due::float8 AS "billBalanceMinor" FROM (${balances(done)}) b JOIN financial_orders o ON o.id=b.id WHERE b.due>0 ORDER BY b.due DESC,o.id ${limit}`,
       };
     }
     case 'destinations':
       return {
         sales:
-          await db.$queryRaw`SELECT coalesce(r.number,t.label,'Pickup') AS destination,case when r.id is not null then 'Room' when t.id is not null then 'Table' else 'Pickup' end AS type,count(*)::int AS orders,sum(o."totalMinor")::float8 AS "salesMinor",o."outletId" AS outlet FROM active_orders o LEFT JOIN rooms r ON r.id=o."roomId" LEFT JOIN tables t ON t.id=o."tableId" WHERE ${done} GROUP BY r.id,r.number,t.id,t.label,o."outletId" ORDER BY 4 DESC,o."outletId",r.id,t.id ${limit}`,
+          await db.$queryRaw`SELECT coalesce(r.number,t.label,'Pickup') AS destination,case when r.id is not null then 'Room' when t.id is not null then 'Table' else 'Pickup' end AS type,count(*)::int AS orders,sum(o.net_total)::float8 AS "salesMinor",o."outletId" AS outlet FROM financial_orders o LEFT JOIN rooms r ON r.id=o."roomId" LEFT JOIN tables t ON t.id=o."tableId" WHERE ${done} GROUP BY r.id,r.number,t.id,t.label,o."outletId" ORDER BY 4 DESC,o."outletId",r.id,t.id ${limit}`,
       };
     case 'trends': {
       const days = await db.$queryRaw<{ day: string; salesMinor: number; orders: number }[]>`
-        SELECT to_char(o."deliveredAt" AT TIME ZONE 'UTC' AT TIME ZONE ${property.timeZone},'YYYY-MM-DD') AS day,sum(o."totalMinor")::float8 AS "salesMinor",count(*)::int AS orders FROM active_orders o WHERE ${done} GROUP BY 1 ORDER BY 1`;
+        SELECT to_char(o."deliveredAt" AT TIME ZONE 'UTC' AT TIME ZONE ${property.timeZone},'YYYY-MM-DD') AS day,sum(o.net_total)::float8 AS "salesMinor",count(*)::int AS orders FROM financial_orders o WHERE ${done} GROUP BY 1 ORDER BY 1`;
       const daily = series(q.from, q.to, days);
       const hourly =
-        await db.$queryRaw`SELECT extract(isodow from stamp)::int AS weekday,extract(hour from stamp)::int AS hour,sum(amount)::float8 AS "salesMinor",count(*)::int AS orders FROM (SELECT o."deliveredAt" AT TIME ZONE 'UTC' AT TIME ZONE ${property.timeZone} AS stamp,o."totalMinor" amount FROM active_orders o WHERE ${done}) t GROUP BY 1,2 ORDER BY 1,2`;
+        await db.$queryRaw`SELECT extract(isodow from stamp)::int AS weekday,extract(hour from stamp)::int AS hour,sum(amount)::float8 AS "salesMinor",count(*)::int AS orders FROM (SELECT o."deliveredAt" AT TIME ZONE 'UTC' AT TIME ZONE ${property.timeZone} AS stamp,o.net_total amount FROM financial_orders o WHERE ${done}) t GROUP BY 1,2 ORDER BY 1,2`;
       const list = await db.$queryRaw<
         { outlet: string; salesMinor: number; orders: number }[]
-      >`SELECT o."outletId" outlet,sum(o."totalMinor")::float8 AS "salesMinor",count(*)::int AS orders FROM active_orders o WHERE ${done} GROUP BY 1 ORDER BY 2 DESC`;
+      >`SELECT o."outletId" outlet,sum(o.net_total)::float8 AS "salesMinor",count(*)::int AS orders FROM financial_orders o WHERE ${done} GROUP BY 1 ORDER BY 2 DESC`;
       const total = list.reduce((a, b) => a + b.salesMinor, 0);
       const history = await db.$queryRaw<
         { day: string; salesMinor: number; orders: number }[]
-      >`SELECT to_char(o."deliveredAt" AT TIME ZONE 'UTC' AT TIME ZONE ${property.timeZone},'YYYY-MM-DD') AS day,sum(o."totalMinor")::float8 AS "salesMinor",count(*)::int AS orders FROM active_orders o WHERE ${sql} AND o.status IN (${Prisma.join(COMPLETED)}) AND o."deliveredAt">=${new Date(+w.end - 405 * 86400000)} AND o."deliveredAt"<${w.end} GROUP BY 1 ORDER BY 1`;
+      >`SELECT to_char(o."deliveredAt" AT TIME ZONE 'UTC' AT TIME ZONE ${property.timeZone},'YYYY-MM-DD') AS day,sum(o.net_total)::float8 AS "salesMinor",count(*)::int AS orders FROM financial_orders o WHERE ${sql} AND o.status IN (${Prisma.join(COMPLETED)}) AND o."deliveredAt">=${new Date(+w.end - 405 * 86400000)} AND o."deliveredAt"<${w.end} GROUP BY 1 ORDER BY 1`;
       const today = Temporal.PlainDate.from(q.to);
       const comparison = [0, 1, 7, 28].map((offset) => {
         const d = today.subtract({ days: offset }).toString();
@@ -451,11 +449,11 @@ export async function insights(
     }
     case 'operations': {
       const staff =
-        await db.$queryRaw`SELECT u.name staff,count(*)::int AS deliveries,round(avg(extract(epoch FROM (o."deliveredAt"-o."outAt"))/60),1)::float8 AS "deliveryMinutes",sum(o."totalMinor")::float8 AS "salesMinor" FROM active_orders o JOIN users u ON u.id=o."claimedByStaff" WHERE ${done} GROUP BY u.id,u.name ORDER BY 2 DESC`;
+        await db.$queryRaw`SELECT u.name staff,count(*)::int AS deliveries,round(avg(extract(epoch FROM (o."deliveredAt"-o."outAt"))/60),1)::float8 AS "deliveryMinutes",sum(o.net_total)::float8 AS "salesMinor" FROM financial_orders o JOIN users u ON u.id=o."claimedByStaff" WHERE ${done} GROUP BY u.id,u.name ORDER BY 2 DESC`;
       const preparation =
         await db.$queryRaw`SELECT o."outletId" AS outlet,count(*)::int orders,round(avg(extract(epoch FROM (o."readyAt"-o."acceptedAt"))/60),1)::float8 AS "prepMinutes",round(avg(extract(epoch FROM (o."deliveredAt"-o."placedAt"))/60),1)::float8 AS "serviceMinutes" FROM active_orders o WHERE ${done} GROUP BY 1`;
       const handover =
-        await db.$queryRaw`SELECT o.number,o.id AS "orderId",o.status,o."placedAt",o."totalMinor",u.name AS runner FROM active_orders o LEFT JOIN users u ON u.id=o."claimedByStaff" WHERE ${sql} AND o.status IN ('placed','accepted','preparing','ready','out_for_delivery') ORDER BY o."placedAt",o.id ${limit}`;
+        await db.$queryRaw`SELECT o.number,o.id AS "orderId",o.status,o."placedAt",o.net_total AS "totalMinor",u.name AS runner FROM financial_orders o LEFT JOIN users u ON u.id=o."claimedByStaff" WHERE ${sql} AND o.status IN ('placed','accepted','preparing','ready','out_for_delivery') ORDER BY o."placedAt",o.id ${limit}`;
       return { staff, preparation, handover };
     }
     case 'variance': {
@@ -465,7 +463,6 @@ export async function insights(
     }
 
     case 'performance': {
-      const sold = { ...order, status: { in: COMPLETED }, deliveredAt: period };
       const now = new Date();
       const prior = Temporal.PlainDate.from(q.from)
         .toZonedDateTime(property.timeZone)
@@ -473,22 +470,14 @@ export async function insights(
       const priorEnd = Temporal.Instant.fromEpochMilliseconds(Math.min(+w.end, +now))
         .toZonedDateTimeISO(property.timeZone)
         .subtract({ years: 1 });
-      const prev = await db.order.aggregate({
-        where: { ...sold, deliveredAt: { gte: w.priorStart, lt: w.priorEnd } },
-        _sum: { totalMinor: true },
-        _count: true,
-      });
-      const year = await db.order.aggregate({
-        where: {
-          ...sold,
-          deliveredAt: {
-            gte: new Date(prior.epochMilliseconds),
-            lt: new Date(priorEnd.epochMilliseconds),
-          },
-        },
-        _sum: { totalMinor: true },
-        _count: true,
-      });
+      const comparison = async (from: Date, through: Date) => {
+        const [row] = await db.$queryRaw<{orders:number; amount:number}[]>`
+          SELECT count(*)::int orders,coalesce(sum(net_total),0)::float8 amount FROM financial_orders o
+          WHERE ${sql} AND o.status IN (${Prisma.join(COMPLETED)}) AND o."deliveredAt">=${from} AND o."deliveredAt"<${through}`;
+        return { _count: row!.orders, _sum: { totalMinor: row!.amount } };
+      };
+      const prev = await comparison(w.priorStart, w.priorEnd);
+      const year = await comparison(new Date(prior.epochMilliseconds), new Date(priorEnd.epochMilliseconds));
       const review = await hotelTrading(db, p, property.timeZone, currency, q.from, q.to, outletId);
       const captures = await db.payment.aggregate({
         where: {

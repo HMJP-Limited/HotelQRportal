@@ -20,7 +20,7 @@ import {
   CurrentUser,
   type StaffUserData as Actor,
 } from '../common/decorators/request.decorators.js';
-import { bankRef } from '../manager/pos-operations.js';
+import { slipReference } from '../manager/pos-operations.js';
 import { balanceRows, balanceScope, ensureUnchanged } from './shift-balances.js';
 import { ManualPaymentsController } from './manual-payments.controller.js';
 import { TillController } from './till.controller.js';
@@ -37,7 +37,8 @@ const proof = z.strictObject({
   revision: z.int().positive(),
   amount: z.int().positive().max(2147483647),
   method: z.enum(['manual_transfer', 'manual_pos', 'cash_on_delivery']),
-  reference: bankRef,
+  reference: slipReference,
+  note: z.string().trim().max(200).optional(),
   verified: z.literal(true),
   shift: z.uuid().optional(),
   requestId: z.uuid(),
@@ -93,7 +94,9 @@ export class ShiftBalancesController {
     const b = proof.safeParse(input);
     if (!b.success)
       throw new BadRequestException(
-        'Verify the full balance, payment method and receipt reference.',
+        b.error.issues.some((issue) => issue.path[0] === 'reference')
+          ? 'Enter the unique receipt or transfer ID (4–80 characters, no spaces). Put comments in Verification note. Never enter a card number.'
+          : 'Verify the full balance, payment method and receipt reference.',
       );
     if (a.roles.some((r) => r.role === 'director') && !this.auth.verifyStepUp(token, a.id))
       throw new ForbiddenException({

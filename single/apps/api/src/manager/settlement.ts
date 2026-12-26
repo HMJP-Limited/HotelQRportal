@@ -291,7 +291,7 @@ export async function balances(tx: Tx, ids: string[]) {
       method: o.paymentMethod,
       revision: o.financialRevision,
       status: o.status,
-      total: o.totalMinor,
+      total: sum(net),
       remaining: due,
       shared: !!o.diningCheckId,
       active: !removed(i) && o.paymentMethod !== 'owner_internal',

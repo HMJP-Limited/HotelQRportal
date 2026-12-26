@@ -1,3 +1,4 @@
+import { documentOrder } from '../finance/order-financials.js';
 import { billPaymentState, billPayments } from '../finance/bill-balance.js';
 import { storedBrand, invoiceName } from '../common/hotel-identity.js';
 import {
@@ -322,14 +323,14 @@ export class FirsService {
           items: { orderBy: { id: 'asc' } },
           property: true,
           managerActions: {
-            where: { action: 'discount', status: 'completed' },
-            select: { amountMinor: true },
+            where: { action: {in:['discount','partial_void','void']}, status: 'completed' },
+            select: { amountMinor: true,action:true },
           },
         },
       })
       .then((order) => {
         if (!order) throw new NotFoundException('Order not found');
-        return order;
+        return documentOrder(db,order,true);
       });
   }
 

@@ -100,7 +100,9 @@ describe.sequential(
                   quantity: 2,
                   unitPriceMinor: amount,
                   linePriceMinor: amount,
-                  menuItemSnapshot: { costPriceMinor: 100, costCurrency: currency },
+                  menuItemSnapshot: i === 1 && amount === 20000
+                    ? { costPriceMinor: 500, costCurrency: 'USD' }
+                    : { costPriceMinor: 100, costCurrency: currency },
                 },
               ],
             },
@@ -113,11 +115,6 @@ describe.sequential(
         synthetic = await order(0, 999999, 'NGN', true),
         foreign = await order(2, 888888);
       await order(0, 9999, 'NGN', false, '2026-11-04T00:00:00Z');
-      const bLine = await setup.orderItem.findFirstOrThrow({ where: { orderId: b.id } });
-      await setup.orderItem.update({
-        where: { id: bLine.id },
-        data: { menuItemSnapshot: { costPriceMinor: 500, costCurrency: 'USD' } },
-      });
       const aLine = await setup.orderItem.findFirstOrThrow({ where: { orderId: a.id } });
       for (const snapshot of [
         { costPriceMinor: 300 },

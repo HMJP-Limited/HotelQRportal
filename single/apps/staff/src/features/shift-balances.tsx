@@ -134,7 +134,8 @@ export function ShiftBalances({
           method: row.method,
           revision: row.revision,
           requestId: crypto.randomUUID(),
-          reference: fields.get('reference'),
+          reference: String(fields.get('reference') ?? '').trim(),
+          note: String(fields.get('note') ?? '').trim() || undefined,
           verified: fields.has('verified'),
           shift: fields.get('shift') || undefined,
         }),
@@ -283,8 +284,40 @@ export function ShiftBalances({
               </p>
               <label>
                 Receipt or transfer reference
-                <input name="reference" required minLength={4} maxLength={80} autoComplete="off" />
+                <input
+                  name="reference"
+                  required
+                  minLength={4}
+                  maxLength={80}
+                  autoComplete="off"
+                  aria-describedby="sb-ref-help"
+                  onInput={(e) => {
+                    const input = e.currentTarget;
+                    const value = input.value.trim().toUpperCase();
+                    input.setCustomValidity(
+                      !value ||
+                        (/^[A-Z0-9][A-Z0-9.|/_-]{3,79}$/.test(value) &&
+                          !/^\d{13,19}$/.test(value) &&
+                          !value.includes('//'))
+                        ? ''
+                        : 'Use the unique receipt or transfer ID without spaces. Put comments in Verification note. Never enter a card number.',
+                    );
+                  }}
+                />
               </label>
+              <label>
+                Verification note (optional)
+                <input
+                  name="note"
+                  maxLength={200}
+                  autoComplete="off"
+                  placeholder="Matched record in book"
+                />
+              </label>
+              <p id="sb-ref-help">
+                Use the unique POS slip, transfer or cash receipt ID (4–80 characters, no spaces).
+                Never enter a card number.
+              </p>
               {review.method === 'cash_on_delivery' && (
                 <label>
                   Receiving till

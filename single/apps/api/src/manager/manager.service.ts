@@ -1,3 +1,4 @@
+import { financials, activeLine } from '../finance/order-financials.js';
 import { modifiedOrders } from '../order/order-change-history.js';
 import { discountLabelCredits, orderDiscountLabels } from '../order/discount-labels.js';
 import { billPaymentState, billPayments } from '../finance/bill-balance.js';
@@ -22,6 +23,25 @@ import { RealtimeGateway } from '../realtime/realtime.gateway.js';
 import { LoyaltyService } from '../loyalty/loyalty.service.js';
 
 type ManagerAction = 'refund' | 'void' | 'comp';
+
+// A comp remains visible in gross service value. Voids remove the item
+// from gross. For net sales, a refund settling a manager credit is one
+// reduction even when both records exist on the bill.
+async function reportOrders<T extends {
+  id: string; totalMinor: number; paymentMethod: string; status: string;
+  payments: {refundedAmountMinor: number | null}[];
+}>(db: Pick<PrismaClient, '$queryRaw'>, orders: T[]) {
+  const amounts = await financials(db, orders);
+  return orders.map(order => {
+    const f = amounts.get(order.id);
+    const grossMinor = order.paymentMethod === 'owner_internal'
+      ? 0 : Math.max(0, order.totalMinor - (f?.voidMinor ?? 0));
+    const totalMinor = order.paymentMethod === 'owner_internal' ? 0 : (f?.netTotalMinor ?? grossMinor);
+    const refunded = order.payments.reduce((n,r) => n + (r.refundedAmountMinor ?? 0),0);
+    const settled = Math.max(0,(f?.creditMinor ?? 0)-(f?.discountMinor ?? 0));
+    return {...order, grossMinor, totalMinor, extraRefundMinor: Math.max(0, refunded - settled)};
+  });
+}
 
 @Injectable()
 export class ManagerService {
@@ -538,11 +558,12 @@ export class ManagerService {
       throw new BadRequestException({ error: { code: 'INVALID_DATE', message: 'Use YYYY-MM-DD' } });
     }
     const { start, end } = this.dayRange(date, outlet.property.timeZone);
-    const orders = await this.prisma.order.findMany({
+    const rawOrders = await this.prisma.order.findMany({
       where: { outletId, isSynthetic: false, placedAt: { gte: start, lt: end } },
       include: { items: true, payments: true },
       orderBy: { placedAt: 'asc' },
     });
+    const orders = await reportOrders(this.prisma, rawOrders);
     const completed = orders.filter((order) =>
       ['delivered', 'completed', 'completed_with_comp'].includes(order.status),
     );
@@ -550,7 +571,9 @@ export class ManagerService {
       ['voided', 'partial_void', 'cancelled'].includes(order.status),
     );
     const comped = orders.filter((order) => order.status === 'completed_with_comp');
-    const grossRevenueMinor = completed.reduce((sum, order) => sum + order.totalMinor, 0);
+    const grossRevenueMinor = completed.reduce((sum, order) => sum + order.grossMinor, 0);
+    const netRevenueMinor = completed.reduce((sum, order) => sum + order.totalMinor, 0)
+      - orders.reduce((sum, order) => sum + order.extraRefundMinor, 0);
     const refundMinor = orders.reduce(
       (sum, order) =>
         sum +
@@ -566,7 +589,7 @@ export class ManagerService {
       .sort((a, b) => a - b);
     const itemCounts = new Map<string, { name: string; quantity: number }>();
     for (const order of orders) {
-      for (const item of order.items) {
+      for (const item of order.items.filter(activeLine)) {
         const snapshot = item.menuItemSnapshot as Record<string, unknown>;
         const name = String(snapshot.name ?? snapshot.baseName ?? 'Menu item');
         const value = itemCounts.get(item.outletMenuItemId) ?? { name, quantity: 0 };
@@ -593,7 +616,7 @@ export class ManagerService {
       compedOrders: comped.length,
       grossRevenueMinor,
       refundMinor,
-      netRevenueMinor: grossRevenueMinor - refundMinor,
+      netRevenueMinor,
       averageOrderMinor: completed.length ? Math.round(grossRevenueMinor / completed.length) : 0,
       voidRate: orders.length ? voided.length / orders.length : 0,
       compRate: orders.length ? comped.length / orders.length : 0,
@@ -770,7 +793,7 @@ export class ManagerService {
       }
     }
     const outletFilter = range.outletId ? { outletId: range.outletId } : {};
-    const [orders, carts, recommendations, reservationHandoffSources] = await Promise.all([
+    const [rawOrders, carts, recommendations, reservationHandoffSources] = await Promise.all([
       this.prisma.order.findMany({
         where: {
           propertyId,
@@ -812,10 +835,13 @@ export class ManagerService {
       }),
     ]);
 
+    const orders = await reportOrders(this.prisma, rawOrders);
     const completedStatuses = new Set(['delivered', 'completed', 'completed_with_comp']);
     const completed = orders.filter((order) => completedStatuses.has(order.status));
     const cancelled = orders.filter((order) => ['cancelled', 'voided'].includes(order.status));
-    const grossRevenueMinor = completed.reduce((sum, order) => sum + order.totalMinor, 0);
+    const grossRevenueMinor = completed.reduce((sum, order) => sum + order.grossMinor, 0);
+    const netRevenueMinor = completed.reduce((sum, order) => sum + order.totalMinor, 0)
+      - orders.reduce((sum, order) => sum + order.extraRefundMinor, 0);
     const refundMinor = orders.reduce(
       (sum, order) =>
         sum +
@@ -867,7 +893,7 @@ export class ManagerService {
         }
       }
       if (!completedStatuses.has(order.status)) continue;
-      for (const item of order.items) {
+      for (const item of order.items.filter(activeLine)) {
         const snapshot = item.menuItemSnapshot as Record<string, unknown>;
         const value = items.get(item.outletMenuItemId) ?? {
           name: String(snapshot.name ?? 'Menu item'),
@@ -898,7 +924,7 @@ export class ManagerService {
       cancelledOrders: cancelled.length,
       grossRevenueMinor,
       refundMinor,
-      netRevenueMinor: grossRevenueMinor - refundMinor,
+      netRevenueMinor,
       averageOrderMinor: completed.length ? Math.round(grossRevenueMinor / completed.length) : 0,
       cartStarts: carts.length,
       placedCarts,

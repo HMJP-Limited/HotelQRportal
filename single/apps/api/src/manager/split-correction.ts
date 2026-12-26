@@ -1,3 +1,4 @@
+import { itemOffer } from './item-void.js';
 import { ConflictException, ForbiddenException } from '@nestjs/common';
 import type { PrismaClient } from '@prisma/client';
 import { z } from 'zod';
@@ -169,6 +170,16 @@ export async function correctSplit(
           throw new ConflictException(
             'Only an unpaid, waiting portion can be voided. Review paid or prepared orders in Manage order.',
           );
+        // Capture tax and service weights before the portion stops participating.
+        const { offer } = await itemOffer(tx, id, true);
+        const allocation = offer.lines
+          .filter((l) => l.sale === s.id)
+          .map((l) => ({ ...l, before: l.qty }));
+        if (
+          allocation.length !== s.line_ids.length ||
+          allocation.reduce((n, l) => n + l.amount, 0) !== b.amountMinor
+        )
+          throw new ConflictException('Sale amounts changed. Refresh the order.');
         const ticket =
           await tx.$executeRaw`update prep_tickets set stage='cancelled',change='CANCEL',revision=revision+1,print_state='pending',printed_by=null,updated=now()
     where order_id=${id} and section=${s.section} and stage='waiting' and archived_at is null`;
@@ -184,7 +195,7 @@ export async function correctSplit(
           await settleStockReservation(tx, line, 'release', user.id, b.reason);
         last = parts.every((part) => part.id === s.id || !part.net);
         const now = new Date();
-        await tx.managerActionRequest.create({
+        const credit = await tx.managerActionRequest.create({
           data: {
             orderId: id,
             propertyId: p,
@@ -198,6 +209,7 @@ export async function correctSplit(
             executedAt: now,
           },
         });
+        await tx.$executeRaw`insert into order_item_voids(action_id,order_id,recorded_by,lines) values(${credit.id},${id},${user.id},${JSON.stringify(allocation)}::jsonb)`;
       }
       const revision = o.revision + 1;
       const updated = await tx.order.update({

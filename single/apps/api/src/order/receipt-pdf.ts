@@ -44,6 +44,8 @@ export interface ReceiptPrintContext {
   promotionName?: string;
   discountMinor?: string;
   adjustedMinor?: string;
+  voidMinor?: string;
+  originalTotalMinor?: string;
   postedAt?: Date;
   staffNotes?: string | null;
   staffName?: string;
@@ -827,7 +829,11 @@ async function renderReceipt(
     if (kind !== 'refund') {
       divider();
       const promotion = BigInt(context.promotionMinor ?? '0');
-      if (totals.itemsSubtotal !== totals.total || discount || adjustment)
+      if(context.originalTotalMinor && context.voidMinor){
+        row('Original total',money(context.originalTotalMinor));
+        row('Voided',money(-BigInt(context.voidMinor)));
+      }
+      if (totals.itemsSubtotal !== totals.total || discount || adjustment || context.voidMinor)
         row('Subtotal', money(totals.itemsSubtotal));
       if (promotion > 0n) {
         row('Discount (included)', money(promotion));

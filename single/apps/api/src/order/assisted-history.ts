@@ -1,3 +1,4 @@
+import { financials, displayAmounts } from '../finance/order-financials.js';
 import { mayInspectChanges, modifiedOrders, orderChanges } from './order-change-history.js';
 import { orderShifts } from '../finance/order-shift.js';
 import { discountLabelCredits, orderDiscountLabels } from './discount-labels.js';
@@ -349,7 +350,8 @@ async function readOrders(
     { isolationLevel: 'RepeatableRead' },
   );
   const ids = rows.map((r) => r.id);
-  const [project, modified] = await Promise.all([
+  const [figures,project,modified] = await Promise.all([
+    financials(db,rows),
     sales?.load(ids),
     modifiedOrders(db, propertyId, ids),
   ]);
@@ -430,9 +432,11 @@ async function readOrders(
         ...order,
         ...(move && { registerOutletId: move.outletId, registerOutletName: move.name }),
         ...chargeSummary(row),
+        ...(!share && displayAmounts(figures.get(row.id))),
         ...(share
           ? {
               portion: share.codes,
+              ...(share.itemCredit>0 && {originalTotalMinor:share.totalMinor,voidMinor:share.itemCredit}),
               sourceOutlet: row.outletId,
               ...(share.voided && { status: 'voided' }),
               masterTotal: Math.max(

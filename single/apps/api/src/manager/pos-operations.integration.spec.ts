@@ -829,6 +829,18 @@ it('routes mixed bills atomically and matches one payment with separate simulate
         { net: 0, due: 0, voided: true },
         { net: 900000, due: 900000, voided: false },
       ]);
+      const { financials } = await import('../finance/order-financials.js');
+      const remaining = (await balances(db, [prior])).find((s) => s.active)!;
+      expect((await financials(db, [{ id: prior }])).get(prior)).toMatchObject({
+        originalTotalMinor: 2400000,
+        voidMinor: 1500000,
+        creditMinor: 1500000,
+        netTotalMinor: 900000,
+        subtotalMinor: 900000,
+        taxMinor: remaining.tax,
+        unassigned: false,
+        badLink: false,
+      });
       const whole = await createBill(true);
       await applyVoid(await form(whole));
       expect(

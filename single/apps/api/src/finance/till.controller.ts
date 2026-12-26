@@ -1,3 +1,4 @@
+import { financials, displayAmounts } from './order-financials.js';
 import {assertCollectionWindow} from './shift-balances.js';
 import {manual as recordDistribution} from '../payment/distribution-ledger.js';
 import {available,staffSurface} from '../payment/collections-policy.js';
@@ -251,7 +252,8 @@ export class TillController {
         items: { select: { menuItemSnapshot: true, status: true } },
       },
     });
-    const [split, modified] = await Promise.all([
+    const [figures,split,modified] = await Promise.all([
+      financials(this.db,orders),
       splitLabels(this.db, orders),
       modifiedOrders(
         this.db,
@@ -277,6 +279,7 @@ export class TillController {
         revision: order.financialRevision,
         totalMinor: order.totalMinor,
         ...chargeSummary(order),
+        ...displayAmounts(figures.get(order.id)),
         ...orderDiscountLabels(order),
         dueMinor: dueOnBill(order),
         refundMinor: Math.min(

@@ -61,10 +61,10 @@ export async function collectAggregateReport(
   const operation = ['management', 'operations'].includes(input.pack),
     financial = ['management', 'finance', 'payments'].includes(input.pack);
   const demand = await query(
-    Prisma.sql`SELECT ${local(Prisma.sql`o."placedAt"`)} AS day,o."outletId" AS outlet,o.currency,o.status,count(*)::int AS orders,sum(o."totalMinor")::text AS "totalMinor" FROM active_orders o WHERE ${scope} AND o."placedAt">=${start} AND o."placedAt"<${end} GROUP BY day,o."outletId",o.currency,o.status ORDER BY day,o."outletId",o.currency,o.status`,
+    Prisma.sql`SELECT ${local(Prisma.sql`o."placedAt"`)} AS day,o."outletId" AS outlet,o.currency,o.status,count(*)::int AS orders,sum(o.net_total)::text AS "totalMinor" FROM financial_orders o WHERE ${scope} AND o."placedAt">=${start} AND o."placedAt"<${end} GROUP BY day,o."outletId",o.currency,o.status ORDER BY day,o."outletId",o.currency,o.status`,
   );
   const completed = await query(
-    Prisma.sql`SELECT ${local(Prisma.sql`o."deliveredAt"`)} AS day,o."outletId" AS outlet,o.currency,count(*)::int AS orders,sum(o."totalMinor")::text AS "totalMinor",sum(o."taxMinor")::text AS "taxMinor",sum(o."serviceChargeMinor")::text AS "serviceMinor",round(avg(extract(epoch from (o."deliveredAt"-o."placedAt"))/60)::numeric,2)::text AS "meanMinutes" FROM active_orders o WHERE ${scope} AND o.status IN ('delivered','closed','partial_void') AND o."deliveredAt">=${start} AND o."deliveredAt"<${end} GROUP BY day,o."outletId",o.currency ORDER BY day,o."outletId",o.currency`,
+    Prisma.sql`SELECT ${local(Prisma.sql`o."deliveredAt"`)} AS day,o."outletId" AS outlet,o.currency,count(*)::int AS orders,sum(o.net_total)::text AS "totalMinor",sum(o.net_tax)::text AS "taxMinor",sum(o.net_service)::text AS "serviceMinor",round(avg(extract(epoch from (o."deliveredAt"-o."placedAt"))/60)::numeric,2)::text AS "meanMinutes" FROM financial_orders o WHERE ${scope} AND o.status IN ('delivered','closed','partial_void') AND o."deliveredAt">=${start} AND o."deliveredAt"<${end} GROUP BY day,o."outletId",o.currency ORDER BY day,o."outletId",o.currency`,
   );
   const label = (rows: Row[]) =>
     rows.map((r) => ({

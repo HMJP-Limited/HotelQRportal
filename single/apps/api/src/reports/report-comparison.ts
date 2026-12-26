@@ -35,7 +35,7 @@ export async function withReportComparison(
     );
     if (input.pack === 'operations') return rows;
     const money = await db.$queryRaw<Row[]>(
-      Prisma.sql`SELECT 'Completed service value' AS metric,o.currency,sum(o."totalMinor")::text AS value FROM active_orders o WHERE ${scope} AND o.status IN ('delivered','closed','partial_void') AND o."deliveredAt">=${window.start} AND o."deliveredAt"<${window.end} GROUP BY o.currency UNION ALL SELECT 'Captured payments',p.currency,sum(p."amountMinor")::text FROM payments p JOIN active_orders o ON o.id=p."orderId" WHERE ${scope} AND p.status IN ('captured','refunded','partially_refunded','refund_initiating','refund_pending','refund_unknown') AND p."capturedAt">=${window.start} AND p."capturedAt"<${window.end} GROUP BY p.currency`,
+      Prisma.sql`SELECT 'Completed service value' AS metric,o.currency,sum(o.net_total)::text AS value FROM financial_orders o WHERE ${scope} AND o.status IN ('delivered','closed','partial_void') AND o."deliveredAt">=${window.start} AND o."deliveredAt"<${window.end} GROUP BY o.currency UNION ALL SELECT 'Captured payments',p.currency,sum(p."amountMinor")::text FROM payments p JOIN financial_orders o ON o.id=p."orderId" WHERE ${scope} AND p.status IN ('captured','refunded','partially_refunded','refund_initiating','refund_pending','refund_unknown') AND p."capturedAt">=${window.start} AND p."capturedAt"<${window.end} GROUP BY p.currency`,
     );
     return [...rows, ...money];
   };

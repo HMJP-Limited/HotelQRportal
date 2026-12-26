@@ -152,7 +152,19 @@ it('finalizes extended shifts an hour after the new end, respects staff visibili
     await expect(
       balances.verify(accounts, propertyId, { ...entry, amount: amountMinor - 1 }),
     ).rejects.toThrow();
-    await balances.verify(accounts, propertyId, entry);
+    for (const invalid of ['MATCHED RECORD ON BOOK', '1234567890123456']) {
+      await expect(
+        balances.verify(accounts, propertyId, { ...entry, reference: invalid }),
+      ).rejects.toThrow(/unique receipt/);
+    }
+    await balances.verify(accounts, propertyId, { ...entry, note: 'MATCHED RECORD ON BOOK' });
+    expect(
+      (
+        await db.auditLog.findFirstOrThrow({
+          where: { targetId: order.id, action: 'staff.ended_shift.payment_verified' },
+        })
+      ).after,
+    ).toMatchObject({ reference: reference.toUpperCase(), note: 'MATCHED RECORD ON BOOK' });
     await expect(balances.verify(accounts, propertyId, entry)).rejects.toThrow();
     expect((await balances.list(employee, propertyId, { view: 'mine' })).rows).toEqual([]);
     await db.$executeRaw`update shift_report set issued=now()-interval '3 minutes' where shift_id=${d.id}`;
@@ -160,7 +172,12 @@ it('finalizes extended shifts an hour after the new end, respects staff visibili
     const refreshed = (await shiftHistory(db, propertyId, accountant.id, {})).rows[0]!;
     expect(refreshed.outstanding).toBe(0);
     expect(+refreshed.lastRun!).toBeGreaterThan(+refreshed.firstRun!);
-    expect((await detail(db, propertyId, accountant.id, d.id)).lastRun).toEqual(refreshed.lastRun);
+    const settled = await detail(db, propertyId, accountant.id, d.id);
+    expect(settled.lastRun).toEqual(refreshed.lastRun);
+    expect(settled.parties).toContainEqual(
+      expect.objectContaining({ number: order.number, collectors: [accountant.name] }),
+    );
+    expect((await detail(db, propertyId, user.id, d.id)).parties).toEqual([]);
     expect(mail.send.mock.calls.length).toBe(sends);
     // Sales stay credited to the seller after a different employee verifies payment.
     for (const [status, paymentMethod, totalMinor] of [
@@ -170,9 +187,17 @@ it('finalizes extended shifts an hour after the new end, respects staff visibili
     ] as const) {
       await db.order.create({
         data: {
-          propertyId, outletId: site.id, number: randomUUID(), status, currency: 'NGN',
-          paymentMethod, placedAt: order.placedAt, subtotalMinor: totalMinor, totalMinor,
-          taxMinor: 0, serviceChargeMinor: 0,
+          propertyId,
+          outletId: site.id,
+          number: randomUUID(),
+          status,
+          currency: 'NGN',
+          paymentMethod,
+          placedAt: order.placedAt,
+          subtotalMinor: totalMinor,
+          totalMinor,
+          taxMinor: 0,
+          serviceChargeMinor: 0,
           events: {
             create: { toStatus: status, revision: 1, actorType: 'staff', actorId: other.id },
           },
@@ -181,8 +206,8 @@ it('finalizes extended shifts an hour after the new end, respects staff visibili
     }
     const period = {
       view: 'sales',
-      from: new Date(+now - 86400000).toISOString().slice(0,10),
-      to: new Date(+now + 86400000).toISOString().slice(0,10),
+      from: new Date(+now - 86400000).toISOString().slice(0, 10),
+      to: new Date(+now + 86400000).toISOString().slice(0, 10),
     };
     await expect(balances.list(employee, propertyId, period)).rejects.toThrow();
     expect((await balances.list(accounts, propertyId, period)).ranking).toMatchObject([

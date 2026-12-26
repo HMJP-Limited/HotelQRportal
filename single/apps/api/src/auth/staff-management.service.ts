@@ -646,7 +646,9 @@ export class StaffManagementService {
             throw stale();
         } else if (operation === 'resend') {
           const replaced = await tx.staffCredentialToken.updateMany({
-            where: { id: current.id, consumedAt: null, revokedAt: null, ...(!target.isTestAccount && {expiresAt: { gt: now }}) },
+            // An expired invitation may be replaced, never redeemed. Claiming the
+            // reviewed invitedAt above also prevents concurrent duplicate sends.
+            where: { id: current.id, consumedAt: null, revokedAt: null },
             data: { revokedAt: now },
           });
           if (!replaced.count) throw stale();

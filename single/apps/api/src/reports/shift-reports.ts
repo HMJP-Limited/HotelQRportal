@@ -286,8 +286,36 @@ export async function detail(
         { name: string; state: string }[]
       >`select u.name,m.state from shift_report_mail m join users u on u.id=m.recipient where m.property_id=${p} and m.shift_id=${id} and m.ends=${s.endsAt}`
     : [];
+  // Keep issued snapshots immutable. Load names only for whole-property reviewers,
+  // for this report's orders, never for an employee or an email digest.
+  const numbers = r.all && !mail
+    ? Array.from(new Set([...data.bills, ...data.receipts].map(x => x.number)))
+    : [];
+  const parties = numbers.length ? await db.$queryRaw<
+    { number: string; sellers: string[]; collectors: string[] }[]
+  >`
+    select o.number,
+      array(select distinct u.name from users u where u.id in (
+        select x.staff_id from split_sales x where x.order_id=o.id
+          and exists (select from order_items i where i."orderId"=o.id and i.id=any(x.line_ids) and i.status<>'voided')
+        union all
+        select coalesce(a."staffId",e."actorId") from order_events e
+          left join order_attributions a on a."orderId"=o.id and a."propertyId"=o."propertyId"
+          where e."orderId"=o.id and e.revision=1 and e."actorType"='staff'
+            and not exists(select from split_sales x where x.order_id=o.id)
+      ) and not exists(select from role_assignments ra where ra."userId"=u.id and ra.role='group_admin')
+      order by u.name) as sellers,
+      array(select distinct u.name from users u where u.id in (
+        select l."actorId" from audit_logs l join payments t on t."orderId"=o.id and t.id=l.after->>'paymentId'
+        where l."targetId"=o.id and l."targetType"='order' and l."propertyId"=o."propertyId"
+          and l.action='manual.payment.confirmed' and t.status='captured' and l."createdAt"<=${new Date(data.issued)}
+        union all select c."collectorId" from cash_collections c where c."orderId"=o.id and c."collectedAt"<=${new Date(data.issued)}
+      ) and not exists(select from role_assignments ra where ra."userId"=u.id and ra.role='group_admin')
+      order by u.name) as collectors
+    from active_orders o where o."propertyId"=${p} and not o."isSynthetic" and o.number=any(${numbers}::text[])` : [];
   return {
     ...data,
+    parties,
     losses: await db.$queryRaw<
       {
         at: Date;

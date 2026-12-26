@@ -1,3 +1,4 @@
+import { deliveredSales,reviewOrders } from '../finance/order-financials.js';
 import { hotelTrading } from '../finance/trading.js';
 import { NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
@@ -28,7 +29,7 @@ export async function collectSystemFinance(
   ownedProperties: Property[],
   q: SystemFinanceQuery,
   now: Date,
-): Promise<SystemFinanceReport & { hotelDay?: Awaited<ReturnType<typeof hotelTrading>> }> {
+): Promise<SystemFinanceReport & { checks?:Awaited<ReturnType<typeof reviewOrders>>;hotelDay?: Awaited<ReturnType<typeof hotelTrading>> }> {
   const properties = q.propertyId
     ? ownedProperties.filter((p) => p.id === q.propertyId)
     : ownedProperties;
@@ -92,12 +93,7 @@ export async function collectSystemFinance(
     totalBudgets,
     compensatedOrders,
   ] = await Promise.all([
-    db.order.groupBy({
-      by: ['outletId', 'currency'],
-      where: completed,
-      _count: { _all: true },
-      _sum: { totalMinor: true },
-    }),
+    deliveredSales(db,ids,start,end,q.outletId),
     db.expense.groupBy({
       by: ['propertyId', 'outletId', 'categoryId', 'currency'],
       where: expenses,
@@ -112,7 +108,7 @@ export async function collectSystemFinance(
     ),
     db.$queryRaw<Daily[]>(Prisma.sql`
       SELECT to_char(p."capturedAt",'YYYY-MM-DD') AS date, 'captured' AS kind, SUM(p."amountMinor")::text AS amount FROM payments p JOIN active_orders o ON o.id=p."orderId" WHERE ${sqlOrderScope} AND p.currency=${currency} AND p."capturedAt">=${start} AND p."capturedAt"<${end} AND p.status IN (${Prisma.join(capturedStates)}) GROUP BY 1
-      UNION ALL SELECT to_char(o."deliveredAt",'YYYY-MM-DD'), 'completed', SUM(o."totalMinor")::text FROM active_orders o WHERE ${sqlOrderScope} AND o.currency=${currency} AND o.status IN (${Prisma.join(COMPLETED)}) AND o."deliveredAt">=${start} AND o."deliveredAt"<${end} GROUP BY 1
+      UNION ALL SELECT to_char(o."deliveredAt",'YYYY-MM-DD'), 'completed', SUM(o.net_total)::text FROM financial_orders o WHERE ${sqlOrderScope} AND o."paymentMethod"<>'owner_internal' AND o.currency=${currency} AND o.status IN (${Prisma.join(COMPLETED)}) AND o."deliveredAt">=${start} AND o."deliveredAt"<${end} GROUP BY 1
       UNION ALL SELECT to_char(e."incurredOn",'YYYY-MM-DD'), 'expense', SUM(e."amountMinor")::text FROM expenses e WHERE ${sqlExpenseScope} AND e.currency=${currency} AND e.status='approved' AND e."incurredOn">=${start} AND e."incurredOn"<${end} GROUP BY 1`),
     db.payment.aggregate({
       where: { order: orders, currency, status: { in: ['pending', 'initializing', 'authorised'] } },
@@ -244,6 +240,7 @@ export async function collectSystemFinance(
           ),
         }
       : {}),
+    checks:await reviewOrders(db,ids,q.outletId,{start,end,currency}),
     generatedAt: now.toISOString(),
     from: q.from,
     to: q.to,

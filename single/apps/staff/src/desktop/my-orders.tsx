@@ -67,6 +67,9 @@ type Order = Assignment &
     paymentMethod: string;
     currency: string;
     totalMinor: number;
+    originalTotalMinor?: number;
+    voidMinor?: number;
+    adjustmentMinor?: number;
     subtotalMinor: number;
     serviceChargeMinor: number;
     taxMinor: number;
@@ -511,7 +514,11 @@ export function MyOrders({
                 ))}
               </ul>
               <dl>
-                <dt>Subtotal</dt>
+                {!!order.voidMinor && <>
+                  <dt>Original {order.portion ? 'portion' : 'total'}</dt><dd>{price(order,order.originalTotalMinor)}</dd>
+                  <dt>Voided</dt><dd>{price(order,-order.voidMinor)}</dd>
+                </>}
+                <dt>{order.voidMinor?'Adjusted subtotal':'Subtotal'}</dt>
                 <dd>{price(order, order.subtotalMinor)}</dd>
                 <dt>
                   {order.paymentMethod === 'owner_internal' && !order.taxMinor
@@ -539,7 +546,8 @@ export function MyOrders({
                     <dd>{price(order, -order.discountMinor)}</dd>
                   </>
                 )}
-                <dt>{order.portion ? 'My portion' : 'Order total'}</dt>
+                {!!order.adjustmentMinor && <><dt>Other credits</dt><dd>{price(order,-order.adjustmentMinor)}</dd></>}
+                <dt>{order.portion ? 'My portion' : order.voidMinor ? 'Adjusted order total' : 'Order total'}</dt>
                 <dd>{price(order)}</dd>
               </dl>
               <small>
@@ -550,7 +558,7 @@ export function MyOrders({
               </small>
               {collect &&
                 !order.breakfast &&
-                order.dueMinor === order.totalMinor &&
+                !order.voidMinor && !order.adjustmentMinor && order.dueMinor === order.totalMinor &&
                 order.currency === 'NGN' &&
                 ['placed', 'accepted', 'preparing'].includes(order.status) &&
                 user.roles.some(
@@ -579,12 +587,12 @@ export function MyOrders({
                     convertible={
                       !!collect &&
                       !order.breakfast &&
-                      order.dueMinor === order.totalMinor &&
+                      !order.voidMinor && !order.adjustmentMinor && order.dueMinor === order.totalMinor &&
                       ['placed', 'accepted', 'preparing'].includes(order.status)
                     }
                   />
                 )}
-              {collect && cashier && order.dueMinor === order.totalMinor && (
+              {collect && cashier && !order.voidMinor && !order.adjustmentMinor && order.dueMinor === order.totalMinor && (
                 <button
                   type="button"
                   className="ops-button order-icon" title="Change payment method" aria-label="Change payment method"
@@ -638,7 +646,7 @@ export function MyOrders({
               )}
               {!order.portion &&
                 order.totalMinor > 0 &&
-                order.dueMinor === order.totalMinor &&
+                !order.voidMinor && !order.adjustmentMinor && order.dueMinor === order.totalMinor &&
                 ['placed', 'accepted', 'preparing'].includes(order.status) && (
                   <EditUnpaid
                     outletId={order.outletId}

@@ -49,6 +49,7 @@ type Detail = {
   ends: string;
   currency: string;
   totals: Record<string, number>;
+  parties?: { number: string; sellers: string[]; collectors: string[] }[];
   bills: {
     number: string;
     at: string;
@@ -113,6 +114,158 @@ const breakdowns = [
     keys: ['cancelled', 'covered', 'review', 'disputed', 'waste'],
   },
 ];
+
+function SettlementSummary({ d, money }: { d: Detail; money: (v: number) => string }) {
+  const amounts = new Map<string, { covered: number; receipts: number }>();
+  function row(number: string) {
+    const value = amounts.get(number) ?? { covered: 0, receipts: 0 };
+    amounts.set(number, value);
+    return value;
+  }
+  for (const bill of d.bills) {
+    if (bill.method !== 'owner_internal' && !bill.status.startsWith('Internal ·'))
+      row(bill.number).covered += bill.amount - bill.due;
+  }
+  for (const receipt of d.receipts) row(receipt.number).receipts += receipt.amount;
+  const differences = [...amounts].filter(([, v]) => v.covered !== v.receipts);
+  const outstanding = d.totals.outstanding ?? 0;
+  const covered = (d.totals.sales ?? 0) - outstanding;
+  const net = d.totals.net ?? 0;
+  const diff = net - covered;
+  const due = d.bills.filter((b) => b.due > 0);
+  const parties = new Map(d.parties?.map((entry) => [entry.number, entry]));
+  const sales = d.totals.sales ?? 0;
+  const cancelled = d.totals.cancelled ?? 0;
+  const mismatched =
+    due.reduce((n, b) => n + b.due, 0) !== outstanding ||
+    [...amounts.values()].reduce((n, v) => n + v.covered, 0) !== covered;
+  return (
+    <section className="shift-settlement" aria-label="Shift reconciliation">
+      <article>
+        <h3>
+          <Wallet size={18} />
+          Sales and collections
+        </h3>
+        <strong>
+          {money(Math.abs(net - sales))}{' '}
+          {net === sales ? 'difference' : net > sales ? 'above sales' : 'below sales'}
+        </strong>
+        <p>
+          Sales follow the staff credited for each order. Collections follow who took payment and
+          when.
+        </p>
+        <dl>
+          <div>
+            <dt>Credited sales</dt>
+            <dd>{money(sales)}</dd>
+          </div>
+          <div>
+            <dt>Less unpaid</dt>
+            <dd>{money(outstanding)}</dd>
+          </div>
+          <div>
+            <dt>Covered here</dt>
+            <dd>{money(covered)}</dd>
+          </div>
+          <div>
+            <dt>{diff >= 0 ? 'Extra collections' : 'Covered outside these collections'}</dt>
+            <dd>{money(Math.abs(diff))}</dd>
+          </div>
+          <div>
+            <dt>Net collected</dt>
+            <dd>{money(net)}</dd>
+          </div>
+        </dl>
+        {!!differences.length && (
+          <details open={differences.length <= 4}>
+            <summary>Explain by order ({differences.length})</summary>
+            <ul>
+              {differences.map(([number, v]) => {
+                const people = parties.get(number);
+                const extra = v.receipts > v.covered;
+                const names = extra ? people?.sellers : people?.collectors;
+                return (
+                  <li key={number}>
+                    <b>
+                      {number} · {money(Math.abs(v.receipts - v.covered))}
+                    </b>
+                    <span>
+                      {extra
+                        ? 'Collected above credited coverage'
+                        : 'Covered outside this employee’s receipts'}
+                      {names?.length
+                        ? ' · ' + (extra ? 'Sales credit to ' : 'Collected by ') + names.join(', ')
+                        : ''}
+                    </span>
+                    <small>
+                      Covered {money(v.covered)} · Collected here {money(v.receipts)}
+                    </small>
+                  </li>
+                );
+              })}
+            </ul>
+          </details>
+        )}
+      </article>
+      <article>
+        <h3>
+          <ClipboardList size={18} />
+          {mismatched
+            ? 'Check balance details'
+            : outstanding
+              ? 'Why this shift is open'
+              : d.live
+                ? 'Customer balances so far'
+                : 'Why this shift is balanced'}
+        </h3>
+        <strong>{money(outstanding)} due</strong>
+        <p>
+          {money(sales)} sales − {money(covered)} covered = {money(outstanding)} due.
+        </p>
+        {mismatched ? (
+          <p role="alert">
+            The order breakdown differs from this summary. Refresh and review the report before
+            closing.
+          </p>
+        ) : due.length ? (
+          <>
+            <p>
+              {due.length} {due.length === 1 ? 'order still has' : 'orders still have'} an unpaid
+              balance. Collections on other orders do not clear it.
+            </p>
+            <ul>
+              {due.map((b) => (
+                <li key={b.number}>
+                  <b>
+                    {b.number} · {money(b.due)}
+                  </b>
+                  <span>{b.outlet}</span>
+                </li>
+              ))}
+            </ul>
+          </>
+        ) : (
+          <p>
+            {sales
+              ? 'All credited customer sales are covered, including payments taken by other staff.'
+              : 'There are no outstanding customer sales in this report.'}
+          </p>
+        )}
+        {!!cancelled && <p>Cancelled or voided entries excluded from sales · {cancelled}</p>}
+        {!!d.totals.review && (
+          <p>
+            Internal orders under review · {money(d.totals.review)}. Tracked separately from
+            customer balances.
+          </p>
+        )}
+        <small>
+          This status checks customer bills only. Cash counts and bank settlements have separate
+          checks.
+        </small>
+      </article>
+    </section>
+  );
+}
 
 function ReportTable({
   tab,
@@ -618,7 +771,7 @@ export function ShiftReports({
                         : 'Balanced · Updated'}{' '}
                     {format(d.issued)}
                     {d.firstRun && d.lastRun && (
-                      <small>
+                      <small style={{ display: 'block' }}>
                         First run {format(d.firstRun)} · Last run {format(d.lastRun)}
                       </small>
                     )}
@@ -646,10 +799,7 @@ export function ShiftReports({
                       </article>
                     ))}
                   </div>
-                  <p className="shift-note">
-                    Sales and collections are tracked separately. Payments appear under the staff
-                    member who collected them.
-                  </p>
+                  <SettlementSummary d={d} money={money} />
                   <div className="shift-breakdowns">
                     {breakdowns.map(({ title, icon: Icon, keys }) => (
                       <article key={title}>

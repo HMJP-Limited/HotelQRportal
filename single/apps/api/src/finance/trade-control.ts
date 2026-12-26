@@ -1,3 +1,4 @@
+import { financials } from '../finance/order-financials.js';
 import { Prisma } from '@prisma/client';
 import { balances, divide, type Share } from '../manager/settlement.js';
 import { billPayments, dueOnBill } from './bill-balance.js';
@@ -73,6 +74,7 @@ export async function tradeControl(
       ...billPayments,
     },
   });
+  const figures = await financials(tx, orders);
   const split = new Map<string, Share[]>();
   for (let i = 0; i < orders.length; i += 300)
     for (const s of await balances(
@@ -100,14 +102,15 @@ export async function tradeControl(
   const unpaid: { name: string; amount: number; outlet: string; date: string }[] = [];
   const fmt = new Intl.DateTimeFormat('sv-SE', { timeZone: zone });
   for (const o of orders) {
+    const f = figures.get(o.id);
     const groups = split.get(o.id) ?? [
       {
         destination: o.outletId,
         line_ids: o.items.map((i) => i.id),
         net: Math.max(0, o.totalMinor - o.managerActions.reduce((n, a) => n + a.amountMinor, 0)),
-        tax: o.taxMinor,
-        tip: o.tipMinor || 0,
-        service: o.serviceChargeMinor,
+        tax: f?.taxMinor ?? o.taxMinor,
+        tip: f?.tipMinor ?? o.tipMinor ?? 0,
+        service: f?.serviceChargeMinor ?? o.serviceChargeMinor,
         due: dueOnBill(o),
       },
     ];

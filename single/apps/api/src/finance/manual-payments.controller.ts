@@ -1,3 +1,4 @@
+import { financials, displayAmounts } from './order-financials.js';
 import {cashierAccess} from '@hotelqr/contracts';
 import {assertCollectionWindow} from './shift-balances.js';
 import {manual as recordDistribution} from '../payment/distribution-ledger.js';
@@ -174,7 +175,8 @@ export class ManualPaymentsController {
         items: { select: { menuItemSnapshot: true, status: true } },
       },
     });
-    const [split, modified] = await Promise.all([
+    const [figures,split,modified] = await Promise.all([
+      financials(this.db,rows),
       splitLabels(this.db, rows),
       rows[0]
         ? modifiedOrders(
@@ -200,6 +202,7 @@ export class ManualPaymentsController {
         ...(mobile ? { placedAt: order.placedAt } : {}),
         currency: order.currency,
         ...chargeSummary(order),
+        ...displayAmounts(figures.get(order.id)),
         ...orderDiscountLabels(order),
         dueMinor: dueOnBill(order),
       }))
@@ -289,6 +292,7 @@ export class ManualPaymentsController {
     });
     if (!order) throw new NotFoundException('Order unavailable in this outlet.');
     const labels = orderDiscountLabels(order);
+    const amounts=(await financials(this.db,[order])).get(order.id);
     const placed = order.attribution?.staffId ?? order.events[0]?.actorId;
     const by = placed
       ? await this.db.user.findUnique({ where: { id: placed }, select: { name: true } })
@@ -327,7 +331,8 @@ export class ManualPaymentsController {
         placedAt: order.placedAt,
         zone: order.property.timeZone,
         by: by?.name ?? (placed ? 'Former staff' : 'Guest / system'),
-        total: order.totalMinor - labels.discountMinor,
+        total: amounts?.netTotalMinor ?? order.totalMinor - labels.discountMinor,
+        voidMinor:amounts?.voidMinor,originalTotalMinor:amounts?.originalTotalMinor,
         items: order.items.map((i) => ({
           quantity: i.quantity,
           amount: i.linePriceMinor,

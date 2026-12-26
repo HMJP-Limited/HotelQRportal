@@ -88,10 +88,11 @@ function invitationAction(person: StaffRecord) {
   if (!person.invitedAt || !person.propertyId || person.status !== 'invited' || person.activatedAt)
     return null;
   if (person.revokedInvitationAt) return 'reissue';
-  return person.pendingInvitationExpiresAt &&
-    Date.parse(person.pendingInvitationExpiresAt) > Date.now()
-    ? 'resend'
-    : null;
+  return person.editableInvitation ? 'resend' : null;
+}
+
+function pendingLink(person: StaffRecord) {
+  return !!person.pendingInvitationExpiresAt && Date.parse(person.pendingInvitationExpiresAt) > Date.now();
 }
 
 interface DirectoryResponse {
@@ -949,11 +950,11 @@ export function TeamPage({
                     ) : (
                       <>
                         <strong>
-                          {invitationAction(selected)
+                          {pendingLink(selected)
                             ? 'Awaiting activation'
                             : 'Invitation expired'}
                         </strong>
-                        {selected.pendingInvitationExpiresAt && (
+                        {pendingLink(selected) && selected.pendingInvitationExpiresAt && (
                           <div>Link expires {formatDate(selected.pendingInvitationExpiresAt)}</div>
                         )}
                       </>
@@ -1626,7 +1627,7 @@ export function TeamPage({
             <p>
               {resend.revokedInvitationAt
                 ? 'The revoked link stays invalid.'
-                : 'The previous link will stop working.'}{' '}
+                : pendingLink(resend) ? 'The previous link will stop working.' : 'The expired link stays invalid.'}{' '}
               The staff profile, roles and outlet access will stay the same.
             </p>
             <AccessNotice error={error} />

@@ -184,6 +184,48 @@ describe('production staff lifecycle', () => {
       expect(accepted.status).toBe('accepted');
       expect(messageId).toContain(accepted.id);
       expect(JSON.stringify(accepted)).not.toContain('hqs_invite_');
+      const userId = sent.user.id;
+      const owner: StaffUserData = { ...actor(), roles: [{ role: 'group_admin', propertyId }] };
+      const profile = await prisma.user.findUniqueOrThrow({
+        where: { id: userId },
+        include: { roleAssignments: true },
+      });
+      const reviewed = { propertyId, email, invitedAt: profile.invitedAt!.toISOString() };
+      await prisma.staffCredentialToken.updateMany({
+        where: { userId, purpose: 'invite', revokedAt: null },
+        data: { expiresAt: new Date(Date.now() - 60000) },
+      });
+      await expect(
+        service.replaceInvitation('resend', actor(), userId, reviewed),
+      ).rejects.toMatchObject({ status: 403 });
+      await expect(
+        service.replaceInvitation('resend', owner, userId, reviewed),
+      ).resolves.toMatchObject({ delivery: 'email_accepted' });
+      await expect(
+        service.replaceInvitation('resend', owner, userId, reviewed),
+      ).rejects.toMatchObject({ status: 409 });
+      expect(transport).toHaveBeenCalledTimes(2);
+      expect(transport.mock.calls[1]![1]).toBe(email);
+      expect(transport.mock.calls[1]![3]).not.toContain(sent.activationUrl);
+      expect(
+        await prisma.staffCredentialToken.count({
+          where: {
+            userId,
+            purpose: 'invite',
+            revokedAt: null,
+            consumedAt: null,
+            expiresAt: { gt: new Date() },
+          },
+        }),
+      ).toBe(1);
+      expect(await prisma.roleAssignment.findMany({ where: { userId } })).toEqual(
+        profile.roleAssignments,
+      );
+      expect(
+        await prisma.auditLog.count({
+          where: { targetId: userId, action: 'staff.invitation.resent' },
+        }),
+      ).toBe(1);
       const sampleLink = 'https://staff.example.invalid/activate#token=hqs_pin_' + 'a'.repeat(43);
       const sentPin = await new StaffInvitationMail(prisma, mail, ledger).send(
         propertyId,

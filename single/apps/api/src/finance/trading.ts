@@ -1,3 +1,4 @@
+import { deliveredSales } from '../finance/order-financials.js';
 import { Prisma } from '@prisma/client';
 import { dateWindow } from '../reports/report-calendar.js';
 import { COMPLETED } from '../superadmin/system-overview.js';
@@ -45,18 +46,7 @@ export async function hotelTrading(
   const scope = { propertyId: p, outletId };
   const dates = { gte: new Date(from), lte: new Date(to) };
   const done = Prisma.sql`o."propertyId"=${p} AND o.currency=${currency} AND NOT o."isSynthetic" AND o."paymentMethod"<>'owner_internal' AND o.status IN (${Prisma.join(COMPLETED)}) AND o."deliveredAt">=${w.start} AND o."deliveredAt"<${w.end} ${outletId ? Prisma.sql`AND o."outletId"=${outletId}` : Prisma.empty}`;
-  const current = await db.order.aggregate({
-    where: {
-      ...scope,
-      paymentMethod: { not: 'owner_internal' },
-      isSynthetic: false,
-      currency,
-      status: { in: COMPLETED },
-      deliveredAt: { gte: w.start, lt: w.end },
-    },
-    _sum: { totalMinor: true, taxMinor: true, serviceChargeMinor: true, tipMinor: true },
-    _count: true,
-  });
+  const current = await deliveredSales(db, [p], w.start, w.end, outletId, currency);
   const expenses = await db.expense.aggregate({
     where: { ...scope, categoryId, currency, status: 'approved', incurredOn: dates },
     _sum: { amountMinor: true },
@@ -64,7 +54,15 @@ export async function hotelTrading(
   const [lines] = await db.$queryRaw<
     { n: number; missing: number; cost: number }[]
   >`SELECT count(*)::int n,count(*) FILTER (WHERE cost IS NULL)::int missing,coalesce(sum(cost),0)::float8 cost FROM (SELECT CASE WHEN jsonb_typeof(i."menuItemSnapshot"->'costPriceMinor')='number' AND i."menuItemSnapshot"->>'costCurrency'=o.currency AND i."menuItemSnapshot"->>'costPriceMinor' ~ '^[0-9]+$' THEN (i."menuItemSnapshot"->>'costPriceMinor')::numeric*i.quantity END cost FROM order_items i JOIN active_orders o ON o.id=i."orderId" WHERE ${done} AND i.status NOT IN ('voided','cancelled','rejected','unavailable')) l`;
-  const sum = current._sum;
+  const sum = current.reduce(
+    (a, r) => ({
+      totalMinor: a.totalMinor + r._sum.totalMinor,
+      taxMinor: a.taxMinor + r._sum.taxMinor,
+      serviceChargeMinor: a.serviceChargeMinor + r._sum.serviceChargeMinor,
+      tipMinor: a.tipMinor + r._sum.tipMinor,
+    }),
+    { totalMinor: 0, taxMinor: 0, serviceChargeMinor: 0, tipMinor: 0 },
+  );
   const review = costReview(
     sum.totalMinor ?? 0,
     sum.taxMinor ?? 0,
@@ -76,5 +74,10 @@ export async function hotelTrading(
     lines.missing,
   );
 
-  return { ...review, timeZone: zone, currency, orders: current._count };
+  return {
+    ...review,
+    timeZone: zone,
+    currency,
+    orders: current.reduce((n, r) => n + r._count._all, 0),
+  };
 }

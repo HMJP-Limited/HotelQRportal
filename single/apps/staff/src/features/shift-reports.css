@@ -286,3 +286,55 @@
 .shift-reports .shift-detail th button.shift-sort:focus-visible {
   outline: 2px solid currentColor;
 }
+.shift-settlement {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+  align-items: start;
+  gap: 12px;
+  margin-block: 14px;
+}
+.shift-settlement article {
+  padding: 16px;
+  min-width: 0;
+}
+.shift-settlement h3 {
+  margin: 0 0 10px;
+}
+.shift-settlement article > strong {
+  font-size: 1.2rem;
+}
+.shift-settlement p {
+  margin: 8px 0;
+  line-height: 1.45;
+}
+.shift-settlement dl > div {
+  display: flex;
+  gap: 12px;
+  justify-content: space-between;
+  margin-block: 6px;
+}
+.shift-settlement dd {
+  margin: 0;
+  font-weight: 650;
+}
+.shift-settlement details summary {
+  cursor: pointer;
+  font-weight: 600;
+  display: list-item;
+}
+.shift-settlement ul {
+  padding: 0;
+  list-style: none;
+  max-height: 260px;
+  overflow-y: auto;
+}
+.shift-settlement li {
+  display: grid;
+  gap: 4px;
+  padding-block: 10px;
+  border-top: 1px solid var(--shift-line);
+}
+.shift-settlement small {
+  color: var(--shift-muted);
+  font-size: 0.875rem;
+}

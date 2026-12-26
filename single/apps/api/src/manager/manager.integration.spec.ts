@@ -227,6 +227,7 @@ describe('M-4 manager dual control, live board, and shift analytics', () => {
       voidedOrders: 1,
       compedOrders: 1,
       grossRevenueMinor: 6_000,
+      netRevenueMinor: 0, // The completed meal was fully comped.
     });
     expect(report.topItems[0]).toMatchObject({ name: 'Manager test meal', quantity: 3 });
   });
@@ -380,6 +381,7 @@ describe('M-4 manager dual control, live board, and shift analytics', () => {
       totalOrders: 3,
       completedOrders: 1,
       grossRevenueMinor: 6_000,
+      netRevenueMinor: 0, // The completed meal was fully comped.
       cartStarts: 2,
       placedCarts: 1,
       abandonedCarts: 1,

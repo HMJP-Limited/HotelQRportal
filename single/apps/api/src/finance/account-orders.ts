@@ -1,3 +1,5 @@
+import { reviewOrders } from '../finance/order-financials.js';
+import { financials, activeLine } from './order-financials.js';
 import { BadRequestException } from '@nestjs/common';
 import { Prisma, type PrismaClient } from '@prisma/client';
 import { z } from 'zod';
@@ -62,6 +64,7 @@ export async function accountOrders(db: PrismaClient, actor: StaffUserData, quer
         >`select count(*) filter(where kind='refund')::int refunds,count(*) filter(where kind<>'refund')::int changes from (${requests}) r where r.open`;
         return counts;
       }
+      const checks = view === 'all-orders' ? await reviewOrders(tx, [p], outletId) : undefined;
       const hotel = await tx.property.findUniqueOrThrow({
         where: { id: p },
         select: { timeZone: true },
@@ -110,15 +113,18 @@ export async function accountOrders(db: PrismaClient, actor: StaffUserData, quer
           },
         },
       });
+      const figures = await financials(tx, orders);
       const modified = await modifiedOrders(tx, p, ids);
       return {
         ...hotel,
+        checks,
         page,
         size,
         count: result!.count,
         rows: entries.map(({ outlet, ...request }) => {
           const o = orders.find((o) => o.id === request.orderId)!;
           const state = billPaymentState(o);
+          const f = figures.get(o.id);
           return {
             id: all ? o.id : request.id,
             number: o.number,
@@ -128,15 +134,18 @@ export async function accountOrders(db: PrismaClient, actor: StaffUserData, quer
             destination: billDestination(o),
             status: o.status,
             method: o.paymentMethod,
-            total: o.totalMinor,
+            total: f?.netTotalMinor ?? o.totalMinor,
+            originalTotal: f?.originalTotalMinor,
+            voided: f?.voidMinor,
+            discount: f?.discountMinor,
             currency: o.currency,
-            tax: o.taxMinor,
-            service: o.serviceChargeMinor,
+            tax: f?.taxMinor ?? o.taxMinor,
+            service: f?.serviceChargeMinor ?? o.serviceChargeMinor,
             paid: netCollected(o),
             due: state === 'pending' || state === 'partial' ? dueOnBill(o) : 0,
             state,
             modified: modified.has(o.id),
-            items: o.items.map((i) => ({
+            items: o.items.filter(activeLine).map((i) => ({
               name: (i.menuItemSnapshot as { name?: string })?.name ?? 'Item',
               quantity: i.quantity,
               amount: i.linePriceMinor,

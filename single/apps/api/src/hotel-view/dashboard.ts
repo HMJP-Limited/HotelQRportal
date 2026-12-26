@@ -1,3 +1,4 @@
+import { deliveredSales,financials,activeLine } from '../finance/order-financials.js';
 import { Prisma, PrismaClient } from '@prisma/client';
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { z } from 'zod';
@@ -107,22 +108,11 @@ export async function dashboard(db: PrismaClient, user: Viewer, p: string, input
   const stale = new Date(+now - opts.delay * 60000);
   return db.$transaction(
     async (tx) => {
-      const sales = await tx.order.groupBy({
-        by: ['outletId'],
-        where: done,
-        _sum: { totalMinor: true, serviceChargeMinor: true, taxMinor: true },
-        _count: true,
-      });
-      const previous =
-        (
-          await tx.order.aggregate({
-            where: { ...done, deliveredAt: { gte: w.priorStart, lt: w.priorEnd } },
-            _sum: { totalMinor: true },
-          })
-        )._sum.totalMinor ?? 0;
+      const sales=await deliveredSales(tx,[p],w.start,w.end,q.outlet,currency);
+      const previous=(await deliveredSales(tx,[p],w.priorStart,w.priorEnd,q.outlet,currency)).reduce((n,r)=>n+r._sum.totalMinor,0);
       const series = await tx.$queryRaw<
         { bucket: string; amount: number }[]
-      >`SELECT to_char(o."deliveredAt" AT TIME ZONE 'UTC' AT TIME ZONE ${zone},${w.from === w.to ? 'HH24' : 'YYYY-MM-DD'}) AS bucket,sum(o."totalMinor")::float8 AS amount FROM active_orders o WHERE ${completeSql} GROUP BY 1 ORDER BY 1`;
+      >`SELECT to_char(o."deliveredAt" AT TIME ZONE 'UTC' AT TIME ZONE ${zone},${w.from === w.to ? 'HH24' : 'YYYY-MM-DD'}) AS bucket,sum(o.net_total)::float8 AS amount FROM financial_orders o WHERE ${completeSql} GROUP BY 1 ORDER BY 1`;
       const live = await tx.order.groupBy({
         by: ['outletId', 'status'],
         where: { ...order, status: { in: ACTIVE } },
@@ -169,7 +159,7 @@ export async function dashboard(db: PrismaClient, user: Viewer, p: string, input
         _sum: { totalMinor: true },
       });
       const charges =
-        await tx.$queryRaw`SELECT coalesce(rule->>'unit',case when o."serviceChargeIsFixed" then 'fixed' else 'standard' end) AS kind, coalesce(rule->>'waived','false') AS waived,count(*)::int AS count,sum(coalesce((rule->>'units')::int,0))::float8 AS units,sum(o."serviceChargeMinor")::float8 AS amount,sum(coalesce((rule->>'rateMinor')::numeric*(rule->>'units')::numeric,0))::float8 AS nominal FROM active_orders o LEFT JOIN LATERAL (SELECT i."menuItemSnapshot"->'serviceCount' AS rule FROM order_items i WHERE i."orderId"=o.id AND i."menuItemSnapshot" ? 'serviceCount' LIMIT 1) x ON true WHERE ${completeSql} AND (o."serviceChargeMinor">0 OR rule->>'waived'='true') GROUP BY 1,2`;
+        await tx.$queryRaw`SELECT coalesce(rule->>'unit',case when o."serviceChargeIsFixed" then 'fixed' else 'standard' end) AS kind, coalesce(rule->>'waived','false') AS waived,count(*)::int AS count,sum(coalesce((rule->>'units')::int,0))::float8 AS units,sum(o.net_service)::float8 AS amount,sum(coalesce((rule->>'rateMinor')::numeric*(rule->>'units')::numeric,0))::float8 AS nominal FROM financial_orders o LEFT JOIN LATERAL (SELECT i."menuItemSnapshot"->'serviceCount' AS rule FROM order_items i WHERE i."orderId"=o.id AND i."menuItemSnapshot" ? 'serviceCount' LIMIT 1) x ON true WHERE ${completeSql} AND (o.net_service>0 OR rule->>'waived'='true') GROUP BY 1,2`;
       const products =
         await tx.$queryRaw`SELECT i."menuItemSnapshot"->>'name' AS name,sum(i.quantity)::float8 AS qty,sum(i."linePriceMinor")::float8 AS amount, sum(CASE WHEN i."menuItemSnapshot"->>'costCurrency'=o.currency AND i."menuItemSnapshot"->>'costPriceMinor' ~ '^[0-9]+$' THEN (i."menuItemSnapshot"->>'costPriceMinor')::numeric*i.quantity END)::float8 AS cost, count(*) FILTER(WHERE i."menuItemSnapshot"->>'costCurrency' IS DISTINCT FROM o.currency OR coalesce(i."menuItemSnapshot"->>'costPriceMinor','') !~ '^[0-9]+$')::int AS missing FROM order_items i JOIN active_orders o ON o.id=i."orderId" WHERE ${completeSql} AND i.status NOT IN ('voided','cancelled','rejected','unavailable') GROUP BY 1 ORDER BY 3 DESC`;
       const flags = await tx.order.count({
@@ -326,7 +316,7 @@ export async function dashboard(db: PrismaClient, user: Viewer, p: string, input
         sales: sum('totalMinor'),
         vat: sum('taxMinor'),
         service: sum('serviceChargeMinor'),
-        count: sales.reduce((a, r) => a + r._count, 0),
+        count: sales.reduce((a, r) => a + r._count._all, 0),
         outstanding: due.reduce((a, r) => a + r.amount, 0),
         collected: methods.reduce((a, r) => a + r.amount, 0),
         refund: methods.reduce((a, r) => a + r.refund, 0),
@@ -733,7 +723,9 @@ export async function drill(
       ...page,
       include: { ...billLocation, ...billPayments, items: true },
     });
+    const figures=await financials(db,bills);
     for (const b of bills) {
+      const f=figures.get(b.id);
       const due = dueOnBill(b);
       rows.push({
         title: b.number + ' · ' + billDestination(b),
@@ -741,11 +733,11 @@ export async function drill(
           .filter(Boolean)
           .join(' · '),
         amount:
-          key === 'outstanding' ? due : key === 'charges' ? b.serviceChargeMinor : b.totalMinor,
+          key === 'outstanding' ? due : key === 'charges' ? (f?.serviceChargeMinor??b.serviceChargeMinor) : (f?.netTotalMinor??b.totalMinor),
         order: key === 'bill' ? undefined : b.id,
       });
       if (key === 'bill') {
-        for (const i of b.items)
+        for (const i of b.items.filter(activeLine))
           rows.push({
             title:
               i.quantity +
@@ -755,15 +747,15 @@ export async function drill(
             amount: i.linePriceMinor,
           });
         const c = (
-          b.items[0]?.menuItemSnapshot as
+          b.items.find(activeLine)?.menuItemSnapshot as
             { serviceCount?: { units: number; unit: string; waived: boolean } } | undefined
         )?.serviceCount;
         rows.push(
-          { title: 'VAT included', amount: b.taxMinor },
+          { title: 'VAT included', amount: f?.taxMinor??b.taxMinor },
           {
             title: 'Service charge',
             note: c ? (c.waived ? 'Waived' : c.units + ' × ' + c.unit) : '',
-            amount: b.serviceChargeMinor,
+            amount: f?.serviceChargeMinor??b.serviceChargeMinor,
           },
           { title: 'Outstanding', amount: due },
         );

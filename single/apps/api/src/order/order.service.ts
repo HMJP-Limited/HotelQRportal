@@ -1,3 +1,4 @@
+import { documentOrder } from '../finance/order-financials.js';
 import {assignAtPlacement,receiptTransfers} from "../payment/collections.service.js";
 import {instruction,policyOf,available,staffSurface} from '../payment/collections-policy.js';
 import { bookPromotion, quotePromotion, type CampaignLine } from '../promotion/campaigns.js';
@@ -422,12 +423,12 @@ export class OrderService {
     if (!order || (guestSessionId && order.guestSessionId !== guestSessionId)) {
       this.orderNotFound();
     }
-    return this.formatOrderResponse(order);
+    return this.formatOrderResponse(await documentOrder(this.prisma,order));
   }
 
   /** Return receipt data only when payment and B2B/B2G clearance gates permit issuance. */
   async getReceipt(orderId: string, guestSessionId: string) {
-    const order = await this.prisma.order.findUnique({
+    const original = await this.prisma.order.findUnique({
       where: { id: orderId },
       include: {
         property: {
@@ -446,7 +447,8 @@ export class OrderService {
         ...documentInclude,
       },
     });
-    this.assertReceiptIssuable(order, guestSessionId);
+    this.assertReceiptIssuable(original, guestSessionId);
+    const order=await documentOrder(this.prisma,original);
     const data = documentData(
       order,
       order.property.timeZone,
@@ -633,7 +635,7 @@ export class OrderService {
             `
               )[0]?.name ?? undefined)
             : undefined;
-        return { order, settlements, staffName, executiveName };
+        return { order: order?await documentOrder(tx,order,requested==='vat'):null, settlements, staffName, executiveName };
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
     );

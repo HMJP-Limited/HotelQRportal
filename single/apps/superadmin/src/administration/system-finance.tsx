@@ -148,6 +148,7 @@ async function fetchReport(path: string, signal: AbortSignal) {
   try {
     return await ownerApi<
       SystemFinanceReport & {
+        checks?: {number:string;issues:string[];count:number}[];
         hotelDay?: {
           timeZone: string;
           netRevenueMinor: number;
@@ -427,6 +428,11 @@ export function SystemFinancePage({
       {!data && !report.isError && <LoadingSkeleton label="Loading finance overview…" />}
       {data && (
         <>
+          {data.checks && <details className="sys-reconciliation">
+            <summary>Order reconciliation · {data.checks[0]?.count ?? 0} to review</summary>
+            <p>Orders placed in this period and currency. Checks cover active items, adjustments, VAT and payment balances. Original records are preserved.</p>
+            {data.checks.length>0 && <><p>Most recent 25 exceptions</p><ul>{data.checks.map((c,i)=><li key={i}><strong>{c.number}</strong> · {c.issues.join(' · ')}</li>)}</ul></>}
+          </details>}
           {data.hotelDay && (
             <>
               <h2>Hotel day · {data.hotelDay.timeZone}</h2>

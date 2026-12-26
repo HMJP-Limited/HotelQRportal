@@ -763,7 +763,7 @@ function OrderDetails({
             number={order.number}
             convertible={
               !order.breakfast &&
-              order.dueMinor === order.totalMinor &&
+              !order.voidMinor && !order.adjustmentMinor && order.dueMinor === order.totalMinor &&
               ['placed', 'accepted', 'preparing'].includes(order.status)
             }
           />
@@ -817,8 +817,12 @@ function OrderDetails({
         )}
       </section>
       <dl className="register-totals">
+        {!!order.voidMinor && <>
+          <div><dt>Original total</dt><dd>{price(order,order.originalTotalMinor)}</dd></div>
+          <div className="register-void"><dt>Voided</dt><dd>{price(order,-order.voidMinor)}</dd></div>
+        </>}
         <div>
-          <dt>Subtotal</dt>
+          <dt>{order.voidMinor?'Adjusted subtotal':'Subtotal'}</dt>
           <dd>{price(order, order.subtotalMinor)}</dd>
         </div>
         <div>
@@ -843,6 +847,7 @@ function OrderDetails({
             <dd>{price(order, -order.promotionMinor)}</dd>
           </div>
         )}
+        {!!order.adjustmentMinor && <div><dt>Other credits</dt><dd>{price(order,-order.adjustmentMinor)}</dd></div>}
         {!!order.discountMinor && (
           <div>
             <dt>Discount</dt>
@@ -850,7 +855,7 @@ function OrderDetails({
           </div>
         )}
         <div className="register-total">
-          <dt>Order total</dt>
+          <dt>{order.voidMinor?'Adjusted order total':'Order total'}</dt>
           <dd>{price(order)}</dd>
         </div>
       </dl>
