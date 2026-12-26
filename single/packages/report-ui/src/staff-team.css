@@ -536,3 +536,5 @@
 .staff-team .team-form {
   overflow-wrap: anywhere;
 }
+.staff-team .team-pdf {display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:14px 0;font-weight:600;border-bottom:1px solid var(--staff-line)}
+.staff-team .team-pdf small{flex-basis:100%;font-weight:400}

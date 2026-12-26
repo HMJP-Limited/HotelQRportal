@@ -21,6 +21,7 @@ export function setPageTasks(id: string, data?: Additional) {
       : undefined;
 }
 export interface StaffIdentity {
+  supervisor?: boolean;
   isTestAccount?: boolean;
   grants?: Additional['grants'];
   grantProperties?: Additional['properties'];

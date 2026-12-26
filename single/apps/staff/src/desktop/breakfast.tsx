@@ -1,3 +1,4 @@
+import { BreakfastAnalytics } from './breakfast-analytics.js';
 import {cashierAccess} from '@hotelqr/contracts';
 import { ReasonField } from '@hotelqr/report-ui';
 import {
@@ -87,6 +88,7 @@ type Room = {
   updatedAt?: string;
 };
 export type Board = {
+  analytics?:boolean;
   reportId?: string;
   policy: {
     revision: number;
@@ -156,6 +158,7 @@ export type Board = {
     paymentState?: 'paid' | 'pending' | 'partial' | 'no_charge' | 'owner' | null;
     collected?: Record<'pos' | 'cash' | 'transfer' | 'online' | 'room' | 'credits', number>;
     lines?: ServiceLine[];
+    gross?:number;
     total: number;
     quantity: number;
     status: string;
@@ -626,7 +629,7 @@ export function Breakfast({
     }
   }
   return (
-    <main className="bf" aria-label="Breakfast register">
+    <main className="bf" aria-label={data?.analytics?'Breakfast analytics':'Breakfast register'}>
       {createPortal(
         <dialog
           ref={previewDialog}
@@ -760,12 +763,12 @@ export function Breakfast({
             <Coffee size={24} aria-hidden />
           </span>
           <div>
-            <h1>Breakfast register</h1>
+            <h1>{data?.analytics?'Breakfast analytics':'Breakfast register'}</h1>
             <p>{data?.propertyName ?? 'Breakfast service'}</p>
           </div>
         </div>
         <div className="bf-heading-actions">
-          {data && (
+          {data && !data.analytics && (
             <BreakfastBatch
               key={data.day}
               data={data}
@@ -801,7 +804,7 @@ export function Breakfast({
           )}
           {data?.rights.reports && (
             <>
-              <button
+              {!data.analytics && <><button
                 type="button"
                 title="Print a blank A4 worksheet for all rooms on the selected service date"
                 disabled={saving || !data.rooms.length}
@@ -820,7 +823,7 @@ export function Breakfast({
                 onClick={() => void printWorksheet(true)}
               >
                 <Printer size={16} aria-hidden /> Print Worksheet
-              </button>
+              </button></>}
               <button
                 aria-label="Daily summary"
                 aria-haspopup="dialog"
@@ -937,7 +940,10 @@ export function Breakfast({
         <p className="bf-empty">
           {query.isFetching ? 'Loading rooms…' : 'Breakfast records unavailable.'}
         </p>
-      ) : (
+      ) : data.analytics ? <>
+         {success&&<p role="status">{success}</p>}
+         <BreakfastAnalytics key={data.day} board={data} propertyId={propertyId} />
+       </> : (
         <>
           <section
             className="bf-service"

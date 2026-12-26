@@ -48,9 +48,9 @@ describe('Director access', () => {
   });
 });
 
-it('allows a director to save only their own workspace preference', () => {
-  for (const method of ['GET', 'PATCH'])
+it('allows legacy reads but prevents a director overriding the portal theme', () => {
+  for (const method of ['GET'])
     expect(() => checkDirectorRequest([director], method, '/api/v1/staff/workspace-theme')).not.toThrow();
-  for (const path of ['/api/v1/staff/workspace-theme/other', '/api/v1/staff/page-access'])
+  for (const path of ['/api/v1/staff/workspace-theme','/api/v1/staff/workspace-theme/other', '/api/v1/staff/page-access'])
     expect(() => checkDirectorRequest([director], 'PATCH', path)).toThrow(ForbiddenException);
 });

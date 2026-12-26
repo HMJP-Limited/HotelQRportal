@@ -2,13 +2,16 @@
 const { randomBytes, scryptSync, timingSafeEqual } = require('node:crypto');
 const prefix = 'independent.';
 const lifetime = 12 * 60 * 60 * 1000;
-const allowed = ['group_admin', 'property_admin', 'manager', 'front_desk', 'waiter', 'cashier'];
+const allowed = ['front_desk','waiter','cashier'];
+const operator = (u) => !u?.supervisor && Array.isArray(u?.roles) &&
+ !u.roles.some(r=>['manager','director','supervisor','accountant','group_admin','property_admin'].includes(r.role)) &&
+ u.roles.some(r=>allowed.includes(r.role));
 const derive = (pin, salt) => scryptSync(pin, salt, 32, { N: 32768, maxmem: 64 * 1024 * 1024 });
 function independent(store, device, clock = Date.now) {
   const read = (k) => JSON.parse(store('read', k) || 'null');
   const rows = () => store('keys', prefix).map(read).filter(Boolean);
   const valid = (r) =>
-    r && r.device === device && r.at <= clock() && r.until > clock() && r.failures < 5;
+    r && operator(r.user) && r.device === device && r.at <= clock() && r.until > clock() && r.failures < 5;
   const remove = (id) => store('write', prefix + id, null);
   return {
     profiles: () =>
@@ -34,7 +37,7 @@ function independent(store, device, clock = Date.now) {
         return;
       remove(user.id);
       if (
-        policy.station !== 'all' ||
+        !operator(user) || policy.station !== 'all' ||
         !user.roles.some(
           (r) =>
             allowed.includes(r.role) &&

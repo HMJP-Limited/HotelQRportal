@@ -2198,3 +2198,16 @@ html:is([data-pos-mode='dark'], [data-staff-theme='graphite_night']:not([data-po
   .workbar-tools select,.workbar-tools input {width:100%}
   .workbar-tools button span {display:inline}
 }
+
+.tdx.web .spark rect,.tdx.desk .spark path{display:none}
+.tdx .metric:has(.spark) .caption{padding-right:30%}
+.tdx.fin .metrics .metric:nth-child(2){--tone:var(--other)}
+.tdx .tablebox tr[aria-selected=true]{background:color-mix(in srgb,var(--paint) 14%,var(--panel));box-shadow:inset 3px 0 var(--paint)}
+.tdx .tablewrap td.id {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tdx .match .rec{overflow-wrap:anywhere}
+.tdx .hbars{max-height:20rem;overflow:auto}
+.tdx .metric .number{overflow-wrap:anywhere}

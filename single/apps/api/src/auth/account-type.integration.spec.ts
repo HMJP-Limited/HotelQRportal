@@ -63,6 +63,20 @@ it.each(STAFF_ACCESS_GROUPS)(
       const lead = ['manager', 'property_admin', 'group_admin'].includes(role);
       if (lead || role === 'director' || role === 'accountant') {
         expect((await team.list(actor, propertyId)).readOnly).toBe(!lead);
+        if (
+          !isTestAccount &&
+          (role === 'manager' || role === 'director' || role === 'accountant')
+        ) {
+          const report = await team.report(actor, propertyId, 'full', id);
+          expect(report.people[0]?.id).toBe(id);
+          expect(report.history).toBe(role !== 'accountant');
+          expect(report.shifts.length).toBe(role === 'director' ? 0 : 1);
+          expect(
+            await db.auditLog.count({
+              where: { propertyId, actorId: id, action: 'staff.team.report' },
+            }),
+          ).toBe(1);
+        }
       } else await expect(team.list(actor, propertyId)).rejects.toMatchObject({ status: 403 });
       const board = shiftBoard(db, propertyId, actor, { page: 1 });
       if (lead) await expect(board).resolves.toBeDefined();
@@ -91,6 +105,18 @@ it('keeps delegated directory views at the assigned outlet and protects contact 
   const actor = { ...waiter, grants: [{ propertyId, outletId, tasks: ['team.read' as const] }] };
   expect((await oversight.access(waiter, propertyId)).team).toBe(false);
   expect((await oversight.access(actor, propertyId)).team).toBe(true);
+  await expect(team.report(actor, propertyId, 'directory')).rejects.toMatchObject({ status: 403 });
+  const exportActor = {
+    ...actor,
+    grants: [{ propertyId, outletId, tasks: ['team.read' as const, 'team.export' as const] }],
+  };
+  const report = await team.report(exportActor, propertyId, 'full', target.id);
+  expect(report.history).toBe(false);
+  expect(report.logins).toEqual([]);
+  expect(report.people[0]).not.toHaveProperty('email', target.email);
+  await expect(team.report(exportActor, propertyId, 'full', randomUUID())).rejects.toMatchObject({
+    status: 403,
+  });
   const view = await team.list(actor, propertyId);
   expect(view.staff.map((r) => r.id).sort()).toEqual([waiter.id, target.id].sort());
   expect(

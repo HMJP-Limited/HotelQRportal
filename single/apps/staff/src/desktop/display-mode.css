@@ -1,20 +1,4 @@
 @media screen {
-  .pos-mode-floating {
-    position: fixed;
-    bottom: 12px;
-    right: 14px;
-    z-index: 45;
-    display: grid;
-    place-items: center;
-    border-radius: 50%;
-    height: 44px;
-    width: 44px;
-    border: 1px solid var(--staff-line);
-    background: var(--staff-paper);
-    color: var(--staff-ink);
-    box-shadow: 0 2px 8px #0002;
-    cursor: pointer;
-  }
   html[data-pos-mode='dark'] {
     color-scheme: dark;
     background: var(--staff-bg);

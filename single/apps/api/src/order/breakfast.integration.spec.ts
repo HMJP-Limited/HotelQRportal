@@ -26,7 +26,7 @@ it('tracks one morning, guards room scope, charges only once on delivery and set
     email: 'qa@example.invalid',
     propertyId: p,
     roles: [
-      { role: 'manager', propertyId: p },
+      { role: 'waiter', propertyId: p },
       { role: 'cashier', propertyId: p, outletId },
     ],
   };
@@ -45,20 +45,48 @@ it('tracks one morning, guards room scope, charges only once on delivery and set
     await db.outlet.create({
       data: { id: outletId, propertyId: p, type: 'in_room_dining', nameI18n: { en: 'Rooms' } },
     });
+    const leadAccess = {
+      approve: true,
+      correct: true,
+      audit: true,
+      close: true,
+      occupancy: true,
+      guests: true,
+    };
+    await db.$executeRaw`INSERT INTO breakfast_policy ("propertyId",revision,settings,"updatedBy") VALUES (${p},1,${JSON.stringify({ roles: { waiter: leadAccess } })}::jsonb,${actor.id})`;
     const board = () => c.list(p, actor);
     const { day, rooms, reportId } = await board();
     expect(reportId).toBe('BF-' + day.replaceAll('-', '') + '-' + p.slice(0, 8).toUpperCase());
     expect((await board()).reportId).toBe(reportId);
     const owner = { ...actor, roles: [{ role: 'group_admin', propertyId: p }] };
-    expect(await c.available(p, owner)).toEqual({ view: true, receipts: true });
+    expect(await c.available(p, owner)).toEqual({ analytics: true, view: true, receipts: true });
     const ownerBoard = await c.list(p, owner);
-    expect(Object.values(ownerBoard.rights).every(Boolean)).toBe(true);
-    expect(ownerBoard.paymentOutlet).toEqual(outletId);
+    expect(ownerBoard.rights).toMatchObject({
+      view: true,
+      reports: true,
+      financial: true,
+      payment: false,
+      delivery: false,
+    });
+    expect(ownerBoard.paymentOutlet).toBeFalsy();
     expect(rooms).toHaveLength(2);
     expect(rooms[0].people).toBeNull();
     await expect(c.list(randomUUID(), actor)).rejects.toThrow();
     const action = (revision: number, action: Change['action'], extra: Partial<Change> = {}) =>
       breakfastInput.parse({ requestId: randomUUID(), revision, roomId, day, action, ...extra });
+    for (const role of ['manager', 'accountant', 'director', 'group_admin', 'property_admin']) {
+      const reader = {
+        ...actor,
+        roles: [...actor.roles, { role, propertyId: p }],
+        grants: [{ propertyId: p, tasks: ['breakfast.supervise' as const] }],
+      };
+      expect(await c.list(p, reader)).toMatchObject({
+        analytics: true,
+        canRecord: false,
+        rights: { reports: true, financial: true, requests: false },
+      });
+      await expect(c.change(p, reader, action(0, 'vacant'))).rejects.toMatchObject({ status: 403 });
+    }
     const act = (v: Change) => c.change(p, actor, v);
     await expect(act(action(0, 'vacant', { day: '2000-01-01' }))).rejects.toThrow(/date changed/);
     await expect(act(action(0, 'vacant', { roomId: randomUUID() }))).rejects.toThrow();
@@ -114,7 +142,12 @@ it('tracks one morning, guards room scope, charges only once on delivery and set
       dueMinor: 100000,
     });
     const settings = (v: Parameters<typeof policy.parse>[0], revision: number) =>
-      db.$transaction((tx) => configure(tx, p, actor.id, { settings: policy.parse(v), revision }));
+      db.$transaction((tx) =>
+        configure(tx, p, actor.id, {
+          settings: policy.parse({ ...v, roles: { ...v.roles, waiter: leadAccess } }),
+          revision: revision + 1,
+        }),
+      );
     await settings({ independentPayment: true }, 0);
     await expect(
       till.confirm(outletId, bill.id, actor, {
@@ -168,7 +201,11 @@ it('tracks one morning, guards room scope, charges only once on delivery and set
         roleAssignments: { create: { propertyId: p, role: 'bar', scope: 'hotel' } },
       },
     });
-    expect(await c.available(p, helper)).toEqual({ view: false, receipts: false });
+    expect(await c.available(p, helper)).toEqual({
+      analytics: false,
+      view: false,
+      receipts: false,
+    });
     await expect(c.list(p, helper)).rejects.toThrow(/access/);
     await db.$executeRaw`INSERT INTO breakfast_permissions ("propertyId","userId",overrides,revision,"updatedBy") VALUES (${p},${helper.id},'{"prepare":true}',1,${actor.id})`;
     const access = await c.list(p, helper);
@@ -296,7 +333,7 @@ it('tracks one morning, guards room scope, charges only once on delivery and set
     expect(kitchen.rooms.find((x) => x.id === testRoom)?.people?.[0].guest).toBe('Guest 1');
     await expect(c.exceptions(p, cook, day, day)).rejects.toThrow();
     const superAdmin = { ...actor, roles: [{ role: 'group_admin', propertyId: p }] };
-    expect(Object.values((await c.list(p, superAdmin)).rights).every(Boolean)).toBe(true);
+    expect((await c.list(p, superAdmin)).rights.approve).toBe(false);
     await db.$executeRaw`UPDATE breakfast_permissions SET overrides='{"approve":true}' WHERE "userId"=${helper.id}`;
     expect((await c.list(p, cook)).rights.approve).toBe(false);
     await settings({ blocked: ['approve'], exceptionsAllowed: ['approve'] }, 4);
@@ -311,6 +348,10 @@ it('tracks one morning, guards room scope, charges only once on delivery and set
     await expect(act(action(12, 'reset', { slots: [2], reason: 'Invalid reset' }))).rejects.toThrow(
       /served/,
     );
+    const operator = {
+      ...actor,
+      grants: [{ propertyId: p, tasks: ['breakfast.supervise' as const] }],
+    };
     const limited = { ...actor, roles: [{ role: 'front_desk', propertyId: p }] };
     const past = '2000-01-02';
     const amendment = action(0, 'register', {
@@ -319,28 +360,30 @@ it('tracks one morning, guards room scope, charges only once on delivery and set
       guests: ['Booking verified'],
       reason: 'Verified against the reception register',
     });
-    expect((await c.list(p, owner, past)).canAmendHistory).toBe(true);
-    expect((await c.list(p, actor, past)).canAmendHistory).toBe(true);
+    expect((await c.list(p, operator, past)).canAmendHistory).toBe(true);
+    expect((await c.list(p, operator, past)).canAmendHistory).toBe(true);
     await expect(c.change(p, limited, amendment)).rejects.toThrow(/supervisor/);
     await expect(
       c.change(p, { ...owner, roles: [{ ...owner.roles[0]!, outletId }] }, amendment),
     ).rejects.toThrow();
-    await expect(c.change(p, owner, { ...amendment, amendHistory: undefined })).rejects.toThrow(
+    await expect(c.change(p, operator, { ...amendment, amendHistory: undefined })).rejects.toThrow(
       /date changed/,
     );
-    await expect(c.change(p, owner, { ...amendment, day })).rejects.toThrow(
+    await expect(c.change(p, operator, { ...amendment, day })).rejects.toThrow(
       /different service date/,
     );
-    await expect(c.change(p, owner, { ...amendment, reason: undefined })).rejects.toThrow(/reason/);
-    await expect(c.change(p, owner, { ...amendment, action: 'serve', slots: [0] })).rejects.toThrow(
-      /correction/,
+    await expect(c.change(p, operator, { ...amendment, reason: undefined })).rejects.toThrow(
+      /reason/,
     );
+    await expect(
+      c.change(p, operator, { ...amendment, action: 'serve', slots: [0] }),
+    ).rejects.toThrow(/correction/);
     const previousOrderCount = await db.order.count({ where: { propertyId: p } });
-    expect(await c.change(p, owner, amendment)).toEqual({ orderId: null });
-    await expect(c.change(p, owner, { ...amendment, requestId: randomUUID() })).rejects.toThrow(
+    expect(await c.change(p, operator, amendment)).toEqual({ orderId: null });
+    await expect(c.change(p, operator, { ...amendment, requestId: randomUUID() })).rejects.toThrow(
       /updated/,
     );
-    const amendedRoom = (await c.list(p, owner, past)).rooms.find((room) => room.id === roomId);
+    const amendedRoom = (await c.list(p, operator, past)).rooms.find((room) => room.id === roomId);
     expect(amendedRoom?.people).toMatchObject([{ guest: 'Booking verified', status: 'waiting' }]);
     expect(
       await db.auditLog.findFirst({
@@ -352,7 +395,7 @@ it('tracks one morning, guards room scope, charges only once on delivery and set
         },
       }),
     ).toMatchObject({ reason: amendment.reason, after: { day: past, revision: 1 } });
-    expect((await c.exceptions(p, owner, past, past)).events).toMatchObject([
+    expect((await c.exceptions(p, operator, past, past)).events).toMatchObject([
       { day: past, action: 'register', reason: amendment.reason },
     ]);
     const diner = {
@@ -371,9 +414,9 @@ it('tracks one morning, guards room scope, charges only once on delivery and set
       slots: [0],
       reason: 'Verified with restaurant',
     });
-    expect(await c.change(p, owner, fixPast)).toEqual({ orderId: null });
+    expect(await c.change(p, operator, fixPast)).toEqual({ orderId: null });
     expect(
-      (await c.list(p, owner, past)).rooms.find((record) => record.id === roomId)?.people,
+      (await c.list(p, operator, past)).rooms.find((record) => record.id === roomId)?.people,
     ).toMatchObject([{ status: 'waiting', guest: 'Diner' }]);
     const historicService = action(0, 'recordPastService', {
       roomId: other,
@@ -384,16 +427,16 @@ it('tracks one morning, guards room scope, charges only once on delivery and set
       reason: 'Verified against the restaurant record',
     });
     await expect(c.change(p, limited, historicService)).rejects.toThrow(/supervisor/);
-    await expect(c.change(p, owner, { ...historicService, mode: 'delivery' })).rejects.toThrow(
+    await expect(c.change(p, operator, { ...historicService, mode: 'delivery' })).rejects.toThrow(
       /payment method/,
     );
     const confirmed = await Promise.all([
-      c.change(p, owner, historicService),
-      c.change(p, owner, historicService),
+      c.change(p, operator, historicService),
+      c.change(p, operator, historicService),
     ]);
     expect(confirmed).toEqual([{ orderId: null }, { orderId: null }]);
     expect(
-      (await c.list(p, owner, past)).rooms.find((record) => record.id === other),
+      (await c.list(p, operator, past)).rooms.find((record) => record.id === other),
     ).toMatchObject({
       revision: 1,
       people: [
@@ -401,7 +444,7 @@ it('tracks one morning, guards room scope, charges only once on delivery and set
       ],
     });
     await expect(
-      c.change(p, owner, {
+      c.change(p, operator, {
         ...historicService,
         revision: 1,
         requestId: randomUUID(),
@@ -415,14 +458,14 @@ it('tracks one morning, guards room scope, charges only once on delivery and set
       slots: [0],
       reason: 'Verified with restaurant',
     });
-    expect(await c.change(p, owner, existingDiner)).toEqual({ orderId: null });
+    expect(await c.change(p, operator, existingDiner)).toEqual({ orderId: null });
     expect(
-      (await c.list(p, owner, past)).rooms.find((record) => record.id === roomId),
+      (await c.list(p, operator, past)).rooms.find((record) => record.id === roomId),
     ).toMatchObject({
       revision: 3,
       people: [{ status: 'served', guest: 'Diner', mode: 'restaurant' }],
     });
-    const historyEvents = await c.exceptions(p, owner, past, past);
+    const historyEvents = await c.exceptions(p, operator, past, past);
     expect(
       historyEvents.events.filter((event) => event.action === 'recordPastService'),
     ).toHaveLength(2);
@@ -431,11 +474,11 @@ it('tracks one morning, guards room scope, charges only once on delivery and set
       amendedRoom?.people,
     );
     const batchDay = '2000-01-03';
-    await c.change(p, owner, { ...amendment, day: batchDay, requestId: randomUUID() });
+    await c.change(p, operator, { ...amendment, day: batchDay, requestId: randomUUID() });
     const batch = pastRoomsInput.parse({
       day: batchDay,
       reason: 'Verified against guest register',
-      policyRevision: (await c.list(p, owner, batchDay)).policy.revision,
+      policyRevision: (await c.list(p, operator, batchDay)).policy.revision,
       rooms: [
         { roomId: other, revision: 0, requestId: randomUUID(), guests: ['Room B'] },
         { roomId, revision: 1, requestId: randomUUID(), slots: [0] },
@@ -444,31 +487,33 @@ it('tracks one morning, guards room scope, charges only once on delivery and set
     expect(
       pastRoomsInput.safeParse({ ...batch, rooms: [batch.rooms[0], batch.rooms[0]] }).success,
     ).toBe(false);
-    await expect(c.recordPastRooms(p, owner, { ...batch, method: 'manual_pos' })).rejects.toThrow(
-      /delivery/,
-    );
+    await expect(
+      c.recordPastRooms(p, operator, { ...batch, method: 'manual_pos' }),
+    ).rejects.toThrow(/delivery/);
     await expect(c.recordPastRooms(p, limited, batch)).rejects.toThrow(/supervisor/);
     await expect(
-      c.recordPastRooms(p, owner, {
+      c.recordPastRooms(p, operator, {
         ...batch,
         rooms: [batch.rooms[0]!, { ...batch.rooms[1]!, revision: 0 }],
       }),
     ).rejects.toThrow(/updated/);
-    expect((await c.list(p, owner, batchDay)).rooms.find((r) => r.id === other)?.people).toBeNull();
+    expect(
+      (await c.list(p, operator, batchDay)).rooms.find((r) => r.id === other)?.people,
+    ).toBeNull();
     await expect(
-      c.recordPastRooms(p, owner, {
+      c.recordPastRooms(p, operator, {
         ...batch,
         rooms: [batch.rooms[0]!, { ...batch.rooms[1]!, slots: [1] }],
       }),
     ).rejects.toThrow(/approved guests/);
-    expect(await c.recordPastRooms(p, owner, batch)).toEqual({ count: 2 });
-    expect(await c.recordPastRooms(p, owner, batch)).toEqual({ count: 2 });
-    const recorded = (await c.list(p, owner, batchDay)).rooms.filter((r) =>
+    expect(await c.recordPastRooms(p, operator, batch)).toEqual({ count: 2 });
+    expect(await c.recordPastRooms(p, operator, batch)).toEqual({ count: 2 });
+    const recorded = (await c.list(p, operator, batchDay)).rooms.filter((r) =>
       [other, roomId].includes(r.id),
     );
     expect(recorded.map((r) => r.people?.[0]?.status)).toEqual(['served', 'served']);
     expect(
-      (await c.exceptions(p, owner, batchDay, batchDay)).events.filter(
+      (await c.exceptions(p, operator, batchDay, batchDay)).events.filter(
         (e) => e.action === 'recordPastService',
       ),
     ).toHaveLength(2);
@@ -488,9 +533,10 @@ it('tracks one morning, guards room scope, charges only once on delivery and set
         guests: ['Booking'],
       })),
     };
-    await expect(c.recordPastRooms(p, manager, upcoming)).resolves.toEqual({ count: 2 });
-    await c.recordPastRooms(p, manager, upcoming);
-    const scheduled = await c.list(p, manager, future);
+    await expect(c.recordPastRooms(p, manager, upcoming)).rejects.toMatchObject({ status: 403 });
+    await expect(c.recordPastRooms(p, operator, upcoming)).resolves.toEqual({ count: 2 });
+    await c.recordPastRooms(p, operator, upcoming);
+    const scheduled = await c.list(p, operator, future);
     expect(scheduled.bills).toHaveLength(2);
     expect(scheduled.bills.every((b) => b.due === 100000 && b.status === 'placed')).toBe(true);
     expect(scheduled.rooms.filter((r) => r.people?.[0]?.scheduled).length === 2).toBe(true);
@@ -503,13 +549,13 @@ it('tracks one morning, guards room scope, charges only once on delivery and set
       mode: 'delivery',
       method: 'manual_pos',
     });
-    const charge = await c.change(p, owner, earlier);
-    expect((await c.change(p, owner, earlier)).orderId).toBe(charge.orderId);
-    expect((await c.list(p, owner, past)).bills).toMatchObject([
+    const charge = await c.change(p, operator, earlier);
+    expect((await c.change(p, operator, earlier)).orderId).toBe(charge.orderId);
+    expect((await c.list(p, operator, past)).bills).toMatchObject([
       { status: 'completed', due: 100000 },
     ]);
     await expect(
-      c.change(p, owner, { ...earlier, requestId: randomUUID(), revision: 2 }),
+      c.change(p, operator, { ...earlier, requestId: randomUUID(), revision: 2 }),
     ).rejects.toThrow();
     const delegated = {
       ...limited,
@@ -564,7 +610,7 @@ it('tracks one morning, guards room scope, charges only once on delivery and set
         attendance: 'register',
       })),
     });
-    await c.recordPastRooms(p, manager, initial);
+    await c.recordPastRooms(p, operator, initial);
     const outcomes = pastRoomsInput.parse({
       ...initial,
       rooms: [
@@ -573,30 +619,30 @@ it('tracks one morning, guards room scope, charges only once on delivery and set
       ],
     });
     await expect(
-      c.recordPastRooms(p, manager, {
+      c.recordPastRooms(p, operator, {
         ...outcomes,
         rooms: [outcomes.rooms[0], { ...outcomes.rooms[1], revision: 0 }],
       }),
     ).rejects.toThrow();
     expect(
-      (await c.list(p, manager, attendanceDay)).rooms.filter(
+      (await c.list(p, operator, attendanceDay)).rooms.filter(
         (r) => r.people?.[0].status === 'waiting',
       ),
     ).toHaveLength(2);
-    await c.recordPastRooms(p, manager, outcomes);
-    await c.recordPastRooms(p, manager, outcomes);
-    const marked = await c.list(p, manager, attendanceDay);
+    await c.recordPastRooms(p, operator, outcomes);
+    await c.recordPastRooms(p, operator, outcomes);
+    const marked = await c.list(p, operator, attendanceDay);
     expect(marked.bills).toHaveLength(0);
     expect(marked.rooms.find((r) => r.id === roomId)?.people?.[0].status).toBe('missed');
     expect(marked.rooms.find((r) => r.id === other)?.people?.[0].status).toBe('declined');
     const billingDay = '2000-01-09';
-    await c.recordPastRooms(p, manager, {
+    await c.recordPastRooms(p, operator, {
       ...upcoming,
       day: billingDay,
       policyRevision: revised.policy.revision,
       rooms: upcoming.rooms.map((r) => ({ ...r, requestId: randomUUID() })),
     });
-    const invoices = (await c.list(p, owner, billingDay)).bills;
+    const invoices = (await c.list(p, operator, billingDay)).bills;
     const pay = {
       batchId: randomUUID(),
       currency: 'NGN',
@@ -616,10 +662,18 @@ it('tracks one morning, guards room scope, charges only once on delivery and set
         lines: [pay.lines[0], { ...pay.lines[1], revision: 99 }],
       }),
     ).rejects.toThrow();
-    expect((await c.list(p, owner, billingDay)).bills.every((b) => b.due === 100000)).toBe(true);
-    const paidBatch = await till.bulkBreakfast(outletId, lead, pay);
-    expect(await till.bulkBreakfast(outletId, lead, pay)).toEqual(paidBatch);
-    expect((await c.list(p, owner, billingDay)).bills.filter((b) => !b.due)).toHaveLength(2);
+    expect((await c.list(p, operator, billingDay)).bills.every((b) => b.due === 100000)).toBe(true);
+    await expect(till.bulkBreakfast(outletId, lead, pay)).rejects.toThrow(/ended shift/);
+    // The authorised till can settle when the service day is still open.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(new Date(billingDay + 'T16:00:00Z'));
+      const paidBatch = await till.bulkBreakfast(outletId, lead, pay);
+      expect(await till.bulkBreakfast(outletId, lead, pay)).toEqual(paidBatch);
+      expect((await c.list(p, operator, billingDay)).bills.filter((b) => !b.due)).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
     const mixedDay = '2000-01-06';
     const mixed = pastRoomsInput.parse({
       day: mixedDay,
@@ -644,9 +698,9 @@ it('tracks one morning, guards room scope, charges only once on delivery and set
         },
       ],
     });
-    await c.recordPastRooms(p, manager, mixed);
-    await c.recordPastRooms(p, manager, mixed);
-    const summary = await c.list(p, manager, mixedDay);
+    await c.recordPastRooms(p, operator, mixed);
+    await c.recordPastRooms(p, operator, mixed);
+    const summary = await c.list(p, operator, mixedDay);
     expect(summary.bills).toHaveLength(1);
     expect(summary.bills[0]?.due).toBe(100000);
     expect(summary.rooms.find((r) => r.id === other)?.people?.[0]?.orderId).toBe(
@@ -656,7 +710,7 @@ it('tracks one morning, guards room scope, charges only once on delivery and set
     expect(
       (await c.list(p, { ...manager, roles: [{ propertyId: p, outletId, role: 'manager' }] }, past))
         .canCorrect,
-    ).toBe(true);
+    ).toBe(false);
     await expect(
       c.list(
         p,
@@ -677,7 +731,7 @@ it('tracks one morning, guards room scope, charges only once on delivery and set
       vi.setSystemTime(new Date(future + 'T08:30:00Z'));
       await c.change(
         p,
-        manager,
+        operator,
         action(1, 'recordPastService', {
           day: future,
           slots: [0],
@@ -686,7 +740,7 @@ it('tracks one morning, guards room scope, charges only once on delivery and set
           mode: 'delivery',
         }),
       );
-      const fulfilled = await c.list(p, manager, future);
+      const fulfilled = await c.list(p, operator, future);
       expect(fulfilled.bills).toHaveLength(2);
       expect(
         fulfilled.bills.filter((b) => b.status === 'completed' && b.due === 100000),
@@ -733,7 +787,7 @@ it('tracks one morning, guards room scope, charges only once on delivery and set
     expect((await billFor(result.orderId)).lines).toContainEqual(
       expect.objectContaining({ name: 'Extra Breakfast Protein', quantity: 3, total: 300000 }),
     );
-    await till.confirmBreakfast(outletId, result.orderId!, owner, {
+    await till.confirmBreakfast(outletId, result.orderId!, cashier, {
       expectedMethod: 'manual_pos',
       amountMinor: 1000000,
       reference: randomUUID(),

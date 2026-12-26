@@ -1,5 +1,4 @@
-import { DisplayMode } from '../desktop/display-mode.js';
-import { useDisplayMode } from '../lib/appearance.js';
+import '../desktop/display-mode.css';
 import { IndependentPOS, OfflineUnlock, type LocalShift } from '../desktop/independent.js';
 import { usePosConnection, ConnectionNotice } from '../desktop/connection.js';
 import type { SsoStatus } from '@hotelqr/contracts';
@@ -49,14 +48,6 @@ function previewTheme(): AuthTheme | null {
 }
 
 function LoginPage() {
-  return (
-    <>
-      <LoginContent />
-      <DisplayMode floating />
-    </>
-  );
-}
-function LoginContent() {
   const connection = usePosConnection();
   const [local, begin] = useState<LocalShift>();
   if (local) return <IndependentPOS session={local} />;
@@ -88,13 +79,7 @@ function LoginForm({ settings }: { settings?: SsoStatus }) {
   };
   const queryTheme = previewTheme();
   const [configuredTheme, setTheme] = useState<AuthTheme>(queryTheme ?? settings?.theme ?? 'aura');
-  const mode = useDisplayMode();
-  const theme =
-    mode === 'dark'
-      ? 'graphite_security'
-      : mode === 'light' && configuredTheme === 'graphite_security'
-        ? 'hospitality_sand'
-        : configuredTheme;
+  const theme = configuredTheme;
   // Load enabled methods before mounting inputs, including theme previews.
   const [presentationReady, setPresentationReady] = useState(Boolean(settings));
   const [hotelName, setHotelName] = useState(settings?.hotelName ?? 'HotelQR');
@@ -455,7 +440,7 @@ function LoginForm({ settings }: { settings?: SsoStatus }) {
       hotelName={hotelName}
       title={title}
       description={description}
-      kicker={window.hotelPOS ? `POS v${window.hotelPOS.version} · ${signInStep}` : signInStep}
+      kicker={window.hotelPOS ? `LadyLynx POS v${window.hotelPOS.version} · ${signInStep}` : signInStep}
       stage={enrolling ? 'enroll' : verifying ? 'verify' : 'signin'}
       method={method}
       step={step}
@@ -492,7 +477,7 @@ function LoginForm({ settings }: { settings?: SsoStatus }) {
         <div role="status" className="staff-browser-login">
           <h2>Finish sign-in in your browser</h2>
           <p>
-            Sign in to the staff portal, confirm your account and open HotelQR POS when prompted.
+            Sign in to the staff portal, confirm your account and open LadyLynx POS when prompted.
             This request expires in five minutes.
           </p>
           <button

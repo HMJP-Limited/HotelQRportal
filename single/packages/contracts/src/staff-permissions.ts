@@ -56,7 +56,8 @@ export const STAFF_ACCESS_GROUPS = [
     name: 'Director',
     label: 'Director',
     category: 'Finance',
-    description: 'Read, print and export God View, Transaction Centre and tax reports. No shifts or operational actions.',
+    description:
+      'Read, print and export God View, Transaction Centre and tax reports. No shifts or operational actions.',
     scope: 'Assigned outlets or the entire assigned property. Use this role on its own.',
   },
   {
@@ -64,7 +65,8 @@ export const STAFF_ACCESS_GROUPS = [
     name: 'Stock Keeper',
     label: 'Stock Keeper',
     category: 'Operations',
-    description: 'Receive goods, keep stock records, count stock and request transfers. Approval and purchasing duties are assigned separately.',
+    description:
+      'Receive goods, keep stock records, count stock and request transfers. Approval and purchasing duties are assigned separately.',
     scope: 'Assigned outlets or the entire property. Explicit location duties take precedence.',
   },
   {
@@ -111,16 +113,58 @@ export const isStaffHotelOwner = (user: StaffAccessIdentity) =>
   user.roles.some((r) => r.role === 'group_admin' && !r.outletId);
 // Shared by POS, Staff Web and API. The API authenticates owner sessions with MFA.
 // Outlet and hotel membership must still be checked for each operation.
-export const cashierAccess = (role:{role:string;outletId?:string|null}) =>
-  role.role==='cashier' || (role.role==='group_admin'&&!role.outletId);
+export const cashierAccess = (role: { role: string; outletId?: string | null }) =>
+  role.role === 'cashier' || (role.role === 'group_admin' && !role.outletId);
 export const hasStaffAccessRole = (user: StaffAccessIdentity, ...roles: string[]) =>
-  isStaffHotelOwner(user) ||
-  user.roles.some((r) => roles.includes(r.role));
+  isStaffHotelOwner(user) || user.roles.some((r) => roles.includes(r.role));
 export const CASHIER_ROLES = ['cashier'] as const;
 export const requiresCashier = (roles: readonly string[]) =>
   roles.length === 1 && roles[0] === 'cashier';
 const operators = ['manager', 'property_admin'] as const;
 export const ASSISTED_ORDER_ROLES = ['waiter', 'front_desk', 'cashier', ...operators] as const;
+// A management assignment takes precedence over operational roles and task grants at the same hotel.
+export function managementOnly(
+  user: StaffAccessIdentity & { supervisor?: boolean },
+  propertyId: string,
+) {
+  return (
+    !!user.supervisor ||
+    user.roles.some(
+      (r) =>
+        r.propertyId === propertyId &&
+        [
+          'supervisor',
+          'manager',
+          'accountant',
+          'property_admin',
+          'group_admin',
+          'director',
+        ].includes(r.role),
+    )
+  );
+}
+export function takesOrders(
+  user: StaffAccessIdentity & {
+    supervisor?: boolean;
+    grants?: { propertyId: string; outletId?: string | null; tasks: readonly string[] }[];
+  },
+  propertyId?: string,
+  outlet?: string,
+) {
+  return user.roles.some(
+    (r) =>
+      (!propertyId || r.propertyId === propertyId) &&
+      !managementOnly(user, r.propertyId) &&
+      (((!r.outletId || !outlet || r.outletId === outlet) &&
+        ['waiter', 'cashier', 'front_desk'].includes(r.role)) ||
+        user.grants?.some(
+          (g) =>
+            g.propertyId === r.propertyId &&
+            (!g.outletId || !outlet || g.outletId === outlet) &&
+            g.tasks.includes('orders.take'),
+        )),
+  );
+}
 export const STAFF_PORTAL_PAGES = [
   {
     to: '/',
@@ -301,7 +345,11 @@ export const STAFF_PORTAL_PAGES = [
 ] as const;
 export type StaffPortalPage = (typeof STAFF_PORTAL_PAGES)[number];
 export const canOpenStaffPage = (user: StaffAccessIdentity, page: StaffPortalPage) =>
-  isReportingDirector(user) ? page.to === '/security' : !page.roles.length || hasStaffAccessRole(user, ...page.roles);
+  isReportingDirector(user)
+    ? page.to === '/security'
+    : page.to === '/assisted-orders'
+      ? takesOrders(user)
+      : !page.roles.length || hasStaffAccessRole(user, ...page.roles);
 export function staffGroupIdentity(role: StaffAccessRole): StaffAccessIdentity {
   return { roles: [{ role, propertyId: 'reference-property', outletId: null }] };
 }

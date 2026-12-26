@@ -1,3 +1,4 @@
+import { AllowTask } from '../staff/tasks.js';
 import {
   Body,
   ConflictException,
@@ -50,15 +51,19 @@ export class ShiftBalancesController {
     private db: PrismaClient,
     private auth: AuthService,
   ) {}
+  @AllowTask('orders.take')
   @Get('rights')
   @Header('Cache-Control', 'private, no-store')
   async rights(@CurrentUser() a: Actor, @Param('propertyId', ParseUUIDPipe) p: string) {
     const scope = await balanceScope(this.db, p, a);
     return {
+      zone:(await this.db.property.findUniqueOrThrow({where:{id:p},select:{timeZone:true}})).timeZone,
+      mine: scope.sites.some(s=>scope.permits(s.id,'self')),
       verify: scope.sites.some((s) => scope.permits(s.id, 'verify')),
       team: scope.sites.some((s) => scope.permits(s.id, 'team')),
     };
   }
+  @AllowTask('orders.take')
   @Get()
   @Header('Cache-Control', 'private, no-store')
   list(

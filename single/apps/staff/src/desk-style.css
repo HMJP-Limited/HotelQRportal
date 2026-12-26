@@ -270,19 +270,11 @@
     color: var(--desk-ink) !important;
   }
   html[data-desk-style] .rf[data-pos-header] .rf-header {
-    margin-left: calc(-1 * var(--rail));
     min-height: 60px;
     padding-block: 6px;
     z-index: 45;
     flex-wrap: nowrap;
   }
-  html[data-desk-style] .rf[data-pos-header] > .rf-side {
-    top: calc(var(--pos-caption-height, 0px) + 60px);
-  }
-  html[data-desk-style] .rf[data-pos-header='command_row'] > .rf-side {
-    top: calc(var(--pos-caption-height, 0px) + 60px + var(--pos-menu-height));
-  }
-  html[data-desk-style] .rf[data-pos-header] > .rf-side .rf-brand,
   html[data-desk-style] .rf[data-pos-header] .rf-context {
     display: none;
   }
@@ -399,11 +391,6 @@
   }
   html[data-desk-style] .rf .rf-header :is(button, a):not(:where(.pos-menubar *)) {
     padding-inline: 6px;
-  }
-}
-@media screen and (max-width: 900px) {
-  html[data-desk-style] .rf[data-pos-header] .rf-header {
-    margin-left: 0;
   }
 }
 @media screen and (max-width: 700px) {

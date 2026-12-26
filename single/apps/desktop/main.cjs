@@ -392,9 +392,9 @@ async function start() {
   win ??= new BrowserWindow(windowOptions);
   Menu.setApplicationMenu(null);
   const wc = win.webContents;
-  win.on('page-title-updated', (event, title) => {
+  win.on('page-title-updated', (event) => {
     event.preventDefault();
-    win.setTitle(`${title || 'HotelQR POS'} · v${app.getVersion()}`);
+    win.setTitle(`LadyLynx POS v${app.getVersion()}`);
   });
   if (process.platform === 'win32') {
     const { terminalZoom } = require('./display.cjs');
@@ -606,9 +606,9 @@ async function start() {
   if (practice) {
     ipc('staffSignIn', async () => {
       const { response } = await dialog.showMessageBox(win, {
-        message: 'Leave practice and open HotelQR POS?',
+        message: 'Leave practice and open LadyLynx POS?',
         detail: 'Practice orders stay here. After staff sign-in, orders and payments are live.',
-        buttons: ['Stay in practice', 'Open HotelQR POS'],
+        buttons: ['Stay in practice', 'Open LadyLynx POS'],
         defaultId: 0,
         cancelId: 0,
       });
@@ -642,7 +642,7 @@ async function start() {
           ? documentName + '.' + format
           : format === 'pdf' &&
         typeof documentName === 'string' &&
-        (/^(guest-folio|digital-|reconciliation-|vat-|refund-)[a-zA-Z0-9_-]{0,80}$/.test(
+        (/^(guest-folio|digital-|reconciliation-|vat-|refund-|Staff-|Breakfast-)[a-zA-Z0-9_-]{0,80}$/.test(
           documentName,
         ) ||
           /^Breakfast-worksheet-\d{4}-\d{2}-\d{2}$/.test(documentName))
@@ -800,7 +800,7 @@ else {
     .catch((err) => {
       console.error(err.message);
       dialog.showErrorBox(
-        'HotelQR POS',
+        'LadyLynx POS',
         'Unable to open the protected workspace. Keep your application data and contact support.',
       );
       app.quit();

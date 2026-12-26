@@ -1,3 +1,4 @@
+import { takesOrders } from '@hotelqr/contracts';
 import {cashierAccess} from '@hotelqr/contracts';
 import { splitPages } from './split-pages.js';
 import { teamPage, teamPages } from './team-pages.js';
@@ -95,9 +96,10 @@ export function canSee(
   property?: string,
   outlet?: string,
 ) {
+  if (path === '/my-balances' || path === '/assisted-orders') return takesOrders(user,property,outlet);
   if (user.roles.some((r) => r.role === 'director')) {
     if(path==='/breakfast'||path==='/breakfast-receipts')return user.roles.some(r=>r.role==='director'&&!r.outletId&&(!property||r.propertyId===property));
-    return ['/my-balances','/payment-verification','/balance-ranking','/sales-ranking','/shift-reports', '/god-view', '/transactions', '/tax-compliance', '/security', '/my-access', '/executive-analytics', '/outlet-comparison', '/performance-targets', '/team'].includes(path) &&
+    return ['/payment-verification','/balance-ranking','/sales-ranking','/shift-reports', '/god-view', '/transactions', '/tax-compliance', '/security', '/my-access', '/executive-analytics', '/outlet-comparison', '/performance-targets', '/team'].includes(path) &&
       user.roles.some((r) => r.role === 'director' && (!property || r.propertyId === property) &&
         (!outlet || !r.outletId || r.outletId === outlet));
   }
@@ -118,7 +120,7 @@ export function canSee(
       !!user.grants?.some(g=>(!property||g.propertyId===property)&&(!g.outletId||(finance&&(!outlet||outlet===g.outletId)))&&g.tasks.includes(finance?'finance.read':'stock.manage'));
   }
   if (path === '/staff-shifts' && roles.some(r => ['manager','property_admin','group_admin'].includes(r.role))) return true;
-  if(path==='/my-balances')return roles.length>0;
+
   if(['/sales-ranking','/balance-ranking','/payment-verification'].includes(path))return roles.some(r=>['manager','accountant','group_admin','property_admin'].includes(r.role));
   if(path==='/shift-reports')return roles.length>0;
   if(path==='/sales-archive')return roles.some(r=>!r.outletId&&['group_admin','property_admin'].includes(r.role));
@@ -261,7 +263,7 @@ export const notes: Record<string, string> = {
     'Property-wide defaults. Separate registrar and inventory assignments can extend access.',
   '/restaurant': 'Category changes need property-wide administrative access.',
   '/breakfast':
-    'Property-wide defaults. Outlet coverage, individual overrides and temporary approvals can change these rights. Hotel managers, supervisors and administrators can record past and future service.',
+    'Property-wide defaults. Outlet coverage, individual overrides and temporary approvals can change these rights. Management can review service and receipts. Only operational staff can enter orders.',
   '/breakfast-receipts':
     'Financial or payment access is required. Printing also needs ordering access at the billing outlet.',
   '/split-orders': 'Routing must be enabled. Receiving outlet and station rules apply.',

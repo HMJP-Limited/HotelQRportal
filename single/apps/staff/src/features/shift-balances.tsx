@@ -5,6 +5,7 @@ import { api } from '../lib/api.js';
 import { currentUser } from '../lib/auth.js';
 import { pos } from '../desktop/bridge.js';
 import './shift-balances.css';
+import { bounds, PeriodPicker, type Selection } from '../desktop/report-period.js';
 
 export const balancePages = [
   ['my-balances', 'My outstanding balances', Wallet, 'mine'],
@@ -17,7 +18,9 @@ export function useBalanceRights(p: string, enabled = true) {
   return useQuery({
     queryKey: ['balance-rights', p, user?.id],
     queryFn: () =>
-      api<{ verify: boolean; team: boolean }>('/api/v1/staff/shift-balances/' + p + '/rights'),
+      api<{ zone: string; mine: boolean; verify: boolean; team: boolean }>(
+        '/api/v1/staff/shift-balances/' + p + '/rights',
+      ),
     enabled: !!p && !!user && !pos?.practice && enabled,
     retry: false,
     staleTime: 60000,
@@ -64,7 +67,7 @@ const method = (s: string) =>
       string
     >
   )[s] ?? s.replaceAll('_', ' ');
-const date = (d: Date) => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Africa/Lagos' }).format(d);
+
 export function ShiftBalances({
   property,
   page,
@@ -78,22 +81,30 @@ export function ShiftBalances({
   const sales = view === 'sales',
     team = view === 'due' || sales,
     verify = view === 'verify';
-  const [period, setPeriod] = useState({
-    from: date(new Date(Date.now() - 6 * 86400000)),
-    to: date(new Date()),
-  });
+  const [period, setPeriod] = useState<Selection>({ kind: 'month' });
+  const rights = useBalanceRights(property);
+  const today = new Intl.DateTimeFormat('sv-SE', {
+    timeZone: rights?.zone ?? 'Africa/Lagos',
+  }).format(new Date());
+  const { start: from, end: to, error } = bounds(period, today);
+  const [sort, sortBy] = useState('due');
+  const [filter, filterBy] = useState('all');
   const [search, find] = useState(''),
     [selected, pick] = useState<string | null>(null),
     [review, open] = useState<Row | null>(null),
     [busy, wait] = useState(false),
     [message, tell] = useState('');
   const base = '/api/v1/staff/shift-balances/' + property;
-  const query = new URLSearchParams({ view, ...(sales ? period : {}), ...(outlet && { outlet }) });
+  const query = new URLSearchParams({
+    view,
+    ...(sales ? { from, to } : {}),
+    ...(outlet && { outlet }),
+  });
   const client = useQueryClient();
   const q = useQuery({
     queryKey: ['shift-balances', currentUser()?.id, base, query.toString()],
     queryFn: () => api<Data>(base + '?' + query),
-    enabled: !sales || !!(period.from && period.to && period.to >= period.from),
+    enabled: !sales || !error,
     refetchInterval: 30000,
     gcTime: 0,
     retry: false,
@@ -113,16 +124,49 @@ export function ShiftBalances({
       minute: '2-digit',
     });
   const match = (s: string) => s.toLowerCase().includes(search.toLowerCase().trim());
-  const rank = (data?.ranking ?? []).filter((x) => match(x.name));
+  const rank = (data?.ranking ?? []).filter(
+    (x) => match(x.name) && (sales || filter === 'all' || x.locked > 0),
+  );
   const shares = (data?.rows ?? []).filter((x) =>
     team
       ? (x.staff ?? '') === selected
       : match([x.name, x.outlet, x.number, method(x.method)].join(' ')),
   );
-  const bills = verify ? [...new Map(shares.map((r) => [r.id, r])).values()] : shares;
+  const grouped = new Map<string, Row>();
+  if (verify)
+    for (const share of shares) {
+      const prev = grouped.get(share.id);
+      if (prev) prev.due += share.due;
+      else grouped.set(share.id, { ...share });
+    }
+  const bills = (
+    verify
+      ? [...grouped.values()].filter(
+          (r) => filter === 'all' || (filter === 'ready' ? !r.reason : !!r.reason),
+        )
+      : shares
+  ).sort((a, b) =>
+    sort === 'old'
+      ? a.placed.localeCompare(b.placed)
+      : sort === 'new'
+        ? b.placed.localeCompare(a.placed)
+        : (b.remaining ?? b.due) - (a.remaining ?? a.due),
+  );
+  const validReview =
+    review &&
+    bills.some(
+      (x) =>
+        x.id === review.id &&
+        x.revision === review.revision &&
+        x.method === review.method &&
+        x.remaining === review.remaining &&
+        !x.reason,
+    );
+  const max = Math.max(1, ...rank.map((x) => (sales ? x.sales : x.due)));
+  const sharesFor = (r: Row) => data?.rows.filter((x) => x.id === r.id) ?? [];
   const sums = (field: 'due' | 'locked' | 'sales') => cash(rank.reduce((n, x) => n + x[field], 0));
   async function settle(row: Row, fields: FormData) {
-    if (busy) return;
+    if (busy || !validReview) return;
     wait(true);
     tell('');
     try {
@@ -173,20 +217,50 @@ export function ShiftBalances({
               : 'Your unpaid orders across shifts. Ask Accounts or a manager to verify any payment after shift end.'}
       </p>
       <div className="sb-filters">
-        {sales &&
-          (['from', 'to'] as const).map((k) => (
-            <label key={k}>
-              {k === 'from' ? 'From' : 'Through'}
-              <input
-                type="date"
-                value={period[k]}
-                onChange={(e) => {
-                  setPeriod({ ...period, [k]: e.target.value });
-                  pick(null);
-                }}
-              />
-            </label>
-          ))}
+        {sales ? (
+          <PeriodPicker
+            label="Staff sales"
+            value={period}
+            today={today}
+            options={['today', 'day', 'week', 'month', 'quarter', 'year', 'range']}
+            change={(v) => {
+              setPeriod(v);
+              pick(null);
+            }}
+          />
+        ) : team || verify ? (
+          <label>
+            Show
+            <select
+              value={filter}
+              onChange={(e) => {
+                filterBy(e.target.value);
+                pick(null);
+                open(null);
+              }}
+            >
+              <option value="all">All balances</option>
+              {team ? (
+                <option value="late">Staff with overdue orders</option>
+              ) : (
+                <>
+                  <option value="ready">Ready to verify</option>
+                  <option value="blocked">Needs attention</option>
+                </>
+              )}
+            </select>
+          </label>
+        ) : null}
+        {!team && (
+          <label>
+            Sort by
+            <select value={sort} onChange={(e) => sortBy(e.target.value)}>
+              <option value="due">Highest balance</option>
+              <option value="old">Oldest order</option>
+              <option value="new">Newest order</option>
+            </select>
+          </label>
+        )}
         <label>
           Find
           <input
@@ -195,19 +269,26 @@ export function ShiftBalances({
             value={search}
             onChange={(e) => {
               find(e.target.value);
+              open(null);
               pick(null);
             }}
           />
         </label>
         {data && (
           <small>
+            {sales && (
+              <>
+                {from} – {to}
+                <br />
+              </>
+            )}
             Updated {stamp(data.now)} · {data.zone}
           </small>
         )}
       </div>
       {message && <p role="status">{message}</p>}
-      {sales && (!period.from || !period.to || period.to < period.from) ? (
-        <p>Choose a valid date range.</p>
+      {sales && error ? (
+        <p role="alert">{error}</p>
       ) : q.isError ? (
         <p role="alert">{q.error.message}</p>
       ) : !data ? (
@@ -217,19 +298,23 @@ export function ShiftBalances({
           <div className="sb-stats">
             <div>
               {team ? 'Staff and unassigned groups' : 'Distinct orders'}
-              <strong>{team ? rank.length : new Set(shares.map((t) => t.id)).size}</strong>
+              <strong>{team ? rank.length : new Set(bills.map((t) => t.id)).size}</strong>
             </div>
             <div>
-              {sales ? 'Sales' : 'Ended shifts'}
+              {sales ? 'Credited sales' : verify ? 'Ready to verify' : 'Due after shift end'}
               <strong>
                 {team
                   ? sums(sales ? 'sales' : 'locked')
-                  : cash(shares.reduce((n, x) => n + (x.locked ? x.due : 0), 0))}
+                  : verify
+                    ? bills.filter((r) => !r.reason).length
+                    : cash(shares.reduce((n, x) => n + (x.locked ? x.due : 0), 0))}
               </strong>
             </div>
             <div>
               Balance due
-              <strong>{team ? sums('due') : cash(shares.reduce((n, x) => n + x.due, 0))}</strong>
+              <strong>
+                {team ? sums('due') : cash(bills.reduce((n, x) => n + (x.remaining ?? x.due), 0))}
+              </strong>
             </div>
           </div>
           {team && (
@@ -255,6 +340,9 @@ export function ShiftBalances({
                         >
                           {x.name}
                         </button>
+                        <span className="sb-bar">
+                          <span style={{ width: (100 * (sales ? x.sales : x.due)) / max + '%' }} />
+                        </span>
                       </td>
                       <td>{x.orders}</td>
                       <td>{cash(sales ? x.sales : x.locked)}</td>
@@ -266,7 +354,10 @@ export function ShiftBalances({
               {!rank.length && <p>No matching records.</p>}
             </div>
           )}
-          {verify && review && (
+          {verify && review && !validReview && (
+            <p role="alert">This bill has changed. Review the latest details before verifying.</p>
+          )}
+          {verify && review && validReview && (
             <form
               className="sb-review"
               key={review.id}
@@ -282,6 +373,13 @@ export function ShiftBalances({
                 {method(review.method)} · This payment covers the entire remaining bill, including
                 any other split portions.
               </p>
+              <div className="sb-portions">
+                {sharesFor(review).map((s, i) => (
+                  <div key={i}>
+                    {s.outlet} · {s.name} <strong>{cash(s.due)}</strong>
+                  </div>
+                ))}
+              </div>
               <label>
                 Receipt or transfer reference
                 <input
@@ -377,13 +475,20 @@ export function ShiftBalances({
                           </small>
                         </td>
                         <td>
-                          {r.outlet}
-                          <small>{r.name}</small>
+                          {(verify ? sharesFor(r) : [r]).map((s, index) => (
+                            <div key={index}>
+                              {s.outlet}
+                              <small>
+                                {s.name}
+                                {verify && sharesFor(r).length > 1 ? ' · ' + cash(s.due) : ''}
+                              </small>
+                            </div>
+                          ))}
                         </td>
                         <td>
                           {r.end ? stamp(r.end) : 'Unassigned'}
                           {r.locked && (
-                            <small>
+                            <small className="sb-late">
                               <Clock size={12} /> Verification required
                             </small>
                           )}

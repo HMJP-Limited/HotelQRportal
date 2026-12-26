@@ -6,7 +6,7 @@ import {
   deskThemes,
   styleOptions,
 } from '@hotelqr/contracts';
-import { effectiveRule } from './desk-style.js';
+
 
 function luminance(hex: string) {
   const [r, g, b] = [1, 3, 5].map((offset) => {
@@ -21,13 +21,17 @@ function contrast(a: string, b: string) {
   return Math.max(l / r, r / l);
 }
 describe('hotel display policy', () => {
-  it('only applies valid device choices that the current hotel allows', () => {
-    const rule = defaultDeskPolicy().themes.accounts;
-    const local = { palette: 'teal', mode: 'dark', menu: 'white' } as const;
-    expect(effectiveRule(rule, local)).toEqual({ ...rule, mode: 'dark' });
-    expect(effectiveRule({ ...rule, allow: [] }, local)).toEqual({ ...rule, allow: [] });
-    expect(effectiveRule(rule, { mode: 'bad' } as never)).toEqual(rule);
-  });
+  it('ignores old device settings and validates per-group assignments',()=>{
+    const policy=defaultDeskPolicy()
+    policy.allowWorkspace=true
+    policy.themes.stores.allow=['mode','palette']
+    policy.groupThemes.director='accounts'
+    const result=DeskPolicySchema.parse(policy)
+    expect(result.allowWorkspace).toBe(false)
+    expect(result.themes.stores.allow).toEqual([])
+    expect(result.groupThemes.director).toBe('accounts')
+    expect(DeskPolicySchema.safeParse({...policy,groupThemes:{other:'accounts'}}).success).toBe(false)
+  })
   it('requires every theme and rejects unrecognised settings and groups', () => {
     const policy = defaultDeskPolicy();
     expect(DeskPolicySchema.parse(policy)).toEqual(policy);
@@ -50,7 +54,11 @@ describe('hotel display policy', () => {
           for (const header of styleOptions.header)
             for (const menu of styleOptions.menu) {
               const c = deskColours({ ...rule, palette, mode, header, menu });
+              const desktop = deskColours({ ...rule, palette, mode, header, menu }, true);
+              expect(desktop.header).not.toBe(desktop.menu);
               const ratios = [
+                contrast(desktop.headerText, desktop.header),
+                contrast(desktop.menuText, desktop.menu),
                 contrast(c.headerText, c.header),
                 contrast(c.menuText, c.menu),
                 contrast('#ffffff', c.rail),

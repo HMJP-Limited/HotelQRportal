@@ -1,3 +1,5 @@
+import { ForbiddenException } from '@nestjs/common';
+import { takesOrders } from '@hotelqr/contracts';
 import { documentOrder } from '../finance/order-financials.js';
 import {assignAtPlacement,receiptTransfers} from "../payment/collections.service.js";
 import {instruction,policyOf,available,staffSurface} from '../payment/collections-policy.js';
@@ -909,6 +911,8 @@ export class OrderService {
               this.assertRequestHash(prior.idempotencyRequestHash, hash);
               return prior;
             }
+            if (!takesOrders(actor,outlet.propertyId,outlet.id))
+              throw new ForbiddenException('An operational order taker is required at this outlet.');
             if (
               draft.pricingRevision !== undefined &&
               outlet.property.serviceChargeRevision !== draft.pricingRevision
@@ -1477,6 +1481,8 @@ export class OrderService {
           // pricing, stock movements and audit entries use the selling outlet.
           outletId=order.outletId;
           const { id, revision, outlet, propertyId, currency } = order;
+          if(input.additions.length&&!takesOrders(actor,propertyId,outletId))
+            throw new ForbiddenException('Only operational order takers can add items.');
           if (revision !== input.revision) this.revisionConflict();
           const reduced = new Map(input.reductions.map((i) => [i.id, i.remaining]));
           if (

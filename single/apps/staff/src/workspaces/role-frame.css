@@ -716,3 +716,7 @@ html:is([data-pos-mode='dark'], [data-staff-theme='graphite_night']:not([data-po
 @media screen and (max-width:1550px){.rf-clock,.rf-top-search span,.rf-account>button span{display:none}.rf .rf-header :is(button,a):not(:where(.pos-menubar *)){padding-inline:7px}}
 @media screen and (max-width:1200px){.rf-header .rf-connection{display:none}.rf-context{margin-inline:0}.rf .rf-header{padding-inline:6px;gap:1px}}
 @media screen and (max-width:700px){.rf-header .rf-context{display:none}.rf-header{justify-content:space-between;flex-wrap:wrap}.rf .rf-header .pos-header-more__panel{position:fixed;right:6px;top:60px}}
+
+.rf[data-pos-header] > .rf-body {
+  margin-inline-start: 0;
+}

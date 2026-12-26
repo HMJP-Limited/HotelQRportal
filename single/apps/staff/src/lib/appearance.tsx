@@ -1,4 +1,4 @@
-import { useLayoutEffect, useEffect, useSyncExternalStore } from 'react';
+import { useLayoutEffect, useEffect } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   StaffPortalThemeSchema,
@@ -22,48 +22,8 @@ function cachedAppearance(id?: string): StaffAppearance | undefined {
   }
 }
 
-// Terminal preferences live outside the signed-in staff session.
-const modeKey = () => window.hotelPOS?'hotelqr.pos.display-mode.v1':'hotelqr.web.display-mode.'+(currentUser()?.id??'public');
-const modeEvent = 'hotelqr-display-mode';
-let portalTheme: StaffPortalTheme = 'slate_operations';
-function savedMode() {
-  if (typeof window === 'undefined') return;
-  try {
-    const v = localStorage.getItem(modeKey());
-    if (v === 'dark' || v === 'light') return v;
-  } catch {
-    /* Session only. */
-  }
-}
-let preference: ReturnType<typeof savedMode> = savedMode();
-const subscribe = (notify: () => void) => {
-  window.addEventListener(modeEvent, notify);
-  return () => window.removeEventListener(modeEvent, notify);
-};
-export function useDisplayMode() {
-  return useSyncExternalStore<ReturnType<typeof savedMode>>(subscribe, () => preference);
-}
-export function chooseDisplayMode(value: 'light' | 'dark') {
-  preference = value;
-  try {
-    localStorage.setItem(modeKey(), value);
-  } catch {
-    /* Retain in memory when storage is unavailable. */
-  }
-  applyAppearance(portalTheme);
-  window.dispatchEvent(new Event(modeEvent));
-}
-export function displayTheme(base: StaffPortalTheme, mode: ReturnType<typeof savedMode>) {
-  return mode === 'dark'
-    ? 'graphite_night'
-    : mode === 'light' && base === 'graphite_night'
-      ? 'heritage_desk'
-      : base;
-}
-function applyAppearance(base: StaffPortalTheme) {
-  portalTheme = base;
+function applyAppearance(theme: StaffPortalTheme) {
   const forced=document.documentElement.dataset.deskMode;
-  const theme = forced ? base : displayTheme(base, preference);
   document.documentElement.dataset.posMode = forced ?? (theme === 'graphite_night' ? 'dark' : 'light');
   const design = staffPortalDesign(theme);
   const root = document.documentElement;
@@ -98,13 +58,13 @@ export function useStaffAppearance() {
   });
 }
 
-export function StaffAppearanceSync() {
+export function StaffAppearanceSync({override}:{override?:StaffPortalTheme}) {
   const queryClient = useQueryClient();
   const appearance = useStaffAppearance();
   const id = currentUser()?.id;
   useLayoutEffect(() => {
     const theme = appearance.data?.theme ?? 'slate_operations';
-    applyAppearance(theme);
+    applyAppearance(override??theme);
     if (id && appearance.data) {
       try {
         localStorage.setItem(cacheKey(id), theme);
@@ -112,7 +72,7 @@ export function StaffAppearanceSync() {
         /* Storage is optional. */
       }
     }
-  }, [appearance.data, id]);
+  }, [appearance.data, id,override]);
   useEffect(() => {
     const sync = (event: StorageEvent) => {
       if (id && event.key === cacheKey(id))

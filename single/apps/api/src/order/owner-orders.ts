@@ -218,7 +218,7 @@ async function record(tx: Tx, p: string, a: Actor, id: string, action: string, r
 async function subject(tx: Tx, p: string, id: string) {
   const user = await tx.user.findFirst({
     where: { id, status: 'active' },
-    select: {
+    select: {jobTitle:true,
       id: true,
       name: true,
       email: true,
@@ -232,6 +232,7 @@ async function subject(tx: Tx, p: string, id: string) {
   allowed(user);
   return {
     ...user,
+    supervisor:/\bsupervisor\b/i.test(user.jobTitle??''),
     roles: user.roleAssignments.map((r) => ({ ...r, outletId: r.outletId ?? undefined })),
   };
 }

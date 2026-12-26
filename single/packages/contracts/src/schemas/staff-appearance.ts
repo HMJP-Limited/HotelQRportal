@@ -237,7 +237,8 @@ const ruleSchema = z
     allow: z
       .array(z.enum(styleFields))
       .max(styleFields.length)
-      .refine((keys) => new Set(keys).size === keys.length),
+      .refine((keys) => new Set(keys).size === keys.length)
+      .transform(() => [] as (typeof styleFields)[number][]),
   })
   .strict();
 const fontProfile = z.enum(['technical', 'inter']);
@@ -245,7 +246,14 @@ export const DeskPolicySchema = z
   .object({
     revision: z.number().int().min(0).max(2147483646),
     workspace: z.enum(['automatic', 'accounts', 'stores']),
-    allowWorkspace: z.boolean(),
+    // Retained for terminals on earlier releases. Only QR Admin assigns themes.
+    allowWorkspace: z.boolean().transform(() => false),
+    groupThemes: z
+      .partialRecord(
+        z.enum(Object.keys(typeSections) as (keyof typeof typeSections)[]),
+        z.enum(deskThemes.map((t) => t.id)),
+      )
+      .default({}),
     typography: fontProfile,
     sections: z.partialRecord(
       z.enum(Object.keys(typeSections) as (keyof typeof typeSections)[]),
@@ -267,19 +275,20 @@ export function defaultDeskPolicy(): DeskPolicy {
       menu: 'colour',
       mode: night ? 'dark' : 'light',
       density: 'regular',
-      allow: ['mode'],
+      allow: [],
     };
   }
   return {
     revision: 0,
     workspace: 'automatic',
-    allowWorkspace: true,
+    allowWorkspace: false,
+    groupThemes: {},
     typography: 'technical',
     sections: {},
     themes,
   };
 }
-export function deskColours(rule: DeskRule) {
+export function deskColours(rule: DeskRule, desktop = false) {
   const p = staffPalettes[rule.palette],
     dark = rule.mode === 'dark';
   const paper = dark ? p.panel : '#ffffff',
@@ -291,6 +300,11 @@ export function deskColours(rule: DeskRule) {
       : rule.menu === 'white'
         ? '#ffffff'
         : staffPalettes[rule.menu].rail;
+  // Keep the desktop command row distinct even when both bands share a setting.
+  const white = rule.header === 'white';
+  const separate = desktop && white === (rule.menu === 'white');
+  const header = separate ? (dark ? '#394f68' : p.tint) : white ? '#ffffff' : p.rail;
+  const headerText = separate ? ink : white ? '#152339' : '#ffffff';
   return {
     rail: p.rail,
     action: p.action,
@@ -302,8 +316,8 @@ export function deskColours(rule: DeskRule) {
     tint: dark ? p.selected : p.tint,
     selected: p.tint,
     line: dark ? '#46556b' : '#d2dce7',
-    header: rule.header === 'white' ? '#ffffff' : p.rail,
-    headerText: rule.header === 'white' ? '#152339' : '#ffffff',
+    header,
+    headerText,
     menu,
     menuText: rule.menu === 'white' ? '#152339' : '#ffffff',
   };

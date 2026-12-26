@@ -60,13 +60,13 @@ export function DirectorWorkspace({
     ['director-executive', 'Executive analytics', ChartPie],
     ['tax', 'Tax & Compliance', FileText],
     ['transactions', 'Transaction Centre', Receipt],
-    ...balancePages.map(([id,text,icon]):Nav=>[id,text,icon]),
+    ...balancePages.filter(([, , ,view])=>view!=='mine').map(([id,text,icon]):Nav=>[id,text,icon]),
     ['staff-shifts', 'Shift reports', FileText],
     ['director-staff', 'Staff directory', UsersRound],
   ];
   if (full)
     entries.push(
-      ['bf-register', 'Breakfast register', Coffee],
+      ['bf-register', 'Breakfast analytics', Coffee],
       ['bf-receipts', 'Breakfast receipts', Receipt],
     );
   entries.push(['access', 'My access', BadgeCheck], ['security', 'Account security', ShieldCheck]);

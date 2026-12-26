@@ -1,3 +1,4 @@
+import { managementOnly } from '@hotelqr/contracts';
 import { ForbiddenException } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { z } from 'zod';
@@ -138,10 +139,17 @@ export function breakfastRoleRights(
     audit: supervisor,
     afterHours: false,
   };
-  // Directors can inspect the full register and payment status, never operate the till.
-  if (grants.some((g) => g.role === 'director')) {
+  // Read-only service records take precedence over grants, overrides and mixed roles.
+  if (managementOnly({ roles: grants }, grants[0]?.propertyId ?? '')) {
     for (const k of capabilities) defaults[k] = false;
-    if (grants.some((g) => g.role === 'director' && !g.outletId))
+    if (
+      grants.some(
+        (g) =>
+          ['manager', 'accountant', 'group_admin', 'property_admin', 'director'].includes(g.role) &&
+          !g.outletId,
+      ) ||
+      coversRooms('manager', 'accountant')
+    )
       Object.assign(defaults, {
         view: true,
         identity: true,

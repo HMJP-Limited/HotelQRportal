@@ -59,12 +59,12 @@ const groups: Record<string, string> = {
   access: 'My account',
   security: 'My account',
 };
-export const section = (id: string, finance: boolean) =>
-  id.startsWith('god-')?'God View':(id==='setup' && finance ? 'Administration' : groups[id]) ?? (finance ? 'Ledger & reports' : 'Stock operations');
-export function groupPages(nav: Nav[], finance: boolean) {
+export const section = (id: string, finance: boolean, director = false) =>
+  (director && id === 'home') || id.startsWith('god-') ? 'God View':(id==='setup' && finance ? 'Administration' : groups[id]) ?? (finance ? 'Ledger & reports' : 'Stock operations');
+export function groupPages(nav: Nav[], finance: boolean, director = false) {
   const result = new Map<string, Nav[]>();
   for (const item of nav) {
-    const key = section(item[0], finance);
+    const key = section(item[0], finance, director);
     result.set(key, [...(result.get(key) ?? []), item]);
   }
   return result;

@@ -1,3 +1,4 @@
+import { takesOrders } from '@hotelqr/contracts';
 import { ForbiddenException } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { ASSISTED_ORDER_ROLES, STAFF_TASKS } from '@hotelqr/contracts';
@@ -155,7 +156,7 @@ export async function personalAccess(db: DB, actor: Actor) {
        WHERE m.user_id=${actor.id} AND g.property_id=${p}`;
     for(const g of memberships)add('Custom access groups',g.name,true,undefined,g.outlet??undefined);
     for (const g of grants.filter((g) => g.propertyId === p))
-      for (const task of g.tasks)
+      for (const task of g.tasks.filter(k=>k!=='orders.take'||takesOrders({...actor,grants},p)))
         add('Assigned tasks', STAFF_TASKS[task][1], true, undefined, g.outletId ?? undefined);
     const owner = role(actor, p, ['group_admin']);
     if (owner) {
@@ -172,7 +173,7 @@ export async function personalAccess(db: DB, actor: Actor) {
     const movers = await transferRoles(db, p, actor);
     const canRelease = account.daily > 0 && account.perOrder > 0;
     for (const { id } of outlets) {
-      if (role(actor, p, [...ASSISTED_ORDER_ROLES, 'group_admin'], id)) {
+      if (takesOrders({...actor,grants},p,id)) {
         add(
           executive,
           'Request an executive order',

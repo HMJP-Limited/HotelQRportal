@@ -8,7 +8,7 @@ import {
   deskThemes,
   paletteIds,
   staffPalettes,
-  styleFields,
+  STAFF_PORTAL_THEMES,
   typeSections,
   type DeskPolicy,
   type DeskTheme,
@@ -23,13 +23,6 @@ type Props = {
   onDirty: (dirty: boolean) => void;
   onBusy: (busy: boolean) => void;
 };
-const labels = {
-  header: 'Header',
-  menu: 'Desktop menu',
-  mode: 'Display mode',
-  density: 'Spacing',
-  palette: 'Colour palette',
-};
 const fonts = (
   <>
     <option value="technical">Technical · Oxanium</option>
@@ -43,7 +36,9 @@ export function DisplayPolicy({ propertyId, onDirty, onBusy }: Props) {
   const policy = useQuery({
     queryKey,
     queryFn: async ({ signal }) =>
-      DeskPolicySchema.parse((await ownerApi<{ policy: unknown }>(url, { signal })).policy),
+      DeskPolicySchema.parse(
+        (await ownerApi<{ policy: unknown }>(url + '?groups=1', { signal })).policy,
+      ),
   });
   const [draft, edit] = useState<DeskPolicy>();
   const [id, select] = useState<DeskTheme>('accounts');
@@ -67,7 +62,7 @@ export function DisplayPolicy({ propertyId, onDirty, onBusy }: Props) {
       <p>Loading appearance settings…</p>
     );
   const rule = value.themes[id],
-    c = deskColours(rule);
+    c = deskColours(rule, true);
   function update(next: Partial<DeskPolicy>) {
     save.reset();
     edit({ ...value!, ...next });
@@ -121,7 +116,7 @@ export function DisplayPolicy({ propertyId, onDirty, onBusy }: Props) {
           </h3>
           <div className="dp-grid">
             <label>
-              Starting theme
+              Default management workspace
               <select
                 value={value.workspace}
                 onChange={(e) => update({ workspace: e.target.value as DeskPolicy['workspace'] })}
@@ -131,19 +126,47 @@ export function DisplayPolicy({ propertyId, onDirty, onBusy }: Props) {
                 <option value="stores">Stores</option>
               </select>
             </label>
-            <label className="dp-check">
-              <input
-                type="checkbox"
-                checked={value.allowWorkspace}
-                onChange={(e) => update({ allowWorkspace: e.target.checked })}
-              />
-              Staff can switch between Accounts and Stores
-            </label>
           </div>
+          <h4>Themes by portal group</h4>
           <p>
-            When switching is enabled, saved choices take priority. The Staff dashboard tab controls
-            the other dashboard layouts.
+            Staff Web and desktop use these assignments. A blank override inherits the workspace or
+            staff dashboard default.
           </p>
+          <div className="dp-grid">
+            {(Object.keys(typeSections) as Section[]).map((group) => {
+              const management = [
+                'accountant',
+                'manager',
+                'director',
+                'supervisor',
+                'stock_keeper',
+              ].includes(group);
+              const options = management
+                ? deskThemes.filter((t) => t.id === 'accounts' || t.id === 'stores')
+                : STAFF_PORTAL_THEMES;
+              return (
+                <label key={group}>
+                  {typeSections[group]} theme
+                  <select
+                    value={value.groupThemes[group] ?? ''}
+                    onChange={(e) => {
+                      const groupThemes = { ...value.groupThemes };
+                      if (e.target.value) groupThemes[group] = e.target.value as DeskTheme;
+                      else delete groupThemes[group];
+                      update({ groupThemes });
+                    }}
+                  >
+                    <option value="">Inherit default</option>
+                    {options.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              );
+            })}
+          </div>
         </div>
         <div className="dp-card">
           <h3>
@@ -271,29 +294,10 @@ export function DisplayPolicy({ propertyId, onDirty, onBusy }: Props) {
                 </div>
               </div>
               <p>
-                Colour preview · sample data. White stays white in dark mode. The desktop menu
+                Desktop preview · sample data. Matching bands use a contrasting header. The menu
                 colour also applies to the window controls on supported terminals.
               </p>
             </div>
-          </div>
-          <h4>Staff can change on their device</h4>
-          <div className="dp-flags">
-            {styleFields.map((k) => (
-              <label key={k} className="dp-check">
-                <input
-                  type="checkbox"
-                  checked={rule.allow.includes(k)}
-                  onChange={(e) =>
-                    set({
-                      allow: e.target.checked
-                        ? [...rule.allow, k]
-                        : rule.allow.filter((x) => x !== k),
-                    })
-                  }
-                />
-                {labels[k]}
-              </label>
-            ))}
           </div>
           <button type="button" onClick={() => set(defaultDeskPolicy().themes[id])}>
             Reset this design

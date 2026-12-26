@@ -11,9 +11,8 @@ import type {AlertOutlet} from '../lib/staff-alerts.js';
 import {useQuery} from '@tanstack/react-query';
 import {IncomingOrders} from '../desktop/incoming.js';
 import {Preparation} from '../features/preparation.js';
-import { useWorkspaceTheme } from './theme.js';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Link } from '@tanstack/react-router';
+import { Link, useNavigate } from '@tanstack/react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { HotelLogo } from '@hotelqr/auth-ui/brand';
 import { SessionClock } from '@hotelqr/auth-ui/session-clock';
@@ -27,7 +26,6 @@ import {
   LockKeyhole,
   LogOut,
   Menu,
-  Palette,
   PanelLeftClose,
   PanelLeftOpen,
   Pin,
@@ -98,16 +96,15 @@ export function RoleFrame({
   const client = useQueryClient();
   const layout = usePosHeaderLayout();
   const settings=useDeskPolicy(user.id,property);
-  const { theme, picker, notice, switchLabel, switchTheme, canSwitch } = useWorkspaceTheme(
-    user.id,
-    finance ? 'accounts' : 'stores',property,settings.policy,
-  );
+  const label = workspaceLabel(user.roles, property, finance, director)
+  const group=director?'director':settings.supervisor?'supervisor':!finance?'stock_keeper':label==='Management'?'manager':'accountant'
+  const selected=settings.policy.groupThemes[group]??settings.policy.workspace
+  const theme=selected==='accounts'||selected==='stores'?selected:finance?'accounts':'stores'
   useEffect(()=>{
     const html=document.documentElement;
     html.dataset.workPalette=theme;
     return ()=>{delete html.dataset.workPalette};
   },[theme]);
-  const label = workspaceLabel(user.roles, property, finance, director);
   const otherLabel = workspaceLabel(user.roles, property, !finance);
   const key = label + '.navigation.' + property + '.' + user.id;
   const [collapsed, fold] = useState(() => read(key).includes('collapsed'));
@@ -121,9 +118,10 @@ export function RoleFrame({
     account = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const matches = nav.filter(([id, text]) =>
-    (text + ' ' + section(id, finance)).toLowerCase().includes(query.trim().toLowerCase()),
+    (text + ' ' + section(id, finance, director)).toLowerCase().includes(query.trim().toLowerCase()),
   );
-  const groups = groupPages(nav, finance);
+  const groups = groupPages(nav, finance, director);
+  const navigate=useNavigate();
   const jump = (id: string) => {
     drawer.current?.close();
     search.current?.close();
@@ -184,7 +182,9 @@ export function RoleFrame({
         entries: [
           { label: 'Find a page', icon: Search, run: lookup },
           { label: 'Refresh workspace', icon: RefreshCw, run: () => void refresh() },
-          ...(canSwitch ? [{ label: switchLabel, icon: Palette, run: switchTheme }] : []),
+          ...(other?[{label:otherLabel,icon:finance?Warehouse:Wallet,run:()=>void navigate({to:finance?'/stores':'/accounts',search:{propertyId:property} as never})}]:[]),
+          ...(!director?[{label:'Staff home',icon:ArrowLeft,run:()=>void navigate({to:'/',search:{operations:1}})}]:[]),
+          ...nav.filter(([id])=>pinned.includes(id)).map(([id,text,icon])=>({label:text,icon,run:()=>jump(id)})),
           { label: 'Lock terminal', icon: LockKeyhole, run: () => void pos?.lock() },
           { label: 'Sign out', icon: LogOut, run: () => void signOut() },
         ],
@@ -301,21 +301,21 @@ export function RoleFrame({
     .toUpperCase();
   return (
     <div
-      className={'rf' + (collapsed ? ' rf-mini' : '')}
+      className={'rf' + (!pos && collapsed ? ' rf-mini' : '')}
       data-desk={director ? 'director' : finance ? 'accounts' : 'stores'}
       data-work-theme={theme}
       data-pos-header={pos ? layout : undefined}
     >
       <SessionClock request={api} token={accessToken} clear={clearSession} />
       {pos && layout !== 'compact' && desktopMenu()}
-      <aside className="rf-side">{side()}</aside>
+      {!pos&&<><aside className="rf-side">{side()}</aside>
       <dialog ref={drawer} className="rf-drawer" aria-label={label + ' menu'}>
         <div className="rf-side">{side(true)}</div>
-      </dialog>
+      </dialog></>}
       <div className="rf-body">
         <header className="rf-header">
           {pos && layout === 'compact' && desktopMenu()}
-          <button
+          {!pos&&<><button
             className="rf-collapse"
             aria-expanded={!collapsed}
             aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
@@ -332,7 +332,7 @@ export function RoleFrame({
             onClick={() => drawer.current?.showModal()}
           >
             <Menu />
-          </button>
+          </button></>}
           {pos&&<TerminalInfo hotel={hotel}/>}
           <div className="rf-context">
             <strong>
@@ -374,9 +374,8 @@ export function RoleFrame({
           <button title="My access" aria-label="My access" onClick={() => jump('access')}>
             <UserRoundCheck />
           </button>
-          {picker}
           <DeskStyle user={user} property={property} id={theme} settings={settings}
-            section={director?'director':!finance?'stock_keeper':label==='Management'?'manager':'accountant'}/>
+            section={group}/>
           {nav.some(([id]) => id === 'notifications') && (
             <button
               className="rf-bell"
@@ -407,17 +406,6 @@ export function RoleFrame({
                 <small>
                   {hotel} · {label}
                 </small>
-                {settings.policy.allowWorkspace&&<button
-                  type="button"
-                  disabled={!canSwitch}
-                  onClick={() => {
-                    toggle(false);
-                    switchTheme();
-                  }}
-                >
-                  <Palette />
-                  {switchLabel}
-                </button>}
                 <button onClick={() => jump('access')}>
                   <UserRoundCheck />
                   My access
@@ -446,7 +434,6 @@ export function RoleFrame({
             )}
           </div>
         </header>
-        {notice}
         <div className="rf-content" ref={content} tabIndex={-1}>
           {tools}
           {children}
@@ -475,7 +462,7 @@ export function RoleFrame({
             <button onClick={() => jump(id)}>
               <Icon />
               {text}
-              <small>{section(id, finance)}</small>
+              <small>{section(id, finance, director)}</small>
             </button>
             <button
               aria-pressed={pinned.includes(id)}

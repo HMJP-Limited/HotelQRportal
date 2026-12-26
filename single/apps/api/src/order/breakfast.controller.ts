@@ -1,3 +1,4 @@
+import { managementOnly } from '@hotelqr/contracts';
 import { ManualPaymentsController } from '../finance/manual-payments.controller.js';
 import { breakfastBeneficiaries, executiveBreakfast } from './owner-orders.js';
 import { summaryBranding } from '../printer/profiles.js';
@@ -28,7 +29,7 @@ import { RolesGuard } from '../auth/guards/roles.guard.js';
 import { CurrentUser, type StaffUserData } from '../common/decorators/request.decorators.js';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
 import { PricingService } from '../cart/pricing.service.js';
-import { billPayments, billPaymentState, dueOnBill } from '../finance/bill-balance.js';
+import { billPayments, billPaymentState, dueOnBill,netCollected } from '../finance/bill-balance.js';
 import { localToday, dateWindow } from '../reports/report-calendar.js';
 import {
   breakfastInput,
@@ -100,17 +101,19 @@ async function access(db: Tx, p: string, actor: StaffUserData, date?: string) {
   if (actor.lockedStation) throw new ForbiddenException();
   const { rights, roomOutlet, settings, approveLimit, policyRevision, managesBreakfast } =
     await breakfastAccess(db, p, actor.id, actor.roles);
-  const delegated = breakfastTask(actor, p, 'breakfast.record');
-  const lead = breakfastLead(
+  const observer=managementOnly(actor,p);
+  const delegated = !observer && breakfastTask(actor, p, 'breakfast.record');
+  const lead = !observer && breakfastLead(
     managesBreakfast,
     rights,
     breakfastTask(actor, p, 'breakfast.supervise'),
   );
   const dated = lead || delegated;
   if (dated) rights.view = true;
-  if (managesBreakfast || breakfastTask(actor, p, 'breakfast.supervise')) {
+  if (!observer && (managesBreakfast || breakfastTask(actor, p, 'breakfast.supervise'))) {
     Object.assign(rights, { reports: true, audit: true, financial: true });
   }
+  if(observer) for(const key of Object.keys(rights) as (keyof typeof rights)[]) if(!['view','reports','identity','financial','audit'].includes(key))rights[key]=false;
   if (!rights.view) throw new ForbiddenException('Breakfast access required.');
   const property = await db.property.findFirstOrThrow({
     where: { id: p },
@@ -228,12 +231,13 @@ export class BreakfastController {
     if (actor.lockedStation || !actor.roles.some((r) => r.propertyId === p)) return { view: false };
     const { rights, managesBreakfast } = await breakfastAccess(this.db, p, actor.id, actor.roles);
     return {
-      view:
+      analytics: managementOnly(actor,p),
+      view: managementOnly(actor,p) ? rights.view :
         rights.view ||
         managesBreakfast ||
         breakfastTask(actor, p, 'breakfast.record') ||
         breakfastTask(actor, p, 'breakfast.supervise'),
-      receipts:
+      receipts: managementOnly(actor,p) ? rights.view && rights.financial :
         managesBreakfast ||
         breakfastTask(actor, p, 'breakfast.supervise') ||
         (rights.view && (rights.financial || rights.payment)),
@@ -471,7 +475,7 @@ export class BreakfastController {
           executiveOrders: 0,
           deliveries: 0,
           units: 0,
-          billed: 0,
+          billed: 0, credits: 0, collected: 0,
           due: 0,
         });
         const totals = blank(),
@@ -548,10 +552,13 @@ export class BreakfastController {
                 .reduce((n, l) => n + l.total, 0);
               continue;
             }
-            d.billed += bill.totalMinor;
+            const credit=Math.min(bill.totalMinor,bill.managerActions.reduce((sum,x)=>sum+x.amountMinor,0))
+            d.credits+=credit;
+            d.collected+=netCollected(bill);
+            d.billed += bill.totalMinor-credit;
             d.due += due;
             const method = methods.get(bill.paymentMethod) ?? { billed: 0, due: 0 };
-            method.billed += bill.totalMinor;
+            method.billed += bill.totalMinor-credit;
             method.due += due;
             methods.set(bill.paymentMethod, method);
           }
@@ -712,6 +719,7 @@ export class BreakfastController {
       rights,
       outlet,
       prices: settings.prices ?? standardPrices,
+      analytics: managementOnly(actor,p),
       canPrice: canPrice(actor, p) && rights.financial,
       deliveryMinor: (settings.prices ?? standardPrices).delivery,
       bills: (rights.financial || rights.payment || rights.delivery ? bills : []).map((b) => ({
@@ -732,7 +740,8 @@ export class BreakfastController {
         number: b.number,
         outletId: b.outletId,
         dailyNumber: b.dailyNumber,
-        total: b.totalMinor,
+        total: Math.max(0,b.totalMinor-b.managerActions.reduce((s,x)=>s+x.amountMinor,0)),
+        gross:b.totalMinor,
         lines: breakdown(b.items),
         quantity: breakdown(b.items)
           .filter((i) => i.service === 'delivery')
@@ -886,6 +895,7 @@ export class BreakfastController {
     body: Change,
     context: Awaited<ReturnType<typeof access>>,
   ) {
+    if(managementOnly(actor,p))throw new ForbiddenException('Breakfast service entry requires an operational staff account.');
     const {
       property,
       today,

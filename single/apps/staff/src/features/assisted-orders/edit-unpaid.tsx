@@ -21,6 +21,7 @@ type Original = {
   canReduce: boolean;
 };
 type Bill = {
+  canAdd:boolean;
   room: boolean;
   service?: { units?: number; waived: boolean };
   id: string;
@@ -302,7 +303,7 @@ function EditDialog({ outletId, reference, close, onSaved }: Props & { close: ()
                     <p>A manager must confirm or remove the existing exemption.</p>
                   )}
                   {charge.form}
-                  <h3>Add items</h3>
+                  {bill.canAdd&&<><h3>Add items</h3>
                   <label className="edit-search">
                     <Search size={17} />
                     <input
@@ -327,7 +328,7 @@ function EditDialog({ outletId, reference, close, onSaved }: Props & { close: ()
                       <Plus size={17} />
                     </button>
                   ))}
-                  {!results.length && <p>No matching items available.</p>}
+                  {!results.length && <p>No matching items available.</p>}</>}
                 </>
               )}
             </section>

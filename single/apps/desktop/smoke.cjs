@@ -990,7 +990,7 @@ let app, page;
   await page.setViewportSize({ width: 1024, height: 768 });
   await button('POS terminal').click();
   await page.getByText('1024 × 768', { exact: true }).waitFor();
-  assert((await page.locator('.terminal-settings').innerText()).includes('HotelQR POS ' + version));
+  assert((await page.locator('.terminal-settings').innerText()).includes('LadyLynx POS v' + version));
   await button('Check for updates').click();
   await page.getByText('This terminal is up to date.').waitFor({ timeout: 5000 });
   await page.screenshot({ path: dir + '/updates-1024.png' });

@@ -61,6 +61,7 @@ type Person = {
   } | null;
 };
 type Directory = {
+  canExport?: boolean;canHistory?:boolean;
   hotel: { name: string; timeZone: string };
   full: boolean;
   manageFull: boolean;
@@ -123,12 +124,14 @@ export function StaffDirectory({
   request: api,
   admin = false,
   directorSettings,
+  downloadReport,
 }: {
   property: string;
   actor: string;
   outletId?: string;
   request: <T>(path: string, init?: RequestInit) => Promise<T>;
   admin?: boolean;
+  downloadReport?: (url:string,kind:string,ids:string[],outletId:string)=>Promise<string>;
   directorSettings?: (id: string) => ReactNode;
 }) {
   const profileRef = useRef<HTMLElement>(null);
@@ -295,6 +298,15 @@ export function StaffDirectory({
       return byName;
     });
   const person = shown.find((u) => u.id === selected) ?? shown[0];
+  async function download(kind:string){
+    if(!downloadReport || !d?.canExport || saving || !person)return;
+    const directory=kind==='directory';
+    const args=new URLSearchParams({testing:String(testing),...(!directory&&{employee:person.id})});
+    busy(true);fail('');notice('');
+    try{notice(await downloadReport(root+'/reports/'+kind+'?'+args,kind,directory?shown.map(x=>x.id):[person.id],outletId||site))}
+    catch(e){fail(e instanceof Error?e.message:'Unable to download the report.')}
+    finally{busy(false)}
+  }
   const cards = [
     ['', testing ? 'Test accounts' : 'All staff', UsersRound],
     ['active', 'Active', UserRoundCheck],
@@ -335,6 +347,7 @@ export function StaffDirectory({
             {d.hotel.timeZone}{' '}
           </p>
         </div>
+        {d.canExport&&downloadReport&&view==='directory'&&!form&&<button disabled={saving||!shown.length} onClick={()=>void download('directory')}><ArrowDownAZ/>Staff list PDF · {shown.length}</button>}
         {d.readOnly && (
           <span className="team-lock">
             <LockKeyhole size={14} /> Read only
@@ -734,6 +747,11 @@ export function StaffDirectory({
                     </div>
                     {badge(person)}
                   </div>
+                  {d.canExport&&downloadReport&&<div className="team-pdf" aria-label="Employee reports">
+                    <span>Download PDF</span>
+                    {['Biodata','Shifts','Full report'].map((label,i)=><button key={label} disabled={saving} onClick={()=>void download(['biodata','shifts','full'][i]!)}>{label}</button>)}
+                    <small>{d.canHistory?'Sign-in history is limited to single-property accounts.':'Reports include only the details your access allows.'}</small>
+                  </div>}
                   {person.editable && (
                     <div className="team-actions">
                       <button onClick={() => open('profile', person)}>

@@ -43,7 +43,7 @@ const signIn: Topic[] = [
       ],
       [
         'Complete verification',
-        'Follow the security prompt for your account. For browser sign-in, return to HotelQR POS when prompted.',
+        'Follow the security prompt for your account. For browser sign-in, return to LadyLynx POS when prompted.',
       ],
       [
         'Check the workspace',

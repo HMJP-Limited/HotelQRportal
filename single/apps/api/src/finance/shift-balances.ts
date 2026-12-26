@@ -1,3 +1,4 @@
+import { takesOrders } from '@hotelqr/contracts';
 import { ConflictException, ForbiddenException } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import type { StaffUserData as Actor } from '../common/decorators/request.decorators.js';
@@ -29,8 +30,9 @@ export async function balanceScope(tx: Tx, p: string, a: Actor) {
     roles.some(
       (r) =>
         (!r.outletId || r.outletId === site) &&
-        (mode === 'self' ||
-          (finance.includes(r.role) && (mode === 'team' || r.role !== 'manager' || !supervisor))),
+        (mode === 'self'
+          ? takesOrders({ roles: current.roleAssignments, grants: a.grants, supervisor }, p, site)
+          : finance.includes(r.role) && (mode === 'team' || r.role !== 'manager' || !supervisor)),
     );
   return { sites, permits };
 }
@@ -179,7 +181,7 @@ export async function balanceRows(
     hasSplit.map((r) => r.id),
   )) {
     const rows = parts.get(s.order_id) ?? [];
-    if(!s.voided) rows.push({ staff: s.staff_id, outlet: s.destination, due: s.due, net: s.net });
+    if (!s.voided) rows.push({ staff: s.staff_id, outlet: s.destination, due: s.due, net: s.net });
     parts.set(s.order_id, rows);
   }
   const deadline = await deadlines(tx, p, zone);
@@ -208,7 +210,10 @@ export async function balanceRows(
       },
     ];
     const timed = await Promise.all(
-      portions.map(async (part) => ({ ...part, end: await deadline(shiftOwner(order, part), order.placedAt) })),
+      portions.map(async (part) => ({
+        ...part,
+        end: await deadline(shiftOwner(order, part), order.placedAt),
+      })),
     );
     const expired = timed.find((x) => x.due > 0 && x.end && x.end <= now);
     if (view === 'verify' && !expired) continue;

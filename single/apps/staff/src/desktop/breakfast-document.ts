@@ -24,6 +24,7 @@ type Counts = Record<
 > &
   Partial<
     Record<
+      | 'credits' | 'collected'
       | 'executiveMinor'
       | 'executiveOrders'
       | 'extraBreakfast'

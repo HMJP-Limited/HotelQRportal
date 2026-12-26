@@ -175,13 +175,13 @@ export function useDeskTools(
     queryKey: ['breakfast-access', user.id, p],
     enabled: !!p && f,
     queryFn: () =>
-      api<{ view: boolean; receipts?: boolean }>('/api/v1/staff/breakfast/' + p + '/access'),
+      api<{ view: boolean; analytics?:boolean; receipts?: boolean }>('/api/v1/staff/breakfast/' + p + '/access'),
     retry: false,
   });
   if (f && access.data?.view) {
-    pages.push(['bf-register', 'Breakfast register', Coffee]);
+    if(!access.data.analytics)pages.push(['bf-register', 'Breakfast register', Coffee]);
     if (access.data.receipts) pages.push(['bf-receipts', 'Breakfast receipts', Receipt]);
-    pages.push(['bf-reports', 'Breakfast reports', FileChartColumn]);
+    pages.push(['bf-reports', access.data.analytics?'Breakfast analytics':'Breakfast reports', FileChartColumn]);
   }
   const orderAccess =
     f &&
@@ -272,7 +272,7 @@ export function useDeskTools(
               propertyId={p}
               user={user}
               initialDay={bfDate}
-              initialReports={page === 'bf-reports'}
+              initialReports={page === 'bf-reports'&&!access.data?.analytics}
               openReceipts={(d) => {
                 setBfDate(d);
                 go('bf-receipts');
@@ -290,7 +290,7 @@ export function useDeskTools(
               changeDay={setBfDate}
               register={(d) => {
                 setBfDate(d);
-                go('bf-register');
+                go(access.data?.analytics?'bf-reports':'bf-register');
               }}
             />
           );

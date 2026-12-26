@@ -160,7 +160,7 @@ export function TerminalSettings({ user }: { user: StaffIdentity }) {
         <dialog ref={ref} className="terminal-settings" aria-label="POS terminal">
           <form method="dialog">
             <h2>POS terminal</h2>
-            <small>HotelQR POS {pos!.version} · Shared computer · Managed by QR Admin</small>
+            <small>LadyLynx POS v{pos!.version} · Shared computer · Managed by QR Admin</small>
             <div className="terminal-columns">
               <section>
                 <h3>Software updates</h3>

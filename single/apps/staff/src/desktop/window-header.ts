@@ -22,7 +22,7 @@ export function mountPosWindowCaption() {
   caption.id = captionId;
   const title = document.createElement('span');
   title.className = 'pos-window-name';
-  title.textContent = 'HotelQR POS';
+  title.textContent = 'LadyLynx POS v' + pos.version;
   caption.append(title);
   document.body.prepend(caption);
 }

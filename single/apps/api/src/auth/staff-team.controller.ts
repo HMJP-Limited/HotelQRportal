@@ -27,7 +27,7 @@ import { AuthService } from './auth.service.js';
 import { StaffManagementService, applyStaffStatus } from './staff-management.service.js';
 import { criteria, selectSales } from '../manager/sales-retirement.js';
 import { teamScope } from './team-scope.js';
-import { reportingRoles } from '../manager/oversight-access.js';
+import { permits, reportingRoles } from '../manager/oversight-access.js';
 import { PhoneEncryptionService } from '../privacy/phone-encryption.service.js';
 
 const invite = CreateStaffInvitationSchema.omit({
@@ -83,8 +83,33 @@ export class StaffTeamController {
   ) {}
   private async scope(db: Prisma.TransactionClient, a: Actor, p: string, testing = false) {
     if (a.lockedStation || !a.roles.some((r) => r.propertyId === p)) throw new ForbiddenException();
-    const { roles } = await reportingRoles(db, a, p);
-    return teamScope(roles, p, testing, a.grants);
+    const { roles, config } = await reportingRoles(db, a, p);
+    const scope = teamScope(roles, p, testing, a.grants);
+    // Never combine a narrow export grant with a broader directory scope.
+    const exporter = (outlet?: string) =>
+      roles.some(
+        (r) =>
+          (!r.outletId || r.outletId === outlet) &&
+          (permits(r.role, config, 'export') ||
+            (r.role === 'property_admin' && config.profile === 'default')) &&
+          ['manager', 'director', 'accountant', 'group_admin', 'property_admin'].includes(r.role),
+      ) ||
+      !!a.grants?.some(
+        (g) =>
+          g.propertyId === p &&
+          (!g.outletId || g.outletId === outlet) &&
+          g.tasks.includes('team.export'),
+      );
+    const canExport = scope.full
+      ? exporter()
+      : scope.outlets.length > 0 && scope.outlets.every((o) => exporter(o));
+    const history =
+      canExport &&
+      roles.some(
+        (r) =>
+          !r.outletId && ['director', 'group_admin', 'property_admin', 'manager'].includes(r.role),
+      );
+    return { ...scope, canExport, history };
   }
   private verify(a: Actor, token?: string) {
     if (!this.auth.verifyStepUp(token, a.id))
@@ -93,7 +118,7 @@ export class StaffTeamController {
       });
   }
   @Get()
-  @AllowTask('team.read')
+  @AllowTask('team.read', 'team.export')
   @Header('Cache-Control', 'private, no-store')
   async list(
     @CurrentUser() a: Actor,
@@ -169,6 +194,8 @@ export class StaffTeamController {
     return {
       hotel,
       readOnly: scope.readOnly,
+      canExport: scope.canExport,
+      canHistory: scope.history,
       canTest: scope.owner,
       testing: testing === 'true',
       full: scope.full,
@@ -192,6 +219,102 @@ export class StaffTeamController {
           inShift: u.status === 'active' && !!shift && shift.startsAt <= now,
         };
       }),
+    };
+  }
+  @Get('reports/:kind')
+  @AllowTask('team.read', 'team.export')
+  @Header('Cache-Control', 'private, no-store')
+  async report(
+    @CurrentUser() a: Actor,
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @Param('kind') kind: string,
+    @Query('employee') employee?: string,
+    @Query('testing') testing?: string,
+  ) {
+    if (
+      !['directory', 'biodata', 'shifts', 'full'].includes(kind) ||
+      (kind !== 'directory' && !z.uuid().safeParse(employee).success)
+    )
+      throw new BadRequestException('Choose a staff report.');
+    const scope = await this.scope(this.db, a, p, testing === 'true');
+    if (!scope.canExport) throw new ForbiddenException('Staff export permission required.');
+    const d = await this.list(a, p, testing);
+    const target = kind === 'directory' ? null : d.staff.find((x) => x.id === employee);
+    if (!d.canExport || (kind !== 'directory' && !target)) throw new ForbiddenException();
+    const shifts =
+      target && (kind === 'shifts' || kind === 'full')
+        ? await this.db.staffShift.findMany({
+            where: {
+              userId: target.id,
+              propertyId: p,
+              ...(!scope.full && { OR: [{ outletId: null }, { outletId: { in: scope.outlets } }] }),
+            },
+            select: {
+              startsAt: true,
+              endsAt: true,
+              role: true,
+              outletId: true,
+              status: true,
+              origin: true,
+              section: true,
+              floor: true,
+            },
+            orderBy: [{ startsAt: 'desc' }, { id: 'asc' }],
+          })
+        : [];
+    // Authentication sessions belong to an identity, not an outlet. Never return tokens, addresses or family IDs.
+    const history = !!(
+      target &&
+      kind === 'full' &&
+      scope.history &&
+      d.canHistory &&
+      target.contact &&
+      (await this.db.user.findFirst({
+        where: {
+          id: target.id,
+          OR: [{ propertyId: null }, { propertyId: p }],
+          roleAssignments: { none: { propertyId: { not: p } } },
+        },
+        select: { id: true },
+      }))
+    );
+    const logins =
+      target && history
+        ? await this.db.$queryRaw<{ at: Date; platform: string | null; mfa: boolean }[]>`
+      SELECT "createdAt" as at, "mobilePlatform" as platform, ("mfaAt" is not null) as mfa
+      FROM staff_refresh_sessions WHERE "userId"=${target.id} AND id="familyId" ORDER BY "createdAt" DESC`
+        : [];
+    await this.db.auditLog.create({
+      data: {
+        propertyId: p,
+        actorId: a.id,
+        actorType: 'staff',
+        action: 'staff.team.report',
+        targetType: 'user',
+        targetId: target?.id,
+        after: { kind, history, testing: d.testing, shifts: shifts.length, signIns: logins.length },
+      },
+    });
+    return {
+      hotel: d.hotel,
+      outlets: d.outlets,
+      testing: d.testing,
+      history,
+      shifts,
+      logins,
+      people: target
+        ? [target]
+        : d.staff.map(
+            ({ id, name, jobTitle, department, employeeNumber, status, roleAssignments }) => ({
+              id,
+              name,
+              jobTitle,
+              department,
+              employeeNumber,
+              status,
+              roleAssignments,
+            }),
+          ),
     };
   }
   @Get('conversions')

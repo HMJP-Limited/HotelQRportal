@@ -1,3 +1,4 @@
+import {takesOrders} from '@hotelqr/contracts';
 import {available,staffSurface} from '../payment/collections-policy.js';
 import { changeHistoryPage } from './order-change-history.js';
 import { bulkMoveOutlet, bulkOutletMoveInput } from './outlet-transfer-batch.js';
@@ -215,6 +216,7 @@ export class AssistedOrderController {
     });
     if (
       !outlet ||
+      !takesOrders(actor,outlet.propertyId,id)||
       !(await posRule(this.db, outlet.propertyId, id, actor)).order.includes('services')
     )
       throw new NotFoundException('Services unavailable');
@@ -498,7 +500,8 @@ export class AssistedOrderController {
     @Param('outletId', ParseUUIDPipe) outletId: string,
     @Param('reference') reference: string,
   ) {
-    return editView(await editableOrder(this.db, actor, outletId, reference));
+    const order=await editableOrder(this.db, actor, outletId, reference);
+    return {...editView(order),canAdd:takesOrders(actor,order.propertyId,order.outletId)};
   }
 
   @Post('outlets/:outletId/unpaid/:reference')

@@ -12,7 +12,6 @@ import {
   MessageSquare,
   Monitor,
   MonitorCog,
-  Moon,
   RefreshCw,
   Search,
   Settings2,
@@ -145,14 +144,6 @@ export function DesktopMenuBar({
           run: () => {
             void pos?.fullscreen();
           },
-        },
-        {
-          label: 'Switch light / dark mode',
-          icon: Moon,
-          run: () =>
-            document
-              .querySelector<HTMLButtonElement>('.staff-topbar button[aria-label$=" mode"]')
-              ?.click(),
         },
         { label: 'POS terminal', icon: MonitorCog, run: () => openButton('POS terminal') },
       ],
@@ -338,7 +329,7 @@ export function DesktopMenuBar({
       {attention}
     </span>
   );
-  const version = <span className="pos-menu-version" dir="ltr">POS v{pos?.version}</span>;
+  const version = <span className="pos-menu-version" dir="ltr">LadyLynx POS v{pos?.version}</span>;
   const bar = (
     <div
       className={'pos-menubar pos-menubar--' + layout}

@@ -7,7 +7,7 @@ type Assignment = { role: string };
 export function checkDirectorRequest(assignments: Assignment[], method: string, route: string) {
   if (!assignments.some((r) => r.role === 'director')) return;
   const ownAccount = route.startsWith('/api/v1/auth/') ||
-    (route === '/api/v1/staff/workspace-theme' && (method==='GET'||method==='PATCH'));
+    (route === '/api/v1/staff/workspace-theme' && method==='GET');
   const read =
     method === 'GET' &&
     (route.startsWith('/api/v1/staff/oversight/') || ['/api/v1/staff/shift-balances/:propertyId','/api/v1/staff/shift-balances/:propertyId/rights'].includes(route) ||

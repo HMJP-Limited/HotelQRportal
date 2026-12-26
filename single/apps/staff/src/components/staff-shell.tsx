@@ -136,11 +136,6 @@ function StaffWorkspace({
   const posHeaderLayout = usePosHeaderLayout();
   const brand = useHotelBrand();
   const appearance = useStaffAppearance();
-  const logoSurface = ['slate_operations', 'concierge'].includes(
-    appearance.data?.theme ?? 'slate_operations',
-  )
-    ? 'light'
-    : 'dark';
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   const client = useQueryClient();
   const sku = useSkuProperties(user.id);
@@ -247,6 +242,10 @@ function StaffWorkspace({
       : '';
   const propertyId = pagePropertyId || visibleScope?.propertyId || defaultPropertyId;
   const deskPolicy=useDeskPolicy(user.id,propertyId);
+  const group=deskPolicy.supervisor?'supervisor':user.roles.find(r=>r.propertyId===propertyId)?.role
+  const grouped=deskPolicy.policy.groupThemes[group as keyof typeof deskPolicy.policy.groupThemes]
+  const portalTheme=grouped&&grouped!=='stores'&&grouped!=='accounts'?grouped:appearance.data?.theme??'slate_operations'
+  const logoSurface=['slate_operations','concierge'].includes(portalTheme)?'light':'dark'
   const breakfastHotel =
     [
       '/breakfast',
@@ -260,7 +259,7 @@ function StaffWorkspace({
       : propertyId;
   const balanceRights=useBalanceRights(propertyId,online&&!assistance);
   if(online&&!assistance&&!pos?.practice&&propertyId){
-    for(const [id,label,icon,view] of balancePages)if(view==='mine'||(view==='verify'?balanceRights?.verify:balanceRights?.team))items.push({to:`/${id}` as const,propertyId,label,icon,group:'Shifts & team',description:label});
+    for(const [id,label,icon,view] of balancePages)if(view==='mine'?balanceRights?.mine:(view==='verify'?balanceRights?.verify:balanceRights?.team))items.push({to:`/${id}` as const,propertyId,label,icon,group:'Shifts & team',description:label});
     if(canSee(user,'/duty-stock',propertyId))items.push({to:'/duty-stock',propertyId,label:'Shift counts & balances',group:'Outlet stock',icon:ClipboardCheck,description:'Record opening and closing stock and review differences'});
     if(ownerAt(user,propertyId))items.push({to:'/credentials',propertyId,label:'Credential vault',group:'Credentials',icon:KeyRound,description:'Manage encrypted project credentials'});
   }
@@ -342,7 +341,7 @@ function StaffWorkspace({
   const availability = useQuery({
     queryKey: ['breakfast-access', user.id, breakfastHotel],
     queryFn: () =>
-      api<{ view: boolean; receipts?: boolean }>(
+      api<{ view: boolean; analytics?:boolean; receipts?: boolean }>(
         '/api/v1/staff/breakfast/' + breakfastHotel + '/access',
       ),
     enabled: !pos?.practice && !!breakfastHotel,
@@ -354,8 +353,8 @@ function StaffWorkspace({
     items.push({
       to: '/breakfast',
       propertyId: breakfastHotel,
-      label: 'Breakfast register',
-      description: 'Occupancy, meals, kitchen, deliveries and reports',
+      label: availability.data.analytics?'Breakfast analytics':'Breakfast register',
+      description: availability.data.analytics?'Service, payments and reports':'Occupancy, meals, kitchen, deliveries and reports',
       group: 'Operations',
       icon: Coffee,
     });
@@ -816,7 +815,7 @@ function StaffWorkspace({
           <div className="staff-topbar__actions">
             {!assistance && !pos?.practice && <MyAccessLink />}
             {!pos && guide}
-            <DeskStyle user={user} property={propertyId} settings={deskPolicy} id={appearance.data?.theme??'slate_operations'}/>
+            <DeskStyle user={user} property={propertyId} settings={deskPolicy} id={portalTheme}/>
             {!pos && supportItems.length > 0 && (
               <Link
                 className="staff-shell-icon support-launch"
@@ -1237,7 +1236,7 @@ function StaffWorkspace({
           id="staff-page-content"
           tabIndex={-1}
         >
-          <StaffAppearanceSync />
+          <StaffAppearanceSync override={portalTheme}/>
           {children}
         </div>
       </section>

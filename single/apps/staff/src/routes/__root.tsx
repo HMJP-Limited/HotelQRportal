@@ -22,7 +22,7 @@ export const Route = createRootRouteWithContext<RouterContext>()({
     )
       return;
     if (isReportingDirector(user)) {
-      if (!['/breakfast','/breakfast-receipts','/my-balances','/payment-verification','/balance-ranking','/sales-ranking','/shift-reports', '/god-view', '/transactions', '/tax-compliance', '/security', '/my-access', '/executive-analytics', '/outlet-comparison', '/performance-targets', '/team'].includes(location.pathname)) {
+      if (!['/breakfast','/breakfast-receipts','/payment-verification','/balance-ranking','/sales-ranking','/shift-reports', '/god-view', '/transactions', '/tax-compliance', '/security', '/my-access', '/executive-analytics', '/outlet-comparison', '/performance-targets', '/team'].includes(location.pathname)) {
         throw redirect({ to: '/god-view', search: { propertyId: user.roles[0]!.propertyId }, replace: true });
       }
       return;

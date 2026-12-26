@@ -44,12 +44,12 @@ it('revalidates preferences when a role is removed', () => {
   expect(preferred(user('kitchen'), '/runner').to).toBe('/kds');
 });
 
-it('keeps cashier and ordering reachable on combined assignments without adding unavailable tools', () => {
+it('keeps cashier oversight without ordering on mixed management assignments', () => {
   const combined = user('manager', 'cashier', 'kitchen');
   expect(mobileTabs(combined).map((w) => w.to)).toEqual([
     '/',
-    '/assisted-orders',
     '/assisted-orders/cashier',
+    '/assisted-orders/table-checks',
     '/manager',
   ]);
   expect(mobileTabs(user('bar')).map((w) => w.title)).toEqual(['Home', 'Bar']);

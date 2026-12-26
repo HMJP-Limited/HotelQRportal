@@ -261,7 +261,7 @@ function Workspace({
     [search, find] = useState(''),
     [tab, filter] = useState(0),
     [index, move] = useState(0),
-    [bucket, group] = useState(-1);
+    [bucket, group] = useState(-1), [receiptId, chooseReceipt]=useState('');
   const [editor, edit] = useState<{
     initial?: Record<string, string>;
     doc?: Document;
@@ -405,6 +405,7 @@ function Workspace({
           : /Order|Intake|Receipt|Receive|Unload|Return/.test(r.name)),
   );
   const start = index < visible.length ? index : 0;
+  const selectedReceipt=payments.find(t=>t.id===receiptId&&visible.slice(start,start+6).some(row=>row.id===t.id))??payments.find(t=>t.id===visible[start]?.id)
   const payment = payments.find((x) => x.id === focus),
     doc = docs.find((x) => x.id === focus);
   const books =
@@ -507,7 +508,7 @@ function Workspace({
   const management = label === 'Management';
   const nav: Nav[] = [
     ['home', management ? 'Management dashboard' : f ? 'Accounts dashboard' : 'Stores dashboard', LayoutDashboard],
-    ...balancePages.filter(([, , ,view])=>view==='mine'||(view==='verify'?balanceRights?.verify:balanceRights?.team)).map(([id,label,icon]):Nav=>[id,label,icon]),
+    ...balancePages.filter(([, , ,view])=>view==='mine'?balanceRights?.mine:(view==='verify'?balanceRights?.verify:balanceRights?.team)).map(([id,label,icon]):Nav=>[id,label,icon]),
     ...(!outlet && launchAccess.data?.visible ? [['rollout', 'Parallel operations', CalendarCheck] as Nav] : []),
     ...(!outlet && launchAccess.data?.financial ? [['certification', 'Opening certification', FileCheck] as Nav] : []),
     ['search', f ? 'Find receipts' : 'Find stock & documents', Search],
@@ -795,7 +796,7 @@ function Workspace({
   const queue = (
     <section className="box tablebox">
       <div className="head">
-        <h2>{f ? 'Reconciliation' : 'Movement queue'}</h2>
+        <h2>{f ? desk?'Settlement queue':'Review queue' : desk?'Movement queue':'Today’s tasks'}</h2>
         <div className="tabs">
           {['All ' + rows.length, ...(f ? ['Review', 'Matched'] : ['Inbound', 'Outbound'])].map(
             (n, i) => (
@@ -834,12 +835,13 @@ function Workspace({
               <tr
                 key={r.id}
                 tabIndex={0}
-                onClick={r.open}
+                aria-selected={desk&&f?r.id===selectedReceipt?.id:undefined}
+                onClick={desk&&f?()=>chooseReceipt(r.id):r.open}
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter') r.open();
+                  if (e.key === 'Enter') desk&&f?chooseReceipt(r.id):r.open();
                 }}
               >
-                <td className="id">{r.ref}</td>
+                <td className="id" title={r.ref}>{r.ref}</td>
                 <td>
                   <b>{r.name}</b>
                 </td>
@@ -903,7 +905,17 @@ function Workspace({
       </button>
     </section>
   );
-  const bank = (
+  const bank = selectedReceipt ? <section className="box match">
+  <div className="head"><h2>Match details</h2><Landmark size={18}/></div>
+  <div className="rec">
+  <div className="between"><b>{selectedReceipt.number}</b><span className={'tag '+(selectedReceipt.status==='Matched'?'good':'warning')}>{selectedReceipt.status}</span></div>
+  <h3>{selectedReceipt.outlet}</h3><small>{caption(selectedReceipt.method)} · {a?.day}</small>
+  </div>
+  <div className="finline between">Gross amount<b>{amount(selectedReceipt.amount)}</b></div>
+  <div className="finline between">Matched amount<b>{amount(selectedReceipt.settled)}</b></div>
+  <div className="finline between">Difference<b>{amount(selectedReceipt.diff)}</b></div>
+  <button className="primary full" onClick={()=>inspect(selectedReceipt.id)}>Review match</button>
+  </section> : (
     <section className="box match">
       <div className="head">
         <h2>Receipt matching</h2>
@@ -1039,33 +1051,16 @@ function Workspace({
                   </section>
                 ) : (
                   <>
-                    {f && !!a?.activity?.length && (
-                      <>
-                        <Activity
-                          days={a.activity}
-                          period={setDays}
-                          property={p}
-                          user={user.id}
-                          outlet={outlet}
-                          zone={a.hotel.timeZone}
-                          currency={a.hotel.baseCurrency}
-                          amount={amount}
-                          shifts={id => go('staff-shifts',id)}
-                          select={setDay}
-                        />
-                        <h2>Daily close · {a.day}</h2>
-                      </>
-                    )}
                     <div className="metrics">
                       {f ? (
                         <>
                           <Metric
-                            name="Delivered sales"
-                            value={amount(sum('sales'))}
-                            detail="By supplying outlet"
+                            name={desk?'Batch total':'Delivered sales'}
+                            value={amount(desk?payments.reduce((n,t)=>n+t.amount,0):sum('sales'))}
+                            detail={desk?payments.length+' receipts':'By supplying outlet'}
                             Icon={ChartColumn}
-                            action={() => open('sales')}
-                            values={series.map((r) => r.first)}
+                            action={() => open(desk?'bank':'sales')}
+                            values={desk?a?.activity?.map(x=>x.outlets.reduce((n,t)=>n+t.receipts,0)):series.map((r) => r.first)}
                           />
                           <Metric
                             name="Matched receipts"
@@ -1079,6 +1074,7 @@ function Workspace({
                             name="Outstanding"
                             value={amount(sum('due'))}
                             detail="On these sales"
+                            values={a?.activity?.map(x=>x.outlets.reduce((n,t)=>n+t.due,0))}
                             Icon={Clock}
                             tone="warning"
                             action={() => open('sales')}
@@ -1087,6 +1083,7 @@ function Workspace({
                             name="To reconcile"
                             value={String(unmatched.length)}
                             detail="Receipts for review"
+                            values={a?.activity?.map(x=>x.outlets.reduce((n,t)=>n+t.review,0))}
                             tone="danger"
                             Icon={Files}
                             action={() => open('bank')}
@@ -1142,7 +1139,7 @@ function Workspace({
                     </button>
                   </div>
                 )}
-                {!desk && !d?.blind && !(f && a?.activity?.length) && (
+                {!desk && !d?.blind && (
                   <div className="panels">
                     <Graph
                       series={series}
@@ -1153,7 +1150,7 @@ function Workspace({
                     {f ? (
                       <section className="box">
                         <div className="head">
-                          <h2>Sales by outlet</h2>
+                          <h2>Revenue by outlet</h2>
                           <button className="link" onClick={() => open('sales')}>
                             Details ↗
                           </button>
@@ -1162,7 +1159,7 @@ function Workspace({
                           {a?.stats
                             .slice()
                             .sort((x, y) => y.sales - x.sales)
-                            .map((t) => (
+                            .map((t,i) => (
                               <button key={t.id} onClick={() => open('sales')}>
                                 {t.name}
                                 <span className="price">{amount(t.sales)}</span>
@@ -1170,9 +1167,10 @@ function Workspace({
                                   <i
                                     style={{
                                       width:
-                                        (t.sales / Math.max(1, ...a.stats.map((x) => x.sales))) *
+                                        (Math.max(0,t.sales) / Math.max(1, ...a.stats.map((x) => x.sales))) *
                                           100 +
                                         '%',
+                                      opacity:Math.max(.48,1-i*.085)
                                     }}
                                   />
                                 </span>
@@ -1215,7 +1213,7 @@ function Workspace({
                 {!d?.blind && (
                   <section className="box bottom">
                     <div>
-                      <h3>{f ? 'Exceptions' : 'Stock alerts'}</h3>
+                      <h3>{f ? 'Close checks' : desk?'Stock alerts':'Priority items'}</h3>
                       <button className="link" onClick={() => open(f ? 'bank' : 'alerts')}>
                         Review all ↗
                       </button>
@@ -1232,6 +1230,23 @@ function Workspace({
                     {!notifications.length && <small>No alerts in this view</small>}
                   </section>
                 )}
+                    {f && !!a?.activity?.length && (
+                      <>
+                        <Activity
+                          days={a.activity}
+                          period={setDays}
+                          property={p}
+                          user={user.id}
+                          outlet={outlet}
+                          zone={a.hotel.timeZone}
+                          currency={a.hotel.baseCurrency}
+                          amount={amount}
+                          shifts={id => go('staff-shifts',id)}
+                          select={setDay}
+                        />
+
+                      </>
+                    )}
               </>
             )}
           </main>

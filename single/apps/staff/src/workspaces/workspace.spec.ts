@@ -14,6 +14,15 @@ it('groups only the pages supplied for the role', () => {
   expect([...groups.keys()]).toEqual(['Workspace', 'My account']);
   expect(groups.get('My account')?.map(([id]) => id)).toEqual(['notifications']);
 });
+it('puts the director overview first in the God View group', () => {
+  const groups = groupPages([
+    ['home', 'God View', Bell],
+    ['god-week', 'Current week', Bell],
+    ['comparison', 'Outlet comparison', Bell],
+  ], true, true);
+  expect([...groups.keys()]).toEqual(['God View', 'Reports & analytics']);
+  expect(groups.get('God View')?.map(([id]) => id)).toEqual(['home', 'god-week']);
+});
 const row = {
   number: 'QA1',
   at: '2026-12-24T07:00:00Z',

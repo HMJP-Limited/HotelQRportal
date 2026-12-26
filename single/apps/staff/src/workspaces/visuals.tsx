@@ -1,3 +1,4 @@
+import { useId } from 'react';
 import type { LucideIcon } from 'lucide-react';
 export type Point = { date: string; first: number; second: number };
 export const num = (n: number) => n.toLocaleString('en-US');
@@ -18,7 +19,19 @@ export function Metric({
   values?: number[];
   tone?: string;
 }) {
-  const max = Math.max(...(values || []), 0);
+  const id = 'trend' + useId().replace(/:/g, '');
+  const max = Math.max(...(values || []), 0),
+    min = Math.min(...(values || []), 0);
+  const path = values
+    ?.map(
+      (v, i) =>
+        (i ? 'L' : 'M') +
+        (100 * i) / Math.max(1, values.length - 1) +
+        ' ' +
+        (32 - (30 * (v - min)) / (max - min || 1)),
+    )
+    .join(' ');
+
   return (
     <button className={'metric ' + tone} onClick={action}>
       <span className="metric-top">
@@ -29,10 +42,18 @@ export function Metric({
       </span>
       <span className="number">{value}</span>
       <span className="caption">{detail}</span>
-      {values && max > 0 && (
+      {values && values.length > 1 && (
         <svg aria-hidden className="spark" viewBox="0 0 100 34" preserveAspectRatio="none">
+          <defs>
+            <linearGradient id={id} x1="0" y1="0" x2="0" y2="1">
+              <stop stopColor="currentColor" stopOpacity=".22" />
+              <stop offset="1" stopColor="currentColor" stopOpacity="0" />
+            </linearGradient>
+          </defs>
+          <path d={path + ' L100 34 L0 34Z'} fill={'url(#' + id + ')'} />
+          <path d={path} stroke="currentColor" strokeWidth="2.4" fill="none" />
           {values.map((v, i) => {
-            const h = Math.max(1, (31 * v) / max);
+            const h = Math.max(0, (31 * v) / (max || 1));
             return (
               <rect
                 key={i}
@@ -64,6 +85,7 @@ export function Graph({
   setDays: (n: number) => void;
   currency: string;
 }) {
+  const gid = 'fill' + useId().replace(/:/g, '');
   const counts = series.flatMap((r) => [r.first, r.second]),
     max = Math.max(0, ...counts),
     min = Math.min(0, ...counts);
@@ -71,11 +93,13 @@ export function Graph({
     step = Math.ceil((max - min) / 4 / power) * power || 1;
   const base = Math.floor(min / step) * step,
     scale = Math.ceil((max - base) / step) || 4;
-  const dx = 560 / (series.length - (finance ? 1 : 0)),
+  const dx = 560 / Math.max(1, series.length - (finance ? 1 : 0)),
     x = (i: number) => 85 + dx * (i + (finance ? 0 : 0.5)),
     y = (v: number) => 171 - ((v - base) / step / scale) * 150;
   const names = finance
-    ? operational ? ['Orders taken', 'Receipts'] : ['Delivered sales', 'Matched receipts']
+    ? operational
+      ? ['Orders taken', 'Receipts']
+      : ['Delivered sales', 'Matched receipts']
     : ['Inbound lines', 'Outbound lines'];
   const fmt = (n: number) =>
     finance
@@ -86,7 +110,11 @@ export function Graph({
   return (
     <section className="box">
       <div className="head">
-        <h2>{finance ? (operational?'Orders & receipts · ':'Sales & receipts · ') + currency : 'Stock movement'}</h2>
+        <h2>
+          {finance
+            ? (operational ? 'Orders & receipts · ' : 'Revenue & matched receipts · ') + currency
+            : 'Stock movement'}
+        </h2>
         <select
           aria-label="Chart period"
           className="filter"
@@ -103,10 +131,7 @@ export function Graph({
       <div className="legend">
         {names.map((n, i) => (
           <span key={n}>
-            <i
-              className="dot"
-              style={{ background: i ? 'var(--other)' : 'var(--paint)' }}
-            />
+            <i className="dot" style={{ background: i ? 'var(--other)' : 'var(--paint)' }} />
             {n}
           </span>
         ))}
@@ -141,25 +166,52 @@ export function Graph({
           {(['first', 'second'] as const).map((key, j) => {
             const color = j ? 'var(--other)' : 'var(--paint)',
               w = Math.min(25, dx * 0.32);
+            const path = series
+              .map((p, i) => {
+                if (!i) return 'M' + x(0) + ' ' + y(p[key]);
+                const mid = (x(i - 1) + x(i)) / 2;
+                return (
+                  'C' +
+                  mid +
+                  ' ' +
+                  y(series[i - 1]![key]) +
+                  ' ' +
+                  mid +
+                  ' ' +
+                  y(p[key]) +
+                  ' ' +
+                  x(i) +
+                  ' ' +
+                  y(p[key])
+                );
+              })
+              .join(' ');
             return (
               <g key={key} fill={color}>
-                {finance && (
+                {finance && series.length > 0 && (
                   <>
-                    <polyline
-                      points={series.map((p, i) => x(i) + ',' + y(p[key])).join(' ')}
-                      stroke={color}
-                      strokeWidth="3"
-                      strokeDasharray={j ? '8 4' : undefined}
-                      fill="none"
-                    />
-                    <polygon
-                      points={
-                        '85,171 ' +
-                        series.map((p, i) => x(i) + ',' + y(p[key])).join(' ') +
-                        ' 645,171'
+                    <defs>
+                      <linearGradient id={gid + key} x1="0" y1="0" x2="0" y2="1">
+                        <stop stopColor={color} stopOpacity=".2" />
+                        <stop offset="1" stopColor={color} stopOpacity="0" />
+                      </linearGradient>
+                    </defs>
+                    <path
+                      d={
+                        path +
+                        ' L' +
+                        x(series.length - 1) +
+                        ' ' +
+                        y(0) +
+                        ' L' +
+                        x(0) +
+                        ' ' +
+                        y(0) +
+                        'Z'
                       }
-                      opacity=".09"
+                      fill={'url(#' + gid + key + ')'}
                     />
+                    <path d={path} stroke={color} strokeWidth="3" fill="none" />
                   </>
                 )}
                 {series.map((p, i) => {
