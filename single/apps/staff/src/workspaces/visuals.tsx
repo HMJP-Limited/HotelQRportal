@@ -105,7 +105,7 @@ export function Graph({
           <span key={n}>
             <i
               className="dot"
-              style={{ background: i ? (finance ? '#119486' : '#89cdb7') : 'var(--paint)' }}
+              style={{ background: i ? 'var(--other)' : 'var(--paint)' }}
             />
             {n}
           </span>
@@ -139,7 +139,7 @@ export function Graph({
               ),
           )}
           {(['first', 'second'] as const).map((key, j) => {
-            const color = j ? (finance ? '#119486' : '#89cdb7') : 'var(--paint)',
+            const color = j ? 'var(--other)' : 'var(--paint)',
               w = Math.min(25, dx * 0.32);
             return (
               <g key={key} fill={color}>
@@ -149,6 +149,7 @@ export function Graph({
                       points={series.map((p, i) => x(i) + ',' + y(p[key])).join(' ')}
                       stroke={color}
                       strokeWidth="3"
+                      strokeDasharray={j ? '8 4' : undefined}
                       fill="none"
                     />
                     <polygon

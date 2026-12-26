@@ -14,6 +14,7 @@ import {
   LockKeyhole,
   LogOut,
   Menu,
+  Palette,
   PanelLeftClose,
   PanelLeftOpen,
   Pin,
@@ -31,7 +32,7 @@ import { DesktopMenuBar, type DesktopMenuGroup } from '../desktop/menu-bar.js';
 import { usePosHeaderLayout } from '../desktop/window-header.js';
 import { DisplayMode } from '../desktop/display-mode.js';
 import { pos } from '../desktop/bridge.js';
-import { groupPages, section, type Nav } from './navigation.js';
+import { groupPages, section, workspaceLabel, type Nav } from './navigation.js';
 import './role-frame.css';
 
 function read(key: string): string[] {
@@ -83,18 +84,12 @@ export function RoleFrame({
 }) {
   const client = useQueryClient();
   const layout = usePosHeaderLayout();
-  const { theme, picker } = useWorkspaceTheme(user.id, finance ? 'accounts' : 'stores');
-  const manager =
-    finance &&
-    user.roles.some((r) => r.propertyId === property && r.role === 'manager') &&
-    !user.roles.some((r) => r.propertyId === property && r.role === 'accountant');
-  const label = director
-    ? 'Director oversight'
-    : manager
-      ? 'Management'
-      : finance
-        ? 'Accounting'
-        : 'Storekeeping';
+  const { theme, picker, notice, switchLabel, switchTheme, canSwitch } = useWorkspaceTheme(
+    user.id,
+    finance ? 'accounts' : 'stores',
+  );
+  const label = workspaceLabel(user.roles, property, finance, director);
+  const otherLabel = workspaceLabel(user.roles, property, !finance);
   const key = label + '.navigation.' + property + '.' + user.id;
   const [collapsed, fold] = useState(() => read(key).includes('collapsed'));
   const [pinned, pin] = useState(() => read(key + '.pins'));
@@ -170,6 +165,7 @@ export function RoleFrame({
         entries: [
           { label: 'Find a page', icon: Search, run: lookup },
           { label: 'Refresh workspace', icon: RefreshCw, run: () => void refresh() },
+          ...(canSwitch ? [{ label: switchLabel, icon: Palette, run: switchTheme }] : []),
           { label: 'Lock terminal', icon: LockKeyhole, run: () => void pos?.lock() },
           { label: 'Sign out', icon: LogOut, run: () => void signOut() },
         ],
@@ -263,10 +259,10 @@ export function RoleFrame({
           <Link
             to={finance ? '/stores' : '/accounts'}
             search={{ propertyId: property } as never}
-            title={finance ? 'Storekeeping' : 'Accounting'}
+            title={otherLabel}
           >
             {finance ? <Warehouse /> : <Wallet />}
-            <span>{finance ? 'Storekeeping' : 'Accounting'}</span>
+            <span>{otherLabel}</span>
           </Link>
         )}
         {!director && (
@@ -379,6 +375,17 @@ export function RoleFrame({
                 <small>
                   {hotel} · {label}
                 </small>
+                <button
+                  type="button"
+                  disabled={!canSwitch}
+                  onClick={() => {
+                    toggle(false);
+                    switchTheme();
+                  }}
+                >
+                  <Palette />
+                  {switchLabel}
+                </button>
                 <button onClick={() => jump('access')}>
                   <UserRoundCheck />
                   My access
@@ -407,6 +414,7 @@ export function RoleFrame({
             )}
           </div>
         </header>
+        {notice}
         <div className="rf-content" ref={content} tabIndex={-1}>
           {tools}
           {children}

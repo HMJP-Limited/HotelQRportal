@@ -1,0 +1,143 @@
+.run {
+  max-width: 1440px;
+  margin: auto;
+  padding: clamp(12px, 2vw, 28px);
+  color: var(--staff-ink);
+  font: 14px/1.5 system-ui;
+}
+.run :is(h1, h2, b, strong) {
+  font-family: Oxanium, system-ui;
+  margin: 0;
+}
+.run h1 {
+  font-size: clamp(24px, 3vw, 32px);
+}
+.run h2 {
+  font-size: 18px;
+  margin-bottom: 12px;
+}
+.run section {
+  margin-block: 16px;
+  padding: 18px;
+  background: var(--staff-paper);
+  border: 1px solid var(--staff-line);
+  border-radius: 14px;
+}
+.run-row,
+.run-status,
+.run button,
+.run-gates > div {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.run-row,
+.run-status {
+  flex-wrap: wrap;
+}
+.run-row > div:first-child {
+  margin-right: auto;
+}
+.run-status {
+  background: var(--work-highlight);
+  justify-content: space-between;
+  color: white;
+  padding: 15px 20px;
+  border-radius: 12px;
+  margin-top: 16px;
+}
+.run input:not([type='checkbox']),
+.run button {
+  border: 1px solid var(--staff-line);
+  min-height: 42px;
+  border-radius: 8px;
+  padding: 7px 10px;
+  color: inherit;
+  background: var(--staff-bg);
+  font: inherit;
+  max-width: 100%;
+}
+.run button,
+.run summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.run button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.run .run-cta,
+.run button[aria-pressed='true'] {
+  background: var(--work-action);
+  color: white;
+}
+.run-gates,
+.run-week {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+}
+.run-gates > div {
+  padding: 10px;
+  border-bottom: 1px solid var(--staff-line);
+}
+.run-gates svg {
+  flex: none;
+}
+.run-gates strong {
+  margin-left: auto;
+}
+.run-week {
+  grid-template-columns: repeat(auto-fit, minmax(122px, 1fr));
+}
+.run-week button {
+  align-items: start;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 13px;
+}
+.run-table {
+  overflow: auto;
+  max-height: 420px;
+  margin-block: 14px;
+}
+.run table {
+  border-collapse: collapse;
+  width: 100%;
+  font-variant-numeric: tabular-nums;
+}
+.run :is(th, td) {
+  text-align: left;
+  border-bottom: 1px solid var(--staff-line);
+  padding: 10px;
+}
+.run th {
+  position: sticky;
+  top: 0;
+  background: var(--staff-bg);
+}
+.run td input {
+  width: 115px;
+  min-width: 88px;
+}
+.run details {
+  padding: 10px 0;
+  overflow-wrap: anywhere;
+}
+.run [data-pass='true'] {
+  color: var(--staff-brand-dark);
+}
+.run :is([role='alert'], [data-pass='false']) {
+  color: var(--staff-ink);
+  border-inline-start: 3px solid #da8a27;
+  padding-inline-start: 10px;
+}
+.run [role='alert'],
+.run [role='status'] {
+  position: sticky;
+  bottom: 8px;
+  padding: 15px;
+  background: var(--staff-paper);
+  box-shadow: 0 4px 24px #0002;
+  z-index: 2;
+}

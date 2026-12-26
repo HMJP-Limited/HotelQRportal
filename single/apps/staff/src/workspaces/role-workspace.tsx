@@ -1,3 +1,4 @@
+import { Rollout } from './rollout.js';
 import { Activity, type TradingDay } from './activity.js';
 import { ShiftReports } from '../features/shift-reports.js';
 import { RoleFrame } from './role-frame.js';
@@ -96,7 +97,7 @@ type Entry = {
   open: () => void;
   out: boolean;
 };
-import type { Nav } from './navigation.js';
+import { workspaceLabel, type Nav } from './navigation.js';
 const accounting = ['accountant', 'manager', 'group_admin', 'property_admin'];
 const base = '/api/v1/admin/finance';
 const caption = (s: string) => s.replace(/([a-z])([A-Z])/g, '$1 $2').replaceAll('_', ' ');
@@ -288,6 +289,12 @@ function Workspace({
     refetchInterval: 60000,
     retry: 1,
     gcTime: 0,
+  });
+  const launchAccess = useQuery({
+    queryKey: ['rollout-access',user.id,p],
+    queryFn: () => api<{visible:boolean}>('/api/v1/staff/hotel-controls/'+p+'/rollout/access'),
+    enabled: !outlet,
+    retry: false,
   });
   const data = f ? finance : stock;
   const a = finance.isError ? undefined : finance.data,
@@ -494,8 +501,11 @@ function Workspace({
       )
     : !!d && !d.blind;
   const tools = useDeskTools(p, user, f, outlet, page, go, !f && (!d || !!d.blind), a?.day || '');
+  const label = workspaceLabel(user.roles, p, f);
+  const management = label === 'Management';
   const nav: Nav[] = [
-    ['home', f ? 'Accounts dashboard' : 'Stores dashboard', LayoutDashboard],
+    ['home', management ? 'Management dashboard' : f ? 'Accounts dashboard' : 'Stores dashboard', LayoutDashboard],
+    ...(!outlet && launchAccess.data?.visible ? [['rollout', 'Parallel operations', CalendarCheck] as Nav] : []),
     ['search', f ? 'Find receipts' : 'Find stock & documents', Search],
     ...(allowed
       ? [['control', f ? 'Financial control' : 'Stock planning', ClipboardCheck] as Nav]
@@ -600,7 +610,7 @@ function Workspace({
           <div className="workbar-title">
             <span>{f ? <Building2 /> : <Warehouse />}</span>
             <div>
-              <strong>{f ? 'Accounting' : 'Storekeeping'}</strong>
+              <strong>{label}</strong>
               <small>{shift ? 'Shift ends ' + stamp(shift.endsAt) : name}</small>
             </div>
           </div>
@@ -652,6 +662,7 @@ function Workspace({
         <button onClick={() => go('home')}>Return to dashboard</button>
       </main>,
     );
+  if(page==='rollout') return frame(<Rollout key={p+user.id} p={p} user={user.id} finance={f}/>);
   if (tools.content)
     return frame(
       <div key={page} className="role-section">
@@ -980,7 +991,7 @@ function Workspace({
                   {f
                     ? desk
                       ? 'Reconciliation desk'
-                      : 'Accounts overview'
+                      : management ? 'Management overview' : 'Accounts overview'
                     : desk
                       ? 'Stock control'
                       : 'Store overview'}

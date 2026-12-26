@@ -72,6 +72,7 @@ async function fixture() {
     admin,
     desk,
     worker,
+    member,
     scoped,
     get,
     post,
@@ -504,4 +505,138 @@ it('refuses stale approval when the submitting assignment loses its duty', async
   await post(owner, 'Duty', { ...grant, action: 'Revoke' });
   await expect(post(owner, 'Approve', { ticket })).rejects.toThrow('no longer has access');
   await post(owner, 'Reject', { ticket });
+});
+
+it('reconciles two independent registers against seven signed days without changing operational records', async () => {
+  const { rollout } = await import('./rollout.js');
+  const { p, owner, admin, finance, outlet, worker, post, get, today, department, member } =
+    await fixture();
+  const keeper = await member('stock_keeper'),
+    manager = await member('manager');
+  const end = dayOffset(today, -1),
+    start = dayOffset(end, -6);
+  const readRun = async (who: typeof owner, day = end) =>
+    db.$transaction(async (tx) => {
+      const report = await rollout(tx, p, who, day);
+      if (!('version' in report)) throw Error('Missing report');
+      return report;
+    });
+  const submit = async (
+    who: typeof owner,
+    action: import('./rollout.js').RolloutInput['action'],
+    day = end,
+    override?: string,
+    version?: string,
+  ) => {
+    const report = await readRun(who, day);
+    const rows = action === 'accounts' ? report.accounts : action === 'stock' ? report.stock : [];
+    return db.$transaction(async (tx) => {
+      await lock(tx, p);
+      return rollout(tx, p, who, day, {
+        action,
+        reference: 'QA signed sheet 1',
+        through: day,
+        version: version ?? report.version,
+        values: rows.map((r) => ({ id: r.id, amounts: override !== undefined ? [override] : r.values })),
+      });
+    });
+  };
+  await expect(readRun(worker)).rejects.toMatchObject({ status: 403 });
+  await expect(submit(finance, 'start')).rejects.toMatchObject({ status: 403 });
+  await submit(manager, 'start');
+  await expect(submit(manager, 'start')).rejects.toMatchObject({ status: 400 });
+  expect((await readRun(keeper)).accounts).toEqual([]);
+  expect((await readRun(owner)).ready).toBe(false);
+  // Simulate the passage of seven days in this isolated property.
+  await db.$executeRaw`update hotel_controls set data=data || jsonb_build_object('day',${start}::text) where property_id=${p} and kind='Rollout' and code='start'`;
+  const item = await db.menuItem.create({
+    data: {
+      propertyId: p,
+      sku: 'SKU-1',
+      stockTracked: true,
+      baseNameI18n: { en: 'Water' },
+      baseDescI18n: { en: 'Water' },
+      costPriceMinor: 1000,
+      allergenTags: [],
+      dietaryTags: [],
+    },
+  });
+  const balance = await db.stockBalance.create({
+    data: { propertyId: p, menuItemId: item.id, locationKey: outlet, onHand: 10 },
+  });
+  const vendor = await db.supplier.create({ data: { propertyId: p, name: 'QA Supplier' } });
+  await db.$executeRaw`insert into store_rules values(${p},${item.id},${outlet},1,20,1,'Retail',1,${vendor.id})`;
+  await db.$executeRaw`insert into store_postings(property_id,location,event,reference,created,debit,credit,amount) values(${p},${outlet},'opening28/1','Opening sheet',${start}::date,'Inventory','Opening balances',10000)`;
+  const centre = await post(admin, 'Centre', {
+    code: 'HQ',
+    name: 'Terrace',
+    category: 'Profit',
+    department,
+    head: admin.id,
+    budgetOwner: finance.id,
+    location: outlet,
+    start: dayOffset(end, -30),
+  });
+  await post(owner, 'Approve', { ticket: centre });
+  for (let i = 0; i < 7; i++) {
+    const day = dayOffset(start, i),
+      at = new Date(day + 'T10:00:00Z');
+    await db.businessDay.create({
+      data: {
+        propertyId: p,
+        outletId: outlet,
+        businessDate: at,
+        currency: 'NGN',
+        status: 'closed',
+        openingFloatMinor: 0,
+        openedBy: owner.id,
+        closedAt: at,
+        closedBy: admin.id,
+        expectedClosingCashMinor: 0,
+        countedClosingCashMinor: 0,
+        varianceMinor: 0,
+      },
+    });
+    const ticket = await post(finance, 'Daily', {
+      day,
+      counts: JSON.stringify([{ outlet, cash: '0', terminal: '0', transfer: '0', other: '0' }]),
+      evidence: 'Statement 1',
+    });
+    await post(owner, 'Approve', { ticket });
+    const doc = uuid();
+    await db.$executeRaw`insert into store_documents(id,property_id,kind,state,source,author,data) values(${doc},${p},'Certificate','Closed',${outlet},${keeper.id},${JSON.stringify({ stage28: i ? 'Closing' : 'Opening' })}::jsonb)`;
+    await db.$executeRaw`insert into store_runs28(document,property_id,location,snapshot) values(${doc},${p},${outlet},${JSON.stringify({ day, snapshot: [{ sku: item.sku, qty: 10, revision: 0, reserved: 0 }] })}::jsonb)`;
+    await submit(finance, 'accounts', day);
+    if (i === 0) {
+      await expect(submit(keeper, 'stock', day, '')).rejects.toMatchObject({ status: 400 });
+      const old = (await readRun(keeper, day)).version;
+      await submit(keeper, 'stock', day, '9');
+      expect((await readRun(owner, day)).days.at(-1)?.stockOK).toBe(false);
+      await expect(submit(keeper, 'stock', day, '10', old)).rejects.toMatchObject({ status: 409 });
+    }
+    await submit(keeper, 'stock', day);
+  }
+  const report = (await get(owner, end)).finance!;
+  for (const a of report.statement) {
+    const ticket = await post(finance, 'Mapping', {
+      ledger: a.account,
+      code: 'A' + report.statement.indexOf(a),
+      centre: 'HQ',
+    });
+    await post(owner, 'Approve', { ticket });
+    const review = await post(finance, 'Balance', {
+      day: end,
+      ledger: a.account,
+      actual: String(+a.balance / 100),
+      reference: 'Independent trial balance',
+    });
+    await post(owner, 'Approve', { ticket: review });
+  }
+  const checked = await readRun(owner);
+  expect(checked.gates.filter((g) => !g[1])).toEqual([]);
+  expect(checked.ready).toBe(true);
+  expect(await db.stockMovement.count({ where: { propertyId: p } })).toBe(0);
+  expect(await db.order.count({ where: { propertyId: p } })).toBe(0);
+  await db.stockBalance.update({ where: { id: balance.id }, data: { revision: { increment: 1 } } });
+  expect((await readRun(owner)).ready).toBe(false);
 });

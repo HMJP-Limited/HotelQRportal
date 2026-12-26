@@ -12,6 +12,8 @@
 			# and all other CRS checks enabled; extend only this resource's methods.
 			SecRule REQUEST_URI "@streq /api/v1/staff/appearance" "id:100010,phase:1,pass,nolog,t:none,setvar:'tx.allowed_methods=GET HEAD POST OPTIONS PUT'"
 			SecRule REQUEST_URI "@streq /api/v1/staff/auth-appearance" "id:100013,phase:1,pass,nolog,t:none,setvar:'tx.allowed_methods=GET HEAD POST OPTIONS PUT'"
+			# Personal workspace preference. Only the staff site accepts PATCH.
+			SecRule REQUEST_URI "@streq /api/v1/staff/workspace-theme" "id:100021,phase:1,pass,nolog,t:none,setvar:'tx.allowed_methods={args[3]}'"
 			# Hotel SKU saves products and prices only on the property resource.
 			SecRule REQUEST_URI "@rx ^/api/v1/staff/sku/[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$" "id:100019,phase:1,pass,nolog,t:none,setvar:'tx.allowed_methods=GET HEAD POST OPTIONS PUT'"
 			# Only the QR Admin listener accepts reporting grant updates. Keep
@@ -61,8 +63,8 @@
 			path_regexp ^/api/v1/admin/properties/[0-9a-fA-F-]{36}/brand/assets/(logo|logo_dark|icon|favicon|hero)$
 		}
 	}
-	import hotel_waf @brand_upload 7340032 "{args[0]}"
-	import hotel_waf @ordinary_request 2097152 "{args[0]}"
+	import hotel_waf @brand_upload 7340032 "{args[0]}" "{args[1]}"
+	import hotel_waf @ordinary_request 2097152 "{args[0]}" "{args[1]}"
 
 	rate_limit {
 		zone public_api_per_network {
@@ -89,7 +91,7 @@
 
 {$SITE_ADDRESS:order.hotelqr.invalid} {
 	encode zstd gzip
-	import edge_security "GET HEAD POST OPTIONS"
+	import edge_security "GET HEAD POST OPTIONS" "GET HEAD POST OPTIONS"
 
 	header {
 		-Server
@@ -117,7 +119,7 @@
 
 {$STAFF_SITE_ADDRESS:staff.hotelqr.invalid} {
 	encode zstd gzip
-	import edge_security "GET HEAD POST OPTIONS"
+	import edge_security "GET HEAD POST OPTIONS" "GET HEAD POST OPTIONS PATCH"
 
 	header {
 		-Server
@@ -161,7 +163,7 @@
 
 {$SUPERADMIN_SITE_ADDRESS:superadmin.hotelqr.invalid} {
 	encode zstd gzip
-	import edge_security "GET HEAD POST OPTIONS PUT"
+	import edge_security "GET HEAD POST OPTIONS PUT" "GET HEAD POST OPTIONS"
 
 	header {
 		-Server

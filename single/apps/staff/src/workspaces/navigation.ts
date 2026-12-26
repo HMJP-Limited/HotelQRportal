@@ -1,6 +1,8 @@
+import type { StaffIdentity } from '../lib/auth.js';
 import type { LucideIcon } from 'lucide-react';
 export type Nav = [string, string, LucideIcon, number?];
 const groups: Record<string, string> = {
+  rollout: 'Go-live controls',
   'duty-stock':'Outlet stock',credentials:'Credentials',
   'director-staff': 'Shifts & team',
   'director-executive': 'Reports & analytics',
@@ -60,4 +62,17 @@ export function groupPages(nav: Nav[], finance: boolean) {
     result.set(key, [...(result.get(key) ?? []), item]);
   }
   return result;
+}
+
+// The label is presentation only. Access remains scoped by the authorised page list.
+export function workspaceLabel(
+  roles: StaffIdentity['roles'],
+  propertyId: string,
+  finance: boolean,
+  director = false,
+) {
+  if (director) return 'Director oversight';
+  if (!finance) return 'Storekeeping';
+  const has = (role: string) => roles.some((r) => r.propertyId === propertyId && r.role === role);
+  return has('manager') && !has('accountant') ? 'Management' : 'Accounting';
 }

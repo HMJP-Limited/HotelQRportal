@@ -15,11 +15,15 @@ trap cleanup EXIT
 sed '/^{$SITE_ADDRESS/,$d' Caddyfile > "$dir/Caddyfile"
 cat >> "$dir/Caddyfile" <<'EOF'
 http://127.0.0.1:8051 {
-  import edge_security "GET HEAD POST OPTIONS"
+  import edge_security "GET HEAD POST OPTIONS" "GET HEAD POST OPTIONS PATCH"
+  respond "accepted" 200
+}
+http://127.0.0.1:8053 {
+  import edge_security "GET HEAD POST OPTIONS" "GET HEAD POST OPTIONS"
   respond "accepted" 200
 }
 http://127.0.0.1:8052 {
-  import edge_security "GET HEAD POST OPTIONS PUT"
+  import edge_security "GET HEAD POST OPTIONS PUT" "GET HEAD POST OPTIONS"
   respond "accepted" 200
 }
 EOF
@@ -68,3 +72,14 @@ check_reporting 403 8052 PATCH "$reporting"
 check_reporting 403 8052 PUT "$reporting/extra"
 check_reporting 403 8052 PUT "${reporting%/*}/invalid"
 echo "Reporting access PUT passed only on the QR Admin endpoint."
+
+theme=/api/v1/staff/workspace-theme
+grants='{"theme":"stores"}'
+check_reporting 200 8051 PATCH "$theme"
+grants='{"theme":"accounts"}'
+check_reporting 200 8051 PATCH "$theme"
+check_reporting 403 8051 DELETE "$theme"
+check_reporting 403 8051 PATCH "$theme/other"
+check_reporting 403 8052 PATCH "$theme"
+check_reporting 403 8053 PATCH "$theme"
+echo "Workspace theme PATCH passed only on the staff endpoint."

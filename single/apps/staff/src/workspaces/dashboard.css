@@ -23,7 +23,7 @@
   --warm: #fff1da;
   --red: #be4043;
   --rose: #ffecec;
-  --other: #e59a37;
+  --other: #b05a0d;
   --paint: #069980;
   --inverse: white;
   --rad: 14px;
@@ -48,9 +48,9 @@
   --active: #e9efff;
   --ghost: #c7d6ff;
   --paint: #4464e5;
-  --other: #149c91;
+  --other: #008478;
 }
-html[data-pos-mode=dark] .rf .tdx {
+html:is([data-pos-mode='dark'], [data-staff-theme='graphite_night']:not([data-pos-mode='light'])) .rf .tdx {
   color-scheme: dark;
   --bg: #0d1419;
   --panel: #151f26;
@@ -73,7 +73,7 @@ html[data-pos-mode=dark] .rf .tdx {
   --rad: 10px;
   --gap: 14px;
 }
-html[data-pos-mode=dark] .rf[data-work-theme=accounts] .tdx {
+html:is([data-pos-mode='dark'], [data-staff-theme='graphite_night']:not([data-pos-mode='light'])) .rf[data-work-theme=accounts] .tdx {
   --bg: #0c111d;
   --panel: #151e30;
   --deep: #101827;
@@ -2122,8 +2122,8 @@ html[data-pos-mode=dark] .rf[data-work-theme=accounts] .tdx {
 .tdx .book-blocks span,.tdx .book-state {text-transform:uppercase;letter-spacing:.07em;font:600 12px var(--tech)}
 .tdx .book-blocks b {font:700 clamp(18px,1.55vw,28px) var(--mono);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .tdx .book-blocks small,.tdx .book p {font-size:13px;line-height:1.5;color:var(--mut)}
-.tdx .book-blocks>div:first-child {background:#12493f;color:white;border-color:#24615a}
-.tdx .book-blocks>div:first-child small {color:#c9e9df}
+.tdx .book-blocks>div:first-child {background:var(--work-highlight);color:white;border-color:var(--work-highlight)}
+.tdx .book-blocks>div:first-child small {color:#ffffffde}
 .tdx .book-blocks>div:nth-child(3) b,.tdx .book .attention {color:var(--warn)}
 .tdx .book-layout {display:grid;grid-template-columns:minmax(0,1.65fr) minmax(290px,1fr);gap:var(--gap)}
 .tdx .book-layout .row {width:100%;text-align:left}
@@ -2169,7 +2169,7 @@ html[data-pos-mode=dark] .rf[data-work-theme=accounts] .tdx {
 .workbar-tools button {cursor:pointer}
 .workbar-tools svg {width:17px;height:17px}
 .workbar-tools button:hover {background:var(--staff-bg)}
-.workbar-tools b {font:600 12px 'Plex',monospace;border-radius:6px;padding:3px 6px;background:#146455;color:white}
+.workbar-tools b {font:600 12px 'Plex',monospace;border-radius:6px;padding:3px 6px;background:var(--work-action);color:white}
 .rf[data-desk] .tdx {min-height:auto}
 .rf[data-desk] .tdx main {max-width:1550px;width:100%;padding:22px clamp(14px,3cqw,36px);margin:0 auto}
 .tdx .desk-page h1 {margin:0 0 10px}

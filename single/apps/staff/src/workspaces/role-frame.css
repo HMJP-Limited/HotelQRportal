@@ -226,6 +226,8 @@
   top: 100%;
   right: 0;
   width: min(280px, 90vw);
+  max-height: calc(100dvh - 140px);
+  overflow-y: auto;
   overflow-wrap: anywhere;
 }
 .rf-popup small {
@@ -505,7 +507,7 @@
   --staff-brand: #007964;
   --staff-brand-dark: #005746;
 }
-html[data-pos-mode='dark'] .rf {
+html:is([data-pos-mode='dark'], [data-staff-theme='graphite_night']:not([data-pos-mode='light'])) .rf {
   --staff-bg: #0d1419;
   --staff-paper: #151f26;
   --staff-ink: #edf4f6;
@@ -514,7 +516,7 @@ html[data-pos-mode='dark'] .rf {
   --staff-brand: #51e1ba;
   --staff-brand-dark: #8ff2d2;
 }
-html[data-pos-mode='dark'] .rf[data-work-theme='accounts'] {
+html:is([data-pos-mode='dark'], [data-staff-theme='graphite_night']:not([data-pos-mode='light'])) .rf[data-work-theme='accounts'] {
   --staff-bg: #0c111d;
   --staff-paper: #151e30;
   --staff-ink: #f1f5ff;
@@ -554,14 +556,31 @@ html[data-pos-mode='dark'] .rf[data-work-theme='accounts'] {
 .rf-theme option {
   background: var(--staff-paper);
 }
-.rf-theme span[role='alert'] {
-  position: absolute;
-  top: 100%;
-  right: 0;
-  min-width: 170px;
+.rf-theme-notice {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  padding: 8px 20px;
   background: var(--staff-paper);
-  color: var(--staff-warn);
-  padding: 8px;
+  border-block-end: 1px solid var(--staff-line);
+  color: var(--staff-ink);
+  font: 500 14px/1.45 system-ui;
+}
+.rf-theme-notice button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border-radius: 8px;
+  border: 1px solid var(--staff-line);
+  background: var(--staff-bg);
+  color: var(--staff-brand);
+  cursor: pointer;
+  min-height: 40px;
+  padding: 0 12px;
+}
+@media print {
+  .rf-theme-notice { display: none; }
 }
 .rf-context > * {
   display: block;
@@ -628,9 +647,11 @@ html[data-pos-mode='dark'] .rf[data-work-theme='accounts'] {
 }
 .rf[data-work-theme='accounts'] {
   --work-action: #304fc2;
+  --work-highlight: #233d88;
 }
 .rf[data-work-theme='stores'] {
   --work-action: #007964;
+  --work-highlight: #12493f;
 }
 .rf .ov {
   --surface: var(--staff-paper);

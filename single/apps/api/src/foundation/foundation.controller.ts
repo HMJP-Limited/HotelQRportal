@@ -20,6 +20,7 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
 import { CurrentUser, type StaffUserData } from '../common/decorators/request.decorators.js';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
 import { context, input, type Input } from './model.js';
+import { rollout, rolloutAccess, rolloutRequest, type RolloutInput } from './rollout.js';
 import { lock } from './finance.js';
 import { command, read } from './controls.js';
 
@@ -38,6 +39,44 @@ export class FoundationController {
       { id: string; name: string }[]
     >`select distinct p.id,p.name from properties p join role_assignments r on r."propertyId"=p.id left join hotel_duties d on d.assignment=r.id and d.property_id=p.id where p.status='active' and r."userId"=${actor.id} and r."outletId" is null and coalesce(r.scope,'')<>'unassigned' and (r.role in ('group_admin','property_admin','accountant','front_desk') or d.duty is not null) order by p.name`;
     return list.filter((p) => actor.roles.some((r) => r.propertyId === p.id && !r.outletId));
+  }
+  @Get(':propertyId/rollout/access')
+  @Header('Cache-Control', 'no-store')
+  access(@CurrentUser() user: StaffUserData, @Param('propertyId', ParseUUIDPipe) p: string) {
+    return this.db.$transaction(async (tx) => ({ visible: !!(await rolloutAccess(tx, p, user)) }));
+  }
+  @Get(':propertyId/rollout')
+  @Header('Cache-Control', 'no-store')
+  readiness(
+    @CurrentUser() user: StaffUserData,
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @Query('through') through?: string,
+  ) {
+    return this.db.$transaction((tx) => rollout(tx, p, user, through), {
+      isolationLevel: 'RepeatableRead',
+      timeout: 20000,
+    });
+  }
+  @Post(':propertyId/rollout')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  record(
+    @CurrentUser() user: StaffUserData,
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @Body(new ZodValidationPipe(rolloutRequest)) input: RolloutInput,
+    @Headers('x-step-up-token') proof?: string,
+  ) {
+    if (!['accounts', 'stock'].includes(input.action) && !this.auth.verifyStepUp(proof, user.id))
+      throw new ForbiddenException({
+        error: { code: 'STEP_UP_REQUIRED', message: 'Verify your identity to continue.' },
+      });
+    return this.db.$transaction(
+      async (tx) => {
+        await lock(tx, p);
+        return rollout(tx, p, user, input.through, input);
+      },
+      { isolationLevel: 'Serializable', timeout: 20000 },
+    );
   }
   @Get(':propertyId')
   @Header('Cache-Control', 'no-store')

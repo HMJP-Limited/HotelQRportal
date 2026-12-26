@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { Bell } from 'lucide-react';
 import { paymentBand } from './desk-ledger.js';
-import { groupPages } from './navigation.js';
+import { groupPages, workspaceLabel } from './navigation.js';
 
 it('groups only the pages supplied for the role', () => {
   const groups = groupPages(
@@ -33,4 +33,18 @@ it('separates collection from service and preserves the order status', () => {
   expect(paymentBand({ ...row, status: 'voided' })).toBe('voided');
   expect(paymentBand({ ...row, due: undefined })).not.toBe('Paid · placed');
   expect(row.status).toBe('placed');
+});
+
+it('keeps dashboard labels scoped to this hotel, workspace and role', () => {
+  const roles = [
+    { propertyId: 'a', role: 'manager' },
+    { propertyId: 'b', role: 'accountant' },
+  ];
+  expect(workspaceLabel(roles, 'a', true)).toBe('Management');
+  expect(workspaceLabel(roles, 'a', false)).toBe('Storekeeping');
+  expect(workspaceLabel(roles, 'b', true)).toBe('Accounting');
+  expect(workspaceLabel(roles, 'b', true, true)).toBe('Director oversight');
+  expect(workspaceLabel([...roles, { propertyId: 'a', role: 'accountant' }], 'a', true)).toBe(
+    'Accounting',
+  );
 });
