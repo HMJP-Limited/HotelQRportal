@@ -119,7 +119,7 @@ export function DesktopMenuBar({
     }, {
       label:'Credentials',icon:KeyRound,entries:items.filter(i=>sidebarGroup(i)==='Credentials')
     }, {
-      label:'Shift reports',icon:ClipboardList,entries:items.filter(i=>sidebarGroup(i)==='Shift reports')
+      label:'Shifts & team',icon:ClipboardList,entries:items.filter(i=>sidebarGroup(i)==='Shifts & team')
     }, {
       label: 'God View',icon:ClipboardList,entries:items.filter(i=>sidebarGroup(i)==='God View')
     }, {
@@ -129,7 +129,7 @@ export function DesktopMenuBar({
       icon: Settings2,
       entries: items.filter(
         (item) =>
-          ![...ops, ...finance,'Credentials','Outlet stock', 'Tax & Compliance', 'Shift reports', 'God View', 'Transaction Centre', 'Orders & payments'].includes(sidebarGroup(item)) &&
+          ![...ops, ...finance,'Credentials','Outlet stock', 'Tax & Compliance', 'Shifts & team', 'God View', 'Transaction Centre', 'Orders & payments'].includes(sidebarGroup(item)) &&
           item.to !== '/security',
       ),
     },

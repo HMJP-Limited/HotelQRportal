@@ -37,6 +37,10 @@ const groups: Record<string, string> = {
   controls: 'Administration',
   setup: 'Administration',
   sku: 'Catalogue',
+  'my-balances':'Shifts & team',
+  'payment-verification':'Shifts & team',
+  'balance-ranking':'Shifts & team',
+  'sales-ranking':'Shifts & team',
   'staff-shifts': 'Shifts & team',
   'my-shifts': 'Shifts & team',
   'shift-handover': 'Shifts & team',
@@ -55,7 +59,7 @@ const groups: Record<string, string> = {
   security: 'My account',
 };
 export const section = (id: string, finance: boolean) =>
-  (id==='setup' && finance ? 'Administration' : groups[id]) ?? (finance ? 'Ledger & reports' : 'Stock operations');
+  id.startsWith('god-')?'God View':(id==='setup' && finance ? 'Administration' : groups[id]) ?? (finance ? 'Ledger & reports' : 'Stock operations');
 export function groupPages(nav: Nav[], finance: boolean) {
   const result = new Map<string, Nav[]>();
   for (const item of nav) {

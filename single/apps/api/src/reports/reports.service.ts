@@ -676,7 +676,7 @@ export class ReportsService {
         take: 500,
       }),
       this.db.$queryRaw<{ userId: string; tasks: import('@hotelqr/contracts').StaffTask[] }[]>`
-       SELECT g.user_id AS "userId",g.tasks FROM staff_page_grants g
+       SELECT g.user_id AS "userId",g.tasks FROM staff_effective_grants g
        JOIN role_assignments a ON a.id=g.assignment_id AND a."userId"=g.user_id AND a."propertyId"=g.property_id AND a.role=g.role
        WHERE g.property_id=${propertyId} AND a."outletId" IS NULL AND g.outlet_id IS NULL AND cardinality(g.tasks)>0`,
     ]);

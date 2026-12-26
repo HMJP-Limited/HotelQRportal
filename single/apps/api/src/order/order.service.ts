@@ -1461,18 +1461,19 @@ export class OrderService {
           if (input.expectedTotalMinor !== undefined) {
             const target = await tx.order.findFirst({
               where: {
-                outletId,
-                outlet: assistedOutletScope(actor),
-                isSynthetic: false,
+                ...await guestDocumentScope(tx,actor,outletId,reference),
                 OR: [{ id: reference }, { number: reference }],
               },
               select: { id: true },
             });
             if (!target) throw new NotFoundException('Order unavailable in this outlet.');
-            await tx.$queryRaw`SELECT id FROM active_orders WHERE id=${target.id} AND "outletId"=${outletId} FOR UPDATE`;
+            await tx.$queryRaw`SELECT id FROM active_orders WHERE id=${target.id} FOR UPDATE`;
             reference = target.id;
           }
           const order = await editableOrder(tx, actor, outletId, reference);
+          // Cross-outlet receipt access applies only to the linked bill. All
+          // pricing, stock movements and audit entries use the selling outlet.
+          outletId=order.outletId;
           const { id, revision, outlet, propertyId, currency } = order;
           if (revision !== input.revision) this.revisionConflict();
           const reduced = new Map(input.reductions.map((i) => [i.id, i.remaining]));

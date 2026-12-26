@@ -1,3 +1,16 @@
+import {OwnerOrders} from '@hotelqr/report-ui';
+import {saveOwnerStatement} from '../desktop/owner-statement.js';
+import {DesktopActions,LockTerminal,TerminalSettings} from '../desktop/toolbar.js';
+import {ProfileSettings} from '../desktop/profiles.js';
+import {PosGuide} from '../desktop/guide.js';
+import {StaffSupport} from '../features/staff-support.js';
+import {canSee} from '../lib/portal-policy.js';
+import {deskSetting} from '../desktop/bridge.js';
+import {useStaffAlerts} from '../lib/use-staff-alerts.js';
+import type {AlertOutlet} from '../lib/staff-alerts.js';
+import {useQuery} from '@tanstack/react-query';
+import {IncomingOrders} from '../desktop/incoming.js';
+import {Preparation} from '../features/preparation.js';
 import { useWorkspaceTheme } from './theme.js';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
@@ -88,6 +101,11 @@ export function RoleFrame({
     user.id,
     finance ? 'accounts' : 'stores',
   );
+  useEffect(()=>{
+    const html=document.documentElement;
+    html.dataset.workPalette=theme;
+    return ()=>{delete html.dataset.workPalette};
+  },[theme]);
   const label = workspaceLabel(user.roles, property, finance, director);
   const otherLabel = workspaceLabel(user.roles, property, !finance);
   const key = label + '.navigation.' + property + '.' + user.id;
@@ -325,6 +343,17 @@ export function RoleFrame({
               {title}
             </small>
           </div>
+          {pos&&<DeskClock/>}
+          {!director&&online&&!pos?.practice&&canSee(user,'/split-orders',property)&&<OrderTools key={property+user.id} property={property} user={user}/>}
+          {online&&!pos?.practice&&<OwnerOrders key={'executive'+property+user.id} request={api} propertyId={property} operator={user.id}
+            save={pos?lines=>saveOwnerStatement(lines,user.id):undefined}/>}
+          {pos&&<LockTerminal/>}
+          <DesktopActions>
+            <PosGuide/>
+            {!director&&<StaffSupport key={user.id+property} property={property} user={user.id} online={online}/>}
+            {pos&&<TerminalSettings user={user}/>}
+            {pos&&!pos.practice&&<ProfileSettings name={user.name}/>}
+          </DesktopActions>
           <span className={'rf-connection' + (!online ? ' offline' : '')}>
             {online ? 'Online' : 'Offline'}
           </span>
@@ -464,4 +493,19 @@ export function RoleFrame({
       </dialog>
     </div>
   );
+}
+
+function DeskClock(){
+ const [now,set]=useState(()=>new Date());
+ useEffect(()=>{const timer=setInterval(()=>set(new Date()),10000);return ()=>clearInterval(timer)},[]);
+ return <time className="rf-clock" title={deskSetting('name')}>{now.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}<small>{deskSetting('name')}</small></time>
+}
+
+function OrderTools({user,property}:{user:StaffIdentity;property:string}){
+ const {data=[]}=useQuery({queryKey:['staff-outlets',user.id],queryFn:()=>api<AlertOutlet[]>('/api/v1/staff/outlets'),retry:false});
+ const alerts=useStaffAlerts(user,property,data.filter(o=>o.propertyId===property),data);
+ return <>
+ {alerts.incoming.enabled&&<IncomingOrders incoming={alerts.incoming} sound={alerts.sound}/>}
+ <Preparation user={user.id} property={property} playOnce={alerts.playOnce}/>
+ </>;
 }

@@ -4,7 +4,7 @@ import { ConflictException, NotFoundException } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import type { StaffUserData } from '../common/decorators/request.decorators.js';
-import { assistedOutletScope } from './assisted-scope.js';
+import { guestDocumentScope } from './assisted-scope.js';
 import { roomPricingOutlets } from '../cart/pricing.service.js';
 
 export const editSchema = z
@@ -36,9 +36,8 @@ export async function editableOrder(
 ) {
   const order = await db.order.findFirst({
     where: {
-      outletId,
-      outlet: { ...assistedOutletScope(actor), status: 'active' },
-      isSynthetic: false,
+      ...await guestDocumentScope(db,actor,outletId,reference),
+      AND:[{outlet:{status:'active'}}],
       OR: [{ id: reference }, { number: reference }],
     },
     include: {
@@ -106,7 +105,7 @@ export async function editableOrder(
   if (
     await db.businessDay.findFirst({
       where: {
-        outletId,
+        outletId:order.outletId,
         status: { not: 'open' },
         openedAt: { lte: order.placedAt },
         closedAt: { gte: order.placedAt },

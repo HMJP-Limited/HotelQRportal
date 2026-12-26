@@ -141,6 +141,9 @@ export class JwtAuthGuard implements CanActivate {
           Reflect.hasMetadata(taskMetadata, context.getHandler())) ||
           endpoint.startsWith('/api/v1/reports/') ||
           endpoint.startsWith('/api/v1/staff/sku/') ||
+          endpoint.startsWith('/api/v1/staff/owner-orders/') ||
+          endpoint.startsWith('/api/v1/staff/support/') ||
+          endpoint.endsWith('/split-confirm') ||
           endpoint.startsWith('/api/v1/staff/pos-operations/'))
       ) {
         request.user.grants = await myTasks(this.prisma, request.user);

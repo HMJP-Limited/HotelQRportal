@@ -17,6 +17,8 @@ export const STAFF_TASKS = {
     '/assisted-orders',
     'Take and review guest orders, place service requests and see own history',
   ],
+  'orders.executive_report': ['/executive-orders', 'Read Executive Order reports in the assigned outlets'],
+  'split.collect': ['/split-orders', 'Confirm verified split payments at assigned outlets'],
   'orders.history': ['/my-orders', 'Review own order history in scope'],
   'reports.operations': ['/reports', 'Open shared operations and product reports'],
   'reports.finance': ['/reports', 'Open shared finance and payment reports'],

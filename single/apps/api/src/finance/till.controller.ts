@@ -1,3 +1,4 @@
+import {assertCollectionWindow} from './shift-balances.js';
 import {manual as recordDistribution} from '../payment/distribution-ledger.js';
 import {available,staffSurface} from '../payment/collections-policy.js';
 import {invalidateAllocation} from '../payment/collections.service.js';
@@ -372,17 +373,23 @@ export class TillController {
       drawerFailed: !!(drawer && 'drawerFailed' in drawer && drawer.drawerFailed),
     };
   }
+  async verifiedCash(tx:Prisma.TransactionClient,site:string,actor:StaffUserData,orderId:string,amountMinor:number,shiftId:string,requestId:string){
+   const {row,created}=await this.collectWithin(tx,site,actor,collectionSchema.parse({requestId,orderId,shiftId,amountMinor,tenderedMinor:amountMinor}),undefined,true);
+   if(!created)throw new ConflictException('This collection has already been recorded.');
+   return row.id;
+  }
   private async collectWithin(
     tx: Prisma.TransactionClient,
     id: string,
     actor: StaffUserData,
     input: z.infer<typeof collectionSchema>,
     bulk?: { revision: number; currency: string; batchId: string },
+    verifiedLate=false,
   ) {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${input.orderId}))`;
     await tx.$queryRaw`SELECT id FROM active_orders WHERE id=${input.orderId} AND "outletId"=${id} FOR UPDATE`;
     const shift = await tx.tillShift.findFirst({
-      where: { id: input.shiftId, cashierId: actor.id, businessDay: { outletId: id } },
+      where: { id: input.shiftId, ...(!verifiedLate&&{cashierId:actor.id}), businessDay: { outletId: id } },
     });
     if (!shift) throw new NotFoundException('Till unavailable');
     const existing = await tx.cashCollection.findUnique({
@@ -416,6 +423,7 @@ export class TillController {
       include: billPayments,
     });
     if (!order) throw new NotFoundException('Bill unavailable for cash collection.');
+    if(!verifiedLate)await assertCollectionWindow(tx,order.id);
     await assertNoPendingCorrection(tx, order.id);
     const legacy =
       order.deliveredAt &&

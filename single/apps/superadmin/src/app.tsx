@@ -1012,7 +1012,7 @@ function HotelCommandCenter({
             )}
             {section==='inventory/outlets'&&propertyId&&<OutletStock key={propertyId+identity.id} user={identity.id} api={ownerApi} property={propertyId} settings/>}
             {section==='credentials/vault'&&propertyId&&identity.roles.some(r=>r.propertyId===propertyId&&r.role==='group_admin'&&!r.outletId)&&<ProjectVault key={propertyId+identity.id} user={identity.id} api={ownerApi} property={propertyId}/>}
-            {section === 'access/groups' ? <AccessGroupsPage navigate={navigate} /> : null}
+            {section === 'access/groups' ? <AccessGroupsPage key={propertyId} property={identity.roles.some(r=>r.propertyId===propertyId&&r.role==='group_admin'&&!r.outletId)?propertyId:undefined} navigate={navigate} /> : null}
             {section === 'access/security' ? <OwnerAccountSecurity navigate={navigate} /> : null}
             {section.startsWith('printing/') && propertyId && (
               <PrintManagement

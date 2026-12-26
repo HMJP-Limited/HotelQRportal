@@ -1,0 +1,120 @@
+.shift-bal {
+  color: var(--staff-ink);
+  padding: clamp(12px, 2vw, 28px);
+  max-width: 1500px;
+  margin: auto;
+  min-width: 0;
+}
+.shift-bal header,
+.shift-bal h1,
+.sb-filters,
+.sb-review {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.shift-bal h1,
+.shift-bal h2,
+.shift-bal p {
+  margin: 0;
+}
+.shift-bal header {
+  justify-content: space-between;
+}
+.shift-bal h1 {
+  font-size: clamp(20px, 2.5vw, 30px);
+  letter-spacing: -0.03em;
+}
+.shift-bal h2 {
+  font-size: 18px;
+  margin-block: 12px;
+}
+.shift-bal p {
+  padding: 12px 0;
+  line-height: 1.5;
+}
+.sb-filters {
+  align-items: flex-end;
+  margin-bottom: 14px;
+}
+.shift-bal label {
+  display: grid;
+  gap: 5px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.shift-bal :is(input:not([type='checkbox']), button, select),
+.sb-stats > div,
+.sb-table,
+.sb-review {
+  background: var(--staff-paper, #fff);
+  border: 1px solid var(--staff-line, #d6dfed);
+  border-radius: 10px;
+  color: inherit;
+  padding: 10px 14px;
+  font: inherit;
+}
+.shift-bal button {
+  cursor: pointer;
+  display: inline-flex;
+  gap: 7px;
+  align-items: center;
+  min-height: 42px;
+}
+.shift-bal button:hover,
+.shift-bal button[aria-expanded='true'],
+.shift-bal button.sb-verify {
+  background: var(--rail-bg, #113e36);
+  color: white;
+}
+.sb-stats {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(min(185px, 100%), 1fr));
+  margin: 18px 0;
+}
+.sb-stats strong {
+  display: block;
+  font-size: clamp(17px, 1.5vw, 24px);
+  margin-top: 8px;
+  overflow-wrap: anywhere;
+}
+.sb-table {
+  overflow: auto;
+  padding: 0;
+  max-height: 65vh;
+}
+.sb-table table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+}
+.sb-table th {
+  position: sticky;
+  top: 0;
+  background: var(--rail-bg, #113e36);
+  color: white;
+  font-size: 13px;
+}
+.sb-table :is(td, th),
+.sb-table p {
+  padding: 12px;
+  border-bottom: 1px solid var(--staff-line, #d6dfed);
+}
+.sb-table small {
+  display: block;
+  margin-top: 6px;
+}
+.sb-review {
+  margin-block: 12px;
+  border-left: 4px solid #288568;
+}
+.sb-review :is(p, h2) {
+  width: 100%;
+  padding: 0;
+}
+.sb-review label:has(input[type='checkbox']) {
+  display: block;
+}

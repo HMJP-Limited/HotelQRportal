@@ -1,3 +1,4 @@
+import { ReasonField } from '@hotelqr/report-ui';
 import { NotebookPen } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -165,13 +166,13 @@ function NotesDialog({ outletId, reference, close }: Props & { close: () => void
                 </label>
                 <label>
                   Reason for linking
-                  <input
+                  <ReasonField category="order"
                     required
                     minLength={5}
                     maxLength={300}
                     value={reason}
                     disabled={pending || !!review}
-                    onChange={(e) => explain(e.target.value)}
+                    onValueChange={(reasonText) => explain(reasonText)}
                   />
                 </label>
                 {review && (

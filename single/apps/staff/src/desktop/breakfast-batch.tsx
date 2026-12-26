@@ -1,3 +1,4 @@
+import { ReasonField } from '@hotelqr/report-ui';
 import { ExtraFields, serviceTotal } from './breakfast-services.js';
 import { useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -467,11 +468,11 @@ export function BreakfastBatch({
                 </label>
                 <label>
                   Reason for entry
-                  <input
+                  <ReasonField category="breakfast"
                     placeholder="e.g. Morning service log"
                     value={reason}
                     maxLength={160}
-                    onChange={(e) => explain(e.target.value)}
+                    onValueChange={(reasonText) => explain(reasonText)}
                   />
                 </label>
               </div>

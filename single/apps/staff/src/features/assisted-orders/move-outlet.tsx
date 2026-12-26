@@ -1,3 +1,4 @@
+import { ReasonField } from '@hotelqr/report-ui';
 import { useState, useRef, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -218,13 +219,13 @@ function MoveDialog({ order, propertyId, close, onSuccess }: Props & { close: ()
               <>
                 <label>
                   Transfer reason
-                  <input
+                  <ReasonField category="order"
                     required
                     disabled={saving}
                     minLength={5}
                     maxLength={200}
                     value={reason}
-                    onChange={(e) => edit(e.target.value)}
+                    onValueChange={(reasonText) => edit(reasonText)}
                   />
                 </label>
               </>

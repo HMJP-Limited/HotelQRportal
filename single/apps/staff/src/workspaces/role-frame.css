@@ -679,3 +679,40 @@ html:is([data-pos-mode='dark'], [data-staff-theme='graphite_night']:not([data-po
   background: var(--selected);
   color: var(--selected-ink);
 }
+
+@media screen {
+ html[data-work-palette=accounts]{--pos-caption-color:#142543;--pos-caption-text:#e3ebff;--staff-brand:#304fc2}
+ html[data-work-palette=stores]{--pos-caption-color:#102e37;--pos-caption-text:#daebee;--staff-brand:#007964}
+ .rf[data-work-theme] {--surface:var(--staff-paper);--ink:var(--staff-ink);--line:var(--staff-line);--accent:var(--work-action);--staff-subtle:var(--staff-bg)}
+ .rf[data-work-theme] .rf-header,.rf[data-work-theme]>.pos-menubar--command_row{
+   background:var(--rail-bg);color:var(--rail-ink);border-bottom:1px solid #ffffff22
+ }
+ .rf-header .rf-context small,.rf-header .rf-account>button small,.rf .rf-header>.staff-shell-icon{color:var(--rail-ink)}
+ .rf-header .rf-context strong,.rf .rf-header .oo-launch{color:#fff}
+ .rf .rf-header>button:disabled{opacity:.55;cursor:not-allowed}
+ .rf .rf-header .rf-account>button:hover,.rf .rf-header>button:hover,.rf .rf-header .pos-header-more>button:hover{background:#ffffff22}
+ .rf-header .rf-theme{background:#ffffff14;color:inherit;border-color:#ffffff40}
+ .rf-header .rf-theme select{color:inherit}
+ .rf-header .rf-theme option{color:var(--staff-ink);background:var(--staff-paper)}
+ .rf-clock{display:grid;margin-inline:6px;white-space:nowrap;font-variant-numeric:tabular-nums}
+ .rf-clock small{max-width:105px;text-overflow:ellipsis;overflow:hidden;font-size:11px}
+ .rf .rf-header .pos-header-more__panel{color:var(--staff-ink);background:var(--staff-paper);right:-60px;max-width:88vw}
+ .rf .rf-header .pos-header-more__panel>button{width:100%;font-size:14px}
+ .rf .rf-header .pos-header-more__panel>button span{display:inline;position:static;width:auto;height:auto;clip-path:none}
+ .rf .rf-header .oo-launch{position:relative}
+ .rf .dr .dr-goal{background:var(--rail-bg)}
+ .rf .dr-bars i,.rf .dr-meter i{background:var(--staff-brand)}
+ .rf .ov .dr-bars button{background:var(--staff-paper)}
+ .rf .ov .dr-bars button:hover{background:var(--selected)}
+ .rf .ov .dr-bars button[aria-pressed=true] i{background:#d2872b}
+ .rf .ov-card summary{font-weight:600;padding:10px 0;cursor:pointer}
+ html[data-pos-mode=dark] .rf{color-scheme:dark}
+ html[data-pos-mode=dark] .rf :is(.ov-card,.ov-box,.ov-scroll,.ov-controls,.dr-chart,.director-scope,.rf-popup,.rf-search,.rf-content table,.rf-content td){background-color:var(--staff-paper);color:var(--staff-ink);border-color:var(--staff-line)}
+ html[data-pos-mode=dark] .rf .rf-content :is(input:not([type=checkbox],[type=radio]),select,textarea){background-color:var(--staff-bg);border-color:var(--staff-line);color:var(--staff-ink)}
+ html[data-pos-mode=dark] .rf .rf-content :is(input,textarea)::placeholder{color:var(--staff-muted)}
+ html[data-pos-mode=dark] .rf .ov button:not(:hover,[aria-pressed=true],.dr-bars button){background:var(--staff-paper);color:var(--staff-ink);border-color:var(--staff-line)}
+ .rf .rf-header :focus-visible{outline:2px solid currentColor;outline-offset:1px}
+}
+@media screen and (max-width:1550px){.rf-clock,.rf-top-search span,.rf-account>button span{display:none}.rf .rf-header :is(button,a):not(:where(.pos-menubar *)){padding-inline:7px}}
+@media screen and (max-width:1200px){.rf-header .rf-connection{display:none}.rf-context{margin-inline:0}.rf .rf-header{padding-inline:6px;gap:1px}}
+@media screen and (max-width:700px){.rf-header .rf-context{display:none}.rf-header{justify-content:space-between;flex-wrap:wrap}.rf .rf-header .pos-header-more__panel{position:fixed;right:6px;top:60px}}

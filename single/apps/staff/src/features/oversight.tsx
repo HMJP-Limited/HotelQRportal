@@ -1,3 +1,6 @@
+import {godPeriods} from './god-periods.js';
+import {Link} from '@tanstack/react-router';
+import {transactionLabel} from '@hotelqr/contracts';
 import { ItemCountTable } from '../desktop/item-count-table.js';
 import {DirectorPanel} from "./director-panel.js";
 import {Nrs,type Queue} from './oversight-nrs.js';
@@ -21,43 +24,41 @@ export type Options={readOnly?:boolean;zone:string;full:boolean;staff:Person[];o
 type Bill=Report['bills'][number]&{canViewChanges?:boolean;parts?:{outlet:string;staff:string;code:string;net:number;due:number}[];ref?:string;staff?:string;vat:number;credit:number;lines?:{qty:number;product:string;promotion:string;amount:number;status:string}[]};
 export type Data=Omit<Report,'bills'|'receipts'>&{collections?:{channel:string;count:number;gross:number;fees:number;reported:number}[];nrs?:Queue;register?:Entry[]|null;pulse?:React.ComponentProps<typeof PulsePanel>['x'];receipts:(Report['receipts'][number]&{collector?:string;refunded?:number})[];bills:Bill[];shifts:{cashierId:string;registerName:string;openedAt:string;closedAt:string|null;openingMinor:number;expectedMinor:number|null;countedMinor:number|null;businessDay:{outletId:string;status:string}}[]};
 export const choices=['Today','Yesterday','This week','This month','This quarter','Half year','This year','Financial year','Custom'];
-export function interval(day:string,kind:string,fiscal=1){
- const d=new Date(day+'T00:00Z'),m=d.getUTCMonth(),y=d.getUTCFullYear();
- let a=+d,b=a+86400000;
- if(kind==='Yesterday'){b=a;a-=86400000}
- if(kind==='This week'){a-=((d.getUTCDay()+6)%7)*86400000;b=a+7*86400000}
- const months=({'This month':1,'This quarter':3,'Half year':6,'This year':12,'Financial year':12} as Record<string,number>)[kind];
- if(months){const start=kind==='Financial year'?fiscal-1-(m<fiscal-1?12:0):m-m%months;a=Date.UTC(y,start,1);b=Date.UTC(y,start+months,1)}
- return {from:new Date(a).toISOString().slice(0,16),to:new Date(b).toISOString().slice(0,16)}
-}
-export function Oversight({property,area}:{property:string;area:Area}){
+import {interval} from './god-periods.js';
+export {interval};
+export function Oversight({property,area,initialPeriod}:{property:string;area:Area;initialPeriod?:string}){
  const base='/api/v1/staff/oversight/'+property,user=currentUser()!.id;
  const options=useQuery({queryKey:[base,user,area],queryFn:()=>api<Options>(base+'/options/'+area),retry:false,gcTime:0});
- return <main className={area==='god'?'ov ov-god':'ov'}><h1>{area==='god'&&<ChartNoAxesCombined size={24}/>}{names[area]}</h1>{options.isError?<p role="alert">{options.error.message}</p>:options.data?<Workspace {...{property,base,user,area}} o={options.data}/>:<p>Checking access…</p>}</main>
+ return <main className={area==='god'?'ov ov-god':'ov'}><h1>{area==='god'&&<ChartNoAxesCombined size={24}/>}{names[area]}{initialPeriod&&' · '+initialPeriod}</h1>{options.isError?<p role="alert">{options.error.message}</p>:options.data?<Workspace {...{property,base,user,area,initialPeriod}} o={options.data}/>:<p>Checking access…</p>}</main>
 }
-function Workspace({property,base,user,area,o}:{property:string;base:string;user:string;area:Area;o:Options}){
+function Workspace({property,base,user,area,o,initialPeriod}:{initialPeriod?:string;property:string;base:string;user:string;area:Area;o:Options}){
  const today=new Intl.DateTimeFormat('sv-SE',{timeZone:o.zone}).format(new Date());
  const stamp=(v:string)=>new Date(v).toLocaleString('en-GB',{timeZone:o.zone,dateStyle:'medium',timeStyle:'short'});
- const [period,choose]=useState('Today'),[custom,range]=useState(interval(today,'Today')),[fiscal,month]=useState(1),[staff,person]=useState(''),[outlet,location]=useState(''),[shift,duty]=useState('');
+ const [period,choose]=useState(initialPeriod??'Today'),[custom,range]=useState(interval(today,'Today')),[fiscal,month]=useState(1),[staff,person]=useState(''),[outlet,location]=useState(''),[shift,duty]=useState('');
  const dates=period==='Custom'?custom:interval(today,period,fiscal);
  const [history,setHistory]=useState(false);
  const allowHistory=area!=='tax'&&currentUser()?.roles.some(r=>r.role==='group_admin'&&r.propertyId===property&&!r.outletId);
  const q=new URLSearchParams({area,...(allowHistory&&history&&{archived:'yes'}),...dates,...(staff&&{staff}),...(outlet&&{outlet}),...(shift&&{shift})});
+ const lifetime=period==='All time';
  const path=base+'/report?'+q.toString();
- const report=useQuery({queryKey:[user,path],queryFn:()=>api<Data>(path),retry:false,gcTime:0,refetchInterval:area==='god'?30000:false});
+ const report=useQuery({queryKey:[user,path],enabled:!lifetime,queryFn:()=>api<Data>(path),retry:false,gcTime:0,refetchInterval:area==='god'?30000:false});
  const r=report.data;
  const title=o.outlets.find(s=>s.id===outlet)?.name??(o.full?'All outlets':'My outlets');
  return <>
+ {area==='god'&&<nav aria-label="God View periods" className="god-period-links">
+ <Link to="/god-view" search={{propertyId:property}} activeOptions={{exact:true}} data-current={!initialPeriod}>Overview</Link>
+ {godPeriods.map(({id,period:kind,label,icon:Icon})=><Link key={id} to="/god-view" search={{propertyId:property,period:id}} activeOptions={{exact:true}} data-current={initialPeriod===kind}><Icon size={15}/>{label}</Link>)}
+ </nav>}
  <div className="ov-row ov-controls">
- <label>Period<select value={period} onChange={e=>{choose(e.target.value);range(dates);duty('')}}>{choices.map(k=><option key={k}>{k}</option>)}</select></label>
+ {!initialPeriod&&<label>Period<select value={period} onChange={e=>{choose(e.target.value);range(dates);duty('')}}>{choices.map(k=><option key={k}>{k}</option>)}</select></label>}
  {period==='Financial year'&&<label>Start month<select value={fiscal} onChange={e=>month(+e.target.value)}>{Array.from({length:12},(_,i)=><option key={i} value={i+1}>{i+1}</option>)}</select></label>}
  {period==='Custom'&&(['from','to'] as const).map(k=><label key={k}>{k==='to'?'Until (exclusive)':'From'}<input type="datetime-local" value={dates[k]} onChange={e=>range({...dates,[k]:e.target.value})}/></label>)}
  <label>Outlet<select value={outlet} onChange={e=>{location(e.target.value);duty('')}}><option value="">All authorised</option>{o.outlets.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
- {area!=='tax'&&<><label>Staff<select value={staff} onChange={e=>{person(e.target.value);duty('')}}><option value="">All staff</option>{o.staff.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
+ {area!=='tax'&&!lifetime&&<><label>Staff<select value={staff} onChange={e=>{person(e.target.value);duty('')}}><option value="">All staff</option>{o.staff.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
  <label>Actual shift<select value={shift} onChange={e=>{const s=o.shifts.find(x=>x.id===e.target.value);duty(e.target.value);if(s){person(s.userId);location(s.outletId??'')}}}><option value="">Use period</option>{o.shifts.filter(s=>!staff||staff===s.userId).map(s=><option key={s.id} value={s.id}>{+new Date(s.endsAt)>Date.now()?'Current · ':o.shifts.find(v=>v.userId===s.userId&&+new Date(v.endsAt)<=Date.now())?.id===s.id?'Previous · ':''}{o.staff.find(x=>x.id===s.userId)?.name} · {stamp(s.startsAt)} – {stamp(s.endsAt)}</option>)}</select></label></>}
-  {allowHistory&&<label><input type="checkbox" checked={history} onChange={e=>setHistory(e.target.checked)}/>Include archived transactions</label>}
- <button onClick={()=>void report.refetch()} disabled={report.isFetching}><RefreshCw/>Refresh</button></div>
- {report.isError?<p role="alert">{report.error.message}</p>:r?<Results filter={q.toString()} key={path} {...{base,user,area,o,property,stamp}} r={{...r,outlet:title,scope:'selected',title:names[area]}}/>:<p>Preparing report…</p>}
+  {allowHistory&&!lifetime&&<label><input type="checkbox" checked={history} onChange={e=>setHistory(e.target.checked)}/>Include archived transactions</label>}
+ {!lifetime&&<button onClick={()=>void report.refetch()} disabled={report.isFetching}><RefreshCw/>Refresh</button>}</div>
+ {lifetime?<AllTime base={base} outlet={outlet} user={user} zone={o.zone}/>:report.isError?<p role="alert">{report.error.message}</p>:r?<Results filter={q.toString()} key={path} {...{base,user,area,o,property,stamp}} r={{...r,outlet:title,scope:'selected',title:names[area]}}/>:<p>Preparing report…</p>}
  </>
 }
 function Results({base,user,area,o,property,stamp,r,filter}:{filter:string;base:string;user:string;area:Area;o:Options;property:string;stamp:(s:string)=>string;r:Data}){
@@ -84,6 +85,7 @@ function Results({base,user,area,o,property,stamp,r,filter}:{filter:string;base:
  <table><thead><tr><th>Channel</th><th>Payments</th><th>Gross</th><th>Fees</th><th>After fees</th></tr></thead><tbody>{r.collections.map(c=><tr key={c.channel}><td>{c.channel.replaceAll('_',' ')}</td><td>{c.count}</td><td>{cash(c.gross)}</td><td>{c.count===c.reported?cash(c.fees):'Pending'}</td><td>{c.count===c.reported?cash(c.gross-c.fees):'Pending'}</td></tr>)}</tbody></table><small>Verified credits before refunds, grouped by the collecting order’s outlet. Payouts are reconciled separately.</small></section>}
  {r.nrs&&<Nrs base={base} x={r.nrs} operate={o.rights.includes('nrs')}/>}
  {area==='tax'&&<TaxPanel {...{r,o,base,cash}}/>}
+ {area==='god'&&<Breakdown totals={r.totals} currency={r.currency} types={typesFor(r.bills)}/>}
  {o.readOnly&&area==="god"&&<DirectorPanel {...{base,user,property,cash,stamp,filter}}/>}
  {r.pulse&&<PulsePanel readOnly={o.readOnly} {...{base,r,cash,stamp}} x={r.pulse}/>}
  <div className="ov-row ov-tabs">{tabs.map(k=><button key={k} aria-pressed={tab===k} onClick={()=>{select(k);view(undefined);find('')}}>{k}</button>)}</div>
@@ -102,4 +104,41 @@ function Results({base,user,area,o,property,stamp,r,filter}:{filter:string;base:
 }
 export function Table({columns,rows}:{columns:string[];rows:React.ReactNode[][]}){
  return <div className="ov-scroll"><table><thead><tr>{columns.map(c=><th key={c}>{c}</th>)}</tr></thead><tbody>{rows.map((row,i)=><tr key={i}>{row.map((v,j)=><td key={j}>{v??'—'}</td>)}</tr>)}</tbody></table>{!rows.length&&<p>No matching records.</p>}</div>
+}
+
+type Totals=Record<string,number>;
+type BreakdownRow={label:string;count:number;amount:number};
+function typesFor(bills:Data['bills']){
+ const groups=new Map<string,BreakdownRow>();
+ for(const b of bills){
+  const label=transactionLabel({...b,method:b.method??'Unknown',due:b.due??0});
+  const row=groups.get(label)??{label,count:0,amount:0};
+  row.count++; row.amount+=b.amount;
+  groups.set(label,row);
+ }
+ return [...groups.values()];
+}
+function Breakdown({totals,currency,types,expanded=false}:{totals:Totals;currency:string;types:BreakdownRow[];expanded?:boolean}){
+ const names:Record<string,string>={orders:'Orders',cancelled:'Voided, cancelled or expired',sales:'Sales after credits',cash:'Cash collected',terminal:'POS terminal',transfer:'Bank transfers',online:'Online payments',room:'Room postings',payout:'Cash paid out',refunded:'Refunds',net:'Net collected',outstanding:'Outstanding',vat:'VAT',service:'Service charge',credits:'Credits and discounts',covered:'Executive · covered',review:'Executive · pending review',disputed:'Executive · disputed',waste:'Executive · waste'};
+ const cash=(n:number)=>new Intl.NumberFormat('en-NG',{style:'currency',currency}).format(n/100);
+ return <details className="ov-card god-ledger" open={expanded}>
+ <summary>Transaction breakdown · sales, collections and Executive orders</summary>
+ <p>Collections follow the receipt date. Room postings and Executive orders are separate from cash collected. Split bills use the outlet’s share.</p>
+ <Table columns={['Transaction','Count or amount']} rows={Object.keys(names).map(k=>[names[k],['orders','cancelled'].includes(k)?totals[k]??0:cash(totals[k]??0)])}/>
+ <h3>Orders by type, method and status</h3>
+ <Table columns={['Type · method · status','Records','Order value']} rows={types.map(t=>[t.label.replaceAll('_',' '),t.count,cash(t.amount)])}/>
+ </details>;
+}
+function AllTime({base,outlet,user,zone}:{base:string;outlet:string;user:string;zone:string}){
+ const url=base+'/lifetime'+(outlet?'?outlet='+encodeURIComponent(outlet):'');
+ const q=useQuery({queryKey:[user,url],queryFn:()=>api<{start:string;end:string;totals:Totals;currency:string;types:BreakdownRow[];years:{year:number;totals:Totals}[]}>(url),retry:false,gcTime:0});
+ const d=q.data;
+ const cash=(v?:number)=>new Intl.NumberFormat('en-NG',{style:'currency',currency:d?.currency??'NGN'}).format((v??0)/100);
+ const date=(s:string)=>new Date(s).toLocaleString('en-GB',{timeZone:zone});
+ return <><div className="god-years"><strong>Annual totals · {zone}</strong><button onClick={()=>void q.refetch()} disabled={q.isFetching}><RefreshCw/>Refresh</button></div>
+ {q.isError?<p role="alert">{q.error.message}</p>:!d?<p>Preparing all years…</p>:!d.years.length?<p>No live transactions for this selection.</p>:<>
+ <p>{date(d.start)} – {date(d.end)} · {zone} · Live records only</p>
+ <Table columns={['Year','Orders','Sales','Net collected','Outstanding','VAT']} rows={d.years.map(({year,totals:t})=>[year,t.orders,cash(t.sales),cash(t.net),cash(t.outstanding),cash(t.vat)])}/>
+ <Breakdown {...d} expanded/></>}
+ </>;
 }

@@ -1,3 +1,4 @@
+import { ReasonField } from '@hotelqr/report-ui';
 import {FinanceControl} from '../workspaces/control.js';
 import { OwnerOrders, DistributionReport,type DistributionRow } from '@hotelqr/report-ui';
 import { saveOwnerStatement } from '../desktop/owner-statement.js';
@@ -668,10 +669,10 @@ export function DirectorPanel({
           </label>
           <label>
             Review note
-            <input
+            <ReasonField category="order"
               maxLength={400}
               value={note}
-              onChange={(e) => write(e.target.value)}
+              onValueChange={(reasonText) => write(reasonText)}
               placeholder="Give a reason (5 characters minimum)"
             />
           </label>

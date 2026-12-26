@@ -1,3 +1,4 @@
+import {assertCollectionWindow} from './shift-balances.js';
 import {manual as recordDistribution} from '../payment/distribution-ledger.js';
 import {available} from "../payment/collections-policy.js";
 import { retiredReference } from './recorded-method.js';
@@ -435,6 +436,7 @@ export class OfflineFinanceController {
             })
           )
             fail('Payment still in progress. Check settlement first.');
+          await assertCollectionWindow(tx,id);
           if (e.method === 'cash_on_delivery') {
             if (
               !o.trackCashCollection ||

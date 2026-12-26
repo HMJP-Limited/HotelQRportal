@@ -1,3 +1,4 @@
+import { ReasonField } from '@hotelqr/report-ui';
 import {SplitReminder} from '../split-hub.js';
 import { Corrections } from './corrections.js';
 import { useState } from 'react';
@@ -95,7 +96,7 @@ export function Handover({ outletId,property }: { outletId: string;property:stri
                 </label>
                 <label>
                   Assignment reason
-                  <input required minLength={3} maxLength={200} name="reason" />
+                  <ReasonField category="shift" required minLength={3} maxLength={200} name="reason" />
                 </label>
                 <button className="ops-button" disabled={busy}>
                   Assign runner

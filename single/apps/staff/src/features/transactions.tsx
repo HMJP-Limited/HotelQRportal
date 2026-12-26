@@ -1,3 +1,4 @@
+import { ReasonField } from '@hotelqr/report-ui';
 import { BadgePercent, ReceiptText, RefreshCw, Trash2, X } from 'lucide-react';
 import { paymentLabels } from './payment-filter.js';
 import { useEffect, useRef, useState } from 'react';
@@ -196,7 +197,7 @@ function DiscountForm({
       {valid && <strong>New balance due {money(startingBalance - amount, order.currency)}</strong>}
       <label>
         Reason
-        <input name="reason" required minLength={5} maxLength={200} />
+        <ReasonField category="order" name="reason" required minLength={5} maxLength={200} />
       </label>
       <button className="ops-button is-primary" disabled={busy || !valid}>
         {removing
@@ -466,7 +467,7 @@ export function TransactionPanel({
                 {option.limit !== null && <small>Limit · {money(option.limit, o.currency)}</small>}
                 <label>
                   Reason
-                  <input name="reason" required minLength={5} maxLength={200} />
+                  <ReasonField category="order" name="reason" required minLength={5} maxLength={200} />
                 </label>
                 <label className="verify">
                   <input type="checkbox" required /> I checked the order and amount
@@ -517,7 +518,7 @@ export function TransactionPanel({
               </span>
               <label>
                 Review reason
-                <input name="reason" required minLength={5} maxLength={200} />
+                <ReasonField category="order" name="reason" required minLength={5} maxLength={200} />
               </label>
               <div>
                 <button value="no" className="ops-button">
@@ -604,7 +605,7 @@ function DeleteOrder({
       )}
       <label>
         Reason for deletion
-        <input name="reason" required minLength={5} maxLength={200} />
+        <ReasonField category="order" name="reason" required minLength={5} maxLength={200} />
       </label>
       <label>
         Type {order.number} to confirm

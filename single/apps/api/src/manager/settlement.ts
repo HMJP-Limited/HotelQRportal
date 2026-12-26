@@ -41,6 +41,7 @@ export function allowed(
   action: 'manage' | 'collect' | 'claim' | 'read',
 ) {
   if (a.lockedStation) return false;
+  if((action==='collect'||action==='read') && a.grants?.some(g=>g.propertyId===p&&(!g.outletId||g.outletId===o)&&g.tasks.includes('split.collect')))return true;
   return (
     a.roles.some(
       (r) =>
@@ -466,21 +467,10 @@ export async function ledger(
     const local = visible.includes(s.destination);
     const source = visible.includes(s.source);
     if (!local && !source) continue;
-    if (
-      s.staff_id &&
-      s.staff_id !== a.id &&
-      ![s.destination, s.source].some(
-        (o) =>
-          visible.includes(o) &&
-          (allowed(a, p, o, 'manage') ||
-            allowed(a, p, o, 'collect') ||
-            a.roles.some(
-              (r) =>
-                r.role === 'accountant' && r.propertyId === p && (!r.outletId || r.outletId === o),
-            )),
-      )
-    )
-      continue;
+    // Credit belongs to the assignee. The participating outlets still own the bill.
+    const activeRoles=(site:string)=>a.roles.filter(r=>r.propertyId===p&&(!r.outletId||r.outletId===site)).map(r=>r.role);
+    const canServe=(site:string)=>activeRoles(site).some(r=>['manager','group_admin','property_admin','cashier','front_desk'].includes(r));
+    const operator=source&&canServe(s.source)?s.source:local&&config.crossOutlet&&activeRoles(s.destination).includes('cashier')?s.destination:null;
     const manage = local && allowed(a, p, s.destination, 'manage');
     const collect =
       local &&
@@ -491,13 +481,15 @@ export async function ledger(
       operators[s.destination] = await recipients(tx, p, [s.destination], []);
     rows.push({
       ...s,
+      operator,sourceAccess:source,destinationAccess:local,
+      canRequest: [s.source,s.destination].some(site=>visible.includes(site)&&(allowed(a,p,site,'claim')||allowed(a,p,site,'collect'))),
       manage,
       claim:
         local &&
         !s.staff_id &&
         (manage || !w.outlets.some((r) => r.outlet === s.destination && r.strategy === 'manual')) &&
         allowed(a, p, s.destination, 'claim'),
-      collectors: [
+      collectors: !config.enabled?[]:[
         ...new Set([...(collect ? [s.destination] : []), ...(origin ? [s.source] : [])]),
       ],
       collected: Object.entries(s.collected).map(([k, n]) => ({
@@ -530,6 +522,7 @@ export async function allocate(
     config = await policy(tx, p);
   if (
     !s ||
+    !config.enabled ||
     !allowed(a, p, collector, 'collect') ||
     (collector !== s.source && (!config.crossOutlet || collector !== s.destination))
   )

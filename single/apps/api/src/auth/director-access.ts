@@ -10,7 +10,7 @@ export function checkDirectorRequest(assignments: Assignment[], method: string, 
     (route === '/api/v1/staff/workspace-theme' && (method==='GET'||method==='PATCH'));
   const read =
     method === 'GET' &&
-    (route.startsWith('/api/v1/staff/oversight/') ||
+    (route.startsWith('/api/v1/staff/oversight/') || ['/api/v1/staff/shift-balances/:propertyId','/api/v1/staff/shift-balances/:propertyId/rights'].includes(route) ||
       /^\/api\/v1\/staff\/breakfast\/:propertyId(?:\/(?:access|report|exceptions))?$/.test(route) ||
       route === '/api/v1/staff/owner-orders/:propertyId' ||
       ['/api/v1/staff/my-access', '/api/v1/staff/appearance', '/api/v1/staff/auth-appearance'].includes(route));
@@ -18,6 +18,7 @@ export function checkDirectorRequest(assignments: Assignment[], method: string, 
     method === 'POST' &&
     [
       '/api/v1/staff/mobile/terminal',
+      '/api/v1/staff/shift-balances/:propertyId/verify',
       '/api/v1/staff/owner-orders/:propertyId',
       '/api/v1/staff/oversight/:propertyId/director/review',
       '/api/v1/staff/oversight/:propertyId/director/analysis',

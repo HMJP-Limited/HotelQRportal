@@ -1,3 +1,4 @@
+import { ReasonField } from '@hotelqr/report-ui';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -284,13 +285,13 @@ function Extend({
           )}
           <label>
             Reason
-            <textarea
-              rows={2}
+            <ReasonField category="shift"
+
               maxLength={300}
               required
               placeholder="Why is this change needed?"
               value={reason}
-              onChange={(e) => explain(e.target.value)}
+              onValueChange={(reasonText) => explain(reasonText)}
             />
           </label>
           {error && <p role="alert">{error}</p>}

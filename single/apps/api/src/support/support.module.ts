@@ -42,7 +42,8 @@ import {
   StaffAiService,
 } from './staff-ai.service.js';
 
-const kind = z.enum(['void', 'executive']);
+import {ledger} from '../manager/settlement.js';
+const kind = z.enum(['void', 'executive','cancel']);
 type Kind = z.infer<typeof kind>;
 const roles = z
   .array(
@@ -93,6 +94,7 @@ const save = z.strictObject({
 });
 const savePreferences = z.strictObject({ revision: z.int().nonnegative(), settings: preferences });
 const request = z.strictObject({
+  split:z.strictObject({order:z.uuid(),sale:z.uuid(),revision:z.int().nonnegative()}).optional(),
   kind,
   orderNumber: z.string().trim().min(6).max(80),
   reason: z.string().trim().min(6).max(500),
@@ -122,7 +124,7 @@ const leaders = ['group_admin', 'property_admin', 'manager'];
 const inactive = ['cart_pending', 'closed', 'cancelled', 'voided', 'expired', 'refunded'];
 const collectionMethods = ['cash_on_delivery', 'manual_pos', 'manual_transfer'];
 function enabled(config: Settings, type: Kind) {
-  return type === 'void' ? config.voidRequests : config.executiveRequests;
+  return type !== 'executive' ? config.voidRequests : config.executiveRequests;
 }
 
 type Stored = {
@@ -283,11 +285,21 @@ class SupportService {
       const { settings: current } = await this.config(p, tx);
       if (!enabled(current, input.kind))
         throw new ForbiddenException('This request type is disabled.');
+      if(input.kind==='cancel'&&!input.split)throw new BadRequestException('Open a split order first.');
+      if(input.split){
+        const {order,sale,revision}=input.split;
+        await tx.$queryRaw`SELECT id FROM active_orders WHERE id=${order} AND "propertyId"=${p} FOR UPDATE`;
+        const item=(await ledger(tx,p,actor,undefined,order)).rows.find(r=>r.id===sale);
+        if(!item?.canRequest||input.kind==='executive')throw new ForbiddenException();
+        if(!item.active||item.revision!==revision||item.shared||
+          (input.kind==='cancel'&&(item.status!=='placed'||item.remaining!==item.total)))
+          throw new ConflictException('The bill changed or is ineligible. Refresh and review the full order.');
+      }
       const matches = await tx.order.findMany({
         where: {
           propertyId: p,
           isSynthetic: false,
-          AND: [scope],
+          AND: [input.split?{id:input.split.order}:scope],
           status: { notIn: inactive },
           number: { equals: input.orderNumber.replace(/^#/, ''), mode: 'insensitive' },
         },
@@ -322,7 +334,7 @@ class SupportService {
   private async reviewer(tx: Tx, actor: Actor, order: SupportOrder, type: Kind, current: Settings) {
     try {
       const scoped = await scopedRoles(tx, actor, order.propertyId, order.outletId);
-      const routing = type === 'void' ? current.voidRoles : current.executiveRoles;
+      const routing = type !== 'executive' ? current.voidRoles : current.executiveRoles;
       if (routing.length && !scoped.some((role) => routing.some((selected) => selected === role)))
         return false;
       if (type === 'executive') return scoped.some((role) => leaders.includes(role));
@@ -331,6 +343,10 @@ class SupportService {
         where: { orderId: order.id, action: 'discount', status: 'completed' },
         _sum: { amountMinor: true },
       });
+      if(type==='cancel'){
+        const result=await authorize(tx,actor,order,'cancel',order.totalMinor-(discount._sum.amountMinor??0));
+        return !result.review;
+      }
       const permit = await authorize(
         tx,
         actor,
@@ -374,7 +390,7 @@ class SupportService {
         !!order &&
         (row.state === 'open' || row.decided_by === actor.id) &&
         (await this.reviewer(this.db, actor, order, row.kind, current));
-      const review = row.state === 'open' && eligibleReviewer;
+      const review = !mine && row.state === 'open' && eligibleReviewer;
       const reviewedByMe = row.state !== 'open' && row.decided_by === actor.id && eligibleReviewer;
       if (!mine && !review && !reviewedByMe) continue;
       let canAct =
@@ -419,6 +435,7 @@ class SupportService {
   }
 
   private async wasApplied(tx: Tx, p: string, row: RequestRow, order: SupportOrder) {
+    if(row.kind==='cancel')return order.status==='cancelled'&&!!(await tx.order.count({where:{id:order.id,cancelledAt:{gte:row.created_at}}}));
     return row.kind === 'executive'
       ? order.paymentMethod === 'owner_internal' &&
           (
@@ -454,7 +471,7 @@ class SupportService {
             select: orderSelect,
           }));
         const { settings: current } = await this.config(p, tx);
-        if (!order || !(await this.reviewer(tx, actor, order, row.kind, current)))
+        if (row.requester_id===actor.id || !order || !(await this.reviewer(tx, actor, order, row.kind, current)))
           throw new ForbiddenException(
             'Your current transaction privileges do not allow this review.',
           );

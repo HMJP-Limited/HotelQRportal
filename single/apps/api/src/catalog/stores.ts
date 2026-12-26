@@ -2241,7 +2241,7 @@ async function prepare25(tx: Tx, p: string, c: Context, d: Doc) {
       join users u on u.id=r."userId" and u.status='active'
       left join store_delegations a on a.property_id=r."propertyId" and a.staff=u.id and a.location=${loc}
       left join sku_options o on o.property_id=r."propertyId"
-      left join staff_page_grants g on g.assignment_id=r.id and g.role=r.role and g.user_id=u.id
+      left join staff_effective_grants g on g.assignment_id=r.id and g.role=r.role and g.user_id=u.id
         and g.property_id=r."propertyId" and g.outlet_id is null and r."outletId" is null
       where r."propertyId"=${p} and u.id=${v.member} and (r."outletId" is null or r."outletId"=${loc})
       and ((r.role='stock_keeper' and (a.duty is null or a.duty in ('Storekeeper','Store manager','Custodian'))

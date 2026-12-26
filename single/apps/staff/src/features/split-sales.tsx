@@ -1,3 +1,8 @@
+import { ReasonField } from '@hotelqr/report-ui';
+import { OrderNotes } from './assisted-orders/order-notes.js';
+import { EditUnpaid } from './assisted-orders/edit-unpaid.js';
+import { OrderTransactionButton } from './transactions.js';
+import { Ban, ReceiptText, WalletCards } from 'lucide-react';
 import { matchesOrderLabel } from './assisted-orders/order-label-search.js';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -36,6 +41,10 @@ export type Sale = {
   claim: boolean;
   manage: boolean;
   collectors: string[];
+  operator:string|null;
+  sourceAccess:boolean;
+  destinationAccess:boolean;
+  canRequest:boolean;
   items: { name: string; qty: number; amount: number }[];
   collected: { name: string; amount: number }[];
 };
@@ -102,6 +111,7 @@ export function SalesPanel({
     return () => d.close();
   }, []);
   const [day, date] = useState(initialDay),
+    [direction,side]=useState('all'),
     [search, find] = useState(''),
     [filter, show] = useState(initialFilter),
     [selected, pick] = useState(''),
@@ -122,6 +132,7 @@ export function SalesPanel({
   });
   const rows = (q.data?.rows ?? []).filter(
     (s) =>
+      (direction==='all'||(direction==='sent'?s.sourceAccess:s.destinationAccess)&&s.source!==s.destination)&&
       (!filter ||
         (filter === 'missing'
           ? !s.name
@@ -153,7 +164,13 @@ export function SalesPanel({
     say('');
     try {
       const mode = fields.get('mode');
-      if (mode) {
+      const request=fields.get('request');
+      if(request){
+        await api('/api/v1/staff/support/'+property+'/requests',{method:'POST',body:JSON.stringify({
+          kind:request,orderNumber:s.number,reason:fields.get('reason'),split:{order:s.order_id,sale:s.id,revision:s.revision}
+        })});
+        say('Sent for independent review. Track the request in Staff support.');
+      }else if (mode) {
         const collector = String(fields.get('collector'));
         const amountMinor =
           mode === 'portion'
@@ -253,6 +270,9 @@ export function SalesPanel({
             </button>
           </>
         )}
+        {!order&&<select aria-label="Order direction" value={direction} onChange={e=>side(e.target.value)}>
+          <option value="all">Both sides</option><option value="sent">Sent</option><option value="received">Received</option>
+        </select>}
         <select aria-label="Sales filter" value={filter} onChange={(e) => show(e.target.value)}>
           <option value="">All portions</option>
           <option value="missing">Unassigned</option>
@@ -340,17 +360,34 @@ export function SalesPanel({
                     s.remaining > 0 &&
                     ['manual_pos', 'manual_transfer'].includes(s.method) && (
                       <button disabled={busy} onClick={() => pick(selected === key ? '' : key)}>
-                        Pay
+                        <WalletCards size={16}/> Pay
                       </button>
                     )}
-                  {s.collectors[0] && s.active && (
+                  {s.operator&&<>
+                    <OrderNotes outletId={s.operator} reference={s.order_id}/>
+                    {s.active&&!s.shared&&s.remaining===s.total&&s.total>0&&['placed','accepted','preparing'].includes(s.status)&&
+                      <EditUnpaid outletId={s.operator} reference={s.order_id} disabled={busy}/>}
+                    {s.sourceAccess&&<OrderTransactionButton property={property} operator={currentUser()!.id} site={{id:s.source,name:s.sourceName}} number={s.number} disabled={busy}/>}
+                  </>}
+                  {s.canRequest&&s.active&&!s.shared&&<>
+                   {s.status==='placed'&&s.remaining===s.total&&<button disabled={busy} type="button" aria-label="Request cancellation" title="Request cancellation" onClick={()=>pick(key+'cancel')}><Ban size={17}/></button>}
+                   <button disabled={busy} type="button" aria-label="Request void" title="Request void" onClick={()=>pick(key+'void')}><ReceiptText size={17}/></button>
+                  </>}
+                  {s.operator && s.active && (
                     <PrintOrder
-                      outletId={s.collectors[0]}
+                      outletId={s.operator}
                       reference={s.order_id}
-                      label="Guest bill / receipt"
+                      label="Print"
                     />
                   )}
                 </div>
+                {[key+'cancel',key+'void'].includes(selected)&&<form key={selected} onSubmit={e=>{e.preventDefault();void send(s,new FormData(e.currentTarget))}}>
+                  <input type="hidden" name="request" value={selected.slice(key.length)}/>
+                  <strong>Request {selected.endsWith('cancel')?'cancellation':'void'} of the entire order · {s.number} · {money(s.total)}</strong>
+                  <label>Reason<ReasonField category="order" name="reason" required minLength={6} maxLength={500}/></label>
+                  <button type="button" onClick={()=>pick('')} disabled={busy}>Back</button>
+                  <button disabled={busy}>Send request</button>
+                </form>}
                 {selected === key + 'move' && (
                   <form
                     onSubmit={(e) => {
@@ -368,7 +405,7 @@ export function SalesPanel({
                         </option>
                       ))}
                     </select>
-                    <input
+                    <ReasonField category="order"
                       required
                       name="reason"
                       minLength={5}

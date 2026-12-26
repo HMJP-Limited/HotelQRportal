@@ -3,7 +3,7 @@ import { chooseDisplayMode, useDisplayMode } from '../lib/appearance.js';
 import './display-mode.css';
 export function DisplayMode({ floating = false }: { floating?: boolean }) {
   const preference = useDisplayMode();
-  if (!window.hotelPOS) return null;
+  if (floating && !window.hotelPOS) return null;
   const dark = preference
     ? preference === 'dark'
     : document.documentElement.dataset.posMode === 'dark';

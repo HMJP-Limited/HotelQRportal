@@ -1,3 +1,4 @@
+import { ReasonField } from '@hotelqr/report-ui';
 import { FileX2 } from 'lucide-react';
 import {
   ArrowUp,
@@ -44,7 +45,7 @@ type Config = {
 type Request = {
   id: string;
   number: string;
-  kind: Kind;
+  kind: Kind|'cancel';
   reason: string;
   state: 'open' | Action;
   createdAt: string;
@@ -534,12 +535,12 @@ export function StaffSupport({
                 {draft.kind === 'executive'
                   ? 'Who requested the order and why?'
                   : 'Why should this order be voided?'}
-                <textarea
+                <ReasonField category="order"
                   value={draft.reason}
                   minLength={6}
                   maxLength={500}
                   required
-                  onChange={(event) => setDraft({ ...draft, reason: event.target.value })}
+                  onValueChange={(reasonText) => setDraft({ ...draft, reason: reasonText })}
                 />
               </label>
               <div className="support-order-actions">
@@ -576,9 +577,9 @@ export function StaffSupport({
               {decision.state !== 'withdrawn' && (
                 <label>
                   Review note
-                  <textarea
+                  <ReasonField category="review"
                     value={note}
-                    onChange={(e) => setNote(e.target.value)}
+                    onValueChange={setNote}
                     maxLength={500}
                     minLength={decision.state === 'declined' ? 6 : undefined}
                     required={decision.state === 'declined'}
@@ -645,7 +646,7 @@ export function StaffSupport({
                 <div className="support-request-title">
                   {page && (
                     <span className="support-row-symbol">
-                      {row.kind === 'void' ? (
+                      {row.kind !== 'executive' ? (
                         <ReceiptText size={17} aria-hidden />
                       ) : (
                         <FileCheck2 size={17} aria-hidden />
@@ -654,7 +655,7 @@ export function StaffSupport({
                   )}
                   <div>
                     <h3>
-                      {row.kind === 'void' ? 'Full void' : 'Executive Order'} · {row.number}
+                      {row.kind === 'cancel'?'Cancellation':row.kind === 'void' ? 'Full void' : 'Executive Order'} · {row.number}
                     </h3>
                     <small>
                       {row.outlet} · {date(row.createdAt)}
@@ -670,9 +671,9 @@ export function StaffSupport({
               {row.decision && <p>{row.decision}</p>}
               {row.state === 'open' && (
                 <div className="support-order-actions">
-                  {row.canAct && row.kind === 'void' && row.outletId && (
+                  {row.canAct && row.kind !== 'executive' && row.outletId && (
                     <button className="ops-button" onClick={() => setReview(row)}>
-                      Review void
+                      {row.kind==='cancel'?'Review cancellation':'Review void'}
                     </button>
                   )}
                   {row.canAct && row.kind === 'executive' && (
@@ -903,7 +904,7 @@ export function StaffSupport({
           operator={user}
           sites={[{ id: review.outletId, name: review.outlet }]}
           initialNumber={review.number}
-          initialAction="void"
+          initialAction={review.kind==='cancel'?'cancel':'void'}
           close={() => {
             setReview(undefined);
             void inbox.refetch();

@@ -1,10 +1,11 @@
+import {assertCollectionWindow} from './shift-balances.js';
 import {manual as recordDistribution} from '../payment/distribution-ledger.js';
 import {available,staffSurface} from '../payment/collections-policy.js';
 import {invalidateAllocation} from '../payment/collections.service.js';
 import { mayInspectChanges, modifiedOrders } from '../order/order-change-history.js';
 import { discountLabelCredits, orderDiscountLabels } from '../order/discount-labels.js';
 import { tillOrderWindow } from './order-shift.js';
-import { allocate, splitReview } from '../manager/settlement.js';
+import { allowed as splitAllowed,allocate, splitReview } from '../manager/settlement.js';
 import { chargeSummary } from '../order/charge-report.js';
 import { orderSearch } from '../order/order-search.js';
 import { splitLabels } from '../order/split-labels.js';
@@ -650,6 +651,7 @@ export class ManualPaymentsController {
     );
   }
   @Post(':id/split-confirm')
+  @Roles()
   splitConfirm(
     @Param('outletId', ParseUUIDPipe) collector: string,
     @Param('id', ParseUUIDPipe) id: string,
@@ -662,7 +664,7 @@ export class ManualPaymentsController {
           id,
           propertyId: {
             in: actor.roles
-              .filter((r) => r.role === 'cashier' && (!r.outletId || r.outletId === collector))
+              .filter((r) => splitAllowed(actor,r.propertyId,collector,'collect'))
               .map((r) => r.propertyId),
           },
         },
@@ -766,6 +768,10 @@ export class ManualPaymentsController {
   async settleNewBreakfast(tx:Prisma.TransactionClient,outlet:string,id:string,actor:StaffUserData,input:unknown){
     return this.recordWithin(tx,outlet,id,actor,confirmation.required({expectedMethod:true}).parse(input),undefined,true)
   }
+  // Only called inside the verified, scoped, serializable shift settlement.
+  verifiedPayment(tx:Prisma.TransactionClient,site:string,id:string,a:StaffUserData,input:unknown){
+    return this.recordWithin(tx,site,id,a,confirmation.parse(input),undefined,false,undefined,undefined,true);
+  }
   private async recordWithin(
     tx: Prisma.TransactionClient,
     outletId: string,
@@ -776,6 +782,7 @@ export class ManualPaymentsController {
     breakfastOnly = false,
     bulk?: { batchId: string; revision: number; currency: string },
     split?: { collector: string; review: z.infer<typeof splitReview> },
+    verifiedLate=false,
   ) {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${id}))`;
     await tx.$queryRaw`SELECT id FROM active_orders WHERE id=${id} AND "outletId"=${outletId} FOR UPDATE`;
@@ -783,7 +790,7 @@ export class ManualPaymentsController {
       where: {
         id,
         outletId,
-        outlet: split
+        outlet: split || verifiedLate
           ? { propertyId: { in: actor.roles.map((r) => r.propertyId) } }
           : breakfastOnly
             ? { propertyId: { in: actor.roles.map((r) => r.propertyId) }, type: 'in_room_dining' }
@@ -826,7 +833,7 @@ export class ManualPaymentsController {
         throw new ForbiddenException('A different employee must verify this delivery payment.');
       if((await tx.$queryRaw`SELECT id FROM active_owner_orders WHERE order_id=${id} AND state='requested'` as {id:string}[]).length)
         throw new ConflictException('Resolve the executive breakfast request before taking payment.');
-      if (!linked.length || !rights.payment || roomOutlet?.id !== outletId)
+      if (!linked.length || (!rights.payment && !verifiedLate) || roomOutlet?.id !== outletId)
         throw new ForbiddenException('Breakfast payment access required.');
     }
     if (
@@ -864,7 +871,7 @@ export class ManualPaymentsController {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${key},1))`;
     const prior = await tx.payment.findUnique({ where: { providerRef: key } });
     if (prior) {
-      if (split)
+      if (split || verifiedLate)
         throw new ConflictException('Reference already recorded. Refresh before collecting.');
       if (
         bulk &&
@@ -894,7 +901,8 @@ export class ManualPaymentsController {
     }
     if (await retiredReference(tx, order.propertyId, key))
       throw new ConflictException('Reference already used on a corrected or deleted order.');
-    if (split || bulk || !body.reference) {
+    if(!verifiedLate&&!terminal)await assertCollectionWindow(tx,id);
+    if (split || bulk || !body.reference || verifiedLate) {
       if (
         await tx.payment.count({
           where: {
@@ -914,7 +922,7 @@ export class ManualPaymentsController {
       )
         throw new ConflictException('Resolve outstanding provider payments first.');
       if (
-        await tx.businessDay.findFirst({
+        !verifiedLate && await tx.businessDay.findFirst({
           where: {
             outletId,
             status: { not: 'open' },

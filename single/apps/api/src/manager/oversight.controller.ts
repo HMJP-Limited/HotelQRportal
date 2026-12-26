@@ -1,3 +1,4 @@
+import {transactionLabel} from '@hotelqr/contracts';
 import {salesLedger} from '../prisma/tenant-prisma-client.js';
 import { acknowledgeTarget,acknowledgeInput,saveTarget,targetInput,targetView } from './outlet-targets.js';
 import { outletComparison } from './outlet-comparison.js';
@@ -455,6 +456,43 @@ export class OversightController {
             ['group_admin', 'accountant'].includes(r.role) && (!r.outletId || site.id === r.outletId)));
       return outletComparison(tx, sites, start, until, b.compare === 'year', finance);
     }, { timeout: 45000, isolationLevel: 'RepeatableRead' });
+  }
+
+  @Get('lifetime')
+  @Header('Cache-Control','private, no-store')
+  async lifetime(@CurrentUser() a:Actor,@Param('propertyId',ParseUUIDPipe) p:string,
+    @Query(new ZodValidationPipe(z.strictObject({outlet:z.uuid().optional()}))) query:{outlet?:string}){
+    const {allowed}=await this.scope(a,p);
+    const sites=allowed('god').filter(s=>!query.outlet||s.id===query.outlet);
+    guard(sites.length);
+    const ids=sites.map(s=>s.id),zone=sites[0]!.property.timeZone;
+    return this.db.$transaction(async tx=>{
+      // Include cross-outlet sales, collections and proposals without a linked bill.
+      const [first]=await tx.$queryRaw<{first:Date|null}[]>`
+      SELECT min(d) AS first FROM (
+        SELECT min(o."placedAt") d FROM active_orders o WHERE o."propertyId"=${p} AND NOT o."isSynthetic"
+        AND (o."outletId"=any(${ids}::text[]) OR EXISTS(SELECT FROM split_sales s WHERE s.order_id=o.id AND s.destination=any(${ids}::text[]))
+        OR EXISTS(SELECT FROM split_receipts r WHERE r.order_id=o.id AND r.collector=any(${ids}::text[])))
+        UNION ALL SELECT min(created) FROM active_owner_orders WHERE property_id=${p} AND outlet_id=any(${ids}::text[])
+      ) dates`;
+      const end=new Date(),start=first?.first??end;
+      const years=[],totals:Record<string,number>={},types=new Map<string,{label:string;count:number;amount:number}>();
+      let cursor=start;
+      while(cursor<end){
+        const year=Temporal.Instant.fromEpochMilliseconds(+cursor).toZonedDateTimeISO(zone).year;
+        const until=new Date(Math.min(+end,+instant((year+1)+'-01-01T00:00',zone)));
+        const r=await summary(tx,sites,{start:cursor,end:until,scope:'hotel',timed:true,oversight:true});
+        years.push({year,totals:r.totals});
+        for(const [key,v] of Object.entries(r.totals))totals[key]=(totals[key]??0)+v;
+        for(const bill of r.bills){
+          const label=transactionLabel(bill);
+          const row=types.get(label)??{label,count:0,amount:0};
+          row.count++;row.amount+=bill.amount;types.set(label,row);
+        }
+        cursor=until;
+      }
+      return {start,end,currency:sites[0]!.property.baseCurrency,years,totals,types:[...types.values()]};
+    },{timeout:60000,isolationLevel:'RepeatableRead'});
   }
 
   @Get('report')

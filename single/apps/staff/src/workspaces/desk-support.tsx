@@ -1,3 +1,4 @@
+import { ReasonField } from '@hotelqr/report-ui';
 import { useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { OwnerOrders } from '@hotelqr/report-ui';
@@ -44,7 +45,7 @@ export function DeskSupport({ p, user, outlet, balances, config }: Props) {
   const reminders = inbox.data.reminders.filter(match),
     requests = inbox.data.requests.filter(match);
   const selected = requests.find(
-    (r) => r.id === review && r.canAct && r.state === 'open' && r.kind === 'void',
+    (r) => r.id === review && r.canAct && r.state === 'open' && r.kind !== 'executive',
   );
   const visible = requests.filter(
     (r) =>
@@ -116,7 +117,7 @@ export function DeskSupport({ p, user, outlet, balances, config }: Props) {
             </label>
             <label>
               Reason
-              <input name="reason" required minLength={6} maxLength={500} />
+              <ReasonField category="order" name="reason" required minLength={6} maxLength={500} />
             </label>
             <button disabled={send.isPending}>Request review</button>
           </form>
@@ -137,14 +138,14 @@ export function DeskSupport({ p, user, outlet, balances, config }: Props) {
                 {r.outlet} · {r.state} · {new Date(r.createdAt).toLocaleString('en-GB')}
               </small>
               <h2>
-                {r.kind === 'void' ? 'Full void' : 'Executive order'} · {r.number}
+                {r.kind === 'cancel'?'Cancellation':r.kind === 'void' ? 'Full void' : 'Executive order'} · {r.number}
               </h2>
               <p>{r.reason}</p>
               <p>{r.decision}</p>
               {r.state === 'open' && (
                 <div className="rk-tools">
-                  {r.canAct && r.kind === 'void' && r.outletId && (
-                    <button onClick={() => setReview(r.id)}>Review void</button>
+                  {r.canAct && r.kind !== 'executive' && r.outletId && (
+                    <button onClick={() => setReview(r.id)}>{r.kind==='cancel'?'Review cancellation':'Review void'}</button>
                   )}
                   {r.canAct && r.kind === 'executive' && (
                     <button
@@ -185,7 +186,7 @@ export function DeskSupport({ p, user, outlet, balances, config }: Props) {
                     >
                       <label>
                         Decision note
-                        <input
+                        <ReasonField category="review"
                           name="note"
                           maxLength={500}
                           minLength={6}
@@ -210,7 +211,7 @@ export function DeskSupport({ p, user, outlet, balances, config }: Props) {
               operator={user}
               sites={[{ id: selected.outletId, name: selected.outlet }]}
               initialNumber={selected.number}
-              initialAction="void"
+              initialAction={selected.kind==='cancel'?'cancel':'void'}
               close={() => {
                 setReview('');
                 void inbox.refetch();

@@ -1,3 +1,4 @@
+import { ReasonField } from '@hotelqr/report-ui';
 import { useState, useRef, type ReactNode } from 'react';
 import { useQuery, useMutation } from '@tanstack/react-query';
 import {
@@ -550,7 +551,7 @@ export function HotelControls({ hotel, user,initialArea }: { hotel: string; user
             {form.fields.split(' ').map(input)}
             <label className="hc-full">
               Reason or supporting note
-              <input
+              <ReasonField category="review"
                 name="reason"
                 required
                 minLength={5}
@@ -626,7 +627,7 @@ export function HotelControls({ hotel, user,initialArea }: { hotel: string; user
                 >
                   <label className="hc-full">
                     Decision note
-                    <input required name="reason" minLength={5} maxLength={300} />
+                    <ReasonField category="review" required name="reason" minLength={5} maxLength={300} />
                   </label>
                   {t.canWithdraw ? (
                     <button value="Withdraw" disabled={pending}>

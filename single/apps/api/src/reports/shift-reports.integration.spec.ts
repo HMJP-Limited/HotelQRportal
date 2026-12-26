@@ -1,3 +1,7 @@
+import { ShiftBalancesController } from '../finance/shift-balances.controller.js';
+import { ManualPaymentsController } from '../finance/manual-payments.controller.js';
+import { reloadActor } from '../manager/transaction-policy.js';
+import type { AuthService } from '../auth/auth.service.js';
 import { randomUUID } from 'node:crypto';
 import { expect, it, vi } from 'vitest';
 import { TenantPrismaClient } from '../prisma/tenant-prisma-client.js';
@@ -115,18 +119,42 @@ it('finalizes extended shifts an hour after the new end, respects staff visibili
     expect((await detail(db, propertyId, director.id, d.id)).operator).toBe(user.name);
     expect((await detail(db, propertyId, accountant.id, d.id)).operator).toBe(user.name);
     const sends = mail.send.mock.calls.length;
-    await db.payment.create({
-      data: {
-        orderId: order.id,
-        amountMinor: 150000,
-        currency: 'NGN',
-        status: 'captured',
-        provider: 'manual',
-        method: 'manual_pos',
-        idempotencyKey: randomUUID(),
-        capturedAt: new Date(),
-      },
+    const balances = new ShiftBalancesController(db, {
+      verifyStepUp: () => false,
+    } as unknown as AuthService);
+    const employee = await reloadActor(db, user.id),
+      accounts = await reloadActor(db, accountant.id);
+    const reference = randomUUID(),
+      amountMinor = 150000;
+    const entry = {
+      order: order.id,
+      requestId: randomUUID(),
+      amount: amountMinor,
+      revision: order.financialRevision,
+      method: 'manual_pos',
+      verified: true,
+      reference,
+    };
+    const mine = await balances.list(employee, propertyId, { view: 'mine' });
+    expect(mine.rows).toMatchObject([{ id: order.id, locked: true, due: amountMinor }]);
+    expect((await balances.list(accounts, propertyId, { view: 'due' })).ranking[0]).toMatchObject({
+      due: amountMinor,
+      staff: user.id,
     });
+    await expect(balances.list(employee, propertyId, { view: 'due' })).rejects.toThrow();
+    await expect(
+      new ManualPaymentsController(db).confirm(site.id, order.id, employee, {
+        reference,
+        amountMinor,
+      }),
+    ).rejects.toThrow(/ended shift/);
+    await expect(balances.verify(employee, propertyId, entry)).rejects.toThrow();
+    await expect(
+      balances.verify(accounts, propertyId, { ...entry, amount: amountMinor - 1 }),
+    ).rejects.toThrow();
+    await balances.verify(accounts, propertyId, entry);
+    await expect(balances.verify(accounts, propertyId, entry)).rejects.toThrow();
+    expect((await balances.list(employee, propertyId, { view: 'mine' })).rows).toEqual([]);
     await db.$executeRaw`update shift_report set issued=now()-interval '3 minutes' where shift_id=${d.id}`;
     await shiftDigests(db, mail, new Date());
     const refreshed = (await shiftHistory(db, propertyId, accountant.id, {})).rows[0]!;
@@ -134,6 +162,33 @@ it('finalizes extended shifts an hour after the new end, respects staff visibili
     expect(+refreshed.lastRun!).toBeGreaterThan(+refreshed.firstRun!);
     expect((await detail(db, propertyId, accountant.id, d.id)).lastRun).toEqual(refreshed.lastRun);
     expect(mail.send.mock.calls.length).toBe(sends);
+    // Sales stay credited to the seller after a different employee verifies payment.
+    for (const [status, paymentMethod, totalMinor] of [
+      ['placed', 'manual_pos', 230000],
+      ['cancelled', 'manual_pos', 900000],
+      ['placed', 'owner_internal', 500000],
+    ] as const) {
+      await db.order.create({
+        data: {
+          propertyId, outletId: site.id, number: randomUUID(), status, currency: 'NGN',
+          paymentMethod, placedAt: order.placedAt, subtotalMinor: totalMinor, totalMinor,
+          taxMinor: 0, serviceChargeMinor: 0,
+          events: {
+            create: { toStatus: status, revision: 1, actorType: 'staff', actorId: other.id },
+          },
+        },
+      });
+    }
+    const period = {
+      view: 'sales',
+      from: new Date(+now - 86400000).toISOString().slice(0,10),
+      to: new Date(+now + 86400000).toISOString().slice(0,10),
+    };
+    await expect(balances.list(employee, propertyId, period)).rejects.toThrow();
+    expect((await balances.list(accounts, propertyId, period)).ranking).toMatchObject([
+      { staff: other.id, orders: 1, sales: 230000, due: 230000 },
+      { staff: user.id, orders: 1, sales: 150000, due: 0 },
+    ]);
     await db.roleAssignment.updateMany({
       where: { propertyId, userId: accountant.id },
       data: { scope: 'outlet', outletId: site.id },

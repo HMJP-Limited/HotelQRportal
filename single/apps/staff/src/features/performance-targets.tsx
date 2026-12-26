@@ -1,3 +1,4 @@
+import { ReasonField } from '@hotelqr/report-ui';
 import { useState, type FormEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Target, RefreshCw, Plus, Check, Pencil, Bell } from 'lucide-react';
@@ -546,7 +547,7 @@ function Editor({
       <div className="ov-row">
         <label>
           Reason for change
-          <input required name="reason" minLength={3} maxLength={300} />
+          <ReasonField category="review" required name="reason" minLength={3} maxLength={300} />
         </label>
         <label className="pt-check">
           <input type="checkbox" defaultChecked={plan?.enabled ?? true} name="enabled" />

@@ -33,7 +33,7 @@ export const ScopedTask = (
 export async function myTasks(db: DB, user: StaffUserData): Promise<StaffGrant[]> {
   if (user.lockedStation || !user.roles.length) return [];
   const rows = await db.$queryRaw<(StaffGrant & { role: string })[]>`
-    SELECT a."propertyId",a."outletId",a.role,g.tasks FROM staff_page_grants g
+    SELECT a."propertyId",a."outletId",a.role,g.tasks FROM staff_effective_grants g
     JOIN role_assignments a ON a.id=g.assignment_id AND a.role=g.role AND a."userId"=g.user_id
      AND a."propertyId"=g.property_id AND a."outletId" IS NOT DISTINCT FROM g.outlet_id
     WHERE g.user_id=${user.id} AND cardinality(g.tasks)>0

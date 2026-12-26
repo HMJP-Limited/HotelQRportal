@@ -1,3 +1,4 @@
+import {balancePages,useBalanceRights} from '../features/shift-balances.js';
 import {KeyRound} from 'lucide-react';
 import {splitAccess} from '../lib/portal-policy.js';
 import {splitPages} from '../lib/split-pages.js';
@@ -232,6 +233,7 @@ function StaffWorkspace({
       '/transactions',
       '/sales-archive',
       '/staff-shifts',
+      '/my-balances','/payment-verification','/balance-ranking','/sales-ranking','/executive-orders',
       '/shift-reports',
       '/god-view',
       '/outlet-comparison',
@@ -255,7 +257,9 @@ function StaffWorkspace({
     ].includes(pathname) && user.roles.some((r) => r.propertyId === requestedHotel)
       ? requestedHotel
       : propertyId;
+  const balanceRights=useBalanceRights(propertyId,online&&!assistance);
   if(online&&!assistance&&!pos?.practice&&propertyId){
+    for(const [id,label,icon,view] of balancePages)if(view==='mine'||(view==='verify'?balanceRights?.verify:balanceRights?.team))items.push({to:`/${id}` as const,propertyId,label,icon,group:'Shifts & team',description:label});
     if(canSee(user,'/duty-stock',propertyId))items.push({to:'/duty-stock',propertyId,label:'Shift counts & balances',group:'Outlet stock',icon:ClipboardCheck,description:'Record opening and closing stock and review differences'});
     if(ownerAt(user,propertyId))items.push({to:'/credentials',propertyId,label:'Credential vault',group:'Credentials',icon:KeyRound,description:'Manage encrypted project credentials'});
   }
@@ -264,9 +268,9 @@ function StaffWorkspace({
    queryFn:()=>api<Record<string,boolean>>('/api/v1/staff/oversight/'+propertyId+'/access'),retry:false,refetchInterval:60000
   });
   if (online && !assistance && !pos?.practice && propertyId && canSee(user, '/staff-shifts', propertyId))
-    items.push({ to: '/staff-shifts', propertyId, label: 'Staff shifts', group: 'Shift reports', icon: Clock,
+    items.push({ to: '/staff-shifts', propertyId, label: 'Staff shifts', group: 'Shifts & team', icon: Clock,
       description: 'Extend shifts, review transactions and print staff summaries' });
-  if(online&&!assistance&&!pos?.practice&&propertyId)items.push({to:'/shift-reports',propertyId,label:'Shift history',group:'Shift reports',icon:Receipt,description:'Review employee orders, payments and shift emails'});
+  if(online&&!assistance&&!pos?.practice&&propertyId)items.push({to:'/shift-reports',propertyId,label:'Shift history',group:'Shifts & team',icon:Receipt,description:'Review employee orders, payments and shift emails'});
   if(online&&!assistance&&!pos?.practice&&views.data?.transactions)items.push({to:'/transactions',propertyId,label:'Orders & reconciliation',group:'Transaction Centre',icon:Receipt,description:'Transaction Centre · Orders & reconciliation'});
   if(online&&!assistance&&!pos?.practice&&views.data?.god)items.push({to:'/god-view',propertyId,label:'Hotel performance',group:'God View',icon:ChartNoAxesCombined,description:'God View · Hotel performance'});
   if(online&&!assistance&&!pos?.practice&&views.data?.god)items.push({to:'/outlet-comparison',propertyId,label:'Outlet comparison',group:'God View',icon:ChartColumnBig,description:'God View · Outlet comparison'});
@@ -613,7 +617,7 @@ function StaffWorkspace({
           'Split Orders',
           'Transaction Centre',
           'Outlet stock', 'Credentials',
-          'Shift reports',
+          'Shifts & team',
           'God View',
           'Tax & Compliance',
           'Promotion & Discount',
@@ -811,6 +815,7 @@ function StaffWorkspace({
           <div className="staff-topbar__actions">
             {!assistance && !pos?.practice && <MyAccessLink />}
             {!pos && guide}
+            {!pos && <DisplayMode/>}
             {!pos && supportItems.length > 0 && (
               <Link
                 className="staff-shell-icon support-launch"

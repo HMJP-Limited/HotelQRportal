@@ -1,3 +1,4 @@
+import { ReasonField } from './reason-field.js';
 import { reportPrintDates } from '../../../apps/api/src/reports/print-dates.js';
 import { useState, useEffect, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
@@ -9,6 +10,7 @@ type Props = {
   operator: string;
   admin?: boolean;
   reporting?: boolean;
+  registerPage?: boolean;
   request: <T>(url: string, options?: RequestInit) => Promise<T>;
   save?: (lines: string[]) => Promise<string>;
 };
@@ -52,6 +54,7 @@ type Entry = {
   addition?: boolean;
 };
 type Data = {
+  canReport?:boolean; canOpen?:boolean;
   today: string;
   zone: string;
   hotel: string;
@@ -87,6 +90,9 @@ const url = (p: Props) =>
 const ref = (r: Entry) => r.number || 'Request ' + r.id.slice(-8);
 const note = (e: unknown) =>
   e instanceof Error ? e.message : 'Could not save. Refresh and check the request.';
+function RegisterPage({children}:{title:string;close:()=>void;children:ReactNode}){
+  return <div className="oo-panel oo-page"><section>{children}</section></div>;
+}
 function WindowBox({
   title,
   close,
@@ -300,7 +306,7 @@ export function OwnerRequest(
               {converting && (
                 <label>
                   Reason for conversion
-                  <input name="reason" required minLength={3} maxLength={400} />
+                  <ReasonField category="order" name="reason" required minLength={3} maxLength={400} />
                 </label>
               )}
               {error && <p role="alert">{error}</p>}
@@ -443,7 +449,7 @@ function Accounts({ data, p, done }: { data: Data; p: Props; done: () => void })
           </strong>
           <label>
             Reason for change
-            <input name="reason" required minLength={3} maxLength={400} autoFocus />
+            <ReasonField category="order" name="reason" required minLength={3} maxLength={400} autoFocus />
           </label>
           {error && <p role="alert">{error}</p>}
           <div className="oo-row">
@@ -660,7 +666,7 @@ function Decision({ data, p, r, done }: { data: Data; p: Props; r: Entry; done: 
               )}
               <label>
                 Reason
-                <input name="reason" minLength={3} maxLength={400} required />
+                <ReasonField category="order" name="reason" minLength={3} maxLength={400} required />
               </label>
             </>
           )}
@@ -692,8 +698,9 @@ function period(today: string, n: string) {
 }
 export function OwnerOrders(p: Props) {
   const [allDates, setAllDates] = useState(false);
-  const [open, toggle] = useState(false),
-    [view, change] = useState('inbox'),
+  const Panel = p.registerPage ? RegisterPage : WindowBox;
+  const [open, toggle] = useState(!!p.registerPage),
+    [view, change] = useState(p.registerPage?'all':'inbox'),
     [range, set] = useState(['', '']),
     [filters, filter] = useState<string[]>([]),
     [msg, say] = useState('');
@@ -707,7 +714,7 @@ export function OwnerOrders(p: Props) {
     gcTime: 0,
   });
   useEffect(() => {
-    if (p.admin) return;
+    if (p.admin||p.registerPage) return;
     const review = (event: Event) => {
       const detail = (event as CustomEvent<{ property: string; number: string }>).detail;
       if (detail.property !== p.propertyId) return;
@@ -822,11 +829,13 @@ export function OwnerOrders(p: Props) {
       ),
     ]),
   ];
+  if(p.registerPage&&!inbox.data?.canReport)return <p role="status">{inbox.isPending?'Checking report access…':inbox.isError?'Unable to load the report.':'Executive Order reporting permission is required.'}</p>;
   return (
     <>
-      <button
+      {!p.registerPage&&<button
         type="button"
         className={'oo-launch ' + (p.admin ? 'oo-admin' : '')}
+        disabled={inbox.data?.canOpen===false}
         aria-label="Executive orders"
         title="Executive orders"
         onClick={() => {
@@ -841,14 +850,14 @@ export function OwnerOrders(p: Props) {
         <BookUser size={19} />
         {(p.admin || p.reporting) && 'Executive orders'}
         {!!count && <b>{count}</b>}
-      </button>
+      </button>}
       {open && (
-        <WindowBox title="Executive orders" close={() => toggle(false)}>
+        <Panel title="Executive orders" close={() => toggle(false)}>
           <div className="oo-row">
             {Object.entries({
               ...(!p.reporting ? { inbox: 'To review', mine: 'My statement' } : {}),
               ...(inbox.data?.admin ? { accounts: 'Executive accounts' } : {}),
-              all: 'Register',
+              ...(inbox.data?.canReport?{all:'Register'}:{}),
               ...(p.admin && inbox.data?.admin ? { policy: 'Settings' } : {}),
             }).map(([v, n]) => (
               <button
@@ -1006,6 +1015,7 @@ export function OwnerOrders(p: Props) {
                     VAT {money(r.charges.vat)} · Service {money(r.charges.service)} · Total{' '}
                     {money(r.amount)}
                   </p>
+                  <strong>Order history</strong>
                   {r.history.map((h, i) => (
                     <small key={i}>
                       {stamp(h.at)} · {h.name}
@@ -1029,7 +1039,7 @@ export function OwnerOrders(p: Props) {
               ))}
             </>
           )}
-        </WindowBox>
+        </Panel>
       )}
     </>
   );

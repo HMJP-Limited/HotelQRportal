@@ -1,3 +1,4 @@
+import { ReasonField } from '@hotelqr/report-ui';
 import { task } from '../../lib/portal-policy.js';
 import { useState, type FormEvent } from 'react';
 import { Link } from '@tanstack/react-router';
@@ -1056,9 +1057,9 @@ function RestaurantForm({
           </p>
           <label className="span-2">
             Reason for splitting
-            <textarea
+            <ReasonField category="order"
               value={reason}
-              onChange={(e) => setReason(e.target.value)}
+              onValueChange={(reasonText) => setReason(reasonText)}
               minLength={3}
               maxLength={500}
               required

@@ -456,14 +456,15 @@ export class OwnerOrdersController {
     const { start, end } = allDates
       ? { start: new Date(0), end: new Date() }
       : dateWindow(from || today, to || from || today, zone);
-    const full = reporting?.full ?? role(a, p, [...supervisor, ...finance]);
-    const outlets =
-      reporting?.ids ??
-      a.roles
+    const movers = await transferRoles(this.db, p, a);
+    const reportRoles=[...movers,...finance];
+    const reportGrants=a.grants?.filter(g=>g.propertyId===p&&g.tasks.includes('orders.executive_report'))??[];
+    const full = reporting?.full ?? (role(a, p, reportRoles)||reportGrants.some(g=>!g.outletId));
+    const outlets = reporting?.ids ?? [...reportGrants.flatMap(g=>g.outletId?[g.outletId]:[]),...a.roles
         .filter(
-          (r) => r.propertyId === p && r.outletId && [...supervisor, ...finance].includes(r.role),
+          (r) => r.propertyId === p && r.outletId && reportRoles.includes(r.role),
         )
-        .map((r) => r.outletId!);
+        .map((r) => r.outletId!)];
     const rows = await this.db.$queryRaw<
       (RecordRow & { dailyNumber: string | null; number: string | null; status: string | null })[]
     >`
@@ -471,7 +472,7 @@ export class OwnerOrdersController {
    WHERE r.property_id=${p} AND (${full} OR r.outlet_id=ANY(${outlets}::text[]) OR (${!reporting} AND (r.creator=${a.id} OR r.beneficiary=${a.id})))
     AND ${allDates ? Prisma.sql`TRUE` : view === 'inbox' ? Prisma.sql`r.state IN ('requested','released','correction','disputed') AND (o.status IS NULL OR o.status NOT IN ('cancelled','expired','voided'))` : Prisma.sql`r.created<${end} AND (r.created>=${start} OR r.changed>=${start} OR r.state IN ('requested','released','disputed','correction'))`}
    ORDER BY r.created DESC`;
-    const movers = await transferRoles(this.db, p, a);
+
     const directorSites = await this.db.roleAssignment.findMany({
       where: { propertyId: p, role: 'director', userId: { in: selectable.map((u) => u.id) } },
       select: { userId: true, outletId: true },
@@ -507,15 +508,14 @@ export class OwnerOrdersController {
           : [];
       if (!cancelled) {
         if (
-          (mine || admin) &&
+          (mine || (admin && state!=='requested')) &&
           (admin || !own) &&
           people.some((u) => u.id === r.beneficiary) &&
           ['requested', 'released'].includes(state)
         )
           if (state==='requested' && r.snapshot.breakfastRevision!==undefined) actions.push('confirm','reject');
           else actions.push('confirm', 'personal', 'correct', 'reject');
-        if (manager && state === 'requested' && config.daily && r.amount <= config.perOrder)
-          actions.push('release');
+
 
         if (review && state === 'disputed') actions.push('cover', 'waste');
         if (manager && state === 'disputed' && r.status === 'placed') actions.push('stop');
@@ -557,7 +557,7 @@ export class OwnerOrdersController {
         revision: r.revision,
         created: r.created,
         amount: r.amount,
-        actions: reporting ? [] : actions,
+        actions: reporting ? actions.filter(x=>['confirm','reject','correct','reassign'].includes(x)) : actions,
         reassignTo,
         mine,
         own,
@@ -578,6 +578,9 @@ export class OwnerOrdersController {
     });
     return {
       ...base,
+      people: creator ? selectable : selectable.filter(u=>entries.some(e=>e.reassignTo.includes(u.id))),
+      canReport:full||outlets.length>0,
+      canOpen:creator||full||outlets.length>0||people.some(u=>u.id===a.id)||entries.some(e=>e.own),
       entries: entries.filter(
         (r) =>
           allDates ||
@@ -635,13 +638,13 @@ export class OwnerOrdersController {
     this.access(p, a);
     const admin = role(a, p, ['group_admin']);
     if (a.roles.some((r) => r.role === 'director')) {
-      allowed(b.action === 'decide' && ['confirm', 'reject', 'correct'].includes(b.decision));
+      allowed(b.action === 'decide' && ['confirm', 'reject', 'correct','reassign'].includes(b.decision));
+      if(!this.auth.verifyStepUp(token,a.id))throw new ForbiddenException({error:{code:'STEP_UP_REQUIRED',message:'Verify your Director action with MFA.'}});
       const rights = await directorScope(this.db, p, a.id);
       allowed(rights.config.grants.includes('approve'));
       const row = await find(this.db, p, b.id);
       allowed(
-        row.beneficiary === a.id &&
-          row.creator !== a.id &&
+        (b.decision==='reassign'||(row.beneficiary === a.id && row.creator !== a.id)) &&
           (rights.full || rights.ids.includes(row.outlet_id)),
       );
       return this.decide(p, a, b);
@@ -949,8 +952,7 @@ export class OwnerOrdersController {
         const scope = await directorScope(tx, p, a.id, true);
         allowed(
           scope.config.grants.includes('approve') &&
-            r.beneficiary === a.id &&
-            r.creator !== a.id &&
+            (choice==='reassign'||(r.beneficiary === a.id && r.creator !== a.id)) &&
             (scope.full || scope.ids.includes(r.outlet_id)),
         );
       }
@@ -967,7 +969,7 @@ export class OwnerOrdersController {
             !self &&
               next.id !== a.id &&
               next.id !== r.creator &&
-              role(a, p, supervisor, r.outlet_id) &&
+              role(a, p, [...supervisor,'director'], r.outlet_id) &&
               role(await subject(tx, p, a.id), p, await transferRoles(tx, p, a), r.outlet_id),
           );
           if (r.order_id) {
@@ -1008,6 +1010,11 @@ export class OwnerOrdersController {
           },
         });
         return;
+      }
+      // A cashier proposal cannot enter service until its named beneficiary decides.
+      if(r.state==='requested'){
+        allowed(self && r.creator!==a.id && choice!=='release' && eligible.some(u=>u.id===a.id));
+        allowed(await executiveOutlet(tx,p,a.id,r.outlet_id));
       }
       if (r.snapshot.breakfastRevision!==undefined && r.state==='requested' && r.order_id) {
         const release=choice==='release'
@@ -1165,8 +1172,8 @@ export class OwnerOrdersController {
       allowed(before.state === 'requested' && before.snapshot.draft);
       allowed(
         choice === 'release'
-          ? role(a, p, supervisor, before.outlet_id)
-          : admin || before.beneficiary === a.id,
+          ? false
+          : before.beneficiary === a.id,
       );
       const creator = await subject(this.db, p, before.creator);
       await this.orders.assistedOrder(

@@ -1,3 +1,4 @@
+import { ReasonField } from '@hotelqr/report-ui';
 import { useRef, useState, useId } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -406,12 +407,12 @@ function EditTasks({
       <p>Untick a task to remove this grant. Other assignments and fixed roles still apply.</p>
       <label>
         Reason for change
-        <textarea
+        <ReasonField category="access"
           required
           minLength={4}
           maxLength={300}
           value={reason}
-          onChange={(e) => explain(e.target.value)}
+          onValueChange={(reasonText) => explain(reasonText)}
         />
       </label>
       <label>

@@ -38,8 +38,13 @@ export const secondary: Record<string, string> = {
   '/credentials': 'Credential vault',
   '/team': 'Staff management',
   '/my-access': 'My access',
+  '/executive-orders': 'Executive Order register',
   '/executive-analytics': 'Executive analytics',
   '/staff-shifts': 'Staff shifts',
+  '/my-balances':'My outstanding balances',
+  '/payment-verification':'Verify late payments',
+  '/balance-ranking':'Staff balances due',
+  '/sales-ranking':'Staff sales ranking',
   '/shift-reports': 'Shift reports',
   '/god-view': 'God View',
   '/outlet-comparison': 'Outlet comparison',
@@ -91,7 +96,7 @@ export function canSee(
 ) {
   if (user.roles.some((r) => r.role === 'director')) {
     if(path==='/breakfast'||path==='/breakfast-receipts')return user.roles.some(r=>r.role==='director'&&!r.outletId&&(!property||r.propertyId===property));
-    return ['/shift-reports', '/god-view', '/transactions', '/tax-compliance', '/security', '/my-access', '/executive-analytics', '/outlet-comparison', '/performance-targets', '/team'].includes(path) &&
+    return ['/my-balances','/payment-verification','/balance-ranking','/sales-ranking','/shift-reports', '/god-view', '/transactions', '/tax-compliance', '/security', '/my-access', '/executive-analytics', '/outlet-comparison', '/performance-targets', '/team'].includes(path) &&
       user.roles.some((r) => r.role === 'director' && (!property || r.propertyId === property) &&
         (!outlet || !r.outletId || r.outletId === outlet));
   }
@@ -99,6 +104,7 @@ export function canSee(
     (r) =>
       (!property || r.propertyId === property) && (!outlet || !r.outletId || r.outletId === outlet),
   );
+  if(path==='/executive-orders'&&roles.some(r=>['group_admin','property_admin','manager','accountant'].includes(r.role)))return true;
   if(path==='/credentials') return roles.some(r=>r.role==='group_admin'&&!r.outletId);
   if(path==='/duty-stock')return roles.some(r=>['group_admin','property_admin','accountant','manager','cashier','stock_keeper'].includes(r.role)) ||
     !!user.grants?.some(g=>(!property||property===g.propertyId)&&(!outlet||!g.outletId||g.outletId===outlet)&&
@@ -111,6 +117,8 @@ export function canSee(
       !!user.grants?.some(g=>(!property||g.propertyId===property)&&(!g.outletId||(finance&&(!outlet||outlet===g.outletId)))&&g.tasks.includes(finance?'finance.read':'stock.manage'));
   }
   if (path === '/staff-shifts' && roles.some(r => ['manager','property_admin','group_admin'].includes(r.role))) return true;
+  if(path==='/my-balances')return roles.length>0;
+  if(['/sales-ranking','/balance-ranking','/payment-verification'].includes(path))return roles.some(r=>['manager','accountant','group_admin','property_admin'].includes(r.role));
   if(path==='/shift-reports')return roles.length>0;
   if(path==='/sales-archive')return roles.some(r=>!r.outletId&&['group_admin','property_admin'].includes(r.role));
   if(path!=='/split-orders'&&splitPages.some(page=>page.to===path)){
@@ -118,9 +126,9 @@ export function canSee(
     const lead=roles.some(r=>['manager','property_admin','group_admin'].includes(r.role));
     const cashier=roles.some(r=>r.role==='cashier');
     if(path==='/split-reconciliation'||path==='/split-reports')return lead;
-    if(path==='/split-collections')return cashier||lead;
-    if(path==='/split-sales'||path==='/split-unassigned')return lead||cashier||roles.some(r=>['waiter','front_desk'].includes(r.role))||
-      !!user.grants?.some(g=>(!property||property===g.propertyId)&&(!outlet||!g.outletId||outlet===g.outletId)&&g.tasks.includes('orders.take'));
+    if(path==='/split-collections')return cashier||lead||!!user.grants?.some(g=>(!property||property===g.propertyId)&&(!outlet||!g.outletId||outlet===g.outletId)&&g.tasks.includes('split.collect'));
+    if(path==='/split-actions'||path==='/split-sales'||path==='/split-unassigned')return lead||cashier||roles.some(r=>['waiter','front_desk'].includes(r.role))||
+      !!user.grants?.some(g=>(!property||property===g.propertyId)&&(!outlet||!g.outletId||outlet===g.outletId)&&(g.tasks.includes('orders.take')||g.tasks.includes('split.collect')));
     return true;
   }
   if (path === '/promotions')
@@ -463,6 +471,7 @@ export function groupActions(path: string, role: StaffAccessRole, live?: AccessG
     case '/split-reconciliation':return lead?['Archive reviewed paid tickets and allocate historical sales']:[];
     case '/split-collections':return role==='cashier'?['Collect verified balances']:lead?['Monitor outstanding balances']:[];
     case '/split-unassigned':
+    case '/split-actions': return ['Review split orders, confirm authorised payments and request changes'];
     case '/split-sales':return lead?['Assign or move sales credit']:['Review and take eligible sales'];
     case '/split-dashboard':return ['Monitor routed orders and alerts'];
     case '/split-incoming':

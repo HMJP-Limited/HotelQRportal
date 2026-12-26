@@ -1,3 +1,4 @@
+import {groupEdit} from '../staff/custom-groups.js';
 import { AllowTask } from '../staff/tasks.js';
 import { taskEdit, type TaskEdit } from '../staff/tasks.js';
 import { operationsEdit, simulate } from '../manager/pos-operations.js';
@@ -686,6 +687,20 @@ export class AdminController {
     @Headers('x-step-up-token') proof:string|undefined,@Body() body:unknown) {
     this.requireStepUp(proof,actor.id);
     return this.userService.credentialVault(p,actor,body??null);
+  }
+
+  @Get('properties/:propertyId/access-groups')
+  @Roles('group_admin')
+  @Header('Cache-Control','private, no-store')
+  groups(@CurrentUser() actor:StaffUserData,@Param('propertyId',ParseUUIDPipe) p:string){
+    return this.userService.customGroups(p,actor);
+  }
+  @Put('properties/:propertyId/access-groups')
+  @Roles('group_admin')
+  saveGroup(@CurrentUser() actor:StaffUserData,@Param('propertyId',ParseUUIDPipe) p:string,
+    @Headers('x-step-up-token') proof:string|undefined,@Body(new ZodValidationPipe(groupEdit)) edit:z.infer<typeof groupEdit>){
+    this.requireStepUp(proof,actor.id);
+    return this.userService.customGroups(p,actor,edit);
   }
 
   @Put('properties/:propertyId/page-access')

@@ -1,3 +1,4 @@
+import { ReasonField } from '@hotelqr/report-ui';
 import { ArrowRightLeft, ArrowRight, CircleAlert, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -407,13 +408,13 @@ function BulkOutletDialog({
             ) : (
               <label>
                 Transfer reason
-                <input
+                <ReasonField category="order"
                   required
                   minLength={5}
                   maxLength={200}
                   value={reason}
                   disabled={busy}
-                  onChange={(event) => setReason(event.target.value)}
+                  onValueChange={(reasonText) => setReason(reasonText)}
                 />
               </label>
             )}

@@ -1,3 +1,4 @@
+import { ReasonField } from './reason-field.js';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -551,7 +552,7 @@ function StockSheet({
                   </div>
                   <label>
                     Reason
-                    <input name="reason" minLength={4} maxLength={300} required />
+                    <ReasonField category="order" name="reason" minLength={4} maxLength={300} required />
                   </label>
                   <button type="button" onClick={() => select(undefined)}>
                     Cancel
@@ -688,10 +689,10 @@ function StockSheet({
                       ))}
                       <label>
                         Handover notes
-                        <input
+                        <ReasonField category="order"
                           value={reason}
                           maxLength={400}
-                          onChange={(e) => note(e.target.value)}
+                          onValueChange={(reasonText) => note(reasonText)}
                         />
                       </label>
                       <button disabled={busy || entered !== current.length} className="accent">

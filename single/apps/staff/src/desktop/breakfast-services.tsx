@@ -1,3 +1,4 @@
+import { ReasonField } from '@hotelqr/report-ui';
 import { useState, useRef, useEffect } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { EggFried, ListPlus, Utensils, Tags, X } from 'lucide-react';
@@ -511,12 +512,12 @@ function ServiceForm({
               {past && (
                 <label>
                   Reason for date
-                  <input
+                  <ReasonField category="breakfast"
                     required
                     minLength={3}
                     maxLength={160}
                     value={note}
-                    onChange={(e) => reason(e.target.value)}
+                    onValueChange={(reasonText) => reason(reasonText)}
                   />
                 </label>
               )}
@@ -855,12 +856,12 @@ function BulkExtras({ data, propertyId, disabled, done, close }: Props & { close
               {source.day !== source.today && (
                 <label>
                   Reason for date
-                  <input
+                  <ReasonField category="breakfast"
                     required
                     minLength={3}
                     maxLength={160}
                     value={reason}
-                    onChange={(e) => setReason(e.target.value)}
+                    onValueChange={(reasonText) => setReason(reasonText)}
                   />
                 </label>
               )}

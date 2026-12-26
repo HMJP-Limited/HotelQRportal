@@ -127,6 +127,7 @@ export async function personalAccess(db: DB, actor: Actor) {
     if (reporting) {
       const { config: settings, full } = await directorScope(db, p, actor.id);
       for (const key of settings.grants) {
+        if(key==='approve'&&blocked) continue;
         if (key === 'rooms' && !full) continue;
         for (const r of roles)
           add(
@@ -137,11 +138,18 @@ export async function personalAccess(db: DB, actor: Actor) {
             r.outletId,
           );
       }
+      for(const r of roles) add(executive,'Move orders between other beneficiaries',false,'Requires MFA',r.outletId);
       if (!blocked && (manual || settings.grants.includes('approve')))
         for (const r of roles)
           add(executive, 'Receive executive orders as a beneficiary', false, undefined, r.outletId);
       continue;
     }
+    const memberships=await db.$queryRaw<{name:string;outlet:string|null}[]>`SELECT g.name,m.outlet_id AS outlet FROM staff_group_members m
+       JOIN staff_access_groups g ON g.id=m.group_id JOIN staff_group_tree t ON t.id=m.group_id AND t.enabled
+       JOIN role_assignments a ON a.id=m.assignment_id AND a."propertyId"=g.property_id AND a."userId"=m.user_id
+          AND a.role=m.role AND a."outletId" IS NOT DISTINCT FROM m.outlet_id
+       WHERE m.user_id=${actor.id} AND g.property_id=${p}`;
+    for(const g of memberships)add('Custom access groups',g.name,true,undefined,g.outlet??undefined);
     for (const g of grants.filter((g) => g.propertyId === p))
       for (const task of g.tasks)
         add('Assigned tasks', STAFF_TASKS[task][1], true, undefined, g.outletId ?? undefined);

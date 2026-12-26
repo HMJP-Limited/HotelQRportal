@@ -1,3 +1,4 @@
+import {ShiftBalances,balancePages,useBalanceRights} from '../features/shift-balances.js';
 import { Rollout } from './rollout.js';
 import { Activity, type TradingDay } from './activity.js';
 import { ShiftReports } from '../features/shift-reports.js';
@@ -428,6 +429,7 @@ function Workspace({
         ['Pending', 'Pending approvals', ClipboardCheck],
       ]
     : [];
+  const balanceRights=useBalanceRights(p);
   const financeNav: Nav[] = [
     ['sales', 'Sales', Banknote],
     ['staff-shifts', 'Staff shifts', Clock],
@@ -505,6 +507,7 @@ function Workspace({
   const management = label === 'Management';
   const nav: Nav[] = [
     ['home', management ? 'Management dashboard' : f ? 'Accounts dashboard' : 'Stores dashboard', LayoutDashboard],
+    ...balancePages.filter(([, , ,view])=>view==='mine'||(view==='verify'?balanceRights?.verify:balanceRights?.team)).map(([id,label,icon]):Nav=>[id,label,icon]),
     ...(!outlet && launchAccess.data?.visible ? [['rollout', 'Parallel operations', CalendarCheck] as Nav] : []),
     ...(!outlet && launchAccess.data?.financial ? [['certification', 'Opening certification', FileCheck] as Nav] : []),
     ['search', f ? 'Find receipts' : 'Find stock & documents', Search],
@@ -673,7 +676,7 @@ function Workspace({
   if (page !== 'home' && !panel)
     return frame(
       <div className="role-section" key={page}>
-        {page === 'staff-shifts' && f ? (
+        {balancePages.some(([id])=>page===id)?<ShiftBalances key={p+page+outlet} page={page} property={p} outlet={outlet}/>: page === 'staff-shifts' && f ? (
           <ShiftReports initialId={focus} key={focus+outlet}
             property={p}
             outlet={outlet}

@@ -320,6 +320,22 @@ it('routes mixed bills atomically and matches one payment with separate simulate
       db.$transaction((tx) => assign(tx, propertyId, barCash, drinkPart.id, change)),
     ).rejects.toThrow();
     await db.$transaction((tx) => assign(tx, propertyId, supervisor, drinkPart.id, change));
+    // A credit handoff must not remove either cashier's ability to review and settle.
+    for (const [participant, site] of [
+      [cashier, source],
+      [barCash, bar],
+    ] as const) {
+      const entry = (await ledger(db, propertyId, participant, undefined, id)).rows.find(
+        (s) => s.id === drinkPart.id,
+      );
+      expect(entry).toMatchObject({
+        staff_id: other.id,
+        canRequest: true,
+        operator: site,
+        collectors: [site],
+      });
+    }
+    expect((await ledger(db, propertyId, other, undefined, id)).rows[0]?.collectors).toEqual([]);
     expect(await stats(barCash)).toMatchObject({ total: 0 });
     expect(await stats(other)).toMatchObject({
       total: 1,

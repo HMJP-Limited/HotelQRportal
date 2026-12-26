@@ -1,3 +1,4 @@
+import { ReasonField } from '@hotelqr/report-ui';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -345,10 +346,10 @@ function Transfer({
               </label>
               <label>
                 Reason
-                <input
+                <ReasonField category="order"
                   placeholder="For example, entered on behalf of a waiter"
                   value={reason}
-                  onChange={(e) => write(e.target.value)}
+                  onValueChange={(reasonText) => write(reasonText)}
                   maxLength={240}
                 />
               </label>

@@ -164,3 +164,5 @@ button.oo-start {
 .oo-member span {
   font-size: 0.88em;
 }
+
+.oo-panel.oo-page { width:100%; max-height:none; background:var(--staff-paper,#fff); color:var(--staff-ink,#16344d); border-color:var(--staff-line,#ccd5de); }

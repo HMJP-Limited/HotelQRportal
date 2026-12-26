@@ -1,3 +1,4 @@
+import { ReasonField } from '@hotelqr/report-ui';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../../lib/api.js';
@@ -89,9 +90,9 @@ export function DistributionReview({ property }: { property: string }) {
       </p>
       <label>
         Reason for decision{' '}
-        <input
+        <ReasonField category="finance"
           value={note}
-          onChange={(e) => set(e.target.value)}
+          onValueChange={(reasonText) => set(reasonText)}
           placeholder="At least five characters"
         />
       </label>

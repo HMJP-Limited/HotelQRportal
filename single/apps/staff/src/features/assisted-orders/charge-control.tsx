@@ -1,3 +1,4 @@
+import { ReasonField } from '@hotelqr/report-ui';
 import {
   eligibleCharge,
   resolveCharge,
@@ -70,14 +71,14 @@ export function useCharge(
           </label>
         )}
         {waiver && (
-          <input
+          <ReasonField category="order"
             style={{ width: '100%' }}
             disabled={locked}
             aria-label="Exemption reason"
             placeholder="Exemption reason (5+ characters)"
             value={reason ?? ''}
             maxLength={200}
-            onChange={(e) => waive(e.target.value)}
+            onValueChange={(reasonText) => waive(reasonText)}
           />
         )}
         {invalid && <small role="alert">Enter a whole number from 1 to 99.</small>}

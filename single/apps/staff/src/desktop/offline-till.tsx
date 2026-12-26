@@ -1,3 +1,4 @@
+import { ReasonField } from '@hotelqr/report-ui';
 import { PaymentFilter } from '../features/payment-filter.js';
 import { useEffect, useState, useRef } from 'react';
 import { createPortal } from 'react-dom';
@@ -429,7 +430,7 @@ export function OfflineTill({
                                       <input name={'reject-' + e.id} type="checkbox" /> Reject and
                                       leave unpaid
                                     </label>
-                                    <input
+                                    <ReasonField category="finance"
                                       name={'reason-' + e.id}
                                       maxLength={200}
                                       aria-label={'Reason ' + e.number}
@@ -440,7 +441,7 @@ export function OfflineTill({
                               {!!sums.variance && (
                                 <label>
                                   Variance reason
-                                  <input name="variance" minLength={5} maxLength={200} required />
+                                  <ReasonField category="finance" name="variance" minLength={5} maxLength={200} required />
                                 </label>
                               )}
                               <label>

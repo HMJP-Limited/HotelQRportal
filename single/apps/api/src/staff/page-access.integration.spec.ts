@@ -1,3 +1,4 @@
+import { customGroups, groupEdit } from './custom-groups.js';
 import { STAFF_ACCESS_GROUPS } from '@hotelqr/contracts';
 import { ReportPermissions } from '../reports/report-permissions.js';
 import { randomUUID as id } from 'node:crypto';
@@ -53,6 +54,40 @@ it('binds tasks to a current hotel assignment with scoped edits, audit, immediat
               },
             },
           });
+        const defaults = groupEdit.parse({
+          id: null,
+          parent: null,
+          name: 'Order desk',
+          enabled: true,
+          revision: 0,
+          permissions: ['orders.read', 'orders.executive_report'],
+          blocked: [],
+          members: [],
+          reason: 'Shift duties',
+        });
+        await expect(customGroups(tx, p, user, defaults)).rejects.toThrow();
+        const root = await customGroups(tx, p, owner, defaults);
+        if (!('id' in root)) throw Error('Expected a new group');
+        const child = await customGroups(tx, p, owner, {
+          ...defaults,
+          parent: root.id,
+          name: 'Annex',
+          blocked: ['orders.read'],
+          permissions: ['split.collect'],
+          members: [assignment],
+        });
+        if (!('id' in child)) throw Error('Expected a new group');
+        expect(await myTasks(tx, user)).toEqual([
+          { propertyId: p, outletId: outlet, tasks: ['orders.executive_report', 'split.collect'] },
+        ]);
+        await expect(
+          customGroups(tx, p, owner, { ...defaults, ...root, parent: child.id }),
+        ).rejects.toThrow(/circular/);
+        await customGroups(tx, p, owner, { ...defaults, ...root, enabled: false });
+        expect(await myTasks(tx, user)).toEqual([]);
+        await expect(customGroups(tx, p, owner, { ...defaults, ...root })).rejects.toThrow(
+          /changed/,
+        );
         const input = taskEdit.parse({
           path: '/kds',
           tasks: ['kitchen.items'],

@@ -1,3 +1,4 @@
+import { ReasonField } from '@hotelqr/report-ui';
 import { useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -547,7 +548,7 @@ export function FinanceForm({
           {edit.decision !== 'submit' && (
             <label className="span-2">
               Decision reason
-              <textarea name="reason" minLength={3} maxLength={500} required rows={4} />
+              <ReasonField category="finance" name="reason" minLength={3} maxLength={500} required  />
             </label>
           )}
           <p>
@@ -690,7 +691,7 @@ export function FinanceForm({
           {text('Reference', 'reference', '', 120, false)}
           <label className="span-2">
             Reason
-            <textarea name="reason" minLength={3} maxLength={500} required />
+            <ReasonField category="finance" name="reason" minLength={3} maxLength={500} required />
           </label>
         </>
       )}

@@ -1,3 +1,4 @@
+import { ReasonField } from '@hotelqr/report-ui';
 import { useSkuProperties } from '../../lib/sku-properties.js';
 import { api } from '../../lib/api.js';
 import { currentUser } from '../../lib/auth.js';
@@ -1261,7 +1262,7 @@ function ProductStock({ item }: { item: MenuItem }) {
         </label>
         <label>
           Reason
-          <input
+          <ReasonField category="stock"
             name="reason"
             minLength={3}
             maxLength={500}

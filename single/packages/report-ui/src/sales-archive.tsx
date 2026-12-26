@@ -1,3 +1,4 @@
+import { ReasonField } from './reason-field.js';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Archive, RefreshCw, Printer, ShieldCheck, X, Undo2 } from 'lucide-react';
@@ -242,7 +243,7 @@ function Workspace({
   const reason = (
     <label>
       Reason
-      <textarea
+      <ReasonField category="review"
         name="reason"
         minLength={8}
         maxLength={300}

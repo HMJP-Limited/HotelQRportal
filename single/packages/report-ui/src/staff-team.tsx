@@ -1,3 +1,4 @@
+import { ReasonField } from './reason-field.js';
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -473,7 +474,7 @@ export function StaffDirectory({
           {u && action !== 'resend' && (
             <label>
               Reason for change
-              <input name="reason" required minLength={8} maxLength={500} />
+              <ReasonField category="access" name="reason" required minLength={8} maxLength={500} />
             </label>
           )}
           <p>

@@ -1,3 +1,4 @@
+import { ReasonField } from '@hotelqr/report-ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CalendarClock, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
@@ -325,14 +326,14 @@ export function ShiftDuty({
             </label>
             <label>
               Reason
-              <textarea
+              <ReasonField category="shift"
                 required
                 minLength={3}
                 maxLength={300}
-                rows={3}
+
                 value={reason}
                 disabled={busy}
-                onChange={(event) => explain(event.target.value)}
+                onValueChange={(reasonText) => explain(reasonText)}
               />
             </label>
             <footer>

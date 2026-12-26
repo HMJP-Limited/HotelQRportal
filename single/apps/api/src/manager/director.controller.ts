@@ -6,7 +6,7 @@ import {
   Controller,
   ForbiddenException,
   Get,
-  Header,
+  Header, Headers,
   Param,
   ParseUUIDPipe,
   Post,
@@ -16,6 +16,7 @@ import {
 import { PrismaClient } from '@prisma/client';
 import { Temporal } from '@js-temporal/polyfill';
 import { z } from 'zod';
+import {AuthService} from '../auth/auth.service.js';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
 import {
   CurrentUser,
@@ -57,6 +58,7 @@ export class DirectorController {
   constructor(
     private db: PrismaClient,
     private ai: StaffAiService,
+    private auth?: AuthService,
   ) {}
   private scopedReport<T>(
     a: Actor,
@@ -228,7 +230,9 @@ export class DirectorController {
     @CurrentUser() a: Actor,
     @Param('propertyId', ParseUUIDPipe) p: string,
     @Body(new ZodValidationPipe(review)) b: z.infer<typeof review>,
+    @Headers('x-step-up-token') proof?: string,
   ) {
+    if(!this.auth?.verifyStepUp(proof,a.id)) throw new ForbiddenException({error:{code:'STEP_UP_REQUIRED',message:'Verify this review with MFA.'}});
     ensure(!a.lockedStation && a.roles.some((r) => r.role === 'director' && r.propertyId === p));
     return this.db.$transaction(async (tx) => {
       const scope = await directorScope(tx, p, a.id, true);

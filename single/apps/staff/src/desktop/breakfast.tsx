@@ -1,3 +1,4 @@
+import { ReasonField } from '@hotelqr/report-ui';
 import {
   ServiceButtons,
   useBilling,
@@ -1057,12 +1058,12 @@ export function Breakfast({
                 {people.filter((p) => p.status === 'waiting').length} waiting · {pending.length}{' '}
                 awaiting review
               </span>
-              <input
+              <ReasonField category="breakfast"
                 aria-label="Service review reason"
                 placeholder="Reason or handover notes"
                 maxLength={160}
                 value={note}
-                onChange={(e) => setNote(e.target.value)}
+                onValueChange={(reasonText) => setNote(reasonText)}
               />
               <button
                 className="bf-main"
@@ -1692,12 +1693,12 @@ function PastGroup({
         </label>
         <label>
           Reason for recording
-          <input
+          <ReasonField category="breakfast"
             required
             minLength={3}
             maxLength={160}
             value={reason}
-            onChange={(e) => setReason(e.target.value)}
+            onValueChange={(reasonText) => setReason(reasonText)}
           />
         </label>
         {policy !== data.policy.revision && (
@@ -1859,9 +1860,9 @@ export function PastBreakfast({
         </label>
         <label>
           Reason for recording
-          <input
+          <ReasonField category="breakfast"
             value={reason}
-            onChange={(event) => setReason(event.target.value)}
+            onValueChange={(reasonText) => setReason(reasonText)}
             minLength={3}
             maxLength={160}
             required
@@ -1914,11 +1915,11 @@ function RoomEditor({
   const correcting = !!room.people;
   const delivery = first?.mode === 'delivery';
   const reasonInput = (
-    <input
+    <ReasonField category="breakfast"
       placeholder="Reason (required)"
       aria-label="Reason"
       value={reason}
-      onChange={(e) => explain(e.target.value)}
+      onValueChange={(reasonText) => explain(reasonText)}
       maxLength={160}
     />
   );
@@ -1963,10 +1964,10 @@ function RoomEditor({
         {outside && editable && (rights.occupancy || rights.requests || rights.guests) && (
           <label>
             Outside breakfast hours · Reason required to register or request a meal
-            <input
+            <ReasonField category="breakfast"
               aria-label="After-hours reason"
               value={overrideReason}
-              onChange={(e) => justify(e.target.value)}
+              onValueChange={(reasonText) => justify(reasonText)}
               maxLength={160}
               placeholder="Why is service needed now?"
             />

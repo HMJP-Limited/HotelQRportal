@@ -1,3 +1,4 @@
+import { CustomGroups } from "./custom-groups.js";
 import { useState } from 'react';
 import {
   Check,
@@ -167,7 +168,7 @@ function downloadMatrix() {
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
-export function AccessGroupsPage({ navigate }: { navigate?: AccessNavigation }) {
+export function AccessGroupsPage({ navigate,property }: { navigate?: AccessNavigation; property?: string | null }) {
   const [view, setView] = useState<keyof typeof views>('operations');
   const [search, setSearch] = useState('');
   const [selected, setSelected] = useState<Group | null>(null);
@@ -185,6 +186,7 @@ export function AccessGroupsPage({ navigate }: { navigate?: AccessNavigation }) 
       section="access/groups"
       navigate={navigate}
     >
+      {property && <CustomGroups property={property} />}
       <div className="ag-intro">
         <div>
           <span className="ag-reference">

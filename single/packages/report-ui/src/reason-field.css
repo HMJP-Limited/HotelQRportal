@@ -1,0 +1,57 @@
+.audit-choice {
+  display: grid;
+  min-width: 0;
+  width: 100%;
+  text-transform: none;
+  gap: 0.25rem;
+  position: relative;
+  text-align: left;
+}
+.audit-query {
+  position: relative;
+  display: block;
+}
+.audit-query > input[role='combobox'] {
+  width: 100%;
+  padding-right: 2rem;
+  box-sizing: border-box;
+}
+.audit-query > svg {
+  position: absolute;
+  right: 0.65rem;
+  top: 50%;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+.audit-options {
+  display: flex;
+  flex-direction: column;
+  max-height: 12rem;
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: var(--surface, Canvas);
+  color: var(--ink, CanvasText);
+  border: 1px solid var(--line, #81948e);
+  border-radius: 8px;
+  box-shadow: 0 4px 12px #0001;
+}
+.audit-options [role='option'] {
+  display: block;
+  padding: 0.65rem 0.8rem;
+  cursor: pointer;
+  font-size: 0.88rem;
+  font-weight: 500;
+  white-space: normal;
+  line-height: 1.35;
+}
+.audit-options [role='option']:last-child {
+  position: sticky;
+  bottom: 0;
+  font-weight: 700;
+  background: var(--surface, Canvas);
+  border-top: 1px solid #8994a455;
+}
+.audit-options [role='option']:is(:hover, [aria-selected='true']) {
+  background: var(--accent, #15594a);
+  color: white;
+}
