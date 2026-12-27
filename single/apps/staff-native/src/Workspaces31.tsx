@@ -13,6 +13,7 @@ import { Action, Details } from './Action';
 import { Transactions } from './Register31';
 import { Breakfast, ReportSlip } from './Breakfast31';
 import { SplitBoard, useReceiver } from './Split31';
+import { CountSheet, prepared } from './CountSheet';
 import { Stores } from './Stores31';
 import { ShiftReady } from './ShiftReady32';
 import { OfflineTill } from './Till31';
@@ -48,6 +49,32 @@ export function Workspaces({ search }: { search: string }) {
       (r: any) => r.outletId === o.id && r.attention,
     ).length || 0;
   const actions: Record<string, React.ReactNode> = {
+    'Mobile access': (
+      <View style={s.card}>
+        <Text style={s.h}>Access at {o.nameI18n.en}</Text>
+        <Text style={s.small}>
+          Web and mobile permissions follow your assignment. Network access is required for
+          approvals, payment verification and posting inventory.
+        </Text>
+        {access.pages.map((page) => (
+          <Text key={page.to} style={s.text}>
+            {page.label} ·{' '}
+            {page.to === '/assisted-orders'
+              ? 'Unpaid drafts with offline PIN'
+              : ['/kds', '/runner', '/assisted-orders/table-checks'].includes(page.to)
+                ? 'Recent cached view when available'
+                : 'Online'}
+          </Text>
+        ))}
+        <Text style={s.small}>
+          {prepared(client, o)
+            ? 'Offline count list available'
+            : 'Prepare counts online before going offline'}
+        </Text>
+      </View>
+    ),
+    'Physical worksheet': !client.profile?.lockStation &&
+      (online ? sku?.inventory : !!prepared(client, o)) && <CountSheet key={o.id} />,
     'Shift readiness': access.pages.some((p) => p.to === '/assisted-orders') && (
       <ShiftReady open={show} />
     ),

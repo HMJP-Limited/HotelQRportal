@@ -3,6 +3,8 @@ import { scope, type Outlet, type User } from './policy';
 export function accessKey(user: User, o: Outlet) {
   return JSON.stringify([
     user.id,
+    !!user.supervisor,
+    scope(user, o).tasks,
     o.propertyId,
     o.id,
     scope(user, o)
