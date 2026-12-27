@@ -107,3 +107,12 @@ test('BullMQ repeat and scheduler paths preserve Lagos time, bounds and interval
   }
   assert.equal(getNextMillis(before, { every: 60_000 }), midnight);
 });
+
+test('The staff stock importer declares the same XML parser version as the workspace', () => {
+  // GitHub also indexes the manifest, even when pnpm overrides the installed version.
+  const staff = createRequire(new URL('../apps/staff-native/package.json', import.meta.url));
+  const declared = staff('./package.json').dependencies['fast-xml-parser'];
+  const override = staff('../../package.json').pnpm.overrides['fast-xml-parser'];
+  assert.ok(declared);
+  assert.equal(declared, override);
+});
