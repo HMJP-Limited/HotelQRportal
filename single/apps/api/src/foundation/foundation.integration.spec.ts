@@ -1339,3 +1339,106 @@ it('links a full void once and requires independent MFA owner review for deleted
   );
   expect(await db.managerActionRequest.count({ where: { orderId: o.id } })).toBe(1);
 });
+
+it('runs an inspected registered stay, deposit refund, one room posting, independent settlement and night reconciliation', async () => {
+  const { p, desk, admin, owner, finance, worker, post, get, today, room, outlet } =
+    await fixture();
+  await post(owner, 'Duty', {
+    assignment: worker.assignment,
+    duty: 'Housekeeping',
+    action: 'Grant',
+  });
+  await post(admin, 'RoomType', { room, type: 'DBL', capacity: '2' });
+  const end = dayOffset(today, 1);
+  await post(admin, 'Rate', { code: 'DESK', type: 'DBL', start: today, end, nightly: '100' });
+  const booking = await post(desk, 'Hold', {
+    room,
+    plan: 'DESK',
+    reference: 'REG1',
+    guests: '1',
+    minutes: '10',
+    start: today,
+    end,
+  });
+  await post(desk, 'Confirm', { booking });
+  const arrival = { guest: 'qa-index', registration: 'REF001', guests: '1', booking };
+  await expect(post(desk, 'Arrival', arrival)).rejects.toMatchObject({ status: 400 });
+  await post(admin, 'Assign', { room, worker: worker.id, version: '0' });
+  await post(worker, 'Clean', { room, version: '1' });
+  await post(admin, 'Inspect', { room, version: '2', outcome: 'Released' });
+  for (const [direction, total] of [
+    ['Receipt', '50'],
+    ['Refund', '10'],
+  ]) {
+    const ticket = await post(finance, 'Deposit', {
+      direction,
+      total,
+      booking,
+      account: 'Bank',
+      reference: direction,
+    });
+    await post(admin, 'Approve', { ticket });
+  }
+  await post(desk, 'Arrival', arrival);
+  await expect(post(desk, 'Arrival', arrival)).rejects.toMatchObject({ status: 400 });
+  const bill = await db.order.create({
+    data: {
+      propertyId: p,
+      outletId: outlet,
+      number: uuid(),
+      roomId: room,
+      roomStayId: booking,
+      paymentMethod: 'room_charge',
+      status: 'completed',
+      subtotalMinor: 2500,
+      totalMinor: 2500,
+      taxMinor: 0,
+      serviceChargeMinor: 0,
+    },
+  });
+  expect((await get(desk)).folios[0].blocked).toBe(true);
+  await db.pmsPosting.create({
+    data: {
+      orderId: bill.id,
+      pmsVendor: 'local_ledger',
+      pmsFolioRef: 'REG1',
+      amountMinor: 2500,
+      status: 'posted',
+      idempotencyKey: uuid(),
+    },
+  });
+  expect((await get(desk)).folios[0]).toMatchObject({ blocked: false, due: 8500 });
+  const ticket = await post(finance, 'Departure', {
+    booking,
+    account: 'Cash',
+    reference: 'OUT001',
+    total: '85',
+  });
+  await expect(post(finance, 'Approve', { ticket })).rejects.toMatchObject({ status: 403 });
+  await post(admin, 'Approve', { ticket });
+  const report = await get(finance);
+  expect(report.night).toMatchObject({
+    cash: 8500,
+    bank: 4000,
+    room: 10000,
+    pos: 2500,
+    advances: 0,
+    receivable: 0,
+  });
+  expect(report.bookings[0].state).toBe('Departed');
+  expect((await get(admin)).work[0].state).toBe('Rework');
+  expect(await db.payment.count({ where: { orderId: bill.id } })).toBe(0);
+  const day = dayOffset(today, -1);
+  const n = (await get(finance, day)).night!;
+  const t = await post(finance, 'Night', {
+    day,
+    cash: '0',
+    bank: '0',
+    posted: '0',
+    accommodation: '0',
+    fingerprint: n.key,
+    evidence: 'Register',
+  });
+  await post(admin, 'Approve', { ticket: t });
+  expect((await get(finance, day)).night?.signed).toBe(true);
+});

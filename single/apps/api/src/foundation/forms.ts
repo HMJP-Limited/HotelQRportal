@@ -159,6 +159,24 @@ form(
   true,
 );
 form(
+  'Departure',
+  'Settle folio and check out',
+  'Reservations',
+  'finance',
+  'booking account total reference',
+  'Match the full remaining balance to a verified receipt. Enter zero for a fully prepaid stay. This posts the agreed stay including early departures and never initiates payment.',
+  true,
+);
+form(
+  'Night',
+  'Reconcile reception night',
+  'Reservations',
+  'finance',
+  'day cash bank accommodation posted fingerprint evidence',
+  'Compare independent cash, bank, room and POS totals in currency units for a finished day. Include refunds as negative amounts.',
+  true,
+);
+form(
   'Arrival',
   'Register and check in',
   'Reservations',

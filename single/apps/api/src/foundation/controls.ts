@@ -1,4 +1,5 @@
 import { pilotChecks } from './deployment-health.js';
+import { deskFolios, night } from './desk.js';
 import { expenseDetails, expenseRelease } from './expenses.js';
 import { createHash } from 'node:crypto';
 import { forms, choices, validate } from './forms.js';
@@ -342,6 +343,8 @@ export async function read(c: Ctx, date?: string) {
       : [],
     rooms: roomList.map((r) => ({ id: r.id, number: r.number, occupied: !!r.stays.length })),
     work,
+    folios: access.front || access.finance ? await deskFolios(c) : [],
+    night: financial ? await night(c, day) : null,
     bookings: access.front || access.finance ? await bookings(c) : [],
     controls: c.controls.filter((x) => canSee(c, x.kind)),
     queue,

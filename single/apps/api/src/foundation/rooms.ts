@@ -1,3 +1,5 @@
+import { depart, signNight } from './desk.js';
+import { stayStatement } from '../pms/folio-pdf.js';
 import {
   type Ctx,
   type Data,
@@ -36,6 +38,7 @@ export function roomWork(c: Ctx) {
 }
 export async function reservations(c: Ctx, k: string, v: Data, id: string) {
   const { tx, p, who } = c;
+  if (k === 'Night') return signNight(c, v, id);
   if (k === 'Rate') {
     requireThat(
       c.controls.some((x) => x.kind === 'RoomType' && x.data.type === v.type),
@@ -96,8 +99,12 @@ export async function reservations(c: Ctx, k: string, v: Data, id: string) {
       });
       return { booking: booking.id, registration: v.registration, guests: v.guests, accommodation };
     }
+    if (k === 'Departure') {
+      requireThat(booking.state === 'In house', 'Select a current registered stay.');
+      return depart(c, v, Number(booking.deposit), booking.room);
+    }
     if (k === 'Deposit') {
-      requireThat(booking.state === 'Confirmed', 'Confirm the booking first');
+      requireThat(['Confirmed', 'In house'].includes(booking.state), 'Confirm the booking first');
       const n = amount(v.total),
         refund = v.direction === 'Refund';
       const next = Number(booking.deposit) + (refund ? -n : n);
@@ -111,6 +118,14 @@ export async function reservations(c: Ctx, k: string, v: Data, id: string) {
         'Receipt reference already used',
       );
       await tx.$executeRaw`update hotel_bookings set deposit=${next} where property_id=${p} and id=${v.booking}`;
+      if (booking.state === 'In house') {
+        const s = await tx.roomStay.findUniqueOrThrow({ where: { id: booking.id } }),
+          base = stayStatement.parse(s.stayCharges);
+        await tx.roomStay.update({
+          where: { id: s.id },
+          data: { stayCharges: { ...base, paid: next, revision: base.revision + 1 } },
+        });
+      }
       return { booking: v.booking, before: booking.deposit, after: String(next), event };
     }
     requireThat(

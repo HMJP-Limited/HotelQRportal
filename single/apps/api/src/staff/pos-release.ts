@@ -27,7 +27,7 @@ export const rank = (v: string) => {
     .split('-rc.');
   // 48.10 follows 48.9. Reserve consecutive integer slots for the RC48 patches.
   const [series, patch] = (rc ?? '10000').split('.').map(Number);
-  const patches = 105;
+  const patches = 111;
   const ordinal = series + (series > 48 ? patches : (patch ?? 0));
   return base.split('.').reduce((n, x) => n * 10000 + Number(x), 0) * (10000 + patches) + ordinal;
 };

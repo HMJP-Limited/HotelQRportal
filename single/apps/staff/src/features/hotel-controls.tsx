@@ -221,6 +221,7 @@ export function HotelControls({
       }),
     onSuccess: async (r) => {
       key.current = { data: '', id: '' };
+      setQuote({});
       say(r.message);
       reset((x) => x + 1);
       await result.refetch();
@@ -338,6 +339,34 @@ export function HotelControls({
           ))}
         </div>
       );
+    if (name === 'booking') {
+      const states: Record<string, string[]> = {
+        Arrival: ['Confirmed'],
+        Departure: ['In house'],
+        Deposit: ['In house', 'Confirmed'],
+        Confirm: ['Held'],
+        Cancel: ['Held', 'Confirmed'],
+      };
+      return (
+        <label key={name}>
+          Booking
+          <select name="booking" required defaultValue="">
+            <option disabled value="">
+              Select booking
+            </option>
+            {d.bookings
+              .filter((b) => states[op]?.includes(b.state))
+              .map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.reference} · {roomName(b.room)} · {b.arrival} · {b.state}
+                </option>
+              ))}
+          </select>
+        </label>
+      );
+    }
+    if (name === 'fingerprint' && op === 'Night')
+      return <input key={name} type="hidden" name={name} value={d.night?.key ?? ''} />;
     if (name === 'day' && op === 'Attendance')
       return (
         <label key={name}>
@@ -467,6 +496,78 @@ export function HotelControls({
       {active === 'Reservations' && (
         <>
           <section>
+            {!!d.folios?.length && (
+              <>
+                <h2>In-house folios</h2>
+                {table(
+                  [
+                    'Room',
+                    'Folio',
+                    'Accommodation',
+                    'Posted POS charges',
+                    'Deposits',
+                    'Due',
+                    'Review',
+                  ],
+                  d.folios.map((f) => [
+                    f.number,
+                    f.reference,
+                    format(f.base.accommodation),
+                    f.charges.map((x) => (
+                      <div key={x.number}>
+                        {x.number} · {format(x.value)} {x.hold ? '· Review' : ''}
+                      </div>
+                    )),
+                    format(f.base.paid),
+                    format(f.due),
+                    f.blocked ? 'Resolve postings' : 'Ready',
+                  ]),
+                )}
+              </>
+            )}
+            {d.night && (
+              <label className="hc-date">
+                Review date
+                <input
+                  type="date"
+                  value={d.day}
+                  max={d.today}
+                  disabled={pending}
+                  onChange={(e) => e.target.value && setDate(e.target.value)}
+                />
+              </label>
+            )}
+            {d.night && (
+              <details>
+                <summary>
+                  Night audit · {d.day} · {d.night.signed ? 'Signed' : 'Review'}
+                </summary>
+                <p>
+                  Use the review date to check a finished day. Deposits and room receivables show
+                  the net change.
+                </p>
+                {table(
+                  ['Cash', 'Bank', 'Accommodation', 'POS to room', 'Deposits', 'Room receivables'],
+                  [
+                    [
+                      d.night.cash,
+                      d.night.bank,
+                      d.night.room,
+                      d.night.pos,
+                      d.night.advances,
+                      d.night.receivable,
+                    ].map(format),
+                  ],
+                )}
+                {d.night.open.map((b) => (
+                  <p key={b.reference}>Resolve arrival or departure · {b.reference}</p>
+                ))}
+                {table(
+                  ['Reference', 'Debit', 'Credit', 'Amount'],
+                  d.night.rows.map((x) => [x.ref, x.debit, x.credit, format(x.n)]),
+                )}
+              </details>
+            )}
             <h2>Rooms and availability</h2>
             <p>
               Local calendar only. Check external reservations and live stays before holding a room.
@@ -590,7 +691,7 @@ export function HotelControls({
       )}
       {active === 'Governance' && (
         <>
-          {d.access.admin && (
+          {d.forms.Pilot && (
             <>
               <h3>Operational evidence · {d.today.slice(0, 7)}</h3>
               {table(
@@ -604,7 +705,7 @@ export function HotelControls({
                     x.data.evidence,
                   ]),
               )}
-              {d.access.owner &&
+              {d.forms.AccessMonth &&
                 !d.controls.some(
                   (x) => x.kind === 'AccessMonth' && x.code === d.today.slice(0, 7),
                 ) && <p>Monthly access review due.</p>}
