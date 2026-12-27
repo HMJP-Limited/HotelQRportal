@@ -126,6 +126,7 @@ export function PosOperations({
   if (bank)
     return (
       <Moniepoint
+        path={path}
         data={data}
         saved={q.data?.moniepoint ?? data.moniepoint}
         navigate={navigate}
