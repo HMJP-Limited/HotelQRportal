@@ -13,7 +13,7 @@ type Sale = {
   enabled: boolean;
   record: boolean;
   input: RefObject<HTMLInputElement | null>;
-  add: (item: Item, units: number, link?: string, sku?: string) => void;
+  add: (item: Item, units: number, link?: string, sku?: string) => void | Promise<void | false>;
 };
 const modalOpen = () => document.querySelector('dialog[open],[aria-modal=true]');
 let audio: AudioContext | undefined;
@@ -113,8 +113,17 @@ export function useSalesScanner({ items, currency, outlet, enabled, record, inpu
       focus();
       return;
     }
-    add(hit, found.units, found.scanLinkId, found.scanLinkId ? undefined : (hit.sku ?? undefined));
-    notify(true, configure ? 'Review ' + hit.name : 'Added ' + found.units + ' × ' + hit.name);
+    void Promise.resolve(
+      add(
+        hit,
+        found.units,
+        found.scanLinkId,
+        found.scanLinkId ? undefined : (hit.sku ?? undefined),
+      ),
+    ).then((ok) => {
+      if (ok === false) return notify(false, 'Out of stock or unable to verify stock');
+      notify(true, configure ? 'Review ' + hit.name : 'Added ' + found.units + ' × ' + hit.name);
+    });
     if (!configure) focus();
   }
   const current = useRef(scan);

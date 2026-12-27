@@ -25,7 +25,11 @@ export class GlobalExceptionFilter implements ExceptionFilter {
     let message = 'An unexpected error occurred';
     let details: unknown = {};
 
-    if (exception instanceof HttpException) {
+    if (exception instanceof Error && exception.message.includes('SHIFT_OUT_OF_STOCK')) {
+      status = HttpStatus.CONFLICT;
+      code = 'INSUFFICIENT_STOCK';
+      message = 'Out of stock. Refresh the menu and check the quantity.';
+    } else if (exception instanceof HttpException) {
       status = exception.getStatus();
       const response = exception.getResponse();
       if (typeof response === 'object' && response !== null) {

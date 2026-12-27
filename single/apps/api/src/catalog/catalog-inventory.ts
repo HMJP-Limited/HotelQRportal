@@ -449,6 +449,14 @@ export async function expireUnpaidStock(
     distinct: ['orderId'],
     take: 100,
   });
+  // Shift stock is debited at card checkout. Release abandoned attempts through
+  // the same locked cancellation path as traditional stock reservations.
+  const pending = await prisma.$queryRaw<{ orderId: string }[]>`
+    select distinct l.order_id as "orderId" from shift_stock_lines l join orders o on o.id=l.order_id
+    where o.status='cart_pending' and o."placedAt"<${cutoff} and l.deducted>0
+    and not exists(select from payments t where t."orderId"=o.id and t.status not in ('failed','voided'))
+    limit 100`;
+  candidates.push(...pending);
   let expired = 0;
   for (const candidate of candidates) {
     const changed = await prisma.$transaction(async (tx) => {

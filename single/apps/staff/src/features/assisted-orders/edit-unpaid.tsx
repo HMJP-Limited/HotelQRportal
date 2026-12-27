@@ -1,3 +1,4 @@
+import { useStockCheck, stockError } from './stock-check.js';
 import { SquarePen } from 'lucide-react';
 import { ChangeReason } from '../change-reason.js';
 import { useCharge, menuLines } from './charge-control.js';
@@ -77,13 +78,14 @@ function EditDialog({ outletId, reference, close, onSaved }: Props & { close: ()
   const [busy, working] = useState(false);
   const [saved, done] = useState(false);
   const [error, warn] = useState('');
+  const checkStock = useStockCheck(outletId, extra, warn);
   const root = '/api/v1/staff/assisted-orders/outlets/' + outletId;
   const path = root + '/unpaid/' + encodeURIComponent(reference.trim());
   useEffect(() => {
     const el = dialog.current!;
     el.showModal();
     let active = true;
-    void Promise.all([api<Bill>(path), api<Context>(root + '?posMenus=1')])
+    void Promise.all([api<Bill>(path), api<Context>(root + '?posMenus=1&showStock=1')])
       .then(([order, context]) => {
         if (!active) return;
         loadContext(context);
@@ -287,6 +289,8 @@ function EditDialog({ outletId, reference, close, onSaved }: Props & { close: ()
                     Back to menu
                   </button>
                   <ItemEditor
+                    outletId={outletId}
+                    existing={extra}
                     item={choice}
                     currency={bill.currency}
                     onClose={() => choose(undefined)}
@@ -321,11 +325,16 @@ function EditDialog({ outletId, reference, close, onSaved }: Props & { close: ()
                           className="edit-product"
                           key={i.id}
                           disabled={busy}
-                          onClick={() => choose(i)}
+                          onClick={async () => {
+                            if (await checkStock(i, 1)) {
+                              warn('');
+                              choose(i);
+                            }
+                          }}
                         >
                           <span>
                             {i.name}
-                            <small>{money(Number(i.priceMinor))}</small>
+                            <small>{stockError(i, extra, 1) || money(Number(i.priceMinor))}</small>
                           </span>
                           <Plus size={17} />
                         </button>

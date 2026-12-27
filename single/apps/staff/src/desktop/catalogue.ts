@@ -52,6 +52,7 @@ const item = z.object({
     .nullish()
     .transform((v) => v ?? undefined),
   menuSection: section.optional(),
+  stockLimit: z.number().int().optional(),
   priceMinor: z
     .string()
     .regex(/^\d+$/)
@@ -176,7 +177,9 @@ export async function fetchMenu(
   signal: AbortSignal,
 ): Promise<PosContext> {
   try {
-    const result = await api<Context>(endpoint + '/' + outlet + '?posMenus=1', { signal });
+    const result = await api<Context>(endpoint + '/' + outlet + '?posMenus=1&showStock=1', {
+      signal,
+    });
     const parsed = catalogueSchema.safeParse(result);
     if (!parsed.success) throw new Error('Incomplete menu. Retry synchronisation.');
     const snapshot = await saveMenu(user, outlet, parsed.data, signal);

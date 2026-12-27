@@ -1,3 +1,4 @@
+import { useStockCheck, stockError } from './stock-check.js';
 import { cashierAccess } from '@hotelqr/contracts';
 import { TillOrderSearch } from '../till/order-search.js';
 import { TillViewOptions, useTillView, type TillPeriod } from '../till/view-options.js';
@@ -91,6 +92,7 @@ export type Outlet = {
 };
 type Option = { id: string; name: string; priceDeltaMinor: string; allergenTags: string[] };
 export type Item = {
+  stockLimit?: number;
   menuSection?: import('../../desktop/menus.js').Section;
   serviceType?:
     'maintenance' | 'laundry' | 'towels' | 'concierge' | 'spa' | 'housekeeping' | 'bill' | 'waiter';
@@ -151,15 +153,21 @@ const message = (e: unknown) => (e instanceof Error ? e.message : 'Please try ag
 
 export function ItemEditor({
   item,
+  outletId,
+  existing,
   currency,
   onAdd,
   onClose,
 }: {
   item: Item;
+  outletId: string;
+  existing: Line[];
   currency: string;
   onAdd: (line: Line) => void;
   onClose: () => void;
 }) {
+  const [stockWarning, warnStock] = useState('');
+  const checkStock = useStockCheck(outletId, existing, warnStock);
   const sheet = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const dialog = sheet.current;
@@ -194,9 +202,9 @@ export function ItemEditor({
   const form = (
     <form
       className="assisted-editor"
-      onSubmit={(event) => {
+      onSubmit={async (event) => {
         event.preventDefault();
-        if (valid)
+        if (valid && (await checkStock(item, quantity)))
           onAdd({
             key: crypto.randomUUID(),
             outletMenuItemId: item.id,
@@ -266,6 +274,7 @@ export function ItemEditor({
           ))}
         </fieldset>
       ))}
+      {stockWarning && <p role="alert">{stockWarning}</p>}
       <div className="assisted-quantity">
         <label htmlFor="item-quantity">Quantity</label>
         {inApp() && (
@@ -575,14 +584,17 @@ export function OrderWorkspace({
       Boolean(menuOutletId) &&
       ['order', 'checks'].includes(view) &&
       (!desktopOrder || (reachable && authorised)),
-    refetchInterval: 30000,
+    refetchInterval: 15000,
     refetchOnWindowFocus: 'always',
     refetchOnReconnect: 'always',
     queryFn: ({ signal }) =>
       desktopOrder
         ? fetchMenu(user, menuOutletId!, signal)
         : api<Context>(
-            endpoint + '/outlets/' + menuOutletId + (view === 'order' ? '?posMenus=1' : ''),
+            endpoint +
+              '/outlets/' +
+              menuOutletId +
+              (view === 'order' ? '?posMenus=1&showStock=1' : ''),
           ),
   });
   const unfinished = useQuery({
@@ -669,6 +681,13 @@ export function OrderWorkspace({
       .then((m) => m.syncTemplates(user.id, outlet.id))
       .catch(() => {});
   }, [desktopOrder, reachable, authorised, outlet?.id, user.id]);
+  const checkStock = useStockCheck(outletId ?? '', lines, setError);
+  async function selectProduct(product: Item) {
+    if (await checkStock(product, 1)) {
+      setError('');
+      setItem(product.id);
+    }
+  }
   const scanInput = useRef<HTMLInputElement>(null);
   const scanner = useSalesScanner({
     currency: menu?.currency,
@@ -689,7 +708,8 @@ export function OrderWorkspace({
       !!menu &&
       !menu.paused &&
       !!destination,
-    add(hit, units, scanLinkId, scanSku) {
+    async add(hit, units, scanLinkId, scanSku) {
+      if (!(await checkStock(hit, units))) return false;
       setSearch('');
       setError('');
       switchMenu(sectionOf(hit));
@@ -1302,6 +1322,8 @@ export function OrderWorkspace({
             item &&
             menu && (
               <ItemEditor
+                existing={lines}
+                outletId={outletId ?? ''}
                 key={item.id}
                 item={item}
                 currency={menu.currency}
@@ -1858,7 +1880,10 @@ export function OrderWorkspace({
                                 <MobileProduct
                                   key={product.id}
                                   product={product}
-                                  price={money(product.priceMinor, menu.currency)}
+                                  price={
+                                    stockError(product, lines, 1) ||
+                                    money(product.priceMinor, menu.currency)
+                                  }
                                   count={lines.reduce(
                                     (total, line) =>
                                       total +
@@ -1866,7 +1891,7 @@ export function OrderWorkspace({
                                     0,
                                   )}
                                   selected={itemId === product.id}
-                                  open={() => setItem(product.id)}
+                                  open={() => void selectProduct(product)}
                                 />
                               ) : (
                                 <button
@@ -1874,11 +1899,14 @@ export function OrderWorkspace({
                                   type="button"
                                   className="assisted-choice"
                                   aria-pressed={itemId === product.id}
-                                  onClick={() => setItem(product.id)}
+                                  onClick={() => void selectProduct(product)}
                                 >
                                   <span>
                                     <strong>{product.name}</strong>
-                                    <small>{money(product.priceMinor, menu.currency)}</small>
+                                    <small>
+                                      {stockError(product, lines, 1) ||
+                                        money(product.priceMinor, menu.currency)}
+                                    </small>
                                   </span>
                                   {itemId === product.id ? (
                                     <Check size={17} aria-hidden />
@@ -1952,6 +1980,8 @@ export function OrderWorkspace({
                         ) : (
                           item && (
                             <ItemEditor
+                              existing={lines}
+                              outletId={outletId ?? ''}
                               key={item.id}
                               item={item}
                               currency={menu.currency}
