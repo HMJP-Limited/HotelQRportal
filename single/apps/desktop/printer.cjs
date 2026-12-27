@@ -39,4 +39,10 @@ function reprintStamp(timeZone, at) {
   }).format(at);
 }
 
-module.exports = { receiptQueue, receiptOptions, reprintStamp, validatePrintDocument };
+// Retain every unconfirmed job until this operator has checked the paper.
+function priorJobs(history) {
+  let confirmed = 0;
+  return history.filter((job) => job.state === 'check output' || ++confirmed <= 49);
+}
+
+module.exports = { priorJobs, receiptQueue, receiptOptions, reprintStamp, validatePrintDocument };

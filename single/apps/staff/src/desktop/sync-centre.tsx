@@ -1,4 +1,5 @@
-import { shiftSync, refreshFinance } from './offline-ledger.js';
+import { currentUser } from '../lib/auth.js';
+import { shiftSync, shifts, refreshFinance } from './offline-ledger.js';
 import { syncCash } from '../lib/order-outbox.js';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -40,7 +41,13 @@ function queue(user: string) {
       if (row.failure || Date.now() - row.at > 8 * 3600000) review++;
       else pending++;
     }
-    return { pending, review };
+    const finance = shifts(user).filter((s) => !s.result);
+    return {
+      pending,
+      review,
+      finance: finance.length,
+      submitted: finance.filter((s) => s.submitted).length,
+    };
   } catch {
     return null;
   }
@@ -53,6 +60,9 @@ export function SyncCentre({ user, online }: { user: StaffIdentity; online: bool
   const [manual, setManual] = useState(false);
   const [open, setOpen] = useState(false);
   const [counts, setCounts] = useState(() => queue(user.id));
+  const [attempt, attempted] = useState('');
+  const [printer, showPrinter] = useState('');
+  const [retry, tryAgain] = useState(0);
   const [now, time] = useState(Date.now);
   const [progress, setProgress] = useState({ done: 0, saved: 0 });
   const list = useQuery({
@@ -74,16 +84,54 @@ export function SyncCentre({ user, online }: { user: StaffIdentity; online: bool
   });
   useEffect(() => {
     if (!online || !list.isSuccess) return;
-    const replay = () =>
-      void syncCash(user.id)
-        .then(() => shiftSync(user))
-        .catch(() => {
-          /* Saved orders retains any unacknowledged requests. */
-        });
-    replay();
-    const timer = setInterval(replay, 30000);
-    return () => clearInterval(timer);
-  }, [online, list.isSuccess, user.id]);
+    let active = true;
+    const replay = async () => {
+      try {
+        await syncCash(user.id);
+        if (!active || currentUser()?.id !== user.id) return;
+        const state = queue(user.id);
+        if (state && !state.pending && !state.review) await shiftSync(user);
+        if (active)
+          attempted(
+            !state
+              ? 'Cannot read the queue. Check storage before continuing.'
+              : state.pending || state.review
+                ? 'Review saved orders before shift upload.'
+                : 'Orders checked · ' + format.format(Date.now()),
+          );
+      } catch {
+        if (active) attempted('Sync interrupted. Your pending records remain on this till.');
+      } finally {
+        if (active && currentUser()?.id === user.id) setCounts(queue(user.id));
+      }
+    };
+    void replay();
+    const timer = setInterval(() => void replay(), 30000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [online, list.isSuccess, user.id, retry]);
+  useEffect(() => {
+    if (!open || !pos) return;
+    let active = true;
+    void Promise.all([pos.printers(), pos.jobs(user.id)])
+      .then(([names, history]) => {
+        if (active)
+          showPrinter(
+            (names.length ? names.join(', ') : 'No printer queue detected') +
+              ' · ' +
+              history.filter((j) => j.state === 'check output').length +
+              ' to check in My recent print jobs',
+          );
+      })
+      .catch(() => {
+        if (active) showPrinter('Printer status unavailable');
+      });
+    return () => {
+      active = false;
+    };
+  }, [open, user.id, retry]);
   useEffect(() => {
     if (!online || !list.isSuccess) return;
     const refresh = () => void Promise.allSettled(outlets.map((o) => refreshFinance(user, o)));
@@ -253,6 +301,33 @@ export function SyncCentre({ user, online }: { user: StaffIdentity; online: bool
                     Needs review<strong>{counts?.review ?? '—'}</strong>
                   </div>
                 </div>
+                <section className="sync-note" aria-label="Recovery checks">
+                  <strong>Before updating</strong>
+                  <p>
+                    {online
+                      ? attempt || 'Checking saved work…'
+                      : 'Offline · saved work will retry on reconnect.'}
+                  </p>
+                  <p>
+                    {counts
+                      ? counts.finance +
+                        ' offline shifts pending · ' +
+                        counts.submitted +
+                        ' awaiting review'
+                      : 'Check local storage'}
+                  </p>
+                  <p>{printer}</p>
+                  <button
+                    type="button"
+                    disabled={!online || !list.isSuccess}
+                    onClick={() => {
+                      attempted('Checking…');
+                      tryAgain((n) => n + 1);
+                    }}
+                  >
+                    Retry queued work
+                  </button>
+                </section>
                 <div className="sync-heading">
                   <b>Assigned outlets</b>
                   <small>Last menu sync · Lagos time</small>

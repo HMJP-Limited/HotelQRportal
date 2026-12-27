@@ -72,11 +72,14 @@ function automatic({ clock = Date.now, check, local, notice, install }) {
     try {
       const state = () =>
         local() || (clock() < defer ? 'postponed' : clock() - activity < 120000 ? 'busy' : null);
+      const started = clock();
       const gate = await check(state() || (pending ? 'countdown' : 'idle'));
       const force = gate?.force === true;
       const blocked = () => (force ? local() : state());
       if (
         generation !== epoch ||
+        clock() < started || clock() - started > 15000 ||
+        (pending && clock() > pending.deadline + 30000) ||
         !gate?.ready ||
         !gate.job ||
         !gate.target ||
@@ -156,6 +159,7 @@ function supervise({ win, session, origin, version, folder, home, local, install
       else if (stage() === meta.target) body.percent = 100;
     }
     const res = await session.fetch(url, {
+      signal: AbortSignal.timeout(12000),
       method: 'POST',
       credentials: 'omit',
       redirect: 'error',

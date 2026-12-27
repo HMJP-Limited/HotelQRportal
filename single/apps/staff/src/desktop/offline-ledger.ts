@@ -272,11 +272,21 @@ export function batch(s: Shift) {
     entries: s.entries.map(({ location: _location, number: _number, ...e }) => e),
   };
 }
-export async function upload(user: string, s: Shift) {
+const uploads = new Map<string, Promise<void>>();
+export function upload(user: string, s: Shift) {
+  const key = user + '/' + s.id;
+  const active = uploads.get(key);
+  if (active) return active;
+  const task = submitShift(user, s).finally(() => uploads.delete(key));
+  uploads.set(key, task);
+  return task;
+}
+async function submitShift(user: string, s: Shift) {
   if (!s.closed || s.result) return;
   const { result } = await api<{ result: Result | null }>(endpoint(s.outlet) + '/submit', {
     method: 'POST',
     body: JSON.stringify(batch(s)),
+    signal: AbortSignal.timeout(20000),
   });
   const latest = shifts(user).find((r) => r.id === s.id);
   if (latest && !latest.result && (!latest.submitted || result))

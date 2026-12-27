@@ -15,7 +15,7 @@ const { randomBytes, createHash } = require('node:crypto');
 const { bindComputer, ensureComputer } = require('./machine.cjs');
 const legacy = require('./package.json').legacy === true;
 const { openVault } = require('./vault.cjs');
-const { receiptQueue, receiptOptions, reprintStamp, validatePrintDocument } = require('./printer.cjs');
+const { priorJobs, receiptQueue, receiptOptions, reprintStamp, validatePrintDocument } = require('./printer.cjs');
 const practice = process.argv.includes('--practice');
 if (practice) app.setPath('userData', path.join(app.getPath('appData'), 'HotelQR Practice'));
 const origin = 'https://staff.ternopildew.ltd.ng';
@@ -194,7 +194,7 @@ async function print(bytes, ref, outlet, operator, eventId, timeZone) {
     const [queues, loaded] = await Promise.all([printers(), prepared.ready]);
     if (!loaded || job.isDestroyed()) throw Error('Print window unavailable. Retry printing.');
     const { printer, xp80, save } = receiptQueue(access.printer(), queues, !!eventKey);
-    const at = Date.now();
+    const at = Math.max(Date.now(), (jobs(operator)[0]?.at || 0) + 1);
     const stamp = previous ? reprintStamp(timeZone, at) : null;
     const rendered = await job.webContents.executeJavaScript(
       "window.renderReceipt('" + data.toString('base64') + "'," + JSON.stringify(stamp) + ',' + save + ')',
@@ -204,7 +204,7 @@ async function print(bytes, ref, outlet, operator, eventId, timeZone) {
         throw Error('Sign in before printing.');
     };
     verifyOperator();
-    const previousJobs = jobs(operator).slice(0, 49);
+    const previousJobs = priorJobs(jobs(operator));
     const record = (state) => {
       const item = { ref, state, at, printer, operator, reason };
       // Commit the duplicate guard and job history together, once per state.

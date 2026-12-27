@@ -54,10 +54,13 @@ function write(user: string, row: Entry) {
 export function enqueueCash(user: string, row: Entry) {
   if (row.body.payment?.method !== 'cash_on_delivery' || currentUser()?.id !== user)
     throw new Error('Only signed-in cash orders can be queued.');
+  if ((pos ? vault : localStorage).getItem(key(user, row)))
+    throw new Error('Order already saved. Check the original order before retrying.');
   write(user, row);
 }
 export function enqueueLocal(user: string, row: Entry) {
   if (
+    currentUser()?.id !== user ||
     !pos ||
     pos.practice ||
     !row.ticket ||
@@ -67,15 +70,14 @@ export function enqueueLocal(user: string, row: Entry) {
   if (vault.getItem(key(user, row))) throw Error('Check Saved for this order before retrying.');
   write(user, row);
 }
-const pendingSync = new Set<string>();
-export async function syncCash(user: string, only?: string) {
-  if (pendingSync.has(user)) return;
-  pendingSync.add(user);
-  try {
-    await replay(user, only);
-  } finally {
-    pendingSync.delete(user);
-  }
+// A second reconnect must wait for the first one before submitting shift totals.
+const pendingSync = new Map<string, Promise<void>>();
+export function syncCash(user: string, only?: string): Promise<void> {
+  const running = pendingSync.get(user);
+  if (running) return only ? running.then(() => syncCash(user, only)) : running;
+  const task = replay(user, only).finally(() => pendingSync.delete(user));
+  pendingSync.set(user, task);
+  return task;
 }
 async function replay(user: string, only?: string) {
   for (const row of read(user)) {
@@ -102,9 +104,11 @@ async function replay(user: string, only?: string) {
         {
           method: 'POST',
           body: JSON.stringify(row.body),
+          signal: AbortSignal.timeout(20000),
         },
       );
-      if (!result.number) throw new Error('No order confirmation');
+      if (currentUser()?.id !== user) return;
+      if (!result.number?.trim()) throw new Error('No order confirmation');
       write(user, {
         ...row,
         number: result.number,
