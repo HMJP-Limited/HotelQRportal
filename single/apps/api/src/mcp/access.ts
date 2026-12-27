@@ -1,3 +1,9 @@
+import { teamAccess, teamPermissions } from '../auth/team-scope.js';
+import { directorScope } from '../manager/director-policy.js';
+import { areas, permits, profile } from '../manager/oversight-access.js';
+import { breakfastAccess, type Rights } from '../order/breakfast-access.js';
+import { resolveStaffTenantScope } from '../prisma/tenant-context.js';
+import { managementOnly } from '@hotelqr/contracts';
 import { myTasks } from '../staff/tasks.js';
 import { Redis } from 'ioredis';
 import {
@@ -32,6 +38,8 @@ export const groups = [
   'finance',
   'reports',
   'printing',
+  'staff_access',
+  'hotel_controls',
 ] as const;
 export type Group = (typeof groups)[number];
 export const origin = () =>
@@ -53,6 +61,10 @@ export const clientSchema = z
     redirects: z.array(urlSchema).min(1).max(12),
     roles: z.array(z.enum(roleNames)).min(1).max(roleNames.length),
     groups: z.array(z.enum(groups)).min(1).max(groups.length),
+    blockedTools: z
+      .array(z.string().regex(/^[a-z_0-9]{1,80}$/))
+      .max(512)
+      .optional(),
     outletIds: z.array(z.uuid()).max(200),
   })
   .strict();
@@ -102,6 +114,13 @@ export type McpAccess = {
   grant: McpGrant;
   client: McpClient;
   reportsAllowed: boolean;
+  team?: { read: boolean; export: boolean };
+  directorRights?: string[];
+  oversight?: string[];
+  breakfast?: Rights;
+  duty?: boolean;
+  storeDuty?: boolean;
+  sku?: string;
   groups: string[];
 };
 function valid<T>(value: T | null | undefined): T {
@@ -310,7 +329,22 @@ export class McpAccessService {
     }
     throw new BadRequestException('The connection request expired. Start again in your assistant.');
   }
+  private async includeOwner(
+    roles: StaffUserData['roles'],
+    source: StaffUserData['roles'],
+    client: McpClient,
+  ) {
+    if (!client.roles.includes('group_admin') || roles.some((r) => r.role === 'group_admin'))
+      return;
+    const anchors = source.filter((r) => r.role === 'group_admin' && !r.outletId);
+    if (
+      anchors.length &&
+      (await resolveStaffTenantScope(this.db, anchors)).propertyIds.has(client.propertyId)
+    )
+      roles.push({ role: 'group_admin', propertyId: client.propertyId });
+  }
   async preview(actor: StaffUserData, request: string) {
+    valid(!actor.lockedStation);
     const p = this.unpack(request),
       c = await this.client(p.sub);
     valid(
@@ -323,6 +357,7 @@ export class McpAccessService {
         c.roles.includes(r.role) &&
         (r.role !== 'group_admin' || !r.outletId),
     );
+    await this.includeOwner(roles, actor.roles, c);
     valid(roles.length);
     const whole = roles.some((r) => !r.outletId);
     const outlets = await this.db.outlet.findMany({
@@ -374,6 +409,7 @@ export class McpAccessService {
         propertyId: c.propertyId,
         userId: actor.id,
         authVersion: user.authVersion,
+        mfaAt: actor.mfaAt ? new Date(actor.mfaAt) : null,
         outletId,
         groups: p.scopes,
         codeHash: digest(code),
@@ -411,30 +447,83 @@ export class McpAccessService {
           propertyId: true,
           authVersion: true,
           roleAssignments: true,
+          jobTitle: true,
         },
       }),
     );
     valid(u.authVersion === g.authVersion && u.status === 'active');
-    const roles = u.roleAssignments
+    valid(
+      !u.roleAssignments.some((r) => r.role === 'director') ||
+        u.roleAssignments.every((r) => r.role === 'director'),
+    );
+    const roles: StaffUserData['roles'] = u.roleAssignments
       .filter(
         (r) =>
+          r.scope !== 'unassigned' &&
           c.roles.includes(r.role) &&
           r.propertyId === g.propertyId &&
           (!r.outletId || r.outletId === g.outletId) &&
           (r.role !== 'group_admin' || !r.outletId),
       )
       .map((r) => ({ role: r.role, propertyId: r.propertyId, outletId: r.outletId ?? undefined }));
+    await this.includeOwner(
+      roles,
+      u.roleAssignments
+        .filter((r) => r.scope !== 'unassigned')
+        .map((r) => ({ ...r, outletId: r.outletId ?? undefined })),
+      c,
+    );
     valid(roles.length);
+    const owner = roles.some((r) => r.role === 'group_admin' && !r.outletId);
+    if (owner) valid(g.mfaAt && g.mfaAt.getTime() <= g.createdAt.getTime() + 30000);
     // Keep page grants tied to the live role assignments accepted by this client.
     const actor: StaffUserData = {
       id: u.id,
       name: u.name,
+      mfaAt: g.mfaAt?.getTime(),
+      mcpGrantId: g.id,
+      supervisor:
+        /\bsupervisor\b/i.test(u.jobTitle ?? '') ||
+        (!owner && managementOnly({ roles: u.roleAssignments }, g.propertyId)),
       email: u.email,
       propertyId: g.propertyId,
       roles,
     };
     const grants = await myTasks(this.db, actor);
     const currentGroups = g.groups.filter((s) => c.groups.includes(s));
+    const directorRights = roles.some((r) => r.role === 'director')
+      ? (await directorScope(this.db, g.propertyId, u.id)).config.grants
+      : undefined;
+    const config = currentGroups.some((g) => g === 'reports' || g === 'management')
+      ? await profile(this.db, g.propertyId, u.id)
+      : undefined;
+    const reporting = roles.map((r) =>
+      r.role === 'manager' && /\bsupervisor\b/i.test(u.jobTitle ?? '')
+        ? { ...r, role: 'supervisor' }
+        : r,
+    );
+    const oversight =
+      config && currentGroups.includes('reports')
+        ? areas.filter((area) => reporting.some((r) => permits(r.role, config, area)))
+        : undefined;
+    const team =
+      config && currentGroups.includes('management')
+        ? { read: teamAccess(reporting, g.propertyId, grants).allowed, export: false }
+        : undefined;
+    if (team?.read && config)
+      team.export = teamPermissions(reporting, g.propertyId, config, false, grants).canExport;
+    const breakfast =
+      currentGroups.includes('reception') &&
+      !roles.some((r) => r.role === 'director') &&
+      (!g.outletId || roles.every((r) => r.outletId === g.outletId))
+        ? (await breakfastAccess(this.db, g.propertyId, u.id, roles)).rights
+        : undefined;
+    const [duties] = currentGroups.some((k) => ['catalogue', 'hotel_controls'].includes(k))
+      ? await this.db.$queryRaw<{ duty: boolean; storeDuty: boolean; sku: string }[]>`
+    select exists(select 1 from hotel_duties d join role_assignments a on a.id=d.assignment where d.property_id=${g.propertyId} and a."userId"=${u.id} and a."outletId" is null and a.role=any(${roles.filter((r) => !r.outletId).map((r) => r.role)}::text[])) duty,
+    exists(select 1 from store_delegations where property_id=${g.propertyId} and staff=${u.id}) as "storeDuty",
+    (select settings->'grants'->>${u.id} from sku_options where property_id=${g.propertyId}) sku`
+      : [];
     const reportsAllowed =
       currentGroups.includes('reports') &&
       !!(await this.db.reportRecipient.findFirst({
@@ -445,7 +534,12 @@ export class McpAccessService {
       client: c,
       grant: g,
       groups: currentGroups,
-      reportsAllowed,
+      ...duties,
+      team,
+      directorRights,
+      oversight,
+      breakfast,
+      reportsAllowed: owner || reportsAllowed,
       actor: { ...actor, grants },
     };
   }

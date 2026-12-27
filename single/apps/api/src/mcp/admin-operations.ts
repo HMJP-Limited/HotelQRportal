@@ -6,6 +6,7 @@ import {
   CreateCashMovementSchema,
   OpenBusinessDaySchema,
   CreateExpenseSchema,
+  DecideExpenseSchema,
   UpdateExpenseSchema,
   CreateBudgetSchema,
   UpdateBudgetSchema,
@@ -262,7 +263,7 @@ export function registerOperations(write: RegisterWrite) {
   write(
     'prepare_expense',
     'finance',
-    owner,
+    ['accountant', 'manager', 'property_admin', 'group_admin'],
     'Draft or correct an expense. Submission and approval are separate.',
     z.discriminatedUnion('action', [createExpense, editExpense]),
     async (c, i) => {
@@ -282,6 +283,34 @@ export function registerOperations(write: RegisterWrite) {
         path: finance + 'expenses/' + i.id,
         body: i.data,
         preview: { current, change: i },
+      };
+    },
+    true,
+  );
+  write(
+    'review_expense',
+    'finance',
+    ['property_admin', 'group_admin'],
+    'Approve, reject or void an expense. The creator cannot approve their own expense.',
+    z.strictObject({ expenseId: id, review: DecideExpenseSchema }),
+    async (c, i) => {
+      const expense = await c.db.expense.findFirstOrThrow({
+        where: { id: i.expenseId, propertyId: c.property },
+        select: {
+          status: true,
+          createdBy: true,
+          currency: true,
+          amountMinor: true,
+          updatedAt: true,
+        },
+      });
+      if (i.review.decision === 'approve' && expense.createdBy === c.actor.id)
+        throw new BadRequestException('Another reviewer must approve this expense.');
+      return {
+        method: 'POST',
+        path: finance + 'expenses/' + i.expenseId + '/decision',
+        body: i.review,
+        preview: { expense, review: i.review },
       };
     },
     true,

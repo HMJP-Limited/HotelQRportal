@@ -21,25 +21,34 @@ export const frequencies = ['daily', 'weekly', 'monthly'] as const;
 export const directorPolicy = z.strictObject({
   director: z.literal(true),
   revision: z.number().int().nonnegative(),
-  // Accept older clients' grant lists, but the role is the only source of privileges.
+  // Historical records supplied placeholder grant lists when the role was bundled.
+  granular: z.boolean().optional(),
   grants: z
     .array(z.enum(rights))
     .max(rights.length)
-    .optional()
-    .transform(() => [...rights]),
+    .default([...rights]),
   schedules: z.array(z.enum(frequencies)).max(3),
   hour: z.number().int().min(0).max(23),
   target: z.number().int().min(0).max(10000000000000),
 });
 export type DirectorPolicy = z.infer<typeof directorPolicy>;
 export type DirectorScope = Awaited<ReturnType<typeof directorScope>>;
-export async function directorScope(tx: Tx, p: string, u: string, lock = false) {
+export async function directorScope(
+  tx: Tx,
+  p: string,
+  u: string,
+  lock = false,
+  allowOwner = false,
+) {
   const roles = await tx.roleAssignment.findMany({
     where: { propertyId: p, userId: u },
     select: { id: true, role: true, outletId: true },
     orderBy: { id: 'asc' },
   });
-  if (!roles.length || roles.some((r) => r.role !== 'director'))
+  if (
+    !(allowOwner && roles.some((r) => r.role === 'group_admin' && !r.outletId)) &&
+    (!roles.length || roles.some((r) => r.role !== 'director'))
+  )
     throw new ForbiddenException('Director assignment required.');
   const assignments = roles.map((r) => r.id + ':' + (r.outletId ?? '*'));
   const [row] = await tx.$queryRaw<
@@ -59,6 +68,7 @@ export async function directorScope(tx: Tx, p: string, u: string, lock = false) 
         schedules: [],
         target: 0,
       };
+  if (!config.granular) config.grants = [...rights];
   return {
     config,
     assignments,
@@ -103,9 +113,16 @@ export async function saveDirector(
   const settings = {
     ...b,
     revision: b.revision + 1,
-    grants: [...rights],
+    granular: b.granular ?? before.granular,
+    grants:
+      b.granular === true
+        ? [...new Set(b.grants)]
+        : before.granular && b.granular !== false
+          ? before.grants
+          : [...rights],
     schedules: [...new Set(b.schedules)],
   };
+  if (!settings.grants.includes('email')) settings.schedules = [];
   const value = { ...settings, address: settings.schedules.length ? person.email : undefined };
   const saved =
     await tx.$executeRaw`insert into director_settings(property_id,user_id,assignments,revision,config) values(${p},${u},${assignments}::text[],${settings.revision},${JSON.stringify(value)}::jsonb)

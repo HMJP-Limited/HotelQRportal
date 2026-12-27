@@ -33,7 +33,7 @@ export async function reviewRights(tx: Tx, p: string, user: StaffUserData) {
   const access = await rolloutAccess(tx, p, user);
   if (dir) {
     if (
-      !user.familyId ||
+      !(user.familyId || user.mcpGrantId) ||
       user.lockedStation ||
       !user.roles.some((r) => r.propertyId === p && r.role === 'director' && !r.outletId) ||
       (await counterOnly(tx, p, user.id))

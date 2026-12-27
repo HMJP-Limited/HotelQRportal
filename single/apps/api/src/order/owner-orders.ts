@@ -40,7 +40,7 @@ const purpose = {
   guests: z.number().int().min(1).max(500),
 };
 const reason = z.string().trim().min(3).max(400);
-const request = z.discriminatedUnion('action', [
+export const request = z.discriminatedUnion('action', [
   z.strictObject({
     action: z.literal('account'),
     user: uuid,

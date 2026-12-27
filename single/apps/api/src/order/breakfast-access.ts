@@ -187,9 +187,11 @@ export function breakfastRoleRights(
     : settings.blocked.filter(
         (k) => !(settings.exceptionsAllowed.includes(k) && overrides[k] === true),
       );
-  if (!settings.delivery) constraints.push('delivery');
-  if (settings.extras === 'blocked') constraints.push('guests', 'approve');
-  if (settings.corrections === 'blocked') constraints.push('correct');
+  if (!superAdmin) {
+    if (!settings.delivery) constraints.push('delivery');
+    if (settings.extras === 'blocked') constraints.push('guests', 'approve');
+    if (settings.corrections === 'blocked') constraints.push('correct');
+  }
   const rights = { ...defaults, ...overrides };
   rights.view =
     overrides.view ?? (defaults.view || limit > 0 || Object.values(overrides).includes(true));

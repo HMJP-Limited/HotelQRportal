@@ -43,4 +43,6 @@ export interface StaffUserData {
   roles: { role: string; propertyId: string; outletId?: string }[];
   mfaAt?: number;
   familyId?: string;
+  /** Set only on a verified, property-bound native MCP dispatch. */
+  mcpGrantId?: string;
 }

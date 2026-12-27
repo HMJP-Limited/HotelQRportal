@@ -231,8 +231,8 @@ const groups: ReadonlyArray<{ title: string; rows: readonly Feature[] }> = [
       ],
       [
         'Staff directory and schedules',
-        'Read the scheduling directory and roster and propose a new shift with property-wide consent.',
-        'Edit or cancel existing shifts and administer staff accounts.',
+        'Read the team directory and roster, export authorized staff reports and prepare shift changes.',
+        'Shift management requires the appropriate assignment or delegated task.',
       ],
       [
         'Manager approvals',
@@ -281,12 +281,12 @@ const groups: ReadonlyArray<{ title: string; rows: readonly Feature[] }> = [
       ],
       [
         'Report Library',
-        'Read and download existing authorized reports.',
-        'Generate and administer report runs.',
+        'Read and download authorized reports. Owners can request a new report.',
+        'Manage holds, retries and cancellations.',
       ],
       [
         'Report Schedules',
-        null,
+        'Owners can list schedules and prepare creation, edits or a pause for confirmation.',
         'Create, edit or pause daily, weekly, monthly, quarterly, semiannual and annual schedules.',
       ],
       [
@@ -409,13 +409,13 @@ const groups: ReadonlyArray<{ title: string; rows: readonly Feature[] }> = [
     rows: [
       [
         'Staff Management',
-        'Owners can prepare new invitations, resends, reissues, email corrections and deletions in MCP, then approve them with MFA in QR Admin. Eligible managers can read the scheduling directory.',
-        'Activate or suspend staff, edit employees, roles and outlet assignments.',
+        'Owners can prepare new invitations, resends, reissues, email corrections and deletions in MCP, then approve them with MFA in QR Admin. Owners can also prepare role and outlet changes.',
+        'Activate or suspend staff and edit employee records.',
       ],
       [
         'Staff Access Groups',
-        'Inspect the connected account’s role and outlet scope.',
-        'Compare all groups and manage other users’ access.',
+        'Review permissions and propose changes to groups, tasks, breakfast rights and transaction limits.',
+        'Owner confirmation and current assignment details are required.',
       ],
       [
         'Account security and sign-in',
@@ -447,7 +447,11 @@ const groups: ReadonlyArray<{ title: string; rows: readonly Feature[] }> = [
   },
 ];
 
-export function McpFeatureCoverage() {
+export function McpFeatureCoverage({
+  tools,
+}: {
+  tools: { group: string; name: string; description: string }[];
+}) {
   return (
     <section className="staff-panel ops-plan mcp-coverage" aria-labelledby="mcp-coverage-title">
       <h2 id="mcp-coverage-title">Capability catalogue</h2>
@@ -455,6 +459,32 @@ export function McpFeatureCoverage() {
         Explore MCP support by feature. Check Approved clients above for enabled tool groups. Staff
         roles, consent and outlet assignments determine access on each connection.
       </p>
+      <details>
+        <summary>Registered tools by permission group ({tools.length})</summary>
+        <p>
+          Each connection also has get_command_status for its own actions. Use get_my_scope to check
+          the tools available after consent. A tool can require a particular duty, an open shift,
+          fresh MFA or approval by a second person.
+        </p>
+        {[...new Set(tools.map((t) => t.group))].sort().map((group) => (
+          <details key={group}>
+            <summary>{group.replaceAll('_', ' ')}</summary>
+            <dl>
+              {tools
+                .filter((t) => t.group === group)
+                .sort((a, b) => a.name.localeCompare(b.name))
+                .map((t) => (
+                  <div key={t.name}>
+                    <dt>
+                      <code>{t.name}</code>
+                    </dt>
+                    <dd>{t.description}</dd>
+                  </div>
+                ))}
+            </dl>
+          </details>
+        ))}
+      </details>
       {groups.map(({ title, rows }, index) => (
         <details key={title} open={index === 0}>
           <summary>{title}</summary>
