@@ -56,7 +56,14 @@ export function localisedPromotionName(value: unknown, language: string) {
   );
 }
 
-function isPromotionActive(promotion: PromotionCandidate, timeZone: string, at: Date) {
+export function isPromotionActive(
+  promotion: Pick<
+    PromotionCandidate,
+    'isActive' | 'startsAt' | 'endsAt' | 'dailyStart' | 'dailyEnd' | 'daysOfWeek'
+  >,
+  timeZone: string,
+  at: Date,
+) {
   if (!promotion.isActive) return false;
   if (promotion.startsAt && at < promotion.startsAt) return false;
   if (promotion.endsAt && at >= promotion.endsAt) return false;

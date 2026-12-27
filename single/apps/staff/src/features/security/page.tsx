@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { ChangeStaffPasswordSchema, ChangeOwnBadgePinSchema } from '@hotelqr/contracts';
 import {
   CreditCard,
+  Download,
   Eye,
   EyeOff,
   Fingerprint,
@@ -19,7 +20,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { api } from '../../lib/api.js';
+import { api, download } from '../../lib/api.js';
 import { clearSession, currentUser } from '../../lib/auth.js';
 import { Panel, QueryNotice, Summary, useList, useOnline } from '../operations/ui.js';
 import './security.css';
@@ -51,6 +52,7 @@ const CardsSchema = z.array(
     revokedAt: z.string().nullable(),
     createdAt: z.string().optional(),
     lastUsedAt: z.string().nullable().optional(),
+    downloadable: z.boolean().optional(),
   }),
 );
 const CapabilitiesSchema = z.object({ passkeyEnabled: z.boolean(), badgeEnabled: z.boolean() });
@@ -91,6 +93,9 @@ function statusLabel(status: string) {
 }
 
 export function AccountSecurityPage() {
+  const badgeDownload = useMutation({
+    mutationFn: (id: string) => download(`/api/v1/auth/badges/${encodeURIComponent(id)}/pdf`),
+  });
   const identity = currentUser(),
     client = useQueryClient(),
     online = useOnline(),
@@ -177,7 +182,7 @@ export function AccountSecurityPage() {
       const ceremony = await api<{
         challengeId: string;
         options: Parameters<typeof startRegistration>[0]['optionsJSON'];
-      }>('/api/v1/auth/passkeys/registration/options', { method: 'POST', body: '{}' });
+      }>('/api/v1/auth/passkeys/registration/options?portal=staff', { method: 'POST', body: '{}' });
       if (typeof ceremony.challengeId !== 'string' || !ceremony.options?.challenge)
         throw new Error('Passkey setup could not be started. Retry the setup.');
       let response: Awaited<ReturnType<typeof startRegistration>>;
@@ -196,7 +201,7 @@ export function AccountSecurityPage() {
         }
         throw reason;
       }
-      return api('/api/v1/auth/passkeys/registration/verify', {
+      return api('/api/v1/auth/passkeys/registration/verify?portal=staff', {
         method: 'POST',
         body: JSON.stringify({ challengeId: ceremony.challengeId, response, name: input.name }),
       });
@@ -211,7 +216,7 @@ export function AccountSecurityPage() {
       setEditor(null);
       setNotice(
         input.kind === 'add-passkey'
-          ? 'Passkey registered. You can use it from staff sign-in.'
+          ? 'Passkey registered for Staff and, if authorized, QR Admin.'
           : 'Passkey removed.',
       );
     },
@@ -477,6 +482,11 @@ export function AccountSecurityPage() {
             )}
             {cards.data && (
               <>
+                {badgeDownload.isError && (
+                  <p role="alert" className="ops-feedback is-error">
+                    {badgeDownload.error.message}
+                  </p>
+                )}
                 <label className="staff-security-filter">
                   Show cards
                   <select
@@ -531,14 +541,29 @@ export function AccountSecurityPage() {
                               </div>
                             )}
                           </dl>
-                          <button
-                            className="ops-button"
-                            disabled={state !== 'active' || cards.isError || !online || busy}
-                            onClick={() => open({ kind: 'pin', card: c })}
-                          >
-                            <KeyRound aria-hidden="true" />
-                            Change PIN<span className="staff-security-sr-only"> for {c.label}</span>
-                          </button>
+                          <div className="staff-security-card-actions">
+                            {c.downloadable &&
+                              state === 'active' &&
+                              capabilities.data?.badgeEnabled && (
+                                <button
+                                  className="ops-button"
+                                  type="button"
+                                  disabled={!online || busy || badgeDownload.isPending}
+                                  onClick={() => badgeDownload.mutate(c.id)}
+                                >
+                                  <Download aria-hidden="true" /> Download badge
+                                </button>
+                              )}
+                            <button
+                              className="ops-button"
+                              disabled={state !== 'active' || cards.isError || !online || busy}
+                              onClick={() => open({ kind: 'pin', card: c })}
+                            >
+                              <KeyRound aria-hidden="true" />
+                              Change PIN
+                              <span className="staff-security-sr-only"> for {c.label}</span>
+                            </button>
+                          </div>
                         </li>
                       );
                     })}

@@ -1,3 +1,4 @@
+import { serviceUnitsSchema } from './service-charges.js';
 import { z } from '../zod.js';
 import { MoneyMinorSchema, TotalsMinorSchema, CurrencyCodeSchema } from './money.js';
 import { NotifyConsentSchema } from './qr-session.js';
@@ -48,8 +49,11 @@ export type RoomChargeVerification = z.infer<typeof RoomChargeVerificationSchema
 export const PlaceOrderInputSchema = z
   .object({
     cartId: z.string().uuid(),
+    expectedPromotionId: z.uuid().nullable().optional(),
+    serviceUnits: serviceUnitsSchema.optional(),
     expectedTotalMinor: z.number().int().min(0).max(2147483647).optional(),
     paymentMethod: PaymentMethodSchema,
+    directChannel: z.enum(['transfer', 'ussd']).optional(),
     scheduledFor: z.string().datetime().nullable(),
     allergenAcknowledgements: z.array(z.string().uuid()).default([]),
     buyer: BuyerForB2BSchema.nullable(),
@@ -89,7 +93,12 @@ export type OrderItem = z.infer<typeof OrderItemSchema>;
 export const OrderSchema = z.object({
   id: z.string().uuid(),
   number: z.string().min(1),
+  dailyNumber: z
+    .string()
+    .regex(/^[0-9]{4,12}$/)
+    .optional(),
   paymentMethod: PaymentMethodSchema.optional(),
+  directChannel: z.enum(['transfer', 'ussd']).optional(),
   posCollection: z.enum(['at_delivery', 'at_cashier']).nullable().optional(),
   transferAccount: TransferAccountSchema.nullable().optional(),
   status: OrderStatusSchema,

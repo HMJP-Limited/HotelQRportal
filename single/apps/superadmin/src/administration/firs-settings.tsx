@@ -5,12 +5,7 @@ import { FirsProviderConfigInputSchema, type FirsProviderConfigInput } from '@ho
 import { useWorkspace } from './context.js';
 import { AdminDialog } from './dialog.js';
 import { usePaymentDraft } from './payment-draft.js';
-import {
-  PaymentFeedback,
-  PaymentField,
-  PaymentLinks,
-  paymentNavigate,
-} from './payment-settings.js';
+import { PaymentFeedback, PaymentField, PaymentTop, paymentNavigate } from './payment-settings.js';
 import { PolicyCard, PolicyForm } from './policy-ui.js';
 import { StudioSaveBar, StudioSummary } from './settings-studio.js';
 import type { OwnerSection } from './navigation-data.js';
@@ -116,7 +111,16 @@ export function FirsSettings({ navigate }: { navigate?: (section: OwnerSection) 
     `${name}-help${editor.errors[name] ? ` ${name}-error` : ''}`;
   return (
     <div className="policy-settings studio-settings payment-settings firs-settings">
-      <PaymentLinks current="payments/firs" navigate={navigate} />
+      <PaymentTop
+        current="payments/firs"
+        title="FIRS eInvoicing"
+        description="Manage invoice transmission, merchant details and credentials."
+        navigate={navigate}
+        status={'Saved · ' + modeName}
+        enabled={active.mode === 'live'}
+        refresh={() => void firsConfig.refetch()}
+        fetching={editor.busy || firsConfig.isFetching}
+      />
       <div className="studio-summary-grid">
         <StudioSummary
           icon={FileCheck2}

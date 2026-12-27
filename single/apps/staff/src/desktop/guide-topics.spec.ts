@@ -29,10 +29,10 @@ describe('POS guide', () => {
       'accountant',
       'manager',
       'property_admin',
-      'group_admin',
     ]) {
       expect(titles(role)).not.toContain('Collect cash');
     }
+    expect(titles('group_admin')).toContain('Collect cash');
     const combined = titles('front_desk', 'cashier');
     expect(combined).toEqual(
       expect.arrayContaining([

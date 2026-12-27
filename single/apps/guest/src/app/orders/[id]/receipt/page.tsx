@@ -105,7 +105,15 @@ export default async function ReceiptPage({ params }: { params: Promise<{ id: st
               flexWrap: 'wrap',
             }}
           >
-            <strong>{result.order.number}</strong>
+            <strong>
+              {result.order.number}
+              {result.order.dailyNumber && (
+                <>
+                  <br />
+                  Record ID: {result.order.dailyNumber}
+                </>
+              )}
+            </strong>
             <span
               style={{
                 background: 'var(--brand)',
@@ -150,7 +158,7 @@ export default async function ReceiptPage({ params }: { params: Promise<{ id: st
           )}
           {Number(summary.promotion) > 0 && (
             <div>
-              <dt>{t('Discount (included)')}</dt>
+              <dt>{summary.promotionName ?? t('Discount (included)')}</dt>
               <dd>{amount(summary.promotion)}</dd>
             </div>
           )}
@@ -199,6 +207,12 @@ export default async function ReceiptPage({ params }: { params: Promise<{ id: st
               <dt>
                 {t(entry.method)}
                 {entry.time && <small style={{ display: 'block' }}>{entry.time}</small>}
+                {entry.sender && <small style={{ display: 'block' }}>From {entry.sender}</small>}
+                {entry.transferReference && (
+                  <small style={{ display: 'block', overflowWrap: 'anywhere' }}>
+                    Transfer ref {entry.transferReference}
+                  </small>
+                )}
                 {entry.reference && (
                   <small style={{ display: 'block' }}>Ref {entry.reference}</small>
                 )}

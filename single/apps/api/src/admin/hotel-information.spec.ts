@@ -54,6 +54,27 @@ function fixture() {
 }
 
 describe('Hotel information', () => {
+  it('validates Record ID widths and reset policy and audits changes', async () => {
+    const { controller, tx } = fixture();
+    const values = await controller.read('hotel', actor);
+    expect(values.dailyNumberDigits).toBe(4);
+    for (const digits of [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 4.5]) {
+      expect(
+        HotelInformationSchema.safeParse({ ...values, dailyNumberDigits: digits }).success,
+      ).toBe([4, 5, 6, 7, 8, 9, 10, 12].includes(digits));
+    }
+    expect(values.recordIdReset).toBe('daily');
+    await controller.update('hotel', actor, undefined, {
+      ...values,
+      dailyNumberDigits: 12,
+      recordIdReset: 'quarterly',
+    });
+    expect(tx.property.update.mock.calls[0]![0].data).toMatchObject({
+      dailyNumberDigits: 12,
+      branding: { recordIdReset: 'quarterly' },
+    });
+    expect(tx.auditLog.create.mock.calls[0]![0].data.after.changed).toContain('dailyNumberDigits');
+  });
   it('combines existing contact and styling without exposing the private supplier name to guests', () => {
     const guest = resolvePropertyContext(property);
     expect(guest.branding.brandKit).toMatchObject({
@@ -142,13 +163,23 @@ describe('Hotel information', () => {
       totalMinor: 1075,
       currency: 'NGN',
       number: 'S1',
+      managerActions: [],
+      payments: [],
+      cashCollections: [],
+      cashPayouts: [],
+      pmsPostings: [],
       financialRevision: 1,
       placedAt: new Date(),
       invoiceType: 'b2c',
     };
-    const upsert = vi.fn().mockResolvedValue({});
+    const upsert = vi.fn().mockResolvedValue({ invoiceType: 'b2c' });
+    const db = {
+      order: { findUnique: async () => order },
+      firsInvoiceRecord: { upsert },
+      $queryRaw: async () => [],
+    };
     const service = new FirsService(
-      { order: { findUnique: async () => order }, firsInvoiceRecord: { upsert } } as never,
+      { ...db, $transaction: (work: (tx: typeof db) => unknown) => work(db) } as never,
       new ConfigService({
         firs: { mode: 'sandbox', provider: 'local_sandbox', merchantTin: '10000000' },
       }),

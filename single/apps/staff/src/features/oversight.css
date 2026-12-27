@@ -1,0 +1,59 @@
+@import '@hotelqr/report-ui/oversight.css';
+
+.ov.ov-god,
+.ov.shift-reports {
+  height: auto;
+  overflow: visible;
+}
+.ov-god > h1 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.ov-god .ov-scroll:not(dialog *) {
+  max-height: none;
+}
+.ov-god .ov-card {
+  overflow-x: auto;
+}
+@media (max-width: 520px) {
+  .ov-god .ov-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .ov-god .ov-stats button {
+    padding: 12px;
+  }
+  .ov-god .ov-stats strong {
+    font-size: 16px;
+  }
+}
+
+.god-period-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 14px;
+}
+.god-period-links a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 9px 12px;
+  font-weight: 600;
+  color: inherit;
+  border-radius: 8px;
+  text-decoration: none;
+  border: 1px solid color-mix(in srgb, currentColor 20%, transparent);
+}
+.god-period-links a:hover { text-decoration: underline; }
+@media (min-width: 961px) {
+  .rf[data-desk="director"]:not(.rf-mini) .god-period-links { display: none; }
+}
+.ov-god .god-period-links a[data-current="true"] {
+  background: var(--work-accent, #3152b7);
+  color: white;
+}
+.ov-god .ov-card.god-ledger { padding: 14px; margin-block: 14px; }
+.god-ledger > summary { cursor: pointer; font-weight: 700; }
+.god-ledger p { margin: 10px 0 14px; }
+.ov-god .god-years { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; margin: 0 0 12px; }

@@ -23,8 +23,14 @@ type Review = {
   minutes: number;
   counts: { kind: 'placed' | 'ready' | 'payment'; through: string; count: number }[];
 };
-export function useAlerts(client: Client, o: Outlet, online: boolean, tick: number) {
-  const updates = useUpdates(client, online, o);
+export function useAlerts(
+  client: Client,
+  o: Outlet,
+  online: boolean,
+  tick: number,
+  idle?: () => number,
+) {
+  const updates = useUpdates(client, online, o, idle);
   const key = 'alerts.' + client.user.id;
   const [on, set] = useState(() => Store.getItem(key) === 'yes');
   const [remote, pushed] = useState(false);
@@ -297,6 +303,7 @@ export function useAlerts(client: Client, o: Outlet, online: boolean, tick: numb
             }
           }),
         );
+        let notificationFailed = false;
         if (
           allowed() &&
           sound.current.on &&
@@ -313,7 +320,6 @@ export function useAlerts(client: Client, o: Outlet, online: boolean, tick: numb
               feeds.some((f, i) => f.type === e.type && results[i]?.status === 'fulfilled'),
           );
           if (pending.length && now - (client.read(o, 'reminded') ?? 0) >= interval) {
-            client.save(o, 'reminded', now);
             const first = pending.sort(
               (a, b) => reminderPriority(b, now, interval) - reminderPriority(a, now, interval),
             )[0]!;
@@ -336,10 +342,16 @@ export function useAlerts(client: Client, o: Outlet, online: boolean, tick: numb
                   ' min · ' +
                   (overdue ? 'Check with your supervisor' : 'Open the inbox'),
               ),
-            ).catch(() => error(true));
+            )
+              .then(() => {
+                if (allowed()) client.save(o, 'reminded', now);
+              })
+              .catch(() => {
+                notificationFailed = true;
+              });
           }
         }
-        if (valid) error(results.some((r) => r.status === 'rejected'));
+        if (valid) error(notificationFailed || results.some((r) => r.status === 'rejected'));
       } finally {
         running = false;
         if (valid) {
@@ -358,6 +370,7 @@ export function useAlerts(client: Client, o: Outlet, online: boolean, tick: numb
       if (state === 'active') run();
     });
     const receipt = push.onAlert(() => {
+      Store.setItem('device.lastPush', String(Date.now()));
       lastPush = Date.now();
       run();
     });

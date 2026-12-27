@@ -1,8 +1,10 @@
 import {
   BookOpen,
+  BrainCircuit,
   Building2,
   LayoutTemplate,
   MapPin,
+  MonitorCog,
   Palette,
   QrCode,
   ShieldCheck,
@@ -64,6 +66,23 @@ export const configurationGroups = [
     description: 'The essentials guests see and use.',
     icon: Building2,
     items: [
+      setting('settings/staff-signin', 'Choose email, phone or both for staff password sign-in.'),
+      setting('settings/order-routing', 'Route food and drink tickets to separate outlets.'),
+      setting(
+        'settings/transactions',
+        'Control adjustments, approvals and individual limits.',
+        'refund cancel payment void cashier',
+      ),
+      setting(
+        'settings/promotions',
+        'Schedule automatic campaigns and promo codes.',
+        'discount coupon happy hour',
+      ),
+      setting(
+        'settings/breakfast',
+        'Set breakfast hours, extra approvals, delivery and team permissions.',
+        'meal restaurant kitchen waiter runner',
+      ),
       setting(
         'settings/hotel-information',
         'Edit hotel names, contact details and invoice identity.',
@@ -80,6 +99,19 @@ export const configurationGroups = [
         'settings/guest-ordering',
         'Shape the guest ordering journey and outlet presentation.',
       ),
+    ],
+  },
+  {
+    id: 'ai',
+    title: 'AI & Staff Support',
+    description:
+      'Configure staff support, provider connections, model routing and provider health.',
+    icon: BrainCircuit,
+    items: [
+      setting('ai/support', 'Manage help chat, request reviewers and balance reminders.'),
+      setting('ai/providers', 'Manage provider credentials and model IDs.'),
+      setting('ai/routing', 'Choose primary and fallback models for staff support tasks.'),
+      setting('ai/activity', 'Run provider checks and review model calls, latency and failures.'),
     ],
   },
   {
@@ -187,6 +219,11 @@ export const configurationGroups = [
     description: 'Manage payments, scheduled reports and report access.',
     icon: Wallet,
     items: [
+      setting(
+        'payments/collections',
+        'Paystack accounts, terminals, channel rules and exception review.',
+      ),
+      setting('payments/moniepoint', 'Map payment terminals and review manual or test matches.'),
       setting('payments/providers', 'Choose and configure the hotel payment provider.'),
       setting(
         'payments/vat-service-charges',
@@ -217,6 +254,23 @@ export const configurationGroups = [
         keywords: 'revenue refunds reconciliation money report',
         scope: 'System report' as const,
       },
+    ],
+  },
+  {
+    id: 'software',
+    title: 'Software & Devices',
+    description: 'Manage the apps installed on your devices.',
+    icon: MonitorCog,
+    items: [
+      setting('software/mobile', 'Manage staff mobile app releases and updates.'),
+      setting(
+        'software/hotel-view',
+        'Download Hotel View and manage owner devices, executive access and alert thresholds.',
+      ),
+      setting(
+        'software/hotel-sku',
+        'Download Hotel SKU for Android, approve phones and manage app sessions.',
+      ),
     ],
   },
   {

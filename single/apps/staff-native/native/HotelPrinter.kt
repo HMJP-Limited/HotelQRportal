@@ -60,7 +60,7 @@ class QueueWorker:JobService(){
     val host=sink?.get()
     if(host==null || !host.hasActiveReactInstance()){
       runCatching{
-        val mgr=getSystemService(android.app.NotificationManager::class.java)
+        val mgr=getSystemService(android.app.NotificationManager::class.java)?:return false
         if(Build.VERSION.SDK_INT>=26)mgr.createNotificationChannel(android.app.NotificationChannel("sync","Sync reminders",android.app.NotificationManager.IMPORTANCE_DEFAULT))
         val launch=packageManager.getLaunchIntentForPackage(packageName)?:return false
         val tap=PendingIntent.getActivity(this,ID,launch,PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
@@ -85,13 +85,43 @@ class QueueWorker:JobService(){
 @SuppressLint("MissingPermission")
 class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJavaModule(ctx) {
   override fun getName() = "HotelPrinter"
+  private var customer:android.app.Presentation?=null
+  private var customerText:android.widget.TextView?=null
+  private var customerTotal:android.widget.TextView?=null
+  private fun dismissCustomer(){
+    runCatching{customer?.dismiss()}
+    customer=null;customerText=null;customerTotal=null
+  }
+  @ReactMethod fun hideDisplay(){UiThreadUtil.runOnUiThread{dismissCustomer()}}
+  @ReactMethod fun customerDisplay(lines:String,total:String,promise:Promise){
+    UiThreadUtil.runOnUiThread {
+      try{
+        val activity=ctx.currentActivity?:throw IllegalStateException()
+        val screen=(activity.getSystemService(android.content.Context.DISPLAY_SERVICE) as android.hardware.display.DisplayManager).getDisplays(android.hardware.display.DisplayManager.DISPLAY_CATEGORY_PRESENTATION).firstOrNull()?:throw IllegalStateException()
+        if(customer?.isShowing!=true || customer?.display?.displayId!=screen.displayId){
+          dismissCustomer()
+          val dialog=android.app.Presentation(activity,screen)
+          val c=dialog.context
+          val box=android.widget.LinearLayout(c).apply{orientation=android.widget.LinearLayout.VERTICAL;setPadding(44,36,44,36);setBackgroundColor(0xff123b34.toInt())}
+          val text=android.widget.TextView(c).apply{setTextColor(0xffffffff.toInt());textSize=24f;setLineSpacing(10f,1f)}
+          val scroll=android.widget.ScrollView(c).apply{addView(text)}
+          val amount=android.widget.TextView(c).apply{setTextColor(0xfff7da92.toInt());textSize=42f;gravity=android.view.Gravity.END}
+          box.addView(scroll,android.widget.LinearLayout.LayoutParams(-1,0,1f));box.addView(amount)
+          dialog.setContentView(box);dialog.show()
+          customer=dialog;customerText=text;customerTotal=amount
+        }
+        customerText?.text=lines;customerTotal?.text=total
+        promise.resolve(true)
+      }catch(e:Exception){dismissCustomer();promise.resolve(false)}
+    }
+  }
   @ReactMethod fun queueWake(needed:Boolean){
     UiThreadUtil.runOnUiThread{
-      val scheduler=ctx.getSystemService(JobScheduler::class.java)
+      val scheduler=ctx.getSystemService(JobScheduler::class.java)?:return@runOnUiThread
       runCatching{
         if(!needed){
           scheduler.cancel(QueueWorker.ID)
-          ctx.getSystemService(android.app.NotificationManager::class.java).cancel(QueueWorker.ID)
+          ctx.getSystemService(android.app.NotificationManager::class.java)?.cancel(QueueWorker.ID)
         }else if(scheduler.getPendingJob(QueueWorker.ID)==null && QueueWorker.active==null){
           QueueWorker.sink=java.lang.ref.WeakReference(ctx)
           scheduler.schedule(JobInfo.Builder(QueueWorker.ID,android.content.ComponentName(ctx,QueueWorker::class.java))
@@ -203,6 +233,11 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
     runCatching{if(a.getSystemService(ActivityManager::class.java)?.lockTaskModeState==ActivityManager.LOCK_TASK_MODE_NONE)a.startLockTask()}
       .onFailure{toast("Enable app pinning or contact the device administrator.")}
   }}
+  @ReactMethod fun automaticReady(role:String,promise:Promise) {
+    val prefs=profile(role)
+    promise.resolve(prefs.getBoolean("silent",false) && qualified(prefs,false) &&
+      (prefs.getString("backup","").isNullOrBlank() || qualified(prefs,true)))
+  }
   @ReactMethod fun rollWidth(role:String,promise:Promise) {
     val prefs=profile(role)
     val width=when(prefs.getInt("width",384)){512->76;576->80;else->58}
@@ -236,6 +271,15 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
     promise.resolve(Arguments.createMap().apply{
       putString("primary",p.getString("address","").orEmpty().removePrefix("lan:"))
       putString("backup",p.getString("backup","").orEmpty().removePrefix("lan:"))
+      putBoolean("verified",qualified(p,false))
+      putBoolean("backupVerified",qualified(p,true))
+      putInt("density",p.getInt("weight",165))
+      putInt("feed",p.getInt("primaryFeed",p.getInt("feed",3)))
+      putInt("backupFeed",p.getInt("secondaryFeed",p.getInt("feed",3)))
+      putInt("backupDensity",p.getInt("secondaryweight",165))
+      putBoolean("cut",p.getBoolean("cut",true))
+      putBoolean("backupCut",p.getBoolean("secondarycut",true))
+      putInt("backupDots",p.getInt("secondarydots",p.getInt("width",384)))
       putString("ids",ids.joinToString(" · "))
     })
   }
@@ -246,7 +290,8 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
       else promise.resolve(statusFor(backup))
     }
   }
-  private fun statusFor(target:String):String {
+  private fun statusFor(target:String):String = synchronized(deviceLock(target)){ probeDevice(target) }
+  private fun probeDevice(target:String):String {
       return runCatching {
         when {
           target=="sunmi" -> { sunmi{}; "SUNMI · Online" }
@@ -269,13 +314,13 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
       val paper=when(prefs.getInt("width",384)){512->76;576->80;else->58}
       val model=if(prefs.getBoolean("xp80",false)) "Xprinter XP-80" else "ESC/POS"
       val dots=prefs.getInt("dots",prefs.getInt("width",384))
-      val mode=if(prefs.getBoolean("silent",false)) "Silent" else "Confirm"
+      val mode=if(prefs.getBoolean("silent",false) && qualified(prefs,false) && (prefs.getString("backup","").isNullOrBlank() || qualified(prefs,true))) "Silent" else "Confirm"
       promise.resolve(if(target.isEmpty()) state else "$state · $model · $paper mm · $dots dots · $mode")
     }
   }
   @Suppress("DEPRECATION")
   private fun discover(a:Activity,role:String){
-    val nsd=a.getSystemService(android.net.nsd.NsdManager::class.java)
+    val nsd=a.getSystemService(android.net.nsd.NsdManager::class.java)?:run{ toast("Printer discovery unavailable");return }
     val addresses=linkedSetOf<String>()
     val pending=java.util.ArrayDeque<android.net.nsd.NsdServiceInfo>()
     val ui=android.os.Handler(a.mainLooper)
@@ -326,6 +371,7 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
   private var listener:android.view.View.OnUnhandledKeyEventListener?=null
   @ReactMethod fun workstation(enabled:Boolean, awake:Boolean) {UiThreadUtil.runOnUiThread {
     val window=ctx.currentActivity?.window ?: return@runOnUiThread
+    if(!enabled)dismissCustomer()
     if(awake && enabled) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     else window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     if(Build.VERSION.SDK_INT>=28){
@@ -335,7 +381,7 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
       if(enabled){
         val hook=android.view.View.OnUnhandledKeyEventListener { _,e->
           val key=e.keyCode-android.view.KeyEvent.KEYCODE_F1+1
-          if(key !in listOf(1,2,3,4,6,7,8,9,10,11,12)) false else {
+          if(key !in listOf(1,2,3,4,5,6,7,8,9,10,11,12)) false else {
             if(e.action==android.view.KeyEvent.ACTION_DOWN && e.repeatCount==0 && ctx.hasActiveReactInstance())
               ctx.getJSModule(com.facebook.react.modules.core.DeviceEventManagerModule.RCTDeviceEventEmitter::class.java).emit("staffShortcut",key)
             true
@@ -348,6 +394,69 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
     }
   }}
   private val downloads=Executors.newSingleThreadExecutor()
+  // A separate device-owner process survives replacement of the staff package.
+  private val manager="com.hotelqr.station"
+  private fun managed()=Build.VERSION.SDK_INT>=29 &&
+    ctx.getSystemService(android.app.admin.DevicePolicyManager::class.java)?.isDeviceOwnerApp(manager)==true &&
+    ctx.packageManager.getPackageInfo(manager,0).longVersionCode>=2 &&
+    ctx.packageManager.checkSignatures(ctx.packageName,manager)==android.content.pm.PackageManager.SIGNATURE_MATCH
+
+  @ReactMethod fun stationReport(pending:Boolean,printing:Boolean,shift:Boolean,alerts:Boolean,routes:Int) {
+    runCatching {
+      val pkg="com.hotelqr.station"
+      if(ctx.packageManager.checkSignatures(ctx.packageName,pkg)==android.content.pm.PackageManager.SIGNATURE_MATCH){
+        ctx.sendBroadcast(Intent().setClassName(pkg,pkg+".Maintenance\$Snapshot").putExtra("pending",pending)
+          .putExtra("printing",printing).putExtra("shift",shift).putExtra("alerts",alerts).putExtra("routes",routes))
+      }
+    }
+  }
+  @ReactMethod fun reportStartup(){
+    runCatching { if(managed())ctx.sendBroadcast(Intent().setClassName(manager,manager+".Healthy").putExtra("version",ctx.packageManager.getPackageInfo(ctx.packageName,0).versionName)) }
+  }
+
+  private val pendingInstall=java.util.concurrent.ConcurrentHashMap<String,android.os.ResultReceiver>()
+  @ReactMethod fun confirmInstall(id:String,approve:Boolean,promise:Promise){
+    val receiver=pendingInstall.remove(id)
+    if(receiver==null){promise.resolve(false);return}
+    receiver.send(if(approve)1 else 0,null)
+    promise.resolve(true)
+  }
+  @ReactMethod fun handoff(target:String,sha:String,promise:Promise)=sendPackage(target,sha,null,promise)
+  @ReactMethod fun stageRescue(forVersion:String,target:String,sha:String,promise:Promise)=sendPackage(target,sha,forVersion,promise)
+  private fun sendPackage(target:String,sha:String,forVersion:String?,promise:Promise){
+    try{
+      check(managed())
+      val cache=ctx.getSharedPreferences("maintenance",Context.MODE_PRIVATE)
+      check(cache.getString("release",null)==target+sha)
+      val uri=Uri.parse(requireNotNull(cache.getString("uri",null)))
+      check(uri.authority=="media")
+      if(forVersion!=null)check(ctx.packageManager.getPackageInfo(manager,0).longVersionCode>=3)
+      val launch=Intent("com.hotelqr.station.UPDATE").putExtra("rescueFor",forVersion).setClassName(manager,manager+".Install")
+          .setData(uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+          .putExtra("target",target).putExtra("sha",sha)
+      val handler=android.os.Handler(android.os.Looper.getMainLooper())
+      val done=java.util.concurrent.atomic.AtomicBoolean()
+      val ready=object:android.os.ResultReceiver(handler){
+        override fun onReceiveResult(code:Int,data:Bundle?){
+          if(!done.compareAndSet(false,true))return
+          if(forVersion!=null && code==2){
+            runCatching{ctx.contentResolver.delete(uri,null,null)}
+            promise.resolve(true)
+            return
+          }
+          val confirm=data?.getParcelable<android.os.ResultReceiver>("confirm")
+          if(code!=1 || confirm==null){promise.reject("INSTALL","Station not ready");return}
+          val id=java.util.UUID.randomUUID().toString()
+          pendingInstall[id]=confirm
+          handler.postDelayed({pendingInstall.remove(id)},14000)
+          promise.resolve(id)
+        }
+      }
+      launch.putExtra("ready",ready)
+      checkNotNull(ctx.startForegroundService(launch))
+      handler.postDelayed({if(done.compareAndSet(false,true))promise.reject("INSTALL","Station timed out")},90000)
+    }catch(e:Exception){promise.reject("INSTALL","Managed installer unavailable",e)}
+  }
   @ReactMethod fun stageRelease(url:String,expected:String,target:String,promise:Promise) {
     downloads.execute {
       val file=File(ctx.cacheDir,"staff-update.apk")
@@ -400,6 +509,8 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
           requireNotNull(resolver.openOutputStream(uri)).use{out->file.inputStream().use{it.copyTo(out)}}
           data.clear(); data.put("is_pending",0)
           check(resolver.update(uri,data,null,null)>0)
+          ctx.getSharedPreferences("maintenance",Context.MODE_PRIVATE).edit()
+            .putString("release",target+expected).putString("uri",uri.toString()).apply()
         }catch(e:Exception){resolver.delete(uri,null,null);throw e}
         promise.resolve(true)
       }catch(e:Exception){promise.reject("UPDATE","Package download or verification failed. Check free space, release URL and signer.",e)}
@@ -408,12 +519,15 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
   }
   @ReactMethod fun diagnostics(promise:Promise) {
     val state=Arguments.createMap()
-    state.putInt("batteryPct",ctx.getSystemService(android.os.BatteryManager::class.java).getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY))
+    state.putBoolean("managed",runCatching{managed()}.getOrDefault(false))
+    state.putInt("batteryPct",ctx.getSystemService(android.os.BatteryManager::class.java)?.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: -1)
     val notifications=ctx.getSystemService(android.app.NotificationManager::class.java)
     state.putBoolean("notifications",notifications?.areNotificationsEnabled()==true)
     if(Build.VERSION.SDK_INT>=26){
       val channels=notifications?.notificationChannels.orEmpty()
       state.putInt("channels",channels.size)
+      state.putString("channelDetail",channels.filter{it.importance<android.app.NotificationManager.IMPORTANCE_DEFAULT || it.sound==null}.joinToString(" · "){it.name.toString()})
+      state.putBoolean("unrestricted",ctx.getSystemService(android.os.PowerManager::class.java)?.isIgnoringBatteryOptimizations(ctx.packageName)==true)
       state.putInt("blocked",channels.count{it.importance==android.app.NotificationManager.IMPORTANCE_NONE})
       state.putInt("silent",channels.count{it.sound==null || it.importance<android.app.NotificationManager.IMPORTANCE_DEFAULT})
     }
@@ -422,7 +536,7 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
     state.putInt("usbDevices",ctx.getSystemService(android.hardware.usb.UsbManager::class.java)?.deviceList?.size ?: 0)
     state.putDouble("freeMB",ctx.filesDir.usableSpace/1048576.0)
     if(Build.VERSION.SDK_INT>=30)runCatching{
-      val info=ctx.getSystemService(ActivityManager::class.java).getHistoricalProcessExitReasons(ctx.packageName,0,1).firstOrNull()
+      val info=ctx.getSystemService(ActivityManager::class.java)?.getHistoricalProcessExitReasons(ctx.packageName,0,1)?.firstOrNull()
       if(info!=null){
         state.putString("exit",when(info.reason){
           3->"memory"
@@ -488,17 +602,26 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
   }
 
   }
-  @ReactMethod fun calibrate(role:String,standby:Boolean,dots:Int,weight:Int,cut:Boolean,promise:Promise){
+  private fun profileKey(p:android.content.SharedPreferences,backup:Boolean,dots:Int,weight:Int,cut:Boolean,feed:Int):String =
+    listOf(p.getString("policy",""),p.getString(if(backup)"backup" else "address",""),p.getInt("width",384),
+      p.getBoolean("xp80",false),feed,dots,weight,cut,"24").joinToString("|")
+  private fun qualified(p:android.content.SharedPreferences,backup:Boolean):Boolean{
+    val k=if(backup)"secondary" else ""
+    val key=profileKey(p,backup,p.getInt(k+"dots",p.getInt("width",384)),p.getInt(k+"weight",165),p.getBoolean(k+"cut",true),p.getInt(if(backup)"secondaryFeed" else "primaryFeed",p.getInt("feed",3)))
+    return p.getString(k+"approved","")==key && System.currentTimeMillis()-p.getLong(k+"checked",0) in 0L..28799999L
+  }
+  @ReactMethod fun calibrate(role:String,standby:Boolean,dots:Int,weight:Int,cut:Boolean,feed:Int,promise:Promise){
     val p=profile(role)
     val width=p.getInt("width",384)
     val target=p.getString(if(standby)"backup" else "address","").orEmpty()
-    if(target.isEmpty() || dots !in 320..width || dots%8!=0 || weight !in 110..210){
+    if(target.isEmpty() || dots !in 320..width || dots%8!=0 || weight !in 110..210 || feed !in 1..10){
       promise.reject("CALIBRATION","Check printer and roll width");return
     }
+    val sample=profileKey(p,standby,dots,weight,cut,feed)
     worker.execute{
       try{
         connect(target){send->
-          send(("\u001b@HotelQR calibration\n"+role.substringBefore('|')+" "+(if(standby)"backup" else "primary")+"\n"+dots+" dots / "+weight+"\n").toByteArray())
+          send(("\u001b@\u001bJ\u0018HotelQR calibration\n"+role.substringBefore('|')+" "+(if(standby)"backup" else "primary")+"\n"+dots+" dots / "+weight+"\n").toByteArray())
           val cols=dots/8
           val guide=ByteArray(8+cols*72)
           byteArrayOf(29,118,48,0,cols.toByte(),0,72,0).copyInto(guide)
@@ -506,18 +629,26 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
             val on=y<2||y>69||x==0||x==cols-1||(y<22 && x%5==0)||(y in 26..64 && 255*x/cols<weight)
             if(on)guide[8+y*cols+x]=(-1).toByte()
           }
-          send(guide);send("\nBoth edges visible?\n\n\n".toByteArray())
+          send(guide);send("\nBoth edges visible?".toByteArray());send(ByteArray(feed){10})
           if(cut)send(byteArrayOf(29,86,65,3))
-        };promise.resolve(target)
+        }
+        check(sample==profileKey(p,standby,dots,weight,cut,feed))
+        val k=if(standby)"secondary" else ""
+        p.edit().putString(k+"sample",sample).putLong(k+"tested",System.currentTimeMillis()).apply()
+        promise.resolve(target)
       }catch(e:Exception){promise.reject("TEST_FAILED","Test failed. Check paper and route.")}
     }
   }
-  @ReactMethod fun applyCalibration(role:String,target:String,dots:Int,weight:Int,cut:Boolean,promise:Promise){
+  @ReactMethod fun applyCalibration(role:String,standby:Boolean,target:String,dots:Int,weight:Int,cut:Boolean,feed:Int,promise:Promise){
     val p=profile(role)
-    if(target.isBlank()||target!=p.getString("address","")||dots !in 320..p.getInt("width",384)||dots%8!=0||weight !in 110..210){
-      promise.reject("CHANGED","Check the printer again");return
+    val k=if(standby)"secondary" else ""
+    val sample=profileKey(p,standby,dots,weight,cut,feed)
+    if(target.isBlank() || target!=p.getString(if(standby)"backup" else "address","") ||
+       p.getString(k+"sample","")!=sample || System.currentTimeMillis()-p.getLong(k+"tested",0) !in 0L..600000L){
+      promise.reject("CHANGED","Test the selected printer again.");return
     }
-    p.edit().putInt("dots",dots).putInt("weight",weight).putBoolean("cut",cut).apply()
+    p.edit().putInt(k+"dots",dots).putInt(k+"weight",weight).putBoolean(k+"cut",cut)
+      .putInt(if(standby)"secondaryFeed" else "primaryFeed",feed).remove(k+"sample").putString(k+"approved",sample).putLong(k+"checked",System.currentTimeMillis()).apply()
     promise.resolve(true)
   }
   @ReactMethod fun settings() = settingsFor("receipt")
@@ -635,7 +766,8 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
           .onSuccess{toast("Test sent")}.onFailure{toast("Check the printer connection")}
       }; Unit })
       entries.add((if(prefs.getBoolean("silent",false)) "Ask before printing" else "Enable silent printing") to {
-        prefs.edit().putBoolean("silent",!prefs.getBoolean("silent",false)).apply()
+        if(!prefs.getBoolean("silent",false) && (!qualified(prefs,false) || (!prefs.getString("backup","").isNullOrEmpty() && !qualified(prefs,true)))) toast("Calibrate and confirm each printer in Print centre first.")
+        else prefs.edit().putBoolean("silent",!prefs.getBoolean("silent",false)).apply()
       })
     }
     AlertDialog.Builder(a).setTitle(tr(role.substringBefore('|').replaceFirstChar{it.uppercase()})+" · "+address.ifEmpty{tr("System")})
@@ -665,7 +797,15 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
     return target==usbId(d)
   }
   private fun interfaceFor(d:UsbDevice)=(0 until d.interfaceCount).map{d.getInterface(it)}.firstOrNull{it.interfaceClass==UsbConstants.USB_CLASS_PRINTER}
-  private fun connect(target:String,job:((ByteArray)->Unit)->Unit){
+  // Serialize the physical device, including tests and failover from other stations.
+  private val transports=Executors.newFixedThreadPool(3)
+  private val locks=Array(64){Any()}
+  private fun deviceLock(target:String)=locks[Math.floorMod(
+    (if(target.startsWith("usb:")) "usb" else target.lowercase()).hashCode(),locks.size)]
+  private fun connect(target:String,job:((ByteArray)->Unit)->Unit)=synchronized(deviceLock(target)){
+    sendToDevice(target,job)
+  }
+  private fun sendToDevice(target:String,job:((ByteArray)->Unit)->Unit){
     when(target.substringBefore(':')){
       "sunmi" -> sunmi { printer ->
         job { bytes ->
@@ -794,9 +934,11 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
     val source: FileInputStream
     val media: PrintAttributes.MediaSize
     val count:Int
+    val lengths=mutableListOf<Int>()
     try {
       val file=cachedPdf(uri)
       val geometry=PdfRenderer(ParcelFileDescriptor.open(file,ParcelFileDescriptor.MODE_READ_ONLY)).use{ doc->
+        for(i in 0 until doc.pageCount)doc.openPage(i).use{lengths.add(it.height)}
         doc.openPage(0).use{Triple(it.width*1000/72,it.height*1000/72,doc.pageCount)}
       }
       count=geometry.third
@@ -817,7 +959,7 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
         check(!activity.isFinishing && !activity.isDestroyed)
         val printer = requireNotNull(activity.getSystemService(PrintManager::class.java))
         val attributes = PrintAttributes.Builder().setMediaSize(media).setMinMargins(PrintAttributes.Margins.NO_MARGINS).build()
-        val adapter=PdfJob(source,count,media.widthMils)
+        val adapter=PdfJob(source,count,media.widthMils,lengths)
         val job=checkNotNull(printer.print("HotelQR", adapter, attributes))
         val stop=android.os.SystemClock.elapsedRealtime()+180000
         val main=android.os.Handler(android.os.Looper.getMainLooper())
@@ -843,10 +985,10 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
     }
   }
 
-  private inner class PdfJob(private val source: FileInputStream,private val count:Int,private val width:Int) : PrintDocumentAdapter() {
+  private inner class PdfJob(private val source: FileInputStream,private val count:Int,private val width:Int,private val lengths:List<Int>) : PrintDocumentAdapter() {
     @Volatile var finished=false
     @Volatile var written=false
-    @Volatile private var sheet:PrintAttributes?=null
+    @Volatile private var plan=Pair<PrintAttributes?,List<Pair<Int,Int>>>(null, lengths.indices.map{it to 0})
     override fun onLayout(
       old: PrintAttributes?, new: PrintAttributes?, signal: CancellationSignal,
       result: LayoutResultCallback, extras: Bundle?
@@ -856,11 +998,22 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
       // substitute Letter for a receipt. Place it at physical size on larger paper.
       val selected=new?.mediaSize?.widthMils ?: width
       val mismatch=width<4200 && kotlin.math.abs(selected-width)>80
-      sheet=if(mismatch)new else null
+      if(mismatch && selected<width-80){
+        result.onLayoutFailed("Choose paper at least "+((width*25.4/1000)+0.5).toInt()+" mm wide or use the hotel thermal printer.")
+        return
+      }
+      // The print framework requests output page numbers, including any continuation sheets.
+      val available=((new?.mediaSize?.heightMils ?: 0)-(new?.minMargins?.topMils?:0)-(new?.minMargins?.bottomMils?:0))*72/1000
+      val split=width<4200 && available>0 && lengths.any{it>available+1}
+      if(split && available<72){result.onLayoutFailed("Select a longer page");return}
+      val segments=lengths.flatMapIndexed{i,h->
+        if(split && h>available+1) (0 until h step available).map{i to it} else listOf(i to 0)
+      }
+      plan=(if(mismatch||split)new else null) to segments
       if(mismatch && old?.mediaSize!=new?.mediaSize)
         toast("Different paper selected. Check the preview or choose the correct roll.")
       result.onLayoutFinished(
-        PrintDocumentInfo.Builder("HotelQR.pdf").setPageCount(count).setContentType(PrintDocumentInfo.CONTENT_TYPE_DOCUMENT).build(),
+        PrintDocumentInfo.Builder("HotelQR.pdf").setPageCount(segments.size).setContentType(PrintDocumentInfo.CONTENT_TYPE_DOCUMENT).build(),
         old != new
       )
     }
@@ -871,41 +1024,49 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
     ) {
       // Only the Android write callback owns completion here. The React Native
       // caller observes the separate Android spooler outcome.
-      val layout=sheet
+      val (layout,segments)=plan
       Thread({
-        val selected=(0 until count).filter{i->pages.any{i>=it.start && i<=it.end}}
+        val selected=segments.indices.filter{i->pages.any{i>=it.start && i<=it.end}}
         val copied = runCatching {
           ParcelFileDescriptor.AutoCloseOutputStream(destination).use { output ->
             synchronized(source) {
               check(selected.isNotEmpty())
-              if(selected.size!=count || layout!=null){
+              if(selected.size!=segments.size || layout!=null){
                 // Use a duplicate descriptor, since the calling screen may have unlinked the cache file.
                 PdfRenderer(ParcelFileDescriptor.dup(source.fd)).use{doc->
                   val pdf=android.graphics.pdf.PdfDocument()
                   try{
                     for(i in selected){
                       if(signal.isCanceled || finished) break
-                      doc.openPage(i).use{page->
+                      val (index,offset)=segments[i]
+                      doc.openPage(index).use{page->
+                        val availablePt=layout?.mediaSize?.let{(it.heightMils-(layout.minMargins?.topMils?:0)-(layout.minMargins?.bottomMils?:0))*72/1000} ?: page.height
+                        val heightPt=if(width<4200 && page.height>availablePt+1)minOf(page.height-offset,availablePt) else page.height
                         // Bound total allocation for drivers retaining raster pages.
-                        val scale=minOf(3.0,kotlin.math.sqrt(minOf(3000000.0,12000000.0/selected.size)/page.width/page.height))
+                        val scale=minOf(3.0,kotlin.math.sqrt(minOf(3000000.0,12000000.0/selected.size)/page.width/heightPt))
                         check(scale>=1.0){"Use direct printing or a smaller page range"}
-                        val bitmap=Bitmap.createBitmap(maxOf(1,(page.width*scale).toInt()),maxOf(1,(page.height*scale).toInt()),Bitmap.Config.ARGB_8888)
+                        val bitmap=Bitmap.createBitmap(maxOf(1,(page.width*scale).toInt()),maxOf(1,(heightPt*scale).toInt()),Bitmap.Config.ARGB_8888)
                         try{
                           bitmap.eraseColor(android.graphics.Color.WHITE)
-                          page.render(bitmap,null,null,PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
+                          val matrix=android.graphics.Matrix().apply{
+                            setScale(scale.toFloat(),scale.toFloat())
+                            postTranslate(0f,-offset*scale.toFloat())
+                          }
+                          page.render(bitmap,null,matrix,PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
                           val target=layout?.mediaSize
                           val w=target?.let{it.widthMils*72/1000}?:page.width
-                          val h=target?.let{it.heightMils*72/1000}?:page.height
+                          val h=target?.let{it.heightMils*72/1000}?:heightPt
                           val margins=layout?.minMargins
                           val x=(margins?.leftMils?:0)*72/1000
                           val y=(margins?.topMils?:0)*72/1000
                           val room=w-x-(margins?.rightMils?:0)*72/1000
                           val available=h-y-(margins?.bottomMils?:0)*72/1000
-                          val factor=minOf(1f,room.toFloat()/page.width,available.toFloat()/page.height)
+                          val factor=minOf(1f,room.toFloat()/page.width,available.toFloat()/heightPt)
+                          if(width<4200) check(factor>=0.98f){"Choose a longer roll or print directly"}
                           check(factor>=0.7f){"Paper too small"}
                           val left=x+(room-page.width*factor)/2
                           val out=pdf.startPage(android.graphics.pdf.PdfDocument.PageInfo.Builder(w,h,i+1).create())
-                          try{out.canvas.drawBitmap(bitmap,null,android.graphics.RectF(left,y.toFloat(),left+page.width*factor,y+page.height*factor),android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG))}
+                          try{out.canvas.drawBitmap(bitmap,null,android.graphics.RectF(left,y.toFloat(),left+page.width*factor,y+heightPt*factor),android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG))}
                           finally{pdf.finishPage(out)}
                         }finally{bitmap.recycle()}
                       }
@@ -928,7 +1089,7 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
         when {
           signal.isCanceled || finished -> result.onWriteCancelled()
           copied.isFailure -> result.onWriteFailed("Choose matching paper, fewer pages or direct printing.")
-          else -> { written=true; result.onWriteFinished(if(selected.size==count)arrayOf(PageRange.ALL_PAGES) else selected.map{PageRange(it,it)}.toTypedArray()) }
+          else -> { written=true; result.onWriteFinished(if(selected.size==segments.size)arrayOf(PageRange.ALL_PAGES) else selected.map{PageRange(it,it)}.toTypedArray()) }
         }
       }, "HotelQR-PDF").start()
     }
@@ -977,34 +1138,47 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
     val prefs=profile(role)
     val address=prefs.getString("address","").orEmpty()
     val width=prefs.getInt("width",384)
+    val routeSnapshot=prefs.all
+    val silent=prefs.getBoolean("silent",false) && qualified(prefs,false) &&
+      (prefs.getString("backup","").isNullOrBlank() || qualified(prefs,true))
     if(address.isEmpty()){promise.resolve(false);return}
-    val run=Runnable{worker.execute{
+    val run=Runnable{transports.execute{
       try{
         val temp=File.createTempFile("receipt",".pdf",ctx.cacheDir)
         try{
+          check(routeSnapshot==prefs.all){"Printer settings changed. Review the route."}
           temp.writeBytes(Base64.decode(pdf.substringAfter(','),Base64.DEFAULT))
           PdfRenderer(ParcelFileDescriptor.open(temp,ParcelFileDescriptor.MODE_READ_ONLY)).use{doc->
-            val w=prefs.getInt("dots",width).coerceIn(320,width)
+            val maxDots=width
             // Check every page before opening the printer, including long multi-page jobs.
             val mm=when(width){384->58;512->76;576->80;else->error("Unsupported width")}
             for(i in 0 until doc.pageCount) doc.openPage(i).use { page ->
               val sourceMm=page.width*25.4/72
               if(sourceMm>100){promise.resolve(false);return@execute}
-              val source=listOf(58,76,80).firstOrNull{kotlin.math.abs(sourceMm-it)<=0.6}
-              if(source==null || (source!=mm && !(mm==80 && source==76)))
+              // Shared receipt templates use a 72 mm printable canvas on both wide rolls.
+              val source=listOf(58,72,76,80).firstOrNull{kotlin.math.abs(sourceMm-it)<=0.6}
+              if(source==null || (source!=mm && !(mm>=76 && source==72) && !(mm==80 && source==76)))
                 throw RollMismatch("This printer uses $mm mm paper. Match the document width in QR Admin or use system printing.")
             }
             val backup=prefs.getString("backup","").orEmpty()
-            val threshold=prefs.getInt("weight",165)*10
-            val cut=prefs.getBoolean("cut",true)
+            // Validate all page lengths before even initializing a thermal printer.
+            for(i in 0 until doc.pageCount) doc.openPage(i).use{ page ->
+              require(page.height.toLong()*maxDots/page.width<=240000){"Page exceeds printer length"}
+            }
             var started=false
-            val transmit:((ByteArray)->Unit)->Unit={write->
+            fun transmit(second:Boolean,write:(ByteArray)->Unit){
+              check(routeSnapshot==prefs.all)
+              val key=if(second)"secondary" else ""
+              val threshold=prefs.getInt(key+"weight",165)*10
+              val cut=prefs.getBoolean(key+"cut",true)
+              val w=prefs.getInt(key+"dots",width)
+              require(w in 320..width && w%8==0)
               started=true
               write(byteArrayOf(27,64))
-              if(prefs.getBoolean("xp80",false)) write(byteArrayOf(27,74,24))
+              write(byteArrayOf(27,74,24)) // 3 mm leading clearance at 203 dpi
               for(i in 0 until doc.pageCount) doc.openPage(i).use{page->
                 val h=(page.height.toLong()*w/page.width).toInt().coerceAtLeast(1)
-                require(h<=30000)
+                require(h<=240000)
                 // Render a bounded strip, including on long receipts. Never allocate a full-roll bitmap.
                 val pixels=IntArray(w*128)
                 val bmp=Bitmap.createBitmap(w,128,Bitmap.Config.ARGB_8888)
@@ -1028,12 +1202,12 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
                     write(bytes)
                   }}finally{bmp.recycle()}
               }
-              write(ByteArray(prefs.getInt("feed",if(cut)3 else 4)){10} + if(cut)byteArrayOf(29,86,65,3) else byteArrayOf())
+              write(ByteArray(prefs.getInt(if(second)"secondaryFeed" else "primaryFeed",prefs.getInt("feed",3))){10} + if(cut)byteArrayOf(29,86,65,3) else byteArrayOf())
             }
-            try { connect(address, transmit) } catch(e:Exception) {
-              if(started || backup.isEmpty()) throw e
+            try { connect(address){transmit(false,it)} } catch(e:Exception) {
+              if(started || backup.isEmpty() || !qualified(prefs,true)) throw e
               toast(tr("Printer unavailable. Using backup for")+" "+tr(role.substringBefore('|').replaceFirstChar{it.uppercase()}))
-              connect(backup,transmit)
+              connect(backup){transmit(true,it)}
             }
           }
         }finally{temp.delete()}
@@ -1042,7 +1216,7 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
       catch(e:RollMismatch){promise.reject("ROLL_WIDTH",e.message,e)}
       catch(e:Exception){promise.reject("PRINT_FAILED","Check the physical ticket before retrying. Reconnect or select another printer.",e)}
     }}
-    if(prefs.getBoolean("silent",false))run.run()
+    if(silent)run.run()
     else UiThreadUtil.runOnUiThread{
       val a=ctx.currentActivity
       if(a==null || a.isFinishing || a.isDestroyed){promise.reject("PRINT_UNAVAILABLE","Open the app and try again.");return@runOnUiThread}
@@ -1050,7 +1224,7 @@ class HotelPrinter(private val ctx:ReactApplicationContext): ReactContextBaseJav
         .setNegativeButton(tr("Cancel")){_,_->promise.reject("CANCELLED","Print cancelled.")}.setOnCancelListener{promise.reject("CANCELLED","Print cancelled.")}.show()
     }
   }
-  override fun invalidate(){worker.shutdownNow();super.invalidate()}
+  override fun invalidate(){worker.shutdownNow();transports.shutdown();super.invalidate()}
 }
 
 // Keep API 34 framework references isolated from module discovery on older POS devices.

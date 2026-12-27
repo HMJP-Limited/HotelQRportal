@@ -24,6 +24,7 @@ const sample: PlaceOrderResponse = {
   order: {
     id: 'hidden-order',
     number: 'SAMPLE-0042',
+    dailyNumber: '00042',
     revision: 4,
     status: 'delivered',
     scheduledFor: null,
@@ -105,6 +106,8 @@ describe('Document types', () => {
         const bytes = await buildReceiptPdf(data, hotel, context);
         const full = draw.mock.calls.map(([text]) => text).join(' ');
         expect(full).toContain(documentNames[kind].toUpperCase());
+        expect(full).toContain('Record ID: 00042');
+        expect(full).toContain('SAMPLE-0042');
         if (kind !== 'reconciliation') {
           expect(full).not.toMatch(
             /hidden-order|internal-key|hotel_manual|Captured:|Financial revision|Order status|Timezone|HotelQR/,

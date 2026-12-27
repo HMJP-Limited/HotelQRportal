@@ -1,0 +1,540 @@
+.ov.staff-team {
+  --tm-stroke: var(--staff-line, #dce5df);
+  --tm-text: var(--staff-ink, var(--ink, #162e29));
+  --tm-muted: var(--staff-muted, #536b62);
+  --tm-paper: var(--staff-paper, var(--surface, #fff));
+  --tm-accent: var(--staff-brand, #19634e);
+  --tm-cta: var(--desk-action, var(--work-action, #165e49));
+  --tm-tint: var(--staff-bg, #f1f6f4);
+  --tm-soft: var(--staff-soft, var(--tm-tint));
+  container: staff-directory / inline-size;
+  color: var(--tm-text);
+  height: auto;
+  overflow: visible;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.45;
+}
+.staff-team
+  :is(.team-head, .team-grant, .team-actions, .team-lock, .team-location, .team-duty, h3) {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex-wrap: wrap;
+}
+.staff-team :is(h1, h2, h3, p, dl, dd) {
+  margin: 0;
+}
+.staff-team :is(p, small) {
+  color: var(--tm-muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.staff-team :is(.team-head > div, .team-grant span) {
+  flex: 1 1 140px;
+  min-width: 0;
+}
+.staff-team .team-title {
+  margin-bottom: 18px;
+}
+.staff-team .team-title > div {
+  flex-basis: 250px;
+}
+.staff-team .team-title h1 {
+  font-size: clamp(24px, 2.45cqw, 32px);
+  line-height: 1.18;
+  letter-spacing: -0.035em;
+}
+.staff-team .team-head p {
+  margin-top: 4px;
+}
+.staff-team .team-symbol,
+.staff-team .directory-avatar {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 37px;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: var(--tm-soft);
+  color: var(--tm-accent);
+  font-size: 13px;
+  font-weight: 720;
+}
+.staff-team .team-symbol {
+  width: 48px;
+  border-radius: 13px;
+}
+.staff-team .team-title,
+.staff-team .team-profile {
+  gap: 12px;
+}
+.staff-team .team-lock {
+  font-weight: 620;
+  color: var(--tm-muted);
+  font-size: 13px;
+  margin-inline-end: 8px;
+  gap: 5px;
+}
+.staff-team svg {
+  flex: none;
+}
+.staff-team :is(input, select, button) {
+  border-color: var(--tm-stroke);
+  background: var(--tm-paper);
+  min-width: 0;
+}
+.staff-team :is(input, select, button):focus-visible {
+  outline: 2px solid var(--tm-accent);
+  outline-offset: 2px;
+}
+.staff-team :is(input, select) {
+  width: 100%;
+  font-weight: 500;
+}
+.staff-team label,
+.staff-team dt {
+  color: var(--tm-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+.staff-team :is(input, select, option) {
+  color: var(--tm-text);
+  background-color: var(--tm-paper);
+}
+.staff-team .test-tabs {
+  border-bottom: 1px solid var(--tm-stroke);
+  gap: 12px;
+  align-items: stretch;
+}
+.staff-team .test-tabs button {
+  font-weight: 600;
+  border: 0;
+  border-radius: 0;
+  padding: 9px 4px 11px;
+  background: none;
+  color: var(--tm-muted);
+}
+.ov.staff-team .test-tabs button:is(:hover, [aria-pressed='true']) {
+  color: var(--tm-accent);
+  background: none;
+  box-shadow: inset 0 -3px var(--tm-accent);
+}
+.ov.staff-team button.team-primary,
+.rf .ov.staff-team button.team-primary:not(:hover, [aria-pressed='true'], .dr-bars button) {
+  background: var(--tm-cta);
+  border-color: var(--tm-cta);
+  color: white;
+  justify-content: center;
+}
+.staff-team :is(.team-body, .team-counts) {
+  display: grid;
+  gap: 14px;
+  align-items: start;
+}
+.staff-team :is(.team-index, .team-info, .directory-filters, .team-empty) {
+  background: var(--tm-paper);
+  border: 1px solid var(--tm-stroke);
+  border-radius: 14px;
+  min-width: 0;
+}
+.staff-team .directory-filters {
+  display: flex;
+  align-items: end;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 14px 16px;
+}
+.staff-team .directory-filters label {
+  flex: 1 1 150px;
+  min-width: 0;
+}
+.staff-team .directory-filters label:first-child {
+  flex: 2 1 240px;
+}
+.staff-team :is(.team-search, .team-sort) {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.staff-team :is(.team-search, .team-sort) > svg {
+  position: absolute;
+  left: 12px;
+  color: var(--tm-muted);
+  pointer-events: none;
+}
+.staff-team .team-search input,
+.staff-team .team-sort select {
+  padding-left: 37px;
+}
+.staff-team .team-counts {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 9px;
+  margin: 14px 0;
+  align-items: stretch;
+}
+.staff-team .team-counts button {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  text-align: left;
+  font-size: 13px;
+  gap: 2px 7px;
+  padding: 11px 14px 10px;
+  border-radius: 11px;
+}
+.staff-team .team-counts strong {
+  grid-column: 1/-1;
+  font-size: 23px;
+  line-height: 1.24;
+}
+.staff-team .team-counts button svg {
+  color: var(--tm-accent);
+}
+.ov.staff-team .team-counts button:is(:hover, [aria-pressed='true']) {
+  background: var(--tm-soft);
+  color: var(--tm-accent);
+  border-color: var(--tm-accent);
+}
+.staff-team .team-counts button[aria-pressed='true'] {
+  box-shadow: inset 0 0 0 1px var(--tm-accent);
+}
+.staff-team .team-body {
+  grid-template-columns: minmax(315px, 0.85fr) minmax(0, 1.65fr);
+}
+.staff-team .team-index > .team-head {
+  padding: 12px 15px;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--tm-stroke);
+}
+.staff-team .team-index h2 {
+  font-size: 16px;
+}
+.staff-team .team-index .team-sort {
+  flex: 0 1 154px;
+}
+.staff-team .team-sort select {
+  font-size: 13px;
+  min-height: 36px;
+}
+.staff-team .directory-people {
+  max-height: clamp(270px, 56vh, 760px);
+  overflow: auto;
+  padding: 6px;
+  scrollbar-width: thin;
+}
+.staff-team .directory-people button {
+  border: 0;
+  display: flex;
+  width: 100%;
+  gap: 11px;
+  text-align: left;
+  padding: 14px 12px;
+  overflow-wrap: anywhere;
+}
+.staff-team .directory-people button + button {
+  margin-top: 2px;
+}
+.ov.staff-team .directory-people button:is(:hover, [aria-pressed='true']) {
+  background: var(--tm-soft);
+  color: var(--tm-text);
+}
+.staff-team .directory-people button[aria-pressed='true'] {
+  box-shadow: inset 3px 0 var(--tm-accent);
+}
+.staff-team .directory-people button[aria-pressed='true'] > .directory-avatar,
+.staff-team .team-profile .directory-avatar {
+  background: var(--tm-cta);
+  color: white;
+}
+.staff-team .team-person {
+  flex: 1;
+  min-width: 0;
+}
+.staff-team .team-person b {
+  font-size: 14px;
+  line-height: 1.3;
+  font-weight: 665;
+}
+.staff-team .team-person small {
+  display: block;
+  font-size: 12px;
+  font-weight: 480;
+  margin-top: 3px;
+}
+.staff-team .team-person .team-duty {
+  display: flex;
+  color: var(--tm-accent);
+  gap: 5px;
+}
+.staff-team .team-state {
+  border-radius: 20px;
+  padding: 4px 9px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+  font-size: 12px;
+  color: var(--tm-text);
+  background: var(--tm-tint);
+}
+.staff-team .team-state::before {
+  content: '';
+  background: var(--status, #84909f);
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+.staff-team .team-state[data-status='active'] {
+  --status: #13966f;
+  background: #18ad821a;
+}
+.staff-team .team-state[data-status='invited'] {
+  --status: #ce8514;
+  background: #f0ac301f;
+}
+.staff-team .team-state[data-status='suspended'] {
+  --status: #d35460;
+  background: #d354601a;
+}
+.ov.staff-team .team-info {
+  margin: 0;
+  overflow-wrap: anywhere;
+  container: team-profile / inline-size;
+}
+.staff-team .team-profile,
+.staff-team .team-details,
+.staff-team .team-facts > div {
+  padding: 18px 20px;
+}
+.staff-team .team-profile .directory-avatar {
+  width: 50px;
+  font-size: 18px;
+}
+.staff-team .team-profile h2 {
+  font-size: clamp(19px, 3.5cqw, 24px);
+  letter-spacing: -0.025em;
+  line-height: 1.2;
+}
+.staff-team .team-actions {
+  gap: 7px;
+  padding: 0 20px 16px;
+}
+.staff-team :is(.team-actions, .team-grant) button {
+  min-height: 36px;
+  font-size: 13px;
+}
+.staff-team .team-facts {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  border-top: 1px solid var(--tm-stroke);
+  background: var(--tm-tint);
+}
+.staff-team .team-facts > div + div {
+  border-left: 1px solid var(--tm-stroke);
+}
+.staff-team h3 {
+  font-size: 15px;
+  margin-bottom: 12px;
+  font-weight: 680;
+}
+.staff-team h3 svg {
+  width: 18px;
+  height: 18px;
+  color: var(--tm-accent);
+}
+.staff-team .team-grant,
+.staff-team .team-facts b {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--tm-text);
+}
+.staff-team .team-grant > svg {
+  display: none;
+}
+.staff-team .team-grant + .team-grant,
+.staff-team .team-facts p + p {
+  margin-top: 8px;
+}
+.staff-team .team-details {
+  border-top: 1px solid var(--tm-stroke);
+}
+.staff-team :is(dl, .team-fields) {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px 20px;
+}
+.staff-team dd {
+  margin-top: 3px;
+  font-weight: 560;
+  font-size: 14px;
+}
+.staff-team .team-empty {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  padding: 45px 14px;
+  text-align: center;
+}
+.staff-team .team-empty svg {
+  color: var(--tm-accent);
+}
+.staff-team .team-form {
+  display: grid;
+  gap: 16px;
+  max-width: 740px;
+  margin: 14px auto;
+  padding: 22px;
+  border-color: var(--tm-stroke);
+}
+.staff-team .team-form > button:first-child {
+  justify-self: start;
+}
+.staff-team .team-check {
+  display: flex;
+  align-items: center;
+  font-size: 14px;
+  gap: 10px;
+  color: inherit;
+}
+.staff-team .team-check input {
+  width: 20px;
+}
+.staff-team .team-warning,
+.staff-team [role='status'],
+.staff-team [role='alert'] {
+  padding: 12px 16px;
+  border-radius: 8px;
+  background: #70ae971e;
+  border-left: 4px solid #338969;
+  margin: 12px 0;
+  color: inherit;
+}
+.staff-team .team-warning,
+.staff-team [role='alert'] {
+  background: #e2992818;
+  border-color: #d7801c;
+}
+@container staff-directory (max-width: 1050px) {
+  .staff-team .team-counts {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .staff-team .team-counts button {
+    display: flex;
+    gap: 7px;
+    padding: 10px;
+  }
+  .staff-team .team-counts strong {
+    margin-left: auto;
+    font-size: 18px;
+  }
+  .staff-team .directory-people button > svg {
+    display: none;
+  }
+}
+@container staff-directory (max-width: 800px) {
+  .staff-team .team-info {
+    scroll-margin-top: 11rem;
+  }
+  .staff-team .team-body {
+    grid-template-columns: 1fr;
+  }
+  .staff-team .directory-people {
+    max-height: 240px;
+  }
+  .staff-team .directory-filters label:first-child {
+    flex-basis: 100%;
+  }
+}
+@container staff-directory (max-width: 540px) {
+  .staff-team .team-counts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .staff-team .team-counts button {
+    font-size: 12px;
+    justify-content: space-between;
+  }
+  .staff-team .team-counts svg,
+  .staff-team .team-symbol {
+    display: none;
+  }
+  .staff-team .team-title > div {
+    flex-basis: 100%;
+  }
+  .staff-team .team-fields {
+    grid-template-columns: 1fr;
+  }
+  .staff-team .directory-filters {
+    gap: 8px;
+    padding: 12px;
+  }
+  .staff-team .directory-filters label:not(:first-child) {
+    flex: 1 1 40%;
+  }
+  .staff-team .directory-filters button {
+    width: 100%;
+    justify-content: center;
+  }
+}
+@container team-profile (max-width: 535px) {
+  .staff-team :is(dl, .team-facts) {
+    grid-template-columns: 1fr;
+  }
+  .staff-team .team-facts > div + div {
+    border-top: 1px solid var(--tm-stroke);
+    border-left: 0;
+  }
+}
+.staff-team .test-reason {
+  white-space: normal;
+  min-width: 190px;
+  overflow-wrap: anywhere;
+}
+.staff-team .test-activity {
+  min-width: 0;
+  overflow: hidden;
+}
+.staff-team .test-activity .ov-row label {
+  flex: 1 1 185px;
+  min-width: 0;
+}
+.staff-team .test-activity input {
+  min-width: 0;
+  width: 100%;
+}
+.staff-team .test-totals {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(155px, 1fr));
+  gap: 10px;
+  margin-block: 16px;
+}
+.staff-team .test-totals div {
+  border: 1px solid #71978055;
+  border-radius: 10px;
+  border-top: 3px solid #518076;
+  padding: 14px;
+  display: grid;
+  gap: 6px;
+  background: #678faf0e;
+}
+.staff-team .test-totals div:nth-child(2) {
+  border-top-color: #6488bf;
+}
+.staff-team .test-totals div:nth-child(3) {
+  border-top-color: #1f9b74;
+}
+.staff-team .test-totals div:last-child {
+  border-top-color: #d18725;
+}
+.staff-team .test-activity a {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  text-decoration: underline;
+  color: inherit;
+}
+.staff-team .team-form {
+  overflow-wrap: anywhere;
+}
+.staff-team .team-pdf {display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:14px 0;font-weight:600;border-bottom:1px solid var(--staff-line)}
+.staff-team .team-pdf small{flex-basis:100%;font-weight:400}

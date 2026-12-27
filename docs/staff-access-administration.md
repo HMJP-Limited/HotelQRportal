@@ -39,6 +39,15 @@ the hotel administrator. Staff Management and QR Code Printing are top-level QR 
 
 Use **Staff Management** to search/filter/page staff records, create one-time invitations, update employment details and portraits, assign property/outlet roles, inspect and revoke sessions, issue password recovery links, reset MFA, suspend and restore access, or deactivate staff. Invitation and reset links appear once for secure manual delivery. Existing sessions are invalidated on role changes and security resets. Owner continuity checks are serialized so concurrent removals cannot remove every hotel owner. Deactivation revokes outstanding cards; suspension prevents their use while the account is suspended.
 
+### Staff awaiting an outlet
+
+In **Staff Management → Invite staff member**, set **Outlet scope** to **Unassigned**. The intended role is a suggestion only. Staff can accept the one-use invitation and choose a password. Sign-in remains blocked until an administrator grants a role. The directory shows **Unassigned** and the intended role. To grant access, open **Roles & scope**, add the role and select the assigned outlet. **Entire property** includes all current and future outlets. Each additional outlet needs its own scoped assignment.
+
+The invitation API uses the literal `unassigned` for `outletId`. Omitted or null still means the entire property. A UUID means one outlet. The MCP invitation tool accepts `unassigned: true` with a null outlet and displays the restriction in the owner review. An unassigned invitation creates zero role assignments. The proposed role in the invitation audit record is never used to authorize requests.
+
+For a staged batch, a signed-in owner reviews the property, recipients, scopes and expiry on **Staff Management**, then selects **Send invitations** and leaves the page open. The portal uses the existing MFA-protected invitation endpoint with `createOnly=true` for each recipient. Reloading omits existing identities. Check **Delivery History** if a provider result is unclear before reissuing an invitation. The validity period begins at issue, independent of how long the batch has been waiting for review.
+
+
 Portrait uploads are limited, decoded and resized to a canonical JPEG on the server. Portraits are available to the administrative directory and card renderer; no remote photo URLs are fetched. Unlink a corporate identity only after verifying the person: the action revokes sessions, removes pending SSO attempts, and is audited.
 
 ## Badge and PIN access

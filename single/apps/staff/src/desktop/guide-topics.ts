@@ -1,5 +1,6 @@
 import {
   BadgeCheck,
+  Coffee,
   Banknote,
   BellRing,
   BookOpen,
@@ -42,7 +43,7 @@ const signIn: Topic[] = [
       ],
       [
         'Complete verification',
-        'Follow the security prompt for your account. For browser sign-in, return to HotelQR POS when prompted.',
+        'Follow the security prompt for your account. For browser sign-in, return to LadyLynx POS when prompted.',
       ],
       [
         'Check the workspace',
@@ -110,20 +111,80 @@ export function guideTopics(pages?: readonly StaffPage[], incoming = false): Top
   };
   topics.push(first);
   if (orders)
+    topics.push({
+      title: 'Executive orders',
+      icon: BookOpen,
+      keywords: 'hospitality director meal coverage supervisor',
+      steps: [
+        [
+          'Request online',
+          'Review an order, choose Executive order, select the account and purpose and send for confirmation. For hospitality include the occasion and guests.',
+        ],
+        [
+          'Review decisions',
+          'Open the address book beside Guide. The named person can confirm, return, reject or choose personal payment. Collect personal payments separately in Till.',
+        ],
+        [
+          'Urgent instructions',
+          'An independent supervisor can release within the hotel limits with a reason. For a QR order use Incoming orders → Details. Escalate disputes to Finance.',
+        ],
+      ],
+      tip: 'Offline, hold a draft until connected. Never record hotel coverage as cash.',
+    });
+  if (
+    orders ||
+    cashier ||
+    pages.includes('/runner') ||
+    pages.includes('/kds') ||
+    pages.includes('/manager')
+  )
+    topics.push({
+      title: 'Breakfast register',
+      icon: Coffee,
+      keywords: 'morning guest room delivery complimentary supervisor',
+      steps: [
+        [
+          'Confirm occupancy',
+          'Open More → Breakfast register. Reception records initials or a booking reference for each occupied room and confirms vacant rooms. Unconfirmed rooms still need checking.',
+        ],
+        [
+          'Record each guest',
+          'One breakfast is included per occupied room each morning. Use Add guest for extras. Hotel policy may allow automatic extras or require another approver. Review overdue requests in Awaiting review. Record declines and no-shows separately.',
+        ],
+        [
+          'Serve or deliver',
+          'Enter the meal and choose restaurant or room delivery. Mark ready after preparation. Select everyone on the same trip before confirming delivery.',
+        ],
+        [
+          'Verify collection',
+          'Use Kitchen queue to accept, prepare and mark meals ready. Runners can claim a delivery or report a failed trip without billing. Restaurant service is free. Select 1 to the number of guests for delivery at ₦1,000 per unit. Confirm the bill, then verify payment in Till or with breakfast payment access. With reports permission, choose the service date and print Summary for all rooms. Use Period reports for weekly, monthly, yearly or custom totals.',
+        ],
+      ],
+      tip: 'Stay online. Check the date, room and latest status before trying again. Reopening unserved requests requires correction access.',
+    });
+  if (orders)
     topics.push(
       {
         title: 'Place an order',
         icon: ShoppingBasket,
         key: 'F3',
-        keywords: 'menu food add search F2 F8 cart items notes',
+        keywords: 'menu food add search F2 F8 cart items notes barcode SKU scanner camera Alt+B',
         steps: [
           [
             'Choose the destination',
-            'Open Order and check the service outlet. Select a table, room or pickup under Current order.',
+            'Restaurant, Inner Bar and both Pool Bars start with Outlet pickup. Check the destination under Current order and select a room or table when needed.',
+          ],
+          [
+            'Split orders',
+            'Open More → Split orders. On a shared terminal choose the outlet under Receive alerts here. Only items sent to another outlet create a split. Select Sent from here to track them, or Received here to review incoming work. Local preparation shows tasks kept at this outlet. Choose a date to review past tickets.',
           ],
           [
             'Add items',
-            'Press F2 to search or browse categories. Select a product, adjust quantities and use the pencil to add instructions.',
+            'Press F2 to search or use the Categories icon on the left to see pictures for the current menu. Select a product, adjust quantities and use the pencil to add instructions.',
+          ],
+          [
+            'Scan a product',
+            'Select Scan ready or press Alt+B. Scan a barcode with an Enter suffix, type an exact SKU and press Enter, or select the camera. Choose a selling unit if prompted. Check the quantity after each scan.',
           ],
           [
             'Review with the guest',
@@ -184,7 +245,7 @@ export function guideTopics(pages?: readonly StaffPage[], incoming = false): Top
         steps: [
           [
             'Review new tickets',
-            'Open Incoming orders. Match the outlet, table or room and order number before responding.',
+            'Open Incoming orders (F9). QR orders appear for staff covering that outlet. Choose Details to check the destination, items, guest notes and balance without clearing the alert.',
           ],
           [
             'Print or acknowledge',
@@ -201,27 +262,35 @@ export function guideTopics(pages?: readonly StaffPage[], incoming = false): Top
         title: 'My orders',
         icon: History,
         key: 'F7',
-        keywords: 'past today reprint history all dates',
+        keywords: 'past today reprint history all dates edit unpaid add remove',
         steps: [
           [
             'Find a sale',
-            'Open My orders to see orders you placed today. Pick a date or All dates for earlier sales.',
+            'Open My orders to see orders you placed today. Choose a day, Sunday–Saturday week, month, date range or All dates for earlier sales.',
           ],
           [
             'Check the details',
             'Search for the order number. Select the matching order and confirm the outlet, destination and amount due.',
           ],
+          [
+            'Correct an unpaid order',
+            'Select Edit order. Add menu items or remove unprepared items, search for a reason or choose Other and explain, then review the new total. Save changes and tell the service unit. Print the revised bill if needed.',
+          ],
+          [
+            'Give out the checks',
+            'The first Guest Check prints two copies. Give one to the guest and the other to the service unit. Reprints produce one marked copy.',
+          ],
           cashier
             ? [
                 'Act on the order',
-                'Choose Print bill or receipt, or Record payment for an eligible unpaid order at an outlet where you have Cashier access.',
+                'Choose Print, or Pay for an eligible unpaid order at an outlet where you have Cashier access.',
               ]
             : [
                 'Print or request payment',
-                'Choose Print bill or receipt. Ask the outlet cashier to record any outstanding payment.',
+                'Choose Print. Ask the outlet cashier to record any outstanding payment.',
               ],
         ],
-        tip: 'For orders placed by guests through a QR code, use Incoming orders. My orders only lists sales you entered.',
+        tip: 'For orders placed by guests through a QR code, use Incoming orders. My orders shows your credited sales. For routed items, open Split sales from Till to take an unassigned portion or review payment.',
       },
     );
   if (pages.includes('/finance'))
@@ -255,7 +324,7 @@ export function guideTopics(pages?: readonly StaffPage[], incoming = false): Top
         steps: [
           [
             'Select the outlet',
-            'Open Till and check Service outlet. On smaller screens choose Cash till.',
+            'Open Till (F6). All my outlets combines your outstanding bills. Select a service outlet to manage its shift or review a bill to open that order. On smaller screens choose Cash till.',
           ],
           [
             'Check the business day',
@@ -301,19 +370,19 @@ export function guideTopics(pages?: readonly StaffPage[], incoming = false): Top
       steps: [
         [
           'Review the day',
-          'Choose Daily summary from Home, My orders or Till. Select the outlet and dates. My activity counts your sales separately from payments you took.',
+          'Choose Daily summary from Home, My orders or Till. Select Daily, Weekly, Monthly or Date range. A week starts on Sunday. Under Report, choose All my outlets for one personal report across the hotel. Print from selects the outlet for printing. My activity covers one outlet.',
         ],
         [
           'Check a shift',
-          'My current shift shows your drawer total. An interim X report leaves the till open.',
+          'Under Daily, choose Shift period and enter the start and end in hotel time. Select the date the shift began. An earlier end rolls into tomorrow. The next shift includes transactions at the end time. My current shift shows your drawer total. An interim X report leaves the till open.',
         ],
         [
           'Print or save',
-          'Choose Include transactions if needed, then Print daily summary, PDF or Excel. Store financial exports securely.',
+          'Choose Full report for totals, items and transactions. Without transactions prints totals. Items sold only prints the sales item breakdown. Orders only, Payments only and Not Paid print their respective lists. Not Paid lists the current balance for your orders in the selected period. Use the checkbox to choose the full or totals-only PDF. Excel includes all rows.',
         ],
         [
           'Finish',
-          'Count and close the till to save a final Z report. Print it before locking, or find it again in Final reports.',
+          'Sync offline entries. Print Not Paid. Count and close the till and print the final Z report. Sign out. The next cashier signs in with their own account and uses Till → Handover → Details & payment to collect verified balances across dates.',
         ],
       ],
       tip: 'The owner can schedule automatic opening under Payment Settings → Business days. Previous days require manual reconciliation.',
@@ -330,6 +399,10 @@ export function guideTopics(pages?: readonly StaffPage[], incoming = false): Top
             'Look up the order',
             'In Till (F6), open POS & transfer if shown. Search by order number and choose Review payment.',
           ],
+          [
+            'Correct an unpaid bill',
+            'Check the room or table and order number. Choose Change payment method, select an enabled option and choose a reason from the searchable list. Saving leaves the full balance due. For a recorded manual POS or transfer payment, open Daily summary, show transactions and choose Correct method. Check the actual receipt, enter the verified reference and choose a correction reason. Cashiers can correct their own payments. Managers and administrators can correct payments within scope. Send disputed or closed bills to Finance.',
+          ],
           transfer
             ? [
                 'Verify the bank credit',
@@ -341,7 +414,7 @@ export function guideTopics(pages?: readonly StaffPage[], incoming = false): Top
               ],
           [
             'Record the payment',
-            'Enter the exact amount received and transaction reference. Choose Confirm verified payment once.',
+            'Tick Use full balance or enter the exact amount received. Add the reference when available. For Moniepoint, select the terminal, channel and confirm the bank record with the full reference. Choose Mark paid once.',
           ],
           [
             'Check confirmation',
@@ -402,7 +475,7 @@ export function guideTopics(pages?: readonly StaffPage[], incoming = false): Top
       steps: [
         [
           'Check the printer',
-          'Open POS terminal using the monitor settings icon. Check the receipt printer name and Installed printers.',
+          'In the desktop header, open More header actions, then POS terminal. Check the receipt printer name and Installed printers.',
         ],
         [
           'Check the output',
@@ -410,7 +483,7 @@ export function guideTopics(pages?: readonly StaffPage[], incoming = false): Top
         ],
         [
           'Reprint carefully',
-          'Use Print bill or receipt when available. Confirm the order number and supply a reason if asked to reprint.',
+          'Use Print when available. Confirm the order number and supply a reason if asked to reprint.',
         ],
       ],
       tip: 'If the queue name is wrong, ask the owner to update QR Admin → POS Terminals. A submitted job still needs a paper check.',
@@ -422,12 +495,12 @@ export function guideTopics(pages?: readonly StaffPage[], incoming = false): Top
       steps: [
         [
           'Check the connection',
-          'Look for Online in the top bar. Check the network and ask the shift lead for help if the connection stays down.',
+          'Open the connection indicator to sync menus and prices while online. Saved prices last up to 24 hours. Refresh after reconnecting. Breakfast, transfers and POS verification require a connection.',
         ],
         [
           'Protect unfinished work',
           orders
-            ? 'Hold an unsent order if available. If you queued a cash order, check its status after reconnecting before placing another.'
+            ? 'Sign in with your PIN online and sync first. Offline PIN works for 12 hours on this till. Save unpaid orders, then open Saved to print guest checks or kitchen tickets. Cashiers can open Offline till with today’s synced business day, record cash or log POS and transfers, then count cash and close. Sign back in online as the same cashier. Choose More → Offline till and verify credited references before posting. Never collect again while reconciliation is pending.'
             : 'Keep the order number and check the latest status once the connection returns.',
         ],
         [

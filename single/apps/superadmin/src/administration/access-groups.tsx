@@ -1,3 +1,4 @@
+import { CustomGroups } from './custom-groups.js';
 import { useState } from 'react';
 import {
   Check,
@@ -58,9 +59,55 @@ const views = {
       pageColumn('/runner'),
       pageColumn('/manager'),
       pageColumn('/finance'),
+      {
+        id: 'accounts',
+        label: 'Accounts dashboard',
+        allowed: (role: StaffAccessRole) =>
+          ['group_admin', 'property_admin', 'manager', 'accountant'].includes(role),
+      },
+      {
+        id: 'stores',
+        label: 'Stock dashboard',
+        allowed: (role: StaffAccessRole) =>
+          ['group_admin', 'property_admin', 'manager', 'accountant', 'stock_keeper'].includes(role),
+      },
+      {
+        id: 'stock-records',
+        label: 'Stock entry',
+        allowed: (role: StaffAccessRole) =>
+          ['group_admin', 'property_admin', 'stock_keeper'].includes(role),
+        detail:
+          'Receiving, stock counts, movements and handovers within assigned locations. Location duties govern approvals.',
+      },
       pageColumn('/reports'),
       pageColumn('/security', 'Own security'),
     ],
+  },
+  reporting: {
+    label: 'Reporting defaults',
+    columns: [
+      {
+        id: 'transactions',
+        label: 'Transaction Centre',
+        allowed: (role) =>
+          ['director', 'group_admin', 'property_admin', 'manager', 'accountant'].includes(role),
+      },
+      {
+        id: 'god',
+        label: 'God View',
+        allowed: (role) => ['director', 'group_admin', 'manager', 'accountant'].includes(role),
+      },
+      {
+        id: 'tax',
+        label: 'Tax & Compliance',
+        allowed: (role) => ['director', 'group_admin', 'accountant'].includes(role),
+      },
+      {
+        id: 'export',
+        label: 'Print and export',
+        allowed: (role) => ['director', 'group_admin', 'manager', 'accountant'].includes(role),
+      },
+    ] as Column[],
   },
   management: {
     label: 'Management & admin',
@@ -122,6 +169,16 @@ function downloadMatrix() {
         group.scope,
         'Page visibility; scoped API permissions still apply.',
       ]);
+    for (const item of views.reporting.columns)
+      rows.push([
+        group.name,
+        group.role,
+        'Reporting defaults',
+        item.label,
+        item.allowed(group.role) ? 'Allowed' : 'Restricted',
+        group.scope,
+        'Subject to assigned scope and reporting profile.',
+      ]);
     for (const action of STAFF_ACTION_ACCESS)
       rows.push([
         group.name,
@@ -153,7 +210,13 @@ function downloadMatrix() {
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
-export function AccessGroupsPage({ navigate }: { navigate?: AccessNavigation }) {
+export function AccessGroupsPage({
+  navigate,
+  property,
+}: {
+  navigate?: AccessNavigation;
+  property?: string | null;
+}) {
   const [view, setView] = useState<keyof typeof views>('operations');
   const [search, setSearch] = useState('');
   const [selected, setSelected] = useState<Group | null>(null);
@@ -171,6 +234,7 @@ export function AccessGroupsPage({ navigate }: { navigate?: AccessNavigation }) 
       section="access/groups"
       navigate={navigate}
     >
+      {property && <CustomGroups property={property} />}
       <div className="ag-intro">
         <div>
           <span className="ag-reference">
@@ -219,6 +283,7 @@ export function AccessGroupsPage({ navigate }: { navigate?: AccessNavigation }) 
           detail="Staff roles do not grant entry to QR Admin"
         />
       </div>
+      <GroupDifferences />
       <section className="ag-panel" aria-labelledby="ag-table-title">
         <header className="ag-panel-header">
           <div>
@@ -362,6 +427,15 @@ function GroupDetails({ group, close }: { group: Group; close: () => void }) {
         </span>
         <p>{group.description}</p>
         <section className="ag-scope">
+          <h3>Reporting defaults</h3>
+          <p>
+            {views.reporting.columns
+              .filter((item) => item.allowed(group.role))
+              .map((item) => item.label)
+              .join(' · ') || 'No reporting access by default'}
+          </p>
+        </section>
+        <section className="ag-scope">
           <h3>Assignment scope</h3>
           <p>{group.scope}</p>
           <p>
@@ -412,5 +486,75 @@ function GroupDetails({ group, close }: { group: Group; close: () => void }) {
         </section>
       </div>
     </AdminDialog>
+  );
+}
+
+function GroupDifferences() {
+  const [a, left] = useState(0),
+    [b, right] = useState(1);
+  const pair = [STAFF_ACCESS_GROUPS[a], STAFF_ACCESS_GROUPS[b]];
+  const rows = [
+    ...STAFF_PORTAL_PAGES.map((p) => ({
+      name: 'Page · ' + p.label,
+      check: (g: Group) => canOpenStaffPage(staffGroupIdentity(g.role), p),
+    })),
+    ...STAFF_ACTION_ACCESS.map((p) => ({
+      name: 'Action · ' + p.label,
+      check: (g: Group) => canPerformStaffAction(staffGroupIdentity(g.role), p),
+    })),
+    ...views.reporting.columns.map((p) => ({
+      name: 'Report · ' + p.label,
+      check: (g: Group) => p.allowed(g.role),
+    })),
+  ]
+    .map((r) => ({ ...r, values: pair.map(r.check) }))
+    .filter((r) => r.values[0] !== r.values[1]);
+  return (
+    <details className="ag-panel" style={{ padding: 16 }}>
+      <summary>
+        <strong>Compare two roles</strong> · {rows.length} differences
+      </summary>
+      <p>
+        Default permissions only. Use Staff Management → Roles &amp; scope for individual access.
+      </p>
+      {[left, right].map((set, i) => (
+        <label key={i}>
+          {i ? ' Compare with ' : 'First role '}
+          <select value={i ? b : a} onChange={(e) => set(+e.target.value)}>
+            {STAFF_ACCESS_GROUPS.map((g, j) => (
+              <option key={j} value={j}>
+                {g.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      ))}
+      <div style={{ overflowX: 'auto' }}>
+        <table>
+          <thead>
+            <tr>
+              <th>Permission</th>
+              {pair.map((g, i) => (
+                <th key={i}>
+                  {g.name} · {g.scope}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r, i) => (
+              <tr key={i}>
+                <td>{r.name}</td>
+                {r.values.map((v, j) => (
+                  <td key={j}>
+                    <AccessValue allowed={v} />
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </details>
   );
 }

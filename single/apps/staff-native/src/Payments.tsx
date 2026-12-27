@@ -1,3 +1,6 @@
+import { ChargeDetails } from './Changes';
+import { outstanding } from './Control';
+import { Amend } from './Amend';
 import { formats } from './i18n';
 import { Text, Alert } from './locale';
 import { tint } from './theme';
@@ -7,7 +10,7 @@ import { Recovery } from './Overview';
 import { Tools, FinalShift } from './PrintCentre';
 import { paymentTotals } from './mobile';
 import React, { useEffect, useState } from 'react';
-import { View, Linking } from 'react-native';
+import { View, Linking, Pressable } from 'react-native';
 import { canSplit, bill } from './safety';
 import { statementRows } from './statement';
 import { Action, Details } from './Action';
@@ -169,7 +172,10 @@ export function Cashier() {
   const [reviewOnly, changeView] = useState(false);
   const { t } = useLanguage();
   const [offset, setOffset] = useState(0);
-  const { o, initialValue, client } = useWork(),
+  const [channel, chooseChannel] = useState('all');
+  const work = useWork();
+  const waiting = outstanding(work);
+  const { o, initialValue, client } = work,
     base = '/staff/outlets/' + o.id;
   const [tab, set] = useState('manual-payments'),
     [q, search] = useState(initialValue ?? ''),
@@ -181,6 +187,7 @@ export function Cashier() {
     if (!target) return;
     client.save(o, 'collect-target');
     if (Date.now() - target.at > 60000) return;
+    chooseChannel('all');
     set(target.method === 'cash_on_delivery' ? 'till' : 'manual-payments');
     search(target.number);
     print(target.number);
@@ -196,10 +203,32 @@ export function Cashier() {
     15000,
   );
   const devices = useFeed(base + '/equipment');
+  const bank = useFeed('/staff/pos-operations/bank/' + o.id);
   const manual = tab === 'manual-payments';
   const matching = manual
-    ? (data?.orders ?? []).filter((b: any) =>
-        b.number.toLowerCase().includes(q.trim().toLowerCase()),
+    ? (data?.orders ?? []).filter(
+        (b: any) =>
+          (channel === 'all' || channel === b.method) &&
+          [
+            b.number,
+            b.dailyNumber,
+            b.recordId,
+            b.id,
+            b.method,
+            b.method === 'manual_pos' ? 'POS' : 'Bank transfer',
+            b.guestName,
+            b.outletName,
+            b.currency,
+            (b.dueMinor / 100).toFixed(2),
+            b.room,
+            b.table,
+            b.location,
+            b.reference,
+            ...(b.items || []).map((i: any) => i.name),
+          ]
+            .join(' ')
+            .toLowerCase()
+            .includes(q.trim().replace(/^#/, '').toLowerCase()),
       )
     : [];
   const start = offset >= matching.length ? 0 : offset;
@@ -269,6 +298,13 @@ export function Cashier() {
         }}
       />
       <View style={s.card}>
+        {!!devices.data && (
+          <Text style={s.small}>
+            {devices.data.drawer
+              ? 'Drawer configured · Check cable and key position before testing'
+              : 'No drawer configured for this outlet'}
+          </Text>
+        )}
         {devices.data?.drawer && (
           <Action
             title="Open cash drawer"
@@ -281,6 +317,7 @@ export function Cashier() {
         <Field label="Bill or receipt number" value={ref} onChangeText={print} />
         <Tools compact initial={ref} />
         {!!ref.trim() && <Documents reference={ref.trim()} />}
+        <Amend reference={ref} />
       </View>
       {status}
       {tab === 'settlements' ? (
@@ -337,6 +374,16 @@ export function Cashier() {
               search(v);
             }}
           />
+          {manual && (
+            <Tabs
+              items={{ all: 'All methods', manual_pos: 'POS', manual_transfer: 'Transfer' }}
+              value={channel}
+              set={(v) => {
+                chooseChannel(v);
+                setOffset(0);
+              }}
+            />
+          )}
           {manual && data && (
             <View style={[s.card, { backgroundColor: tint('#e4eee6') }]}>
               <Text style={s.cap}>
@@ -369,9 +416,15 @@ export function Cashier() {
                 </Text>
               )}
               {data.shift && <Readiness />}
+              {data.shift && waiting.count > 0 && (
+                <Text style={s.text}>
+                  Resolve pending work in the sync centre before closing the till.
+                </Text>
+              )}
               {data.shift ? (
                 <Action
                   title="Close till"
+                  disabled={!work.online || waiting.count > 0}
                   path={path + '/' + data.shift.id + '/close'}
                   fields={['countedMinor']}
                   after={(r) =>
@@ -416,6 +469,7 @@ export function Cashier() {
               >
                 {money(b.dueMinor, b.currency || data.currency)}
               </Text>
+              <ChargeDetails row={b} currency={data.currency} />
               {tab === 'manual-payments' ? (
                 <>
                   {b.method === 'manual_pos' && devices.data?.autoVerify ? (
@@ -442,12 +496,47 @@ export function Cashier() {
                     path={path + '/' + b.id + '/confirm'}
                     fields={[
                       { key: 'reference', label: 'Bank credit or approved POS reference' },
-                      'amountMinor',
+                      { key: 'amountMinor', initial: (b.dueMinor / 100).toFixed(2) },
+                      ...(b.method === 'manual_pos' && bank.data?.length
+                        ? [
+                            {
+                              key: 'terminal',
+                              label: 'Receiving terminal',
+                              items: [
+                                { id: 'other', name: 'Other POS' },
+                                ...bank.data.map((d: any) => ({
+                                  id: d.terminal,
+                                  name: 'Moniepoint · ' + d.label + ' · ' + d.terminal,
+                                })),
+                              ],
+                            },
+                            {
+                              key: 'channel',
+                              label: 'Moniepoint channel',
+                              options: ['card', 'transfer'],
+                              optional: true,
+                            },
+                            {
+                              key: 'checked',
+                              label: 'Bank record, reference and amount checked',
+                              options: ['Verified'],
+                            },
+                          ]
+                        : []),
                     ]}
                     warning={'Verify credit for ' + b.number + ' before marking paid.'}
-                    body={({ reference, amountMinor }) => {
+                    body={({ reference, amountMinor, terminal, channel, checked }) => {
                       if (amountMinor !== b.dueMinor) throw Error('Amount must match the balance');
-                      return { reference, amountMinor };
+                      if (terminal && terminal !== 'other' && !channel)
+                        throw Error('Choose card or POS transfer');
+                      return {
+                        reference,
+                        amountMinor,
+                        expectedMethod: b.method,
+                        ...(terminal && terminal !== 'other'
+                          ? { moniepoint: { terminal, channel, checked: checked === 'Verified' } }
+                          : {}),
+                      };
                     }}
                   />
                 </>
@@ -510,6 +599,7 @@ export function Cashier() {
                 )
               )}
               <Documents reference={b.number} />
+              <Amend reference={b.number} />
             </View>
           ))}
           {paging}
@@ -523,7 +613,11 @@ export function Cashier() {
 export function Checks() {
   const { o, access, client, online } = useWork(),
     base = '/staff/outlets/' + o.id + '/checks';
-  const [id, select] = useState('');
+  const [id, select] = useState(''),
+    [tableFilter, filterTables] = useState(''),
+    [occupancy, see] = useState('All');
+  const matchesTable = (label: string) =>
+    (label || '').toLowerCase().includes(tableFilter.trim().toLowerCase());
   const { data, status } = useFeed(base, 15000),
     menu = useFeed(orders + '/outlets/' + o.id);
   const [amounts, amount] = useState<Record<string, number>>({});
@@ -534,54 +628,68 @@ export function Checks() {
     ),
   );
   const rooms = menu.data?.rooms.filter((r: any) => r.roomChargeAvailable) || [];
+  const tables = (menu.data?.tables ?? []).map((t: any) => {
+    const open = data?.find((r: any) => r.tableId === t.id);
+    const due = open
+      ? bill(open.rounds.filter((r: any) => !['cancelled', 'voided', 'expired'].includes(r.status)))
+          .due
+      : 0;
+    return { id: t.id, label: String(t.label ?? t.name ?? t.number ?? t.id), open, due };
+  });
+  const filters = ['All', 'Open', 'Balance due', 'Free'];
+  const match = (v: any, k: string) =>
+    k === 'All' || (k === 'Free' ? !v.open : k === 'Open' ? !!v.open : v.due > 0);
   return (
     <>
       {status}
       {menu.status}
-      {!!data?.length && (
+      <Field label="Find table or order" value={tableFilter} onChangeText={filterTables} />
+      {data && !!tables.length && (
         <View style={s.card}>
-          <Text style={s.cap}>Open tables · {data.length}</Text>
           <View style={s.row}>
-            {data.map((r: any) => {
-              const amount = bill(
-                r.rounds.filter((v: any) => !['cancelled', 'voided', 'expired'].includes(v.status)),
-              );
-              const name = menu.data?.tables?.find((v: any) => v.id === r.tableId)?.label;
-              return (
-                <Button
-                  key={r.id}
-                  small
-                  light={id !== r.tableId}
-                  title={
-                    'Table ' +
-                    String(name ?? '').replace(/^table\s+/i, '') +
-                    ' · ' +
-                    (amount.due ? money(amount.due, menu.data?.currency) : 'Paid')
-                  }
-                  onPress={() => select(r.tableId)}
-                />
-              );
-            })}
+            {filters.map((k) => (
+              <Button
+                key={k}
+                small
+                light={occupancy !== k}
+                title={k + ' · ' + tables.filter((v: any) => match(v, k)).length}
+                onPress={() => see(k)}
+              />
+            ))}
           </View>
-        </View>
-      )}
-      {!!menu.data?.tables?.length && data && (
-        <View style={s.card}>
-          <Text style={s.cap}>
-            No open check ·{' '}
-            {menu.data.tables.filter((t: any) => !data.some((r: any) => r.tableId === t.id)).length}
-          </Text>
           <View style={s.row}>
-            {menu.data.tables
-              .filter((t: any) => !data.some((r: any) => r.tableId === t.id))
-              .map((t: any) => (
-                <Button
-                  small
-                  light={id !== t.id}
-                  key={t.id}
-                  title={String(t.label ?? t.name ?? t.number ?? t.id)}
-                  onPress={() => select(t.id)}
-                />
+            {tables
+              .filter(
+                (v: any) =>
+                  match(v, occupancy) &&
+                  (matchesTable(v.label) ||
+                    v.open?.rounds.some((r: any) =>
+                      matchesTable(String(r.number || r.orderNumber || '')),
+                    )),
+              )
+              .map((v: any) => (
+                <Pressable
+                  key={v.id}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: id === v.id }}
+                  onPress={() => select(v.id)}
+                  style={[
+                    s.card,
+                    {
+                      width: '46%',
+                      maxWidth: 195,
+                      padding: 12,
+                      borderWidth: id === v.id ? 3 : 1,
+                      borderColor: id === v.id ? '#318465' : '#82978c',
+                      backgroundColor: tint(!v.open ? '#e4eee6' : v.due ? '#f9e7ce' : '#e3ebff'),
+                    },
+                  ]}
+                >
+                  <Text style={s.h}>{v.label}</Text>
+                  <Text style={s.small}>
+                    {v.open ? (v.due ? money(v.due, menu.data.currency) : 'Paid') : 'Free'}
+                  </Text>
+                </Pressable>
               ))}
           </View>
         </View>
@@ -616,6 +724,7 @@ export function Checks() {
             />
             {check.rounds.map((r: any) => (
               <View key={r.id} style={s.card}>
+                <ChargeDetails row={r} currency={menu.data?.currency} />
                 <Text style={s.h}>
                   {r.number} · {money(r.dueMinor, menu.data?.currency)} due
                 </Text>
@@ -896,6 +1005,9 @@ function SettlementReview({ id }: { id: string }) {
     [show, toggle] = useState(false);
   const path = '/staff/mobile/station/' + o.id;
   const team = useFeed(show ? path : '', 15000);
+  const investigation = (team.data?.rows ?? []).filter(
+    (x: any) => x.targetId === id && x.after.type === 'settlement',
+  );
   const current = team.data?.rows.find(
     (x: any) => x.targetId === id && x.after.type === 'settlement',
   );
@@ -915,6 +1027,12 @@ function SettlementReview({ id }: { id: string }) {
               {current.operator} · {current.after.status} · {current.after.note}
             </Text>
           )}
+          {investigation.slice(1, 8).map((r: any) => (
+            <Text key={r.id} verbatim style={s.small}>
+              {new Date(r.createdAt).toLocaleString()} · {r.operator} · {r.after.status} ·{' '}
+              {r.after.note}
+            </Text>
+          ))}
           <Field label="Investigation note" value={note} maxLength={280} onChangeText={write} />
           <Button
             small

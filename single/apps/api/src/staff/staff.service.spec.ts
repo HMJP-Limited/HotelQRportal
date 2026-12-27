@@ -12,6 +12,7 @@ describe('StaffService preparation-station authorization', () => {
     roles: [{ role: 'bar', propertyId: 'property-1', outletId: 'outlet-1' }],
   };
   const prisma = {
+    $queryRaw: vi.fn().mockResolvedValue([]),
     outlet: { findUnique: vi.fn() },
     order: { findMany: vi.fn(), update: vi.fn() },
     orderItem: { findFirst: vi.fn(), update: vi.fn() },

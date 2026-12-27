@@ -1,3 +1,6 @@
+import { checkDirectorRequest } from '../director-access.js';
+import { myTasks, taskMetadata } from '../../staff/tasks.js';
+import { assistanceActor } from '../staff-assistance.js';
 import { assertMobileDevice, deviceCookie } from '../mobile-device.js';
 import { nativeActor } from '../../mcp/native-context.js';
 import { sessionDeadline } from '../staff-timeouts.js';
@@ -51,8 +54,10 @@ export class JwtAuthGuard implements CanActivate {
     if (isPublic) return true;
 
     const request = context.switchToHttp().getRequest();
+    const endpoint = String(request.routeOptions?.url ?? '');
     const delegated = nativeActor(request);
     if (delegated && delegated.propertyId) {
+      checkDirectorRequest(delegated.roles, request.method, endpoint);
       activateTenantScope([delegated.propertyId]);
       request.user = delegated;
       return true;
@@ -67,6 +72,18 @@ export class JwtAuthGuard implements CanActivate {
 
     const token = authHeader.slice(7);
 
+    if (token.startsWith('assist_')) {
+      const subject = await assistanceActor(
+        this.prisma,
+        token,
+        request.method,
+        request.routeOptions?.url,
+      );
+      checkDirectorRequest(subject.roles, request.method, endpoint);
+      activateTenantScope([subject.propertyId]);
+      request.user = subject;
+      return true;
+    }
     try {
       const payload = this.verifyJwt(token);
 
@@ -88,18 +105,37 @@ export class JwtAuthGuard implements CanActivate {
         });
       }
 
+      if (
+        user.roleAssignments.some((r) => r.role === 'group_admin' && !r.outletId) &&
+        (!Number.isSafeInteger(payload.mfaAt) ||
+          !payload.mfaAt ||
+          payload.mfaAt < 1 ||
+          payload.mfaAt > Date.now() + 30000)
+      ) {
+        throw new UnauthorizedException({
+          error: { code: 'MFA_REQUIRED', message: 'Sign in with multi-factor authentication.' },
+        });
+      }
+      let lockedStation;
       if (payload.fid) {
         await sessionDeadline(this.prisma, user.id, payload.fid);
-        await assertMobileDevice(this.prisma, payload.fid, request.cookies?.[deviceCookie]);
+        lockedStation = await assertMobileDevice(
+          this.prisma,
+          payload.fid,
+          request.cookies?.[deviceCookie],
+          request.url?.split('?')[0],
+        );
       }
       const tenantScope = await resolveStaffTenantScope(this.prisma, user.roleAssignments);
       activateTenantScope(tenantScope.propertyIds, tenantScope);
 
       request.user = {
+        lockedStation,
         id: user.id,
         email: user.email,
         name: user.name,
         propertyId: user.propertyId,
+        ...(/\bsupervisor\b/i.test(user.jobTitle ?? '') && { supervisor: true }),
         roles: user.roleAssignments.map((ra) => ({
           role: ra.role,
           propertyId: ra.propertyId,
@@ -109,6 +145,21 @@ export class JwtAuthGuard implements CanActivate {
         familyId: payload.fid,
       };
 
+      // Load assignments only on handlers which explicitly support delegating a task.
+      checkDirectorRequest(user.roleAssignments, request.method, endpoint);
+      if (
+        !lockedStation &&
+        ((typeof context.getHandler() === 'function' &&
+          Reflect.hasMetadata(taskMetadata, context.getHandler())) ||
+          endpoint.startsWith('/api/v1/reports/') ||
+          endpoint.startsWith('/api/v1/staff/sku/') ||
+          endpoint.startsWith('/api/v1/staff/owner-orders/') ||
+          endpoint.startsWith('/api/v1/staff/support/') ||
+          endpoint.endsWith('/split-confirm') ||
+          endpoint.startsWith('/api/v1/staff/pos-operations/'))
+      ) {
+        request.user.grants = await myTasks(this.prisma, request.user);
+      }
       return true;
     } catch (err) {
       if (err instanceof UnauthorizedException || err instanceof ForbiddenException) throw err;

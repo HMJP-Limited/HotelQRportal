@@ -1,27 +1,39 @@
+import { cashierAccess } from '@hotelqr/contracts';
+import { presets, readPresets } from '../catalog/sku-presets.js';
+import { readSkuAccess, skuPlatform, skuAccess } from '../auth/hotel-sku-access.js';
 import { board, change, changeStation } from './station.js';
 import { dateWindow, localToday } from '../reports/report-calendar.js';
 import { applePush } from '../realtime/apple-push.js';
 import { checkMobileUpdate, mobilePolicies, publication, readiness } from './mobile-updates.js';
 import { checkVersion } from '../auth/staff-release.js';
+import { readPosHeader, savePosHeader } from './pos-header-policy.js';
 import { firebase } from '../realtime/firebase.js';
 import { androidProfile, androidPolicy, terminalPolicy, checkTerminal } from '../auth/terminal.js';
 import {
   BadRequestException,
+  ConflictException,
   Body,
   Controller,
   ForbiddenException,
   Get,
+  Header,
   Headers,
   NotFoundException,
   Param,
   ParseUUIDPipe,
   Post,
+  Put,
   UseGuards,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PrismaClient } from '@prisma/client';
 import { z } from 'zod';
-import { ASSISTED_ORDER_ROLES, QrTokenSchema } from '@hotelqr/contracts';
+import {
+  ASSISTED_ORDER_ROLES,
+  QrTokenSchema,
+  PosHeaderPolicyEditSchema,
+  type PosHeaderPolicyEdit,
+} from '@hotelqr/contracts';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
 import { RolesGuard } from '../auth/guards/roles.guard.js';
 import { Roles } from '../auth/roles.decorator.js';
@@ -324,8 +336,10 @@ export class MobileController {
           ...order,
           placedAt: day,
           OR: [
-            { createdByStaff: actor.id },
+            { attribution: { is: { staffId: actor.id } } },
+            { attribution: null, createdByStaff: actor.id },
             {
+              attribution: null,
               events: {
                 some: { actorType: 'staff', actorId: actor.id, fromStatus: null, revision: 1 },
               },
@@ -336,7 +350,7 @@ export class MobileController {
       this.db.order.count({ where: { ...order, deliveredAt: day, claimedByStaff: actor.id } }),
       actor.roles.some(
         (r) =>
-          r.role === 'cashier' &&
+          cashierAccess(r) &&
           r.propertyId === outlet.propertyId &&
           (!r.outletId || r.outletId === outletId),
       )
@@ -396,7 +410,8 @@ export class MobileController {
       },
     });
     if (!saved.count) throw new ForbiddenException();
-    return policy;
+    const header = await readPosHeader(this.db, device.propertyId);
+    return { ...policy, headerLayout: header.overrides[device.id] ?? header.defaultLayout };
   }
   @Post('destination')
   @Roles(...ASSISTED_ORDER_ROLES)
@@ -440,6 +455,26 @@ export class MobileController {
   }
 }
 
+const skuChange = z.discriminatedUnion('action', [
+  z
+    .object({
+      action: z.literal('photography'),
+      version: z.number().int().nonnegative(),
+      values: presets,
+    })
+    .strict(),
+  z.object({ action: z.literal('access'), mode: skuAccess, previous: skuAccess }).strict(),
+  z
+    .object({
+      action: z.enum(['approve', 'block']),
+      device: z.string().uuid(),
+      previous: z.enum(['pending', 'approved', 'blocked']),
+    })
+    .strict(),
+  z
+    .object({ action: z.literal('signout'), device: z.string().uuid(), session: z.string().uuid() })
+    .strict(),
+]);
 @Controller('api/v1/superadmin/mobile/:propertyId')
 @UseGuards(JwtAuthGuard, RolesGuard)
 @Roles('group_admin')
@@ -449,6 +484,162 @@ export class MobileAdminController {
     private auth: AuthService,
     private realtime: RealtimeGateway,
   ) {}
+
+  @Get('hotel-sku')
+  @Header('Cache-Control', 'no-store')
+  async hotelSku(
+    @CurrentUser() actor: StaffUserData,
+    @Param('propertyId', ParseUUIDPipe) propertyId: string,
+  ) {
+    const scope = await this.scope(actor, propertyId);
+    const [mode, property, devices, sessions, history] = await Promise.all([
+      readSkuAccess(this.db, propertyId),
+      this.db.property.findUniqueOrThrow({
+        where: { id: propertyId },
+        select: { approvedMobileOnly: true, name: true },
+      }),
+      this.db.staffDevice.findMany({
+        where: { propertyId, platform: skuPlatform },
+        orderBy: { seenAt: 'desc' },
+        select: { id: true, status: true, lastUser: true, seenAt: true },
+      }),
+      this.db.staffRefreshSession.findMany({
+        where: { ...scope, mobilePlatform: skuPlatform },
+        select: {
+          id: true,
+          mobileDeviceId: true,
+          user: { select: { name: true } },
+          idleUntil: true,
+          expiresAt: true,
+        },
+      }),
+      this.db.auditLog.findMany({
+        where: { propertyId, action: { startsWith: 'hotel_sku.' } },
+        take: 20,
+        orderBy: { createdAt: 'desc' },
+        select: { id: true, createdAt: true, action: true, targetId: true, after: true },
+      }),
+    ]);
+    const versions = devices.length
+      ? await this.db.staffRefreshSession.findMany({
+          where: { mobileDeviceId: { in: devices.map((d) => d.id) }, mobilePlatform: skuPlatform },
+          distinct: ['mobileDeviceId'],
+          orderBy: { mobileSeenAt: 'desc' },
+          select: { mobileDeviceId: true, mobileVersion: true },
+        })
+      : [];
+    const latest = new Map(
+      versions.map((v) => [v.mobileDeviceId, v.mobileVersion?.replace(/^sku-/, '')]),
+    );
+    return {
+      photography: await readPresets(this.db, propertyId),
+      mode,
+      property,
+      history,
+      devices: devices.map((d) => ({
+        ...d,
+        version: latest.get(d.id),
+        sessions: sessions.filter((s) => s.mobileDeviceId === d.id),
+      })),
+    };
+  }
+
+  @Post('hotel-sku')
+  async manageHotelSku(
+    @CurrentUser() actor: StaffUserData,
+    @Param('propertyId', ParseUUIDPipe) propertyId: string,
+    @Headers('x-step-up-token') step: string,
+    @Body(new ZodValidationPipe(skuChange)) change: z.infer<typeof skuChange>,
+  ) {
+    await this.scope(actor, propertyId);
+    if (!this.auth.verifyStepUp(step, actor.id))
+      throw new ForbiddenException({
+        error: { code: 'STEP_UP_REQUIRED', message: 'Verify your identity to manage Hotel SKU.' },
+      });
+    const families = await this.db.$transaction(async (tx) => {
+      const deviceScope = { propertyId, platform: skuPlatform };
+      let target = propertyId;
+      let affected: string[] = [];
+      if (change.action === 'photography') {
+        await tx.$executeRaw`INSERT INTO sku_options(property_id) VALUES (${propertyId}) ON CONFLICT DO NOTHING`;
+        const result =
+          await tx.$executeRaw`UPDATE sku_options SET settings=settings || ${JSON.stringify({ photoPresets: change.values, photoVersion: change.version + 1 })}::jsonb WHERE property_id=${propertyId} AND coalesce((settings->>'photoVersion')::int,0)=${change.version}`;
+        if (!result) throw new ConflictException('Photo settings changed. Refresh before saving.');
+      } else if (change.action === 'access') {
+        await tx.$executeRaw`INSERT INTO sku_options(property_id) VALUES (${propertyId}) ON CONFLICT DO NOTHING`;
+        const changed =
+          await tx.$executeRaw`UPDATE sku_options SET settings=jsonb_set(settings,'{appAccess}',to_jsonb(${change.mode}::text))
+         WHERE property_id=${propertyId} AND coalesce(settings->>'appAccess','standard')=${change.previous}`;
+        if (!changed) throw new ConflictException('App access changed. Refresh before saving.');
+        if (change.mode !== 'standard') {
+          const rows = await tx.staffDevice.findMany({
+            where: {
+              ...deviceScope,
+              ...(change.mode === 'approved' ? { status: { not: 'approved' } } : {}),
+            },
+            select: { id: true },
+          });
+          affected = rows.map((d) => d.id);
+        }
+      } else {
+        target = change.device;
+        const where = { ...deviceScope, id: target };
+        if (change.action === 'signout') {
+          if (!(await tx.staffDevice.findFirst({ where, select: { id: true } })))
+            throw new NotFoundException();
+          affected = [target];
+        } else {
+          const changed = await tx.staffDevice.updateMany({
+            where: { ...where, status: change.previous },
+            data: { status: change.action === 'approve' ? 'approved' : 'blocked' },
+          });
+          if (!changed.count)
+            throw new ConflictException('Check the device and refresh its status.');
+          if (change.action === 'block') affected = [target];
+        }
+      }
+      const sessions = affected.length
+        ? await tx.staffRefreshSession.findMany({
+            where: {
+              mobileDeviceId: { in: affected },
+              mobilePlatform: skuPlatform,
+              revokedAt: null,
+              ...(change.action === 'signout' ? { id: change.session } : {}),
+            },
+            select: { familyId: true },
+          })
+        : [];
+      if (change.action === 'signout' && !sessions.length)
+        throw new NotFoundException('Session already ended.');
+      const ids = sessions.map((s) => s.familyId);
+      if (ids.length)
+        await tx.staffRefreshSession.updateMany({
+          where: { familyId: { in: ids }, revokedAt: null },
+          data: { revokedAt: new Date(), mobilePushToken: null },
+        });
+      await tx.auditLog.create({
+        data: {
+          actorId: actor.id,
+          actorType: 'staff',
+          propertyId,
+          targetType:
+            change.action === 'access' || change.action === 'photography'
+              ? 'property'
+              : 'mobile_device',
+          targetId: target,
+          action: 'hotel_sku.' + change.action,
+          after: {
+            operator: actor.name,
+            ...(change.action === 'photography' ? { values: change.values } : {}),
+            mode: change.action === 'access' ? change.mode : null,
+          },
+        },
+      });
+      return ids;
+    });
+    for (const id of families) this.realtime.disconnectMobile(id);
+    return { updated: true };
+  }
 
   @Get('station-history')
   async stationHistory(
@@ -507,7 +698,7 @@ export class MobileAdminController {
       throw new ForbiddenException();
     return {
       user: { propertyId },
-      mobilePlatform: { not: null },
+      mobilePlatform: { not: null, notIn: [skuPlatform] },
       revokedAt: null,
       idleUntil: { gt: new Date() },
       expiresAt: { gt: new Date() },
@@ -575,6 +766,8 @@ export class MobileAdminController {
     @Param('propertyId', ParseUUIDPipe) propertyId: string,
     @Param('deviceId', ParseUUIDPipe) deviceId: string,
     @Headers('x-step-up-token') step: string,
+    @Body('check', new ZodValidationPipe(z.enum(['routes', 'restart']).optional()))
+    check?: 'routes' | 'restart',
   ) {
     await this.scope(actor, propertyId);
     if (!this.auth.verifyStepUp(step, actor.id))
@@ -596,7 +789,7 @@ export class MobileAdminController {
         targetType: 'device',
         targetId: deviceId,
         action: 'mobile.diagnostic',
-        after: { check: 'routes' },
+        after: { check: check ?? 'routes' },
       },
       select: { id: true },
     });
@@ -649,6 +842,7 @@ export class MobileAdminController {
       select: {
         approvedMobileOnly: true,
         staffDevices: {
+          where: { platform: { not: skuPlatform } },
           orderBy: { seenAt: 'desc' },
           select: {
             id: true,
@@ -673,6 +867,34 @@ export class MobileAdminController {
   ) {
     return this.saveProfile(actor, propertyId, id, step, body);
   }
+  @Get('header-layout')
+  @Header('Cache-Control', 'private, no-store')
+  async headerLayout(
+    @CurrentUser() actor: StaffUserData,
+    @Param('propertyId', ParseUUIDPipe) propertyId: string,
+  ) {
+    await this.scope(actor, propertyId);
+    return readPosHeader(this.db, propertyId);
+  }
+
+  @Put('header-layout')
+  async configureHeader(
+    @CurrentUser() actor: StaffUserData,
+    @Param('propertyId', ParseUUIDPipe) propertyId: string,
+    @Headers('x-step-up-token') step: string,
+    @Body(new ZodValidationPipe(PosHeaderPolicyEditSchema)) body: PosHeaderPolicyEdit,
+  ) {
+    await this.scope(actor, propertyId);
+    if (!this.auth.verifyStepUp(step, actor.id))
+      throw new ForbiddenException({
+        error: {
+          code: 'STEP_UP_REQUIRED',
+          message: 'Verify your identity to change POS appearance.',
+        },
+      });
+    return this.db.$transaction((tx) => savePosHeader(tx, propertyId, actor.id, body));
+  }
+
   @Post('terminals/:id')
   async configureTerminal(
     @CurrentUser() actor: StaffUserData,
@@ -779,7 +1001,9 @@ export class MobileAdminController {
             where: {
               propertyId,
               id: change.id,
-              ...(change.status === 'approved' ? { platform: { not: 'windows' } } : {}),
+              platform: {
+                notIn: change.status === 'approved' ? [skuPlatform, 'windows'] : [skuPlatform],
+              },
             },
             data: { status: change.status },
           })

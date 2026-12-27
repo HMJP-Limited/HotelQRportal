@@ -1,13 +1,55 @@
+import { balancePages, useBalanceRights } from '../features/shift-balances.js';
+import { KeyRound } from 'lucide-react';
+import { splitAccess } from '../lib/portal-policy.js';
+import { splitPages } from '../lib/split-pages.js';
+import { UsersRound } from 'lucide-react';
+import { useTargetCount } from '../lib/use-target-count.js';
+import { Target as TargetIcon } from 'lucide-react';
+import { MyAccessLink } from './my-access-link.js';
+import { isReportingDirector } from '@hotelqr/contracts';
+import { RoleWorkspace } from '../workspaces/role-workspace.js';
+import { DirectorWorkspace } from './director-workspace.js';
+import { ShiftDuty } from '../desktop/shift-duty.js';
+import { usePromotionWorkspace } from '../features/promotion-workspace.js';
+import { ClipboardCheck, BadgePercent, Tag } from 'lucide-react';
+import { useControlHotels } from '../lib/hotel-controls.js';
+import { Pin } from 'lucide-react';
+import { PageAccessMenu } from './page-access.js';
+import { accessPages, ownerAt, canSee } from '../lib/portal-policy.js';
+import {
+  Receipt,
+  ClipboardList,
+  MessageSquareText,
+  Clock,
+  ChartColumnBig,
+  ChartNoAxesCombined,
+  Coffee,
+  ReceiptText as BreakfastReceipt,
+} from 'lucide-react';
+import { MyShifts } from '../desktop/my-shifts.js';
+import { assistance } from '../lib/assistance.js';
+import { Preparation } from '../features/preparation.js';
+import { useSkuProperties } from '../lib/sku-properties.js';
+import { hotelSkuRelease } from '@hotelqr/auth-ui/sku-release';
+import { OwnerOrders } from '@hotelqr/report-ui';
+import { saveOwnerStatement } from '../desktop/owner-statement.js';
+import { SyncCentre } from '../desktop/sync-centre.js';
 import { usePosConnection, ConnectionAlert } from '../desktop/connection.js';
 import { PosGuide } from '../desktop/guide.js';
 import { TonePicker } from '../desktop/tone-picker.js';
 import { IncomingOrders } from '../desktop/incoming.js';
+import { usePosHeaderLayout } from '../desktop/window-header.js';
+import { DesktopMenuBar } from '../desktop/menu-bar.js';
+import { StaffSupport, useSupportAttention, useSupportConfig } from '../features/staff-support.js';
 import { TerminalInfo, TerminalDock } from '../desktop/dock.js';
-import { DesktopBar } from '../desktop/toolbar.js';
+import { DesktopActions, LockTerminal, TerminalSettings } from '../desktop/toolbar.js';
+import { DeskStyle, useDeskPolicy } from '../lib/desk-style.js';
+import { ProfileSettings } from '../desktop/profiles.js';
 import { pos } from '../desktop/bridge.js';
 import { MobileDock } from './mobile-dock.js';
 import { inApp } from '../lib/mobile.js';
-import { LoadingSkeleton } from '@hotelqr/auth-ui/loading-skeleton';
+import { flushSync } from 'react-dom';
+import { LoadingSkeleton, SignInSkeleton } from '@hotelqr/auth-ui/loading-skeleton';
 import { McpDialog } from './mcp-dialog.js';
 import { SessionClock } from '@hotelqr/auth-ui/session-clock';
 import { ReportInbox } from '@hotelqr/report-ui';
@@ -25,7 +67,6 @@ import {
   Download,
   ExternalLink,
   LogOut,
-  Globe,
   Menu,
   PanelLeftClose,
   PanelLeftOpen,
@@ -43,6 +84,7 @@ import {
   isHotelOwner,
   hasStaffRole,
   staffNavigation,
+  sidebarGroup,
   staffRoleLabel,
   type StaffNavItem,
 } from '../lib/staff-navigation.js';
@@ -52,24 +94,98 @@ import type { WorkspaceScope } from '../lib/workspace-scope.js';
 import { useWorkspaceLayout } from '../lib/workspace-layout.js';
 
 type Panel = 'profile' | 'notifications';
-export function StaffShell({ children, user }: { children: ReactNode; user: StaffIdentity }) {
+type ShellProps = { children: ReactNode; user: StaffIdentity };
+export function StaffShell(props: ShellProps) {
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const [signingOut, setSigningOut] = useState(false);
+  const client = useQueryClient();
+  async function signOut() {
+    // Unmount the protected route, its dialogs and subscribers before invalidating
+    // their identity. A slow logout must never render an anonymous workspace.
+    flushSync(() => setSigningOut(true));
+    client.clear();
+    if (pos) {
+      clearSession();
+      try {
+        // The native lock revokes the captured refresh cookie, closes secondary
+        // windows and resets navigation history even if the server is offline.
+        await pos.lock();
+        return;
+      } catch {
+        // If the bridge is unavailable, still complete sign-out via the portal.
+      }
+    }
+    await revokeSession();
+    if (!assistance) window.location.replace('/login');
+  }
+  if (signingOut) return <SignInSkeleton label="Signing out…" />;
+  if (isReportingDirector(props.user)) return <DirectorWorkspace {...props} onSignOut={signOut} />;
+  if (!assistance && !pos?.practice && (pathname === '/accounts' || pathname === '/stores'))
+    return (
+      <RoleWorkspace
+        key={pathname}
+        user={props.user}
+        finance={pathname === '/accounts'}
+        signOut={signOut}
+      />
+    );
+  return <StaffWorkspace {...props} onSignOut={signOut} />;
+}
+
+function StaffWorkspace({
+  children,
+  user,
+  onSignOut,
+}: ShellProps & { onSignOut: () => Promise<void> }) {
   const { t } = useStaffI18n();
   const { layout, chooseLayout, compact: compactLayout } = useWorkspaceLayout();
   const guideButton = useRef<HTMLButtonElement>(null);
   const compact = !!pos || compactLayout;
+  const posHeaderLayout = usePosHeaderLayout();
   const brand = useHotelBrand();
   const appearance = useStaffAppearance();
-  const logoSurface = ['slate_operations', 'concierge'].includes(
-    appearance.data?.theme ?? 'slate_operations',
-  )
-    ? 'light'
-    : 'dark';
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   const client = useQueryClient();
-  const items = staffNavigation(user),
+  const sku = useSkuProperties(user.id);
+  const controlHotels = useControlHotels(user.id);
+  const items = staffNavigation(
+      user,
+      sku.isSuccess && sku.data.length > 0,
+      sku.data?.some((p) => p.inventory),
+    ),
     owner = isHotelOwner(user),
     role = staffRoleLabel(user);
-  const currentPage = items.find((item) => item.to === pathname)?.label ?? 'Staff workspace';
+  if (!assistance && !pos?.practice) {
+    if (sku.data?.some((h) => h.inventory))
+      items.unshift({
+        to: '/stores',
+        group: 'Store & Inventory',
+        icon: ClipboardCheck,
+        label: 'Stores dashboard',
+        description: 'Goods, stock movements and cycle counts',
+      });
+    if (
+      user.roles.some((r) =>
+        ['accountant', 'manager', 'group_admin', 'property_admin'].includes(r.role),
+      ) ||
+      user.grants?.some((g) => g.tasks.includes('finance.read'))
+    )
+      items.unshift({
+        to: '/accounts',
+        group: 'Accounting',
+        icon: Receipt,
+        label: 'Accounts dashboard',
+        description: 'Revenue, settlements and close checks',
+      });
+  }
+  if (controlHotels.data?.length && !controlHotels.isError)
+    items.push({
+      to: '/management/hotel-controls',
+      label: 'Hotel controls',
+      description: 'Finance, people, reservations and approvals',
+      group: 'Management',
+      icon: ClipboardCheck,
+    });
   const sidebarPreference = `hotelqr.staff.sidebar-collapsed.${user.id}`;
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
     try {
@@ -93,7 +209,6 @@ export function StaffShell({ children, user }: { children: ReactNode; user: Staf
     [searchOpen, setSearchOpen] = useState(false),
     [panel, setPanel] = useState<Panel | null>(null);
   const [refreshing, setRefreshing] = useState(false),
-    [signingOut, setSigningOut] = useState(false),
     [network, setOnline] = useState(navigator.onLine);
   const connection = usePosConnection();
   const online = network && (!connection || connection.state === 'online');
@@ -129,7 +244,343 @@ export function StaffShell({ children, user }: { children: ReactNode; user: Staf
   const visibleScope = scope?.pathname === pathname ? scope : null;
   const defaultPropertyId =
     properties.data?.[0]?.id ?? outlets.data?.[0]?.propertyId ?? user.roles[0]?.propertyId ?? '';
-  const propertyId = visibleScope?.propertyId || defaultPropertyId;
+  const requestedHotel = useRouterState({
+    select: (s) => String((s.location.search as { propertyId?: string }).propertyId ?? ''),
+  });
+  const pagePropertyId =
+    [
+      '/support',
+      '/support-requests',
+      '/support-reminders',
+      '/transactions',
+      '/sales-archive',
+      '/staff-shifts',
+      '/my-balances',
+      '/payment-verification',
+      '/balance-ranking',
+      '/sales-ranking',
+      '/executive-orders',
+      '/shift-reports',
+      '/god-view',
+      '/outlet-comparison',
+      '/performance-targets',
+      '/team',
+      '/tax-compliance',
+      '/promotions',
+      '/order-discounts',
+    ].includes(pathname) && user.roles.some((role) => role.propertyId === requestedHotel)
+      ? requestedHotel
+      : '';
+  const propertyId = pagePropertyId || visibleScope?.propertyId || defaultPropertyId;
+  const deskPolicy = useDeskPolicy(user.id, propertyId);
+  const group = deskPolicy.supervisor
+    ? 'supervisor'
+    : user.roles.find((r) => r.propertyId === propertyId)?.role;
+  const grouped =
+    deskPolicy.policy.groupThemes[group as keyof typeof deskPolicy.policy.groupThemes];
+  const portalTheme =
+    grouped && grouped !== 'stores' && grouped !== 'accounts'
+      ? grouped
+      : (appearance.data?.theme ?? 'slate_operations');
+  const logoSurface = ['slate_operations', 'concierge'].includes(portalTheme) ? 'light' : 'dark';
+  const breakfastHotel =
+    [
+      '/breakfast',
+      '/breakfast-receipts',
+      '/management/catalogue/sku',
+      '/sales-archive',
+      ...splitPages.map((s) => s.to),
+      '/my-orders',
+      '/summary',
+    ].includes(pathname) && user.roles.some((r) => r.propertyId === requestedHotel)
+      ? requestedHotel
+      : propertyId;
+  const balanceRights = useBalanceRights(propertyId, online && !assistance);
+  if (online && !assistance && !pos?.practice && propertyId) {
+    for (const [id, label, icon, view] of balancePages)
+      if (
+        view === 'mine'
+          ? balanceRights?.mine
+          : view === 'verify'
+            ? balanceRights?.verify
+            : balanceRights?.team
+      )
+        items.push({
+          to: `/${id}` as const,
+          propertyId,
+          label,
+          icon,
+          group: 'Shifts & team',
+          description: label,
+        });
+    if (canSee(user, '/duty-stock', propertyId))
+      items.push({
+        to: '/duty-stock',
+        propertyId,
+        label: 'Shift counts & balances',
+        group: 'Outlet stock',
+        icon: ClipboardCheck,
+        description: 'Record opening and closing stock and review differences',
+      });
+    if (ownerAt(user, propertyId))
+      items.push({
+        to: '/credentials',
+        propertyId,
+        label: 'Credential vault',
+        group: 'Credentials',
+        icon: KeyRound,
+        description: 'Manage encrypted project credentials',
+      });
+  }
+  const views = useQuery({
+    queryKey: ['oversight-access', user.id, propertyId],
+    enabled: !!propertyId && online && !assistance && !pos?.practice,
+    queryFn: () =>
+      api<Record<string, boolean>>('/api/v1/staff/oversight/' + propertyId + '/access'),
+    retry: false,
+    refetchInterval: 60000,
+  });
+  if (
+    online &&
+    !assistance &&
+    !pos?.practice &&
+    propertyId &&
+    canSee(user, '/staff-shifts', propertyId)
+  )
+    items.push({
+      to: '/staff-shifts',
+      propertyId,
+      label: 'Staff shifts',
+      group: 'Shifts & team',
+      icon: Clock,
+      description: 'Extend shifts, review transactions and print staff summaries',
+    });
+  if (online && !assistance && !pos?.practice && propertyId)
+    items.push({
+      to: '/shift-reports',
+      propertyId,
+      label: 'Shift history',
+      group: 'Shifts & team',
+      icon: Receipt,
+      description: 'Review employee orders, payments and shift emails',
+    });
+  if (online && !assistance && !pos?.practice && views.data?.transactions)
+    items.push({
+      to: '/transactions',
+      propertyId,
+      label: 'Orders & reconciliation',
+      group: 'Transaction Centre',
+      icon: Receipt,
+      description: 'Transaction Centre · Orders & reconciliation',
+    });
+  if (online && !assistance && !pos?.practice && views.data?.god)
+    items.push({
+      to: '/god-view',
+      propertyId,
+      label: 'Hotel performance',
+      group: 'God View',
+      icon: ChartNoAxesCombined,
+      description: 'God View · Hotel performance',
+    });
+  if (online && !assistance && !pos?.practice && views.data?.god)
+    items.push({
+      to: '/outlet-comparison',
+      propertyId,
+      label: 'Outlet comparison',
+      group: 'God View',
+      icon: ChartColumnBig,
+      description: 'God View · Outlet comparison',
+    });
+  const varianceCount = useTargetCount(
+    propertyId,
+    user.id,
+    !!(online && !assistance && !pos?.practice && views.data?.god),
+  );
+  if (online && !assistance && !pos?.practice && views.data?.god)
+    items.push({
+      to: '/performance-targets',
+      propertyId,
+      label: 'Performance targets' + (varianceCount ? ' (' + varianceCount + ')' : ''),
+      group: 'God View',
+      icon: TargetIcon,
+      description: 'God View · Performance targets and variance alerts',
+    });
+  if (online && !assistance && !pos?.practice && views.data?.team)
+    items.push({
+      to: '/team',
+      propertyId,
+      label: 'Staff directory',
+      group: 'Shifts & team',
+      icon: UsersRound,
+      description: 'Staff profiles, roles, invitations and account status',
+    });
+  if (online && !assistance && !pos?.practice && views.data?.tax)
+    items.push({
+      to: '/tax-compliance',
+      propertyId,
+      label: 'Tax workspace',
+      group: 'Tax & Compliance',
+      icon: ClipboardCheck,
+      description: 'Tax & Compliance · Tax workspace',
+    });
+  const support = useSupportConfig(propertyId, user.id, online && !assistance);
+  const supportEnabled = online && !!support.data && Object.values(support.data).some(Boolean);
+  const supportAttention = useSupportAttention(propertyId, user.id, supportEnabled);
+  const supportItems: StaffNavItem[] = [];
+  if (!pos && !assistance && support.data && propertyId) {
+    if (support.data.chat)
+      supportItems.push({
+        to: '/support',
+        label: 'Help chat',
+        description: 'Find guidance for staff workflows',
+        group: 'Support & AI',
+        icon: MessageSquareText,
+        propertyId,
+      });
+    supportItems.push({
+      to: '/support-requests',
+      label: 'Support requests',
+      description: 'Send and review order requests',
+      group: 'Support & AI',
+      icon: ClipboardList,
+      propertyId,
+    });
+    if (support.data.reminders)
+      supportItems.push({
+        to: '/support-reminders',
+        label: 'Balance follow-up',
+        description: 'Review outstanding payments',
+        group: 'Support & AI',
+        icon: Clock,
+        propertyId,
+      });
+  }
+  items.push(...supportItems);
+  const promotionAccess = usePromotionWorkspace(propertyId, user.id, online && !pos && !assistance);
+  if (
+    !pos &&
+    !assistance &&
+    (canSee(user, '/assisted-orders', propertyId) ||
+      ownerAt(user, propertyId) ||
+      !!promotionAccess.data?.discountOutlets.length)
+  ) {
+    items.push({
+      to: '/promotions',
+      propertyId,
+      label: 'Promotions & codes',
+      description: 'Find campaigns and eligible offer channels',
+      group: 'Promotion & Discount',
+      icon: Tag,
+    });
+  }
+  if (!pos && !assistance && !!promotionAccess.data?.discountOutlets.length) {
+    items.push({
+      to: '/order-discounts',
+      propertyId,
+      label: 'Order discounts',
+      description: 'Apply an authorized fixed or percentage discount',
+      group: 'Promotion & Discount',
+      icon: BadgePercent,
+    });
+  }
+  const availability = useQuery({
+    queryKey: ['breakfast-access', user.id, breakfastHotel],
+    queryFn: () =>
+      api<{ view: boolean; analytics?: boolean; receipts?: boolean }>(
+        '/api/v1/staff/breakfast/' + breakfastHotel + '/access',
+      ),
+    enabled: !pos?.practice && !!breakfastHotel,
+    retry: false,
+    refetchInterval: 60000,
+    gcTime: 0,
+  });
+  if (!pos?.practice && breakfastHotel && availability.data?.view && !availability.isError) {
+    items.push({
+      to: '/breakfast',
+      propertyId: breakfastHotel,
+      label: availability.data.analytics ? 'Breakfast analytics' : 'Breakfast register',
+      description: availability.data.analytics
+        ? 'Service, payments and reports'
+        : 'Occupancy, meals, kitchen, deliveries and reports',
+      group: 'Operations',
+      icon: Coffee,
+    });
+    if (availability.data.receipts)
+      items.push({
+        to: '/breakfast-receipts',
+        propertyId: breakfastHotel,
+        label: 'Breakfast receipts',
+        description: 'Review and print breakfast delivery bills',
+        group: 'Operations',
+        icon: BreakfastReceipt,
+      });
+  }
+  if (!pos?.practice && breakfastHotel) {
+    if (canSee(user, '/my-orders', breakfastHotel))
+      items.push({
+        to: '/my-orders',
+        propertyId: breakfastHotel,
+        label: 'My orders',
+        description: 'Your orders, receipts and history',
+        group: 'Operations',
+        icon: Receipt,
+      });
+    if (canSee(user, '/summary'))
+      items.push({
+        to: '/summary',
+        label: 'Sales summaries',
+        description: 'Review and print period summaries',
+        group: 'Operations',
+        icon: ChartNoAxesCombined,
+      });
+    if (
+      online &&
+      !assistance &&
+      views.data?.archive &&
+      canSee(user, '/sales-archive', breakfastHotel)
+    )
+      items.push({
+        to: '/sales-archive',
+        propertyId: breakfastHotel,
+        label: 'Sales archive',
+        group: 'Transaction Centre',
+        description: 'Find and print archived sales',
+        icon: Receipt,
+      });
+    for (const page of splitPages)
+      if (splitAccess(user, breakfastHotel, page.to))
+        items.push({
+          ...page,
+          propertyId: breakfastHotel,
+          group: 'Split Orders',
+          description: 'Split orders · ' + page.label,
+        });
+  }
+  const pinKey = 'hotelqr.staff.pins.' + user.id + '.' + breakfastHotel;
+  const [pinState, setPinState] = useState<{ key: string; paths: string[] }>();
+  const pins = pinState?.key === pinKey ? pinState.paths : readPins(pinKey);
+  const pinned = items.filter((i) => pins.includes(i.to));
+  function togglePin(path: string) {
+    const paths = pins.includes(path)
+      ? pins.filter((p) => p !== path)
+      : [path, ...pins].slice(0, 5);
+    setPinState({ key: pinKey, paths });
+    try {
+      localStorage.setItem(pinKey, JSON.stringify(paths));
+    } catch {
+      /* Private mode keeps shortcuts in memory. */
+    }
+  }
+  const currentPage =
+    items.find((item) => item.to === pathname)?.label ??
+    (pathname === '/my-access' ? 'My access' : undefined) ??
+    accessPages[pathname] ??
+    (pathname === '/summary'
+      ? 'Summary'
+      : pathname === '/split-orders'
+        ? 'Split orders'
+        : 'Staff workspace');
+
   const hotel = useQuery({
     queryKey: ['staff-hotel-information', propertyId, user.id],
     queryFn: () =>
@@ -149,8 +600,21 @@ export function StaffShell({ children, user }: { children: ReactNode; user: Staf
     (o) =>
       o.propertyId === propertyId && (!visibleScope?.outletId || o.id === visibleScope.outletId),
   );
+  const stockAlerts = useQuery({
+    queryKey: ['stores', propertyId, user.id],
+    queryFn: () =>
+      api<{ rows: { alert: string }[]; records: { late: boolean }[] }>(
+        '/api/v1/staff/sku/' + propertyId + '/stores',
+      ),
+    enabled:
+      panel === 'notifications' && !!sku.data?.some((p) => p.id === propertyId && p.inventory),
+    staleTime: 30000,
+    retry: false,
+    refetchInterval: 60000,
+    select: (d) => d.rows.filter((r) => r.alert).length + d.records.filter((r) => r.late).length,
+  });
   const alerts = useStaffAlerts(user, propertyId, propertyOutlets, outlets.data ?? []);
-  const name = user.name || t('account.fallback');
+  const name = (user.isTestAccount ? 'LIVE TEST · ' : '') + (user.name || t('account.fallback'));
   const parts = name.trim().split(/\s+/);
   const initials = (parts[0]?.[0] ?? 'S') + (parts.length > 1 ? (parts.at(-1)?.[0] ?? '') : '');
   let adminOrigin: string | undefined;
@@ -313,24 +777,41 @@ export function StaffShell({ children, user }: { children: ReactNode; user: Staf
           if ((event.target as HTMLElement).closest('a')) setDrawerOpen(false);
         }}
       >
-        <NavGroup title="Operations" items={items.filter((i) => i.group === 'Operations')} fixed />
-        {items.some((i) => i.group === 'Management') && (
-          <NavGroup title="Management" items={items.filter((i) => i.group === 'Management')} />
-        )}
-        {items.some((i) => i.group === 'Product Catalogue') && (
+        {!!pinned.length && <NavGroup title="Pinned" items={pinned} />}
+        {[
+          'Operations',
+          'Orders & payments',
+          'Split Orders',
+          'Transaction Centre',
+          'Outlet stock',
+          'Credentials',
+          'Shifts & team',
+          'God View',
+          'Tax & Compliance',
+          'Promotion & Discount',
+          'Support & AI',
+          'Breakfast',
+          'Accounting',
+          'Finance & reports',
+          'Team & service',
+          'Product Catalogue',
+          'Store & Inventory',
+          'Management',
+        ].map((title) => (
           <NavGroup
-            title="Product Catalogue"
-            items={items.filter((i) => i.group === 'Product Catalogue')}
+            key={title}
+            title={title}
+            items={items.filter((i) => sidebarGroup(i) === title)}
           />
-        )}
+        ))}
       </nav>
       <div className="staff-sidebar__footer">
         {!pos && (
           <a
             className="staff-sidebar__security"
-            href="/downloads/HotelQR-Staff-Pilot21-2.0.0.apk"
+            href="/downloads/HotelQR-Staff-Pilot34-3.3.3.apk"
             download
-            title="HotelQR Staff · Pilot 21 · 2.0.0"
+            title="HotelQR Staff · Pilot 34 · 3.3.3"
           >
             <Download aria-hidden="true" />
             <span>Download Android app</span>
@@ -346,10 +827,6 @@ export function StaffShell({ children, user }: { children: ReactNode; user: Staf
           <ShieldCheck aria-hidden="true" />
           <span>My account security</span>
         </Link>
-        <div className="staff-sidebar-locale">
-          <Globe className="staff-sidebar-locale__icon" aria-hidden="true" />
-          <StaffLocaleSelect />
-        </div>
         <p>
           <span className="staff-sidebar__dot" aria-hidden="true" />
           {role}
@@ -357,14 +834,63 @@ export function StaffShell({ children, user }: { children: ReactNode; user: Staf
       </div>
     </>
   );
+  const guide = (
+    <PosGuide
+      trigger={guideButton}
+      pages={items.map((item) => item.to)}
+      incoming={alerts.incoming.enabled}
+    />
+  );
+  const searchPages = (
+    <button
+      className="staff-shell-search"
+      aria-label="Search pages"
+      aria-haspopup="dialog"
+      onClick={() => {
+        setPanel(null);
+        setSearchOpen(true);
+      }}
+    >
+      <Search aria-hidden="true" />
+      <span>Search pages</span>
+      <kbd>Ctrl K</kbd>
+    </button>
+  );
+  const terminalMenu = pos && (
+    <DesktopMenuBar
+      layout={posHeaderLayout}
+      items={items}
+      guide={() => guideButton.current?.click()}
+      search={() => setSearchOpen(true)}
+      refresh={() => {
+        void refresh();
+      }}
+      support={supportEnabled}
+      attention={supportAttention.total}
+      executive={!!propertyId && online && !pos.practice}
+    />
+  );
+  const refreshWorkspace = (
+    <button
+      className="staff-shell-icon staff-header-refresh"
+      aria-label="Refresh workspace"
+      title="Refresh workspace"
+      disabled={refreshing || !online}
+      onClick={() => void refresh()}
+    >
+      <RefreshCw className={refreshing ? 'is-spinning' : ''} aria-hidden="true" />
+      {pos && <span>Refresh workspace</span>}
+    </button>
+  );
   return (
     <div
       className="staff-shell staff-shell--fixed"
+      data-pos-header={pos ? posHeaderLayout : undefined}
       data-compact={compact}
       data-sidebar-collapsed={sidebarCollapsed}
     >
       <McpDialog />
-      <SessionClock request={api} token={accessToken} clear={clearSession} />
+      {!assistance && <SessionClock request={api} token={accessToken} clear={clearSession} />}
       <a href="#staff-page-content" className="staff-skip-link">
         Skip to page content
       </a>
@@ -398,6 +924,7 @@ export function StaffShell({ children, user }: { children: ReactNode; user: Staf
       )}
       <section className="staff-content">
         <header className="staff-topbar">
+          {posHeaderLayout === 'compact' && terminalMenu}
           {pos ? (
             <TerminalInfo hotel={propertyName} />
           ) : (
@@ -433,6 +960,7 @@ export function StaffShell({ children, user }: { children: ReactNode; user: Staf
                 )}
               </button>
               <div className="staff-topbar__context">
+                <strong className="portal-compact-page">{currentPage}</strong>
                 <div className="staff-topbar__property">
                   <Building2 aria-hidden="true" />
                   <span title={propertyName}>{propertyName}</span>
@@ -447,24 +975,83 @@ export function StaffShell({ children, user }: { children: ReactNode; user: Staf
           )}
           {alerts.incoming.enabled && (
             <IncomingOrders
-              key={user.id + propertyId}
+              key={'incoming:' + user.id + ':' + propertyId}
               incoming={alerts.incoming}
               sound={alerts.sound}
             />
           )}
           <div className="staff-topbar__actions">
-            {
-              <PosGuide
-                trigger={guideButton}
-                pages={items.map((item) => item.to)}
-                incoming={alerts.incoming.enabled}
-              />
-            }
-            {pos && <DesktopBar user={user} />}
-            {hasStaffRole(user, 'manager', 'property_admin') && (
-              <ReportInbox request={api} hrefBase="/reports" />
+            {!assistance && !pos?.practice && <MyAccessLink />}
+            {!pos && guide}
+            <DeskStyle user={user} property={propertyId} settings={deskPolicy} id={portalTheme} />
+            {!pos && supportItems.length > 0 && (
+              <Link
+                className="staff-shell-icon support-launch"
+                aria-label={
+                  supportAttention.total
+                    ? `Staff support, ${supportAttention.total} items need attention`
+                    : 'Staff support'
+                }
+                title="Staff support"
+                to={
+                  supportAttention.reviews
+                    ? '/support-requests'
+                    : supportAttention.balances
+                      ? '/support-reminders'
+                      : support.data?.chat
+                        ? '/support'
+                        : '/support-requests'
+                }
+                search={{ propertyId }}
+              >
+                <MessageSquareText size={18} aria-hidden />
+                <span>Staff support</span>
+                {!!supportAttention.total && <b aria-hidden>{supportAttention.total}</b>}
+              </Link>
             )}
-            {connection && !online ? (
+            {!!propertyId && online && !pos?.practice && (
+              <OwnerOrders
+                key={'owner:' + user.id + ':' + propertyId}
+                request={api}
+                operator={user.id}
+                propertyId={propertyId}
+                save={pos ? (lines) => saveOwnerStatement(lines, user.id) : undefined}
+              />
+            )}
+            {!!propertyId && online && !pos?.practice && (
+              <Preparation
+                playOnce={alerts.playOnce}
+                key={'prep:' + user.id + ':' + propertyId}
+                property={propertyId}
+                user={user.id}
+              />
+            )}
+            {pos && (
+              <>
+                <LockTerminal />
+                <DesktopActions>
+                  {guide}
+                  <StaffSupport
+                    key={user.id + propertyId}
+                    property={propertyId}
+                    user={user.id}
+                    online={online}
+                  />
+                  <TerminalSettings user={user} />
+                  {!pos.practice && <ProfileSettings name={user.name} />}
+
+                  {searchPages}
+                  {refreshWorkspace}
+                  {canSee(user, '/reports') && (
+                    <ReportInbox request={api} hrefBase="/reports" inline />
+                  )}
+                </DesktopActions>
+              </>
+            )}
+            {!pos && canSee(user, '/reports') && <ReportInbox request={api} hrefBase="/reports" />}
+            {connection && items.some((item) => item.to === '/assisted-orders') ? (
+              <SyncCentre key={user.id} user={user} online={online} />
+            ) : connection && !online ? (
               <ConnectionAlert connection={connection} />
             ) : (
               <span
@@ -481,28 +1068,8 @@ export function StaffShell({ children, user }: { children: ReactNode; user: Staf
                 {online ? 'Online' : 'Offline'}
               </span>
             )}
-            <button
-              className="staff-shell-search"
-              aria-label="Search pages"
-              aria-haspopup="dialog"
-              onClick={() => {
-                setPanel(null);
-                setSearchOpen(true);
-              }}
-            >
-              <Search aria-hidden="true" />
-              <span>Search pages</span>
-              <kbd>Ctrl K</kbd>
-            </button>
-            <button
-              className="staff-shell-icon staff-header-refresh"
-              aria-label="Refresh workspace"
-              title="Refresh workspace"
-              disabled={refreshing || !online}
-              onClick={() => void refresh()}
-            >
-              <RefreshCw className={refreshing ? 'is-spinning' : ''} aria-hidden="true" />
-            </button>
+            {!pos && searchPages}
+            {!pos && refreshWorkspace}
             <button
               ref={notificationsTrigger}
               className="staff-shell-icon staff-notifications-trigger"
@@ -575,6 +1142,9 @@ export function StaffShell({ children, user }: { children: ReactNode; user: Staf
                       <small>{role}</small>
                     </div>
                   </div>
+                  {propertyId && !pos?.practice && (
+                    <MyShifts property={propertyId} user={user.id} />
+                  )}
                   {hotel && (
                     <details style={{ padding: '12px 18px', overflowWrap: 'anywhere' }}>
                       <summary style={{ cursor: 'pointer', fontWeight: 600 }}>
@@ -610,10 +1180,19 @@ export function StaffShell({ children, user }: { children: ReactNode; user: Staf
                   </div>
                   <div className="staff-profile-links">
                     {!pos && (
-                      <a href="/downloads/HotelQR-Staff-Pilot21-2.0.0.apk" download>
+                      <a href="/downloads/HotelQR-Staff-Pilot34-3.3.3.apk" download>
                         <Download aria-hidden="true" />
                         <span>
-                          Download Android app<small>HotelQR Staff · Pilot 21 · 2.0.0</small>
+                          Download Android app<small>HotelQR Staff · Pilot 34 · 3.3.3</small>
+                        </span>
+                        <ChevronRight aria-hidden="true" />
+                      </a>
+                    )}
+                    {!pos && (
+                      <a href={'/downloads/' + hotelSkuRelease.filename} download>
+                        <Download aria-hidden="true" />
+                        <span>
+                          Hotel SKU<small>Barcode registration · Android</small>
                         </span>
                         <ChevronRight aria-hidden="true" />
                       </a>
@@ -647,21 +1226,24 @@ export function StaffShell({ children, user }: { children: ReactNode; user: Staf
                     </button>
                   )}
                   <button
+                    type="button"
                     className="staff-profile-signout"
-                    disabled={signingOut}
-                    onClick={async () => {
-                      setSigningOut(true);
-                      await revokeSession();
-                      client.clear();
-                      window.location.assign('/login');
-                    }}
+                    onClick={() => void onSignOut()}
                   >
                     <LogOut aria-hidden="true" />
-                    {signingOut ? 'Signing out…' : t('account.signOut')}
+                    {t('account.signOut')}
                   </button>
                 </>
               ) : (
                 <>
+                  <Link
+                    to="/notifications"
+                    search={{ propertyId }}
+                    className="ops-button"
+                    onClick={() => setPanel(null)}
+                  >
+                    Notification history
+                  </Link>
                   {alerts.canHearOrders && (
                     <div className="staff-alert-toolbar">
                       {alerts.sound.preferred && (
@@ -686,6 +1268,22 @@ export function StaffShell({ children, user }: { children: ReactNode; user: Staf
                       )}
                     </div>
                   )}
+                  {stockAlerts.isSuccess &&
+                    stockAlerts.data > 0 &&
+                    panel === 'notifications' &&
+                    sku.data?.some((p) => p.id === propertyId && p.inventory) && (
+                      <Link
+                        to="/management/inventory"
+                        className="staff-alert-notice"
+                        onClick={() => {
+                          sessionStorage.setItem('stock-property', propertyId);
+                          setPanel(null);
+                        }}
+                      >
+                        Store &amp; Inventory · {stockAlerts.data} stock alerts and overdue
+                        documents
+                      </Link>
+                    )}
                   {alerts.localOnly && (
                     <p className="staff-alert-notice" role="status">
                       Read status is saved on this computer. Sync will retry automatically.
@@ -791,13 +1389,28 @@ export function StaffShell({ children, user }: { children: ReactNode; user: Staf
             </div>
           )}
         </header>
-        <div className="staff-route-content" id="staff-page-content" tabIndex={-1}>
-          <StaffAppearanceSync />
+        {posHeaderLayout !== 'compact' && terminalMenu}
+        {pos && !pos.practice && !assistance && propertyId && (
+          <ShiftDuty
+            key={user.id + propertyId}
+            propertyId={propertyId}
+            userId={user.id}
+            online={online}
+          />
+        )}
+        <div
+          data-workspace={pathname}
+          className="staff-route-content"
+          id="staff-page-content"
+          tabIndex={-1}
+        >
+          <StaffAppearanceSync override={portalTheme} />
           {children}
         </div>
       </section>
       {pos && (
         <TerminalDock
+          items={items}
           openGuide={() => guideButton.current?.click()}
           key={user.id + propertyId}
           user={user}
@@ -812,45 +1425,37 @@ export function StaffShell({ children, user }: { children: ReactNode; user: Staf
           openMenu={() => setDrawerOpen(true)}
         />
       )}
-      <PageSearch open={searchOpen} onClose={() => setSearchOpen(false)} items={items} />
+      {!assistance && ownerAt(user, breakfastHotel) && (
+        <PageAccessMenu
+          key={pathname + ':' + breakfastHotel}
+          user={user.id}
+          path={pathname}
+          property={breakfastHotel}
+          hotel={properties.data?.find((p) => p.id === breakfastHotel)?.name ?? propertyName}
+          adminOrigin={adminOrigin}
+        />
+      )}
+      <PageSearch
+        pins={pins}
+        togglePin={togglePin}
+        open={searchOpen}
+        onClose={() => setSearchOpen(false)}
+        items={items}
+      />
     </div>
   );
 }
-function NavGroup({
-  title,
-  items,
-  fixed = false,
-}: {
-  title: string;
-  items: StaffNavItem[];
-  fixed?: boolean;
-}) {
-  const id = useId();
-  const [open, setOpen] = useState(true);
-  const path = useRouterState({ select: (state) => state.location.pathname });
-  useEffect(() => {
-    if (items.some((item) => item.to === path)) setOpen(true);
-  }, [path]);
+function NavGroup({ title, items }: { title: string; items: StaffNavItem[] }) {
+  if (!items.length) return null;
   return (
-    <section className={`staff-nav-group${fixed ? ' staff-nav-group--fixed' : ''}`}>
-      {fixed ? (
-        <h2 className="staff-nav-title">{title}</h2>
-      ) : (
-        <button
-          className="staff-nav-group__toggle"
-          aria-expanded={open}
-          aria-controls={id}
-          onClick={() => setOpen((value) => !value)}
-        >
-          <span>{title}</span>
-          <ChevronDown aria-hidden="true" />
-        </button>
-      )}
-      <div id={id} hidden={!fixed && !open}>
+    <section className="staff-nav-group staff-nav-group--fixed" aria-label={title}>
+      <h2 className="staff-nav-title">{title}</h2>
+      <div>
         {items.map((item) => (
           <Link
             key={item.to}
             to={item.to}
+            search={item.propertyId ? { propertyId: item.propertyId } : undefined}
             aria-label={item.label}
             title={item.label}
             activeOptions={{ exact: true }}
@@ -864,11 +1469,24 @@ function NavGroup({
     </section>
   );
 }
+function readPins(key: string): string[] {
+  try {
+    const data: unknown = JSON.parse(localStorage.getItem(key) ?? '[]');
+    if (Array.isArray(data)) return data.filter((x: unknown) => typeof x === 'string').slice(0, 5);
+  } catch {
+    /* Ignore unavailable browser storage. */
+  }
+  return [];
+}
 function PageSearch({
   open,
   onClose,
   items,
+  pins,
+  togglePin,
 }: {
+  pins: string[];
+  togglePin: (path: string) => void;
   open: boolean;
   onClose: () => void;
   items: StaffNavItem[];
@@ -876,7 +1494,7 @@ function PageSearch({
   const ref = useRef<HTMLDialogElement>(null),
     [search, setSearch] = useState('');
   const filtered = items.filter((item) =>
-    `${item.label} ${item.description} ${item.group}`
+    `${item.label} ${item.description} ${sidebarGroup(item)}`
       .toLowerCase()
       .includes(search.toLowerCase().trim()),
   );
@@ -948,19 +1566,35 @@ function PageSearch({
           <X aria-hidden="true" />
         </button>
       </div>
+      <div className="portal-pin-hint">
+        <Pin size={14} aria-hidden /> Pin up to five pages to the sidebar for this hotel.
+      </div>
       <div className="staff-page-search__results">
         {filtered.length ? (
           <ul>
             {filtered.map((item) => (
-              <li key={item.to}>
-                <Link to={item.to} onClick={onClose}>
+              <li className="portal-result" key={item.to}>
+                <Link
+                  to={item.to}
+                  search={item.propertyId ? { propertyId: item.propertyId } : undefined}
+                  onClick={onClose}
+                >
                   <item.icon aria-hidden="true" />
                   <span>
                     <strong>{item.label}</strong>
                     <small>{item.description}</small>
                   </span>
-                  <span className="staff-search-group">{item.group}</span>
+                  <span className="staff-search-group">{sidebarGroup(item)}</span>
                 </Link>
+                <button
+                  type="button"
+                  aria-pressed={pins.includes(item.to)}
+                  aria-label={(pins.includes(item.to) ? 'Unpin ' : 'Pin ') + item.label}
+                  title={pins.includes(item.to) ? 'Unpin from sidebar' : 'Pin to sidebar'}
+                  onClick={() => togglePin(item.to)}
+                >
+                  <Pin size={16} aria-hidden />
+                </button>
               </li>
             ))}
           </ul>

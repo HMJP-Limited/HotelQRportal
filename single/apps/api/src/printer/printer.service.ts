@@ -1,7 +1,8 @@
+import { internalOrderSignatures } from '../order/receipt-pdf.js';
 import { automatic, profiles, profile } from './profiles.js';
 import type { PrintStyle } from '@hotelqr/contracts';
 import { gatewayAuth } from './gateway-auth.js';
-import { readRoutes, splitTickets } from './routes.js';
+import { readRoutes, splitTickets, serviceStation } from './routes.js';
 import { createHash } from 'node:crypto';
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import { Prisma, PrismaClient } from '@prisma/client';
@@ -65,10 +66,13 @@ export class HttpPrinterGatewayAdapter implements PrinterAdapter {
 
 interface TicketInput {
   zone?: string;
+  internal?: boolean;
   style?: PrintStyle;
   paper?: string;
   kind?: 'bot' | 'kot';
+  department?: string;
   number: string;
+  dailyNumber?: string | null;
   outletName: string;
   destination: string;
   placedAt: Date;
@@ -122,6 +126,17 @@ export class PrinterService {
     ) {
       return { skipped: true } as const;
     }
+    // A routed order prints from the receiving queue. Keep independent service requests here.
+    if (
+      (
+        await this.prisma.$queryRaw<
+          unknown[]
+        >`select 1 from prep_tickets where order_id=${orderId} limit 1`
+      ).length
+    ) {
+      order.items = order.items.filter((i) => serviceStation(i.menuItemSnapshot));
+      if (!order.items.length) return { skipped: true } as const;
+    }
     const config = await this.integrations.get(order.propertyId);
     if (
       config.printerProvider === 'none' ||
@@ -133,8 +148,10 @@ export class PrinterService {
     const settings = await profiles(this.prisma, order.propertyId);
     const enabled = automatic(settings);
     const groups = splitTickets(
-      order.items.filter((i) =>
-        i.outletMenuItem.kitchenStation === 'bar' ? enabled.bar : enabled.kitchen,
+      order.items.filter(
+        (i) =>
+          serviceStation(i.menuItemSnapshot) ||
+          (i.outletMenuItem.kitchenStation === 'bar' ? enabled.bar : enabled.kitchen),
       ),
       readRoutes(order.outlet.printRoutes),
     );
@@ -164,10 +181,13 @@ export class PrinterService {
       printer,
       payload: renderEscPosTicket({
         zone: order.property?.timeZone,
+        internal: order.paymentMethod === 'owner_internal',
         paper: order.property?.receiptPrintPaper,
         style: profile(settings, lines[0]!.outletMenuItem.kitchenStation === 'bar' ? 'bot' : 'kot'),
+        department: serviceStation(lines[0]!.menuItemSnapshot),
         kind: lines[0]!.outletMenuItem.kitchenStation === 'bar' ? 'bot' : 'kot',
         number: order.number,
+        dailyNumber: order.dailyNumber,
         outletName: localized(order.outlet.nameI18n),
         destination: order.room
           ? `Room ${order.room.number}`
@@ -369,9 +389,14 @@ export function renderEscPosTicket(ticket: TicketInput) {
   const { style } = ticket;
   const columns = (style?.paper ?? ticket.paper) === '58mm' ? 32 : 42;
   const lines = [
-    ticket.kind === 'bot' ? 'BAR ORDER TICKET (BOT)' : 'KITCHEN ORDER TICKET (KOT)',
+    ticket.department
+      ? ticket.department.toUpperCase() + ' SERVICE TICKET'
+      : ticket.kind === 'bot'
+        ? 'BAR ORDER TICKET (BOT)'
+        : 'KITCHEN ORDER TICKET (KOT)',
     ticket.outletName,
     `ORDER #${ticket.number}`,
+    ...(ticket.dailyNumber ? [`Record ID: ${ticket.dailyNumber}`] : []),
     ticket.destination,
     ticket.zone
       ? new Intl.DateTimeFormat('en-GB', {
@@ -383,7 +408,7 @@ export function renderEscPosTicket(ticket: TicketInput) {
     'QTY  ' +
       ticket.items.reduce((n, i) => n + i.quantity, 0) +
       '   /   ' +
-      (ticket.kind === 'bot' ? 'DRINKS' : 'PREPARATION'),
+      (ticket.department ? 'SERVICE' : ticket.kind === 'bot' ? 'DRINKS' : 'PREPARATION'),
     '-'.repeat(columns),
     ...ticket.items.flatMap((item) => [
       `${item.quantity} x ${item.name}`,
@@ -394,10 +419,14 @@ export function renderEscPosTicket(ticket: TicketInput) {
       ...(item.notes ? [`  SPECIAL: ${item.notes}`] : []),
     ]),
     ...(ticket.notes ? ['-'.repeat(columns), `SPECIAL: ${ticket.notes}`] : []),
-    ...(style?.footer ? [style.footer] : []),
-    '',
-    '',
   ].flatMap((line) => wrap(sanitize(line), columns));
+  if (ticket.internal) {
+    const border = '+' + '-'.repeat(columns - 2) + '+';
+    const blank = '|' + ' '.repeat(columns - 2) + '|';
+    for (const label of internalOrderSignatures) lines.push(label, border, blank, blank, border);
+  }
+  if (style?.footer) lines.push(...wrap(sanitize(style.footer), columns));
+  lines.push('', '');
   const body = Buffer.concat([
     Buffer.from([0x1b, 0x40, 0x1b, 0x61, 0x01, 0x1b, 0x45, 0x01]),
     Buffer.from(`${lines.slice(0, 2).join('\n')}\n`, 'utf8'),

@@ -1,3 +1,4 @@
+import { ReasonField } from '@hotelqr/report-ui';
 import { useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -108,6 +109,10 @@ export function FinanceForm({
     'toggle-recurring',
   ].includes(edit.kind);
   const needsPreview = edit.kind === 'close' && (preview.isPending || preview.isError);
+  const variance =
+    preview.isSuccess && counted !== '' && Number.isFinite(Number(counted)) && Number(counted) >= 0
+      ? Math.round(Number(counted) * 100) - preview.data.expectedClosingCashMinor
+      : undefined;
   const cashBlocked =
     edit.kind === 'expense' &&
     payment === 'cash' &&
@@ -543,7 +548,13 @@ export function FinanceForm({
           {edit.decision !== 'submit' && (
             <label className="span-2">
               Decision reason
-              <textarea name="reason" minLength={3} maxLength={500} required rows={4} />
+              <ReasonField
+                category="finance"
+                name="reason"
+                minLength={3}
+                maxLength={500}
+                required
+              />
             </label>
           )}
           <p>
@@ -686,7 +697,7 @@ export function FinanceForm({
           {text('Reference', 'reference', '', 120, false)}
           <label className="span-2">
             Reason
-            <textarea name="reason" minLength={3} maxLength={500} required />
+            <ReasonField category="finance" name="reason" minLength={3} maxLength={500} required />
           </label>
         </>
       )}
@@ -709,16 +720,16 @@ export function FinanceForm({
               onChange={(e) => setCounted(e.target.value)}
             />
           </label>
-          <div>
+          <div className="desk-variance" aria-live="polite" data-balanced={variance === 0}>
             <small>Projected variance</small>
-            <p>
-              {preview.data && counted !== ''
-                ? money(
-                    Math.round(Number(counted) * 100) - preview.data.expectedClosingCashMinor,
-                    edit.item.currency,
-                  )
-                : 'Enter the counted cash amount.'}
-            </p>
+            <strong>
+              {variance === undefined
+                ? 'Enter counted cash'
+                : variance === 0
+                  ? 'Balanced'
+                  : money(Math.abs(variance), edit.item.currency) +
+                    (variance < 0 ? ' short' : ' over')}
+            </strong>
           </div>
           <label className="span-2">
             Close notes
@@ -808,7 +819,7 @@ export function submitLabel(edit: Edit) {
 }
 export function CashPreview({ preview }: { preview: Preview }) {
   return (
-    <dl className="ops-detail-grid">
+    <dl className="ops-detail-grid desk-reconcile">
       <div>
         <dt>Opening float</dt>
         <dd>{money(preview.openingFloatMinor, preview.currency)}</dd>

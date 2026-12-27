@@ -9,10 +9,15 @@
     "./session-clock": "./src/session-clock.tsx",
     "./brand": "./src/hotel-brand.tsx",
     "./order-chime": "./src/use-order-chime.ts",
-    "./loading-skeleton": "./src/loading-skeleton.tsx"
+    "./loading-skeleton": "./src/loading-skeleton.tsx",
+    "./sku-release": "./src/sku-release.ts",
+    "./sku": "./src/sku.tsx"
   },
   "dependencies": {
-    "@hotelqr/contracts": "workspace:*"
+    "@hotelqr/contracts": "workspace:*",
+    "fflate": "0.8.3",
+    "jsbarcode": "3.12.1",
+    "pdf-lib": "1.17.1"
   },
   "peerDependencies": {
     "react": "^19.2.3",

@@ -82,7 +82,7 @@ export function AnalyticsView({ data }: { data: PropertyAnalytics }) {
       <Stats
         items={[
           {
-            label: 'Net revenue',
+            label: 'Completed sales less refunds · by order date',
             value: money(data.netRevenueMinor, data.currency),
             detail: `Gross ${money(data.grossRevenueMinor, data.currency)} · Refunds ${money(data.refundMinor, data.currency)}`,
           },

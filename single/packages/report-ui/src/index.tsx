@@ -43,11 +43,12 @@ export function ReportPreview({
   download: (format: string, dataset?: string) => void;
   busy?: boolean;
 }) {
+  const downloadable = run.status === 'ready' && new Date(run.expiresAt) > new Date();
   return (
     <div className="rpt-preview">
       <div className="rpt-preview-meta">
         <span>{packLabel(run.pack)}</span>
-        <ReportStatus value={run.status} />
+        <ReportStatus value={run.status === 'ready' && !downloadable ? 'expired' : run.status} />
         <ReportStatus value={run.quality} />
         <strong>Version {run.revision}</strong>
       </div>
@@ -80,7 +81,7 @@ export function ReportPreview({
           <button
             type="button"
             key={format}
-            disabled={busy || run.status !== 'ready' || new Date(run.expiresAt) < new Date()}
+            disabled={busy || !downloadable}
             onClick={() => download(format)}
           >
             <Download aria-hidden="true" />
@@ -108,7 +109,7 @@ export function ReportPreview({
             {run.formats.includes('csv') && (
               <button
                 type="button"
-                disabled={busy || run.status !== 'ready'}
+                disabled={busy || !downloadable}
                 onClick={() => download('csv', table.id)}
               >
                 Dataset CSV
@@ -168,7 +169,15 @@ export function ReportPreview({
     </div>
   );
 }
-export function ReportInbox({ request, hrefBase }: { request: ReportRequest; hrefBase: string }) {
+export function ReportInbox({
+  request,
+  hrefBase,
+  inline = false,
+}: {
+  request: ReportRequest;
+  hrefBase: string;
+  inline?: boolean;
+}) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null),
     root = useRef<HTMLDivElement>(null);
@@ -205,7 +214,7 @@ export function ReportInbox({ request, hrefBase }: { request: ReportRequest; hre
   const count = query.data?.unread ?? 0;
   return (
     <div
-      className="rpt-inbox"
+      className={inline ? 'rpt-inbox rpt-inbox--inline' : 'rpt-inbox'}
       ref={root}
       onBlur={(event) => {
         if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget as Node))
@@ -227,6 +236,7 @@ export function ReportInbox({ request, hrefBase }: { request: ReportRequest; hre
         }}
       >
         <FileBarChart2 aria-hidden="true" />
+        {inline && <span>Report notifications</span>}
         {count > 0 && (
           <span className="rpt-inbox-count">
             {count}
@@ -319,3 +329,6 @@ export function ReportInbox({ request, hrefBase }: { request: ReportRequest; hre
   );
 }
 export { ReportLibrary, ReportPreferences } from './library.js';
+export { OwnerOrders, OwnerRequest } from './owner-orders.js';
+export { DistributionReport, type DistributionRow } from './distribution-report.js';
+export { ReasonField } from './reason-field.js';

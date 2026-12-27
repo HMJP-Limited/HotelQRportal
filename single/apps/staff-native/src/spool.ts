@@ -1,8 +1,11 @@
 import type { Route } from './printing';
 
-// One transport at a time: separate routes may point at the same physical printer.
+// Serial by default. Native direct printing also serializes access to shared hardware.
 // Give preparation tickets priority, with a bounded wait for the guest receipt.
 export class Spool {
+  constructor(private parallel = false) {}
+  // Route lanes run concurrently on Android. Native transport locks also cover shared backups.
+  private independent = new Map<Route, Spool>();
   private lanes: Record<Route, Array<() => Promise<void>>> = { receipt: [], kitchen: [], bar: [] };
   private running = false;
   private next: 'kitchen' | 'bar' = 'kitchen';
@@ -17,6 +20,14 @@ export class Spool {
   enqueue<T>(route: Route, key: string, run: () => Promise<T>): Promise<T> {
     if (this.has(key)) return Promise.reject(Error('Already queued for printing.'));
     this.keys.add(key);
+    if (this.parallel) {
+      let lane = this.independent.get(route);
+      if (!lane) {
+        lane = new Spool();
+        this.independent.set(route, lane);
+      }
+      return lane.enqueue(route, key, run).finally(() => this.keys.delete(key));
+    }
     return new Promise<T>((resolve, reject) => {
       this.lanes[route].push(async () => {
         try {

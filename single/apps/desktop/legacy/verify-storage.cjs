@@ -8,7 +8,30 @@ const {openVault} = require(path.join(stage,'vault.cjs'));
 const {prepare} = require(path.join(stage,'legacy.cjs'));
 (async()=>{
   assert.equal(require(path.join(stage,'package.json')).legacy,true);
-  await prepare({protocol:{}},'https://localhost');
+  let intercept;
+  const ses = {protocol: {interceptBufferProtocol: (_, cb) => { intercept = cb; }}};
+  await prepare(ses, 'https://localhost');
+  ses.protocol.handle('https', async req => {
+    assert.equal(req.url, 'https://localhost/test');
+    assert.equal(req.method, 'POST');
+    assert.deepEqual(await req.clone().json(), {test: 1});
+    assert.equal(Buffer.from(await req.arrayBuffer()).toString(), '{"test":1}');
+    const res = new Response(Buffer.from('{"ok":true}'), {
+      status: 201, headers: { 'content-type': 'application/json' },
+    });
+    assert.deepEqual(await res.clone().json(), {ok:true});
+    return res;
+  });
+  const response = await new Promise(done => intercept({
+    url: 'https://localhost/test', method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    uploadData: [{bytes: Buffer.from('{"test":1}')}],
+  }, done));
+  assert.equal(response.statusCode, 201);
+  assert.equal(response.headers['content-type'], 'application/json');
+  assert.equal(response.data.toString(), '{"ok":true}');
+  await assert.rejects(ses.fetch('https://outside.invalid/test'), /Unexpected origin/);
+  console.log('PASS Legacy protocol request, cloned response and origin restriction');
   const folder=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'rc-legacy-'));
   const file=path.join(folder,'journal.sqlite');
   const key=randomBytes(32);

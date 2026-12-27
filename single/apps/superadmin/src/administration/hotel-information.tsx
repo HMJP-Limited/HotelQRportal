@@ -15,6 +15,7 @@ import {
 import { LoadingSkeleton } from '@hotelqr/auth-ui/loading-skeleton';
 import {
   HotelInformationSchema,
+  recordIdDigits,
   type HotelInformation,
   type BrandSettings,
 } from '@hotelqr/contracts';
@@ -29,7 +30,19 @@ const contactOptions = [
   ['receiptPhone', 'Phone number', Phone],
   ['receiptWebsite', 'Website', Globe2],
 ] as const;
-type Key = Exclude<keyof HotelInformation, 'revision' | (typeof contactOptions)[number][0]>;
+const recordIdIntervals = [
+  ['daily', 'Daily'],
+  ['weekly', 'Weekly · Monday'],
+  ['monthly', 'Monthly · First day'],
+  ['quarterly', 'Quarterly · Jan, Apr, Jul, Oct'],
+  ['yearly', 'Yearly · 1 January'],
+] as const satisfies ReadonlyArray<
+  readonly [NonNullable<HotelInformation['recordIdReset']>, string]
+>;
+type Key = Exclude<
+  keyof HotelInformation,
+  'revision' | 'dailyNumberDigits' | 'recordIdReset' | (typeof contactOptions)[number][0]
+>;
 const labels: Record<Key, string> = {
   name: 'Hotel name',
   displayName: 'Trading name',
@@ -104,7 +117,11 @@ function InformationEditor({
   const [failedLogo, setFailedLogo] = useState('');
   const values = draft ?? current;
   const changed = (Object.keys(labels) as Key[]).filter((key) => values[key] !== current[key]);
-  const dirty = changed.length > 0 || contactOptions.some(([key]) => values[key] !== current[key]);
+  const dirty =
+    values.dailyNumberDigits !== current.dailyNumberDigits ||
+    values.recordIdReset !== current.recordIdReset ||
+    changed.length > 0 ||
+    contactOptions.some(([key]) => values[key] !== current[key]);
   const stale = conflict || (dirty && values.revision !== current.revision);
   const busy = mutate.isPending || reloading;
   useEffect(() => {
@@ -249,6 +266,61 @@ function InformationEditor({
               {field('websiteUrl', 'https://www.example.com', true)}
             </div>
             <fieldset className="hi-contacts" disabled={busy}>
+              <legend>Record ID</legend>
+              <p>
+                All outlets share one sequence. Each cycle starts at hotel midnight. Changing the
+                cycle continues above the highest ID already issued in that cycle. Existing IDs are
+                kept.
+              </p>
+              <fieldset className="hi-record-options">
+                <legend>Reset interval</legend>
+                <div>
+                  {recordIdIntervals.map(([interval, label]) => (
+                    <label key={interval}>
+                      <input
+                        type="radio"
+                        name="recordIdReset"
+                        value={interval}
+                        checked={(values.recordIdReset ?? 'daily') === interval}
+                        onChange={() => {
+                          setDraft({ ...values, recordIdReset: interval });
+                          setSaved(false);
+                          setFailure('');
+                        }}
+                      />
+                      <span>{label}</span>
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+              <p>
+                Choose the minimum number of digits. Longer IDs appear when the sequence needs them.
+              </p>
+              <fieldset className="hi-record-options">
+                <legend>Minimum digits</legend>
+                <div>
+                  {recordIdDigits.map((digits) => (
+                    <label key={digits}>
+                      <input
+                        type="radio"
+                        name="dailyNumberDigits"
+                        value={digits}
+                        checked={(values.dailyNumberDigits ?? 4) === digits}
+                        onChange={() => {
+                          setDraft({ ...values, dailyNumberDigits: digits });
+                          setSaved(false);
+                          setFailure('');
+                        }}
+                      />
+                      <span>
+                        {digits} digits · {'1'.padStart(digits, '0')}
+                      </span>
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+            </fieldset>
+            <fieldset className="hi-contacts" disabled={busy}>
               <legend>Show on receipts</legend>
               <p>
                 Choose which saved details appear below the address. These switches leave the guest
@@ -310,7 +382,12 @@ function InformationEditor({
               {values.receiptWebsite && values.websiteUrl && <div>{values.websiteUrl}</div>}
               <b>SALES RECEIPT</b>
               <div className="hi-reference">
-                SAMPLE-001 <span>Paid</span>
+                <div>
+                  SAMPLE-001
+                  <br />
+                  Record ID: {'1'.padStart(values.dailyNumberDigits ?? 4, '0')}
+                </div>
+                <span>Paid</span>
               </div>
             </div>
             <p>{dirty ? 'Preview of unsaved details' : 'Saved contact details'}</p>

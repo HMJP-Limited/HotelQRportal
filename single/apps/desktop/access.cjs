@@ -50,41 +50,80 @@ function browserTransfer() {
 }
 
 // Bind privileged IPC to successful HTTPS responses, never a renderer-supplied user id.
-function terminalAccess(practice) {
+function terminalAccess(practice, onHeaderLayout = () => {}) {
   let account,
     token,
     policy,
+    local,
+    candidate,
+    offlineUntil,
     epoch = 0;
   function reset() {
     epoch++;
-    account = token = policy = undefined;
+    account = token = policy = candidate = offlineUntil = undefined;
   }
   function operator() {
     if (practice) return 'practice';
+    if (offlineUntil && Date.now() >= offlineUntil) reset();
     if (!policy) throw Error('Sign in on an approved terminal.');
     return account;
   }
   return {
     reset,
     operator,
+    bind(localVault) {
+      local = localVault;
+    },
+    profiles() {
+      return practice || policy ? [] : (local?.profiles() ?? []);
+    },
+    unlock(id, pin) {
+      if (practice || account || policy) return null;
+      const result = local?.unlock(id, pin);
+      if (!result) return null;
+      reset();
+      account = result.user.id;
+      offlineUntil = result.until;
+      policy = result.policy;
+      return { user: result.user, until: offlineUntil, cash: policy.cash };
+    },
     async request(req, send) {
       const path = new URL(req.url).pathname;
       const login =
-        /^\/api\/v1\/auth\/(login|mfa\/confirm|badge\/login|native\/exchange|passkeys\/authentication\/verify)$/.test(
+        /^\/api\/v1\/auth\/(login|profiles\/login|mfa\/confirm|badge\/login|native\/exchange|passkeys\/authentication\/verify)$/.test(
           path,
         );
       const terminal = path === '/api/v1/staff/mobile/terminal';
       const refresh = path === '/api/v1/auth/refresh';
+      if (offlineUntil && path !== '/api/v1/auth/sso/status' && path.startsWith('/api/'))
+        return new Response(null, { status: 503 });
+      if (!practice && local && path === '/api/v1/auth/profiles') {
+        const owner = account;
+        const response = await send();
+        if (response.ok) {
+          if (req.method === 'GET') local.prune(await response.clone().json());
+          if (req.method === 'POST' && owner) local.forget(owner);
+        }
+        return response;
+      }
       if (req.method !== 'POST' || practice) return send();
       if (login || path === '/api/v1/auth/logout') reset();
       if (!login && !terminal && !refresh) return send();
       const current = epoch;
       if (terminal && (!account || digest(req.headers.get('authorization') || '') !== token))
-        return new Response(null, { status: 403 });
+        return new Response(null, { status: policy && account ? 401 : 403 });
+      const profile =
+        local && path === '/api/v1/auth/profiles/login' ? await req.clone().json() : null;
       const result = await send();
       if (current !== epoch) return new Response(null, { status: 401 });
       if (!result.ok) {
-        if ((terminal || refresh) && [401, 403].includes(result.status)) reset();
+        // An expired access token on the heartbeat is retried after refresh.
+        // Keep the operator binding until the session or approval is actually denied.
+        if (profile && [401, 403, 429].includes(result.status)) local.revoke(profile.id);
+        if ((refresh && result.status === 401) || result.status === 403) {
+          if (account) local?.forget(account);
+          reset();
+        }
         return result;
       }
       const body = await result.clone().json();
@@ -98,8 +137,20 @@ function terminalAccess(practice) {
         )
           throw Error('Invalid terminal policy');
         policy = { ...body, station: body.station ?? 'all' };
+        onHeaderLayout(body.headerLayout);
+        if (candidate) {
+          try {
+            local.enroll(candidate.user, policy, candidate.profile);
+          } catch {
+            console.warn('Unable to prepare independent sign-in.');
+          } finally {
+            candidate = undefined;
+          }
+        }
       } else {
         if (login && /^[a-zA-Z0-9-]{1,64}$/.test(body.user?.id ?? '')) account = body.user.id;
+        if (profile && account)
+          candidate = { profile: { id: profile.id, pin: profile.pin }, user: body.user };
         if (account && typeof body.accessToken === 'string' && body.accessToken)
           token = digest('Bearer ' + body.accessToken);
       }
@@ -110,14 +161,25 @@ function terminalAccess(practice) {
       if (/^settings\.(name|printer|start|outlet|station)$/.test(key) && op === 'read') {
         return policy?.[key === 'settings.outlet' ? 'outletId' : key.slice(9)] ?? '';
       }
+      if (
+        offlineUntil &&
+        (!/^hotelqr\.(?:mobile\.draft|held|favourites|catalogue|finance|outbox|assisted\.pending)\./.test(
+          key,
+        ) ||
+          (op === 'write' && /^hotelqr\.(catalogue|assisted\.pending)\./.test(key)))
+      )
+        throw Error('Online sign-in required.');
       // Kitchen and bar share one offline queue per signed-in operator.
       if (key.startsWith('hotelqr.kds.offline-actions.v1.')) {
-        if (key !== 'hotelqr.kds.offline-actions.v1.' + operator() || !['read', 'write'].includes(op))
+        if (
+          key !== 'hotelqr.kds.offline-actions.v1.' + operator() ||
+          !['read', 'write'].includes(op)
+        )
           throw Error('Operator mismatch');
         return store(op, key, value);
       }
       const match =
-        /^hotelqr\.(?:mobile\.draft|assisted\.pending|cash\.pending|held|delivery|favourites|outbox|check\.part)\.([a-zA-Z0-9-]+)(?:\.|$)/.exec(
+        /^hotelqr\.(?:mobile\.draft|assisted\.pending|cash\.pending|held|delivery|favourites|catalogue|finance|outbox|check\.part)\.([a-zA-Z0-9-]+)(?:\.|$)/.exec(
           key,
         );
       if (!match || match[1] !== operator() || (op === 'keys' && !key.endsWith('.')))

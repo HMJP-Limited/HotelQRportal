@@ -1,25 +1,17 @@
+import { barcodeMenu } from '../catalog/barcodes.js';
 import { gallery } from '../catalog/gallery.js';
-import { canSellProduct, availableStock } from '../catalog/catalog-inventory.js';
+import { canSellProduct, availableStock, loadSupply } from '../catalog/catalog-inventory.js';
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PrismaClient } from '@prisma/client';
-import { productCatalogueGroup, type GuestMenuSection, type LanguageTag } from '@hotelqr/contracts';
+import { type LanguageTag } from '@hotelqr/contracts';
 import type { GuestSessionData } from '../common/decorators/request.decorators.js';
 import { availableDayparts, parseItemDayparts, resolveOutletDaypart } from './daypart.js';
 import { localisedPromotionName, resolvePromotion } from './promotion.js';
 import { resolvePropertyContext } from '../common/property-context.js';
 
-function menuSection(item: {
-  sku: string;
-  sourceData: unknown;
-  category: { code: string } | null;
-}): GuestMenuSection {
-  const group = productCatalogueGroup(item);
-  return group === 'red' || (group === 'ungrouped' && item.category?.code.startsWith('tdh-red-'))
-    ? 'drinks'
-    : 'food';
-}
-
+import { menuSection } from './menu-section.js';
+export { menuSection };
 @Injectable()
 export class MenuService {
   constructor(
@@ -37,6 +29,7 @@ export class MenuService {
     filterAllergens: string[] = [],
     dietaryFilter: string[] = [],
     includeSku = false,
+    includeServices = false,
   ) {
     const outlet = await this.prisma.outlet.findFirst({
       where: { id: session.outletId, propertyId: session.propertyId, status: 'active' },
@@ -77,9 +70,12 @@ export class MenuService {
       orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
     });
 
+    await loadSupply(this.prisma, session.propertyId, outlet.id, outletMenuItems);
     const browseable = outletMenuItems
       .filter(
-        (item) => !(item.menuItem.sourceData as { hotelService?: string } | null)?.hotelService,
+        (item) =>
+          (includeServices && !!hotelService(item.menuItem.sourceData)) ||
+          !(item.menuItem.sourceData as { hotelService?: string } | null)?.hotelService,
       )
       .filter((item) => canSellProduct(item.menuItem, item.outletId))
       .filter((item) => item.availability86s.length === 0)
@@ -90,6 +86,7 @@ export class MenuService {
     const availableMenuSections = [
       ...new Set(browseable.map((item) => menuSection(item.menuItem))),
     ];
+    const codes = includeSku ? await barcodeMenu(this.prisma, outlet.propertyId, browseable) : null;
     const items = browseable
       .filter(
         (item) =>
@@ -101,6 +98,7 @@ export class MenuService {
         ...(includeSku
           ? {
               sku: item.menuItem.sku,
+              barcodes: codes?.get(item.menuItemId) ?? [],
               kitchenStation: item.kitchenStation,
               lowStock: (availableStock(item.menuItem, item) ?? Infinity) <= 5,
               stockBand:
@@ -115,6 +113,12 @@ export class MenuService {
           outlet.property.timeZone,
           outlet.property.allergensEnabled !== false,
         ),
+        ...(includeServices && hotelService(item.menuItem.sourceData)
+          ? {
+              menuSection: 'services' as const,
+              serviceType: hotelService(item.menuItem.sourceData),
+            }
+          : {}),
       }));
 
     const categories = await this.prisma.menuCategory.findMany({
@@ -227,6 +231,10 @@ export class MenuService {
       });
     }
 
+    await loadSupply(this.prisma, item.outlet.propertyId, session.outletId, [
+      item,
+      ...item.recommendationsFrom.map((r) => r.target),
+    ]);
     const daypart = resolveOutletDaypart(item.outlet, item.outlet.property.timeZone);
     const windows = parseItemDayparts(item.availabilityWindows);
     const recommendations = item.recommendationsFrom
@@ -401,4 +409,15 @@ export class MenuService {
       fallback
     );
   }
+}
+
+export function hotelService(data: unknown) {
+  const t = (data as { hotelService?: unknown } | null)?.hotelService;
+  return t === 'laundry' ||
+    t === 'maintenance' ||
+    t === 'towels' ||
+    t === 'spa' ||
+    t === 'concierge'
+    ? t
+    : undefined;
 }

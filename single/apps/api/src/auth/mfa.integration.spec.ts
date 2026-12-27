@@ -86,7 +86,7 @@ describe('NFR-SEC-005/006 privileged staff MFA and step-up', () => {
     await expect(auth.login(email, password, recoveryCodes[1])).rejects.toMatchObject({
       status: 401,
     });
-    const principalHash = authLookupDigest(`password:${email}`);
+    const principalHash = await authLookupDigest(`password:${email}`);
     const throttle = await prisma.staffAuthThrottle.findUniqueOrThrow({
       where: { principalHash },
     });
@@ -163,7 +163,7 @@ describe('NFR-SEC-005/006 privileged staff MFA and step-up', () => {
     if (email) {
       await prisma.staffAuthThrottle.deleteMany({
         where: {
-          principalHash: authLookupDigest(`password:${email}`),
+          principalHash: await authLookupDigest(`password:${email}`),
         },
       });
     }

@@ -1,0 +1,122 @@
+import { ForbiddenException } from '@nestjs/common';
+import type { Prisma } from '@prisma/client';
+import type { StaffUserData } from '../common/decorators/request.decorators.js';
+
+const operatingRoles = [
+  'stock_keeper',
+  'waiter',
+  'bar',
+  'cashier',
+  'front_desk',
+  'kitchen',
+  'runner',
+];
+const managementRoles = ['group_admin', 'property_admin', 'manager'];
+
+export function teamAccess(
+  roles: StaffUserData['roles'],
+  propertyId: string,
+  tasks: StaffUserData['grants'] = [],
+) {
+  const local = roles.filter((r) => r.propertyId === propertyId);
+  const director = local.some((r) => r.role === 'director');
+  const grants = local.filter((r) =>
+    director ? r.role === 'director' : managementRoles.includes(r.role),
+  );
+  const readers =
+    director || !local.length
+      ? []
+      : [
+          ...local.filter((r) => r.role === 'accountant'),
+          ...tasks.filter((g) => g.propertyId === propertyId && g.tasks.includes('team.read')),
+        ];
+  return { grants, director, readers, allowed: !!(grants.length || readers.length) };
+}
+
+export function teamScope(
+  roles: StaffUserData['roles'],
+  propertyId: string,
+  testing = false,
+  tasks: StaffUserData['grants'] = [],
+) {
+  const { grants, director, readers, allowed } = teamAccess(roles, propertyId, tasks);
+  if (!allowed) throw new ForbiddenException('Staff directory access is required.');
+  const readOnly = director || !grants.length;
+  // A directory grant can widen the list, never the scope of a write or a personal contact.
+  const access = [...grants, ...readers];
+  const full = access.some((r) => !r.outletId);
+  const outlets = [...new Set(access.flatMap((r) => (r.outletId ? [r.outletId] : [])))];
+  const privileged = grants.some((r) => !r.outletId);
+  const assigned = grants.flatMap((r) => (r.outletId ? [r.outletId] : []));
+  const manageFull = !readOnly && privileged;
+  const managedOutlets = readOnly ? [] : assigned;
+  const canViewContact = (assignments: { outletId: string | null }[]) =>
+    privileged || assignments.some((r) => r.outletId && assigned.includes(r.outletId));
+  const admin = grants.some(
+    (r) => !r.outletId && ['group_admin', 'property_admin'].includes(r.role),
+  );
+  const owner = grants.some((r) => !r.outletId && r.role === 'group_admin');
+  if (testing && !owner) throw new ForbiddenException();
+  const assignable = readOnly
+    ? []
+    : [
+        ...operatingRoles,
+        ...(admin ? ['accountant', 'manager'] : []),
+        ...(testing ? ['director'] : []),
+      ];
+  const subordinate = [...assignable, ...(owner ? ['property_admin', 'director'] : [])];
+  const covers = (outlet: string | null) =>
+    manageFull || (!!outlet && managedOutlets.includes(outlet));
+  const visible: Prisma.RoleAssignmentWhereInput = {
+    propertyId,
+    ...(!full && { outletId: { in: outlets } }),
+  };
+  const visibleUser: Prisma.UserWhereInput = {
+    isTestAccount: testing,
+    roleAssignments: { none: { role: 'group_admin' } },
+    OR: [
+      { roleAssignments: { some: visible } },
+      ...(full ? [{ propertyId, roleAssignments: { none: {} } }] : []),
+    ],
+  };
+  // A write affects the identity everywhere. Every assignment must be in scope.
+  const writable: Prisma.UserWhereInput = {
+    AND: [
+      visibleUser,
+      ...(!manageFull
+        ? [{ roleAssignments: { some: { propertyId, outletId: { in: managedOutlets } } } }]
+        : []),
+      { OR: [{ propertyId }, { propertyId: null }] },
+      { OR: [{ staffDirectoryPropertyId: propertyId }, { staffDirectoryPropertyId: null }] },
+      {
+        scimExternalId: null,
+        roleAssignments: {
+          every: {
+            propertyId,
+            ...(!manageFull && { outletId: { in: managedOutlets } }),
+            role: { in: subordinate },
+          },
+        },
+      },
+    ],
+  };
+  function checkGrant(role: string, outlet: string | null) {
+    if (!assignable.includes(role) || !covers(outlet))
+      throw new ForbiddenException('Choose an available role and outlet.');
+  }
+  return {
+    readOnly,
+    canViewContact,
+    manageFull,
+    managedOutlets,
+    full,
+    outlets,
+    assignable,
+    covers,
+    visible,
+    writable,
+    visibleUser,
+    owner,
+    checkGrant,
+  };
+}

@@ -23,7 +23,9 @@ LEVELS = [80, 90, 95]
 DEFAULT = dict(enabled=True, time="03:45", frequency="daily", weekday=0, days=30, minimum=80)
 EXTRA = dict(buildDays=3, builds=True, duplicates=True, development=True)
 AUTOMATION = dict(emergency90=True, emergency95=True, postBuild=True, testing=True, idleMinutes=60)
-DEFAULT.update(EXTRA, **AUTOMATION)
+DEFAULT.update(EXTRA, **AUTOMATION, staging=True)
+BUILD_GROUPS = ("builds", "duplicates", "development", "testing", "staging")
+worker = {"status": "checking", "at": None}
 COOLDOWN = {90: 6*3600, 95: 3600}
 RETRY = 300
 next_probe = 0
@@ -44,7 +46,7 @@ def validate(s):
     if (type(s) is not dict or set(s) != set(DEFAULT) or type(s["enabled"]) is not bool
             or type(s["buildDays"]) is not int or not 1 <= s["buildDays"] <= 180
             or type(s["idleMinutes"]) is not int or not 30 <= s["idleMinutes"] <= 1440
-            or any(type(s[k]) is not bool for k in ("builds", "duplicates", "development",
+            or any(type(s[k]) is not bool for k in ("builds", "duplicates", "staging", "development",
                                                     "emergency90", "emergency95", "postBuild", "testing"))
             or s["frequency"] not in ("daily", "weekly")
             or type(s["time"]) is not str or not re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d", s["time"])
@@ -199,8 +201,22 @@ def archive_report():
 
 
 def build_scan(settings, delete, idle=False):
-    keys = ("development", "testing") if idle else ("builds", "duplicates", "development", "testing")
-    groups = [k for k in keys if settings[k]]
+    global worker
+    try:
+        result = request_scan(settings, delete, idle)
+    except BlockingIOError:
+        worker = dict(status="busy", at=int(time.time()))
+        raise
+    except (OSError, ValueError):
+        worker = dict(status="unavailable", at=int(time.time()))
+        raise
+    if result:
+        worker = dict(status="ready", at=int(time.time()))
+    return result
+
+
+def request_scan(settings, delete, idle):
+    groups = [k for k in BUILD_GROUPS if settings[k]]
     if not groups:
         return []
     with socket.socket(socket.AF_UNIX) as s:
@@ -230,7 +246,7 @@ def inspect_files(settings, delete=False, idle=False):
                 raise
             rows = [dict(name="Build maintenance busy", files=0, bytes=0, skipped=1)]
         except (ValueError, OSError):
-            if delete or idle:
+            if idle:
                 raise
             rows = [dict(name="Build scan unavailable", files=0, bytes=0, skipped=1)]
         return scan(settings["days"], delete) + rows
@@ -280,6 +296,8 @@ def cleanup(scheduled, actor):
         freed = sum(x["bytes"] for x in rows)
         skipped = sum(x["skipped"] for x in rows)
         with LOCK:
+            if actor.startswith("emergency-") and worker["status"] == "unavailable":
+                state["emergencyAfter"][actor.split("-")[1]] = int(time.time()) + RETRY
             record(state, int(time.time()), "partial" if skipped else "cleanup",
                    reason + f" cleanup processed {files} file(s)",
                    actor=actor, freed=freed, skipped=skipped, categories=rows)
@@ -324,11 +342,11 @@ def emergency(now, percent):
 
 
 def post_build(now):
-    """Probe only disposable QA and compiler caches. Revalidate under the release lock on apply."""
+    """Probe idle caches, tests and verified release output. Revalidate under the release lock on apply."""
     global next_probe
     s = state["settings"].copy()
     if (now < next_probe or not s["postBuild"] or state["pending"] or refreshing
-            or not (s["testing"] or s["development"])):
+            or not any(s[k] for k in BUILD_GROUPS)):
         return
     next_probe = now + RETRY
     revision = state["revision"]
@@ -385,8 +403,10 @@ def command(body, actor):
             start(now, False, actor)
         else:
             raise ValueError("Unknown operation")
+    enabled = any(state["settings"][k] for k in BUILD_GROUPS)
+    status = worker if enabled else dict(status="off", at=None)
     return json.dumps(dict(**state, metrics=current, preview=preview, thresholds=LEVELS,
-                           scanning=refreshing, archive=archive_report())).encode()
+                           scanning=refreshing, archive=archive_report(), worker=status)).encode()
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -427,6 +447,10 @@ def upgrade(state, now):
         state["settings"].update(AUTOMATION)
         state["revision"] += 1
         record(state, now, "settings", "Enabled emergency and post-build cleanup")
+    if "staging" not in state["settings"]:
+        state["settings"]["staging"] = state["settings"]["duplicates"]
+        state["revision"] += 1
+        record(state, now, "settings", "Added verified installer cleanup using the duplicate staging preference")
     state.setdefault("emergencyAfter", {})
     validate(state["settings"])
 

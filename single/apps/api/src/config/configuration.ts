@@ -120,6 +120,7 @@ export default () => ({
     authTheme: StaffAuthThemeSchema.catch('aura').parse(process.env.STAFF_AUTH_THEME),
     publicOrigin: process.env.STAFF_PUBLIC_ORIGIN ?? '',
     cookieDomain: process.env.STAFF_COOKIE_DOMAIN ?? '',
+    sharedPasskeyRpId: process.env.STAFF_WEBAUTHN_SHARED_RP_ID ?? '',
     webauthnRpId: process.env.STAFF_WEBAUTHN_RP_ID ?? '',
     webauthnOrigin: process.env.STAFF_WEBAUTHN_ORIGIN ?? '',
     badgeAuthEnabled: process.env.STAFF_BADGE_AUTH_ENABLED === 'true',

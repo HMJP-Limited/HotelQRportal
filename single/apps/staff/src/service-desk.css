@@ -1,0 +1,881 @@
+/* Staff service workspaces. Keep layout tied to workspace width when the sidebar opens. */
+@media screen {
+  .staff-shell main.service-desk {
+    --desk-wash: color-mix(in srgb, var(--staff-brand) 6%, var(--staff-paper));
+    --desk-edge: color-mix(in srgb, var(--staff-brand) 23%, var(--staff-line));
+    --desk-shadow: 0 2px 4px rgb(17 41 36 / 0.035);
+    width: 100%;
+    max-width: 1560px;
+    box-sizing: border-box;
+    margin-inline: auto;
+    padding: clamp(16px, 2.35vw, 36px);
+    container: desk / inline-size;
+    font-variant-numeric: tabular-nums;
+  }
+  .service-desk .staff-page__header {
+    margin: 0 0 20px;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 14px;
+  }
+  .staff-shell .service-desk .staff-page__header h1 {
+    font-family: inherit;
+    font-size: clamp(1.55rem, 2.2vw, 2rem);
+    font-weight: 750;
+    line-height: 1.18;
+    letter-spacing: -0.045em;
+    margin: 0;
+  }
+  .staff-shell .service-desk .staff-eyebrow {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0 0 6px;
+    font-size: 11px;
+    font-weight: 750;
+    letter-spacing: 0.12em;
+    color: var(--staff-brand);
+  }
+  .service-desk .staff-eyebrow::before {
+    content: '';
+    width: 18px;
+    height: 2px;
+    background: currentColor;
+  }
+  .service-desk .staff-page__header p {
+    margin: 6px 0 0;
+    line-height: 1.5;
+    color: var(--staff-muted);
+    font-size: 13px;
+  }
+  .service-desk :is(h2, h3, h4) {
+    letter-spacing: -0.02em;
+    overflow-wrap: anywhere;
+  }
+  .service-desk :is(button, input, select, textarea, summary):focus-visible {
+    outline: 2px solid var(--staff-brand);
+    outline-offset: 2px;
+  }
+  .service-desk :is(button, input, select, textarea) {
+    max-width: 100%;
+    min-width: 0;
+  }
+  .service-desk :is(select, input:not([type='checkbox'], [type='radio']), textarea) {
+    border-radius: 9px;
+    font-size: 14px;
+  }
+  .service-desk button {
+    cursor: pointer;
+    font-family: inherit;
+    transition:
+      background-color 0.14s ease,
+      border-color 0.14s ease;
+  }
+  .service-desk button:disabled {
+    cursor: default;
+  }
+  .service-desk
+    :is(.ops-scope, .manager-context, .kitchen-scope, .runner-scope, .assisted-outlet-select) {
+    padding: 14px 17px;
+    margin: 0 0 16px;
+    gap: 14px;
+    border-radius: 14px;
+    border: 1px solid var(--staff-line);
+    background: var(--staff-paper);
+    box-shadow: var(--desk-shadow);
+  }
+  .service-desk
+    :is(.ops-scope, .manager-context, .kitchen-scope, .runner-scope, .assisted-outlet-select)
+    label,
+  .service-desk .assisted-outlet-select {
+    font-weight: 700;
+    color: var(--staff-muted);
+    font-size: 11px;
+    letter-spacing: 0.045em;
+    gap: 6px;
+  }
+  .service-desk :is(.ops-feedback, .runner-feedback, .manager-feedback, .kitchen-feedback) {
+    margin: 12px 0;
+    padding: 12px 16px;
+    border-radius: 12px;
+    line-height: 1.55;
+  }
+  .service-desk :is(.manager-tabs, .ops-tabs, .runner-tabs, .assisted-tabs) {
+    display: flex;
+    align-items: stretch;
+    gap: 4px;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    border-radius: 12px;
+    padding: 5px;
+    background: var(--staff-paper);
+    border: 1px solid var(--staff-line);
+    margin: 0 0 16px;
+    scrollbar-width: thin;
+  }
+  .staff-shell .service-desk :is(.manager-tabs, .ops-tabs, .runner-tabs, .assisted-tabs) > button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    flex: 1 0 max-content;
+    min-height: 44px;
+    padding: 9px 15px;
+    font-size: 13px;
+    line-height: 1.4;
+    color: var(--staff-muted);
+    background: transparent;
+    border: 0;
+    border-radius: 8px;
+    font-weight: 650;
+  }
+  .staff-shell
+    .service-desk
+    :is(.manager-tabs, .ops-tabs, .runner-tabs, .assisted-tabs)
+    > button:hover {
+    background: var(--desk-wash);
+    color: var(--staff-ink);
+  }
+  .staff-shell
+    .service-desk
+    :is(.manager-tabs, .ops-tabs, .runner-tabs, .assisted-tabs)
+    > button:is([aria-selected='true'], [aria-pressed='true']) {
+    background: var(--staff-brand);
+    color: var(--staff-on-brand);
+    box-shadow: 0 2px 3px #0001;
+  }
+  .service-desk :is(.manager-tabs, .runner-tabs) > button[aria-selected='true'] span {
+    background: color-mix(in srgb, currentColor 15%, transparent);
+    color: inherit;
+  }
+  .staff-shell
+    .service-desk
+    :is(.ops-summary, .manager-summary, .kitchen-metrics, .runner-metrics) {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px;
+    margin: 0 0 18px;
+  }
+  html[data-staff-theme]
+    .staff-shell
+    .service-desk
+    :is(.ops-summary, .manager-summary, .kitchen-metrics, .runner-metrics)
+    > :nth-child(n) {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 5px;
+    text-align: start;
+    align-content: start;
+    position: relative;
+    background: var(--staff-paper);
+    border-radius: 14px;
+    padding: 14px 16px 15px;
+    border: 1px solid var(--staff-line);
+    min-height: 0;
+    box-shadow: var(--desk-shadow);
+  }
+  html[data-staff-theme] .staff-shell .service-desk [data-staff-widgets] > :nth-child(n)::after {
+    content: none;
+  }
+  html[data-staff-theme]
+    .staff-shell
+    .service-desk
+    [data-staff-widgets]
+    > button:is(:enabled:hover, [aria-pressed='true']):nth-child(n) {
+    border-color: var(--staff-brand);
+    background: var(--desk-wash);
+    box-shadow: inset 0 -3px var(--staff-brand);
+    transform: none;
+  }
+  html[data-staff-theme] .staff-shell .service-desk [data-staff-widgets] > :nth-child(n) > span {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+    line-height: 1.35;
+    font-weight: 650;
+    color: var(--staff-muted);
+  }
+  html[data-staff-theme] .staff-shell .service-desk [data-staff-widgets] > :nth-child(n) > strong {
+    font-size: clamp(1.38rem, 2.15cqw, 1.9rem);
+    font-weight: 745;
+    line-height: 1.15;
+    letter-spacing: -0.035em;
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+  html[data-staff-theme] .staff-shell .service-desk [data-staff-widgets] > :nth-child(n) > small {
+    margin: 0;
+    color: var(--staff-muted);
+    font-size: 12px;
+    line-height: 1.42;
+  }
+  .service-desk
+    :is(
+      .ops-panel,
+      .manager-surface,
+      .delivery-card,
+      .runner-route,
+      .kitchen-ticket,
+      .runner-request-card,
+      .kitchen-controls,
+      .desk-panel
+    ) {
+    background: var(--staff-paper);
+    border-radius: 15px;
+    box-shadow: var(--desk-shadow);
+    min-width: 0;
+  }
+  .service-desk :is(.manager-workspace, .runner-work-queue, [role='tabpanel'])[hidden] {
+    display: none;
+  }
+  .service-desk:is(.manager-workspace, .runner-workspace) [role='tabpanel']:not([hidden]),
+  .service-desk .kitchen-queue,
+  .service-desk .desk-panel {
+    padding: clamp(14px, 1.55cqw, 23px);
+    border: 1px solid var(--staff-line);
+    border-radius: 16px;
+    background: var(--staff-paper);
+    min-width: 0;
+    box-shadow: var(--desk-shadow);
+  }
+  .service-desk
+    :is(
+      .manager-section-heading,
+      .runner-section-heading,
+      .kitchen-queue > header,
+      .ops-panel-heading
+    ) {
+    margin: 0 0 16px;
+    gap: 10px;
+    align-items: center;
+  }
+  .service-desk
+    :is(
+      .manager-section-heading,
+      .runner-section-heading,
+      .kitchen-queue > header,
+      .ops-panel-heading,
+      .desk-panel
+    )
+    h2 {
+    font-size: 19px;
+    line-height: 1.28;
+    margin: 0;
+    font-weight: 700;
+  }
+  .service-desk
+    :is(
+      .manager-section-heading,
+      .runner-section-heading,
+      .kitchen-queue > header,
+      .ops-panel-heading
+    )
+    p {
+    font-size: 13px;
+    line-height: 1.4;
+    margin: 4px 0 0;
+  }
+  .service-desk :is(.ops-toolbar, .manager-toolbar, .runner-toolbar, .kitchen-toolbar) {
+    gap: 10px;
+    margin-block: 14px;
+    padding: 0;
+    border: none;
+    background: transparent;
+  }
+  .service-desk
+    :is(.kitchen-filters, .runner-filters, .desk-stops, .desk-pivots, .desk-period, .check-counts) {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 7px;
+  }
+  .service-desk
+    :is(.desk-pipeline, .desk-pivots, .desk-stops, .desk-period, .check-grid, .check-counts)
+    button {
+    background: var(--staff-paper);
+    border: 1px solid var(--staff-line);
+    color: var(--staff-ink);
+    border-radius: 9px;
+    font-size: 13px;
+    font-weight: 600;
+    padding: 8px 12px;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    line-height: 1.4;
+  }
+  .service-desk
+    :is(.runner-filters, .kitchen-filters, .desk-stops, .desk-pivots, .desk-period)
+    button {
+    font-size: 13px;
+    padding: 8px 12px;
+    border-radius: 10px;
+    min-height: 40px;
+  }
+  .service-desk
+    :is(.desk-pivots, .desk-stops, .desk-period, .check-grid, .check-counts, .desk-pipeline)
+    button:is(:enabled:hover, [aria-pressed='true']) {
+    background: var(--desk-wash);
+    border-color: var(--desk-edge);
+    color: var(--staff-brand);
+  }
+  .staff-shell
+    .service-desk
+    :is(.desk-stops, .desk-period, .check-counts)
+    button[aria-pressed='true'] {
+    background: var(--staff-brand);
+    color: var(--staff-on-brand);
+    border-color: var(--staff-brand);
+  }
+  .service-desk :is(.desk-stops, .desk-pivots) {
+    margin: 14px 0 0;
+  }
+  .service-desk .desk-stops {
+    padding: 10px;
+    border-block: 1px solid var(--staff-line);
+    color: var(--staff-muted);
+    margin: 12px 0;
+    font-size: 12px;
+  }
+  .desk-stops > span {
+    margin-inline-start: auto;
+  }
+  .service-desk .desk-period {
+    gap: 3px;
+    align-self: end;
+    background: var(--desk-wash);
+    padding: 3px;
+    border-radius: 10px;
+  }
+  .service-desk .desk-period svg {
+    margin-inline: 8px;
+    color: var(--staff-brand);
+  }
+  .service-desk .desk-period button {
+    background: transparent;
+    border: 0;
+    padding: 7px 11px;
+  }
+  .service-desk .ops-scope {
+    align-items: end;
+  }
+  .service-desk .ops-scope > label:nth-child(-n + 2) {
+    flex-basis: 215px;
+    min-width: 0;
+  }
+  .service-desk .ops-scope > label:has(input[type='date']) {
+    flex-basis: 140px;
+  }
+  .service-desk .desk-ledger {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px;
+  }
+  .desk-ledger > div {
+    padding: 12px;
+    background: var(--desk-wash);
+    border-radius: 10px;
+  }
+  .service-desk .desk-ledger dd {
+    margin-top: 5px;
+    font-size: 16px;
+    overflow-wrap: anywhere;
+  }
+  .desk-count {
+    background: var(--desk-wash);
+    border-radius: 32px;
+    padding: 8px 14px;
+    font-size: 13px;
+    font-weight: 650;
+  }
+  .service-desk :is(.ops-panel, .ops-dialog, .manager-dialog, .runner-drawer, .kitchen-dialog) {
+    border: 1px solid var(--staff-line);
+    box-shadow: var(--desk-shadow);
+  }
+  .service-desk :is(.ops-dialog, .manager-dialog, .runner-drawer, .kitchen-dialog) {
+    color: var(--staff-ink);
+    background: var(--staff-paper);
+    border-radius: 18px;
+    box-shadow: 0 24px 68px #0003;
+  }
+  .service-desk :is(dialog, .ops-panel, .manager-surface) label {
+    font-size: 12px;
+  }
+  .service-desk :is(dialog, .ops-panel, .manager-surface) :is(input, select, textarea) {
+    font-weight: 500;
+  }
+  .service-desk :is(.ops-table-wrap, .manager-table-wrap) {
+    border: 1px solid var(--staff-line);
+    border-radius: 12px;
+    overflow: auto;
+  }
+  .service-desk :is(.ops-table-wrap, .manager-table-wrap) th {
+    background: var(--desk-wash);
+    letter-spacing: 0.045em;
+    padding-block: 13px;
+  }
+  .service-desk :is(.ops-table-wrap, .manager-table-wrap) tbody tr:hover td {
+    background: var(--desk-wash);
+  }
+  .desk-prep {
+    border: 1px solid var(--desk-edge);
+    background: var(--desk-wash);
+    border-radius: 10px;
+    padding: 0 14px;
+    margin: 12px 0;
+    font-size: 13px;
+  }
+  .desk-prep summary {
+    cursor: pointer;
+    padding: 13px 0;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .desk-prep summary::after {
+    content: '+';
+    margin-inline-start: auto;
+    font-size: 18px;
+  }
+  .desk-prep[open] summary::after {
+    content: '−';
+  }
+  .desk-prep summary span,
+  .desk-prep p {
+    color: var(--staff-muted);
+    font-weight: 500;
+  }
+  .desk-prep p {
+    margin: 0;
+  }
+  .desk-prep ul {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 190px), 1fr));
+    list-style: none;
+    gap: 8px;
+    padding: 0;
+  }
+  .desk-prep li {
+    border-radius: 8px;
+    padding: 11px;
+    background: var(--staff-paper);
+    overflow-wrap: anywhere;
+  }
+  .desk-prep strong {
+    color: var(--staff-brand);
+  }
+  .service-desk .kitchen-lane {
+    background: var(--staff-subtle);
+    padding: 10px;
+    border-radius: 13px;
+  }
+  .service-desk .kitchen-lane > header {
+    border-radius: 8px;
+    padding: 10px 12px;
+  }
+  .service-desk .kitchen-ticket > header,
+  .service-desk .delivery-card > header {
+    padding-block: 12px;
+    border-bottom: 1px solid var(--staff-line);
+  }
+  .service-desk .kitchen-ticket :is(.kitchen-item-progress, .kitchen-ticket-meta) {
+    font-size: 12px;
+  }
+  .service-desk .runner-route {
+    background: var(--desk-wash);
+    align-self: start;
+  }
+  .service-desk :is(.runner-stop, .kitchen-item-options[open], .runner-detail-section) {
+    border-radius: 10px;
+  }
+  .service-desk .delivery-destination {
+    font-weight: 730;
+  }
+  .service-desk :is(.runner-empty, .manager-empty, .kitchen-empty, .ops-empty, .check-intro) {
+    background: var(--desk-wash);
+    border-radius: 12px;
+    padding: 28px 15px;
+    text-align: center;
+  }
+  .service-desk .desk-pipeline {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .service-desk .desk-pipeline button {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    text-align: start;
+    padding: 11px 14px;
+  }
+  .service-desk .desk-pipeline button[aria-pressed='true'] {
+    border-color: var(--staff-brand);
+  }
+  .desk-pipeline b {
+    font-size: 18px;
+  }
+  .desk-pipeline progress {
+    grid-column: 1/-1;
+    appearance: none;
+    width: 100%;
+    height: 5px;
+    border: none;
+    border-radius: 8px;
+    background: var(--staff-line);
+    overflow: hidden;
+    accent-color: var(--staff-brand);
+  }
+  .desk-pipeline progress::-webkit-progress-bar {
+    background: var(--staff-line);
+  }
+  .desk-pipeline progress::-webkit-progress-value {
+    background: var(--staff-brand);
+    border-radius: 8px;
+  }
+  .service-desk .assisted-outlet-select {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+  .service-desk .assisted-outlet-select select {
+    width: min(350px, 100%);
+  }
+  .check-space {
+    display: grid;
+    align-items: start;
+    gap: 16px;
+    grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  }
+  .check-space .desk-panel {
+    display: grid;
+    gap: 14px;
+  }
+  .check-space
+    :is(
+      .desk-panel > header,
+      .check-total,
+      .check-search,
+      .check-grid button > span,
+      .check-intro
+    ) {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    justify-content: space-between;
+    flex-wrap: wrap;
+  }
+  .check-space .check-intro {
+    flex-direction: column;
+    gap: 8px;
+    color: var(--staff-muted);
+  }
+  .check-intro p {
+    margin: 0;
+  }
+  .check-counts button {
+    flex: 1 0 auto;
+    justify-content: center;
+  }
+  .check-counts b {
+    font-size: 18px;
+  }
+  .check-search {
+    background: var(--desk-wash);
+    border: 1px solid var(--staff-line);
+    padding-inline: 13px;
+    border-radius: 10px;
+  }
+  .service-desk .check-search input {
+    border: none;
+    background: transparent;
+    flex: 1;
+    min-width: 0;
+    width: 100%;
+  }
+  .check-grid {
+    grid-auto-rows: max-content;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 144px), 1fr));
+    gap: 10px;
+    overflow: auto;
+    max-height: 54vh;
+    padding: 2px;
+  }
+  .service-desk .check-grid button {
+    min-height: 104px;
+    height: auto;
+    display: grid;
+    text-align: start;
+    gap: 5px;
+    padding: 14px;
+    border-radius: 12px;
+    overflow-wrap: anywhere;
+  }
+  .service-desk .check-grid button[aria-pressed='true'] {
+    border-color: var(--staff-brand);
+    box-shadow: inset 0 0 0 1px var(--staff-brand);
+  }
+  .check-grid button > span {
+    font-size: 15px;
+    justify-content: start !important;
+  }
+  .check-grid small {
+    font-weight: 600;
+    font-size: 12px;
+    color: var(--staff-muted);
+  }
+  .check-grid [data-check='due'] small {
+    color: var(--staff-warning);
+  }
+  .check-grid [data-check='open'] small {
+    color: var(--staff-good);
+  }
+  .check-grid [data-check='free'] strong {
+    font-weight: 500;
+    color: var(--staff-muted);
+  }
+  .check-total {
+    font-size: 14px;
+    padding-top: 10px;
+    border-top: 1px solid var(--staff-line);
+  }
+  .check-total strong {
+    font-size: 18px;
+  }
+  .service-desk .check-back {
+    display: none;
+  }
+  .check-details .dining-check-print {
+    padding: 14px;
+    border: 1px dashed var(--desk-edge);
+    border-radius: 10px;
+  }
+  .check-details .dining-check-print h4 {
+    margin: 12px 0 6px;
+  }
+  .check-details .dining-check-print > strong,
+  .check-details .dining-check-print small {
+    display: block;
+    margin-block: 0.35rem;
+    line-height: 1.45;
+  }
+  .check-details .dining-check-print > strong:nth-last-child(3) {
+    padding-top: 0.7rem;
+    margin-top: 0.7rem;
+    border-top: 1px dashed var(--desk-edge);
+  }
+  .check-details .dining-check-print ul {
+    margin: 0.6rem 0;
+    padding: 0;
+  }
+  .check-details .dining-check-print li {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    flex-wrap: wrap;
+    line-height: 1.45;
+    gap: 8px;
+  }
+  .check-details .assisted-editor {
+    display: grid;
+    gap: 11px;
+    background: var(--desk-wash);
+    padding: 14px;
+    border-radius: 10px;
+  }
+  .check-details :is(p, h3) {
+    margin: 0;
+  }
+  .check-details :is(input, select) {
+    width: 100%;
+    min-width: 0;
+  }
+  .service-desk .desk-pipeline button span::first-letter {
+    text-transform: uppercase;
+  }
+  .service-desk :is(.runner-filters, .kitchen-filters) {
+    padding: 0;
+    border: 0;
+    background: none;
+  }
+  .service-desk .desk-reconcile > div,
+  .service-desk .desk-variance {
+    display: grid;
+    gap: 6px;
+    padding: 12px;
+    border: 1px solid var(--staff-line);
+    border-radius: 10px;
+  }
+  .service-desk .desk-reconcile > div:last-child,
+  .service-desk .desk-variance[data-balanced='true'] {
+    background: var(--desk-wash);
+    color: var(--staff-brand);
+  }
+  .service-desk .desk-variance {
+    align-self: end;
+  }
+  .service-desk .desk-variance strong {
+    font-size: 16px;
+    line-height: 1.4;
+  }
+  .service-desk .desk-reconcile dd {
+    margin: 0;
+    font-weight: 700;
+  }
+  @container desk (max-width:950px) {
+    .staff-shell
+      .service-desk
+      :is(.ops-summary, .manager-summary, .kitchen-metrics, .runner-metrics),
+    .service-desk .desk-ledger {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .service-desk .desk-pipeline {
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr));
+    }
+    .check-space {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .check-space[data-inspect='true'] .check-tables {
+      display: none;
+    }
+    .check-space[data-inspect='false'] .check-details .check-intro {
+      display: none;
+    }
+    .service-desk .check-space[data-inspect='true'] .check-back {
+      display: inline-flex;
+    }
+    .check-grid {
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 125px), 1fr));
+    }
+  }
+  @container desk (max-width:560px) {
+    .staff-shell .service-desk.finance-workspace :is(.ops-summary, .desk-ledger) {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    html[data-staff-theme]
+      .staff-shell
+      .service-desk.finance-workspace
+      .ops-summary
+      > article:nth-child(n) {
+      display: flex;
+      flex-wrap: wrap;
+      flex-direction: row;
+      gap: 5px 10px;
+      align-items: center;
+      justify-content: space-between;
+    }
+    html[data-staff-theme]
+      .staff-shell
+      .service-desk.finance-workspace
+      .ops-summary
+      > article:nth-child(n)
+      > strong {
+      font-size: clamp(16px, 4.7cqw, 20px);
+    }
+    html[data-staff-theme]
+      .staff-shell
+      .service-desk.finance-workspace
+      .ops-summary
+      > article:nth-child(n)
+      svg {
+      display: none;
+    }
+    .finance-workspace .ops-summary small {
+      width: 100%;
+    }
+    .service-desk .runner-toolbar > label:nth-child(n) {
+      grid-column: 1/-1;
+      min-width: 0;
+      width: 100%;
+    }
+    .service-desk .assisted-tabs button[aria-pressed='true'] {
+      order: -1;
+    }
+  }
+  @container desk (max-width:620px) {
+    .service-desk
+      :is(.ops-scope, .manager-context, .kitchen-scope, .runner-scope, .assisted-outlet-select) {
+      padding: 12px;
+      gap: 10px;
+    }
+    .service-desk
+      :is(.ops-scope, .manager-context, .kitchen-scope, .runner-scope)
+      > label:nth-child(n) {
+      flex: 1 1 100%;
+      min-width: 0;
+      max-width: none;
+    }
+    .service-desk .ops-scope > label:has(input[type='date']):nth-child(n) {
+      flex: 1 1 128px;
+      min-width: 0;
+    }
+    .service-desk .desk-period {
+      width: 100%;
+      flex-wrap: wrap;
+    }
+    .service-desk .desk-period svg {
+      display: none;
+    }
+    .service-desk .desk-period button {
+      padding: 7px;
+      flex: 1 0 auto;
+    }
+    .service-desk .staff-page__header p {
+      font-size: 12px;
+    }
+    .staff-shell
+      .service-desk
+      :is(.ops-summary, .manager-summary, .kitchen-metrics, .runner-metrics) {
+      gap: 8px;
+    }
+    html[data-staff-theme] .staff-shell .service-desk [data-staff-widgets] > :nth-child(n) {
+      padding: 12px;
+      gap: 6px;
+    }
+    html[data-staff-theme] .staff-shell .service-desk [data-staff-widgets] > :nth-child(n) > span {
+      font-size: 12px;
+    }
+    html[data-staff-theme] .staff-shell .service-desk [data-staff-widgets] > :nth-child(n) svg {
+      width: 22px;
+      height: 22px;
+      padding: 4px;
+      border-radius: 6px;
+    }
+    .service-desk :is(.kitchen-view, .ops-actions, .runner-filters, .kitchen-filters) {
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .service-desk :is(.runner-filters, .kitchen-filters) button {
+      min-height: 44px;
+      flex: auto;
+      padding: 6px 9px;
+    }
+    .service-desk .desk-pipeline {
+      display: flex;
+      overflow: auto;
+      scrollbar-width: thin;
+      padding: 2px;
+    }
+    .service-desk .desk-pipeline button {
+      flex: 1 0 auto;
+      min-width: 118px;
+    }
+    .service-desk .desk-pivots button {
+      width: 100%;
+      justify-content: space-between;
+    }
+    .service-desk .desk-ledger dd {
+      font-size: 14px;
+    }
+    .check-counts button {
+      flex-basis: 45%;
+    }
+    .service-desk .check-grid button {
+      padding: 11px;
+    }
+  }
+}

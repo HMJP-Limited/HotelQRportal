@@ -1,3 +1,4 @@
+import { issueAppOrderLink } from '../promotion/app-order-handoff.js';
 import {
   BadRequestException,
   ConflictException,
@@ -96,7 +97,7 @@ export class LoyaltyService {
       pointsBalance: account.pointsBalance,
       pointValueMinor: this.pointValueMinor,
       currency: account.property.baseCurrency,
-      guestUrl: this.guestUrl,
+      guestUrl: await issueAppOrderLink(this.prisma, account.propertyId, this.guestUrl),
       reservationHandoffAvailable: isHttpsUrl(account.property.reservationUrl),
     };
   }

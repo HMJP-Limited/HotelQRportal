@@ -134,6 +134,20 @@ export class StaffAccessController {
   @Get('staff/:id/cards') list(@CurrentUser() actor: StaffUserData, @Param('id') id: string) {
     return this.cards.list(actor, id);
   }
+  @Get('staff/:id/badge-pin')
+  badgePin(@CurrentUser() actor: StaffUserData, @Param('id') id: string) {
+    return this.cards.pinStatus(actor, id);
+  }
+  @Post('staff/:id/badge-pin')
+  @Throttle({ default: { limit: 10, ttl: 60000, blockDuration: 60000 } })
+  async emailBadgePin(
+    @CurrentUser() actor: StaffUserData,
+    @Param('id') id: string,
+    @Headers('x-step-up-token') token: string | undefined,
+  ) {
+    this.step(token, actor);
+    return this.cards.emailPin(actor, id);
+  }
   @Post('staff/:id/cards') issue(
     @CurrentUser() actor: StaffUserData,
     @Param('id') id: string,
@@ -142,6 +156,16 @@ export class StaffAccessController {
   ) {
     this.step(token, actor);
     return this.cards.issue(actor, id, input);
+  }
+  @Post('cards/:id/email')
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  emailCard(
+    @CurrentUser() actor: StaffUserData,
+    @Param('id') id: string,
+    @Headers('x-step-up-token') token: string | undefined,
+  ) {
+    this.step(token, actor);
+    return this.cards.emailBadge(actor, id);
   }
   @Delete('cards/:id') revoke(
     @CurrentUser() actor: StaffUserData,

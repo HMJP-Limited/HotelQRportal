@@ -1,3 +1,6 @@
+import { cashierAccess } from '@hotelqr/contracts';
+import { registerOutput } from '../printer/register.js';
+import { copies } from '../printer/profiles.js';
 import { terminalBridge } from '../integrations/hotel-bridge.js';
 import { sendEquipment } from '../printer/equipment.js';
 import {
@@ -150,7 +153,7 @@ export class EquipmentController {
         !!r.cashier &&
         actor.roles.some(
           (v) =>
-            v.role === 'cashier' &&
+            cashierAccess(v) &&
             v.propertyId === o.propertyId &&
             (!v.outletId || v.outletId === outletId),
         ),
@@ -162,7 +165,7 @@ export class EquipmentController {
         !!terminalBridge(o.propertyId, outletId, r.terminal) &&
         actor.roles.some(
           (v) =>
-            v.role === 'cashier' &&
+            cashierAccess(v) &&
             v.propertyId === o.propertyId &&
             (!v.outletId || v.outletId === outletId),
         ),
@@ -171,7 +174,7 @@ export class EquipmentController {
         !!r.terminal &&
         actor.roles.some(
           (role) =>
-            role.role === 'cashier' &&
+            cashierAccess(role) &&
             role.propertyId === o.propertyId &&
             (!role.outletId || role.outletId === outletId),
         ),
@@ -266,14 +269,23 @@ export class EquipmentController {
     if (!o) throw new NotFoundException();
     const target = readRoutes(o.outlet.printRoutes).cashier;
     if (!target) throw new ConflictException('No counter printer is assigned to this outlet.');
-    const pdf = await this.orders.getStaffOrderPrint(o.id, outletId, actor);
+    const pdf = await this.orders.getStaffOrderPrint(
+      o.id,
+      outletId,
+      actor,
+      undefined,
+      undefined,
+      false,
+      async (kind) =>
+        (await registerOutput(this.db, actor.id, o.propertyId, outletId, o, kind, 'web')).repeat,
+    );
     return sendEquipment(
       this.config,
       o.propertyId,
       target,
       'receipt',
       'receipt:' + o.id + ':' + body.requestId,
-      pdf.bytes,
+      await copies(pdf.bytes, pdf.kind === 'check' && !pdf.reprint ? 2 : 1),
     );
   }
   @Post('staff/outlets/:outletId/equipment/:orderId/terminal')
@@ -284,34 +296,39 @@ export class EquipmentController {
     @CurrentUser() actor: StaffUserData,
     @Body(new ZodValidationPipe(payment)) body: z.infer<typeof payment>,
   ) {
-    const o = await this.db.order.findFirst({
-      where: {
-        id: orderId,
-        outletId,
-        outlet: assistedOutletScope(actor, true),
-        isSynthetic: false,
-        paymentMethod: 'manual_pos',
-      },
-      include: { ...billPayments, outlet: true },
-    });
-    if (!o) throw new NotFoundException();
-    const target = readRoutes(o.outlet.printRoutes).terminal;
-    if (!target) throw new ConflictException('No POS terminal is assigned to this outlet.');
-    await assertNoPendingCorrection(this.db, o.id);
-    const amountMinor = dueOnBill(o);
-    if (!amountMinor || amountMinor !== body.amountMinor || o.currency !== body.currency)
-      throw new ConflictException('Refresh the outstanding balance.');
-    const key = ['terminal', o.id, o.financialRevision, amountMinor].join(':');
-    await this.db.auditLog.create({
-      data: {
-        actorType: 'staff',
-        actorId: actor.id,
-        propertyId: o.propertyId,
-        targetType: 'order',
-        targetId: o.id,
-        action: 'pos.amount.requested',
-        after: { amountMinor, target, key },
-      },
+    // Serialize dispatch intent with bill corrections. Send only after the intent commits.
+    const { o, target, key, amountMinor } = await this.db.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${orderId}))`;
+      const o = await tx.order.findFirst({
+        where: {
+          id: orderId,
+          outletId,
+          outlet: assistedOutletScope(actor, true),
+          isSynthetic: false,
+          paymentMethod: 'manual_pos',
+        },
+        include: { ...billPayments, outlet: true },
+      });
+      if (!o) throw new NotFoundException();
+      const target = readRoutes(o.outlet.printRoutes).terminal;
+      if (!target) throw new ConflictException('No POS terminal is assigned to this outlet.');
+      await assertNoPendingCorrection(tx, o.id);
+      const amountMinor = dueOnBill(o);
+      if (!amountMinor || amountMinor !== body.amountMinor || o.currency !== body.currency)
+        throw new ConflictException('Refresh the outstanding balance.');
+      const key = ['terminal', o.id, o.financialRevision, amountMinor].join(':');
+      await tx.auditLog.create({
+        data: {
+          actorType: 'staff',
+          actorId: actor.id,
+          propertyId: o.propertyId,
+          targetType: 'order',
+          targetId: o.id,
+          action: 'pos.amount.requested',
+          after: { amountMinor, target, key },
+        },
+      });
+      return { o, target, key, amountMinor };
     });
     return sendEquipment(
       this.config,

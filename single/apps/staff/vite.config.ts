@@ -17,6 +17,7 @@ export default defineConfig({
   plugins: [TanStackRouterVite({ target: 'react', autoCodeSplitting: true }), react()],
   resolve: {
     alias: {
+      './receipt-platform.js': resolve(__dirname, 'src/desktop/receipt-platform.web.ts'),
       '@': resolve(__dirname, 'src'),
     },
   },

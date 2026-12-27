@@ -493,3 +493,9 @@
 .staff-security-page .ops-summary strong {
   overflow-wrap: anywhere;
 }
+
+.staff-security-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}

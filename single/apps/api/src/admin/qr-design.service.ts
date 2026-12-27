@@ -17,6 +17,12 @@ export class QrDesignService {
 
   async authorize(propertyId: string, actor: StaffUserData, outletId?: string) {
     if (
+      actor.grants?.some(
+        (g) => g.propertyId === propertyId && !g.outletId && g.tasks.includes('qr.print'),
+      )
+    )
+      return;
+    if (
       actor.roles.some(
         (role) =>
           ['group_admin', 'property_admin'].includes(role.role) &&

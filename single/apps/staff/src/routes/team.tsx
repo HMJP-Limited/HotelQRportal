@@ -1,9 +1,15 @@
-import { createFileRoute, redirect } from '@tanstack/react-router';
-import { isAuthenticated } from '../lib/auth.js';
-import { MovedToQrAdmin } from '../components/moved-to-qr-admin.js';
+import { StaffTeam } from '../features/staff-team.js';
+import { createFileRoute } from '@tanstack/react-router';
+import { promotionProperty } from '../features/promotion-workspace.js';
+
 export const Route = createFileRoute('/team')({
-  beforeLoad: () => {
-    if (!isAuthenticated()) throw redirect({ to: '/login' });
-  },
-  component: () => <MovedToQrAdmin path="/access/staff" />,
+  validateSearch: (value: Record<string, unknown>) => ({
+    propertyId: String(value.propertyId ?? ''),
+  }),
+  beforeLoad: ({ search }) => ({ scopedProperty: promotionProperty(search.propertyId) }),
+  component: ReportPage,
 });
+function ReportPage() {
+  const { scopedProperty } = Route.useRouteContext();
+  return <StaffTeam key={scopedProperty} property={scopedProperty} />;
+}

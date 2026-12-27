@@ -3,8 +3,8 @@ set -euo pipefail
 cd "$(dirname "$0")"
 target="${1:?target directory required}"
 mkdir -p "$target/renderer"
-cp updates/automatic.cjs updates/guard.cjs "$target/"
-cp package.json main.cjs display.cjs preload.cjs vault.cjs access.cjs machine.cjs printer.cjs print.html print.mjs "$target/"
+cp updates/automatic.cjs updates/guard.cjs updates/repair.cjs "$target/"
+cp package.json main.cjs display.cjs preload.cjs catalogue.cjs vault.cjs independent.cjs access.cjs machine.cjs printer.cjs print.html print.mjs "$target/"
 cp -r ../staff/dist/. "$target/renderer/"
 find "$target/renderer" -name '*.map' -delete
 if [[ "${HQR_LEGACY:-0}" == 1 ]]; then
@@ -16,7 +16,7 @@ if [[ "${HQR_LEGACY:-0}" == 1 ]]; then
   cp "$pdf/legacy/build/pdf.min.mjs" "$target/pdf.mjs"
   cp "$pdf/legacy/build/pdf.worker.min.mjs" "$target/pdf.worker.mjs"
   mkdir -p "$target/node_modules"
-  cp -r "$deps/node_modules"/{undici,@fastify,set-cookie-parser} "$target/node_modules/"
+  cp -r "$deps/node_modules"/{node-fetch,whatwg-url,webidl-conversions,tr46,set-cookie-parser} "$target/node_modules/"
   cp "$deps/node_modules/sql.js/dist/sql-asm.js" "$target/"
   cp "$deps/node_modules/sql.js/LICENSE" "$target/LICENSE.sqlitejs"
   cp legacy.cjs legacy/compat.js "$target/"
@@ -36,3 +36,5 @@ lib=$(realpath ../../node_modules/.pnpm/pdf-lib@1.17.1/node_modules/pdf-lib)
 cp "$lib/dist/pdf-lib.min.js" "$target/"
 cp "$lib/LICENSE.md" "$target/LICENSE.pdf-lib"
 cp ../staff/src/desktop/tones/credits.txt "$target/LICENSE.order-tones"
+cp ../staff/node_modules/@zxing/library/LICENSE "$target/LICENSE.zxing"
+cp ../staff/src/desktop/fonts/Anta-OFL.txt "$target/LICENSE.Anta"

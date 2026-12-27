@@ -19,7 +19,7 @@ import {
   tags,
 } from './Products';
 import { origin } from './client';
-import { Action, Details, minor } from './Action';
+import { Action, Details, minor, ReadOnly } from './Action';
 import { s, Button, Choice, Field, Tabs, useFeed, useWork, name, money } from './ui';
 import { Manager, Finance, Reports } from './BackOffice';
 
@@ -658,6 +658,8 @@ function Catalogue({ path }: { path: string }) {
   const readOnly = priceOutlet.id !== o.id;
   const assigned = useFeed('/admin/outlet-menu?outletId=' + priceOutlet.id);
   const categories = useFeed('/admin/menu-categories?propertyId=' + o.propertyId);
+  const [stationScope, stationFilter] = useState('all'),
+    [listing, listingFilter] = useState('all');
   const byId = new Map<string, any>(assigned.data?.map((r: any) => [r.menuItemId, r]));
   const rows = (data ?? []).filter(
     (r: any) =>
@@ -665,6 +667,12 @@ function Catalogue({ path }: { path: string }) {
       (!assignedTo ||
         r.catalogOutletIds?.includes(assignedTo) ||
         r.outletMenuItems?.some((v: any) => v.outletId === assignedTo)) &&
+      (!bindings ||
+        ((stationScope === 'all' || byId.get(r.id)?.kitchenStation === stationScope) &&
+          (listing === 'all' ||
+            (listing === 'featured'
+              ? byId.get(r.id)?.featured
+              : byId.get(r.id)?.isAvailable === (listing === 'available'))))) &&
       (bindings ? byId.has(r.id) : group === 'dishes' || productCatalogueGroup(r) === group) &&
       (filter === 'all' ||
         (filter === 'active'
@@ -682,7 +690,10 @@ function Catalogue({ path }: { path: string }) {
                     : !r.imageUrl)) &&
       [r.sku, productName(r), name(r.category)].join(' ').toLowerCase().includes(q.toLowerCase()),
   );
-  React.useEffect(() => move(0), [q, category, assignedTo, group, filter, sort, limit, o.id]);
+  React.useEffect(
+    () => move(0),
+    [q, category, assignedTo, group, filter, sort, limit, o.id, listing, stationScope],
+  );
   const pages = Math.max(1, Math.ceil(rows.length / limit)),
     current = Math.min(page, pages - 1);
 
@@ -703,10 +714,15 @@ function Catalogue({ path }: { path: string }) {
   );
   if (sort !== 'recent')
     rows.sort((a: any, b: any) =>
-      sort === 'price'
-        ? (byId.get(a.id)?.priceMinor ?? a.basePriceMinor ?? 0) -
-          (byId.get(b.id)?.priceMinor ?? b.basePriceMinor ?? 0)
-        : productName(a).localeCompare(productName(b)) * (sort === 'asc' ? 1 : -1),
+      sort === 'sku'
+        ? String(a.sku).localeCompare(String(b.sku), undefined, { numeric: true })
+        : sort === 'review'
+          ? Number(!!b.reviewRequired) - Number(!!a.reviewRequired) ||
+            productName(a).localeCompare(productName(b))
+          : sort === 'price'
+            ? (byId.get(a.id)?.priceMinor ?? a.basePriceMinor ?? 0) -
+              (byId.get(b.id)?.priceMinor ?? b.basePriceMinor ?? 0)
+            : productName(a).localeCompare(productName(b)) * (sort === 'asc' ? 1 : -1),
     );
   const visible = rows.slice(current * limit, (current + 1) * limit);
   const item = readOnly ? undefined : data?.find((r: any) => r.id === id);
@@ -791,6 +807,9 @@ function Catalogue({ path }: { path: string }) {
           <Text style={s.text}>
             {item.sku} · {item.isActive ? 'Published' : 'Hidden'}
           </Text>
+          {access.task('catalogue.edit') && !access.propertyWide && !bindings && (
+            <ReadOnly.Provider value={false}>{product(item)}</ReadOnly.Provider>
+          )}
           {access.propertyWide && (
             <>
               {product(item)}
@@ -828,6 +847,12 @@ function Catalogue({ path }: { path: string }) {
                 path={'/admin/outlet-menu/' + binding.id}
                 title={binding.isAvailable ? 'Hide at outlet' : 'Make available'}
                 body={{ isAvailable: !binding.isAvailable }}
+              />
+              <Action
+                method="PUT"
+                path={'/admin/outlet-menu/' + binding.id}
+                title={binding.featured ? 'Remove from featured' : 'Feature item'}
+                body={{ featured: !binding.featured }}
               />
               {binding.promotions?.map((p: any) => (
                 <View style={s.col} key={p.id}>
@@ -977,6 +1002,29 @@ function Catalogue({ path }: { path: string }) {
           />
         </Sheet>
       )}
+      {bindings && (
+        <>
+          <Choice
+            label="Station"
+            value={stationScope}
+            set={stationFilter}
+            items={['all', 'general', 'hot', 'cold', 'bar', 'pastry'].map((id) => ({
+              id,
+              name: id,
+            }))}
+          />
+          <Tabs
+            value={listing}
+            set={listingFilter}
+            items={{
+              all: 'All',
+              available: 'Available',
+              unavailable: 'Unavailable',
+              featured: 'Featured',
+            }}
+          />
+        </>
+      )}
       <Choice
         label="Category"
         value={category}
@@ -1001,7 +1049,14 @@ function Catalogue({ path }: { path: string }) {
       <Tabs
         value={sort}
         set={sortBy}
-        items={{ recent: 'Default', asc: 'A–Z', desc: 'Z–A', price: 'Price' }}
+        items={{
+          recent: 'Default',
+          asc: 'A–Z',
+          desc: 'Z–A',
+          price: 'Price',
+          sku: 'SKU',
+          review: 'Review first',
+        }}
       />
       {access.propertyWide && bulk ? (
         <Pricing rows={rows} close={() => pricing(false)} />
@@ -1013,7 +1068,11 @@ function Catalogue({ path }: { path: string }) {
             )}
             <Tabs value={layout} set={view} items={{ grid: 'Grid', table: 'Table' }} />
             <Text style={s.small}>{rows.length} products</Text>
-            {access.propertyWide && !bindings && group !== 'services' && product()}
+            {(access.propertyWide || access.task('catalogue.edit')) &&
+              !bindings &&
+              group !== 'services' && (
+                <ReadOnly.Provider value={false}>{product()}</ReadOnly.Provider>
+              )}
           </View>
           <Tabs
             value={String(limit)}
@@ -1104,6 +1163,22 @@ function Catalogue({ path }: { path: string }) {
   );
 }
 export function Admin({ path }: { path: string }) {
+  const { access } = useWork();
+  const readonly =
+    !access.basic(path) &&
+    !(
+      (path === '/finance' && access.task('finance.expenses')) ||
+      path === '/reports' ||
+      path === '/management/guest-information' ||
+      path === '/management/qr-cards'
+    );
+  return (
+    <ReadOnly.Provider value={readonly}>
+      <Workspace path={path} />
+    </ReadOnly.Provider>
+  );
+}
+function Workspace({ path }: { path: string }) {
   switch (path) {
     case '/reports':
       return <Reports />;

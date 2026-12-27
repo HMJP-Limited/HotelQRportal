@@ -1,3 +1,4 @@
+import { ReasonField } from '@hotelqr/report-ui';
 import { useEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import type { KitchenCommand, KitchenPrompt } from './types.js';
@@ -68,12 +69,13 @@ export function KitchenActionDialog({
         {prompt.reason && (
           <label>
             Reason
-            <textarea
+            <ReasonField
+              category="order"
               autoFocus
               required
               maxLength={500}
               value={reason}
-              onChange={(e) => setReason(e.target.value)}
+              onValueChange={(reasonText) => setReason(reasonText)}
               placeholder="Add a clear reason…"
             />
           </label>

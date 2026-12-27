@@ -1,0 +1,111 @@
+/** Additive tasks. Each server handler must explicitly opt in. */
+export const STAFF_TASKS = {
+  'breakfast.supervise': [
+    '/breakfast',
+    'Supervise breakfast and correct guest records on any service date',
+  ],
+  'breakfast.record': ['/breakfast', 'Enter breakfast and in-room charges on any service date'],
+  'dispatch.manage': ['/service-dispatch', 'Assign and escalate service requests'],
+  'rota.review': ['/my-shifts', 'Review team availability and decide shift swaps'],
+  'handover.manage': ['/shift-handover', 'Resolve and reopen team handovers'],
+  'approvals.review': [
+    '/approvals',
+    'Review the hotel approvals queue without granting decision rights',
+  ],
+  'supplies.review': ['/stock-requests', 'Review team stock requests and transfer status'],
+  'orders.take': [
+    '/assisted-orders',
+    'Take and review guest orders, place service requests and see own history',
+  ],
+  'orders.executive_report': [
+    '/executive-orders',
+    'Read Executive Order reports in the assigned outlets',
+  ],
+  'split.collect': ['/split-orders', 'Confirm verified split payments at assigned outlets'],
+  'orders.history': ['/my-orders', 'Review own order history in scope'],
+  'reports.operations': ['/reports', 'Open shared operations and product reports'],
+  'reports.finance': ['/reports', 'Open shared finance and payment reports'],
+  'qr.print': [
+    '/management/qr-cards',
+    'Generate and download cards with the approved hotel design',
+  ],
+  'tables.manage': ['/assisted-orders/table-checks', 'View, open, print and close settled checks'],
+  'orders.move_outlet': ['/all-orders', 'Move eligible orders between outlets in scope'],
+  'orders.read': ['/all-orders', 'Review all orders and bills in scope'],
+  'kitchen.read': ['/kds', 'View kitchen tickets'],
+  'kitchen.items': ['/kds', 'View tickets and update preparation items'],
+  'kitchen.advance': ['/kds', 'View, accept and advance whole tickets'],
+  'kitchen.availability': ['/kds', 'View tickets and change item availability'],
+  'runner.read': ['/runner', 'View the delivery queue'],
+  'runner.deliver': ['/runner', 'View, claim and deliver orders'],
+  'split.food': ['/split-orders', 'Prepare routed food tickets'],
+  'split.drinks': ['/split-orders', 'Prepare routed drinks tickets'],
+  'manager.review': ['/manager', 'Review live service, schedules, adjustments and performance'],
+  'finance.read': [
+    '/finance',
+    'Read financial reports, expenses, suppliers, budgets and business days',
+  ],
+  'finance.expenses': ['/finance', 'Read finance, record and submit expenses'],
+  'team.export': [
+    '/team',
+    'Export directory and employee reports within existing staff visibility',
+  ],
+  'team.read': ['/team', 'View staff names, roles, status and shifts in assigned outlets'],
+  'shifts.review': [
+    '/staff-shifts',
+    'Review staff shifts, transactions and print Daily Summary reports',
+  ],
+  'shifts.manage': ['/staff-shifts', 'Review shift reports, extend shifts and decide requests'],
+  'summary.read': ['/summary', 'Review and print personal summaries'],
+  'restaurant.read': ['/restaurant', 'Review menu categories, tables and table groups'],
+  'catalogue.read': [
+    '/management/dishes',
+    'Review all catalogue groups, prices and stock and export PDFs',
+  ],
+  'catalogue.edit': [
+    '/management/dishes',
+    'Review all catalogue groups and create or edit products',
+  ],
+  'outlets.read': ['/management/outlets', 'Review outlets and service hours'],
+  'destinations.read': ['/management/destinations', 'Review rooms, tables and directions'],
+  'menus.read': ['/management/outlet-menu', 'Review the catalogue and outlet price lists'],
+  'information.print': [
+    '/management/guest-information',
+    'Preview and print the published guest card',
+  ],
+  'sku.register': ['/management/catalogue/sku', 'Look up and register product codes for review'],
+  'stock.count': ['/management/inventory', 'Record opening and closing stock counts on own shifts'],
+  'stock.adjust': [
+    '/management/inventory',
+    'Add, reduce and correct outlet balances with a reason',
+  ],
+  'stock.view': [
+    '/management/inventory',
+    'View stock balances and movements within the assigned scope',
+  ],
+  'stock.manage': ['/management/inventory', 'Manage stock with inventory operator permissions'],
+} as const;
+export type StaffTask = keyof typeof STAFF_TASKS;
+export type StaffGrant = { propertyId: string; outletId?: string | null; tasks: StaffTask[] };
+export const staffTaskKeys = Object.keys(STAFF_TASKS) as StaffTask[];
+export const propertyTask = (id: StaffTask) =>
+  !['stock.view', 'stock.count', 'stock.adjust'].includes(id) &&
+  /^(breakfast|rota|approvals|supplies|manager|finance|qr|reports|restaurant|catalogue|outlets|destinations|menus|information|sku|stock)\./.test(
+    id,
+  );
+export function tasksForPath(path: string) {
+  const target = /^\/management\/catalogue\/(red|blue|other|services)$/.test(path)
+    ? '/management/dishes'
+    : path;
+  return staffTaskKeys.filter((k) => STAFF_TASKS[k][0] === target);
+}
+export function grantCovers(grant: StaffGrant, propertyId: string, outletId?: string | null) {
+  return grant.propertyId === propertyId && (!grant.outletId || grant.outletId === outletId);
+}
+export function grantedPage(grant: StaffGrant, path: string) {
+  return (
+    tasksForPath(path).some((k) => grant.tasks.includes(k)) ||
+    (path === '/my-orders' && grant.tasks.includes('orders.take'))
+  );
+}
+export * from './team-desks.js';

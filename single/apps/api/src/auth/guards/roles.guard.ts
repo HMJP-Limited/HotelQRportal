@@ -1,5 +1,6 @@
 import { CanActivate, ExecutionContext, Injectable, ForbiddenException } from '@nestjs/common';
-import { requiresCashier } from '@hotelqr/contracts';
+import { taskMetadata, type TaskRule } from '../../staff/tasks.js';
+import { requiresCashier, grantCovers } from '@hotelqr/contracts';
 import { Reflector } from '@nestjs/core';
 import { PrismaClient } from '@prisma/client';
 import { ROLES_KEY } from '../roles.decorator.js';
@@ -53,10 +54,62 @@ export class RolesGuard implements CanActivate {
     });
     if (
       !hasRole &&
-      !requiresCashier(requiredRoles) &&
+      (!requiresCashier(requiredRoles) || (!!user.mfaAt && !user.lockedStation)) &&
       user.roles.some((assignment) => assignment.role === 'group_admin' && !assignment.outletId)
     ) {
       hasRole = scope ? await this.hasGroupScope(user, scope.propertyId) : true;
+    }
+    // These short-lived scopes apply to one explicitly annotated HTTP handler.
+    // They never enter the session, the token, a staff record or any other handler.
+    const rule: TaskRule | undefined =
+      typeof context.getHandler() === 'function'
+        ? Reflect.getMetadata(taskMetadata, context.getHandler())
+        : undefined;
+    if (
+      rule &&
+      user.grants?.length &&
+      !user.lockedStation &&
+      !requiresCashier(requiredRoles) &&
+      !request.headers?.authorization?.startsWith('Bearer assist_')
+    ) {
+      const available = user.grants.filter((g) => rule.tasks.some((k) => g.tasks.includes(k)));
+      // A native station role can coexist with a read-only task. Never let that
+      // read grant widen a write which was authorised by the native role alone.
+      request.user = { ...user, grants: [] };
+      const serviceRole = rule.serviceScope;
+      if (
+        serviceRole &&
+        available.length &&
+        requiredRoles.includes(serviceRole) &&
+        (!scope || available.some((g) => grantCovers(g, scope.propertyId, scope.outletId)))
+      ) {
+        // Each of these services independently intersects the target with the supplied scopes.
+        request.user = {
+          ...user,
+          grants: [],
+          roles: [
+            ...user.roles,
+            ...available.map((g) => ({
+              role: serviceRole,
+              propertyId: g.propertyId,
+              outletId: g.outletId ?? undefined,
+            })),
+          ],
+        };
+        hasRole = true;
+      } else if (
+        !serviceRole &&
+        scope &&
+        // A filter cannot stand in for the actual property or outlet a list reads.
+        (!['listOutlets', 'listRooms', 'listMenuItems'].includes(context.getHandler().name) ||
+          request.query?.propertyId === scope.propertyId) &&
+        (!['listTables', 'listOutletMenu'].includes(context.getHandler().name) ||
+          (!!scope.outletId && request.query?.outletId === scope.outletId)) &&
+        available.some((g) => grantCovers(g, scope.propertyId, scope.outletId))
+      ) {
+        request.user = { ...user, grants: available };
+        hasRole = true;
+      }
     }
     if (!hasRole) {
       throw new ForbiddenException({
@@ -95,6 +148,15 @@ export class RolesGuard implements CanActivate {
     const params = request.params ?? {};
     const query = request.query ?? {};
     const body = request.body ?? {};
+
+    if (/\/service-requests\/:id/.test(route) && params.id) {
+      const serviceRequest = await this.prisma.serviceRequest.findUnique({
+        where: { id: String(params.id) },
+        select: { propertyId: true, outletId: true },
+      });
+      if (!serviceRequest) throw new ForbiddenException('Request unavailable');
+      return serviceRequest;
+    }
 
     // Path resources take precedence over caller-supplied filters.
     if (/\/propert(?:y|ies)\/:id/.test(route) && params.id) {
@@ -135,6 +197,14 @@ export class RolesGuard implements CanActivate {
       if (!outlet) throw new ForbiddenException('Outlet unavailable');
       return { propertyId: outlet.propertyId, outletId: outlet.id };
     }
+    if (/\/outlet-menu\/:id/.test(route) && params.id) {
+      const item = await this.prisma.outletMenuItem.findUnique({
+        where: { id: String(params.id) },
+        select: { outlet: { select: { id: true, propertyId: true } } },
+      });
+      return item ? { propertyId: item.outlet.propertyId, outletId: item.outlet.id } : null;
+    }
+
     for (const field of ['propertyId', 'outletId']) {
       if (query[field] != null && body[field] != null && query[field] !== body[field])
         throw new ForbiddenException('Conflicting request scope');
@@ -142,6 +212,14 @@ export class RolesGuard implements CanActivate {
     const explicitPropertyId = query.propertyId ?? body.propertyId;
     if (explicitPropertyId) {
       const suppliedOutletId = query.outletId ?? body.outletId;
+      // Unassigned is an invitation mode, never an outlet or a permission grant.
+      if (
+        route.endsWith('/admin/staff/invitations') &&
+        request.method === 'POST' &&
+        body.outletId === 'unassigned' &&
+        query.outletId == null
+      )
+        return { propertyId: String(explicitPropertyId) };
       if (suppliedOutletId) {
         const outlet = await this.prisma.outlet.findUnique({
           where: { id: String(suppliedOutletId) },
@@ -175,14 +253,6 @@ export class RolesGuard implements CanActivate {
       return { propertyId: outlet.propertyId, outletId: outlet.id };
     }
 
-    if (/\/outlet-menu\/:id/.test(route) && params.id) {
-      const item = await this.prisma.outletMenuItem.findUnique({
-        where: { id: String(params.id) },
-        select: { outlet: { select: { id: true, propertyId: true } } },
-      });
-      return item ? { propertyId: item.outlet.propertyId, outletId: item.outlet.id } : null;
-    }
-
     if (/\/promotions\/:id/.test(route) && params.id) {
       const promotion = await this.prisma.promotion.findUnique({
         where: { id: String(params.id) },
@@ -213,14 +283,6 @@ export class RolesGuard implements CanActivate {
       return managerAction
         ? { propertyId: managerAction.propertyId, outletId: managerAction.order.outletId }
         : null;
-    }
-
-    if (/\/service-requests\/:id/.test(route) && params.id) {
-      const serviceRequest = await this.prisma.serviceRequest.findUnique({
-        where: { id: String(params.id) },
-        select: { propertyId: true, outletId: true },
-      });
-      return serviceRequest;
     }
 
     if (/\/table-merges\/:id/.test(route) && params.id) {

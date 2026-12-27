@@ -14,6 +14,7 @@ export type Receipt = {
   id: string;
   outletId: string;
   number: string;
+  dailyNumber?: string;
   totalMinor: number;
   currency: string;
   placedBy: string;

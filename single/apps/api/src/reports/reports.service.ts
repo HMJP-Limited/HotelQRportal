@@ -1,5 +1,5 @@
 import { NotificationLedgerService } from '../notification/notification-ledger.service.js';
-import { nativeEmailEvent } from './report-provider-events.js';
+import { nativeEmailEvent, type NativeEmailEvent } from './report-provider-events.js';
 import {
   BadRequestException,
   ConflictException,
@@ -37,6 +37,16 @@ import {
 import { nextOccurrences, dateWindow, localToday } from './report-calendar.js';
 import { reportMime } from './report-renderer.js';
 import { AuditService } from '../audit/audit.service.js';
+import {
+  defaultEmailDesign,
+  EmailDesignSchema,
+  emailDesigns,
+  renderEmail,
+  staffBadgeNotice,
+  staffWelcome,
+  staffWelcomeVersion,
+  type EmailDesign,
+} from './email-template.js';
 const hashBuffer = (value: Buffer) => createHash('sha256').update(value).digest('hex');
 const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 export const asJson = (value: unknown) =>
@@ -635,7 +645,7 @@ export class ReportsService {
   }
   async recipients(actor: StaffUserData, propertyId: string) {
     await this.permissions.owner(actor, propertyId);
-    const [recipients, users] = await Promise.all([
+    const [recipients, users, grants] = await Promise.all([
       this.db.reportRecipient.findMany({
         where: { propertyId },
         include: {
@@ -665,6 +675,10 @@ export class ReportsService {
         },
         take: 500,
       }),
+      this.db.$queryRaw<{ userId: string; tasks: import('@hotelqr/contracts').StaffTask[] }[]>`
+       SELECT g.user_id AS "userId",g.tasks FROM staff_effective_grants g
+       JOIN role_assignments a ON a.id=g.assignment_id AND a."userId"=g.user_id AND a."propertyId"=g.property_id AND a.role=g.role
+       WHERE g.property_id=${propertyId} AND a."outletId" IS NULL AND g.outlet_id IS NULL AND cardinality(g.tasks)>0`,
     ]);
     return {
       recipients: recipients.map(
@@ -682,6 +696,9 @@ export class ReportsService {
           allowedPacks: this.permissions.rolePacks(
             {
               ...user,
+              grants: grants
+                .filter((g) => g.userId === user.id)
+                .map((g) => ({ propertyId, tasks: g.tasks })),
               roles: user.roleAssignments.map((r) => ({ ...r, outletId: r.outletId ?? undefined })),
             },
             propertyId,
@@ -805,6 +822,72 @@ export class ReportsService {
     });
     return { suppressed: suppress };
   }
+  async emailTemplate(actor: StaffUserData, propertyId: string) {
+    await this.permissions.owner(actor, propertyId);
+    const row = await this.db.propertyEmailTemplate.findUnique({ where: { propertyId } });
+    return {
+      design: EmailDesignSchema.catch(defaultEmailDesign).parse(row?.design),
+      revision: row?.revision ?? 0,
+      approvedWelcomeVersion: row?.welcomeVersion === staffWelcomeVersion ? staffWelcomeVersion : 0,
+      welcomeVersion: staffWelcomeVersion,
+      designs: emailDesigns,
+    };
+  }
+
+  async saveEmailTemplate(
+    actor: StaffUserData,
+    propertyId: string,
+    input: { design: EmailDesign; approvedWelcomeVersion: number; revision: number },
+  ) {
+    await this.permissions.owner(actor, propertyId);
+    if (input.approvedWelcomeVersion !== 0 && input.approvedWelcomeVersion !== staffWelcomeVersion)
+      throw new ConflictException('The welcome message changed. Review the current draft.');
+    await this.db.$transaction(async (tx) => {
+      await tx.propertyEmailTemplate.createMany({ data: { propertyId }, skipDuplicates: true });
+      const updated = await tx.propertyEmailTemplate.updateMany({
+        where: { propertyId, revision: input.revision },
+        data: {
+          design: input.design,
+          welcomeVersion: input.approvedWelcomeVersion,
+          revision: { increment: 1 },
+        },
+      });
+      if (!updated.count)
+        throw new ConflictException('Email designs changed. Reload before saving.');
+      await tx.auditLog.create({
+        data: {
+          actorId: actor.id,
+          actorType: 'staff',
+          propertyId,
+          action: 'report_email.template_saved',
+          targetType: 'property_email_template',
+          targetId: propertyId,
+          after: { design: input.design, approvedWelcomeVersion: input.approvedWelcomeVersion },
+        },
+      });
+    });
+    return this.emailTemplate(actor, propertyId);
+  }
+
+  async previewEmailTemplate(
+    actor: StaffUserData,
+    propertyId: string,
+    design: EmailDesign,
+    sample: 'welcome' | 'badge',
+  ) {
+    await this.permissions.owner(actor, propertyId);
+    const { brand } = await this.mail.emailPresentation(propertyId);
+    const origin = this.publicOrigin(false);
+    const message =
+      sample === 'welcome'
+        ? staffWelcome(brand.name, 'Alex Morgan', origin + '/login')
+        : staffBadgeNotice(brand.name, 'Alex Morgan', origin + '/security#security-cards');
+    return {
+      subject: message.subject,
+      html: renderEmail(design, brand, message.subject, message.text),
+    };
+  }
+
   async emailChannel(actor: StaffUserData, propertyId: string) {
     await this.permissions.owner(actor, propertyId);
     const row = await this.db.reportEmailChannel.findUnique({ where: { propertyId } });
@@ -1394,6 +1477,13 @@ export class ReportsService {
       headers,
     );
     if (!event) return { received: true, ignored: true };
+    return this.applyEmailEvent(propertyId, provider, event);
+  }
+  async applyEmailEvent(
+    propertyId: string,
+    provider: 'resend' | 'brevo' | 'smtp',
+    event: NativeEmailEvent,
+  ) {
     const reference = event.providerMessageId;
     const variants = [
       reference,

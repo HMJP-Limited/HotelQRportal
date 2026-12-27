@@ -1,3 +1,4 @@
+import { PosMenuSettings } from './pos-menu-settings.js';
 import { LoadingSkeleton } from '@hotelqr/auth-ui/loading-skeleton';
 import { useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -108,6 +109,7 @@ export function GuestOrderingSettings({ propertyId }: { propertyId: string }) {
             </div>
           )}
           {menu.isPending && <LoadingSkeleton label="Loading dishes for previews…" />}
+          <PosMenuSettings propertyId={propertyId} outlets={property.data.outlets} />
           <GuestExperienceForm
             studio
             property={property.data}

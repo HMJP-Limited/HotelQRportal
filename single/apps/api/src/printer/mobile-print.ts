@@ -1,9 +1,15 @@
-import { registerOutput } from './register.js';
+import sharp from 'sharp';
+import { receiptHeader, storedBrand } from '../common/hotel-identity.js';
+import { thermalLogo } from '../order/receipt-platform.js';
+import QRCode from 'qrcode';
+import { androidProfile } from '../auth/terminal.js';
+import { registerOutput, overlapsStation } from './register.js';
 import {
   Body,
   Controller,
   ForbiddenException,
   Get,
+  Header,
   Param,
   ParseUUIDPipe,
   Post,
@@ -23,6 +29,35 @@ import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
 import { listRecords, renderRecord } from '../admin/print-management.js';
 import { automatic, profiles, profile } from './profiles.js';
 
+const basket = z
+  .object({
+    id: z.string().uuid(),
+    serviceUnits: z.number().int().min(1).max(99).optional(),
+    lines: z
+      .array(
+        z
+          .object({
+            outletMenuItemId: z.string().uuid(),
+            quantity: z.number().int().min(1).max(99),
+            unitPriceMinor: z.number().int().nonnegative().safe(),
+            selectedModifiers: z
+              .array(
+                z
+                  .object({
+                    groupId: z.string().uuid(),
+                    optionId: z.string().uuid(),
+                    qty: z.number().int().min(1).max(99),
+                  })
+                  .strict(),
+              )
+              .max(40),
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(100),
+  })
+  .strict();
 const recordKind = z.enum(['dispatch', 'room', 'receive', 'transfer', 'count', 'waste']);
 const report = z
   .object({
@@ -79,7 +114,12 @@ export function permittedDocuments(actor: StaffUserData, propertyId: string, out
     kinds.push('folio');
   if (owner || roles.some((r) => r.role === 'property_admin' && !r.outletId))
     kinds.push('receive', 'transfer', 'count', 'waste');
-  return kinds;
+  return kinds.filter(
+    (k) =>
+      !actor.lockedStation ||
+      (k !== 'kot' && k !== 'bot') ||
+      (k === 'bot') === (actor.lockedStation === 'bar'),
+  );
 }
 @Controller('api/v1/staff/mobile/printing/:outletId')
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -90,7 +130,9 @@ export class MobilePrintController {
       where: { id: outletId, status: 'active' },
       select: {
         propertyId: true,
-        property: { select: { receiptPrintPaper: true, receiptPrintMarginMm: true } },
+        property: {
+          select: { receiptPrintPaper: true, receiptPrintMarginMm: true, receiptPrintDesign: true },
+        },
       },
     });
     if (!outlet) throw new ForbiddenException();
@@ -98,18 +140,398 @@ export class MobilePrintController {
     if (!allowed.length || (kind && !allowed.includes(kind))) throw new ForbiddenException();
     return { ...outlet, allowed };
   }
+  @Get('floor')
+  async floor(@CurrentUser() actor: StaffUserData, @site() outletId: string) {
+    const { propertyId } = await this.authorize(actor, outletId, 'sales');
+    const scope = { propertyId, outletId, isSynthetic: false };
+    const [tables, products] = await Promise.all([
+      this.db.order.groupBy({
+        by: ['tableId'],
+        where: {
+          ...scope,
+          tableId: { not: null },
+          status: { in: ['placed', 'accepted', 'preparing', 'ready', 'out_for_delivery'] },
+        },
+        _count: true,
+      }),
+      this.db.orderItem.groupBy({
+        by: ['outletMenuItemId'],
+        where: {
+          order: {
+            ...scope,
+            placedAt: { gte: new Date(Date.now() - 7 * 86400000) },
+            status: { in: ['completed', 'delivered', 'collected'] },
+          },
+          status: { notIn: ['cancelled', 'voided'] },
+        },
+        _sum: { quantity: true },
+        orderBy: { _sum: { quantity: 'desc' } },
+        take: 12,
+      }),
+    ]);
+    return {
+      tables: Object.fromEntries(tables.map((t) => [t.tableId, t._count])),
+      popular: products.map((i) => i.outletMenuItemId),
+    };
+  }
+
+  // An immutable, anonymous basket. No guest information, free text or payment instructions.
+  @Post('basket')
+  async offer(
+    @CurrentUser() actor: StaffUserData,
+    @site() outletId: string,
+    @Body(new ZodValidationPipe(basket)) body: z.infer<typeof basket>,
+  ) {
+    const { propertyId } = await this.authorize(actor, outletId, 'sales');
+    const ids = [...new Set(body.lines.map((l) => l.outletMenuItemId))];
+    if (
+      (await this.db.outletMenuItem.count({ where: { outletId, id: { in: ids } } })) !== ids.length
+    )
+      throw new ForbiddenException();
+    const id = 'basket-' + body.id;
+    await this.db.auditLog.createMany({
+      skipDuplicates: true,
+      data: [
+        {
+          id,
+          actorId: actor.id,
+          actorType: 'staff',
+          propertyId,
+          action: 'basket.offered',
+          targetType: 'outlet',
+          targetId: outletId,
+          after: {
+            lines: body.lines,
+            ...(body.serviceUnits ? { serviceUnits: body.serviceUnits } : {}),
+          },
+        },
+      ],
+    });
+    const existing = await this.db.auditLog.findFirst({
+      where: {
+        id,
+        actorId: actor.id,
+        propertyId,
+        targetId: outletId,
+        after: {
+          equals: {
+            lines: body.lines,
+            ...(body.serviceUnits ? { serviceUnits: body.serviceUnits } : {}),
+          },
+        },
+      },
+    });
+    if (!existing) throw new ForbiddenException();
+    return {
+      id: body.id,
+      qr: await QRCode.toDataURL('hotelqr-basket:' + body.id, { width: 256, margin: 4 }),
+    };
+  }
+
+  @Get('basket')
+  async pending(@CurrentUser() actor: StaffUserData, @site() outletId: string) {
+    const { propertyId } = await this.authorize(actor, outletId, 'sales');
+    const rows = await this.db.auditLog.findMany({
+      where: {
+        propertyId,
+        targetId: outletId,
+        action: 'basket.offered',
+        createdAt: { gt: new Date(Date.now() - 28800000) },
+      },
+      orderBy: { createdAt: 'desc' },
+      select: { id: true, createdAt: true, after: true, actorId: true },
+    });
+    const claims = await this.db.auditLog.findMany({
+      where: {
+        propertyId,
+        targetId: outletId,
+        action: 'basket.claimed',
+        id: { in: rows.map((r) => 'claim-' + r.id) },
+      },
+      select: { id: true },
+    });
+    const used = new Set(claims.map((c) => c.id));
+    return rows
+      .filter((r) => !used.has('claim-' + r.id))
+      .map((r) => ({
+        id: r.id.slice(7),
+        at: r.createdAt,
+        mine: r.actorId === actor.id,
+        lines: (r.after as { lines: unknown }).lines,
+        serviceUnits: (r.after as { serviceUnits?: number }).serviceUnits,
+      }));
+  }
+
+  @Post('basket/:id')
+  async claim(
+    @CurrentUser() actor: StaffUserData,
+    @site() outletId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    const { propertyId } = await this.authorize(actor, outletId, 'sales');
+    const offer = await this.db.auditLog.findFirst({
+      where: {
+        propertyId,
+        targetId: outletId,
+        action: 'basket.offered',
+        id: 'basket-' + id,
+        createdAt: { gt: new Date(Date.now() - 28800000) },
+      },
+    });
+    if (!offer || !actor.familyId) throw new ForbiddenException();
+    const key = 'claim-' + offer.id;
+    const session = createHash('sha256').update(actor.familyId).digest('hex');
+    await this.db.auditLog.createMany({
+      skipDuplicates: true,
+      data: [
+        {
+          id: key,
+          propertyId,
+          actorId: actor.id,
+          actorType: 'staff',
+          targetId: outletId,
+          targetType: 'outlet',
+          action: 'basket.claimed',
+          after: { session },
+        },
+      ],
+    });
+    if (
+      !(await this.db.auditLog.findFirst({
+        where: {
+          propertyId,
+          id: key,
+          actorId: actor.id,
+          after: { path: ['session'], equals: session },
+        },
+      }))
+    )
+      throw new ForbiddenException('Already claimed.');
+    return offer.after;
+  }
+
+  // Polling only discovers work. /original remains the atomic cross-client reservation.
+  @Get('preparation')
+  async preparation(
+    @CurrentUser() actor: StaffUserData,
+    @site() outletId: string,
+    @Query('review') review?: string,
+    @Query('cursor', new ZodValidationPipe(z.string().uuid().optional())) cursor?: string,
+    @Query('changes') changes?: string,
+  ) {
+    const { allowed, propertyId } = await this.authorize(actor, outletId);
+    if (!actor.familyId || actor.propertyId !== propertyId) throw new ForbiddenException();
+    const session = await this.db.staffRefreshSession.findFirst({
+      where: {
+        id: actor.familyId,
+        userId: actor.id,
+        revokedAt: null,
+        expiresAt: { gt: new Date() },
+        idleUntil: { gt: new Date() },
+      },
+      select: { mobileDeviceId: true, mobileVersion: true },
+    });
+    if (!session?.mobileDeviceId) throw new ForbiddenException();
+    const device = await this.db.staffDevice.findFirst({
+      where: { id: session.mobileDeviceId, propertyId, status: 'approved', platform: 'android' },
+    });
+    if (!device) throw new ForbiddenException();
+    const setup = androidProfile(device, actor.roles, session.mobileVersion);
+    const rules = automatic(await profiles(this.db, propertyId));
+    const routes = setup?.routes.filter(
+      (r) =>
+        r.outletId === outletId &&
+        r.prep &&
+        r.silent &&
+        (r.route === 'bar'
+          ? rules.bar && allowed.includes('bot')
+          : r.route === 'kitchen' && rules.kitchen && allowed.includes('kot')),
+    );
+    if (!routes?.length) throw new ForbiddenException();
+    const location = await this.db.outlet.findUnique({
+      where: { id: outletId },
+      select: {
+        printRoutes: true,
+        property: { select: { integrationConfig: { select: { printerProvider: true } } } },
+      },
+    });
+    const gateway = location?.property.integrationConfig?.printerProvider;
+    if (gateway && gateway !== 'none') return { blocked: 'gateway', jobs: [] };
+    if ((location?.printRoutes as { enabled?: boolean } | null)?.enabled === false)
+      return { blocked: 'disabled', jobs: [] };
+    const now = new Date(),
+      cutoff = new Date(now.getTime() - 600000),
+      range =
+        review === '1'
+          ? { gte: new Date(now.getTime() - 28800000), lt: cutoff }
+          : { gte: cutoff, lte: now };
+    const orders = await this.db.order.findMany({
+      where: {
+        propertyId,
+        outletId,
+        isSynthetic: false,
+        status: { in: ['placed', 'accepted', 'preparing'] },
+        printJob: null,
+        OR: [{ releaseAt: null, placedAt: range }, { releaseAt: range }],
+      },
+      select: {
+        id: true,
+        number: true,
+        placedAt: true,
+        items: {
+          select: {
+            status: true,
+            menuItemSnapshot: true,
+            outletMenuItem: { select: { kitchenStation: true } },
+          },
+        },
+      },
+      orderBy: [{ placedAt: 'asc' }, { id: 'asc' }],
+      ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+      take: 300,
+    });
+    // Only send a delta if this station received the original before the edit.
+    const updates =
+      changes === '1' && !review
+        ? await this.db.$queryRaw<
+            { id: string; station: string }[]
+          >`SELECT j.id,j.station FROM change_tickets j JOIN active_orders o ON o.id=j."orderId"
+    WHERE j.outlet=${outletId} AND o."propertyId"=${propertyId} AND o.status IN ('placed','accepted','preparing','ready')
+    AND j.delivery='waiting' AND j."ackAt" IS NULL AND j."createdAt">now()-interval '10 minutes'
+    AND ((j.station='bar' AND ${routes.some((r) => r.route === 'bar')}) OR (j.station!='bar' AND ${routes.some((r) => r.route === 'kitchen')}))
+    AND (${actor.lockedStation || ''}='' OR j.station=${actor.lockedStation || ''})
+    AND EXISTS(SELECT 1 FROM audit_logs a WHERE a."targetId"=o.id AND a."targetType"=CASE WHEN j.station='bar' THEN 'bot' ELSE 'kot' END AND a.action IN ('document.original_reserved','document.submitted') AND a."createdAt"<=j."createdAt" AND (a.after->>'station' IS NULL OR a.after->>'station'=j.station))
+    ORDER BY j."createdAt",j.revision LIMIT 20`
+        : undefined;
+    if (!orders.length) return { jobs: [], updates };
+    const issued = await this.db.auditLog.findMany({
+      where: {
+        propertyId,
+        action: { in: ['document.original_reserved', 'document.submitted'] },
+        targetId: { in: orders.map((t) => t.id) },
+        targetType: { in: ['kot', 'bot'] },
+      },
+      select: { targetId: true, targetType: true, after: true },
+    });
+    const used = new Set(
+      issued
+        .filter((r) => overlapsStation(r.after, actor.lockedStation))
+        .map((r) => String(r.targetType) + r.targetId),
+    );
+    return {
+      updates,
+      ...(orders.length === 300 ? { cursor: orders[299]!.id } : {}),
+      jobs: orders
+        .flatMap((o) =>
+          routes.flatMap((r) => {
+            const kind = r.route === 'bar' ? 'bot' : 'kot';
+            return !used.has(kind + o.id) &&
+              o.items.some((item) => {
+                const station =
+                  (item.menuItemSnapshot as { kitchenStation?: string } | null)?.kitchenStation ??
+                  item.outletMenuItem.kitchenStation;
+                return (
+                  !(item.menuItemSnapshot as { serviceType?: string } | null)?.serviceType &&
+                  !['voided', 'cancelled'].includes(item.status) &&
+                  (!actor.lockedStation || actor.lockedStation === station) &&
+                  (station === 'bar') === (kind === 'bot')
+                );
+              })
+              ? [
+                  {
+                    id: o.id,
+                    kind,
+                    ...(review === '1' ? { number: o.number, placedAt: o.placedAt } : {}),
+                  },
+                ]
+              : [];
+          }),
+        )
+        .slice(0, review === '1' ? 600 : 20),
+    };
+  }
+
   @Get()
   async policy(@CurrentUser() actor: StaffUserData, @site() outletId: string) {
     const { allowed, propertyId, property } = await this.authorize(actor, outletId);
     const rows = await profiles(this.db, propertyId);
     return {
       automatic: automatic(rows),
+      design: property.receiptPrintDesign,
       paper: property.receiptPrintPaper,
       margin: property.receiptPrintMarginMm,
       documents: allowed.map((kind) => {
         const style = profile(rows, kind);
         return { kind, paper: style.paper ?? property.receiptPrintPaper, copies: style.copies };
       }),
+    };
+  }
+  @Get('templates')
+  @Header('Cache-Control', 'private, no-store')
+  async templates(@CurrentUser() actor: StaffUserData, @site() outletId: string) {
+    const { allowed, propertyId } = await this.authorize(actor, outletId);
+    const [hotel, rows] = await Promise.all([
+      this.db.property.findUniqueOrThrow({
+        where: { id: propertyId },
+        select: {
+          name: true,
+          branding: true,
+          timeZone: true,
+          receiptPrintPaper: true,
+          receiptPrintMarginMm: true,
+          receiptPrintDesign: true,
+          receiptPrintRevision: true,
+          brandAssets: {
+            where: { kind: 'logo', sizeBytes: { lte: 2_000_000 } },
+            select: { data: true },
+            take: 1,
+          },
+        },
+      }),
+      profiles(this.db, propertyId),
+    ]);
+    // Assisted-order staff may send their own unsynced items to preparation.
+    // These styles give no access to server kitchen/bar orders or their queues.
+    const localKinds = new Set(allowed);
+    if (allowed.includes('check') && !actor.lockedStation) {
+      localKinds.add('kot');
+      localKinds.add('bot');
+    }
+    const documents = [...localKinds].map((kind) => {
+      const style = profile(rows, kind);
+      return { ...style, kind, paper: style.paper ?? hotel.receiptPrintPaper };
+    });
+    const identity = storedBrand(hotel).identity;
+    const asset = hotel.brandAssets[0];
+    let logo: string | undefined, monochrome: string | undefined;
+    if (asset && documents.some((d) => d.logo)) {
+      try {
+        const png = await sharp(asset.data, { limitInputPixels: 16_000_000 })
+          .resize({ width: 1200, withoutEnlargement: true })
+          .png()
+          .toBuffer();
+        if (png.byteLength <= 2_000_000) {
+          logo = png.toString('base64');
+          monochrome = (await thermalLogo(png)).toString('base64');
+        }
+      } catch {
+        // Same named masthead as the online PDF when a logo cannot be decoded.
+      }
+    }
+    return {
+      version: 1,
+      propertyId,
+      outletId,
+      revision: hotel.receiptPrintRevision,
+      design: hotel.receiptPrintDesign,
+      margin: hotel.receiptPrintMarginMm,
+      name: identity.displayName,
+      zone: hotel.timeZone,
+      logo,
+      monochrome,
+      contact: receiptHeader(hotel.branding, identity),
+      automatic: automatic(rows),
+      documents,
     };
   }
   @Get('records/:kind')
@@ -203,6 +625,7 @@ export class MobilePrintController {
       input.kind,
       input.source ?? 'mobile',
       input.marked,
+      actor.lockedStation,
     );
   }
 
@@ -355,6 +778,9 @@ export class MobilePrintController {
           after: {
             outletId,
             source: 'mobile',
+            ...(actor.lockedStation && ['kot', 'bot'].includes(input.kind)
+              ? { station: actor.lockedStation }
+              : {}),
             outcome: input.outcome,
             route: input.route,
             reprint: !!input.reason,

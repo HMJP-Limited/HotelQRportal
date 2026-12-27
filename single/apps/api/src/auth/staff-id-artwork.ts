@@ -1,3 +1,5 @@
+import JsBarcode from 'jsbarcode';
+import { barcodeFor } from './badge-credentials.js';
 import QRCode from 'qrcode';
 import { PDFDocument } from 'pdf-lib';
 import { Resvg } from '@resvg/resvg-js';
@@ -39,6 +41,15 @@ const palettes = [
 const clean = (s: string) =>
   s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('"', '&quot;');
 const mm = (v: number) => (v * 72) / 25.4;
+function code128(code: string, x: number, y: number, width: number) {
+  const barcode: { encodings?: { data: string }[] } = {};
+  JsBarcode(barcode, code, { format: 'CODE128C', displayValue: false });
+  const data = barcode.encodings!.map((e) => e.data).join('');
+  const bars = Array.from(data, (bit, i) => (bit === '1' ? `M${i + 12} 4h1v38h-1z` : '')).join('');
+  const modules = data.length + 24;
+  return `<g transform="translate(${x} ${y}) scale(${width / modules})"><rect width="${modules}" height="46" fill="#fff"/><path fill="#000" d="${bars}"/></g>`;
+}
+
 export async function staffIdSvg(card: StaffIdArtwork, side: 'front' | 'back', preview = false) {
   const design = StaffIdDesignSchema.parse(card.design),
     idx = STAFF_ID_DESIGNS.findIndex((d) => d.id === design),
@@ -94,8 +105,8 @@ export async function staffIdSvg(card: StaffIdArtwork, side: 'front' | 'back', p
         w - 72,
       ) + t(`CARD ${card.id.slice(0, 8).toUpperCase()}`, 36, h - 49, 13, w - 72, accent);
   } else {
-    const size = landscape ? 280 : 350,
-      x = (w - size) / 2,
+    const size = landscape ? 268 : 338,
+      x = landscape ? 36 : (w - size) / 2,
       y = landscape ? 140 : 160;
     const qr = await QRCode.toString(card.credential, {
       type: 'svg',
@@ -103,18 +114,23 @@ export async function staffIdSvg(card: StaffIdArtwork, side: 'front' | 'back', p
       errorCorrectionLevel: 'M',
     });
     body += `<svg x="${x}" y="${y}" width="${size}" height="${size}" ${qr.match(/viewBox="[^"]+"/)?.[0] ?? ''}>${qr.replace(/^<svg[^>]*>/, '').replace(/<\/svg>\s*$/, '')}</svg>`;
+    body += code128(
+      preview ? '000000000000000000000000' : barcodeFor(card.credential),
+      landscape ? 326 : 26,
+      landscape ? 218 : 520,
+      landscape ? 496 : 488,
+    );
     body += t(
       preview ? 'SAMPLE — NOT A LOGIN CREDENTIAL' : 'Scan your badge. Enter your private PIN.',
       36,
-      landscape ? 440 : 550,
+      landscape ? 440 : 658,
       landscape ? 17 : 20,
       w - 72,
     );
     if (!landscape)
       body +=
-        t('Never share this card or your PIN.', 36, 596, 18, w - 72) +
-        t('Report loss to your hotel administrator.', 36, 630, 18, w - 72) +
-        t('This card remains hotel property.', 36, 664, 18, w - 72);
+        t('Never share this card or your PIN.', 36, 707, 18, w - 72) +
+        t('Report loss to your hotel administrator.', 36, 742, 18, w - 72);
     body += t(
       `CARD ${card.id.slice(0, 8).toUpperCase()} · ${preview ? 'PREVIEW' : 'STAFF ACCESS ONLY'}`,
       36,
@@ -220,7 +236,7 @@ export async function exportStaffIds(cards: StaffIdArtwork[], input: StaffIdExpo
       extension: input.format === 'jpeg' ? 'jpg' : input.format,
     };
   assets['README.txt'] = strToU8(
-    'Staff badge QR images are credentials. Keep exports private. Never print a PIN. PDF is exact CR80 size; print at 100%. A4 sheets contain crop marks; for duplex use long-edge binding and print at 100%. Revocation immediately prevents sign-in.',
+    'Staff badge QR codes and barcodes are credentials. Keep exports private. Never print a PIN. PDF is exact CR80 size; print at 100%. A4 sheets contain crop marks; for duplex use long-edge binding and print at 100%. Revocation immediately prevents sign-in.',
   );
   return { data: zipSync(assets), mime: 'application/zip', extension: 'zip' };
 }

@@ -18,6 +18,7 @@ const sample: PlaceOrderResponse = {
   order: {
     id: 'a5199e3c-5a6e-4f58-a4e2-4dd05ab8f925',
     number: 'SAMPLE-20261201-001',
+    dailyNumber: '000009',
     status: 'delivered',
     revision: 2,
     currency: 'NGN',
@@ -124,6 +125,40 @@ describe('receipt printing', () => {
       words.mockRestore();
     }
   });
+  it.each(['58mm', '76mm', '80mm', 'a5', 'a4', 'letter'] as const)(
+    'leaves two writable signature boxes on internal checks on %s only',
+    async (paper) => {
+      const draw = vi.spyOn(PDFPage.prototype, 'drawText');
+      const rectangle = vi.spyOn(PDFPage.prototype, 'drawRectangle');
+      try {
+        const settings = { ...context, paper, kind: 'check' as const };
+        const ordinary = await buildReceiptPdf(sample, 'Hotel', settings);
+        expect(draw.mock.calls.map(([text]) => text)).not.toContain('Responsible person signature');
+        const ordinaryBoxes = rectangle.mock.calls.length;
+        draw.mockClear();
+        rectangle.mockClear();
+        const internal = await buildReceiptPdf(sample, 'Hotel', {
+          ...settings,
+          paymentMethod: 'owner_internal',
+        });
+        const labels = draw.mock.calls.map(([text]) => text);
+        expect(labels).toContain('Responsible person signature');
+        expect(labels).toContain('Staff signature');
+        expect(rectangle.mock.calls).toHaveLength(ordinaryBoxes + 2);
+        const boxes = rectangle.mock.calls.slice(-2).map(([options]) => options!);
+        expect(boxes.every((box) => box.width! > 90 && box.height! >= 30 && box.y! >= 0)).toBe(
+          true,
+        );
+        expect((await PDFDocument.load(internal)).getPageCount()).toBe(
+          (await PDFDocument.load(ordinary)).getPageCount(),
+        );
+      } finally {
+        draw.mockRestore();
+        rectangle.mockRestore();
+      }
+    },
+  );
+
   it('formats money losslessly and includes an unambiguous currency code', () => {
     expect(receiptMoney('999999999999999999', 'NGN')).toBe('NGN 9,999,999,999,999,999.99');
     expect(receiptMoney('-1', 'USD')).toBe('USD -0.01');
@@ -362,12 +397,15 @@ describe('receipt printing', () => {
         for (const paper of Object.keys(RECEIPT_PAPERS) as ReceiptPaper[]) {
           const calls: string[] = [];
           const coordinates: string[] = [];
+          const ids: { x: number; y: number }[] = [];
           const spy = vi.spyOn(PDFPage.prototype, 'drawText').mockImplementation(function (
             value,
             options = {},
           ) {
             calls.push(value);
             const x = options.x ?? 0;
+            if (value === sample.order.number || value === 'Record ID: 000009')
+              ids.push({ x, y: options.y ?? 0 });
             const w = options.font?.widthOfTextAtSize(value, options.size ?? 12) ?? 0;
             expect(x).toBeGreaterThanOrEqual(0);
             const limit =
@@ -390,6 +428,10 @@ describe('receipt printing', () => {
             spy.mockRestore();
           }
           const pdf = await PDFDocument.load(bytes!);
+          expect(calls).toContain('Record ID: 000009');
+          expect(ids).toHaveLength(2);
+          expect(ids[1]!.x).toBeCloseTo(ids[0]!.x, 3);
+          expect(ids[1]!.y).toBeLessThan(ids[0]!.y);
           const spec = RECEIPT_PAPERS[paper];
           for (const page of pdf.getPages()) {
             expect(page.getWidth()).toBeCloseTo((spec.widthMm * 72) / 25.4, 2);
@@ -582,3 +624,58 @@ describe('receipt printing', () => {
     }
   });
 });
+
+it('keeps a short thermal guest check small enough for low-bandwidth tills', async () => {
+  const bytes = await buildReceiptPdf(sample, 'Test Hotel', {
+    ...context,
+    kind: 'check',
+    guestBill: true,
+    paper: '76mm',
+  });
+  expect(bytes.byteLength).toBeLessThan(100000);
+  expect((await PDFDocument.load(bytes)).getPageCount()).toBe(1);
+});
+
+it('falls back to full Inter for names outside the compact font', async () => {
+  const bytes = await buildReceiptPdf(sample, 'Готель', {
+    ...context,
+    kind: 'check',
+    guestBill: true,
+    paper: '76mm',
+  });
+  expect(bytes.byteLength).toBeGreaterThan(100000);
+});
+
+it.each(['barcode', 'qr'] as const)(
+  'prints active Guest Check instructions with %s lookup',
+  async (lookup) => {
+    const spy = vi.spyOn(PDFPage.prototype, 'drawText');
+    try {
+      const options = {
+        ...context,
+        kind: 'check' as const,
+        lookup,
+        payments: [],
+        transfer: {
+          bankName: 'Test Bank',
+          accountName: 'Hotel',
+          accountNumber: '9988776655',
+          ref: 'HQABC',
+          expires: new Date(Date.now() + 60000),
+        },
+      };
+      await buildReceiptPdf(sample, 'Test Hotel', options);
+      const text = () => spy.mock.calls.map((c) => c[0]).join(' ');
+      expect(text()).toContain('9988776655');
+      expect(text()).toContain('STAFF LOOKUP');
+      spy.mockClear();
+      await buildReceiptPdf(sample, 'Test Hotel', {
+        ...options,
+        transfer: { ...options.transfer, expires: new Date(0) },
+      });
+      expect(text()).not.toContain('9988776655');
+    } finally {
+      spy.mockRestore();
+    }
+  },
+);

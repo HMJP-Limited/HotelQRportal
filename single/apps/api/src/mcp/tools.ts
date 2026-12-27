@@ -1,3 +1,18 @@
+import { catalogue } from './discovery.js';
+import { registerStaffWorkflows, workflowGrant } from './staff-workflows.js';
+import { creditedOrders } from '../order/order-attribution.js';
+import { storeRead } from '../catalog/stores.js';
+import { registerConfiguration } from './admin-configuration.js';
+import { registerOperations } from './admin-operations.js';
+import { registerInsights } from './admin-insights.js';
+import { createHash } from 'node:crypto';
+import {
+  approvalPage,
+  approvals,
+  invitationPage,
+  invitations,
+  invitationSummary,
+} from './invitations.js';
 import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import type { FastifyInstance } from 'fastify';
 import { Prisma, type PrismaClient } from '@prisma/client';
@@ -155,7 +170,7 @@ export class ToolContext {
     const activeService: Prisma.OrderWhereInput = {
       OR: [
         { status: { in: ['placed', 'accepted', 'preparing', 'ready', 'out_for_delivery'] } },
-        { events: { some: { revision: 1, actorType: 'staff', actorId: this.actor.id } } },
+        creditedOrders(this.actor.id),
       ],
     };
     const scopes =
@@ -314,16 +329,19 @@ function write<S extends z.ZodType>(
     prepare: (c, i) => fn(c, schema.parse(i)),
   });
 }
-export const invitationTool = 'prepare_staff_invitation';
 write(
-  invitationTool,
+  'prepare_staff_invitation',
   'staff_invitations',
   ['group_admin'],
-  'Prepare a new staff invitation for owner review in QR Admin. Specify the exact email, role and outlet (null for the entire property). Approval with MFA sends the invitation email.',
+  'Prepare a new staff invitation for owner review in QR Admin. Specify the exact email, role and outlet (null for the entire property, or null with unassigned=true for no access until assigned). Approval with MFA sends the invitation email.',
   CreateStaffInvitationSchema.pick({ name: true, email: true, role: true })
-    .extend({ outletId: id.nullable() })
+    .extend({ outletId: id.nullable(), unassigned: z.boolean().optional() })
     .strict(),
   async (c, input) => {
+    if (input.unassigned && (input.outletId || input.role === 'group_admin'))
+      throw new BadRequestException(
+        'Use a non-owner role and null outlet for an unassigned invitation.',
+      );
     if (input.role === 'group_admin' && input.outletId)
       throw new BadRequestException('Hotel owners require entire-property scope.');
     const existing = await c.db.user.findUnique({
@@ -342,34 +360,231 @@ write(
     return {
       method: 'POST',
       path: 'admin/staff/invitations?createOnly=true',
-      body: { ...input, propertyId: c.property },
+      body: {
+        name: input.name,
+        email: input.email,
+        role: input.role,
+        outletId: input.unassigned ? 'unassigned' : input.outletId,
+        propertyId: c.property,
+      },
       preview: {
         name: input.name,
         email: input.email,
         role: STAFF_ACCESS_GROUPS.find((r) => r.role === input.role)!.name,
         property: property.name,
-        outlet: outlet
-          ? (outlet.nameI18n as Record<string, string>).en || outlet.id
-          : 'Entire property',
+        outlet: input.unassigned
+          ? 'Unassigned · no access until assigned'
+          : outlet
+            ? (outlet.nameI18n as Record<string, string>).en || outlet.id
+            : 'Entire property',
       },
     };
   },
   true,
 );
+const invitationOperations = {
+  resend:
+    'Prepare a fresh link for a pending staff invitation. A fresh link replaces the current one without changing access.',
+  reissue:
+    'Prepare a new invitation for an unactivated staff account whose last invitation was revoked. All roles and outlets are preserved.',
+  correct:
+    'Correct the email on an unaccepted invitation and send a fresh link to newEmail. Invalidates previous links and preserves access.',
+  delete:
+    'Delete an unaccepted invitation and its unused staff record. Invalidates all links. No email is sent. Cannot delete activated accounts.',
+};
+for (const operation of Object.keys(
+  invitationOperations,
+) as (keyof typeof invitationOperations)[]) {
+  const targetSchema = z.object({
+    staffId: id.optional(),
+    email: z.email().toLowerCase().optional(),
+  });
+  write(
+    'prepare_staff_invitation_' + operation,
+    'staff_invitations',
+    ['group_admin'],
+    invitationOperations[operation] +
+      ' Specify exactly one current email or staff ID. Requires QR Admin owner approval with MFA.',
+    (operation === 'correct'
+      ? targetSchema.extend({ newEmail: CreateStaffInvitationSchema.shape.email })
+      : targetSchema
+    )
+      .strict()
+      .refine(
+        (input) => Boolean(input.email) !== Boolean(input.staffId),
+        'Specify exactly one email or staff ID.',
+      ),
+    async (c, input) => {
+      const unavailable = () =>
+        new BadRequestException('No eligible invitation for this property.');
+      const user = await c.db.user.findFirst({
+        where: {
+          propertyId: c.property,
+          id: input.staffId,
+          email: input.email,
+          status: 'invited',
+          activatedAt: null,
+        },
+        select: { id: true, email: true, property: { select: { name: true } } },
+      });
+      if (!user) throw unavailable();
+      const [invite] = (await invitations(c, { status: 'all', limit: 1 }, user.id)).items;
+      if (
+        !invite?.invitedAt ||
+        !['awaiting_activation', 'expired', 'revoked'].includes(invite.status) ||
+        (operation === 'resend' && invite.status !== 'awaiting_activation') ||
+        (operation === 'reissue' && invite.status !== 'revoked')
+      )
+        throw unavailable();
+      const newEmail =
+        operation === 'correct' && 'newEmail' in input && typeof input.newEmail === 'string'
+          ? input.newEmail
+          : undefined;
+      if (
+        operation === 'correct' &&
+        (!newEmail ||
+          (await c.db.user.count({ where: { email: { equals: newEmail, mode: 'insensitive' } } })))
+      )
+        throw new BadRequestException('Choose a different, unused email address.');
+      const invitedAt = invite.invitedAt.toISOString();
+      const assignments = invite.assignments.map((a) => ({
+        role: STAFF_ACCESS_GROUPS.find((g) => g.role === a.role)?.name ?? a.role,
+        outlet:
+          typeof a.outlet === 'string'
+            ? a.outlet
+            : ((a.outlet as Record<string, string>).en ?? a.outletId),
+      }));
+      const intended = assignments.length
+        ? null
+        : await c.db.auditLog.findFirst({
+            where: {
+              propertyId: c.property,
+              action: 'staff.invitation.issued',
+              targetType: 'user',
+              targetId: user.id,
+            },
+            orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+            select: { after: true },
+          });
+      const proposal = z
+        .object({ role: z.string(), outletId: z.literal('unassigned') })
+        .safeParse(intended?.after);
+      const intendedRole = proposal.success
+        ? STAFF_ACCESS_GROUPS.find((g) => g.role === proposal.data.role)?.name
+        : null;
+      return {
+        method: 'POST',
+        path: 'admin/staff/' + user.id + '/invitations/' + operation,
+        body: {
+          propertyId: c.property,
+          invitedAt,
+          email: user.email,
+          ...(newEmail ? { newEmail } : {}),
+        },
+        preview: {
+          operation,
+          ...(newEmail ? { newEmail } : {}),
+          staffId: user.id,
+          invitedAt,
+          name: invite.name,
+          email: user.email,
+          property: user.property?.name,
+          role:
+            assignments.map((a) => a.role).join(', ') ||
+            (intendedRole ? intendedRole + ' (intended)' : 'Unassigned'),
+          outlet:
+            assignments.map((a) => a.outlet).join(', ') || 'Unassigned · no access until assigned',
+          assignments: invite.assignments,
+        },
+      };
+    },
+    true,
+  );
+}
+read(
+  'list_pending_invitation_approvals',
+  'staff_invitations',
+  ['group_admin'],
+  'List my unexpired staff proposals on this connection with QR Admin approval links. These have not been issued.',
+  approvalPage,
+  approvals,
+  true,
+);
+read(
+  'list_staff_invitations',
+  'staff_invitations',
+  ['group_admin'],
+  'List staff awaiting activation by default. Filter issued invitations by status, date, name, role or email. Accepted email does not prove delivery. Legacy time matches are estimates.',
+  invitationPage,
+  invitations,
+  true,
+);
+read(
+  'get_staff_invitation',
+  'staff_invitations',
+  ['group_admin'],
+  'Check the latest issued invitation, delivery evidence and staff activation for a staff ID.',
+  z.object({ staffId: id }).strict(),
+  async (c, i) => (await invitations(c, { limit: 1, status: 'all' }, i.staffId)).items[0],
+  true,
+);
+read(
+  'explain_my_access',
+  'identity',
+  [...all, 'accountant'],
+  'Explain tool access and compare names visible in your client with this connection’s tools/list.',
+  z
+    .object({
+      tool: z.string().max(80).optional(),
+      visibleTools: z.array(z.string().max(80)).max(250).optional(),
+    })
+    .strict(),
+  async (c, i) => {
+    const names = grantedNames(c.access);
+    const t = registry.find((t) => t.name === i.tool);
+    return {
+      available: names.length,
+      tool: i.tool,
+      reason: !i.tool
+        ? undefined
+        : i.tool === 'get_command_status'
+          ? 'allowed'
+          : t
+            ? accessReason(c.access, t)
+            : 'unknown_tool',
+      missingInClient: i.visibleTools
+        ? names.filter((n) => !i.visibleTools!.includes(n))
+        : undefined,
+      outsideScope: i.visibleTools?.filter((n) => !names.includes(n)),
+    };
+  },
+);
 read(
   'get_my_scope',
   'identity',
   [...all, 'accountant'],
-  'Show the current staff identity, property, outlet and granted groups.',
+  'Show the current staff scope and discovery revision. Authorised owners also see a limited invitation status summary.',
   empty,
-  async (c) => ({
-    staff: c.actor.name,
-    roles: c.actor.roles,
-    propertyId: c.property,
-    outletId: c.access.grant.outletId,
-    groups: c.access.groups,
-    tools: [...toolsFor(c.access).map((t) => t.name), 'get_command_status'].sort(),
-  }),
+  async (c) => {
+    const names = grantedNames(c.access);
+    return {
+      staff: c.actor.name,
+      roles: c.actor.roles,
+      propertyId: c.property,
+      outletId: c.access.grant.outletId,
+      groups: c.access.groups,
+      tools: names,
+      discovery: {
+        count: names.length,
+        schemaRevision: catalogue(toolsFor(c.access)).revision,
+        lastListedSchemaRevision: await c.authority.listedCatalogue(c.access.grant.id),
+        revision: createHash('sha256').update(names.join('\n')).digest('hex').slice(0, 16),
+      },
+      ...(names.includes('list_staff_invitations')
+        ? { invitations: await invitationSummary(c) }
+        : {}),
+    };
+  },
 );
 read(
   'list_outlets',
@@ -760,6 +975,148 @@ read(
         menuItem: { select: { sku: true, baseNameI18n: true, imageUrl: true } },
       },
     }),
+);
+const purchaseRoles = ['property_admin', 'group_admin'] as const;
+read(
+  'inventory_control_report',
+  'catalogue',
+  purchaseRoles,
+  'Read current inventory risks, readiness, demand, transfers or purchasing advice. Suggestions do not authorize transactions.',
+  z
+    .object({
+      report: z.enum([
+        'Briefing',
+        'Product readiness',
+        'Stock cover',
+        'Expiry centre',
+        'Transfer first',
+        'Purchase planner',
+        'ABC analysis',
+        'Delivery performance',
+        'Outlet readiness',
+        'Loss register',
+        'Department issues',
+        'Stock loans',
+        'Bottle targets',
+        'Activation gaps',
+        'Price watch',
+        'Stockout risk',
+        'Budget position',
+        'Escalated actions',
+      ]),
+      offset: z.number().int().min(0).default(0),
+    })
+    .strict(),
+  async (c, i) => {
+    const report = await storeRead(c.db, c.property, c.actor, false);
+    const rows = report.rows.filter((r) => r.section === i.report);
+    return { total: rows.length, asOf: report.today, rows: rows.slice(i.offset, i.offset + 50) };
+  },
+  true,
+);
+read(
+  'pending_purchase_orders',
+  'catalogue',
+  purchaseRoles,
+  'List purchase orders awaiting independent approval for this property.',
+  empty,
+  async (c) => {
+    return c.db
+      .$queryRaw`select id,number::text as reference,revision,source,data->>'supplier' as supplier,data->>'total' as total,data->>'lines' as lines from store_documents where property_id=${c.property} and state='Requested' and kind='Order' and author<>${c.actor.id} order by created limit 50`;
+  },
+  true,
+);
+write(
+  'review_purchase_order',
+  'catalogue',
+  purchaseRoles,
+  'Prepare an independent approval or rejection. Review the supplier, quantities and total before confirming with staff authentication.',
+  z
+    .object({
+      document: id,
+      revision: z.number().int().positive(),
+      requestId: id,
+      decision: z.enum(['Approve', 'Reject']),
+      reason,
+    })
+    .strict(),
+  async (c, i) => {
+    const [order] = await c.db.$queryRaw<
+      { supplier: string; lines: string; total: string; reference: string }[]
+    >`select s.name supplier,d.data->>'lines' as lines,d.data->>'total' as total,d.number::text as reference from store_documents d join suppliers s on s.id=d.data->>'supplier' and s."propertyId"=d.property_id where d.property_id=${c.property} and d.id=${i.document} and d.revision=${i.revision} and d.kind='Order' and d.state='Requested' and d.author<>${c.actor.id}`;
+    if (!order)
+      throw new NotFoundException('Purchase order is no longer available for independent review');
+    return {
+      path: 'staff/sku/' + c.property + '/stores',
+      method: 'POST',
+      body: {
+        request: i.requestId,
+        id: i.document,
+        revision: i.revision,
+        action: i.decision,
+        values: i.decision === 'Reject' ? { reason: i.reason } : {},
+      },
+      preview: { ...order, decision: i.decision, reason: i.reason },
+    };
+  },
+  true,
+);
+read(
+  'inventory_review_queue',
+  'catalogue',
+  purchaseRoles,
+  'List stock transfer requests, losses and replenishment shipments needing independent approval.',
+  empty,
+  async (c) => {
+    return c.db
+      .$queryRaw`select id,number::text as reference,revision,kind,source,destination,item,data->>'qty' as units,data->>'lines' as lines,data->>'note' as note from store_documents where property_id=${c.property} and state='Requested' and kind in ('Transfer','Loss','Shipment') and author<>${c.actor.id} order by created limit 50`;
+  },
+  true,
+);
+write(
+  'review_inventory_request',
+  'catalogue',
+  purchaseRoles,
+  'Prepare an independent approval or rejection. Review the stock, location and quantity before staff confirmation.',
+  z
+    .object({
+      document: id,
+      revision: z.number().int().positive(),
+      requestId: id,
+      decision: z.enum(['Approve', 'Reject']),
+      reason,
+    })
+    .strict(),
+  async (c, i) => {
+    const [order] = await c.db.$queryRaw<
+      {
+        kind: string;
+        lines: string | null;
+        reference: string;
+        source: string;
+        destination: string | null;
+        units: string | null;
+        sku: string | null;
+      }[]
+    >`select d.kind,d.source,d.destination,i.sku,d.data->>'qty' units,d.data->>'note' note,d.data->>'lines' as lines,d.number::text as reference from store_documents d left join menu_items i on i.id=d.item and i."propertyId"=d.property_id where d.property_id=${c.property} and d.id=${i.document} and d.revision=${i.revision} and d.kind in ('Transfer','Loss','Shipment') and d.state='Requested' and d.author<>${c.actor.id}`;
+    if (!order)
+      throw new NotFoundException(
+        'Inventory request is no longer available for independent review',
+      );
+    return {
+      path: 'staff/sku/' + c.property + '/stores',
+      method: 'POST',
+      body: {
+        request: i.requestId,
+        id: i.document,
+        revision: i.revision,
+        action: i.decision,
+        values: i.decision === 'Reject' ? { reason: i.reason } : {},
+      },
+      preview: { ...order, decision: i.decision, reason: i.reason },
+    };
+  },
+  true,
 );
 read(
   'list_stock',
@@ -1452,7 +1809,7 @@ read(
   'list_my_orders',
   'orders',
   service,
-  'Find orders you personally took at this outlet. Defaults to today in hotel time. Choose all or a calendar date, with an optional order, room or table search.',
+  'Find orders credited to you at this outlet, including reassignments. Defaults to today in hotel time. Choose all or a calendar date, with an optional order, room or table search.',
   outlet.extend({
     day: z.union([z.literal('today'), z.literal('all'), z.iso.date()]).default('today'),
     q: z.string().trim().max(80).optional(),
@@ -1537,13 +1894,62 @@ for (const mode of ['mine', 'outlet'] as const) {
   );
 }
 
-export const toolsFor = (access: McpAccess) =>
-  registry.filter(
-    (t) =>
-      (!['list_my_reports', 'get_report_download'].includes(t.name) || access.reportsAllowed) &&
-      access.groups.includes(t.group) &&
-      (!t.whole || !access.grant.outletId) &&
-      access.actor.roles.some(
-        (r) => (r.role === 'group_admin' && !requiresCashier(t.roles)) || t.roles.includes(r.role),
-      ),
+function accessReason(a: McpAccess, t: Tool) {
+  if (!a.groups.includes(t.group)) return 'group_not_granted';
+  if (
+    [
+      'inventory_control_report',
+      'review_purchase_order',
+      'pending_purchase_orders',
+      'inventory_review_queue',
+      'review_inventory_request',
+    ].includes(t.name) &&
+    !a.actor.roles.some(
+      (r) =>
+        !r.outletId &&
+        (!r.propertyId || r.propertyId === a.grant.propertyId) &&
+        purchaseRoles.some((role) => role === r.role),
+    )
+  )
+    return 'role_required';
+  if (t.whole && a.grant.outletId) return 'property_grant_required';
+  if (workflowGrant(a, t.name)) return 'allowed';
+  if (
+    !a.actor.roles.some(
+      (r) => (r.role === 'group_admin' && !requiresCashier(t.roles)) || t.roles.includes(r.role),
+    )
+  )
+    return requiresCashier(t.roles) ? 'cashier_required' : 'role_required';
+  if (['list_my_reports', 'get_report_download'].includes(t.name) && !a.reportsAllowed)
+    return 'report_recipient_required';
+  return 'allowed';
+}
+export const toolsFor = (a: McpAccess) => registry.filter((t) => accessReason(a, t) === 'allowed');
+const grantedNames = (a: McpAccess) =>
+  [...toolsFor(a).map((t) => t.name), 'get_command_status'].sort();
+export type RegisterRead = typeof read;
+export type RegisterWrite = typeof write;
+registerStaffWorkflows(read, write);
+registerInsights(read);
+registerOperations(write);
+registerConfiguration(read, write);
+
+export function requiresStepUp(tool: Tool) {
+  return (
+    (tool.whole && tool.roles.length === 1 && tool.roles[0] === 'group_admin') ||
+    [
+      'prepare_order_reassignment',
+      'prepare_breakfast_update',
+      'prepare_breakfast_delivery',
+      'prepare_breakfast_rooms',
+      'review_purchase_order',
+      'review_inventory_request',
+      'decide_manager_action',
+      'request_correction',
+      'apply_check_split',
+      'publish_outlet_prices',
+      'close_business_day',
+      'confirm_collection',
+    ].includes(tool.name)
   );
+}

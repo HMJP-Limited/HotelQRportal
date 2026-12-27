@@ -1,9 +1,22 @@
 /* global Blob, Response */
-import { afterEach, describe, it, vi, expect } from 'vitest';
+import { PDFDocument } from 'pdf-lib';
+import { beforeEach, afterEach, describe, it, vi, expect } from 'vitest';
 import { Client } from './src/client';
+vi.mock('expo', () => ({ reloadAppAsync: vi.fn() }));
 
-vi.mock('expo-secure-store', () => ({ getItem: () => 'a'.repeat(64) }));
-const printer = vi.hoisted(() => ({ direct: vi.fn(), systemPrint: vi.fn(), cleanup: vi.fn() }));
+vi.mock('expo-local-authentication', () => ({ authenticateAsync: vi.fn() }));
+vi.mock('expo-secure-store', () => ({
+  getItem: () => 'a'.repeat(64),
+  setItem: vi.fn(),
+  deleteItemAsync: async () => {},
+}));
+const printer = vi.hoisted(() => ({
+  direct: vi.fn(),
+  systemPrint: vi.fn(),
+  cleanup: vi.fn(),
+  automaticReady: vi.fn(),
+  directFor: vi.fn(),
+}));
 vi.mock('react-native', () => ({
   Platform: { OS: 'android' },
   NativeModules: { HotelPrinter: printer },
@@ -54,6 +67,27 @@ vi.mock('expo-sqlite', async () => {
 });
 const o = { id: 'a', propertyId: 'hotel', isAcceptingOrders: true };
 const other = { ...o, id: 'b' };
+const printTemplates = (site) => ({
+  version: 1,
+  propertyId: site.propertyId,
+  outletId: site.id,
+  zone: 'Africa/Lagos',
+  name: 'Test Hotel',
+  design: 'heritage',
+  margin: 3,
+  automatic: { sales: true, kitchen: true, bar: false },
+  documents: ['kot', 'check', 'sales'].map((kind) => ({
+    kind,
+    paper: '58mm',
+    footer: 'Hotel',
+    logo: false,
+    staff: false,
+    contact: false,
+    font: 'large',
+    spacing: 'normal',
+    copies: 1,
+  })),
+});
 const client = (id = 'one', role = 'waiter') =>
   new Client({
     accessToken: 'test',
@@ -157,6 +191,36 @@ describe('Local recovery and replay', () => {
     expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual(row.body);
     expect(c.jobs(o)).toHaveLength(0);
   });
+  it('keeps a rejected offline sale until the operator accepts the new total for that outlet', async () => {
+    const c = client('reprice');
+    const row = order('original-id');
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response('{"error":{"code":"CONFLICT","message":"Price changed"}}', { status: 409 }),
+      )
+      .mockResolvedValueOnce(new Response('{"number":"A"}'));
+    vi.stubGlobal('fetch', fetch);
+    c.enqueue(o, row);
+    await c.sync(o);
+    await c.sync(o);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(c.jobs(o)[0].problem).toBeTruthy();
+    const draft = { ...row.body, requestId: 'new-id', serviceUnits: 2, pricingRevision: 4 };
+    await expect(c.reprice(other, row.body.requestId, draft, 250000)).rejects.toThrow();
+    await expect(
+      c.reprice(o, row.body.requestId, { ...draft, waiverReason: 'override' }, 250000),
+    ).rejects.toThrow();
+    expect(fetch).toHaveBeenCalledTimes(1);
+    await c.reprice(o, row.body.requestId, draft, 250000);
+    expect(JSON.parse(fetch.mock.calls[1][1].body)).toMatchObject({
+      requestId: row.body.requestId,
+      serviceUnits: 2,
+      expectedTotalMinor: 250000,
+      pricingRevision: 4,
+    });
+    expect(c.jobs(o)).toHaveLength(0);
+  });
   it('retains expired cash orders for reconciliation without automatic replay', async () => {
     vi.useFakeTimers();
     const c = client('expired');
@@ -172,7 +236,12 @@ describe('Local recovery and replay', () => {
 });
 
 describe('Receipt printing', () => {
-  const uri = 'data:application/pdf;base64,JVBERi0xLjQ=';
+  let uri;
+  beforeEach(async () => {
+    const pdf = await PDFDocument.create();
+    pdf.addPage([595, 842]);
+    uri = await pdf.saveAsBase64({ dataUri: true });
+  });
   function receipt() {
     vi.stubGlobal(
       'FileReader',
@@ -187,6 +256,74 @@ describe('Receipt printing', () => {
     vi.spyOn(c, 'api').mockResolvedValue(new Blob([]));
     return c.document('/test/print/receipt');
   }
+  it.each([true, false])(
+    'tracks the outcome of automatic amendment printing, printer returned %s',
+    async (accepted) => {
+      const c = client('change-' + accepted, 'kitchen');
+      c.outlets = [o];
+      printer.automaticReady.mockResolvedValue(true);
+      printer.directFor.mockReset().mockResolvedValue(accepted);
+      vi.stubGlobal(
+        'FileReader',
+        class {
+          readAsDataURL() {
+            this.result = uri;
+            this.onload();
+          }
+        },
+      );
+      const api = vi.spyOn(c, 'api').mockResolvedValue(new Blob([]));
+      const ticket = { id: 'job', station: 'hot' };
+      await expect(c.changePrint(other, ticket, true)).rejects.toThrow();
+      expect(api).not.toHaveBeenCalled();
+      const work = c.changePrint(o, ticket, true);
+      if (accepted) await work;
+      else await expect(work).rejects.toThrow();
+      expect(printer.directFor).toHaveBeenCalledTimes(1);
+      expect(printer.directFor).toHaveBeenCalledWith(c.printerKey(o, 'kitchen'), uri);
+      expect(api).toHaveBeenCalledTimes(2);
+      const [url, claim] = api.mock.calls[0];
+      expect(url).toBe('/staff/assisted-orders/outlets/a/changes/job');
+      expect(claim.action).toBe('original');
+      expect(api).toHaveBeenLastCalledWith(url, {
+        attempt: claim.attempt,
+        action: accepted ? 'submitted' : 'uncertain',
+      });
+    },
+  );
+  it('previews a department PDF without a print and reports the system job against its request', async () => {
+    vi.stubGlobal(
+      'FileReader',
+      class {
+        readAsDataURL() {
+          this.result = uri;
+          this.onload();
+        }
+      },
+    );
+    const c = client('reports', 'runner');
+    c.outlets = [o];
+    c.api = vi
+      .fn()
+      .mockResolvedValueOnce(new Blob([]))
+      .mockResolvedValueOnce({ teams: [{ team: 'bar', paper: 'a4', copies: 3 }] })
+      .mockResolvedValueOnce(new Blob([]))
+      .mockResolvedValue({ saved: true });
+    c.output = vi.fn().mockResolvedValue('Sent to printer');
+    expect(await c.previewService(o, 'bar', 'task')).toBe(uri);
+    expect(c.api.mock.calls[0][1]).toEqual({ team: 'bar', id: 'task', preview: true });
+    expect(c.output).not.toHaveBeenCalled();
+    await c.servicePrint(o, 'bar', 'task');
+    await c.flushResults(o);
+    expect(c.output).toHaveBeenCalledOnce();
+    expect(c.api.mock.calls[2][1].jobs).toEqual(['receipt']);
+    expect(c.api.mock.calls[3][1]).toMatchObject({
+      team: 'bar',
+      job: 'receipt',
+      request: 'task',
+      action: 'submitted',
+    });
+  });
   it('passes the cached PDF to the Android adapter and removes it after handoff', async () => {
     printer.direct.mockResolvedValueOnce(false);
     printer.systemPrint.mockImplementationOnce(async (path) => {
@@ -195,7 +332,7 @@ describe('Receipt printing', () => {
     });
     await receipt();
     expect(printer.systemPrint).toHaveBeenCalledOnce();
-    expect(printer.cleanup).toHaveBeenCalledWith('JVBERi0xLjQ=');
+    expect(printer.cleanup).toHaveBeenCalledWith(uri.split(',')[1]);
   });
   it('never sends a second copy to the system dialog after direct printing', async () => {
     printer.systemPrint.mockClear();
@@ -645,4 +782,245 @@ it('audits a share as an open dialog without claiming a paper print', async () =
     expect.objectContaining({ route: 'share', outcome: 'share_opened' }),
   );
   expect(c.records(o, 'review-print:')).toHaveLength(0);
+});
+it.each(['manual_transfer', 'manual_pos'])(
+  'survives an offline restart, prints marked copies and syncs %s only after sign-in',
+  async (method) => {
+    const id = 'pilot32-' + method;
+    const site = { ...o, nameI18n: { en: 'Pool' } };
+    const c = client(id);
+    c.outlets = [site];
+    c.profile = { cash: true, outletId: o.id, routes: [] };
+    const url = '/staff/assisted-orders/outlets/a?posMenus=1';
+    c.storeFeed(url, { items: [{ name: 'Rice' }] });
+    c.save(site, 'feed:menu', { ...c.read(site, 'feed:menu'), at: Date.now() - 23 * 3600000 });
+    const body = { outletId: o.id, requestId: id, payment: { method }, expectedTotalMinor: 10000 };
+    c.enqueue(site, {
+      body,
+      totals: { ofWhichVat: 0, serviceCharge: 0 },
+      label: 'Table 4',
+      currency: 'NGN',
+      lines: [{ name: 'Rice', route: 'kitchen', entry: { quantity: 1, unitPriceMinor: 10000 } }],
+    });
+    const cold = new Client({ user: c.user, localOnly: true });
+    cold.profile = c.profile;
+    cold.outlets = [site];
+    expect(cold.cached(site, url).items[0].name).toBe('Rice');
+    const fetch = vi.fn().mockResolvedValue(new Response('{"number":"P32"}'));
+    vi.stubGlobal('fetch', fetch);
+    await expect(cold.api('/staff/outlets')).rejects.toThrow();
+    expect(fetch).not.toHaveBeenCalled();
+    const output = vi
+      .spyOn(cold, 'output')
+      .mockRejectedValueOnce(Error('Paper out'))
+      .mockResolvedValue('Sent to printer');
+    await expect(cold.savedTicket(site, id, 'kitchen')).rejects.toThrow('Reconnect');
+    expect(output).not.toHaveBeenCalled();
+    c.save(site, 'print-templates', {
+      key: c.assignmentKey(site),
+      at: Date.now(),
+      data: printTemplates(site),
+    });
+    await expect(cold.savedTicket(site, id, 'kitchen')).rejects.toThrow('Paper out');
+    expect(cold.read(site, 'local-print:Saved ' + id + ':kitchen').result).toContain('Check paper');
+    await cold.savedTicket(site, id, 'kitchen');
+    expect(cold.read(site, 'local-print:Saved ' + id + ':kitchen').attempt).toBe(2);
+    expect(output.mock.calls[1][3]).toBe('kitchen');
+    expect(client('stranger').jobs(site)).toHaveLength(0);
+    const back = client(id);
+    back.profile = c.profile;
+    back.outlets = [site];
+    await back.sync(site);
+    expect(back.jobs(site)).toHaveLength(0);
+    expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual(body);
+  },
+);
+it.each(['cash_on_delivery', 'manual_pos', 'manual_transfer'])(
+  'keeps a linked %s collection after restart and blocks discard and cross-user print',
+  async (method) => {
+    const user = 'pilot33-' + method,
+      site = { ...o, nameI18n: { en: 'Pool' } };
+    const c = client(user, 'cashier');
+    c.profile = { cash: true, outletId: o.id, routes: [] };
+    c.outlets = [site];
+    const body = {
+      outletId: o.id,
+      requestId: user,
+      payment: { method },
+      expectedTotalMinor: 10000,
+    };
+    c.enqueue(site, {
+      body,
+      totals: { ofWhichVat: 0, serviceCharge: 0 },
+      label: 'Table 4',
+      currency: 'NGN',
+      lines: [{ name: 'Rice', route: 'kitchen', entry: { quantity: 1, unitPriceMinor: 10000 } }],
+    });
+    const cash = method === 'cash_on_delivery';
+    c.save(site, 'finance-shift', {
+      batch: {
+        entries: [
+          {
+            id: 'e1',
+            request: user,
+            order: null,
+            method,
+            amount: 10000,
+            tendered: cash ? 15000 : null,
+            reference: cash ? null : 'PAY-9088',
+            at: Date.now(),
+          },
+        ],
+      },
+    });
+    const cold = new Client({ user: c.user, localOnly: true });
+    cold.profile = c.profile;
+    cold.outlets = [site];
+    cold.output = vi.fn().mockResolvedValue('Sent to printer');
+    c.save(site, 'print-templates', {
+      key: c.assignmentKey(site),
+      at: Date.now(),
+      data: printTemplates(site),
+    });
+    expect(() => cold.discard(site, user)).toThrow('provisional collection');
+    await cold.collectionTicket(site, 'e1');
+    await cold.collectionTicket(site, 'e1');
+    expect(cold.read(site, 'local-print:Saved ' + user + ':receipt').attempt).toBe(2);
+    expect(cold.output).toHaveBeenCalledTimes(2);
+    await expect(client('different', 'cashier').collectionTicket(site, 'e1')).rejects.toThrow();
+    await expect(cold.collectionTicket(other, 'e1')).rejects.toThrow();
+    expect(cold.jobs(site)).toHaveLength(1);
+  },
+);
+it('applies the newest assignment response and clears extra tasks on a failed recheck', async () => {
+  const c = client('grant-test');
+  let send;
+  c.api = vi
+    .fn()
+    .mockImplementationOnce(
+      () =>
+        new Promise((r) => {
+          send = r;
+        }),
+    )
+    .mockResolvedValueOnce({
+      grants: [{ propertyId: 'hotel', outletId: 'a', tasks: ['orders.history'] }],
+    })
+    .mockRejectedValueOnce(Error('offline'));
+  const slow = c.refreshGrants();
+  await c.refreshGrants();
+  send({ grants: [{ propertyId: 'hotel', outletId: 'a', tasks: ['kitchen.advance'] }] });
+  await slow;
+  expect(c.user.grants[0].tasks).toEqual(['orders.history']);
+  await c.refreshGrants();
+  expect(c.user.grants).toEqual([]);
+});
+
+describe('Pilot 34 station recovery', () => {
+  const site = { ...o, nameI18n: { en: 'Pool' } };
+  const start = (id, role = 'cashier') => {
+    const c = client('p34-' + id, role);
+    c.outlets = [site];
+    c.profile = { cash: true, outletId: site.id, routes: [] };
+    return c;
+  };
+  const entry = {
+    id: 'old',
+    order: 'order1',
+    request: null,
+    amount: 160000,
+    tendered: null,
+    reference: 'BANK123456',
+    method: 'manual_transfer',
+    revision: 1,
+    at: Date.now(),
+  };
+  const batch = {
+    id: 'batch34',
+    date: '2026-12-22',
+    baseline: 30000,
+    closed: Date.now(),
+    entries: [entry],
+  };
+  const result = { posted: [{ id: 'old', number: 'Pool-451' }], rejected: [] };
+  it('resumes a lost review response, waits for verification and reprints the exact archived entry after restarting', async () => {
+    const c = start('review');
+    c.save(site, 'finance-shift', { batch });
+    c.api = vi.fn().mockRejectedValue(new Error('Offline'));
+    expect(c.hasReplay()).toBe(true);
+    await expect(c.reviewBatch(site, batch.id)).rejects.toThrow('Offline');
+    expect(c.read(site, 'finance-shift')).toEqual({ batch });
+    const d = start('review');
+    d.save(site, 'finance-attempt');
+    d.api = vi.fn().mockResolvedValue({ result: null });
+    d.sync = vi.fn();
+    d.resumePrints = vi.fn();
+    await d.syncOutlets(site, () => true);
+    await d.syncOutlets(site, () => true);
+    expect(d.api).toHaveBeenCalledTimes(1);
+    expect(d.api).toHaveBeenCalledWith('/staff/outlets/a/offline-finance/submit', batch);
+    expect(d.read(site, 'finance-shift').sent).toBe(true);
+    d.api.mockResolvedValue(result);
+    const decision = {
+      reason: 'Verified deposit',
+      checks: [{ id: entry.id, reference: entry.reference, reject: null }],
+    };
+    await d.reviewBatch(site, batch.id, decision);
+    expect(d.api).toHaveBeenCalledWith('/staff/outlets/a/offline-finance/reconcile', {
+      ...decision,
+      id: batch.id,
+      checked: true,
+    });
+    expect(d.read(site, 'finance-shift')).toBeFalsy();
+    const cold = start('review'),
+      ref = 'finance-archive:' + batch.id;
+    expect(cold.read(site, ref).entries[0].reference).toBe('3456');
+    cold.save(site, 'finance-shift', {
+      batch: { id: 'active', entries: [{ ...entry, id: 'different' }] },
+    });
+    cold.output = vi.fn().mockResolvedValue('Printed');
+    cold.api = vi.fn().mockResolvedValue(printTemplates(site));
+    await cold.archivedTicket(site, ref, 'old');
+    expect(cold.output).toHaveBeenCalledTimes(1);
+    const pdf = await PDFDocument.load(cold.output.mock.calls[0][0]);
+    expect(pdf.getPageCount()).toBeGreaterThan(0);
+    await expect(cold.archivedTicket(site, ref, 'different')).rejects.toThrow();
+    const stranger = start('stranger');
+    stranger.api = vi.fn().mockResolvedValue(printTemplates(site));
+    await expect(stranger.archivedTicket(site, ref, 'old')).rejects.toThrow();
+    await expect(start('review', 'waiter').archivedTicket(site, ref, 'old')).rejects.toThrow();
+    expect(cold.output).toHaveBeenCalledTimes(1);
+  });
+  it('blocks uploads for unsynced linked orders, other outlets and lost roles', async () => {
+    const c = start('blocked');
+    c.api = vi.fn();
+    c.enqueue(site, order('blocked'));
+    c.save(site, 'finance-shift', {
+      batch: { ...batch, entries: [{ ...entry, order: null, request: 'blocked' }] },
+    });
+    await expect(c.reviewBatch(site, batch.id)).rejects.toThrow('Sync the linked');
+    await expect(c.reviewBatch(other, batch.id)).rejects.toThrow();
+    await expect(start('blocked', 'waiter').reviewBatch(site, batch.id)).rejects.toThrow();
+    expect(c.api).not.toHaveBeenCalled();
+  });
+  it('recovers a completed review without requesting a second payment', async () => {
+    const c = start('refresh');
+    c.save(site, 'finance-shift', { batch, sent: true });
+    c.api = vi.fn().mockResolvedValue({ result });
+    await c.reviewBatch(site, batch.id);
+    expect(c.api).toHaveBeenCalledWith('/staff/outlets/a/offline-finance/submit', batch);
+    expect(c.read(site, 'finance-archive:' + batch.id).result).toEqual(result);
+    await expect(c.reviewBatch(site, batch.id)).rejects.toThrow();
+    expect(c.api).toHaveBeenCalledTimes(1);
+  });
+  it('preserves a newer paper warning and retains the checked copy history', () => {
+    const c = start('paper'),
+      ref = 'local-print:Saved a:receipt',
+      latest = { attempt: 2, at: 12, result: 'Output unconfirmed' };
+    c.save(site, ref, latest);
+    c.confirmPaper(site, ref, { attempt: 1, at: 10 });
+    expect(c.read(site, ref)).toEqual(latest);
+    c.confirmPaper(site, ref, latest);
+    expect(c.read(site, ref)).toMatchObject({ ...latest, checkedAt: expect.any(Number) });
+  });
 });

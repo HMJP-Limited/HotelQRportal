@@ -1,10 +1,30 @@
+import { cashierAccess } from '@hotelqr/contracts';
+import { TillOrderSearch } from '../till/order-search.js';
+import { TillViewOptions, useTillView, type TillPeriod } from '../till/view-options.js';
+import { TillShiftRanges } from '../till/shift-range.js';
+import type { CampaignDiscount, PromoCodeState } from '@hotelqr/contracts';
+import { SplitSales } from '../split-sales.js';
+import { canSee, task } from '../../lib/portal-policy.js';
+import { defaultDestination } from './default-destination.js';
+import { orderStation } from '../split-receiver.js';
+import { CategoryTab, categoryKey } from './category-tab.js';
+import { OutletBalances } from '../till/outlet-balances.js';
+import { useSalesScanner } from './scan.js';
+import type { LocalShift } from '../../desktop/independent.js';
+import { OwnerRequest } from '@hotelqr/report-ui';
+import { LocalPrint, offlineNumber } from '../../desktop/local-ticket.js';
+import { blocked, fetchMenu, fresh, savedMenu, type PosContext } from '../../desktop/catalogue.js';
+import { BillPayment } from '../till/bill-payment.js';
+import { useCharge, menuLines } from './charge-control.js';
+import { destinationPricing } from './destination-pricing.js';
+import { OrderServices } from '../runner/service-console.js';
 import { usePosConnection } from '../../desktop/connection.js';
 import { SummaryButton } from '../../desktop/daily-summary.js';
 import { CashTabs } from '../../desktop/cash.js';
 import { pos, vault, deskSetting } from '../../desktop/bridge.js';
 import { Desk } from '../../desktop/desk.js';
 import { orderTotals, type PricingPolicy } from '@hotelqr/contracts';
-import { enqueueCash, useOrderOutbox } from '../../lib/order-outbox.js';
+import { enqueueLocal, enqueueCash, useOrderOutbox } from '../../lib/order-outbox.js';
 import { inApp, native, draftKeyFor, draftChanged, draftLifetime } from '../../lib/mobile.js';
 import { MenuPhoto, MobileProduct, MobileFilters } from './mobile-menu.js';
 import { LoadingSkeleton } from '@hotelqr/auth-ui/loading-skeleton';
@@ -32,11 +52,20 @@ import {
 import { useLocation, useNavigate, useSearch } from '@tanstack/react-router';
 import { PrintOrder, PrintLookup } from './print-order.js';
 import { Folios } from '../till/folios.js';
+import { Handoff } from '../../desktop/handoff.js';
+import { ServiceForm } from '../../desktop/service-form.js';
+import {
+  menuLabels,
+  menuView,
+  sectionOf,
+  serviceShortcuts,
+  type Section,
+} from '../../desktop/menus.js';
 import { Handover } from '../till/handover.js';
 import { ManualPayments } from '../till/manual-payments.js';
 import { TableChecks } from '../till/checks.js';
 import { TillPanel } from '../till/panel.js';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useMemo } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { AssistedDraft, AssistedPlacement } from '@hotelqr/contracts';
 import { api, ApiError } from '../../lib/api.js';
@@ -62,6 +91,10 @@ export type Outlet = {
 };
 type Option = { id: string; name: string; priceDeltaMinor: string; allergenTags: string[] };
 export type Item = {
+  menuSection?: import('../../desktop/menus.js').Section;
+  serviceType?:
+    'maintenance' | 'laundry' | 'towels' | 'concierge' | 'spa' | 'housekeeping' | 'bill' | 'waiter';
+  barcodes?: import('@hotelqr/contracts').ScanLink[];
   sku?: string;
   imageUrl?: string | null;
   photoFit?: 'cover' | 'contain' | null;
@@ -80,7 +113,11 @@ export type Item = {
   }[];
 };
 export type Context = {
+  preparationRule?: { source: string; food: string; drinks: string; autoPrint: boolean };
+  canWaive?: boolean;
+  posMenus?: import('../../desktop/menus.js').PosMenus;
   pricing?: PricingPolicy;
+  roomPricing?: PricingPolicy;
   paused: boolean;
   currency: string;
   checkoutMethods?: Method[];
@@ -92,6 +129,8 @@ export type Context = {
 };
 export type Line = AssistedDraft['items'][number] & { key: string; name: string; options: string };
 export type Quote = {
+  promotion?: CampaignDiscount;
+  promoCode?: PromoCodeState;
   verification?: string;
   itemsSubtotal: string;
   serviceCharge: string;
@@ -282,15 +321,31 @@ export function ItemEditor({
 }
 
 export function AssistedOrders() {
+  const search = useSearch({ from: '/assisted-orders' });
+  return <OrderWorkspace search={search} />;
+}
+export function OrderWorkspace({
+  local,
+  search: routeSearch,
+}: {
+  local?: LocalShift;
+  search: {
+    tool?: string;
+    outletId?: string;
+    bill?: string;
+    editMethod?: boolean;
+    collection?: 'manual' | 'cash';
+  };
+}) {
   const client = useQueryClient();
-  const user = currentUser()!;
-  const cashierRoles = user.roles.filter((r) => r.role === 'cashier');
+  const user = local?.user ?? currentUser()!;
+  const cashierRoles = user.roles.filter((r) => cashierAccess(r));
   const canSettle = (outlet?: Outlet) =>
     !!outlet &&
     cashierRoles.some(
       (r) => r.propertyId === outlet.propertyId && (!r.outletId || r.outletId === outlet.id),
     );
-  const offlineCash = !!pos && sessionStorage.getItem('pos.cash') === 'true';
+  const permitsQueue = local ? local.cash : !!pos && sessionStorage.getItem('pos.cash') === 'true';
   const storage = 'hotelqr.assisted.pending.' + user.id;
   const [pending, setPending] = useState<Pending | null>(() => {
     try {
@@ -303,11 +358,12 @@ export function AssistedOrders() {
       return null;
     }
   });
+  const [localNumber, setLocalNumber] = useState('');
   const [cashTab, setCashTab] = useState('cash');
   const [network, setConnected] = useState(navigator.onLine);
   const connection = usePosConnection();
-  const connected = network && (!connection || connection.state === 'online');
-  const outbox = useOrderOutbox(user.id, connected);
+  const reachable = !local && network && (!connection || connection.state === 'online');
+  const outbox = useOrderOutbox(user.id, reachable);
   const submitting = useRef(false);
   useEffect(() => {
     const sync = () => setConnected(navigator.onLine);
@@ -327,12 +383,7 @@ export function AssistedOrders() {
   const handoverAccess = user.roles.some((r) =>
     ['manager', 'property_admin', 'group_admin'].includes(r.role),
   );
-  const {
-    tool,
-    outletId: alertOutlet,
-    bill: targetBill,
-    collection,
-  } = useSearch({ from: '/assisted-orders' });
+  const { tool, outletId: alertOutlet, bill: targetBill, editMethod, collection } = routeSearch;
   const view = pathname.endsWith('/cashier')
     ? 'cash'
     : pathname.endsWith('/table-checks')
@@ -342,38 +393,57 @@ export function AssistedOrders() {
         : tool === 'folios' && receptionAccess
           ? 'folios'
           : 'order';
+  const [handover, setHandover] = useState(false);
+  useEffect(() => setHandover(false), [view, alertOutlet, targetBill, user.id]);
   const [counter, showCounter] = useState(false);
   const draftKey = draftKeyFor(user.id);
-  const [restored] = useState<{ outletId: string; destination: string; lines: Line[] } | null>(
-    () => {
-      if (pending) return null;
-      try {
-        const data = JSON.parse(vault.getItem(draftKey) ?? 'null');
-        if (
-          data &&
-          typeof data.outletId === 'string' &&
-          typeof data.destination === 'string' &&
-          Array.isArray(data.lines) &&
-          data.lines.length &&
-          Date.now() - data.at < draftLifetime
-        )
-          return data;
-      } catch {
-        /* Continue without a local draft. */
-      }
-      return null;
-    },
-  );
+  const [restored] = useState<{
+    outletId: string;
+    destination: string;
+    lines: Line[];
+    serviceUnits?: number;
+  } | null>(() => {
+    if (pending) return null;
+    try {
+      const data = JSON.parse(vault.getItem(draftKey) ?? 'null');
+      if (
+        pos &&
+        data?.committing &&
+        vault.getItem('hotelqr.outbox.' + user.id + '.' + data.committing)
+      )
+        return null;
+      if (
+        data &&
+        typeof data.outletId === 'string' &&
+        typeof data.destination === 'string' &&
+        Array.isArray(data.lines) &&
+        data.lines.length &&
+        Date.now() - data.at < draftLifetime
+      )
+        return data;
+    } catch {
+      /* Continue without a local draft. */
+    }
+    return null;
+  });
   const [outletId, setOutlet] = useState(restored?.outletId ?? '');
   const [destination, setDestination] = useState(restored?.destination ?? '');
   const [editingService, setEditingService] = useState(false);
   const [checkoutId, setCheckoutId] = useState('');
-  const [method, setMethod] = useState<Method>('cash_on_delivery');
+  const [promoCode, setPromoCode] = useState('');
+  const [method, setMethod] = useState<Method>('manual_pos');
   const [guestName, setGuestName] = useState('');
   const [category, setCategory] = useState('');
   const perPage = inApp() ? 12 : 6;
   const [search, setSearch] = useState('');
-  const [itemId, setItem] = useState('');
+  const [{ itemId, scanLinkId: editLink, scanSku: editSku }, chooseItem] = useState<{
+    itemId: string;
+    scanLinkId?: string;
+    scanSku?: string;
+  }>({ itemId: '' });
+  function setItem(itemId: string, scanLinkId?: string, scanSku?: string) {
+    chooseItem({ itemId, scanLinkId, scanSku });
+  }
   const [page, setPage] = useState(0);
   const menuGrid = useRef<HTMLDivElement>(null);
   const ticket = useRef<HTMLElement>(null);
@@ -385,17 +455,27 @@ export function AssistedOrders() {
   }
   const [lines, setLines] = useState<Line[]>(restored?.lines ?? []);
   const [draftError, setDraftError] = useState(false);
+  const [savedUnits, saveUnits] = useState(restored?.serviceUnits);
   useEffect(() => {
     try {
       if (pending || !lines.length) vault.removeItem(draftKey);
       else
-        vault.setItem(draftKey, JSON.stringify({ at: Date.now(), outletId, destination, lines }));
+        vault.setItem(
+          draftKey,
+          JSON.stringify({
+            at: Date.now(),
+            outletId,
+            destination,
+            lines,
+            serviceUnits: savedUnits,
+          }),
+        );
       window.dispatchEvent(new Event(draftChanged));
       setDraftError(false);
     } catch {
       setDraftError(true);
     }
-  }, [pending, draftKey, lines, outletId, destination]);
+  }, [pending, draftKey, lines, outletId, destination, savedUnits]);
   const [quote, setQuote] = useState<Quote | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -406,21 +486,62 @@ export function AssistedOrders() {
     else if (quote) ticket.current?.scrollIntoView({ block: 'nearest' });
   }, [pending, receipt, quote, error]);
   const [placedAt, setPlacedAt] = useState('');
+  const localOutlets = useMemo(() => {
+    if (!local) return;
+    try {
+      const list = JSON.parse(
+        vault.getItem('hotelqr.catalogue.' + user.id + '.directory') ?? '[]',
+      ) as Outlet[];
+      return list.filter(
+        (o) =>
+          (!deskSetting('outlet') || o.id === deskSetting('outlet')) && !!savedMenu(user, o.id),
+      );
+    } catch {
+      return [];
+    }
+  }, [local, user.id]);
   const outlets = useQuery({
-    queryKey: ['assisted-outlets', user.id],
+    enabled: !local,
+    initialData: localOutlets,
+    queryKey: local ? ['independent-outlets', user.id] : ['assisted-outlets', user.id],
     queryFn: () => api<Outlet[]>(endpoint + '/outlets'),
+    select: (rows) =>
+      local
+        ? rows
+        : rows.filter((o) =>
+            canSee(
+              user,
+              view === 'checks'
+                ? '/assisted-orders/table-checks'
+                : view === 'cash'
+                  ? '/assisted-orders/cashier'
+                  : '/assisted-orders',
+              o.propertyId,
+              o.id,
+            ),
+          ),
   });
   // Other tools can inspect a different outlet without redirecting the draft or its payment.
+  const [tillView, setTillView] = useTillView(user.id);
+  const [tillPeriod, setTillPeriod] = useState<TillPeriod>('shift');
+  const [tillSearch, setTillSearch] = useState('');
   const [toolOutlets, setToolOutlets] = useState<Record<string, string>>({});
   const allowedOutlets = outlets.data?.filter((o) => view !== 'cash' || canSettle(o)) ?? [];
   useEffect(() => {
     if (alertOutlet && view === 'cash') setToolOutlets((prev) => ({ ...prev, cash: alertOutlet }));
     if (view === 'cash' && targetBill && collection) setCashTab(collection);
   }, [alertOutlet, view, targetBill, collection]);
-  const toolChoice = toolOutlets[view] ?? (view === 'cash' ? alertOutlet : undefined) ?? outletId;
+  const multiple = view === 'cash' && allowedOutlets.length > 1;
+  const toolChoice = multiple
+    ? alertOutlet
+    : view === 'cash' && targetBill
+      ? alertOutlet
+      : (toolOutlets[view] ?? (view === 'cash' ? alertOutlet : undefined) ?? outletId);
   const toolOutlet =
     allowedOutlets.find((o) => o.id === toolChoice) ??
-    (allowedOutlets.length === 1 ? allowedOutlets[0] : undefined);
+    (allowedOutlets.length === 1 && !(view === 'cash' && targetBill)
+      ? allowedOutlets[0]
+      : undefined);
   const billNumber = alertOutlet === toolOutlet?.id ? targetBill : undefined;
   function setView(next: string) {
     if (next === 'cash')
@@ -446,14 +567,27 @@ export function AssistedOrders() {
     });
   }
   const menuOutletId = view === 'checks' ? toolOutlet?.id : outletId;
-  const context = useQuery({
-    queryKey: ['assisted-menu', user.id, menuOutletId],
-    enabled: Boolean(menuOutletId) && ['order', 'checks'].includes(view),
-    queryFn: () => api<Context>(endpoint + '/outlets/' + menuOutletId),
+  const desktopOrder = !!pos && view === 'order';
+  const authorised = !!outlets.data?.some((o) => o.id === menuOutletId) && !blocked(outlets.error);
+  const context = useQuery<PosContext>({
+    queryKey: ['assisted-menu', user.id, menuOutletId, view, Boolean(pos)],
+    enabled:
+      Boolean(menuOutletId) &&
+      ['order', 'checks'].includes(view) &&
+      (!desktopOrder || (reachable && authorised)),
+    refetchInterval: 30000,
+    refetchOnWindowFocus: 'always',
+    refetchOnReconnect: 'always',
+    queryFn: ({ signal }) =>
+      desktopOrder
+        ? fetchMenu(user, menuOutletId!, signal)
+        : api<Context>(
+            endpoint + '/outlets/' + menuOutletId + (view === 'order' ? '?posMenus=1' : ''),
+          ),
   });
   const unfinished = useQuery({
     queryKey: ['assisted-pending-cards', user.id],
-    enabled: view === 'order',
+    enabled: !local && view === 'order',
     queryFn: () => api<(Receipt & { destination: string })[]>(endpoint + '/pending-cards'),
   });
   useEffect(() => {
@@ -462,27 +596,173 @@ export function AssistedOrders() {
       view === 'order' &&
       !outletId &&
       outlets.data?.some((o) => o.id === deskSetting('outlet') && o.open)
-    )
-      setOutlet(deskSetting('outlet'));
-    else if (view === 'order' && !outletId && outlets.data?.length === 1 && outlets.data[0]?.open)
+    ) {
+      const configured = outlets.data.find((o) => o.id === deskSetting('outlet'))!;
+      setOutlet(configured.id);
+      setDestination(defaultDestination(configured.name));
+    } else if (
+      view === 'order' &&
+      !outletId &&
+      outlets.data?.length === 1 &&
+      outlets.data[0]?.open
+    ) {
       setOutlet(outlets.data[0]!.id);
+      setDestination(defaultDestination(outlets.data[0]!.name));
+    }
   }, [outlets.data, outletId, view]);
-  const menu = context.data;
+  const [section, pick] = useState<Section>();
+  const [sent, notice] = useState('');
+  // Never load a previous operator's outlet directory or bypass a server denial.
+  const [minute, tick] = useState(0);
+  useEffect(() => {
+    if (!desktopOrder) return;
+    const id = setInterval(() => tick((m) => m + 1), 60000);
+    return () => clearInterval(id);
+  }, [desktopOrder]);
+  const denied = desktopOrder && (!authorised || blocked(context.error));
+  const live =
+    !desktopOrder ||
+    (!denied &&
+      reachable &&
+      context.isSuccess &&
+      outlets.isSuccess &&
+      !!context.data?.snapshot &&
+      fresh(context.data.snapshot.at));
+  const saved = useMemo(
+    () =>
+      desktopOrder && !denied && !live && menuOutletId ? savedMenu(user, menuOutletId) : undefined,
+    [desktopOrder, denied, live, menuOutletId, user.id, minute, context.dataUpdatedAt],
+  );
+  const source = live ? context.data : saved;
+  const connected = reachable && live;
+  const independent =
+    !!pos &&
+    !pos.practice &&
+    desktopOrder &&
+    !reachable &&
+    !!saved?.snapshot?.stored &&
+    !saved.paused &&
+    (!local || Date.now() < local.until);
+  const offlineCash =
+    independent && permitsQueue && !!saved?.checkoutMethods?.includes('cash_on_delivery');
+  const menu: Context | undefined =
+    source && view === 'order' && source.posMenus?.order.includes('services')
+      ? {
+          ...source,
+          items: [...source.items, ...serviceShortcuts],
+        }
+      : source;
+  const visible = menuView(menu, section);
+  function switchMenu(next: Section) {
+    pick(next);
+    setCategory('');
+    setPage(0);
+    setSearch('');
+    setItem('');
+    notice('');
+  }
   const outlet = outlets.data?.find((o) => o.id === outletId);
+
+  useEffect(() => {
+    if (!desktopOrder || !reachable || !authorised || !outlet) return;
+    void import('../../desktop/template-cache.js')
+      .then((m) => m.syncTemplates(user.id, outlet.id))
+      .catch(() => {});
+  }, [desktopOrder, reachable, authorised, outlet?.id, user.id]);
+  const scanInput = useRef<HTMLInputElement>(null);
+  const scanner = useSalesScanner({
+    currency: menu?.currency,
+    input: scanInput,
+    items: menu?.items ?? [],
+    outlet,
+    record: connected,
+    enabled:
+      !counter &&
+      !receipt &&
+      !pending &&
+      view === 'order' &&
+      !pos &&
+      !inApp() &&
+      !quote &&
+      !busy &&
+      !itemId &&
+      !!menu &&
+      !menu.paused &&
+      !!destination,
+    add(hit, units, scanLinkId, scanSku) {
+      setSearch('');
+      setError('');
+      switchMenu(sectionOf(hit));
+      if (hit.serviceType || hit.allergenTags.length || hit.modifierGroups.length)
+        return setItem(hit.id, scanLinkId, scanSku);
+      setLines((old) => {
+        const match = old.find(
+          (l) =>
+            l.outletMenuItemId === hit.id &&
+            l.scanLinkId === scanLinkId &&
+            l.scanSku === scanSku &&
+            !l.notes &&
+            !l.options &&
+            l.quantity + units <= 99 &&
+            l.unitPriceMinor === Number(hit.priceMinor),
+        );
+        if (match)
+          return old.map((l) => (l === match ? { ...l, quantity: l.quantity + units } : l));
+        return [
+          ...old,
+          {
+            key: crypto.randomUUID(),
+            name: hit.name,
+            quantity: units,
+            scanLinkId,
+            scanSku,
+            outletMenuItemId: hit.id,
+            selectedModifiers: [],
+            options: '',
+            notes: null,
+            unitPriceMinor: Number(hit.priceMinor),
+          },
+        ];
+      });
+    },
+  });
   const item = menu?.items.find((i) => i.id === itemId);
   const activeCategory =
-    category && menu?.items.some((i) => i.category?.id === category) ? category : '';
+    category && visible.items.some((i) => categoryKey(i) === category) ? category : '';
   const filtered =
-    menu?.items.filter(
+    visible.items.filter(
       (i) =>
-        (!activeCategory || i.category?.id === activeCategory) &&
-        i.name.toLowerCase().includes(search.trim().toLowerCase()),
+        (!activeCategory || categoryKey(i) === activeCategory) &&
+        [i.name, i.sku].join(' ').toLowerCase().includes(search.trim().toLowerCase()),
     ) ?? [];
   const lastPage = Math.max(0, Math.ceil(filtered.length / perPage) - 1);
   const currentPage = Math.min(page, lastPage);
   const quantity = lines.reduce((sum, line) => sum + line.quantity, 0);
   const subtotal = lines.reduce((sum, line) => sum + line.quantity * line.unitPriceMinor, 0);
   const [kind, locationId] = destination.split('/');
+  const charge = useCharge(
+    destinationPricing(menu, destination),
+    menuLines(menu, lines),
+    menu?.currency ?? '',
+    !!menu?.canWaive && connected,
+    !!quote || busy,
+  );
+  const pricing = charge.pricing;
+  useEffect(() => {
+    if (restored?.serviceUnits) charge.setCount(String(restored.serviceUnits));
+  }, [restored]);
+  useEffect(() => {
+    saveUnits(charge.input.serviceUnits);
+  }, [charge.input.serviceUnits]);
+  useEffect(() => {
+    if (!lines.length) {
+      charge.setCount('1');
+      charge.waive(null);
+    }
+  }, [lines.length]);
+  useEffect(() => {
+    charge.waive(null);
+  }, [outletId, destination]);
   const destinationLabel =
     kind === 'pickup'
       ? 'Outlet pickup'
@@ -494,12 +774,32 @@ export function AssistedOrders() {
     kind === 'room' && menu?.rooms.some((r) => r.id === locationId && r.roomChargeAvailable);
   const methods: Method[] = [
     ...(menu?.checkoutMethods ?? (['cash_on_delivery'] as Method[])).filter(
-      (m) => !['card', 'room_charge'].includes(m),
+      (m) =>
+        !['card', 'room_charge'].includes(m) &&
+        (!independent || m !== 'cash_on_delivery' || offlineCash),
     ),
     ...(menu?.cardAvailable ? ['card' as const] : []),
     ...(eligibleRoom ? ['room_charge' as const] : []),
   ];
   const selected = methods.includes(method) ? method : (methods[0] ?? 'cash_on_delivery');
+  const [localReview, reviewLocally] = useState(false);
+  const offlineOrder =
+    independent &&
+    methods.includes(selected) &&
+    ['manual_pos', 'manual_transfer', 'cash_on_delivery'].includes(selected);
+  useEffect(() => {
+    if (
+      desktopOrder &&
+      quote &&
+      !busy &&
+      (localReview === connected || (!connected && !offlineOrder))
+    ) {
+      setQuote(null);
+    } else if (menu?.checkoutMethods && quote && !busy && !methods.includes(method)) {
+      setQuote(null);
+      setError('Payment method disabled. Choose an available method and review the order again.');
+    }
+  }, [menu, quote, busy, method, methods, desktopOrder, connected, offlineOrder, localReview]);
   const destinationValid =
     kind === 'pickup' ||
     (kind === 'room' && menu?.rooms.some((r) => r.id === locationId)) ||
@@ -542,15 +842,19 @@ export function AssistedOrders() {
     </>
   );
   const resetPayment = () => {
-    setMethod('cash_on_delivery');
+    setMethod('manual_pos');
     setGuestName('');
   };
   function chooseOutlet(id: string) {
+    pick(undefined);
+    notice('');
     setEditingService(false);
     setViewTicket(false);
     setToolOutlets({});
     setOutlet(id);
-    setDestination('');
+    const site = outlets.data?.find((o) => o.id === id);
+    if (site && !local) orderStation(site.propertyId, user.id, site.id);
+    setDestination(defaultDestination(site?.name));
     setCategory('');
     setItem('');
     setSearch('');
@@ -594,29 +898,68 @@ export function AssistedOrders() {
       window.removeEventListener('hotelqr:native', scanned);
     };
   }, [outlets.data, lines.length, view, busy, quote, pending, receipt]);
+  const promoField = quantity > 0 && !quote && (
+    <details className="pos-promotion" open={promoCode.trim() ? true : undefined}>
+      <summary>Promo code</summary>
+      <label>
+        Enter code
+        <input
+          type="text"
+          value={promoCode}
+          onChange={(event) => setPromoCode(event.target.value)}
+          maxLength={32}
+          autoComplete="off"
+          spellCheck={false}
+          disabled={busy}
+        />
+      </label>
+    </details>
+  );
   const draft = (): Omit<AssistedDraft, 'payment'> => ({
     outletId,
+    ...(promoCode.trim() && { promoCode: promoCode.trim().toUpperCase() }),
+    ...charge.input,
     destination:
       kind === 'table' || kind === 'room' ? { kind, id: locationId! } : { kind: 'pickup' },
     items: lines.map(({ key: _key, name: _name, options: _options, ...line }) => line),
   });
+  function requireRoute(items: { outletMenuItemId: string }[]) {
+    const rule = menu?.preparationRule;
+    if (!rule || !menu) return;
+    for (const line of items) {
+      const item = menu.items.find((i) => i.id === line.outletMenuItemId);
+      const section = item && sectionOf(item);
+      if (!section || (section !== 'services' && rule[section] !== rule.source))
+        throw Error('This order needs another outlet. Reconnect before placing it.');
+    }
+  }
   async function review() {
+    if (!connected && promoCode.trim()) {
+      setError('Reconnect to check the promo code, or clear it to place the order offline.');
+      return;
+    }
+    if (!charge.valid) {
+      setError('Check the service count or exemption reason.');
+      return;
+    }
     setBusy(true);
     setError('');
     try {
+      if (!connected) requireRoute(lines);
+      reviewLocally(!connected);
       const id = crypto.randomUUID();
       setCheckoutId(id);
       setMethod(selected);
       if (
         !connected &&
-        (inApp() || offlineCash) &&
-        selected === 'cash_on_delivery' &&
-        menu?.pricing
+        ((inApp() && selected === 'cash_on_delivery') || offlineOrder) &&
+        menu &&
+        pricing
       ) {
         setQuote({
           ...orderTotals(
             lines.map((l) => ({ linePriceMinor: l.quantity * l.unitPriceMinor })),
-            menu.pricing,
+            pricing,
           ),
           currency: menu.currency,
         });
@@ -644,11 +987,78 @@ export function AssistedOrders() {
     setBusy(true);
     setError('');
     try {
+      if (!connected || !navigator.onLine) requireRoute(attempt.body.items);
       const cash = attempt.body.payment?.method === 'cash_on_delivery';
+      if (
+        desktopOrder &&
+        !connected &&
+        localReview &&
+        offlineOrder &&
+        quote &&
+        saved?.snapshot &&
+        outlet &&
+        fresh(saved.snapshot.at) &&
+        (!local || Date.now() < local.until)
+      ) {
+        const at = Date.now();
+        const reference = offlineNumber(attempt);
+        const items = attempt.body.items.map((item) => {
+          const notes = (
+            'Offline ' +
+            reference +
+            ' | Check paper ticket before preparing. ' +
+            (item.notes ?? '')
+          ).trim();
+          if (notes.length > 500)
+            throw Error('Shorten item notes to 440 characters for offline orders.');
+          return { ...item, notes };
+        });
+        const row = {
+          ...attempt,
+          at,
+          currency: saved.currency,
+          body: { ...attempt.body, items, pricingRevision: saved.pricingRevision },
+          ticket: {
+            quote,
+            operator: user.name,
+            terminal: deskSetting('name'),
+            hotel: outlet.property,
+            lines,
+            version: saved.snapshot.version,
+          },
+        };
+        vault.setItem(
+          draftKey,
+          JSON.stringify({
+            at,
+            outletId,
+            destination,
+            lines,
+            serviceUnits: savedUnits,
+            committing: attempt.body.requestId,
+          }),
+        );
+        enqueueLocal(user.id, row);
+        setLines([]);
+        setPromoCode('');
+        setDestination(defaultDestination(outlet?.name));
+        setQuote(null);
+        resetPayment();
+        setItem('');
+        setViewTicket(false);
+        setLocalNumber(offlineNumber(row));
+        return;
+      }
+      if (desktopOrder && (!connected || localReview)) {
+        setQuote(null);
+        setError('Reconnect and review this order before submitting.');
+        return;
+      }
       if (cash && (inApp() || offlineCash) && !navigator.onLine && menu) {
         enqueueCash(user.id, { ...attempt, currency: menu.currency, at: Date.now() });
         setLines([]);
-        setDestination('');
+        setPromoCode('');
+        setDestination(defaultDestination(outlet?.name));
         setQuote(null);
         resetPayment();
         setViewTicket(false);
@@ -680,7 +1090,7 @@ export function AssistedOrders() {
       setLines([]);
       setViewTicket(false);
       setItem('');
-      setDestination('');
+      setDestination(defaultDestination(outlet?.name));
       void client.invalidateQueries();
     } catch (e) {
       if (e instanceof ApiError && [400, 403, 404, 409, 422].includes(e.status)) {
@@ -704,12 +1114,13 @@ export function AssistedOrders() {
         <section className="assisted-panel" aria-label="Offline orders">
           <h2>Offline orders</h2>
           <p>
-            Only orders with a confirmation number have reached the kitchen. Keep this workspace
-            open when reconnecting.
+            Local orders are unpaid. Hand the printed ticket to the kitchen and check for duplicates
+            after sync. Sign in online as the original operator to sync.
           </p>
           {outbox.rows.map((row) => (
             <article key={row.body.requestId} className="mobile-outbox">
               <strong>
+                {row.ticket && offlineNumber(row) + ' · '}
                 {row.destination} · {money(row.body.expectedTotalMinor, row.currency)}
               </strong>
               <small>
@@ -720,35 +1131,36 @@ export function AssistedOrders() {
                   ? 'Confirmed · ' + row.number
                   : (row.failure ?? (outbox.busy ? 'Sending…' : 'Queued for connection'))}
               </p>
+              {row.ticket && !row.number && <LocalPrint row={row} user={user.id} />}
               <div className="ops-actions">
-                {row.number ? (
-                  <PrintOrder outletId={row.body.outletId} reference={row.number} />
-                ) : (
-                  row.failure && (
-                    <button
-                      className="ops-button"
-                      disabled={!connected || outbox.busy}
-                      onClick={() => void outbox.send(row.body.requestId)}
-                    >
-                      Retry same order
-                    </button>
-                  )
-                )}
-                <button
-                  className="ops-button"
-                  disabled={outbox.busy}
-                  onClick={() => {
-                    if (
-                      row.number ||
-                      window.confirm(
-                        'Remove this local entry? Check existing orders first. This cannot cancel a submitted order.',
+                {row.number
+                  ? !local && <PrintOrder outletId={row.body.outletId} reference={row.number} />
+                  : row.failure && (
+                      <button
+                        className="ops-button"
+                        disabled={!connected || outbox.busy}
+                        onClick={() => void outbox.send(row.body.requestId)}
+                      >
+                        Retry same order
+                      </button>
+                    )}
+                {(!row.ticket || row.number) && (
+                  <button
+                    className="ops-button"
+                    disabled={outbox.busy}
+                    onClick={() => {
+                      if (
+                        row.number ||
+                        window.confirm(
+                          'Remove this local entry? Check existing orders first. This cannot cancel a submitted order.',
+                        )
                       )
-                    )
-                      outbox.dismiss(row);
-                  }}
-                >
-                  {row.number ? 'Done' : 'Remove local entry'}
-                </button>
+                        outbox.dismiss(row);
+                    }}
+                  >
+                    {row.number ? 'Done' : 'Remove local entry'}
+                  </button>
+                )}
               </div>
             </article>
           ))}
@@ -780,6 +1192,14 @@ export function AssistedOrders() {
       )}
     </>
   );
+  if (local && (pending || !localOutlets?.length))
+    return (
+      <p role="alert">
+        {pending
+          ? 'A previous checkout needs online verification. Sign in online before taking another order.'
+          : 'No current saved menu. Reconnect and sync prices for this profile.'}
+      </p>
+    );
   if ((pos || counter) && view === 'order' && !receipt && !pending)
     return (
       <>
@@ -789,14 +1209,20 @@ export function AssistedOrders() {
           </button>
         )}
         <Desk
+          charge={charge}
           user={user.id}
           outlets={outlets.data ?? []}
           outletId={outletId}
           destination={destination}
           label={destination ? location : (outlet?.name ?? 'Draft')}
           menu={menu}
-          loading={outlets.isLoading || context.isLoading}
-          failed={outlets.isError || context.isError}
+          loading={!menu && (outlets.isLoading || context.isLoading)}
+          failed={
+            !menu &&
+            (outlets.isError ||
+              context.isError ||
+              (desktopOrder && !!menuOutletId && (!reachable || denied)))
+          }
           retry={() => {
             void outlets.refetch();
             if (outletId) void context.refetch();
@@ -810,9 +1236,11 @@ export function AssistedOrders() {
           lines={lines}
           setLines={setLines}
           payment={paymentFields}
+          promo={promoField}
           method={selected}
           allowed={
             !!(
+              charge.valid &&
               destinationValid &&
               outlet?.open &&
               lines.length &&
@@ -820,12 +1248,38 @@ export function AssistedOrders() {
               !menu.paused &&
               methods.length &&
               (selected !== 'room_charge' || guestName.trim().length >= 2) &&
-              (connected || (offlineCash && menu.pricing && selected === 'cash_on_delivery'))
+              (connected || (offlineOrder && pricing))
             )
           }
           busy={busy}
           review={() => void review()}
           quote={quote}
+          internal={
+            quote &&
+            outlet &&
+            connected &&
+            !busy &&
+            !local &&
+            !pos?.practice &&
+            !localReview && (
+              <OwnerRequest
+                propertyId={outlet.propertyId}
+                operator={user.id}
+                request={api}
+                expected={Number(quote.total)}
+                draft={draft()}
+                done={() => {
+                  setQuote(null);
+                  setLines([]);
+                  setPromoCode('');
+                  setDestination(defaultDestination(outlet?.name));
+                  resetPayment();
+                  setError('');
+                  notice('Executive order sent for confirmation.');
+                }}
+              />
+            )
+          }
           cancel={() => setQuote(null)}
           place={() => {
             if (quote)
@@ -839,6 +1293,7 @@ export function AssistedOrders() {
                       : { method },
                   requestId: checkoutId,
                   expectedTotalMinor: Number(quote.total),
+                  expectedPromotionId: quote.promotion?.id ?? null,
                 },
               });
           }}
@@ -852,6 +1307,8 @@ export function AssistedOrders() {
                 currency={menu.currency}
                 onClose={() => setItem('')}
                 onAdd={(line) => {
+                  if (editLink) line.scanLinkId = editLink;
+                  if (editSku) line.scanSku = editSku;
                   setLines([...lines, line]);
                   setItem('');
                 }}
@@ -862,13 +1319,47 @@ export function AssistedOrders() {
           extras={savedOrders}
           extraCount={(unfinished.data?.length ?? 0) + outbox.rows.length}
           connected={connected}
-          offlineCash={offlineCash}
+          offlineOrder={offlineOrder}
+          localNumber={localNumber}
         />
       </>
     );
+  const tillSearchSite =
+    view === 'cash' && !targetBill && !handover && !local
+      ? (toolOutlet ?? allowedOutlets[0])
+      : undefined;
+  const showingTillSearch = !!tillSearchSite && !!tillSearch.trim();
+  const serviceOutlet = (
+    <label
+      className={view === 'cash' ? 'till-outlet-select' : 'assisted-panel assisted-outlet-select'}
+    >
+      <span>Service outlet</span>
+      <select
+        value={toolOutlet?.id ?? ''}
+        onChange={(e) => {
+          setToolOutlets({ ...toolOutlets, [view]: e.target.value });
+          if (view === 'cash')
+            void navigate({
+              to: '/assisted-orders/cashier',
+              search: e.target.value ? { outletId: e.target.value } : {},
+            });
+        }}
+      >
+        <option value="">{multiple ? 'All my outlets' : 'Select outlet'}</option>
+        {allowedOutlets.map((o) => (
+          <option key={o.id} value={o.id}>
+            {o.name}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
   return (
     <main
-      className="staff-page ops-workspace assisted-page"
+      className={
+        'staff-page ops-workspace assisted-page' +
+        (view === 'checks' && !pos ? ' service-desk' : '')
+      }
       data-workspace={view}
       data-ticket={
         inApp() && view === 'order' && !!quantity && (viewTicket || !!quote) && !pending && !receipt
@@ -876,6 +1367,7 @@ export function AssistedOrders() {
     >
       <header className="staff-page__header">
         <div>
+          {view === 'checks' && !pos && <span className="staff-eyebrow">Dining room</span>}
           <h1>
             {view === 'cash'
               ? 'Cashier & payments'
@@ -889,12 +1381,23 @@ export function AssistedOrders() {
                       ? 'New order'
                       : 'Place an order'}
           </h1>
+          {view === 'order' &&
+            outlet &&
+            user.roles.some(
+              (r) =>
+                (r.role === 'group_admin' && !r.outletId) ||
+                (r.propertyId === outlet.propertyId &&
+                  (!r.outletId || r.outletId === outlet.id) &&
+                  (task(user, outlet.propertyId, outlet.id, 'orders.take') ||
+                    ['property_admin', 'manager', 'front_desk', 'waiter', 'cashier'].includes(
+                      r.role,
+                    ))),
+            ) && <OrderServices key={outlet.id} user={user.id} outlet={outlet.id} />}
           {!pos && !inApp() && view === 'order' && !receipt && !pending && (
             <button className="ops-button" onClick={() => showCounter(true)}>
               Counter view
             </button>
           )}
-          {view === 'cash' && <SummaryButton outletId={toolOutlet?.id} />}
           <p>
             {view === 'cash'
               ? 'Collect payments and print order bills or receipts for your outlet.'
@@ -922,6 +1425,58 @@ export function AssistedOrders() {
           </button>
         )}
       </header>
+      {view === 'cash' && (
+        <div className="till-controls">
+          <div className="till-toolbar" role="group" aria-label="Till controls">
+            <SummaryButton outletId={toolOutlet?.id} />
+            {!local && allowedOutlets[0] && (
+              <SplitSales
+                property={(toolOutlet ?? allowedOutlets[0]).propertyId}
+                site={toolOutlet?.id}
+              />
+            )}
+            {!targetBill && (
+              <button
+                type="button"
+                className="ops-button"
+                aria-pressed={handover}
+                onClick={() => setHandover((v) => !v)}
+              >
+                <Handshake size={16} aria-hidden />
+                {handover ? 'Back to till' : 'Handover'}
+              </button>
+            )}
+            {!targetBill && !handover && allowedOutlets.length > 0 && (
+              <TillViewOptions
+                view={tillView}
+                setView={setTillView}
+                period={tillPeriod}
+                setPeriod={setTillPeriod}
+              />
+            )}
+            {serviceOutlet}
+          </div>
+          {!targetBill && !handover && tillPeriod === 'shift' && allowedOutlets[0] && (
+            <TillShiftRanges
+              operator={user.id}
+              propertyId={(toolOutlet ?? allowedOutlets[0]).propertyId}
+              outlets={toolOutlet ? [toolOutlet.id] : allowedOutlets.map((site) => site.id)}
+            />
+          )}
+        </div>
+      )}
+      {tillSearchSite && (
+        <TillOrderSearch
+          key={tillSearchSite.propertyId + (toolOutlet?.id ?? '') + tillPeriod}
+          propertyId={tillSearchSite.propertyId}
+          outletId={toolOutlet?.id}
+          actor={user.id}
+          period={tillPeriod}
+          view={tillView}
+          term={tillSearch}
+          change={setTillSearch}
+        />
+      )}
       {savedOrders}
       {draftError && (
         <p role="alert">
@@ -936,9 +1491,9 @@ export function AssistedOrders() {
       {(!inApp() || handoverAccess || receptionAccess || cashierRoles.length > 0) && (
         <nav className="assisted-tabs" aria-label="Staff ordering tools">
           {[
-            ['order', 'Place an order'],
+            ...(canSee(user, '/assisted-orders') ? [['order', 'Place an order']] : []),
             ...(cashierRoles.length ? [['cash', 'Cashier & payments']] : []),
-            ['checks', 'Table checks'],
+            ...(canSee(user, '/assisted-orders/table-checks') ? [['checks', 'Table checks']] : []),
             ...(handoverAccess ? [['handover', 'Service handover']] : []),
             ...(receptionAccess ? [['folios', 'Reception folios']] : []),
           ].map(([value, label]) => {
@@ -959,22 +1514,7 @@ export function AssistedOrders() {
           })}
         </nav>
       )}
-      {view !== 'order' && view !== 'folios' && (
-        <label className="assisted-panel assisted-outlet-select">
-          Service outlet
-          <select
-            value={toolOutlet?.id ?? ''}
-            onChange={(e) => setToolOutlets({ ...toolOutlets, [view]: e.target.value })}
-          >
-            <option value="">Select outlet</option>
-            {allowedOutlets.map((o) => (
-              <option key={o.id} value={o.id}>
-                {o.name}
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
+      {(view === 'checks' || view === 'handover') && serviceOutlet}
       {view !== 'order' && view !== 'folios' && outlets.isError && (
         <p role="alert">
           Could not load outlets. <button onClick={() => void outlets.refetch()}>Retry</button>
@@ -990,7 +1530,7 @@ export function AssistedOrders() {
       )}
       {view === 'folios' && receptionAccess && <Folios />}
       {view === 'handover' && toolOutlet && (
-        <Handover key={toolOutlet.id} outletId={toolOutlet.id} />
+        <Handover property={toolOutlet.propertyId} key={toolOutlet.id} outletId={toolOutlet.id} />
       )}
       {view === 'order' && (
         <>
@@ -1001,10 +1541,17 @@ export function AssistedOrders() {
           )}
           {receipt ? (
             <section className="assisted-panel pos-success" role="status">
-              <h2>
-                Order {receipt.number}
-                {receipt.paymentMethod === 'card' ? '' : ' placed'}
-              </h2>
+              <div className="placed-order-ids">
+                <h2>
+                  Order {receipt.number}
+                  {receipt.paymentMethod === 'card' ? '' : ' placed'}
+                </h2>
+                {receipt.dailyNumber && (
+                  <strong>
+                    <span className="record-label">Record ID:</span> {receipt.dailyNumber}
+                  </strong>
+                )}
+              </div>
               <p>{placedAt}</p>
               <p>
                 {money(receipt.totalMinor, receipt.currency)}
@@ -1215,9 +1762,49 @@ export function AssistedOrders() {
                       <p>Ordering is paused at this outlet.</p>
                     ) : (
                       <>
+                        <CategoryTab
+                          key={outletId + visible.active}
+                          items={visible.items}
+                          active={visible.active}
+                          selected={activeCategory}
+                          choose={(id) => {
+                            setCategory(id);
+                            setSearch('');
+                            setItem('');
+                            setPage(0);
+                          }}
+                        />
+                        <nav className="assisted-sections" aria-label="Order menus">
+                          {visible.tabs.map((id) => (
+                            <button
+                              type="button"
+                              key={id}
+                              className="ops-button"
+                              aria-pressed={visible.active === id}
+                              onClick={() => switchMenu(id)}
+                            >
+                              {menuLabels[id]}
+                            </button>
+                          ))}
+                        </nav>
+                        {connected && !busy && !quote && (
+                          <Handoff
+                            key={user.id + outletId}
+                            user={user.id}
+                            outlet={outletId}
+                            lines={lines}
+                            receive={(v) => {
+                              setLines(v);
+                              setDestination(defaultDestination(outlet?.name));
+                              resetPayment();
+                              setItem('');
+                            }}
+                          />
+                        )}
+                        {sent && <p role="status">{sent}</p>}
                         {inApp() ? (
                           <MobileFilters
-                            products={menu.items}
+                            products={visible.items}
                             search={search}
                             category={activeCategory}
                             change={(query, id) => {
@@ -1236,15 +1823,22 @@ export function AssistedOrders() {
                               <div>
                                 <h2>Outlet menu</h2>
                                 <p>
-                                  {menu.items.length} products at {outlet?.name}
+                                  {visible.items.length} products at {outlet?.name}
                                 </p>
                               </div>
                             </div>
                             <label>
                               Search products
                               <input
+                                ref={scanInput}
                                 placeholder={inApp() ? 'Find a dish or drink…' : undefined}
                                 type="search"
+                                onKeyDown={(event) => {
+                                  if (event.key !== 'Enter' || !search.trim()) return;
+                                  event.preventDefault();
+                                  scanner.scan(search);
+                                  setSearch('');
+                                }}
                                 value={search}
                                 onChange={(e) => {
                                   setSearch(e.target.value);
@@ -1253,6 +1847,7 @@ export function AssistedOrders() {
                                 }}
                               />
                             </label>
+                            {scanner.controls}
                           </>
                         )}
                         <div ref={menuGrid} className="assisted-choices" aria-label="Products">
@@ -1334,22 +1929,46 @@ export function AssistedOrders() {
                             </button>
                           </div>
                         )}
-                        {item && (
-                          <ItemEditor
-                            key={item.id}
-                            item={item}
-                            currency={menu.currency}
-                            onClose={() => setItem('')}
-                            onAdd={(line) => {
-                              setLines((previous) => [...previous, line]);
-                              setItem('');
-                              if (!inApp()) {
-                                setSearch('');
-                                setPage(0);
-                              }
-                              setError('');
-                            }}
-                          />
+                        {item?.serviceType && Number(item.priceMinor) === 0 ? (
+                          <section className="assisted-panel">
+                            <h3>{item.name}</h3>
+                            <ServiceForm
+                              key={item.id}
+                              item={item}
+                              menu={menu}
+                              outletId={outletId}
+                              destination={destination}
+                              connected={connected}
+                              working={setBusy}
+                              done={() => {
+                                setItem('');
+                                notice(item.name + ' request sent');
+                              }}
+                            />
+                            <button type="button" disabled={busy} onClick={() => setItem('')}>
+                              Cancel
+                            </button>
+                          </section>
+                        ) : (
+                          item && (
+                            <ItemEditor
+                              key={item.id}
+                              item={item}
+                              currency={menu.currency}
+                              onClose={() => setItem('')}
+                              onAdd={(line) => {
+                                if (editLink) line.scanLinkId = editLink;
+                                if (editSku) line.scanSku = editSku;
+                                setLines((previous) => [...previous, line]);
+                                setItem('');
+                                if (!inApp()) {
+                                  setSearch('');
+                                  setPage(0);
+                                }
+                                setError('');
+                              }}
+                            />
+                          )
                         )}
                       </>
                     )}
@@ -1392,6 +2011,7 @@ export function AssistedOrders() {
                       onClick={() => {
                         if (window.confirm('Discard this unsent order?')) {
                           setLines([]);
+                          setPromoCode('');
                           chooseOutlet('');
                         }
                       }}
@@ -1495,6 +2115,15 @@ export function AssistedOrders() {
                     <strong>{money(subtotal, menu.currency)}</strong>
                   </div>
                 )}
+                {promoField}
+                {!quote && charge.form}
+                {quote && charge.description && <p>{charge.description}</p>}
+                {quote?.promoCode?.status === 'unavailable' && (
+                  <p role="status">This code is unavailable for the current order.</p>
+                )}
+                {quote?.promoCode?.status === 'better_offer' && (
+                  <p role="status">A better offer is already applied.</p>
+                )}
                 {quote ? (
                   <>
                     {!connected && inApp() && (
@@ -1505,7 +2134,10 @@ export function AssistedOrders() {
                     )}
                     <dl>
                       {[
-                        ['Items', quote.itemsSubtotal],
+                        ['Items', quote.promotion?.listSubtotalMinor ?? quote.itemsSubtotal],
+                        ...(quote.promotion
+                          ? [[quote.promotion.name, '-' + quote.promotion.amountMinor]]
+                          : []),
                         ['VAT included', quote.ofWhichVat],
                         ['Service charge', quote.serviceCharge],
                         ['Total due', quote.total],
@@ -1525,7 +2157,11 @@ export function AssistedOrders() {
                       </button>
                       <button
                         className="ops-button is-primary"
-                        disabled={busy || (!connected && method !== 'cash_on_delivery')}
+                        disabled={
+                          busy ||
+                          !methods.includes(method) ||
+                          (!connected && method !== 'cash_on_delivery')
+                        }
                         onClick={() =>
                           void submit({
                             destination: location,
@@ -1537,6 +2173,7 @@ export function AssistedOrders() {
                                   : { method },
                               requestId: checkoutId,
                               expectedTotalMinor: Number(quote.total),
+                              expectedPromotionId: quote.promotion?.id ?? null,
                             },
                           })
                         }
@@ -1551,8 +2188,7 @@ export function AssistedOrders() {
                     disabled={
                       busy ||
                       !destinationValid ||
-                      (!connected &&
-                        !(inApp() && menu?.pricing && selected === 'cash_on_delivery')) ||
+                      (!connected && !(inApp() && pricing && selected === 'cash_on_delivery')) ||
                       !outlet?.open ||
                       !lines.length ||
                       !menu ||
@@ -1582,22 +2218,56 @@ export function AssistedOrders() {
           transfer={!!menu.bankTransferAvailable}
         />
       )}
-      {view === 'cash' && canSettle(toolOutlet) && toolOutlet && (
-        <div className="assisted-cashier-workspace" data-task={cashTab}>
-          {pos && <CashTabs tab={cashTab} select={setCashTab} />}
-          <ManualPayments
-            key={'manual' + toolOutlet.id + (billNumber ?? '')}
-            outletId={toolOutlet.id}
-            initialNumber={collection === 'manual' ? billNumber : undefined}
-          />
-          <TillPanel
-            key={toolOutlet.id + (billNumber ?? '')}
-            outletId={toolOutlet.id}
-            initialNumber={collection === 'cash' ? billNumber : undefined}
-          />
-          <PrintLookup key={'print' + toolOutlet.id} outletId={toolOutlet.id} />
-        </div>
+      {view === 'cash' && handover && !targetBill && (
+        <OutletBalances
+          handover
+          outlets={toolOutlet ? [toolOutlet] : allowedOutlets}
+          actor={user.id}
+          view={tillView}
+          back={() => setHandover(false)}
+        />
       )}
+      {!showingTillSearch && !handover && multiple && !targetBill && !toolOutlet && (
+        <OutletBalances
+          outlets={allowedOutlets}
+          actor={user.id}
+          period={tillPeriod}
+          view={tillView}
+        />
+      )}
+      {view === 'cash' && targetBill && !toolOutlet && !outlets.isLoading && (
+        <p role="alert">Order unavailable. Check your cashier access for this outlet.</p>
+      )}
+      {view === 'cash' &&
+        !showingTillSearch &&
+        !handover &&
+        canSettle(toolOutlet) &&
+        toolOutlet &&
+        (billNumber ? (
+          <BillPayment
+            key={toolOutlet.id + billNumber + String(editMethod)}
+            outletId={toolOutlet.id}
+            number={billNumber}
+            edit={editMethod}
+          />
+        ) : (
+          <div className="assisted-cashier-workspace" data-task={cashTab}>
+            {pos && <CashTabs tab={cashTab} select={setCashTab} />}
+            <ManualPayments
+              key={'manual' + toolOutlet.id + (billNumber ?? '')}
+              outletId={toolOutlet.id}
+              period={tillPeriod}
+              view={tillView}
+            />
+            <TillPanel
+              key={toolOutlet.id + tillPeriod}
+              outletId={toolOutlet.id}
+              period={tillPeriod}
+              view={tillView}
+            />
+            <PrintLookup key={'print' + toolOutlet.id} outletId={toolOutlet.id} />
+          </div>
+        ))}
     </main>
   );
 }

@@ -1,0 +1,246 @@
+/* One content rail across signed-in routes. Print, modal and terminal layouts keep their own dimensions. */
+@media screen {
+  html:not([data-pos]) #staff-page-content {
+    --page-gutter: clamp(14px, 2vw, 32px);
+    width: 100%;
+    max-width: 1640px;
+    box-sizing: border-box;
+    margin-inline: auto;
+    padding-inline: var(--page-gutter);
+  }
+  html:not([data-pos]) .staff-shell:has(.page-key) #staff-page-content {
+    padding-inline-end: max(48px, var(--page-gutter));
+  }
+  html:not([data-pos])
+    #staff-page-content
+    > :is(main, .order-register, .history-page, .portal-handoff, .staff-page) {
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
+    max-width: none;
+    margin-inline: 0;
+    padding-inline: 0;
+    padding-top: var(--page-gutter);
+  }
+  #staff-page-content
+    :is(
+      .staff-page__header,
+      .register-header,
+      .staff-reports-heading,
+      .bf-heading,
+      .bf-receipts-heading
+    )
+    h1 {
+    font-family: inherit;
+    font-size: clamp(25px, 2.15vw, 34px);
+    line-height: 1.14;
+    letter-spacing: -0.04em;
+    font-weight: 730;
+    margin: 0;
+    text-wrap: pretty;
+  }
+  .staff-shell--fixed .staff-navigation .staff-nav-title {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.11em;
+    font-size: 10.5px;
+    margin: 8px 10px;
+  }
+  .staff-nav-title:after {
+    content: '';
+    flex: 1;
+    height: 1px;
+    background: var(--staff-nav-line);
+  }
+  .staff-shell--fixed .staff-navigation .staff-nav-group a {
+    min-height: 42px;
+    text-transform: none;
+    font-size: 13.5px;
+    padding-block: 8px;
+  }
+  .staff-shell--fixed .staff-navigation .staff-nav-group a span {
+    text-transform: none;
+  }
+  .staff-shell--fixed .staff-navigation .staff-nav-group {
+    margin-bottom: 20px;
+  }
+  @media (max-width: 800px) {
+    html:not([data-pos]) .staff-shell:has(.page-key) #staff-page-content {
+      padding-inline: var(--page-gutter);
+    }
+    .staff-shell:has(.page-key) #staff-page-content .staff-page__header {
+      padding-inline-end: 0;
+    }
+  }
+  /* Let the width of the order area determine the card count, even when the sidebar is collapsed. */
+  #staff-page-content .dashboard-layout[data-layout='cards'] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 18px;
+  }
+  #staff-page-content .dashboard-layout[data-layout='cards'] .dashboard-secondary {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+    position: static;
+  }
+  @container staff-workspace (min-width:1350px) {
+    #staff-page-content .dashboard-layout[data-layout='cards'] {
+      grid-template-columns: minmax(0, 1fr) 265px;
+    }
+    #staff-page-content .dashboard-layout[data-layout='cards'] .dashboard-secondary {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+  @container staff-workspace (max-width:660px) {
+    #staff-page-content .dashboard-layout[data-layout='cards'] .dashboard-secondary {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+  #staff-page-content .dashboard-order-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 232px), 1fr));
+    gap: 12px;
+    padding: clamp(10px, 1vw, 16px);
+  }
+  #staff-page-content .dashboard-order {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    padding: 14px 14px 9px;
+    gap: 6px;
+    font-size: 13px;
+    min-height: 0;
+    border: 1px solid var(--staff-line);
+    border-radius: 13px;
+    box-shadow: var(--portal-shadow);
+    background: var(--staff-paper);
+    color: var(--staff-ink);
+    overflow-wrap: anywhere;
+  }
+  #staff-page-content .dashboard-order:hover,
+  #staff-page-content .dashboard-order:focus-within {
+    border-color: var(--staff-brand);
+    background: var(--portal-wash);
+  }
+  #staff-page-content .dashboard-order > header,
+  .ticket-origin,
+  .ticket-items div,
+  #staff-page-content .dashboard-order > footer,
+  .dashboard-order footer > span {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  #staff-page-content .dashboard-order > header strong {
+    font: inherit;
+    font-size: 17px;
+    font-weight: 740;
+    letter-spacing: -0.025em;
+    color: inherit;
+  }
+  #staff-page-content .dashboard-order .status-pill {
+    font-size: 11px;
+    white-space: nowrap;
+  }
+  #staff-page-content .dashboard-order .ticket-origin,
+  #staff-page-content .dashboard-order .overview-stage {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--staff-muted);
+    margin: 0;
+  }
+  .ticket-number {
+    font-size: 11.5px;
+    color: var(--staff-muted);
+    font-variant-numeric: tabular-nums;
+  }
+  .ticket-items {
+    border-top: 1px solid var(--portal-divider);
+    padding-block: 10px 4px;
+    margin-top: 4px;
+    display: grid;
+    gap: 5px;
+  }
+  .ticket-items div {
+    justify-content: flex-start;
+    flex-wrap: nowrap;
+  }
+  .ticket-items b {
+    min-width: 24px;
+    border-radius: 4px;
+    padding: 2px 4px;
+    font-size: 12px;
+    text-align: center;
+    color: var(--staff-brand);
+    background: var(--portal-wash);
+  }
+  .ticket-items div span {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-weight: 500;
+  }
+  .ticket-items small {
+    color: var(--staff-muted);
+    font-size: 12px;
+  }
+  #staff-page-content .dashboard-order > footer {
+    margin-top: auto;
+    padding: 6px 0 0;
+    border-top: 1px solid var(--portal-divider);
+    font-size: 12px;
+    color: var(--staff-muted);
+  }
+  #staff-page-content .dashboard-order .dashboard-view-order {
+    position: static;
+    width: 34px;
+    height: 34px;
+    min-height: 34px;
+    min-width: 34px;
+    padding: 6px;
+    display: grid;
+    place-items: center;
+    border: 1px solid var(--staff-line);
+    background: var(--portal-wash);
+    color: var(--staff-brand);
+  }
+  #staff-page-content .dashboard-order .dashboard-view-order svg {
+    display: block;
+    width: 16px;
+    height: 16px;
+  }
+  #staff-page-content .dashboard-order .dashboard-view-order:after {
+    content: '';
+    position: absolute;
+    inset: 0;
+  }
+  @container staff-workspace (max-width: 670px) {
+    #staff-page-content .dashboard-toolbar {
+      display: grid;
+      grid-template-columns: minmax(0, 1.38fr) minmax(0, 1fr);
+    }
+    #staff-page-content .dashboard-toolbar :is(.dashboard-search, .dashboard-filters) {
+      grid-column: 1/-1;
+      width: 100%;
+      min-width: 0;
+      max-width: none;
+    }
+    #staff-page-content .dashboard-toolbar select {
+      min-width: 0;
+      max-width: none;
+      width: 100%;
+      padding-inline: 8px 22px;
+      font-size: 14px;
+    }
+  }
+  @container staff-workspace (max-width: 380px) {
+    #staff-page-content .dashboard-toolbar {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+}

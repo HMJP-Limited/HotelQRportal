@@ -37,7 +37,24 @@ class PlanTests {
         Check(Plan.CanInstallOver("1.0.0-rc.25"));
         Check(Plan.CanInstallOver("1.0.0-rc.26"));
         Check(Plan.CanInstallOver("1.0.0-rc.26-legacy"));
-        Check(!Plan.CanInstallOver("1.0.0-rc.32-legacy"));
+        Check(!Plan.CanInstallOver("1.0.0-rc.49-legacy"));
+        int target=Int32.Parse(Plan.Target.Split('-')[1].Split('.')[2]);
+        for(int i=1;i<=target+1;i++) {
+            string release="1.0.0-rc.48."+i;
+            Check(Plan.CanInstallOver(release)==(i<target));
+            Check(Plan.CanInstallOver(release+"-legacy")== (i<target));
+        }
+        foreach(string v in new string[]{null,"0","01","-1","1.1","1x","2147483648","1\n"})
+            Check(!Plan.CanInstallOver("1.0.0-rc.48."+v));
+        Check(!Plan.CanInstallOver(null));
+        Check(Plan.CanInstallOver("1.0.0-rc.48-legacy"));
+        Check(Plan.CanInstallOver("1.0.0-rc.47-legacy"));
+        Check(Plan.CanInstallOver("1.0.0-rc.44-legacy"));
+        Check(Plan.CanInstallOver("1.0.0-rc.43-legacy"));
+        Check(Plan.CanInstallOver("1.0.0-rc.42-legacy"));
+        Check(Plan.CanInstallOver("1.0.0-rc.34-legacy"));
+        Check(Plan.CanInstallOver("1.0.0-rc.33-legacy"));
+        Check(Plan.CanInstallOver("1.0.0-rc.32-legacy"));
         Check(Plan.CanInstallOver("1.0.0-rc.27-legacy"));
         Check(Plan.CanInstallOver("1.0.0-rc.28-legacy"));
         Check(Plan.CanInstallOver("1.0.0-rc.30-legacy"));

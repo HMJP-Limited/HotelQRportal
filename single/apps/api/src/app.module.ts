@@ -1,3 +1,4 @@
+import { HotelViewModule } from './hotel-view/view.module.js';
 import { StaffMcpModule } from './mcp/mcp.module.js';
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
@@ -14,6 +15,7 @@ import { AdminModule } from './admin/admin.module.js';
 import { GlobalExceptionFilter } from './common/filters/global-exception.filter.js';
 import configuration from './config/configuration.js';
 
+import { StaffSupportModule } from './support/support.module.js';
 import { OrderModule } from './order/order.module.js';
 import { PaymentModule } from './payment/payment.module.js';
 import { FirsModule } from './firs/firs.module.js';
@@ -83,6 +85,7 @@ import { CORRELATION_HEADER, resolveCorrelationId } from './telemetry/correlatio
     IntegrationConfigModule,
     PrinterModule,
     SuperAdminModule,
+    HotelViewModule,
     RestaurantModule,
     FinanceModule,
     PrismaModule,
@@ -95,6 +98,7 @@ import { CORRELATION_HEADER, resolveCorrelationId } from './telemetry/correlatio
     AdminModule,
     // Sprint M-2
     OrderModule,
+    StaffSupportModule,
     PaymentModule,
     FirsModule,
     PmsModule,

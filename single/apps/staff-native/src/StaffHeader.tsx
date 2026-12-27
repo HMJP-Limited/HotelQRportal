@@ -1,3 +1,7 @@
+import { Field } from './ui';
+import { Changes } from './Changes';
+import { randomUUID } from 'expo-crypto';
+import { remembered, saveCredential, unlockCredential } from './remember32';
 import { usePrinterChecks } from './PrintCentre';
 import { OutletInbox } from './OutletInbox';
 import { formats } from './i18n';
@@ -139,7 +143,7 @@ type Open = (modal: string) => void;
 export function StaffHeader({ open, unread }: { open: Open; unread: number }) {
   const { client, o, go, online, access } = useWork();
   const { t } = useLanguage();
-  const { count } = outstanding(useWork());
+  const { count, paper } = outstanding(useWork());
   const scan = access.pages.some((p) => p.to === '/assisted-orders');
   const incoming = useFeed(
     scan ? '/staff/mobile/inbox/incoming/' + o.propertyId + '?outletId=' + o.id : '',
@@ -147,6 +151,17 @@ export function StaffHeader({ open, unread }: { open: Open; unread: number }) {
   );
   const arrivals = incoming.data?.filter((v: any) => v.outletId === o.id && !v.seen).length ?? 0;
   const printers = usePrinterChecks();
+  const printCount =
+    paper.length +
+    ['spool:', 'receipt-queue:', 'review-print:', 'split-output:'].reduce(
+      (n, k) => n + client.records(o, k).length,
+      0,
+    );
+  const printerStatus = printers.warning
+    ? 'Check printer'
+    : printers.data.size === printers.routes.length
+      ? 'Printer checked'
+      : 'Checking printer';
   const narrow = useWindowDimensions().width < (arrivals ? 440 : 390);
   return (
     <View style={[css.head, narrow && { flexWrap: 'wrap', justifyContent: 'space-between' }]}>
@@ -239,11 +254,32 @@ export function StaffHeader({ open, unread }: { open: Open; unread: number }) {
         <Pressable
           style={css.tap}
           accessibilityRole="button"
-          accessibilityLabel={t('Print centre')}
+          accessibilityLabel={t('Print centre') + ' · ' + t(printerStatus) + ' · ' + printCount}
           onPress={() => open('printers')}
         >
           <Printer size={20} color={printers.warning ? '#b45b28' : ink} />
-          {printers.warning && (
+          {!!printCount && (
+            <Text
+              style={[
+                s.cap,
+                {
+                  position: 'absolute',
+                  right: 0,
+                  top: 0,
+                  borderRadius: 6,
+                  backgroundColor: green,
+                  color: 'white',
+                  paddingHorizontal: 3,
+                },
+              ]}
+            >
+              {Math.min(99, printCount)}
+            </Text>
+          )}
+          {!printCount && printers.data.size > 0 && !printers.warning && (
+            <View style={[css.dot, { position: 'absolute', right: 4, top: 3 }]} />
+          )}
+          {!printCount && printers.warning && (
             <View
               style={[
                 css.dot,
@@ -328,6 +364,17 @@ import { tones, playTone, toneFor, toneGroups, soundVolume } from './tones';
 function Sound({ alerts: a }: { alerts: Alerts }) {
   const { client, o } = useWork();
   const [event, select] = useState('placed');
+  const [info, showHealth] = useState<{
+    notifications: boolean;
+    channels: number;
+    blocked: number;
+    silent: number;
+    unrestricted: boolean;
+    batteryPct: number;
+    powerSave: boolean;
+    channelDetail: string;
+  }>();
+  const stamp = (n: number) => (n ? new Date(n).toLocaleString(formats()) : '—');
   const [pattern, vibrate] = useState(
     () => SecureStore.getItem('vibration.' + client.user.id + '.placed') || 'short',
   );
@@ -350,6 +397,80 @@ function Sound({ alerts: a }: { alerts: Alerts }) {
   const { t } = useLanguage();
   return (
     <View>
+      {NativeModules.HotelPrinter?.diagnostics && (
+        <View style={s.card}>
+          <Button
+            title="Notification health"
+            small
+            light
+            onPress={async () => showHealth(await NativeModules.HotelPrinter.diagnostics())}
+          />
+          {info && (
+            <>
+              <Text style={s.text}>
+                {info.notifications ? 'Notifications allowed' : 'Notifications disabled'} ·{' '}
+                {info.unrestricted ? 'Battery unrestricted' : 'Check battery restrictions'}
+              </Text>
+              <Text style={s.small}>
+                Channels · {info.channels} · Blocked · {info.blocked} · Silent · {info.silent}
+              </Text>
+              {!!info.channelDetail && <Text style={s.small}>{info.channelDetail}</Text>}
+              <Text style={s.small}>
+                Last in-app push · {stamp(Number(SecureStore.getItem('device.lastPush')))}
+              </Text>
+              <Text style={s.small}>
+                Last opened here · {stamp(client.read(o, 'alert-opened'))}
+              </Text>
+              <Text style={s.small}>Test accepted · {stamp(client.read(o, 'test-sent'))}</Text>
+              <Text style={s.small}>Test acknowledged · {stamp(client.read(o, 'test-ack'))}</Text>
+              <Text style={s.cap}>
+                {t('Battery')} · {info.batteryPct < 0 ? '—' : info.batteryPct + '%'}{' '}
+                {info.powerSave ? t('Power saving') : ''}
+              </Text>
+              {(client.read(o, 'test-sent') ?? 0) > (client.read(o, 'test-ack') ?? 0) && (
+                <Text accessibilityLiveRegion="polite" style={s.text}>
+                  Waiting for a test tap
+                </Text>
+              )}
+              {(client.read(o, 'activity.alerts') ?? [])
+                .slice(0, 8)
+                .map((e: { at: number; status: string }, i: number) => (
+                  <Text key={i} style={s.small}>
+                    {stamp(e.at)} · {t(e.status)}
+                  </Text>
+                ))}
+              <Button
+                light
+                small
+                title="Report alert issue"
+                onPress={() =>
+                  Alert.alert('Report alert issue', 'Notify the outlet supervisor?', [
+                    { text: 'Cancel' },
+                    {
+                      text: 'Send',
+                      onPress: async () => {
+                        try {
+                          await client.api('/staff/mobile/station/' + o.id, {
+                            type: 'incident',
+                            status: 'open',
+                            note: 'Check staff notification delivery and device settings',
+                            id: randomUUID(),
+                            previous: null,
+                          });
+                          client.event(o, 'alerts', 'Reported');
+                          Alert.alert('Reported');
+                        } catch {
+                          Alert.alert('Unable to send');
+                        }
+                      },
+                    },
+                  ])
+                }
+              />
+            </>
+          )}
+        </View>
+      )}
       <Setting
         title="Order alerts"
         icon={a.on ? BellRing : BellOff}
@@ -512,6 +633,8 @@ function Sound({ alerts: a }: { alerts: Alerts }) {
                   if (!(await notifications.permission(true)))
                     throw Error('Enable Android notifications first.');
                   await client.api('/staff/mobile/station/' + o.id, { type: 'test' });
+                  client.save(o, 'test-sent', Date.now());
+                  client.event(o, 'alerts', 'Accepted by Firebase');
                   Alert.alert(
                     'Accepted by Firebase',
                     'Tap the test notification to acknowledge delivery.',
@@ -591,15 +714,17 @@ export function Profile({
   save: (id: string) => void;
   lock: boolean;
   toggleLock: () => Promise<void>;
-  signOut: () => void;
+  signOut: (switchStaff?: boolean) => void;
 }) {
   const { client, access, o, go } = useWork();
   const { t, locale, change, scale, resize } = useLanguage();
   const hotel = useFeed('/staff/hotel-information/' + o.propertyId).data;
+  const [mode, remember] = useState(remembered);
   const key = 'feedback.' + client.user.id;
   const policy = useFeed(access.has('cashier') ? '/staff/mobile/printing/' + o.id : '', 30000);
   const [appearance, setAppearance] = useState(SecureStore.getItem('staff.theme') ?? 'heritage');
   const [awake, setAwake] = useState(!!client.read(o, 'awake'));
+  const [background, allowBackground] = useState(!!client.read(o, 'background-prep'));
   const [automatic, setAutomatic] = useState(!!client.read(o, 'auto-print'));
   const [repeat, setRepeat] = useState(client.read(o, 'repeat') === true);
   const [health, setHealth] = useState<Record<string, string>>({});
@@ -704,7 +829,44 @@ export function Profile({
             />
           ))}
         </View>
+        {client.profile?.kiosk &&
+          client.profile.outletId === o.id &&
+          client.profile.routes.some((r) => r.prep && r.silent) && (
+            <>
+              <Setting
+                title="Background preparation"
+                value={background}
+                icon={Printer}
+                toggle={async () => {
+                  client.save(o, 'background-prep', !background);
+                  allowBackground(!background);
+                }}
+              />
+              <Text style={s.small}>
+                Only while signed in on this dedicated till with device lock off. Android may
+                suspend the app. Use a print gateway for unattended service.
+              </Text>
+            </>
+          )}
         <Setting title="Device lock" value={lock} toggle={toggleLock} icon={Fingerprint} />
+        {mode !== 'none' && SecureStore.canUseBiometricAuthentication() && (
+          <Setting
+            title="Biometric sign-in"
+            value={mode === 'bio'}
+            icon={Fingerprint}
+            toggle={async () => {
+              const current = await unlockCredential();
+              if (current.id !== client.user.id) throw Error('Sign in again');
+              const next = mode === 'bio' ? 'device' : 'bio';
+              await saveCredential(next, current.secret, current.id);
+              remember(next);
+              if (next === 'bio' && !lock) await toggleLock();
+            }}
+          />
+        )}
+        <Text style={s.small}>
+          {mode === 'none' ? 'This session only' : 'Keep me signed in'} · {appVersion}
+        </Text>
       </View>
       <Text style={s.cap}>{t('Preferences')}</Text>
       <View style={[css.group, { gap: 14 }]}>
@@ -840,6 +1002,7 @@ export function Profile({
           />
         </View>
       )}
+      {!!client.profile && <StationPin />}
       <Button
         light
         title="Switch staff"
@@ -851,7 +1014,7 @@ export function Profile({
               'Check the sync centre before switching staff.',
             );
           SecureStore.setItem('switch.badge', 'yes');
-          signOut();
+          signOut(true);
         }}
       />
       <Button
@@ -859,7 +1022,7 @@ export function Profile({
         light
         title="Sign out"
         icon={<LogOut color="#a33628" size={17} />}
-        onPress={signOut}
+        onPress={() => signOut()}
       />
     </Sheet>
   );
@@ -881,7 +1044,16 @@ export function InboxSheet({
   const [only, filter] = useState(false);
   const [limit, more] = useState(15);
   const [category, choose] = useState('');
-  const entries = a.entries.filter((e) => (!only || !e.read) && (!category || category === e.type));
+  const [query, findAlert] = useState('');
+  const entries = a.entries.filter(
+    (e) =>
+      [e.number, t(titles[e.type]), e.resolved ? t('No longer in queue') : '']
+        .join(' ')
+        .toLowerCase()
+        .includes(query.trim().replace(/^#/, '').toLowerCase()) &&
+      (!only || !e.read) &&
+      (!category || category === e.type),
+  );
   function alertRow(e: Entry) {
     const Icon = e.type === 'ready' ? PackageCheck : e.type === 'payment' ? Wallet : Utensils;
     const target = !e.resolved && a.feeds.find((f) => f.type === e.type)?.workspace;
@@ -938,12 +1110,21 @@ export function InboxSheet({
   }
   return (
     <Sheet title="Notifications" close={close}>
+      <Changes key={'updates' + o.id} />
       <OutletInbox key={o.id} switchTo={switchTo} />
       <Text style={s.small}>
         {t(a.remote ? 'Push enabled' : a.on ? 'Foreground only' : 'Notifications off')} ·{' '}
         {t('Supervisor alerts')} {a.escalated}
       </Text>
       <Supervisor key={o.id} alerts={a} />
+      <Field
+        label="Search notifications"
+        value={query}
+        onChangeText={(v) => {
+          findAlert(v);
+          more(15);
+        }}
+      />
       <View style={css.row}>
         <View style={s.fill}>
           <Text style={s.h}>
@@ -1038,5 +1219,75 @@ export function InboxSheet({
         <Button light title="Show more" onPress={() => more(limit + 15)} />
       )}
     </Sheet>
+  );
+}
+
+function StationPin() {
+  const { client, online } = useWork();
+  const [open, toggle] = useState(false),
+    [pin, set] = useState(''),
+    [password, enter] = useState('');
+  const clear = () => {
+    toggle(false);
+    set('');
+    enter('');
+  };
+  async function change(remove: boolean) {
+    try {
+      await client.api(
+        '/auth/profiles',
+        remove ? { action: 'remove', password } : { action: 'save', pin, password },
+      );
+      (await import('./offline32')).clearGrant();
+      Alert.alert(remove ? 'Station PIN removed' : 'Station PIN saved');
+    } finally {
+      clear();
+    }
+  }
+  return (
+    <View style={s.card}>
+      <Button
+        light
+        title={open ? 'Cancel' : 'Manage station PIN'}
+        disabled={!online && !open}
+        onPress={() => (open ? clear() : toggle(true))}
+      />
+      {open && (
+        <>
+          <Text style={s.small}>
+            Save your name on this approved station. A connection and any required verification code
+            are still needed.
+          </Text>
+          <Field
+            secureTextEntry
+            autoComplete="off"
+            label="Current password"
+            value={password}
+            onChangeText={enter}
+          />
+          <Field
+            secureTextEntry
+            autoComplete="off"
+            keyboardType="number-pad"
+            label="New six-digit PIN"
+            maxLength={6}
+            value={pin}
+            onChangeText={set}
+          />
+          <Button
+            title="Save PIN"
+            disabled={!online || !password || !/^\d{6}$/.test(pin)}
+            onPress={() => change(false)}
+          />
+          <Button
+            danger
+            light
+            title="Remove saved profile"
+            disabled={!online || !password}
+            onPress={() => change(true)}
+          />
+        </>
+      )}
+    </View>
   );
 }

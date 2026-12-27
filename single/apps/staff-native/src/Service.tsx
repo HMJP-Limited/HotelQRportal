@@ -1,3 +1,12 @@
+import { Changes } from './Changes';
+import { Review29 } from './Review29';
+import { ServiceRegister } from './Desk28';
+import { OperationsPanel, RequestProgress } from './Operations27';
+import { department } from './pilot25';
+import { TeamControls, Assignment } from './Teams';
+
+import { nextStops, workSummary } from './pilot23';
+import { AppState } from 'react-native';
 import { formats } from './i18n';
 import { Text, Alert } from './locale';
 import { routeLabel } from './mobile';
@@ -5,7 +14,7 @@ import { useLanguage } from './locale';
 import { Rows } from './Pages';
 import { matches } from './mobile';
 import React, { useState } from 'react';
-import { StationTicket } from './PrintCentre';
+import { Preview, StationTicket } from './PrintCentre';
 
 import { NativeModules, useWindowDimensions, ScrollView, View, Linking } from 'react-native';
 import * as Picker from 'expo-image-picker';
@@ -102,7 +111,7 @@ function Ticket({ ticket: t, kitchen }: { ticket: any; kitchen: boolean }) {
     client,
     o,
     online,
-    access: { has },
+    access: { has, task, basic },
     refresh,
   } = useWork();
   const [chat, talk] = useState(false),
@@ -111,8 +120,9 @@ function Ticket({ ticket: t, kitchen }: { ticket: any; kitchen: boolean }) {
     mine = t.claimedByStaff === client.user.id;
   const queued = { revision: t.revision, ticket: t.id, number: t.number, before: t.status };
   const location = t.room ?? t.table;
-  const full = has('kitchen', 'manager'),
-    items = has('kitchen', 'bar', 'manager');
+  const full = has('kitchen', 'manager') || task('kitchen.advance'),
+    items = has('kitchen', 'bar', 'manager') || task('kitchen.items');
+  const deliver = has('runner', 'waiter', 'manager', 'group_admin') || task('runner.deliver');
   async function proof() {
     if (!(await Picker.requestCameraPermissionsAsync()).granted)
       throw Error('Camera permission required');
@@ -195,7 +205,7 @@ function Ticket({ ticket: t, kitchen }: { ticket: any; kitchen: boolean }) {
       )}
       {t.items.map((i: any) => {
         const a = i.menuItemSnapshot || {},
-          station = i.outletMenuItem?.kitchenStation,
+          station = a.serviceType ? 'Routed to Service Centre' : i.outletMenuItem?.kitchenStation,
           unavailable = !!i.outletMenuItem?.availability86s?.length;
         return (
           <View
@@ -225,45 +235,48 @@ function Ticket({ ticket: t, kitchen }: { ticket: any; kitchen: boolean }) {
                   ].join(', ')}
                 </Text>
               )}
-            {kitchen && items && (full || station === 'bar') && (
-              <View style={s.row}>
-                {['accepted', 'preparing'].includes(t.status) &&
-                  !['done', 'void'].includes(i.status) && (
-                    <Action
-                      queued={{ ...queued, item: i.id, itemBefore: i.status }}
-                      title={i.status === 'preparing' ? 'Item done' : 'Start item'}
-                      path={root + '/items/' + i.id + '/status'}
-                      method="PATCH"
-                      body={{ status: i.status === 'preparing' ? 'done' : 'preparing' }}
-                    />
-                  )}
-                <Action
-                  title={unavailable ? 'Restore item' : 'Mark sold out'}
-                  path={'/staff/outlet-menu/' + i.outletMenuItemId + '/86'}
-                  method={unavailable ? 'DELETE' : 'POST'}
-                  fields={
-                    unavailable
-                      ? []
-                      : [
-                          'reason',
-                          {
-                            key: 'expiresAt',
-                            label: 'Optional expiry · ISO date and time',
-                            optional: true,
-                          },
-                        ]
-                  }
-                  body={(v) => {
-                    if (v.expiresAt && !(Date.parse(v.expiresAt) > Date.now()))
-                      throw Error('Use a future date and time');
-                    return {
-                      reason: v.reason,
-                      ...(v.expiresAt ? { expiresAt: new Date(v.expiresAt).toISOString() } : {}),
-                    };
-                  }}
-                />
-              </View>
-            )}
+            {kitchen &&
+              items &&
+              !a.serviceType &&
+              (has('kitchen', 'manager') || task('kitchen.items') || station === 'bar') && (
+                <View style={s.row}>
+                  {['accepted', 'preparing'].includes(t.status) &&
+                    !['done', 'void'].includes(i.status) && (
+                      <Action
+                        queued={{ ...queued, item: i.id, itemBefore: i.status }}
+                        title={i.status === 'preparing' ? 'Item done' : 'Start item'}
+                        path={root + '/items/' + i.id + '/status'}
+                        method="PATCH"
+                        body={{ status: i.status === 'preparing' ? 'done' : 'preparing' }}
+                      />
+                    )}
+                  <Action
+                    title={unavailable ? 'Restore item' : 'Mark sold out'}
+                    path={'/staff/outlet-menu/' + i.outletMenuItemId + '/86'}
+                    method={unavailable ? 'DELETE' : 'POST'}
+                    fields={
+                      unavailable
+                        ? []
+                        : [
+                            'reason',
+                            {
+                              key: 'expiresAt',
+                              label: 'Optional expiry · ISO date and time',
+                              optional: true,
+                            },
+                          ]
+                    }
+                    body={(v) => {
+                      if (v.expiresAt && !(Date.parse(v.expiresAt) > Date.now()))
+                        throw Error('Use a future date and time');
+                      return {
+                        reason: v.reason,
+                        ...(v.expiresAt ? { expiresAt: new Date(v.expiresAt).toISOString() } : {}),
+                      };
+                    }}
+                  />
+                </View>
+              )}
             {!kitchen && mine && has('runner', 'manager') && (
               <>
                 <Button
@@ -281,13 +294,16 @@ function Ticket({ ticket: t, kitchen }: { ticket: any; kitchen: boolean }) {
       {kitchen ? (
         <>
           <View style={s.row}>
-            {full && t.status === 'placed' && (
+            {t.mixedStation && <Text style={s.small}>Supervisor handles whole ticket</Text>}
+            {full && !t.mixedStation && t.status === 'placed' && (
               <>
                 <Action queued={queued} title="Accept" path={root + '/accept'} />
-                <Action title="Reject" danger fields={['reason']} path={root + '/reject'} />
+                {has('kitchen', 'manager') && (
+                  <Action title="Reject" danger fields={['reason']} path={root + '/reject'} />
+                )}
               </>
             )}
-            {full && ['accepted', 'preparing'].includes(t.status) && (
+            {full && !t.mixedStation && ['accepted', 'preparing'].includes(t.status) && (
               <Action
                 queued={queued}
                 title={t.status === 'accepted' ? 'Start preparation' : 'Mark ready'}
@@ -296,7 +312,7 @@ function Ticket({ ticket: t, kitchen }: { ticket: any; kitchen: boolean }) {
                 body={{ status: t.status === 'accepted' ? 'preparing' : 'ready' }}
               />
             )}
-            {t.allergensEnabled !== false && (
+            {basic('/kds') && t.allergensEnabled !== false && (
               <Button
                 small
                 title={client.unread.has(t.id) ? 'New allergy message' : 'Allergy chat'}
@@ -307,13 +323,17 @@ function Ticket({ ticket: t, kitchen }: { ticket: any; kitchen: boolean }) {
                 }}
               />
             )}
-            {t.items.some((i: any) => i.outletMenuItem?.kitchenStation !== 'bar') && (
-              <StationTicket number={t.number} kind="kot" />
-            )}
-            {t.items.some((i: any) => i.outletMenuItem?.kitchenStation === 'bar') && (
-              <StationTicket number={t.number} kind="bot" />
-            )}
-            {['failed', 'dlq'].includes(t.printJob?.status) && (
+            {basic('/kds') &&
+              t.items.some(
+                (i: any) =>
+                  !i.menuItemSnapshot?.serviceType && i.outletMenuItem?.kitchenStation !== 'bar',
+              ) && <StationTicket number={t.number} kind="kot" />}
+            {basic('/kds') &&
+              t.items.some(
+                (i: any) =>
+                  !i.menuItemSnapshot?.serviceType && i.outletMenuItem?.kitchenStation === 'bar',
+              ) && <StationTicket number={t.number} kind="bot" />}
+            {basic('/kds') && ['failed', 'dlq'].includes(t.printJob?.status) && (
               <Action title="Retry print" path={root + '/print/retry'} />
             )}
           </View>
@@ -321,21 +341,21 @@ function Ticket({ ticket: t, kitchen }: { ticket: any; kitchen: boolean }) {
         </>
       ) : (
         <>
-          {!t.claimedByStaff && t.status === 'ready' && (
+          {deliver && !t.claimedByStaff && t.status === 'ready' && (
             <Action
               queued={{ ...queued, delivery: true }}
               title="Claim delivery"
               path={root + '/claim'}
             />
           )}
-          {mine && ['ready', 'partial_void'].includes(t.status) && (
+          {deliver && mine && ['ready', 'partial_void'].includes(t.status) && (
             <Action
               queued={{ ...queued, delivery: true }}
               title="On the way"
               path={root + '/out'}
             />
           )}
-          {mine && t.status === 'out_for_delivery' && (
+          {deliver && mine && t.status === 'out_for_delivery' && (
             <>
               {has('runner', 'manager') && (
                 <Button
@@ -363,30 +383,170 @@ function Ticket({ ticket: t, kitchen }: { ticket: any; kitchen: boolean }) {
     </View>
   );
 }
-export function Service({ kitchen }: { kitchen: boolean }) {
+export function usePreparation(
+  client: import('./client').Client,
+  o: import('./policy').Outlet,
+  online: boolean,
+  permitted: boolean,
+  unlockedBackground = false,
+) {
+  const [prep, setPrep] = useState('');
+  const enabled =
+    permitted &&
+    online &&
+    client.profile?.routes.some(
+      (r) => r.outletId === o.id && r.prep && r.silent && r.route !== 'receipt',
+    );
+  React.useEffect(() => {
+    if (!enabled) return;
+    let cursor = '';
+    let stopped = false,
+      running = false;
+    const active = () =>
+      !stopped &&
+      !client.paused &&
+      !client.closed &&
+      Date.now() < client.deadline &&
+      (AppState.currentState === 'active' ||
+        (unlockedBackground &&
+          client.profile?.kiosk === true &&
+          client.profile.outletId === o.id &&
+          client.read(o, 'background-prep') === true)) &&
+      !client.read(o, 'print-paused');
+    async function poll() {
+      if (running || !active()) return;
+      running = true;
+      try {
+        const response = await client.api(
+          '/staff/mobile/printing/' +
+            o.id +
+            '/preparation?changes=1' +
+            (cursor ? '&cursor=' + cursor : ''),
+        );
+        cursor = response.cursor || '';
+        if (!active()) return;
+        if (response.blocked) {
+          setPrep(response.blocked === 'gateway' ? 'Server gateway active' : 'Printing paused');
+          return;
+        }
+        if (response.jobs.length >= 20) cursor = '';
+        let problem = false;
+        for (const update of response.updates ?? []) {
+          if (!active()) break;
+          const route = update.station === 'bar' ? 'bar' : 'kitchen';
+          const row = client.profile?.routes.find((r) => r.route === route && r.outletId === o.id);
+          if (!row?.prep || !row.silent) continue;
+          try {
+            const hw = await NativeModules.HotelPrinter.hardwareIds(client.printerKey(o, route));
+            if (!hw.verified || (hw.backup && !hw.backupVerified) || !active()) {
+              problem = true;
+              continue;
+            }
+            await client.changePrint(o, update, true);
+          } catch {
+            problem = true;
+          }
+        }
+        for (const job of response.jobs) {
+          if (!active()) break;
+          const route = job.kind === 'kot' ? 'kitchen' : 'bar';
+          const row = client.profile?.routes.find((r) => r.route === route && r.outletId === o.id);
+          if (!row?.prep || !row.silent || !['kot', 'bot'].includes(job.kind)) continue;
+          const hw = await NativeModules.HotelPrinter.hardwareIds(client.printerKey(o, route));
+          if (!hw.verified || (hw.backup && !hw.backupVerified)) {
+            problem = true;
+            continue;
+          }
+          if (!active() || client.read(o, 'spool:' + JSON.stringify([o.id, job.kind, job.id])))
+            continue;
+          await client.print(o, () => client.issue(o, job.id, job.kind, 'print', { prep: true }));
+        }
+        if (!stopped) setPrep(problem ? 'Check printer calibration' : 'Automatic tickets enabled');
+      } catch {
+        if (!stopped) setPrep('Review automatic tickets in Sync centre');
+      } finally {
+        running = false;
+      }
+    }
+    void poll();
+    const timer = setInterval(poll, 12000);
+    return () => {
+      stopped = true;
+      clearInterval(timer);
+    };
+  }, [enabled, o.id, client, unlockedBackground]);
+
+  return enabled ? prep : '';
+}
+export function Service({
+  kitchen,
+  requestsOnly = false,
+  requestId,
+  clearRequest,
+}: {
+  kitchen: boolean;
+  requestsOnly?: boolean;
+  requestId?: string;
+  clearRequest?: () => void;
+}) {
   const { t } = useLanguage();
+  const [previewTicket, showTicket] = useState<{ uri: string; outlet: string }>();
   const [expanded, expand] = useState(false);
-  const wide = useWindowDimensions().width >= 880;
-  const [board, layout] = useState(true);
+  const screenWidth = useWindowDimensions().width;
+  const wide = screenWidth >= 700;
+
   const {
       o,
-      access: { has },
+      access: { has, task, basic },
       initialValue,
+      online,
       client,
     } = useWork(),
     base = '/staff/outlet/' + o.id;
-  const [tab, set] = useState('all'),
+  const board = client.read(o, 'kitchen-layout') !== 'list';
+  const [, redraw] = useState(0);
+  const layout = (enabled: boolean) => {
+    client.save(o, 'kitchen-layout', enabled ? 'board' : 'list');
+    redraw((v) => v + 1);
+  };
+  const [tab, set] = useState(requestsOnly ? 'requests' : 'all'),
     [q, search] = useState(initialValue ?? ''),
     [station, choose] = useState(kitchen ? client.profile?.station || 'all' : 'all'),
     [focus, show] = useState('all'),
     [order, sort] = useState(kitchen ? 'old' : 'route');
   const [owner, own] = useState('all');
+  const [picked, pick] = useState<string>();
+  const ref = requestId || picked;
+  const [history, archive] = useState(false);
+  const awake = !!client.read(o, 'awake') || !!client.profile?.kiosk;
   const requests = tab === 'requests';
+  const groups = useFeed(requests ? '/staff/outlets/' + o.id + '/departments' : '', 60000);
+  const summaryFeed = useFeed(
+    requests ? '/staff/service-requests/summary?outletId=' + o.id : '',
+    60000,
+  );
+  const [team, chooseTeam] = useState('all');
+  const [requestFilter, chooseRequest] = useState('all');
   const { data, status } = useFeed(
     requests
-      ? '/staff/service-requests?outletId=' + o.id
+      ? '/staff/service-requests?outletId=' + o.id + (history ? '&status=completed' : '')
       : base + (kitchen ? '/kds' : '/ready-queue'),
     15000,
+  );
+  const enabled =
+    kitchen &&
+    basic('/kds') &&
+    client.profile?.routes.some((r) => r.outletId === o.id && r.prep && r.silent);
+  const [review, setReview] = useState(false);
+  const [after, setAfter] = useState('');
+  const missed = useFeed(
+    enabled && review && online
+      ? '/staff/mobile/printing/' +
+          o.id +
+          '/preparation?review=1' +
+          (after ? '&cursor=' + after : '')
+      : '',
+    30000,
   );
   const pending = client.records(o, kitchen ? 'kds:' : 'delivery:');
   const results = (data || [])
@@ -395,34 +555,37 @@ export function Service({ kitchen }: { kitchen: boolean }) {
         ? { ...t, items: t.items.filter((i: any) => i.outletMenuItem?.kitchenStation === station) }
         : t,
     )
-    .filter(
-      (t: any) =>
-        (!requests ||
-          owner === 'all' ||
-          (owner === 'open' && t.status === 'open') ||
-          (owner === 'mine' && t.assignedStaffId === client.user.id)) &&
-        (tab === 'all' ||
-          requests ||
-          t.status === tab ||
-          (tab === 'mine' && t.claimedByStaff === client.user.id)) &&
-        (requests ||
-          station === 'all' ||
-          t.items?.some((i: any) => i.outletMenuItem?.kitchenStation === station)) &&
-        (requests ||
-          focus === 'all' ||
-          (focus === 'issues' && t.deliveryExceptions?.length) ||
-          (focus === 'printer' && ['failed', 'dlq'].includes(t.printJob?.status)) ||
-          (focus === 'room' && t.room) ||
-          (focus === 'table' && t.table) ||
-          (focus === 'pickup' && !t.table && !t.room) ||
-          (focus === 'allergy' &&
-            t.allergensEnabled !== false &&
-            t.items?.some(
-              (i: any) =>
-                i.menuItemSnapshot.allergenTags?.length ||
-                i.menuItemSnapshot.allergenAcknowledgements?.length,
-            ))) &&
-        matches(t, q),
+    .filter((t: any) =>
+      requests && ref
+        ? t.id === ref
+        : (!requests || team === 'all' || t.team === team) &&
+          (!requests || requestFilter === 'all' || requestFilter === t.type) &&
+          (!requests ||
+            owner === 'all' ||
+            (owner === 'open' && t.status === 'open') ||
+            (owner === 'mine' && t.assignedStaffId === client.user.id)) &&
+          (tab === 'all' ||
+            requests ||
+            t.status === tab ||
+            (tab === 'mine' && t.claimedByStaff === client.user.id)) &&
+          (requests ||
+            station === 'all' ||
+            t.items?.some((i: any) => i.outletMenuItem?.kitchenStation === station)) &&
+          (requests ||
+            focus === 'all' ||
+            (focus === 'issues' && t.deliveryExceptions?.length) ||
+            (focus === 'printer' && ['failed', 'dlq'].includes(t.printJob?.status)) ||
+            (focus === 'room' && t.room) ||
+            (focus === 'table' && t.table) ||
+            (focus === 'pickup' && !t.table && !t.room) ||
+            (focus === 'allergy' &&
+              t.allergensEnabled !== false &&
+              t.items?.some(
+                (i: any) =>
+                  i.menuItemSnapshot.allergenTags?.length ||
+                  i.menuItemSnapshot.allergenAcknowledgements?.length,
+              ))) &&
+          matches(t, q),
     )
     .sort((a: any, b: any) =>
       order === 'route'
@@ -430,17 +593,110 @@ export function Service({ kitchen }: { kitchen: boolean }) {
         : (order === 'old' ? 1 : -1) *
           (Date.parse(a.placedAt || a.readyAt) - Date.parse(b.placedAt || b.readyAt)),
     );
+  const stops = nextStops<any>(results, client.user.id);
+  const summary = workSummary(results, Date.now());
   return (
     <Rows
       data={kitchen && wide && board ? [] : results}
       header={
         <>
-          {!kitchen && !requests && order === 'route' && !!results.length && (
+          {kitchen && (
+            <View style={s.row}>
+              <Button
+                small
+                light={!awake}
+                title={awake ? 'Keep screen on · On' : 'Keep screen on'}
+                disabled={!!client.profile?.kiosk}
+                onPress={() => {
+                  client.save(o, 'awake', !awake);
+                  client.onChange();
+                }}
+              />
+            </View>
+          )}
+          {kitchen && basic('/kds') && <Changes key={'changes' + o.id} />}
+          {kitchen && basic('/kds') && <Review29 key={o.id} />}
+          {previewTicket?.outlet === o.id && (
+            <Preview uri={previewTicket.uri} close={() => showTicket(undefined)} />
+          )}
+          {enabled && (
+            <View style={s.card}>
+              <Text style={s.small}>
+                {client.read(o, 'print-paused') ? 'Printing paused' : client.preparation}
+              </Text>
+              <Button
+                small
+                light
+                disabled={!online}
+                title={review ? 'Close recovery' : 'Review missed tickets'}
+                onPress={() => {
+                  setReview(!review);
+                  setAfter('');
+                }}
+              />
+              {review && (
+                <>
+                  {missed.status}
+                  <Text style={s.small}>
+                    Unissued tickets from 10 minutes to 8 hours ago. Check the paper first.
+                  </Text>
+                  {missed.data?.jobs?.map((job: any) => (
+                    <Button
+                      key={job.id + job.kind}
+                      title={
+                        job.number +
+                        ' · ' +
+                        job.kind.toUpperCase() +
+                        ' · ' +
+                        new Date(job.placedAt).toLocaleTimeString(formats())
+                      }
+                      light
+                      onPress={() =>
+                        Alert.alert('Print missed ticket?', job.number, [
+                          { text: 'Cancel' },
+                          {
+                            text: 'Print',
+                            onPress: () => {
+                              void client
+                                .print(o, () =>
+                                  client.issue(o, job.id, job.kind, 'print', { prep: true }),
+                                )
+                                .then(() => setReview(false))
+                                .catch(() => Alert.alert('Check print history'));
+                            },
+                          },
+                        ])
+                      }
+                    />
+                  ))}
+                  {missed.data?.jobs?.length === 0 && (
+                    <Text style={s.text}>
+                      {missed.data.blocked ? 'Printing paused' : 'No missed tickets'}
+                    </Text>
+                  )}
+                  {!!missed.data?.cursor && (
+                    <Button small title="Next" onPress={() => setAfter(missed.data.cursor)} />
+                  )}
+                </>
+              )}
+            </View>
+          )}
+          {!requests && (
+            <View style={s.row}>
+              {summary.stages.map(([state, n]) => (
+                <Text key={state} style={s.cap}>
+                  {pretty(state)} · {n}
+                </Text>
+              ))}
+              {summary.oldest > 0 && <Text style={s.small}>Oldest · {summary.oldest} min</Text>}
+            </View>
+          )}
+          {!kitchen && !requests && order === 'route' && !!stops.length && (
             <View style={s.card}>
               <Text style={s.h}>Suggested next stops</Text>
               {Array.from(
                 new Set<string>(
-                  results.map((r: any) =>
+                  stops.map((r: any) =>
                     r.room
                       ? 'Room ' + r.room.number
                       : r.table
@@ -456,7 +712,7 @@ export function Service({ kitchen }: { kitchen: boolean }) {
                       {i + 1} · {label}
                     </Text>
                     <Text style={s.small}>
-                      {results
+                      {stops
                         .filter(
                           (r: any) =>
                             (r.room
@@ -474,26 +730,112 @@ export function Service({ kitchen }: { kitchen: boolean }) {
           )}
           <View style={s.card}>
             {requests && (
+              <View style={{ gap: 10 }}>
+                <Text style={s.h}>Service Centre</Text>
+                {ref ? (
+                  <>
+                    <Button
+                      title="View all requests"
+                      onPress={() => {
+                        pick(undefined);
+                        clearRequest?.();
+                      }}
+                    />
+                    {!results.length && (
+                      <Text style={s.small}>This request is no longer in your queue.</Text>
+                    )}
+                  </>
+                ) : (
+                  <>
+                    <Button
+                      light
+                      title={history ? 'View active requests' : 'Completed requests'}
+                      onPress={() => archive(!history)}
+                    />
+                    {groups.data && !history && (
+                      <ServiceRegister key={o.id} lead={groups.data.lead} />
+                    )}
+                    {groups.data?.lead && !history && (
+                      <OperationsPanel tasks={data ?? []} select={pick} />
+                    )}
+                  </>
+                )}
+                <Text style={s.cap}>
+                  Last 24 hours · Completed / requested · Average completion
+                </Text>
+                {summaryFeed.status}
+                {summaryFeed.data?.map((r: any) => (
+                  <Text key={r.department} style={s.text}>
+                    {r.department} · {r.completed}/{r.total} ·{' '}
+                    {r.minutes == null ? '—' : r.minutes + ' min'}
+                  </Text>
+                ))}
+                <Choice
+                  label="Department"
+                  value={team}
+                  set={chooseTeam}
+                  items={[
+                    { id: 'all', name: 'All departments' },
+                    ...(groups.data?.teams ?? []).map((t: any) => ({
+                      id: t.team,
+                      name: pretty(t.team),
+                    })),
+                  ]}
+                />
+                {groups.status}
+                {groups.data?.teams
+                  .filter((g: any) => g.team === team.toLowerCase())
+                  .map((g: any) => (
+                    <TeamControls
+                      key={o.id + g.team}
+                      group={g}
+                      lead={groups.data.lead}
+                      crew={groups.data.crew}
+                    />
+                  ))}
+              </View>
+            )}
+            {requests && (
+              <Tabs
+                value={requestFilter}
+                set={chooseRequest}
+                items={{
+                  all: 'All request types',
+                  ...Object.fromEntries(
+                    Array.from(
+                      new Set<string>((data ?? []).map((r: any) => r.type).filter(Boolean)),
+                    )
+                      .sort()
+                      .map((key) => [key, key.replaceAll('_', ' ')]),
+                  ),
+                }}
+              />
+            )}
+            {requests && (
               <Tabs
                 value={owner}
                 set={own}
                 items={{ all: 'All requests', open: 'Unclaimed', mine: 'Assigned to me' }}
               />
             )}
-            <Tabs
-              items={
-                kitchen
-                  ? {
-                      all: 'All tickets',
-                      placed: 'New',
-                      accepted: 'Accepted',
-                      preparing: 'Preparing',
-                    }
-                  : { all: 'Delivery', mine: 'Mine', requests: 'Requests' }
-              }
-              value={tab}
-              set={set}
-            />
+            {!requestsOnly && (
+              <Tabs
+                items={
+                  kitchen
+                    ? {
+                        all: 'All tickets',
+                        placed: 'New',
+                        accepted: 'Accepted',
+                        preparing: 'Preparing',
+                      }
+                    : basic('/runner')
+                      ? { all: 'Delivery', mine: 'Mine', requests: 'Requests' }
+                      : { all: 'Delivery', mine: 'Mine' }
+                }
+                value={tab}
+                set={set}
+              />
+            )}
             <Field
               label="Search"
               placeholder="Order, room, table or item"
@@ -516,7 +858,7 @@ export function Service({ kitchen }: { kitchen: boolean }) {
                     light
                     title="Reset filters"
                     onPress={() => {
-                      choose('all');
+                      choose(client.profile?.lockStation ? client.profile.station! : 'all');
                       show('all');
                       sort(kitchen ? 'old' : 'route');
                     }}
@@ -558,7 +900,10 @@ export function Service({ kitchen }: { kitchen: boolean }) {
                     />
                   </>
                 )}
-                {kitchen && (
+                {kitchen && client.profile?.lockStation && (
+                  <Text style={s.cap}>{pretty(station)}</Text>
+                )}
+                {kitchen && !client.profile?.lockStation && (
                   <Choice
                     label="Station"
                     value={station}
@@ -580,7 +925,8 @@ export function Service({ kitchen }: { kitchen: boolean }) {
                         after={() => void client.access().catch(() => {})}
                       />
                     )}
-                    {has('kitchen', 'manager', 'property_admin') && (
+                    {(has('kitchen', 'bar', 'manager', 'property_admin') ||
+                      task('kitchen.availability')) && (
                       <>
                         <Action
                           title="Override menu"
@@ -644,7 +990,13 @@ export function Service({ kitchen }: { kitchen: boolean }) {
                       style={[
                         s.col,
                         {
-                          width: 274,
+                          width: Math.max(
+                            252,
+                            Math.floor(
+                              (screenWidth - 96) /
+                                (screenWidth >= 1110 ? 4 : screenWidth >= 855 ? 3 : 2),
+                            ),
+                          ),
                           borderTopWidth: 4,
                           borderColor: ['#9e582a', '#436aad', '#ae841f', '#237e59'][index],
                         },
@@ -667,21 +1019,54 @@ export function Service({ kitchen }: { kitchen: boolean }) {
       }
       render={(t) =>
         requests ? (
-          <View style={s.card} key={t.id}>
+          <View
+            style={[
+              s.card,
+              { borderLeftWidth: 4, borderLeftColor: t.escalatedAt ? '#c44933' : '#218776' },
+            ]}
+            key={t.id}
+          >
+            {t.escalatedAt && <Text style={s.cap}>Escalated</Text>}
+            {groups.data?.lead && !t.reviewAt && !history && (
+              <Assignment task={t} directory={groups.data} key={t.assignedStaffId || '-'} />
+            )}
             <Text style={s.h}>
-              {pretty(t.type)} · {t.locationLabel}
+              {t.team ? pretty(t.team) : department(t.type, t.details)} · {pretty(t.type)} ·{' '}
+              {t.locationLabel}
             </Text>
             <Text style={s.text}>
               {t.quantity} {t.details} · {t.status}
             </Text>
-            {(t.status === 'open' ||
-              (t.assignedStaffId === client.user.id && t.status === 'claimed')) && (
-              <Action
-                title={t.status === 'open' ? 'Claim request' : 'Complete service'}
-                path={
-                  '/staff/service-requests/' + t.id + (t.status === 'open' ? '/claim' : '/complete')
-                }
-              />
+            <Text style={s.small}>
+              {t.requestedFor
+                ? new Date(t.requestedFor).toLocaleString(formats())
+                : 'As soon as possible'}{' '}
+              · {Math.max(0, Math.floor((Date.now() - Date.parse(t.createdAt)) / 60000))} min ago
+            </Text>
+            <Button
+              small
+              light
+              title="Preview ticket"
+              disabled={!online}
+              onPress={() =>
+                void client
+                  .previewService(o, t.team, t.id)
+                  .then((uri) => showTicket({ uri, outlet: o.id }))
+                  .catch(() => Alert.alert('Preview unavailable'))
+              }
+            />
+            <Button
+              small
+              light
+              title="Print service ticket"
+              onPress={() => client.print(o, () => client.servicePrint(o, t.team, t.id))}
+            />
+            <Text style={s.cap}>
+              {deadlineLabel(t, t.minutes ?? client.operations.delayMinutes)}
+            </Text>
+            <RequestProgress key={t.id} task={t} directory={groups.data} />
+            {t.status === 'open' && (
+              <Action title="Claim request" path={'/staff/service-requests/' + t.id + '/claim'} />
             )}
           </View>
         ) : (
@@ -690,4 +1075,16 @@ export function Service({ kitchen }: { kitchen: boolean }) {
       }
     />
   );
+}
+
+function deadlineLabel(t: any, minutes: number) {
+  const remaining = Math.ceil(
+    (Date.parse(t.requestedFor || t.createdAt) +
+      (t.requestedFor ? 0 : minutes * 60000) -
+      Date.now()) /
+      60000,
+  );
+  return remaining > 0
+    ? 'Due in ' + remaining + ' min'
+    : 'Needs attention · ' + Math.abs(remaining) + ' min overdue';
 }

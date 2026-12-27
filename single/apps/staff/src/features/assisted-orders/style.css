@@ -376,3 +376,40 @@
   width: 18px;
   min-height: 18px;
 }
+
+.assisted-sections,
+.pos-handoff fieldset {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  border: 0;
+  padding: 0.5rem 0;
+  align-items: center;
+}
+.assisted-sections button {
+  flex: 1;
+  min-height: 44px;
+}
+.assisted-sections [aria-pressed='true'] {
+  background: var(--staff-primary, #215949);
+  color: var(--staff-on-primary, white);
+}
+.pos-handoff summary {
+  cursor: pointer;
+  font-weight: 600;
+  padding: 0.6rem 0;
+}
+.pos-handoff button {
+  border: 1px solid currentColor;
+  background: transparent;
+  color: inherit;
+  border-radius: 0.6rem;
+  padding: 0.6rem;
+  min-height: 44px;
+}
+.pos-handoff button:disabled {
+  opacity: 0.5;
+}
+.pos-handoff p {
+  font-size: 0.9rem;
+}

@@ -1,3 +1,7 @@
+import { accountOrders } from './account-orders.js';
+import { accountDashboard } from './account-dashboard.js';
+import { expenseGuard } from '../foundation/expenses.js';
+import { hotelTrading } from './trading.js';
 import { seal } from './pos-summary.js';
 import {
   BadRequestException,
@@ -37,6 +41,13 @@ export class FinanceService {
     private readonly audit: AuditService,
   ) {}
 
+  orders(actor: StaffUserData, query: unknown) {
+    return accountOrders(this.prisma, actor, query);
+  }
+
+  dashboard(actor: StaffUserData, query: unknown) {
+    return accountDashboard(this.prisma, actor, query);
+  }
   async workspace(actor: StaffUserData) {
     const roles = actor.roles.filter(
       (r) =>
@@ -334,6 +345,7 @@ export class FinanceService {
     if (input.decision === 'approve') await this.validateCashExpense(existing);
     const status = input.decision === 'approve' ? 'approved' : 'rejected';
     const result = await this.prisma.$transaction(async (tx) => {
+      if (status === 'approved') await expenseGuard(tx, existing, 'Approve', actor.id);
       const changed = await tx.expense.updateMany({
         where: { id, status: 'submitted' },
         data: {
@@ -592,11 +604,14 @@ export class FinanceService {
       range.outletId,
     );
     const { start, end } = this.range(range.from, range.to);
-    const [property, expenses, orders, budgets] = await Promise.all([
-      this.prisma.property.findUniqueOrThrow({ where: { id: range.propertyId } }),
+    const property = await this.prisma.property.findUniqueOrThrow({
+      where: { id: range.propertyId },
+    });
+    const [expenses, budgets] = await Promise.all([
       this.prisma.expense.findMany({
         where: {
           propertyId: range.propertyId,
+          currency: property.baseCurrency,
           status: 'approved',
           incurredOn: { gte: start, lt: end },
           ...(range.outletId ? { outletId: range.outletId } : {}),
@@ -604,18 +619,10 @@ export class FinanceService {
         },
         include: { category: true, outlet: true },
       }),
-      this.prisma.order.findMany({
-        where: {
-          propertyId: range.propertyId,
-          status: { in: COMPLETED_ORDER_STATUSES },
-          placedAt: { gte: start, lt: end },
-          ...(range.outletId ? { outletId: range.outletId } : {}),
-        },
-        include: { items: true },
-      }),
       this.prisma.budget.findMany({
         where: {
           propertyId: range.propertyId,
+          currency: property.baseCurrency,
           periodStart: { lt: end },
           periodEnd: { gte: start },
           ...(range.outletId ? { OR: [{ outletId: range.outletId }, { outletId: null }] } : {}),
@@ -624,20 +631,19 @@ export class FinanceService {
       }),
     ]);
     const expenseTotalMinor = expenses.reduce((sum, expense) => sum + expense.amountMinor, 0);
-    const revenueMinor = orders.reduce((sum, order) => sum + order.totalMinor, 0);
-    let costOfGoodsMinor = 0;
-    let missingCostLines = 0;
-    for (const order of orders) {
-      for (const item of order.items) {
-        const snapshot = item.menuItemSnapshot as Record<string, unknown>;
-        const cost = snapshot.costPriceMinor;
-        if (typeof cost === 'number' && Number.isInteger(cost) && cost >= 0) {
-          costOfGoodsMinor += cost * item.quantity;
-        } else {
-          missingCostLines += 1;
-        }
-      }
-    }
+    const trading = await hotelTrading(
+      this.prisma,
+      range.propertyId,
+      property.timeZone,
+      property.baseCurrency,
+      range.from,
+      range.to,
+      range.outletId,
+      range.categoryId,
+    );
+    const revenueMinor = trading.netRevenueMinor,
+      costOfGoodsMinor = trading.verifiedCostMinor,
+      missingCostLines = trading.missing;
     const byCategory = new Map<
       string,
       { categoryId: string; name: string; amountMinor: number; count: number }
@@ -663,9 +669,10 @@ export class FinanceService {
       to: range.to,
       revenueMinor,
       costOfGoodsMinor,
-      grossProfitMinor: revenueMinor - costOfGoodsMinor,
+      trading,
+      grossProfitMinor: trading.grossProfitMinor,
       operatingExpenseMinor: expenseTotalMinor,
-      operatingContributionMinor: revenueMinor - costOfGoodsMinor - expenseTotalMinor,
+      operatingContributionMinor: trading.operatingEstimateMinor,
       missingCostLines,
       expenseCount: expenses.length,
       byCategory: [...byCategory.values()].sort((a, b) => b.amountMinor - a.amountMinor),
@@ -829,6 +836,13 @@ export class FinanceService {
         if (locked.status !== 'open') return { result: locked, summary };
         if (await tx.tillShift.count({ where: { businessDayId: id, closedAt: null } }))
           throw new ConflictException('Close all cashier shifts before closing the outlet.');
+        const waiting = await tx.$queryRaw<
+          { id: string }[]
+        >`SELECT id FROM pos_offline_finance WHERE "propertyId"=${locked.propertyId} AND "outletId"=${locked.outletId} AND "businessDate"=${locked.businessDate}::date AND result IS NULL LIMIT 1`;
+        if (waiting.length)
+          throw new ConflictException(
+            'Reconcile uploaded offline shifts first. Owners can review exceptions in Business days.',
+          );
         const result = await tx.businessDay.update({
           where: { id },
           data: {
@@ -878,6 +892,7 @@ export class FinanceService {
         );
     }
     const result = await this.prisma.$transaction(async (tx) => {
+      await expenseGuard(tx, existing, 'Void', actor.id);
       const changed = await tx.expense.updateMany({
         where: { id: existing.id, status: 'approved' },
         data: {

@@ -1,3 +1,5 @@
+import { Image } from 'react-native';
+import * as Picker from 'expo-image-picker';
 import { File } from 'expo-file-system';
 import { statementRows, statementPages } from './statement';
 import { NativeModules } from 'react-native';
@@ -8,6 +10,7 @@ import React, { useState } from 'react';
 import { View } from 'react-native';
 import { randomUUID } from 'expo-crypto';
 import { Button, Field, Choice, Sheet, s, useWork, money, pretty } from './ui';
+export const ReadOnly = React.createContext(false);
 type Values = Record<string, any>;
 export type Input =
   | string
@@ -27,6 +30,9 @@ export function minor(input: string) {
   const result = Number(a) * 100 + Number(b.padEnd(2, '0'));
   if (!Number.isSafeInteger(result)) throw Error('Amount out of range');
   return result;
+}
+function inputsForStock(fields: Input[]) {
+  return fields.flatMap((f) => (typeof f === 'string' || !f.multi ? [] : [f.key]));
 }
 export function Action({
   title,
@@ -67,7 +73,13 @@ export function Action({
   const [open, show] = useState(false),
     [data, set] = useState<Values>({}),
     [working, wait] = useState(false);
+  const stock = path.endsWith('/stores');
+  const [preview, practice] = useState(false),
+    [image, attach] = useState('');
+  const lines = inputsForStock(fields);
   const [batches, selectBatches] = useState<string[]>([]);
+  const locked = React.useContext(ReadOnly);
+  if (locked) return null;
   const inputs = fields.map((f) => (typeof f === 'string' ? { key: f } : f));
   return (
     <>
@@ -78,6 +90,8 @@ export function Action({
         danger={danger}
         title={title}
         onPress={() => {
+          practice(false);
+          attach('');
           selectBatches([]);
           set({
             requestId: randomUUID(),
@@ -96,6 +110,80 @@ export function Action({
           <Text style={s.text}>
             {outletName(o)} · {warning || 'Check the details before confirming.'}
           </Text>
+          {stock && (
+            <>
+              <Button
+                light={!preview}
+                small
+                title={preview ? 'Practice · no changes' : 'Live · switch to practice'}
+                onPress={() => practice(!preview)}
+              />
+              {lines.map((k) => (
+                <Button
+                  small
+                  key={k}
+                  light
+                  title={'Import CSV / XLSX · ' + pretty(k)}
+                  onPress={async () => {
+                    const f = await File.pickFileAsync({});
+                    if (f.canceled) return;
+                    if (!f.result.size || f.result.size > 1000000)
+                      throw Error('Limit file size to 1 MB');
+                    const { stockLines, workbook } = await import('./stock32');
+                    const v = /\.xlsx$/i.test(f.result.name)
+                      ? workbook(await f.result.bytes())
+                      : stockLines(await f.result.text());
+                    set((prev) => ({ ...prev, [k]: v }));
+                  }}
+                />
+              ))}
+              {typeof body === 'function' &&
+                [
+                  'Invoice',
+                  'Bill',
+                  'Loss',
+                  'Incident',
+                  'Unload',
+                  'Investigate',
+                  'CheckIn',
+                  'Finish',
+                  'Explain25',
+                  'Count25',
+                  'CaseFile',
+                  'DepositTill',
+                ].includes(body({}).action) && (
+                  <>
+                    {image ? (
+                      <Image
+                        style={{ width: 140, height: 110 }}
+                        source={{ uri: 'data:image/jpeg;base64,' + image }}
+                      />
+                    ) : null}
+                    <Button
+                      light
+                      small
+                      title={image ? 'Remove photo' : 'Attach photo'}
+                      onPress={async () => {
+                        if (image) {
+                          attach('');
+                          return;
+                        }
+                        const result = await Picker.launchImageLibraryAsync({
+                          mediaTypes: ['images'],
+                          quality: 0.25,
+                          base64: true,
+                        });
+                        if (result.canceled) return;
+                        const bytes = result.assets[0]?.base64;
+                        if (!bytes?.startsWith('/9j/') || bytes.length > 350000)
+                          throw Error('Choose a smaller JPEG under 250 KB');
+                        attach(bytes);
+                      }}
+                    />
+                  </>
+                )}
+            </>
+          )}
           {path.endsWith('/settlements') && (
             <>
               <Button
@@ -248,7 +336,13 @@ export function Action({
           <Button
             disabled={working || (!online && !queued)}
             danger={danger}
-            title={!online ? 'Save action for reconnect' : submit || 'Confirm'}
+            title={
+              stock && preview
+                ? 'Preview without saving'
+                : !online
+                  ? 'Save action for reconnect'
+                  : submit || 'Confirm'
+            }
             onPress={async () => {
               const v: Values = {};
               for (const i of inputs) {
@@ -262,6 +356,16 @@ export function Action({
                   typeof body === 'function'
                     ? body({ ...v, requestId: data.requestId })
                     : { ...body, ...v };
+                if (stock) {
+                  payload.preview = preview;
+                  if (image) payload.evidence = image;
+                  if (preview) {
+                    const result = await client.api(path, payload);
+                    Alert.alert('Practice · nothing saved', pretty(result.state));
+                    set((prev) => ({ ...prev, requestId: randomUUID() }));
+                    return;
+                  }
+                }
                 if (!online && queued) {
                   const key =
                     (queued.delivery ? 'delivery:' : 'kds:') +

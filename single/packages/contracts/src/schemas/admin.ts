@@ -548,6 +548,8 @@ export const StaffRoleSchema = z.enum([
   'runner',
   'front_desk',
   'accountant',
+  'stock_keeper',
+  'director',
   'cashier',
   'waiter',
   'bar',
@@ -609,7 +611,10 @@ export const CreateStaffInvitationSchema = z.object({
   ...StaffProfileFields,
   propertyId: z.string().uuid(),
   role: StaffRoleSchema,
-  outletId: z.string().uuid().nullable().optional(),
+  outletId: z
+    .union([z.string().uuid(), z.literal('unassigned')])
+    .nullable()
+    .optional(),
   expiresInHours: z.number().int().min(1).max(168).optional(),
 });
 export type CreateStaffInvitation = z.infer<typeof CreateStaffInvitationSchema>;
@@ -645,11 +650,15 @@ export const StaffDirectoryQuerySchema = z.object({
 export type StaffDirectoryQuery = z.infer<typeof StaffDirectoryQuerySchema>;
 
 export const StaffCredentialTokenSchema = z.object({
-  token: z.string().regex(/^hqs_(invite|reset)_[A-Za-z0-9_-]{43}$/),
+  token: z.string().regex(/^hqs_(invite|reset|pin)_[A-Za-z0-9_-]{43}$/),
 });
 export type StaffCredentialToken = z.infer<typeof StaffCredentialTokenSchema>;
 
 export const AcceptStaffCredentialSchema = StaffCredentialTokenSchema.extend({
+  badgePin: z
+    .string()
+    .regex(/^\d{6}$/)
+    .optional(),
   password: z.string().min(12).max(256),
   profile: z
     .object({
@@ -769,7 +778,11 @@ const invoiceFields = {
   supplierState: 'State',
 };
 export const integrationFields = {
-  paystack: { secretKey: 'Secret API key' },
+  paystack: {
+    secretKey: 'Secret API key',
+    webhookSecret: 'Webhook signing secret (optional)',
+    previousWebhookSecret: 'Previous signing secret during rotation (optional)',
+  },
   flutterwave: gatewayFields,
   stripe: gatewayFields,
   opera: bridgeFields,
@@ -784,7 +797,7 @@ export const IntegrationServiceSchema = z.enum(
   Object.keys(integrationFields) as [IntegrationService, ...IntegrationService[]],
 );
 export const privateIntegrationField = (field: string) =>
-  ['secretKey', 'webhookSecret', 'token', 'clientSecret'].includes(field);
+  ['secretKey', 'webhookSecret', 'previousWebhookSecret', 'token', 'clientSecret'].includes(field);
 export const IntegrationWriteSchema = z
   .object({
     revision: z.number().int().nonnegative(),

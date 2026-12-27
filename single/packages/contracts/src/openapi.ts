@@ -514,6 +514,28 @@ registry.registerPath({
 });
 registry.registerPath({
   method: 'post',
+  path: '/api/v1/auth/credentials/badge-pin',
+  tags: ['auth', 'staff-management'],
+  summary: 'Choose a staff badge PIN with a single-use email link',
+  request: {
+    body: {
+      content: {
+        'application/json': {
+          schema: StaffCredentialTokenSchema.extend({
+            badgePin: z.string().regex(/^\d{6}$/),
+          }).strict(),
+        },
+      },
+    },
+  },
+  responses: {
+    200: { description: 'Badge PIN set' },
+    400: { description: 'Invalid PIN' },
+    401: { description: 'Invalid or expired badge setup link' },
+  },
+});
+registry.registerPath({
+  method: 'post',
   path: '/api/v1/auth/credentials/complete',
   tags: ['auth', 'staff-management'],
   summary: 'Accept an invitation or complete a password reset exactly once',
@@ -2597,6 +2619,18 @@ staffAccessOperation(
   'get',
   `${accessBase}/properties/{id}/cards`,
   'Page and search issued staff ID cards without credential material',
+);
+staffAccessOperation(
+  'get',
+  `${accessBase}/staff/{id}/badge-pin`,
+  'Read badge PIN setup status without credentials',
+);
+staffAccessOperation(
+  'post',
+  `${accessBase}/staff/{id}/badge-pin`,
+  'Send a one-hour badge PIN setup link to active staff',
+  undefined,
+  true,
 );
 staffAccessOperation(
   'get',

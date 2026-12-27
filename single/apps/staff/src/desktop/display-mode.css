@@ -1,0 +1,196 @@
+@media screen {
+  html[data-pos-mode='dark'] {
+    color-scheme: dark;
+    background: var(--staff-bg);
+  }
+  html[data-pos-mode='dark'] :is(.pos-desk, .pos-dialog) {
+    --line: var(--staff-line);
+  }
+  html[data-pos-mode='dark']
+    :is(.staff-topbar button.oo-launch, .staff-topbar button.prep-trigger) {
+    color: var(--staff-ink);
+  }
+  html[data-pos-mode='dark']
+    :is(.staff-topbar button.oo-launch, .staff-topbar button.prep-trigger):hover {
+    background: var(--staff-soft);
+  }
+  html[data-pos-mode='dark'] .staff-topbar :focus-visible {
+    outline: 2px solid var(--staff-focus);
+    outline-offset: -2px;
+  }
+  html[data-pos-mode='dark'] .pos-mark {
+    background: var(--staff-soft);
+    color: var(--staff-ink);
+    box-shadow: inset 0 0 0 1px var(--staff-line);
+  }
+  html[data-pos-mode='dark'] :is(.pos-product, dialog.category-panel) .mobile-photo img {
+    filter: brightness(0.78);
+  }
+  html[data-pos-mode='dark'] .pos-desk .pos-fav {
+    color: var(--staff-ink);
+  }
+  html[data-pos-mode='dark'] .pos-desk .pos-fav svg {
+    background: var(--staff-bg);
+    box-shadow: 0 0 0 1px var(--staff-line);
+  }
+  html[data-pos-mode='dark'] .pos-desk .pos-fav[aria-pressed='true'] svg {
+    background: var(--staff-danger-bg);
+    color: var(--staff-danger);
+  }
+  html[data-pos-mode='dark'] :is(.pos-desk, .pos-dialog) button.pos-action:disabled {
+    background: var(--staff-subtle);
+    color: var(--staff-muted);
+    border: 1px solid var(--staff-line);
+    opacity: 1;
+  }
+  html[data-pos-mode='dark'] :is(.oo-panel, .oo-panel :is(input, button, select), button.oo-start) {
+    background: var(--staff-paper);
+    color: var(--staff-ink);
+    border-color: var(--staff-line);
+  }
+  html[data-pos-mode='dark'] .oo-panel::backdrop {
+    background: var(--staff-backdrop);
+  }
+  html[data-pos-mode='dark'] .oo-panel :is(header, .oo-row strong, summary b) {
+    background: var(--staff-subtle);
+  }
+  html[data-pos-mode='dark'] .oo-panel :is(details, .oo-item) {
+    border-color: var(--staff-line);
+  }
+  html[data-pos-mode='dark'] .oo-panel :is(button[aria-pressed='true'], .oo-green) {
+    background: var(--staff-brand);
+    color: var(--staff-on-brand);
+  }
+  html[data-pos-mode='dark'] .oo-panel [role='alert'] {
+    color: var(--staff-danger);
+  }
+  html[data-pos-mode='dark'] :is(.oo-panel, .terminal-settings) :focus-visible {
+    outline: 2px solid var(--staff-focus);
+    outline-offset: -2px;
+  }
+  html[data-pos-mode='dark']
+    :is(
+      .scan-dialog,
+      .sales-dialog,
+      .unpaid-edit,
+      .sales-dialog article,
+      .sales-dialog > header,
+      .pos-notes .compare-bills article,
+      .sale-reader button,
+      .scan-dialog button,
+      .sales-dialog :is(button, select, input:not([type='checkbox'])),
+      .unpaid-edit :is(button, input)
+    ) {
+    background: var(--staff-paper);
+    color: var(--staff-ink);
+    border-color: var(--staff-line);
+  }
+  html[data-pos-mode='dark']
+    :is(
+      .pos-notes article,
+      .pos-notes details,
+      .sales-dialog form,
+      .unpaid-edit header,
+      .unpaid-edit footer
+    ) {
+    background: var(--staff-subtle);
+    border-color: var(--staff-line);
+  }
+  html[data-pos-mode='dark'] :is(.unpaid-edit small, .sales-dialog small, .sales-dialog > p) {
+    color: var(--staff-muted);
+  }
+  html[data-pos-mode='dark'] .pos-notes summary {
+    color: var(--staff-brand);
+  }
+  html[data-pos-mode='dark'] :is(.prep-board, .unpaid-edit) [role='alert'] {
+    color: var(--staff-danger);
+  }
+  html[data-pos-mode='dark']
+    :is(
+      .sale-reader button.reader-ready,
+      .sale-reader button:hover,
+      .unpaid-edit button:hover,
+      .scan-dialog button:hover
+    ) {
+    background: var(--staff-soft);
+    color: var(--staff-brand);
+  }
+  html[data-pos-mode='dark']
+    :is(
+      .unpaid-edit button.edit-primary,
+      .sales-dialog form button,
+      .sales-dialog button[aria-pressed='true']
+    ) {
+    background: var(--staff-brand);
+    color: var(--staff-on-brand);
+  }
+  html[data-pos-mode='dark']
+    :is(.pos-notes .compare-bills article:last-child, .pos-notes [role='alert']) {
+    background: var(--staff-warning-bg);
+    color: var(--staff-warning);
+  }
+  html[data-pos-mode='dark'] body {
+    color: var(--staff-ink);
+    background: var(--staff-bg);
+  }
+  html[data-pos-mode='dark'] :is(.pos-link-page, dialog.offline-till) {
+    background: var(--staff-bg);
+    color: var(--staff-ink);
+  }
+  html[data-pos-mode='dark']
+    :is(.pos-link-page > section, .offline-till section, dialog.pos-pin, dialog.pos-notes) {
+    background: var(--staff-paper);
+    color: var(--staff-ink);
+    border-color: var(--staff-line);
+  }
+  html[data-pos-mode='dark'] :is(.pos-link-message p, .pos-link-page footer) {
+    color: var(--staff-muted);
+  }
+  html[data-pos-mode='dark'] .pos-link-page img {
+    background: white;
+    border-radius: 10px;
+  }
+  html[data-pos-mode='dark']
+    :is(.pos-pin, .pos-notes, .offline-till, .pos-profiles, .independent-unlock)
+    :is(input:not([type='checkbox']), select, textarea, button),
+  html[data-pos-mode='dark']
+    :is(button.pos-notes-open, .off-grid div, .independent-pos > header button) {
+    background: var(--staff-subtle);
+    color: var(--staff-ink);
+    border-color: var(--staff-line);
+  }
+  html[data-pos-mode='dark'] :is(.pos-pin, .pos-notes, .offline-till) button[type='submit'] {
+    color: var(--staff-on-brand);
+    background: var(--staff-brand);
+  }
+  html[data-pos-mode='dark'] :is(.pos-pin, .pos-notes) [role='alert'] {
+    color: var(--staff-danger);
+  }
+  html[data-pos-mode='dark'] .offline-till > strong {
+    background: var(--staff-warning-bg);
+    color: var(--staff-warning);
+  }
+  html[data-pos-mode='dark'] .off-grid b {
+    color: var(--staff-ink);
+  }
+  html[data-pos-mode='dark'] :is(.bf-delivered, .bf-metrics) [data-status='PAID'] {
+    background: var(--staff-good-bg);
+    color: var(--staff-good);
+  }
+  html[data-pos-mode='dark'] .bf-delivered [data-status='NOT PAID'] {
+    background: var(--staff-warning-bg);
+    color: var(--staff-warning);
+  }
+  @media (max-width: 1120px) {
+    html[data-pos] .staff-shell--fixed .staff-topbar {
+      gap: 4px;
+      padding-inline: 6px;
+    }
+    html[data-pos] .staff-topbar__actions {
+      gap: 2px;
+    }
+    html[data-pos] .pos-identity time {
+      padding-inline: 5px;
+    }
+  }
+}

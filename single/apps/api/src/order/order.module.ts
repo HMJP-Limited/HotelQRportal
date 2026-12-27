@@ -1,3 +1,8 @@
+import { OwnerOrdersController } from './owner-orders.js';
+import { BreakfastController } from './breakfast.controller.js';
+import { DepartmentDispatch } from '../service/dispatch.js';
+import { PosMenusController } from './pos-menu.js';
+import { ServiceModule } from '../service/service.module.js';
 import { AssistedPaymentPolicy } from './assisted-payment-policy.js';
 import { AssistedOrderController } from './assisted.controller.js';
 import { MenuModule } from '../menu/menu.module.js';
@@ -16,6 +21,7 @@ import { PaymentModule } from '../payment/payment.module.js';
   imports: [
     CartModule,
     MenuModule,
+    ServiceModule,
     AuthModule,
     ConsentModule,
     PmsModule,
@@ -23,8 +29,14 @@ import { PaymentModule } from '../payment/payment.module.js';
     LoyaltyModule,
     PaymentModule,
   ],
-  controllers: [OrderController, AssistedOrderController],
-  providers: [OrderService, AssistedPaymentPolicy],
+  controllers: [
+    OwnerOrdersController,
+    BreakfastController,
+    PosMenusController,
+    OrderController,
+    AssistedOrderController,
+  ],
+  providers: [DepartmentDispatch, OrderService, AssistedPaymentPolicy],
   exports: [OrderService],
 })
 export class OrderModule {}

@@ -17,6 +17,14 @@ test('pending cash and order holds survive restart and clear only after all user
           ? data.delete(k)
           : data.set(k, v);
   const a = guardedVault(store, dir);
+  a('write', 'hotelqr.finance.a.offline', '{"entries":[]}');
+  assert.equal(marker(), true);
+  a('write', 'hotelqr.finance.a.offline', '{"submitted":true}');
+  assert.equal(marker(), true);
+  guardedVault(store, dir);
+  assert.equal(marker(), true);
+  a('write', 'hotelqr.finance.a.offline', '{"result":{"shiftId":"done"}}');
+  assert.equal(marker(), false);
   a('write', 'hotelqr.favourites.a', '[]');
   assert.equal(marker(), false);
   a('write', 'hotelqr.cash.pending.a', 'sensitive');
@@ -25,6 +33,10 @@ test('pending cash and order holds survive restart and clear only after all user
   const b = guardedVault(store, dir);
   b('write', 'hotelqr.cash.pending.a', null);
   assert.equal(marker(), true);
+  b('write', 'hotelqr.outbox.b.tx', '{"number":"A-001","failure":"Review"}');
+  assert.equal(marker(), true);
+  b('write', 'hotelqr.outbox.b.tx', '{"number":"A-001"}');
+  assert.equal(marker(), false);
   b('write', 'hotelqr.outbox.b.tx', null);
   assert.equal(marker(), false);
 });
@@ -46,10 +58,23 @@ test('a print review survives sign-out, restart and another operator reviewing t
     ['jobs.a', '[{"state":"check output"}]'],
     ['print.1', '1'],
   ]);
-  assert.equal(marker(), true);
+  assert.equal(marker(), false);
+  fs.writeFileSync(path.join(dir, 'pending-work'), '1');
   const b = guardedVault(store, dir);
+  assert.equal(marker(), false);
+  b('write', 'hotelqr.cash.pending.b', '[1]');
   b('write', 'jobs.b', '[]');
   assert.equal(marker(), true);
-  b('write', 'jobs.a', '[{"state":"checked"}]');
+  const c = guardedVault(store, dir);
+  assert.equal(marker(), true);
+  c('write', 'hotelqr.cash.pending.b', '[]');
   assert.equal(marker(), false);
+  assert.equal(c('read', 'jobs.a'), '[{"state":"check output"}]');
+  assert.equal(c('read', 'print.1'), '1');
+  assert.throws(() =>
+    guardedVault(() => {
+      throw Error('vault damaged');
+    }, dir),
+  );
+  assert.equal(marker(), true);
 });

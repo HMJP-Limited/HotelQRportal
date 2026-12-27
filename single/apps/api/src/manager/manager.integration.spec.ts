@@ -97,6 +97,17 @@ describe('M-4 manager dual control, live board, and shift analytics', () => {
       },
     });
     outletId = outlet.id;
+    manager.id = (
+      await prisma.user.create({
+        data: {
+          propertyId,
+          name: manager.name,
+          email: manager.email,
+          status: 'active',
+          roleAssignments: { create: { propertyId, outletId, role: 'manager' } },
+        },
+      })
+    ).id;
     const staffUser = await prisma.user.create({
       data: {
         propertyId,
@@ -171,7 +182,7 @@ describe('M-4 manager dual control, live board, and shift analytics', () => {
     );
   });
 
-  it('requires an independent property administrator above the authority threshold', async () => {
+  it('allows managers to act directly above the threshold after verifying their own MFA', async () => {
     await expect(
       managerService.requestAction(
         highOrderId,
@@ -180,26 +191,14 @@ describe('M-4 manager dual control, live board, and shift analytics', () => {
         manager,
       ),
     ).rejects.toMatchObject({ status: 403 });
-    const pending = await managerService.requestAction(
+    const completed = await managerService.requestAction(
       highOrderId,
       { action: 'comp', reason: 'Service recovery approved for late delivery' },
       `high-${marker}`,
       manager,
       true,
     );
-    expect(pending.status).toBe('pending');
-    await expect(
-      managerService.approve(pending.id, 'Self approval attempt', manager, true),
-    ).rejects.toMatchObject({
-      status: 403,
-    });
-
-    const completed = await managerService.approve(
-      pending.id,
-      'Approved service recovery',
-      admin,
-      true,
-    );
+    expect(completed.approvedBy).toBe(manager.id);
     expect(completed.status).toBe('completed');
     await expect(
       prisma.order.findUniqueOrThrow({ where: { id: highOrderId } }),
@@ -228,6 +227,7 @@ describe('M-4 manager dual control, live board, and shift analytics', () => {
       voidedOrders: 1,
       compedOrders: 1,
       grossRevenueMinor: 6_000,
+      netRevenueMinor: 0, // The completed meal was fully comped.
     });
     expect(report.topItems[0]).toMatchObject({ name: 'Manager test meal', quantity: 3 });
   });
@@ -381,6 +381,7 @@ describe('M-4 manager dual control, live board, and shift analytics', () => {
       totalOrders: 3,
       completedOrders: 1,
       grossRevenueMinor: 6_000,
+      netRevenueMinor: 0, // The completed meal was fully comped.
       cartStarts: 2,
       placedCarts: 1,
       abandonedCarts: 1,
@@ -417,6 +418,8 @@ describe('M-4 manager dual control, live board, and shift analytics', () => {
       await prisma.guestSession.deleteMany({ where: { outletId } });
       await prisma.outletMenuItem.deleteMany({ where: { outletId } });
       await prisma.menuItem.deleteMany({ where: { id: menuItemId } });
+      await prisma.roleAssignment.deleteMany({ where: { userId: manager.id } });
+      await prisma.user.deleteMany({ where: { id: manager.id } });
       await prisma.roleAssignment.deleteMany({ where: { userId: staffUserId } });
       await prisma.user.deleteMany({ where: { id: staffUserId } });
       await prisma.outlet.deleteMany({ where: { id: outletId } });

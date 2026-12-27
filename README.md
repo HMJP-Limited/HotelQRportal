@@ -9,11 +9,17 @@ RBAC model. The future multi-tenant design is documentation-only under `docs-saa
 
 A guest scans a room, table or outlet QR, browses a contextual menu, orders and follows progress. Staff manage menus, prepare and deliver orders, reconcile payments and handle privacy operations. A separate rewards application exposes membership balances and hotel handoffs.
 
+**Hotel SKU for Android** is managed in QR Admin under **Software & Devices → Hotel SKU**. Owners can download the APK, manage phone approvals and end sessions. Staff manage product assignments, barcode approvals and labels in **Staff Portal → Product Catalogue → SKU & Barcodes**. See the [installation and operations guide](single/apps/hotel-sku/README.md).
+
 > **Reviewed 25 September 2026:** substantial application code exists, but this is **not an approved production release**. Source implementation, requirement evidence and fresh automated results are different things. Provider certification and infrastructure acceptance remain. Read [current status](IMPLEMENTATION-STATUS.md) before deployment or sales claims.
 
 [Setup](docs/getting-started.md) · [Architecture](docs/architecture.md) · [Service walkthroughs](docs/service-walkthroughs.md) · [API inventory](docs/api-route-inventory.md) · [Operations](docs/operations.md) · [Testing](docs/testing-and-evidence.md) · [Contributing](CONTRIBUTING.md)
 
 Customer ordering now has [ten configurable designs](docs/guest-ordering-designs.md), with item photos across the ordering flow and hotel/outlet settings in the admin portals.
+
+Hotel owners can [correct invitation emails, delete unaccepted invitations and change active sign-in addresses](docs-single/17-staff-management.md#manage-staff-email-and-invitations) in QR Admin. They can also [resend pending staff invitations](docs-single/17-staff-management.md#resend-a-pending-invitation) or [reissue revoked invitations](docs-single/17-staff-management.md#reissue-a-revoked-invitation) in QR Admin or through MCP without changing staff access.
+
+[Staff MCP discovery](docs/staff-portal-access.md#refresh-and-verify-a-connection) reports changes to authorised tools and input fields. The guide covers client refresh and read-only verification.
 
 ## How it works
 

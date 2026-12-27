@@ -1,5 +1,6 @@
-import { useEffect, useEffectEvent, useRef, useState } from 'react';
-import { LockKeyhole, MonitorCog, Maximize2, Scan } from 'lucide-react';
+import { useEffect, useEffectEvent, useId, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
+import { Ellipsis, LockKeyhole, MonitorCog, Maximize2, Scan, Wrench } from 'lucide-react';
 
 import { pos, deskSetting, receiptPrinter, usesXp80 } from './bridge.js';
 import { mobileWorkspaces } from '../lib/mobile.js';
@@ -8,7 +9,85 @@ import { type StaffIdentity } from '../lib/auth.js';
 import { api, ApiError } from '../lib/api.js';
 import './toolbar.css';
 
-export function DesktopBar({ user }: { user: StaffIdentity }) {
+export function DesktopActions({ children }: { children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  const root = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const outside = (event: PointerEvent) => {
+      if (!root.current?.contains(event.target as Node)) setOpen(false);
+    };
+    document.addEventListener('pointerdown', outside);
+    return () => document.removeEventListener('pointerdown', outside);
+  }, [open]);
+
+  return (
+    <div
+      ref={root}
+      className="pos-header-more"
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
+      }}
+      onKeyDown={(event) => {
+        if (open && event.key === 'Escape' && root.current?.contains(event.target as Node)) {
+          event.preventDefault();
+          event.stopPropagation();
+          setOpen(false);
+          trigger.current?.focus();
+        }
+      }}
+    >
+      <button
+        type="button"
+        ref={trigger}
+        className="staff-shell-icon"
+        aria-label="More header actions"
+        aria-expanded={open}
+        aria-controls={id}
+        title="More header actions"
+        onClick={() => setOpen(!open)}
+      >
+        <Ellipsis aria-hidden />
+      </button>
+      <div
+        id={id}
+        className="pos-header-more__panel"
+        aria-label="More header actions"
+        hidden={!open}
+        onClickCapture={(event) => {
+          if (!(event.target instanceof Element) || !event.currentTarget.contains(event.target))
+            return;
+          const action = event.target.closest('button:not(:disabled), a[href]');
+          if (action?.matches('button') && action.closest('.rpt-inbox--inline')) return;
+          if (action) {
+            trigger.current?.focus();
+            setOpen(false);
+          }
+        }}
+      >
+        {children}
+      </div>
+    </div>
+  );
+}
+
+export function LockTerminal() {
+  return (
+    <button
+      type="button"
+      className="staff-shell-icon"
+      aria-label="Lock terminal"
+      title="Lock terminal or switch operator (F12)"
+      onClick={() => void pos!.lock()}
+    >
+      <LockKeyhole aria-hidden />
+    </button>
+  );
+}
+
+export function TerminalSettings({ user }: { user: StaffIdentity }) {
   const ref = useRef<HTMLDialogElement>(null);
   const [printers, set] = useState<string[]>([]),
     [message, tell] = useState('');
@@ -58,6 +137,7 @@ export function DesktopBar({ user }: { user: StaffIdentity }) {
   return (
     <>
       <button
+        type="button"
         className="staff-shell-icon"
         aria-label="POS terminal"
         title="POS terminal"
@@ -73,97 +153,103 @@ export function DesktopBar({ user }: { user: StaffIdentity }) {
             .catch(() => tell('Unable to list printers.'));
         }}
       >
-        <MonitorCog />
+        <MonitorCog aria-hidden />
+        <span>POS terminal</span>
       </button>
-      <button
-        className="staff-shell-icon"
-        aria-label="Lock terminal"
-        title="Lock terminal or switch operator (F12)"
-        onClick={() => {
-          void pos!.lock();
-        }}
-      >
-        <LockKeyhole />
-      </button>
-      <dialog ref={ref} className="terminal-settings">
-        <form method="dialog">
-          <h2>POS terminal</h2>
-          <small>HotelQR POS {pos!.version} · Shared computer · Managed by QR Admin</small>
-          {!pos!.practice && <DesktopUpdates />}
-          <dl>
-            <dt>Terminal</dt>
-            <dd>{config.name}</dd>
-            <dt>Automatic layout · usable area</dt>
-            <dd>{display}</dd>
-            <dt>Start workspace</dt>
-            <dd>{links.find((l) => l.to === config.start)?.title || 'Automatic by role'}</dd>
-            <dt>Cash orders during interruptions</dt>
-            <dd>
-              {sessionStorage.getItem('pos.cash') === 'true' ? 'Queue locally' : 'Drafts only'}
-            </dd>
-            <dt>Receipt printer</dt>
-            <dd>
-              {config.printer} ·{' '}
-              {printers.some((name) => name.toLowerCase() === config.printer.toLowerCase())
-                ? 'Installed'
-                : 'Check Windows queue'}
-            </dd>
-          </dl>
-          <details>
-            <summary>Installed printers ({printers.length})</summary>
-            {printers.map((printer) => (
-              <p key={printer}>{printer}</p>
-            ))}
-            <small>Copy the exact printer name to QR Admin → POS Terminals.</small>
-          </details>
-          <small>
-            {usesXp80()
-              ? 'Bills print directly. Confirmed cashier payments print automatically. Paper size and design come from QR Admin.'
-              : /^Microsoft Print to PDF/i.test(config.printer)
-                ? 'Choose where to save the receipt PDF.'
-                : 'Use Print to send the receipt to your selected printer.'}{' '}
-            Kitchen and cash drawer routes use outlet equipment settings.
-          </small>
-          <details>
-            <summary>My recent print jobs ({history.length})</summary>
-            {history.map((job) => (
-              <p key={job.at}>
-                {job.ref} · {new Date(job.at).toLocaleString()} · {job.state} {job.reason}
-                {job.state === 'check output' && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      void pos!
-                        .checkPrint(user.id, job.at)
-                        .then(setHistory)
-                        .catch(() =>
-                          tell(
-                            'Cannot update this job. Wait for printing to finish and try again.',
-                          ),
-                        );
-                    }}
-                  >
-                    Mark output checked
-                  </button>
-                )}
-              </p>
-            ))}
-            <small>
-              Submitted jobs went to the print queue. Check the paper before printing again.
-            </small>
-          </details>
-          {message && <p role="status">{message}</p>}
-          <button type="button" onClick={() => void pos!.fullscreen()}>
-            <Maximize2 size={17} /> Toggle full screen · F11
-          </button>
-          <button type="button" onClick={() => void pos!.kiosk()}>
-            <Scan size={17} />
-            Toggle kiosk mode
-          </button>
-          <small>F11 exits kiosk mode. Windows access policies are managed separately.</small>
-          <button>Done</button>
-        </form>
-      </dialog>
+      {createPortal(
+        <dialog ref={ref} className="terminal-settings" aria-label="POS terminal">
+          <form method="dialog">
+            <h2>POS terminal</h2>
+            <small>LadyLynx POS v{pos!.version} · Shared computer · Managed by QR Admin</small>
+            <div className="terminal-columns">
+              <section>
+                <h3>Software updates</h3>
+                {!pos!.practice && <DesktopUpdates />}
+                <h3>Display</h3>
+                <button type="button" onClick={() => void pos!.fullscreen()}>
+                  <Maximize2 size={17} /> Toggle full screen · F11
+                </button>
+                <button type="button" onClick={() => void pos!.kiosk()}>
+                  <Scan size={17} />
+                  Toggle kiosk mode
+                </button>
+                <small>F11 exits kiosk mode. Windows access policies are managed separately.</small>
+              </section>
+              <section>
+                <h3>Device &amp; printing</h3>
+                <dl>
+                  <dt>Terminal</dt>
+                  <dd>{config.name}</dd>
+                  <dt>Automatic layout · usable area</dt>
+                  <dd>{display}</dd>
+                  <dt>Start workspace</dt>
+                  <dd>{links.find((l) => l.to === config.start)?.title || 'Automatic by role'}</dd>
+                  <dt>Cash orders during interruptions</dt>
+                  <dd>
+                    {sessionStorage.getItem('pos.cash') === 'true'
+                      ? 'Queue only if cash is enabled at checkout'
+                      : 'Drafts only'}
+                  </dd>
+                  <dt>Receipt printer</dt>
+                  <dd>
+                    {config.printer} ·{' '}
+                    {printers.some((name) => name.toLowerCase() === config.printer.toLowerCase())
+                      ? 'Installed'
+                      : 'Check Windows queue'}
+                  </dd>
+                </dl>
+                <details>
+                  <summary>Installed printers ({printers.length})</summary>
+                  {printers.map((printer) => (
+                    <p key={printer}>{printer}</p>
+                  ))}
+                  <small>Copy the exact printer name to QR Admin → POS Terminals.</small>
+                </details>
+                <small>
+                  {usesXp80()
+                    ? 'Bills print directly. Confirmed payments print automatically when enabled in QR Admin. Paper size and design come from QR Admin.'
+                    : /^Microsoft Print to PDF/i.test(config.printer)
+                      ? 'Choose where to save the receipt PDF.'
+                      : 'Use Print to send the receipt to your selected printer.'}{' '}
+                  Kitchen and cash drawer routes use outlet equipment settings.
+                </small>
+                <details>
+                  <summary>My recent print jobs ({history.length})</summary>
+                  {history.map((job) => (
+                    <p key={job.at}>
+                      {job.ref} · {new Date(job.at).toLocaleString()} · {job.state} {job.reason}
+                      {job.state === 'check output' && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void pos!
+                              .checkPrint(user.id, job.at)
+                              .then(setHistory)
+                              .catch(() =>
+                                tell(
+                                  'Cannot update this job. Wait for printing to finish and try again.',
+                                ),
+                              );
+                          }}
+                        >
+                          Mark output checked
+                        </button>
+                      )}
+                    </p>
+                  ))}
+                  <small>
+                    Submitted jobs went to the print queue. Check the paper before printing again.
+                    Reviews are kept through updates.
+                  </small>
+                </details>
+                {message && <p role="status">{message}</p>}
+              </section>
+            </div>
+            <button>Done</button>
+          </form>
+        </dialog>,
+        document.body,
+      )}
     </>
   );
 }
@@ -189,12 +275,13 @@ const progress: Record<string, string> = {
   installing: 'Installation in progress.',
   unavailable: 'This release or its recovery package needs review in QR Admin.',
   shift: 'Close open till shifts before installing.',
-  printing: 'Review outstanding print jobs first.',
+  printing: 'Wait for active printing to finish. Saved reviews can wait.',
 };
 function DesktopUpdates() {
   const [release, setRelease] = useState<Release>();
   const [status, setStatus] = useState('');
   const [busy, setBusy] = useState(false);
+  const [repairing, setRepairing] = useState(false);
   const [watch, setWatch] = useState(false);
   const [started, setStarted] = useState(false);
   const [canStart, setCanStart] = useState(false);
@@ -261,6 +348,23 @@ function DesktopUpdates() {
       setBusy(false);
     }
   }
+  async function repair() {
+    if (busy || !pos?.repairUpdater) return;
+    setBusy(true);
+    setWatch(false);
+    setRepairing(true);
+    setStatus('Checking the installed repair tool…');
+    try {
+      setStatus(await pos.repairUpdater());
+    } catch {
+      setStatus(
+        'Unable to start repair. Close POS, then open HotelQR Updater Repair from Windows Start.',
+      );
+    } finally {
+      setRepairing(false);
+      setBusy(false);
+    }
+  }
   const inspect = useEffectEvent(() => {
     if (document.querySelector('.terminal-settings[open]')) void check('inspect');
     else setWatch(false);
@@ -273,8 +377,24 @@ function DesktopUpdates() {
   return (
     <div className="pos-release">
       <button type="button" disabled={busy} onClick={() => void check('check')}>
-        {busy ? 'Checking…' : 'Check for updates'}
+        {busy && !repairing ? 'Checking…' : 'Check for updates'}
       </button>
+      {pos?.repairUpdater && (
+        <>
+          <button
+            type="button"
+            className="pos-repair"
+            disabled={busy}
+            onClick={() => void repair()}
+          >
+            <Wrench size={16} aria-hidden="true" /> Repair updater
+          </button>
+          <small>
+            For update problems only. Requires a Windows administrator and closes POS. No download
+            needed.
+          </small>
+        </>
+      )}
       {release?.candidate && <strong>Available · {release.candidate}</strong>}
       {release?.target && (
         <>

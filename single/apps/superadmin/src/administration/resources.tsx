@@ -25,6 +25,7 @@ type Schedule = {
   buildDays: number;
   builds: boolean;
   duplicates: boolean;
+  staging: boolean;
   development: boolean;
   minimum: number;
   emergency90: boolean;
@@ -41,6 +42,10 @@ type Report = {
   since: number;
   pending: number | null;
   scanning: boolean;
+  worker?: {
+    status: 'checking' | 'ready' | 'busy' | 'unavailable' | 'off';
+    at: number | null;
+  };
   archive: {
     at: number;
     files: number;
@@ -109,13 +114,16 @@ function useResources(id: string, page: boolean) {
 
 export function ResourceAlert({ propertyId, open }: { propertyId: string; open: () => void }) {
   const { data, isError } = useResources(propertyId, false);
-  if (!data?.level || isError) return null;
+  const offline = data?.worker?.status === 'unavailable';
+  if (!data || (!data.level && !offline) || isError) return null;
   return (
-    <div className="host-alert" role="status" data-level={data.level}>
+    <div className="host-alert" role="status" data-level={offline ? 95 : data.level}>
       <AlertTriangle size={17} aria-hidden="true" />
-      <strong>Disk usage {pct(data.metrics.disk.percent)}</strong>
+      <strong>
+        {offline ? 'Build cleanup unavailable' : 'Disk usage ' + pct(data.metrics.disk.percent)}
+      </strong>
       <span>
-        {size(data.metrics.disk.free)} free · {data.level}% threshold
+        {size(data.metrics.disk.free)} free {data.level > 0 && '· ' + data.level + '% threshold'}
       </span>
       <button type="button" onClick={open}>
         View server resources →
@@ -155,6 +163,8 @@ export function Resources({ propertyId }: { propertyId: string }) {
   const busy = sending || !!d.pending || stale;
   const total = d.preview.reduce((sum, c) => sum + c.bytes, 0);
   const count = d.preview.reduce((sum, c) => sum + c.files, 0);
+  const worker = d.worker?.status;
+  const incomplete = d.preview.some((row) => row.skipped > 0);
   const archive = d.archive;
   const archiveLate = !archive || m.at - archive.at > 25 * 60;
   const update = (patch: Partial<Schedule>) => {
@@ -379,15 +389,14 @@ export function Resources({ propertyId }: { propertyId: string }) {
               </label>
             </div>
             <small>
-              Every five minutes, check the selected development caches and temporary test
+              Every five minutes, check the selected caches, verified installer copies and test
               environments for files unused for this long. Active builds and deployments defer
               cleanup. This runs at any disk usage and uses the idle time instead of the build
               retention period.
             </small>
-            {s.postBuild && !s.development && !s.testing && (
+            {s.postBuild && !s.development && !s.testing && !s.staging && (
               <small role="alert">
-                Select development caches or temporary test environments below to clean up after
-                builds.
+                Select development caches, verified installer copies or test environments below.
               </small>
             )}
             <h2>
@@ -490,12 +499,17 @@ export function Resources({ propertyId }: { propertyId: string }) {
                   [
                     'builds',
                     'Temporary builds',
-                    'Remove old Android compilation files and guest portal build caches.',
+                    'Remove generated Android and web build caches in dated, numbered and nested release folders.',
                   ],
                   [
                     'duplicates',
-                    'Duplicate staging files',
+                    'Duplicate web staging files',
                     'Store matching copies of identical web assets once. Both staging paths remain available.',
+                  ],
+                  [
+                    'staging',
+                    'Verified installer copies',
+                    'Remove redundant POS build copies after publication and SHA-256 verification. Keep the two newest verified versions and all published downloads.',
                   ],
                   [
                     'development',
@@ -505,7 +519,7 @@ export function Resources({ propertyId }: { propertyId: string }) {
                   [
                     'testing',
                     'Temporary test environments',
-                    'Remove disposable Android test disks and the temporary Android 35 test image. A future test may need to download the image again.',
+                    'Clear disposable pilot emulator disks, temporary Android 35 test images, extracted POS test files and test catalogue caches. Test images may need downloading again.',
                   ],
                 ] as const
               ).map(([field, label, help]) => (
@@ -542,7 +556,10 @@ export function Resources({ propertyId }: { propertyId: string }) {
               <button
                 className="host-primary"
                 disabled={
-                  busy || !dirty || changed || (s.postBuild && !s.development && !s.testing)
+                  busy ||
+                  !dirty ||
+                  changed ||
+                  (s.postBuild && !s.development && !s.testing && !s.staging)
                 }
               >
                 Save cleanup settings
@@ -553,6 +570,28 @@ export function Resources({ propertyId }: { propertyId: string }) {
             <h2>
               <ShieldCheck size={18} /> Safe cleanup
             </h2>
+            <div className="host-archive" role={worker === 'unavailable' ? 'alert' : 'status'}>
+              <strong className={worker === 'unavailable' ? 'host-late' : ''}>
+                {worker === 'unavailable'
+                  ? 'Build cleanup unavailable'
+                  : worker === 'busy'
+                    ? 'Build or deployment in progress'
+                    : worker === 'off'
+                      ? 'Build cleanup off'
+                      : worker === 'ready'
+                        ? 'Build cleanup connected'
+                        : 'Checking build cleanup…'}
+              </strong>
+              {d.worker?.at && worker !== 'off' && <small>Last check · {stamp(d.worker.at)}</small>}
+              {worker === 'unavailable' && (
+                <small>
+                  Check the host maintenance socket. Package and log cleanup can still run.
+                </small>
+              )}
+              {incomplete && (
+                <small>Partial estimate. Skipped files are excluded from the total.</small>
+              )}
+            </div>
             <div className="host-size">
               <strong>{size(total)}</strong>
               <span>eligible · {count} files</span>
@@ -574,8 +613,8 @@ export function Resources({ propertyId }: { propertyId: string }) {
               ))}
             </div>
             <small>
-              Orders, databases, backups, signing keys, application releases and rollback packages
-              are excluded.
+              Published updates and rollback packages stay read-only. Orders, backups, signing keys
+              and live applications are excluded.
             </small>
             <button
               type="button"
@@ -588,7 +627,9 @@ export function Resources({ propertyId }: { propertyId: string }) {
                   ? 'Scanning…'
                   : count
                     ? 'Clean now'
-                    : 'No eligible files'}
+                    : incomplete || worker === 'unavailable'
+                      ? 'Estimate incomplete'
+                      : 'No eligible files'}
             </button>
             <div className="host-archive">
               <h3>

@@ -1,3 +1,4 @@
+import { ReasonField } from '@hotelqr/report-ui';
 import { useRef, useState } from 'react';
 import { api } from '../../lib/api.js';
 import type { StockBalance } from './types.js';
@@ -116,7 +117,7 @@ export function StoreOperations({
         </label>
         <label>
           Reference or reason
-          <input name="reason" minLength={3} maxLength={300} required />
+          <ReasonField category="stock" name="reason" minLength={3} maxLength={300} required />
         </label>
         <button className="ops-button" disabled={busy}>
           Record movement

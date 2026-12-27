@@ -154,16 +154,23 @@ export function AdminSettingsWorkspace({
     ],
     failed = queries.find((q) => q.isError),
     loading = queries.some((q) => q.isFetching && q.data === undefined),
-    metadata = managementPages[page];
+    metadata = managementPages[page],
+    payments = ['providers', 'pms', 'firs'].includes(page);
   return (
     <div
-      className={`owner-page admin-workspace${page === 'general' || page === 'information' ? ' general-settings-page' : page === 'currencies' ? ' currency-settings-page' : ownsDraft ? ' policy-settings-page' : ''}`}
+      className={
+        payments
+          ? 'owner-page admin-workspace policy-settings-page payment-surface'
+          : `owner-page admin-workspace${page === 'general' || page === 'information' ? ' general-settings-page' : page === 'currencies' ? ' currency-settings-page' : ownsDraft ? ' policy-settings-page' : ''}`
+      }
     >
-      <header className="staff-page__header">
-        <span className="staff-eyebrow">{metadata[0]}</span>
-        <h1>{metadata[1]}</h1>
-        <p>{metadata[2]}</p>
-      </header>
+      {!payments && (
+        <header className="staff-page__header">
+          <span className="staff-eyebrow">{metadata[0]}</span>
+          <h1>{metadata[1]}</h1>
+          <p>{metadata[2]}</p>
+        </header>
+      )}
       {notice && !ownsDraft && (
         <p className="form-success" role="status">
           {notice}

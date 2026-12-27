@@ -17,6 +17,7 @@ test('manual installation requires a verified matching stage, clean profile and 
     answer = 0,
     printing = false,
     review = false,
+    startPrint = false,
     changed = false;
   const marker = path.join(folder, 'pending-work');
   const staged = path.join(folder, 'pending.txt');
@@ -29,7 +30,9 @@ test('manual installation requires a verified matching stage, clean profile and 
       update = cb;
     },
     shared: true,
-    finishUpdate:async(version, safe)=>{if(safe())closed=true;},
+    finishUpdate: async (version, safe) => {
+      if (safe()) closed = true;
+    },
     access: { operator: () => 'operator' },
     locking: false,
     closing: false,
@@ -45,6 +48,7 @@ test('manual installation requires a verified matching stage, clean profile and 
     },
     dialog: {
       showMessageBox: async () => {
+        if (startPrint) printing = true;
         if (changed) fs.writeFileSync(marker, '1');
         return { response: answer };
       },
@@ -64,9 +68,13 @@ test('manual installation requires a verified matching stage, clean profile and 
   printing = true;
   assert.match(await install(), /printing/);
   printing = false;
-  review = true;
+  startPrint = true;
   assert.match(await install(), /printing/);
-  review = false;
+  assert.equal(closed, false);
+  startPrint = false;
+  printing = false;
+  review = true;
+  assert.equal(await update('inspect', target), 'staged');
   changed = true;
   assert.match(await install(), /Sync/);
   assert.equal(closed, false);

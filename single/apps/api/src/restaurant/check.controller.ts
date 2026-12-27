@@ -1,3 +1,6 @@
+import { available, staffSurface } from '../payment/collections-policy.js';
+import { ScopedTask } from '../staff/tasks.js';
+import { chargeSummary } from '../order/charge-report.js';
 import { issuePdf } from '../printer/snapshot.js';
 import { profiles, profile, recordDocument, copies } from '../printer/profiles.js';
 import { letterhead } from '../printer/sheet.js';
@@ -72,6 +75,7 @@ export class CheckController {
       throw new NotFoundException('Outlet unavailable');
   }
   @Get()
+  @ScopedTask('waiter', 'tables.manage')
   async list(@Param('outletId', ParseUUIDPipe) id: string, @CurrentUser() actor: StaffUserData) {
     await this.scope(id, actor);
     const checks = await this.db.diningCheck.findMany({
@@ -83,6 +87,7 @@ export class CheckController {
         },
         orders: {
           where: {
+            retiredBatchId: null,
             isSynthetic: false,
             status: { notIn: ['cancelled', 'voided', 'expired', 'cart_pending'] },
           },
@@ -113,6 +118,7 @@ export class CheckController {
       rounds: c.orders.map((o) => ({
         id: o.id,
         number: o.number,
+        dailyNumber: o.dailyNumber,
         currency: o.currency,
         status: o.status,
         paymentMethod: o.paymentMethod,
@@ -123,8 +129,7 @@ export class CheckController {
         vat: vatLabel(
           appliedRate(o, Number((c.outlet.property.taxConfig as { vatRate?: number })?.vatRate)),
         ),
-        taxMinor: o.taxMinor,
-        serviceChargeMinor: o.serviceChargeMinor,
+        ...chargeSummary(o),
         tipMinor: o.tipMinor,
         creditMinor: o.managerActions.reduce((n, a) => n + a.amountMinor, 0),
         dueMinor: dueOnBill(o),
@@ -146,6 +151,7 @@ export class CheckController {
     }));
   }
   @Get(':id/print.pdf')
+  @ScopedTask('waiter', 'tables.manage')
   async printBill(
     @Param('outletId', ParseUUIDPipe) outletId: string,
     @Param('id', ParseUUIDPipe) id: string,
@@ -200,6 +206,7 @@ export class CheckController {
       .send(Buffer.from(await copies(issued, style.copies)));
   }
   @Post()
+  @ScopedTask('waiter', 'tables.manage')
   async open(
     @Param('outletId', ParseUUIDPipe) id: string,
     @CurrentUser() actor: StaffUserData,
@@ -256,9 +263,13 @@ export class CheckController {
     if (!order?.guestSessionId) throw new NotFoundException('Open round unavailable.');
     const settings = await this.db.property.findUniqueOrThrow({
       where: { id: order.propertyId },
-      select: { checkoutMethods: true },
+      select: { checkoutMethods: true, collectionPolicy: true },
     });
-    if (!settings.checkoutMethods.includes(input.method === 'room' ? 'room_charge' : 'card'))
+    if (
+      !available(settings, outletId, await staffSurface(this.db, actor)).includes(
+        input.method === 'room' ? 'room_charge' : 'card',
+      )
+    )
       throw new ConflictException('This payment method is disabled.');
     const policy = await this.policy.forProperty(this.db, order.propertyId);
     if (input.method !== 'room') {
@@ -361,6 +372,7 @@ export class CheckController {
     });
   }
   @Post(':id/close')
+  @ScopedTask('waiter', 'tables.manage')
   async close(
     @Param('outletId', ParseUUIDPipe) outletId: string,
     @Param('id', ParseUUIDPipe) id: string,
@@ -373,7 +385,7 @@ export class CheckController {
       await tx.$queryRaw`SELECT id FROM tables WHERE id=${check.tableId} FOR UPDATE`;
       const current = await tx.diningCheck.findUniqueOrThrow({
         where: { id },
-        include: { orders: { include: billPayments } },
+        include: { orders: { where: { retiredBatchId: null }, include: billPayments } },
       });
       if (current.closedAt) return { id, closedAt: current.closedAt };
       if (current.orders.some((o) => billNetDue(o) !== 0 || o.status === 'cart_pending'))

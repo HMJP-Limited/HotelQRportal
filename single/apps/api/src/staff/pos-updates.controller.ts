@@ -15,7 +15,7 @@ import {
 import { PrismaClient, Prisma } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import { digest } from '../auth/mobile-device.js';
+import { device, recordTrace, expireTraces } from './pos-diagnostics.js';
 import { checkTerminal, terminalPolicy } from '../auth/terminal.js';
 import { AuthService } from '../auth/auth.service.js';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
@@ -44,10 +44,14 @@ const change = z.discriminatedUnion('action', [
       devices: z.array(z.string().uuid()).min(1).max(500),
       target: version,
       immediate: z.boolean(),
+      dispatch: z.boolean().optional(),
     })
     .strict(),
   z
-    .object({ action: z.enum(['pause', 'resume', 'retry', 'rollback']), id: z.string().uuid() })
+    .object({
+      action: z.enum(['pause', 'resume', 'retry', 'rollback', 'diagnose']),
+      id: z.string().uuid(),
+    })
     .strict(),
 ]);
 const report = z
@@ -104,6 +108,24 @@ function observe(id: string, job: string, percent?: number, blocker?: string) {
     at: Date.now(),
   });
 }
+// Windows service v1 already holds HTTP requests for up to 60s and honours a
+// 15s retry interval. Keep one authenticated idle request per device, outside
+// any transaction. Notifications only trigger a fresh, fully authorised check.
+const listening = new Map<string, (wake: boolean) => void>();
+function listen(id: string) {
+  return new Promise<boolean>((resolve) => {
+    const finish = (wake: boolean) => {
+      clearTimeout(timer);
+      if (listening.get(id) === finish) listening.delete(id);
+      resolve(wake);
+    };
+    const timer = setTimeout(() => finish(false), 22000);
+    timer.unref();
+    listening.get(id)?.(false);
+    if (listening.size >= 2000) return finish(false);
+    listening.set(id, finish);
+  });
+}
 type Row = {
   id: string;
   terminal: unknown;
@@ -122,15 +144,16 @@ type Tx = Prisma.TransactionClient;
 async function catalogue(tx: Tx, p: string) {
   const rows = await tx.$queryRaw<
     { version: string; envelope: Envelope }[]
-  >`SELECT version,envelope FROM pos_releases WHERE "propertyId" IS NULL OR "propertyId"=${p}`;
+  >`SELECT version,envelope FROM pos_releases r WHERE ("propertyId" IS NULL OR "propertyId"=${p})
+    AND NOT EXISTS (SELECT 1 FROM pos_release_archive a WHERE a.version=r.version AND a.kind <> 'setup')`;
   return rows
     .flatMap((row) => {
       const meta = unpack(row);
-      return meta ? [{ meta, envelope: row.envelope }] : [];
+      return meta ? [{ meta, envelope: row.envelope, order: rank(meta.version) }] : [];
     })
-    .sort((a, b) => rank(b.meta.version) - rank(a.meta.version));
+    .sort((a, b) => b.order - a.order);
 }
-async function policy(tx: Tx, p: string) {
+async function policy(tx: Tx, p: string): Promise<z.infer<typeof settings>> {
   const [row] = await tx.$queryRaw<
     { policy: unknown }[]
   >`SELECT policy FROM pos_update_policy WHERE "propertyId"=${p}`;
@@ -163,6 +186,113 @@ export class UpdateAdmin {
     if (!roles.length || !(await resolveStaffTenantScope(this.db, roles)).propertyIds.has(p))
       throw new ForbiddenException();
   }
+  @Get('retention')
+  @Header('Cache-Control', 'no-store')
+  async retention(
+    @CurrentUser() actor: StaffUserData,
+    @Param('propertyId', ParseUUIDPipe) p: string,
+  ) {
+    await this.owner(actor, p);
+    const [state] = await this.db.$queryRaw<Record<string, unknown>[]>`
+      SELECT revision,settings,pins,requested,queue,snapshot,
+        (SELECT coalesce(sum(freed),0)::float8 FROM pos_release_archive) AS recovered,checked_at as "checkedAt",fault
+      FROM pos_retention WHERE property_id=${p}`;
+    if (!state)
+      throw new ForbiddenException('Only the designated update host can manage this archive.');
+    return {
+      ...state,
+      history: await this.db
+        .$queryRaw`SELECT at, actor, action, details FROM pos_retention_log ORDER BY id DESC LIMIT 100`,
+    };
+  }
+
+  @Post('retention')
+  async retain(
+    @CurrentUser() actor: StaffUserData,
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @Headers('x-step-up-token') step: string,
+    @Body() body: unknown,
+  ) {
+    await this.owner(actor, p);
+    if (!this.auth.verifyStepUp(step, actor.id))
+      throw new ForbiddenException({
+        error: {
+          code: 'STEP_UP_REQUIRED',
+          message: 'Verify your identity to manage release retention.',
+        },
+      });
+    const revision = z.number().int().positive();
+    const count = z.number().int().min(3).max(100);
+    const parsed = z
+      .union([
+        z.object({ action: z.enum(['preview', 'run']), revision }).strict(),
+        z.object({ action: z.literal('pin'), revision, version, protect: z.boolean() }).strict(),
+        z
+          .object({
+            action: z.literal('save'),
+            revision,
+            settings: z
+              .object({
+                enabled: z.boolean(),
+                standard: count,
+                legacy: count,
+                setup: count,
+                grace: z.number().int().min(1).max(720),
+                postPublish: z.boolean(),
+                daily: z.boolean(),
+                threshold: z.union([
+                  z.literal(0),
+                  z.literal(80),
+                  z.literal(85),
+                  z.literal(90),
+                  z.literal(95),
+                ]),
+              })
+              .strict(),
+          })
+          .strict(),
+      ])
+      .safeParse(body);
+    if (!parsed.success) throw new BadRequestException('Check the release retention settings.');
+    const c = parsed.data;
+    await this.db.$transaction(async (tx) => {
+      const [row] = await tx.$queryRaw<
+        { pins: string[]; requested: string | null }[]
+      >`SELECT pins,requested FROM pos_retention WHERE property_id=${p} AND revision=${c.revision} FOR UPDATE`;
+      if (!row) throw new BadRequestException('Refresh retention before changing this policy.');
+      if (c.action === 'pin') {
+        const set = new Set(row.pins);
+        if (c.protect) {
+          if (!(await catalogue(tx, p)).some((r) => r.meta.version === c.version)) invalid();
+          set.add(c.version);
+        } else set.delete(c.version);
+        await tx.$executeRaw`UPDATE pos_retention SET pins=${[...set]}::text[],queue=queue-${c.version}::text WHERE property_id=${p}`;
+      }
+      if (c.action === 'save')
+        await tx.$executeRaw`UPDATE pos_retention SET settings=${JSON.stringify(c.settings)}::jsonb,queue='{}'::jsonb WHERE property_id=${p}`;
+      const request = c.action === 'run' ? 'run' : 'preview';
+      await tx.$executeRaw`UPDATE pos_retention SET revision=revision+1,requested=${request} WHERE property_id=${p}`;
+      await tx.$executeRaw`INSERT INTO pos_retention_log(actor,action,details) VALUES (${actor.id},${c.action},${JSON.stringify(c)}::jsonb)`;
+    });
+    return { queued: true };
+  }
+  @Get(':deviceId/diagnostics')
+  @Header('Cache-Control', 'no-store')
+  async diagnostics(
+    @CurrentUser() actor: StaffUserData,
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @Param('deviceId', ParseUUIDPipe) id: string,
+  ) {
+    await this.owner(actor, p);
+    if (!(await fleet(this.db, p)).some((d) => d.id === id)) throw new ForbiddenException();
+    const reports = await this.db.$queryRaw<
+      { receivedAt: Date; report: unknown }[]
+    >`SELECT "receivedAt",report FROM pos_update_traces WHERE "propertyId"=${p} AND "deviceId"=${id} AND "receivedAt">=now()-interval '30 days' ORDER BY "receivedAt" DESC LIMIT 100`;
+    const [pending] = await this.db.$queryRaw<
+      { requestedAt: Date }[]
+    >`SELECT "requestedAt" FROM pos_diagnostic_requests WHERE "propertyId"=${p} AND "deviceId"=${id} AND "requestedAt">now()-interval '24 hours'`;
+    return { reports, pending: pending?.requestedAt ?? null };
+  }
   @Get()
   async read(@CurrentUser() actor: StaffUserData, @Param('propertyId', ParseUUIDPipe) p: string) {
     await this.owner(actor, p);
@@ -181,17 +311,11 @@ export class UpdateAdmin {
           ['failed', 'recovered', 'installed', 'rolled_back'].includes(d.status)
         )
           return {};
-        const gate = await readiness(this.db, p, d.id, d, config);
+        const gate = await readiness(this.db, p, d, config);
         const hint = details(d.id, d.job);
         return {
           ...hint,
-          hold: gate.open
-            ? 'open_shift'
-            : gate.printing
-              ? 'printing'
-              : !gate.ready
-                ? 'scheduled'
-                : undefined,
+          hold: gate.open ? 'open_shift' : !gate.ready ? 'scheduled' : undefined,
         };
       }),
     );
@@ -207,13 +331,14 @@ export class UpdateAdmin {
     });
     return {
       timeZone,
-      policy: await policy(this.db, p),
+      policy: config,
       devices: devices.map((d, index) => {
         const event = latest.find((e) => e.targetId === d.id);
         const info = event?.after as { version?: string; target?: string; reason?: string } | null;
         return {
           ...d,
           ...diagnostics[index],
+          listening: listening.has(d.id),
           requested:
             event?.action === 'win.update.request' && info?.version === d.version
               ? info?.target
@@ -222,6 +347,10 @@ export class UpdateAdmin {
         };
       }),
       releases: (await catalogue(this.db, p)).map((r) => r.meta),
+      archived: await this.db
+        .$queryRaw`SELECT a.version,kind,sha,retired_at AS "retiredAt",details->>'notes' AS notes
+        FROM pos_release_archive a JOIN pos_releases r ON r.version=a.version
+        WHERE r."propertyId" IS NULL OR r."propertyId"=${p} ORDER BY retired_at DESC`,
       publisher,
       certExpires,
       history: await this.db.auditLog.findMany({
@@ -247,7 +376,15 @@ export class UpdateAdmin {
     const parsed = change.safeParse(body);
     if (!parsed.success) invalid();
     const c = parsed.data;
-    return this.db.$transaction(async (tx) => {
+    const dispatch = c.action === 'assign' && c.dispatch;
+    if (dispatch && !c.immediate) invalid();
+    const saved = await this.db.$transaction(async (tx) => {
+      // Serialize assignment decisions with the short catalogue retirement commit.
+      await tx.$queryRaw`SELECT singleton FROM pos_retention FOR SHARE`;
+      if (dispatch) {
+        const config = await policy(tx, p);
+        if (!config.enabled || config.rapid === false) invalid();
+      }
       if (c.action === 'policy') {
         await tx.$executeRaw`INSERT INTO pos_update_policy VALUES (${p},${JSON.stringify(c.policy)}::jsonb) ON CONFLICT ("propertyId") DO UPDATE SET policy=EXCLUDED.policy`;
         await tx.auditLog.create({
@@ -268,7 +405,9 @@ export class UpdateAdmin {
         for (const id of new Set(ids)) {
           const d = rows.find((x) => x.id === id);
           if (!d?.version || d.status === 'installing') invalid();
-          if (c.action === 'pause' || c.action === 'resume') {
+          if (c.action === 'diagnose') {
+            await tx.$executeRaw`INSERT INTO pos_diagnostic_requests ("propertyId","deviceId",id) VALUES (${p},${id},${randomUUID()}::uuid) ON CONFLICT ("deviceId") DO UPDATE SET "propertyId"=EXCLUDED."propertyId",id=EXCLUDED.id,"requestedAt"=now()`;
+          } else if (c.action === 'pause' || c.action === 'resume') {
             await tx.$executeRaw`UPDATE pos_updates SET paused=${c.action === 'pause'} WHERE "deviceId"=${id}`;
           } else {
             const rollback = c.action === 'rollback' || (c.action === 'retry' && d.rollback);
@@ -285,16 +424,22 @@ export class UpdateAdmin {
               (c.action === 'retry' && !['failed', 'recovered'].includes(d.status))
             )
               invalid();
+            if (
+              dispatch &&
+              ['downloading', 'staged', 'waiting', 'open_shift', 'printing'].includes(d.status)
+            )
+              invalid();
             const now =
               c.action === 'assign' ? c.immediate : c.action === 'rollback' || d.immediate;
-            await tx.$executeRaw`UPDATE pos_updates SET target=${target},job=${randomUUID()},rollback=${rollback},paused=false,immediate=${now},status='scheduled',"changedAt"=now() WHERE "deviceId"=${id}`;
+            await tx.$executeRaw`UPDATE pos_updates SET target=${target},job=${randomUUID()},rollback=${rollback},paused=false,immediate=${now},status=${dispatch ? 'dispatching' : 'scheduled'},"changedAt"=now() WHERE "deviceId"=${id}`;
           }
           await tx.auditLog.create({
             data: {
               propertyId: p,
               actorId: actor.id,
               actorType: 'staff',
-              action: 'win.update.' + c.action,
+              action:
+                c.action === 'diagnose' ? 'win.diagnostics.request' : 'win.update.' + c.action,
               targetId: id,
               targetType: 'staff_device',
               after: {
@@ -306,6 +451,7 @@ export class UpdateAdmin {
                     : c.action === 'rollback'
                       ? d.previous
                       : d.target,
+                ...(dispatch ? { dispatch: true } : {}),
                 immediate:
                   c.action === 'assign' ? c.immediate : c.action === 'rollback' || d.immediate,
               },
@@ -315,13 +461,20 @@ export class UpdateAdmin {
       }
       return { saved: true };
     });
+    // Never wake the service until the assignment AND its audit record commit.
+    if (dispatch) {
+      for (const id of new Set(c.devices)) {
+        const wake = listening.get(id);
+        if (typeof wake === 'function') wake(true);
+      }
+    }
+    return saved;
   }
 }
 
 async function readiness(
   tx: Tx,
   p: string,
-  id: string,
   d: Awaited<ReturnType<typeof fleet>>[number],
   config: typeof defaults,
 ) {
@@ -335,24 +488,30 @@ async function readiness(
       businessDay: { propertyId: p, ...(d.outlet ? { outletId: d.outlet } : {}) },
     },
   });
-  // The job list belongs to the operator on this device. A newer explicit
-  // review snapshot supersedes their older sessions, never another operator.
-  // An absent report, or the passage of time alone, cannot confirm a print.
-  const [snapshot] = await tx.$queryRaw<{ pending: boolean }[]>`
-    SELECT EXISTS (SELECT 1 FROM (
-      SELECT DISTINCT ON ("userId") "pendingPrints"
-      FROM staff_refresh_sessions
-      WHERE "mobileDeviceId"=${id} AND "mobilePlatform"='windows'
-        AND "revokedAt" IS NULL AND "expiresAt">now() AND "pendingPrints" IS NOT NULL
-      ORDER BY "userId", "mobileSeenAt" DESC NULLS LAST, "createdAt" DESC, "pendingPrints" DESC
-    ) latest WHERE "pendingPrints">0) AS pending`;
-  const printing = snapshot.pending;
-  const ready = !open && !printing && (d.immediate || inWindow(config, timeZone));
-  return { ready, open, printing, timeZone };
+  // The POS interlocks active submission locally. Historical print telemetry never gates a release.
+  const ready = !open && (d.immediate || inWindow(config, timeZone));
+  return { ready, open, timeZone };
 }
 @Controller('api/v1/staff/pos-updates')
 export class UpdateClient {
   constructor(private db: PrismaClient) {}
+  private cleanup?: ReturnType<typeof setInterval>;
+  onModuleInit() {
+    const sweep = () =>
+      void expireTraces(this.db).catch(() => console.warn('POS diagnostic cleanup failed'));
+    sweep();
+    this.cleanup = setInterval(sweep, 3600000);
+    this.cleanup.unref();
+  }
+  onModuleDestroy() {
+    clearInterval(this.cleanup);
+  }
+  @Post('diagnostics')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  reportTrace(@Headers('authorization') header: string, @Body() body: unknown) {
+    return recordTrace(this.db, header, body);
+  }
   @Get('available')
   @UseGuards(JwtAuthGuard)
   @Header('Cache-Control', 'no-store')
@@ -459,15 +618,9 @@ export class UpdateClient {
         !(d.rollback ? d.previous === d.target : rank(d.target) > rank(d.version))
       )
         return { state: 'unavailable' };
-      const gate = await readiness(tx, p, id, d, config);
+      const gate = await readiness(tx, p, d, config);
       return {
-        state: gate.ready
-          ? 'ready'
-          : gate.open
-            ? 'shift'
-            : gate.printing
-              ? 'printing'
-              : 'scheduled',
+        state: gate.ready ? 'ready' : gate.open ? 'shift' : 'scheduled',
         target: d.target,
         rollback: d.rollback,
         phase: d.status,
@@ -480,20 +633,34 @@ export class UpdateClient {
   @Post()
   @HttpCode(200)
   @Header('Cache-Control', 'no-store')
-  async check(@Headers('authorization') header: string, @Body() body: unknown) {
+  async check(
+    @Headers('authorization') header: string,
+    @Body() body: unknown,
+    @Headers('user-agent') agent?: string,
+  ) {
+    const first = await this.poll(header, body, agent);
+    if (first.listener && (await first.listener)) return (await this.poll(header, body)).result;
+    return first.result;
+  }
+
+  private async poll(header: string, body: unknown, agent?: string) {
     if (!/^Device [a-zA-Z0-9_-]{43}$/.test(header)) throw new ForbiddenException();
     const parsed = report.safeParse(body);
     if (!parsed.success) invalid();
     const b = parsed.data;
-    return this.db.$transaction(async (tx) => {
-      const rows = await tx.$queryRaw<
-        { id: string; propertyId: string }[]
-      >`SELECT id,"propertyId" FROM staff_devices WHERE platform='windows' AND status='approved' AND digest=${digest(header.slice(7))} ORDER BY id FOR UPDATE`;
-      if (rows.length !== 1) throw new ForbiddenException();
-      const { id, propertyId: p } = rows[0];
+    let listener: Promise<boolean> | undefined;
+    const result = await this.db.$transaction(async (tx) => {
+      const { id, propertyId: p } = await device(tx, header);
+      const [probe] =
+        b.status === 'check'
+          ? await tx.$queryRaw<
+              { id: string }[]
+            >`SELECT id FROM pos_diagnostic_requests WHERE "propertyId"=${p} AND "deviceId"=${id} AND "requestedAt">now()-interval '24 hours'`
+          : [];
+      const diagnostic = probe?.id;
       const d = (await fleet(tx, p)).find((d) => d.id === id)!;
       const config = await policy(tx, p);
-      const idle = { seconds: config.minutes * 60 };
+      const idle = { seconds: config.minutes * 60, ...(diagnostic ? { diagnostic } : {}) };
       const observing = b.status === 'observe';
       if (
         observing &&
@@ -535,7 +702,7 @@ export class UpdateClient {
           (d.channel !== 'stable' || t.meta.channel !== 'pilot') &&
           (d.rollback ? d.previous === d.target : rank(d.target) > rank(b.version))
         ) {
-          const { ready, open, printing } = await readiness(tx, p, id, d, config);
+          const { ready, open } = await readiness(tx, p, d, config);
           if (observing) {
             if (b.job) observe(id, d.job, b.percent, b.blocker);
             return {
@@ -554,11 +721,12 @@ export class UpdateClient {
           }
           if (b.percent != null || b.blocker) observe(id, d.job, b.percent, b.blocker);
           if (!ready && ['staged', 'installing'].includes(status))
-            status = open ? 'open_shift' : printing ? 'printing' : 'scheduled';
+            status = open ? 'open_shift' : 'scheduled';
           await save();
           return {
             job: d.job,
             ready,
+            diagnostic,
             target: t.envelope,
             recovery: r.envelope,
             rollback: d.rollback,
@@ -568,6 +736,19 @@ export class UpdateClient {
         status = 'failed';
       } else if (!finished && b.status !== 'check') return idle;
       await save();
+      if (
+        agent === 'HotelQRUpdater/1' &&
+        b.status === 'check' &&
+        !b.job &&
+        !diagnostic &&
+        config.enabled &&
+        config.rapid !== false &&
+        !d.paused
+      ) {
+        // Register under the device lock, before assignment can commit.
+        listener = listen(id);
+        return { seconds: 15 };
+      }
       return idle;
       async function save() {
         if (finished || cancelled) hints.delete(id);
@@ -594,5 +775,6 @@ export class UpdateClient {
           });
       }
     });
+    return { listener, result };
   }
 }

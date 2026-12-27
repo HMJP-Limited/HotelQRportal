@@ -52,6 +52,24 @@ export const STAFF_ACCESS_GROUPS = [
     scope: 'Assigned properties / outlets; delivery ownership and approval checks still apply.',
   },
   {
+    role: 'director',
+    name: 'Director',
+    label: 'Director',
+    category: 'Finance',
+    description:
+      'Read, print and export God View, Transaction Centre and tax reports. No shifts or operational actions.',
+    scope: 'Assigned outlets or the entire assigned property. Use this role on its own.',
+  },
+  {
+    role: 'stock_keeper',
+    name: 'Stock Keeper',
+    label: 'Stock Keeper',
+    category: 'Operations',
+    description:
+      'Receive goods, keep stock records, count stock and request transfers. Approval and purchasing duties are assigned separately.',
+    scope: 'Assigned outlets or the entire property. Explicit location duties take precedence.',
+  },
+  {
     role: 'accountant',
     name: 'Accountant',
     label: 'Accountant',
@@ -67,7 +85,7 @@ export const STAFF_ACCESS_GROUPS = [
     category: 'Finance',
     description:
       'Operate the till, confirm manual payments, settle table checks and print receipts.',
-    scope: 'An explicit cashier assignment is required for the outlet.',
+    scope: 'Cashiers at the assigned outlet and hotel-wide super admins with MFA.',
   },
   {
     role: 'waiter',
@@ -89,16 +107,65 @@ export const STAFF_ACCESS_GROUPS = [
 export type StaffAccessRole = (typeof STAFF_ACCESS_GROUPS)[number]['role'];
 export type StaffRoleAssignment = { role: string; propertyId: string; outletId?: string | null };
 export type StaffAccessIdentity = { roles: StaffRoleAssignment[] };
+export const isReportingDirector = (user: StaffAccessIdentity) =>
+  user.roles.some((r) => r.role === 'director');
 export const isStaffHotelOwner = (user: StaffAccessIdentity) =>
   user.roles.some((r) => r.role === 'group_admin' && !r.outletId);
+// Shared by POS, Staff Web and API. The API authenticates owner sessions with MFA.
+// Outlet and hotel membership must still be checked for each operation.
+export const cashierAccess = (role: { role: string; outletId?: string | null }) =>
+  role.role === 'cashier' || (role.role === 'group_admin' && !role.outletId);
 export const hasStaffAccessRole = (user: StaffAccessIdentity, ...roles: string[]) =>
-  (isStaffHotelOwner(user) && !requiresCashier(roles)) ||
-  user.roles.some((r) => roles.includes(r.role));
+  isStaffHotelOwner(user) || user.roles.some((r) => roles.includes(r.role));
 export const CASHIER_ROLES = ['cashier'] as const;
 export const requiresCashier = (roles: readonly string[]) =>
   roles.length === 1 && roles[0] === 'cashier';
+export const ORDER_TAKER_ROLES = ['waiter', 'cashier', 'front_desk'] as const;
+export const OVERSIGHT_ROLES = [
+  'supervisor',
+  'manager',
+  'accountant',
+  'property_admin',
+  'group_admin',
+  'director',
+] as const;
+// Managers retain history and correction rights on existing orders.
 const operators = ['manager', 'property_admin'] as const;
-export const ASSISTED_ORDER_ROLES = ['waiter', 'front_desk', 'cashier', ...operators] as const;
+export const ASSISTED_ORDER_ROLES = [...ORDER_TAKER_ROLES, ...operators] as const;
+// A management assignment takes precedence over operational roles and task grants at the same hotel.
+export function managementOnly(
+  user: StaffAccessIdentity & { supervisor?: boolean },
+  propertyId: string,
+) {
+  return (
+    !!user.supervisor ||
+    user.roles.some(
+      (r) => r.propertyId === propertyId && (OVERSIGHT_ROLES as readonly string[]).includes(r.role),
+    )
+  );
+}
+export function takesOrders(
+  user: StaffAccessIdentity & {
+    supervisor?: boolean;
+    grants?: { propertyId: string; outletId?: string | null; tasks: readonly string[] }[];
+  },
+  propertyId?: string,
+  outlet?: string,
+) {
+  return user.roles.some(
+    (r) =>
+      (!propertyId || r.propertyId === propertyId) &&
+      !managementOnly(user, r.propertyId) &&
+      (((!r.outletId || !outlet || r.outletId === outlet) &&
+        (ORDER_TAKER_ROLES as readonly string[]).includes(r.role)) ||
+        user.grants?.some(
+          (g) =>
+            g.propertyId === r.propertyId &&
+            (!g.outletId || !outlet || g.outletId === outlet) &&
+            g.tasks.includes('orders.take'),
+        )),
+  );
+}
 export const STAFF_PORTAL_PAGES = [
   {
     to: '/',
@@ -147,6 +214,14 @@ export const STAFF_PORTAL_PAGES = [
     icon: 'runner',
     group: 'Operations',
     roles: ['runner', 'waiter', 'manager'],
+  },
+  {
+    to: '/all-orders',
+    label: 'All orders',
+    description: 'Review guest and staff orders across authorised outlets',
+    icon: 'manager',
+    group: 'Operations',
+    roles: operators,
   },
   {
     to: '/manager',
@@ -271,7 +346,11 @@ export const STAFF_PORTAL_PAGES = [
 ] as const;
 export type StaffPortalPage = (typeof STAFF_PORTAL_PAGES)[number];
 export const canOpenStaffPage = (user: StaffAccessIdentity, page: StaffPortalPage) =>
-  !page.roles.length || hasStaffAccessRole(user, ...page.roles);
+  isReportingDirector(user)
+    ? page.to === '/security'
+    : page.to === '/assisted-orders'
+      ? takesOrders(user)
+      : !page.roles.length || hasStaffAccessRole(user, ...page.roles);
 export function staffGroupIdentity(role: StaffAccessRole): StaffAccessIdentity {
   return { roles: [{ role, propertyId: 'reference-property', outletId: null }] };
 }
@@ -284,14 +363,35 @@ export const STAFF_ACTION_ACCESS = [
     controller: 'manualPayments',
     label: 'Confirm a transfer or terminal payment',
     roles: CASHIER_ROLES,
-    note: 'Requires a cashier assignment for the outlet receiving the payment.',
+    note: 'Receiving outlet cashier or a hotel-wide super admin with MFA.',
+  },
+  {
+    id: 'correctMethod',
+    controller: 'manualPayments',
+    label: 'Change an unpaid order’s payment method',
+    roles: CASHIER_ROLES,
+    note: 'Only untouched individual bills can switch to an enabled checkout method.',
+  },
+  {
+    id: 'changeRecorded',
+    controller: 'manualPayments',
+    label: 'Correct a recorded POS or bank transfer payment',
+    roles: ['cashier', 'manager', 'property_admin', 'group_admin'],
+    note: 'The recording cashier or a manager or administrator in scope must verify the reference and give a reason. Closed shifts and business days are protected.',
   },
   {
     id: 'acceptOrder',
     controller: 'staff',
-    label: 'Accept / reject whole orders',
+    label: 'Accept whole orders',
     roles: ['kitchen', 'manager'],
     note: 'Bar and property administrator roles alone cannot accept or reject whole orders.',
+  },
+  {
+    id: 'rejectOrder',
+    controller: 'staff',
+    label: 'Reject newly placed kitchen orders',
+    roles: ['kitchen', 'manager'],
+    note: 'Requires a reason and access to the whole ticket. A confirmed manual payment needs Finance review.',
   },
   {
     id: 'advanceStatus',
@@ -343,6 +443,13 @@ export const STAFF_ACTION_ACCESS = [
     note: 'Exception type, claim ownership and approval rules still apply.',
   },
   {
+    id: 'partialVoid',
+    controller: 'staff',
+    label: 'Void missing delivery items',
+    roles: ['runner', 'manager', 'property_admin', 'group_admin'],
+    note: 'Runners can only resolve items on their own claimed, active deliveries.',
+  },
+  {
     id: 'requestAction',
     controller: 'manager',
     label: 'Request refund / void / comp',
@@ -355,6 +462,13 @@ export const STAFF_ACTION_ACCESS = [
     label: 'Approve manager actions',
     roles: ['property_admin', 'group_admin'],
     note: 'Step-up authentication, approval thresholds and separation-of-duty rules still apply.',
+  },
+  {
+    id: 'reject',
+    controller: 'manager',
+    label: 'Reject a pending adjustment',
+    roles: ['property_admin', 'group_admin'],
+    note: 'Requires a reason. The request and original order remain on record.',
   },
   {
     id: 'createExpense',

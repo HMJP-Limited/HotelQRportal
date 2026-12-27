@@ -1,3 +1,4 @@
+import { StaffTeamController } from './staff-team.controller.js';
 import { StaffInvitationMail } from './staff-invitation-mail.js';
 import { NotificationCoreModule } from '../notification/notification-core.module.js';
 import { ReportMail } from '../reports/report-mail.js';
@@ -26,7 +27,13 @@ import { AuthBrandingService } from './auth-branding.service.js';
 
 @Module({
   imports: [AuditModule, NotificationCoreModule],
-  controllers: [AuthController, ScimController, StaffAuthThemeController, StaffAccessController],
+  controllers: [
+    StaffTeamController,
+    AuthController,
+    ScimController,
+    StaffAuthThemeController,
+    StaffAccessController,
+  ],
   providers: [
     StaffInvitationMail,
     ReportMail,

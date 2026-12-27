@@ -37,19 +37,21 @@ it.each([
   expect(tabs.length).toBeLessThanOrEqual(4);
   expect(tabs.every((path) => links.includes(path))).toBe(true);
   expect(new Set(tabs).size).toBe(tabs.length);
-  expect(mobileWorkspaces(user(role)).some((w) => w.title === 'Till')).toBe(role === 'cashier');
+  expect(mobileWorkspaces(user(role)).some((w) => w.title === 'Till')).toBe(
+    role === 'cashier' || role === 'group_admin',
+  );
 });
 it('revalidates preferences when a role is removed', () => {
   expect(preferred(user('runner', 'kitchen'), '/runner').to).toBe('/runner');
   expect(preferred(user('kitchen'), '/runner').to).toBe('/kds');
 });
 
-it('keeps cashier and ordering reachable on combined assignments without adding unavailable tools', () => {
+it('keeps cashier oversight without ordering on mixed management assignments', () => {
   const combined = user('manager', 'cashier', 'kitchen');
   expect(mobileTabs(combined).map((w) => w.to)).toEqual([
     '/',
-    '/assisted-orders',
     '/assisted-orders/cashier',
+    '/assisted-orders/table-checks',
     '/manager',
   ]);
   expect(mobileTabs(user('bar')).map((w) => w.title)).toEqual(['Home', 'Bar']);

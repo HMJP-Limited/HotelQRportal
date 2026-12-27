@@ -33,6 +33,9 @@ export interface GuestSessionData {
 }
 
 export interface StaffUserData {
+  supervisor?: boolean;
+  grants?: import('@hotelqr/contracts').StaffGrant[];
+  lockedStation?: 'hot' | 'cold' | 'general' | 'bar' | 'pastry';
   id: string;
   email: string;
   name: string;

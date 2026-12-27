@@ -41,8 +41,19 @@ export type Job = {
   elapsedMs?: number;
   incoming?: string;
   resolution?: string;
+  tracked?: boolean;
+  copies?: number;
 };
-export type FileData = { uri: string; orderId?: string; kind?: Kind; at?: number };
+export type FileData = {
+  paper?: string;
+  reserved?: boolean;
+  marked?: boolean;
+  copies?: number;
+  uri: string;
+  orderId?: string;
+  kind?: Kind;
+  at?: number;
+};
 export function kinds(access: ReturnType<typeof scope>) {
   const leader = access.has('manager', 'property_admin');
   const sale = access.pages.some((p) => p.to === '/assisted-orders');
@@ -104,8 +115,8 @@ export function printKey(orderId: string, kind: Job['kind']) {
 }
 export function cacheSettings(input?: { hours?: number; limit?: number }) {
   return {
-    hours: [1, 4, 8].includes(input?.hours ?? 0) ? input!.hours! : 8,
-    limit: [0, 12, 25, 50, 100].includes(input?.limit ?? -1) ? input!.limit! : 12,
+    hours: [1, 4, 8, 12, 24].includes(input?.hours ?? 0) ? input!.hours! : 8,
+    limit: [0, 12, 25, 50, 100, 250].includes(input?.limit ?? -1) ? input!.limit! : 12,
   };
 }
 export function isCopy(jobs: Job[], orderId: string, kind: Job['kind']) {
@@ -131,6 +142,12 @@ export async function savedCopy(file: FileData, timeZone: string, at: number, of
   const stamp = reprintStamp(timeZone, at);
   const { PDFDocument } = await import('pdf-lib');
   const pdf = await PDFDocument.load(file.uri);
+  // The server collates entire documents. Keep every page of just one set.
+  const sets = file.copies ?? 1;
+  if (!Number.isInteger(sets) || sets < 1 || sets > 3 || pdf.getPageCount() % sets !== 0)
+    throw Error('Verify the print service before retrying');
+  const pages = pdf.getPageCount() / sets;
+  for (let i = pdf.getPageCount() - 1; i >= pages; i--) pdf.removePage(i);
   for (const p of pdf.getPages()) {
     const { height, width } = p.getSize();
     p.setSize(width, height + 18);
@@ -141,4 +158,19 @@ export async function savedCopy(file: FileData, timeZone: string, at: number, of
     });
   }
   return dataUrl((await pdf.save()).slice().buffer);
+}
+
+// Match RC31. PDF coordinates start at the bottom, so extending the media box
+// leaves all prices and barcodes at their original physical dimensions.
+export async function rollClearance(uri: string) {
+  const { PDFDocument } = await import('pdf-lib');
+  const pdf = await PDFDocument.load(uri, { updateMetadata: false });
+  let changed = false;
+  for (const page of pdf.getPages()) {
+    const { width, height } = page.getSize();
+    if (width >= 4.2 * 72) continue;
+    page.setSize(width, height + (3 * 72) / 25.4);
+    changed = true;
+  }
+  return changed ? pdf.saveAsBase64({ dataUri: true }) : uri;
 }

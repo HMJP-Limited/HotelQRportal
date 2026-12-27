@@ -1,6 +1,9 @@
+import { reportTypes, type ReportType } from '../../staff/src/desktop/summary-document';
+import { Amend } from './Amend';
 import { AppState, Platform } from 'react-native';
 import { File, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
+import { printerGuide } from './pilot22';
 import { stats, printerHealth, rollAdvice } from './readiness';
 import { Alert } from './locale';
 import { name as outletName } from './ui';
@@ -46,8 +49,6 @@ import { dateRange } from './safety';
 import { Guide } from './Guide';
 
 const printer = NativeModules.HotelPrinter;
-const options = (values: string[]) =>
-  values.map((id) => ({ id, name: id === 'default' ? 'Hotel setting' : id.toUpperCase() }));
 
 export function Preview({ uri, close }: { uri: string; close: () => void }) {
   const [page, set] = useState(0),
@@ -130,7 +131,22 @@ function routesFor(access: ReturnType<typeof useWork>['access']) {
   if (allowed.includes('bot')) routes.push('bar');
   return routes;
 }
-type Probe = { primary: string; backup: string; ids: string; status: string; standby: string };
+type Probe = {
+  feed?: number;
+  backupFeed?: number;
+  density?: number;
+  backupDensity?: number;
+  cut?: boolean;
+  backupCut?: boolean;
+  verified?: boolean;
+  backupVerified?: boolean;
+  backupDots?: number;
+  primary: string;
+  backup: string;
+  ids: string;
+  status: string;
+  standby: string;
+};
 export function usePrinterChecks() {
   const { client, o, access } = useWork();
   const routes = routesFor(access);
@@ -165,7 +181,12 @@ export function usePrinterChecks() {
             };
           }
           if (!alive) return;
-          client.printerHealth.set(id, printerHealth(route, result.status, result.standby));
+          client.printerHealth.set(id, {
+            ...printerHealth(route, result.status, result.standby),
+            confirmed: result.primary
+              ? !!(result.verified && (!result.backup || result.backupVerified))
+              : undefined,
+          });
           data.set(route, result);
           save({ key, data: new Map(data) });
         }
@@ -195,23 +216,32 @@ export function usePrinterChecks() {
     }),
   };
 }
-function Calibration({ id, check }: { id: string; check: Probe }) {
+export function Calibration({
+  id,
+  check,
+  backup = false,
+  refresh,
+}: {
+  id: string;
+  check: Probe;
+  backup?: boolean;
+  refresh: () => void;
+}) {
   const max = check.status.includes('76 mm') ? 512 : check.status.includes('80 mm') ? 576 : 384;
-  const [backupTest, tested] = useState('');
+  const current = backup ? check.backupDots : Number(check.status.match(/(\d+) dots/)?.[1]);
   const [expanded, toggle] = useState(false),
-    [dots, size] = useState(String(max)),
-    [weight, tone] = useState('165'),
-    [cut, setCut] = useState('yes'),
+    [feed, setFeed] = useState(String((backup ? check.backupFeed : check.feed) ?? 3)),
+    [dots, size] = useState(String(current || max)),
+    [weight, tone] = useState(String((backup ? check.backupDensity : check.density) ?? 165)),
+    [cut, setCut] = useState((backup ? check.backupCut : check.cut) === false ? 'no' : 'yes'),
     [verified, set] = useState(''),
     [note, say] = useState('');
-  const key = [dots, weight, cut].join('.');
-  const test = async (backup: boolean) => {
-    if (!backup) set('');
-    else tested('');
+  const key = [dots, weight, cut, feed].join('.');
+  const test = async () => {
+    set('');
     say('Testing…');
-    const target = await printer.calibrate(id, backup, +dots, +weight, cut === 'yes');
-    if (!backup) set(key + '|' + target);
-    else tested(key);
+    const target = await printer.calibrate(id, backup, +dots, +weight, cut === 'yes', +feed);
+    set(key + '|' + target);
     say(
       backup
         ? 'Backup test sent. Inspect both edges and feed.'
@@ -223,7 +253,7 @@ function Calibration({ id, check }: { id: string; check: Probe }) {
       <Button
         small
         light
-        title={expanded ? 'Close calibration' : 'Calibrate & test'}
+        title={expanded ? 'Close calibration' : backup ? 'Calibrate backup' : 'Calibrate primary'}
         onPress={() => toggle(!expanded)}
       />
       {expanded && (
@@ -236,38 +266,53 @@ function Calibration({ id, check }: { id: string; check: Probe }) {
             value={dots}
             set={size}
             items={Object.fromEntries(
-              [max, max - 16, max - 32, max - 64].map((w) => [w, w + ' dots']),
+              Array.from(new Set([max, max - 16, max - 32, max - 64, current || max])).map((w) => [
+                w,
+                w + ' dots',
+              ]),
             )}
           />
           <Tabs
             value={weight}
             set={tone}
-            items={{ 135: 'Lighter', 165: 'Standard', 195: 'Darker' }}
+            items={{
+              [String((backup ? check.backupDensity : check.density) ?? 165)]: String(
+                (backup ? check.backupDensity : check.density) ?? 165,
+              ),
+              135: 'Lighter',
+              165: 'Standard',
+              195: 'Darker',
+            }}
+          />
+          <Text style={s.cap}>Feed lines</Text>
+          <Tabs
+            value={feed}
+            set={setFeed}
+            items={Object.fromEntries(Array.from({ length: 10 }, (_, i) => [i + 1, String(i + 1)]))}
           />
           <Tabs value={cut} set={setCut} items={{ yes: 'Feed & cut', no: 'Feed only' }} />
           <Text style={s.small}>
             2 · Print a test on every configured printer using these settings.
           </Text>
-          <Text style={s.small}>
-            Primary · {verified.startsWith(key + '|') ? 'Sent' : 'Test required'}
-            {check.backup ? ' · Backup · ' + (backupTest === key ? 'Sent' : 'Test required') : ''}
-          </Text>
-          <Button title="Test primary" onPress={() => test(false)} />
-          {!!check.backup && <Button light title="Test backup" onPress={() => test(true)} />}
+          <Text style={s.small}>{verified.startsWith(key + '|') ? 'Sent' : 'Test required'}</Text>
+          <Button title={backup ? 'Test backup' : 'Test primary'} onPress={test} />
           {!!note && <Text style={s.small}>{note}</Text>}
-          {verified.startsWith(key + '|') && (!check.backup || backupTest === key) && (
+          {verified.startsWith(key + '|') && (
             <Button
               title="Looks correct · Save calibration"
               onPress={async () => {
                 await printer.applyCalibration(
                   id,
+                  backup,
                   verified.split('|')[1],
                   +dots,
                   +weight,
                   cut === 'yes',
+                  +feed,
                 );
                 set('');
                 say('Calibration saved for this route.');
+                refresh();
               }}
             />
           )}
@@ -300,9 +345,7 @@ function Diagnostics({ policy }: { policy: any }) {
           policy?.paper ||
           '';
         const fingerprint = JSON.stringify([id, check, paper]);
-        const verification = 'verified-printer:' + route;
-        const last = client.read(o, verification);
-        const checked = last?.fingerprint === fingerprint && Date.now() - last.at < 8 * 3600000;
+        const guide = check && printerGuide(check.status, paper, check.standby);
         return (
           <View style={s.card} key={route}>
             <Text style={s.h}>
@@ -311,6 +354,14 @@ function Diagnostics({ policy }: { policy: any }) {
                 ? ' · QR Admin'
                 : ''}
             </Text>
+            {guide && (
+              <View style={s.col}>
+                <Text style={s.cap}>{guide.profile}</Text>
+                <Text accessibilityLiveRegion="polite" style={s.text}>
+                  {guide.action}
+                </Text>
+              </View>
+            )}
             <Text style={s.text}>{check?.status ?? 'Checking printer…'}</Text>
             <View style={s.row}>
               <Button
@@ -318,7 +369,6 @@ function Diagnostics({ policy }: { policy: any }) {
                 light
                 title="Configure"
                 onPress={() => {
-                  client.save(o, verification);
                   mark((v) => v + 1);
                   printer.settingsFor(id);
                 }}
@@ -331,7 +381,21 @@ function Diagnostics({ policy }: { policy: any }) {
                 <Text style={s.small}>
                   Backup · {check.backup} {check.standby}
                 </Text>
-                {!!check.primary && <Calibration key={fingerprint} id={id} check={check} />}
+                {!!check.primary && (
+                  <Calibration key={fingerprint} id={id} check={check} refresh={refresh} />
+                )}
+                {!!check.backup && (
+                  <>
+                    <Text style={s.small}>Backup · {check.backupDots} dots</Text>
+                    <Calibration
+                      key={'secondary' + fingerprint}
+                      id={id}
+                      check={check}
+                      backup
+                      refresh={refresh}
+                    />
+                  </>
+                )}
                 {!!check.ids && (
                   <Text selectable style={s.small}>
                     Device IDs · {check.ids}
@@ -342,32 +406,23 @@ function Diagnostics({ policy }: { policy: any }) {
                     Hotel · {paper} {rollAdvice(check.status, paper)}
                   </Text>
                 )}
-                {!!check.primary &&
-                  printerHealth(route, check.status, check.standby).primary !== 'check' && (
-                    <Button
-                      small
-                      light={!checked}
-                      title={
-                        checked
-                          ? '✓ Checked · ' + new Date(last.at).toLocaleTimeString()
-                          : 'I checked a test ticket'
-                      }
-                      onPress={() => {
-                        client.save(
-                          o,
-                          verification,
-                          checked ? undefined : { fingerprint, at: Date.now() },
-                        );
-                        mark((v) => v + 1);
-                      }}
-                    />
-                  )}
+                {!!check.primary && (
+                  <Text style={s.cap}>
+                    {check.verified && (!check.backup || check.backupVerified)
+                      ? 'Test ticket confirmed'
+                      : 'Silent printing requires a confirmed test ticket on each printer.'}
+                  </Text>
+                )}
               </>
             )}
           </View>
         );
       })}
       <Text style={s.h}>Print diagnostics</Text>
+      <Text style={s.small}>
+        After a jam or power loss, inspect History before retrying. Resolve uncertain output as
+        found or missing. Never collect payment again.
+      </Text>
       <Text style={s.small}>
         {metrics.samples} timed jobs · Median {metrics.medianMs ?? '—'} ms · P95{' '}
         {metrics.p95Ms ?? '—'} ms · {metrics.unresolved} to review
@@ -481,7 +536,7 @@ function Records({ available }: { available: Extra[] }) {
   );
 }
 export function Centre({ initial, close }: { initial: string; close: () => void }) {
-  const { client, o, access, online } = useWork();
+  const { client, o, access, online, refresh } = useWork();
   const allowed = kinds(access);
   const policy = useFeed('/staff/mobile/printing/' + o.id, 30000);
   const styles: { kind: string; paper: string; copies: number }[] = policy.data?.documents ?? [];
@@ -491,8 +546,7 @@ export function Centre({ initial, close }: { initial: string; close: () => void 
       ['room', 'dispatch', 'receive', 'transfer', 'count', 'waste'].includes(k),
     ) as Extra[];
   const [kind, pick] = useState<Kind>(allowed[0] ?? 'sales');
-  const [paper, size] = useState('default'),
-    [ref, enter] = useState(initial),
+  const [ref, enter] = useState(initial),
     [preview, show] = useState(''),
     [copy, mark] = useState(false),
     [tab, select] = useState(allowed.length ? 'Document' : 'Slips');
@@ -502,9 +556,10 @@ export function Centre({ initial, close }: { initial: string; close: () => void 
     [queue, filter] = useState('all');
   const fixed = forcedA4(kind);
   const preset = styles.find((r) => r.kind === kind);
+  const paper = preset?.paper ?? policy.data?.paper ?? '';
   const output = async (mode: Output) => {
     wait(true);
-    const opts = { paper: paper === 'default' ? '' : paper, forceCopy: copy };
+    const opts = { forceCopy: copy };
     try {
       if (mode === 'preview') {
         const uri = await client.issue(o, ref.trim(), kind, mode, opts);
@@ -573,7 +628,8 @@ export function Centre({ initial, close }: { initial: string; close: () => void 
           {policy.data && (
             <>
               <Text style={s.h}>
-                QR Admin · {policy.data.paper} · {policy.data.margin} mm margin
+                QR Admin · {policy.data.design} · {policy.data.paper} · {policy.data.margin} mm
+                margin
               </Text>
               <Text style={s.text}>
                 Automatic ·{' '}
@@ -601,31 +657,26 @@ export function Centre({ initial, close }: { initial: string; close: () => void 
       ) : tab === 'Document' ? (
         <>
           <Field label="Order number" value={ref} onChangeText={enter} maxLength={100} />
+          <Amend reference={ref} />
+          {(kind === 'check' || kind === 'auto') && (
+            <Text style={s.small}>
+              Guest checks print twice on first issue. Reprints produce one marked copy.
+            </Text>
+          )}
           <Choice
             label="Document"
             items={allowed.map((id) => ({ id, name: documents[id] }))}
             value={kind}
             set={(v) => {
               pick(v as Kind);
-              size('default');
             }}
           />
           {preset && (
             <Text style={s.small}>
-              Hotel default · {preset.paper} · {preset.copies}{' '}
-              {preset.copies === 1 ? 'copy' : 'copies'}
+              QR Admin · {preset.paper} · {preset.copies} {preset.copies === 1 ? 'copy' : 'copies'}
             </Text>
           )}
-          {fixed ? (
-            <Text style={s.text}>A4 · Share PDF or use system printing</Text>
-          ) : (
-            <Choice
-              label="Paper"
-              items={options(['default', '58mm', '76mm', '80mm', ...sheets])}
-              value={paper}
-              set={size}
-            />
-          )}
+          <Text style={s.small}>Design and paper size are managed in QR Admin.</Text>
           <Button
             small
             light={!copy}
@@ -712,6 +763,85 @@ export function Centre({ initial, close }: { initial: string; close: () => void 
             {client.records(o, 'receipt-queue:').length} queued ·{' '}
             {client.records(o, 'review-print:').length} to review in Sync centre
           </Text>
+          {client
+            .records(o, 'local-print:')
+            .reverse()
+            .filter(
+              ({ value: v }) =>
+                (!lookup ||
+                  [v.ref, v.route, v.result]
+                    .join(' ')
+                    .toLowerCase()
+                    .includes(lookup.toLowerCase())) &&
+                (queue === 'all' || (!v.checkedAt && /Check paper|unconfirmed/i.test(v.result))),
+            )
+            .slice(0, 40)
+            .map(({ value: v, ref }) => (
+              <View style={s.card} key={ref}>
+                <Text style={s.h}>
+                  {v.route} · {v.width ? v.width + ' mm' : 'System'} · {v.result}
+                </Text>
+                <Text style={s.small}>
+                  {v.ref} · {new Date(v.at).toLocaleString()} · ×{v.attempt}
+                </Text>
+                {v.checkedAt ? (
+                  <Text style={s.small}>Checked · {new Date(v.checkedAt).toLocaleString()}</Text>
+                ) : (
+                  /Check paper|unconfirmed/i.test(v.result) && (
+                    <Button
+                      small
+                      light
+                      title="Mark checked"
+                      onPress={() =>
+                        Alert.alert(
+                          'Paper checked?',
+                          'This only clears the local reminder. It will not send another copy or change the ticket.',
+                          [
+                            { text: 'Cancel' },
+                            {
+                              text: 'Checked',
+                              onPress: () => {
+                                client.confirmPaper(o, ref, v);
+                                refresh();
+                              },
+                            },
+                          ],
+                        )
+                      }
+                    />
+                  )
+                )}
+              </View>
+            ))}
+          {client.records(o, 'split-output:').map(({ ref, value }) => (
+            <View key={ref} style={s.card}>
+              <Text style={s.h}>Check paper · {value.number}</Text>
+              <Text style={s.small}>
+                {value.route} · {new Date(value.at).toLocaleString()} · Output unconfirmed. Check
+                the station before requesting a copy in Split orders.
+              </Text>
+              <Button
+                light
+                title="Mark checked"
+                onPress={() =>
+                  Alert.alert(
+                    'Paper checked?',
+                    'This only clears the local reminder. It will not send another copy or change the ticket.',
+                    [
+                      { text: 'Cancel' },
+                      {
+                        text: 'Checked',
+                        onPress: () => {
+                          client.confirmPaper(o, ref, value);
+                          refresh();
+                        },
+                      },
+                    ],
+                  )
+                }
+              />
+            </View>
+          ))}
           {online && <Register key={o.id} />}
           {!!client.read(o, 'print-results')?.length && (
             <Button
@@ -742,6 +872,7 @@ export function Centre({ initial, close }: { initial: string; close: () => void 
               <Text style={s.text}>
                 {j.resolution} {j.elapsedMs != null ? ' · ' + j.elapsedMs + ' ms' : ''}
                 {j.state}
+                {j.copies === 2 && j.kind === 'check' ? ' · 2 × guest check' : ''}
                 {j.reason ? ' · ' + j.reason : ''}
               </Text>
               {allowed.includes(j.kind as Kind) ? (
@@ -753,7 +884,7 @@ export function Centre({ initial, close }: { initial: string; close: () => void 
                     pick(j.kind as Kind);
                     enter(j.ref);
                     mark(true);
-                    size('default');
+
                     select('Document');
                   }}
                 />
@@ -814,10 +945,11 @@ function Summary({ site, close, final }: { site: Site; close: () => void; final?
   const [report, set] = useState<Report>(),
     [busy, wait] = useState(false),
     [preview, show] = useState('');
-  const [detail, details] = useState(true);
+  const [detail, details] = useState<ReportType>('full');
   const dated = !['shift', 'archive'].includes(mode);
   const modes = [
     { id: 'mine', name: 'My activity' },
+    ...(!client.profile?.outletId ? [{ id: 'mine_all', name: 'All my outlets' }] : []),
     ...(site.shift ? [{ id: 'shift', name: 'Current till shift' }] : []),
     ...(site.finance ? [{ id: 'outlet', name: 'Outlet' }] : []),
     ...(site.hotel ? [{ id: 'hotel', name: 'Whole property' }] : []),
@@ -835,7 +967,7 @@ function Summary({ site, close, final }: { site: Site; close: () => void; final?
     try {
       const r = await client.api(
         '/staff/pos-summary?print=1' +
-          (issue ? '&issue=' + issue : '') +
+          (issue ? '&issue=' + issue + '&variant=' + (issue === 'xlsx' ? 'full' : detail) : '') +
           '&site=' +
           o.id +
           '&mode=' +
@@ -852,19 +984,16 @@ function Summary({ site, close, final }: { site: Site; close: () => void; final?
       wait(false);
     }
   };
-  const generate = () => loadSummary();
+  const generate = () => {
+    details('full');
+    return loadSummary();
+  };
   const exportFile = async (r: Report, format: 'pdf' | 'xlsx' | 'print' | 'preview') => {
     if (format !== 'preview') r = await loadSummary(format);
     const uri =
       format === 'xlsx'
         ? dataUrl(await sheet(r), 'xlsx')
-        : dataUrl(
-            await documentPdf(
-              r,
-              detail,
-              format === 'print' || format === 'preview' ? r.paper : 'a4',
-            ),
-          );
+        : dataUrl(await documentPdf(r, detail, r.paper));
     if (client.closed || Date.now() >= client.deadline) throw Error('Sign in again');
     if (format === 'preview') show(uri);
     else if (format === 'print')
@@ -922,11 +1051,13 @@ function Summary({ site, close, final }: { site: Site; close: () => void; final?
             {report.property} · {report.outlet} · {report.operator}
           </Text>
           <Text style={s.text}>{period(report)}</Text>
-          <Button
-            small
-            light={!detail}
-            title={detail ? 'Include transactions ✓' : 'Include transactions'}
-            onPress={() => details(!detail)}
+          <Choice
+            label="Report contents"
+            value={detail}
+            set={(v) => details(v as ReportType)}
+            items={Object.entries(reportTypes)
+              .filter(([k]) => k !== 'pending' || !report.bills?.some((b) => b.due === undefined))
+              .map(([id, name]) => ({ id, name }))}
           />
           <View style={s.row}>
             <Button small light title="Change period" onPress={() => set(undefined)} />

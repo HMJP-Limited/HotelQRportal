@@ -253,6 +253,8 @@ describe('NFR-DESIGN-002 Prisma tenant enforcement', () => {
       'staffPasskey',
       'staffAuthChallenge',
       'staffBadge',
+      'staffBadgePin',
+      'staffBadgeBarcode',
       'staffCredentialToken',
       'staffMfaRecoveryCode',
       'ssoLoginAttempt',

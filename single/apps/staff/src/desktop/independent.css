@@ -1,0 +1,62 @@
+.independent-unlock {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: 1fr 1fr;
+  margin-top: 14px;
+  border-top: 1px solid #d8e2df;
+  padding-top: 12px;
+}
+.independent-unlock strong,
+.independent-unlock button,
+.independent-unlock p {
+  grid-column: span 2;
+  margin: 0;
+}
+.independent-unlock :is(input, select) {
+  min-width: 0;
+  border: 1px solid #93aa9d;
+  border-radius: 8px;
+  padding: 10px;
+  font-size: 15px;
+}
+.independent-pos {
+  --pos-work: calc(100vh - 56px);
+  height: 100vh;
+  overflow: hidden;
+}
+.independent-pos > header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 14px;
+  background: #173f34;
+  color: white;
+  height: 56px;
+  font: 14px sans-serif;
+}
+.independent-pos > header strong {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex: 1;
+}
+.independent-pos > header button {
+  font: inherit;
+  padding: 11px 16px;
+  border: 0;
+  border-radius: 8px;
+  color: #123f35;
+  background: white;
+}
+.pos-saved .independent-print {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 6px 0;
+}
+.pos-saved .independent-print button {
+  padding: 9px 15px;
+  border: 1px solid var(--staff-line);
+  border-radius: 9px;
+}

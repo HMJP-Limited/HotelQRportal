@@ -1,3 +1,4 @@
+import { requireDirectAllowed } from './stores.js';
 import {
   Body,
   ConflictException,
@@ -54,10 +55,13 @@ export async function applyMovement(
   id: string,
   actor: StaffUserData,
   input: z.infer<typeof operation>,
+  inventoryGrant?: string,
+  reviewed = false,
 ) {
   const properties = actor.roles
     .filter((r) => ['property_admin', 'group_admin'].includes(r.role) && !r.outletId)
     .map((r) => r.propertyId);
+  if (inventoryGrant) properties.push(inventoryGrant);
   const item = await tx.menuItem.findFirst({
     where: { id, propertyId: { in: properties } },
     select: { id: true, propertyId: true },
@@ -94,6 +98,7 @@ export async function applyMovement(
       throw new ConflictException('Stock reference already used.');
     return previous;
   }
+  if (!reviewed) await requireDirectAllowed(tx, item.propertyId);
   const units = input.quantity * input.unitsPerPack;
   if (units > 1000000000) throw new ConflictException('Quantity exceeds the stock limit.');
   const keys = [input.source, ...(input.destination ? [input.destination] : [])].sort();
@@ -180,3 +185,4 @@ export async function applyMovement(
   });
   return row;
 }
+export { operation as stockOperationSchema };

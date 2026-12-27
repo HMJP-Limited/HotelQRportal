@@ -1,3 +1,6 @@
+import { catalogue } from './discovery.js';
+import { workflowAccess } from './staff-workflows.js';
+import { approvalUrl, invitationTools } from './invitations.js';
 import {
   BadRequestException,
   ConflictException,
@@ -22,7 +25,7 @@ import {
 import { McpAccessService, digest, resource, type McpAccess } from './access.js';
 import { ServiceCallService } from '../service/service.service.js';
 import { OrderService } from '../order/order.service.js';
-import { ToolContext, toolsFor, invitationTool, McpAttachment } from './tools.js';
+import { requiresStepUp, ToolContext, toolsFor, McpAttachment } from './tools.js';
 import { runWithTenantScope } from '../prisma/tenant-context.js';
 import type { StaffUserData } from '../common/decorators/request.decorators.js';
 import { currentCorrelationId } from '../telemetry/correlation.js';
@@ -45,11 +48,8 @@ function actionable(command: McpCommand) {
   const pending = command.status === 'pending' && command.expiresAt > new Date();
   const confirmationUrl = !pending
     ? undefined
-    : command.tool === invitationTool
-      ? new URL(
-          '/access/staff-mcp?property=' + command.propertyId + '&invitation=' + command.id,
-          process.env.SUPERADMIN_PUBLIC_ORIGIN,
-        ).href
+    : invitationTools.includes(command.tool)
+      ? approvalUrl(command.propertyId, command.id)
       : new URL('/?mcp_action=' + command.id, process.env.STAFF_PUBLIC_ORIGIN).href;
   return {
     commandId: command.id,
@@ -127,7 +127,7 @@ export class McpRuntime {
         });
         return {
           ...actionable(row),
-          ...(row.status === 'completed' && row.tool !== invitationTool
+          ...(row.status === 'completed' && !invitationTools.includes(row.tool)
             ? { delivery: await this.access.actionLinks(row.id) }
             : {}),
         };
@@ -137,7 +137,10 @@ export class McpRuntime {
       const { idempotencyKey, ...data } = args;
       const input = tool.schema.parse(data);
       const key = tool.prepare ? z.uuid().parse(idempotencyKey) : '';
-      const ctx = this.ctx(a, key);
+      // Discovery describes every authorised workflow. Execution sees only the
+      // page grants required for the named operation.
+      const discovery = name === 'get_my_scope' || name === 'explain_my_access';
+      const ctx = this.ctx(discovery ? a : workflowAccess(a, name), key);
       if (typeof data.outletId === 'string') await ctx.outlet(data.outletId);
       try {
         if (tool.read) {
@@ -185,8 +188,8 @@ export class McpRuntime {
         id,
         userId: actor.id,
         ...(invitationProperty
-          ? { propertyId: invitationProperty, tool: invitationTool }
-          : { tool: { not: invitationTool } }),
+          ? { propertyId: invitationProperty, tool: { in: invitationTools } }
+          : { tool: { notIn: invitationTools } }),
       },
       include: { grant: true },
     });
@@ -197,9 +200,10 @@ export class McpRuntime {
     return { cmd, access, tool };
   }
   async review(actor: StaffUserData, id: string, invitationProperty?: string) {
-    const { cmd, access } = await this.inspect(actor, id, invitationProperty);
+    const { cmd, access, tool } = await this.inspect(actor, id, invitationProperty);
     return {
       ...actionable(cmd),
+      requiresStepUp: requiresStepUp(tool),
       client: access.client.name,
       tool: cmd.tool,
       input: cmd.input,
@@ -223,7 +227,7 @@ export class McpRuntime {
       if (changed.count) await this.audit(access, tool.name, 'declined', id);
       return this.review(actor, id, invitationProperty);
     }
-    const ctx = this.ctx(access, cmd.key, step);
+    const ctx = this.ctx(workflowAccess(access, tool.name), cmd.key, step);
     const input = cmd.input as Record<string, unknown>;
     if (typeof input.outletId === 'string') await ctx.outlet(input.outletId);
     const action = await tool.prepare!(ctx, input);
@@ -260,36 +264,43 @@ export class McpRuntime {
           ['checkoutUrl', 'proofId', 'requiredHeaders', 'uploadUrl', 'expiresAt'].includes(k),
         ),
       );
-      if (tool.name !== invitationTool && Object.keys(transient).length)
+      if (!invitationTools.includes(tool.name) && Object.keys(transient).length)
         await this.access.cacheActionLinks(id, transient);
       const result =
-        tool.name === invitationTool
-          ? {
-              emailDelivery:
-                nativeResult &&
-                'delivery' in nativeResult &&
-                typeof nativeResult.delivery === 'string'
-                  ? nativeResult.delivery
-                  : 'email_unconfirmed',
-            }
-          : Object.fromEntries(
-              Object.entries(nativeResult ?? {}).filter(
-                ([k, v]) =>
-                  [
-                    'id',
-                    'number',
-                    'status',
-                    'revision',
-                    'currency',
-                    'totalMinor',
-                    'folioPosted',
-                    'amountMinor',
-                    'success',
-                    'queued',
-                    'paymentMethod',
-                  ].includes(k) && typeof v !== 'object',
-              ),
-            );
+        tool.name === 'prepare_staff_invitation_delete'
+          ? { deleted: true }
+          : invitationTools.includes(tool.name)
+            ? {
+                emailDelivery:
+                  nativeResult &&
+                  'delivery' in nativeResult &&
+                  typeof nativeResult.delivery === 'string'
+                    ? nativeResult.delivery
+                    : 'email_unconfirmed',
+              }
+            : Object.fromEntries(
+                Object.entries(nativeResult ?? {}).filter(
+                  ([k, v]) =>
+                    [
+                      'id',
+                      'number',
+                      'status',
+                      'revision',
+                      'currency',
+                      'totalMinor',
+                      'folioPosted',
+                      'amountMinor',
+                      'success',
+                      'queued',
+                      'paymentMethod',
+                      'orderId',
+                      'count',
+                      'unchanged',
+                      'batchId',
+                      'staffName',
+                    ].includes(k) && typeof v !== 'object',
+                ),
+              );
       const saved = await this.access.db.mcpCommand.update({
         where: { id },
         data: { status: 'completed', result: json(result) },
@@ -307,47 +318,25 @@ export class McpRuntime {
   }
   async rpc(a: McpAccess, headers: Headers, body: unknown) {
     const server = new Server(
-      { name: 'hotelqr-staff', version: '1.0.0' },
-      { capabilities: { tools: {}, resources: {}, prompts: {} } },
+      { name: 'hotelqr-staff', version: '1.3.0' },
+      { capabilities: { tools: { listChanged: true }, resources: {}, prompts: {} } },
     );
     const allowed = toolsFor(a);
-    server.setRequestHandler(ListToolsRequestSchema, async () => ({
-      tools: [
-        ...allowed.map((t) => {
-          const base = z.toJSONSchema(t.schema, { io: 'input', unrepresentable: 'any' }) as Record<
-            string,
-            unknown
-          >;
-          if (t.prepare) {
-            base.properties = {
-              ...(base.properties as object),
-              idempotencyKey: { type: 'string', format: 'uuid' },
-            };
-            base.required = [...((base.required as string[]) ?? []), 'idempotencyKey'];
-          }
-          return {
-            name: t.name,
-            description:
-              t.description +
-              (t.prepare ? ' Returns a confirmation link for the staff member.' : ''),
-            inputSchema: { ...base, type: 'object' as const },
-            outputSchema: { type: 'object' as const, properties: { data: {} }, required: ['data'] },
-            annotations: { readOnlyHint: !t.prepare, openWorldHint: false },
-          };
-        }),
-        {
-          name: 'get_command_status',
-          description: 'Read the outcome of an action on this grant.',
-          inputSchema: {
-            type: 'object',
-            properties: { commandId: { type: 'string', format: 'uuid' } },
-            required: ['commandId'],
-          },
-        },
-      ],
-    }));
-    server.setRequestHandler(CallToolRequestSchema, async (request) => {
+    const current = catalogue(allowed);
+    // This transport is stateless. Deliver the change hint on the next read
+    // response, scoped to this grant, without starting a persistent GET stream.
+    const call = CallToolRequestSchema.safeParse(body);
+    const notify =
+      call.success &&
+      current.tools.some((t) => t.name === call.data.params.name && t.annotations?.readOnlyHint) &&
+      (await this.access.needsCatalogueRefresh(a.grant.id, current.revision));
+    server.setRequestHandler(ListToolsRequestSchema, async () => {
+      await this.access.rememberCatalogue(a.grant.id, current.revision);
+      return { tools: current.tools };
+    });
+    server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
       try {
+        if (notify) await extra.sendNotification({ method: 'notifications/tools/list_changed' });
         const result = await this.invoke(a, request.params.name, request.params.arguments ?? {});
         if (result instanceof McpAttachment)
           return {
@@ -442,7 +431,7 @@ export class McpRuntime {
     });
     const transport = new WebStandardStreamableHTTPServerTransport({
       sessionIdGenerator: undefined,
-      enableJsonResponse: true,
+      enableJsonResponse: !notify,
     });
     await server.connect(transport);
     try {

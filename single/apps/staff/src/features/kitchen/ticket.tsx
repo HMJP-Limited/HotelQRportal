@@ -33,6 +33,8 @@ export function KitchenTicket({
   run,
   prompt,
   print,
+  canReject,
+  canAvailability,
   canAdvance,
   canPrepare,
   canSupport,
@@ -45,6 +47,8 @@ export function KitchenTicket({
   run: (command: KitchenCommand) => void;
   prompt: (prompt: KitchenPrompt) => void;
   print: () => void;
+  canReject: boolean;
+  canAvailability: boolean;
   canAdvance: boolean;
   canPrepare: boolean;
   canSupport: boolean;
@@ -122,7 +126,11 @@ export function KitchenTicket({
               <span className="kitchen-quantity">{item.quantity}×</span>
               <div>
                 <strong>{item.menuItemSnapshot.name ?? 'Item'}</strong>
-                <small>{stationName(item.outletMenuItem.kitchenStation)}</small>
+                <small>
+                  {item.menuItemSnapshot.serviceType
+                    ? 'Routed to Service Centre'
+                    : stationName(item.outletMenuItem.kitchenStation)}
+                </small>
               </div>
               <span className={`kitchen-item-status is-${item.status}`}>
                 {item.status === 'done' ? <Check aria-hidden="true" /> : null}
@@ -150,7 +158,7 @@ export function KitchenTicket({
               </p>
             )}
             <div className="kitchen-item-actions">
-              {canPrepare && ticket.status !== 'placed' && (
+              {canPrepare && !item.menuItemSnapshot.serviceType && ticket.status !== 'placed' && (
                 <>
                   <button
                     className="kitchen-button"
@@ -198,7 +206,7 @@ export function KitchenTicket({
               {item.outletMenuItem.availability86s.length ? (
                 <button
                   className="kitchen-button"
-                  disabled={busy || !canPrepare}
+                  disabled={busy || !canAvailability}
                   onClick={() =>
                     run({
                       path: `/api/v1/staff/outlet-menu/${item.outletMenuItemId}/86`,
@@ -211,7 +219,7 @@ export function KitchenTicket({
               ) : (
                 <button
                   className="kitchen-button"
-                  disabled={busy || !canPrepare}
+                  disabled={busy || !canAvailability}
                   onClick={() =>
                     prompt({
                       title: 'Make item unavailable',
@@ -300,7 +308,7 @@ export function KitchenTicket({
                 Mark ready
               </button>
             )}
-            {ticket.status === 'placed' && (
+            {canReject && ticket.status === 'placed' && (
               <button
                 className="kitchen-button is-danger"
                 disabled={busy}
@@ -330,6 +338,7 @@ export function KitchenTicket({
         )}
         <button
           className="kitchen-button kitchen-print-button"
+          disabled={items.every((i) => i.menuItemSnapshot.serviceType)}
           onClick={print}
           aria-label={`Print ticket ${ticket.number}`}
         >
@@ -435,6 +444,11 @@ export function KitchenPrintSheet({ ticket, outlet }: { ticket: Ticket; outlet: 
   return (
     <section className="kitchen-print-sheet">
       <h1>Kitchen ticket #{ticket.number}</h1>
+      {ticket.dailyNumber && (
+        <strong>
+          <span className="record-label">Record ID:</span> {ticket.dailyNumber}
+        </strong>
+      )}
       <p>
         {outlet} · {ticket.status} · Placed {new Date(ticket.placedAt).toLocaleString()}
       </p>

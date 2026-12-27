@@ -1,4 +1,8 @@
+import { teamPages } from './team-pages.js';
+import { storePages, type StorePage } from './store-pages.js';
+import { canSee } from './portal-policy.js';
 import {
+  Barcode,
   LayoutDashboard,
   NotebookTabs,
   FileBarChart2,
@@ -20,19 +24,73 @@ import type { StaffIdentity } from './auth.js';
 import {
   STAFF_PORTAL_PAGES,
   STAFF_ACCESS_GROUPS,
-  canOpenStaffPage,
   isStaffHotelOwner,
   hasStaffAccessRole,
   type StaffPortalPage,
 } from '@hotelqr/contracts';
 
-export type StaffPage = StaffPortalPage['to'] | '/management/brand';
+export type StaffPage =
+  | StaffPortalPage['to']
+  | '/stores'
+  | '/accounts'
+  | '/duty-stock'
+  | '/credentials'
+  | '/support'
+  | '/support-requests'
+  | '/support-reminders'
+  | '/transactions'
+  | '/staff-shifts'
+  | '/my-balances'
+  | '/payment-verification'
+  | '/balance-ranking'
+  | '/sales-ranking'
+  | '/shift-reports'
+  | '/god-view'
+  | '/outlet-comparison'
+  | '/performance-targets'
+  | '/team'
+  | '/tax-compliance'
+  | '/promotions'
+  | '/order-discounts'
+  | '/summary'
+  | '/my-orders'
+  | '/sales-archive'
+  | import('./split-pages.js').SplitPagePath
+  | '/breakfast'
+  | '/breakfast-receipts'
+  | '/management/brand'
+  | '/management/catalogue/sku'
+  | '/management/hotel-controls'
+  | StorePage['to']
+  | (typeof teamPages)[number]['to'];
 export interface StaffNavItem {
   to: StaffPage;
+  propertyId?: string;
   label: string;
   description: string;
   icon: LucideIcon;
-  group: StaffPortalPage['group'];
+  group:
+    | StaffPortalPage['group']
+    | 'Store & Inventory'
+    | 'Credentials'
+    | 'Outlet stock'
+    | 'Accounting'
+    | 'Team & service'
+    | 'Split Orders'
+    | 'Support & AI'
+    | 'Transaction Centre'
+    | 'Shifts & team'
+    | 'God View'
+    | 'Tax & Compliance'
+    | 'Promotion & Discount';
+}
+// Sidebar headings are independent from the operating roles used by the mobile dock and Overview.
+export function sidebarGroup({ to, group }: StaffNavItem) {
+  if (to === '/breakfast' || to === '/breakfast-receipts') return 'Breakfast';
+  if (to === '/finance' || to === '/reports' || to === '/summary') return 'Finance & reports';
+  if (to.startsWith('/assisted-orders') || to === '/all-orders' || to === '/my-orders')
+    return 'Orders & payments';
+  return group;
 }
 export const isHotelOwner = isStaffHotelOwner;
 export const hasStaffRole = hasStaffAccessRole;
@@ -52,14 +110,32 @@ const icons: Record<StaffPortalPage['icon'], LucideIcon> = {
   qr: QrCode,
   security: ShieldCheck,
 };
-export function staffNavigation(user: StaffIdentity): StaffNavItem[] {
-  return STAFF_PORTAL_PAGES.filter((page) => canOpenStaffPage(user, page)).map((page) => ({
-    to: page.to,
-    label: page.label,
-    description: page.description,
-    group: page.group,
-    icon: icons[page.icon],
-  }));
+export function staffNavigation(
+  user: StaffIdentity,
+  hasSkuAccess = false,
+  inventory = false,
+): StaffNavItem[] {
+  const items: StaffNavItem[] = STAFF_PORTAL_PAGES.filter((page) => canSee(user, page.to)).map(
+    (page) => ({
+      to: page.to,
+      label: page.label,
+      description: page.description,
+      group: page.group,
+      icon: icons[page.icon],
+    }),
+  );
+  if (hasSkuAccess)
+    items.push({
+      to: '/management/catalogue/sku',
+      label: 'SKU & Barcodes',
+      description: 'Register product codes, review assignments and print barcode labels',
+      group: 'Product Catalogue',
+      icon: Barcode,
+    });
+  if (inventory) for (const page of storePages) items.push({ ...page, group: 'Store & Inventory' });
+  for (const page of teamPages)
+    if (canSee(user, page.to)) items.push({ ...page, group: 'Team & service' });
+  return items;
 }
 export function staffRoleLabel(user: StaffIdentity) {
   if (isHotelOwner(user)) return 'Hotel administrator';

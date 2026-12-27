@@ -2,7 +2,7 @@
 const fs = require('node:fs');
 const https = require('node:https');
 const cookies = require('set-cookie-parser');
-const { Response, Request } = require('undici');
+const { Response, Request } = require('node-fetch');
 let SQL;
 class DatabaseSync {
   constructor(file) {

@@ -1,0 +1,55 @@
+dialog.pos-notes {
+  width: min(590px, 94vw);
+}
+.pos-notes header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 18px;
+  margin-bottom: 10px;
+}
+.pos-notes header button {
+  font-size: 14px;
+}
+.pos-notes summary {
+  padding: 12px;
+  color: #175539;
+  font-weight: 650;
+  cursor: pointer;
+}
+.pos-notes article,
+.pos-notes details {
+  border-radius: 10px;
+  padding: 10px;
+  background: #f0f4ee;
+}
+.pos-notes article p {
+  margin: 5px 0;
+  white-space: pre-line;
+}
+.pos-notes form {
+  padding: 8px;
+}
+.pos-notes details form {
+  padding-top: 2px;
+}
+.pos-notes textarea {
+  resize: vertical;
+}
+.pos-notes .compare-bills {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.pos-notes .compare-bills article {
+  background: white;
+}
+.pos-notes .compare-bills article:last-child {
+  background: #fff4e1;
+}
+.pos-notes [role='alert'] {
+  position: sticky;
+  bottom: 0;
+  background: #fff4e1;
+  padding: 10px;
+}

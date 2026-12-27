@@ -306,3 +306,62 @@ test('navigation exposes all administration groups at every screen size', async 
   }
   await fits(page);
 });
+
+test('owner can choose no outlet without falling back to the property', async ({ page }) => {
+  const fixture = await adminFixture(page);
+  await page.goto('/access/staff');
+  await page.getByRole('button', { name: 'Invite staff member', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Invite staff member' });
+  await dialog.getByLabel('Full name').fill('Unassigned test');
+  await dialog.getByLabel('Work email').fill('no-access@example.test');
+  await dialog.getByLabel('Initial role').selectOption('cashier');
+  await dialog.getByLabel('Outlet scope').selectOption('unassigned');
+  await expect(dialog.getByText(/intended role grants no permissions/)).toBeVisible();
+  await dialog.getByRole('button', { name: 'Create secure invitation' }).click();
+  await expect(dialog).not.toBeVisible();
+  expect(fixture.writes.find((w) => w.path.endsWith('/invitations'))?.body).toMatchObject({
+    outletId: 'unassigned',
+    role: 'cashier',
+    propertyId,
+  });
+});
+test('owner submits a mixed batch exactly once with 96 hour invitations', async ({ page }) => {
+  await adminFixture(page);
+  const rows = [
+    'manager',
+    'manager',
+    'accountant',
+    'front_desk',
+    'cashier',
+    'cashier',
+    'bar',
+    'bar',
+    'bar',
+    'bar',
+    'waiter',
+    'waiter',
+    'waiter',
+  ].map((role, i) => ({
+    role,
+    propertyId,
+    expiresInHours: 96,
+    outletId: i < 4 ? null : 'unassigned',
+    email: 'staff' + i + '@example.test',
+    name: 'Staff ' + i,
+  }));
+  const posted: unknown[] = [];
+  await page.route('**/staff-invitation-queue', (r) => r.fulfill({ json: rows }));
+  await page.route('**/staff/invitations?createOnly=true', (r) => {
+    posted.push(r.request().postDataJSON());
+    return r.fulfill({ json: { delivery: 'email_accepted' } });
+  });
+  await page.goto('/access/staff');
+  const send = page.getByRole('button', { name: 'Send 13 invitations' });
+  await expect(send).toBeVisible();
+  expect(posted).toHaveLength(0);
+  await fits(page);
+  await send.click();
+  await expect(page.getByText('13 accepted by email provider · 0 need review')).toBeVisible();
+  expect(posted).toEqual(rows);
+  await expect(send).toHaveCount(0);
+});

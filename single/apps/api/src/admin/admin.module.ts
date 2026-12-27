@@ -1,3 +1,7 @@
+import { StaffPromotionsController } from '../promotion/staff.controller.js';
+import { PromotionAdminController } from '../promotion/admin.controller.js';
+import { SupplierReplyController } from '../catalog/supplier25.js';
+import { BarcodeController } from '../catalog/barcodes.js';
 import { MobilePrintController } from '../printer/mobile-print.js';
 import { PrintManagementController } from './print-management.js';
 import { HotelInformationController } from './hotel-information.js';
@@ -31,6 +35,10 @@ import { ProductWorkspaceService } from '../catalog/product-workspace.service.js
 @Module({
   imports: [AuthModule, AuditModule],
   controllers: [
+    PromotionAdminController,
+    StaffPromotionsController,
+    BarcodeController,
+    SupplierReplyController,
     GuestInformationController,
     StaffDirectoryOptionsController,
     AdminController,

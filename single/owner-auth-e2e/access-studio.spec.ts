@@ -125,14 +125,38 @@ test('staff roles and credential operations preserve selected identity and expli
   await expect(page.getByRole('dialog')).toHaveCount(0);
   expect(f.users[0].status).toBe('active');
 });
+test('password-reset acceptance shows the account and no bearer link', async ({ page }) => {
+  await accessFixture(page);
+  await page.route('**/admin/staff/*/password-reset', (route) =>
+    route.fulfill({
+      json: {
+        delivery: 'email_accepted',
+        sessionsRevoked: true,
+        expiresAt: '2026-12-20T23:30:00Z',
+      },
+    }),
+  );
+  await page.goto('/access/staff');
+  await tab(page, 'Security');
+  await page.getByLabel('Required operational reason').fill('Identity verified at reception.');
+  await tab(page, 'Email password reset');
+  await tab(page, 'Confirm action');
+  await expect(
+    page.getByRole('status').filter({ hasText: 'Email provider accepted' }),
+  ).toContainText('alex@example.test');
+  await expect(page.locator('.secure-link-notice')).toHaveCount(0);
+});
 test('password-reset links remain available after a failed copy and a failed action can retry', async ({
   page,
 }) => {
   const f = await accessFixture(page);
   await page.goto('/access/staff');
   await tab(page, 'Security');
+  await page
+    .getByLabel('Required operational reason')
+    .fill('Verified identity during the current shift.');
   f.failSave(true);
-  await tab(page, 'Issue password reset');
+  await tab(page, 'Email password reset');
   await tab(page, 'Confirm action');
   await expect(page.getByRole('dialog').getByRole('alert')).toContainText('Please retry');
   f.failSave(false);

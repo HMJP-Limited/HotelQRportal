@@ -1,0 +1,31 @@
+.ov{padding:clamp(12px,2vw,30px);margin:auto;max-width:1650px;min-width:0;width:100%;height:100%;overflow:auto;padding-bottom:100px;color:inherit}
+.ov-row,.ov-stats{display:flex;gap:8px;flex-wrap:wrap;align-items:end;margin:14px 0}
+.ov-row p{margin:0 auto 0 0;font-size:13px;line-height:1.7}
+.ov-controls,.ov-box,.ov-stats button,.ov-detail{background:var(--surface,#fff);color:inherit;border:1px solid #889c934f;padding:14px;border-radius:12px}
+.ov button,.ov input,.ov select{border:1px solid #889c9377;background:transparent;color:inherit;min-height:40px;border-radius:8px;font:inherit;font-size:14px;padding:8px 12px;max-width:100%}
+.ov button{cursor:pointer;font-weight:600;display:inline-flex;gap:7px;align-items:center}
+.ov button svg{width:16px;height:16px}
+.ov button:hover,.ov button[aria-pressed=true]{background:#205a46;color:white}
+.ov label{display:grid;gap:5px;flex:1;min-width:145px;font-size:12px;font-weight:650}
+.ov select{width:100%;min-width:0}
+.ov-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(154px,1fr))}
+.ov-stats button{display:grid;text-align:left;padding:16px;border-top:3px solid #3b9378}
+.ov-stats button:nth-child(4){border-color:#d9872c}
+.ov strong{font-size:19px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.ov-scroll{overflow:auto;max-height:55vh;margin-block:12px}
+.ov table{border-collapse:collapse;width:100%;text-align:left;font-size:14px;font-variant-numeric:tabular-nums}
+.ov th{background:#173f36;color:#fff;position:sticky;top:0;font-size:12px;text-transform:uppercase}
+.ov td,.ov th{padding:11px 9px;border-bottom:1px solid #839e9033;white-space:nowrap}
+.ov-detail{width:min(820px,95vw);max-height:85vh;margin:auto;overflow:auto;color:var(--ink,#16392e)}
+.ov-detail::backdrop{background:#071d1780}
+[data-theme=dark] .ov{--surface:#192333;--ink:#eff6ff}
+.ov option{color:var(--ink,#16392e);background:var(--surface,#fff)}
+.ov h1{font-size:clamp(22px,2.4vw,32px);font-weight:750;letter-spacing:-.035em}
+.ov h2{font-size:20px;font-weight:700}
+.ov h3,.ov summary{font-weight:650;margin-block:8px}
+.ov summary{cursor:pointer}
+.ov-summary{align-items:center}
+.ov-summary p{flex:1 1 360px}
+.ov-stats button{background:var(--staff-paper,#fff)}
+.ov section,.ov details{margin-block:12px}
+html[data-pos-mode='dark'] .ov{--surface:#192333;--ink:#eff6ff}

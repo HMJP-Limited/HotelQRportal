@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Smartphone, BellRing, RefreshCw } from 'lucide-react';
+import { PosHeaderSettings } from './pos-header-settings.js';
 import { ownerApi } from '../api.js';
 import {
   AccessPage,
@@ -128,8 +129,8 @@ export function MobileSessions({
       {!desktop && propertyId && (
         <section className="staff-panel ops-plan">
           <h2>App updates &amp; diagnostics</h2>
-          <a href="https://staff.ternopildew.ltd.ng/downloads/HotelQR-Staff-Pilot21-2.0.0.apk">
-            Download Android app · Pilot 21
+          <a href="https://staff.ternopildew.ltd.ng/downloads/HotelQR-Staff-Pilot34-3.3.3.apk">
+            Download Android app · Pilot 34
           </a>
           <p>
             Manage release versions, device assignments and update history in Software &amp;
@@ -194,6 +195,15 @@ export function MobileSessions({
             </div>
           </details>
         </section>
+      )}
+      {desktop && propertyId && (
+        <PosHeaderSettings
+          key={propertyId}
+          propertyId={propertyId}
+          terminals={
+            devices.isSuccess ? rows.filter((row) => row.status === 'approved') : undefined
+          }
+        />
       )}
       <section className="staff-panel ops-plan">
         <h2>Device approval</h2>
@@ -316,6 +326,13 @@ export function MobileSessions({
         {!desktop && (
           <label>
             Station health
+            <small aria-live="polite">
+              {sessions.length} signed in ·{' '}
+              {sessions.filter((s) => (s.pendingPrints ?? 0) > 0).length} with pending prints ·{' '}
+              {sessions.filter((s) => !s.notifications).length} without alerts ·{' '}
+              {sessions.filter((s) => Date.now() - Date.parse(s.mobileSeenAt) > 900000).length}{' '}
+              overdue
+            </small>
             <select value={filter} onChange={(e) => show(e.target.value)}>
               <option value="all">All active sessions</option>
               <option value="queue">Print queue needs review</option>
@@ -389,6 +406,7 @@ type PrintRoute = {
   backup: string;
   model: string;
   silent: boolean;
+  prep?: boolean;
   calibration?: { dots: number; density: number; feed: number; cut: boolean };
 };
 type Terminal = {
@@ -410,6 +428,8 @@ type Terminal = {
   idleLock?: boolean;
   shiftHours?: number;
   station?: string;
+  rescue?: { target: string; version: string; pilot: number; sha: string };
+  lockStation?: boolean;
   channel?: string;
 };
 function TerminalForm({
@@ -451,6 +471,8 @@ function TerminalForm({
                   outletId: data.outletId,
                   start: data.start,
                   station: data.station,
+                  lockStation: data.lockStation,
+                  rescue: data.rescue,
                   cash: data.cash,
                   kiosk: !!data.kiosk,
                   operations: data.operations,
@@ -529,7 +551,13 @@ function TerminalForm({
           Kitchen display station
           <select
             value={draft.station ?? 'all'}
-            onChange={(e) => set({ ...draft, station: e.target.value })}
+            onChange={(e) =>
+              set({
+                ...draft,
+                station: e.target.value,
+                lockStation: e.target.value === 'all' ? false : draft.lockStation,
+              })
+            }
           >
             {Object.entries({
               all: 'All stations',
@@ -550,6 +578,23 @@ function TerminalForm({
             <label>
               <input
                 type="checkbox"
+                checked={!!draft.lockStation}
+                disabled={
+                  !draft.lockStation &&
+                  (!draft.outletId || !draft.station || draft.station === 'all')
+                }
+                onChange={(e) => set({ ...draft, lockStation: e.target.checked })}
+              />{' '}
+              Lock preparation to this station · Pilot 25
+              <small>
+                Select an outlet and one station. Use only its matching kitchen or bar route. Each
+                station receives its own ticket. A supervisor handles whole orders shared across
+                stations.
+              </small>
+            </label>
+            <label>
+              <input
+                type="checkbox"
                 checked={!!draft.kiosk}
                 onChange={(e) => set({ ...draft, kiosk: e.target.checked })}
               />
@@ -557,8 +602,64 @@ function TerminalForm({
             </label>
             <small>
               Requires Pilot 13 or later. Staff must approve pinning unless managed by the hotel.
-              Station is a starting filter.
+              The starting station is a filter unless locked.
             </small>
+            <fieldset style={{ minWidth: 0, gridColumn: '1/-1' }}>
+              <legend>Forward recovery · HotelQR Station 1.2</legend>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={!!draft.rescue}
+                  onChange={(e) =>
+                    set({
+                      ...draft,
+                      rescue: e.target.checked
+                        ? { target: '', version: '', pilot: 25, sha: '' }
+                        : undefined,
+                    })
+                  }
+                />{' '}
+                Pre-stage a replacement for a managed update
+              </label>
+              {draft.rescue && (
+                <>
+                  <small>
+                    Use only a tested higher build in Staff downloads. If the target fails two
+                    startup checks, Station attempts the replacement once. This does not downgrade
+                    or erase data.
+                  </small>
+                  {(['target', 'version', 'pilot', 'sha'] as const).map((k) => (
+                    <label key={k}>
+                      {
+                        {
+                          target: 'Update being protected (x.y.z)',
+                          version: 'Replacement version (x.y.z)',
+                          pilot: 'Replacement pilot number',
+                          sha: 'Replacement SHA-256',
+                        }[k]
+                      }
+                      <input
+                        required
+                        type={k === 'pilot' ? 'number' : 'text'}
+                        value={draft.rescue![k]}
+                        onChange={(e) =>
+                          set({
+                            ...draft,
+                            rescue: {
+                              ...draft.rescue!,
+                              [k]:
+                                k === 'pilot'
+                                  ? Number(e.target.value)
+                                  : e.target.value.trim().toLowerCase(),
+                            },
+                          })
+                        }
+                      />
+                    </label>
+                  ))}
+                </>
+              )}
+            </fieldset>
             <fieldset style={{ minWidth: 0, gridColumn: '1/-1' }}>
               <legend>Android workspace and queue limits</legend>
               <label>
@@ -749,10 +850,31 @@ function TerminalForm({
                     <input
                       type="checkbox"
                       checked={row.silent}
-                      onChange={(e) => change({ silent: e.target.checked })}
+                      onChange={(e) =>
+                        change({
+                          silent: e.target.checked,
+                          prep: e.target.checked ? row.prep : false,
+                        })
+                      }
                     />
-                    Send without a prompt
+                    Send without a prompt after testing both printers
                   </label>
+                  {row.route !== 'receipt' && (
+                    <label>
+                      <input
+                        type="checkbox"
+                        checked={!!row.prep && row.silent}
+                        disabled={!row.silent}
+                        onChange={(e) => change({ prep: e.target.checked })}
+                      />
+                      Automatic preparation tickets on Pilot 25. Dedicated kiosk tills can opt into
+                      background printing while signed in and unlocked. Use the server gateway for
+                      unattended printing. Confirm test tickets on each printer every eight hours.
+                      Only new or released orders from the last ten minutes qualify. Keep Kitchen
+                      open and the device unlocked. Uses the hotel’s automatic rules and stops when
+                      a server printer gateway is configured.
+                    </label>
+                  )}
                   <label>
                     <input
                       type="checkbox"

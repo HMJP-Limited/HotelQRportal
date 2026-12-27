@@ -1,0 +1,61 @@
+dialog.recorded-method {
+  width: min(94vw, 490px);
+  max-height: 92vh;
+  overflow: auto;
+  border: 1px solid var(--staff-line);
+  border-radius: 16px;
+  padding: 22px;
+  margin: auto;
+  background: var(--staff-paper);
+  color: var(--staff-ink);
+  font:
+    14px/1.4 'Inter Variable',
+    sans-serif;
+  overflow-wrap: anywhere;
+}
+.recorded-method::backdrop {
+  background: #071420ad;
+}
+.recorded-method h2 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 750;
+}
+.recorded-method form,
+.recorded-method label {
+  display: grid;
+  gap: 6px;
+}
+.recorded-method form {
+  gap: 13px;
+}
+.recorded-method label.verify {
+  grid-template-columns: 22px 1fr;
+  align-items: center;
+}
+.recorded-method input:not([type='checkbox']),
+.recorded-method button {
+  width: 100%;
+  border: 1px solid var(--staff-line);
+  border-radius: 8px;
+  min-height: 44px;
+  background: var(--staff-paper);
+  color: inherit;
+  padding: 8px;
+}
+.recorded-method input[type='checkbox'] {
+  width: 20px;
+  height: 20px;
+}
+.recorded-method button {
+  margin-top: 8px;
+  justify-content: center;
+  font-weight: 650;
+}
+.recorded-method button.is-primary {
+  background: var(--staff-brand);
+  color: var(--staff-on-brand);
+}
+.recorded-method [role='alert'] {
+  color: #b13b22;
+}

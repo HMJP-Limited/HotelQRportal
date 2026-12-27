@@ -1,3 +1,6 @@
+import { canSee, task } from '../../lib/portal-policy.js';
+import { ServiceConsole } from './service-console.js';
+import { team } from './departments.js';
 import { OfflineDeliveries } from './offline-deliveries.js';
 import { LoadingSkeleton } from '@hotelqr/auth-ui/loading-skeleton';
 import { useEffect, useState } from 'react';
@@ -49,9 +52,11 @@ export function RunnerPage() {
     [tab, setTab] = useState<'deliveries' | 'requests'>('deliveries'),
     [filter, setFilter] = useState<Filter>('all');
   const [search, setSearch] = useState(''),
+    [stopFilter, setStopFilter] = useState(''),
     [destinationType, setDestinationType] = useState('all'),
     [sort, setSort] = useState('route'),
     [limit, setLimit] = useState(12);
+  const [department, chooseDepartment] = useState('all');
   const [requestSearch, setRequestSearch] = useState(''),
     [requestType, setRequestType] = useState('all'),
     [requestScope, setRequestScope] = useState('all'),
@@ -66,6 +71,7 @@ export function RunnerPage() {
   );
   const outlets = useQuery({
     queryKey: ['staff-outlets'],
+    select: (rows) => rows.filter((o) => canSee(currentUser()!, '/runner', o.propertyId, o.id)),
     queryFn: () => api<Outlet[]>('/api/v1/staff/outlets'),
   });
   useEffect(() => {
@@ -81,7 +87,10 @@ export function RunnerPage() {
         (r.propertyId === selected?.propertyId && (!r.outletId || r.outletId === outletId)),
     );
   const allowed = (...roles: string[]) => assignments.some((r) => roles.includes(r.role));
-  const canDeliver = allowed('runner', 'waiter', 'manager', 'group_admin'),
+  const canDeliver =
+      task(user, selected?.propertyId, outletId, 'runner.deliver') ||
+      allowed('runner', 'waiter', 'manager', 'group_admin'),
+    canReview = canDeliver || task(user, selected?.propertyId, outletId, 'runner.read'),
     canSupport = allowed('runner', 'manager', 'property_admin', 'group_admin'),
     canReadRequests = allowed(
       'runner',
@@ -102,23 +111,26 @@ export function RunnerPage() {
     setNotice('');
     setProofProgress(null);
     setFilter('all');
+    setSort('route');
     setSearch('');
+    setStopFilter('');
     setDestinationType('all');
     setLimit(12);
     setRequestSearch('');
     setRequestType('all');
+    chooseDepartment('all');
     setRequestScope('all');
     setRequestLimit(12);
   }, [outletId]);
   useEffect(() => {
-    if (selected && !canDeliver && canReadRequests) setTab('requests');
-  }, [selected?.id, canDeliver, canReadRequests]);
+    if (selected && !canReview && canReadRequests) setTab('requests');
+  }, [selected?.id, canReview, canReadRequests]);
   useEffect(() => {
     setLimit(12);
-  }, [filter, search, destinationType, sort]);
+  }, [filter, search, destinationType, sort, stopFilter]);
   useEffect(() => {
     setRequestLimit(12);
-  }, [requestSearch, requestType, requestScope]);
+  }, [requestSearch, requestType, requestScope, department]);
   useEffect(() => {
     const network = () => setOnline(navigator.onLine),
       timer = window.setInterval(() => setNow(Date.now()), 30_000);
@@ -133,10 +145,19 @@ export function RunnerPage() {
   const queue = useQuery({
     queryKey: ['runner', outletId],
     queryFn: () => api<RunnerTicket[]>(`/api/v1/staff/outlet/${outletId}/ready-queue`),
-    enabled: Boolean(outletId && canDeliver),
+    enabled: Boolean(outletId && canReview),
     refetchInterval: 15_000,
     refetchOnWindowFocus: true,
     staleTime: 0,
+  });
+  const serviceSummary = useQuery({
+    queryKey: ['service-summary', outletId],
+    enabled: !!outletId && tab === 'requests' && canReadRequests,
+    refetchInterval: 60000,
+    queryFn: () =>
+      api<Array<{ department: string; completed: number; total: number; minutes: number | null }>>(
+        '/api/v1/staff/service-requests/summary?outletId=' + outletId,
+      ),
   });
   const requests = useQuery({
     queryKey: ['service-requests', outletId],
@@ -246,14 +267,15 @@ export function RunnerPage() {
   const submitting = action.isPending || photo.isPending,
     hasQueue = Array.isArray(queue.data),
     hasRequests = Array.isArray(requests.data),
-    queueBusy = submitting || !online || outlets.isError || queue.isError || !hasQueue,
+    queueBusy =
+      !canDeliver || submitting || !online || outlets.isError || queue.isError || !hasQueue,
     requestsBusy = submitting || !online || outlets.isError || requests.isError || !hasRequests;
   const tickets = queue.data ?? [],
     activeRequests = (requests.data ?? []).filter((r) => ['open', 'claimed'].includes(r.status)),
     mine = tickets.filter((t) => t.claimedByStaff === user?.id),
     available = tickets.filter((t) => !t.claimedByStaff && t.status === 'ready'),
     onWay = mine.filter((t) => t.status === 'out_for_delivery');
-  const matching = tickets.filter(
+  const destinations = tickets.filter(
     (t) =>
       (filter === 'all' ||
         (filter === 'mine' && t.claimedByStaff === user?.id) ||
@@ -269,6 +291,7 @@ export function RunnerPage() {
           .toLocaleLowerCase()
           .includes(search.trim().toLocaleLowerCase())),
   );
+  const matching = destinations.filter((t) => !stopFilter || destination(t) === stopFilter);
   matching.sort((a, b) => {
     if (sort === 'route')
       return (a.routeRank ?? Number.MAX_SAFE_INTEGER) - (b.routeRank ?? Number.MAX_SAFE_INTEGER);
@@ -280,6 +303,7 @@ export function RunnerPage() {
   });
   const matchingRequests = activeRequests.filter(
     (r) =>
+      (department === 'all' || team(r.type, r.details) === department) &&
       (requestType === 'all' || r.type === requestType) &&
       (requestScope === 'all' ||
         (requestScope === 'open' && r.status === 'open') ||
@@ -296,19 +320,25 @@ export function RunnerPage() {
       opened && hasQueue && !queue.isError && !tickets.some((t) => t.id === opened.ticket.id),
     );
   const nextStops = (
-    mine.length ? mine : tickets.filter((t) => !t.claimedByStaff && t.recommendedForCurrentRunner)
-  ).slice(0, 4);
+    mine.length
+      ? [...mine]
+      : tickets.filter((t) => !t.claimedByStaff && t.recommendedForCurrentRunner)
+  )
+    .sort((a, b) => (a.routeRank ?? Infinity) - (b.routeRank ?? Infinity))
+    .slice(0, 4);
   const stale = tab === 'deliveries' ? queue.isError : requests.isError,
     updatedAt = tab === 'deliveries' ? queue.dataUpdatedAt : requests.dataUpdatedAt;
   const clear = () => {
     setFilter('all');
+    setSort('route');
     setSearch('');
+    setStopFilter('');
     setDestinationType('all');
     setLimit(12);
   };
   const refresh = () => {
     void outlets.refetch();
-    if (canDeliver && outletId) void queue.refetch();
+    if (canReview && outletId) void queue.refetch();
     if (canReadRequests && outletId) void requests.refetch();
   };
   const open = (ticket: RunnerTicket, confirm = false) => {
@@ -321,12 +351,12 @@ export function RunnerPage() {
     action.mutate(op);
   };
   return (
-    <main className="staff-page runner-workspace">
+    <main className="staff-page runner-workspace service-desk">
       <header className="staff-page__header">
         <div>
-          <span className="staff-eyebrow">Runner workspace</span>
+          <span className="staff-eyebrow">Runner</span>
           <h1>Delivery queue</h1>
-          <p>See the next stop, claim responsibility, and keep every handoff clear.</p>
+          <p>Claim ready orders, plan your route and resolve guest requests.</p>
         </div>
         <div className="runner-header-actions">
           <span className={`runner-connection${!online || stale ? ' is-warning' : ''}`}>
@@ -491,11 +521,23 @@ export function RunnerPage() {
                 icon: BellRing,
                 select: () => setTab('requests'),
               },
-            ].map((metric) => (
+            ].map((metric, index) => (
               <button
                 className="runner-metric"
                 key={metric.title}
-                onClick={metric.select}
+                aria-pressed={
+                  tab === 'requests' ? index === 3 : ['all', 'available', 'mine'][index] === filter
+                }
+                onClick={() => {
+                  if (index !== 3) clear();
+                  else {
+                    setRequestSearch('');
+                    chooseDepartment('all');
+                    setRequestType('all');
+                    setRequestScope('all');
+                  }
+                  metric.select();
+                }}
                 disabled={metric.value === null}
               >
                 <span>
@@ -524,7 +566,7 @@ export function RunnerPage() {
               requestAnimationFrame(() => document.getElementById(`runner-${target}-tab`)?.focus());
             }}
             role="tablist"
-            aria-label="Runner workspace views"
+            aria-label="Runner views"
           >
             <button
               id="runner-deliveries-tab"
@@ -544,7 +586,7 @@ export function RunnerPage() {
               aria-controls="runner-requests-panel"
               onClick={() => setTab('requests')}
             >
-              Guest requests <span>{hasRequests ? activeRequests.length : '—'}</span>
+              Service Centre <span>{hasRequests ? activeRequests.length : '—'}</span>
             </button>
           </div>
           <div id="runner-work-queue" tabIndex={-1} className="runner-work-queue">
@@ -556,15 +598,15 @@ export function RunnerPage() {
             >
               <header className="runner-section-heading">
                 <div>
-                  <h2>Deliveries to move</h2>
+                  <h2>{canDeliver ? 'Deliveries to move' : 'Delivery queue · read only'}</h2>
                   <p>
-                    Shared ready orders and your assigned deliveries, across all destinations in
-                    this outlet.
+                    {available.length} available · {mine.length} assigned to me · {onWay.length} on
+                    the way
                   </p>
                 </div>
                 <span>{hasQueue ? `${matching.length} matching` : 'Data unavailable'}</span>
               </header>
-              {!canDeliver ? (
+              {!canReview ? (
                 <div className="runner-empty">
                   <h3>Delivery assignment required</h3>
                   <p>A runner, waiter or manager role is required to use the delivery queue.</p>
@@ -589,7 +631,10 @@ export function RunnerPage() {
                       <input
                         type="search"
                         value={search}
-                        onChange={(e) => setSearch(e.target.value)}
+                        onChange={(e) => {
+                          setStopFilter('');
+                          setSearch(e.target.value);
+                        }}
                         placeholder="Search order, room, table or item…"
                       />
                     </label>
@@ -598,12 +643,19 @@ export function RunnerPage() {
                       <select
                         aria-label="Destination type"
                         value={destinationType}
-                        onChange={(e) => setDestinationType(e.target.value)}
+                        onChange={(e) => {
+                          setStopFilter('');
+                          setDestinationType(e.target.value);
+                        }}
                       >
                         <option value="all">All destinations</option>
-                        <option value="room">Rooms</option>
-                        <option value="table">Tables</option>
-                        <option value="pickup">Outlet pickup</option>
+                        <option value="room">Rooms ({tickets.filter((t) => t.room).length})</option>
+                        <option value="table">
+                          Tables ({tickets.filter((t) => t.table).length})
+                        </option>
+                        <option value="pickup">
+                          Outlet pickup ({tickets.filter((t) => !t.room && !t.table).length})
+                        </option>
                       </select>
                     </label>
                     <label>
@@ -632,19 +684,50 @@ export function RunnerPage() {
                         className="runner-button"
                         key={id}
                         aria-pressed={filter === id}
-                        onClick={() => setFilter(id as Filter)}
+                        onClick={() => {
+                          setStopFilter('');
+                          setFilter(id as Filter);
+                        }}
                       >
                         {label}
                         <span>{hasQueue ? count : '—'}</span>
                       </button>
                     ))}
-                    {(filter !== 'all' || search || destinationType !== 'all') && (
+                    {(filter !== 'all' ||
+                      search ||
+                      stopFilter ||
+                      destinationType !== 'all' ||
+                      sort !== 'route') && (
                       <button className="runner-button runner-clear" onClick={clear}>
                         <X aria-hidden="true" />
                         Clear filters
                       </button>
                     )}
                   </div>
+                  {hasQueue && (destinations.length > 0 || stopFilter) && (
+                    <div className="desk-stops" aria-label="Matching destinations" role="group">
+                      <MapPin size={16} aria-hidden />
+                      {Array.from(
+                        new Set([
+                          ...(stopFilter ? [stopFilter] : []),
+                          ...destinations.map(destination),
+                        ]),
+                      )
+                        .slice(0, 8)
+                        .map((stop) => (
+                          <button
+                            key={stop}
+                            aria-pressed={stopFilter === stop}
+                            onClick={() => setStopFilter(stopFilter === stop ? '' : stop)}
+                          >
+                            {stop}
+                          </button>
+                        ))}
+                      <span>
+                        {matching.length} orders · {new Set(matching.map(destination)).size} stops
+                      </span>
+                    </div>
+                  )}
                   {queue.isPending ? (
                     <LoadingSkeleton label="Loading deliveries…" />
                   ) : (
@@ -756,13 +839,33 @@ export function RunnerPage() {
             >
               <header className="runner-section-heading">
                 <div>
-                  <h2>Guest requests</h2>
+                  <h2>Service Centre</h2>
+                  <p>Last 24 hours · Completed / requested · Average completion</p>
+                  {serviceSummary.data?.map((r) => (
+                    <p key={r.department}>
+                      {r.department} · {r.completed}/{r.total} ·{' '}
+                      {r.minutes == null ? '—' : r.minutes + ' min'}
+                    </p>
+                  ))}
+                  {hasRequests && (
+                    <button className="runner-button" onClick={() => window.print()}>
+                      Print service queue
+                    </button>
+                  )}
                   <p>Claim the call you are handling and complete it after serving the guest.</p>
                 </div>
                 <span>
                   {hasRequests ? `${matchingRequests.length} matching` : 'Data unavailable'}
                 </span>
               </header>
+              {outletId && canReadRequests && (
+                <ServiceConsole
+                  key={outletId}
+                  outlet={outletId}
+                  tasks={activeRequests}
+                  refresh={() => void requests.refetch()}
+                />
+              )}
               {!canReadRequests ? (
                 <div className="runner-empty">
                   <h3>Guest request access required</h3>
@@ -793,6 +896,29 @@ export function RunnerPage() {
                       />
                     </label>
                     <label>
+                      Department
+                      <select
+                        value={department}
+                        onChange={(event) => chooseDepartment(event.target.value)}
+                      >
+                        {[
+                          'all',
+                          'Housekeeping',
+                          'Maintenance',
+                          'Laundry',
+                          'Reception',
+                          'Service',
+                          'Cashier',
+                          'Spa',
+                        ].map((id) => (
+                          <option key={id} value={id}>
+                            {id === 'all' ? 'All departments' : id}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label>
+                      {' '}
                       <span className="runner-sr-only">Request type</span>
                       <select
                         aria-label="Request type"
@@ -859,6 +985,7 @@ export function RunnerPage() {
                                 onClick={() => {
                                   setRequestSearch('');
                                   setRequestType('all');
+                                  chooseDepartment('all');
                                   setRequestScope('all');
                                 }}
                               >

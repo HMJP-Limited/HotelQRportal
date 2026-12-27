@@ -6,6 +6,10 @@ import {
   ChevronRight,
   ClipboardList,
   PackageCheck,
+  BadgeCheck,
+  Clock3,
+  Wallet,
+  CircleDollarSign,
   CircleX,
   ReceiptText,
   Truck,
@@ -27,7 +31,11 @@ type Stats = {
       total: number;
       fulfilled: number;
       cancelled: number;
-      values: { currency: string; minor: number }[];
+      paid: number;
+      pending: number;
+      partial: number;
+      noCharge: number;
+      values: { currency: string; minor: number; sales: number; outstanding: number }[];
     }
   | { kind: 'service'; actions: Record<string, number> }
 );
@@ -78,10 +86,51 @@ export function MyStats({
       ' · ' +
       data.timeZone
     : '';
+  const amount = (key: 'minor' | 'sales' | 'outstanding') =>
+    data?.kind === 'orders'
+      ? data.values
+          .map((v) =>
+            v[key] === undefined
+              ? '—'
+              : new Intl.NumberFormat('en-NG', { style: 'currency', currency: v.currency }).format(
+                  v[key] / 100,
+                ),
+          )
+          .join(' · ')
+      : '—';
   const cards =
     data?.kind === 'orders'
       ? [
-          { name: 'Orders taken', value: data.total, detail: 'All statuses', Icon: ClipboardList },
+          {
+            name: 'Total orders',
+            value: data.total,
+            detail: 'Excludes Executive orders',
+            Icon: ClipboardList,
+          },
+          {
+            name: 'Paid orders',
+            value: data.paid ?? '—',
+            detail: 'Settled in full',
+            Icon: BadgeCheck,
+          },
+          {
+            name: 'Not Paid',
+            value: data.pending ?? '—',
+            detail: data.partial ? data.partial + ' partially paid' : 'Orders with a balance',
+            Icon: Clock3,
+          },
+          {
+            name: 'Balance due',
+            value: amount('outstanding'),
+            detail: 'Still to collect',
+            Icon: Wallet,
+          },
+          {
+            name: 'Order value',
+            value: amount('sales'),
+            detail: 'After credits',
+            Icon: CircleDollarSign,
+          },
           {
             name: 'Fulfilled',
             value: data.fulfilled,
@@ -89,23 +138,27 @@ export function MyStats({
             Icon: PackageCheck,
           },
           {
-            name: 'Cancelled or voided',
+            name: 'Cancelled / void',
             value: data.cancelled,
-            detail: 'Excluded from value',
+            detail: 'Includes expired orders',
             Icon: CircleX,
           },
           {
             name: 'Fulfilled value',
-            value: data.values
-              .map((v) =>
-                new Intl.NumberFormat('en-NG', { style: 'currency', currency: v.currency }).format(
-                  v.minor / 100,
-                ),
-              )
-              .join(' · '),
-            detail: 'Order totals, including charges',
+            value: amount('minor'),
+            detail: 'Before bill credits',
             Icon: ReceiptText,
           },
+          ...(data.noCharge
+            ? [
+                {
+                  name: 'No charge',
+                  value: data.noCharge,
+                  detail: 'No payment required',
+                  Icon: ReceiptText,
+                },
+              ]
+            : []),
         ]
       : data?.kind === 'service'
         ? [

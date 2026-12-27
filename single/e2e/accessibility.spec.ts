@@ -51,7 +51,7 @@ test('authenticated manager and privacy workspaces have no automated WCAG A/AA v
     { link: 'Finance', heading: 'Finance & closeout' },
     { link: 'Kitchen', heading: 'Kitchen display' },
     { link: 'Runner', heading: 'Delivery queue' },
-    { link: 'Manager', heading: 'Service command' },
+    { link: 'Manager', heading: 'Service management' },
     { link: 'My account security', heading: 'Account Security' },
   ]) {
     await openStaffWorkspace(page, workspace.link);

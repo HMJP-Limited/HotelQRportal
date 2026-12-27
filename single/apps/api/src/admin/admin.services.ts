@@ -1,3 +1,19 @@
+import { accessReview } from '../staff/access-review.js';
+import { customGroups, type groupEdit } from '../staff/custom-groups.js';
+import { credentials } from './credentials.js';
+import { checkDirectorCombination } from '../auth/director-access.js';
+import { saveTasks, type TaskEdit } from '../staff/tasks.js';
+import {
+  operations,
+  simulateEntry,
+  type Edit as OperationEdit,
+  type simulate,
+} from '../manager/pos-operations.js';
+import { transactionEdit, configureTransactions } from '../manager/transaction-policy.js';
+import { configure, policyEdit } from '../order/breakfast-policy.js';
+import { breakfastAccess, permissionEdit } from '../order/breakfast-access.js';
+import type { z as BreakfastZod } from 'zod';
+import { phoneDirectory } from '../auth/staff-signin.js';
 import { PhoneEncryptionService } from '../privacy/phone-encryption.service.js';
 import { gallery, galleryFields } from '../catalog/gallery.js';
 import {
@@ -1037,6 +1053,7 @@ export class AdminUserService {
   constructor(
     private readonly prisma: PrismaClient,
     @Optional() private readonly audit?: AuditService,
+    @Optional() private readonly directoryPhones?: PhoneEncryptionService,
   ) {}
 
   async list(user: StaffUserData) {
@@ -1060,6 +1077,7 @@ export class AdminUserService {
     }
     return this.prisma.user.findMany({
       where: {
+        isTestAccount: false,
         OR: [
           { propertyId: { in: [...new Set(propertyIds)] } },
           { roleAssignments: { some: { propertyId: { in: [...new Set(propertyIds)] } } } },
@@ -1114,6 +1132,153 @@ export class AdminUserService {
     return created;
   }
 
+  async posOperations(
+    p: string,
+    actor: StaffUserData,
+    edit?: OperationEdit,
+    demo?: BreakfastZod.infer<typeof simulate>,
+  ) {
+    if (!this.isGroupAdmin(actor) || !(await this.visiblePropertyIds(actor)).includes(p))
+      throw new ForbiddenException();
+    return this.prisma.$transaction(async (tx) => {
+      if (demo) await simulateEntry(tx, p, actor.id, demo);
+      const staff = this.directoryPhones
+        ? (await phoneDirectory(tx, this.directoryPhones)).filter(
+            (r) => r.propertyId === p && !r.owner,
+          )
+        : [];
+      const missing = staff.filter((r) => !r.ready).length;
+      if (edit?.area === 'signin' && edit.settings.mode === 'phone' && (missing || !staff.length))
+        throw new BadRequestException('Add a unique phone to every active password account first.');
+      return {
+        ...(await operations(tx, p, actor.id, edit)),
+        phoneCoverage: { missing, total: staff.length },
+      };
+    });
+  }
+  async transactionSettings(
+    propertyId: string,
+    actor: StaffUserData,
+    edit?: BreakfastZod.infer<typeof transactionEdit>,
+  ) {
+    if (!this.isGroupAdmin(actor) || !(await this.visiblePropertyIds(actor)).includes(propertyId))
+      throw new ForbiddenException();
+    return this.prisma.$transaction((tx) => configureTransactions(tx, propertyId, actor.id, edit));
+  }
+  credentialVault(p: string, actor: StaffUserData, input?: unknown) {
+    return credentials(this.prisma, p, actor, input);
+  }
+
+  customGroups(p: string, actor: StaffUserData, edit?: BreakfastZod.infer<typeof groupEdit>) {
+    return this.prisma.$transaction((tx) => customGroups(tx, p, actor, edit), {
+      isolationLevel: 'Serializable',
+    });
+  }
+  reviewStaff(actor: StaffUserData, p: string, id: string) {
+    return this.prisma.$transaction((tx) => accessReview(tx, actor, p, id), {
+      isolationLevel: 'RepeatableRead',
+    });
+  }
+  savePageAccess(p: string, actor: StaffUserData, edit: TaskEdit) {
+    return this.prisma.$transaction((tx) => saveTasks(tx, actor, p, edit));
+  }
+  async breakfastSettings(
+    propertyId: string,
+    actor: StaffUserData,
+    edit?: BreakfastZod.infer<typeof policyEdit>,
+  ) {
+    if (
+      actor.lockedStation ||
+      !actor.roles.some(
+        (r) => r.propertyId === propertyId && !r.outletId && r.role === 'group_admin',
+      )
+    )
+      throw new ForbiddenException();
+    return this.prisma.$transaction((tx) => configure(tx, propertyId, actor.id, edit));
+  }
+  // Permission edits end sessions, but are not credential resets. Rotate the
+  // public profile ID so the next profile sync drops any offline role snapshot.
+  private async refreshPermissions(tx: Prisma.TransactionClient, userId: string) {
+    const { authVersion, propertyId } = await tx.user.update({
+      where: { id: userId },
+      data: { authVersion: { increment: 1 } },
+      select: { authVersion: true, propertyId: true },
+    });
+    await tx.staffRefreshSession.updateMany({
+      where: { userId, revokedAt: null },
+      data: { revokedAt: new Date() },
+    });
+    // Never revive a profile previously invalidated by a security action.
+    await tx.$executeRaw`
+      UPDATE pos_profiles p SET "authVersion"=${authVersion}, id=gen_random_uuid()::text
+      FROM staff_devices d JOIN users u ON u."propertyId"=d."propertyId"
+      WHERE p."deviceId"=d.id AND p."userId"=u.id AND u.id=${userId}
+        AND d."propertyId"=${propertyId} AND d.status='approved' AND d.platform='windows'
+        AND p."authVersion"=${authVersion - 1} AND u.status='active' AND u."passwordHash" IS NOT NULL
+        AND EXISTS (SELECT 1 FROM role_assignments a WHERE a."userId"=u.id AND a."propertyId"=d."propertyId")`;
+  }
+
+  async breakfastPermissions(
+    userId: string,
+    propertyId: string,
+    actor: StaffUserData,
+    edit?: BreakfastZod.infer<typeof permissionEdit>,
+  ) {
+    if (
+      actor.lockedStation ||
+      !actor.roles.some(
+        (r) => r.propertyId === propertyId && !r.outletId && r.role === 'group_admin',
+      )
+    )
+      throw new ForbiddenException();
+    await this.assertCanAdministerUser(actor, userId);
+    return this.prisma.$transaction(async (tx) => {
+      if (edit) await tx.$executeRaw`SELECT pg_advisory_xact_lock(712833013)`;
+      const roles = await tx.roleAssignment.findMany({ where: { userId, propertyId } });
+      const assignments = roles.map((r) => r.id).sort();
+      const read = async () => {
+        const { defaults, rights, overrides, revision, constraints, superAdmin, settings } =
+          await breakfastAccess(tx, propertyId, userId, roles);
+        return {
+          defaults,
+          rights,
+          overrides,
+          revision,
+          assignments,
+          constraints,
+          superAdmin,
+          exceptionsAllowed: settings.exceptionsAllowed,
+          blocked: settings.blocked,
+        };
+      };
+      const before = await read();
+      if (!edit) return before;
+      if (
+        before.superAdmin ||
+        before.revision !== edit.revision ||
+        assignments.join(',') !== [...edit.assignments].sort().join(',')
+      )
+        throw new ConflictException('Access changed. Refresh the employee before editing.');
+      const changes = JSON.stringify(edit.overrides);
+      await tx.$executeRaw`INSERT INTO breakfast_permissions ("propertyId","userId",overrides,revision,"updatedBy") VALUES (${propertyId},${userId},${changes}::jsonb,1,${actor.id}) ON CONFLICT ("propertyId","userId") DO UPDATE SET overrides=EXCLUDED.overrides,revision=breakfast_permissions.revision+1,"updatedBy"=EXCLUDED."updatedBy","updatedAt"=now()`;
+      await this.refreshPermissions(tx, userId);
+      const after = await read();
+      await tx.auditLog.create({
+        data: {
+          actorType: 'staff',
+          actorId: actor.id,
+          propertyId,
+          action: 'admin.breakfast.permissions',
+          targetType: 'user',
+          targetId: userId,
+          before,
+          after,
+        },
+      });
+      return after;
+    });
+  }
+
   async assignRole(userId: string, data: AssignRole, actor: StaffUserData) {
     if (data.role === 'group_admin' && data.outletId)
       throw new BadRequestException('Hotel super admin access must cover the property');
@@ -1147,12 +1312,16 @@ export class AdminUserService {
         },
       });
       if (existing) return { assignment: existing, created: false };
+      checkDirectorCombination(
+        data.role,
+        await tx.roleAssignment.findMany({
+          where: { userId },
+          select: { role: true },
+        }),
+      );
       const role = await tx.roleAssignment.create({ data: { userId, ...data } });
-      await tx.user.update({ where: { id: userId }, data: { authVersion: { increment: 1 } } });
-      await tx.staffRefreshSession.updateMany({
-        where: { userId, revokedAt: null },
-        data: { revokedAt: new Date() },
-      });
+      if (data.role === 'director') await this.resetDirector(tx, data.propertyId, userId);
+      await this.refreshPermissions(tx, userId);
       return { assignment: role, created: true };
     });
     const { assignment } = result;
@@ -1167,6 +1336,13 @@ export class AdminUserService {
       after: { userId, role: data.role, outletId: data.outletId ?? null },
     });
     return assignment;
+  }
+
+  // Scope changes invalidate the previous report delivery schedule and target.
+  private async resetDirector(tx: Prisma.TransactionClient, propertyId: string, userId: string) {
+    await tx.$executeRaw`UPDATE director_settings
+      SET assignments=ARRAY[]::text[], config='{}'::jsonb, revision=revision+1, changed=now()
+      WHERE property_id=${propertyId} AND user_id=${userId}`;
   }
 
   private async requireReplacement(
@@ -1236,16 +1412,21 @@ export class AdminUserService {
         })
       )
         throw new ConflictException('This role and outlet scope are already assigned.');
+      checkDirectorCombination(
+        role,
+        await tx.roleAssignment.findMany({
+          where: { userId, id: { not: id } },
+          select: { role: true },
+        }),
+      );
       if (role !== current.role || outletId) await this.requireReplacement(tx, current);
       const updated = await tx.roleAssignment.update({
         where: { id },
         data: { role, outletId, scope: outletId ? 'outlet' : 'property' },
       });
-      await tx.user.update({ where: { id: userId }, data: { authVersion: { increment: 1 } } });
-      await tx.staffRefreshSession.updateMany({
-        where: { userId, revokedAt: null },
-        data: { revokedAt: new Date() },
-      });
+      if (current.role === 'director' || role === 'director')
+        await this.resetDirector(tx, propertyId, userId);
+      await this.refreshPermissions(tx, userId);
       await tx.auditLog.create({
         data: {
           actorType: 'staff',
@@ -1282,14 +1463,9 @@ export class AdminUserService {
         throw new ConflictException('This assignment has changed. Refresh and try again.');
       await this.requireReplacement(tx, existing);
       const role = await tx.roleAssignment.delete({ where: { id: roleAssignmentId } });
-      await tx.user.update({
-        where: { id: existing.userId },
-        data: { authVersion: { increment: 1 } },
-      });
-      await tx.staffRefreshSession.updateMany({
-        where: { userId: existing.userId, revokedAt: null },
-        data: { revokedAt: new Date() },
-      });
+      if (role.role === 'director')
+        await this.resetDirector(tx, existing.propertyId, existing.userId);
+      await this.refreshPermissions(tx, existing.userId);
       return role;
     });
     await this.audit?.log({
@@ -1854,6 +2030,10 @@ export class AdminPrivacyService {
         tx.order.updateMany({
           where: { claimedByStaff: userId },
           data: { claimedByStaff: pseudonym },
+        }),
+        tx.orderAttribution.updateMany({
+          where: { staffId: userId },
+          data: { staffId: pseudonym },
         }),
         tx.order.updateMany({
           where: { createdByStaff: userId },

@@ -1,3 +1,4 @@
+import { team } from './departments.js';
 import { ArrowUpRight, Check, Clock3, MapPin, ShieldAlert, Truck, UserRound } from 'lucide-react';
 import {
   destination,
@@ -172,7 +173,9 @@ export function GuestRequestCard({
       aria-label={`Request ${request.locationLabel} ${requestLabels[request.type]}`}
     >
       <header>
-        <h3>{requestLabels[request.type]}</h3>
+        <h3>
+          {request.team || team(request.type, request.details)} · {requestLabels[request.type]}
+        </h3>
         <span className="runner-stage">
           {request.status === 'open' ? 'Open' : mine ? 'Assigned to you' : 'Assigned to a teammate'}
         </span>
@@ -199,7 +202,8 @@ export function GuestRequestCard({
         <dt>Waiting</dt>
         <dd>{duration(elapsed(request.createdAt, now))}</dd>
       </dl>
-      {canAct && (request.status === 'open' || mine) && (
+      {request.reviewAt && <p>Awaiting supervisor approval</p>}
+      {canAct && !request.reviewAt && (request.status === 'open' || mine) && (
         <footer>
           <button
             className="runner-button is-primary"
@@ -208,7 +212,7 @@ export function GuestRequestCard({
               run({
                 path: `/api/v1/staff/service-requests/${request.id}/${request.status === 'open' ? 'claim' : 'complete'}`,
                 label:
-                  request.status === 'open' ? 'Guest request claimed.' : 'Guest request completed.',
+                  request.status === 'open' ? 'Guest request claimed.' : 'Completion submitted.',
               })
             }
           >

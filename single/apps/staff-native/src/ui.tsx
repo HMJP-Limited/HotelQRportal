@@ -199,10 +199,12 @@ export function Field({ label, ...props }: TextInputProps & { label: string }) {
   );
 }
 export function Sheet({
+  list = false,
   title,
   close,
   children,
 }: {
+  list?: boolean;
   title: string;
   close: () => void;
   children: React.ReactNode;
@@ -222,6 +224,7 @@ export function Sheet({
             borderTopLeftRadius: 24,
             borderTopRightRadius: 24,
             maxHeight: '92%',
+            height: list ? '92%' : undefined,
             width: '100%',
             maxWidth: 720,
             alignSelf: 'center',
@@ -241,12 +244,16 @@ export function Sheet({
               <X size={25} color={ink} />
             </Pressable>
           </View>
-          <ScrollView
-            keyboardShouldPersistTaps="handled"
-            contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 24, gap: 14 }}
-          >
-            {children}
-          </ScrollView>
+          {list ? (
+            children
+          ) : (
+            <ScrollView
+              keyboardShouldPersistTaps="handled"
+              contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 24, gap: 14 }}
+            >
+              {children}
+            </ScrollView>
+          )}
         </SafeAreaView>
       </KeyboardAvoidingView>
     </Modal>
@@ -352,8 +359,9 @@ type Context = {
 export const Workspace = createContext<Context>(null!);
 export const useWork = () => useContext(Workspace);
 export function useFeed(path: string, interval = 0) {
+  const { t } = useLanguage();
   const { client, online, tick, o, access } = useWork();
-  const identity = JSON.stringify([o.id, access.roles, path]);
+  const identity = JSON.stringify([o.id, access.roles, access.tasks, path]);
   const [state, set] = useState<{ path: string; data?: any; error?: string }>({ path });
   useEffect(() => {
     if (!path || !online) return;
@@ -391,7 +399,21 @@ export function useFeed(path: string, interval = 0) {
     status: error ? (
       <Text style={[s.text, { color: red }]}>{error}</Text>
     ) : data == null && path ? (
-      <View style={[s.card, { height: 92 }]} accessibilityLabel="Loading">
+      <View
+        style={s.card}
+        accessible
+        accessibilityRole="progressbar"
+        accessibilityState={{ busy: true }}
+        accessibilityLabel={t('Loading')}
+      >
+        <View style={s.row}>
+          {[1, 2, 3].map((k) => (
+            <View
+              key={k}
+              style={{ height: 34, flex: 1, borderRadius: 9, backgroundColor: line, opacity: 0.6 }}
+            />
+          ))}
+        </View>
         <View style={{ height: 15, width: '40%', backgroundColor: line, borderRadius: 8 }} />
         <View style={{ height: 13, width: '70%', backgroundColor: cream, borderRadius: 7 }} />
       </View>

@@ -1,3 +1,5 @@
+import { matchesOrderLabel } from '../assisted-orders/order-label-search.js';
+import { canSee, task } from '../../lib/portal-policy.js';
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -65,13 +67,17 @@ export function ManagerPage() {
     requestedOutlet = Route.useSearch().outletId,
     navigate = Route.useNavigate();
   const [outletId, setOutletId] = useState(''),
-    [tab, setTab] = useState<ManagerTab>('live'),
+    [tab, setTab] = useState<ManagerTab>(() =>
+      new URLSearchParams(window.location.search).has('request') ? 'adjustments' : 'live',
+    ),
     [scope, setScope] = useState(requestedOutlet ? 'outlet' : 'property'),
     [search, setSearch] = useState(''),
     [serviceFilter, setServiceFilter] = useState('all'),
     [serviceSort, setServiceSort] = useState('oldest'),
     [limit, setLimit] = useState(12);
-  const [actionSearch, setActionSearch] = useState(''),
+  const [actionSearch, setActionSearch] = useState(
+      () => new URLSearchParams(window.location.search).get('request') || '',
+    ),
     [actionFilter, setActionFilter] = useState('pending'),
     [actionLimit, setActionLimit] = useState(12),
     [shiftSearch, setShiftSearch] = useState(''),
@@ -92,6 +98,7 @@ export function ManagerPage() {
   const opener = useRef<HTMLElement | null>(null);
   const outlets = useQuery({
     queryKey: ['staff-outlets'],
+    select: (rows) => rows.filter((o) => canSee(currentUser()!, '/manager', o.propertyId, o.id)),
     queryFn: () => api<Outlet[]>('/api/v1/staff/outlets'),
   });
   useEffect(() => {
@@ -109,7 +116,11 @@ export function ManagerPage() {
         (r.role === 'group_admin' && !r.outletId) ||
         (r.propertyId === propertyId && (!r.outletId || r.outletId === outletId)),
     ),
-    canManage = roles.some((r) => ['manager', 'property_admin', 'group_admin'].includes(r.role));
+    reviewing =
+      task(user, propertyId, outletId, 'manager.review') &&
+      !roles.some((r) => ['manager', 'group_admin', 'property_admin'].includes(r.role)),
+    canManage =
+      reviewing || roles.some((r) => ['manager', 'property_admin', 'group_admin'].includes(r.role));
   const canDecide = (action: ManagerAction) =>
     (user?.roles ?? []).some(
       (r) =>
@@ -169,7 +180,9 @@ export function ManagerPage() {
     queryKey: ['staff-directory', propertyId],
     queryFn: () =>
       api<StaffDirectoryEntry[]>(`/api/v1/staff/property/${propertyId}/staff-directory`),
-    enabled: Boolean(propertyId && canManage && (tab === 'schedule' || dialog?.type === 'shift')),
+    enabled: Boolean(
+      !reviewing && propertyId && canManage && (tab === 'schedule' || dialog?.type === 'shift'),
+    ),
     refetchOnWindowFocus: true,
     staleTime: 0,
   });
@@ -364,7 +377,7 @@ export function ManagerPage() {
   });
   const submitting =
       adjustment.isPending || decision.isPending || schedule.isPending || cancel.isPending,
-    writeDisabled = submitting || !online || outlets.isError || !canManage,
+    writeDisabled = reviewing || submitting || !online || outlets.isError || !canManage,
     hasBoard = Boolean(board.data?.propertyId === propertyId),
     hasActions = Array.isArray(actions.data),
     hasShifts = Boolean(shifts.data);
@@ -374,13 +387,14 @@ export function ManagerPage() {
     breached = serviceOrders.filter((o) => o.sla === 'breached').length,
     atRisk = serviceOrders.filter((o) => o.sla === 'at_risk').length,
     pending = (actions.data ?? []).filter((a) => a.status === 'pending');
+  const stages = ['placed', 'accepted', 'preparing', 'ready', 'out_for_delivery'];
   const orders = serviceOrders
     .filter(
       (o) =>
         (serviceFilter === 'all' ||
           (serviceFilter === 'attention' && o.sla !== 'on_track') ||
           serviceFilter === o.status) &&
-        (!search.trim() ||
+        (matchesOrderLabel(search, o) ??
           `${o.number} ${nameOf(o.outlet.nameI18n)} ${o.items.map((i) => i.menuItemSnapshot.name ?? '').join(' ')}`
             .toLocaleLowerCase()
             .includes(search.trim().toLocaleLowerCase())),
@@ -398,7 +412,7 @@ export function ManagerPage() {
     (a) =>
       (actionFilter === 'all' || a.status === actionFilter) &&
       (!actionSearch.trim() ||
-        `${a.order.number} ${a.action} ${a.reason} ${a.status}`
+        `${a.id} ${a.order.number} ${a.action} ${a.reason} ${a.status}`
           .toLocaleLowerCase()
           .includes(actionSearch.trim().toLocaleLowerCase())),
   );
@@ -445,15 +459,15 @@ export function ManagerPage() {
     ? new Date(board.dataUpdatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
     : null;
   return (
-    <main className="staff-page manager-workspace">
+    <main className="staff-page manager-workspace service-desk">
+      {reviewing && (
+        <p className="ops-feedback">Review access · Changes and approvals are restricted.</p>
+      )}
       <header className="staff-page__header">
         <div>
-          <span className="staff-eyebrow">Manager workspace</span>
-          <h1>Service command</h1>
-          <p>
-            Manage service, controlled adjustments and staff coverage with a clear view of
-            performance.
-          </p>
+          <span className="staff-eyebrow">Manager</span>
+          <h1>Service management</h1>
+          <p>Track orders, review adjustments and plan staff coverage.</p>
         </div>
         <div className="manager-header-actions">
           <span className={`manager-connection${!online || board.isError ? ' is-warning' : ''}`}>
@@ -481,6 +495,10 @@ export function ManagerPage() {
           </button>
         </div>
       </header>
+      {outletId &&
+        roles.some(
+          (r) => ['manager', 'property_admin'].includes(r.role) && r.propertyId === propertyId,
+        ) && <OwnerFollowups key={outletId} outlet={outletId} />}
       <section className="manager-context" aria-label="Management scope">
         <label>
           Working outlet
@@ -586,6 +604,7 @@ export function ManagerPage() {
                 detail: scope === 'property' ? 'Across the current property' : 'Selected outlet',
                 icon: ClipboardList,
                 click: () => {
+                  setSearch('');
                   setTab('live');
                   setServiceFilter('all');
                 },
@@ -596,6 +615,7 @@ export function ManagerPage() {
                 detail: `${hasBoard ? breached : '—'} breached · ${hasBoard ? atRisk : '—'} at risk`,
                 icon: AlertTriangle,
                 click: () => {
+                  setSearch('');
                   setTab('live');
                   setServiceFilter('attention');
                 },
@@ -609,6 +629,7 @@ export function ManagerPage() {
                     : 'Property adjustment requests',
                 icon: ShieldCheck,
                 click: () => {
+                  setActionSearch('');
                   setTab('adjustments');
                   setActionFilter('pending');
                 },
@@ -620,13 +641,25 @@ export function ManagerPage() {
                   : null,
                 detail: 'Scheduled in the selected date range',
                 icon: Users,
-                click: () => setTab('schedule'),
+                click: () => {
+                  setShiftSearch('');
+                  setShiftStatus('scheduled');
+                  setTab('schedule');
+                },
               },
-            ].map((tile) => (
+            ].map((tile, index) => (
               <button
                 className="manager-summary-card"
                 key={tile.label}
                 disabled={tile.value === null && tile.label !== 'Scheduled shifts'}
+                aria-pressed={
+                  [
+                    tab === 'live' && serviceFilter === 'all',
+                    tab === 'live' && serviceFilter === 'attention',
+                    tab === 'adjustments' && actionFilter === 'pending',
+                    tab === 'schedule' && shiftStatus === 'scheduled',
+                  ][index]
+                }
                 onClick={tile.click}
               >
                 <span>
@@ -685,7 +718,9 @@ export function ManagerPage() {
             <header className="manager-section-heading">
               <div>
                 <h2>Live service board</h2>
-                <p>Order stages and SLA urgency, with full order details one click away.</p>
+                <p>
+                  {orders.length} matching · {breached} overdue · {atRisk} at risk
+                </p>
               </div>
               <label>
                 Live board scope
@@ -702,6 +737,31 @@ export function ManagerPage() {
                 retry={() => void board.refetch()}
               />
             )}
+            {hasBoard && (
+              <div className="desk-pipeline" role="group" aria-label="Service stages">
+                {stages.map((stage) => {
+                  const count = serviceOrders.filter((o) => o.status === stage).length;
+                  return (
+                    <button
+                      key={stage}
+                      aria-pressed={serviceFilter === stage}
+                      onClick={() => {
+                        setSearch('');
+                        setServiceFilter(serviceFilter === stage ? 'all' : stage);
+                      }}
+                    >
+                      <span>{human(stage)}</span>
+                      <b>{count}</b>
+                      <progress
+                        aria-label={human(stage) + ' share'}
+                        max={Math.max(serviceOrders.length, 1)}
+                        value={count}
+                      />
+                    </button>
+                  );
+                })}
+              </div>
+            )}
             <div className="manager-toolbar">
               <label className="manager-search">
                 <Search aria-hidden="true" />
@@ -709,7 +769,7 @@ export function ManagerPage() {
                 <input
                   type="search"
                   value={search}
-                  placeholder="Search order, outlet or item…"
+                  placeholder="Search order, outlet, label or item…"
                   onChange={(e) => setSearch(e.target.value)}
                 />
               </label>
@@ -722,7 +782,7 @@ export function ManagerPage() {
                 >
                   <option value="all">All stages</option>
                   <option value="attention">Needs attention</option>
-                  {['placed', 'accepted', 'preparing', 'ready', 'out_for_delivery'].map((s) => (
+                  {stages.map((s) => (
                     <option value={s} key={s}>
                       {human(s)}
                     </option>
@@ -1511,5 +1571,71 @@ export function ManagerPage() {
         </ManagerDialog>
       )}
     </main>
+  );
+}
+
+function OwnerFollowups({ outlet }: { outlet: string }) {
+  const path = `/api/v1/staff/outlets/${outlet}/owner-actions`;
+  const records = useQuery({
+    queryKey: ['owner-actions', outlet, currentUser()?.id],
+    queryFn: () =>
+      api<
+        {
+          id: string;
+          title: string;
+          assigned: string;
+          priority: string;
+          dueAt?: string;
+          overdue: boolean;
+        }[]
+      >(path),
+    refetchInterval: 30000,
+  });
+  const done = useMutation({
+    mutationFn: (data: { id: string; note: string; evidence: string }) =>
+      api(path, { method: 'POST', body: JSON.stringify(data) }),
+    onSuccess: () => records.refetch(),
+  });
+  if (records.isError) return <p role="alert">Owner follow-ups could not be loaded.</p>;
+  if (!records.data?.length) return null;
+  return (
+    <section className="manager-surface">
+      <h2>Owner follow-ups ({records.data.length})</h2>
+      {records.data.map((item) => (
+        <form
+          key={item.id}
+          onSubmit={(event) => {
+            event.preventDefault();
+            done.mutate({
+              id: item.id,
+              evidence: String(new FormData(event.currentTarget).get('evidence') ?? ''),
+              note: String(new FormData(event.currentTarget).get('note')),
+            });
+          }}
+        >
+          <p>
+            <strong>
+              {item.overdue ? 'Overdue · ' : ''}
+              {item.priority}
+            </strong>{' '}
+            · {item.title} · {new Date(item.assigned).toLocaleString()}
+            {item.dueAt && <> · Due {new Date(item.dueAt).toLocaleString()}</>}
+          </p>
+          <label>
+            Resolution <input name="note" minLength={8} maxLength={300} required />
+          </label>{' '}
+          <label>
+            Evidence reference{' '}
+            <input name="evidence" maxLength={160} placeholder="Bill or audit reference" />
+          </label>{' '}
+          <button className="ops-button" disabled={done.isPending}>
+            Complete follow-up
+          </button>
+        </form>
+      ))}
+      {done.isError && (
+        <p role="alert">Could not save. Check the resolution and your connection.</p>
+      )}
+    </section>
   );
 }

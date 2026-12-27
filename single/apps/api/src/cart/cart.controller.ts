@@ -3,14 +3,21 @@ import {
   Get,
   Post,
   Patch,
+  Put,
   Delete,
   Body,
   Param,
   HttpCode,
   UseGuards,
 } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
+import { z } from 'zod';
 import { CartService } from './cart.service.js';
-import { CartItemInputSchema, UpdateCartItemInputSchema } from '@hotelqr/contracts';
+import {
+  CartItemInputSchema,
+  UpdateCartItemInputSchema,
+  PromoCodeSchema,
+} from '@hotelqr/contracts';
 import type { CartItemInput, UpdateCartItemInput } from '@hotelqr/contracts';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
 import { GuestSession } from '../common/decorators/request.decorators.js';
@@ -26,6 +33,16 @@ export class CartController {
   @Get()
   async getCart(@GuestSession() session: GuestSessionData) {
     return this.cartService.getOrCreateCart(session.id, session.outletId);
+  }
+
+  @Put('promotion')
+  @Throttle({ default: { limit: 30, ttl: 60000 } })
+  async setPromotion(
+    @GuestSession() session: GuestSessionData,
+    @Body(new ZodValidationPipe(z.strictObject({ code: PromoCodeSchema.nullable() })))
+    body: { code: string | null },
+  ) {
+    return this.cartService.applyPromoCode(session.id, session.outletId, body.code);
   }
 
   /** POST /api/v1/cart/items — add item + modifiers + notes (FR-CO-001). */

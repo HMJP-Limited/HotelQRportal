@@ -1,3 +1,5 @@
+import { documentOrder } from '../finance/order-financials.js';
+import { billPaymentState, billPayments } from '../finance/bill-balance.js';
 import { storedBrand, invoiceName } from '../common/hotel-identity.js';
 import {
   BadRequestException,
@@ -64,31 +66,40 @@ export class FirsService {
   /** Create the immutable compliance record; B2B/B2G immediately attempts pre-clearance. */
   async prepareOrder(orderId: string) {
     const order = await this.requireOrder(orderId);
+    if (order.paymentMethod === 'owner_internal') return { skipped: true, reason: 'internal' };
     const providerConfig = await this.providerConfig(order.propertyId);
     if (providerConfig.mode === 'disabled') return { skipped: true };
     if (order.isSynthetic) return { skipped: true, reason: 'synthetic' };
-    const payload = this.buildPayload(order, providerConfig.merchantTin ?? '');
-    const idempotencyKey = `firs_${orderId}_${order.invoiceType}_${order.financialRevision}`;
-    const record = await this.prisma.firsInvoiceRecord.upsert({
-      where: { idempotencyKey },
-      update: {},
-      create: {
-        orderId,
-        provider: providerConfig.provider,
-        invoiceType: order.invoiceType,
-        merchantTin: payload.merchantTin,
-        buyerTin: order.buyerTin,
-        buyerName: order.buyerName,
-        invoiceNumber: payload.invoiceNumber,
-        invoiceRevision: order.financialRevision,
-        payload: payload as unknown as Prisma.InputJsonValue,
-        payloadHash: payloadHash(payload),
-        status: 'pending',
-        idempotencyKey,
-        sandbox: providerConfig.mode === 'sandbox',
-      },
+    const record = await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`select id from orders where id=${orderId} for update`;
+      const order = await this.requireOrder(orderId, tx);
+      if (order.paymentMethod === 'owner_internal')
+        return { skipped: true as const, reason: 'internal' };
+      const payload = this.buildPayload(order, providerConfig.merchantTin ?? '');
+      const idempotencyKey = `firs_${orderId}_${order.invoiceType}_${order.financialRevision}`;
+      return tx.firsInvoiceRecord.upsert({
+        where: { idempotencyKey },
+        update: {},
+        create: {
+          orderId,
+          provider: providerConfig.provider,
+          invoiceType: order.invoiceType,
+          merchantTin: payload.merchantTin,
+          buyerTin: order.buyerTin,
+          buyerName: order.buyerName,
+          invoiceNumber: payload.invoiceNumber,
+          invoiceRevision: order.financialRevision,
+          payload: payload as unknown as Prisma.InputJsonValue,
+          payloadHash: payloadHash(payload),
+          status: 'pending',
+          idempotencyKey,
+          sandbox: providerConfig.mode === 'sandbox',
+        },
+      });
     });
-    return order.invoiceType === 'b2c' ? record : this.transmitRecord(record.id);
+    return 'skipped' in record || record.invoiceType === 'b2c'
+      ? record
+      : this.transmitRecord(record.id);
   }
 
   async transmitB2C(orderId: string) {
@@ -248,11 +259,14 @@ export class FirsService {
         },
       });
     }
-    const record = await this.prisma.firsInvoiceRecord.update({
-      where: { id: recordId },
+    if (current.status !== 'failed' || current.errorCode === 'PAYLOAD_CHANGED')
+      throw new ConflictException('Review invoice before retry.');
+    const claim = await this.prisma.firsInvoiceRecord.updateMany({
+      where: { id: recordId, status: 'failed', updatedAt: current.updatedAt },
       data: { status: 'pending', attempts: 0, nextAttemptAt: null },
     });
-    return this.transmitRecord(record.id);
+    if (!claim.count) throw new ConflictException('Invoice has changed');
+    return this.transmitRecord(recordId);
   }
 
   async overrideClearance(recordId: string, reason: string, user: StaffUserData) {
@@ -300,15 +314,23 @@ export class FirsService {
     return updated;
   }
 
-  private requireOrder(orderId: string) {
-    return this.prisma.order
+  private requireOrder(orderId: string, db: Prisma.TransactionClient = this.prisma) {
+    return db.order
       .findUnique({
         where: { id: orderId },
-        include: { items: { orderBy: { id: 'asc' } }, property: true },
+        include: {
+          ...billPayments,
+          items: { orderBy: { id: 'asc' } },
+          property: true,
+          managerActions: {
+            where: { action: { in: ['discount', 'partial_void', 'void'] }, status: 'completed' },
+            select: { amountMinor: true, action: true },
+          },
+        },
       })
       .then((order) => {
         if (!order) throw new NotFoundException('Order not found');
-        return order;
+        return documentOrder(db, order, true);
       });
   }
 
@@ -316,10 +338,16 @@ export class FirsService {
     order: Awaited<ReturnType<FirsService['requireOrder']>>,
     merchantTin: string,
   ): FirsInvoicePayload {
+    const discount = order.managerActions.reduce((sum, action) => sum + action.amountMinor, 0);
+    const itemPrices = order.items.map((item) => item.linePriceMinor);
+    const netSubtotal = order.subtotalMinor - discount;
+    const netPrices = discount
+      ? allocateTaxExclusive(itemPrices, netSubtotal, order.subtotalMinor)
+      : itemPrices;
     const exclusiveAllocations = allocateTaxExclusive(
-      order.items.map((item) => item.linePriceMinor),
-      order.subtotalMinor - order.taxMinor,
-      order.subtotalMinor,
+      netPrices,
+      netSubtotal - order.taxMinor,
+      netSubtotal,
     );
     const lineItems = order.items.map((item, index) => {
       const taxExclusive = exclusiveAllocations[index]!;
@@ -334,8 +362,8 @@ export class FirsService {
             : order.property.taxConfig
               ? Number((order.property.taxConfig as Record<string, unknown>).vatRate ?? 0.075)
               : 0.075,
-        vatMinor: item.linePriceMinor - taxExclusive,
-        lineTotalMinor: item.linePriceMinor,
+        vatMinor: netPrices[index]! - taxExclusive,
+        lineTotalMinor: netPrices[index]!,
       };
     });
     if (order.serviceChargeMinor > 0) {
@@ -361,6 +389,7 @@ export class FirsService {
       });
     }
     return {
+      paid: billPaymentState(order) === 'paid',
       merchantTin,
       merchantName: invoiceName(order.property),
       ...(order.property.receiptRegistration
@@ -375,7 +404,7 @@ export class FirsService {
       buyerTin: order.buyerTin ?? undefined,
       buyerName: order.buyerName ?? undefined,
       lineItems,
-      totalMinor: order.totalMinor,
+      totalMinor: order.totalMinor - discount,
       vatMinor: order.taxMinor,
       currency: order.currency,
       issuedAt: order.placedAt.toISOString(),
@@ -393,6 +422,19 @@ export class FirsService {
     throw new Error('Invoice credentials are unavailable for this mode.');
   }
 
+  async readiness(propertyId: string) {
+    const c = await this.providerConfig(propertyId);
+    let configured = false;
+    if (c.mode !== 'disabled' && c.merchantTin) {
+      try {
+        await this.adapterFor(c.provider, propertyId, c.mode);
+        configured = true;
+      } catch {
+        configured = false;
+      }
+    }
+    return { mode: c.mode, provider: c.provider, tin: Boolean(c.merchantTin), configured };
+  }
   private providerConfig(propertyId: string) {
     if (this.integrations) return this.integrations.getFirs(propertyId);
     const mode = this.config.get<string>('firs.mode') ?? 'disabled';

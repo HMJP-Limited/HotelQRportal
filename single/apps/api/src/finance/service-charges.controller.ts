@@ -47,6 +47,16 @@ export class ServiceChargesController {
       },
     });
     return {
+      categories: (
+        await this.db.menuCategory.findMany({
+          where: { propertyId: id },
+          select: { id: true, nameI18n: true, code: true },
+          orderBy: { sortOrder: 'asc' },
+        })
+      ).map((c) => ({
+        id: c.id,
+        name: String((c.nameI18n as Record<string, string>)?.en ?? c.code),
+      })),
       currency: p.baseCurrency,
       vatPercent: Number((Number(this.pricing.policyFrom(p).vatRate) * 100).toFixed(4)),
       defaultPercent: Number(this.pricing.policyFrom(p).serviceChargeRate) * 100,
@@ -80,6 +90,17 @@ export class ServiceChargesController {
       const ids = Object.keys(body.plan.outlets);
       if ((await tx.outlet.count({ where: { propertyId: id, id: { in: ids } } })) !== ids.length)
         throw new ConflictException('An assigned outlet does not belong to this hotel.');
+      const eligible = [
+        ...new Set(
+          body.plan.specialRates.flatMap(({ rate }) => ('scope' in rate ? rate.categoryIds : [])),
+        ),
+      ];
+      if (
+        eligible.length &&
+        (await tx.menuCategory.count({ where: { propertyId: id, id: { in: eligible } } })) !==
+          eligible.length
+      )
+        throw new ConflictException('Choose categories from this hotel.');
       const taxConfig =
         body.vatPercent === undefined
           ? undefined

@@ -48,11 +48,13 @@ test('operator records require authentication, terminal approval and matching ac
   assert.throws(() => get());
   await request(guard, terminal, policy);
   assert.equal(get(), true);
-  assert.equal(get('hotelqr.delivery.clerk.outlet','write'), true);
+  assert.equal(get('hotelqr.delivery.clerk.outlet', 'write'), true);
+  assert.equal(get('hotelqr.catalogue.clerk.outlet', 'write'), true);
   assert.equal(guard.printer(), 'Windows');
   for (const k of [
     'hotelqr.held.',
     'hotelqr.held.clerk2.',
+    'hotelqr.catalogue.clerk2.outlet',
     'hotelqr.delivery.clerk2.outlet',
     'hotelqr.mobile.draft.other',
     'settings.name',
@@ -91,4 +93,75 @@ test('kitchen and bar can only read and update their own approved offline queue'
   }
   guard.reset();
   assert.throws(read);
+});
+
+test('heartbeat expiry during checkout retains the draft through rotation, denial removes access', async () => {
+  const guard = terminalAccess(false);
+  await request(guard, 'auth/profiles/login', session);
+  await request(guard, terminal, policy);
+  const draft = () => guard.storage(() => 'draft', 'read', 'hotelqr.held.clerk.cart');
+  await request(guard, terminal, {}, 'first', 401);
+  assert.equal(draft(), 'draft');
+  await request(guard, 'auth/refresh', { accessToken: 'next' });
+  assert.equal((await request(guard, terminal, policy, 'first')).status, 401);
+  assert.equal((await request(guard, terminal, policy, 'next')).status, 200);
+  assert.equal(draft(), 'draft');
+  await request(guard, 'auth/refresh', {}, 'next', 401);
+  assert.throws(draft);
+});
+test('offline PIN is per terminal, expires, locks after five misses, and requires order authority', () => {
+  const { independent } = require('./independent.cjs');
+  const data = new Map();
+  const store = (op, k, v) =>
+    op === 'keys'
+      ? [...data.keys()].filter((key) => key.startsWith(k))
+      : op === 'read'
+        ? data.get(k)
+        : v === null
+          ? data.delete(k)
+          : data.set(k, v);
+  let now = 1000;
+  const make = (device) => independent(store, device, () => now);
+  const device = make('terminal-a');
+  const profile = { id: 'test-profile', pin: '347829' };
+  const staff = {
+    id: 'clerk',
+    name: 'Test',
+    roles: [{ role: 'waiter', outletId: 'test' }],
+    accessToken: 'secret-value',
+  };
+  const till = { ...policy, station: 'all' };
+  for (const other of [
+    { ...till, station: 'kitchen' },
+    { ...till, outletId: 'other' },
+  ]) {
+    device.enroll(staff, other, profile);
+    assert.equal(device.profiles().length, 0);
+  }
+  device.enroll(staff, till, profile);
+  assert.doesNotMatch([...data.values()][0], /"pin"|secret-value/);
+  assert.equal(make('terminal-b').unlock('clerk', profile.pin), null);
+  assert.equal(make('terminal-a').unlock('clerk', profile.pin).user.id, 'clerk');
+  for (let i = 0; i < 5; i++) assert.equal(device.unlock('clerk', '123123'), null);
+  assert.equal(make('terminal-a').unlock('clerk', profile.pin), null);
+  device.enroll(staff, till, profile);
+  now += 12 * 3600000;
+  assert.equal(device.unlock('clerk', profile.pin), null);
+  device.enroll(staff, till, profile);
+  device.prune([]);
+  assert.equal(device.unlock('clerk', profile.pin), null);
+});
+
+test('only the approved terminal heartbeat delivers a managed header layout', async () => {
+  const changes = [];
+  const guard = terminalAccess(false, (layout) => changes.push(layout));
+  const configured = { ...policy, headerLayout: 'title_bar' };
+  assert.equal((await request(guard, terminal, configured)).status, 403);
+  await request(guard, login, session);
+  await request(guard, terminal, configured, 'first', 401);
+  assert.deepEqual(changes, []);
+  await request(guard, terminal, configured);
+  await request(guard, terminal, { ...policy, headerLayout: 'compact' });
+  assert.deepEqual(changes, ['title_bar', 'compact']);
+  assert.equal(guard.operator(), 'clerk');
 });

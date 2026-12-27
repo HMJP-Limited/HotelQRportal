@@ -418,8 +418,15 @@ PIN hashes, idempotency keys, staff IDs, and PSP references/raw responses. Every
 - `ofWhichVat` **discloses** the 7.5% VAT already contained in that subtotal
   (`1200000 − 1200000 ÷ 1.075 = 83721`). It is **not added to the total**; adding it would
   charge VAT twice, which is the bug this contract exists to prevent.
-- `serviceCharge` is **additive**, computed at 10% on the **tax-exclusive** base
-  (`1116279 × 0.10 = 111628`).
+- `serviceCharge` is added once per nonempty order. Percentage fees use the **tax-exclusive**
+  base (in this example, `1116279 × 0.10 = 111628`). A fixed fee applies once regardless of quantity.
+- For a room destination, pricing uses the hotel's active in-room dining outlet when exactly
+  one has a configured policy. Its fee or disabled setting replaces the selling outlet's fee
+  across payment methods. Otherwise pricing uses the selling outlet, as it does for table service
+  and pickup. The order stays with the selling outlet.
+- Manage the Rooms policy in QR Admin → Payment Settings → VAT & Service Charges.
+  Assisted menus supply `roomPricing` for room deliveries and `pricing` for other destinations.
+  Refresh old menus before quoting rooms offline. Checkout verifies the expected total again.
 - `total = itemsSubtotal + serviceCharge + gratuity`.
 
 Rounding is half-up to the nearest minor unit, applied once per line and once per charge

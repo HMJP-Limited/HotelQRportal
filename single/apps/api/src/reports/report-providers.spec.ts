@@ -10,7 +10,27 @@ const crypto = new ReportCrypto(
 );
 const propertyId = randomUUID(),
   deliveryId = randomUUID(),
-  mail = new ReportMail({} as PrismaClient, crypto);
+  darkLogoHash = 'a'.repeat(64),
+  lightLogoHash = 'b'.repeat(64),
+  brandOrigin = 'https://guest.example.test',
+  logoUrl = `${brandOrigin}/api/v1/brand-assets/${propertyId}/logo_dark/${lightLogoHash}.png`,
+  mail = new ReportMail(
+    {
+      property: {
+        findUnique: async () => ({
+          name: 'Test Hotel',
+          emailTemplate: { design: 'navy' },
+          brandAssets: [
+            { kind: 'logo', width: 3000, height: 1026, sha256: darkLogoHash },
+            { kind: 'logo_dark', width: 3000, height: 1026, sha256: lightLogoHash },
+          ],
+        }),
+      },
+    } as unknown as PrismaClient,
+    crypto,
+    undefined,
+    new ConfigService({ hotel: { guestOrigin: brandOrigin } }),
+  );
 const channel = (provider: 'resend' | 'brevo') =>
   ({
     propertyId,
@@ -23,6 +43,31 @@ const channel = (provider: 'resend' | 'brevo') =>
   }) as unknown as ReportEmailChannel;
 afterEach(() => vi.unstubAllGlobals());
 describe('native report email providers', () => {
+  it('passes the active design and plain-text fallback through the SMTP relay', async () => {
+    const sendMail = vi.fn().mockResolvedValue({
+      accepted: ['staff@example.test'],
+      messageId: '<receipt@example.test>',
+    });
+    const transport = vi.spyOn(mail, 'transporter').mockResolvedValue({
+      sendMail,
+      close: vi.fn(),
+    } as unknown as Awaited<ReturnType<ReportMail['transporter']>>);
+    try {
+      const smtp = { ...channel('brevo'), provider: 'smtp' };
+      await expect(
+        mail.send(smtp, 'staff@example.test', 'Staff notice', 'Hello staff'),
+      ).resolves.toBe('<receipt@example.test>');
+      expect(sendMail).toHaveBeenCalledWith(
+        expect.objectContaining({
+          text: 'Hello staff',
+          html: expect.stringContaining(`<img src="${logoUrl}" alt="Test Hotel"`),
+        }),
+      );
+    } finally {
+      transport.mockRestore();
+    }
+  });
+
   it.each(['resend', 'brevo'] as const)(
     'sends %s using only its fixed HTTPS endpoint with stable idempotency',
     async (provider) => {
@@ -66,6 +111,8 @@ describe('native report email providers', () => {
       expect(init.redirect).toBe('error');
       expect(init.body).not.toContain('provider-test-api-key');
       const body = JSON.parse(init.body);
+      expect(provider === 'resend' ? body.html : body.htmlContent).toContain(logoUrl);
+      expect(provider === 'resend' ? body.text : body.textContent).toBe('Private sign-in link');
       if (provider === 'resend') {
         expect(init.headers.authorization).toBe('Bearer provider-test-api-key');
         expect(init.headers['idempotency-key']).toBe(

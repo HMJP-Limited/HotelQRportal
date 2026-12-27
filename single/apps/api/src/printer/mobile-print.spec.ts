@@ -66,3 +66,114 @@ describe('mobile printing', () => {
     });
   });
 });
+
+it('offers only matching unclaimed prep tickets to approved, assigned silent stations', async () => {
+  const outletId = 'a800f993-7fe1-485e-990e-96e776881cab';
+  const user = { ...actor('bar', outletId), familyId: 'family', propertyId: 'hotel' };
+  const route = {
+    outletId,
+    route: 'bar',
+    model: '80',
+    address: '192.168.1.12:9100',
+    backup: '',
+    silent: true,
+    prep: true,
+  };
+  const device = {
+    propertyId: 'hotel',
+    status: 'approved',
+    platform: 'android',
+    terminal: {
+      outletId,
+      name: 'Patio',
+      kiosk: false,
+      start: '/kds',
+      station: 'all',
+      cash: false,
+      routes: [route],
+    },
+  };
+  const items = (kitchenStation: string) => [{ outletMenuItem: { kitchenStation } }];
+  const findMany = vi.fn().mockResolvedValue([
+    { id: '1', items: items('bar') },
+    { id: '2', items: items('bar') },
+    { id: '3', items: items('hot') },
+  ]);
+  const integrationConfig = { printerProvider: 'none' };
+  const controller = new MobilePrintController({
+    outlet: {
+      findFirst: async () => ({ propertyId: 'hotel' }),
+      findUnique: async () => ({ property: { integrationConfig } }),
+    },
+    order: { findMany },
+    staffRefreshSession: {
+      findFirst: async () => ({ mobileDeviceId: 'device', mobileVersion: '2.2.0' }),
+    },
+    staffDevice: { findFirst: async () => device },
+    auditLog: { findMany: async () => [{ targetId: '1', targetType: 'bot' }] },
+  } as never);
+  await expect(controller.preparation(user, 'another')).rejects.toThrow();
+  route.silent = false;
+  await expect(controller.preparation(user, outletId)).rejects.toThrow();
+  route.silent = true;
+  integrationConfig.printerProvider = 'gateway';
+  expect((await controller.preparation(user, outletId)).jobs).toEqual([]);
+  expect(findMany).not.toHaveBeenCalled();
+  integrationConfig.printerProvider = 'none';
+  expect((await controller.preparation(user, outletId)).jobs).toEqual([{ id: '2', kind: 'bot' }]);
+  expect(findMany.mock.calls[0]![0].where).toMatchObject({
+    propertyId: 'hotel',
+    outletId,
+    isSynthetic: false,
+    printJob: null,
+  });
+});
+
+it('syncs only template data for the assigned outlet and respects contact preferences', async () => {
+  const hotel = {
+    name: 'Test hotel',
+    branding: { receiptPhone: false, hotelProfile: { telephone: '+2348000000000' } },
+    timeZone: 'Africa/Lagos',
+    receiptPrintDesign: 'ledger',
+    receiptPrintPaper: '76mm',
+    receiptPrintMarginMm: 5,
+    receiptPrintRevision: 8,
+    brandAssets: [],
+  };
+  const ctrl = new MobilePrintController({
+    outlet: { findFirst: async () => ({ propertyId: 'hotel', property: hotel }) },
+    property: { findUniqueOrThrow: vi.fn().mockResolvedValue(hotel) },
+    $queryRaw: async () => [
+      {
+        kind: 'kot',
+        settings: {
+          paper: '58mm',
+          logo: false,
+          staff: false,
+          contact: false,
+          font: 'large',
+          spacing: 'tight',
+          footer: 'Kitchen',
+          copies: 2,
+        },
+      },
+    ],
+  } as never);
+  await expect(ctrl.templates(actor('cashier'), 'other')).rejects.toThrow();
+  const data = await ctrl.templates(actor('kitchen'), 'pool');
+  expect(data).toMatchObject({
+    design: 'ledger',
+    margin: 5,
+    revision: 8,
+    outletId: 'pool',
+    propertyId: 'hotel',
+    documents: [{ kind: 'kot', paper: '58mm', copies: 2, footer: 'Kitchen' }],
+  });
+  expect(data.contact.phone).toBeUndefined();
+  expect(JSON.stringify(data)).not.toContain('2348000000000');
+  const c = await ctrl.templates(actor('cashier'), 'pool');
+  expect(c.documents.find((d) => d.kind === 'check')?.paper).toBe('76mm');
+  expect((await ctrl.policy(actor('cashier'), 'pool')).documents.map((d) => d.kind)).not.toContain(
+    'kot',
+  );
+});

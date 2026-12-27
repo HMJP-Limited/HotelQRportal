@@ -1,3 +1,4 @@
+import { OwnerPasskeys } from './passkeys.js';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Clock3, KeyRound, LogOut, Monitor, ShieldCheck } from 'lucide-react';
@@ -69,6 +70,7 @@ export function OwnerAccountSecurity({ navigate }: { navigate?: AccessNavigation
         />
       </div>
       <AccessNotice error={error || action.error?.message} />
+      <OwnerPasskeys />
       <div className="access-two-column">
         <PolicyCard
           title="Change your password"

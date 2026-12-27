@@ -1,3 +1,8 @@
+import { financials, activeLine } from '../finance/order-financials.js';
+import { modifiedOrders } from '../order/order-change-history.js';
+import { discountLabelCredits, orderDiscountLabels } from '../order/discount-labels.js';
+import { billPaymentState, billPayments } from '../finance/bill-balance.js';
+import { authorize, reloadActor, scopedRoles } from './transaction-policy.js';
 import { settleOrderStock } from '../catalog/catalog-inventory.js';
 import {
   BadRequestException,
@@ -19,9 +24,36 @@ import { LoyaltyService } from '../loyalty/loyalty.service.js';
 
 type ManagerAction = 'refund' | 'void' | 'comp';
 
+// A comp remains visible in gross service value. Voids remove the item
+// from gross. For net sales, a refund settling a manager credit is one
+// reduction even when both records exist on the bill.
+async function reportOrders<
+  T extends {
+    id: string;
+    totalMinor: number;
+    paymentMethod: string;
+    status: string;
+    payments: { refundedAmountMinor: number | null }[];
+  },
+>(db: Pick<PrismaClient, '$queryRaw'>, orders: T[]) {
+  const amounts = await financials(db, orders);
+  return orders.map((order) => {
+    const f = amounts.get(order.id);
+    const grossMinor =
+      order.paymentMethod === 'owner_internal'
+        ? 0
+        : Math.max(0, order.totalMinor - (f?.voidMinor ?? 0));
+    const totalMinor =
+      order.paymentMethod === 'owner_internal' ? 0 : (f?.netTotalMinor ?? grossMinor);
+    const refunded = order.payments.reduce((n, r) => n + (r.refundedAmountMinor ?? 0), 0);
+    const settled = Math.max(0, (f?.creditMinor ?? 0) - (f?.discountMinor ?? 0));
+    return { ...order, grossMinor, totalMinor, extraRefundMinor: Math.max(0, refunded - settled) };
+  });
+}
+
 @Injectable()
 export class ManagerService {
-  private readonly approvalThresholdMinor: number;
+  readonly approvalThresholdMinor: number;
 
   constructor(
     private readonly prisma: PrismaClient,
@@ -44,6 +76,7 @@ export class ManagerService {
       reason: string;
       amountMinor?: number;
       correctionLineId?: string;
+      financialRevision?: number;
       stockDisposition?: string;
     },
     idempotencyKey: string,
@@ -71,6 +104,13 @@ export class ManagerService {
     const order = await this.prisma.order.findUnique({ where: { id: orderId } });
     if (!order) throw new NotFoundException('Order not found');
     if (
+      input.financialRevision !== undefined &&
+      order.financialRevision !== input.financialRevision
+    )
+      throw new ConflictException('The bill has changed. Check the balance again.');
+    if (order.paymentMethod === 'owner_internal')
+      throw new ConflictException('Resolve this order through Executive Orders.');
+    if (
       order.paymentMethod.startsWith('manual_') &&
       (await this.prisma.payment.count({
         where: { orderId, provider: 'hotel_manual', status: 'captured' },
@@ -94,8 +134,22 @@ export class ManagerService {
     if (input.stockDisposition && !line) throw new BadRequestException('Select a receipt item.');
     if (line && input.amountMinor !== undefined && input.amountMinor !== line.linePriceMinor)
       throw new BadRequestException('The item amount has changed.');
-    const amountMinor = line?.linePriceMinor ?? input.amountMinor ?? order.totalMinor;
-    if (!Number.isSafeInteger(amountMinor) || amountMinor <= 0 || amountMinor > order.totalMinor) {
+    const discount = await this.prisma.managerActionRequest.aggregate({
+      where: { orderId, action: 'discount', status: 'completed' },
+      _sum: { amountMinor: true },
+    });
+    const billAmount = order.totalMinor - (discount._sum.amountMinor ?? 0);
+    const amountMinor = line?.linePriceMinor ?? input.amountMinor ?? billAmount;
+    if (
+      action === 'void' &&
+      amountMinor < billAmount &&
+      !line &&
+      ['placed', 'partial_void'].includes(order.status)
+    )
+      throw new ConflictException(
+        'Select the items and quantities in Manage order to void an open bill.',
+      );
+    if (!Number.isSafeInteger(amountMinor) || amountMinor <= 0 || amountMinor > billAmount) {
       throw new BadRequestException({
         error: { code: 'INVALID_AMOUNT', message: 'Amount must be a positive order amount' },
       });
@@ -126,6 +180,8 @@ export class ManagerService {
       });
     }
 
+    const kind = action === 'void' && amountMinor < billAmount ? 'partial_void' : action;
+    await authorize(this.prisma, user, order, kind, amountMinor);
     const prior = await this.prisma.managerActionRequest.findUnique({
       where: { idempotencyKey },
     });
@@ -145,13 +201,19 @@ export class ManagerService {
       return prior;
     }
 
-    const canSelfAuthorize = await this.hasPropertyRole(user, order.propertyId, [
-      'property_admin',
-      'group_admin',
-    ]);
-    const needsSecondApproval = amountMinor >= this.approvalThresholdMinor && !canSelfAuthorize;
     const request = await this.prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT id FROM orders WHERE id=${orderId} FOR UPDATE`;
+      await tx.$queryRaw`SELECT id FROM active_orders WHERE id=${orderId} FOR UPDATE`;
+      const fresh = await tx.order.findUniqueOrThrow({ where: { id: orderId } });
+      if (
+        fresh.financialRevision !== order.financialRevision ||
+        fresh.totalMinor !== order.totalMinor ||
+        fresh.status === 'cancelled' ||
+        fresh.isSynthetic
+      )
+        throw new ConflictException('Check the current order before continuing.');
+      const permission = await authorize(tx, user, fresh, kind, amountMinor);
+      let needsSecondApproval =
+        permission.review || (amountMinor >= this.approvalThresholdMinor && !permission.direct);
       const replay = await tx.managerActionRequest.findUnique({ where: { idempotencyKey } });
       if (replay) {
         if (
@@ -180,6 +242,26 @@ export class ManagerService {
       });
       if (amountMinor + (allocated._sum.amountMinor ?? 0) > order.totalMinor)
         throw new ConflictException('Correction exceeds the remaining bill value.');
+      const total =
+        amountMinor + (allocated._sum.amountMinor ?? 0) - (discount._sum.amountMinor ?? 0);
+      if (permission.limit !== null && total > permission.limit)
+        throw new ForbiddenException('Cumulative adjustments exceed your limit.');
+      if (total >= this.approvalThresholdMinor && !permission.direct) needsSecondApproval = true;
+      const collected =
+        (await tx.payment.count({ where: { orderId, status: 'captured' } })) ||
+        (await tx.cashCollection.count({ where: { orderId } })) ||
+        (await tx.pmsPosting.count({ where: { orderId, status: 'posted' } }));
+      if (action === 'refund' && !collected)
+        throw new ConflictException(
+          'No confirmed collection to refund. Use cancellation or void for an unpaid order.',
+        );
+      if (
+        action !== 'refund' &&
+        (collected || (await tx.payment.count({ where: { orderId, status: 'authorised' } })))
+      ) {
+        const refund = await authorize(tx, user, fresh, 'refund', total);
+        needsSecondApproval ||= refund.review;
+      }
       return tx.managerActionRequest.create({
         data: {
           orderId,
@@ -234,11 +316,49 @@ export class ManagerService {
         error: { code: 'STEP_UP_REQUIRED', message: 'Fresh MFA verification is required' },
       });
     }
-    if (request.requestedBy === user.id && request.amountMinor >= this.approvalThresholdMinor) {
+    if (request.requestedBy === user.id) {
       throw new ForbiddenException({
         error: { code: 'DUAL_CONTROL_REQUIRED', message: 'Requester cannot approve this action' },
       });
     }
+    const order = await this.prisma.order.findUniqueOrThrow({ where: { id: request.orderId } });
+    const approver = await scopedRoles(this.prisma, user, order.propertyId, order.outletId);
+    if (!approver.some((r) => ['property_admin', 'group_admin'].includes(r)))
+      throw new ForbiddenException();
+    const actor = await reloadActor(this.prisma, request.requestedBy);
+    const action = request.action as ManagerAction;
+    const [allocation, discount] = await Promise.all([
+      this.prisma.managerActionRequest.aggregate({
+        where: { orderId: order.id, status: { notIn: ['rejected', 'superseded'] } },
+        _sum: { amountMinor: true },
+      }),
+      this.prisma.managerActionRequest.aggregate({
+        where: { orderId: order.id, action: 'discount', status: 'completed' },
+        _sum: { amountMinor: true },
+      }),
+    ]);
+    const total = allocation._sum.amountMinor ?? 0;
+    const discountAmount = discount._sum.amountMinor ?? 0;
+    if (total > order.totalMinor || order.status === 'cancelled')
+      throw new ConflictException('Order changed. Reject this request.');
+    await authorize(
+      this.prisma,
+      actor,
+      order,
+      action === 'void' && request.amountMinor < order.totalMinor - discountAmount
+        ? 'partial_void'
+        : action,
+      total - discountAmount,
+    );
+    if (
+      action !== 'refund' &&
+      ((await this.prisma.payment.count({
+        where: { orderId: order.id, status: { in: ['captured', 'authorised'] } },
+      })) ||
+        (await this.prisma.cashCollection.count({ where: { orderId: order.id } })) ||
+        (await this.prisma.pmsPosting.count({ where: { orderId: order.id, status: 'posted' } })))
+    )
+      await authorize(this.prisma, actor, order, 'refund', total);
     const decided = await this.prisma.managerActionRequest.updateMany({
       where: { id: requestId, status: 'pending' },
       data: {
@@ -281,6 +401,13 @@ export class ManagerService {
       });
     }
     if (request.status !== 'pending') return request;
+    const order = await this.prisma.order.findUniqueOrThrow({ where: { id: request.orderId } });
+    if (
+      !(await scopedRoles(this.prisma, user, order.propertyId, order.outletId)).some((r) =>
+        ['property_admin', 'group_admin'].includes(r),
+      )
+    )
+      throw new ForbiddenException();
     const rejected = await this.prisma.managerActionRequest.updateMany({
       where: { id: requestId, status: 'pending' },
       data: {
@@ -317,7 +444,7 @@ export class ManagerService {
     });
   }
 
-  async getLiveBoard(propertyId: string) {
+  async getLiveBoard(propertyId: string, actor?: StaffUserData) {
     const property = await this.prisma.property.findUnique({
       where: { id: propertyId },
       select: { timeZone: true },
@@ -334,6 +461,8 @@ export class ManagerService {
         },
         include: {
           outlet: { select: { id: true, nameI18n: true, leadTimeMinutes: true } },
+          ...billPayments,
+          managerActions: discountLabelCredits,
           room: { select: { number: true } },
           table: { select: { label: true } },
           events: {
@@ -354,26 +483,75 @@ export class ManagerService {
         },
       }),
     ]);
+    const scope = [
+      ...(actor?.roles ?? []).filter(
+        (role) =>
+          role.propertyId === propertyId &&
+          ['manager', 'property_admin', 'group_admin'].includes(role.role),
+      ),
+      ...(actor?.grants ?? []).filter(
+        (grant) => grant.propertyId === propertyId && grant.tasks.includes('manager.review'),
+      ),
+    ];
+    const maySeeLabels = (id: string) =>
+      !actor ||
+      (!actor.lockedStation && scope.some((role) => !role.outletId || role.outletId === id));
+    const ids = activeOrders.filter((o) => maySeeLabels(o.outletId)).map((o) => o.id);
+    const [modified, tags] = await Promise.all([
+      modifiedOrders(this.prisma, propertyId, ids),
+      ids.length
+        ? this.prisma.$queryRaw<{ id: string; split: boolean; breakfast: boolean }[]>`
+        SELECT o.id,
+          EXISTS(SELECT 1 FROM prep_tickets t WHERE t.order_id=o.id AND t.destination<>o."outletId" AND t.stage<>'cancelled') AS split,
+          EXISTS(SELECT 1 FROM breakfast_actions a WHERE a."orderId"=o.id AND a."propertyId"=o."propertyId") AS breakfast
+        FROM active_orders o WHERE o."propertyId"=${propertyId} AND o.id=ANY(${ids}::text[])
+      `
+        : [],
+    ]);
+    const flagged = new Map(tags.map(({ id, ...orderTags }) => [id, orderTags]));
     const now = Date.now();
     return {
       propertyId,
       totalInFlight: activeOrders.length,
       completedToday,
-      activeOrders: activeOrders.map(({ events, ...order }) => {
-        const ageSeconds = Math.max(0, Math.floor((now - order.placedAt.getTime()) / 1000));
-        const targetSeconds = Math.max(60, order.outlet.leadTimeMinutes * 60);
-        return {
-          ...order,
-          placementNote: events?.[0]?.note ?? null,
-          ageSeconds,
-          sla:
-            ageSeconds >= targetSeconds
-              ? 'breached'
-              : ageSeconds >= targetSeconds * 0.8
-                ? 'at_risk'
-                : 'on_track',
-        };
-      }),
+      activeOrders: activeOrders.map(
+        ({
+          events,
+          cashPayouts,
+          cashCollections,
+          payments,
+          managerActions,
+          pmsPostings,
+          ...order
+        }) => {
+          const ageSeconds = Math.max(0, Math.floor((now - order.placedAt.getTime()) / 1000));
+          const targetSeconds = Math.max(60, order.outlet.leadTimeMinutes * 60);
+          return {
+            ...order,
+            ...(maySeeLabels(order.outletId) && {
+              ...flagged.get(order.id),
+              modified: modified.has(order.id),
+              ...orderDiscountLabels({ ...order, managerActions }),
+              paymentState: billPaymentState({
+                ...order,
+                cashPayouts,
+                cashCollections,
+                payments,
+                managerActions,
+                pmsPostings,
+              }),
+            }),
+            placementNote: events?.[0]?.note ?? null,
+            ageSeconds,
+            sla:
+              ageSeconds >= targetSeconds
+                ? 'breached'
+                : ageSeconds >= targetSeconds * 0.8
+                  ? 'at_risk'
+                  : 'on_track',
+          };
+        },
+      ),
     };
   }
 
@@ -388,11 +566,12 @@ export class ManagerService {
       throw new BadRequestException({ error: { code: 'INVALID_DATE', message: 'Use YYYY-MM-DD' } });
     }
     const { start, end } = this.dayRange(date, outlet.property.timeZone);
-    const orders = await this.prisma.order.findMany({
+    const rawOrders = await this.prisma.order.findMany({
       where: { outletId, isSynthetic: false, placedAt: { gte: start, lt: end } },
       include: { items: true, payments: true },
       orderBy: { placedAt: 'asc' },
     });
+    const orders = await reportOrders(this.prisma, rawOrders);
     const completed = orders.filter((order) =>
       ['delivered', 'completed', 'completed_with_comp'].includes(order.status),
     );
@@ -400,7 +579,10 @@ export class ManagerService {
       ['voided', 'partial_void', 'cancelled'].includes(order.status),
     );
     const comped = orders.filter((order) => order.status === 'completed_with_comp');
-    const grossRevenueMinor = completed.reduce((sum, order) => sum + order.totalMinor, 0);
+    const grossRevenueMinor = completed.reduce((sum, order) => sum + order.grossMinor, 0);
+    const netRevenueMinor =
+      completed.reduce((sum, order) => sum + order.totalMinor, 0) -
+      orders.reduce((sum, order) => sum + order.extraRefundMinor, 0);
     const refundMinor = orders.reduce(
       (sum, order) =>
         sum +
@@ -416,7 +598,7 @@ export class ManagerService {
       .sort((a, b) => a - b);
     const itemCounts = new Map<string, { name: string; quantity: number }>();
     for (const order of orders) {
-      for (const item of order.items) {
+      for (const item of order.items.filter(activeLine)) {
         const snapshot = item.menuItemSnapshot as Record<string, unknown>;
         const name = String(snapshot.name ?? snapshot.baseName ?? 'Menu item');
         const value = itemCounts.get(item.outletMenuItemId) ?? { name, quantity: 0 };
@@ -443,7 +625,7 @@ export class ManagerService {
       compedOrders: comped.length,
       grossRevenueMinor,
       refundMinor,
-      netRevenueMinor: grossRevenueMinor - refundMinor,
+      netRevenueMinor,
       averageOrderMinor: completed.length ? Math.round(grossRevenueMinor / completed.length) : 0,
       voidRate: orders.length ? voided.length / orders.length : 0,
       compRate: orders.length ? comped.length / orders.length : 0,
@@ -620,7 +802,7 @@ export class ManagerService {
       }
     }
     const outletFilter = range.outletId ? { outletId: range.outletId } : {};
-    const [orders, carts, recommendations, reservationHandoffSources] = await Promise.all([
+    const [rawOrders, carts, recommendations, reservationHandoffSources] = await Promise.all([
       this.prisma.order.findMany({
         where: {
           propertyId,
@@ -662,10 +844,14 @@ export class ManagerService {
       }),
     ]);
 
+    const orders = await reportOrders(this.prisma, rawOrders);
     const completedStatuses = new Set(['delivered', 'completed', 'completed_with_comp']);
     const completed = orders.filter((order) => completedStatuses.has(order.status));
     const cancelled = orders.filter((order) => ['cancelled', 'voided'].includes(order.status));
-    const grossRevenueMinor = completed.reduce((sum, order) => sum + order.totalMinor, 0);
+    const grossRevenueMinor = completed.reduce((sum, order) => sum + order.grossMinor, 0);
+    const netRevenueMinor =
+      completed.reduce((sum, order) => sum + order.totalMinor, 0) -
+      orders.reduce((sum, order) => sum + order.extraRefundMinor, 0);
     const refundMinor = orders.reduce(
       (sum, order) =>
         sum +
@@ -717,7 +903,7 @@ export class ManagerService {
         }
       }
       if (!completedStatuses.has(order.status)) continue;
-      for (const item of order.items) {
+      for (const item of order.items.filter(activeLine)) {
         const snapshot = item.menuItemSnapshot as Record<string, unknown>;
         const value = items.get(item.outletMenuItemId) ?? {
           name: String(snapshot.name ?? 'Menu item'),
@@ -748,7 +934,7 @@ export class ManagerService {
       cancelledOrders: cancelled.length,
       grossRevenueMinor,
       refundMinor,
-      netRevenueMinor: grossRevenueMinor - refundMinor,
+      netRevenueMinor,
       averageOrderMinor: completed.length ? Math.round(grossRevenueMinor / completed.length) : 0,
       cartStarts: carts.length,
       placedCarts,
@@ -976,7 +1162,11 @@ export class ManagerService {
         }
       }
 
-      const full = request.amountMinor === order.totalMinor;
+      const discount = await this.prisma.managerActionRequest.aggregate({
+        where: { orderId: order.id, action: 'discount', status: 'completed' },
+        _sum: { amountMinor: true },
+      });
+      const full = request.amountMinor === order.totalMinor - (discount._sum.amountMinor ?? 0);
       if (full && order.paymentMethod !== 'card' && this.loyalty) {
         await this.prisma.$transaction((tx) =>
           this.loyalty!.reverseOrderRedemption(
@@ -1082,6 +1272,8 @@ export class ManagerService {
           status: newStatus,
           revision: order.revision + 1,
           amountMinor: request.amountMinor,
+          correctionLineId: request.correctionLineId,
+          stockDisposition: request.stockDisposition,
         },
         reason: request.reason,
       });

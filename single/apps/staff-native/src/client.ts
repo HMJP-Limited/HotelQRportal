@@ -1,3 +1,6 @@
+import { forget, remembered } from './remember32';
+import { serviceCopies, serviceReceipt } from './pilot28';
+import { canRetryRequest } from './pilot27';
 import { Spool, retryTime } from './spool';
 import { toByteArray } from 'base64-js';
 import { appVersion } from './updates';
@@ -16,7 +19,6 @@ import {
   type Job,
   type Extra,
   type Output,
-  type Route,
   type FileData,
 } from './printing';
 import { accessKey, cacheKind, deliveryMatch } from './operations';
@@ -87,6 +89,11 @@ export async function send(
       return Object.assign(await r.blob(), {
         orderId: r.headers.get('X-Order-Id') ?? undefined,
         issue: r.headers.get('X-HotelQR-Issue'),
+        reserved: r.headers.get('X-Order-Reserved') === '1',
+        marked: r.headers.get('X-Order-Copy') === '1',
+        copies: Number(r.headers.get('X-Order-Copies') || 1),
+        zone: r.headers.get('X-Order-Timezone'),
+        paper: r.headers.get('X-Order-Paper') || undefined,
         orderKind: r.headers.get('X-Order-Document') ?? undefined,
       });
     const text = await r.text();
@@ -112,6 +119,11 @@ function open() {
 }
 let store: SQLite.SQLiteDatabase;
 export class Client {
+  preparation = '';
+  static checkStorage() {
+    store ??= open();
+    store.getFirstSync('SELECT 1 FROM jobs LIMIT 1');
+  }
   private token: string;
   user: User;
   outlets: Outlet[] = [];
@@ -120,6 +132,8 @@ export class Client {
     outletId: string;
     start: string;
     station?: string;
+    rescue?: { target: string; version: string; pilot: number; sha: string };
+    lockStation?: boolean;
     cash: boolean;
     kiosk: boolean;
     operations?: {
@@ -137,6 +151,7 @@ export class Client {
       backup: string;
       model: string;
       silent: boolean;
+      prep?: boolean;
       calibration?: { dots: number; density: number; feed: number; cut: boolean };
     }[];
   } | null;
@@ -172,30 +187,41 @@ export class Client {
     const roles = scope(this.user, o).roles.map((r) => [r.role, r.outletId, r.propertyId]);
     return this.queues.get(JSON.stringify([o.id, roles, tick]), path, (url) => this.api(url));
   }
+  assignmentKey(o: Outlet) {
+    const scope = accessKey(this.user, o);
+    return this.profile?.lockStation ? scope + '#' + this.profile.station : scope;
+  }
   cached(o: Outlet, path: string) {
     if (this.closed || Date.now() >= this.deadline) return;
     const kind = cacheKind(this.user, o, path);
     if (!kind) return;
     const entry = this.read(o, 'feed:' + kind);
     if (
-      entry?.key !== accessKey(this.user, o) ||
-      Date.now() - entry.at > (kind === 'menu' ? 8 * 3600000 : 1800000)
+      entry?.key !== this.assignmentKey(o) ||
+      Date.now() < entry.at ||
+      Date.now() - entry.at >= (kind === 'menu' ? (this.profile?.cash ? 24 : 8) * 3600000 : 1800000)
     )
       return;
     return entry.data;
   }
   hotelZone(o: Outlet): string {
     const cached = this.read(o, 'hotel-zone');
-    return cached?.key === accessKey(this.user, o) && Date.now() - cached.at < 8 * 3600000
+    return cached?.key === this.assignmentKey(o) && Date.now() - cached.at < 8 * 3600000
       ? cached.zone
       : '';
   }
   private storeFeed(path: string, result: any) {
+    if (path.startsWith('/staff/hotel-information/') && result?.displayName) {
+      for (const o of this.outlets)
+        if (path === '/staff/hotel-information/' + o.propertyId)
+          this.save(o, 'offline-hotel', { displayName: result.displayName });
+      return;
+    }
     if (path.startsWith('/staff/mobile/activity/')) {
       const o = this.outlets.find((v) => path === '/staff/mobile/activity/' + v.id);
       if (o && result?.zone)
         this.save(o, 'hotel-zone', {
-          key: accessKey(this.user, o),
+          key: this.assignmentKey(o),
           zone: result.zone,
           at: Date.now(),
         });
@@ -204,7 +230,7 @@ export class Client {
     for (const o of this.outlets) {
       const kind = cacheKind(this.user, o, path);
       if (!kind) continue;
-      this.save(o, 'feed:' + kind, { at: Date.now(), key: accessKey(this.user, o), data: result });
+      this.save(o, 'feed:' + kind, { at: Date.now(), key: this.assignmentKey(o), data: result });
       break;
     }
   }
@@ -215,16 +241,31 @@ export class Client {
   stepUp: () => Promise<string> = async () => '';
   private refreshing?: Promise<void>;
   private syncing = false;
+  readonly localOnly: boolean;
+  touchOffline = () => {};
   constructor(session: any) {
+    this.localOnly = session.localOnly === true && !session.accessToken;
     this.user = session.user;
     this.token = session.accessToken;
-    if (!this.token || !this.user?.roles?.length)
+    if ((!this.localOnly && !this.token) || !this.user?.roles?.length)
       throw Error('No staff assignment. Contact your administrator.');
     store ??= open();
+    store.runSync(
+      "DELETE FROM records WHERE (ref GLOB 'local-order:*' OR ref GLOB 'local-print:*' OR ref GLOB 'finance-archive:*') AND created<?",
+      Date.now() - 30 * 86400000,
+    );
+    // Honour each operator's configured receipt retention on restart.
+    store.runSync(
+      `DELETE FROM records WHERE instr(ref,'pdf:')=1 AND created<=? - 3600000 *
+      coalesce((SELECT CASE WHEN json_extract(policy.payload,'$.hours') IN (1,4,8,12,24)
+        THEN json_extract(policy.payload,'$.hours') ELSE 8 END FROM records policy
+        WHERE policy.actor=records.actor AND policy.outlet=records.outlet AND policy.ref='cache-policy'),8)`,
+      Date.now(),
+    );
     // Age ordinary drafts and checkout links out without discarding unresolved submissions.
     store.runSync(
       `DELETE FROM records WHERE created < ? AND (
-      instr(ref,'feed:')=1 OR instr(ref,'pdf:')=1 OR instr(ref,'printed:')=1 OR ref = 'receipt' OR ref = 'history' OR instr(ref,'checkout:') = 1 OR instr(ref,'pending-card:') = 1
+      instr(ref,'feed:')=1 OR instr(ref,'printed:')=1 OR ref = 'receipt' OR ref = 'history' OR instr(ref,'checkout:') = 1 OR instr(ref,'pending-card:') = 1
       OR (ref = 'draft' AND NOT EXISTS (
         SELECT 1 FROM records AS pending WHERE pending.actor=records.actor
           AND pending.outlet=records.outlet AND pending.ref='placing'
@@ -233,17 +274,22 @@ export class Client {
       Date.now() - 8 * 3600000,
     );
   }
-  close() {
+  lockSession() {
+    if (this.localOnly || remembered() !== 'none') this.close(true);
+    else this.close();
+  }
+  close(keep = false, switchStaff = false) {
     push.enable(false);
     if (this.closed) return;
     this.closed = true;
+    if (!keep) forget(this.user.id, switchStaff);
     NativeModules.HotelPrinter?.queueWake?.(false);
     const token = this.token;
     this.token = '';
     this.menus.clear();
     this.queues.clear();
     this.onClose();
-    void send('/auth/logout', token, {}).catch(() => {});
+    if (!keep && !this.localOnly) void send('/auth/logout', token, {}).catch(() => {});
   }
   realtime(o: Outlet, invalidate: () => void) {
     const socket = io(origin + '/realtime', {
@@ -314,12 +360,26 @@ export class Client {
     if (!r.idleUntil || !r.expiresAt) throw Error('Session limits unavailable');
     this.deadline = Math.min(r.idleUntil, r.expiresAt);
   }
+  private grantSequence = 0;
+  async refreshGrants() {
+    if (this.localOnly || this.closed) return;
+    const sequence = ++this.grantSequence;
+    const data = await this.api('/staff/my-page-access').catch(() => null);
+    if (sequence !== this.grantSequence || this.closed) return;
+    const grants = Array.isArray(data?.grants) ? data.grants : [];
+    if (JSON.stringify(this.user.grants ?? []) === JSON.stringify(grants)) return;
+    this.user = { ...this.user, grants };
+    this.queues.clear();
+    this.menus.clear();
+    this.onChange();
+  }
   async access() {
     if (this.profile === undefined) {
       const config = await this.api('/staff/mobile/profile');
       if (!config || !('profile' in config)) throw Error('Check device approval');
       this.profile = config.profile;
     }
+    await this.refreshGrants();
     const list: Outlet[] = await this.api('/staff/outlets');
     this.outlets = list.filter(
       (o) =>
@@ -335,7 +395,7 @@ export class Client {
     this.token = s.accessToken;
     this.queues.clear();
     this.menus.clear();
-    this.user = s.user;
+    this.user = { ...s.user, grants: this.user.grants };
     this.outlets = this.outlets.filter((o) => scope(this.user, o).roles.length);
     this.onChange();
   }
@@ -429,7 +489,10 @@ export class Client {
         previous.path !== path ||
         previous.method !== method ||
         this.records(o, key).some(
-          (r) => r.ref === key && Date.now() - r.created > this.operations.orderHours * 3600000,
+          (r) =>
+            r.ref === key &&
+            (Date.now() < r.created ||
+              Date.now() - r.created > this.operations.orderHours * 3600000),
         ))
     )
       throw Error(
@@ -443,14 +506,17 @@ export class Client {
     )
       throw Error('Check collection first in the payment queue.');
     if (!previous) this.save(o, key, intent);
+    this.event(o, 'payment', previous ? 'Retry original request' : 'Request started');
     this.onChange();
     try {
       const result = await this.api(path, intent.payload, method, false, intent.id);
       if (result?.checkoutUrl?.startsWith('https://'))
         this.save(o, 'checkout:' + path, { url: result.checkoutUrl, title });
       this.save(o, key);
+      this.event(o, 'payment', 'Server responded');
       return result;
     } catch (e) {
+      this.event(o, 'payment', 'Review original');
       if (!previous && e instanceof Failure && [400, 403, 404, 422].includes(e.status))
         this.save(o, key);
       throw e;
@@ -467,6 +533,7 @@ export class Client {
       [{ number, status, at: Date.now() }, ...(this.read(o, 'pos-log') ?? [])].slice(0, 20),
     );
     this.save(o, ref);
+    this.event(o, 'payment', 'Terminal response');
     this.save(o, 'recovery:' + ref);
     this.onChange();
     return true;
@@ -534,6 +601,14 @@ export class Client {
     }
   }
   hasReplay() {
+    if (
+      this.profile?.cash &&
+      this.outlets.some((o) => {
+        const r = this.read(o, 'finance-shift');
+        return r?.batch?.closed && !r.sent && scope(this.user, o).has('cashier');
+      })
+    )
+      return true;
     return !!store.getFirstSync(
       "SELECT 1 FROM jobs WHERE actor=? AND problem IS NULL UNION ALL SELECT 1 FROM records WHERE actor=? AND (ref GLOB 'proof:*' OR ref GLOB 'kds:*' OR ref GLOB 'delivery:*' OR ref GLOB 'seen-pending:*' OR (ref='print-results' AND payload<>'[]')) LIMIT 1",
       this.user.id,
@@ -587,7 +662,8 @@ export class Client {
     }
   }
   async syncDeliveries(o: Outlet) {
-    if (!scope(this.user, o).pages.some((p) => p.to === '/runner')) return;
+    const rights = scope(this.user, o);
+    if (!(rights.basic('/runner') || rights.task('runner.deliver'))) return;
     await this.syncPhotos(o);
     for (const { ref, value, created } of this.records(o, 'delivery:')) {
       if (this.read(o, 'proof:' + value.ticket)) continue;
@@ -614,14 +690,22 @@ export class Client {
   }
   async syncKitchen(o: Outlet) {
     const pending = this.records(o, 'kds:').filter((r) => !r.value.problem);
-    const { has } = scope(this.user, o);
-    if (!pending.length || !has('kitchen', 'bar', 'manager')) return;
+    const { has, task } = scope(this.user, o);
+    if (
+      !pending.length ||
+      !(has('kitchen', 'bar', 'manager') || task('kitchen.items', 'kitchen.advance'))
+    )
+      return;
     for (const { ref, value, created } of pending) {
       try {
         const rows = await this.api('/staff/outlet/' + o.id + '/kds');
         if (
           Date.now() - created > 30 * 60000 ||
-          !kitchenMatch(value, rows, !has('kitchen', 'manager'))
+          !kitchenMatch(
+            value,
+            rows,
+            !has('kitchen', 'manager') && !task('kitchen.items', 'kitchen.advance'),
+          )
         ) {
           this.save(o, ref, {
             ...value,
@@ -646,9 +730,10 @@ export class Client {
     file = false,
     key?: string,
   ): Promise<any> {
+    if (this.localOnly) throw Error('Sign in online to sync');
     const run = async (proof?: string) => {
       if (this.closed || Date.now() >= this.deadline) {
-        this.close();
+        this.lockSession();
         throw new Failure(401, 'Sign in again');
       }
       const result = await send(path, this.token, data, method, file, proof, key);
@@ -678,7 +763,10 @@ export class Client {
           return await run();
         } catch (err) {
           if (err instanceof Failure && err.code === 'STEP_UP_REQUIRED') return this.verify(run);
-          if (err instanceof Failure && [401, 403].includes(err.status)) this.close();
+          if (err instanceof Failure && [401, 403].includes(err.status)) {
+            if (Date.now() >= this.deadline) this.lockSession();
+            else this.close();
+          }
           throw err;
         }
       }
@@ -687,6 +775,29 @@ export class Client {
       }
       throw e;
     }
+  }
+  async saveTasks(o: Outlet, change: unknown) {
+    if (
+      this.localOnly ||
+      this.closed ||
+      Date.now() >= this.deadline ||
+      this.profile?.lockStation ||
+      !this.user.roles.some(
+        (r) => r.role === 'group_admin' && r.propertyId === o.propertyId && !r.outletId,
+      )
+    )
+      throw Error('Hotel owner access required');
+    return this.verify((proof) => {
+      if (this.closed || Date.now() >= this.deadline) throw Error('Sign in again');
+      return send(
+        '/admin/properties/' + o.propertyId + '/page-access',
+        this.token,
+        change,
+        'PUT',
+        false,
+        proof,
+      );
+    });
   }
   private async verify(run: (proof: string) => Promise<any>) {
     let proof;
@@ -743,7 +854,15 @@ export class Client {
       "SELECT ref,created FROM records WHERE actor=? AND outlet=? AND instr(ref,'pdf:')=1 AND json_extract(payload,'$.key')=? ORDER BY created DESC",
       this.user.id,
       o.id,
-      accessKey(this.user, o),
+      this.assignmentKey(o),
+    );
+  }
+  invalidateOrderCopies(o: Outlet, id: string) {
+    // An amendment invalidates every page size and reference alias on this device.
+    store.runSync(
+      "DELETE FROM records WHERE outlet=? AND instr(ref,'pdf:')=1 AND json_extract(payload,'$.orderId')=?",
+      o.id,
+      id,
     );
   }
   cachedPdf(o: Outlet, path: string) {
@@ -755,7 +874,7 @@ export class Client {
       return;
     const row = this.read(o, 'pdf:' + path);
     if (
-      row?.key === accessKey(this.user, o) &&
+      row?.key === this.assignmentKey(o) &&
       this.cachePolicy(o).limit > 0 &&
       Date.now() - row.at < this.cachePolicy(o).hours * 3600000
     )
@@ -833,7 +952,11 @@ export class Client {
         this.history(o).map((j) => (j.id === id ? job : j)),
       );
       this.save(o, key);
-      this.feedback(o, { ...job, id: Crypto.randomUUID() }, confirmed ? 'confirmed' : 'missing');
+      this.feedback(
+        o,
+        job.tracked ? job : { ...job, id: Crypto.randomUUID() },
+        confirmed ? 'confirmed' : 'missing',
+      );
     });
     void this.flushResults(o);
     this.onChange();
@@ -846,7 +969,7 @@ export class Client {
         this.syncing ||
         has('SELECT 1 FROM jobs LIMIT 1') ||
         has(
-          `SELECT 1 FROM records WHERE ref='placing' OR ref GLOB 'kds:*' OR ref GLOB 'delivery:*' OR ref GLOB 'proof:*'
+          `SELECT 1 FROM records WHERE ref='finance-shift' OR ref='placing' OR (ref='held' AND payload<>'[]') OR ref='draft' OR ref GLOB 'kds:*' OR ref GLOB 'delivery:*' OR ref GLOB 'proof:*'
        OR ref GLOB 'manual:*' OR ref GLOB 'cash:*' OR ref GLOB 'split:*' OR ref GLOB 'correction:*'
        OR ref GLOB 'checkout:*' OR ref GLOB 'pending-card:*' OR ref GLOB 'terminal:*' LIMIT 1`,
         ),
@@ -854,12 +977,332 @@ export class Client {
         this.printing ||
         this.reporting.size > 0 ||
         has(
-          "SELECT 1 FROM records WHERE ref GLOB 'spool:*' OR ref GLOB 'review-print:*' OR ref GLOB 'receipt-queue:*' OR ref GLOB 'seen-pending:*' LIMIT 1",
+          "SELECT 1 FROM records WHERE ref GLOB 'split-output:*' OR ref GLOB 'spool:*' OR ref GLOB 'review-print:*' OR ref GLOB 'receipt-queue:*' OR ref GLOB 'seen-pending:*' LIMIT 1",
         ) ||
         has("SELECT 1 FROM records WHERE ref='print-results'  AND payload <> '[]' LIMIT 1"),
     };
   }
-  private spool = new Spool();
+  private spool = new Spool(true);
+  confirmPaper(o: Outlet, ref: string, attempt: { at: number; attempt?: number }) {
+    const current = this.read(o, ref);
+    if (!current || current.at !== attempt.at || current.attempt !== attempt.attempt) return;
+    if (ref.startsWith('split-output:')) this.save(o, ref);
+    if (ref.startsWith('local-print:') && /unconfirmed|Check paper/i.test(current.result))
+      this.save(o, ref, { ...current, checkedAt: Date.now() });
+  }
+  cachedTemplates(o: Outlet) {
+    const saved = this.read(o, 'print-templates');
+    if (
+      saved?.key === this.assignmentKey(o) &&
+      saved.data?.propertyId === o.propertyId &&
+      saved.data?.outletId === o.id
+    )
+      return saved as { key: string; at: number; data: import('./templates').Templates };
+  }
+  async syncTemplates(o: Outlet, offlineAllowed = false) {
+    const key = this.assignmentKey(o);
+    if (!this.localOnly) {
+      try {
+        const data = await this.api('/staff/mobile/printing/' + o.id + '/templates');
+        if (
+          data?.version !== 1 ||
+          data.outletId !== o.id ||
+          data.propertyId !== o.propertyId ||
+          !Array.isArray(data.documents) ||
+          this.closed ||
+          this.assignmentKey(o) !== key ||
+          !this.outlets.some((x) => x.id === o.id && x.propertyId === o.propertyId)
+        )
+          throw Error('Check outlet print templates');
+        this.save(o, 'print-templates', { key, at: Date.now(), data });
+        return data as import('./templates').Templates;
+      } catch (e) {
+        if (e instanceof Failure && [401, 403, 404].includes(e.status))
+          this.save(o, 'print-templates');
+        if (
+          !offlineAllowed ||
+          !(e instanceof TypeError || (e instanceof Error && e.name === 'AbortError'))
+        )
+          throw e;
+      }
+    }
+    const saved = this.cachedTemplates(o);
+    if (!offlineAllowed || !saved)
+      throw Error('Reconnect to sync the QR Admin print template for this outlet.');
+    return saved.data;
+  }
+  private async systemFor(o: Outlet, route: string, paper?: string) {
+    if (!paper) return false;
+    if (sheets.includes(paper)) return true;
+    const width = await NativeModules.HotelPrinter?.rollWidth?.(this.printerKey(o, route));
+    return !!width && width + 'mm' !== paper;
+  }
+  async stationOutput(
+    o: Outlet,
+    route: import('./printing').Route,
+    ref: string,
+    render: (width: number, copy: boolean) => Promise<string>,
+    system = false,
+    paper?: string,
+  ) {
+    return this.spool.enqueue(route, o.id + ':' + ref + ':' + route, async () => {
+      const key = 'local-print:' + ref + ':' + route;
+      const old = this.read(o, key);
+      system = system || (await this.systemFor(o, route, paper));
+      const width = system
+        ? 0
+        : (await NativeModules.HotelPrinter?.rollWidth?.(this.printerKey(o, route))) || 0;
+      const uri = await render(width, !!old);
+      if (
+        this.closed ||
+        this.paused ||
+        Date.now() >= this.deadline ||
+        !this.outlets.some((v) => v.id === o.id)
+      )
+        throw Error('Check outlet and station printer');
+      const item = {
+        ref,
+        at: Date.now(),
+        route,
+        width,
+        attempt: (old?.attempt || 0) + 1,
+        result: 'Check paper before reprinting',
+      };
+      this.save(o, key, item);
+      const result = await this.output(uri, false, 'pdf', route, system, o);
+      this.save(o, key, { ...item, result });
+      if (result.startsWith('Output unconfirmed')) throw Error(result);
+      return result;
+    });
+  }
+  async templateOutput(
+    o: Outlet,
+    route: import('./printing').Route,
+    ref: string,
+    kind: 'sales' | 'check' | 'bot' | 'kot' | 'summary',
+    data: (
+      copy: boolean,
+      zone: string,
+    ) => Promise<Parameters<typeof import('./templates').localPdf>[3]>,
+  ) {
+    const { templateFor, localPdf } = await import('./templates');
+    const t = await this.syncTemplates(o, true);
+    const style = templateFor(t, o, kind);
+    const key = this.assignmentKey(o);
+    return this.stationOutput(
+      o,
+      route,
+      ref,
+      async (_width, copy) => {
+        if (this.assignmentKey(o) !== key) throw Error('Check your outlet and sign in again.');
+        const input = await data(copy, t.zone);
+        if (input.kind !== kind) throw Error('Unexpected print template');
+        return localPdf(t, o, this.user.name, input);
+      },
+      false,
+      style.paper,
+    );
+  }
+  private localSite(o: Outlet) {
+    return {
+      operator: this.user.name,
+      terminal: this.profile?.name || 'Android',
+      hotel: this.read(o, 'offline-hotel')?.displayName,
+      zone: this.read(o, 'finance-cache')?.zone || this.hotelZone(o),
+    };
+  }
+  private reviewing = new Set<string>();
+  async archivedTicket(o: Outlet, ref: string, id: string) {
+    if (!ref.startsWith('finance-archive:') || !scope(this.user, o).has('cashier'))
+      throw Error('Cashier access required');
+    const batchId = ref.slice('finance-archive:'.length);
+    return this.templateOutput(o, 'receipt', 'Archive ' + batchId + ' ' + id, 'sales', async () => {
+      const a = this.read(o, ref);
+      if (!a || !scope(this.user, o).has('cashier')) throw Error('Check the archived shift');
+      return (await import('./templates')).archive(a, id, batchId);
+    });
+  }
+  async reviewBatch(
+    o: Outlet,
+    id: string,
+    decision?: { checks: unknown[]; reason: string },
+    automatic = false,
+  ) {
+    const shift = this.read(o, 'finance-shift'),
+      b: import('./finance34').Batch = shift?.batch;
+    const permitted = () =>
+      !this.closed &&
+      !this.paused &&
+      !this.localOnly &&
+      Date.now() < this.deadline &&
+      this.profile?.cash &&
+      (!this.profile.outletId || this.profile.outletId === o.id) &&
+      this.outlets.some((r) => r.id === o.id) &&
+      scope(this.user, o).has('cashier');
+    if (!permitted() || !b?.closed || b.id !== id || (decision && !shift.sent))
+      throw Error('Check the closed till and sign in again');
+    const pending = new Set(this.jobs(o).map((j) => j.id));
+    if (b.entries.some((e) => e.request && pending.has(e.request)))
+      throw Error('Sync the linked orders first');
+    if (this.reviewing.has(o.id)) throw Error('Review already in progress');
+    const last = this.read(o, 'finance-attempt');
+    if (
+      automatic &&
+      last?.id === id &&
+      Date.now() >= last.at &&
+      Date.now() - last.at < (shift.sent ? 120000 : 30000)
+    )
+      return;
+    this.reviewing.add(o.id);
+    try {
+      this.save(o, 'finance-attempt', { id, at: Date.now() });
+      const root = '/staff/outlets/' + o.id + '/offline-finance';
+      // Re-submit the identical frozen batch to retrieve an existing review. Never auto-post payments.
+      const result = decision
+        ? await this.api(root + '/reconcile', { ...decision, id, checked: true })
+        : (await this.api(root + '/submit', b)).result;
+      if (!permitted() || JSON.stringify(this.read(o, 'finance-shift')) !== JSON.stringify(shift))
+        throw Error('Reopen the shift before continuing');
+      store.withTransactionSync(() => {
+        this.save(o, 'finance-review', { id, at: Date.now(), failed: false });
+        if (!result) {
+          this.save(o, 'finance-shift', { ...shift, sent: true });
+          return;
+        }
+        const snapshot = this.read(o, 'finance-cache');
+        const expected =
+          b.baseline + b.entries.reduce((n, e) => n + (e.tendered !== null ? e.amount : 0), 0);
+        const numbers = Object.fromEntries(
+          b.entries.map((e) => [
+            e.id,
+            e.order
+              ? snapshot?.orders?.find((v: any) => v.order === e.order)?.number
+              : this.read(o, 'local-order:' + e.request)?.number,
+          ]),
+        );
+        this.save(o, 'finance-archive:' + id, {
+          date: b.date,
+          expected,
+          numbers,
+          site: this.localSite(o),
+          result,
+          entries: b.entries.map((e) => ({ ...e, reference: e.reference?.slice(-4) ?? null })),
+        });
+        this.save(o, 'finance-last', result);
+        this.save(o, 'finance-cache');
+        this.save(o, 'finance-shift');
+        this.save(o, 'finance-attempt');
+      });
+      this.onChange();
+      return result;
+    } catch (error) {
+      if (this.read(o, 'finance-shift')?.batch?.id === id)
+        this.save(o, 'finance-review', { id, at: Date.now(), failed: true });
+      this.onChange();
+      throw error;
+    } finally {
+      this.reviewing.delete(o.id);
+    }
+  }
+  async collectionTicket(o: Outlet, id: string) {
+    if (!scope(this.user, o).has('cashier')) throw Error('Cashier access required');
+    const row = () => this.read(o, 'finance-shift')?.batch?.entries?.find((e: any) => e.id === id);
+    const entry = row();
+    if (!entry) throw Error('Refresh the till');
+    if (entry.request && this.jobs(o).some((j) => j.id === entry.request))
+      return this.savedTicket(o, entry.request, 'receipt');
+    return this.templateOutput(o, 'receipt', 'Collection ' + id, 'sales', async (copy, zone) => {
+      const e = row();
+      if (!e) throw Error('Refresh the till');
+      const n = e.request
+        ? 'Local ' + e.request.slice(0, 8)
+        : this.read(o, 'finance-cache')?.orders?.find((v: any) => v.order === e.order)?.number;
+      if (!n) throw Error('Check the linked bill');
+      return (await import('./templates')).collection(e, n, copy, this.localSite(o).terminal, zone);
+    });
+  }
+  async savedTicket(o: Outlet, id: string, route: import('./printing').Route) {
+    return this.templateOutput(
+      o,
+      route,
+      'Saved ' + id,
+      route === 'receipt' ? 'check' : route === 'bar' ? 'bot' : 'kot',
+      async (copy, zone) => {
+        const job = this.jobs(o).find((j) => j.id === id);
+        if (
+          !job ||
+          !replayable(job, this.user, o) ||
+          this.read(o, 'replaying:' + id) ||
+          this.syncing
+        )
+          throw Error('Check order status');
+        return (await import('./templates')).savedOrder(
+          job,
+          route,
+          copy,
+          this.localSite(o).terminal,
+          this.pendingCollection(o, id),
+          zone,
+        );
+      },
+    );
+  }
+  async splitPrint(o: Outlet, t: import('./pilot31').SplitTicket, auto = false, reason?: string) {
+    const { checkTicket, sendTicket } = await import('./pilot31');
+    const route = t.section === 'food' ? 'kitchen' : 'bar',
+      key = this.printerKey(o, route);
+    return this.spool.enqueue(route, 'split:' + t.id + ':' + t.revision, async () => {
+      const valid = () =>
+        !this.closed &&
+        !this.paused &&
+        Date.now() < this.deadline &&
+        this.outlets.some((x) => x.id === o.id && x.propertyId === o.propertyId);
+      const printer = NativeModules.HotelPrinter;
+      const action = checkTicket(t, o.id, auto, reason);
+      if (
+        !valid() ||
+        (auto && (this.read(o, 'print-paused') || !(await printer?.automaticReady(key))))
+      )
+        throw Error('Check outlet and station printer');
+      const { templateFor, localPdf, preparation } = await import('./templates');
+      const templates = await this.syncTemplates(o);
+      const doc = preparation(t, action === 'reprint');
+      const style = templateFor(templates, o, doc.kind);
+      const system = await this.systemFor(o, route, style.paper);
+      if (auto && (system || !templates.automatic[route]))
+        throw Error('Check QR Admin automatic printing and paper');
+      const uri = await localPdf(templates, o, this.user.name, doc);
+      if (!valid()) throw Error('Check outlet and station printer');
+      const send = (op: string) =>
+        this.api('/staff/pos-operations/' + o.propertyId + '/tickets/' + t.id, {
+          action: op,
+          revision: t.revision,
+          ...(op === 'reprint' ? { reason: reason?.trim() } : {}),
+        });
+      const ref = 'split-output:' + t.id;
+      await sendTicket(
+        () => send(action),
+        async () => {
+          this.save(o, ref, {
+            number: t.number,
+            revision: t.revision,
+            route,
+            at: Date.now(),
+            state: 'unconfirmed',
+          });
+          if (!valid()) return false;
+          if (auto) return !!(await printer.directFor(key, uri));
+          return ['Sent to printer', 'Android job completed'].includes(
+            await this.output(uri, false, 'pdf', route, system, o),
+          );
+        },
+        async (outcome) => {
+          await send(outcome);
+          if (outcome === 'sent') this.save(o, ref);
+        },
+      );
+    });
+  }
   private get printing() {
     return this.spool.busy;
   }
@@ -899,7 +1342,7 @@ export class Client {
         !v ||
         original.at !== v.at ||
         original.attempts !== v.attempts ||
-        v.key !== accessKey(this.user, o) ||
+        v.key !== this.assignmentKey(o) ||
         !kinds(scope(this.user, o)).includes(v.kind)
       )
         throw Error('Refresh the queue and check your outlet.');
@@ -926,7 +1369,7 @@ export class Client {
         value.problem ||
         Date.now() - Math.min(created, value.at) > this.operations.printMinutes * 60000 ||
         (value.attempts ?? 0) >= this.operations.attempts ||
-        value.key !== accessKey(this.user, o) ||
+        value.key !== this.assignmentKey(o) ||
         value.next > Date.now()
       )
         continue;
@@ -969,20 +1412,37 @@ export class Client {
       if (!saved) throw Error('Open the bill online before printing a saved copy.');
       return saved;
     }
-    const blob = await this.api(path, undefined, undefined, true);
+    const reserve = /[?&]print=1(?:&|$)/.test(path);
+    const blob = await this.api(
+      reserve ? path + '&output=mobile' : path,
+      undefined,
+      undefined,
+      true,
+    );
+    if (
+      reserve &&
+      (!blob.reserved || (blob.orderKind === 'check' && blob.copies !== (blob.marked ? 1 : 2)))
+    )
+      throw Error('Verify the print service before retrying');
     const uri = await readFile(blob);
     if (!uri.split(',')[1]?.startsWith('JVBER')) throw Error('Expected PDF');
     const file = {
       uri,
       kind: blob.orderKind,
+      paper: blob.paper,
+      reserved: blob.reserved,
+      marked: blob.marked,
+      copies: blob.copies,
       orderId: blob.orderId,
       at: Date.now(),
-      key: accessKey(this.user, o),
+      key: this.assignmentKey(o),
     };
     if (
       !this.closed &&
       this.cachePolicy(o).limit > 0 &&
       uri.length <= 1800000 &&
+      !blob.marked &&
+      (!blob.copies || (Number.isInteger(blob.copies) && blob.copies >= 1 && blob.copies <= 3)) &&
       !path.includes('reprint=') &&
       !path.includes('document=')
     ) {
@@ -1001,6 +1461,7 @@ export class Client {
     options: {
       paper?: string;
       offline?: boolean;
+      prep?: boolean;
       event?: string;
       incoming?: string;
       forceCopy?: boolean;
@@ -1013,7 +1474,7 @@ export class Client {
     const current = this.read(o, id);
     if (persist && (this.spool.has(id) || (current && !resume)))
       throw Error('Already queued. Open Sync centre to review.');
-    if (resume && (!current || resume !== id || current.key !== accessKey(this.user, o)))
+    if (resume && (!current || resume !== id || current.key !== this.assignmentKey(o)))
       throw Error('Review the original outlet.');
     if (persist && !resume) {
       if (
@@ -1030,7 +1491,7 @@ export class Client {
         mode,
         options,
         route,
-        key: accessKey(this.user, o),
+        key: this.assignmentKey(o),
         at: Date.now(),
       });
       this.onChange();
@@ -1049,13 +1510,14 @@ export class Client {
         };
         assertAccess();
         const started = Date.now();
-        const { paper = '', offline = false, event } = options;
+        const { offline = false, event } = options;
+        const paper = ''; // Ignore manual size overrides from earlier queued jobs.
         const path = printPath(
           o.id,
           ref,
           requested,
           paper,
-          (mode === 'preview' || mode === 'save') && !offline && options.forceCopy,
+          !offline && options.forceCopy,
           !offline && (mode === 'print' || mode === 'system'),
         );
         let file = await this.orderFile(o, path, offline);
@@ -1070,14 +1532,20 @@ export class Client {
         if (!offline) {
           if (!file.orderId || !file.kind || file.kind === 'auto')
             throw Error('Confirm the order before printing.');
-          const decision = await this.api('/staff/mobile/printing/' + o.id + '/original', {
-            kind,
-            id: orderId,
-            source: mode === 'save' || mode === 'share' ? mode : 'mobile',
-            marked: repeat || !!options.forceCopy,
-          });
+          const decision = file.reserved
+            ? { repeat: file.marked }
+            : await this.api('/staff/mobile/printing/' + o.id + '/original', {
+                kind,
+                id: orderId,
+                source: mode === 'save' || mode === 'share' ? mode : 'mobile',
+                marked: repeat || !!options.forceCopy,
+              });
           if (typeof decision?.repeat !== 'boolean')
             throw Error('Check the printer before continuing.');
+          if (options.prep && (repeat || decision.repeat)) {
+            this.save(o, id);
+            return;
+          }
           repeat = repeat || decision.repeat;
           this.save(o, printKey(orderId, kind), true);
           assertAccess();
@@ -1089,7 +1557,7 @@ export class Client {
             if (persist) this.save(o, id);
             return;
           }
-          if (!offline)
+          if (!offline && !file.marked)
             file = await this.orderFile(
               o,
               printPath(o.id, orderId, kind, paper, true, persist),
@@ -1137,7 +1605,8 @@ export class Client {
         }
         if (mode === 'save') throw Error('Use Share PDF for marked copies.');
         const route = routeFor(kind);
-        const system = mode === 'system' || forcedA4(kind) || sheets.includes(paper);
+        const system =
+          mode === 'system' || forcedA4(kind) || (await this.systemFor(o, route, file.paper));
         const job: Job = {
           id: Crypto.randomUUID(),
           ref,
@@ -1146,6 +1615,7 @@ export class Client {
           reason,
           event,
           incoming: options.incoming,
+          copies: offline ? 1 : file.copies,
           prepareMs: Date.now() - started,
           at: Date.now(),
           route: mode === 'share' ? 'Share' : system ? 'System' : route,
@@ -1199,10 +1669,180 @@ export class Client {
       ),
     );
   }
+  async changePrint(
+    o: Outlet,
+    row: { id: string; station: string; delivery?: string },
+    auto: boolean,
+  ) {
+    const route = row.station === 'bar' ? 'bar' : 'kitchen',
+      kind = route === 'bar' ? 'bot' : 'kot';
+    const path = orders + '/outlets/' + o.id + '/changes/' + row.id;
+    return this.spool.enqueue(route, 'changes:' + row.id, async () => {
+      const valid = () =>
+        !this.paused &&
+        !this.closed &&
+        Date.now() < this.deadline &&
+        this.outlets.some((v) => v.id === o.id) &&
+        kinds(scope(this.user, o)).includes(kind);
+      if (!valid()) throw Error('Check outlet access');
+      const printer = NativeModules.HotelPrinter,
+        key = this.printerKey(o, route);
+      if (
+        auto &&
+        (!printer || this.read(o, 'print-paused') || !(await printer.automaticReady(key)))
+      )
+        throw Error('Check printer');
+      const attempt = Crypto.randomUUID();
+      const action = auto || row.delivery === 'waiting' ? 'original' : 'copy';
+      const blob = await this.api(path, { attempt, action }, 'POST', true);
+      let result = 'uncertain';
+      try {
+        const uri = await readFile(blob);
+        if (!valid() || !uri.split(',')[1]?.startsWith('JVBER')) throw Error('Check ticket');
+        if (auto) {
+          if ((await this.systemFor(o, route, blob.paper)) || !(await printer.directFor(key, uri)))
+            throw Error('Review station printer');
+          result = 'submitted';
+        } else {
+          const output = await this.output(
+            uri,
+            false,
+            'pdf',
+            route,
+            await this.systemFor(o, route, blob.paper),
+            o,
+          );
+          if (['Sent to printer', 'Android job completed'].includes(output)) result = 'submitted';
+          Alert.alert(output, 'Check the paper before repeating a change.');
+        }
+      } finally {
+        if (valid()) await this.api(path, { attempt, action: result });
+      }
+    });
+  }
   async pdf(path: string) {
     const uri = await readFile(await this.api(path, undefined, undefined, true));
     if (!uri.split(',')[1]?.startsWith('JVBER')) throw Error('Expected PDF');
     return uri;
+  }
+  async previewService(o: Outlet, team: string, id: string) {
+    const uri = await readFile(
+      await this.api(
+        '/staff/outlets/' + o.id + '/departments/print',
+        { team, id, preview: true },
+        'POST',
+        true,
+      ),
+    );
+    if (
+      this.closed ||
+      this.paused ||
+      Date.now() >= this.deadline ||
+      !uri.split(',')[1]?.startsWith('JVBER')
+    )
+      throw Error('Preview unavailable');
+    return uri;
+  }
+  async servicePrint(o: Outlet, team: string, id?: string, auto = false, days = 0, page = 1) {
+    const path = '/staff/outlets/' + o.id + '/departments';
+    const key = 'dept-' + team,
+      ref = id || team + '-' + Date.now();
+    const spool = 'spool:' + JSON.stringify([o.id, key, ref]);
+    if (this.read(o, spool) || this.spool.has(spool))
+      throw Error('Already queued. Open Sync centre to review.');
+    return this.spool.enqueue('receipt', spool, async () => {
+      const settings = await this.api(path);
+      const config = settings.teams.find((t: any) => t.team === team);
+      if (!config) throw Error('Check your access.');
+      const printer = NativeModules.HotelPrinter;
+      const width = await printer?.rollWidth?.(this.printerKey(o, key));
+      const system = sheets.includes(config.paper) || !width || !!this.read(o, 'system-' + key);
+      if (
+        auto &&
+        (system ||
+          !this.read(o, 'auto-' + key) ||
+          !config.automatic ||
+          this.read(o, 'print-paused') ||
+          !this.profile?.kiosk ||
+          this.profile.outletId !== o.id)
+      )
+        return;
+      if (!system) {
+        if (auto && !(await printer.automaticReady(this.printerKey(o, key))))
+          throw Error('Calibrate and enable silent printing first.');
+        if (!width || width + 'mm' !== config.paper)
+          throw Error('Set up a matching roll or choose system printing');
+      }
+      const job: Job = {
+        kind: 'dispatch',
+        id: Crypto.randomUUID(),
+        ref,
+        route: key,
+        at: Date.now(),
+        orderId: ref,
+        state: 'Interrupted · check paper',
+      };
+      const copies = Array.from({ length: serviceCopies(system, config.copies) }, (_, i) =>
+        i ? Crypto.randomUUID() : job.id,
+      );
+      job.tracked = !!id;
+      this.save(o, spool, job);
+      try {
+        const blob = await this.api(
+          path + '/print',
+          {
+            team,
+            id,
+            auto,
+            days,
+            page,
+            ...(id
+              ? {
+                  jobs: copies,
+                  station: (
+                    this.profile?.name?.trim() || (system ? 'Android system' : 'Android')
+                  ).slice(0, 80),
+                }
+              : {}),
+          },
+          'POST',
+          true,
+        ).catch((err) => {
+          if (
+            auto &&
+            err instanceof Failure &&
+            err.status === 409 &&
+            /Already issued|Not eligible for automatic printing/.test(err.message)
+          )
+            return null;
+          if (auto && id && (!(err instanceof Failure) || err.status >= 500)) {
+            this.event(
+              o,
+              'alerts',
+              'Check original before reprinting · ' + team + ' · ' + ref.slice(0, 8),
+            );
+            this.save(o, 'review-print:' + job.id, job);
+          }
+          throw err;
+        });
+        if (!blob) return;
+        const uri = await readFile(blob);
+        if (!uri.split(',')[1]?.startsWith('JVBER')) throw Error('Expected PDF');
+        for (let n = 0; n < (system ? 1 : config.copies); n++) {
+          await this.dispatchPrint(
+            o,
+            { ...job, id: copies[n]! },
+            n ? await savedCopy({ uri }, this.hotelZone(o)!, Date.now(), false) : uri,
+            false,
+            key,
+            system,
+          );
+        }
+      } finally {
+        this.save(o, spool);
+        this.onChange();
+      }
+    });
   }
   async extra(
     o: Outlet,
@@ -1255,7 +1895,7 @@ export class Client {
             ? reportZone
             : (await this.api('/staff/mobile/activity/' + o.id)).zone
           : undefined;
-        system = system || sheets.includes(style.paper);
+        system = system || (await this.systemFor(o, 'receipt', style.paper));
         if (this.closed || !this.outlets.some((v) => v.id === o.id)) throw Error('Sign in again');
         const job: Job = {
           id: Crypto.randomUUID(),
@@ -1289,7 +1929,7 @@ export class Client {
     job: Job,
     uri: string,
     share: boolean,
-    route: Route,
+    route: string,
     system: boolean,
     spoolId?: string,
   ) => {
@@ -1363,6 +2003,7 @@ export class Client {
     pending.push({
       job: job.id,
       reference: job.ref,
+      ...serviceReceipt(job),
       kind: job.kind,
       reason: job.reason || undefined,
       route: job.route.toLowerCase(),
@@ -1378,14 +2019,23 @@ export class Client {
         const next = this.read(o, 'print-results')?.[0];
         if (!next) return;
         try {
-          await this.api('/staff/mobile/printing/' + o.id + '/result', next);
+          if (next.route?.startsWith('dept-'))
+            await this.api('/staff/outlets/' + o.id + '/departments/result', {
+              team: next.route.slice(5),
+              request: next.request,
+              action: next.outcome,
+              job: next.job,
+            });
+          else await this.api('/staff/mobile/printing/' + o.id + '/result', next);
         } catch (e) {
           if (!(e instanceof Failure && [400, 403].includes(e.status))) return;
         }
         this.save(
           o,
           'print-results',
-          (this.read(o, 'print-results') ?? []).filter((r: any) => r.job !== next.job),
+          (this.read(o, 'print-results') ?? []).filter(
+            (r: any) => r.job !== next.job || r.outcome !== next.outcome,
+          ),
         );
         this.onChange();
       }
@@ -1420,7 +2070,7 @@ export class Client {
     uri: string,
     share = false,
     ext = 'pdf',
-    route: Route = 'receipt',
+    route: string = 'receipt',
     system = false,
     outlet?: Outlet,
   ) {
@@ -1438,7 +2088,9 @@ export class Client {
     const file = new File(Paths.cache, 'HotelQR-' + Crypto.randomUUID() + '.' + ext);
     try {
       file.create();
-      file.write(uri.split(',')[1]!, { encoding: 'base64' });
+      const output =
+        share || ext !== 'pdf' ? uri : await (await import('./printing')).rollClearance(uri);
+      file.write(output.split(',')[1]!, { encoding: 'base64' });
       if (share) {
         await Sharing.shareAsync(file.uri);
         return 'Share dialog opened';
@@ -1449,6 +2101,12 @@ export class Client {
     } finally {
       if (file.exists) file.delete();
     }
+  }
+  restoreClaim(o: Outlet, cart: unknown[], units = '1') {
+    store.withTransactionSync(() => {
+      this.save(o, 'draft', { cart, dest: 'pickup', method: '', units });
+      this.save(o, 'claim-pending');
+    });
   }
   finishOrder(o: Outlet, receipt?: any) {
     store.withTransactionSync(() => {
@@ -1475,19 +2133,111 @@ export class Client {
         user: r.actor,
         outlet: r.outlet,
         created: r.created,
-        expired: Date.now() - r.created > this.operations.orderHours * 3600000,
+        expired:
+          Date.now() < r.created || Date.now() - r.created > this.operations.orderHours * 3600000,
         problem:
           Date.now() - r.created > this.operations.orderHours * 3600000
             ? 'Expired. Check service orders before taking a replacement.'
             : r.problem,
       }));
   }
+  async reprice(o: Outlet, id: string, draft: any, expectedTotalMinor: number, quoted?: any) {
+    const row = this.jobs(o).find((v) => v.id === id);
+    if (
+      !row?.problem ||
+      row.expired ||
+      this.syncing ||
+      this.paused ||
+      this.profile?.cash === false ||
+      !replayable(row, this.user, o) ||
+      row.body.waiverReason ||
+      draft.waiverReason ||
+      draft.payment.method !== row.body.payment.method ||
+      draft.outletId !== o.id ||
+      !Number.isSafeInteger(expectedTotalMinor)
+    )
+      throw Error('Reopen this order to review changes.');
+    const collection = this.pendingCollection(o, id);
+    if (collection && collection.amount !== expectedTotalMinor)
+      throw Error('Review the provisional collection with Finance before changing this amount.');
+    const {
+      user,
+      outlet,
+      created: _created,
+      expired: _expired,
+      problem: _problem,
+      ...original
+    } = row;
+    if (
+      quoted &&
+      (Number(quoted.total) !== expectedTotalMinor ||
+        draft.items.length !== row.body.items.length ||
+        draft.items.some(
+          (item: any, i: number) =>
+            item.outletMenuItemId !== row.body.items[i].outletMenuItemId ||
+            item.quantity !== row.body.items[i].quantity,
+        ))
+    )
+      throw Error('Refresh the price review');
+    const payload = {
+      ...original,
+      ...(quoted
+        ? {
+            totals: quoted,
+            lines: original.lines?.map((l: any, i: number) => ({ ...l, entry: draft.items[i] })),
+          }
+        : {}),
+      body: { ...draft, requestId: id, expectedTotalMinor },
+    };
+    const change = store.runSync(
+      'UPDATE jobs SET payload=?,problem=NULL WHERE id=? AND actor=? AND outlet=? AND problem IS NOT NULL',
+      JSON.stringify(payload),
+      id,
+      user,
+      outlet,
+    );
+    if (!change.changes) throw Error('Reopen the order');
+    await this.sync(o, id);
+  }
+  private pendingCollection(o: Outlet, id: string) {
+    return this.read(o, 'finance-shift')?.batch?.entries?.find(
+      (e: { request: string | null }) => e.request === id,
+    );
+  }
   discard(o: Outlet, id: string) {
+    if (this.pendingCollection(o, id))
+      throw Error('This order has a provisional collection. Review it with Finance.');
     if (this.syncing) throw Error('Wait for synchronization to finish.');
-    store.runSync('DELETE FROM jobs WHERE id=? AND actor=? AND outlet=?', id, this.user.id, o.id);
+    const dropped = this.jobs(o).find((j) => j.id === id);
+    store.withTransactionSync(() => {
+      store.runSync('DELETE FROM jobs WHERE id=? AND actor=? AND outlet=?', id, this.user.id, o.id);
+      if (dropped) this.recordLocal(o, dropped, 'Discarded');
+    });
     this.onChange();
   }
+  private recordLocal(o: Outlet, row: any, state: string, number = '') {
+    this.save(o, 'local-order:' + row.id, {
+      id: row.id,
+      at: row.created,
+      state,
+      number,
+      amount: row.body.expectedTotalMinor,
+      method: row.body.payment.method,
+      location: row.label,
+      vat: row.totals?.ofWhichVat,
+      service: row.totals?.serviceCharge,
+      currency: row.currency,
+    });
+  }
   enqueue(o: Outlet, row: any) {
+    if (
+      this.closed ||
+      this.paused ||
+      Date.now() >= this.deadline ||
+      (this.localOnly && (!this.profile?.cash || o.id !== this.profile.outletId))
+    )
+      throw Error('Sign in again');
+
     if (this.profile?.cash === false) throw Error('Offline cash orders disabled on this device.');
     if (
       !replayable(
@@ -1516,18 +2266,45 @@ export class Client {
       if (this.closed || !valid() || Date.now() >= this.deadline) return;
       if (
         o !== first &&
+        !this.read(o, 'finance-shift')?.batch?.closed &&
         !this.jobs(o).length &&
-        !['terminal:', 'proof:', 'delivery:', 'kds:', 'seen-pending:'].some(
+        !['service-draft:', 'terminal:', 'proof:', 'delivery:', 'kds:', 'seen-pending:'].some(
           (k) => this.records(o, k).length,
         ) &&
+        !this.records(o, 'probe:').length &&
         !this.read(o, 'print-results')?.length
       )
         continue;
       await this.sync(o);
+      const closed = this.read(o, 'finance-shift')?.batch;
+      if (valid() && closed?.closed && this.profile?.cash)
+        await this.reviewBatch(o, closed.id, undefined, true).catch(() => {});
       if (valid() && first.id === o.id) void this.resumePrints(o);
       if (!valid() || this.closed) return;
       for (const row of this.records(o, 'seen-pending:'))
         await this.acknowledge(o, row.ref.slice('seen-pending:'.length)).catch(() => {});
+    }
+  }
+  // Recovery history has a fixed vocabulary and never stores payloads, customer data or error text.
+  event(o: Outlet, area: 'orders' | 'payment' | 'alerts', status: string) {
+    try {
+      const key = 'activity.' + area;
+      this.save(o, key, [{ at: Date.now(), status }, ...(this.read(o, key) ?? [])].slice(0, 30));
+    } catch {
+      /* Recording diagnostics must never change the result of a sale. */
+    }
+  }
+  async acknowledgeProbe(o: Outlet, id: string) {
+    const key = 'probe:' + id;
+    this.save(o, key, Date.now());
+    try {
+      await this.api('/staff/mobile/station/' + o.id, { type: 'opened', id });
+      this.save(o, key);
+      this.save(o, 'test-ack', Date.now());
+      this.event(o, 'alerts', 'Test acknowledged');
+    } catch (e) {
+      this.event(o, 'alerts', 'Acknowledgement pending');
+      throw e;
     }
   }
   async sync(o: Outlet, retry?: string) {
@@ -1535,8 +2312,51 @@ export class Client {
     if (this.syncing || this.closed) return;
     this.syncing = true;
     try {
+      for (const probe of this.records(o, 'probe:')) {
+        if (Date.now() - probe.created > 8 * 3600000) {
+          this.save(o, probe.ref);
+          this.event(o, 'alerts', 'Expired');
+          continue;
+        }
+        try {
+          await this.api('/staff/mobile/station/' + o.id, {
+            type: 'opened',
+            id: probe.ref.slice(6),
+          });
+          this.save(o, probe.ref);
+          this.save(o, 'test-ack', Date.now());
+          this.event(o, 'alerts', 'Test acknowledged');
+        } catch {
+          break;
+        }
+      }
       await this.reconcileTerminals(o);
       await this.syncKitchen(o);
+      if (scope(this.user, o).pages.some((p) => p.to === '/assisted-orders')) {
+        for (const { ref, value, created } of this.records(o, 'service-draft:')) {
+          if ((value.problem && retry !== ref) || this.closed || this.paused) continue;
+          const original = value.queuedAt ?? created;
+          if (!canRetryRequest(original, value.body?.requestId, ref)) {
+            this.save(o, ref, {
+              ...value,
+              queuedAt: original,
+              problem: 'Expired · confirm with the guest',
+            });
+            continue;
+          }
+          try {
+            await this.api(orders + '/outlets/' + o.id + '/service-requests', value.body);
+            this.save(o, ref);
+          } catch (e) {
+            if (!(e instanceof Failure) || e.status >= 500 || e.status === 429) break;
+            this.save(o, ref, {
+              ...value,
+              queuedAt: original,
+              problem: 'Check request details and current availability',
+            });
+          }
+        }
+      }
       await this.syncDeliveries(o);
       this.save(o, 'sync-checked', Date.now());
       for (const row of this.jobs(o)) {
@@ -1548,15 +2368,37 @@ export class Client {
         )
           continue;
         try {
+          if (this.paused || this.closed || Date.now() >= this.deadline) break;
+          this.save(o, 'replaying:' + row.id, {
+            at: Date.now(),
+            attempts: (this.read(o, 'replaying:' + row.id)?.attempts ?? 0) + 1,
+          });
           const result = await this.api(orders, row.body);
           if (!result?.number) throw Error('Check order status');
-          store.runSync('DELETE FROM jobs WHERE id=? AND actor=?', row.id, this.user.id);
+          store.withTransactionSync(() => {
+            store.runSync(
+              'DELETE FROM jobs WHERE id=? AND actor=? AND outlet=?',
+              row.id,
+              this.user.id,
+              o.id,
+            );
+            this.save(o, 'replaying:' + row.id);
+            this.recordLocal(o, row, 'Synced', result.number);
+            this.event(o, 'orders', 'Order synced');
+          });
           this.save(o, 'last-confirmed', Date.now());
           this.onSynced(o, result.number);
         } catch (e) {
           if (!(e instanceof Failure) || e.status === 401 || e.status >= 500 || e.status === 429)
             break;
-          store.runSync('UPDATE jobs SET problem=? WHERE id=?', message(e), row.id);
+          this.event(o, 'orders', 'Review order');
+          store.runSync(
+            'UPDATE jobs SET problem=? WHERE id=? AND actor=? AND outlet=?',
+            message(e),
+            row.id,
+            this.user.id,
+            o.id,
+          );
         }
         this.onChange();
       }

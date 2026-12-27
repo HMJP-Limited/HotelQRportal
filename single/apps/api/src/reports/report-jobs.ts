@@ -1,3 +1,7 @@
+import { shiftDigests } from './shift-reports.js';
+import { checkTargets } from '../manager/outlet-targets.js';
+import { directorDigests } from './director-digest.js';
+import { addStatement } from '../hotel-view/statement.js';
 import { NotificationPolicyService } from '../notification/notification-policy.service.js';
 import { NotificationLedgerService } from '../notification/notification-ledger.service.js';
 import {
@@ -39,6 +43,15 @@ export class ReportJobs implements OnModuleInit {
     );
   }
   async dispatch(now = new Date()) {
+    await checkTargets(this.reports.db, now).catch(() =>
+      this.logger.warn('Outlet target check unavailable'),
+    );
+    await shiftDigests(this.reports.db, this.reports.mail, now).catch(() =>
+      this.logger.warn('Shift report dispatch unavailable'),
+    );
+    await directorDigests(this.reports.db, this.reports.mail, now).catch(() =>
+      this.logger.warn('Director digest dispatch unavailable'),
+    );
     const db = this.reports.db;
     const schedules = await db.reportSchedule.findMany({
       where: { status: 'active', nextRunAt: { lte: now } },
@@ -207,10 +220,14 @@ export class ReportJobs implements OnModuleInit {
       const snapshot = await runWithTenantScope([run.propertyId], () =>
         db.$transaction(
           async (tx) =>
-            withReportComparison(
+            addStatement(
               tx,
-              { ...run, pack },
-              await collectReportSnapshot(tx, { ...run, pack }, now),
+              run,
+              await withReportComparison(
+                tx,
+                { ...run, pack },
+                await collectReportSnapshot(tx, { ...run, pack }, now),
+              ),
             ),
           {
             isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead,

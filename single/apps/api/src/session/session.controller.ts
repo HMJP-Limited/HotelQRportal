@@ -1,4 +1,18 @@
-import { Body, Controller, Get, HttpCode, Patch, Post, Req, Res, UseGuards } from '@nestjs/common';
+import { z } from 'zod';
+import { appOrderToken } from '../promotion/app-order-handoff.js';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  Patch,
+  Post,
+  Query,
+  Header,
+  Req,
+  Res,
+  UseGuards,
+} from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import {
   QrTokenSchema,
@@ -50,6 +64,37 @@ export class SessionController {
     });
     reply.header('Cache-Control', 'no-store');
     return result;
+  }
+
+  @Public()
+  @Get('app-order')
+  @Header('Cache-Control', 'private, no-store')
+  @Throttle({ default: { limit: 60, ttl: 60_000 } })
+  appOrderOutlets(
+    @Query('token', new ZodValidationPipe(z.string().regex(appOrderToken))) token: string,
+  ) {
+    return this.sessionService.appOrderOutlets(token);
+  }
+
+  @Public()
+  @Post('app-order')
+  @HttpCode(200)
+  @Header('Cache-Control', 'private, no-store')
+  @Throttle({ default: { limit: 60, ttl: 60_000 } })
+  exchangeAppOrder(
+    @Body(
+      new ZodValidationPipe(
+        z.strictObject({ token: z.string().regex(appOrderToken), outletId: z.uuid() }),
+      ),
+    )
+    body: { token: string; outletId: string },
+    @Req() req: { headers: { 'accept-language'?: string } },
+  ) {
+    return this.sessionService.exchangeAppOrder(
+      body.token,
+      body.outletId,
+      req.headers['accept-language'],
+    );
   }
 
   /** PATCH /api/v1/session/language — persist a manual choice (FR-GS-004). */

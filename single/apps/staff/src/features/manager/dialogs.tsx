@@ -1,3 +1,4 @@
+import { ReasonField } from '@hotelqr/report-ui';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { X } from 'lucide-react';
 import { createRequestId } from '../../lib/request-id.js';
@@ -194,12 +195,13 @@ export function AdjustmentForm({
       )}
       <label>
         Reason
-        <textarea
+        <ReasonField
+          category="order"
           required
           minLength={3}
           maxLength={500}
           value={reason}
-          onChange={(e) => setReason(e.target.value)}
+          onValueChange={(reasonText) => setReason(reasonText)}
         />
       </label>
       <label className="manager-check">
@@ -297,13 +299,14 @@ export function DecisionForm({
       )}
       <label>
         Review reason
-        <textarea
+        <ReasonField
+          category="order"
           autoFocus
           required
           minLength={3}
           maxLength={500}
           value={reason}
-          onChange={(e) => setReason(e.target.value)}
+          onValueChange={(reasonText) => setReason(reasonText)}
         />
       </label>
       <label className="manager-check">

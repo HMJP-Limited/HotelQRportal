@@ -1,4 +1,7 @@
-import { canSellProduct, availableStock } from '../catalog/catalog-inventory.js';
+import { quotePromotion } from '../promotion/campaigns.js';
+import { resolveCharge } from '@hotelqr/contracts';
+import { menuSection, hotelService } from '../menu/menu.service.js';
+import { canSellProduct, availableStock, loadSupply } from '../catalog/catalog-inventory.js';
 import {
   BadRequestException,
   ConflictException,
@@ -14,7 +17,7 @@ import type {
 } from '@hotelqr/contracts';
 import { parseItemDayparts, resolveOutletDaypartWindow } from '../menu/daypart.js';
 import { effectivePriceMinor } from '../menu/promotion.js';
-import { PricingService } from './pricing.service.js';
+import { PricingService, roomPricingOutlets } from './pricing.service.js';
 
 type CartValidationError = { code: string; message: string; itemId?: string };
 
@@ -28,6 +31,16 @@ export class CartService {
   /** Get or create the active cart for a guest session (FR-GS-005). */
   async getOrCreateCart(guestSessionId: string, outletId: string) {
     const cart = await this.ensureOpenCart(guestSessionId, outletId);
+    return this.getCartResponse(cart.id);
+  }
+
+  async applyPromoCode(guestSessionId: string, outletId: string, promoCode: string | null) {
+    const cart = await this.ensureOpenCart(guestSessionId, outletId);
+    const updated = await this.prisma.cart.updateMany({
+      where: { id: cart.id, guestSessionId, status: 'open' },
+      data: { promoCode },
+    });
+    if (!updated.count) throw new ConflictException('This cart has already been placed.');
     return this.getCartResponse(cart.id);
   }
 
@@ -140,7 +153,14 @@ export class CartService {
     const cart = await this.prisma.cart.findFirst({
       where: { guestSessionId, status: 'open' },
     });
-    if (cart) await this.prisma.cartItem.deleteMany({ where: { cartId: cart.id } });
+    if (cart)
+      await this.prisma.$transaction([
+        this.prisma.cartItem.deleteMany({ where: { cartId: cart.id } }),
+        this.prisma.cart.updateMany({
+          where: { id: cart.id, status: 'open' },
+          data: { promoCode: null },
+        }),
+      ]);
   }
 
   /** Validate price, modifiers, allergens, sold-out state, daypart and order limits. */
@@ -163,6 +183,13 @@ export class CartService {
     const activeWindow = resolveOutletDaypartWindow(cart.outlet, cart.outlet.property.timeZone, at);
     const activeDaypart = activeWindow?.daypart ?? 'all_day';
 
+    const shortages = await loadSupply(
+      this.prisma,
+      cart.outlet.propertyId,
+      cart.outletId,
+      cart.items.map((i) => ({ id: i.outletMenuItemId })),
+      cart.items,
+    );
     for (const item of cart.items) {
       const menuItem = await this.findMenuItem(cart.outletId, item.outletMenuItemId, at);
       if (
@@ -189,7 +216,7 @@ export class CartService {
       const quantityInCart = cart.items
         .filter((line) => line.outletMenuItemId === item.outletMenuItemId)
         .reduce((sum, line) => sum + line.quantity, 0);
-      if (available !== null && quantityInCart > available)
+      if (shortages.has(menuItem.id) || (available !== null && quantityInCart > available))
         errors.push({
           code: 'INSUFFICIENT_STOCK',
           message: 'Not enough stock for this quantity',
@@ -247,7 +274,9 @@ export class CartService {
       }
     }
 
-    const subtotal = cart.items.reduce((sum, item) => sum + item.linePriceMinor, 0);
+    const subtotal = errors.length
+      ? cart.items.reduce((sum, item) => sum + item.linePriceMinor, 0)
+      : Number((await this.getCartResponse(cart.id, at)).totals.itemsSubtotal);
     const minOrder = activeWindow?.minOrderAmount ?? cart.outlet.minOrderAmount;
     const maxOrder = activeWindow?.maxOrderAmount ?? cart.outlet.maxOrderAmount;
     if (minOrder !== null && minOrder !== undefined && subtotal < minOrder) {
@@ -289,16 +318,19 @@ export class CartService {
     }
   }
 
-  private async getCartResponse(cartId: string) {
+  private async getCartResponse(cartId: string, fulfilmentAt = new Date()) {
     const cart = await this.prisma.cart.findUnique({
       where: { id: cartId },
       include: {
         items: {
+          orderBy: { id: 'asc' },
           include: {
             outletMenuItem: {
               include: {
+                promotions: true,
                 menuItem: {
                   include: {
+                    category: true,
                     modifierGroups: { include: { options: true } },
                     translations: {
                       where: { status: 'approved' },
@@ -310,8 +342,8 @@ export class CartService {
             },
           },
         },
-        guestSession: { select: { deviceLanguage: true } },
-        outlet: { include: { property: true } },
+        guestSession: { select: { deviceLanguage: true, roomId: true, orderChannel: true } },
+        outlet: { include: { property: { include: { outlets: roomPricingOutlets } } } },
       },
     });
     if (!cart) {
@@ -320,18 +352,61 @@ export class CartService {
       });
     }
 
-    const policy = this.pricing.policyFrom(cart.outlet.property, cart.outletId);
+    const basePolicy = this.pricing.policyFrom(
+      cart.outlet.property,
+      cart.outletId,
+      !!cart.guestSession.roomId,
+    );
+    const policy = resolveCharge(
+      basePolicy,
+      cart.items.map(({ outletMenuItem: { menuItem: m } }) => ({
+        menuSection: hotelService(m.sourceData) ? 'services' : menuSection(m),
+        categoryId: m.categoryId,
+      })),
+      1,
+    );
+    const channel = cart.guestSession.orderChannel === 'guest_app' ? 'guest_app' : 'guest_qr';
+    const promo = await quotePromotion(
+      this.prisma,
+      {
+        propertyId: cart.outlet.propertyId,
+        outletId: cart.outletId,
+        timeZone: cart.outlet.property.timeZone,
+        channel,
+        code: cart.promoCode,
+        at: new Date(),
+      },
+      cart.items.map((item) => {
+        const binding = item.outletMenuItem;
+        const special = effectivePriceMinor(binding, cart.outlet.property.timeZone, fulfilmentAt);
+        return {
+          menuItemId: binding.menuItemId,
+          section: hotelService(binding.menuItem.sourceData)
+            ? 'services'
+            : menuSection(binding.menuItem),
+          listMinor:
+            item.linePriceMinor + Math.max(0, binding.priceMinor - special) * item.quantity,
+          saleMinor: item.linePriceMinor,
+        };
+      }),
+    );
     return {
+      ...(promo.winner && { promotion: promo.winner.detail }),
+      ...(promo.code && { promoCode: promo.code }),
       serviceChargeBasis:
         policy.fixedChargeMinor !== undefined
-          ? { type: 'fixed' as const, minor: String(policy.fixedChargeMinor) }
+          ? {
+              type: 'fixed' as const,
+              minor: String(policy.fixedChargeMinor),
+              ...(policy.unitRate && policy.fixedChargeMinor ? { unit: policy.unitRate.type } : {}),
+            }
           : {
               type: 'percent' as const,
               percent: Number((Number(policy.serviceChargeRate) * 100).toFixed(6)),
             },
       cartId: cart.id,
       currency: cart.outlet.property.baseCurrency,
-      items: cart.items.map((item) => ({
+      items: cart.items.map((item, index) => ({
         id: item.id,
         imageUrl: item.outletMenuItem.menuItem.imageUrl,
         name:
@@ -375,12 +450,12 @@ export class CartService {
         allergenAcknowledgements:
           cart.outlet.property.allergensEnabled === false ? [] : item.allergenAcknowledgements,
         unitPriceMinor: String(item.unitPriceMinor),
-        linePriceMinor: String(item.linePriceMinor),
+        linePriceMinor: String(promo.prices[index]),
         allergenConflictWarnings:
           cart.outlet.property.allergensEnabled === false ? [] : item.allergenWarnings,
       })),
       totals: this.pricing.computeTotals(
-        cart.items.map((item) => ({ linePriceMinor: item.linePriceMinor })),
+        promo.prices.map((linePriceMinor) => ({ linePriceMinor })),
         policy,
       ),
     };
@@ -393,6 +468,7 @@ export class CartService {
         error: { code: 'ITEM_NOT_AVAILABLE', message: 'Item is not available' },
       });
     }
+    await loadSupply(this.prisma, item.outlet?.propertyId, outletId, [item]);
     return item;
   }
 

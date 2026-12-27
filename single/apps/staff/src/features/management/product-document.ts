@@ -1,3 +1,4 @@
+import { reportDay, reportPrintDates } from '../../../../api/src/reports/print-dates.js';
 import { productAssigned, productLabel, outletLabel } from './product-workspace-model';
 import type { MenuItem, Outlet, Property } from './types';
 import { catalogueGroups, productCatalogueGroup } from './catalogue-groups';
@@ -14,7 +15,7 @@ export interface ProductDocument {
   logoUrl?: string;
   categories: { name: string; start: number; end: number }[];
   scope: string;
-  date: string;
+  dates: [string, string][];
   count: number;
   detailed: boolean;
   portraits: ProductPortrait[];
@@ -195,14 +196,10 @@ export function productDocument(
           : 'hotel',
     property: property.name,
     scope,
-    date:
-      new Intl.DateTimeFormat('en-GB', {
-        dateStyle: 'medium',
-        timeStyle: 'short',
-        timeZone: property.timeZone,
-      }).format(new Date()) +
-      ' · ' +
-      property.timeZone,
+    dates: reportPrintDates({
+      zone: property.timeZone,
+      day: reportDay(new Date(), property.timeZone),
+    }),
     count: items.length,
     detailed,
     sections,

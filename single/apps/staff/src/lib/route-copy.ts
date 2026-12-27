@@ -65,7 +65,7 @@ const pcm: Record<string, string> = {
   'Why is this item missing?': 'Why this item no dey?',
   Replacement: 'Replacement',
   'Special instruction': 'Special instruction',
-  'Service command': 'Service control',
+  'Service management': 'Service control',
   'Manager control room': 'Manager control room',
   'Live SLAs, controlled adjustments, and shift performance in one view.':
     'See live service time, approved changes, and shift work for one place.',
@@ -287,7 +287,7 @@ const fr: Record<string, string> = {
   'Why is this item missing?': 'Pourquoi cet article manque-t-il ?',
   Replacement: 'Remplacement',
   'Special instruction': 'Instruction spéciale',
-  'Service command': 'Pilotage du service',
+  'Service management': 'Pilotage du service',
   'Manager control room': 'Centre de contrôle',
   'Live SLAs, controlled adjustments, and shift performance in one view.':
     'Délais, ajustements contrôlés et performance des équipes en une seule vue.',

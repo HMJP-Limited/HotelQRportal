@@ -1,3 +1,4 @@
+import { ServiceTeams } from './service-teams.js';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Printer, Radio, Save } from 'lucide-react';
@@ -157,11 +158,18 @@ function RouteEditor({
             />{' '}
             Open counter drawer after confirmed cash collection
           </label>
+          <p>
+            Route paid services to a dedicated gateway printer using the exact station code{' '}
+            <code>housekeeping</code> for towels, <code>spa</code> for spa bookings or{' '}
+            <code>reception</code> for concierge. Use <code>maintenance</code> and{' '}
+            <code>laundry</code> for the respective teams. Leave these unassigned for queue-only
+            fulfilment. Service items never fall back to the kitchen printer.
+          </p>
           {r.stations.map((row, i) => (
             <div className="equipment-fields" key={i}>
               {(['station', 'printer'] as const).map((field) => (
                 <label className="studio-field" key={field}>
-                  {field === 'station' ? 'Preparation station code' : 'Printer name'}
+                  {field === 'station' ? 'Station or department code' : 'Printer name'}
                   <input
                     required
                     maxLength={64}
@@ -236,6 +244,7 @@ function RouteEditor({
           {message && <strong role="status">{message}</strong>}
         </fieldset>
       </form>
+      <ServiceTeams outlet={o.id} />
     </details>
   );
 }

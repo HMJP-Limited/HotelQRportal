@@ -1,5 +1,10 @@
+import { ResolvePrice, Changes } from './Changes';
+import { canRetryRequest } from './pilot27';
+import * as SecureStore from 'expo-secure-store';
 import { Station, station } from './Station';
 import { recoveryHint } from './release';
+import { ShiftReady } from './ShiftReady32';
+import { OfflineTill } from './Till31';
 import { cashButtons, queueAge } from './release';
 import { Field } from './ui';
 import { File, Paths } from 'expo-file-system';
@@ -22,19 +27,29 @@ export function outstanding({ access, client, o }: Context) {
   const selling = pages.includes('/assisted-orders');
   const cashier = access.has('cashier');
   const actions = [
-    ...(selling ? ['placing', 'pending-card:'] : []),
+    ...(selling ? ['placing', 'pending-card:', 'claim-pending', 'service-draft:'] : []),
     ...(pages.includes('/runner') ? ['delivery:', 'proof:'] : []),
     ...(pages.includes('/kds') ? ['kds:'] : []),
     ...(cashier ? ['cash:', 'manual:', 'split:', 'terminal:', 'checkout:'] : []),
     ...(access.has('manager', 'property_admin') ? ['correction:'] : []),
-  ].flatMap(entries);
+  ]
+    .flatMap(entries)
+    .sort((a, b) => a.created - b.created);
   const spool = entries('spool:');
   const reviews = entries('review-print:');
   const receipts = cashier ? entries('receipt-queue:') : [];
   const seen = selling ? entries('seen-pending:') : [];
   const reports = Number(client.read(o, 'print-results')?.length ?? 0);
   const jobs = selling ? client.jobs(o) : [];
+  const paper = entries('local-print:').filter(
+    ({ value }) => !value.checkedAt && /unconfirmed|Check paper/i.test(value.result),
+  );
+  const split = entries('split-output:');
+  const frozen = cashier && !!client.read(o, 'finance-shift')?.batch?.closed;
   const count =
+    paper.length +
+    split.length +
+    Number(frozen) +
     jobs.length +
     actions.length +
     spool.length +
@@ -42,20 +57,53 @@ export function outstanding({ access, client, o }: Context) {
     receipts.length +
     seen.length +
     reports;
-  return { spool, jobs, actions, reviews, receipts, seen, reports, count, selling, cashier };
+  return {
+    paper,
+    split,
+    frozen,
+    spool,
+    jobs,
+    actions,
+    reviews,
+    receipts,
+    seen,
+    reports,
+    count,
+    selling,
+    cashier,
+  };
 }
 export function Readiness({ open }: { open?: () => void }) {
   const context = useWork();
   const { o, online } = context;
-  const { spool, jobs, reviews, actions, reports, receipts, seen, selling, cashier, count } =
-    outstanding(context);
+  const {
+    paper,
+    split,
+    frozen,
+    spool,
+    jobs,
+    reviews,
+    actions,
+    reports,
+    receipts,
+    seen,
+    selling,
+    cashier,
+    count,
+  } = outstanding(context);
   const cards = useFeed(selling ? orders + '/pending-cards' : '', 30000);
   const manual = useFeed(cashier ? '/staff/outlets/' + o.id + '/manual-payments' : '', 30000);
   const draft = selling ? context.client.read(o, 'draft') : null;
   const checks = [
     ...(selling ? [['Open basket', draft?.cart?.length ?? 0]] : []),
+    ...(selling
+      ? [['Shared basket recovery', context.client.read(o, 'claim-pending') ? 1 : 0]]
+      : []),
+    ['Acknowledgement pending', context.client.records(o, 'probe:').length],
     ['Offline orders', jobs.length],
     ['Unresolved actions', actions.length],
+    ['Check paper', paper.length + split.length],
+    ...(cashier ? [['Closed shift awaiting review', Number(frozen)]] : []),
     ['Print queue and audits', spool.length + reviews.length + reports + receipts.length],
     ['Order acknowledgements', seen.length],
     ...(selling
@@ -66,6 +114,12 @@ export function Readiness({ open }: { open?: () => void }) {
   return (
     <View style={s.card}>
       <Text style={s.h}>Shift readiness</Text>
+      {!!context.client.read(o, 'preflight') && (
+        <Text style={s.small}>
+          Equipment last checked ·{' '}
+          {new Date(context.client.read(o, 'preflight').at).toLocaleString()}
+        </Text>
+      )}
       {checks.map(([k, n]) => (
         <View style={s.row} key={k}>
           <Text style={[s.text, s.fill]}>{k}</Text>
@@ -84,9 +138,26 @@ export function Readiness({ open }: { open?: () => void }) {
 export function Control({ close }: { close: () => void }) {
   const context = useWork();
   const { o, client, online, refresh, go, access } = context;
-  const { spool, jobs, reviews, actions, reports, receipts, seen, selling, count } =
-    outstanding(context);
-  const [tab, set] = useState('work');
+  const {
+    paper,
+    split,
+    frozen,
+    spool,
+    jobs,
+    reviews,
+    actions,
+    reports,
+    receipts,
+    seen,
+    selling,
+    count,
+  } = outstanding(context);
+  const [tab, set] = useState(count ? 'incidents' : 'work');
+  const [detail, choose] = useState('');
+  const [paymentsOnly, payments] = useState(false);
+  const isPayment = (a: { ref: string }) =>
+    /^(cash|manual|split|terminal|checkout|pending-card):/.test(a.ref);
+  const paymentCount = actions.filter(isPayment).length;
   const [health, show] = useState<string[]>([]);
   const { t } = useLanguage();
   const allowed = kinds(access);
@@ -117,6 +188,7 @@ export function Control({ close }: { close: () => void }) {
       </Text>
       <Tabs
         items={{
+          ...(selling || frozen ? { readiness: 'Offline readiness' } : {}),
           work: 'Pending work',
           print: 'Printing',
           devices: 'Equipment',
@@ -127,10 +199,80 @@ export function Control({ close }: { close: () => void }) {
         value={tab}
         set={set}
       />
+      {(selling || frozen) &&
+        tab === 'readiness' &&
+        (detail === 'Offline till' && access.has('cashier') ? (
+          <>
+            <Button small light title="Back to readiness" onPress={() => choose('')} />
+            <OfflineTill />
+          </>
+        ) : (
+          <ShiftReady open={choose} />
+        ))}
       {tab === 'team' && <Station key={o.id} />}
       {tab === 'incidents' && (
         <View style={s.card}>
           <Text style={s.h}>Station incidents</Text>
+          <Text accessibilityLiveRegion="polite" style={s.cap}>
+            {t('Needs attention')} ·{' '}
+            {paper.length +
+              split.length +
+              Number(frozen) +
+              actions.filter((a) => isPayment(a) || a.value.problem).length +
+              reviews.length +
+              jobs.filter((j) => j.problem).length +
+              client.records(o, 'probe:').length}
+          </Text>
+          {frozen && (
+            <Button
+              light
+              title="Closed shift awaiting review"
+              onPress={() => {
+                choose('Offline till');
+                set('readiness');
+              }}
+            />
+          )}
+          {online && !!count && (
+            <Button
+              light
+              title="Sync pending work"
+              onPress={async () => {
+                await client.syncOutlets(o, () => !client.paused && !client.closed);
+                refresh();
+              }}
+            />
+          )}
+          {[...paper, ...split].map(({ value, ref }) => (
+            <View key={ref} style={s.card}>
+              <Text style={s.h}>Check paper · {value.number || value.ref}</Text>
+              <Text style={s.small}>
+                {value.route} · {new Date(value.at).toLocaleString()}
+              </Text>
+              <Button
+                small
+                light
+                title="Mark checked"
+                onPress={() =>
+                  Alert.alert(
+                    'Paper checked?',
+                    'This only clears the local reminder. It will not send another copy or change the ticket.',
+                    [
+                      { text: 'Cancel' },
+                      {
+                        text: 'Checked',
+                        onPress: () => {
+                          client.confirmPaper(o, ref, value);
+                          refresh();
+                        },
+                      },
+                    ],
+                  )
+                }
+              />
+            </View>
+          ))}
+          <Button light small title="Team tasks" onPress={() => set('team')} />
           <Text style={s.small}>
             {online ? 'Online' : 'Offline'} · {name(o)} · {count} pending
           </Text>
@@ -148,6 +290,16 @@ export function Control({ close }: { close: () => void }) {
           {!!reviews.length && (
             <Text style={s.text}>Check the paper before repeating a print job.</Text>
           )}
+          {!!paymentCount && (
+            <Button
+              light
+              title={'Review payments · ' + paymentCount}
+              onPress={() => {
+                payments(true);
+                set('work');
+              }}
+            />
+          )}
           {routes.map((route) => {
             const h = client.printerHealth.get(client.printerKey(o, route));
             return (
@@ -164,7 +316,10 @@ export function Control({ close }: { close: () => void }) {
           <Button
             light
             title={'Recover work · ' + (actions.length + jobs.length + seen.length)}
-            onPress={() => set('work')}
+            onPress={() => {
+              payments(false);
+              set('work');
+            }}
           />
           <Button light title="Check device health" onPress={() => set('devices')} />
           <Readiness />
@@ -221,9 +376,53 @@ export function Control({ close }: { close: () => void }) {
               ) : null;
             })}
           {client.profile?.cash === false && (
-            <Text style={s.small}>Offline cash orders disabled on this device.</Text>
+            <Text style={s.small}>Offline orders disabled on this device.</Text>
           )}
           {count === 0 && <Text style={s.text}>No local work waiting for this outlet.</Text>}
+          {actions
+            .filter((r) => r.ref.startsWith('service-draft:'))
+            .map((r) => (
+              <View style={s.card} key={r.ref}>
+                <Text style={s.h}>{r.value.label}</Text>
+                <Text style={s.small}>
+                  {r.value.problem || 'Waiting for connection'} ·{' '}
+                  {queueAge(r.value.queuedAt ?? r.created)} · {r.ref.slice(-8)}
+                </Text>
+                {r.value.problem &&
+                  canRetryRequest(
+                    r.value.queuedAt ?? r.created,
+                    r.value.body?.requestId,
+                    r.ref,
+                  ) && (
+                    <Button
+                      title="Retry original request"
+                      disabled={!online}
+                      onPress={() => client.sync(o, r.ref)}
+                    />
+                  )}
+                <Button
+                  small
+                  light
+                  title="Remove local request"
+                  onPress={() =>
+                    Alert.alert(
+                      'Remove local request',
+                      'Check Service Centre before sending a replacement.',
+                      [
+                        { text: 'Cancel' },
+                        {
+                          text: 'Remove',
+                          onPress: () => {
+                            client.save(o, r.ref);
+                            client.onChange();
+                          },
+                        },
+                      ],
+                    )
+                  }
+                />
+              </View>
+            ))}
           {!!jobs.length && (
             <Text style={s.cap}>
               {jobs.length} queued · {jobs.filter((j) => j.problem).length} need review
@@ -245,6 +444,13 @@ export function Control({ close }: { close: () => void }) {
                 }}
               />
               <Text style={s.small}>{j.problem || 'Waiting for connection'}</Text>
+              {client.read(o, 'replaying:' + j.id) && (
+                <Text style={s.small}>
+                  {t('Attempts')} · {client.read(o, 'replaying:' + j.id).attempts} ·{' '}
+                  {queueAge(client.read(o, 'replaying:' + j.id).at)}
+                </Text>
+              )}
+              <ResolvePrice job={j} />
               {j.problem && <Text style={s.small}>{recoveryHint(j.problem)}</Text>}
               <Button
                 disabled={!online || j.expired || client.profile?.cash === false}
@@ -253,40 +459,71 @@ export function Control({ close }: { close: () => void }) {
               />
             </View>
           ))}
-          {actions.map(({ ref, value, created }) => {
-            const prefix = ref.split(':')[0]!;
-            const path =
-              prefix === 'kds'
-                ? '/kds'
-                : prefix === 'delivery' || prefix === 'proof'
-                  ? '/runner'
-                  : ['placing', 'pending-card'].includes(prefix)
-                    ? '/assisted-orders'
-                    : ['terminal', 'checkout'].includes(prefix)
-                      ? '/assisted-orders/cashier'
-                      : '/';
-            return (
-              <View key={ref} style={s.card}>
-                <Text style={s.h}>
-                  {pretty(prefix)} · {value.number ?? value.title ?? 'Review'}
-                </Text>
-                <Text style={s.small}>
-                  {new Date(created).toLocaleString(formats())} {value.problem}
-                </Text>
-                {prefix === 'proof' && value.problem && (
-                  <Button
-                    light
-                    title="Dismiss expired photo"
-                    onPress={() => {
-                      client.save(o, ref);
-                      client.onChange();
-                    }}
-                  />
-                )}
-                <Button light title="Review original" onPress={() => navigate(path)} />
-              </View>
-            );
-          })}
+          {(paymentCount > 0 || paymentsOnly) && (
+            <Button
+              light
+              small
+              title={paymentsOnly ? 'Show all actions' : 'Review payments'}
+              onPress={() => payments(!paymentsOnly)}
+            />
+          )}
+          {(['payment', 'orders'] as const)
+            .filter((k) =>
+              k === 'payment'
+                ? context.access.pages.some((p) => p.to === '/assisted-orders/cashier')
+                : selling && !paymentsOnly,
+            )
+            .map((k) => {
+              const events = client.read(o, 'activity.' + k) ?? [];
+              return events.length ? (
+                <View key={k} style={s.card}>
+                  <Text style={s.cap}>
+                    {t(k === 'payment' ? 'Payment activity' : 'Offline orders')}
+                  </Text>
+                  {events.slice(0, 6).map((e: { at: number; status: string }, i: number) => (
+                    <Text key={i} style={s.small}>
+                      {new Date(e.at).toLocaleString(formats())} · {t(e.status)}
+                    </Text>
+                  ))}
+                </View>
+              ) : null;
+            })}
+          {actions
+            .filter((a) => !a.ref.startsWith('service-draft:') && (!paymentsOnly || isPayment(a)))
+            .map(({ ref, value, created }) => {
+              const prefix = ref.split(':')[0]!;
+              const path =
+                prefix === 'kds'
+                  ? '/kds'
+                  : prefix === 'delivery' || prefix === 'proof'
+                    ? '/runner'
+                    : ['placing', 'pending-card', 'claim-pending'].includes(prefix)
+                      ? '/assisted-orders'
+                      : ['terminal', 'checkout', 'cash', 'manual', 'split'].includes(prefix)
+                        ? '/assisted-orders/cashier'
+                        : '/';
+              return (
+                <View key={ref} style={s.card}>
+                  <Text style={s.h}>
+                    {pretty(prefix)} · {value.number ?? value.title ?? 'Review'}
+                  </Text>
+                  <Text style={s.small}>
+                    {new Date(created).toLocaleString(formats())} {value.problem}
+                  </Text>
+                  {prefix === 'proof' && value.problem && (
+                    <Button
+                      light
+                      title="Dismiss expired photo"
+                      onPress={() => {
+                        client.save(o, ref);
+                        client.onChange();
+                      }}
+                    />
+                  )}
+                  <Button light title="Review original" onPress={() => navigate(path)} />
+                </View>
+              );
+            })}
           {!!(spool.length + reviews.length + reports + receipts.length + seen.length) && (
             <Button light title="Review print queue" onPress={() => set('print')} />
           )}
@@ -468,6 +705,7 @@ export function Control({ close }: { close: () => void }) {
           <Text style={s.small}>Open Print centre → History for marked copies.</Text>
         </>
       )}
+      {tab === 'incidents' && <Changes />}
       {tab === 'devices' && (
         <>
           {selling && (
@@ -592,6 +830,15 @@ export function Control({ close }: { close: () => void }) {
                         operations: client.operations,
                         waiting: spool.length,
                         reviews: reviews.length,
+                        conflicts: jobs.filter((j) => j.problem).length,
+                        paymentReviews: paymentCount,
+                        unconfirmedOutputs: paper.length + split.length,
+                        closedShiftAwaitingReview: frozen,
+                        pendingProbes: client.records(o, 'probe:').length,
+                        startupMs: Number(SecureStore.getItem('startup.ms')) || undefined,
+                        lockedStation: client.profile?.lockStation
+                          ? client.profile.station
+                          : undefined,
                         offline: jobs.length,
                         paused,
                       },
@@ -642,6 +889,7 @@ export function Control({ close }: { close: () => void }) {
     </Sheet>
   );
 }
+import { PreShift } from './Operations27';
 function Handover() {
   const { client, o, access, online } = useWork();
   const [done, check] = useState<string[]>([]);
@@ -687,6 +935,8 @@ function Handover() {
         />
       </View>
       <Text style={s.h}>{opening ? 'Opening checklist' : 'Handover checklist'}</Text>
+      {opening && <PreShift />}
+      {opening && <Changes />}
       {pending > 0 && <Text style={s.small}>Resolve pending work before handover · {pending}</Text>}
       <Text style={s.small}>
         {name(o)} · {client.user.name} · {done.length}/{steps.length}
@@ -742,14 +992,14 @@ function SavedDocuments() {
       <Tabs
         value={String(policy.limit)}
         set={(v) => change(+v, policy.hours)}
-        items={{ 0: 'Off', 12: '12', 25: '25', 50: '50', 100: '100' }}
+        items={{ 0: 'Off', 12: '12', 25: '25', 50: '50', 100: '100', 250: '250' }}
       />
       {!!policy.limit && (
         <>
           <Tabs
             value={String(policy.hours)}
             set={(v) => change(policy.limit, +v)}
-            items={{ 1: '1 h', 4: '4 h', 8: '8 h' }}
+            items={{ 1: '1 h', 4: '4 h', 8: '8 h', 12: '12 h', 24: '24 h' }}
           />
           <Button
             small

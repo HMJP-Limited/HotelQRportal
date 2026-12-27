@@ -1,9 +1,14 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { Prisma, PrismaClient } from '@prisma/client';
 import { addTenantProperty, currentTenantScope } from './tenant-context.js';
 
 type Where = Record<string, unknown>;
 
 const directPropertyModels = new Set([
+  'CollectionAccount',
+  'CollectionAllocation',
+  'CollectionCredit',
+  'WalletPosting',
   'McpPolicy',
   'McpClient',
   'McpGrant',
@@ -20,6 +25,7 @@ const directPropertyModels = new Set([
   'ReportDelivery',
   'ReportNotification',
   'ReportEmailChannel',
+  'PropertyEmailTemplate',
   'SmsChannelConfig',
   'ReportWebhookReceipt',
   'StaffAccessConfig',
@@ -27,10 +33,13 @@ const directPropertyModels = new Set([
   'StaffDepartment',
   'StaffJobTitle',
   'ReservationHandoff',
+  'AppOrderHandoff',
+  'PromoCampaign',
   'Outlet',
   'Room',
   'RoleAssignment',
   'StaffShift',
+  'StaffShiftExtension',
   'MenuItem',
   'MenuCategory',
   'StockBalance',
@@ -39,6 +48,7 @@ const directPropertyModels = new Set([
   'ProductImage',
   'BrandAsset',
   'Order',
+  'OrderAttribution',
   'LoyaltyAccount',
   'ServiceRequest',
   'ManagerActionRequest',
@@ -87,8 +97,38 @@ export class TenantPrismaClient extends PrismaClient {
   }
 }
 
+// The financial retention worker and statutory processes use the full, unmodified ledger.
+const historicalRead = new AsyncLocalStorage<boolean>();
+export function salesLedger<T>(include: boolean, f: () => Promise<T>) {
+  return historicalRead.run(include, f);
+}
+const saleChildren = new Set([
+  'OrderItem',
+  'OrderEvent',
+  'CashCollection',
+  'CashPayout',
+  'Payment',
+  'ManagerActionRequest',
+  'PmsPosting',
+  'OrderAttribution',
+]);
 export const tenantMiddleware: Prisma.Middleware = async (params, next) => {
   const scope = currentTenantScope();
+  if (
+    scope &&
+    params.model &&
+    scopedOperations.has(params.action) &&
+    params.action !== 'upsert' &&
+    !historicalRead.getStore()
+  ) {
+    const active = { retiredBatchId: null };
+    const guard =
+      params.model === 'Order' ? active : saleChildren.has(params.model) ? { order: active } : null;
+    if (guard) {
+      const where = params.args?.where ?? {};
+      params.args = { ...params.args, where: { ...where, AND: [...whereList(where.AND), guard] } };
+    }
+  }
   if (!scope || !params.model) return next(params);
   const propertyIds = [...scope.propertyIds];
   const boundary = tenantBoundary(params.model, propertyIds);
@@ -166,11 +206,14 @@ function tenantBoundary(model: string, propertyIds: string[]): Where | undefined
       return { tableMerge: outlet };
     case 'RoomStay':
       return { room: property };
+    case 'StaffBadgeBarcode':
+      return { badge: user };
     case 'MfaEnrollment':
     case 'StaffRefreshSession':
     case 'SsoLoginAttempt':
     case 'StaffPasskey':
     case 'StaffAuthChallenge':
+    case 'StaffBadgePin':
     case 'StaffBadge':
     case 'StaffCredentialToken':
     case 'StaffMfaRecoveryCode':
@@ -197,6 +240,7 @@ function tenantBoundary(model: string, propertyIds: string[]): Where | undefined
     case 'MobileLoyaltySession':
     case 'LoyaltyEntry':
       return { account: property };
+    case 'PromoRedemption':
     case 'OrderReview':
     case 'OrderLocationEvent':
     case 'DeliveryProof':

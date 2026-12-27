@@ -1,4 +1,5 @@
-import { GUEST_DESIGNS, type GuestPresentation, type MenuResponse } from '@hotelqr/contracts';
+import { GUEST_DESIGNS } from '@hotelqr/contracts/guest-designs';
+import type { GuestPresentation, MenuResponse } from '@hotelqr/contracts';
 import { guestCopy } from './guest-copy';
 
 export function guestWelcome(

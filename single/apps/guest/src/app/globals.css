@@ -1216,20 +1216,6 @@ input {
 }
 
 @font-face {
-  font-family: 'Brand Inter';
-  src: url('/brand-fonts/inter-400.ttf') format('truetype');
-  font-style: normal;
-  font-weight: 400;
-  font-display: swap;
-}
-@font-face {
-  font-family: 'Brand Inter';
-  src: url('/brand-fonts/inter-500.ttf') format('truetype');
-  font-style: normal;
-  font-weight: 500 900;
-  font-display: swap;
-}
-@font-face {
   font-family: 'Brand Cormorant Garamond';
   src: url('/brand-fonts/cormorant-garamond-400.ttf') format('truetype');
   font-style: normal;
@@ -1266,4 +1252,24 @@ html[data-guest-design] .guest-item .product-gallery[data-menu-section='food'] .
 /* The circular mask can clip the corners of packaged items. */
 html[data-guest-design='garden'] .menu-card[data-menu-section] .menu-card__photo-link {
   border-radius: calc(var(--guest-radius) - 3px);
+}
+
+.guest-promo-code {
+  display: flex;
+  align-items: end;
+  gap: 0.65rem;
+  flex-wrap: wrap;
+  margin-block: 1rem;
+}
+.guest-promo-code label {
+  flex: 1 1 12rem;
+  display: grid;
+  gap: 0.35rem;
+}
+.guest-promo-code p {
+  flex-basis: 100%;
+  margin: 0;
+}
+.guest-promo-code :is(input, button) {
+  min-height: 44px;
 }

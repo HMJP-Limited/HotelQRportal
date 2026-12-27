@@ -3,7 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { useEffect, useState, useTransition } from 'react';
 import type { LanguageTag } from '@hotelqr/contracts';
-import { textDirection } from '@hotelqr/contracts';
+import { textDirection } from '@hotelqr/contracts/guest-menu';
 import { LanguagePicker } from './language-picker';
 import type { GuestPresentation } from '@hotelqr/contracts';
 import { guestClient } from '../lib/guest-client';

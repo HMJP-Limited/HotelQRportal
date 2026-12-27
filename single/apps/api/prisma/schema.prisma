@@ -9,7 +9,31 @@ datasource db {
 
 // ─── Tenancy & identity (07 §1) ───
 
+model OrderDailyCounter {
+  propertyId String
+  day DateTime @db.Date
+  value BigInt
+  property Property @relation(fields: [propertyId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  @@id([propertyId, day])
+  @@map("order_daily_counters")
+}
+
+model OrderRecordIdAllocator {
+  propertyId  String   @id
+  lockVersion Boolean  @default(false)
+  property    Property @relation(fields: [propertyId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@map("order_record_id_allocators")
+}
+
 model Property {
+  collectionPolicy Json?
+  promoCampaigns PromoCampaign[]
+  appOrderHandoffs AppOrderHandoff[]
+  dailyNumberDigits Int @default(4)
+  dailyCounters OrderDailyCounter[]
+  recordIdAllocator OrderRecordIdAllocator?
+  posMenuSettings PosMenuSettings?
   printProfiles PrintProfile[]
   integrationSecrets IntegrationSecret[]
   posDayRules PosDayRule[]
@@ -30,6 +54,7 @@ model Property {
   reportDeliveries ReportDelivery[]
   reportNotifications ReportNotification[]
   reportEmailChannel ReportEmailChannel?
+  emailTemplate PropertyEmailTemplate?
   smsChannel SmsChannelConfig?
   reportWebhookReceipts ReportWebhookReceipt[]
   id                  String   @id @default(uuid())
@@ -84,6 +109,7 @@ model Property {
   integrationConfig    PropertyIntegrationConfig?
   staffAccessConfig    StaffAccessConfig?
   staffShifts          StaffShift[]
+  staffShiftExtensions StaffShiftExtension[]
   webhookSubscriptions WebhookSubscription[]
   webhookEvents        WebhookEvent[]
   loyaltyAccounts      LoyaltyAccount[]
@@ -359,6 +385,7 @@ model StaffJobTitle {
 }
 
 model User {
+  isTestAccount Boolean @default(false)
   mobileAlertReads MobileAlertRead[]
   staffDirectoryPropertyId String?
   assignedDepartment StaffDepartment? @relation(fields: [staffDirectoryPropertyId, department], references: [propertyId, name], onDelete: Restrict, onUpdate: Cascade)
@@ -396,6 +423,7 @@ model User {
   property                 Property?              @relation(fields: [propertyId], references: [id])
   roleAssignments          RoleAssignment[]
   staffShifts              StaffShift[]
+  staffShiftExtensions     StaffShiftExtension[]
   createdExpenses          Expense[]              @relation("expense_creator")
   submittedExpenses        Expense[]              @relation("expense_submitter")
   decidedExpenses          Expense[]              @relation("expense_decider")
@@ -411,6 +439,7 @@ model User {
   passkeys                 StaffPasskey[]
   authChallenges           StaffAuthChallenge[]
   badges                   StaffBadge[]
+  badgePin StaffBadgePin?
   credentialTokens         StaffCredentialToken[]
   mfaRecoveryCodes         StaffMfaRecoveryCode[]
 
@@ -508,6 +537,7 @@ model StaffAuthChallenge {
 }
 
 model StaffBadge {
+  barcode StaffBadgeBarcode?
   id         String    @id @default(uuid())
   userId     String
   label      String
@@ -644,6 +674,7 @@ model StaffShift {
   startsAt   DateTime
   endsAt     DateTime
   status     String   @default("scheduled")
+  origin     String   @default("roster")
   notes      String?
   createdBy  String
   createdAt  DateTime @default(now())
@@ -653,9 +684,34 @@ model StaffShift {
   outlet   Outlet?  @relation(fields: [outletId], references: [id], onDelete: Restrict)
   user     User     @relation(fields: [userId], references: [id], onDelete: Restrict)
 
+  extensions StaffShiftExtension[]
+
   @@index([propertyId, startsAt, endsAt])
   @@index([userId, startsAt, endsAt])
   @@map("staff_shifts")
+}
+
+model StaffShiftExtension {
+  id             String    @id @default(uuid())
+  propertyId     String
+  shiftId        String
+  requestedBy    String
+  baseEnd        DateTime
+  requestedEnd   DateTime
+  reason         String
+  status         String    @default("pending")
+  createdAt      DateTime  @default(now())
+  decidedBy      String?
+  decidedAt      DateTime?
+  decisionReason String?
+
+  property  Property   @relation(fields: [propertyId], references: [id], onDelete: Restrict)
+  shift     StaffShift @relation(fields: [shiftId], references: [id], onDelete: Restrict)
+  requester User       @relation(fields: [requestedBy], references: [id], onDelete: Restrict)
+
+  @@index([propertyId, status, createdAt], map: "shift_extensions_property_status_date")
+  @@index([shiftId, createdAt], map: "shift_extensions_shift_date")
+  @@map("staff_shift_extensions")
 }
 
 // ─── Catalog (07 §2) ───
@@ -786,6 +842,7 @@ model OutletMenuItem {
   priceOverrideMinor  Int?
   priceSource         String @default("legacy")
   stockMode           String @default("shared")
+  supplyLocation      String?
   revision            Int @default(0)
 
   outlet                Outlet               @relation(fields: [outletId], references: [id])
@@ -939,6 +996,7 @@ model Availability86 {
 // ─── Cart & order (07 §3) ───
 
 model GuestSession {
+  orderChannel       String    @default("guest_qr")
   id                 String    @id @default(uuid())
   outletId           String
   roomId             String?
@@ -984,6 +1042,7 @@ model PushSubscription {
 }
 
 model Cart {
+  promoCode      String?
   id             String    @id @default(uuid())
   guestSessionId String
   outletId       String
@@ -1020,6 +1079,13 @@ model CartItem {
 }
 
 model Order {
+  retiredBatchId String?
+  directChannel String?
+  promoRedemption PromoRedemption?
+  attribution OrderAttribution?
+  // Assigned by the daily_order_reference trigger, except for synthetic samples.
+  dailyNumber String? @db.VarChar(12)
+  dailyNumberDate DateTime? @db.Date
   mobileAlertReads MobileAlertRead[]
   trackCashCollection Boolean @default(true)
   id                     String    @id @default(uuid())
@@ -1197,6 +1263,7 @@ model OrderReview {
 }
 
 model ServiceRequest {
+  paidItemId      String?   @unique(map: "service_paid_line") @ignore
   id              String    @id @default(uuid())
   propertyId      String
   outletId        String
@@ -1986,6 +2053,16 @@ model ReportNotification {
   @@map("report_notifications")
 }
 
+model PropertyEmailTemplate {
+  propertyId     String   @id
+  design         String   @default("signature")
+  welcomeVersion Int      @default(0)
+  revision       Int      @default(0)
+  property       Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+
+  @@map("property_email_templates")
+}
+
 model ReportEmailChannel {
   provider String @default("smtp")
   apiKeysEnc Json?
@@ -2381,4 +2458,155 @@ model PrintProfile {
   property Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
   @@id([propertyId,kind])
   @@map("print_profiles")
+}
+
+model PosMenuSettings {
+  propertyId String @id
+  property Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  revision Int
+  policy Json
+  @@map("pos_menu_settings")
+}
+
+// Credentials are handled only by the staff access service.
+model StaffBadgePin {
+  userId String @id
+  pinHash String?
+  changedAt DateTime @default(now()) @db.Timestamptz
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  @@map("staff_badge_pins")
+}
+
+model StaffBadgeBarcode {
+  badgeId String @id
+  digest String @unique
+  badge StaffBadge @relation(fields: [badgeId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  @@map("staff_badge_barcodes")
+}
+
+// Current sales attribution only. The first order event and payment actors remain immutable.
+model OrderAttribution {
+  orderId     String @id
+  propertyId  String
+  staffId     String
+  version     Int
+  order       Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([propertyId, staffId])
+  @@map("order_attributions")
+}
+
+model PromoCampaign {
+  id          String @id @default(uuid())
+  propertyId  String
+  code        String?
+  enabled     Boolean @default(false)
+  revision    Int @default(1)
+  settings    Json
+  uses        Int @default(0)
+  spentMinor  BigInt @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  property    Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  redemptions PromoRedemption[]
+
+  @@unique([propertyId, code])
+  @@index([propertyId, enabled])
+  @@map("promo_campaigns")
+}
+
+model PromoRedemption {
+  orderId             String @id
+  campaignId          String
+  campaignRevision    Int
+  campaignName        String
+  codeUsed            Boolean
+  outletId            String
+  channel             String
+  listSubtotalMinor   Int
+  discountMinor       Int
+  netSubtotalMinor    Int
+  currency            String
+  createdAt           DateTime @default(now())
+  order               Order @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  campaign            PromoCampaign @relation(fields: [campaignId], references: [id], onDelete: Restrict)
+
+  @@index([campaignId, createdAt])
+  @@map("promo_redemptions")
+}
+
+model AppOrderHandoff {
+  digest     String @id
+  propertyId String
+  expiresAt  DateTime
+  property   Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+
+  @@index([expiresAt])
+  @@map("app_order_handoffs")
+}
+
+// A bank account survives its allocations. Wallet accounts never join the pool.
+model CollectionAccount {
+  id String @id @default(uuid())
+  propertyId String
+  providerId String @unique
+  number String @unique
+  name String
+  bank String
+  customer String
+  memberId String? @unique
+  status String @default("active")
+  availableAt DateTime @default(now())
+  createdAt DateTime @default(now())
+  @@index([propertyId,status,availableAt])
+  @@map("collection_accounts")
+}
+model CollectionAllocation {
+  id String @id @default(uuid())
+  propertyId String
+  orderId String
+  outletId String
+  accountId String?
+  ref String @unique
+  mode String
+  amount Int
+  revision Int
+  state String
+  details Json?
+  createdAt DateTime @default(now())
+  expires DateTime
+  closedAt DateTime?
+  @@index([propertyId,orderId,state])
+  @@index([accountId,amount,createdAt])
+  @@map("collection_allocations")
+}
+model CollectionCredit {
+  id String @id @default(uuid())
+  propertyId String
+  ref String @unique
+  transactionId String @unique
+  accountId String?
+  allocationId String?
+  orderId String?
+  amount Int
+  fee Int?
+  channel String
+  state String
+  reason String
+  proposedOrder String?
+  proposer String?
+  paidAt DateTime
+  createdAt DateTime @default(now())
+  @@index([propertyId,state,createdAt])
+  @@map("collection_credits")
+}
+model WalletPosting {
+  id String @id @default(uuid())
+  propertyId String
+  memberId String
+  amount Int
+  ref String @unique
+  createdAt DateTime @default(now())
+  @@index([propertyId,memberId])
+  @@map("wallet_postings")
 }

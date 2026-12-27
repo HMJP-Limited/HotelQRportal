@@ -299,3 +299,60 @@ html[data-pos] .pos-history header input[type='date'] {
     font-size: 11px;
   }
 }
+.pos-history .history-filters {
+  flex-wrap: wrap;
+}
+.pos-history .history-filters :is(input, select) {
+  min-width: min(100%, 142px);
+}
+section.pos-history.history-page {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 100%;
+  height: calc(100dvh - 150px);
+  min-height: 440px;
+  border-radius: 10px;
+  box-shadow: none;
+}
+.history-page .history-badge {
+  font-family: Consolas, 'Liberation Mono', monospace;
+  white-space: nowrap;
+  display: inline-block;
+  margin: 2px;
+  padding: 2px 6px;
+  font-size: 12px;
+  background: var(--staff-soft, #edf4ee);
+  color: var(--staff-brand);
+}
+
+.history-page .history-badge.payment-paid {
+  color: #15583a;
+  background: #d9f3e1;
+}
+.history-page .history-badge.payment-pending {
+  color: #804206;
+  background: #ffedcc;
+}
+
+.pos-history .history-results footer {
+  flex-wrap: wrap;
+  padding: 6px 8px;
+  gap: 5px;
+}
+.pos-history .history-results footer button.ops-button {
+  font-size: 12px;
+  padding-inline: 8px;
+  white-space: nowrap;
+}
+.history-pager {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+  margin-inline-start: auto;
+}
+.pos-history .history-results footer button.ops-button {
+  background: var(--staff-soft);
+  color: var(--staff-brand);
+}

@@ -547,6 +547,10 @@ html[data-pos] .assisted-page .pos-success {
   gap: 14px;
   border-top: 4px solid var(--staff-brand);
 }
+html[data-pos] .pos-success .placed-order-ids {
+  justify-self: center;
+  text-align: left;
+}
 html[data-pos] .pos-success h2 {
   color: var(--staff-brand);
   font-size: 23px;
@@ -902,9 +906,29 @@ html[data-pos] .pos-practice select {
 }
 
 .counter-return + .pos-desk {
- height:calc(100dvh - var(--staff-topbar-height) - 48px);
+ height:var(--pos-work, calc(100dvh - var(--staff-topbar-height) - 48px));
 }
 @media (max-width:740px) {
  .counter-return + .pos-desk {grid-template-columns: 1fr;height:auto}
  .counter-return + .pos-desk > section {min-height: min(660px, 90dvh)}
 }
+
+.pos-filters button.pos-menu-tab {text-transform: uppercase;font-weight:750;}
+.pos-service-form,.pos-service-form label {display:grid;gap:8px;}
+.pos-service-form {gap:16px;padding:18px;}
+.pos-service-form :is(select,input,textarea) {min-height:44px;width:100%;padding:8px;border:1px solid var(--border,#bdc9c4);border-radius:8px;}
+.pos-sent {position:fixed;bottom:80px;left:20px;padding:14px 20px;background:#20483c;color:white;border-radius:10px;z-index:20;}
+@media (max-width:1180px) {
+.pos-desk .pos-categories {display:none;}
+.pos-desk .pos-filters select {flex:1;min-width:0;max-width:none;}
+.pos-desk .pos-filters button {font-size:12px;padding:0 8px;}
+}
+@media(max-width:940px){
+.pos-desk .pos-filters {gap:3px;}
+.pos-desk .pos-filters button {padding:0 5px;font-size:11px;}
+.pos-desk .pos-filters button svg {display:none;}
+}
+
+.pos-promotion summary { cursor: pointer; min-height: 26px; }
+.pos-promotion label { display: grid; gap: 4px; }
+.pos-promotion input { max-width: 100%; min-height: 38px; }

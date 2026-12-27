@@ -31,3 +31,14 @@ test('marked copies use hotel time across midnight and daylight saving changes',
   assert.equal(reprintStamp('America/New_York', Date.parse('2026-07-17T23:59Z')), '17 Jul 2026, 19:59');
   for (const zone of [null, undefined, '', 'not-a-zone']) assert.throws(() => reprintStamp(zone, at));
 });
+
+test('print validation distinguishes a malformed document from a large report or bad reference', () => {
+  const { validatePrintDocument } = require('./printer.cjs');
+  const pdf = new Uint8Array(Buffer.from('%PDF-1.7\n')).buffer;
+  assert.doesNotThrow(() => validatePrintDocument(pdf, 'Summary-' + 'a'.repeat(64), 'outlet'));
+  assert.throws(() => validatePrintDocument(pdf, 'A'.repeat(121), 'outlet'), /reference invalid/);
+  assert.throws(() => validatePrintDocument(new ArrayBuffer(5), 'Summary', 'outlet'), /valid PDF/);
+  const large = new Uint8Array(15000001);
+  large.set(new Uint8Array(pdf));
+  assert.throws(() => validatePrintDocument(large.buffer, 'Summary', 'outlet'), /too large/);
+});

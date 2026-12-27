@@ -1,23 +1,37 @@
-import { SummaryDialog } from '../../desktop/daily-summary.js';
+import { ArrowLeftRight, WalletCards } from 'lucide-react';
+import { ModifiedOrderLabel } from '../assisted-orders/order-change-history.js';
+import { TillOrderDetailsButton } from './order-details.js';
+import { OrderSavingsLabels, type OrderSavings } from './order-savings.js';
+import type { TillPeriod, TillView } from './view-options.js';
+import { SplitLabel } from './split-label.js';
+import { BulkPayments } from './bulk-payments.js';
+import { useNavigate } from '@tanstack/react-router';
+import { EditUnpaid } from '../assisted-orders/edit-unpaid.js';
+import { SummaryReport } from '../../desktop/daily-summary.js';
 import { CashKeys } from '../../desktop/cash.js';
 import { pos, vault } from '../../desktop/bridge.js';
 import { Wallet } from 'lucide-react';
 import { PrintOrder, automaticReceipt } from '../assisted-orders/print-order.js';
 import { LoadingSkeleton } from '@hotelqr/auth-ui/loading-skeleton';
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../lib/api.js';
 import { currentUser } from '../../lib/auth.js';
 
-type Bill = {
+type Bill = OrderSavings & {
+  modified?: boolean;
+  split?: boolean;
+  revision: number;
   id: string;
   number: string;
+  dailyNumber?: string;
+  destination?: string;
   status: string;
   totalMinor: number;
   refundMinor: number;
   dueMinor: number;
 };
-type Till = {
+export type Till = {
   today: string;
   propertyId: string;
   currency: string;
@@ -42,10 +56,15 @@ function parseMoney(value: string) {
 export function TillPanel({
   outletId,
   initialNumber = '',
+  period = 'shift',
+  view = 'list',
 }: {
   outletId: string;
   initialNumber?: string;
+  period?: TillPeriod;
+  view?: TillView;
 }) {
+  const navigate = useNavigate();
   const [closed, finish] = useState('');
   const actor = currentUser()!;
   const client = useQueryClient();
@@ -69,17 +88,35 @@ export function TillPanel({
     [busy, working] = useState(false);
   const [lastCollection, setLastCollection] = useState('');
   const base = '/api/v1/staff/outlets/' + outletId + '/till';
+  const dateFilter = initialNumber ? 'all' : period;
   const query = useQuery({
-    queryKey: ['cashier-till', actor.id, outletId, number, cursor],
+    queryKey: ['cashier-till', actor.id, outletId, number, cursor, dateFilter],
     queryFn: () =>
-      api<Till>(base + '?' + new URLSearchParams({ number, ...(cursor ? { cursor } : {}) })),
+      api<Till>(
+        base +
+          '?' +
+          new URLSearchParams({ number, period: dateFilter, ...(cursor ? { cursor } : {}) }),
+      ),
     refetchInterval: 15000,
   });
   const data = query.data;
+  useEffect(() => {
+    page('');
+    pick('');
+  }, [dateFilter]);
   const currency = data?.currency ?? 'NGN';
   const money = (n: number) =>
     new Intl.NumberFormat(undefined, { style: 'currency', currency }).format(n / 100);
-  const bill = data?.orders.find((row) => row.id === id);
+  const bill = data?.orders.find((row) =>
+    initialNumber ? row.number === initialNumber : row.id === id,
+  );
+  const focusDue = initialNumber ? bill?.dueMinor : undefined;
+  useEffect(() => {
+    if (focusDue !== undefined) {
+      apply((focusDue / 100).toFixed(2));
+      tender('');
+    }
+  }, [focusDue, data?.shift?.id]);
   const change = parseMoney(received) - parseMoney(amount);
   async function submit(action: () => Promise<string>) {
     working(true);
@@ -142,8 +179,20 @@ export function TillPanel({
         </span>
         <h2>Cashier till</h2>
       </header>
+      {initialNumber &&
+        data &&
+        !lastCollection &&
+        (bill ? (
+          <p>
+            {bill.destination} · {bill.number} <SplitLabel bill={bill} />
+            <OrderSavingsLabels bill={bill} /> · {money(bill.dueMinor)} due
+            {!data.shift ? ' · Open your till to collect cash.' : ''}
+          </p>
+        ) : (
+          <p role="alert">Cash bill unavailable. Check the payment method and order status.</p>
+        ))}
       {closed && pos && (
-        <SummaryDialog site={outletId} final={closed} close={() => void pos?.lock()} />
+        <SummaryReport site={outletId} final={closed} close={() => void pos?.lock()} />
       )}
       {data?.day?.businessDate && data.day.businessDate.slice(0, 10) < data.today && (
         <p role="alert">
@@ -277,77 +326,107 @@ export function TillPanel({
         ) : (
           <>
             <strong>{data.shift.registerName}</strong>
-            <div className="cashier-find">
-              <label>
-                Find a cash bill
-                <input
-                  type="search"
-                  disabled={busy}
-                  value={number}
-                  placeholder="Order number"
-                  onChange={(e) => {
-                    search(e.target.value);
-                    page('');
-                    pick('');
-                  }}
-                />
-              </label>
-              <label>
-                Bill
-                <select
-                  disabled={busy || query.isFetching || query.isError}
-                  value={id}
-                  onChange={(e) => {
-                    announce('');
-                    setLastCollection('');
-                    pick(e.target.value);
-                    const row = data.orders.find((x) => x.id === e.target.value);
-                    apply(row ? (row.dueMinor / 100).toFixed(2) : '');
-                    tender('');
-                  }}
-                >
-                  <option value="">Select a bill</option>
-                  {data.orders.map((row) => (
-                    <option
-                      disabled={!row.dueMinor && !row.refundMinor}
-                      key={row.id}
-                      value={row.id}
+            {!initialNumber && (
+              <>
+                <div className="cashier-find">
+                  <div className="cash-bill-search">
+                    <label>
+                      Find a cash bill
+                      <input
+                        type="search"
+                        disabled={busy}
+                        value={number}
+                        placeholder="Order, label, room, table or item"
+                        maxLength={80}
+                        onChange={(e) => {
+                          search(e.target.value);
+                          page('');
+                          pick('');
+                        }}
+                      />
+                    </label>
+                    <BulkPayments
+                      outletId={outletId}
+                      bills={data.orders}
+                      currency={currency}
+                      shiftId={data.shift.id}
+                      disabled={busy || query.isFetching || query.isError}
+                      complete={() => {
+                        pick('');
+                        apply('');
+                        tender('');
+                      }}
+                    />
+                  </div>
+                </div>
+                <ul className="till-bill-list" data-view={view} aria-label="Cash orders">
+                  {data.orders
+                    .filter((row) => row.dueMinor || row.refundMinor)
+                    .map((row) => (
+                      <li key={row.id}>
+                        <span className="till-bill-identity">
+                          <strong>
+                            {row.destination} <SplitLabel bill={row} />
+                            <OrderSavingsLabels bill={row} />
+                            <ModifiedOrderLabel modified={row.modified} />
+                          </strong>
+                          <small>
+                            {row.number}
+                            {row.dailyNumber && ' · Record ID: ' + row.dailyNumber}
+                          </small>
+                        </span>
+                        <b className="till-bill-amount">
+                          {row.refundMinor
+                            ? money(row.refundMinor) + ' refund due'
+                            : money(row.dueMinor) + ' due'}
+                        </b>
+                        <TillOrderDetailsButton number={row.number} outletId={outletId} />
+                        <button
+                          type="button"
+                          className="ops-button order-action action-payment"
+                          aria-pressed={id === row.id}
+                          disabled={busy || query.isFetching || query.isError}
+                          onClick={() => {
+                            announce('');
+                            setLastCollection('');
+                            pick(row.id);
+                            apply((row.dueMinor / 100).toFixed(2));
+                            tender('');
+                          }}
+                        >
+                          <WalletCards size={17} aria-hidden /> {row.refundMinor ? 'Refund' : 'Pay'}
+                        </button>
+                      </li>
+                    ))}
+                </ul>
+                <div>
+                  {cursor && (
+                    <button
+                      disabled={busy}
+                      className="ops-button"
+                      onClick={() => {
+                        page('');
+                        pick('');
+                      }}
                     >
-                      {row.number} · {row.status} ·{' '}
-                      {row.refundMinor
-                        ? money(row.refundMinor) + ' refund due'
-                        : money(row.dueMinor) + ' due'}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </div>
-            <div>
-              {cursor && (
-                <button
-                  disabled={busy}
-                  className="ops-button"
-                  onClick={() => {
-                    page('');
-                    pick('');
-                  }}
-                >
-                  Newest bills
-                </button>
-              )}{' '}
-              {data.nextCursor && (
-                <button
-                  disabled={busy}
-                  className="ops-button"
-                  onClick={() => {
-                    page(data.nextCursor!);
-                    pick('');
-                  }}
-                >
-                  Older bills
-                </button>
-              )}
-            </div>
+                      Newest bills
+                    </button>
+                  )}{' '}
+                  {data.nextCursor && (
+                    <button
+                      disabled={busy}
+                      className="ops-button"
+                      onClick={() => {
+                        page(data.nextCursor!);
+                        pick('');
+                      }}
+                    >
+                      Older bills
+                    </button>
+                  )}
+                </div>
+              </>
+            )}
             {bill && bill.refundMinor > 0 && (
               <button
                 className="ops-button"
@@ -371,6 +450,41 @@ export function TillPanel({
             {bill && (
               <div className={pos ? 'pos-cash-actions' : undefined}>
                 <PrintOrder outletId={outletId} reference={bill.id} />
+                {!initialNumber && bill.dueMinor > 0 && (
+                  <button
+                    type="button"
+                    className="ops-button order-icon"
+                    title="Change payment method"
+                    aria-label="Change payment method"
+                    disabled={busy}
+                    onClick={() =>
+                      void navigate({
+                        to: '/assisted-orders/cashier',
+                        search: {
+                          outletId,
+                          bill: bill.number,
+                          collection: 'cash',
+                          editMethod: true,
+                        },
+                      })
+                    }
+                  >
+                    <ArrowLeftRight size={18} aria-hidden />
+                  </button>
+                )}
+                {bill.dueMinor > 0 && (
+                  <EditUnpaid
+                    outletId={outletId}
+                    reference={bill.id}
+                    disabled={busy}
+                    onSaved={() => {
+                      apply('');
+                      tender('');
+                      announce('Order updated. Check the new balance.');
+                      void query.refetch();
+                    }}
+                  />
+                )}
                 {pos && bill.dueMinor > 0 && (
                   <CashKeys
                     key={bill.id}

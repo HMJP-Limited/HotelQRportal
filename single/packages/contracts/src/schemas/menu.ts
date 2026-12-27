@@ -1,28 +1,11 @@
+import { ALLERGEN_TAGS, DIETARY_TAGS } from '../guest-menu.js';
 import { z } from '../zod.js';
 import { LanguageTagSchema } from './language.js';
 import { CurrencyCodeSchema, MoneyMinorSchema } from './money.js';
 import { GuestPropertyContextSchema } from './property.js';
 import { GuestMenuSectionSchema } from './guest-presentation.js';
 
-export const AllergenTagSchema = z.enum([
-  // EU-14 per EU Reg 1169/2011
-  'gluten',
-  'crustaceans',
-  'eggs',
-  'fish',
-  'peanuts',
-  'soybeans',
-  'milk',
-  'tree_nuts',
-  'celery',
-  'mustard',
-  'sesame',
-  'sulphites',
-  'lupin',
-  'molluscs',
-  // US-9 names wheat explicitly rather than the wider EU cereals-containing-gluten category.
-  'wheat',
-]);
+export const AllergenTagSchema = z.enum(ALLERGEN_TAGS);
 export type AllergenTag = z.infer<typeof AllergenTagSchema>;
 
 export const EU14_ALLERGENS: AllergenTag[] = [
@@ -85,15 +68,7 @@ export const AllergenPolicySchema = z
   });
 export type AllergenPolicy = z.infer<typeof AllergenPolicySchema>;
 
-export const DietaryTagSchema = z.enum([
-  'vegan',
-  'vegetarian',
-  'halal',
-  'kosher',
-  'gluten_free',
-  'nut_free',
-  'dairy_free',
-]);
+export const DietaryTagSchema = z.enum(DIETARY_TAGS);
 export type DietaryTag = z.infer<typeof DietaryTagSchema>;
 
 export const DaypartSchema = z.enum(['all_day', 'breakfast', 'lunch', 'dinner', 'late_night']);

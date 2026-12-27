@@ -1441,3 +1441,8 @@ a {
   min-width: 0;
   margin-bottom: 1.5rem;
 }
+.team-assist { margin: .9rem 0; padding: 1rem; border: 1px solid #c9dacf; border-radius: 10px; background: #f4faf5; color:#173e31; }
+.team-assist summary { font-weight: 650; cursor: pointer; }
+.team-assist a { font-weight: 700; color:#07593c; text-decoration:underline; }
+.account-key-row { display:flex; align-items:center; gap:1rem;flex-wrap:wrap;padding:12px 0; border-top:1px solid #c9dacf;overflow-wrap:anywhere; }
+.account-key-row strong {flex:1}

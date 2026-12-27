@@ -1,3 +1,4 @@
+import { requireDirectAllowed } from './stores.js';
 import {
   BadRequestException,
   ConflictException,
@@ -102,6 +103,7 @@ export class CatalogService {
     }
     return this.prisma.$transaction(
       async (tx) => {
+        await requireDirectAllowed(tx, item.propertyId);
         const eventKey = `admin-stock:${item.propertyId}:${input.idempotencyKey}`;
         const previous = await tx.stockMovement.findUnique({
           where: { eventKey },
@@ -197,6 +199,10 @@ export class CatalogService {
             },
           });
           if (!binding) throw new NotFoundException('Product is not assigned to this outlet');
+          if (binding.supplyLocation && input.stockMode !== binding.stockMode)
+            throw new BadRequestException(
+              'Restore the default stock source in Store & Inventory before switching stock mode.',
+            );
           const property = await tx.property.findUniqueOrThrow({
             where: { id: item.propertyId },
             select: { baseCurrency: true },

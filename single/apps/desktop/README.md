@@ -1,6 +1,10 @@
 # HotelQR POS for Windows x64
 
-Version 1.0.0-rc.31 targets internal Windows pilot testing. The Windows application provides a dedicated role-based dock, order entry, table checks, cashier controls and an isolated training catalogue. Other workspaces reuse the shared staff portal components. Start and Desktop open staff sign-in. The administrator installer finishes without launching an elevated cashier process. See PILOT.md for migration from RC4. Use the explicit `--practice` argument for no-account training. Its separate user data and bundled sample files keep practice orders out of the hotel.
+See the [RC47 breakfast, reporting and category guide](RC47.md).
+
+See the [POS release roadmap](ROADMAP.md) for open and deferred releases, and the [RC46 barcode sales guide](RC46.md). The [RC45 pilot guide](RC45.md) covers reports, orders and SKU setup.
+
+The Windows application provides a dedicated role-based dock, order entry, table checks, cashier controls and an isolated training catalogue. Other workspaces reuse the shared staff portal components. Start and Desktop open staff sign-in. The administrator installer finishes without launching an elevated cashier process. See PILOT.md for migration from RC4. Use the explicit `--practice` argument for no-account training. Its separate user data and bundled sample files keep practice orders out of the hotel.
 
 ## Choose the Windows edition
 
@@ -16,18 +20,18 @@ Choose **Sign-in guide** for account and terminal approval help. After signing i
 
 The app measures the available space automatically. Check **POS terminal → Automatic layout** for the usable size. On a 1024 × 768 till with 100% scaling, expect 16 photo tiles with a 320-pixel ticket. The same layout fits a 1024 × 697 window. At higher scaling, Windows gives applications a smaller working area. The layout may show fewer tiles. Use full screen to recover space. On very small displays use the Cash till, POS & transfer and Print receipt tabs.
 
-| Action | Touch control | Keyboard |
-| --- | --- | --- |
-| Open the staff guide | Guide | F1 |
-| Search the catalogue | Find an item | F2 |
-| Open order entry | Order | F3 |
-| Open table checks | Tables | F4 |
-| Take payments | Till | F6 |
-| Find orders you placed | My orders | F7 |
-| Review the basket | Review order | F8 |
-| Check guest orders | Incoming orders | F9 |
-| Find another permitted page | More | F10 |
-| Toggle full screen or exit kiosk | POS terminal → Toggle full screen | F11 |
+| Action                           | Touch control                     | Keyboard |
+| -------------------------------- | --------------------------------- | -------- |
+| Open the staff guide             | Guide                             | F1       |
+| Search the catalogue             | Find an item                      | F2       |
+| Open order entry                 | Order                             | F3       |
+| Open table checks                | Tables                            | F4       |
+| Take payments                    | Till                              | F6       |
+| Find orders you placed           | My orders                         | F7       |
+| Review the basket                | Review order                      | F8       |
+| Check guest orders               | Incoming orders                   | F9       |
+| Find another permitted page      | More                              | F10      |
+| Toggle full screen or exit kiosk | POS terminal → Toggle full screen | F11      |
 
 - Choose the correct outlet and destination. Use the list or photo icon to switch display modes. The heart marks a favourite. Use the pencil for kitchen notes. Hold saves a draft. Use Saved to resume it with an empty ticket.
 - In Tables, select a table to see its rounds and balance. Confirm the full order number and destination before settling a bill.
@@ -72,6 +76,11 @@ The print window validates the receipt in its sandbox. Thermal pages keep their 
 For a timestamped package set HQR_TIMESTAMP_URL to the approved HTTPS RFC 3161 service before running build.sh with signing enabled. Record the installer digest and verify the full certificate chain and timestamp on the target Windows image before stable release.
 
 ### Check for updates
+
 Open POS terminal → Check for updates. QR Admin assigns releases. Leave POS open while the Windows service stages both signed packages. Finish print reviews, sync work and close tills. During the approved window, choose Close POS and install and confirm. Close all other POS sessions, then reopen after installation and check the version. An interactive RC24 or RC25 installation upgrades the service for immediate checks. Older service versions stage on their existing polling interval.
 
 RC25 keeps the update dialog polling while other POS widgets refresh. Leave the dialog open after checking. Once Windows verifies the assigned release and rollback package, the install action appears automatically.
+
+### Windows updater repair
+
+From RC35, open **POS terminal → Repair updater** or choose **HotelQR Updater Repair** from Windows Start. Both paths use the signed copy installed on this PC. Follow the [repair and diagnostics instructions](updates/README.md) before changing the Windows service.

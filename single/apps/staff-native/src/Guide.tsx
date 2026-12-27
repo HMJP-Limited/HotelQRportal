@@ -14,12 +14,12 @@ const topics = [
   [
     '/assisted-orders',
     'Taking an order',
-    'Choose Order and confirm the outlet. Select a room, table or pickup. Review options, allergies and quantities, then confirm the guest and payment method. Check order history before repeating an interrupted order.',
+    'Choose Order and confirm the outlet. Swipe the menu tabs to switch between Food, Drinks and Services. Complimentary requests go directly to the team. For shared baskets, scan the handover code with Scan SKU. Select a room, table or pickup. Review options, allergies and quantities, then confirm the guest and payment method. Check order history before repeating an interrupted order.',
   ],
   [
     '/assisted-orders',
     'Offline orders',
-    'Use the saved catalogue for eligible cash orders. Review the outbox when connected. Resolve price or availability changes before retrying. An unsynced order cannot issue a paid receipt.',
+    'Use the saved catalogue for eligible cash, POS and transfer orders. Print a provisional check. Verify bank or terminal evidence before final settlement. Review the outbox when connected. Resolve price or availability changes before retrying. An unsynced order cannot issue a paid receipt.',
   ],
   [
     '/assisted-orders/cashier',
@@ -78,7 +78,7 @@ const topics = [
   ],
 ] as const;
 export function Guide({ close }: { close: () => void }) {
-  const { access } = useWork();
+  const { access, client, o, online } = useWork();
   const [query, search] = useState('');
   const allowed = (path: string) => access.pages.some((p) => p.to === path);
   const summary = allowed('/assisted-orders') || access.has('accountant');
@@ -100,6 +100,15 @@ export function Guide({ close }: { close: () => void }) {
           <Text style={s.text}>{text}</Text>
         </View>
       ))}
+      {!query.trim() && (
+        <Drill
+          key={o.id}
+          online={online}
+          submit={async (answers) => {
+            await client.api('/staff/mobile/station/' + o.id, { type: 'assessment', answers });
+          }}
+        />
+      )}
     </Sheet>
   );
 }
@@ -110,6 +119,7 @@ const menu = [
   ['Grilled fish', 650000],
   ['Malt drink', 150000],
   ['Water', 50000],
+  ['Fresh towels · Housekeeping', 100000],
 ] as const;
 const fmt = (n: number) => money(n, 'NGN');
 export function Practice() {
@@ -125,6 +135,46 @@ function Training({ close }: { close: () => void }) {
   const [drill, challenge] = useState(0),
     [result, answer] = useState('');
   const drills = [
+    [
+      'Three meals share two trays at ₦500 per tray.',
+      'Enter 2 trays and verify ₦1,000',
+      'Charge for all three dishes',
+    ],
+    [
+      'One unpaid order needs an extra dish.',
+      'Review changes and give a reason',
+      'Repeat the whole order',
+    ],
+    [
+      'An original guest check has already printed.',
+      'Check both slips and request one marked copy',
+      'Print two more originals',
+    ],
+    [
+      'A bill includes food, a drink and towels.',
+      'Send towels to Housekeeping and separate the food and bar tickets',
+      'Send all three lines to the kitchen',
+    ],
+    [
+      'The service is complimentary.',
+      'Send the request to the selected room or table',
+      'Add a cash payment',
+    ],
+    [
+      'A managed update is due while a receipt is missing.',
+      'Postpone maintenance and check print history',
+      'Restart during printing',
+    ],
+    [
+      'Two staff counted the same product differently.',
+      'Recount the item together',
+      'Add both counts',
+    ],
+    [
+      'Android shows Letter for a thermal bill.',
+      'Select the roll or use direct printing',
+      'Print without checking the preview',
+    ],
     [
       'An unsent job is waiting after a connection loss.',
       'Check paper and open Sync centre',
@@ -188,8 +238,11 @@ function Training({ close }: { close: () => void }) {
     [method, pay] = useState('Cash'),
     [change, due] = useState(0);
   const [networkStep, progress] = useState(0);
-  const total = cart.reduce((n, q, i) => n + q * menu[i]![1], 0);
+  const [trays, setTrays] = useState(1);
+  const trainingCharge = sample === 'Rooms' && (cart[0] || cart[1]) ? trays * 50000 : 0;
+  const total = trainingCharge + cart.reduce((n, q, i) => n + q * menu[i]![1], 0);
   const reset = () => {
+    setTrays(1);
     progress(0);
     set(menu.map(() => 0));
     go(0);
@@ -279,6 +332,19 @@ function Training({ close }: { close: () => void }) {
             </View>
           ),
       )}
+      {!!trainingCharge && (
+        <View style={s.card}>
+          <Text style={s.h}>
+            Trays · {trays} × {fmt(50000)} = {fmt(trainingCharge)}
+          </Text>
+          {step <= 1 && (
+            <View style={s.row}>
+              <Button small title="−" disabled={trays <= 1} onPress={() => setTrays(trays - 1)} />
+              <Button small title="+" disabled={trays >= 99} onPress={() => setTrays(trays + 1)} />
+            </View>
+          )}
+        </View>
+      )}
       <Text style={[s.title, { color: green }]}>{fmt(total)}</Text>
       {step === 2 && (
         <>
@@ -318,6 +384,11 @@ function Training({ close }: { close: () => void }) {
             Balance {fmt(0)} · Change {fmt(change)}
           </Text>
           <Text style={s.small}>Training receipt · No financial value</Text>
+          <Text style={s.small}>
+            {method === 'Cash'
+              ? 'Tendered ' + fmt(total + change)
+              : 'Reference ending ' + tender.slice(-4)}
+          </Text>
           {paper === 'empty' ? (
             <>
               <Text style={s.text}>Paper out · Job held</Text>
@@ -511,8 +582,13 @@ const cases = [
     correct: 1,
   },
 ];
-function Drill() {
-  const { client, o, online } = useWork();
+function Drill({
+  online = false,
+  submit,
+}: {
+  online?: boolean;
+  submit?: (answers: number[]) => Promise<void>;
+}) {
   const [saved, save] = useState(false);
   const [answers, record] = useState<number[]>([]);
   const n = answers.length,
@@ -543,14 +619,16 @@ function Drill() {
                 </View>
               ),
           )}
-          <Button
-            title={saved ? 'Assessment recorded' : 'Record assessment'}
-            disabled={saved || !online}
-            onPress={async () => {
-              await client.api('/staff/mobile/station/' + o.id, { type: 'assessment', answers });
-              save(true);
-            }}
-          />
+          {submit && (
+            <Button
+              title={saved ? 'Assessment recorded' : 'Record assessment'}
+              disabled={saved || !online}
+              onPress={async () => {
+                await submit(answers);
+                save(true);
+              }}
+            />
+          )}
           <Button
             title="Try again"
             onPress={() => {

@@ -1,0 +1,48 @@
+.financial-review .run-row {
+  margin-block: 14px;
+  align-items: end;
+}
+.financial-review label {
+  display: grid;
+  gap: 4px;
+}
+.financial-review .books-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 205px), 1fr));
+  gap: 12px;
+  margin: 16px 0;
+}
+.books-metrics > div {
+  background: var(--staff-paper);
+  border: 1px solid var(--staff-line);
+  border-radius: 12px;
+  padding: 16px;
+}
+.books-metrics strong {
+  font-size: clamp(18px, 2vw, 25px);
+  display: block;
+  overflow-wrap: anywhere;
+}
+.financial-review .books-warning {
+  border-inline-start: 4px solid #c58c25;
+  padding: 10px 16px;
+  background: var(--staff-paper);
+}
+.financial-review td,
+.books-metrics strong {
+  font-variant-numeric: tabular-nums;
+}
+.financial-review .run-table {
+  overflow: auto;
+  max-height: 50vh;
+}
+.financial-review table {
+  width: 100%;
+}
+.financial-review td:last-child,
+.financial-review th:last-child {
+  text-align: end;
+}
+.financial-review td {
+  overflow-wrap: anywhere;
+}

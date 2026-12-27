@@ -1,5 +1,5 @@
 {
-  "sourceCommit": "35df1f1",
+  "sourceCommit": "7fbc3f1a",
   "card": {
     "id": "11111111-1111-4111-8111-111111111111",
     "name": "Alex Morgan",
@@ -24,7 +24,7 @@
       "design": "signature_evergreen",
       "orientation": "portrait",
       "side": "back",
-      "sha256": "bac361640f52857f66639f2a4244e6cd40e28909243e9118a72bfda983dccf97"
+      "sha256": "9ed825dcd4f482749bd19fba8f43ed78b9b06592547686cb5414f98dc81e4577"
     },
     {
       "design": "signature_evergreen",
@@ -36,7 +36,7 @@
       "design": "signature_evergreen",
       "orientation": "landscape",
       "side": "back",
-      "sha256": "b7b6e3f1eff6c8f0079ad20d56004e94f7a64c58407eb19d7c0c0004a607954f"
+      "sha256": "3ec567f070d1665589ba92775c3b56a9cc5cdaf34e328d5c41596bc323ec23b0"
     },
     {
       "design": "ivory_editorial",
@@ -48,7 +48,7 @@
       "design": "ivory_editorial",
       "orientation": "portrait",
       "side": "back",
-      "sha256": "715c493c604bcc691b719d01f5da4a3da457eb2d4b1a1e51b5d812cbc965701e"
+      "sha256": "d6276414e874d3e575f7f5a47548aa63ae96b77aa738df8a4cc3df70c9dee2bd"
     },
     {
       "design": "ivory_editorial",
@@ -60,7 +60,7 @@
       "design": "ivory_editorial",
       "orientation": "landscape",
       "side": "back",
-      "sha256": "f36931c2dcdb194a1ce397fd4cb1271033c177b2fb499ca554f85f6cceb3a25c"
+      "sha256": "8aa1dee050bda75e0e433974af2c44ec7cc0b4784aa2de1731ef127ca9f936e6"
     },
     {
       "design": "midnight_brass",
@@ -72,7 +72,7 @@
       "design": "midnight_brass",
       "orientation": "portrait",
       "side": "back",
-      "sha256": "d1c29c9e4994340cbfa4b80f60c00c712a06c475667259a36433d0c4dc2424b7"
+      "sha256": "8abc4b28df59dd5a1b2aba86e2d76a2ccaad77eb0b4594d7ff830a2ea40ba91e"
     },
     {
       "design": "midnight_brass",
@@ -84,7 +84,7 @@
       "design": "midnight_brass",
       "orientation": "landscape",
       "side": "back",
-      "sha256": "a0a20c0603251d02a4c768691e1dbe88df36f8bbc105bc7625918fff52c978bc"
+      "sha256": "058f2fb73660371b1af662e326e2d037d2f1ce73fa16dcad7d6de2c52b9480ae"
     },
     {
       "design": "sage_retreat",
@@ -96,7 +96,7 @@
       "design": "sage_retreat",
       "orientation": "portrait",
       "side": "back",
-      "sha256": "00a786ce843b30c2bf83fbefec89d7a3fa045ab81bbf3d94efe93ebd79822e64"
+      "sha256": "4c42bc255acaef9dfc7ddf0f2c81d91e991b607f3587341a99d40016e43e78eb"
     },
     {
       "design": "sage_retreat",
@@ -108,7 +108,7 @@
       "design": "sage_retreat",
       "orientation": "landscape",
       "side": "back",
-      "sha256": "8b754188419bffbabaef2af9f066b336fabd7fa47b3df60d6044633e5469a3f7"
+      "sha256": "462c1404a3c8bb8c2e53cd62777e42af87594486aad6e190c13bdf5c66e4cb76"
     },
     {
       "design": "poolside_azure",
@@ -120,7 +120,7 @@
       "design": "poolside_azure",
       "orientation": "portrait",
       "side": "back",
-      "sha256": "43de722a523ed9cd02a1bcc9466e9bda546429d277388719fff338edb8724e2e"
+      "sha256": "172b199a3abdd235c219417d04f62206d3cf3c8fef85d63f62c5586b56355672"
     },
     {
       "design": "poolside_azure",
@@ -132,7 +132,7 @@
       "design": "poolside_azure",
       "orientation": "landscape",
       "side": "back",
-      "sha256": "d0d0b52ad07798ada2aaf03bd20969675af8d020911df8c308045295ac940690"
+      "sha256": "2bc7ab1da240827daaf3bc45c82bee0d3ea7d88a997976d595252d2dcf12a536"
     },
     {
       "design": "champagne_deco",
@@ -144,7 +144,7 @@
       "design": "champagne_deco",
       "orientation": "portrait",
       "side": "back",
-      "sha256": "70833ff6b6c921d3ec81a867fb176965171a91acf96f39a1aeeb40570428c196"
+      "sha256": "6e6c95cd1d850cfb35ec0d5adb2aa04fdf23085c56de0b70b5fb6fdf7d029b77"
     },
     {
       "design": "champagne_deco",
@@ -156,7 +156,7 @@
       "design": "champagne_deco",
       "orientation": "landscape",
       "side": "back",
-      "sha256": "dce8b63349805c9ee5bd32d7cdcbd46cb88406090a9b70e4ce028aa48050d53e"
+      "sha256": "c995a93f26cd42b1834a5bf6447c7ef7becd90abcdf17ee61f69a123169269fe"
     },
     {
       "design": "terracotta_courtyard",
@@ -168,7 +168,7 @@
       "design": "terracotta_courtyard",
       "orientation": "portrait",
       "side": "back",
-      "sha256": "2f60b8f7b8ed74ca9b6a342a10e5b2418c7423f24ae7ad0a0fbe846e0d118a76"
+      "sha256": "4c5cfeaae611ef930587ff339791913a71c8eea4307fae1d0de22cfba6ced6f8"
     },
     {
       "design": "terracotta_courtyard",
@@ -180,7 +180,7 @@
       "design": "terracotta_courtyard",
       "orientation": "landscape",
       "side": "back",
-      "sha256": "35e6e1b6f38875e73252159a6d33e632b570a02fd586f7de87c3cb857b4eb93e"
+      "sha256": "85992729fc31f72034b6736ebb165905f12c05cc5b66cb53eec5281455718154"
     },
     {
       "design": "gallery_minimal",
@@ -192,7 +192,7 @@
       "design": "gallery_minimal",
       "orientation": "portrait",
       "side": "back",
-      "sha256": "bfed2146022fa67392b6a86c8a46f23965dd10f1c54682dc88b8f941d60ad9d3"
+      "sha256": "8d0a65f2acbb3dfa1bd8d0928f6e0030dd23d3402f4f04b35ddcca3f78d50f9b"
     },
     {
       "design": "gallery_minimal",
@@ -204,7 +204,7 @@
       "design": "gallery_minimal",
       "orientation": "landscape",
       "side": "back",
-      "sha256": "ee122a24b34a630678d6840af58f17803be676aa6054feb22c36a290069ed10f"
+      "sha256": "cbd7b66f1d25bb08d45b13e86028f4459aafa576a533cf4a56274276dbe3dfe4"
     },
     {
       "design": "burgundy_reserve",
@@ -216,7 +216,7 @@
       "design": "burgundy_reserve",
       "orientation": "portrait",
       "side": "back",
-      "sha256": "85496625cd3aee9ce231a8c55ccac4589c05db29824f9ed23baf1633d09b007f"
+      "sha256": "fd144173000397aa05ca1aae7816d2a5247fc04dbdfe70a02f0970c05e2c738c"
     },
     {
       "design": "burgundy_reserve",
@@ -228,7 +228,7 @@
       "design": "burgundy_reserve",
       "orientation": "landscape",
       "side": "back",
-      "sha256": "330809a256a4d0db05c05c119cfe40e23dc5855fa2b352302e99eff7ffee216a"
+      "sha256": "285836226cb6dba8d8da4c660f8adf0ffd825865109502ba0bc8df1e04e38342"
     },
     {
       "design": "asaba_mosaic",
@@ -240,7 +240,7 @@
       "design": "asaba_mosaic",
       "orientation": "portrait",
       "side": "back",
-      "sha256": "02b6b95e6a0528eb60f7c27e3bd0c9b74d464a5888c5537df60a4a807edc3d7c"
+      "sha256": "e4ffceae369366c0dcae9f86314e58ca12ca86e119de0264c9f0afcefac02ca8"
     },
     {
       "design": "asaba_mosaic",
@@ -252,7 +252,7 @@
       "design": "asaba_mosaic",
       "orientation": "landscape",
       "side": "back",
-      "sha256": "bfff481b59708b59bf5bdc07f8e2b9c9b86e08ee321097139aeb43d2471248a6"
+      "sha256": "bb63956b283cc4c72a9363f3d00d59edbfcd61f1aea07abab0031726a186a691"
     },
     {
       "design": "cobalt_atelier",
@@ -264,7 +264,7 @@
       "design": "cobalt_atelier",
       "orientation": "portrait",
       "side": "back",
-      "sha256": "5584f724ba929a1f038e3a445761bf14c1c544f4ff4bdd2b0e861be6bfab8f0c"
+      "sha256": "b7a7a58a0611d39fe9747fe51ef3777cdc9065cfb3304fba5210806d43e3bdd5"
     },
     {
       "design": "cobalt_atelier",
@@ -276,7 +276,7 @@
       "design": "cobalt_atelier",
       "orientation": "landscape",
       "side": "back",
-      "sha256": "5e383490d69120735589a3b0ec0d2437eee46c366817f4d9207a9310a8733687"
+      "sha256": "df061b374ecc6abecf69fb8ece96b6ca77ac444c494e605036350cfce9c78a3c"
     },
     {
       "design": "dew_afterglow",
@@ -288,7 +288,7 @@
       "design": "dew_afterglow",
       "orientation": "portrait",
       "side": "back",
-      "sha256": "9e1cd24e8d58427596c96274480b2c9b059531fbb2376f5a657433ac3a96e143"
+      "sha256": "9cdb7440523377eb1c1d027a928ab03916d5d9d7b2fd1002f9c1f76ec352d294"
     },
     {
       "design": "dew_afterglow",
@@ -300,7 +300,7 @@
       "design": "dew_afterglow",
       "orientation": "landscape",
       "side": "back",
-      "sha256": "a21244248453ef53d37160664f863981489f69869fc7a3a4f58a1ec01b3d8ca5"
+      "sha256": "93290d95108ce7b109f44d299b6aa9aa2a54d849b9d30ee8bfc0b563d2244406"
     },
     {
       "design": "rose_quartz",
@@ -312,7 +312,7 @@
       "design": "rose_quartz",
       "orientation": "portrait",
       "side": "back",
-      "sha256": "f3d129f3b1769f18272f50085f8cd1e43bc2776ce5fa6a7f2be8fc68187fd63d"
+      "sha256": "9330b1501c0b9d45976e4b13f2aaad5fb14948911f1092d813f76122cf997cce"
     },
     {
       "design": "rose_quartz",
@@ -324,7 +324,7 @@
       "design": "rose_quartz",
       "orientation": "landscape",
       "side": "back",
-      "sha256": "7d0db9d524c8371da353e22156a0d0efd3b4e4d40cb9419a1f101449cfb00c12"
+      "sha256": "bc50500fa89f81267e65c2b05ab828350af361990aaedcfae27a97665ae0311d"
     },
     {
       "design": "monochrome_studio",
@@ -336,7 +336,7 @@
       "design": "monochrome_studio",
       "orientation": "portrait",
       "side": "back",
-      "sha256": "b1eaab650d068cad0a45d88d861cc2a460d46c5e1bf6efccf7f5ef2350c01e62"
+      "sha256": "8a3868b34919e4ce6c16da65523f8eb9f813d2e227c55d31e927ca7f311028f2"
     },
     {
       "design": "monochrome_studio",
@@ -348,7 +348,7 @@
       "design": "monochrome_studio",
       "orientation": "landscape",
       "side": "back",
-      "sha256": "67654dc3a6f78a780ba5c0be0d11c8c5e8242b0133484e5afb4c06aa7a95d7fe"
+      "sha256": "5af21df2dde3f873d2b93e6e3ced31f3ccefeb679d4413eead88d8c461325c19"
     },
     {
       "design": "palm_pavilion",
@@ -360,7 +360,7 @@
       "design": "palm_pavilion",
       "orientation": "portrait",
       "side": "back",
-      "sha256": "d2326dea34ee325d9b10336890cf80ee865c4927df4740cab805e1508382f0b4"
+      "sha256": "8f8f7c6038787b30fc01aece362db8a51965f7c880dbad043b1a2e9be614c0cc"
     },
     {
       "design": "palm_pavilion",
@@ -372,7 +372,7 @@
       "design": "palm_pavilion",
       "orientation": "landscape",
       "side": "back",
-      "sha256": "bc2c541ec0d53ad0cf28417b20aa2e25ab44d74f2f77573bdf79cdeb4b1023c9"
+      "sha256": "811545ec2ca6a206e53ef45e6d7e423c9094f7218deb2e8986b378add7dd2acb"
     }
   ]
 }

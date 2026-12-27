@@ -1,7 +1,10 @@
+import { HotelLogo } from '@hotelqr/auth-ui/brand';
+import { OfflineTill } from './offline-till.js';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useRouterState } from '@tanstack/react-router';
-import { MyOrders } from './my-orders.js';
-import { ASSISTED_ORDER_ROLES } from '@hotelqr/contracts';
+
+import { useNavigate } from '@tanstack/react-router';
+import { canSee } from '../lib/portal-policy.js';
 import {
   BookOpen,
   History,
@@ -11,10 +14,9 @@ import {
   Table2,
   X,
   Search,
-  Monitor,
 } from 'lucide-react';
 import type { StaffIdentity } from '../lib/auth.js';
-import { staffNavigation } from '../lib/staff-navigation.js';
+import type { StaffNavItem } from '../lib/staff-navigation.js';
 import { mobileWorkspaces, preferred } from '../lib/mobile.js';
 import { deskSetting, pos } from './bridge.js';
 import './terminal.css';
@@ -29,17 +31,13 @@ export function TerminalInfo({ hotel }: { hotel: string }) {
   }, []);
   return (
     <div className="pos-identity">
-      <span className="pos-mark">
-        <Monitor size={18} />
-        <span>
-          POS
-          <span className="pos-version" dir="ltr">
-            v{pos!.version}
-          </span>
-        </span>
+      <span className="pos-hotel-emblem" aria-hidden="true">
+        <HotelLogo hotelName={hotel} variant="icon" />
       </span>
       <div>
-        <strong>{hotel}</strong>
+        <strong className="pos-hotel-wordmark" title={hotel}>
+          {hotel === 'Ternopil Dew Hotel & Suite' ? 'Ternopil Dew' : hotel}
+        </strong>
         <small>{deskSetting('name')}</small>
       </div>
       <time>{now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time>
@@ -51,22 +49,16 @@ export function TerminalDock({
   user,
   propertyId,
   openGuide,
+  items,
 }: {
+  items: StaffNavItem[];
   openGuide: () => void;
   user: StaffIdentity;
   propertyId: string;
 }) {
-  const [history, showHistory] = useState(false);
-  const allowed =
-    !!propertyId &&
-    !pos?.practice &&
-    user.roles.some(
-      (r) =>
-        r.propertyId === propertyId &&
-        ((r.role === 'group_admin' && !r.outletId) ||
-          ASSISTED_ORDER_ROLES.some((role) => role === r.role)),
-    );
-  const items = staffNavigation(user);
+  const navigate = useNavigate();
+  const historyPage = () => void navigate({ to: '/my-orders', search: { propertyId } });
+  const allowed = !!propertyId && !pos?.practice && canSee(user, '/my-orders', propertyId);
   const tools = mobileWorkspaces(user);
   const home = preferred(user, deskSetting('start'));
   const path = useRouterState({ select: (s) => s.location.pathname });
@@ -85,7 +77,7 @@ export function TerminalDock({
         return;
       if (e.key === 'F7' && allowed) {
         e.preventDefault();
-        showHistory(true);
+        historyPage();
         return;
       }
       if (e.key === 'F10') {
@@ -127,7 +119,6 @@ export function TerminalDock({
   const matchesGuide = 'staff guide help instructions getting started'.includes(
     search.trim().toLowerCase(),
   );
-  const matchesHistory = allowed && 'my orders order history'.includes(search.trim().toLowerCase());
   const visible = items.filter((i) =>
     (i.label + ' ' + i.description).toLowerCase().includes(search.trim().toLowerCase()),
   );
@@ -156,9 +147,9 @@ export function TerminalDock({
         {allowed && (
           <button
             type="button"
-            aria-haspopup="dialog"
+            aria-current={path === '/my-orders' ? 'page' : undefined}
             aria-keyshortcuts="F7"
-            onClick={() => showHistory(true)}
+            onClick={() => historyPage()}
           >
             <History size={20} />
             My orders
@@ -171,9 +162,6 @@ export function TerminalDock({
           <kbd aria-hidden data-label="F10" />
         </button>
       </nav>
-      {history && allowed && (
-        <MyOrders propertyId={propertyId} user={user} close={() => showHistory(false)} />
-      )}
       <dialog
         ref={menu}
         className="pos-launcher"
@@ -198,6 +186,9 @@ export function TerminalDock({
           />
         </label>
         <div>
+          {'offline till payments shifts reconciliation'.includes(search.trim().toLowerCase()) && (
+            <OfflineTill user={user} />
+          )}
           {matchesGuide && (
             <button
               className="pos-open-history"
@@ -212,10 +203,11 @@ export function TerminalDock({
               Staff guide
             </button>
           )}
-          {visible.map(({ to, label, icon: Icon }) => (
+          {visible.map(({ to, propertyId, label, icon: Icon }) => (
             <Link
               key={to}
               to={to}
+              search={propertyId ? { propertyId } : undefined}
               activeOptions={{ exact: true, includeSearch: false }}
               onClick={() => menu.current?.close()}
             >
@@ -223,19 +215,6 @@ export function TerminalDock({
               {label}
             </Link>
           ))}
-          {matchesHistory && (
-            <button
-              className="pos-open-history"
-              type="button"
-              onClick={() => {
-                menu.current?.close();
-                showHistory(true);
-              }}
-            >
-              <History />
-              My orders
-            </button>
-          )}
           {assisted &&
             extra
               .filter(
@@ -254,7 +233,6 @@ export function TerminalDock({
               ))}
           {!visible.length &&
             !matchesGuide &&
-            !matchesHistory &&
             !extra.some(
               (i) =>
                 assisted &&

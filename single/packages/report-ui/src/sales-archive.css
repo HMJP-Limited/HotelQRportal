@@ -1,0 +1,208 @@
+.sa {
+  --line: #cadad3;
+  --card: #fff;
+  --ink: #15392f;
+  --light: #eaf4ed;
+  --green: #21634f;
+  color: var(--ink);
+  max-width: 1480px;
+  margin: auto;
+  width: 100%;
+  min-width: 0;
+  padding: clamp(12px, 2vw, 30px);
+  overflow: auto;
+}
+[data-theme='dark'] .sa,
+.dark .sa {
+  --card: #172d2c;
+  --line: #455f5d;
+  --ink: #eef9f5;
+  --light: #223d38;
+  --green: #286953;
+  color-scheme: dark;
+}
+.sa :is(header, .sa-row, .sa-check, button) {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.sa header,
+.sa-copy .sa-row {
+  justify-content: space-between;
+}
+.sa h1,
+.sa h2 {
+  margin: 6px 0;
+  letter-spacing: -0.03em;
+  color: inherit;
+}
+.sa h1 {
+  font-size: 1.9rem;
+}
+.sa h2 {
+  font-size: 1.12rem;
+}
+.sa small {
+  display: block;
+  font-size: 0.78rem;
+  opacity: 0.85;
+  overflow-wrap: anywhere;
+}
+.sa .sa-panel,
+.sa .sa-stats > div,
+.sa dialog,
+.sa article {
+  padding: 18px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  margin: 14px 0;
+  color: inherit;
+}
+.sa .sa-filters,
+.sa .sa-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(185px, 100%), 1fr));
+  gap: 10px;
+}
+.sa .sa-stats > div {
+  background: var(--light);
+  padding: 14px;
+  margin: 0;
+}
+.sa .sa-stats > div:first-child,
+.sa button.sa-primary {
+  background: var(--green);
+  color: white;
+}
+.sa strong {
+  font-size: 1.12rem;
+  display: block;
+  margin-top: 6px;
+  overflow-wrap: anywhere;
+}
+.sa label {
+  display: grid;
+  font-size: 0.83rem;
+  gap: 6px;
+  min-width: 0;
+  font-weight: 600;
+  margin: 6px 0;
+}
+.sa :is(input:not([type='checkbox']), select, textarea, button) {
+  font: inherit;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  min-height: 40px;
+  padding: 8px;
+  background: var(--card);
+  color: inherit;
+  min-width: 0;
+  max-width: 100%;
+}
+.sa button {
+  cursor: pointer;
+  justify-content: center;
+  font-weight: 600;
+  font-size: 0.86rem;
+}
+.sa button:hover,
+.sa button:focus-visible {
+  box-shadow: 0 0 0 2px #68ae96;
+}
+.sa button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.sa svg {
+  width: 17px;
+  height: 17px;
+}
+.sa input[type='checkbox'] {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--green);
+}
+.sa .sa-scroll {
+  overflow: auto;
+  max-height: 60vh;
+}
+.sa table {
+  width: 100%;
+  white-space: nowrap;
+  font-size: 0.88rem;
+  border-collapse: collapse;
+}
+.sa :is(td, th) {
+  text-align: left;
+  padding: 10px 8px;
+  border-bottom: 1px solid var(--line);
+}
+.sa th {
+  background: var(--light);
+  position: sticky;
+  top: 0;
+}
+.sa :is(td, th):nth-last-child(-n + 2) {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.sa :is(.sa-row, .sa-check) {
+  margin: 10px 0;
+}
+.sa .sa-check {
+  font-weight: 500;
+}
+.sa .sa-review {
+  overflow: auto;
+  max-height: 28vh;
+  background: var(--light);
+  padding: 0 12px;
+}
+.sa dialog {
+  width: min(760px, 94vw);
+  max-height: 90vh;
+  overflow: auto;
+  margin: auto;
+  color: var(--ink);
+}
+.sa dialog::backdrop {
+  background: #0a241f99;
+}
+.sa [role='alert'] {
+  padding: 12px;
+  background: #ffecd9;
+  color: #802800;
+}
+.sa [role='status'] {
+  padding: 12px;
+  background: var(--light);
+}
+@media print {
+  body:has(.sa-copy[open]) * {
+    visibility: hidden;
+  }
+  .sa .sa-copy[open],
+  .sa .sa-copy[open] * {
+    visibility: visible;
+    color: black;
+    background: white;
+  }
+  .sa .sa-copy[open] {
+    position: absolute;
+    inset: 0 auto auto 0;
+    width: 100%;
+    height: auto;
+    max-height: none;
+    overflow: visible;
+    border: none;
+    padding: 0;
+  }
+  .sa .sa-copy button {
+    display: none;
+  }
+  .sa .sa-copy::backdrop {
+    background: white;
+  }
+}

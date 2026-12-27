@@ -2,7 +2,16 @@ import { LoadingSkeleton } from '@hotelqr/auth-ui/loading-skeleton';
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSettingsGuard } from './settings-studio.js';
-import { CreditCard, Banknote, Landmark, Hotel, Monitor, Globe } from 'lucide-react';
+import {
+  CreditCard,
+  Banknote,
+  Landmark,
+  Hotel,
+  Monitor,
+  Globe,
+  Save,
+  RotateCcw,
+} from 'lucide-react';
 import {
   checkoutLabels,
   PaymentMethodSchema,
@@ -25,11 +34,19 @@ type Settings = {
   checkoutMethodsRevision: number;
 };
 
-export function CheckoutMethods({ propertyId }: { propertyId: string }) {
+export function useCheckoutSettings(propertyId: string, enabled: boolean) {
   const path = '/api/v1/admin/properties/' + propertyId + '/checkout-methods';
-  const key = ['checkout-methods', propertyId],
-    client = useQueryClient();
-  const saved = useQuery({ queryKey: key, queryFn: () => ownerApi<Settings>(path) });
+  const key = ['checkout-methods', propertyId];
+  const saved = useQuery({ queryKey: key, queryFn: () => ownerApi<Settings>(path), enabled });
+  return { path, key, saved };
+}
+export function CheckoutMethods({
+  settings,
+}: {
+  settings: ReturnType<typeof useCheckoutSettings>;
+}) {
+  const { path, key, saved } = settings;
+  const client = useQueryClient();
   const [draft, setDraft] = useState<Settings | null>(null),
     [busy, setBusy] = useState(false),
     [feedback, setFeedback] = useState('');
@@ -40,7 +57,9 @@ export function CheckoutMethods({ propertyId }: { propertyId: string }) {
       className="checkout-panel"
       actions={
         current ? (
-          <strong className="method-count">{current.checkoutMethods.length} of 5 selected</strong>
+          <strong className="method-count">
+            {current.checkoutMethods.length} of {PaymentMethodSchema.options.length} selected
+          </strong>
         ) : undefined
       }
       title="Checkout payment methods"
@@ -78,7 +97,7 @@ export function CheckoutMethods({ propertyId }: { propertyId: string }) {
             }
           }}
         >
-          <fieldset className="checkout-options" disabled={busy}>
+          <fieldset id="checkout-options" className="checkout-options" disabled={busy}>
             <legend className="policy-sr-only">Available at checkout</legend>
             {PaymentMethodSchema.options.map((method) => {
               const [Icon, hint] = methods[method];
@@ -112,8 +131,10 @@ export function CheckoutMethods({ propertyId }: { propertyId: string }) {
             })}
           </fieldset>
           <div className="collection-grid">
-            <fieldset className="bank-instructions" disabled={busy}>
-              <legend>Bank transfer instructions for guests</legend>
+            <fieldset id="bank-instructions" className="bank-instructions" disabled={busy}>
+              <legend>
+                <Landmark aria-hidden="true" /> Guest transfer instructions
+              </legend>
               <p>
                 Publish the hotel’s verified Nigerian receiving account. Changes require MFA and
                 apply to new orders.
@@ -167,8 +188,9 @@ export function CheckoutMethods({ propertyId }: { propertyId: string }) {
                 </div>
               )}
             </fieldset>
-            <label className="terminal-choice">
-              POS terminal collection
+            <label id="terminal-choice" className="terminal-choice">
+              <Monitor aria-hidden="true" /> POS terminal collection
+              <small>Choose who brings the terminal or where guests pay.</small>
               <select
                 disabled={busy}
                 value={current.posCollection ?? ''}
@@ -181,9 +203,7 @@ export function CheckoutMethods({ propertyId }: { propertyId: string }) {
               >
                 <option value="">Confirm with outlet staff</option>
                 <option value="at_delivery">Staff bring the terminal at delivery</option>
-                <option value="at_cashier">
-                  Guest pays at the outlet cashier after placing the order
-                </option>
+                <option value="at_cashier">Pay at the outlet cashier</option>
               </select>
             </label>
           </div>
@@ -201,7 +221,7 @@ export function CheckoutMethods({ propertyId }: { propertyId: string }) {
               </small>
             )}
             <button type="submit" className="primary-button" disabled={!draft || busy}>
-              Save checkout methods
+              <Save aria-hidden="true" /> Save checkout methods
             </button>
             {draft && (
               <button
@@ -214,7 +234,7 @@ export function CheckoutMethods({ propertyId }: { propertyId: string }) {
                   void saved.refetch();
                 }}
               >
-                Reload saved methods
+                <RotateCcw aria-hidden="true" /> Reload saved methods
               </button>
             )}
           </div>

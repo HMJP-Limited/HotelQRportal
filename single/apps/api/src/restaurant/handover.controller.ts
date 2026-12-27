@@ -89,6 +89,7 @@ export class HandoverController {
       orders: orders.slice(0, 50).map((o) => ({
         id: o.id,
         number: o.number,
+        dailyNumber: o.dailyNumber,
         status: o.status,
         revision: o.revision,
         printStatus: o.printJob?.status,

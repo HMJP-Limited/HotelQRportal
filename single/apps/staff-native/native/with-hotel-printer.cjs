@@ -14,6 +14,10 @@ module.exports = function printer(config) {
   });
   config = withAndroidManifest(config, (mod) => {
     const manifest = mod.modResults.manifest;
+    const queries = (manifest.queries ??= [{}]);
+    const packages = (queries[0].package ??= []);
+    if (!packages.some((q) => q.$['android:name'] === 'com.hotelqr.station'))
+      packages.push({ $: { 'android:name': 'com.hotelqr.station' } });
     const permissions = (manifest['uses-permission'] ??= []);
     const services = (manifest.application[0].service ??= []);
     if (!services.some((s) => s.$['android:name'] === 'com.hotelqr.staffnative.QueueWorker'))
@@ -26,14 +30,19 @@ module.exports = function printer(config) {
       });
     for (const name of [
       'RECEIVE_BOOT_COMPLETED',
+      'com.hotelqr.station.MAINTAIN',
       'BLUETOOTH',
       'BLUETOOTH_CONNECT',
       'ACCESS_LOCAL_NETWORK',
     ]) {
-      if (!permissions.some((p) => p.$['android:name'] === 'android.permission.' + name))
+      if (
+        !permissions.some(
+          (p) => p.$['android:name'] === (name.includes('.') ? name : 'android.permission.' + name),
+        )
+      )
         permissions.push({
           $: {
-            'android:name': 'android.permission.' + name,
+            'android:name': name.includes('.') ? name : 'android.permission.' + name,
             ...(name === 'BLUETOOTH' ? { 'android:maxSdkVersion': '30' } : {}),
           },
         });

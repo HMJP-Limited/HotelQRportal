@@ -9,7 +9,8 @@ import { AuthDesignFrame } from '../components/auth-design-frame.js';
 export const Route = createFileRoute('/activate')({ component: ActivatePage });
 
 interface CredentialContext {
-  purpose: 'invite' | 'reset';
+  purpose: 'invite' | 'reset' | 'pin';
+  badgePinRequired?: boolean;
   email: string;
   name: string;
   expiresAt: string;
@@ -23,7 +24,36 @@ interface CredentialContext {
   };
 }
 
-function ActivationPassword({ name, label }: { name: 'password' | 'confirmation'; label: string }) {
+const inspectionFailure = 'We couldn’t check this link. Please reopen it and try again.';
+const completionFailure =
+  'We couldn’t confirm your changes were saved. Check your connection and try again.';
+
+async function credentialResponse<T>(response: Response, fallback: string): Promise<T> {
+  const body = await response.json().catch(() => null);
+  if (!response.ok) {
+    const message = body?.error?.message;
+    if (typeof message === 'string' && message.trim()) throw new Error(message);
+    if (response.status === 429)
+      throw new Error('Too many attempts. Wait a few minutes and try again.');
+    if (response.status === 403)
+      throw new Error(
+        'The request was blocked. Please try again or contact your hotel administrator.',
+      );
+    throw new Error(fallback);
+  }
+  if (!body || typeof body !== 'object') throw new Error(fallback);
+  return body as T;
+}
+
+function ActivationSecret({
+  name,
+  label,
+  pin = false,
+}: {
+  name: 'password' | 'confirmation' | 'badgePin' | 'confirmPin';
+  label: string;
+  pin?: boolean;
+}) {
   const [visible, setVisible] = useState(false);
   const id = 'activation-' + name;
   const action = visible ? 'Hide' : 'Show';
@@ -38,16 +68,19 @@ function ActivationPassword({ name, label }: { name: 'password' | 'confirmation'
           autoComplete="new-password"
           spellCheck={false}
           autoCapitalize="none"
-          minLength={12}
-          maxLength={256}
+          inputMode={pin ? 'numeric' : undefined}
+          pattern={pin ? '[0-9]{6}' : undefined}
+          minLength={pin ? 6 : 12}
+          maxLength={pin ? 6 : 256}
           required
         />
         <button
           type="button"
           aria-controls={id}
           aria-label={
-            action + (name === 'confirmation' ? ' password confirmation' : ' new password')
+            action + ' ' + (name === 'confirmation' ? 'password confirmation' : label.toLowerCase())
           }
+          aria-pressed={visible}
           onClick={() => setVisible((value) => !value)}
         >
           {action}
@@ -63,13 +96,16 @@ function ActivatePage() {
   const token = new URLSearchParams(hash.replace(/^#/, '')).get('token') ?? '';
   const [context, setContext] = useState<CredentialContext | null>(null);
   const [loading, setLoading] = useState(true);
+  const [invalidLink, setInvalidLink] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [waiting, setWaiting] = useState(false);
   const [complete, setComplete] = useState(false);
   const [mfaRequired, setMfaRequired] = useState(false);
   const [error, setError] = useState('');
 
   useEffect(() => {
     setContext(null);
+    setInvalidLink(!token);
     setComplete(false);
     setMfaRequired(false);
     setError('');
@@ -87,15 +123,19 @@ function ActivatePage() {
       signal: controller.signal,
     })
       .then(async (response) => {
-        const body = (await response.json()) as CredentialContext & {
-          error?: { message?: string };
-        };
-        if (!response.ok) throw new Error(body.error?.message ?? 'Credential link is invalid.');
+        if (!controller.signal.aborted) setInvalidLink([400, 401, 410].includes(response.status));
+        const body = await credentialResponse<CredentialContext>(response, inspectionFailure);
+        if (body.purpose !== 'invite' && body.purpose !== 'reset' && body.purpose !== 'pin')
+          throw new Error(inspectionFailure);
         if (!controller.signal.aborted) setContext(body);
       })
       .catch((reason) => {
         if (!controller.signal.aborted)
-          setError(reason instanceof Error ? reason.message : 'Credential link is invalid.');
+          setError(
+            reason instanceof Error && !(reason instanceof TypeError)
+              ? reason.message
+              : inspectionFailure,
+          );
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false);
@@ -103,6 +143,8 @@ function ActivatePage() {
     return () => controller.abort();
   }, [token]);
 
+  const pinOnly = context?.purpose === 'pin';
+  const needsPin = pinOnly || context?.badgePinRequired;
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setSubmitting(true);
@@ -116,37 +158,50 @@ function ActivatePage() {
       return;
     }
     try {
+      const badgePin = String(form.get('badgePin') ?? '');
+      if (needsPin && badgePin !== form.get('confirmPin'))
+        throw new Error('Badge PINs do not match.');
       const phone = String(form.get('phoneNumber') ?? '').trim();
       const parsed = phone ? StaffPhoneNumberSchema.safeParse(phone) : undefined;
       if (parsed && !parsed.success) throw new Error(parsed.error.issues[0]?.message);
-      const response = await fetch('/api/v1/auth/credentials/complete', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({
-          token,
-          password,
-          ...(context?.purpose === 'invite' && context.profile
-            ? {
-                profile: {
-                  name: String(form.get('name') ?? '').trim(),
-                  phoneNumber: parsed?.data,
-                  employeeNumber: String(form.get('employeeNumber') ?? '').trim() || undefined,
-                  department: String(form.get('department') ?? '') || undefined,
-                  jobTitle: String(form.get('jobTitle') ?? '') || undefined,
-                },
-              }
-            : {}),
-        }),
-      });
-      const body = (await response.json()) as {
+      const response = await fetch(
+        pinOnly ? '/api/v1/auth/credentials/badge-pin' : '/api/v1/auth/credentials/complete',
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            token,
+            ...(!pinOnly ? { password } : {}),
+            ...(needsPin ? { badgePin } : {}),
+            ...(context?.purpose === 'invite' && context.profile
+              ? {
+                  profile: {
+                    name: String(form.get('name') ?? '').trim(),
+                    phoneNumber: parsed?.data,
+                    employeeNumber: String(form.get('employeeNumber') ?? '').trim() || undefined,
+                    department: String(form.get('department') ?? '') || undefined,
+                    jobTitle: String(form.get('jobTitle') ?? '') || undefined,
+                  },
+                }
+              : {}),
+          }),
+        },
+      );
+      const body = await credentialResponse<{
+        completed: boolean;
+        awaitingAssignment?: boolean;
         mfaEnrollmentRequired?: boolean;
-        error?: { message?: string };
-      };
-      if (!response.ok) throw new Error(body.error?.message ?? 'Could not set the password.');
+      }>(response, completionFailure);
+      if (body.completed !== true) throw new Error(completionFailure);
       setMfaRequired(Boolean(body.mfaEnrollmentRequired));
+      setWaiting(!!body.awaitingAssignment);
       setComplete(true);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Could not set the password.');
+      setError(
+        reason instanceof Error && !(reason instanceof TypeError)
+          ? reason.message
+          : completionFailure,
+      );
     } finally {
       setSubmitting(false);
     }
@@ -159,29 +214,51 @@ function ActivatePage() {
       ) : complete ? (
         <div className="staff-activation__complete">
           <span aria-hidden="true">✓</span>
-          <p className="staff-eyebrow">Access ready</p>
-          <h1>{context?.purpose === 'invite' ? 'Welcome to the team.' : 'Password updated.'}</h1>
+          <p className="staff-eyebrow">{waiting ? 'Account ready' : 'Access ready'}</p>
+          <h1>
+            {pinOnly
+              ? 'Badge PIN saved.'
+              : context?.purpose === 'invite'
+                ? 'Welcome to the team.'
+                : 'Password updated.'}
+          </h1>
           <p>
-            {mfaRequired
-              ? 'Your role requires an authenticator. Sign in to complete the guided enrollment.'
-              : 'Sign in with your email address and new password.'}
+            {pinOnly
+              ? 'Use your issued staff ID and new PIN to sign in. If you need a card, contact your administrator.'
+              : waiting
+                ? 'Your password is set. Your hotel administrator needs to assign your outlet and role before you can sign in.'
+                : mfaRequired
+                  ? 'Your role requires an authenticator. Sign in to complete the guided enrollment.'
+                  : 'Sign in with your email address and new password.'}
           </p>
-          <Link to="/login" className="staff-activation__primary">
-            Continue to sign in <span aria-hidden="true">→</span>
-          </Link>
+          {!waiting && (
+            <Link to="/login" className="staff-activation__primary">
+              Continue to sign in <span aria-hidden="true">→</span>
+            </Link>
+          )}
         </div>
       ) : context ? (
         <>
           <p className="staff-eyebrow">
-            {context.purpose === 'invite' ? 'Staff invitation' : 'Secure password recovery'}
+            {pinOnly
+              ? 'Staff badge'
+              : context.purpose === 'invite'
+                ? 'Staff invitation'
+                : 'Secure password recovery'}
           </p>
           <h1>
-            {context.purpose === 'invite' ? `Hello, ${context.name}.` : 'Choose a new password.'}
+            {pinOnly
+              ? 'Choose your badge PIN'
+              : context.purpose === 'invite'
+                ? `Hello, ${context.name}.`
+                : 'Choose a new password.'}
           </h1>
           <p>
-            {context.purpose === 'invite'
-              ? `Create the password for ${context.email}. This link works once.`
-              : `Resetting ${context.email} will keep all previous sessions signed out.`}
+            {pinOnly
+              ? 'This sets the PIN for your staff cards. Your password and saved POS profiles stay the same.'
+              : context.purpose === 'invite'
+                ? `Create the password for ${context.email}. This link works once.`
+                : `Resetting ${context.email} will keep all previous sessions signed out.`}
           </p>
           <form onSubmit={submit} key={token}>
             {context.purpose === 'invite' && context.profile ? (
@@ -238,18 +315,39 @@ function ActivatePage() {
               </>
             ) : null}
 
-            <ActivationPassword name="password" label="New password" />
-            <ActivationPassword name="confirmation" label="Confirm password" />
-            <p className="staff-activation__guidance">
-              Use at least 12 characters. A memorable multi-word passphrase works well.
-            </p>
+            {!pinOnly && (
+              <>
+                {' '}
+                <ActivationSecret name="password" label="New password" />
+                <ActivationSecret name="confirmation" label="Confirm password" />
+                <p className="staff-activation__guidance">
+                  Use at least 12 characters. A memorable multi-word passphrase works well.
+                </p>
+              </>
+            )}
+            {needsPin && (
+              <>
+                <ActivationSecret name="badgePin" label="Six-digit badge PIN" pin />
+                <ActivationSecret name="confirmPin" label="Confirm badge PIN" pin />
+                <p className="staff-activation__guidance">
+                  Choose six private digits. Avoid repeated or sequential numbers. Never write your
+                  PIN on your ID.
+                </p>
+              </>
+            )}
             {error ? (
               <p className="form-error" role="alert">
                 {error}
               </p>
             ) : null}
             <button className="staff-activation__primary" disabled={submitting}>
-              {submitting ? 'Securing account…' : 'Set password'}
+              {submitting
+                ? 'Securing account…'
+                : pinOnly
+                  ? 'Set badge PIN'
+                  : needsPin
+                    ? 'Set password and badge PIN'
+                    : 'Set password'}
               <span aria-hidden="true">→</span>
             </button>
           </form>
@@ -257,7 +355,7 @@ function ActivatePage() {
       ) : (
         <div className="staff-activation__invalid">
           <p className="staff-eyebrow">Link unavailable</p>
-          <h1>Ask for a new secure link.</h1>
+          <h1>{invalidLink ? 'Ask for a new secure link.' : 'Couldn’t open this link.'}</h1>
           <p>{error}</p>
           <Link to="/login">Return to sign in</Link>
         </div>

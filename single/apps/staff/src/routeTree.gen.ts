@@ -10,30 +10,84 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as AccountsRouteImport } from './routes/accounts'
 import { Route as ActivateRouteImport } from './routes/activate'
+import { Route as AllOrdersRouteImport } from './routes/all-orders'
+import { Route as ApprovalsRouteImport } from './routes/approvals'
 import { Route as AssistedOrdersRouteImport } from './routes/assisted-orders'
 import { Route as AuditRouteImport } from './routes/audit'
+import { Route as BalanceRankingRouteImport } from './routes/balance-ranking'
+import { Route as BreakfastRouteImport } from './routes/breakfast'
+import { Route as BreakfastReceiptsRouteImport } from './routes/breakfast-receipts'
 import { Route as CatalogRouteImport } from './routes/catalog'
+import { Route as CredentialsRouteImport } from './routes/credentials'
+import { Route as DutyStockRouteImport } from './routes/duty-stock'
+import { Route as ExecutiveAnalyticsRouteImport } from './routes/executive-analytics'
+import { Route as ExecutiveOrdersRouteImport } from './routes/executive-orders'
 import { Route as FinanceRouteImport } from './routes/finance'
+import { Route as GodViewRouteImport } from './routes/god-view'
 import { Route as KdsRouteImport } from './routes/kds'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as ManagerRouteImport } from './routes/manager'
+import { Route as MyAccessRouteImport } from './routes/my-access'
+import { Route as MyBalancesRouteImport } from './routes/my-balances'
+import { Route as MyOrdersRouteImport } from './routes/my-orders'
+import { Route as MyShiftsRouteImport } from './routes/my-shifts'
+import { Route as NotificationsRouteImport } from './routes/notifications'
+import { Route as OrderDiscountsRouteImport } from './routes/order-discounts'
+import { Route as OutletComparisonRouteImport } from './routes/outlet-comparison'
+import { Route as PaymentVerificationRouteImport } from './routes/payment-verification'
+import { Route as PerformanceTargetsRouteImport } from './routes/performance-targets'
 import { Route as PrivacyRouteImport } from './routes/privacy'
+import { Route as PromotionsRouteImport } from './routes/promotions'
 import { Route as ReportsRouteImport } from './routes/reports'
 import { Route as RestaurantRouteImport } from './routes/restaurant'
 import { Route as RunnerRouteImport } from './routes/runner'
+import { Route as SalesArchiveRouteImport } from './routes/sales-archive'
+import { Route as SalesRankingRouteImport } from './routes/sales-ranking'
 import { Route as SecurityRouteImport } from './routes/security'
+import { Route as ServiceDispatchRouteImport } from './routes/service-dispatch'
 import { Route as SetupRouteImport } from './routes/setup'
+import { Route as ShiftHandoverRouteImport } from './routes/shift-handover'
+import { Route as ShiftReportsRouteImport } from './routes/shift-reports'
+import { Route as SplitActionsRouteImport } from './routes/split-actions'
+import { Route as SplitCollectionsRouteImport } from './routes/split-collections'
+import { Route as SplitDashboardRouteImport } from './routes/split-dashboard'
+import { Route as SplitIncomingRouteImport } from './routes/split-incoming'
+import { Route as SplitOrdersRouteImport } from './routes/split-orders'
+import { Route as SplitOutgoingRouteImport } from './routes/split-outgoing'
+import { Route as SplitReconciliationRouteImport } from './routes/split-reconciliation'
+import { Route as SplitReportsRouteImport } from './routes/split-reports'
+import { Route as SplitSalesRouteImport } from './routes/split-sales'
+import { Route as SplitUnassignedRouteImport } from './routes/split-unassigned'
+import { Route as StaffShiftsRouteImport } from './routes/staff-shifts'
+import { Route as StockRequestsRouteImport } from './routes/stock-requests'
+import { Route as StoresRouteImport } from './routes/stores'
+import { Route as SummaryRouteImport } from './routes/summary'
+import { Route as SupportRouteImport } from './routes/support'
+import { Route as SupportRemindersRouteImport } from './routes/support-reminders'
+import { Route as SupportRequestsRouteImport } from './routes/support-requests'
+import { Route as TaxComplianceRouteImport } from './routes/tax-compliance'
 import { Route as TeamRouteImport } from './routes/team'
+import { Route as TransactionsRouteImport } from './routes/transactions'
 import { Route as AssistedOrdersCashierRouteImport } from './routes/assisted-orders.cashier'
 import { Route as AssistedOrdersTableChecksRouteImport } from './routes/assisted-orders.table-checks'
 import { Route as ManagementBrandRouteImport } from './routes/management.brand'
 import { Route as ManagementDestinationsRouteImport } from './routes/management.destinations'
 import { Route as ManagementDishesRouteImport } from './routes/management.dishes'
 import { Route as ManagementGuestInformationRouteImport } from './routes/management.guest-information'
+import { Route as ManagementHotelControlsRouteImport } from './routes/management.hotel-controls'
+import { Route as ManagementInventoryRouteImport } from './routes/management.inventory'
 import { Route as ManagementOutletMenuRouteImport } from './routes/management.outlet-menu'
 import { Route as ManagementOutletsRouteImport } from './routes/management.outlets'
 import { Route as ManagementQrCardsRouteImport } from './routes/management.qr-cards'
+import { Route as ManagementStockDocumentsRouteImport } from './routes/management.stock-documents'
+import { Route as ManagementStockLevelsRouteImport } from './routes/management.stock-levels'
+import { Route as ManagementStockMovementsRouteImport } from './routes/management.stock-movements'
+import { Route as ManagementStockPurchasingRouteImport } from './routes/management.stock-purchasing'
+import { Route as ManagementStockReportsRouteImport } from './routes/management.stock-reports'
+import { Route as ManagementStockSetupRouteImport } from './routes/management.stock-setup'
+import { Route as ManagementStockShiftsRouteImport } from './routes/management.stock-shifts'
 import { Route as PaymentsFirsRouteImport } from './routes/payments.firs'
 import { Route as PaymentsProvidersRouteImport } from './routes/payments.providers'
 import { Route as PaymentsRoomChargesRouteImport } from './routes/payments.room-charges'
@@ -48,15 +102,31 @@ import { Route as ManagementCatalogueBlueRouteImport } from './routes/management
 import { Route as ManagementCatalogueOtherRouteImport } from './routes/management.catalogue.other'
 import { Route as ManagementCatalogueRedRouteImport } from './routes/management.catalogue.red'
 import { Route as ManagementCatalogueServicesRouteImport } from './routes/management.catalogue.services'
+import { Route as ManagementCatalogueSkuRouteImport } from './routes/management.catalogue.sku'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AccountsRoute = AccountsRouteImport.update({
+  id: '/accounts',
+  path: '/accounts',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ActivateRoute = ActivateRouteImport.update({
   id: '/activate',
   path: '/activate',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AllOrdersRoute = AllOrdersRouteImport.update({
+  id: '/all-orders',
+  path: '/all-orders',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApprovalsRoute = ApprovalsRouteImport.update({
+  id: '/approvals',
+  path: '/approvals',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AssistedOrdersRoute = AssistedOrdersRouteImport.update({
@@ -69,14 +139,54 @@ const AuditRoute = AuditRouteImport.update({
   path: '/audit',
   getParentRoute: () => rootRouteImport,
 } as any)
+const BalanceRankingRoute = BalanceRankingRouteImport.update({
+  id: '/balance-ranking',
+  path: '/balance-ranking',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const BreakfastRoute = BreakfastRouteImport.update({
+  id: '/breakfast',
+  path: '/breakfast',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const BreakfastReceiptsRoute = BreakfastReceiptsRouteImport.update({
+  id: '/breakfast-receipts',
+  path: '/breakfast-receipts',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const CatalogRoute = CatalogRouteImport.update({
   id: '/catalog',
   path: '/catalog',
   getParentRoute: () => rootRouteImport,
 } as any)
+const CredentialsRoute = CredentialsRouteImport.update({
+  id: '/credentials',
+  path: '/credentials',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DutyStockRoute = DutyStockRouteImport.update({
+  id: '/duty-stock',
+  path: '/duty-stock',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ExecutiveAnalyticsRoute = ExecutiveAnalyticsRouteImport.update({
+  id: '/executive-analytics',
+  path: '/executive-analytics',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ExecutiveOrdersRoute = ExecutiveOrdersRouteImport.update({
+  id: '/executive-orders',
+  path: '/executive-orders',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const FinanceRoute = FinanceRouteImport.update({
   id: '/finance',
   path: '/finance',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const GodViewRoute = GodViewRouteImport.update({
+  id: '/god-view',
+  path: '/god-view',
   getParentRoute: () => rootRouteImport,
 } as any)
 const KdsRoute = KdsRouteImport.update({
@@ -94,9 +204,59 @@ const ManagerRoute = ManagerRouteImport.update({
   path: '/manager',
   getParentRoute: () => rootRouteImport,
 } as any)
+const MyAccessRoute = MyAccessRouteImport.update({
+  id: '/my-access',
+  path: '/my-access',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const MyBalancesRoute = MyBalancesRouteImport.update({
+  id: '/my-balances',
+  path: '/my-balances',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const MyOrdersRoute = MyOrdersRouteImport.update({
+  id: '/my-orders',
+  path: '/my-orders',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const MyShiftsRoute = MyShiftsRouteImport.update({
+  id: '/my-shifts',
+  path: '/my-shifts',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const NotificationsRoute = NotificationsRouteImport.update({
+  id: '/notifications',
+  path: '/notifications',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const OrderDiscountsRoute = OrderDiscountsRouteImport.update({
+  id: '/order-discounts',
+  path: '/order-discounts',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const OutletComparisonRoute = OutletComparisonRouteImport.update({
+  id: '/outlet-comparison',
+  path: '/outlet-comparison',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PaymentVerificationRoute = PaymentVerificationRouteImport.update({
+  id: '/payment-verification',
+  path: '/payment-verification',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PerformanceTargetsRoute = PerformanceTargetsRouteImport.update({
+  id: '/performance-targets',
+  path: '/performance-targets',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const PrivacyRoute = PrivacyRouteImport.update({
   id: '/privacy',
   path: '/privacy',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PromotionsRoute = PromotionsRouteImport.update({
+  id: '/promotions',
+  path: '/promotions',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ReportsRoute = ReportsRouteImport.update({
@@ -114,9 +274,24 @@ const RunnerRoute = RunnerRouteImport.update({
   path: '/runner',
   getParentRoute: () => rootRouteImport,
 } as any)
+const SalesArchiveRoute = SalesArchiveRouteImport.update({
+  id: '/sales-archive',
+  path: '/sales-archive',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SalesRankingRoute = SalesRankingRouteImport.update({
+  id: '/sales-ranking',
+  path: '/sales-ranking',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const SecurityRoute = SecurityRouteImport.update({
   id: '/security',
   path: '/security',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ServiceDispatchRoute = ServiceDispatchRouteImport.update({
+  id: '/service-dispatch',
+  path: '/service-dispatch',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SetupRoute = SetupRouteImport.update({
@@ -124,9 +299,114 @@ const SetupRoute = SetupRouteImport.update({
   path: '/setup',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ShiftHandoverRoute = ShiftHandoverRouteImport.update({
+  id: '/shift-handover',
+  path: '/shift-handover',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ShiftReportsRoute = ShiftReportsRouteImport.update({
+  id: '/shift-reports',
+  path: '/shift-reports',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SplitActionsRoute = SplitActionsRouteImport.update({
+  id: '/split-actions',
+  path: '/split-actions',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SplitCollectionsRoute = SplitCollectionsRouteImport.update({
+  id: '/split-collections',
+  path: '/split-collections',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SplitDashboardRoute = SplitDashboardRouteImport.update({
+  id: '/split-dashboard',
+  path: '/split-dashboard',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SplitIncomingRoute = SplitIncomingRouteImport.update({
+  id: '/split-incoming',
+  path: '/split-incoming',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SplitOrdersRoute = SplitOrdersRouteImport.update({
+  id: '/split-orders',
+  path: '/split-orders',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SplitOutgoingRoute = SplitOutgoingRouteImport.update({
+  id: '/split-outgoing',
+  path: '/split-outgoing',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SplitReconciliationRoute = SplitReconciliationRouteImport.update({
+  id: '/split-reconciliation',
+  path: '/split-reconciliation',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SplitReportsRoute = SplitReportsRouteImport.update({
+  id: '/split-reports',
+  path: '/split-reports',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SplitSalesRoute = SplitSalesRouteImport.update({
+  id: '/split-sales',
+  path: '/split-sales',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SplitUnassignedRoute = SplitUnassignedRouteImport.update({
+  id: '/split-unassigned',
+  path: '/split-unassigned',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const StaffShiftsRoute = StaffShiftsRouteImport.update({
+  id: '/staff-shifts',
+  path: '/staff-shifts',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const StockRequestsRoute = StockRequestsRouteImport.update({
+  id: '/stock-requests',
+  path: '/stock-requests',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const StoresRoute = StoresRouteImport.update({
+  id: '/stores',
+  path: '/stores',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SummaryRoute = SummaryRouteImport.update({
+  id: '/summary',
+  path: '/summary',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SupportRoute = SupportRouteImport.update({
+  id: '/support',
+  path: '/support',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SupportRemindersRoute = SupportRemindersRouteImport.update({
+  id: '/support-reminders',
+  path: '/support-reminders',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SupportRequestsRoute = SupportRequestsRouteImport.update({
+  id: '/support-requests',
+  path: '/support-requests',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const TaxComplianceRoute = TaxComplianceRouteImport.update({
+  id: '/tax-compliance',
+  path: '/tax-compliance',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const TeamRoute = TeamRouteImport.update({
   id: '/team',
   path: '/team',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const TransactionsRoute = TransactionsRouteImport.update({
+  id: '/transactions',
+  path: '/transactions',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AssistedOrdersCashierRoute = AssistedOrdersCashierRouteImport.update({
@@ -161,6 +441,16 @@ const ManagementGuestInformationRoute =
     path: '/management/guest-information',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ManagementHotelControlsRoute = ManagementHotelControlsRouteImport.update({
+  id: '/management/hotel-controls',
+  path: '/management/hotel-controls',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ManagementInventoryRoute = ManagementInventoryRouteImport.update({
+  id: '/management/inventory',
+  path: '/management/inventory',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ManagementOutletMenuRoute = ManagementOutletMenuRouteImport.update({
   id: '/management/outlet-menu',
   path: '/management/outlet-menu',
@@ -174,6 +464,44 @@ const ManagementOutletsRoute = ManagementOutletsRouteImport.update({
 const ManagementQrCardsRoute = ManagementQrCardsRouteImport.update({
   id: '/management/qr-cards',
   path: '/management/qr-cards',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ManagementStockDocumentsRoute =
+  ManagementStockDocumentsRouteImport.update({
+    id: '/management/stock-documents',
+    path: '/management/stock-documents',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ManagementStockLevelsRoute = ManagementStockLevelsRouteImport.update({
+  id: '/management/stock-levels',
+  path: '/management/stock-levels',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ManagementStockMovementsRoute =
+  ManagementStockMovementsRouteImport.update({
+    id: '/management/stock-movements',
+    path: '/management/stock-movements',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ManagementStockPurchasingRoute =
+  ManagementStockPurchasingRouteImport.update({
+    id: '/management/stock-purchasing',
+    path: '/management/stock-purchasing',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ManagementStockReportsRoute = ManagementStockReportsRouteImport.update({
+  id: '/management/stock-reports',
+  path: '/management/stock-reports',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ManagementStockSetupRoute = ManagementStockSetupRouteImport.update({
+  id: '/management/stock-setup',
+  path: '/management/stock-setup',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ManagementStockShiftsRoute = ManagementStockShiftsRouteImport.update({
+  id: '/management/stock-shifts',
+  path: '/management/stock-shifts',
   getParentRoute: () => rootRouteImport,
 } as any)
 const PaymentsFirsRoute = PaymentsFirsRouteImport.update({
@@ -248,33 +576,92 @@ const ManagementCatalogueServicesRoute =
     path: '/management/catalogue/services',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ManagementCatalogueSkuRoute = ManagementCatalogueSkuRouteImport.update({
+  id: '/management/catalogue/sku',
+  path: '/management/catalogue/sku',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/accounts': typeof AccountsRoute
   '/activate': typeof ActivateRoute
+  '/all-orders': typeof AllOrdersRoute
+  '/approvals': typeof ApprovalsRoute
   '/assisted-orders': typeof AssistedOrdersRouteWithChildren
   '/audit': typeof AuditRoute
+  '/balance-ranking': typeof BalanceRankingRoute
+  '/breakfast': typeof BreakfastRoute
+  '/breakfast-receipts': typeof BreakfastReceiptsRoute
   '/catalog': typeof CatalogRoute
+  '/credentials': typeof CredentialsRoute
+  '/duty-stock': typeof DutyStockRoute
+  '/executive-analytics': typeof ExecutiveAnalyticsRoute
+  '/executive-orders': typeof ExecutiveOrdersRoute
   '/finance': typeof FinanceRoute
+  '/god-view': typeof GodViewRoute
   '/kds': typeof KdsRoute
   '/login': typeof LoginRoute
   '/manager': typeof ManagerRoute
+  '/my-access': typeof MyAccessRoute
+  '/my-balances': typeof MyBalancesRoute
+  '/my-orders': typeof MyOrdersRoute
+  '/my-shifts': typeof MyShiftsRoute
+  '/notifications': typeof NotificationsRoute
+  '/order-discounts': typeof OrderDiscountsRoute
+  '/outlet-comparison': typeof OutletComparisonRoute
+  '/payment-verification': typeof PaymentVerificationRoute
+  '/performance-targets': typeof PerformanceTargetsRoute
   '/privacy': typeof PrivacyRoute
+  '/promotions': typeof PromotionsRoute
   '/reports': typeof ReportsRoute
   '/restaurant': typeof RestaurantRoute
   '/runner': typeof RunnerRoute
+  '/sales-archive': typeof SalesArchiveRoute
+  '/sales-ranking': typeof SalesRankingRoute
   '/security': typeof SecurityRoute
+  '/service-dispatch': typeof ServiceDispatchRoute
   '/setup': typeof SetupRoute
+  '/shift-handover': typeof ShiftHandoverRoute
+  '/shift-reports': typeof ShiftReportsRoute
+  '/split-actions': typeof SplitActionsRoute
+  '/split-collections': typeof SplitCollectionsRoute
+  '/split-dashboard': typeof SplitDashboardRoute
+  '/split-incoming': typeof SplitIncomingRoute
+  '/split-orders': typeof SplitOrdersRoute
+  '/split-outgoing': typeof SplitOutgoingRoute
+  '/split-reconciliation': typeof SplitReconciliationRoute
+  '/split-reports': typeof SplitReportsRoute
+  '/split-sales': typeof SplitSalesRoute
+  '/split-unassigned': typeof SplitUnassignedRoute
+  '/staff-shifts': typeof StaffShiftsRoute
+  '/stock-requests': typeof StockRequestsRoute
+  '/stores': typeof StoresRoute
+  '/summary': typeof SummaryRoute
+  '/support': typeof SupportRoute
+  '/support-reminders': typeof SupportRemindersRoute
+  '/support-requests': typeof SupportRequestsRoute
+  '/tax-compliance': typeof TaxComplianceRoute
   '/team': typeof TeamRoute
+  '/transactions': typeof TransactionsRoute
   '/assisted-orders/cashier': typeof AssistedOrdersCashierRoute
   '/assisted-orders/table-checks': typeof AssistedOrdersTableChecksRoute
   '/management/brand': typeof ManagementBrandRoute
   '/management/destinations': typeof ManagementDestinationsRoute
   '/management/dishes': typeof ManagementDishesRoute
   '/management/guest-information': typeof ManagementGuestInformationRoute
+  '/management/hotel-controls': typeof ManagementHotelControlsRoute
+  '/management/inventory': typeof ManagementInventoryRoute
   '/management/outlet-menu': typeof ManagementOutletMenuRoute
   '/management/outlets': typeof ManagementOutletsRoute
   '/management/qr-cards': typeof ManagementQrCardsRoute
+  '/management/stock-documents': typeof ManagementStockDocumentsRoute
+  '/management/stock-levels': typeof ManagementStockLevelsRoute
+  '/management/stock-movements': typeof ManagementStockMovementsRoute
+  '/management/stock-purchasing': typeof ManagementStockPurchasingRoute
+  '/management/stock-reports': typeof ManagementStockReportsRoute
+  '/management/stock-setup': typeof ManagementStockSetupRoute
+  '/management/stock-shifts': typeof ManagementStockShiftsRoute
   '/payments/firs': typeof PaymentsFirsRoute
   '/payments/providers': typeof PaymentsProvidersRoute
   '/payments/room-charges': typeof PaymentsRoomChargesRoute
@@ -289,33 +676,88 @@ export interface FileRoutesByFullPath {
   '/management/catalogue/other': typeof ManagementCatalogueOtherRoute
   '/management/catalogue/red': typeof ManagementCatalogueRedRoute
   '/management/catalogue/services': typeof ManagementCatalogueServicesRoute
+  '/management/catalogue/sku': typeof ManagementCatalogueSkuRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/accounts': typeof AccountsRoute
   '/activate': typeof ActivateRoute
+  '/all-orders': typeof AllOrdersRoute
+  '/approvals': typeof ApprovalsRoute
   '/assisted-orders': typeof AssistedOrdersRouteWithChildren
   '/audit': typeof AuditRoute
+  '/balance-ranking': typeof BalanceRankingRoute
+  '/breakfast': typeof BreakfastRoute
+  '/breakfast-receipts': typeof BreakfastReceiptsRoute
   '/catalog': typeof CatalogRoute
+  '/credentials': typeof CredentialsRoute
+  '/duty-stock': typeof DutyStockRoute
+  '/executive-analytics': typeof ExecutiveAnalyticsRoute
+  '/executive-orders': typeof ExecutiveOrdersRoute
   '/finance': typeof FinanceRoute
+  '/god-view': typeof GodViewRoute
   '/kds': typeof KdsRoute
   '/login': typeof LoginRoute
   '/manager': typeof ManagerRoute
+  '/my-access': typeof MyAccessRoute
+  '/my-balances': typeof MyBalancesRoute
+  '/my-orders': typeof MyOrdersRoute
+  '/my-shifts': typeof MyShiftsRoute
+  '/notifications': typeof NotificationsRoute
+  '/order-discounts': typeof OrderDiscountsRoute
+  '/outlet-comparison': typeof OutletComparisonRoute
+  '/payment-verification': typeof PaymentVerificationRoute
+  '/performance-targets': typeof PerformanceTargetsRoute
   '/privacy': typeof PrivacyRoute
+  '/promotions': typeof PromotionsRoute
   '/reports': typeof ReportsRoute
   '/restaurant': typeof RestaurantRoute
   '/runner': typeof RunnerRoute
+  '/sales-archive': typeof SalesArchiveRoute
+  '/sales-ranking': typeof SalesRankingRoute
   '/security': typeof SecurityRoute
+  '/service-dispatch': typeof ServiceDispatchRoute
   '/setup': typeof SetupRoute
+  '/shift-handover': typeof ShiftHandoverRoute
+  '/shift-reports': typeof ShiftReportsRoute
+  '/split-actions': typeof SplitActionsRoute
+  '/split-collections': typeof SplitCollectionsRoute
+  '/split-dashboard': typeof SplitDashboardRoute
+  '/split-incoming': typeof SplitIncomingRoute
+  '/split-orders': typeof SplitOrdersRoute
+  '/split-outgoing': typeof SplitOutgoingRoute
+  '/split-reconciliation': typeof SplitReconciliationRoute
+  '/split-reports': typeof SplitReportsRoute
+  '/split-sales': typeof SplitSalesRoute
+  '/split-unassigned': typeof SplitUnassignedRoute
+  '/staff-shifts': typeof StaffShiftsRoute
+  '/stock-requests': typeof StockRequestsRoute
+  '/stores': typeof StoresRoute
+  '/summary': typeof SummaryRoute
+  '/support': typeof SupportRoute
+  '/support-reminders': typeof SupportRemindersRoute
+  '/support-requests': typeof SupportRequestsRoute
+  '/tax-compliance': typeof TaxComplianceRoute
   '/team': typeof TeamRoute
+  '/transactions': typeof TransactionsRoute
   '/assisted-orders/cashier': typeof AssistedOrdersCashierRoute
   '/assisted-orders/table-checks': typeof AssistedOrdersTableChecksRoute
   '/management/brand': typeof ManagementBrandRoute
   '/management/destinations': typeof ManagementDestinationsRoute
   '/management/dishes': typeof ManagementDishesRoute
   '/management/guest-information': typeof ManagementGuestInformationRoute
+  '/management/hotel-controls': typeof ManagementHotelControlsRoute
+  '/management/inventory': typeof ManagementInventoryRoute
   '/management/outlet-menu': typeof ManagementOutletMenuRoute
   '/management/outlets': typeof ManagementOutletsRoute
   '/management/qr-cards': typeof ManagementQrCardsRoute
+  '/management/stock-documents': typeof ManagementStockDocumentsRoute
+  '/management/stock-levels': typeof ManagementStockLevelsRoute
+  '/management/stock-movements': typeof ManagementStockMovementsRoute
+  '/management/stock-purchasing': typeof ManagementStockPurchasingRoute
+  '/management/stock-reports': typeof ManagementStockReportsRoute
+  '/management/stock-setup': typeof ManagementStockSetupRoute
+  '/management/stock-shifts': typeof ManagementStockShiftsRoute
   '/payments/firs': typeof PaymentsFirsRoute
   '/payments/providers': typeof PaymentsProvidersRoute
   '/payments/room-charges': typeof PaymentsRoomChargesRoute
@@ -330,34 +772,89 @@ export interface FileRoutesByTo {
   '/management/catalogue/other': typeof ManagementCatalogueOtherRoute
   '/management/catalogue/red': typeof ManagementCatalogueRedRoute
   '/management/catalogue/services': typeof ManagementCatalogueServicesRoute
+  '/management/catalogue/sku': typeof ManagementCatalogueSkuRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/accounts': typeof AccountsRoute
   '/activate': typeof ActivateRoute
+  '/all-orders': typeof AllOrdersRoute
+  '/approvals': typeof ApprovalsRoute
   '/assisted-orders': typeof AssistedOrdersRouteWithChildren
   '/audit': typeof AuditRoute
+  '/balance-ranking': typeof BalanceRankingRoute
+  '/breakfast': typeof BreakfastRoute
+  '/breakfast-receipts': typeof BreakfastReceiptsRoute
   '/catalog': typeof CatalogRoute
+  '/credentials': typeof CredentialsRoute
+  '/duty-stock': typeof DutyStockRoute
+  '/executive-analytics': typeof ExecutiveAnalyticsRoute
+  '/executive-orders': typeof ExecutiveOrdersRoute
   '/finance': typeof FinanceRoute
+  '/god-view': typeof GodViewRoute
   '/kds': typeof KdsRoute
   '/login': typeof LoginRoute
   '/manager': typeof ManagerRoute
+  '/my-access': typeof MyAccessRoute
+  '/my-balances': typeof MyBalancesRoute
+  '/my-orders': typeof MyOrdersRoute
+  '/my-shifts': typeof MyShiftsRoute
+  '/notifications': typeof NotificationsRoute
+  '/order-discounts': typeof OrderDiscountsRoute
+  '/outlet-comparison': typeof OutletComparisonRoute
+  '/payment-verification': typeof PaymentVerificationRoute
+  '/performance-targets': typeof PerformanceTargetsRoute
   '/privacy': typeof PrivacyRoute
+  '/promotions': typeof PromotionsRoute
   '/reports': typeof ReportsRoute
   '/restaurant': typeof RestaurantRoute
   '/runner': typeof RunnerRoute
+  '/sales-archive': typeof SalesArchiveRoute
+  '/sales-ranking': typeof SalesRankingRoute
   '/security': typeof SecurityRoute
+  '/service-dispatch': typeof ServiceDispatchRoute
   '/setup': typeof SetupRoute
+  '/shift-handover': typeof ShiftHandoverRoute
+  '/shift-reports': typeof ShiftReportsRoute
+  '/split-actions': typeof SplitActionsRoute
+  '/split-collections': typeof SplitCollectionsRoute
+  '/split-dashboard': typeof SplitDashboardRoute
+  '/split-incoming': typeof SplitIncomingRoute
+  '/split-orders': typeof SplitOrdersRoute
+  '/split-outgoing': typeof SplitOutgoingRoute
+  '/split-reconciliation': typeof SplitReconciliationRoute
+  '/split-reports': typeof SplitReportsRoute
+  '/split-sales': typeof SplitSalesRoute
+  '/split-unassigned': typeof SplitUnassignedRoute
+  '/staff-shifts': typeof StaffShiftsRoute
+  '/stock-requests': typeof StockRequestsRoute
+  '/stores': typeof StoresRoute
+  '/summary': typeof SummaryRoute
+  '/support': typeof SupportRoute
+  '/support-reminders': typeof SupportRemindersRoute
+  '/support-requests': typeof SupportRequestsRoute
+  '/tax-compliance': typeof TaxComplianceRoute
   '/team': typeof TeamRoute
+  '/transactions': typeof TransactionsRoute
   '/assisted-orders/cashier': typeof AssistedOrdersCashierRoute
   '/assisted-orders/table-checks': typeof AssistedOrdersTableChecksRoute
   '/management/brand': typeof ManagementBrandRoute
   '/management/destinations': typeof ManagementDestinationsRoute
   '/management/dishes': typeof ManagementDishesRoute
   '/management/guest-information': typeof ManagementGuestInformationRoute
+  '/management/hotel-controls': typeof ManagementHotelControlsRoute
+  '/management/inventory': typeof ManagementInventoryRoute
   '/management/outlet-menu': typeof ManagementOutletMenuRoute
   '/management/outlets': typeof ManagementOutletsRoute
   '/management/qr-cards': typeof ManagementQrCardsRoute
+  '/management/stock-documents': typeof ManagementStockDocumentsRoute
+  '/management/stock-levels': typeof ManagementStockLevelsRoute
+  '/management/stock-movements': typeof ManagementStockMovementsRoute
+  '/management/stock-purchasing': typeof ManagementStockPurchasingRoute
+  '/management/stock-reports': typeof ManagementStockReportsRoute
+  '/management/stock-setup': typeof ManagementStockSetupRoute
+  '/management/stock-shifts': typeof ManagementStockShiftsRoute
   '/payments/firs': typeof PaymentsFirsRoute
   '/payments/providers': typeof PaymentsProvidersRoute
   '/payments/room-charges': typeof PaymentsRoomChargesRoute
@@ -372,35 +869,90 @@ export interface FileRoutesById {
   '/management/catalogue/other': typeof ManagementCatalogueOtherRoute
   '/management/catalogue/red': typeof ManagementCatalogueRedRoute
   '/management/catalogue/services': typeof ManagementCatalogueServicesRoute
+  '/management/catalogue/sku': typeof ManagementCatalogueSkuRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/accounts'
     | '/activate'
+    | '/all-orders'
+    | '/approvals'
     | '/assisted-orders'
     | '/audit'
+    | '/balance-ranking'
+    | '/breakfast'
+    | '/breakfast-receipts'
     | '/catalog'
+    | '/credentials'
+    | '/duty-stock'
+    | '/executive-analytics'
+    | '/executive-orders'
     | '/finance'
+    | '/god-view'
     | '/kds'
     | '/login'
     | '/manager'
+    | '/my-access'
+    | '/my-balances'
+    | '/my-orders'
+    | '/my-shifts'
+    | '/notifications'
+    | '/order-discounts'
+    | '/outlet-comparison'
+    | '/payment-verification'
+    | '/performance-targets'
     | '/privacy'
+    | '/promotions'
     | '/reports'
     | '/restaurant'
     | '/runner'
+    | '/sales-archive'
+    | '/sales-ranking'
     | '/security'
+    | '/service-dispatch'
     | '/setup'
+    | '/shift-handover'
+    | '/shift-reports'
+    | '/split-actions'
+    | '/split-collections'
+    | '/split-dashboard'
+    | '/split-incoming'
+    | '/split-orders'
+    | '/split-outgoing'
+    | '/split-reconciliation'
+    | '/split-reports'
+    | '/split-sales'
+    | '/split-unassigned'
+    | '/staff-shifts'
+    | '/stock-requests'
+    | '/stores'
+    | '/summary'
+    | '/support'
+    | '/support-reminders'
+    | '/support-requests'
+    | '/tax-compliance'
     | '/team'
+    | '/transactions'
     | '/assisted-orders/cashier'
     | '/assisted-orders/table-checks'
     | '/management/brand'
     | '/management/destinations'
     | '/management/dishes'
     | '/management/guest-information'
+    | '/management/hotel-controls'
+    | '/management/inventory'
     | '/management/outlet-menu'
     | '/management/outlets'
     | '/management/qr-cards'
+    | '/management/stock-documents'
+    | '/management/stock-levels'
+    | '/management/stock-movements'
+    | '/management/stock-purchasing'
+    | '/management/stock-reports'
+    | '/management/stock-setup'
+    | '/management/stock-shifts'
     | '/payments/firs'
     | '/payments/providers'
     | '/payments/room-charges'
@@ -415,33 +967,88 @@ export interface FileRouteTypes {
     | '/management/catalogue/other'
     | '/management/catalogue/red'
     | '/management/catalogue/services'
+    | '/management/catalogue/sku'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/accounts'
     | '/activate'
+    | '/all-orders'
+    | '/approvals'
     | '/assisted-orders'
     | '/audit'
+    | '/balance-ranking'
+    | '/breakfast'
+    | '/breakfast-receipts'
     | '/catalog'
+    | '/credentials'
+    | '/duty-stock'
+    | '/executive-analytics'
+    | '/executive-orders'
     | '/finance'
+    | '/god-view'
     | '/kds'
     | '/login'
     | '/manager'
+    | '/my-access'
+    | '/my-balances'
+    | '/my-orders'
+    | '/my-shifts'
+    | '/notifications'
+    | '/order-discounts'
+    | '/outlet-comparison'
+    | '/payment-verification'
+    | '/performance-targets'
     | '/privacy'
+    | '/promotions'
     | '/reports'
     | '/restaurant'
     | '/runner'
+    | '/sales-archive'
+    | '/sales-ranking'
     | '/security'
+    | '/service-dispatch'
     | '/setup'
+    | '/shift-handover'
+    | '/shift-reports'
+    | '/split-actions'
+    | '/split-collections'
+    | '/split-dashboard'
+    | '/split-incoming'
+    | '/split-orders'
+    | '/split-outgoing'
+    | '/split-reconciliation'
+    | '/split-reports'
+    | '/split-sales'
+    | '/split-unassigned'
+    | '/staff-shifts'
+    | '/stock-requests'
+    | '/stores'
+    | '/summary'
+    | '/support'
+    | '/support-reminders'
+    | '/support-requests'
+    | '/tax-compliance'
     | '/team'
+    | '/transactions'
     | '/assisted-orders/cashier'
     | '/assisted-orders/table-checks'
     | '/management/brand'
     | '/management/destinations'
     | '/management/dishes'
     | '/management/guest-information'
+    | '/management/hotel-controls'
+    | '/management/inventory'
     | '/management/outlet-menu'
     | '/management/outlets'
     | '/management/qr-cards'
+    | '/management/stock-documents'
+    | '/management/stock-levels'
+    | '/management/stock-movements'
+    | '/management/stock-purchasing'
+    | '/management/stock-reports'
+    | '/management/stock-setup'
+    | '/management/stock-shifts'
     | '/payments/firs'
     | '/payments/providers'
     | '/payments/room-charges'
@@ -456,33 +1063,88 @@ export interface FileRouteTypes {
     | '/management/catalogue/other'
     | '/management/catalogue/red'
     | '/management/catalogue/services'
+    | '/management/catalogue/sku'
   id:
     | '__root__'
     | '/'
+    | '/accounts'
     | '/activate'
+    | '/all-orders'
+    | '/approvals'
     | '/assisted-orders'
     | '/audit'
+    | '/balance-ranking'
+    | '/breakfast'
+    | '/breakfast-receipts'
     | '/catalog'
+    | '/credentials'
+    | '/duty-stock'
+    | '/executive-analytics'
+    | '/executive-orders'
     | '/finance'
+    | '/god-view'
     | '/kds'
     | '/login'
     | '/manager'
+    | '/my-access'
+    | '/my-balances'
+    | '/my-orders'
+    | '/my-shifts'
+    | '/notifications'
+    | '/order-discounts'
+    | '/outlet-comparison'
+    | '/payment-verification'
+    | '/performance-targets'
     | '/privacy'
+    | '/promotions'
     | '/reports'
     | '/restaurant'
     | '/runner'
+    | '/sales-archive'
+    | '/sales-ranking'
     | '/security'
+    | '/service-dispatch'
     | '/setup'
+    | '/shift-handover'
+    | '/shift-reports'
+    | '/split-actions'
+    | '/split-collections'
+    | '/split-dashboard'
+    | '/split-incoming'
+    | '/split-orders'
+    | '/split-outgoing'
+    | '/split-reconciliation'
+    | '/split-reports'
+    | '/split-sales'
+    | '/split-unassigned'
+    | '/staff-shifts'
+    | '/stock-requests'
+    | '/stores'
+    | '/summary'
+    | '/support'
+    | '/support-reminders'
+    | '/support-requests'
+    | '/tax-compliance'
     | '/team'
+    | '/transactions'
     | '/assisted-orders/cashier'
     | '/assisted-orders/table-checks'
     | '/management/brand'
     | '/management/destinations'
     | '/management/dishes'
     | '/management/guest-information'
+    | '/management/hotel-controls'
+    | '/management/inventory'
     | '/management/outlet-menu'
     | '/management/outlets'
     | '/management/qr-cards'
+    | '/management/stock-documents'
+    | '/management/stock-levels'
+    | '/management/stock-movements'
+    | '/management/stock-purchasing'
+    | '/management/stock-reports'
+    | '/management/stock-setup'
+    | '/management/stock-shifts'
     | '/payments/firs'
     | '/payments/providers'
     | '/payments/room-charges'
@@ -497,32 +1159,87 @@ export interface FileRouteTypes {
     | '/management/catalogue/other'
     | '/management/catalogue/red'
     | '/management/catalogue/services'
+    | '/management/catalogue/sku'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  AccountsRoute: typeof AccountsRoute
   ActivateRoute: typeof ActivateRoute
+  AllOrdersRoute: typeof AllOrdersRoute
+  ApprovalsRoute: typeof ApprovalsRoute
   AssistedOrdersRoute: typeof AssistedOrdersRouteWithChildren
   AuditRoute: typeof AuditRoute
+  BalanceRankingRoute: typeof BalanceRankingRoute
+  BreakfastRoute: typeof BreakfastRoute
+  BreakfastReceiptsRoute: typeof BreakfastReceiptsRoute
   CatalogRoute: typeof CatalogRoute
+  CredentialsRoute: typeof CredentialsRoute
+  DutyStockRoute: typeof DutyStockRoute
+  ExecutiveAnalyticsRoute: typeof ExecutiveAnalyticsRoute
+  ExecutiveOrdersRoute: typeof ExecutiveOrdersRoute
   FinanceRoute: typeof FinanceRoute
+  GodViewRoute: typeof GodViewRoute
   KdsRoute: typeof KdsRoute
   LoginRoute: typeof LoginRoute
   ManagerRoute: typeof ManagerRoute
+  MyAccessRoute: typeof MyAccessRoute
+  MyBalancesRoute: typeof MyBalancesRoute
+  MyOrdersRoute: typeof MyOrdersRoute
+  MyShiftsRoute: typeof MyShiftsRoute
+  NotificationsRoute: typeof NotificationsRoute
+  OrderDiscountsRoute: typeof OrderDiscountsRoute
+  OutletComparisonRoute: typeof OutletComparisonRoute
+  PaymentVerificationRoute: typeof PaymentVerificationRoute
+  PerformanceTargetsRoute: typeof PerformanceTargetsRoute
   PrivacyRoute: typeof PrivacyRoute
+  PromotionsRoute: typeof PromotionsRoute
   ReportsRoute: typeof ReportsRoute
   RestaurantRoute: typeof RestaurantRoute
   RunnerRoute: typeof RunnerRoute
+  SalesArchiveRoute: typeof SalesArchiveRoute
+  SalesRankingRoute: typeof SalesRankingRoute
   SecurityRoute: typeof SecurityRoute
+  ServiceDispatchRoute: typeof ServiceDispatchRoute
   SetupRoute: typeof SetupRoute
+  ShiftHandoverRoute: typeof ShiftHandoverRoute
+  ShiftReportsRoute: typeof ShiftReportsRoute
+  SplitActionsRoute: typeof SplitActionsRoute
+  SplitCollectionsRoute: typeof SplitCollectionsRoute
+  SplitDashboardRoute: typeof SplitDashboardRoute
+  SplitIncomingRoute: typeof SplitIncomingRoute
+  SplitOrdersRoute: typeof SplitOrdersRoute
+  SplitOutgoingRoute: typeof SplitOutgoingRoute
+  SplitReconciliationRoute: typeof SplitReconciliationRoute
+  SplitReportsRoute: typeof SplitReportsRoute
+  SplitSalesRoute: typeof SplitSalesRoute
+  SplitUnassignedRoute: typeof SplitUnassignedRoute
+  StaffShiftsRoute: typeof StaffShiftsRoute
+  StockRequestsRoute: typeof StockRequestsRoute
+  StoresRoute: typeof StoresRoute
+  SummaryRoute: typeof SummaryRoute
+  SupportRoute: typeof SupportRoute
+  SupportRemindersRoute: typeof SupportRemindersRoute
+  SupportRequestsRoute: typeof SupportRequestsRoute
+  TaxComplianceRoute: typeof TaxComplianceRoute
   TeamRoute: typeof TeamRoute
+  TransactionsRoute: typeof TransactionsRoute
   ManagementBrandRoute: typeof ManagementBrandRoute
   ManagementDestinationsRoute: typeof ManagementDestinationsRoute
   ManagementDishesRoute: typeof ManagementDishesRoute
   ManagementGuestInformationRoute: typeof ManagementGuestInformationRoute
+  ManagementHotelControlsRoute: typeof ManagementHotelControlsRoute
+  ManagementInventoryRoute: typeof ManagementInventoryRoute
   ManagementOutletMenuRoute: typeof ManagementOutletMenuRoute
   ManagementOutletsRoute: typeof ManagementOutletsRoute
   ManagementQrCardsRoute: typeof ManagementQrCardsRoute
+  ManagementStockDocumentsRoute: typeof ManagementStockDocumentsRoute
+  ManagementStockLevelsRoute: typeof ManagementStockLevelsRoute
+  ManagementStockMovementsRoute: typeof ManagementStockMovementsRoute
+  ManagementStockPurchasingRoute: typeof ManagementStockPurchasingRoute
+  ManagementStockReportsRoute: typeof ManagementStockReportsRoute
+  ManagementStockSetupRoute: typeof ManagementStockSetupRoute
+  ManagementStockShiftsRoute: typeof ManagementStockShiftsRoute
   PaymentsFirsRoute: typeof PaymentsFirsRoute
   PaymentsProvidersRoute: typeof PaymentsProvidersRoute
   PaymentsRoomChargesRoute: typeof PaymentsRoomChargesRoute
@@ -537,6 +1254,7 @@ export interface RootRouteChildren {
   ManagementCatalogueOtherRoute: typeof ManagementCatalogueOtherRoute
   ManagementCatalogueRedRoute: typeof ManagementCatalogueRedRoute
   ManagementCatalogueServicesRoute: typeof ManagementCatalogueServicesRoute
+  ManagementCatalogueSkuRoute: typeof ManagementCatalogueSkuRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -548,11 +1266,32 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/accounts': {
+      id: '/accounts'
+      path: '/accounts'
+      fullPath: '/accounts'
+      preLoaderRoute: typeof AccountsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/activate': {
       id: '/activate'
       path: '/activate'
       fullPath: '/activate'
       preLoaderRoute: typeof ActivateRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/all-orders': {
+      id: '/all-orders'
+      path: '/all-orders'
+      fullPath: '/all-orders'
+      preLoaderRoute: typeof AllOrdersRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/approvals': {
+      id: '/approvals'
+      path: '/approvals'
+      fullPath: '/approvals'
+      preLoaderRoute: typeof ApprovalsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/assisted-orders': {
@@ -569,6 +1308,27 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuditRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/balance-ranking': {
+      id: '/balance-ranking'
+      path: '/balance-ranking'
+      fullPath: '/balance-ranking'
+      preLoaderRoute: typeof BalanceRankingRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/breakfast': {
+      id: '/breakfast'
+      path: '/breakfast'
+      fullPath: '/breakfast'
+      preLoaderRoute: typeof BreakfastRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/breakfast-receipts': {
+      id: '/breakfast-receipts'
+      path: '/breakfast-receipts'
+      fullPath: '/breakfast-receipts'
+      preLoaderRoute: typeof BreakfastReceiptsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/catalog': {
       id: '/catalog'
       path: '/catalog'
@@ -576,11 +1336,46 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof CatalogRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/credentials': {
+      id: '/credentials'
+      path: '/credentials'
+      fullPath: '/credentials'
+      preLoaderRoute: typeof CredentialsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/duty-stock': {
+      id: '/duty-stock'
+      path: '/duty-stock'
+      fullPath: '/duty-stock'
+      preLoaderRoute: typeof DutyStockRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/executive-analytics': {
+      id: '/executive-analytics'
+      path: '/executive-analytics'
+      fullPath: '/executive-analytics'
+      preLoaderRoute: typeof ExecutiveAnalyticsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/executive-orders': {
+      id: '/executive-orders'
+      path: '/executive-orders'
+      fullPath: '/executive-orders'
+      preLoaderRoute: typeof ExecutiveOrdersRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/finance': {
       id: '/finance'
       path: '/finance'
       fullPath: '/finance'
       preLoaderRoute: typeof FinanceRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/god-view': {
+      id: '/god-view'
+      path: '/god-view'
+      fullPath: '/god-view'
+      preLoaderRoute: typeof GodViewRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/kds': {
@@ -604,11 +1399,81 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ManagerRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/my-access': {
+      id: '/my-access'
+      path: '/my-access'
+      fullPath: '/my-access'
+      preLoaderRoute: typeof MyAccessRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/my-balances': {
+      id: '/my-balances'
+      path: '/my-balances'
+      fullPath: '/my-balances'
+      preLoaderRoute: typeof MyBalancesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/my-orders': {
+      id: '/my-orders'
+      path: '/my-orders'
+      fullPath: '/my-orders'
+      preLoaderRoute: typeof MyOrdersRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/my-shifts': {
+      id: '/my-shifts'
+      path: '/my-shifts'
+      fullPath: '/my-shifts'
+      preLoaderRoute: typeof MyShiftsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/notifications': {
+      id: '/notifications'
+      path: '/notifications'
+      fullPath: '/notifications'
+      preLoaderRoute: typeof NotificationsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/order-discounts': {
+      id: '/order-discounts'
+      path: '/order-discounts'
+      fullPath: '/order-discounts'
+      preLoaderRoute: typeof OrderDiscountsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/outlet-comparison': {
+      id: '/outlet-comparison'
+      path: '/outlet-comparison'
+      fullPath: '/outlet-comparison'
+      preLoaderRoute: typeof OutletComparisonRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/payment-verification': {
+      id: '/payment-verification'
+      path: '/payment-verification'
+      fullPath: '/payment-verification'
+      preLoaderRoute: typeof PaymentVerificationRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/performance-targets': {
+      id: '/performance-targets'
+      path: '/performance-targets'
+      fullPath: '/performance-targets'
+      preLoaderRoute: typeof PerformanceTargetsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/privacy': {
       id: '/privacy'
       path: '/privacy'
       fullPath: '/privacy'
       preLoaderRoute: typeof PrivacyRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/promotions': {
+      id: '/promotions'
+      path: '/promotions'
+      fullPath: '/promotions'
+      preLoaderRoute: typeof PromotionsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/reports': {
@@ -632,11 +1497,32 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof RunnerRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/sales-archive': {
+      id: '/sales-archive'
+      path: '/sales-archive'
+      fullPath: '/sales-archive'
+      preLoaderRoute: typeof SalesArchiveRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/sales-ranking': {
+      id: '/sales-ranking'
+      path: '/sales-ranking'
+      fullPath: '/sales-ranking'
+      preLoaderRoute: typeof SalesRankingRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/security': {
       id: '/security'
       path: '/security'
       fullPath: '/security'
       preLoaderRoute: typeof SecurityRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/service-dispatch': {
+      id: '/service-dispatch'
+      path: '/service-dispatch'
+      fullPath: '/service-dispatch'
+      preLoaderRoute: typeof ServiceDispatchRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/setup': {
@@ -646,11 +1532,158 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SetupRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/shift-handover': {
+      id: '/shift-handover'
+      path: '/shift-handover'
+      fullPath: '/shift-handover'
+      preLoaderRoute: typeof ShiftHandoverRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/shift-reports': {
+      id: '/shift-reports'
+      path: '/shift-reports'
+      fullPath: '/shift-reports'
+      preLoaderRoute: typeof ShiftReportsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/split-actions': {
+      id: '/split-actions'
+      path: '/split-actions'
+      fullPath: '/split-actions'
+      preLoaderRoute: typeof SplitActionsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/split-collections': {
+      id: '/split-collections'
+      path: '/split-collections'
+      fullPath: '/split-collections'
+      preLoaderRoute: typeof SplitCollectionsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/split-dashboard': {
+      id: '/split-dashboard'
+      path: '/split-dashboard'
+      fullPath: '/split-dashboard'
+      preLoaderRoute: typeof SplitDashboardRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/split-incoming': {
+      id: '/split-incoming'
+      path: '/split-incoming'
+      fullPath: '/split-incoming'
+      preLoaderRoute: typeof SplitIncomingRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/split-orders': {
+      id: '/split-orders'
+      path: '/split-orders'
+      fullPath: '/split-orders'
+      preLoaderRoute: typeof SplitOrdersRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/split-outgoing': {
+      id: '/split-outgoing'
+      path: '/split-outgoing'
+      fullPath: '/split-outgoing'
+      preLoaderRoute: typeof SplitOutgoingRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/split-reconciliation': {
+      id: '/split-reconciliation'
+      path: '/split-reconciliation'
+      fullPath: '/split-reconciliation'
+      preLoaderRoute: typeof SplitReconciliationRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/split-reports': {
+      id: '/split-reports'
+      path: '/split-reports'
+      fullPath: '/split-reports'
+      preLoaderRoute: typeof SplitReportsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/split-sales': {
+      id: '/split-sales'
+      path: '/split-sales'
+      fullPath: '/split-sales'
+      preLoaderRoute: typeof SplitSalesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/split-unassigned': {
+      id: '/split-unassigned'
+      path: '/split-unassigned'
+      fullPath: '/split-unassigned'
+      preLoaderRoute: typeof SplitUnassignedRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/staff-shifts': {
+      id: '/staff-shifts'
+      path: '/staff-shifts'
+      fullPath: '/staff-shifts'
+      preLoaderRoute: typeof StaffShiftsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/stock-requests': {
+      id: '/stock-requests'
+      path: '/stock-requests'
+      fullPath: '/stock-requests'
+      preLoaderRoute: typeof StockRequestsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/stores': {
+      id: '/stores'
+      path: '/stores'
+      fullPath: '/stores'
+      preLoaderRoute: typeof StoresRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/summary': {
+      id: '/summary'
+      path: '/summary'
+      fullPath: '/summary'
+      preLoaderRoute: typeof SummaryRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/support': {
+      id: '/support'
+      path: '/support'
+      fullPath: '/support'
+      preLoaderRoute: typeof SupportRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/support-reminders': {
+      id: '/support-reminders'
+      path: '/support-reminders'
+      fullPath: '/support-reminders'
+      preLoaderRoute: typeof SupportRemindersRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/support-requests': {
+      id: '/support-requests'
+      path: '/support-requests'
+      fullPath: '/support-requests'
+      preLoaderRoute: typeof SupportRequestsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/tax-compliance': {
+      id: '/tax-compliance'
+      path: '/tax-compliance'
+      fullPath: '/tax-compliance'
+      preLoaderRoute: typeof TaxComplianceRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/team': {
       id: '/team'
       path: '/team'
       fullPath: '/team'
       preLoaderRoute: typeof TeamRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/transactions': {
+      id: '/transactions'
+      path: '/transactions'
+      fullPath: '/transactions'
+      preLoaderRoute: typeof TransactionsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/assisted-orders/cashier': {
@@ -695,6 +1728,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ManagementGuestInformationRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/management/hotel-controls': {
+      id: '/management/hotel-controls'
+      path: '/management/hotel-controls'
+      fullPath: '/management/hotel-controls'
+      preLoaderRoute: typeof ManagementHotelControlsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/management/inventory': {
+      id: '/management/inventory'
+      path: '/management/inventory'
+      fullPath: '/management/inventory'
+      preLoaderRoute: typeof ManagementInventoryRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/management/outlet-menu': {
       id: '/management/outlet-menu'
       path: '/management/outlet-menu'
@@ -714,6 +1761,55 @@ declare module '@tanstack/react-router' {
       path: '/management/qr-cards'
       fullPath: '/management/qr-cards'
       preLoaderRoute: typeof ManagementQrCardsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/management/stock-documents': {
+      id: '/management/stock-documents'
+      path: '/management/stock-documents'
+      fullPath: '/management/stock-documents'
+      preLoaderRoute: typeof ManagementStockDocumentsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/management/stock-levels': {
+      id: '/management/stock-levels'
+      path: '/management/stock-levels'
+      fullPath: '/management/stock-levels'
+      preLoaderRoute: typeof ManagementStockLevelsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/management/stock-movements': {
+      id: '/management/stock-movements'
+      path: '/management/stock-movements'
+      fullPath: '/management/stock-movements'
+      preLoaderRoute: typeof ManagementStockMovementsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/management/stock-purchasing': {
+      id: '/management/stock-purchasing'
+      path: '/management/stock-purchasing'
+      fullPath: '/management/stock-purchasing'
+      preLoaderRoute: typeof ManagementStockPurchasingRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/management/stock-reports': {
+      id: '/management/stock-reports'
+      path: '/management/stock-reports'
+      fullPath: '/management/stock-reports'
+      preLoaderRoute: typeof ManagementStockReportsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/management/stock-setup': {
+      id: '/management/stock-setup'
+      path: '/management/stock-setup'
+      fullPath: '/management/stock-setup'
+      preLoaderRoute: typeof ManagementStockSetupRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/management/stock-shifts': {
+      id: '/management/stock-shifts'
+      path: '/management/stock-shifts'
+      fullPath: '/management/stock-shifts'
+      preLoaderRoute: typeof ManagementStockShiftsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/payments/firs': {
@@ -814,6 +1910,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ManagementCatalogueServicesRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/management/catalogue/sku': {
+      id: '/management/catalogue/sku'
+      path: '/management/catalogue/sku'
+      fullPath: '/management/catalogue/sku'
+      preLoaderRoute: typeof ManagementCatalogueSkuRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -833,28 +1936,82 @@ const AssistedOrdersRouteWithChildren = AssistedOrdersRoute._addFileChildren(
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  AccountsRoute: AccountsRoute,
   ActivateRoute: ActivateRoute,
+  AllOrdersRoute: AllOrdersRoute,
+  ApprovalsRoute: ApprovalsRoute,
   AssistedOrdersRoute: AssistedOrdersRouteWithChildren,
   AuditRoute: AuditRoute,
+  BalanceRankingRoute: BalanceRankingRoute,
+  BreakfastRoute: BreakfastRoute,
+  BreakfastReceiptsRoute: BreakfastReceiptsRoute,
   CatalogRoute: CatalogRoute,
+  CredentialsRoute: CredentialsRoute,
+  DutyStockRoute: DutyStockRoute,
+  ExecutiveAnalyticsRoute: ExecutiveAnalyticsRoute,
+  ExecutiveOrdersRoute: ExecutiveOrdersRoute,
   FinanceRoute: FinanceRoute,
+  GodViewRoute: GodViewRoute,
   KdsRoute: KdsRoute,
   LoginRoute: LoginRoute,
   ManagerRoute: ManagerRoute,
+  MyAccessRoute: MyAccessRoute,
+  MyBalancesRoute: MyBalancesRoute,
+  MyOrdersRoute: MyOrdersRoute,
+  MyShiftsRoute: MyShiftsRoute,
+  NotificationsRoute: NotificationsRoute,
+  OrderDiscountsRoute: OrderDiscountsRoute,
+  OutletComparisonRoute: OutletComparisonRoute,
+  PaymentVerificationRoute: PaymentVerificationRoute,
+  PerformanceTargetsRoute: PerformanceTargetsRoute,
   PrivacyRoute: PrivacyRoute,
+  PromotionsRoute: PromotionsRoute,
   ReportsRoute: ReportsRoute,
   RestaurantRoute: RestaurantRoute,
   RunnerRoute: RunnerRoute,
+  SalesArchiveRoute: SalesArchiveRoute,
+  SalesRankingRoute: SalesRankingRoute,
   SecurityRoute: SecurityRoute,
+  ServiceDispatchRoute: ServiceDispatchRoute,
   SetupRoute: SetupRoute,
+  ShiftHandoverRoute: ShiftHandoverRoute,
+  ShiftReportsRoute: ShiftReportsRoute,
+  SplitActionsRoute: SplitActionsRoute,
+  SplitCollectionsRoute: SplitCollectionsRoute,
+  SplitDashboardRoute: SplitDashboardRoute,
+  SplitIncomingRoute: SplitIncomingRoute,
+  SplitOrdersRoute: SplitOrdersRoute,
+  SplitOutgoingRoute: SplitOutgoingRoute,
+  SplitReconciliationRoute: SplitReconciliationRoute,
+  SplitReportsRoute: SplitReportsRoute,
+  SplitSalesRoute: SplitSalesRoute,
+  SplitUnassignedRoute: SplitUnassignedRoute,
+  StaffShiftsRoute: StaffShiftsRoute,
+  StockRequestsRoute: StockRequestsRoute,
+  StoresRoute: StoresRoute,
+  SummaryRoute: SummaryRoute,
+  SupportRoute: SupportRoute,
+  SupportRemindersRoute: SupportRemindersRoute,
+  SupportRequestsRoute: SupportRequestsRoute,
+  TaxComplianceRoute: TaxComplianceRoute,
   TeamRoute: TeamRoute,
+  TransactionsRoute: TransactionsRoute,
   ManagementBrandRoute: ManagementBrandRoute,
   ManagementDestinationsRoute: ManagementDestinationsRoute,
   ManagementDishesRoute: ManagementDishesRoute,
   ManagementGuestInformationRoute: ManagementGuestInformationRoute,
+  ManagementHotelControlsRoute: ManagementHotelControlsRoute,
+  ManagementInventoryRoute: ManagementInventoryRoute,
   ManagementOutletMenuRoute: ManagementOutletMenuRoute,
   ManagementOutletsRoute: ManagementOutletsRoute,
   ManagementQrCardsRoute: ManagementQrCardsRoute,
+  ManagementStockDocumentsRoute: ManagementStockDocumentsRoute,
+  ManagementStockLevelsRoute: ManagementStockLevelsRoute,
+  ManagementStockMovementsRoute: ManagementStockMovementsRoute,
+  ManagementStockPurchasingRoute: ManagementStockPurchasingRoute,
+  ManagementStockReportsRoute: ManagementStockReportsRoute,
+  ManagementStockSetupRoute: ManagementStockSetupRoute,
+  ManagementStockShiftsRoute: ManagementStockShiftsRoute,
   PaymentsFirsRoute: PaymentsFirsRoute,
   PaymentsProvidersRoute: PaymentsProvidersRoute,
   PaymentsRoomChargesRoute: PaymentsRoomChargesRoute,
@@ -869,6 +2026,7 @@ const rootRouteChildren: RootRouteChildren = {
   ManagementCatalogueOtherRoute: ManagementCatalogueOtherRoute,
   ManagementCatalogueRedRoute: ManagementCatalogueRedRoute,
   ManagementCatalogueServicesRoute: ManagementCatalogueServicesRoute,
+  ManagementCatalogueSkuRoute: ManagementCatalogueSkuRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

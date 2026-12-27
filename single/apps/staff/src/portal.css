@@ -1,0 +1,787 @@
+/* Staff portal. Inherit each hotel's surface, ink, accent and contrast choices. */
+@media screen {
+  .staff-shell {
+    --portal-wash: color-mix(in srgb, var(--staff-brand) 6%, var(--staff-paper));
+    --portal-divider: color-mix(in srgb, var(--staff-line) 78%, var(--staff-paper));
+    --portal-shadow: 0 1px 2px #102f2606, 0 5px 18px #102f2605;
+  }
+  .staff-shell .page-key {
+    position: fixed;
+    right: 0;
+    top: clamp(125px, 32vh, 460px);
+    z-index: 32;
+    writing-mode: vertical-rl;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    min-height: 98px;
+    min-width: 36px;
+    padding: 11px 7px;
+    font-size: 12.5px;
+    font-weight: 700;
+    color: var(--staff-on-brand);
+    background: var(--staff-brand);
+    border: 1px solid var(--staff-paper);
+    border-right: 0;
+    border-radius: 13px 0 0 13px;
+    box-shadow: 0 4px 14px #081f2130;
+    cursor: pointer;
+  }
+  .staff-shell .page-key:hover {
+    filter: brightness(1.1);
+  }
+  .staff-shell dialog.page-access {
+    inset: 0 0 0 auto;
+    padding: 0;
+    margin: 0;
+    width: min(480px, 100vw);
+    max-width: 100vw;
+    height: 100dvh;
+    max-height: 100dvh;
+    border: 0;
+    border-radius: 0;
+    color: var(--staff-ink);
+    background: var(--staff-paper);
+    box-shadow: -14px 0 50px #061c1e26;
+    overscroll-behavior: contain;
+    overflow: hidden;
+  }
+  body:has(.page-access[open]) {
+    overflow: hidden;
+  }
+  .page-access::backdrop {
+    background: rgba(7, 27, 26, 0.35);
+    backdrop-filter: blur(2px);
+  }
+  .page-access .access-body {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    font-size: 14px;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+  }
+  .access-body :is(h2, h3, p, ul) {
+    margin: 0;
+  }
+  .access-body
+    :is(
+      header,
+      footer,
+      .access-switch,
+      .access-tally,
+      .access-person,
+      .access-group > div,
+      .access-search
+    ) {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    justify-content: space-between;
+  }
+  .access-body header {
+    background: var(--portal-wash);
+    padding: calc(20px + env(safe-area-inset-top)) 22px 18px;
+  }
+  .access-body header small,
+  .access-body h3 {
+    font-weight: 750;
+    color: var(--staff-brand);
+  }
+  .access-body header small {
+    font-size: 11px;
+    letter-spacing: 0.14em;
+  }
+  .access-body header h2 {
+    font: inherit;
+    font-weight: 750;
+    font-size: clamp(21px, 4vw, 26px);
+    letter-spacing: -0.035em;
+    line-height: 1.15;
+    margin: 5px 0;
+  }
+  .access-body h3 {
+    font-size: 19px;
+  }
+  .access-body button {
+    cursor: pointer;
+    font: inherit;
+    color: inherit;
+  }
+  .access-body button:disabled {
+    cursor: default;
+    opacity: 0.62;
+  }
+  .access-body :is(header, .access-switch) > button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    background: transparent;
+    border: 0;
+    min-height: 44px;
+    padding: 6px 10px;
+    border-radius: 10px;
+    font-size: 13px;
+    font-weight: 650;
+  }
+  .access-body header > button {
+    min-width: 44px;
+    border: 1px solid var(--staff-line);
+    background: var(--staff-paper);
+  }
+  .access-body .access-switch {
+    gap: 4px;
+    padding: 9px 14px;
+    border-bottom: 1px solid var(--staff-line);
+  }
+  .access-switch button[aria-pressed] {
+    flex: 1;
+  }
+  .access-body .access-switch > button[aria-pressed='true'] {
+    color: var(--staff-on-brand);
+    background: var(--staff-brand);
+  }
+  .access-scroll {
+    padding: 18px 22px;
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+  }
+  .access-body :is(p, small, .access-tally, footer) {
+    font-size: 13px;
+    color: var(--staff-muted);
+  }
+  .access-body .access-note {
+    margin: 0 0 14px;
+  }
+  .access-body .access-warning {
+    padding: 12px;
+    border-left: 3px solid #cf8f30;
+    background: var(--portal-wash);
+    color: var(--staff-ink);
+    margin-bottom: 12px;
+  }
+  .access-body :is(.access-search, .access-edit > label input, .access-edit textarea) {
+    border: 1px solid var(--staff-line);
+    background: var(--staff-paper);
+    border-radius: 10px;
+    min-height: 44px;
+    box-sizing: border-box;
+    width: 100%;
+    padding: 9px 12px;
+    font: inherit;
+    color: var(--staff-ink);
+  }
+  .access-body .access-search {
+    padding: 0 12px;
+  }
+  .access-search input[type='search'] {
+    flex: 1;
+    min-width: 0;
+    border: none;
+    outline: none;
+    background: transparent;
+    font: inherit;
+    color: inherit;
+    padding: 0;
+    box-shadow: none;
+  }
+  .access-body .access-search:focus-within {
+    outline: 2px solid var(--staff-brand);
+  }
+  .access-body .access-tally {
+    margin: 18px 0 10px;
+  }
+  .access-body .access-tally strong {
+    color: var(--staff-ink);
+  }
+  .access-body :is(.access-person, .access-group) {
+    text-align: left;
+    padding: 14px;
+    width: 100%;
+    box-sizing: border-box;
+    margin: 0 0 10px;
+    border-radius: 13px;
+    border: 1px solid var(--staff-line);
+    background: var(--staff-paper);
+    box-shadow: var(--portal-shadow);
+  }
+  .access-body
+    :is(
+      .access-person:enabled:hover,
+      .access-group:has(.access-yes),
+      .access-edit fieldset label:has(:checked)
+    ) {
+    background: var(--portal-wash);
+  }
+  .access-person svg {
+    flex: none;
+  }
+  .access-body :is(.access-person, .access-group) small {
+    display: block;
+    margin-top: 3px;
+    font-size: 12px;
+  }
+  .access-group > div > span {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex: none;
+    font-size: 11px;
+    font-weight: 650;
+    color: var(--staff-muted);
+  }
+  .access-group > div .access-yes {
+    color: var(--staff-brand);
+  }
+  .access-group ul {
+    padding: 9px 0 0 18px;
+    font-size: 13px;
+  }
+  .access-group li::marker {
+    color: var(--staff-brand);
+  }
+  .access-body .access-edit {
+    display: grid;
+    gap: 15px;
+  }
+  .access-body .access-edit button {
+    justify-self: start;
+    font-size: 14px;
+    font-weight: 650;
+  }
+  .access-edit fieldset {
+    padding: 10px;
+    border: 1px solid var(--staff-line);
+    border-radius: 12px;
+    min-width: 0;
+    margin: 0;
+  }
+  .access-edit legend,
+  .access-edit > label {
+    font-weight: 650;
+  }
+  .access-edit fieldset label {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 10px 8px;
+    cursor: pointer;
+    border-radius: 8px;
+  }
+  .access-edit input[type='checkbox'] {
+    margin: 2px 0 0;
+    flex: none;
+    accent-color: var(--staff-brand);
+    width: 18px;
+    height: 18px;
+  }
+  .access-edit > label :is(input, textarea) {
+    margin-top: 6px;
+    resize: vertical;
+    font-weight: 400;
+  }
+  .access-body .access-edit button.is-primary,
+  .portal-handoff a.is-primary {
+    background: var(--staff-brand);
+    color: var(--staff-on-brand);
+    width: 100%;
+    justify-content: center;
+  }
+  .access-body footer {
+    padding: 12px 18px calc(12px + env(safe-area-inset-bottom));
+    border-top: 1px solid var(--staff-line);
+    justify-content: flex-start;
+    background: var(--portal-wash);
+  }
+  .staff-shell:has(.page-key) .staff-route-content[data-workspace] {
+    padding-inline-end: 26px;
+  }
+  .staff-shell .staff-topbar {
+    box-shadow: 0 2px 14px #17291d07;
+  }
+  .staff-shell .staff-topbar__breadcrumb {
+    font-variant-numeric: tabular-nums;
+  }
+  .staff-shell .staff-page-search__results {
+    scroll-padding: 10px;
+  }
+  .staff-shell .staff-page-search__results a {
+    border-radius: 10px;
+  }
+  .staff-shell .staff-sidebar .staff-navigation a {
+    border-radius: 9px;
+    line-height: 1.32;
+    min-height: 44px;
+  }
+  .staff-shell :is(button, a, select, textarea, input):focus-visible:not(.access-search input) {
+    outline: 2px solid currentColor;
+    outline-offset: 3px;
+  }
+  .staff-route-content[data-workspace] {
+    font-variant-numeric: tabular-nums;
+    min-inline-size: 0;
+  }
+  .staff-route-content[data-workspace]
+    :is(
+      .staff-panel,
+      .ops-panel,
+      .assisted-panel,
+      .kitchen-ticket,
+      .runner-card,
+      .register-list,
+      .bf-panel,
+      .staff-security-section,
+      .summary-preview,
+      .catalogue-records,
+      .history-detail,
+      .prep-board article,
+      .stock-board > section
+    ) {
+    box-shadow: var(--portal-shadow);
+    border-color: var(--portal-divider);
+    border-radius: 16px;
+  }
+  .staff-route-content[data-workspace]
+    :is(.staff-page__header, .panel-heading, .assisted-heading, .daily-summary header)
+    :is(h1, h2) {
+    text-wrap: balance;
+    letter-spacing: -0.034em;
+    line-height: 1.17;
+    overflow-wrap: anywhere;
+  }
+  .staff-route-content[data-workspace] .staff-page__header p {
+    max-width: 72ch;
+    line-height: 1.55;
+  }
+  .staff-route-content[data-workspace]
+    :is(
+      .ops-button,
+      .staff-secondary,
+      .staff-primary,
+      .assisted-tabs button,
+      .bf-action,
+      .portal-links a
+    ) {
+    font-weight: 650;
+    border-radius: 10px;
+    text-decoration: none;
+  }
+  .staff-route-content[data-workspace] :is(.form-error, .form-success, .ops-feedback) {
+    border-radius: 12px;
+    line-height: 1.55;
+  }
+  .staff-route-content[data-workspace]
+    :is(
+      .scope-bar,
+      .dashboard-toolbar,
+      .register-toolbar,
+      .catalogue-group-nav,
+      .assisted-tabs,
+      .stock-board > nav,
+      .staff-security-profile
+    ) {
+    background: var(--staff-paper);
+    border: 1px solid var(--staff-line);
+    border-radius: 14px;
+    padding: 12px;
+    box-sizing: border-box;
+    box-shadow: var(--portal-shadow);
+  }
+  .staff-route-content[data-workspace] :is(.scope-bar, .dashboard-toolbar) {
+    display: flex;
+    gap: 12px;
+    align-items: end;
+    flex-wrap: wrap;
+  }
+  .staff-route-content[data-workspace] .scope-bar label {
+    flex: 1 1 220px;
+    min-width: 0;
+    display: grid;
+    gap: 6px;
+    font-weight: 650;
+    font-size: 13px;
+  }
+  .staff-route-content[data-workspace] .scope-bar select {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    text-overflow: ellipsis;
+  }
+  .staff-route-content[data-workspace]
+    :is(.staff-panel, .ops-panel, .catalogue-table, .stock-board, .assisted-panel, .staff-reports)
+    th {
+    background: var(--portal-wash);
+    text-align: start;
+    font-size: 12px;
+    line-height: 1.45;
+    letter-spacing: 0.025em;
+  }
+  .staff-route-content[data-workspace]
+    :is(
+      .management-page,
+      .restaurant-workspace,
+      .staff-security,
+      .staff-overview,
+      .daily-summary.summary-page,
+      .portal-handoff
+    ) {
+    width: 100%;
+    max-width: 1560px;
+    box-sizing: border-box;
+    margin-inline: auto;
+    padding: clamp(16px, 2.2vw, 36px);
+  }
+  .staff-route-content[data-workspace]
+    :is(.management-page, .restaurant-workspace, .portal-handoff)
+    h1 {
+    font-size: clamp(25px, 2vw, 34px);
+    font-weight: 730;
+  }
+  .staff-route-content[data-workspace] .portal-handoff {
+    max-width: 760px;
+    margin: 5vh auto;
+  }
+  .staff-route-content .portal-handoff .staff-panel {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+    padding: 24px;
+  }
+  .staff-route-content .portal-handoff a.is-primary {
+    width: auto;
+  }
+  .staff-route-content .portal-handoff .staff-panel > svg {
+    color: var(--staff-brand);
+  }
+  .staff-route-content .portal-links {
+    display: flex;
+    gap: 5px;
+    margin: 0 0 16px;
+    padding-block: 5px;
+    overflow-x: auto;
+    scrollbar-width: thin;
+    scroll-padding: 12px;
+  }
+  .portal-links a {
+    display: flex;
+    align-items: center;
+    font-size: 13px;
+    min-height: 42px;
+    padding: 0 14px;
+    color: var(--staff-muted);
+    flex: none;
+    white-space: nowrap;
+  }
+  .portal-links a[aria-current='page'] {
+    background: var(--staff-brand);
+    color: var(--staff-on-brand);
+  }
+  .portal-directory :is(header, article) {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 14px;
+    padding-block: 12px;
+  }
+  .portal-directory header label {
+    display: grid;
+    gap: 4px;
+    flex: 1;
+  }
+  .portal-directory article {
+    border-top: 1px solid var(--staff-line);
+  }
+  .portal-directory article div {
+    min-width: 140px;
+    flex: 1;
+    overflow-wrap: anywhere;
+  }
+  .portal-directory article img {
+    object-fit: contain;
+  }
+  .portal-directory article small {
+    display: block;
+    color: var(--staff-muted);
+  }
+  .staff-route-content[data-workspace] :is(.assisted-tabs, .catalogue-group-nav) {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    overflow-x: auto;
+    scrollbar-width: thin;
+    padding: 6px;
+  }
+  .staff-route-content[data-workspace] :is(.assisted-tabs, .catalogue-group-nav) > :is(button, a) {
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+  .staff-route-content[data-workspace]
+    :is(.stock-board, .catalogue-table, .summary-method, .history-detail, .staff-security-section) {
+    overflow-wrap: anywhere;
+  }
+  .staff-route-content[data-workspace]
+    :is(
+      .staff-security-section,
+      .staff-security-profile,
+      .summary-preview,
+      .daily-workspace-card,
+      .assisted-panel,
+      .prep-board article
+    )
+    :is(input, select, textarea):not([type='checkbox'], [type='radio']) {
+    min-width: 0;
+    max-width: 100%;
+    border-radius: 10px;
+    box-sizing: border-box;
+  }
+  @media (hover: hover) {
+    .staff-route-content[data-workspace]
+      :is(
+        tbody tr:hover,
+        .portal-links a:not([aria-current]):hover,
+        .dashboard-order:hover,
+        .portal-directory article:hover
+      ) {
+      background: var(--portal-wash);
+    }
+    .staff-route-content .ops-button:enabled:hover {
+      box-shadow: 0 2px 8px #142d2114;
+    }
+  }
+  @media (max-width: 800px) {
+    .staff-shell .page-key {
+      top: calc(var(--staff-topbar-height, 64px) + 9px);
+      min-width: 36px;
+      min-height: 44px;
+      padding: 7px;
+    }
+    .staff-shell .page-key span {
+      display: none;
+    }
+    .staff-shell:has(.page-key) .staff-route-content[data-workspace] {
+      padding-inline-end: 0;
+    }
+    .staff-shell:has(.page-key)
+      .staff-route-content[data-workspace]
+      .staff-page__header
+      > div:first-child {
+      padding-inline-end: 28px;
+    }
+    .access-scroll {
+      padding: 15px;
+    }
+    .access-body header {
+      padding-inline: 15px;
+    }
+    .access-body .access-switch {
+      padding: 7px;
+    }
+    .access-body .access-switch > button {
+      font-size: 12px;
+      line-height: 1.3;
+      padding: 6px;
+    }
+    .access-body .access-switch > button[aria-pressed] svg {
+      display: none;
+    }
+    .access-body :is(input, textarea) {
+      font-size: 16px;
+    }
+    .staff-route-content[data-workspace] .staff-page__header {
+      flex-wrap: wrap;
+    }
+    .staff-route-content[data-workspace] :is(.scope-bar, .assisted-tabs, .catalogue-group-nav) {
+      max-width: 100%;
+    }
+    .staff-route-content[data-workspace] .scope-bar {
+      align-items: stretch;
+    }
+  }
+}
+@media print {
+  .page-key,
+  .page-access,
+  .portal-links {
+    display: none !important;
+  }
+}
+
+@media screen {
+  .portal-compact-page {
+    display: none;
+  }
+  .staff-page-search .portal-pin-hint {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    color: var(--staff-muted);
+    font-size: 12px;
+    padding: 12px 18px;
+    background: var(--portal-wash);
+  }
+  .staff-page-search__results li.portal-result {
+    display: flex;
+    gap: 4px;
+    align-items: center;
+  }
+  .staff-page-search__results li.portal-result a {
+    flex: 1;
+    min-width: 0;
+  }
+  .portal-result button {
+    width: 44px;
+    height: 44px;
+    border-radius: 12px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--staff-muted);
+    cursor: pointer;
+    display: grid;
+    place-items: center;
+    flex: none;
+  }
+  .portal-result button:hover {
+    border-color: var(--staff-line);
+  }
+  .portal-result button[aria-pressed='true'] {
+    color: var(--staff-brand);
+    background: var(--portal-wash);
+  }
+  .portal-result button[aria-pressed='true'] svg {
+    fill: currentColor;
+  }
+  .access-edit fieldset label {
+    font-size: 14px;
+    font-weight: 500;
+    text-transform: none;
+    letter-spacing: normal;
+  }
+  .staff-shell .staff-topbar__breadcrumb strong {
+    white-space: nowrap;
+  }
+  .staff-route-content[data-workspace]
+    :is(
+      .dashboard-layout,
+      .staff-panel,
+      .dashboard-welcome,
+      .management-page,
+      .restaurant-workspace,
+      .daily-summary,
+      .staff-security-section
+    )
+    :is(h1, h2, h3) {
+    font-family: inherit;
+    font-weight: 720;
+    letter-spacing: -0.025em;
+  }
+  .staff-route-content[data-workspace]
+    :is(
+      .dashboard-layout,
+      .management-page,
+      .restaurant-workspace,
+      .staff-security-section,
+      .daily-summary
+    )
+    :is(.metric-card, .ops-metric, .metric-tile) {
+    background-image: none;
+    border-color: var(--staff-line);
+    box-shadow: var(--portal-shadow);
+  }
+  @media (max-width: 650px) {
+    .staff-shell .staff-topbar__context :is(.staff-topbar__property, .staff-topbar__breadcrumb) {
+      display: none;
+    }
+    .staff-shell .staff-topbar__context .portal-compact-page {
+      display: block;
+      font-size: 12px;
+      line-height: 1.25;
+      white-space: normal;
+      text-wrap: balance;
+    }
+    .staff-shell .staff-topbar__context {
+      overflow: hidden;
+      max-height: 46px;
+    }
+    .staff-shell .staff-topbar__actions {
+      gap: 3px;
+    }
+    .staff-shell .staff-topbar .staff-topbar__leading {
+      gap: 4px;
+    }
+    .staff-shell .staff-topbar .staff-topbar__actions .prep-trigger:not(:has(.badge)) {
+      display: none;
+    }
+    .staff-route-content[data-workspace] .portal-links {
+      margin-bottom: 10px;
+    }
+  }
+
+  @media (max-width: 800px) {
+    .staff-shell:has(.page-key) .staff-topbar {
+      padding-right: 52px;
+    }
+    .staff-shell .page-key {
+      top: calc((var(--staff-topbar-height, 72px) - 44px) / 2);
+      width: 42px;
+      z-index: 41;
+      box-shadow: none;
+    }
+    .staff-shell .staff-topbar__leading {
+      container: page-title / inline-size;
+      min-width: 40px;
+    }
+    .staff-shell .staff-topbar__context {
+      flex: 1;
+    }
+    .staff-shell .staff-topbar__context .portal-compact-page {
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+    }
+    @container page-title (max-width: 145px) {
+      .staff-shell .staff-topbar__context {
+        display: none;
+      }
+    }
+  }
+  @media (max-width: 425px) {
+    /* Search also lives inside the navigation drawer. */
+    .staff-shell .staff-topbar .staff-topbar__actions .staff-shell-search {
+      display: none;
+    }
+  }
+  @media (max-width: 460px) {
+    /* Reserve space for the access shortcut alongside the profile on narrow phones. */
+    .staff-shell .staff-topbar .staff-topbar__actions {
+      gap: 0;
+    }
+    .staff-shell
+      .staff-topbar
+      .staff-topbar__actions
+      > :is(
+        .pos-guide-trigger,
+        .oo-launch,
+        .rpt-inbox,
+        .staff-notifications-trigger,
+        .staff-profile-trigger
+      ),
+    .staff-shell .staff-topbar .staff-topbar__actions .rpt-inbox > button {
+      width: clamp(28px, calc((100vw - 104px) / 7), 38px);
+      min-width: 28px;
+      padding-inline: 0;
+    }
+    .staff-shell .staff-topbar {
+      padding-left: 4px;
+      gap: 3px;
+    }
+    .staff-shell:has(.page-key) .staff-topbar {
+      padding-right: 46px;
+    }
+  }
+}

@@ -777,7 +777,7 @@ export function ExportList({
         ' ' +
         esc(translate(report.count === 1 ? 'product' : 'products')) +
         '</p><p>' +
-        esc(report.date) +
+        report.dates.map(([label, value]) => esc(label) + ' · ' + esc(value)).join('<br>') +
         '</p></header>' +
         report.categories
           .map(
@@ -901,6 +901,8 @@ export function ExportList({
   );
 }
 
+import { overlappingCounts } from './pilot23';
+import { mergeCounts } from './pilot22';
 type CountLine = {
   id: string;
   source: string;
@@ -1035,6 +1037,12 @@ export function Stocktake({ products }: { products: any[] }) {
       <Text style={s.h}>
         {sheet.length} counts · {sheet.filter((x) => x.quantity !== x.expected).length} variances
       </Text>
+      {!!sheet.length && (
+        <Text style={s.small}>
+          Short · {sheet.reduce((n, r) => n + Math.max(0, r.expected - r.quantity), 0)} · Over ·{' '}
+          {sheet.reduce((n, r) => n + Math.max(0, r.quantity - r.expected), 0)}
+        </Text>
+      )}
       {sheet.map((row) => {
         const p = products.find((x) => x.id === row.id);
         const valid =
@@ -1130,7 +1138,7 @@ function SharedCounts({
     !data?.stock ||
     stale ||
     !sheet.length ||
-    sheet.length > 100 ||
+    sheet.length > 500 ||
     note.trim().length < 3 ||
     locked;
   const restore = (r: any) => {
@@ -1149,10 +1157,71 @@ function SharedCounts({
     <View style={s.card}>
       <Text style={s.h}>Shared stocktakes</Text>
       <Text style={s.small}>
-        Share up to 100 counts. A different administrator must approve the batch. Posting checks
+        Share up to 500 counts. A different administrator must approve the batch. Posting checks
         every balance together.
       </Text>
       {status}
+      {!!sheet.length &&
+        latest
+          .filter((r) => r.after.status === 'draft' && r.targetId !== active?.targetId)
+          .map((r) => (
+            <Button
+              light
+              small
+              key={'merge' + r.id}
+              title={
+                'Merge draft · ' +
+                r.operator +
+                ' · ' +
+                r.after.rows.length +
+                ' · ' +
+                r.targetId.slice(-6)
+              }
+              onPress={() => {
+                const incoming = r.after.rows as CountLine[];
+                const conflicts = overlappingCounts(sheet, incoming);
+                if (conflicts.length) {
+                  Alert.alert(
+                    'Conflicting counts. Recount the overlapping products before merging.',
+                    conflicts
+                      .slice(0, 10)
+                      .map(([local, remote]) => {
+                        const p = products.find((x) => x.id === local.id);
+                        return (
+                          (p ? productName(p) : local.id) +
+                          ' · ' +
+                          local.quantity +
+                          ' / ' +
+                          remote.quantity +
+                          ' · v' +
+                          local.revision +
+                          ' / v' +
+                          remote.revision
+                        );
+                      })
+                      .join('\n') + (conflicts.length > 10 ? '\n+' + (conflicts.length - 10) : ''),
+                  );
+                  return;
+                }
+                const merged = mergeCounts(sheet, incoming, o.id);
+                Alert.alert(
+                  'Merge counts?',
+                  merged.length +
+                    ' products. Matching counts appear once. Review before submitting.',
+                  [
+                    { text: 'Cancel' },
+                    {
+                      text: 'Merge',
+                      onPress: () => {
+                        ask(false);
+                        save(merged);
+                      },
+                    },
+                  ],
+                );
+              }}
+            />
+          ))}
       {latest.map((r) => (
         <Button
           small

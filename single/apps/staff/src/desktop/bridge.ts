@@ -1,5 +1,9 @@
 type TerminalBridge = {
   version: string;
+  windowOverlay?: boolean;
+  captionColours?: (color: string, text: string) => Promise<void>;
+  headerLayout?: () => unknown;
+  onHeaderLayout?: (notify: () => void) => () => void;
   practice: boolean;
   staffSignIn: () => Promise<void>;
   read: (key: string) => string | null;
@@ -30,7 +34,17 @@ type TerminalBridge = {
   attention: () => Promise<void>;
   kiosk: () => Promise<void>;
   fullscreen: () => Promise<void>;
+  repairUpdater?: () => Promise<string>;
   update: (mode: 'request' | 'inspect' | 'install', version: string) => Promise<string>;
+  independentProfiles?: () => Promise<Array<{ id: string; name: string; until: number }>>;
+  independentUnlock?: (
+    id: string,
+    pin: string,
+  ) => Promise<{
+    user: import('../lib/auth.js').StaffIdentity;
+    until: number;
+    cash: boolean;
+  } | null>;
   lock: () => Promise<void>;
 };
 declare global {

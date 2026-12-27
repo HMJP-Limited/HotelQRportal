@@ -1,3 +1,4 @@
+import { columnWidth } from './pilot22';
 import { Text } from './locale';
 import React from 'react';
 import { FlatList, RefreshControl, ScrollView, View, type ViewStyle } from 'react-native';
@@ -47,11 +48,13 @@ export function Rows({
   data,
   header,
   render,
+  dense = false,
   columns = 1,
 }: {
   data: any[];
   header: React.ReactNode;
   render: (item: any) => React.ReactElement;
+  dense?: boolean;
   columns?: number;
 }) {
   const { refresh } = useWork();
@@ -62,16 +65,16 @@ export function Rows({
       data={data}
       numColumns={columns}
       keyExtractor={(row) => row.id}
-      contentContainerStyle={layout}
+      contentContainerStyle={[layout, dense && { paddingTop: 4, paddingHorizontal: 5, gap: 5 }]}
       keyboardShouldPersistTaps="handled"
-      columnWrapperStyle={columns > 1 ? { gap: 10 } : undefined}
+      columnWrapperStyle={columns > 1 ? { alignItems: 'stretch' } : undefined}
       refreshing={false}
       onRefresh={refresh}
       initialNumToRender={6}
       maxToRenderPerBatch={6}
       windowSize={5}
       ListHeaderComponent={
-        <View style={s.col}>
+        <View style={[s.col, dense && { gap: 4 }]}>
           <Intro />
           {header}
         </View>
@@ -79,7 +82,8 @@ export function Rows({
       renderItem={({ item }) => (
         <View
           style={{
-            width: columns === 1 ? '100%' : columns === 2 ? '48.3%' : '32%',
+            width: columnWidth(columns),
+            paddingHorizontal: columns === 1 ? 0 : dense ? 3 : 5,
             direction: locale === 'ar' ? 'rtl' : 'ltr',
           }}
         >

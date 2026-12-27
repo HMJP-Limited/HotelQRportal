@@ -1,0 +1,58 @@
+.change-reason {
+  flex: 1 1 255px;
+  min-width: 0;
+  display: grid;
+  gap: 5px;
+  font-size: 14px;
+}
+.change-reason .reason-control {
+  position: relative;
+  min-width: 0;
+}
+.change-reason .reason-control input[role='combobox'] {
+  width: 100%;
+  padding-right: 34px;
+  cursor: text;
+  min-height: 44px;
+}
+.reason-control > svg {
+  position: absolute;
+  right: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+.reason-options {
+  position: absolute;
+  inset: auto 0 calc(100% + 4px);
+  z-index: 5;
+  max-height: min(34vh, 240px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: var(--staff-paper, white);
+  color: var(--staff-ink, #143328);
+  border: 1px solid var(--staff-line, #cdd8d0);
+  border-radius: 10px;
+  padding: 4px;
+  box-shadow: 0 6px 20px #10291e26;
+}
+/* The bill editor sits in a shorter scrollable panel inside the till. */
+.bill-correction .reason-options {
+  max-height: min(26vh, 180px);
+}
+.reason-options > div {
+  padding: 11px 12px;
+  min-height: 44px;
+  line-height: 1.45;
+  border-radius: 6px;
+}
+.reason-options [role='option'] {
+  cursor: pointer;
+}
+.reason-options [role='option']:hover:not([data-active='true']) {
+  background: var(--staff-subtle, #e0ede5);
+}
+.reason-options [data-active='true'] {
+  background: var(--staff-brand, #18583e);
+  color: var(--staff-on-brand, white);
+}

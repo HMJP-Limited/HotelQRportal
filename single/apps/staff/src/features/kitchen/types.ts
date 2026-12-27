@@ -14,6 +14,7 @@ export interface TicketItem {
   quantity: number;
   status: string;
   menuItemSnapshot: {
+    serviceType?: string | null;
     name?: string;
     notes?: string | null;
     allergenTags?: string[];
@@ -29,6 +30,7 @@ export interface Ticket {
   allergensEnabled?: boolean;
   id: string;
   number: string;
+  dailyNumber?: string;
   status: string;
   revision: number;
   placedAt: string;

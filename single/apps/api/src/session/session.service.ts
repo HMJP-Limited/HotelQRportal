@@ -1,6 +1,7 @@
+import { appOutletTypes, handoffDigest } from '../promotion/app-order-handoff.js';
 import { Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { PrismaClient } from '@prisma/client';
+import { PrismaClient, type Prisma } from '@prisma/client';
 import { CurrencyCodeSchema, LanguageTagSchema } from '@hotelqr/contracts';
 import type {
   CurrencyCode,
@@ -79,6 +80,72 @@ export class SessionService {
       qrTokenHash: token.tokenHash,
       language,
       context,
+    });
+  }
+
+  async appOrderOutlets(token: string) {
+    const handoff = await this.prisma.appOrderHandoff.findFirst({
+      where: { digest: handoffDigest(token), expiresAt: { gt: new Date() } },
+      include: { property: { select: { name: true } } },
+    });
+    if (!handoff) throw new NotFoundException('Open ordering again from the Rewards app.');
+    const outlets = await this.prisma.outlet.findMany({
+      where: {
+        propertyId: handoff.propertyId,
+        status: 'active',
+        isAcceptingOrders: true,
+        type: { in: appOutletTypes },
+      },
+      select: { id: true, nameI18n: true },
+    });
+    return {
+      property: handoff.property.name,
+      outlets: outlets.map((outlet) => ({
+        id: outlet.id,
+        name: this.localisedName(outlet.nameI18n, 'en'),
+      })),
+    };
+  }
+
+  async exchangeAppOrder(token: string, outletId: string, acceptLanguage?: string) {
+    const digest = handoffDigest(token);
+    return this.prisma.$transaction(async (tx) => {
+      const now = new Date();
+      const handoff = await tx.appOrderHandoff.findFirst({
+        where: { digest, expiresAt: { gt: now } },
+      });
+      if (!handoff) throw new NotFoundException('Open ordering again from the Rewards app.');
+      const outlet = await tx.outlet.findFirst({
+        where: {
+          id: outletId,
+          propertyId: handoff.propertyId,
+          status: 'active',
+          isAcceptingOrders: true,
+          type: { in: appOutletTypes },
+        },
+        include: { property: true },
+      });
+      if (!outlet) throw new NotFoundException('This outlet is unavailable.');
+      if (
+        !(await tx.appOrderHandoff.deleteMany({ where: { digest, expiresAt: { gt: now } } })).count
+      )
+        throw new NotFoundException('Open ordering again from the Rewards app.');
+      const language = this.resolveLanguage(acceptLanguage);
+      return this.issueSession(
+        {
+          propertyId: outlet.propertyId,
+          outletId,
+          roomId: null,
+          tableId: null,
+          outletName: this.localisedName(outlet.nameI18n, language),
+          outletType: outlet.type as SessionResponse['outletType'],
+          qrTokenHash: digest,
+          orderChannel: 'guest_app',
+          language,
+          context: resolvePropertyContext(outlet.property, null, acceptLanguage, outletId),
+        },
+        tx,
+      );
     });
   }
 
@@ -171,24 +238,29 @@ export class SessionService {
     return normalised;
   }
 
-  private async issueSession(params: {
-    propertyId: string;
-    outletId: string;
-    roomId: string | null;
-    tableId: string | null;
-    outletName: string;
-    outletType: SessionResponse['outletType'];
-    qrTokenHash: string;
-    language: LanguageTag;
-    context: SessionResponse['context'];
-  }): Promise<SessionResponse> {
-    const session = await this.prisma.guestSession.create({
+  private async issueSession(
+    params: {
+      propertyId: string;
+      outletId: string;
+      roomId: string | null;
+      tableId: string | null;
+      outletName: string;
+      outletType: SessionResponse['outletType'];
+      qrTokenHash: string;
+      orderChannel?: 'guest_app';
+      language: LanguageTag;
+      context: SessionResponse['context'];
+    },
+    db: Prisma.TransactionClient = this.prisma,
+  ): Promise<SessionResponse> {
+    const session = await db.guestSession.create({
       data: {
         outletId: params.outletId,
         roomId: params.roomId,
         tableId: params.tableId,
         qrToken: params.qrTokenHash,
         signedTokenHash: params.qrTokenHash,
+        orderChannel: params.orderChannel,
         deviceLanguage: params.language,
         displayCurrency: params.context.displayCurrency,
       },

@@ -114,7 +114,7 @@ it('routes outstanding work to active supervisors only and retries failed device
     expect(sender.send).toHaveBeenCalledWith('ok', { event: 'supervisor', outletId: o });
     await escalate(db, sender);
     expect(sender.send).toHaveBeenCalledTimes(2);
-    await db.$executeRaw`UPDATE mobile_supervisor_alerts SET "retryAt"=now() WHERE "orderId"=${ids[0]}`;
+    await db.$executeRaw`UPDATE mobile_supervisor_alerts SET "retryAt"=now() WHERE NOT delivered AND "orderId"=${ids[0]}`;
     sender.send.mockResolvedValue('accepted');
     await Promise.all([escalate(db, sender), escalate(db, sender)]);
     expect(sender.send).toHaveBeenCalledTimes(3);
@@ -139,6 +139,24 @@ it('routes outstanding work to active supervisors only and retries failed device
     await db.auditLog.create({ data: { ...data, action: 'mobile.help.ack', reason: second.id } });
     await escalate(db, sender);
     expect(sender.send).toHaveBeenCalledTimes(5);
+    const targetId = uuid();
+    const task = {
+      propertyId,
+      actorType: 'staff',
+      actorId: actor.id,
+      action: 'station.incident',
+      targetId,
+      targetType: 'incident',
+      after: { status: 'open', outletId: o, due: Date.now() - 5000 },
+    };
+    await db.auditLog.create({ data: task });
+    await Promise.all([escalate(db, sender), escalate(db, sender)]);
+    expect(sender.send).toHaveBeenCalledTimes(7);
+    await escalate(db, sender);
+    expect(sender.send).toHaveBeenCalledTimes(7);
+    await db.auditLog.create({ data: { ...task, after: { ...task.after, status: 'resolved' } } });
+    await escalate(db, sender);
+    expect(sender.send).toHaveBeenCalledTimes(7);
     expect(await inbox.configure(o, actor, { minutes: 0 })).toEqual({ minutes: 0, counts: [] });
   } finally {
     await db.order.deleteMany({ where: { propertyId } });

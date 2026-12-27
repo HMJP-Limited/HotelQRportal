@@ -88,12 +88,13 @@ function CardPreview({
         </button>
       )}
       <figcaption>
-        {side === 'front' ? 'Front · staff identity' : 'Back · badge scan'} · Sample only
+        {side === 'front' ? 'Front · staff identity' : 'Back · QR and barcode'} · Sample only
       </figcaption>
     </figure>
   );
 }
 export function StaffCardManager({
+  email,
   userId,
   propertyId,
   name,
@@ -102,6 +103,7 @@ export function StaffCardManager({
   userId: string;
   propertyId: string;
   name: string;
+  email: string;
   status: string;
 }) {
   const client = useQueryClient();
@@ -114,6 +116,14 @@ export function StaffCardManager({
     queryKey: ['staff-id-cards', userId],
     queryFn: () => ownerApi<Card[]>(`${base}/staff/${userId}/cards`),
   });
+  const setup = useQuery({
+    queryKey: ['staff-badge-pin', userId],
+    queryFn: () =>
+      ownerApi<{ status: 'ready' | 'pending' | 'unset' }>(`${base}/staff/${userId}/badge-pin`),
+    enabled: status === 'active',
+    refetchInterval: (query) => (query.state.data?.status === 'pending' ? 15000 : false),
+  });
+  const ready = setup.data?.status === 'ready';
   const policy = useQuery({
     queryKey: ['staff-access-config', propertyId],
     queryFn: () => ownerApi<AccessConfig>(`${base}/properties/${propertyId}`),
@@ -125,29 +135,50 @@ export function StaffCardManager({
         await download([input.id!], 'pdf', 'both');
         return;
       }
-      return ownerApi(
-        input.kind === 'issue'
-          ? `${base}/staff/${userId}/cards`
-          : input.kind === 'pin'
-            ? `${base}/cards/${input.id}/pin`
-            : `${base}/cards/${input.id}`,
+      if (input.kind === 'email') {
+        const result = await ownerApi<{ delivery: string }>(`${base}/cards/${input.id}/email`, {
+          method: 'POST',
+          body: '{}',
+        });
+        if (result.delivery !== 'email_accepted')
+          throw new Error('Badge email was not confirmed. Check Notifications → Delivery History.');
+        return result;
+      }
+      if (input.kind === 'pin') {
+        const result = await ownerApi<{ delivery: string }>(`${base}/staff/${userId}/badge-pin`, {
+          method: 'POST',
+          body: '{}',
+        });
+        if (result.delivery !== 'email_accepted')
+          throw new Error(
+            'Email delivery was not confirmed. Check Delivery History and send a fresh link. The previous badge PIN status is unchanged.',
+          );
+        return;
+      }
+      return ownerApi<{ delivery?: string }>(
+        input.kind === 'issue' ? `${base}/staff/${userId}/cards` : `${base}/cards/${input.id}`,
         {
-          method: input.kind === 'revoke' ? 'DELETE' : input.kind === 'pin' ? 'PATCH' : 'POST',
+          method: input.kind === 'revoke' ? 'DELETE' : 'POST',
           body: JSON.stringify(input.body),
         },
       );
     },
-    async (_, input) => {
+    async (result, input) => {
       if (input.kind !== 'export') setDialog(null);
       setNotice(
         input.kind === 'issue'
-          ? 'Card issued. Download both sides and deliver the PIN separately.'
-          : input.kind === 'pin'
-            ? 'PIN reset. Existing staff sessions have been signed out.'
-            : input.kind === 'revoke'
-              ? 'Card revoked. Existing staff sessions have been signed out.'
-              : 'Card downloaded. Print at 100% actual size.',
+          ? result?.delivery === 'email_accepted'
+            ? 'Card issued and badge email accepted by the provider.'
+            : 'Card issued. Email delivery was not confirmed. Check Delivery History and use Email badge to resend.'
+          : input.kind === 'email'
+            ? 'Badge email accepted by the provider.'
+            : input.kind === 'pin'
+              ? 'Email accepted. The staff member has one hour to set a new badge PIN.'
+              : input.kind === 'revoke'
+                ? 'Card revoked. Existing staff sessions have been signed out.'
+                : 'Card downloaded. Print at 100% actual size.',
       );
+      await client.invalidateQueries({ queryKey: ['staff-badge-pin'] });
       await client.invalidateQueries({ queryKey: ['staff-id-cards'] });
       await client.invalidateQueries({ queryKey: ['property-staff-cards'] });
     },
@@ -171,11 +202,13 @@ export function StaffCardManager({
       <div className="panel-heading">
         <div>
           <h2>Staff ID cards & PIN</h2>
-          <p>Personal, expiring QR credentials. PINs never appear on printed cards.</p>
+          <p>Scan either the QR code or barcode, then enter your private six-digit badge PIN.</p>
         </div>
         <button
           type="button"
-          disabled={status !== 'active' || !policy.data?.badgeEnabled || mutation.isPending}
+          disabled={
+            !ready || status !== 'active' || !policy.data?.badgeEnabled || mutation.isPending
+          }
           onClick={() => open('issue')}
         >
           Issue ID card
@@ -184,6 +217,41 @@ export function StaffCardManager({
       <AccessState error={policy.error} retry={() => void policy.refetch()} />
       {policy.data && !policy.data.badgeEnabled && (
         <p>Badge sign-in is disabled. Enable it in Access & Audit → Badge & PIN.</p>
+      )}
+      {status === 'active' && policy.data?.badgeEnabled && (
+        <>
+          <AccessState error={setup.error} retry={() => void setup.refetch()} />
+          <div className="panel-heading">
+            <div>
+              <strong>
+                {ready
+                  ? 'Badge PIN set'
+                  : setup.data?.status === 'pending'
+                    ? 'Waiting for PIN setup'
+                    : setup.data
+                      ? 'Badge PIN not set'
+                      : 'Checking badge PIN…'}
+              </strong>
+              <p>
+                {ready
+                  ? 'You can issue an ID card.'
+                  : 'The staff member must choose a PIN before you issue a card.'}
+              </p>
+            </div>
+            <button
+              type="button"
+              className="policy-secondary"
+              disabled={mutation.isPending || !setup.data}
+              onClick={() => open('pin')}
+            >
+              {ready
+                ? 'Email badge PIN reset'
+                : setup.data?.status === 'pending'
+                  ? 'Resend badge PIN email'
+                  : 'Email badge PIN setup'}
+            </button>
+          </div>
+        </>
       )}
       {notice && (
         <p role="status" className="form-success">
@@ -219,11 +287,17 @@ export function StaffCardManager({
                   >
                     Download ID
                   </button>
-                  <button disabled={mutation.isPending} onClick={() => open('pin', card)}>
-                    Reset PIN
+                  <button
+                    type="button"
+                    disabled={
+                      mutation.isPending || status !== 'active' || !policy.data?.badgeEnabled
+                    }
+                    onClick={() => mutation.run({ kind: 'email', id: card.id })}
+                  >
+                    Email badge
                   </button>
                   <button
-                    disabled={mutation.isPending || status !== 'active'}
+                    disabled={!ready || mutation.isPending || status !== 'active'}
                     onClick={() => open('issue', card)}
                   >
                     Replace
@@ -246,7 +320,7 @@ export function StaffCardManager({
             dialog === 'issue'
               ? `${target ? 'Replace' : 'Issue'} ID card · ${name}`
               : dialog === 'pin'
-                ? 'Reset badge PIN'
+                ? 'Email badge PIN setup'
                 : 'Revoke staff card'
           }
           busy={mutation.isPending}
@@ -260,16 +334,10 @@ export function StaffCardManager({
           )}
           <form
             className="admin-form-grid"
+            style={dialog === 'pin' ? { padding: 24, overflowWrap: 'anywhere' } : undefined}
             onSubmit={(e) => {
               e.preventDefault();
               const f = new FormData(e.currentTarget);
-              if (dialog !== 'revoke' && f.get('pin') !== f.get('confirmPin')) {
-                (
-                  e.currentTarget.elements.namedItem('confirmPin') as HTMLInputElement
-                ).setCustomValidity('PINs must match');
-                e.currentTarget.reportValidity();
-                return;
-              }
               mutation.run({
                 kind: dialog,
                 id: target?.id,
@@ -277,14 +345,13 @@ export function StaffCardManager({
                   dialog === 'issue'
                     ? {
                         label: f.get('label'),
-                        pin: f.get('pin'),
                         expiresAt: new Date(`${f.get('expiresAt')}T23:59:59Z`).toISOString(),
                         design,
                         orientation,
                         ...(target ? { replaceBadgeId: target.id } : {}),
                       }
                     : dialog === 'pin'
-                      ? { pin: f.get('pin'), reason: f.get('reason') }
+                      ? {}
                       : { reason: f.get('reason') },
               });
             }}
@@ -293,7 +360,7 @@ export function StaffCardManager({
               <>
                 <p className="span-2">
                   {target
-                    ? 'Replacing revokes the old QR credential and signs out existing sessions.'
+                    ? 'Replacing revokes both codes on the old card and signs out existing sessions.'
                     : 'A staff card grants access only with its private six-digit PIN.'}
                 </p>
                 <label>
@@ -343,6 +410,16 @@ export function StaffCardManager({
                   <CardPreview design={design} orientation={orientation} side="back" />
                 </div>
               </>
+            ) : dialog === 'pin' ? (
+              <div className="span-2">
+                <strong>{name}</strong>
+                <p>{email}</p>
+                <p>
+                  The link works once and expires in one hour. After the mail service accepts the
+                  email, badge sign-in pauses on all this person’s cards until they set a new PIN.
+                </p>
+                <p>Their password and POS profile PIN stay the same.</p>
+              </div>
             ) : (
               <label className="span-2">
                 Reason
@@ -355,36 +432,6 @@ export function StaffCardManager({
                 />
               </label>
             )}
-            {dialog !== 'revoke' && (
-              <>
-                <label>
-                  Six-digit PIN
-                  <input
-                    type="password"
-                    name="pin"
-                    inputMode="numeric"
-                    pattern="[0-9]{6}"
-                    autoComplete="new-password"
-                    required
-                  />
-                </label>
-                <label>
-                  Confirm PIN
-                  <input
-                    type="password"
-                    name="confirmPin"
-                    inputMode="numeric"
-                    pattern="[0-9]{6}"
-                    autoComplete="new-password"
-                    onInput={(e) => e.currentTarget.setCustomValidity('')}
-                    required
-                  />
-                </label>
-                <p className="span-2">
-                  Deliver the PIN separately. HotelQR stores a salted hash and cannot retrieve it.
-                </p>
-              </>
-            )}
             <button className="span-2" disabled={mutation.isPending}>
               {mutation.isPending
                 ? 'Saving…'
@@ -393,7 +440,7 @@ export function StaffCardManager({
                     ? 'Replace card'
                     : 'Issue card'
                   : dialog === 'pin'
-                    ? 'Reset PIN and sign out sessions'
+                    ? 'Send badge PIN email'
                     : 'Revoke and sign out sessions'}
             </button>
           </form>

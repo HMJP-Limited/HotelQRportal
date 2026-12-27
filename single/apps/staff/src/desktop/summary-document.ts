@@ -1,6 +1,18 @@
+import { isExecutive, itemCounts } from './item-counts.js';
+import {
+  reportDay,
+  reportPrintDates,
+  type ReportShift,
+} from '../../../api/src/reports/print-dates.js';
 import { receiptPrintWidthMm, ReceiptPaperSchema, RECEIPT_PAPERS } from '@hotelqr/contracts';
 
 export type Report = {
+  title?: string;
+  timed?: boolean;
+  reportDate?: string;
+  printShifts?: ReportShift[];
+  printedAt?: string;
+  offline?: { pending: number; rejected: number };
   logo?: string;
   style?: import('@hotelqr/contracts').PrintStyle;
   design?: string;
@@ -20,6 +32,10 @@ export type Report = {
   to: string;
   issued: string;
   totals: {
+    covered?: number;
+    review?: number;
+    disputed?: number;
+    waste?: number;
     orders: number;
     cancelled: number;
     sales: number;
@@ -36,11 +52,59 @@ export type Report = {
     refunded: number;
     net: number;
   };
-  items: { name: string; qty: number; amount: number }[];
+  items: { name: string; qty: number; amount: number; executive?: boolean }[];
   till?: { name: string; opening: number; expected: number; counted: number | null };
-  bills: { number: string; at: string; amount: number; status: string }[];
-  receipts: { number: string; at: string; method: string; amount: number }[];
+  bills: {
+    breakfast?: boolean;
+    split?: boolean;
+    due?: number;
+    destination?: string;
+    method?: string;
+    outlet?: string;
+    number: string;
+    dailyNumber?: string | null;
+    at: string;
+    amount: number;
+    status: string;
+  }[];
+  receipts: {
+    correctionOutlet?: string;
+    number: string;
+    dailyNumber?: string | null;
+    at: string;
+    method: string;
+    amount: number;
+  }[];
 };
+// Keep successful older reprint keys. Long configured-shift references need
+// a stable compact key to fit the desktop printer contract.
+export async function summaryPrintReference(
+  reference: string,
+  day: string,
+  variant: ReportType,
+): Promise<string> {
+  const key = variant === 'full' ? reference : reference + '-' + variant;
+  if (key.length <= 120) return key;
+  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(key));
+  const digest = Array.from(new Uint8Array(hash), (byte) =>
+    byte.toString(16).padStart(2, '0'),
+  ).join('');
+  return ['Summary', day.slice(0, 10), variant, digest].join('-');
+}
+
+export function billState(c: Report['bills'][number]) {
+  if (c.method === 'owner_internal' || c.status.startsWith('Internal')) return 'Executive order';
+  if (['cancelled', 'voided', 'expired'].includes(c.status) || c.due === undefined) return '';
+  if (c.due > 0) return c.due < c.amount ? 'Partial' : 'Pending';
+  return c.amount ? 'Paid' : 'No charge';
+}
+
+function billLabels(b: Report['bills'][number]) {
+  return [billState(b), b.split ? 'Split' : '', b.breakfast ? 'Breakfast' : '']
+    .filter(Boolean)
+    .join(' · ')
+    .toUpperCase();
+}
 export function stamp(s: string, zone: string) {
   return new Date(s).toLocaleString('en-GB', {
     timeZone: zone,
@@ -57,6 +121,12 @@ export function fields(r: Report): [string, number][] {
     ['Service charge', t.service],
     ['Credits applied', t.credits],
     ['Outstanding', t.outstanding],
+    ...([
+      ['Executive covered', t.covered],
+      ['Executive pending', t.review],
+      ['Executive disputed', t.disputed],
+      ['Executive waste', t.waste],
+    ].filter((r) => r[1]) as [string, number][]),
     ['Cash collected', t.cash],
     ['Bank transfers', t.transfer],
     ['POS terminals', t.terminal],
@@ -65,6 +135,12 @@ export function fields(r: Report): [string, number][] {
     ['Cash paid out', t.payout],
     ['Refunds on captures', t.refunded],
     ['Net collected', t.net],
+    ...(r.offline
+      ? ([
+          ['Unverified', r.offline.pending],
+          ['Rejected', r.offline.rejected],
+        ] as [string, number][])
+      : []),
     ...(d
       ? ([
           ['Opening float', d.opening],
@@ -80,6 +156,7 @@ export function fields(r: Report): [string, number][] {
   ];
 }
 export function period(r: Report) {
+  if (r.timed) return stamp(r.from, r.zone) + ' – ' + stamp(r.to, r.zone) + ' (end excluded)';
   return stamp(r.from, r.zone) + ' – ' + stamp(new Date(+new Date(r.to) - 1).toISOString(), r.zone);
 }
 export function heading(r: Report) {
@@ -89,32 +166,75 @@ export function heading(r: Report) {
     ' · ' +
     ({
       mine: 'My activity',
+      mine_all: 'My activity',
       shift: 'Till shift',
+      staff_shift: 'Staff shift',
       day: 'Business day',
       hotel: 'Hotel',
       outlet: 'Outlet',
     }[r.scope] ?? r.scope)
   );
 }
-export async function sheet(r: Report) {
-  const { zipSync, strToU8 } = await import('fflate');
+function summaryDates(r: Report) {
+  const selectedShift = r.timed || r.scope === 'shift';
+  const day = r.reportDate ?? reportDay(r.from, r.zone);
+  return reportPrintDates({
+    zone: r.zone,
+    day,
+    printedAt: r.printedAt,
+    through: r.reportDate || selectedShift ? day : reportDay(Date.parse(r.to) - 1, r.zone),
+    shifts: r.printShifts ?? (selectedShift ? [{ from: r.from, to: r.to }] : []),
+  });
+}
+export async function sheet(r: Report, extra: (string | number)[][] = []) {
+  const { lines, totals } = itemCounts(r.items);
   const rows = [
+    [r.title ?? 'Daily summary'],
     [r.property, heading(r), r.outlet, r.operator ?? ''],
-    [period(r), r.zone, r.currency],
+    ...summaryDates(r),
+    ['Time zone', r.zone, r.currency],
     ['Issued', stamp(r.issued, r.zone), r.id ?? ''],
     ['Orders', r.totals.orders],
     ['Cancelled or void', r.totals.cancelled],
     ...fields(r).map(([k, v]) => [k, v / 100]),
     [],
-    ['Item', 'Quantity', 'Line value'],
-    ...r.items.map((i) => [i.name, i.qty, i.amount / 100]),
+    ['Item', 'Regular', 'Executive', 'Total units', 'Sales value', 'Executive value'],
+    ...lines.map((i) => [i.name, i.regular, i.executive, i.total, i.sales / 100, i.internal / 100]),
+    [
+      'All items',
+      totals.regular,
+      totals.executive,
+      totals.total,
+      totals.sales / 100,
+      totals.internal / 100,
+    ],
     [],
-    ['Order', 'Local time', 'Status', 'Net sale'],
-    ...r.bills.map((b) => [b.number, stamp(b.at, r.zone), b.status, b.amount / 100]),
+    ['Order', 'Local time', 'Status', 'Net sale', 'Record ID', 'Labels', 'Executive value'],
+    ...r.bills.map((b) => [
+      b.number,
+      stamp(b.at, r.zone),
+      b.status,
+      isExecutive(b) ? 0 : b.amount / 100,
+      b.dailyNumber ?? '',
+      billLabels(b),
+      isExecutive(b) ? b.amount / 100 : 0,
+    ]),
     [],
-    ['Payment for', 'Local time', 'Method', 'Amount'],
-    ...r.receipts.map((c) => [c.number, stamp(c.at, r.zone), c.method, c.amount / 100]),
+    ['Payment for', 'Local time', 'Method', 'Amount', 'Record ID'],
+    ...r.receipts.map((c) => [
+      c.number,
+      stamp(c.at, r.zone),
+      c.method,
+      c.amount / 100,
+      c.dailyNumber ?? '',
+    ]),
   ];
+  rows.push(...extra);
+  return reportWorkbook(r.title ?? 'Daily summary', rows);
+}
+
+export async function reportWorkbook(title: string, rows: (string | number)[][]) {
+  const { zipSync, strToU8 } = await import('fflate');
   const esc = (s: string) =>
     s
       .replace(/[^\x20-\uffff]/g, ' ')
@@ -160,7 +280,9 @@ export async function sheet(r: Report) {
         ns +
         'spreadsheetml/2006/main" xmlns:r="' +
         ns +
-        'officeDocument/2006/relationships"><sheets><sheet name="Daily summary" sheetId="1" r:id="rId1"/></sheets></workbook>',
+        'officeDocument/2006/relationships"><sheets><sheet name="' +
+        title.replace(/[^a-z ]/gi, '').slice(0, 31) +
+        '" sheetId="1" r:id="rId1"/></sheets></workbook>',
     ),
     'xl/_rels/workbook.xml.rels': rel('worksheet', 'worksheets/report.xml'),
     'xl/worksheets/report.xml': strToU8(
@@ -173,7 +295,50 @@ export async function sheet(r: Report) {
   }).slice().buffer;
 }
 
-export async function documentPdf(r: Report, detail: boolean, paper = r.paper) {
+export const reportTypes = {
+  full: 'Full report',
+  main: 'Without transactions',
+  orders: 'Orders only',
+  payments: 'Payments only',
+  items: 'Items sold only',
+  pending: 'Not Paid',
+} as const;
+export type ReportType = keyof typeof reportTypes;
+type BreakfastPrint = Pick<
+  Report,
+  'property' | 'logo' | 'design' | 'style' | 'operator' | 'paper' | 'zone' | 'issued'
+> & {
+  day: string;
+  reportId?: string;
+  breakfast: ReturnType<typeof import('./breakfast-summary.js').reportSections>;
+};
+
+type StationReport = Pick<
+  Report,
+  | 'property'
+  | 'logo'
+  | 'design'
+  | 'style'
+  | 'operator'
+  | 'paper'
+  | 'zone'
+  | 'issued'
+  | 'outlet'
+  | 'title'
+> & {
+  stationLines: string[];
+  reportDate?: string;
+  printShifts?: ReportShift[];
+  kind: 'X';
+  marked?: boolean;
+};
+export async function documentPdf(
+  r: Report | BreakfastPrint | StationReport,
+  detail: boolean | ReportType,
+  paper = r.paper,
+) {
+  const variant = typeof detail === 'boolean' ? (detail ? 'full' : 'main') : detail;
+  const main = variant === 'full' || variant === 'main';
   const { PDFDocument, StandardFonts, grayscale } = await import('pdf-lib');
   const pdf = await PDFDocument.create();
   const normal = await pdf.embedFont(StandardFonts.Helvetica);
@@ -190,7 +355,9 @@ export async function documentPdf(r: Report, detail: boolean, paper = r.paper) {
   const width = (roll ? receiptPrintWidthMm(format) * mm : media) - pad * 2;
   const font = (roll ? (narrow ? 7.5 : 8.5) : 10.5) + (r.style?.font === 'large' ? 0.75 : 0);
   const small = font - (narrow ? 0.5 : 1);
-  const gap = roll ? 12 : 17;
+  const breakfast = 'breakfast' in r;
+  const station = 'stationLines' in r;
+  const gap = breakfast ? 10 : roll ? 12 : 17;
   const row = font + (r.style?.spacing === 'tight' ? 4 : r.style?.spacing === 'relaxed' ? 7 : 5);
   const ink = grayscale(0),
     white = grayscale(1);
@@ -227,7 +394,18 @@ export async function documentPdf(r: Report, detail: boolean, paper = r.paper) {
   };
   let page = pdf.addPage([media, height]),
     y = pad;
-  pdf.setTitle(clean(r.property) + ' | Daily summary');
+  const title = breakfast
+    ? 'BREAKFAST DAILY SUMMARY'
+    : variant === 'pending'
+      ? 'NOT PAID'
+      : variant === 'orders'
+        ? 'ORDER REPORT'
+        : variant === 'payments'
+          ? 'PAYMENT REPORT'
+          : variant === 'items'
+            ? 'ITEMS SOLD REPORT'
+            : (r.title ?? 'Daily summary').toUpperCase();
+  pdf.setTitle(clean(r.property) + ' | ' + title);
   function text(
     s: string,
     x: number,
@@ -236,6 +414,7 @@ export async function documentPdf(r: Report, detail: boolean, paper = r.paper) {
     b = false,
     align: 'left' | 'right' | 'center' = 'left',
     reverse = false,
+    muted = false,
   ) {
     const value = clean(s);
     if (!value) return;
@@ -245,7 +424,7 @@ export async function documentPdf(r: Report, detail: boolean, paper = r.paper) {
       y: height - top - size,
       size,
       font: b ? bold : normal,
-      color: reverse ? white : ink,
+      color: reverse ? white : muted ? grayscale(0.34) : ink,
     });
   }
   function rule(top: number, weight = 0.6, left = 0, right = width) {
@@ -280,8 +459,15 @@ export async function documentPdf(r: Report, detail: boolean, paper = r.paper) {
     used.push(y);
     page = pdf.addPage([media, height]);
     y = pad;
-    text('DAILY SUMMARY', 0, y, small, true);
-    text(r.kind === 'Z' ? 'Z · Final' : 'X · Interim', width, y, small, true, 'right');
+    text(title, 0, y, small, true);
+    text(
+      breakfast ? 'Breakfast' : r.kind === 'Z' ? 'Z · Final' : 'X · Interim',
+      width,
+      y,
+      small,
+      true,
+      'right',
+    );
     y += row;
     rule(y);
     y += 6;
@@ -299,14 +485,14 @@ export async function documentPdf(r: Report, detail: boolean, paper = r.paper) {
       page.drawImage(image, { x: pad + (width - w) / 2, y: height - y - h, width: w, height: h });
       y += h + 5;
     } catch {
-      /* The hotel name remains visible when artwork is damaged. */
+      /* A damaged image must not prevent printing. */
     }
   }
-  center(r.property, roll ? font + 1 : 14, true);
+  if (!breakfast) center(r.property, roll ? font + 1 : 14, true);
   y += 5;
   rule(y, 1);
   y += gap;
-  const title = 'DAILY SUMMARY';
+
   const titleSize = roll ? (narrow ? 10 : 12) : format === 'a5' ? 14 : 17;
   const side = (width - measure(title, titleSize, true)) / 2 - 7;
   if (side > 8 && design !== 'minimal') {
@@ -318,8 +504,19 @@ export async function documentPdf(r: Report, detail: boolean, paper = r.paper) {
   }
   center(title, titleSize, true);
   y += 4;
-  const ref = heading(r).split(' · ').slice(2).join(' · ');
-  const badge = r.marked ? 'REPRINT · ' + r.kind : r.kind === 'Z' ? 'Z · Final' : 'X · Interim';
+  const ref = breakfast
+    ? 'Breakfast'
+    : station
+      ? 'Station'
+      : heading(r).split(' · ').slice(2).join(' · ');
+  const badge =
+    breakfast || station
+      ? 'Internal'
+      : r.marked
+        ? 'REPRINT · ' + r.kind
+        : r.kind === 'Z'
+          ? 'Z · Final'
+          : 'X · Interim';
   const bw = measure(badge, small, true) + 13,
     rw = measure(clean(ref), small, true);
   const grouped = !['signature', 'ledger'].includes(design);
@@ -327,7 +524,7 @@ export async function documentPdf(r: Report, detail: boolean, paper = r.paper) {
   if (stack) center(ref, small, true);
   const left = grouped ? (width - rw - bw - 9) / 2 : 0;
   const bx = stack ? (width - bw) / 2 : grouped ? left + rw + 9 : width - bw;
-  const solid = r.kind === 'Z' && design !== 'minimal';
+  const solid = !breakfast && r.kind === 'Z' && design !== 'minimal';
   if (!stack) text(ref, left, y + 2, small, true);
   box(bx, bw, small + 7, y, solid);
   text(badge, bx + bw / 2, y + 2, small, true, 'center', solid);
@@ -351,61 +548,213 @@ export async function documentPdf(r: Report, detail: boolean, paper = r.paper) {
     }
   }
   if (r.style?.staff !== false) pair('Staff', (r.operator || 'All staff').toUpperCase());
+  const tileH = breakfast ? (roll ? 36 : 35) : roll ? 32 : 42;
+  const gutter = breakfast ? 3 : 5;
+  const defaultCols = roll ? 2 : 4;
+  const tileSpace = (n: number, cols = defaultCols) => 5 + (tileH + gutter) * Math.ceil(n / cols);
+  function tiles(counts: readonly (readonly [string, number | string])[], cols = defaultCols) {
+    const tile = (width - gutter * (cols - 1)) / cols;
+    ensure(tileSpace(counts.length, cols));
+    y += 5;
+    counts.forEach(([label, n], i) => {
+      const x = (tile + gutter) * (i % cols);
+      box(x, tile, tileH, y);
+      const number = String(n);
+      const size = Math.min(
+        font + (breakfast ? 2 : 5),
+        (tile - (breakfast ? 3 : 6)) / measure(number, 1, true),
+      );
+      text(number, x + tile / 2, y + (roll ? 2 : 4), size, true, 'center');
+      const rows =
+        breakfast && label.startsWith('Extra ') && measure(label, small, true) > tile - 5
+          ? narrow
+            ? label.split(' ')
+            : [label.slice(0, label.lastIndexOf(' ')), label.slice(label.lastIndexOf(' ') + 1)]
+          : [label];
+      const step = Math.min(small + 1, (tileH - size - 6) / rows.length);
+      rows.forEach((part, index) =>
+        text(
+          part,
+          x + tile / 2,
+          y + tileH - (rows.length - index) * step - (breakfast ? 2 : 4),
+          Math.min(small, step - 0.5, (tile - 5) / measure(part, 1, true)),
+          true,
+          'center',
+        ),
+      );
+      if ((i + 1) % cols === 0 || i === counts.length - 1) y += tileH + gutter;
+    });
+  }
+
+  if (station) {
+    pair('Outlet', r.outlet);
+    for (const [label, value] of reportPrintDates({
+      zone: r.zone,
+      day: r.reportDate ?? reportDay(r.issued, r.zone),
+      shifts: r.printShifts,
+    }))
+      pair(label, value, false, small);
+    pair('Time zone', r.zone, false, small);
+    y += gap;
+    rule(y);
+    y += gap;
+    for (const line of r.stationLines) {
+      const strong = /^(TOTAL|OFFLINE|ARCHIVED)/i.test(line);
+      for (const part of wrap(
+        line.replace(/₦/g, 'NGN ').replace(/•/g, '·').replace(/×/g, 'x'),
+        width,
+        font,
+        strong,
+      )) {
+        ensure(row);
+        text(part, 0, y, font, strong);
+        y += row;
+      }
+    }
+    return finish();
+  }
+  if (breakfast) {
+    if (r.reportId) pair('Report ID', r.reportId, true, small);
+    for (const [label, value] of reportPrintDates({ zone: r.zone, day: r.day }))
+      pair(label, value, false, small);
+    pair('Time zone', r.zone, false, small);
+    for (const group of r.breakfast) {
+      const headings = wrap(group.title, width, font + 1, true);
+      const firstBlock = group.tiles
+        ? tileSpace(group.tiles.length, group.columns)
+        : group.deliveries
+          ? row * 4 + 10
+          : row;
+      ensure(gap + row * headings.length + firstBlock + 6);
+      if (headings.length === 1) section(group.title);
+      else {
+        y += gap;
+        for (const part of headings) {
+          text(part, 0, y, font + 1, true);
+          y += row;
+        }
+        rule(y, 1);
+        y += 4;
+      }
+      if (group.tiles) tiles(group.tiles, group.columns);
+      if (group.deliveries) {
+        const orderX = Math.max(measure('ROOM', small, true) + 6, width * (roll ? 0.23 : 0.28));
+        const header = () => {
+          text('ROOM', 0, y, small, true);
+          text('ORDER ID', orderX, y, small, true);
+          y += row + 2;
+        };
+        header();
+        for (const entry of group.deliveries) {
+          const number = wrap(
+            entry.room + (entry.quantity ? ' x' + entry.quantity : ''),
+            orderX - 5,
+            font,
+            true,
+          );
+          const badgeSize = narrow ? 6 : small;
+          const badgeWidth = measure(entry.status, badgeSize, true) + 6;
+          const x = width - badgeWidth;
+          const available = x - orderX - 3;
+          const size = Math.max(6, Math.min(font, available / measure(entry.order, 1, true)));
+          const order = wrap(entry.order, available, size, true);
+          const suffix = entry.record ? ':: ' + entry.record : '';
+          const recordX = orderX + measure(entry.order, size, true) + 3;
+          const height = row * Math.max(number.length, order.length) + 3;
+          if (ensure(height)) {
+            section(group.title);
+            header();
+          }
+          number.forEach((part, i) => text(part, 0, y + 1 + i * row, font, true));
+          order.forEach((part, i) => text(part, orderX, y + 1 + font - size + i * row, size, true));
+          if (suffix && order.length === 1 && recordX + measure(suffix, small) <= x - 3)
+            text(suffix, recordX, y + 1 + font - small, small, false, 'left', false, true);
+          const badgeTop = y;
+          const outstanding = entry.status === 'NOT PAID';
+          box(x, badgeWidth, badgeSize + 5, badgeTop, outstanding);
+          text(
+            entry.status,
+            x + badgeWidth / 2,
+            badgeTop + 1,
+            badgeSize,
+            true,
+            'center',
+            outstanding,
+          );
+          y += height;
+        }
+      }
+      for (const line of group.lines) {
+        for (const part of wrap(line.text, width, font, line.strong)) {
+          ensure(row);
+          text(part, 0, y, font, line.strong);
+          y += row;
+        }
+      }
+    }
+    return finish();
+  }
   if (r.style?.staff !== false && r.preparedBy && r.preparedBy !== r.operator)
     pair('Prepared by', r.preparedBy.toUpperCase(), false, small);
   pair('Outlet', r.outlet);
-  if (r.till) pair('Till', r.till.name);
-  const first = stamp(r.from, r.zone),
-    last = stamp(new Date(Date.parse(r.to) - 1).toISOString(), r.zone);
-  if (first.split(',')[0] === last.split(',')[0]) {
-    pair('Date', first.split(',')[0]!);
-    pair('Time', first.slice(-5) + ' – ' + last.slice(-5));
-  } else {
-    pair('From', first);
-    pair('Through', last);
-  }
-  pair('Issued', stamp(r.issued, r.zone), false, small);
+  if (r.till && variant !== 'items') pair('Till', r.till.name);
+  for (const [label, value] of summaryDates(r)) pair(label, value, false, small);
+  if (r.timed) center('End time excluded', small);
   pair('Time zone', r.zone, false, small);
   if (r.id) pair('Report', r.id, false, small);
-  const units = r.items.reduce((n, i) => n + i.qty, 0);
-  const payments = r.receipts.filter((c) => c.amount > 0 && c.method !== 'Room').length;
-  const counts = [
-    ['Orders', r.totals.orders],
-    ['Units sold', units],
-    ['Payments', payments],
-    ['Cancelled / void', r.totals.cancelled],
-  ] as const;
-  const cols = roll ? 2 : 4,
-    tile = (width - 5 * (cols - 1)) / cols,
-    tileH = roll ? 32 : 42;
-  ensure(gap + ((tileH + 5) * 4) / cols);
-  y += 5;
-  counts.forEach(([label, n], i) => {
-    const x = (tile + 5) * (i % cols);
-    box(x, tile, tileH, y);
-    const number = String(n);
-    const size = Math.min(font + 5, (tile - 6) / measure(number, 1, true));
-    text(number, x + tile / 2, y + (roll ? 2 : 4), size, true, 'center');
-    text(label, x + tile / 2, y + tileH - small - 5, small, true, 'center');
-    if ((i + 1) % cols === 0) y += tileH + 5;
-  });
+  const { lines: items, totals: quantities } = itemCounts(r.items);
+  const units = quantities.regular;
+  if (main) {
+    const payments = r.receipts.filter((c) => c.amount > 0 && c.method !== 'Room').length;
+    const counts = [
+      ['Orders', r.totals.orders],
+      ['Units sold', units],
+      ['Payments', payments],
+      ['Cancelled / void', r.totals.cancelled],
+    ] as const;
+    tiles(counts);
+    if (quantities.executive) {
+      pair('Executive units', String(quantities.executive), true);
+      pair('Total units', String(quantities.total), true);
+    }
+  } else if (variant === 'items') {
+    pair('Units sold', String(units), true);
+    pair('Executive units', String(quantities.executive), true);
+    pair('Total units', String(quantities.total), true);
+    pair('Sales value', money(quantities.sales), true);
+    pair('Executive value', money(quantities.internal), true);
+  }
   function section(label: string) {
     y += gap;
     text(label, 0, y, font + 1, true);
-    text(r.currency, width, y, font, true, 'right');
+    if (!breakfast && !station) text(r.currency, width, y, font, true, 'right');
     y += row + 1;
     rule(y, 1);
     y += 4;
   }
-  for (const [label, amount] of fields(r)) {
+  const totals = fields(r);
+  const collections = totals.findIndex(([name]) => name === 'Cash collected');
+  const till = totals.findIndex(([name]) => name === 'Opening float');
+  for (const [label, amount] of variant === 'items'
+    ? []
+    : variant === 'pending'
+      ? totals.filter(([name]) => name === 'Outstanding')
+      : variant === 'orders'
+        ? totals.slice(0, collections)
+        : variant === 'payments'
+          ? totals.slice(collections, till === -1 ? undefined : till)
+          : totals) {
     const group =
-      label === 'Total sales'
-        ? 'SALES'
-        : label === 'Cash collected'
-          ? 'COLLECTIONS'
-          : label === 'Opening float'
-            ? 'TILL'
-            : null;
+      label.startsWith('Executive ') &&
+      label === totals.find(([k]) => k.startsWith('Executive '))?.[0]
+        ? 'EXECUTIVE'
+        : label === 'Total sales'
+          ? 'SALES'
+          : label === 'Cash collected'
+            ? 'COLLECTIONS'
+            : label === 'Opening float'
+              ? 'TILL'
+              : null;
     if (group) {
       ensure(gap + row * 4);
       section(group);
@@ -417,23 +766,23 @@ export async function documentPdf(r: Report, detail: boolean, paper = r.paper) {
     }
     pair(label, money(amount), ['Total sales', 'Net collected', 'Variance'].includes(label));
   }
-  type Entry = { label: string; extra?: string; qty?: number; amount: number };
-  function table(title: string, entries: Entry[], items = false) {
+  type Entry = {
+    label: string;
+    dailyNumber?: string | null;
+    extra?: string;
+    amount: number;
+  };
+  function table(title: string, entries: Entry[]) {
     const amountWidth = entries.reduce(
       (w, e) => Math.max(w, measure(money(e.amount), font, true)),
       measure('Amount', small, true),
     );
-    const qtyWidth = items
-      ? Math.max(measure('Qty', small, true), measure(String(units), font, true))
-      : 0;
-    const wide = width - amountWidth - qtyWidth - (roll ? 18 : 61) < width * 0.32;
-    const qtyX = wide ? width * 0.45 : width - amountWidth - (roll ? 12 : 55);
-    const titleWidth = wide ? width : items ? qtyX - qtyWidth - 6 : width - amountWidth - 6;
+    const wide = width - amountWidth - (roll ? 18 : 61) < width * 0.32;
+    const titleWidth = wide ? width : width - amountWidth - 6;
     function header() {
       section(title);
-      text(items ? 'Item' : 'Order no.', 0, y, small, true);
-      if (items) text('Qty', qtyX, y, small, true, 'right');
-      text(items ? 'Value' : 'Amount', width, y, small, true, 'right');
+      text('Order no.', 0, y, small, true);
+      text('Amount', width, y, small, true, 'right');
       y += row;
       rule(y);
       y += 4;
@@ -447,6 +796,7 @@ export async function documentPdf(r: Report, detail: boolean, paper = r.paper) {
     }
     for (const e of entries) {
       const parts = wrap(e.label, titleWidth, font, true);
+      if (e.dailyNumber) parts.push(...wrap('Record ID: ' + e.dailyNumber, titleWidth, font, true));
       const notes = e.extra ? wrap(e.extra, width, small) : [];
       const h = (parts.length + Number(wide) + notes.length) * row + 7;
       if (ensure(Math.min(h, bottom - pad - row - 10))) header();
@@ -457,7 +807,6 @@ export async function documentPdf(r: Report, detail: boolean, paper = r.paper) {
         y += row;
       }
       function values() {
-        if (items) text(String(e.qty), qtyX, y, font, false, 'right');
         text(money(e.amount), width, y, font, true, 'right');
       }
       if (wide || !parts.length) {
@@ -474,23 +823,111 @@ export async function documentPdf(r: Report, detail: boolean, paper = r.paper) {
       y += 5;
     }
   }
-  table(
-    'ITEMS SOLD',
-    r.items.map((i) => ({ ...i, label: i.name })),
-    true,
-  );
-  if (detail) {
-    table(
-      'ORDERS',
-      r.bills.map((b) => ({
-        label: b.number,
-        extra:
-          stamp(b.at, r.zone) +
-          ' · ' +
-          b.status.replaceAll('_', ' ').replace(/^./, (c) => c.toUpperCase()),
-        amount: b.amount,
-      })),
-    );
+  if (variant === 'full' || variant === 'items') {
+    // Keep all three counts together, even on 58 mm paper. The amount is
+    // exclusively the regular line value, never the executive valuation.
+    const cell = width / (roll ? 5 : 7);
+    const first = roll ? 0 : width - cell * 5;
+    const xs = [first + cell * 0.5, first + cell * 1.5, first + cell * 2.5];
+    function itemHeader() {
+      section('ITEMS SOLD');
+      if (!roll) text('Item', 0, y, small, true);
+      ['Reg', 'Exec', 'Total'].forEach((v, i) => text(v, xs[i]!, y, small, true, 'center'));
+      text('Sales', width, y, small, true, 'right');
+      y += row;
+      rule(y);
+      y += 4;
+    }
+    ensure(gap + row * 6 + 20);
+    itemHeader();
+    if (!items.length) {
+      text('No items recorded', 0, y, small);
+      y += row;
+    }
+    for (const item of items) {
+      const parts = wrap(item.name, roll ? width : first - 4, font, true);
+      const amount = money(item.sales);
+      const wide = measure(amount, font, true) > cell * 2 - 2;
+      const h = row * (parts.length + Number(roll) + Number(wide)) + 10;
+      if (ensure(Math.min(h, bottom - pad - row - 10))) itemHeader();
+      for (const [index, part] of parts.entries()) {
+        if (ensure(row * 3 + 10)) itemHeader();
+        text(part, 0, y, font, true);
+        if (roll || index < parts.length - 1) y += row;
+      }
+      const radius = Math.min(cell * 0.46, row * 0.58);
+      const size = (str: string, space: number) =>
+        Math.min(font, (font * space) / Math.max(1, measure(str, font, true)));
+      page.drawCircle({
+        x: pad + xs[1]!,
+        y: height - y - font * 0.65,
+        size: radius,
+        borderColor: ink,
+        borderWidth: 0.85,
+      });
+      [item.regular, item.executive, item.total].forEach((n, i) => {
+        const v = String(n),
+          pt = size(v, i === 1 ? radius * 1.65 : cell - 1);
+        text(v, xs[i]!, y + (font - pt) * 0.65, pt, true, 'center');
+      });
+      if (wide) y += row + 2;
+      text(amount, width, y, font, true, 'right');
+      y += row + 4;
+      rule(y, 0.4);
+      y += 4;
+    }
+  }
+  if (variant === 'pending') {
+    if (r.bills.some((b) => b.due === undefined))
+      throw new Error(
+        'This earlier report has no saved balances. Run a fresh summary for this period.',
+      );
+    const unpaid = r.bills.filter((b) => Number(b.due) > 0);
+    const methods: Record<string, string> = {
+      manual_pos: 'POS',
+      manual_transfer: 'Transfer',
+      cash_on_delivery: 'Cash',
+    };
+    if (!unpaid.length) center('No payments pending', small);
+    else
+      table(
+        'UNPAID · ' + unpaid.length,
+        unpaid.map((b) => ({
+          dailyNumber: b.dailyNumber,
+          label: b.number + ' · ' + b.destination,
+          extra: [billLabels(b), b.outlet, stamp(b.at, r.zone), methods[b.method ?? ''] ?? b.method]
+            .filter(Boolean)
+            .join(' · '),
+          amount: b.due!,
+        })),
+      );
+  }
+  if (variant === 'full' || variant === 'orders') {
+    for (const executive of [false, true]) {
+      const bills = r.bills.filter((b) => isExecutive(b) === executive);
+      if (executive && !bills.length) continue;
+      table(
+        executive ? 'EXECUTIVE ORDERS' : 'ORDERS',
+        bills.map((b) => ({
+          dailyNumber: b.dailyNumber,
+          label:
+            b.number +
+            (b.outlet && ['mine_all', 'hotel', 'staff_shift'].includes(r.scope)
+              ? ' · ' + b.outlet
+              : ''),
+          extra: [
+            stamp(b.at, r.zone),
+            b.status.replaceAll('_', ' ').replace(/^./, (c) => c.toUpperCase()),
+            billLabels(b),
+          ]
+            .filter(Boolean)
+            .join(' · '),
+          amount: b.amount,
+        })),
+      );
+    }
+  }
+  if (variant === 'full' || variant === 'payments') {
     const tender: Record<string, string> = {
       terminal: 'POS',
       transfer: 'Bank transfer',
@@ -500,53 +937,62 @@ export async function documentPdf(r: Report, detail: boolean, paper = r.paper) {
     table(
       'PAYMENTS',
       r.receipts.map((c) => ({
+        dailyNumber: c.dailyNumber,
         label: c.number,
         extra: stamp(c.at, r.zone) + ' · ' + (tender[c.method] ?? c.method),
         amount: c.amount,
       })),
     );
   }
-  if (r.totals.room || r.totals.refunded) {
+  if (
+    (variant === 'full' || variant === 'main' || variant === 'payments') &&
+    (r.totals.room || r.totals.refunded)
+  ) {
     ensure(gap + row * 4);
     y += gap;
     if (r.totals.room) center('Room postings excluded from collections.', small);
     if (r.totals.refunded) center('Refunds follow the original capture.', small);
   }
-  if (r.style?.footer) {
-    ensure(gap + row * 6);
-    y += gap;
-    center(r.style.footer, small);
-  }
-  used.push(y);
-  pdf.getPages().forEach((p, i) => {
-    page = p;
-    const end = used[i]!;
-    if (used.length > 1)
-      text(
-        (r.marked ? 'REPRINT ' : '') +
-          (r.kind === 'Z' ? 'Final' : 'Interim') +
-          ' · ' +
-          (i + 1) +
-          ' / ' +
-          used.length,
-        width / 2,
-        end + 3,
-        small,
-        true,
-        'center',
-      );
-    if (roll) {
-      const h = Math.min(height, end + pad + (used.length > 1 ? 16 : 0));
-      page.translateContent(0, h - height);
-      page.setHeight(h);
+  return finish();
+
+  async function finish() {
+    if (r.style?.footer) {
+      ensure(gap + row * 6);
+      y += gap;
+      center(r.style.footer, small);
     }
-  });
-  if (roll && r.style && r.style.copies > 1) {
-    const source = await PDFDocument.load(await pdf.save());
-    const output = await PDFDocument.create();
-    for (let i = 0; i < r.style.copies; i++)
-      for (const p of await output.copyPages(source, source.getPageIndices())) output.addPage(p);
-    return (await output.save()).slice().buffer;
+    used.push(y);
+    pdf.getPages().forEach((p, i) => {
+      page = p;
+      const end = used[i]!;
+      if (used.length > 1)
+        text(
+          (breakfast
+            ? 'Breakfast'
+            : (r.marked ? 'REPRINT ' : '') + (r.kind === 'Z' ? 'Final' : 'Interim')) +
+            ' · ' +
+            (i + 1) +
+            ' / ' +
+            used.length,
+          width / 2,
+          end + 3,
+          small,
+          true,
+          'center',
+        );
+      if (roll) {
+        const h = Math.min(height, end + pad + (used.length > 1 ? 16 : 0));
+        page.translateContent(0, h - height);
+        page.setHeight(h);
+      }
+    });
+    if ((roll || station) && r.style && r.style.copies > 1) {
+      const source = await PDFDocument.load(await pdf.save());
+      const output = await PDFDocument.create();
+      for (let i = 0; i < r.style.copies; i++)
+        for (const p of await output.copyPages(source, source.getPageIndices())) output.addPage(p);
+      return (await output.save()).slice().buffer;
+    }
+    return (await pdf.save()).slice().buffer;
   }
-  return (await pdf.save()).slice().buffer;
 }

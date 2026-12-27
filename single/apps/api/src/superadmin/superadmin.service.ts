@@ -69,6 +69,7 @@ export class SuperAdminService {
                   by: ['currency'],
                   where: {
                     ...scope,
+                    paymentMethod: { not: 'owner_internal' },
                     isSynthetic: false,
                     status: { in: COMPLETED },
                     deliveredAt: { gte: new Date(now.getTime() - 86_400_000), lte: now },

@@ -16,7 +16,7 @@ import { ConfigService } from '@nestjs/config';
 import { PrismaClient } from '@prisma/client';
 import type { Prisma } from '@prisma/client';
 import { createHash } from 'node:crypto';
-import { HotelInformationSchema } from '@hotelqr/contracts';
+import { HotelInformationSchema, RecordIdDigits, RecordIdInterval } from '@hotelqr/contracts';
 import type { HotelInformation } from '@hotelqr/contracts';
 import { AuthService } from '../auth/auth.service.js';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
@@ -52,6 +52,7 @@ export class HotelInformationController {
       select: {
         name: true,
         branding: true,
+        dailyNumberDigits: true,
         brandRevision: true,
         receiptRegistration: true,
         receiptPrintRevision: true,
@@ -64,6 +65,8 @@ export class HotelInformationController {
     const mode = row.firsProviderConfig?.mode ?? this.config.get<string>('firs.mode') ?? 'disabled';
     const fields = {
       ...receiptContacts(raw),
+      recordIdReset: RecordIdInterval.safeParse(raw.recordIdReset).data ?? 'daily',
+      dailyNumberDigits: RecordIdDigits.safeParse(row.dailyNumberDigits).data ?? 4,
       name: row.name,
       displayName: identity.displayName,
       tagline: identity.tagline,
@@ -76,7 +79,7 @@ export class HotelInformationController {
       merchantTin: row.firsProviderConfig
         ? row.firsProviderConfig.merchantTin
         : this.config.get<string>('firs.merchantTin') || null,
-    };
+    } as const;
     const revision = createHash('sha256')
       .update(
         JSON.stringify([
@@ -114,6 +117,12 @@ export class HotelInformationController {
         throw new ConflictException(
           'Hotel details changed. Reload the latest details before saving.',
         );
+      const recordIdReset = input.recordIdReset ?? values.recordIdReset;
+      input = {
+        ...input,
+        dailyNumberDigits: input.dailyNumberDigits ?? values.dailyNumberDigits,
+        recordIdReset,
+      };
       const changed = (Object.keys(values) as (keyof HotelInformation)[]).filter(
         (key) => values[key] !== input[key],
       );
@@ -150,9 +159,11 @@ export class HotelInformationController {
         where: { id },
         data: {
           name: input.name,
+          dailyNumberDigits: input.dailyNumberDigits,
           brandRevision: { increment: 1 },
           branding: {
             ...raw,
+            recordIdReset: input.recordIdReset,
             receiptEmail: input.receiptEmail,
             receiptPhone: input.receiptPhone,
             receiptWebsite: input.receiptWebsite,

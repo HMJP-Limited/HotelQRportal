@@ -1,5 +1,6 @@
+import sharp from 'sharp';
 import { ServiceRequestTypeSchema } from '@hotelqr/contracts';
-import { canSellProduct, availableStock } from '../catalog/catalog-inventory.js';
+import { canSellProduct, availableStock, loadSupply } from '../catalog/catalog-inventory.js';
 import { parseItemDayparts, resolveOutletDaypart } from '../menu/daypart.js';
 import { effectivePriceMinor } from '../menu/promotion.js';
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
@@ -39,6 +40,12 @@ export class ServiceCallService {
         },
       },
     });
+    await loadSupply(
+      this.prisma,
+      propertyId,
+      outletId,
+      services.flatMap((s) => s.outletMenuItems),
+    );
     const daypart = resolveOutletDaypart(outlet, outlet.property.timeZone);
     return ServiceRequestTypeSchema.options.map((type) => {
       const item = services.find(
@@ -149,25 +156,48 @@ export class ServiceCallService {
     }
   }
 
+  async summary(outletId: string) {
+    return this.prisma.$queryRaw<
+      Array<{ department: string; total: number; completed: number; minutes: number | null }>
+    >`
+   SELECT initcap(coalesce(routed,"serviceTeam")) department,
+     count(*)::int total, (count(*) filter(where status='completed'))::int completed,
+     round(avg(extract(epoch FROM "completedAt"-"createdAt"))/60)::int minutes
+     FROM service_requests WHERE "outletId"=${outletId} AND "createdAt">=now()-interval '24 hours'
+     AND status IN ('open','claimed','completed') GROUP BY 1 ORDER BY 1`;
+  }
+  async acknowledge(session: string, id: string) {
+    const n = await this.prisma
+      .$executeRaw`update service_requests set "receivedAt"=coalesce("receivedAt",now()) where id=${id} and "guestSessionId"=${session} and status='completed'`;
+    if (!n) throw new NotFoundException('Completed request unavailable');
+    return { received: true };
+  }
+  async tracking(session: string) {
+    return this.prisma
+      .$queryRaw`select id,type,status,"createdAt","requestedFor","completedAt",quantity,"receivedAt" from service_requests where "guestSessionId"=${session} and status in ('open','claimed','completed','cancelled','scheduled') order by "createdAt" desc limit 40`;
+  }
   async list(outletId: string, status?: string) {
     const statuses = status ? [status] : ['open', 'claimed'];
     if (statuses.some((value) => !['open', 'claimed', 'completed'].includes(value))) {
       throw new ConflictException('Unsupported service request status');
     }
+    await this.prisma.$executeRaw`UPDATE service_requests r SET status='open',"updatedAt"=now()
+      FROM order_items i JOIN active_orders o ON i."orderId"=o.id
+      WHERE r."paidItemId"=i.id AND r."outletId"=${outletId} AND r.status='scheduled'
+      AND o.status IN ('placed','accepted','preparing','ready','out_for_delivery','delivered','collected') AND o."releaseAt"<=now()`;
     const requests = await this.prisma.serviceRequest.findMany({
       where: { outletId, status: { in: statuses } },
-      orderBy: { createdAt: 'asc' },
-      take: 100,
+      orderBy: { createdAt: status === 'completed' ? 'desc' : 'asc' },
+      take: 5000,
     });
     return requests.map((request) => this.response(request));
   }
 
-  async claim(id: string, staffId: string) {
-    const result = await this.prisma.serviceRequest.updateMany({
-      where: { id, status: 'open' },
-      data: { status: 'claimed', assignedStaffId: staffId, claimedAt: new Date() },
-    });
-    if (result.count !== 1) {
+  async claim(id: string, staffId: string, teams?: string[]) {
+    if (teams && !teams.length) throw new ConflictException('Refresh your service queue');
+    const count = await this.prisma
+      .$executeRaw`update service_requests set status='claimed',"assignedStaffId"=${staffId},"claimedAt"=now(),"updatedAt"=now() where id=${id} and status='open' ${teams ? Prisma.sql`and coalesce(routed,"serviceTeam") in (${Prisma.join(teams)})` : Prisma.empty}`;
+    if (count !== 1) {
       const request = await this.prisma.serviceRequest.findUnique({ where: { id } });
       if (!request) throw new NotFoundException('Service request not found');
       throw new ConflictException('Service request has already been claimed');
@@ -175,16 +205,45 @@ export class ServiceCallService {
     return this.updated(id, 'service.claimed');
   }
 
-  async complete(id: string, staffId: string) {
-    const result = await this.prisma.serviceRequest.updateMany({
-      where: { id, status: 'claimed', assignedStaffId: staffId },
-      data: { status: 'completed', completedAt: new Date() },
+  async complete(id: string, staffId: string, note?: string, photo?: string) {
+    const jpeg = photo
+      ? await sharp(Buffer.from(photo, 'base64'), { limitInputPixels: 26000000 })
+          .rotate()
+          .resize({ width: 960, height: 960, fit: 'inside', withoutEnlargement: true })
+          .jpeg({ quality: 75 })
+          .toBuffer()
+          .catch(() => {
+            throw new ConflictException('Invalid service photo');
+          })
+      : undefined;
+
+    const result = await this.prisma.$transaction(async (tx) => {
+      const [task] = await tx.$queryRaw<
+        { approval: boolean; team: string; oid: string }[]
+      >`select t.approval,coalesce(r.routed,r."serviceTeam") team,r."outletId" oid from service_requests r left join service_teams t on t."outletId"=r."outletId" and t.team=coalesce(r.routed,r."serviceTeam") where r.id=${id} and r.status='claimed' and r."assignedStaffId"=${staffId} and r."reviewAt" is null for update of r`;
+      if (!task) return { count: 0 };
+      if (jpeg)
+        await tx.$executeRaw`insert into service_photos(request,jpeg) values(${id},${jpeg}) on conflict(request) do update set jpeg=excluded.jpeg,created=now()`;
+      if (task.approval) {
+        await tx.$executeRaw`update service_requests set "reviewAt"=now(),"completionNote"=${note ?? null},"updatedAt"=now() where id=${id}`;
+        await tx.$executeRaw`insert into service_activity("outletId","requestId",team,actor,action) values(${task.oid},${id},${task.team},${staffId},'review')`;
+        await tx.$executeRaw`insert into service_alerts(request,kind) values(${id},'overdue')`;
+        return { count: 1, pending: true };
+      }
+      const done = await tx.serviceRequest.updateMany({
+        where: { id, status: 'claimed', assignedStaffId: staffId },
+        data: { status: 'completed', completedAt: new Date() },
+      });
+      if (done.count && note)
+        await tx.$executeRaw`update service_requests set "completionNote"=${note} where id=${id}`;
+      return done;
     });
     if (result.count !== 1) {
       const request = await this.prisma.serviceRequest.findUnique({ where: { id } });
       if (!request) throw new NotFoundException('Service request not found');
       throw new ConflictException('Only the assigned staff member can complete this request');
     }
+    if ('pending' in result) return { pending: true };
     return this.updated(id, 'service.completed');
   }
 
@@ -200,12 +259,13 @@ export class ServiceCallService {
     request: { propertyId: string; outletId: string },
     response: ReturnType<ServiceCallService['response']>,
   ) {
-    const payload = correlatedPayload(response);
+    // Broadcast an invalidation only. Team-scoped reads return the actual request.
+    const payload = correlatedPayload({ outletId: response.outletId });
     this.gateway.server.to(`manager:${request.propertyId}`).emit(event, payload);
     this.gateway.server.to(`runner:${request.outletId}`).emit(event, payload);
   }
 
-  private response(request: {
+  response(request: {
     id: string;
     outletId: string;
     type: string;

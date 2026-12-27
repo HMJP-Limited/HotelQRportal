@@ -2,8 +2,9 @@ import { LoadingSkeleton } from '@hotelqr/auth-ui/loading-skeleton';
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { OwnerSection } from './navigation-data.js';
-import { PaymentLinks } from './payment-settings.js';
-import { ChevronDown, Receipt } from 'lucide-react';
+import { PaymentTop } from './payment-settings.js';
+import { Metric } from './paystack-workspace.js';
+import { ChevronDown, Receipt, Percent, Store, Tags } from 'lucide-react';
 import {
   ServiceChargePlanSchema,
   defaultOutletCharge,
@@ -19,6 +20,7 @@ type Settings = {
   vatPercent: number;
   revision: number;
   plan: ServiceChargePlan;
+  categories?: { id: string; name: string }[];
   outlets: { id: string; name: string }[];
 };
 type OutletRule = ServiceChargePlan['outlets'][string];
@@ -64,14 +66,51 @@ export function OutletServiceCharges({
       });
   }
   return (
-    <div className="owner-page admin-workspace policy-settings-page">
-      <header className="staff-page__header">
-        <span className="staff-eyebrow">Payment Settings</span>
-        <h1>VAT &amp; Service Charges</h1>
-        <p>Manage hotel-wide VAT and the service charge guests pay at each outlet.</p>
-      </header>
+    <div className="owner-page admin-workspace policy-settings-page payment-surface">
       <div className="policy-settings studio-settings payment-settings">
-        <PaymentLinks current="payments/vat-service-charges" navigate={navigate} />
+        <PaymentTop
+          current="payments/vat-service-charges"
+          navigate={navigate}
+          title="VAT & Service Charges"
+          description="Manage hotel VAT, outlet charges and special rates for new orders."
+          status={draft ? 'Unsaved changes' : 'Hotel rates'}
+          enabled={!draft}
+          refresh={() => void saved.refetch()}
+          fetching={saved.isFetching || busy || !!draft}
+        >
+          {saved.data && (
+            <div className="collection-stats">
+              <Metric
+                name="Hotel VAT"
+                icon={Receipt}
+                value={saved.data.vatPercent + '%'}
+                hint="Included in prices"
+                open={() => document.getElementById('hotel-vat')?.scrollIntoView()}
+              />
+              <Metric
+                name="Service charge"
+                icon={Percent}
+                value={saved.data.defaultPercent + '%'}
+                hint="Standard rate"
+                open={() => document.getElementById('outlet-rates')?.scrollIntoView()}
+              />
+              <Metric
+                name="Outlets"
+                icon={Store}
+                value={saved.data.outlets.length}
+                hint="Individual rates"
+                open={() => document.getElementById('outlet-rates')?.scrollIntoView()}
+              />
+              <Metric
+                name="Special rates"
+                icon={Tags}
+                value={saved.data.plan.specialRates.length}
+                hint={saved.data.plan.specialRates.filter((r) => r.enabled).length + ' enabled'}
+                open={() => document.getElementById('special-rates')?.scrollIntoView()}
+              />
+            </div>
+          )}
+        </PaymentTop>
         <PolicyCard
           title="Order rates"
           description="Set the automatic charge on new guest and staff orders. Percentage charges use the subtotal before VAT."
@@ -83,7 +122,7 @@ export function OutletServiceCharges({
                 e.preventDefault();
                 if (!draft || busy) return;
                 if (!ServiceChargePlanSchema.safeParse(draft.plan).success) {
-                  setFeedback('Check the rate names and amounts.');
+                  setFeedback('Check the rate names, amounts and eligible categories.');
                   return;
                 }
                 setBusy(true);
@@ -109,7 +148,7 @@ export function OutletServiceCharges({
                 }
               }}
             >
-              <fieldset className="charge-editor" disabled={busy}>
+              <fieldset id="hotel-vat" className="charge-editor" disabled={busy}>
                 <legend>Hotel VAT</legend>
                 <label>
                   VAT included in item prices (%)
@@ -131,7 +170,7 @@ export function OutletServiceCharges({
                   subtotal.
                 </p>
               </fieldset>
-              <fieldset className="charge-editor" disabled={busy}>
+              <fieldset id="outlet-rates" className="charge-editor" disabled={busy}>
                 <legend>Rates by outlet</legend>
                 <p>
                   The standard service charge is {current.defaultPercent}%. Select an outlet to edit
@@ -147,13 +186,17 @@ export function OutletServiceCharges({
                   const standard =
                     rule.percentBps == null ? current.defaultPercent : rule.percentBps / 100;
                   const effective = !rule.enabled
-                    ? 'Off'
+                    ? 'Exempt · no charge'
                     : special
                       ? special.name +
                         ' · ' +
                         (special.rate.type === 'percent'
                           ? special.rate.value / 100 + '%'
-                          : current.currency + ' ' + (special.rate.value / 100).toFixed(2))
+                          : current.currency +
+                            ' ' +
+                            (special.rate.value / 100).toFixed(2) +
+                            ' per ' +
+                            (special.rate.type === 'fixed' ? 'order' : special.rate.type))
                       : standard + '%';
                   return (
                     <details key={o.id} className="charge-outlet">
@@ -182,7 +225,7 @@ export function OutletServiceCharges({
                             checked={rule.enabled}
                             onChange={(e) => outletRule(o.id, { enabled: e.target.checked })}
                           />{' '}
-                          Enable service charge
+                          Enable service charge (off = exempt)
                         </label>
                         <label>
                           Standard percentage
@@ -227,11 +270,17 @@ export function OutletServiceCharges({
                   );
                 })}
               </fieldset>
-              <fieldset className="charge-editor" disabled={busy}>
+              <fieldset id="special-rates" className="charge-editor" disabled={busy}>
                 <legend>Special rates</legend>
                 <p>
                   Create a rate, then assign it to one or more outlets above. Disabling it restores
-                  each outlet’s standard rate.
+                  each outlet’s standard rate. A single configured room-service outlet replaces the
+                  selling outlet’s rate for room deliveries.
+                </p>
+                <p>
+                  Choose per tray or per person to charge once for each tray or guest. Adding
+                  another dish to the same tray keeps the count unchanged. Managers can waive a
+                  charge at checkout with a recorded reason.
                 </p>
                 {current.plan.specialRates.map((r) => (
                   <fieldset key={r.id} className="charge-row">
@@ -252,25 +301,44 @@ export function OutletServiceCharges({
                         onChange={(e) =>
                           specialRule(r.id, {
                             rate:
-                              e.target.value === 'fixed'
-                                ? { type: 'fixed', value: 100 }
-                                : { type: 'percent', value: 1000 },
+                              e.target.value === 'person' || e.target.value === 'tray'
+                                ? {
+                                    type: e.target.value,
+                                    value: r.rate.type === 'percent' ? 100 : r.rate.value,
+                                    scope: 'food',
+                                    categoryIds: [],
+                                  }
+                                : e.target.value === 'fixed'
+                                  ? { type: 'fixed', value: 100 }
+                                  : { type: 'percent', value: 1000 },
                           })
                         }
                       >
                         <option value="percent">Percentage</option>
                         <option value="fixed">Fixed per order</option>
+                        <option value="person">Per person</option>
+                        <option value="tray">Per tray</option>
                       </select>
                     </label>
                     <label>
-                      {r.rate.type === 'fixed'
-                        ? 'Amount (' + current.currency + ')'
+                      {r.rate.type !== 'percent'
+                        ? 'Amount per ' +
+                          (r.rate.type === 'fixed' ? 'order' : r.rate.type) +
+                          ' (' +
+                          current.currency +
+                          ')'
                         : 'Percentage (%)'}
                       <input
                         type="number"
                         required
                         min=".01"
-                        max={r.rate.type === 'percent' ? 100 : 21474836.47}
+                        max={
+                          r.rate.type === 'percent'
+                            ? 100
+                            : r.rate.type === 'fixed'
+                              ? 21474836.47
+                              : Math.floor(2147483647 / 99) / 100
+                        }
                         step=".01"
                         value={r.rate.value === 0 ? '' : r.rate.value / 100}
                         onChange={(e) =>
@@ -280,6 +348,70 @@ export function OutletServiceCharges({
                         }
                       />
                     </label>
+                    {'scope' in r.rate && (
+                      <>
+                        <label>
+                          Charge when the order includes
+                          <select
+                            value={r.rate.scope}
+                            onChange={(e) => {
+                              const scope = e.target.value as 'food' | 'all' | 'categories';
+                              if ('scope' in r.rate)
+                                specialRule(r.id, { rate: { ...r.rate, scope, categoryIds: [] } });
+                            }}
+                          >
+                            <option value="food">Any food item</option>
+                            <option value="all">Any item</option>
+                            <option value="categories">Selected categories</option>
+                          </select>
+                        </label>
+                        {r.rate.scope === 'categories' && (
+                          <fieldset className="charge-categories">
+                            <legend>
+                              Eligible categories · {r.rate.categoryIds.length} selected
+                            </legend>
+                            <small>Only direct matches count. Choose one or more categories.</small>
+                            <div>
+                              {current.categories?.map((c) => {
+                                const rate = r.rate;
+                                if (!('scope' in rate)) return null;
+                                return (
+                                  <label key={c.id}>
+                                    <input
+                                      type="checkbox"
+                                      checked={rate.categoryIds.includes(c.id)}
+                                      onChange={(e) =>
+                                        specialRule(r.id, {
+                                          rate: {
+                                            ...rate,
+                                            categoryIds: e.target.checked
+                                              ? [...rate.categoryIds, c.id]
+                                              : rate.categoryIds.filter((id) => id !== c.id),
+                                          },
+                                        })
+                                      }
+                                    />
+                                    {c.name}
+                                  </label>
+                                );
+                              })}
+                            </div>
+                          </fieldset>
+                        )}
+                        <small style={{ gridColumn: '1 / -1' }}>
+                          Update each ordering device before activating this method. Windows POS
+                          requires RC37 or later. Older apps cannot submit a tray or guest count.
+                        </small>
+                        <p style={{ gridColumn: '1 / -1' }}>
+                          Example · 3 {r.rate.type === 'tray' ? 'trays' : 'people'} ×{' '}
+                          {current.currency} {(r.rate.value / 100).toFixed(2)} ={' '}
+                          <strong>
+                            {current.currency} {((r.rate.value * 3) / 100).toFixed(2)}
+                          </strong>
+                          . No eligible items means no service charge.
+                        </p>
+                      </>
+                    )}
                     <label>
                       <input
                         type="checkbox"

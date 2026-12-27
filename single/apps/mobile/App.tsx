@@ -33,6 +33,7 @@ export default function App() {
   const [entries, setEntries] = useState<LoyaltyEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [openingOrder, setOpeningOrder] = useState(false);
   const [openingBooking, setOpeningBooking] = useState(false);
 
   const clearSession = useCallback(async () => {
@@ -134,9 +135,22 @@ export default function App() {
         <Pressable
           accessibilityRole="button"
           style={styles.primaryButton}
-          onPress={() => void Linking.openURL(profile.guestUrl)}
+          disabled={openingOrder}
+          onPress={async () => {
+            setOpeningOrder(true);
+            try {
+              const latest = await getProfile(token);
+              await Linking.openURL(latest.guestUrl);
+            } catch {
+              Alert.alert('Ordering unavailable', 'Refresh your session and try again.');
+            } finally {
+              setOpeningOrder(false);
+            }
+          }}
         >
-          <Text style={styles.primaryButtonText}>Order from the hotel</Text>
+          <Text style={styles.primaryButtonText}>
+            {openingOrder ? 'Opening menu…' : 'Order from the hotel'}
+          </Text>
         </Pressable>
 
         {profile.reservationHandoffAvailable ? (

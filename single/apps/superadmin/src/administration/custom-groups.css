@@ -1,0 +1,77 @@
+.custom-groups {
+  padding: 20px;
+  border: 1px solid #7a968e55;
+  background: var(--surface, Canvas);
+  color: var(--ink, CanvasText);
+  border-radius: 16px;
+  margin-bottom: 18px;
+}
+.custom-groups :is(header, .cg-row) {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 8px 0;
+}
+.custom-groups :is(h2, .cg-row > div) {
+  margin: 0 auto 0 0;
+}
+.custom-groups small {
+  display: block;
+  margin-top: 4px;
+  opacity: 0.8;
+}
+.custom-groups fieldset {
+  border: none;
+  padding: 0;
+  min-width: 0;
+}
+.cg-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 330px), 1fr));
+  gap: 18px;
+  margin-bottom: 18px;
+}
+.cg-grid section {
+  min-width: 0;
+}
+.cg-scroll {
+  max-height: 360px;
+  overflow: auto;
+  margin-top: 10px;
+  overscroll-behavior: contain;
+}
+.cg-scroll label {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  border-top: 1px solid #87978f44;
+  padding: 12px 8px;
+  cursor: pointer;
+  font-size: 14px;
+}
+.cg-scroll label:hover {
+  background: #78b4a514;
+}
+.custom-groups :is(input:not([type='checkbox']), select) {
+  display: block;
+  border: 1px solid #7a968e88;
+  border-radius: 8px;
+  color: inherit;
+  background: inherit;
+  min-height: 40px;
+  padding: 8px;
+  max-width: 100%;
+}
+.cg-scroll select {
+  margin-left: auto;
+  flex: none;
+}
+.custom-groups input[type='search'] {
+  width: 100%;
+}
+.custom-groups input[type='checkbox'] {
+  width: 18px;
+  height: 18px;
+  accent-color: #196550;
+}

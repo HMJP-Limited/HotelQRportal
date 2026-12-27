@@ -3,6 +3,7 @@ import { receiptMoney, stamp } from '../order/receipt-pdf.js';
 import type { PrintStyle } from '@hotelqr/contracts';
 type Round = {
   number: string;
+  dailyNumber?: string | null;
   currency: string;
   lines: {
     name: string;
@@ -40,6 +41,7 @@ export function combined(
   for (const r of rounds) {
     if (r.currency !== currency) throw Error('Multiple bill currencies');
     rows.push([r.number, money(r.totalMinor), 'heading']);
+    if (r.dailyNumber) rows.push(['Record ID: ' + r.dailyNumber]);
     let items = 0;
     for (const l of r.lines) {
       rows.push([l.quantity + ' × ' + l.name, money(l.amountMinor)]);

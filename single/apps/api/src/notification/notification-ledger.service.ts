@@ -51,6 +51,7 @@ export class NotificationLedgerService {
     channel: string,
     provider: string,
     recipient: string,
+    invitationId?: string,
   ) {
     const now = new Date();
     return this.db.notificationDelivery.create({
@@ -59,9 +60,21 @@ export class NotificationLedgerService {
         event,
         channel,
         provider,
-        dedupKey: 'system:' + randomUUID(),
+        dedupKey: invitationId
+          ? 'system:' +
+            (event === 'staff.welcome' ? event : 'staff.invitation') +
+            ':' +
+            invitationId
+          : 'system:' + randomUUID(),
         recipientKind: 'system',
         recipientLabel: maskNotificationRecipient(recipient),
+        ...(channel === 'email'
+          ? {
+              recipientAddressHash: createHash('sha256')
+                .update(recipient.trim().toLowerCase())
+                .digest('hex'),
+            }
+          : {}),
         status: 'sending',
         attempts: 1,
         leaseUntil: new Date(now.getTime() + 120000),

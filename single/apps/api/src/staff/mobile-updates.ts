@@ -35,6 +35,12 @@ export const readiness = z
       .object({
         batteryPct: z.number().int().min(0).max(100).optional(),
         powerSave: z.boolean().optional(),
+        station: z.enum(['all', 'bar', 'general', 'hot', 'cold', 'pastry']).optional(),
+        startupMs: z.number().int().nonnegative().max(86400000).optional(),
+        unresolved: z.number().int().nonnegative().optional(),
+        acknowledgedAt: z.number().int().positive().optional(),
+        lastPushAt: z.number().int().positive().optional(),
+        lastOpenedAt: z.number().int().positive().optional(),
         blockedChannels: z.number().int().min(0).max(10000).optional(),
         printReview: z.number().int().min(0).max(100000).optional(),
         signalMs: z.number().int().min(0).max(120000).optional(),
@@ -58,6 +64,7 @@ export const readiness = z
                 route: z.enum(['receipt', 'kitchen', 'bar']),
                 primary: z.enum(['online', 'check', 'system', 'unverified']),
                 backup: z.enum(['online', 'check', 'none', 'unverified']),
+                confirmed: z.boolean().optional(),
                 checkedAt: z.number().int().positive(),
               })
               .strict(),
@@ -137,9 +144,20 @@ export async function checkMobileUpdate(
             createdAt: { gt: new Date(Date.now() - 3600000) },
           },
           orderBy: { createdAt: 'desc' },
-          select: { id: true },
+          select: { id: true, after: true },
         })
       : null;
+  const shiftOpen = body.health
+    ? !!(await db.tillShift.count({
+        where: { closedAt: null, cashierId: actor.id, businessDay: { propertyId } },
+      }))
+    : undefined;
+  const restart =
+    diagnostic &&
+    (diagnostic.after as { check?: string } | null)?.check === 'restart' &&
+    !body.pending &&
+    !body.printing &&
+    shiftOpen === false;
   const offer =
     row &&
     checkVersion(
@@ -160,9 +178,10 @@ export async function checkMobileUpdate(
     else if (rollout && !rollout.immediate && !inWindow(policy, device.property.timeZone))
       status = 'scheduled';
     else if (
-      await db.tillShift.count({
+      shiftOpen ??
+      (await db.tillShift.count({
         where: { closedAt: null, cashierId: actor.id, businessDay: { propertyId } },
-      })
+      }))
     )
       status = 'open_shift';
     else status = 'ready';
@@ -172,6 +191,8 @@ export async function checkMobileUpdate(
   return {
     status,
     target,
+    shiftOpen,
+    ...(restart ? { restart: diagnostic.id } : {}),
     ...(diagnostic && diagnostic.id !== body.health?.probe?.id ? { probe: diagnostic.id } : {}),
     minutes: policy.minutes,
     window:

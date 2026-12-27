@@ -1,3 +1,5 @@
+import { requireRelease } from './paystack-compliance.js';
+import { reserve } from './distribution-ledger.js';
 import { assertNoPendingCorrection } from '../finance/bill-balance.js';
 import { billPayments, dueOnBill } from '../finance/bill-balance.js';
 import {
@@ -87,6 +89,8 @@ export class PaymentService {
   ): Promise<PaymentIntentResponse> {
     const order = await this.prisma.order.findUnique({ where: { id: input.orderId } });
     if (!order || order.guestSessionId !== guestSessionId) this.orderNotFound();
+    if (order.directChannel)
+      throw new ConflictException('Use the original collection instructions.');
     const tablePayment =
       assisted === 'open_check' &&
       order.paymentMethod === 'cash_on_delivery' &&
@@ -145,6 +149,7 @@ export class PaymentService {
     }
     const requestedMinor = input.amountMinor ?? outstandingMinor;
     const adapter = await this.adapterForProperty(order.propertyId);
+    if (adapter.provider === 'paystack') await requireRelease(this.prisma, order.propertyId, true);
     if (requestedMinor > outstandingMinor) {
       throw new ConflictException({
         error: {
@@ -155,13 +160,23 @@ export class PaymentService {
       });
     }
 
+    let split: unknown;
     let payment;
     try {
       payment = await this.prisma.$transaction(async (tx) => {
         await tx.$executeRaw(Prisma.sql`
           SELECT pg_advisory_xact_lock(hashtext(${order.id}))
         `);
-        if (tablePayment) await assertNoPendingCorrection(tx, order.id);
+        if (tablePayment) {
+          await assertNoPendingCorrection(tx, order.id);
+          await tx.$queryRaw`SELECT id FROM orders WHERE id=${order.id} FOR UPDATE`;
+          if (
+            await tx.collectionAllocation.count({
+              where: { orderId: order.id, state: { in: ['starting', 'active'] } },
+            })
+          )
+            throw new ConflictException('A collection is already in progress.');
+        }
         const payableOrder = await tx.order.findUniqueOrThrow({ where: { id: order.id } });
         if (['cancelled', 'voided'].includes(payableOrder.status))
           throw new ConflictException({
@@ -252,6 +267,22 @@ export class PaymentService {
             resourceId: created.id,
           },
         });
+        if (
+          adapter.provider === 'paystack' &&
+          created.currency === 'NGN' &&
+          !payableOrder.isSynthetic
+        ) {
+          const plan = await reserve(
+            tx,
+            order.propertyId,
+            order.id,
+            'hqr-' + created.id.replaceAll('-', ''),
+            requestedMinor,
+            'hosted',
+            assisted ? 'staff' : 'guest',
+          );
+          if (plan?.plan.route === 'native') split = plan.plan.split;
+        }
         return created;
       });
     } catch (error) {
@@ -267,6 +298,7 @@ export class PaymentService {
     try {
       const intent = await adapter.createIntent({
         reference: providerRef,
+        split,
         orderId: order.id,
         amountMinor: requestedMinor,
         currency: order.currency,
@@ -340,6 +372,7 @@ export class PaymentService {
     body: unknown,
     signature: string,
     provider?: 'paystack' | 'flutterwave' | 'stripe',
+    verifiedProperty?: string,
   ) {
     // Resolve only the key owner before verification. Nothing is recorded until the signature passes.
     const parser = this.adapterForProvider(provider ?? this.adapter.provider);
@@ -354,7 +387,15 @@ export class PaymentService {
       payment?.order && payment.provider === parser.provider
         ? await this.scopedAdapter(payment.order.propertyId, payment.provider)
         : parser;
-    if (!adapter.verifyWebhook(rawBody, signature)) {
+    if (
+      !(
+        verifiedProperty &&
+        provider === 'paystack' &&
+        payment?.order.propertyId === verifiedProperty &&
+        payment.provider === 'paystack'
+      ) &&
+      !adapter.verifyWebhook(rawBody, signature)
+    ) {
       throw new UnauthorizedException({
         error: { code: 'INVALID_SIGNATURE', message: 'Webhook signature is invalid' },
       });
@@ -549,6 +590,10 @@ export class PaymentService {
   /** Initiate a full or partial provider refund once under the request key. */
   async refund(paymentId: string, amountMinor: number | undefined, idempotencyKey: string) {
     const payment = await this.requirePayment(paymentId);
+    if (payment.provider === 'paystack' && payment.providerRef?.startsWith('allocation-'))
+      throw new ConflictException(
+        'Review the original transfer in Paystack exceptions before a refund.',
+      );
     const scope = `payment-refund:${paymentId}`;
     const requestHash = hashJson({ amountMinor: amountMinor ?? null });
     const prior = await this.prisma.idempotencyRecord.findUnique({

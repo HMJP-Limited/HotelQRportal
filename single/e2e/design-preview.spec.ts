@@ -97,8 +97,13 @@ test('live design gallery preserves hotel settings through ten complete ordering
           design[0].toUpperCase() + design.slice(1),
         );
         await guest.getByLabel('Search menu', { exact: true }).fill('jollof');
+        await expect(guest).toHaveURL((url) => url.searchParams.get('q') === 'jollof');
+        await expect(guest.locator('.menu-card')).toHaveCount(1);
         await expect(guest.locator('.menu-card img')).toHaveAttribute('src', photoUrl);
-        await guest.getByRole('link', { name: 'Smoky jollof rice', exact: true }).press('Enter');
+        const itemLink = guest.getByRole('link', { name: 'Smoky jollof rice', exact: true });
+        await itemLink.focus();
+        await expect(itemLink).toBeFocused();
+        await itemLink.press('Enter');
         await expect(guest).toHaveURL(/\/menu\/item\//);
         await guest.getByLabel('Notes for the kitchen').fill(`${design} preview test`);
         await guest.getByRole('button', { name: /Add to cart/ }).click();
@@ -126,6 +131,7 @@ test('live design gallery preserves hotel settings through ten complete ordering
         );
         expect([200, 409]).toContain(receipt.status());
         await guest.getByRole('link', { name: 'View receipt', exact: true }).click();
+        await expect(guest).toHaveURL((url) => url.pathname === '/orders/' + orderId + '/receipt');
         if (receipt.status() === 409) {
           await expect(
             guest.getByRole('heading', { name: 'Receipt pending', exact: true }),

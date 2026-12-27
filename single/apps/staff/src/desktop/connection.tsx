@@ -144,7 +144,13 @@ export function TerminalConnection({ children }: { children: ReactNode }) {
   );
 }
 
-export function ConnectionNotice({ connection }: { connection: Connection }) {
+export function ConnectionNotice({
+  connection,
+  children,
+}: {
+  connection: Connection;
+  children?: ReactNode;
+}) {
   const [hotel] = useState(readBrand);
   const offline = connection.state === 'offline';
   const initial = connection.state === 'checking';
@@ -183,6 +189,7 @@ export function ConnectionNotice({ connection }: { connection: Connection }) {
             {connection.busy ? 'Checking connection…' : 'Try again'}
           </button>
         )}
+        {!initial && children}
         <footer>
           Staff POS · v{window.hotelPOS?.version}
           {!initial && ` · Retries every ${retrySeconds} seconds`}

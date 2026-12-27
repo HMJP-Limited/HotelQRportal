@@ -19,7 +19,9 @@ export async function escalate(
   const destinations = await db.$queryRaw<Destination[]>`
    SELECT DISTINCT ON(d.id,q."outletId") d.id,q."outletId",s."userId",s."mobilePushToken" AS token
    FROM (SELECT DISTINCT "outletId","propertyId" FROM mobile_supervisor_due WHERE "startedAt">now()-interval '1 day'
-    UNION SELECT "targetId","propertyId" FROM audit_logs WHERE action='mobile.help' AND "createdAt">now()-interval '30 minutes') q
+    UNION SELECT after->>'outletId',"propertyId" FROM audit_logs WHERE action IN ('station.incident','station.settlement')
+     AND "createdAt">now()-interval '7 days' AND after->>'status' IN ('open','assigned')
+    UNION SELECT "targetId" ,"propertyId" FROM audit_logs WHERE action='mobile.help' AND "createdAt">now()-interval '30 minutes') q
    JOIN properties p ON p.id=q."propertyId"
    JOIN staff_devices d ON d."propertyId"=p.id AND d.status<>'blocked'
     AND (d.terminal->>'outletId' IS NULL OR d.terminal->>'outletId' IN ('',q."outletId"))
@@ -65,7 +67,34 @@ export async function escalate(
        AND NOT EXISTS(SELECT 1 FROM audit_logs b WHERE b.reason=a.id AND
          (b.action='mobile.help.ack' OR (b.action='mobile.help.reminded' AND b."actorId"=${userId} AND b."targetId"=${id})))
       ON CONFLICT DO NOTHING RETURNING reason`;
-    if (!claimed.length && !reminders.length) continue;
+    // Alert managers when due, then administrators after another response interval.
+    // A revision supersedes all prior notes. Only the outlet identifier goes to push.
+    const tasks = await db.$queryRaw<{ reason: string }[]>`
+      WITH latest AS (
+        SELECT DISTINCT ON(a.action,a."targetId") a.id,a.after,a."propertyId",a."createdAt"
+        FROM audit_logs a INNER JOIN outlets o ON o.id=${outletId} AND a."propertyId"=o."propertyId"
+        WHERE a.action IN ('station.incident','station.settlement') AND a.after->>'outletId'=o.id
+          AND a."createdAt">now()-interval '7 days'
+        ORDER BY a.action,a."targetId",a."createdAt" DESC,a.id DESC
+      ), due AS (
+        SELECT a.*, CASE WHEN (extract(epoch from now())*1000)::bigint >= (a.after->>'due')::bigint +
+          60000*coalesce(m.minutes,15) THEN 2 ELSE 1 END AS stage
+        FROM latest a LEFT JOIN mobile_supervisor_settings m ON m."outletId"=${outletId}
+        WHERE a.after->>'status' IN ('open','assigned') AND coalesce(m.minutes,15)>0
+         AND (a.after->>'due')::bigint<=(extract(epoch from now())*1000)::bigint
+      )
+      INSERT INTO audit_logs (id,"actorType","actorId","propertyId",action,"targetId","targetType",reason)
+      SELECT concat('task-',a.id,'-',a.stage,'-',${id}::text,'-',${userId}::text,'-',floor(extract(epoch from now())/300)),
+        'system',${userId},a."propertyId",'mobile.task.notice',${id},'device',concat(a.id,'-',a.stage)
+      FROM due a WHERE EXISTS (SELECT 1 FROM role_assignments r WHERE r."userId"=${userId} AND r."propertyId"=a."propertyId"
+        AND (r."outletId" IS NULL OR r."outletId"=${outletId})
+        AND (r.role='property_admin' OR (r.role='group_admin' AND r."outletId" IS NULL) OR (r.role='manager' AND a.stage=1)))
+        AND NOT EXISTS(SELECT 1 FROM audit_logs b WHERE b.action='mobile.task.sent' AND b.reason=concat(a.id,'-',a.stage)
+        AND b."targetId"=${id} AND b."actorId"=${userId})
+        AND (SELECT count(*) FROM audit_logs b WHERE b.action='mobile.task.notice' AND b.reason=concat(a.id,'-',a.stage)
+        AND b."targetId"=${id} AND b."actorId"=${userId})<3
+      ON CONFLICT DO NOTHING RETURNING reason`;
+    if (!claimed.length && !reminders.length && !tasks.length) continue;
     try {
       const result = await provider.send(token.slice(token.indexOf(':') + 1), {
         event: 'supervisor',
@@ -78,6 +107,17 @@ export async function escalate(
         });
         continue;
       }
+      if (result === 'accepted' && tasks.length)
+        await db.auditLog.createMany({
+          data: tasks.map(({ reason }) => ({
+            actorType: 'system',
+            actorId: userId,
+            action: 'mobile.task.sent',
+            targetType: 'device',
+            targetId: id,
+            reason,
+          })),
+        });
       if (reminders.length)
         await db.auditLog.createMany({
           data: reminders.map(({ reason }) => ({

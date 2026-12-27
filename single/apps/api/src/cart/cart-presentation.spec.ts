@@ -11,8 +11,10 @@ function fixture(language = 'en') {
     outletId: id(2),
     guestSession: { deviceLanguage: language },
     outlet: {
+      propertyId: id(9),
       property: {
         baseCurrency: 'NGN',
+        timeZone: 'Africa/Lagos',
         taxConfig: { vatRate: 0.075 },
         serviceChargePolicy: { serviceChargeRate: 0.1 },
       },
@@ -29,7 +31,12 @@ function fixture(language = 'en') {
         allergenWarnings: ['milk'],
         allergenAcknowledgements: ['milk'],
         outletMenuItem: {
+          menuItemId: id(7),
+          priceMinor: 200000,
+          promotions: [],
           menuItem: {
+            sku: 'TDH-BLUE-001',
+            categoryId: id(8),
             imageUrl: null,
             allergenTags: ['peanuts'],
             baseNameI18n: { en: 'Rice', ar: 'أرز' },
@@ -68,6 +75,7 @@ function fixture(language = 'en') {
     ],
   };
   const prisma = {
+    promoCampaign: { findMany: vi.fn().mockResolvedValue([]) },
     cart: {
       findFirst: vi.fn().mockResolvedValue({ id: data.id, outletId: data.outletId }),
       findUnique: vi.fn().mockResolvedValue(data),

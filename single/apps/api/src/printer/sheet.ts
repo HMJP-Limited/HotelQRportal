@@ -39,7 +39,7 @@ export async function letterhead(db: PrismaClient, id: string) {
   };
 }
 export type Head = Partial<Awaited<ReturnType<typeof letterhead>>> & { hotel: string };
-export type SheetRow = [string, string?, ('heading' | 'total' | 'note')?];
+export type SheetRow = [string, string?, ('heading' | 'total' | 'note' | 'signature')?];
 export async function sheet(
   head: Head,
   kind: PrintKind,
@@ -47,6 +47,7 @@ export async function sheet(
   reference: string,
   rows: SheetRow[],
   sample = false,
+  customTitle?: string,
 ) {
   const format = style.paper ?? head.paper ?? 'a4',
     paper = RECEIPT_PAPERS[format],
@@ -69,7 +70,7 @@ export async function sheet(
     bold = await font('500');
   const ink = roll ? rgb(0, 0, 0) : rgb(0.06, 0.21, 0.17),
     rule = roll ? rgb(0.25, 0.25, 0.25) : rgb(0.65, 0.75, 0.7);
-  const title = PRINT_CATALOGUE[kind].toUpperCase();
+  const title = (customTitle ?? PRINT_CATALOGUE[kind]).toUpperCase();
   doc.setTitle(title);
   doc.setAuthor(head.hotel);
   let page!: PDFPage,
@@ -167,6 +168,25 @@ export async function sheet(
   line();
   for (const [label, value, mode] of rows) {
     if (!label && !value) continue;
+    if (mode === 'signature') {
+      const boxHeight = roll ? 30 : 42;
+      const labels = wrap(label, w, bold, size);
+      ensure(boxHeight + (labels.length + 1) * lh);
+      for (const part of labels) {
+        draw(part, m, bold);
+        y -= lh;
+      }
+      page.drawRectangle({
+        x: m,
+        y: y - boxHeight,
+        width: w,
+        height: boxHeight,
+        borderColor: ink,
+        borderWidth: 0.65,
+      });
+      y -= boxHeight + lh;
+      continue;
+    }
     const heading = mode === 'heading',
       strong = heading || mode === 'total',
       f = strong ? bold : regular,

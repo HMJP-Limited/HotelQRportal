@@ -690,6 +690,27 @@
   font-size: 12px;
   overflow-wrap: anywhere;
 }
+.access-dialog-body.team-resend-dialog {
+  padding: 0 22px 22px;
+}
+.access-dialog-body.team-resend-dialog > p:first-child {
+  margin-top: 0;
+}
+.access-content .team-pending-invitation {
+  margin-top: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid #dce6d3;
+  border-radius: 8px;
+  background: #f5f9f2;
+  color: #254d39;
+  font-size: 13px;
+  line-height: 1.6;
+}
 .access-content .team-security-facts {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
@@ -1126,12 +1147,14 @@
   gap: 12px;
   overflow-wrap: anywhere;
 }
-.team-role-actions, .team-scope > div {
+.team-role-actions,
+.team-scope > div {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
 }
-.team-scope, .team-scope-preview {
+.team-scope,
+.team-scope-preview {
   display: grid;
   gap: 8px;
   font-size: 13px;

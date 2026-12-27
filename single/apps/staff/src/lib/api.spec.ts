@@ -42,6 +42,22 @@ describe('staff refresh coordination', () => {
     expect(lock).toHaveBeenCalledOnce();
     expect(state.clear).not.toHaveBeenCalled();
   });
+  it('renews before a desktop checkout and sends the order just once', async () => {
+    vi.stubGlobal('window', { hotelPOS: {} });
+    vi.stubGlobal('navigator', {});
+    state.token =
+      'header.' + btoa(JSON.stringify({ exp: Math.floor(Date.now() / 1000) + 10 })) + '.signature';
+    const calls: string[] = [];
+    vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+      calls.push(url);
+      if (url.endsWith('/refresh')) return Response.json({ accessToken: 'fresh' });
+      expect(new Headers(init.headers).get('authorization')).toBe('Bearer fresh');
+      return Response.json({ ok: true });
+    });
+    await Promise.all([api('/order', { method: 'POST', body: '{}' }), api('/heartbeat')]);
+    expect(calls).toEqual(['/api/v1/auth/refresh', '/order', '/heartbeat']);
+    expect(state.clear).not.toHaveBeenCalled();
+  });
   it('keeps the session hint during a temporary refresh outage', async () => {
     vi.stubGlobal('navigator', {});
     vi.stubGlobal(

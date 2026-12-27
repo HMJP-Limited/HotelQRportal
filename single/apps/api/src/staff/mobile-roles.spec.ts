@@ -105,7 +105,16 @@ for (const { role } of STAFF_ACCESS_GROUPS)
             scope.OR?.some(
               (row) => row.propertyId === resource.propertyId && (!row.id || row.id === outlet),
             ),
-          ).toBe(expected);
+          ).toBe(owner ? outlet !== 'unrelated' : expected);
+          // The scope selects rows. Only the guard may elevate an MFA-verified owner.
+          if (owner && controller === ManualPaymentsController) {
+            Object.assign(user, { mfaAt: Date.now() });
+            await expect(
+              new RolesGuard(new Reflector(), db as any)
+                .canActivate(ctx as any)
+                .catch((err) => (err.status === 403 ? false : Promise.reject(err))),
+            ).resolves.toBe(outlet !== 'unrelated');
+          }
         }
       });
     }

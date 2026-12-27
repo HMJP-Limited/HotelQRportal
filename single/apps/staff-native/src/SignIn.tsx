@@ -1,5 +1,8 @@
+import { appVersion } from './updates';
+import { remembered, forget, unlockCredential, saveCredential, type Remember } from './remember32';
+import { offlineProfiles, prepare, unlock, clearGrant } from './offline32';
 import { useConnection } from './connection';
-import { Text, Pressable, TextInput } from './locale';
+import { Alert, Text, Pressable, TextInput } from './locale';
 import { tint, surface } from './theme';
 import { Practice } from './Guide';
 import { nativeKeys, ceremony } from './passkey';
@@ -143,6 +146,99 @@ export function SignIn({ start }: { start: (c: Client) => void }) {
     };
   });
   const ready = connection.status === 'online';
+  const [saved, markSaved] = useState(remembered);
+  const [remember, changeRemember] = useState<Remember>(saved === 'none' ? 'device' : saved);
+  const restoring = useRef(false),
+    attempted = useRef(false);
+  const [restoringNow, progress] = useState(false);
+  const pref = useRef(remember);
+  pref.current = remember;
+  async function finish(c: Client) {
+    const mode = pref.current;
+    if (mode === 'none') {
+      forget(undefined, true);
+      start(c);
+      return;
+    }
+    try {
+      const result = await c.api('/auth/native/remember', {});
+      await saveCredential(mode, result.resumeToken, c.user.id);
+      if (mode === 'bio') Store.setItem('lock.' + c.user.id, 'yes');
+    } catch (e) {
+      forget();
+      Alert.alert('Device sign-in was not saved', message(e));
+    }
+    start(c);
+  }
+  async function resume() {
+    if (restoring.current) return;
+    restoring.current = true;
+    progress(true);
+    fail('');
+    try {
+      const { secret, id } = await unlockCredential();
+      const data = await send('/auth/native/resume', '', { refreshToken: secret });
+      if (data.user?.id !== id) throw new Failure(401, 'Sign in again');
+      const c = new Client(data);
+      await c.clock();
+      await c.access();
+      if (!c.outlets.length) throw new Failure(403, 'No assigned service outlets');
+      start(c);
+    } catch (e) {
+      if (e instanceof Failure && [401, 403].includes(e.status)) {
+        forget();
+        markSaved('none');
+      }
+      fail(message(e));
+    } finally {
+      progress(false);
+      restoring.current = false;
+    }
+  }
+  useEffect(() => {
+    if (ready && !attempted.current && !activate && saved !== 'none') {
+      attempted.current = true;
+      void resume();
+    }
+  }, [ready, saved, activate]);
+  const [profiles, listProfiles] = useState<{ id: string; name: string }[]>([]);
+  const [profile, chooseProfile] = useState('');
+  const [attempt, reloadProfiles] = useState(0),
+    [profileError, setProfileError] = useState(false);
+  useEffect(() => {
+    let live = true;
+    setProfileError(false);
+    if (!ready) {
+      listProfiles(offlineProfiles());
+      return;
+    }
+    let timer: ReturnType<typeof setTimeout>;
+    let tries = 0;
+    const load = async () => {
+      try {
+        const rows = await send('/auth/profiles', '');
+        if (!live) return;
+        if (!Array.isArray(rows)) throw Error('Profiles unavailable');
+        for (const grant of offlineProfiles())
+          if (!rows.some((p) => p.id === grant.id)) clearGrant(grant.id);
+        listProfiles(rows);
+        if (profile && !rows.some((p) => p.id === profile)) {
+          chooseProfile('');
+          password('');
+        }
+        setProfileError(false);
+      } catch {
+        if (!live) return;
+        setProfileError(true);
+        timer = setTimeout(load, Math.min(60000, 3000 * 2 ** tries++));
+      }
+    };
+    void load();
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [ready, attempt, profile]);
   useEffect(() => {
     if (!ready) return;
     const controller = new AbortController();
@@ -244,8 +340,10 @@ export function SignIn({ start }: { start: (c: Client) => void }) {
         await session.clock();
         await session.access();
         if (!session.outlets.length) throw Error('No assigned service outlets.');
-        if (active) start(session);
-        else session.close();
+        if (active) {
+          clearGrant();
+          await finish(session);
+        } else session.close();
       } catch (e) {
         session?.close();
         if (active) fail(message(e));
@@ -273,13 +371,29 @@ export function SignIn({ start }: { start: (c: Client) => void }) {
     fail('');
     let client: Client | undefined;
     try {
+      if (!ready) {
+        if (!profile || verify || connection.status === 'checking') throw Error('Check connection');
+        const local = await unlock(profile, secret);
+        start(local);
+        return;
+      }
       const result = await send(
-        enroll ? '/auth/mfa/confirm' : badge ? '/auth/badge/login' : '/auth/login',
+        enroll
+          ? '/auth/mfa/confirm'
+          : profile
+            ? '/auth/profiles/login'
+            : badge
+              ? '/auth/badge/login'
+              : '/auth/login',
         '',
         enroll
           ? { ...credentials, code: mfa.trim() }
           : {
-              ...(badge ? { credential: id.trim(), pin: secret } : credentials),
+              ...(profile
+                ? { id: profile, pin: secret }
+                : badge
+                  ? { credential: id.trim(), pin: secret }
+                  : credentials),
               ...(mfa ? { mfaCode: mfa.trim() } : {}),
             },
       );
@@ -293,16 +407,21 @@ export function SignIn({ start }: { start: (c: Client) => void }) {
       await client.access();
       if (!client.outlets.length)
         throw Error('No assigned service outlets. Ask your hotel administrator.');
+      if (profile && !verify && !mfa && !enroll)
+        await prepare(client, profile, secret).catch(() => clearGrant(profile));
+      else if (profile) clearGrant(profile);
+      else clearGrant();
       if (result.recoveryCodes?.length) save({ client, codes: result.recoveryCodes });
-      else start(client);
+      else await finish(client);
     } catch (e) {
       client?.close();
+      if (profile && e instanceof Failure && [401, 403].includes(e.status)) clearGrant(profile);
       if (e instanceof Failure && e.code === 'MFA_REQUIRED') {
         if (verify) fail(message(e));
         step(true);
         return;
       }
-      if (!badge && e instanceof Failure && e.code === 'MFA_ENROLLMENT_REQUIRED') {
+      if (!badge && !profile && e instanceof Failure && e.code === 'MFA_ENROLLMENT_REQUIRED') {
         const r = await send('/auth/mfa/enroll', '', credentials);
         enrol(r.secret);
         step(true);
@@ -392,6 +511,35 @@ export function SignIn({ start }: { start: (c: Client) => void }) {
                 recovery ? 'Save recovery codes' : verify ? 'Verify your sign-in' : 'Staff sign in',
               )}
             </Text>
+            <Text style={s.small}>HotelQR Staff · Pilot 34 · v{appVersion} (41)</Text>
+            {saved !== 'none' && !verify && !recovery && (
+              <View style={s.row}>
+                <Button
+                  light
+                  small
+                  title={
+                    restoringNow
+                      ? 'Unlocking…'
+                      : saved === 'bio'
+                        ? 'Sign in with biometrics'
+                        : 'Continue saved session'
+                  }
+                  disabled={!ready || restoringNow}
+                  onPress={resume}
+                />
+                <Button
+                  light
+                  small
+                  title="Sign out"
+                  disabled={restoringNow}
+                  onPress={() => {
+                    forget();
+                    markSaved('none');
+                    void send('/auth/logout', '', {}).catch(() => {});
+                  }}
+                />
+              </View>
+            )}
             {!recovery && connection.status !== 'online' && (
               <View
                 style={{ gap: 6, padding: 12, borderRadius: 14, backgroundColor: tint('#e4ebdf') }}
@@ -415,7 +563,7 @@ export function SignIn({ start }: { start: (c: Client) => void }) {
                 <Text selectable style={s.text}>
                   {recovery.codes.join('\n')}
                 </Text>
-                <Button title="Continue" onPress={() => start(recovery.client)} />
+                <Button title="Continue" onPress={() => finish(recovery.client)} />
               </>
             ) : (
               <>
@@ -469,7 +617,8 @@ export function SignIn({ start }: { start: (c: Client) => void }) {
                               },
                             ]}
                             onPress={() => {
-                              if (b === badge) return;
+                              if (b === badge && !profile) return;
+                              chooseProfile('');
                               mode(b);
                               reset();
                               set('');
@@ -491,60 +640,93 @@ export function SignIn({ start }: { start: (c: Client) => void }) {
                                 },
                               ]}
                             >
-                              {t(b ? 'Badge & PIN' : 'Email')}
+                              {t(b ? 'Badge & PIN' : 'Email or phone')}
                             </Text>
                           </Pressable>
                         ))}
                       </View>
                     )}
-                    <View style={{ gap: 6 }}>
-                      <Text style={s.text}>{t(badge ? 'Staff badge' : 'Work email')}</Text>
-                      <View style={[s.row, s.input, { flexWrap: 'nowrap' }]}>
-                        <TextInput
-                          accessibilityLabel={badge ? 'Badge credential' : 'Work email'}
-                          style={[s.fill, s.text, { minHeight: 50 }]}
-                          value={id}
-                          returnKeyType="next"
-                          onSubmitEditing={() => passwordField.current?.focus()}
-                          submitBehavior="submit"
-                          autoComplete={badge ? 'off' : 'email'}
-                          onChangeText={set}
-                          autoCapitalize="none"
-                          autoCorrect={false}
-                          placeholderTextColor={muted}
-                          placeholder={badge ? 'Scan or type your code' : 'name@hotel.com'}
-                          keyboardType={badge ? 'default' : 'email-address'}
-                        />
-                        {badge && (
-                          <Pressable
-                            accessibilityLabel="Scan badge"
-                            hitSlop={10}
-                            onPress={async () => {
-                              if (permission?.granted || (await ask()).granted) camera(true);
-                              else fail('Allow camera access to scan a badge.');
-                            }}
-                          >
-                            <ScanLine color={green} />
-                          </Pressable>
+                    {ready && (profileError || !!profiles.length) && (
+                      <View style={s.row}>
+                        {profileError && (
+                          <Text style={s.small}>Profiles unavailable · Retrying</Text>
                         )}
+                        <Button
+                          small
+                          light
+                          title="Refresh profiles"
+                          onPress={() => reloadProfiles((n) => n + 1)}
+                        />
                       </View>
-                    </View>
+                    )}
+                    {!!profiles.length && (
+                      <Choice
+                        label="Saved on this station"
+                        items={[{ id: '', name: 'Full sign-in' }, ...profiles]}
+                        value={profile}
+                        set={(v) => {
+                          chooseProfile(v);
+                          mode(false);
+                          reset();
+                          set('');
+                          password('');
+                        }}
+                      />
+                    )}
+                    {!profile && (
+                      <View style={{ gap: 6 }}>
+                        <Text style={s.text}>
+                          {t(badge ? 'Staff badge' : 'Email or phone number')}
+                        </Text>
+                        <View style={[s.row, s.input, { flexWrap: 'nowrap' }]}>
+                          <TextInput
+                            accessibilityLabel={
+                              badge ? 'Badge credential' : 'Email or phone number'
+                            }
+                            style={[s.fill, s.text, { minHeight: 50 }]}
+                            value={id}
+                            returnKeyType="next"
+                            onSubmitEditing={() => passwordField.current?.focus()}
+                            submitBehavior="submit"
+                            autoComplete={badge ? 'off' : 'email'}
+                            onChangeText={set}
+                            autoCapitalize="none"
+                            autoCorrect={false}
+                            placeholderTextColor={muted}
+                            placeholder={badge ? 'Scan or type your code' : 'name@hotel.com'}
+                            keyboardType={badge ? 'default' : 'default'}
+                          />
+                          {badge && (
+                            <Pressable
+                              accessibilityLabel="Scan badge"
+                              hitSlop={10}
+                              onPress={async () => {
+                                if (permission?.granted || (await ask()).granted) camera(true);
+                                else fail('Allow camera access to scan a badge.');
+                              }}
+                            >
+                              <ScanLine color={green} />
+                            </Pressable>
+                          )}
+                        </View>
+                      </View>
+                    )}
                     <View style={{ gap: 6 }}>
-                      <Text style={s.text}>{t(badge ? 'PIN' : 'Password')}</Text>
+                      <Text style={s.text}>{t(badge || profile ? 'PIN' : 'Password')}</Text>
                       <View style={[s.row, s.input, { flexWrap: 'nowrap' }]}>
                         <KeyRound size={17} color={muted} />
                         <TextInput
                           ref={passwordField}
                           returnKeyType="done"
                           onSubmitEditing={() => Keyboard.dismiss()}
-                          accessibilityLabel={badge ? 'PIN' : 'Password'}
+                          accessibilityLabel={badge || profile ? 'PIN' : 'Password'}
                           style={[s.fill, s.text, { minHeight: 50 }]}
                           placeholderTextColor={muted}
-                          placeholder={badge ? 'Enter PIN' : 'Enter password'}
+                          placeholder={badge || profile ? 'Enter PIN' : 'Enter password'}
                           value={secret}
-                          autoComplete={badge ? 'off' : 'current-password'}
+                          autoComplete={badge || profile ? 'off' : 'current-password'}
                           secureTextEntry={!reveal}
-                          keyboardType={badge ? 'number-pad' : 'default'}
+                          keyboardType={badge || profile ? 'number-pad' : 'default'}
                           onChangeText={password}
                           autoCapitalize="none"
                           autoCorrect={false}
@@ -564,16 +746,47 @@ export function SignIn({ start }: { start: (c: Client) => void }) {
                     </View>
                   </>
                 )}
+                {!verify && ready && (
+                  <>
+                    <Choice
+                      label="After sign-in"
+                      value={remember}
+                      set={(v) => changeRemember(v as Remember)}
+                      items={[
+                        { id: 'device', name: 'Keep me signed in' },
+                        ...(Store.canUseBiometricAuthentication()
+                          ? [{ id: 'bio', name: 'Require biometrics to reopen' }]
+                          : []),
+                        { id: 'none', name: 'Shared device · this session only' },
+                      ]}
+                    />
+                    <Text style={s.small}>
+                      {remember === 'bio'
+                        ? 'Anyone with enrolled biometrics on this device can unlock this account.'
+                        : remember === 'device'
+                          ? 'Use only on your personal device. Sign out before handing it over.'
+                          : 'Sign in again when the session ends.'}
+                    </Text>
+                  </>
+                )}
                 {!!error && (
                   <Text accessibilityRole="alert" style={[s.text, { color: '#a33628' }]}>
                     {error}
                   </Text>
                 )}
                 <Button
-                  title={verify ? 'Verify' : 'Sign in'}
+                  title={!ready && profile ? 'Work offline' : verify ? 'Verify' : 'Sign in'}
                   icon={<ArrowRight color="white" size={18} />}
                   disabled={
-                    connection.status !== 'online' || !id.trim() || !secret || (verify && !mfa)
+                    restoringNow ||
+                    (!ready &&
+                      (!profile ||
+                        verify ||
+                        connection.status === 'checking' ||
+                        !profiles.some((p) => p.id === profile))) ||
+                    (profile ? !/^\d{6}$/.test(secret) : !id.trim()) ||
+                    !secret ||
+                    (verify && !mfa)
                   }
                   onPress={login}
                 />
@@ -595,7 +808,8 @@ export function SignIn({ start }: { start: (c: Client) => void }) {
                             await c.clock();
                             await c.access();
                             if (!c.outlets.length) throw Error('No outlet assigned');
-                            start(c);
+                            clearGrant();
+                            await finish(c);
                           } catch (e) {
                             c.close();
                             throw e;
@@ -645,10 +859,10 @@ export function SignIn({ start }: { start: (c: Client) => void }) {
         <Sheet title="Scan staff badge" close={() => camera(false)}>
           <CameraView
             style={{ height: 330 }}
-            barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
+            barcodeScannerSettings={{ barcodeTypes: ['qr', 'code128'] }}
             onBarcodeScanned={({ data }) => {
               camera(false);
-              if (data.startsWith('hqr_badge_v1_')) set(data);
+              if (data.startsWith('hqr_badge_v1_') || /^[0-9]{24}$/.test(data)) set(data);
               else fail('Scan a valid hotel staff badge.');
             }}
           />

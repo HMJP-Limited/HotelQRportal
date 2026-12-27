@@ -12,6 +12,7 @@ class BackupTests(unittest.TestCase):
         self.temp=tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         m.ROOT=Path(self.temp.name)
+        self.enterContext(patch.object(m.database,"ROOT",m.ROOT))
         m.PROPERTY='hotel'
         m.save(m.initial())
 
@@ -23,6 +24,22 @@ class BackupTests(unittest.TestCase):
                 return state
             time.sleep(.02)
         self.fail('Background operation timed out')
+
+    def test_managed_hetzner_identity(self):
+        key=m.ROOT/'testkey'
+        key.write_text('test private material')
+        key.chmod(0o600)
+        cfg=dict(host='example.your-storagebox.de',user='user',hostKey='ssh-ed25519 '+'a'*50)
+        (m.ROOT/'hetzner-identity.json').write_text(json.dumps(dict(cfg,identity=str(key))))
+        for name in cfg:
+            with self.assertRaises(m.Invalid):
+                m.managed_hetzner_key({**cfg,name:'changed'},m.ROOT)
+        state=self.run_action('save',provider='hetzner',config=dict(cfg,folder='POS',secret='@managed-hetzner-key'))
+        with patch.object(socket,'getaddrinfo',return_value=[(None,None,None,None,('1.1.1.1',23))]):
+            conf,_=m.remote_config('hetzner',state['providers']['hetzner'],m.ROOT,None)
+        self.assertNotIn('pass',conf)
+        self.assertEqual(Path(conf['key_file']).read_bytes(),key.read_bytes())
+        self.assertNotIn('test private material',json.dumps(m.public(state)))
 
     def test_schedule(self):
         t=datetime(2026,12,31,23,59,tzinfo=m.ZONE)

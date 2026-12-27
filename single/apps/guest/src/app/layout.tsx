@@ -5,6 +5,7 @@ import { cookies } from 'next/headers';
 import { GUEST_DESIGNS, GuestDesignSchema, GuestPresentationSchema } from '@hotelqr/contracts';
 import { textDirection } from '@hotelqr/contracts';
 import type { GuestPropertyContext } from '@hotelqr/contracts';
+import '@fontsource-variable/inter/index.css';
 import './globals.css';
 import { WebVitalsReporter } from './web-vitals-reporter';
 import { guestPropertyContext } from './lib/api';
@@ -85,7 +86,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         '--guest-image-fit': presentation.imageFit,
         '--brand-heading-font':
           headingFont === 'inter'
-            ? '"Brand Inter", system-ui, sans-serif'
+            ? '"Inter Variable", system-ui, sans-serif'
             : headingFont
               ? '"Brand Cormorant Garamond", Georgia, serif'
               : undefined,
@@ -93,7 +94,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           bodyFont === 'cormorant_garamond'
             ? '"Brand Cormorant Garamond", Georgia, serif'
             : bodyFont
-              ? '"Brand Inter", system-ui, sans-serif'
+              ? '"Inter Variable", system-ui, sans-serif'
               : undefined,
       } as CSSProperties)
     : undefined;

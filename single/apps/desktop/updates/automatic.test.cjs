@@ -43,7 +43,7 @@ test('postponement, input, pending work, withdrawn assignments and loss of conne
   for (const cancel of [
     (x) => x.postpone(),
     (x) => x.input(),
-    (x) => x.hold('review'),
+    (x) => x.hold('printing'),
     (x) => x.hold('sync'),
     (x) => x.set(null),
     (x) => x.set({ ready: false }),

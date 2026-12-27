@@ -1,3 +1,4 @@
+import { Review29 } from './Review29';
 import { localTime, shiftTime, addDays } from './localShift';
 import { Text } from './locale';
 import React, { useState } from 'react';
@@ -133,9 +134,11 @@ export function Manager() {
   const [person, findPerson] = useState(''),
     [phase, setPhase] = useState('all');
   const [whole, all] = useState(false);
-  const wide = access.roles.some(
-    (a) => !a.outletId && ['group_admin', 'property_admin', 'manager'].includes(a.role),
-  );
+  const wide =
+    access.task('manager.review') ||
+    access.roles.some(
+      (a) => !a.outletId && ['group_admin', 'property_admin', 'manager'].includes(a.role),
+    );
   const [tab, set] = useState(wide ? 'live' : 'report'),
     [from, start] = useState(today),
     [to, end] = useState(today);
@@ -451,10 +454,12 @@ export function Finance() {
     }
   }, [meta?.timeZone]);
   const [whole, all] = useState(false);
-  const wide = access.roles.some(
-    (r) =>
-      !r.outletId && ['accountant', 'group_admin', 'property_admin', 'manager'].includes(r.role),
-  );
+  const wide =
+    access.task('finance.read', 'finance.expenses') ||
+    access.roles.some(
+      (r) =>
+        !r.outletId && ['accountant', 'group_admin', 'property_admin', 'manager'].includes(r.role),
+    );
   const allowWhole = wide && ['report', 'expenses', 'budgets', 'recurring-expenses'].includes(tab);
   const aggregate = allowWhole && whole;
   const root = '/admin/finance/',
@@ -616,6 +621,7 @@ export function Finance() {
   }
   return (
     <>
+      <Review29 key={o.id} finance />
       {allowWhole && tab !== 'report' && (
         <Tabs
           value={whole ? 'all' : 'one'}
@@ -1225,6 +1231,29 @@ function Comparison({ from, to }: { from: string; to: string }) {
       <Text style={s.small}>
         {rows.filter((r) => r.value != null).length} of {list.length} outlets reporting
       </Text>
+      {Array.from(
+        new Set(rows.filter((r) => r.value != null && r.currency).map((r) => r.currency!)),
+      ).map((currency) => {
+        const amounts = rows
+          .filter((r) => r.currency === currency && r.value != null)
+          .map((r) => r.value!);
+        return (
+          <View key={currency} style={s.card}>
+            <Text style={s.cap}>
+              {currency} · {amounts.length} outlets
+            </Text>
+            <Text style={s.h}>
+              {money(
+                amounts.reduce((a, b) => a + b, 0),
+                currency,
+              )}
+            </Text>
+            <Text style={s.small}>
+              {money(Math.min(...amounts), currency)} – {money(Math.max(...amounts), currency)}
+            </Text>
+          </View>
+        );
+      })}
       {(rank
         ? [...rows].sort(
             (a, b) =>

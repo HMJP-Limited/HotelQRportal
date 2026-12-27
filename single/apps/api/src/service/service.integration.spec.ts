@@ -1,3 +1,4 @@
+import { Departments, type Context } from './teams.js';
 import { ConfigService } from '@nestjs/config';
 import { CartService } from '../cart/cart.service.js';
 import { PricingService } from '../cart/pricing.service.js';
@@ -80,10 +81,10 @@ describe('V1 durable, section-routed guest service requests', () => {
     ).resolves.toBe(1);
     expect(to).toHaveBeenCalledWith(`manager:${propertyId}`);
     expect(to).toHaveBeenCalledWith(`runner:${outletId}`);
-    expect(emit).toHaveBeenCalledWith(
-      'service.request',
-      expect.objectContaining({ ...first, correlationId: expect.any(String) }),
-    );
+    expect(emit).toHaveBeenCalledWith('service.request', {
+      outletId: first.outletId,
+      correlationId: expect.any(String),
+    });
     const routedPayloads = emit.mock.calls
       .filter(([event]) => event === 'service.request')
       .map(([, payload]) => payload as { correlationId: string });
@@ -223,6 +224,116 @@ describe('V1 durable, section-routed guest service requests', () => {
     }
   });
 
+  it('restricts tickets by team and reserves an original only once across tills', async () => {
+    const id = (await service.create(sessionId, 'bill')).id;
+    const departments = new Departments(prisma);
+    const ctx: Context = {
+      user: randomUUID(),
+      oid: outletId,
+      pid: propertyId,
+      lead: false,
+      list: [
+        {
+          team: 'cashier',
+          members: [],
+          gateway: false,
+          minutes: 15,
+          paper: '80mm',
+          copies: 1,
+          automatic: true,
+          exclusive: [],
+          approval: false,
+          revision: 0,
+        },
+      ],
+    };
+    await expect(departments.one({ ...ctx, list: [] }, id)).rejects.toThrow();
+    const preview = await departments.document(
+      ctx,
+      'cashier',
+      id,
+      false,
+      0,
+      undefined,
+      'Test',
+      1,
+      true,
+    );
+    expect(preview.getHeaders().type).toBe('application/pdf');
+    expect((await departments.one(ctx, id)).printed).toBe(false);
+    expect(await departments.jobs(ctx, 1)).toEqual([]);
+    const jobs = await Promise.allSettled(
+      [1, 2].map(() => departments.document(ctx, 'cashier', id, true, 0, [randomUUID()])),
+    );
+    expect(jobs.filter((job) => job.status === 'fulfilled')).toHaveLength(1);
+    expect(jobs.find((job) => job.status === 'rejected')).toMatchObject({
+      reason: expect.any(ConflictException),
+    });
+    expect((await departments.one(ctx, id)).printed).toBe(true);
+    const rows = (await departments.jobs(ctx, 1)) as { job: string }[];
+    expect(rows).toHaveLength(1);
+    const job = rows[0]!.job;
+    const other = { ...ctx, user: randomUUID() };
+    await expect(departments.outcome(other, 'cashier', 'submitted', job, id)).rejects.toThrow();
+    await expect(
+      departments.outcome(ctx, 'cashier', 'submitted', job, randomUUID()),
+    ).rejects.toThrow();
+    await departments.outcome(ctx, 'cashier', 'submitted', job, id);
+    await departments.outcome({ ...other, lead: true }, 'cashier', 'confirmed', job, id);
+    expect(await departments.outcome(ctx, 'cashier', 'submitted', job, id)).toMatchObject({
+      state: 'confirmed',
+    });
+    await expect(departments.ledger(ctx, 30, 1)).rejects.toThrow();
+    await departments.opened(ctx, id);
+    await departments.opened(ctx, id);
+    const events = (await departments.history(ctx, id)).events as { action: string }[];
+    expect(events.filter((e) => e.action === 'alert.opened')).toHaveLength(1);
+
+    expect(await service.tracking(randomUUID())).toEqual([]);
+    expect(await service.tracking(sessionId)).toContainEqual(expect.objectContaining({ id }));
+  });
+
+  it('isolates reassigned requests, enforces two-person review and limits confirmation to the guest', async () => {
+    const teams = new Departments(prisma);
+    const { id } = await service.create(sessionId, 'housekeeping');
+    const user = randomUUID();
+    const team = 'custom-pool';
+    const config = {
+      team,
+      members: [user],
+      automatic: true,
+      paper: '80mm' as const,
+      minutes: 15,
+      copies: 1,
+      revision: 1,
+      gateway: false,
+      approval: true,
+      exclusive: [],
+    };
+    const ctx: Context = {
+      oid: outletId,
+      pid: propertyId,
+      user,
+      lead: true,
+      list: [config, { ...config, team: 'housekeeping' }],
+    };
+    await prisma.$executeRaw`insert into service_teams ("outletId",team,minutes,members,paper,copies,automatic,approval) values (${outletId},${team},15,array[${user}],'80mm',1,true,true)`;
+    await teams.decision(ctx, id, 'route', team);
+    await expect(service.claim(id, user, ['housekeeping'])).rejects.toThrow();
+    await service.claim(id, user, [team]);
+    await expect(service.complete(id, user, 'Ready')).resolves.toEqual({ pending: true });
+    await expect(teams.decision(ctx, id, 'approve')).rejects.toThrow();
+    await expect(service.acknowledge(sessionId, id)).rejects.toThrow();
+    const reviewer = { ...ctx, user: randomUUID() };
+    await teams.decision(reviewer, id, 'return');
+    await service.complete(id, user, 'Checked');
+    await teams.decision(reviewer, id, 'approve');
+    await expect(teams.decision(reviewer, id, 'approve')).rejects.toThrow();
+    await expect(service.acknowledge(randomUUID(), id)).rejects.toThrow();
+    await expect(service.acknowledge(sessionId, id)).resolves.toEqual({ received: true });
+    await expect(service.acknowledge(sessionId, id)).resolves.toEqual({ received: true });
+    await expect(teams.history({ ...ctx, list: [] }, id)).rejects.toThrow();
+  });
   afterAll(async () => {
     if (sessionId) await prisma.guestSession.deleteMany({ where: { id: sessionId } });
     if (roomId) await prisma.room.deleteMany({ where: { id: roomId } });

@@ -12,7 +12,9 @@ let app, page;
     args: [
       '--no-sandbox',
       '--disable-gpu',
-      process.env.HQR_LEGACY === '1' ? '--password-store=gnome-libsecret' : '--password-store=basic',
+      process.env.HQR_LEGACY === '1'
+        ? '--password-store=gnome-libsecret'
+        : '--password-store=basic',
       '--user-data-dir=' + userData,
       process.env.ASAR || dir + '/app',
     ],
@@ -31,7 +33,8 @@ let app, page;
   assert.equal(await page.evaluate(() => window.hotelPOS.practice), false);
   assert.equal(new URL(page.url()).pathname, '/login');
   assert.equal(await page.locator('.pos-practice').count(), 0);
-  const version = require('./package.json').version + (process.env.HQR_LEGACY === '1' ? '-legacy' : '');
+  const version =
+    require('./package.json').version + (process.env.HQR_LEGACY === '1' ? '-legacy' : '');
   await page.setViewportSize({ width: 1024, height: 768 });
   assert.equal(await page.evaluate(() => window.hotelPOS.version), version);
   assert((await page.locator('.hq-kicker').first().textContent()).includes('v' + version));
@@ -65,19 +68,22 @@ let app, page;
     roles: ['waiter', 'cashier'].map((role) => ({ role, propertyId, outletId })),
     email: 'tester@example.invalid',
   };
+  const testOutlet = process.env.POS_TEST_BAR || 'Restaurant';
   const outlet = {
     id: outletId,
     propertyId,
-    name: 'Restaurant',
-    nameI18n: { en: 'Restaurant' },
+    name: testOutlet,
+    nameI18n: { en: testOutlet },
     open: true,
     isAcceptingOrders: true,
   };
   const menu = {
+    pricingRevision: 7,
+    roomPricing: { vatRate: '0.075', serviceChargeRate: 0, fixedChargeMinor: 50000 },
     pricing: { vatRate: '0.075', serviceChargeRate: '0.10' },
     tables: [{ id: '4', label: '04' }],
     rooms: [{ id: '6', number: '06', roomChargeAvailable: true }],
-    checkoutMethods: ['manual_pos', 'cash_on_delivery', 'manual_transfer'],
+    checkoutMethods: ['cash_on_delivery', 'manual_transfer', 'manual_pos'],
     currency: 'NGN',
     paused: false,
     items: [],
@@ -104,10 +110,10 @@ let app, page;
     }
   }
   // Mix the till's tall bottles, cans and food photos on the first page.
-  for (const [index,sku] of ['062','046','086','035','068'].entries()) {
-    const row=menu.items.findIndex(i=>i.sku==='TDH-RED-'+sku);
-    assert(row>=0);
-    menu.items.splice(7+index,0,...menu.items.splice(row,1));
+  for (const [index, sku] of ['062', '046', '086', '035', '068'].entries()) {
+    const row = menu.items.findIndex((i) => i.sku === 'TDH-RED-' + sku);
+    assert(row >= 0);
+    menu.items.splice(7 + index, 0, ...menu.items.splice(row, 1));
   }
   menu.items[1].modifierGroups = [
     {
@@ -120,11 +126,19 @@ let app, page;
     },
   ];
 
+  const photos = {};
+  for (const product of menu.items) {
+    const bytes = fs.readFileSync('../../config/hotel/product-images/' + product.sku + '.webp');
+    const hash = require('node:crypto').createHash('sha256').update(bytes).digest('hex');
+    const route = '/api/v1/catalog/images/' + outletId + '/' + hash + '.webp';
+    photos[route] = product.sku + '.webp';
+    product.imageUrl = 'https://order.ternopildew.com' + route;
+  }
   const ep = '/api/v1/staff/assisted-orders';
   let fail = true;
   await page.routeWebSocket('**/socket.io/**', (ws) => ws.close());
   await app.evaluate(
-    ({ session }, { menu, ep, user, outlet, outletId, images }) => {
+    ({ session }, { menu, ep, user, outlet, outletId, photos, images }) => {
       const ses = session.defaultSession;
       globalThis.orders = [];
       globalThis.frames = [];
@@ -144,7 +158,17 @@ let app, page;
       ];
       let fail = true;
       ses.fetch = async (req) => {
-        const p = new URL(req.url).pathname;
+        const p = new URL(req.url ?? req).pathname;
+        if (p === '/api/v1/auth/profiles') {
+          if (!globalThis.retryProfile) return Response.json([]);
+          if (globalThis.retryProfile++ === 1) return new Response(null, { status: 503 });
+          return Response.json([{ id: 'test-profile', name: 'Test operator' }]);
+        }
+        if (p === '/api/v1/auth/logout') {
+          globalThis.logoutRequests = (globalThis.logoutRequests ?? 0) + 1;
+          await new Promise((resolve) => setTimeout(resolve, 700));
+          return Response.json({ revoked: true });
+        }
         if (p === '/socket.io/') {
           if (req.method === 'POST') {
             if ((await req.text()).startsWith('40/realtime,')) {
@@ -167,12 +191,12 @@ let app, page;
           return new Response(globalThis.frames.shift() ?? '6');
         }
         const ok = (json) => Response.json(json);
-        if (
-          p.startsWith('/api/v1/catalog/images/') &&
-          /^TDH-(RED|BLUE)-\d+\.webp$/.test(p.split('/').pop())
-        )
+        if (photos[p] && globalThis.photosOffline) throw Error('Offline photo request');
+        if (photos[p])
           return new Response(
-            (process.getBuiltinModule?.('node:fs') ?? process.mainModule.require('fs')).readFileSync(images + '/' + p.split('/').pop()),
+            (
+              process.getBuiltinModule?.('node:fs') ?? process.mainModule.require('fs')
+            ).readFileSync(images + '/' + photos[p]),
             { headers: { 'content-type': 'image/webp' } },
           );
         if (p === ep + '/stats/' + outlet.propertyId) {
@@ -193,9 +217,20 @@ let app, page;
             timeZone: 'Africa/Lagos',
             kind: 'orders',
             total: previous ? 10 : 17,
+            paid: previous ? 9 : 14,
+            pending: previous ? 0 : 2,
+            partial: previous ? 0 : 1,
+            noCharge: 0,
             fulfilled: previous ? 9 : 14,
             cancelled: 1,
-            values: [{ currency: 'NGN', minor: previous ? 11150000 : 18150000 }],
+            values: [
+              {
+                currency: 'NGN',
+                minor: previous ? 11150000 : 18150000,
+                sales: previous ? 11150000 : 20250000,
+                outstanding: previous ? 0 : 1800000,
+              },
+            ],
           });
         }
         if (p === ep + '/history/' + outlet.propertyId) {
@@ -268,6 +303,14 @@ let app, page;
           });
         }
         if (p === '/api/v1/staff/mobile/activity/' + outletId) return ok({ zone: 'Africa/Lagos' });
+        if (p.startsWith('/api/v1/staff/owner-orders/'))
+          return ok({
+            entries: [],
+            people: [],
+            methods: [],
+            today: '2026-12-21',
+            zone: 'Africa/Lagos',
+          });
         const feed = '/api/v1/staff/mobile/inbox/incoming/' + outlet.propertyId;
         if (p === feed) return ok(globalThis.arrivals);
         if (p.startsWith(feed + '/') && p.endsWith('/seen') && req.method === 'POST') {
@@ -276,12 +319,24 @@ let app, page;
         }
         if (p === '/api/v1/auth/login') return ok({ user, accessToken: 'fake-test-token' });
         if (p.endsWith('/sso/status')) {
-          if (globalThis.noLink) return new Response('Service unavailable',{status:503});
-          return ok({hotelName:'Ternopil Dew Hotel & Suite',theme:'hospitality_sand',enabled:false,issuer:null,passkeyEnabled:true,badgeEnabled:true});
+          if (globalThis.noLink) return new Response('Service unavailable', { status: 503 });
+          return ok({
+            hotelName: 'Ternopil Dew Hotel & Suite',
+            theme: 'hospitality_sand',
+            enabled: false,
+            issuer: null,
+            passkeyEnabled: true,
+            badgeEnabled: true,
+          });
         }
+        if (p.endsWith('/my-shifts'))
+          return ok({ today: '2026-12-21', zone: 'Africa/Lagos', outlets: [] });
         if (p.endsWith('/appearance')) return ok({ theme: 'heritage_desk' });
         if (p.endsWith('/outlets')) return ok([outlet]);
-        if (p === ep + '/outlets/' + outletId) return ok(menu);
+        if (p === ep + '/outlets/' + outletId) {
+          if (globalThis.incomplete) return ok({ ...menu, pricing: undefined });
+          return ok(menu);
+        }
         if (p === ep + '/review')
           return ok({
             itemsSubtotal: '1700000',
@@ -334,29 +389,55 @@ let app, page;
               ],
             },
           ]);
+        const number = new URL(req.url).searchParams.get('number');
+        const selected = globalThis.myOrders?.find((o) => o.number === number);
+        const bill = selected
+          ? {
+              ...selected,
+              method: selected.paymentMethod,
+              destination: selected.room ? 'Room ' + selected.room : 'Table ' + selected.table,
+            }
+          : {
+              id: 'demo',
+              number,
+              method: 'manual_pos',
+              dueMinor: 150000,
+              currency: 'NGN',
+              destination: 'Table 04',
+            };
+        if (p.endsWith('/manual-payments/demo/confirm')) {
+          (globalThis.manualConfirmations ??= []).push(await req.json());
+          return ok({ paymentId: 'payment-demo' });
+        }
+        if (p.endsWith('/manual-payments/method'))
+          return ok({
+            ...bill,
+            revision: 1,
+            enabled: ['manual_pos', 'manual_transfer', 'cash_on_delivery'],
+          });
+        if (p.endsWith('/manual-payments') && number) return ok([bill]);
         if (p.endsWith('/till'))
           return ok({
             currency: 'NGN',
             day: { id: 'day', collectionMode: 'till' },
             shift: { id: 'shift', registerName: 'Main register' },
-            orders: [
-              { id: 'one', number: 'TEST-101', status: 'placed', dueMinor: 250000, refundMinor: 0 },
-            ],
+            orders: selected
+              ? [bill]
+              : [
+                  {
+                    id: 'one',
+                    number: 'TEST-101',
+                    status: 'placed',
+                    dueMinor: 250000,
+                    refundMinor: 0,
+                  },
+                ],
             nextCursor: null,
           });
         if (p.includes('/staff/mobile/inbox/')) {
           const body = await req.json();
           globalThis.ack = body;
           return ok({ read: body.read });
-        }
-        if (
-          p.endsWith('/manual-payments') &&
-          new URL(req.url).searchParams.get('number')?.startsWith('RST-')
-        ) {
-          const order = globalThis.myOrders.find(
-            (o) => o.number === new URL(req.url).searchParams.get('number'),
-          );
-          return ok([{ ...order, method: order.paymentMethod }]);
         }
         if (p.endsWith('/manual-payments'))
           return ok(
@@ -379,38 +460,57 @@ let app, page;
         return ok([]);
       };
     },
-    { menu, ep, user, outlet, outletId, images: path.resolve('../../config/hotel/product-images') },
+    {
+      menu,
+      ep,
+      user,
+      outlet,
+      outletId,
+      photos,
+      images: path.resolve('../../config/hotel/product-images'),
+    },
   );
-  await page.waitForFunction(()=>localStorage.getItem('hotelqr.pos.public-brand.v1')?.includes('data:image/png;base64,'));
-  await app.evaluate(()=>{globalThis.noLink=true;});
+  await page.waitForFunction(() =>
+    localStorage.getItem('hotelqr.pos.public-brand.v1')?.includes('data:image/png;base64,'),
+  );
+  await app.evaluate(() => {
+    globalThis.noLink = true;
+  });
   await page.reload();
-  await page.getByText('Can’t reach the hotel server',{exact:true}).waitFor();
-  assert.equal(await page.locator('input[name=email]').count(),0);
-  assert(await page.locator('.pos-link-page img').evaluate(img=>img.src.startsWith('data:image/png') && img.naturalWidth>0));
-  await page.screenshot({path:dir+'/service-unavailable.png'});
-  await page.evaluate(()=>localStorage.removeItem('hotelqr.pos.public-brand.v1'));
+  await page.getByText('Can’t reach the hotel server', { exact: true }).waitFor();
+  assert.equal(await page.locator('input[name=email]').count(), 0);
+  assert(
+    await page
+      .locator('.pos-link-page img')
+      .evaluate((img) => img.src.startsWith('data:image/png') && img.naturalWidth > 0),
+  );
+  await page.screenshot({ path: dir + '/service-unavailable.png' });
+  await page.evaluate(() => localStorage.removeItem('hotelqr.pos.public-brand.v1'));
   await page.reload();
-  await page.getByText('Can’t reach the hotel server',{exact:true}).waitFor();
-  const link=on=>page.evaluate(value=>{
-    Object.defineProperty(navigator,'onLine',{configurable:true,value});
-    window.dispatchEvent(new Event(value?'online':'offline'));
-  },on);
+  await page.getByText('Can’t reach the hotel server', { exact: true }).waitFor();
+  const link = (on) =>
+    page.evaluate((value) => {
+      Object.defineProperty(navigator, 'onLine', { configurable: true, value });
+      window.dispatchEvent(new Event(value ? 'online' : 'offline'));
+    }, on);
   await link(false);
-  await page.getByText('No internet connection',{exact:true}).waitFor();
-  await page.waitForFunction(()=>document.querySelector('.pos-link-page img')?.naturalWidth>0);
+  await page.getByText('No internet connection', { exact: true }).waitFor();
+  await page.waitForFunction(() => document.querySelector('.pos-link-page img')?.naturalWidth > 0);
   assert(!(await page.locator('.pos-link-page img').getAttribute('src')).startsWith('data:'));
-  assert(await page.evaluate(()=>document.documentElement.scrollHeight<=innerHeight));
-  await page.screenshot({path:dir+'/offline.png'});
+  assert(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight));
+  await page.screenshot({ path: dir + '/offline.png' });
   await link(true);
-  await page.getByText('Can’t reach the hotel server',{exact:true}).waitFor();
-  await page.getByRole('button',{name:'Try again'}).click();
-  await page.getByRole('button',{name:'Try again'}).waitFor();
+  await page.getByText('Can’t reach the hotel server', { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await page.getByRole('button', { name: 'Try again' }).waitFor();
   await page.getByText(/Retries every 5 seconds/).waitFor();
-  const automatic=Date.now();
-  await app.evaluate(()=>{globalThis.noLink=false;});
-  await page.locator('input[name=email]').first().waitFor({timeout:7500});
-  assert(Date.now()-automatic>=4000);
-  console.log('PASS automatic sign-in after five-second retry',Date.now()-automatic);
+  const automatic = Date.now();
+  await app.evaluate(() => {
+    globalThis.noLink = false;
+  });
+  await page.locator('input[name=email]').first().waitFor({ timeout: 7500 });
+  assert(Date.now() - automatic >= 4000);
+  console.log('PASS automatic sign-in after five-second retry', Date.now() - automatic);
   console.log('PASS offline startup, cached and bundled logos, server failure and retry');
   await page.evaluate(() => {
     const start = AudioBufferSourceNode.prototype.start;
@@ -428,12 +528,34 @@ let app, page;
   await page.locator('.pos-ticket').waitFor();
   assert.equal(await page.locator('.pos-mark .pos-version').textContent(), 'v' + version);
   await page.setViewportSize({ width: 1024, height: 768 });
-  await page.getByLabel('Destination', { exact: true }).selectOption('table/4');
+  const destination = page.getByLabel('Destination', { exact: true });
+  await destination.waitFor();
+  assert.equal(await destination.inputValue(), process.env.POS_TEST_BAR ? 'pickup' : '');
+  await destination.selectOption('table/4');
+  if (process.env.POS_TEST_BAR) {
+    await button('Add Jollof Rice').click();
+    await button('Hold').click();
+    assert.equal(await destination.inputValue(), 'pickup');
+    await page.getByText('Saved (1)').click();
+    await button('Resume').click();
+    assert.equal(await destination.inputValue(), 'table/4');
+    await destination.selectOption('room/6');
+    assert.equal(await destination.inputValue(), 'room/6');
+    await destination.selectOption('pickup');
+    await page.screenshot({ path: dir + '/pickup-' + testOutlet + '.png' });
+    console.log('PASS pickup, hold, table resume and room selection', testOutlet);
+    return;
+  }
   await button('Add Jollof Rice').click();
   await button('Add Chicken in Sauce').click();
   await button('Increase Jollof Rice').click();
   await button('Favourite Fried Rice').click();
-  await page.getByLabel('Payment method').selectOption('manual_pos');
+  const paymentChoice = page.getByLabel('Payment method');
+  assert.equal(await paymentChoice.inputValue(), 'manual_pos');
+  await paymentChoice.selectOption('manual_transfer');
+  assert.equal(await paymentChoice.inputValue(), 'manual_transfer');
+  await paymentChoice.selectOption('manual_pos');
+  console.log('PASS POS default with other methods first and manual override');
   await page.waitForTimeout(500);
   const verifyPhotos = async () => {
     await page.waitForFunction(() => {
@@ -445,9 +567,10 @@ let app, page;
           return (
             img?.complete &&
             img.naturalWidth > 0 &&
-            getComputedStyle(img).objectFit==='contain' &&
-            img.getBoundingClientRect().height>=90 &&
-            img.getBoundingClientRect().bottom<=card.querySelector('.pos-name').getBoundingClientRect().top + 1 &&
+            getComputedStyle(img).objectFit === 'contain' &&
+            img.getBoundingClientRect().height >= 90 &&
+            img.getBoundingClientRect().bottom <=
+              card.querySelector('.pos-name').getBoundingClientRect().top + 1 &&
             new URL(img.currentSrc).origin === location.origin
           );
         })
@@ -456,16 +579,45 @@ let app, page;
   };
   await verifyPhotos();
   await page.screenshot({ path: dir + '/till.png' });
+  const sync = page.getByRole('dialog', { name: 'Synchronisation Centre' });
+  await page.getByRole('button', { name: 'Synchronisation Centre' }).click();
+  await sync.getByText('Your menus and prices are up to date.').waitFor({ timeout: 18000 });
+  assert.equal(
+    await sync.locator('.sync-stats strong').nth(1).textContent(),
+    Object.keys(photos).length + ' / ' + Object.keys(photos).length,
+  );
+  await sync.getByText('Sync menu & prices').click();
+  await sync.getByText('Your menus and prices are up to date.').waitFor({ timeout: 18000 });
+  assert(
+    await sync.evaluate(
+      (d) => d.scrollWidth <= d.clientWidth && d.getBoundingClientRect().bottom <= innerHeight,
+    ),
+  );
+  await page.screenshot({ path: dir + '/sync.png' });
+  await sync.getByText('Done').click();
+  await app.evaluate(() => {
+    globalThis.photosOffline = true;
+  });
   const pendingOrder = await page.locator('.pos-ticket').innerText();
   await link(false);
   await page.locator('.pos-link-alert').waitFor();
-  await page.screenshot({path:dir+'/till-offline.png'});
-  const offlineTicket=await page.locator('.pos-ticket').innerText();
-  assert(offlineTicket.includes('Offline · draft only'));
-  assert.equal(offlineTicket.replace('Offline · draft only\n',''),pendingOrder);
+  await page.locator('.pos-link-alert').click();
+  await sync.getByText('Offline', { exact: true }).waitFor();
+  await page.screenshot({ path: dir + '/sync-offline.png' });
+  await sync.getByText('Done').click();
+  await page.getByPlaceholder('Find an item').fill('Fried Rice');
+  await page.getByPlaceholder('Find an item').fill('');
+  await verifyPhotos();
+  await page.screenshot({ path: dir + '/till-offline.png' });
+  const offlineTicket = await page.locator('.pos-ticket').innerText();
+  assert(offlineTicket.includes('Offline · new orders stay unpaid'));
+  assert.equal(
+    offlineTicket.replace('Offline · new orders stay unpaid\n', ''),
+    pendingOrder.replace('Cash on delivery\n', ''),
+  );
   await link(true);
-  await page.locator('.pos-link-alert').waitFor({state:'hidden'});
-  assert.equal(await page.locator('.pos-ticket').innerText(),pendingOrder);
+  await page.locator('.pos-link-alert').waitFor({ state: 'hidden' });
+  assert.equal(await page.locator('.pos-ticket').innerText(), pendingOrder);
   console.log('PASS live offline indicator and in-place reconnection');
   await page.keyboard.press('F1');
   await guide.getByText('Check your station').waitFor();
@@ -565,14 +717,16 @@ let app, page;
       globalThis.printJobs = [];
       globalThis.reprints = 0;
       globalThis.printerAvailable = false;
-      BrowserWindow.getAllWindows()[0].webContents.getPrintersAsync = async () =>
-        globalThis.printerAvailable ? [{ name: 'Xprinter XP-80' }] : [];
+      for (const win of BrowserWindow.getAllWindows())
+        win.webContents.getPrintersAsync = async () =>
+          globalThis.printerAvailable ? [{ name: 'Xprinter XP-80' }] : [];
       const mockPrinter = (_, win) => {
         win.webContents.print = (opts, cb) => {
           globalThis.printJobs.push(opts);
           cb(true);
         };
       };
+      for (const win of BrowserWindow.getAllWindows()) if (!win.isVisible()) mockPrinter(null, win);
       app.on('browser-window-created', mockPrinter);
       const original = dialog.showMessageBox;
       dialog.showMessageBox = async () => {
@@ -687,7 +841,7 @@ let app, page;
   );
   const ticketBefore = await page.locator('.pos-ticket').innerText();
   await page.keyboard.press('F7');
-  const history = page.getByRole('dialog', { name: 'My orders' });
+  const history = page.getByRole('region', { name: 'My orders' });
   await history.getByText('7 orders').waitFor();
   assert.equal(await app.evaluate(() => globalThis.historyFilter.day), 'today');
   await page.screenshot({ path: dir + '/history.png' });
@@ -708,12 +862,13 @@ let app, page;
       ),
     );
   }
-  await history.getByText('All dates', { exact: true }).click();
+  await history.getByLabel('Order period').selectOption('all');
   await history.getByText('8 orders').waitFor();
   await history.getByLabel('Search my orders').fill('20261215');
   await history.getByText('1 order', { exact: true }).waitFor();
   await history.getByLabel('Filter by status').selectOption('completed');
-  await history.getByLabel('Specific order date').fill('2026-12-15');
+  await history.getByLabel('Order period').selectOption('day');
+  await history.getByLabel('Order date').fill('2026-12-15');
   await history.getByRole('button', { name: 'Print bill or receipt' }).click();
   await history.getByText(/Submitted to Windows/).waitFor({ timeout: 10000 });
   assert.equal(await app.evaluate(() => globalThis.printRequests.at(-1)), 'older');
@@ -743,6 +898,21 @@ let app, page;
   await page.locator('.pos-shortcuts a[href="/"]').click();
   await button('Weekly').click();
   await page.getByText(/13 Dec 2026.*19 Dec 2026/).waitFor();
+  for (const [title, expected] of [
+    ['Paid orders', '14'],
+    ['Pending payment', '2'],
+    ['Total orders', '17'],
+    ['Balance due', '₦18,000.00'],
+  ]) {
+    assert.equal(
+      await page
+        .locator('.pos-stat-cards article')
+        .filter({ hasText: title })
+        .locator('strong')
+        .textContent(),
+      expected,
+    );
+  }
   await page.screenshot({ path: dir + '/overview.png' });
   await button('Previous period').click();
   await page.getByText(/6 Dec 2026.*12 Dec 2026/).waitFor();
@@ -760,12 +930,12 @@ let app, page;
   const screens = [
     [1024, 768, 12],
     [1024, 697, 12],
-    [800, 600, 6],
+    [800, 600, 4],
     [820, 615, 6],
     [720, 510, 4],
-    [1280, 720, 15],
-    [1280, 800, 15],
-    [1280, 1024, 20],
+    [1280, 720, 12],
+    [1280, 800, 12],
+    [1280, 1024, 16],
     [1366, 768, 15],
     [1440, 900, 15],
     [1600, 900, 15],
@@ -780,12 +950,15 @@ let app, page;
   ];
   for (const [width, height, expected] of screens) {
     await page.setViewportSize({ width, height });
-    await page.waitForFunction(count => document.querySelectorAll('.pos-product').length === count, expected);
+    await page.waitForFunction(
+      (count) => document.querySelectorAll('.pos-product').length === count,
+      expected,
+    );
     const result = await page.evaluate(() => {
       const dock = document.querySelector('.pos-shortcuts').getBoundingClientRect();
       const clipped = [
         ...document.querySelectorAll(
-          '.pos-product,.pos-pages button,.pos-ticket .pos-action,.pos-tools,.pos-filters,.pos-ticket,.pos-shortcuts a,.pos-shortcuts button,.staff-topbar,.pos-mark,.pos-version',
+          '.category-float,.pos-product,.pos-pages button,.pos-ticket .pos-action,.pos-tools,.pos-filters,.pos-ticket,.pos-shortcuts a,.pos-shortcuts button,.staff-topbar,.pos-mark,.pos-version',
         ),
       ]
         .filter((el) => {
@@ -817,10 +990,10 @@ let app, page;
   await page.setViewportSize({ width: 1024, height: 768 });
   await button('POS terminal').click();
   await page.getByText('1024 × 768', { exact: true }).waitFor();
-  assert((await page.locator('.terminal-settings').innerText()).includes('HotelQR POS ' + version));
+  assert((await page.locator('.terminal-settings').innerText()).includes('LadyLynx POS v' + version));
   await button('Check for updates').click();
-  await page.getByText('This terminal is up to date.').waitFor({timeout:5000});
-  await page.screenshot({path:dir+'/updates-1024.png'});
+  await page.getByText('This terminal is up to date.').waitFor({ timeout: 5000 });
+  await page.screenshot({ path: dir + '/updates-1024.png' });
   // The local action requests approval without starting an unassigned update.
   await app.evaluate(({ ipcMain }) => {
     globalThis.testRelease = { state: 'approval', candidate: '1.0.0-rc.30' };
@@ -828,17 +1001,21 @@ let app, page;
     ipcMain.removeHandler('pos:update');
     ipcMain.handle('pos:update', (_, mode) => {
       globalThis.updateCalls.push(mode);
-      return mode === 'inspect' && globalThis.updateCalls.includes('request') ? 'staged' : 'Waiting for the Windows service';
+      return mode === 'inspect' && globalThis.updateCalls.includes('request')
+        ? 'staged'
+        : 'Waiting for the Windows service';
     });
   });
   await button('Check for updates').click();
   await button('Request update').click();
-  await page.getByText('Request sent.', {exact: false}).waitFor();
+  await page.getByText('Request sent.', { exact: false }).waitFor();
   assert.deepEqual(await app.evaluate(() => globalThis.updateCalls), []);
-  await app.evaluate(() => {globalThis.testRelease = {state:'ready',target:'1.0.0-rc.30'};});
+  await app.evaluate(() => {
+    globalThis.testRelease = { state: 'ready', target: '1.0.0-rc.30' };
+  });
   await button('Check for updates').click();
   await button('Start update').waitFor();
-  await page.screenshot({path:dir+'/start-1024.png'});
+  await page.screenshot({ path: dir + '/start-1024.png' });
   await button('Start update').click();
   await page.getByText('Waiting for the Windows service', { exact: true }).waitFor();
   for (let i = 0; i < 10; i++) {
@@ -846,43 +1023,69 @@ let app, page;
     await page.waitForTimeout(900);
   }
   await button('Close POS and install 1.0.0-rc.30').waitFor({ timeout: 3500 });
-  assert.deepEqual(await app.evaluate(() => globalThis.updateCalls), ['inspect','request', 'inspect']);
-  await page.screenshot({path:dir+'/install-1024.png'});
-  await app.evaluate(() => {globalThis.testRelease = {state:'shift',target:'1.0.0-rc.30'};});
+  assert.deepEqual(await app.evaluate(() => globalThis.updateCalls), [
+    'inspect',
+    'request',
+    'inspect',
+  ]);
+  await page.screenshot({ path: dir + '/install-1024.png' });
+  await app.evaluate(() => {
+    globalThis.testRelease = { state: 'shift', target: '1.0.0-rc.30' };
+  });
   await button('Close POS and install 1.0.0-rc.30').click();
   await page.getByText('Close open till shifts before installing.').waitFor();
   assert(!(await app.evaluate(() => globalThis.updateCalls)).includes('install'));
-  await app.evaluate(() => {globalThis.testRelease = {state:'ready',target:'1.0.0-rc.24',rollback:true};});
+  await app.evaluate(() => {
+    globalThis.testRelease = { state: 'ready', target: '1.0.0-rc.24', rollback: true };
+  });
   await button('Check for updates').click();
   await button('Close POS and install 1.0.0-rc.24').click();
   await page.waitForTimeout(300);
   assert((await app.evaluate(() => globalThis.updateCalls)).includes('install'));
-  await app.evaluate(() => {globalThis.testRelease = {state:'failed',candidate:'1.0.0-rc.30'};});
+  await app.evaluate(() => {
+    globalThis.testRelease = { state: 'failed', candidate: '1.0.0-rc.30' };
+  });
   await button('Check for updates').click();
   await button('Request retry').waitFor();
   console.log('PASS request, download, re-check shift before close, rollback and retry');
-  await app.evaluate(() => { delete globalThis.testRelease; });
+  await app.evaluate(() => {
+    delete globalThis.testRelease;
+  });
   await button('Check for updates').click();
   await page.getByText('This terminal is up to date.').waitFor({ timeout: 5000 });
   console.log('PASS automatic update dialog refresh during repeated parent renders');
 
   await button('Toggle kiosk mode').click();
-  assert(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isKiosk()));
+  assert(
+    await app.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows()
+        .find((win) => win.isVisible())
+        .isKiosk(),
+    ),
+  );
   await button('Toggle full screen · F11').click();
   assert.equal(
-    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isKiosk()),
+    await app.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows()
+        .find((win) => win.isVisible())
+        .isKiosk(),
+    ),
     false,
   );
   await button('Toggle kiosk mode').click();
   await app.evaluate(({ BrowserWindow }) => {
-    const win = BrowserWindow.getAllWindows()[0];
+    const win = BrowserWindow.getAllWindows().find((win) => win.isVisible());
     win.focus();
     win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'F11' });
     win.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'F11' });
   });
   await page.waitForTimeout(150);
   assert.equal(
-    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isKiosk()),
+    await app.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows()
+        .find((win) => win.isVisible())
+        .isKiosk(),
+    ),
     false,
     'F11 exits kiosk',
   );
@@ -949,8 +1152,8 @@ let app, page;
   assert.equal(orders[1].payment.method, 'manual_pos');
   console.log('PASS order recovery');
   await button('Record POS payment').click();
-  await page.locator('.assisted-cashier-workspace[data-task="manual"]').waitFor();
-  assert.equal(await page.locator('.cashier-manual input[type=search]').inputValue(), 'DEMO-1');
+  await page.locator('.focused-payment .cashier-manual form').waitFor();
+  assert.match(await page.locator('.bill-toolbar').innerText(), /DEMO-1/);
   for (const [location, n, mode] of [
     ['Table 04', 18, 'manual'],
     ['Room 06', 16, 'manual'],
@@ -964,24 +1167,13 @@ let app, page;
         u.searchParams.get('bill') === 'RST-20261216-00' + n &&
         u.searchParams.get('outletId') === outletId,
     );
-    await page.locator('.assisted-cashier-workspace[data-task="' + mode + '"]').waitFor();
-    const search = page.locator(
-      mode === 'cash' ? '.cashier-till input[type=search]' : '.cashier-manual input[type=search]',
-    );
-    await page.waitForFunction(
-      ([selector, no]) => document.querySelector(selector)?.value === 'RST-20261216-00' + no,
-      [
-        mode === 'cash' ? '.cashier-till input[type=search]' : '.cashier-manual input[type=search]',
-        n,
-      ],
-    );
+    await page
+      .locator('.focused-payment ' + (mode === 'cash' ? '.cashier-till' : '.cashier-manual form'))
+      .waitFor();
+    const title = await page.locator('.bill-toolbar').innerText();
+    assert(title.includes(location) && title.includes('RST-20261216-00' + n));
+    assert.equal(await page.locator('.cashier-manual li').count(), 0);
     if (mode === 'manual') {
-      await page
-        .locator('.cashier-manual li')
-        .filter({ hasText: await search.inputValue() })
-        .getByText('Review payment')
-        .click();
-      await page.locator('.cashier-manual form').waitFor();
       await page.screenshot({ path: dir + '/payment-' + n + '.png' });
     }
   }
@@ -1120,7 +1312,30 @@ let app, page;
     assert.deepEqual(problems, [], id + JSON.stringify(problems));
   }
   await page.getByText('Review payment', { exact: true }).first().click();
-  await page.getByText('Confirm verified payment').waitFor();
+  const fullBalance = page.getByRole('checkbox', { name: /Use full balance/ });
+  const received = page.getByLabel('Amount received');
+  await fullBalance.waitFor();
+  assert(await button('Mark paid').isDisabled());
+  await received.fill('100');
+  assert(await fullBalance.isDisabled());
+  assert(await button('Mark paid').isDisabled());
+  await received.fill('');
+  await fullBalance.check();
+  assert.equal(await received.inputValue(), '1500.00');
+  assert(!(await received.isEditable()));
+  await fullBalance.uncheck();
+  assert.equal(await received.inputValue(), '');
+  assert(await button('Mark paid').isDisabled());
+  await fullBalance.check();
+  assert.equal(await app.evaluate(() => globalThis.manualConfirmations?.length ?? 0), 0);
+  await page.screenshot({ path: path.join(dir, 'quick-pay.png') });
+  await button('Mark paid').click();
+  await button('Print payment receipt').waitFor();
+  assert.deepEqual(await app.evaluate(() => globalThis.manualConfirmations), [
+    { amountMinor: 150000, expectedMethod: 'manual_pos' },
+  ]);
+  console.log('PASS full balance requires confirmation, blocks mismatches and records POS once');
+  await button('All payments').click();
   await page.locator('.cashier-till summary').click();
   assert(
     await page.evaluate(() =>
@@ -1163,6 +1378,51 @@ let app, page;
   await page.locator('input[name=email]').first().waitFor();
   assert.equal(await page.evaluate(() => sessionStorage.getItem('hotelqr.staff.access')), null);
   console.log('PASS operator isolation and suspend lock');
+
+  // The previous renderer crashed while its sign-out request was still pending.
+  await page.locator('input[name=email]').first().fill(user.email);
+  await page.locator('input[name=password]').first().fill('dummy-value');
+  await page.locator('form button[type=submit]').first().click();
+  await page.locator('.pos-ticket').waitFor();
+  const signOutErrors = [];
+  page.on('pageerror', (e) => signOutErrors.push(e.message));
+  page.on('console', (msg) => {
+    if (/Minified React error|Cannot read properties of null/.test(msg.text()))
+      signOutErrors.push(msg.text());
+  });
+  await app.evaluate(async ({ session }) => {
+    globalThis.logoutRequests = 0;
+    globalThis.retryProfile = 1;
+    await session.defaultSession.cookies.set({
+      url: 'https://staff.ternopildew.ltd.ng/api/v1/auth',
+      path: '/api/v1/auth',
+      secure: true,
+      httpOnly: true,
+      name: 'hqr_staff_refresh',
+      value: 'test-refresh-cookie',
+    });
+  });
+  await page.locator('.staff-profile-trigger').click();
+  await button('Sign out').click();
+  await page.waitForURL('**/login');
+  await page.locator('input[name=email]').first().waitFor();
+  await page.getByText('Could not load profiles.', { exact: false }).waitFor();
+  await page.getByRole('button', { name: 'Test operator', exact: true }).waitFor({ timeout: 8500 });
+  console.log('PASS automatic profile recovery');
+  assert.deepEqual(signOutErrors, []);
+  assert.equal(await app.evaluate(() => globalThis.logoutRequests), 1);
+  assert.equal(
+    await app.evaluate(
+      async ({ session }) =>
+        (await session.defaultSession.cookies.get({ name: 'hqr_staff_refresh' })).length,
+    ),
+    0,
+  );
+  assert.equal(await page.evaluate(() => sessionStorage.getItem('hotelqr.staff.access')), null);
+  assert.equal(await page.evaluate(() => sessionStorage.getItem('hotelqr.staff.user')), null);
+  console.log(
+    'PASS delayed sign-out clears the operator and returns to login without a render error',
+  );
   console.log(
     'PASS exact shortcuts and windowed cashier for ' +
       StaffPortalThemeSchema.options.length +

@@ -1,8 +1,12 @@
+import '../desktop/display-mode.css';
+import { IndependentPOS, OfflineUnlock, type LocalShift } from '../desktop/independent.js';
 import { usePosConnection, ConnectionNotice } from '../desktop/connection.js';
 import type { SsoStatus } from '@hotelqr/contracts';
+import { ProfilePicker } from '../desktop/profiles.js';
 import { PosGuide } from '../desktop/guide.js';
 import { activateTerminal } from '../desktop/policy.js';
 import { returnToNative } from '../lib/native-transfer.js';
+import { badgeSection, consumeBadgeLink } from '../lib/badge-link.js';
 import { consumeReportLink } from '@hotelqr/report-ui/report-link';
 import { SignInSkeleton } from '@hotelqr/auth-ui/loading-skeleton';
 import { RecoveryCodesPanel } from '../components/recovery-codes-panel.js';
@@ -14,7 +18,7 @@ import {
   StaffAuthThemeSchema,
   type StaffAuthTheme,
 } from '@hotelqr/contracts';
-import { mobileStart } from '../lib/mobile.js';
+import { loginStart } from '../lib/mobile.js';
 import { currentUser, saveSession } from '../lib/auth.js';
 import type { StaffIdentity } from '../lib/auth.js';
 import { useStaffI18n } from '../lib/i18n.js';
@@ -45,7 +49,14 @@ function previewTheme(): AuthTheme | null {
 
 function LoginPage() {
   const connection = usePosConnection();
-  if (connection && !connection.settings) return <ConnectionNotice connection={connection} />;
+  const [local, begin] = useState<LocalShift>();
+  if (local) return <IndependentPOS session={local} />;
+  if (connection && !connection.settings)
+    return (
+      <ConnectionNotice connection={connection}>
+        <OfflineUnlock begin={begin} />
+      </ConnectionNotice>
+    );
   return <LoginForm settings={connection?.settings} />;
 }
 
@@ -61,11 +72,14 @@ function LoginForm({ settings }: { settings?: SsoStatus }) {
     }
     if (await returnToNative()) return;
     const report = consumeReportLink('staff');
-    if (report) window.location.assign(report);
-    else await navigate({ to: mobileStart(currentUser()), replace: true });
+    const badge = consumeBadgeLink();
+    if (badge) await navigate({ to: '/security', hash: badgeSection, replace: true });
+    else if (report) window.location.assign(report);
+    else await navigate({ to: await loginStart(currentUser()), replace: true });
   };
   const queryTheme = previewTheme();
-  const [theme, setTheme] = useState<AuthTheme>(queryTheme ?? settings?.theme ?? 'aura');
+  const [configuredTheme, setTheme] = useState<AuthTheme>(queryTheme ?? settings?.theme ?? 'aura');
+  const theme = configuredTheme;
   // Load enabled methods before mounting inputs, including theme previews.
   const [presentationReady, setPresentationReady] = useState(Boolean(settings));
   const [hotelName, setHotelName] = useState(settings?.hotelName ?? 'HotelQR');
@@ -269,13 +283,15 @@ function LoginForm({ settings }: { settings?: SsoStatus }) {
     }
   };
 
-  const signInWithPasskey = async () => {
+  const [priorKey, showPrior] = useState(false);
+  const signInWithPasskey = async (legacy = false) => {
+    const portal = legacy ? '' : '?portal=staff';
     if (window.hotelPOS) return browserLogin();
     setBusy(true);
     setError('');
     try {
       if (!browserSupportsWebAuthn()) throw new Error('This browser does not support passkeys.');
-      const optionsResponse = await fetch('/api/v1/auth/passkeys/authentication/options', {
+      const optionsResponse = await fetch('/api/v1/auth/passkeys/authentication/options' + portal, {
         method: 'POST',
       });
       const ceremony = (await optionsResponse.json()) as {
@@ -287,13 +303,14 @@ function LoginForm({ settings }: { settings?: SsoStatus }) {
         throw new Error(ceremony.message ?? 'Passkey sign-in is unavailable.');
       }
       const response = await startAuthentication({ optionsJSON: ceremony.options });
-      const verification = await fetch('/api/v1/auth/passkeys/authentication/verify', {
+      const verification = await fetch('/api/v1/auth/passkeys/authentication/verify' + portal, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ challengeId: ceremony.challengeId, response }),
       });
       await saveLoginResponse(verification);
     } catch (reason) {
+      showPrior(true);
       setError(reason instanceof Error ? reason.message : 'Passkey sign-in failed.');
     } finally {
       setBusy(false);
@@ -357,7 +374,7 @@ function LoginForm({ settings }: { settings?: SsoStatus }) {
       account={credentials?.email ?? ''}
       onBack={restartSignIn}
       onSubmit={signIn}
-      onPasskey={signInWithPasskey}
+      onPasskey={() => signInWithPasskey()}
       onBadge={signInWithBadge}
       method={method}
       onMethod={setMethod}
@@ -389,7 +406,7 @@ function LoginForm({ settings }: { settings?: SsoStatus }) {
         : step === 'badge'
           ? 'Start your shift'
           : step === 'email'
-            ? 'What’s your work email?'
+            ? 'Enter your email or phone number'
             : theme === 'quiet_focus' || theme === 'prompt'
               ? 'Enter your password'
               : 'Welcome back';
@@ -413,7 +430,7 @@ function LoginForm({ settings }: { settings?: SsoStatus }) {
       : step === 'choice'
         ? 'Staff portal · Access options'
         : step === 'email'
-          ? 'Step 1 of 3 · Work email'
+          ? 'Step 1 of 3 · Email or phone'
           : theme === 'quiet_focus' || theme === 'prompt'
             ? 'Step 2 of 3 · Password'
             : 'Step 1 of 2 · Sign in';
@@ -423,7 +440,9 @@ function LoginForm({ settings }: { settings?: SsoStatus }) {
       hotelName={hotelName}
       title={title}
       description={description}
-      kicker={window.hotelPOS ? `POS v${window.hotelPOS.version} · ${signInStep}` : signInStep}
+      kicker={
+        window.hotelPOS ? `LadyLynx POS v${window.hotelPOS.version} · ${signInStep}` : signInStep
+      }
       stage={enrolling ? 'enroll' : verifying ? 'verify' : 'signin'}
       method={method}
       step={step}
@@ -441,12 +460,26 @@ function LoginForm({ settings }: { settings?: SsoStatus }) {
       busy={busy}
       preview={Boolean(queryTheme)}
     >
+      {priorKey && !busy && (
+        <button
+          type="button"
+          className="staff-auth-passkey"
+          onClick={() => void signInWithPasskey(true)}
+        >
+          Use an older Staff-only passkey
+        </button>
+      )}
       {window.hotelPOS && <PosGuide />}
+      {window.hotelPOS &&
+        !window.hotelPOS.practice &&
+        !verifying &&
+        !waitingForBrowser &&
+        !queryTheme && <ProfilePicker disabled={busy} finish={saveLoginResponse} />}
       {waitingForBrowser ? (
         <div role="status" className="staff-browser-login">
           <h2>Finish sign-in in your browser</h2>
           <p>
-            Sign in to the staff portal, confirm your account and open HotelQR POS when prompted.
+            Sign in to the staff portal, confirm your account and open LadyLynx POS when prompted.
             This request expires in five minutes.
           </p>
           <button
@@ -639,7 +672,7 @@ function CredentialForm({
         >
           <Mail aria-hidden="true" />
           <span>
-            Work email<small>Your email and account password</small>
+            Email or phone<small>Use your account password</small>
           </span>
           <ArrowRight className="hub-choice-arrow" aria-hidden="true" />
         </button>
@@ -739,7 +772,7 @@ function CredentialForm({
             disabled={busy}
             onClick={returnToEmail}
           >
-            Change email
+            Change sign-in details
           </button>
           <input type="hidden" name="email" value={email} />
         </>
@@ -749,9 +782,11 @@ function CredentialForm({
           <input
             ref={emailInput}
             name="email"
-            type="email"
+            type="text"
+            autoCapitalize="none"
+            spellCheck={false}
             autoComplete="username"
-            placeholder="name@hotel.com"
+            placeholder={t('login.email')}
             required
             value={email}
             onChange={(event) => setEmail(event.target.value)}
@@ -992,13 +1027,15 @@ function BadgeLoginForm({
         stream = media;
         video.srcObject = media;
         await video.play();
-        const detector = new Detector({ formats: ['qr_code'] });
+        const detector = new Detector({ formats: ['qr_code', 'code_128'] });
         timer = window.setInterval(() => {
           void detector
             .detect(video)
             .then((codes) => {
-              const value = codes.find((code) =>
-                code.rawValue?.startsWith('hqr_badge_v1_'),
+              const value = codes.find(
+                (code) =>
+                  code.rawValue?.startsWith('hqr_badge_v1_') ||
+                  /^[0-9]{24}$/.test(code.rawValue ?? ''),
               )?.rawValue;
               if (!value) return;
               setCredential(value);
@@ -1077,12 +1114,18 @@ function BadgeLoginForm({
           onChange={(event) => setCredential(event.currentTarget.value.trim())}
           type="password"
           disabled={busy}
-          autoFocus={deskMode || hubMode}
+          autoFocus
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' && credential) {
+              event.preventDefault();
+              event.currentTarget.form?.querySelector<HTMLInputElement>('input[name=pin]')?.focus();
+            }
+          }}
           aria-describedby={
             deskMode ? 'shift-badge-help' : terminalMode ? 'scan-badge-help' : undefined
           }
           autoComplete="off"
-          placeholder="Scan or enter badge code"
+          placeholder="Scan badge QR or barcode"
           required
         />
       </label>
@@ -1098,8 +1141,9 @@ function BadgeLoginForm({
       )}
       <label className="staff-auth-field">
         <span>Six-digit staff PIN</span>
-        <span className={embedded ? 'auth-password-field' : undefined}>
+        <span className="auth-password-field">
           <input
+            id="staff-badge-login-pin"
             name="pin"
             type={showPin ? 'text' : 'password'}
             disabled={busy}
@@ -1110,16 +1154,16 @@ function BadgeLoginForm({
             placeholder="000000"
             required
           />
-          {embedded && (
-            <button
-              type="button"
-              disabled={busy}
-              aria-label={showPin ? 'Hide staff PIN' : 'Show staff PIN'}
-              onClick={() => setShowPin((value) => !value)}
-            >
-              {showPin ? 'Hide' : 'Show'}
-            </button>
-          )}
+          <button
+            type="button"
+            disabled={busy}
+            aria-label={showPin ? 'Hide staff PIN' : 'Show staff PIN'}
+            aria-controls="staff-badge-login-pin"
+            aria-pressed={showPin}
+            onClick={() => setShowPin((value) => !value)}
+          >
+            {showPin ? 'Hide' : 'Show'}
+          </button>
         </span>
       </label>
       {scanNotice ? <p className="staff-auth-notice">{scanNotice}</p> : null}
@@ -1134,7 +1178,7 @@ function BadgeLoginForm({
       </button>
       {!terminalMode && (
         <button className="staff-auth-method" type="button" disabled={busy} onClick={usePassword}>
-          {hubMode ? 'Choose another sign-in method' : 'Use email and password'}{' '}
+          {hubMode ? 'Choose another sign-in method' : 'Use email or phone and password'}{' '}
           <span aria-hidden="true">→</span>
         </button>
       )}

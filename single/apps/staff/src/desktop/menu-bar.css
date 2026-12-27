@@ -1,0 +1,186 @@
+@media screen {
+  .pos-menubar {
+    z-index: 26;
+    display: flex;
+    align-items: center;
+    padding-inline: 9px;
+    gap: 5px;
+    color: var(--staff-ink);
+  }
+  .pos-menubar--command_row {
+    position: sticky;
+    top: calc(var(--staff-topbar-height) + var(--pos-caption-height, 0px));
+    height: var(--pos-menu-height);
+    background: var(--staff-paper);
+    border-bottom: 1px solid var(--staff-line);
+  }
+  .pos-menubar--title_bar {
+    width: 100%;
+    height: 100%;
+    color: var(--pos-caption-text, #edf6ee);
+  }
+  .pos-menubar--compact {
+    position: relative;
+    z-index: 1;
+    flex: none;
+    padding: 0;
+  }
+  .pos-menubar--title_bar :is(button, a),
+  .pos-menu-panel {
+    -webkit-app-region: no-drag;
+    app-region: no-drag;
+  }
+  .pos-menu-strip {
+    display: flex;
+    align-items: center;
+    height: 100%;
+    flex: none;
+  }
+  .pos-menu-spacer {
+    flex: 1;
+    height: 100%;
+    min-width: 18px;
+  }
+  .pos-caption-mark {
+    flex: none;
+    margin-inline: 2px;
+  }
+  .pos-menu-group, .pos-compact-root {
+    position: relative;
+  }
+  .pos-menu-group > button, .pos-compact-trigger, .pos-menu-search {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 31px;
+    border: 1px solid transparent;
+    border-radius: 5px;
+    padding-inline: 8px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-size: .82rem;
+    white-space: nowrap;
+    font-weight: 630;
+  }
+  .pos-compact-trigger, .pos-menu-search {
+    background: var(--staff-soft);
+    border-color: var(--staff-line);
+  }
+  .pos-menu-search {
+    height: 28px;
+  }
+  .pos-menu-search kbd {
+    font: inherit;
+    font-size: .68rem;
+    padding: 1px 3px;
+    border: 1px solid currentColor;
+    border-radius: 3px;
+    opacity: .8;
+  }
+  .pos-menubar--title_bar .pos-menu-search {
+    background: #265244;
+    border-color: #53796a;
+  }
+  .pos-menu-group > button:is(:hover, [aria-expanded='true']),
+  .pos-menu-panel :is(a, button):is(:hover, :focus-visible, [data-status='active'], [aria-pressed='true']) {
+    background: var(--staff-soft);
+    color: var(--staff-ink);
+  }
+  .pos-menubar--title_bar .pos-menu-group > button:is(:hover, [aria-expanded='true']),
+  .pos-menubar--title_bar .pos-compact-trigger {
+    background: #305a4c;
+    color: #edf6ee;
+    border-color: #597b70;
+  }
+  .pos-menu-panel {
+    position: absolute;
+    inset: 100% auto auto 0;
+    z-index: 2;
+    width: max-content;
+    min-width: min(220px, 44vw);
+    max-width: min(310px, 60vw);
+    max-height: min(65vh, 520px);
+    padding: 5px;
+    overflow: auto;
+    border: 1px solid var(--staff-line);
+    border-radius: 8px;
+    background: var(--staff-paper);
+    color: var(--staff-ink);
+    box-shadow: 0 10px 28px #172e2940;
+  }
+  .pos-menu-panel :is(a, button) {
+    display: flex;
+    width: 100%;
+    min-height: 40px;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 8px;
+    border: 0;
+    border-radius: 5px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-size: .86rem;
+    text-align: start;
+    text-decoration: none;
+  }
+  .pos-menu-panel :is(a, button) svg { flex: none; color: var(--staff-brand); }
+  .pos-compact-root .pos-compact-panel {
+    display: grid;
+    grid-template-columns: minmax(110px, 2fr) minmax(155px, 3fr);
+    max-width: min(410px, 92vw);
+    width: max-content;
+  }
+  .pos-compact-groups {
+    border-inline-end: 1px solid var(--staff-line);
+    padding-inline-end: 4px;
+  }
+  .pos-compact-items { padding-inline-start: 4px; }
+  .pos-menu-next { margin-inline-start: auto; }
+  .pos-menu-attention {
+    display: inline-grid;
+    place-items: center;
+    min-width: 17px;
+    min-height: 16px;
+    border-radius: 9px;
+    padding-inline: 3px;
+    background: #a64225;
+    color: #fff;
+    font-size: 10px;
+  }
+  @media (max-width: 900px) {
+    .pos-menu-group > button { padding-inline: 6px; }
+  }
+}
+@media print { .pos-menubar { display: none !important; } }
+
+@media screen {
+  /* Keep incoming orders, the connection indicator and notifications visible while
+     a caption menu is open. The status row is immediately below the caption. */
+  .pos-menubar--title_bar .pos-menu-panel {
+    inset-block-start: calc(100% + 53px);
+  }
+  @media (min-width: 1450px) {
+    .pos-menubar--title_bar .pos-menu-panel {
+      inset-block-start: calc(100% + 65px);
+    }
+  }
+}
+@media screen {
+  .pos-menu-version {
+    flex: none;
+    margin-inline: 5px 9px;
+    padding-inline-start: 10px;
+    border-inline-start: 1px solid color-mix(in srgb, currentColor 30%, transparent);
+    font: 600 11px/1.5 'Inter Variable', sans-serif;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    letter-spacing: .02em;
+  }
+  .pos-menubar--compact .pos-menu-version {
+    margin-inline: auto 0;
+    padding: 0;
+    border: 0;
+  }
+}

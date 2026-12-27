@@ -13,11 +13,11 @@ using Microsoft.Win32;
 
 public class SignedFile { public string data,signature; }
 public class Release { public string version,product,platform,sha256,archive,app,helper,publisher; public long expires,size; }
-public class Plan { public SignedFile target,recovery; public string job; public bool ready,rollback; public int seconds; }
+public class Plan { public SignedFile target,recovery; public string job,diagnostic; public bool ready,rollback; public int seconds; }
 public class Report { public string version,status,job; }
 public class ProgressReport : Report { public int percent; public string blocker; }
 public class FailureReport : Report { public string reason; }
-public class Updater : ServiceBase {
+public partial class Updater : ServiceBase {
  const string Api="https://staff.ternopildew.ltd.ng/api/v1/staff/pos-updates";
  const string Origin="https://updates.ternopildew.com/windows/";
  const string Publisher="__PUBLISHER__";
@@ -71,44 +71,23 @@ public class Updater : ServiceBase {
    }
   }
  }
- static Plan Poll(string status,string job="",string reason=null,int percent=-1,string blocker=null){
-  var req=Request(Api);
+ static HttpWebRequest DeviceRequest(string suffix){
+  var req=Request(Api+suffix);
   var encrypted=(byte[])Registry.GetValue(@"HKEY_LOCAL_MACHINE\SOFTWARE\HotelQR\SharedPOS","RegistrationV1",null);
   var id=ProtectedData.Unprotect(encrypted,null,DataProtectionScope.LocalMachine);
   Check(id.Length==32,"registration");
   req.Headers["Authorization"]="Device "+Convert.ToBase64String(id).TrimEnd(new char[]{'='}).Replace('+','-').Replace('/','_');
   Array.Clear(id,0,id.Length);
   req.ContentType="application/json";req.Method="POST";
+  return req;
+ }
+ static Plan Poll(string status,string job="",string reason=null,int percent=-1,string blocker=null){
+  var req=DeviceRequest("");
   var bytes=percent>=0 ? Encode(new ProgressReport{version=Version(),status=status,job=job,percent=percent,blocker=blocker??"idle"}) : reason==null ? Encode(new Report{version=Version(),status=status,job=job})
    : Encode(new FailureReport{version=Version(),status=status,job=job,reason=reason});
   req.ContentLength=bytes.Length;
   using(var output=req.GetRequestStream())output.Write(bytes,0,bytes.Length);
   using(var input=new MemoryStream()){Copy(req,input,32768);return Decode<Plan>(input.ToArray());}
- }
- static void Authenticode(string path){
-  // Read only a fixed system tool and a path derived from signed, validated SHA-256.
-  var ps=Path.Combine(Environment.SystemDirectory,@"WindowsPowerShell\v1.0\powershell.exe");
-#if LEGACY
-  // Match Legacy Setup's working-directory-based PowerShell 5.1 check.
-  // Never interpolate a path supplied by a user, the portal or a server.
-  var file=Path.GetFileName(path);
-  Check(Regex.IsMatch(file,@"\A[a-f0-9]{64}\.exe\z") && path==Path.Combine(home,file),"publisher");
-  string code="$ErrorActionPreference='Stop';try { $s=Get-AuthenticodeSignature -LiteralPath '.\\"+file+"';"+
-   "if($s.Status -ne 'Valid'){exit (20+[int]$s.Status)};"+
-   "if(!$s.TimeStamperCertificate){exit 11};"+
-   "if([BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($s.SignerCertificate.RawData)).Replace('-','') -ne '"+Publisher+"'){exit 12};"+
-   "exit 0 } catch {exit 13}";
-  using(var proc=Process.Start(new ProcessStartInfo(ps,"-NoLogo -NoProfile -NonInteractive -Command \""+code+"\""){UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=home})){
-   int result=proc.WaitForExit(90000)?proc.ExitCode:-1;
-   if(result!=0)Write("Publisher check "+file.Substring(0,8)+" "+(result==11?"missing timestamp":result==12?"unexpected signer":result==13?"PowerShell error":result>=20&&result<=30?"SignatureStatus "+(result-20):"process exit "+result));
-   Check(result==0,"publisher");
-  }
-#else
-  string code="$s=Get-AuthenticodeSignature -LiteralPath '"+path.Replace("'","''")+"';if($s.Status -ne 'Valid' -or !$s.TimeStamperCertificate -or [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($s.SignerCertificate.RawData)).Replace('-','') -ne '"+Publisher+"'){exit 1};exit 0";
-  using(var proc=Process.Start(new ProcessStartInfo(ps,"-NoLogo -NoProfile -NonInteractive -EncodedCommand "+Convert.ToBase64String(Encoding.Unicode.GetBytes(code))){UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=home})){
-   Check(proc.WaitForExit(90000)&&proc.ExitCode==0,"publisher");
-  }
-#endif
  }
  static string Package(Release p,string job=null){
   string path=Path.Combine(home,p.sha256+".exe");
@@ -116,7 +95,7 @@ public class Updater : ServiceBase {
    File.Delete(path);
    foreach(string url in new[]{Origin+p.sha256+".exe",Api+"/files/"+p.sha256}){
     try{
-     int last=0;
+     Step(url.StartsWith(Origin)?"download":"fallback");int last=0;
      using(var f=File.Create(path+".part"))Copy(Request(url),f,p.size,delegate(long count){
        if(job==null)return;
        int pc=(int)(count*100/p.size);
@@ -130,12 +109,12 @@ public class Updater : ServiceBase {
      File.Move(path+".part",path);Write("Verified download "+new Uri(url).Host);break;
     } catch(Exception e){
      if(!(e is WebException || e is IOException || e is InvalidDataException) || url.StartsWith(Api))throw;
-     Write("Retrying through staff portal: "+Failure(e));
+     ErrorStep(e);Write("Retrying through staff portal: "+Failure(e));
     }
     finally{File.Delete(path+".part");}
    }
   }
-  Authenticode(path);
+  Step("hash");Authenticode(path);
   return path;
  }
  // Report only a small, known set of causes. Paths and credentials stay local.
@@ -167,20 +146,20 @@ public class Updater : ServiceBase {
  static void Install(Release p,string path){
   Check(Hash(path)==p.sha256,"staged installer changed");
   using(var proc=Process.Start(new ProcessStartInfo(path,"/S"){UseShellExecute=false,WorkingDirectory=home})){
-   proc.WaitForExit();Check(proc.ExitCode==0,"installation");
+   proc.WaitForExit();Step("installerExit",proc.ExitCode);Check(proc.ExitCode==0,"installation");
   }
   Check(Version()==p.version&&Hash(Path.Combine(install,"HotelQR POS.exe"))==p.app&&
    Hash(Path.Combine(install,@"resources\app.asar"))==p.archive&&Hash(Path.Combine(install,@"resources\HotelQRDevice.exe"))==p.helper,"installed files");
  }
  static void Finish(string status,string id){
-  Write(status+" "+id);
+  Step("complete");QueueTrace(status);Write(status+" "+id);
   File.WriteAllText(Path.Combine(home,"result"),id+" "+status);
   File.Delete(recovery);File.Delete(active);File.Delete(pending);
  }
  static void Restore(){
   if(Busy())return;
   var plan=Decode<Plan>(File.ReadAllBytes(recovery));
-  var p=Verify(plan.recovery,true);
+  traceJob=plan.job;Phase("restore");var p=Verify(plan.recovery,true);package=p.sha256;
   Install(p,Package(p));Finish("recovered",plan.job);
  }
  static int Cycle(){
@@ -192,15 +171,19 @@ public class Updater : ServiceBase {
    Poll(r[1],r[0]);File.Delete(result);
   }
   var plan=Poll("check");
+  if(plan.diagnostic!=null)Inspect(plan.diagnostic);
   if(plan.target==null){File.Delete(pending);return Math.Max(15,Math.Min(1800,plan.seconds));}
   Check(Regex.IsMatch(plan.job,"^[a-f0-9-]{36}$"),"job");
+  traceJob=plan.job;Phase("manifest");
+  try{
   var target=Verify(plan.target);var previous=Verify(plan.recovery);
   Check(previous.version==Version()&&target.version!=previous.version,"source version");
   Write("Staging "+target.version);
-  try{
+   Phase("target",target.sha256);
    var file=Path.Combine(home,target.sha256+".exe");
    if(!File.Exists(file))Poll("downloading",plan.job,null,0);
    file=Package(target,plan.job);
+   Phase("recovery",previous.sha256);
    if(!File.Exists(Path.Combine(home,previous.sha256+".exe")))Poll("downloading",plan.job,null,100);
    Package(previous);
    foreach(var f in Directory.GetFiles(home,"*.exe")){
@@ -208,7 +191,7 @@ public class Updater : ServiceBase {
     if(Regex.IsMatch(stem,"^[a-f0-9]{64}$")&&stem!=previous.sha256&&stem!=target.sha256)File.Delete(f);
    }
    if(!File.Exists(pending)||File.ReadAllText(pending)!=target.version)File.WriteAllText(pending,target.version);
-   var hold=Blocker();var current=Poll(hold!=null?"waiting":"staged",plan.job,null,100,hold);
+   Phase("readiness");var hold=Blocker();var current=Poll(hold!=null?"waiting":"staged",plan.job,null,100,hold);
    if(current.job!=plan.job||!current.ready||Busy())return 60;
    File.WriteAllText(active,plan.job);
    try {
@@ -216,11 +199,13 @@ public class Updater : ServiceBase {
     current=Poll("installing",plan.job);
     if(current.job!=plan.job||!current.ready||Busy())return 60;
     File.WriteAllBytes(recovery+".tmp",Encode(plan));File.Move(recovery+".tmp",recovery);
+    Phase(plan.rollback?"rollback":"install",target.sha256);
     try{Install(target,file);}
-    catch(Exception e){Write("Recovery required "+e.GetType().Name);Restore();return 5;}
+    catch(Exception e){ErrorStep(e);QueueTrace("failed");Write("Recovery required "+e.GetType().Name);Restore();return 5;}
     Finish(plan.rollback?"rolled_back":"installed",plan.job);
    }finally{if(!File.Exists(recovery))File.Delete(active);}
   }catch(Exception e){
+   ErrorStep(e);QueueTrace("failed");
    Write("Staging failed "+Failure(e)+" "+e.GetType().Name+" "+(e is InvalidDataException?e.Message:""));
    if(!File.Exists(recovery))Poll("failed",plan.job,Failure(e));
   }
@@ -256,7 +241,9 @@ public class Updater : ServiceBase {
    var since=DateTime.UtcNow;
    while(!StopOrWait(wait,since)){
     since=DateTime.UtcNow;
-    try{wait=Cycle();}catch(Exception e){Write("Check failed "+e.GetType().Name+" "+(e is WebException?((WebException)e).Status.ToString():e is MissingMethodException?e.Message:""));wait=60;}
+    BeginTrace();
+    try{wait=Cycle();}catch(Exception e){ErrorStep(e);QueueTrace("failed");Write("Check failed "+e.GetType().Name+" "+(e is WebException?((WebException)e).Status.ToString():e is MissingMethodException?e.Message:""));wait=60;}
+    FlushTraces();
    }
   }){IsBackground=true}.Start();
  }

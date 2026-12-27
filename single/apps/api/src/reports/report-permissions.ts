@@ -1,3 +1,15 @@
+import { myTasks } from '../staff/tasks.js';
+function shared(actor: StaffUserData, id: string, pack: string) {
+  const key = ['finance', 'payments'].includes(pack)
+    ? 'reports.finance'
+    : ['operations', 'products'].includes(pack)
+      ? 'reports.operations'
+      : undefined;
+  return (
+    !!key &&
+    !!actor.grants?.some((g) => g.propertyId === id && !g.outletId && g.tasks.includes(key))
+  );
+}
 import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaClient, type ReportRun, type ReportRecipient } from '@prisma/client';
 import type { ReportPack } from '@hotelqr/contracts';
@@ -20,10 +32,11 @@ export class ReportPermissions {
     });
     if (!user || user.status !== 'active')
       throw new ForbiddenException('Report account is inactive');
-    return {
+    const actor = {
       ...user,
       roles: user.roleAssignments.map((r) => ({ ...r, outletId: r.outletId ?? undefined })),
     };
+    return { ...actor, grants: await myTasks(this.db, actor) };
   }
   async ownerProperties(actor: StaffUserData) {
     const owners = actor.roles.filter((r) => r.role === 'group_admin' && !r.outletId);
@@ -55,9 +68,14 @@ export class ReportPermissions {
       ];
     if (actor.roles.some((r) => r.propertyId === propertyId && r.role === 'property_admin'))
       return ['operations', 'finance', 'payments', 'products'];
-    if (actor.roles.some((r) => r.propertyId === propertyId && r.role === 'manager'))
-      return ['operations', 'products'];
-    return [];
+    const packs: ReportPack[] = [];
+    if (
+      actor.roles.some((r) => r.propertyId === propertyId && r.role === 'manager') ||
+      shared(actor, propertyId, 'operations')
+    )
+      packs.push('operations', 'products');
+    if (shared(actor, propertyId, 'finance')) packs.push('finance', 'payments');
+    return packs;
   }
   async recipientScope(
     actor: StaffUserData,
@@ -76,7 +94,7 @@ export class ReportPermissions {
       (r) =>
         r.propertyId === recipient.propertyId && ['manager', 'property_admin'].includes(r.role),
     );
-    const fullRole = roles.some((r) => !r.outletId);
+    const fullRole = roles.some((r) => !r.outletId) || shared(actor, recipient.propertyId, pack);
     const roleOutlets = roles.flatMap((r) => (r.outletId ? [r.outletId] : []));
     if (!outletIds.length) {
       if (recipient.outletIds.length || !fullRole)

@@ -1,9 +1,10 @@
+import JsBarcode from 'jsbarcode';
+import { lookupCode } from '../payment/collections-policy.js';
 import type { PrintStyle } from '@hotelqr/contracts';
-import { readFile } from 'node:fs/promises';
+import { receiptFont, thermalLogo, receiptCode, invoiceImage } from './receipt-platform.js';
 import { PDFDocument, rgb, type PDFFont, type PDFImage, type PDFPage } from 'pdf-lib';
 import fontkit from '@pdf-lib/fontkit';
-import QRCode from 'qrcode';
-import sharp from 'sharp';
+import { reportDay, reportPrintDates } from '../reports/print-dates.js';
 import {
   RECEIPT_PAPERS,
   receiptPrintWidthMm,
@@ -13,6 +14,7 @@ import {
 } from '@hotelqr/contracts';
 
 export type { ReceiptPaper } from '@hotelqr/contracts';
+export const internalOrderSignatures = ['Responsible person signature', 'Staff signature'] as const;
 export const documentNames = {
   sales: 'Sales receipt',
   check: 'Guest check',
@@ -25,17 +27,35 @@ export const documentNames = {
 } as const;
 export type OrderDocument = keyof typeof documentNames;
 export interface ReceiptPrintContext {
+  lookup?: 'qr' | 'barcode' | 'off';
+  transfer?: {
+    bankName: string;
+    accountName: string;
+    accountNumber: string;
+    expires: Date;
+    ref: string;
+  };
+  serviceCount?: {
+    unit?: 'tray' | 'person';
+    units?: number;
+    rateMinor?: number;
+    waived: boolean;
+  } | null;
   style?: PrintStyle;
   kind?: OrderDocument;
   vatRate?: string | null;
   registration?: string;
   reprint?: boolean;
   promotionMinor?: string;
+  promotionName?: string;
   discountMinor?: string;
   adjustedMinor?: string;
+  voidMinor?: string;
+  originalTotalMinor?: string;
   postedAt?: Date;
   staffNotes?: string | null;
   staffName?: string;
+  executiveName?: string;
   settlements?: Array<{
     reference: string;
     provider: string;
@@ -62,6 +82,14 @@ export interface ReceiptPrintContext {
   firsSandbox?: boolean;
   firsRevisionPending?: boolean;
   synthetic?: boolean;
+  // Local documents never assert a server payment, reservation or verification code.
+  local?: {
+    title?: string;
+    badge: string;
+    notices: string[];
+    lines: string[];
+    omitTotals?: boolean;
+  };
   items?: Array<{
     id: string;
     unitMinor: string;
@@ -74,6 +102,8 @@ export interface ReceiptPrintContext {
     method: string;
     provider: string;
     reference?: string | null;
+    sender?: string;
+    transferReference?: string;
     status: string;
     amountMinor: string;
     refundedMinor?: string;
@@ -174,6 +204,8 @@ export function receiptSettlement(
 
 export function paymentLabel(method: string) {
   switch (method.toLowerCase()) {
+    case 'ussd':
+      return 'USSD';
     case 'manual_transfer':
     case 'transfer':
     case 'bank_transfer':
@@ -216,6 +248,8 @@ export function customerPayments(context: ReceiptPrintContext) {
         amount: p.amountMinor,
         currency: p.currency,
         reference: p.customerReference,
+        sender: p.sender,
+        transferReference: p.transferReference,
         time: stamp(p.paidAt ?? undefined, context.timeZone ?? 'UTC'),
         tendered: change > 0n ? tendered.toString() : null,
         change: change > 0n ? change.toString() : null,
@@ -248,33 +282,59 @@ export function stamp(value: Date | string | undefined, zone: string) {
 }
 
 /** Receipt-only renderer and font assets. No dependency on QR cards, staff IDs or reports. */
+type IssuedOrder = PlaceOrderResponse['order'];
+export type PrintableReceipt = {
+  order: Pick<IssuedOrder, 'id' | 'currency' | 'number' | 'status' | 'totalsMinor'> &
+    Partial<Pick<IssuedOrder, 'dailyNumber' | 'scheduledFor'>> & {
+      items: Array<
+        Pick<IssuedOrder['items'][number], 'id' | 'quantity' | 'name' | 'lineMinor' | 'notes'>
+      >;
+    };
+  firs?: PlaceOrderResponse['firs'];
+};
 export async function buildReceiptPdf(
-  receipt: PlaceOrderResponse,
+  receipt: PrintableReceipt,
   propertyName: string,
   context: ReceiptPrintContext = {},
+) {
+  // Dynamic PDF subsetting can lose glyphs on thermal drivers. Embed a complete
+  // prebuilt Latin font and restart with the full typeface for any other script.
+  try {
+    return await renderReceipt(receipt, propertyName, context, 'compact');
+  } catch (error) {
+    if (!(error instanceof NeedsFullFont)) throw error;
+    return renderReceipt(receipt, propertyName, context, 'inter');
+  }
+}
+
+class NeedsFullFont extends Error {}
+
+async function renderReceipt(
+  receipt: PrintableReceipt,
+  propertyName: string,
+  context: ReceiptPrintContext,
+  family: 'compact' | 'inter',
 ) {
   const document = await PDFDocument.create();
   document.registerFontkit(fontkit);
   const [regular, bold] = await Promise.all([
-    document.embedFont(
-      await readFile(new URL('../../assets/receipt/inter-400.ttf', import.meta.url)),
-      { subset: false },
-    ),
-    document.embedFont(
-      await readFile(new URL('../../assets/receipt/inter-500.ttf', import.meta.url)),
-      { subset: false },
-    ),
+    document.embedFont(await receiptFont(`${family}-400`), { subset: false }),
+    document.embedFont(await receiptFont(`${family}-500`), { subset: false }),
   ]);
   const charset = new Set(regular.getCharacterSet());
   const clean = (value: string) =>
     Array.from(value.normalize('NFC'))
       .filter((c) => c >= ' ' || c === '\n')
-      .map((c) => (c === '\n' || charset.has(c.codePointAt(0)!) ? c : '?'))
+      .map((c) => {
+        if (c === '\n' || charset.has(c.codePointAt(0)!)) return c;
+        if (family === 'compact') throw new NeedsFullFont();
+        return '?';
+      })
       .join('');
   const kind = context.kind ?? (context.guestBill ? 'check' : 'sales');
   const ticket = kind === 'kot' || kind === 'bot',
     internal = kind === 'reconciliation';
-  const documentType = documentNames[kind];
+  const documentType = context.local?.title ?? documentNames[kind];
   document.setTitle(`${propertyName} ${documentType} ${receipt.order.number}`);
   document.setAuthor(propertyName);
   document.setCreator(propertyName);
@@ -327,6 +387,15 @@ export async function buildReceiptPdf(
     receipt.order.currency,
     receipt.order.status,
   );
+  if (context.local) {
+    settlement.status = context.local.badge;
+    settlement.showBalance = false;
+  }
+  const ownerMeal = context.paymentMethod === 'owner_internal';
+  if (ownerMeal) {
+    settlement.status = 'Internal';
+    settlement.showBalance = false;
+  }
   let page: PDFPage;
   let y = 0;
   const ends: number[] = [];
@@ -371,6 +440,7 @@ export async function buildReceiptPdf(
     fontSize = size,
     color = ink,
   ) => page.drawText(clean(text), { x, y: baseline, size: fontSize, font, color });
+  const daily = receipt.order.dailyNumber ? 'Record ID: ' + receipt.order.dailyNumber : '';
   const newPage = () => {
     if (page) ends.push(y);
     page = document.addPage([pageWidth, height]);
@@ -382,6 +452,10 @@ export async function buildReceiptPdf(
       }
       for (const line of wrap(`${documentType} ${receipt.order.number} · continued`, content)) {
         draw(line, margin, y, regular, size, grey);
+        y -= lineHeight;
+      }
+      if (daily) {
+        draw(daily, margin, y, bold, size);
         y -= lineHeight;
       }
       y -= 10;
@@ -439,12 +513,7 @@ export async function buildReceiptPdf(
   let logo: PDFImage | undefined;
   if (style?.logo !== false && context.hotel?.logo && context.hotel.logo.byteLength <= 2_000_000) {
     try {
-      const image = thermal
-        ? await sharp(context.hotel.logo, { limitInputPixels: 16_000_000 })
-            .grayscale()
-            .png()
-            .toBuffer()
-        : context.hotel.logo;
+      const image = thermal ? await thermalLogo(context.hotel.logo) : context.hotel.logo;
       logo = await document.embedPng(image);
     } catch {
       try {
@@ -523,10 +592,11 @@ export async function buildReceiptPdf(
   if (context.synthetic || context.reprint) y -= thermal ? 5 : 8;
   const ref =
     kind === 'vat' ? (receipt.firs?.invoiceNumber ?? receipt.order.number) : receipt.order.number;
-  const title = documentType.toUpperCase();
+  const title = ownerMeal && kind === 'check' ? 'EXECUTIVE ORDER' : documentType.toUpperCase();
   if (ticket || internal) {
     aligned(title, 'left', true, thermal ? 10 : 15);
     aligned(ref, 'left', true, thermal ? 10 : 12);
+    if (daily) aligned(daily, 'left', true, thermal ? 10 : 12);
     if (ticket) {
       const units = receipt.order.items.reduce((n, i) => n + i.quantity, 0);
       aligned(
@@ -552,10 +622,16 @@ export async function buildReceiptPdf(
     const refSize = thermal ? (narrow ? 7.5 : 8) : smallSheet ? 9 : 11;
     const badgeSize = thermal ? 7.5 : smallSheet ? 8 : 10;
     const badgeWidth = measured(settlement.status, bold, badgeSize) + (thermal ? 12 : 18);
-    const refWidth = measured(clean(ref), bold, refSize);
+    // Measure one column so the order and Record ID share a left edge even on narrow rolls.
+    const references = [ref];
+    if (daily && ref !== receipt.order.number) references.push(receipt.order.number);
+    if (daily) references.push(daily);
+    const refLines = references.flatMap((value) => wrap(value, content, bold, refSize));
+    const refWidth = Math.max(0, ...refLines.map((line) => measured(line, bold, refSize)));
+    const refSpacing = Math.max(lineHeight, refSize * 1.3);
     const gap = thermal ? 9 : 14;
     const stacked = refWidth + badgeWidth + gap > content;
-    ensure((stacked ? 5 : 4) * lineHeight + 20);
+    ensure((stacked ? 4 : 3) * lineHeight + refLines.length * refSpacing + 20);
     const side = (content - measured(title, bold, titleSize)) / 2 - 7;
     if (side > 8 && design !== 'minimal' && !compact) {
       const length = design === 'classic' ? Math.min(side, 24) : side;
@@ -578,19 +654,19 @@ export async function buildReceiptPdf(
     }
     aligned(title, 'center', true, titleSize);
     y -= thermal ? (compact ? 3 : 6) : 10;
-    if (stacked) {
-      aligned(ref, 'center', true, refSize);
-      y -= 5;
-    }
     const grouped = design !== 'ledger' && design !== 'signature';
-    const left = grouped ? margin + (content - refWidth - gap - badgeWidth) / 2 : margin;
+    const blockWidth = stacked ? refWidth : refWidth + gap + badgeWidth;
+    const left = grouped || stacked ? margin + (content - blockWidth) / 2 : margin;
+    for (const [i, line] of refLines.entries()) {
+      draw(line, left, y - i * refSpacing, bold, refSize);
+    }
+    if (stacked) y -= refLines.length * refSpacing + 5;
     const badgeX = stacked
       ? margin + (content - badgeWidth) / 2
       : grouped
         ? left + refWidth + gap
         : width - margin - badgeWidth;
     ensure(badgeSize + 12);
-    if (!stacked) draw(ref, left, y, bold, refSize);
     const solid = settlement.status === 'Paid' && design !== 'minimal';
     page!.drawRectangle({
       x: badgeX + 0.4,
@@ -610,6 +686,7 @@ export async function buildReceiptPdf(
       solid ? rgb(1, 1, 1) : ink,
     );
     y -= thermal ? (compact ? 16 : 20) : 25;
+    if (!stacked) y -= (refLines.length - 1) * refSpacing;
     if (!grouped) {
       y += 6;
       line(design === 'ledger' ? 0.55 : 1, ink);
@@ -663,6 +740,13 @@ export async function buildReceiptPdf(
     ['Supplier', kind === 'vat' && logo ? propertyName : null],
     ['Supplier TIN', kind === 'vat' ? receipt.firs?.merchantTin : null],
     ['Registration', kind === 'vat' ? context.registration : null],
+    ...(internal
+      ? reportPrintDates({
+          zone,
+          day: reportDay(context.placedAt ?? new Date(), zone),
+          printedAt: context.printedAt,
+        })
+      : []),
   ];
   const metadata = (fields: Detail[]) => {
     const valid = fields.filter((field): field is [string, string] => Boolean(field[1]));
@@ -715,6 +799,7 @@ export async function buildReceiptPdf(
   if (details.some(([, v]) => v)) metadata(details);
   const { currency, totalsMinor: totals } = receipt.order;
   const money = (v: string | bigint, c: string = currency) => receiptMoney(String(v), c);
+  for (const notice of context.local?.notices ?? []) text(notice, true);
   if (receipt.order.items.length && kind !== 'refund') {
     if (thermal) divider();
     else section('Items');
@@ -737,7 +822,8 @@ export async function buildReceiptPdf(
       if (ticket && detail?.allergens?.length)
         text('ALLERGENS: ' + detail.allergens.join(', ').toUpperCase(), true);
       const note = detail?.notes ?? item.notes;
-      if (note && (ticket || kind === 'digital')) text('Note: ' + note, ticket, grey);
+      if (note && (ticket || context.local || kind === 'digital'))
+        text('Note: ' + note, ticket, grey);
       if (detail?.status === 'voided' || detail?.status === 'cancelled')
         text(words(detail.status), true);
       if (!thermal) y -= 3;
@@ -745,19 +831,42 @@ export async function buildReceiptPdf(
   }
   if (ticket) {
     if (context.staffNotes) text('Special: ' + context.staffNotes, true);
-  } else {
+  } else if (!context.local?.omitTotals) {
     const discount = BigInt(context.discountMinor ?? '0'),
       adjustment = BigInt(context.adjustedMinor ?? '0');
     const net = BigInt(totals.total) - discount - adjustment;
     if (kind !== 'refund') {
       divider();
       const promotion = BigInt(context.promotionMinor ?? '0');
-      if (totals.itemsSubtotal !== totals.total || discount || adjustment)
+      if (context.originalTotalMinor && context.voidMinor) {
+        row('Original total', money(context.originalTotalMinor));
+        row('Voided', money(-BigInt(context.voidMinor)));
+      }
+      if (totals.itemsSubtotal !== totals.total || discount || adjustment || context.voidMinor)
         row('Subtotal', money(totals.itemsSubtotal));
-      if (promotion > 0n) row('Discount (included)', money(promotion));
+      if (promotion > 0n) {
+        row('Discount (included)', money(promotion));
+        if (context.promotionName) text(context.promotionName);
+      }
       if (discount > 0n) row('Discount', money(-discount));
       if (adjustment > 0n) row('Adjustment', money(-adjustment));
-      if (BigInt(totals.serviceCharge) > 0n) row('Service charge', money(totals.serviceCharge));
+      if (BigInt(totals.serviceCharge) > 0n) {
+        const c = context.serviceCount;
+        row('Service charge', money(totals.serviceCharge));
+        if (
+          c?.units &&
+          c.unit &&
+          c.rateMinor &&
+          c.units * c.rateMinor === Number(totals.serviceCharge)
+        )
+          row(
+            String(c.units) +
+              ' ' +
+              (c.units === 1 ? c.unit : c.unit === 'tray' ? 'trays' : 'people') +
+              ' ×',
+            money(String(c.rateMinor)),
+          );
+      }
       if (BigInt(totals.gratuity ?? '0') > 0n) row('Gratuity', money(totals.gratuity!));
       if (BigInt(totals.ofWhichVat) > 0n || kind === 'vat')
         row(vatLabel(context.vatRate), money(totals.ofWhichVat));
@@ -780,6 +889,8 @@ export async function buildReceiptPdf(
         row('Tendered', money(entry.tendered, entry.currency));
         row('Change', money(entry.change, entry.currency));
       }
+      if (entry.sender) text('From ' + entry.sender, false, grey);
+      if (entry.transferReference) text('Transfer ref ' + entry.transferReference, false, grey);
       if (entry.reference) text('Ref ' + entry.reference, false, grey);
       if (kind === 'digital' && paid.length > 1 && entry.time) text(entry.time, false, grey);
     }
@@ -829,7 +940,11 @@ export async function buildReceiptPdf(
       } else text('No settlement lines matched.');
     }
   }
-  if (receipt.firs && (kind === 'vat' || kind === 'digital' || internal)) {
+  if (context.local?.lines.length) {
+    divider();
+    for (const line of context.local.lines) text(line);
+  }
+  if (!context.local && receipt.firs && (kind === 'vat' || kind === 'digital' || internal)) {
     section(context.firsSandbox ? 'FIRS sandbox · test only' : 'FIRS e-invoice');
     if (kind !== 'vat') text('Supplier TIN: ' + receipt.firs.merchantTin);
     if (receipt.firs.firsReference) text('Reference: ' + receipt.firs.firsReference);
@@ -837,21 +952,12 @@ export async function buildReceiptPdf(
       try {
         let bytes: Uint8Array | undefined;
         if (/^https:\/\//.test(receipt.firs.firsQr) && receipt.firs.firsQr.length <= 2048) {
-          bytes = await QRCode.toBuffer(receipt.firs.firsQr, {
-            width: 240,
-            margin: 4,
-            errorCorrectionLevel: 'M',
-          });
+          bytes = await receiptCode(receipt.firs.firsQr, 240);
         } else if (
           /^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(receipt.firs.firsQr) &&
           receipt.firs.firsQr.length < 1_000_000
         ) {
-          bytes = await sharp(Buffer.from(receipt.firs.firsQr.split(',')[1]!, 'base64'), {
-            limitInputPixels: 16_000_000,
-          })
-            .resize({ width: 500, withoutEnlargement: true })
-            .png()
-            .toBuffer();
+          bytes = await invoiceImage(receipt.firs.firsQr.split(',')[1]!);
         }
         if (bytes) {
           const qr = await document.embedPng(bytes);
@@ -866,20 +972,84 @@ export async function buildReceiptPdf(
       }
     }
   }
+  if (kind === 'check' && !ownerMeal && !context.local) {
+    const transfer = context.transfer;
+    if (transfer && transfer.expires > new Date() && settlement.showBalance) {
+      line();
+      aligned('PAY BY TRANSFER', 'center', true);
+      aligned(transfer.bankName, 'center');
+      aligned(transfer.accountName, 'center', false, 9);
+      aligned(transfer.accountNumber, 'center', true, 15);
+      aligned('Send exactly ' + money(settlement.balance), 'center', true);
+      aligned('Narration ' + transfer.ref, 'center', true, 9);
+      aligned('Valid until ' + stamp(transfer.expires, zone), 'center', false, 8);
+      aligned('Use once for this order only', 'center', false, 8);
+    }
+    if (context.lookup && context.lookup !== 'off') {
+      const code = lookupCode(receipt.order.id);
+      if (context.lookup === 'qr') {
+        const img = await document.embedPng(await receiptCode(code, 192));
+        ensure(94);
+        page!.drawImage(img, { x: (pageWidth - 72) / 2, y: y - 73, width: 72, height: 72 });
+        y -= 78;
+      } else {
+        const bars: { encodings?: { data: string }[] } = {};
+        JsBarcode(bars, code, { format: 'CODE128', displayValue: false });
+        const bits = bars.encodings!.map((e) => e.data).join('');
+        const step = Math.min(content / (bits.length + 24), 1.2);
+        ensure(60);
+        let x = (pageWidth - step * bits.length) / 2;
+        for (const bit of bits) {
+          if (bit === '1')
+            page!.drawRectangle({ x, y: y - 40, width: step, height: 36, color: ink });
+          x += step;
+        }
+        y -= 47;
+      }
+      aligned('STAFF LOOKUP  ' + code, 'center', false, 7, grey);
+    }
+  }
   // The lookup carries no payment or guest data. Staff must verify the live record.
-  if (kind === 'sales' && /^[a-f0-9-]{36}$/i.test(receipt.order.id)) {
+  if (!context.local && kind === 'sales' && /^[a-f0-9-]{36}$/i.test(receipt.order.id)) {
     const lookup = await document.embedPng(
-      await QRCode.toBuffer('hotelqr:receipt:' + receipt.order.id, {
-        margin: 4,
-        width: 192,
-        errorCorrectionLevel: 'M',
-      }),
+      await receiptCode('hotelqr:receipt:' + receipt.order.id, 192),
     );
     ensure(91);
     y -= 6;
     page!.drawImage(lookup, { x: (pageWidth - 72) / 2, y: y - 72, width: 72, height: 72 });
     y -= 74;
     aligned('Staff receipt lookup', 'center', false, 7, grey);
+  }
+  if (ownerMeal) {
+    const gap = 17;
+    const boxHeight = thermal ? 32 : 42;
+    const labelBaselineToBox = 5;
+    const labels = internalOrderSignatures.map((label, index) => {
+      const name = index === 0 ? context.executiveName : context.staffName;
+      return wrap(name ? label + ' · ' + name : label, content, bold);
+    });
+    const block = boxHeight + labelBaselineToBox;
+    ensure(
+      block * 2 +
+        gap +
+        12 +
+        labels.reduce((sum, lines) => sum + (lines.length - 1) * lineHeight, 0),
+    );
+    y -= 8;
+    for (const lines of labels) {
+      lines.forEach((label, index) => draw(label, margin, y - index * lineHeight, bold, size, ink));
+      y -= (lines.length - 1) * lineHeight;
+      page!.drawRectangle({
+        x: margin,
+        y: y - block,
+        width: content,
+        height: boxHeight,
+        borderColor: ink,
+        borderWidth: 0.65,
+      });
+      y -= block + gap;
+    }
+    y += gap;
   }
   const closing = style?.footer ?? (!ticket && !internal ? 'Thank you for choosing us.' : '');
   if (closing) {

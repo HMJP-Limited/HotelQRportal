@@ -1,6 +1,13 @@
 import { PDFDocument, PDFPage } from 'pdf-lib';
 import { describe, expect, it, vi } from 'vitest';
-import { documentPdf, type Report } from './summary-document.js';
+import { itemCounts } from './item-counts.js';
+import {
+  billState,
+  sheet,
+  documentPdf,
+  summaryPrintReference,
+  type Report,
+} from './summary-document.js';
 
 const at = '2026-12-17T10:00:00Z';
 const total = 9290698;
@@ -40,11 +47,38 @@ const report: Report = {
       amount: 8500000,
     },
   ],
-  bills: [{ number: 'Example', at, amount: total, status: 'Paid' }],
+  bills: [
+    {
+      number: 'Example',
+      at,
+      amount: total,
+      status: 'delivered',
+      due: 0,
+      split: true,
+      breakfast: true,
+    },
+  ],
   receipts: [{ number: 'Example', at, method: 'POS', amount: total }],
 };
 
 describe('Daily summary printing', () => {
+  it('sends long overnight shift references within the desktop queue limit', async () => {
+    const day = '2026-12-23T07:00:00.000Z';
+    const reference =
+      'Summary-mine-2026-12-23-2026-12-24-' +
+      day +
+      '-2026-12-24T10:00:00.000Z-11111111-1111-4111-8111-111111111111';
+    expect(reference.length).toBeGreaterThan(120);
+    const key = await summaryPrintReference(reference, day, 'full');
+    expect(key.length).toBeLessThanOrEqual(120);
+    expect(await summaryPrintReference(reference, day, 'full')).toEqual(key);
+    expect(await summaryPrintReference(reference, day, 'items')).not.toEqual(key);
+    expect(await summaryPrintReference(reference + 'x', day, 'full')).not.toEqual(key);
+    expect(await summaryPrintReference('Earlier-report-id', day, 'payments')).toEqual(
+      'Earlier-report-id-payments',
+    );
+  });
+
   it.each(['76mm', '80mm'])(
     'preserves %s media while fitting the 72 mm print head',
     async (paper) => {
@@ -126,11 +160,192 @@ describe('Daily summary layout', () => {
       await documentPdf(report, false);
       const values = draw.mock.calls.map(([s]) => s);
       expect(values).toContain(report.property);
-      expect(values).toContain('ITEMS SOLD');
+      expect(values).not.toContain('ITEMS SOLD');
       expect(values).not.toContain('ORDERS');
       expect(values).not.toContain('PAYMENTS');
     } finally {
       draw.mockRestore();
     }
   });
+});
+
+describe('Separate daily printouts', () => {
+  it.each(['full', 'main', 'orders', 'payments', 'items'] as const)(
+    'includes only the requested sections for %s',
+    async (variant) => {
+      const draw = vi.spyOn(PDFPage.prototype, 'drawText');
+      try {
+        await documentPdf(
+          { ...report, scope: 'mine_all', outlet: 'All my outlets' },
+          variant,
+          '58mm',
+        );
+        const lines = draw.mock.calls.map(([line]) => line);
+        expect(lines.includes('ITEMS SOLD')).toBe(['full', 'items'].includes(variant));
+        expect(lines.includes('ORDERS')).toBe(['full', 'orders'].includes(variant));
+        expect(lines.includes('PAYMENTS')).toBe(['full', 'payments'].includes(variant));
+        expect(lines.includes('SALES')).toBe(!['payments', 'items'].includes(variant));
+        expect(lines.includes('COLLECTIONS')).toBe(!['orders', 'items'].includes(variant));
+      } finally {
+        draw.mockRestore();
+      }
+    },
+  );
+});
+
+it.each(['58mm', '76mm', '80mm', 'a5', 'a4', 'letter'])(
+  'prints regular, circled executive and total counts separately from sales on %s',
+  async (paper) => {
+    const draw = vi.spyOn(PDFPage.prototype, 'drawText');
+    const circle = vi.spyOn(PDFPage.prototype, 'drawCircle');
+    try {
+      const pdf = await PDFDocument.load(
+        await documentPdf(
+          {
+            ...report,
+            items: [
+              { name: 'Grilled fish', qty: 2, amount: 420000 },
+              { name: 'Internal · Grilled fish', qty: 3, amount: 600000 },
+              { name: 'Internal · Dinner', qty: 1, amount: 90000, executive: true },
+            ],
+          },
+          'items',
+          paper,
+        ),
+      );
+      expect(circle).toHaveBeenCalledTimes(2);
+      expect(pdf.getTitle()).toContain('ITEMS SOLD REPORT');
+      const values = draw.mock.calls.map(([line]) => line);
+      expect(values).toEqual(
+        expect.arrayContaining([
+          'Grilled fish',
+          'Dinner',
+          'Units sold',
+          '2',
+          '3',
+          '5',
+          'Executive units',
+          '4',
+          'Total units',
+          '6',
+          '4,200.00',
+          '6,900.00',
+        ]),
+      );
+      expect(values.join(' ')).not.toMatch(/Internal|ORDERS|PAYMENTS|COLLECTIONS/);
+    } finally {
+      circle.mockRestore();
+      draw.mockRestore();
+    }
+  },
+);
+
+it.each(['58mm', '76mm', '80mm', 'a5', 'a4', 'letter'])(
+  'labels weekly and monthly summaries on %s',
+  async (paper) => {
+    for (const title of ['Weekly summary', 'Monthly summary']) {
+      const pdf = await PDFDocument.load(await documentPdf({ ...report, title }, 'full', paper));
+      expect(pdf.getTitle()).toContain(title.toUpperCase());
+    }
+  },
+);
+
+it.each(['58mm', '76mm', '80mm', 'a4', 'a5', 'letter'])(
+  'prints the overnight shift cutoff exactly on %s',
+  async (paper) => {
+    const draw = vi.spyOn(PDFPage.prototype, 'drawText');
+    try {
+      const timed = {
+        ...report,
+        timed: true,
+        title: 'Shift summary',
+        from: '2025-12-31T21:00:00Z',
+        to: '2026-01-01T05:00:00Z',
+        printedAt: '2026-01-03T12:30:00Z',
+      };
+      await documentPdf(timed, 'payments', paper);
+      const text = draw.mock.calls.map(([value]) => value).join(' ');
+      expect(text).toContain('Date Printed');
+      expect(text).toContain('03 Jan 2026 13:30');
+      expect(text).toContain('Report Date 31 Dec 2025');
+      expect(text).toContain('Shift 31 Dec 2025 22:00 – 01 Jan 2026 06:00');
+      expect(text).toContain('End time excluded');
+    } finally {
+      draw.mockRestore();
+    }
+  },
+);
+it.each(['58mm', '76mm', '80mm', 'a4'])('prints pending balances only on %s', async (paper) => {
+  const draw = vi.spyOn(PDFPage.prototype, 'drawText');
+  try {
+    const bill = { ...report.bills[0]!, destination: 'Room 314', method: 'manual_pos' };
+    const bytes = await documentPdf(
+      {
+        ...report,
+        totals: { ...report.totals, outstanding: 50000 },
+        bills: [
+          { ...bill, number: 'PAID-ORDER', due: 0 },
+          { ...bill, number: 'DUE314', due: 50000 },
+        ],
+      },
+      'pending',
+      paper,
+    );
+    expect((await PDFDocument.load(bytes)).getPageCount()).toBeGreaterThan(0);
+    const printed = draw.mock.calls.map(([s]) => s).join(' ');
+    expect(printed).toContain('DUE314');
+    expect(printed).not.toContain('PAID-ORDER');
+    expect(printed).not.toContain('COLLECTIONS');
+  } finally {
+    draw.mockRestore();
+  }
+});
+
+it('keeps unavailable, internal and cancelled balances distinct from paid orders', () => {
+  const bill = report.bills[0]!;
+  expect(billState(bill)).toBe('Paid');
+  expect(billState({ ...bill, due: 1 })).toBe('Partial');
+  expect(billState({ ...bill, due: bill.amount })).toBe('Pending');
+  expect(billState({ ...bill, due: undefined })).toBe('');
+  expect(billState({ ...bill, status: 'voided' })).toBe('');
+  expect(billState({ ...bill, method: 'owner_internal' })).toBe('Executive order');
+  expect(billState({ ...bill, amount: 0 })).toBe('No charge');
+});
+
+it('keeps executive usage separate even for sealed reports and exports', async () => {
+  const items = [
+    { name: 'Rice', qty: 2, amount: 20000 },
+    { name: 'Internal · Rice', qty: 3, amount: 30000 },
+    { name: 'Internal · Soda', qty: 1, amount: 15000, executive: false },
+  ];
+  const result = itemCounts(items);
+  expect(result.totals).toEqual({
+    regular: 3,
+    executive: 3,
+    total: 6,
+    sales: 35000,
+    internal: 30000,
+  });
+  expect(result.lines.find((i) => i.name === 'Rice')).toMatchObject({
+    regular: 2,
+    executive: 3,
+    total: 5,
+    sales: 20000,
+    internal: 30000,
+  });
+  const { unzipSync, strFromU8 } = await import('fflate');
+  const doc = unzipSync(
+    new Uint8Array(
+      await sheet({
+        ...report,
+        items,
+        bills: [{ ...report.bills[0]!, number: 'EX-123', method: 'owner_internal', amount: 30000 }],
+      }),
+    ),
+  );
+  const xml = strFromU8(doc['xl/worksheets/report.xml']!);
+  expect(xml).toContain('Executive value');
+  const executive = xml.split('</row>').find((row) => row.includes('EX-123'))!;
+  expect(executive).toContain('<v>0</v>');
+  expect(executive).toContain('<v>300</v>');
 });

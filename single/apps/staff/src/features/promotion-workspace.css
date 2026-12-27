@@ -1,0 +1,61 @@
+.promotion-workspace-list,
+.promotion-outlet-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(290px, 100%), 1fr));
+  gap: 12px;
+}
+.promotion-workspace .promotion-workspace-card,
+.promotion-discount-panel {
+  min-width: 0;
+  padding: 16px;
+  background: var(--support-surface);
+  border: 1px solid var(--support-line);
+  border-radius: 12px;
+  overflow-wrap: anywhere;
+}
+.promotion-workspace-card header {
+  flex-wrap: wrap;
+}
+.promotion-workspace-card h2,
+.promotion-discount-panel h2 {
+  font-size: 18px;
+}
+.promotion-workspace-value {
+  color: var(--support-accent);
+  font-size: 22px;
+  font-weight: 700;
+}
+.promotion-workspace-card dl {
+  display: grid;
+  gap: 8px;
+  margin: 4px 0 0;
+}
+.promotion-workspace-card dl div {
+  border-block-start: 1px solid var(--support-line);
+  padding-top: 6px;
+}
+.promotion-workspace-card dt {
+  color: var(--support-muted);
+  font-size: 12px;
+}
+.promotion-workspace-card dd {
+  margin: 2px 0 0;
+  font-size: 14px;
+}
+.promotion-discount-panel > p {
+  color: var(--support-muted);
+  margin-block: 4px 13px;
+}
+.promotion-workspace .promotion-outlet-list .ops-button {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  justify-content: start;
+  width: 100%;
+  min-height: 54px;
+  text-align: start;
+}
+.promotion-outlet-list .ops-button small {
+  display: block;
+  margin-top: 2px;
+}

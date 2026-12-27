@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type MouseEvent } from 'react';
-import { ChevronDown, LogOut, Search, ShieldCheck, X, ArrowUpRight } from 'lucide-react';
+import { LogOut, Search, ShieldCheck, X, ArrowUpRight } from 'lucide-react';
 import { HotelLogo, useHotelBrand } from '@hotelqr/auth-ui/brand';
 import { OwnerNavigation } from './navigation.js';
 import {
@@ -9,24 +9,6 @@ import {
   type OwnerNavItem,
   type OwnerSection,
 } from './navigation-data.js';
-
-const savedGroups = () => {
-  try {
-    const stored: unknown = JSON.parse(
-      localStorage.getItem('hotelqr.owner.navigation-groups') ?? '{}',
-    );
-    return stored && typeof stored === 'object' && !Array.isArray(stored)
-      ? Object.fromEntries(
-          Object.entries(stored).filter(
-            ([key, value]) =>
-              navigationGroups.some((g) => g.id === key) && typeof value === 'boolean',
-          ),
-        )
-      : {};
-  } catch {
-    return {};
-  }
-};
 
 export function OwnerSidebar({
   section,
@@ -56,19 +38,12 @@ export function OwnerSidebar({
   const name = useHotelBrand()?.hotelName ?? hotelName;
   const shortcutLabel = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ K' : 'Ctrl K';
   const [query, setQuery] = useState('');
-  const [expanded, setExpanded] = useState<Record<string, boolean>>(savedGroups);
   const [signingOut, setSigningOut] = useState(false);
   const [signOutError, setSignOutError] = useState(false);
   const search = useRef<HTMLInputElement>(null);
   const scroll = useRef<HTMLDivElement>(null);
   const focusSearch = useRef(false);
-  const routeGroup = navigationGroups.find((group) =>
-    group.items.some((item) => item.section === section),
-  )?.id;
-  useEffect(() => {
-    setQuery('');
-    if (routeGroup) setExpanded((groups) => ({ ...groups, [routeGroup]: true }));
-  }, [section, routeGroup]);
+  useEffect(() => setQuery(''), [section]);
   useEffect(() => {
     const shortcut = (event: KeyboardEvent) => {
       if (
@@ -140,17 +115,6 @@ export function OwnerSidebar({
     event.preventDefault();
     navigate(next);
   }
-  function toggle(group: string) {
-    setExpanded((previous) => {
-      const next = { ...previous, [group]: !(previous[group] ?? group === routeGroup) };
-      try {
-        localStorage.setItem('hotelqr.owner.navigation-groups', JSON.stringify(next));
-      } catch {
-        /* Navigation also works without browser storage. */
-      }
-      return next;
-    });
-  }
   function itemLink(item: OwnerNavItem) {
     const Icon = item.icon;
     const active =
@@ -171,12 +135,24 @@ export function OwnerSidebar({
       </a>
     );
   }
-  const workspaces = workspaceItems.filter((item) => matchesNavigation(item, query));
-  const groups = navigationGroups.map((group) => ({
-    ...group,
-    items: group.items.filter((item) => matchesNavigation(item, query)),
-  }));
-  const count = workspaces.length + groups.reduce((sum, group) => sum + group.items.length, 0);
+  const workspaces = workspaceItems.filter((item) => !item.section.includes('/'));
+  const groups = [
+    { id: 'workspace', label: 'Workspace', items: workspaces },
+    ...navigationGroups.filter((group) => group.id === 'ai'),
+    {
+      id: 'quick-access',
+      label: 'Quick Access',
+      items: workspaceItems.filter((item) => item.section.includes('/')),
+    },
+    ...navigationGroups.filter((group) => group.id !== 'ai'),
+  ];
+  const matchedGroups = groups
+    .map((group) => ({
+      ...group,
+      items: group.items.filter((item) => matchesNavigation(item, query)),
+    }))
+    .filter((group) => group.items.length > 0);
+  const count = matchedGroups.reduce((sum, group) => sum + group.items.length, 0);
   return (
     <OwnerNavigation open={open} close={close}>
       <div className="owner-sidebar__header">
@@ -228,46 +204,18 @@ export function OwnerSidebar({
       </div>
       <div className="owner-sidebar__scroll" ref={scroll}>
         <nav id="owner-navigation" aria-label="Hotel Super Admin navigation">
-          {workspaces.length > 0 && (
-            <div className="owner-sidebar__workspace">{workspaces.map(itemLink)}</div>
-          )}
-          {groups
-            .filter((group) => group.items.length > 0)
-            .map((group) => {
-              const Icon = group.icon;
-              const isOpen =
-                Boolean(query.trim()) || (expanded[group.id] ?? routeGroup === group.id);
-              const isActive =
-                routeGroup === group.id ||
-                (section === 'team' && group.id === 'access') ||
-                (section === 'audit' && group.id === 'access');
-              return (
-                <section className="owner-navigation-group" key={group.id}>
-                  <button
-                    className="owner-navigation-group__toggle"
-                    type="button"
-                    aria-expanded={isOpen}
-                    aria-controls={`owner-group-${group.id}`}
-                    data-current={isActive || undefined}
-                    onClick={() => toggle(group.id)}
-                  >
-                    <Icon size={18} strokeWidth={1.75} aria-hidden="true" />
-                    <span>{group.label}</span>
-                    {isActive && (
-                      <i className="owner-navigation-group__current" aria-hidden="true" />
-                    )}
-                    <ChevronDown size={15} aria-hidden="true" />
-                  </button>
-                  <div
-                    id={`owner-group-${group.id}`}
-                    hidden={!isOpen}
-                    className="owner-navigation-group__items"
-                  >
-                    {group.items.map(itemLink)}
-                  </div>
-                </section>
-              );
-            })}
+          {matchedGroups.map((group) => (
+            <section
+              className="owner-navigation-group"
+              key={group.id}
+              aria-labelledby={`owner-group-${group.id}`}
+            >
+              <h2 id={`owner-group-${group.id}`} className="owner-navigation-group__label">
+                {group.label}
+              </h2>
+              <div className="owner-navigation-group__items">{group.items.map(itemLink)}</div>
+            </section>
+          ))}
           {query.trim() && (
             <p className="owner-nav-results" role="status">
               {count

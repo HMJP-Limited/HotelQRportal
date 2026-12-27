@@ -72,7 +72,11 @@ test('owner can navigate all Windows update views and select an eligible pilot c
   page,
 }) => {
   await adminFixture(page);
-  const versions = ['1.0.0-rc.22', '1.0.0-rc.21'];
+  const versions = ['1.0.0-rc.48.27', '1.0.0-rc.48.26'];
+  const standard = '8fa482ab5b4413b12cde05755724205942a796aec8c79f56a3a41abea9ce600a';
+  const legacy = 'fcc1fd16950b38f4e955df106bfaf2a32020b61cf4ee3daf7eaf2074efab16d8';
+  const setup = 'b2aeab628e2661ca9d221498370d4df469ecc6909c2cfb1d367d32fb2e686976';
+  const downloads = 'https://updates.ternopildew.com/downloads/';
   const body = {
     devices: [
       {
@@ -84,10 +88,13 @@ test('owner can navigate all Windows update views and select an eligible pilot c
         seenAt: new Date().toISOString(),
       },
     ],
-    releases: versions.map((version) => ({
-      version,
+    releases: [
+      { version: versions[0], sha256: standard },
+      { version: versions[0] + '-legacy', sha256: legacy },
+      { version: versions[1], sha256: 'a'.repeat(64) },
+    ].map((release) => ({
+      ...release,
       channel: 'pilot',
-      sha256: 'a'.repeat(64),
       size: 15000000,
       notes: 'Pilot',
       expires: 1900000000,
@@ -102,6 +109,13 @@ test('owner can navigate all Windows update views and select an eligible pilot c
     r.fulfill({ json: body }),
   );
   await page.goto('/software/updates');
+  const installers = page.getByRole('region', { name: 'Windows POS installers' });
+  await expect(
+    installers.getByRole('link', { name: 'Download Standard', exact: true }),
+  ).toHaveAttribute('href', downloads + standard + '.exe');
+  await expect(
+    installers.getByRole('link', { name: 'Download Legacy Auto Setup', exact: true }),
+  ).toHaveAttribute('href', downloads + setup + '.exe');
   await page.getByLabel('Signed release').selectOption(versions[0]!);
   await page.getByLabel('Select eligible terminals').check();
   await expect(page.getByLabel('Select eligible terminals')).toBeChecked();
@@ -114,6 +128,11 @@ test('owner can navigate all Windows update views and select an eligible pilot c
   ]) {
     await page.locator('.sw-tabs').getByRole('button', { name: label, exact: true }).click();
     await expect(page.getByRole('heading', { name: label, exact: true }).first()).toBeVisible();
+    if (label === 'Release Management') {
+      await expect(
+        page.getByRole('link', { name: 'Download Legacy update package · 1.0.0-rc.48.27-legacy' }),
+      ).toHaveAttribute('href', downloads + legacy + '.exe');
+    }
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(
       true,
     );

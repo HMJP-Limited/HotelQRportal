@@ -6,6 +6,7 @@ import {
   Delete,
   ForbiddenException,
   Param,
+  ParseUUIDPipe,
   Post,
   Body,
   Get,
@@ -65,6 +66,7 @@ import type { AuthenticationResponseJSON, RegistrationResponseJSON } from '@simp
 import { StaffManagementService } from './staff-management.service.js';
 import { StaffSetupService } from './staff-setup.service.js';
 import { StaffAuthThemeService } from './staff-auth-theme.service.js';
+import { StaffCardsService } from './staff-cards.service.js';
 import { AuthBrandingService } from './auth-branding.service.js';
 
 @Controller('api/v1/auth')
@@ -78,8 +80,64 @@ export class AuthController {
     private readonly config: ConfigService,
     private readonly authThemes: StaffAuthThemeService,
     private readonly authBranding: AuthBrandingService,
+    private readonly staffCards: StaffCardsService,
   ) {}
 
+  @UseGuards(JwtAuthGuard)
+  @Post('assistance/start')
+  @Header('Cache-Control', 'no-store')
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
+  async startAssistance(
+    @Req() req: FastifyRequest,
+    @CurrentUser() actor: StaffUserData,
+    @Body(
+      new ZodValidationPipe(
+        z
+          .object({
+            propertyId: z.string().uuid(),
+            staffId: z.string().uuid(),
+            reason: z.string().trim().min(8).max(300),
+          })
+          .strict(),
+      ),
+    )
+    body: { propertyId: string; staffId: string; reason: string },
+  ) {
+    const origin = this.config.get<string>('superAdmin.publicOrigin'),
+      staff = this.config.get<string>('staff.publicOrigin');
+    if (!origin || req.headers.origin !== origin || !staff?.startsWith('https://'))
+      throw new ForbiddenException();
+    const proof = req.headers['x-step-up-token'];
+    return {
+      ...(await this.authService.assist(
+        actor,
+        body,
+        typeof proof === 'string' ? proof : undefined,
+      )),
+      staff,
+    };
+  }
+  @Public()
+  @Post('assistance/claim')
+  @Header('Cache-Control', 'no-store')
+  @Throttle({ default: { limit: 20, ttl: 60000 } })
+  claimAssistance(
+    @Req() req: FastifyRequest,
+    @Body(new ZodValidationPipe(z.object({ code: z.string().regex(/^[a-zA-Z0-9_-]{43}$/) })))
+    body: { code: string },
+  ) {
+    if (!req.headers.origin || req.headers.origin !== this.config.get<string>('staff.publicOrigin'))
+      throw new ForbiddenException();
+    return this.authService.claim(body.code);
+  }
+  @Public()
+  @Post('assistance/end')
+  @HttpCode(200)
+  endAssistance(@Req() req: FastifyRequest) {
+    const auth = req.headers.authorization;
+    if (!auth?.startsWith('Bearer assist_')) throw new ForbiddenException();
+    return this.authService.endAssistance(auth.slice(7));
+  }
   @Public()
   @Get('setup/status')
   @Throttle({ default: { limit: 30, ttl: 60_000, blockDuration: 60_000 } })
@@ -99,6 +157,74 @@ export class AuthController {
       ip: request.ip,
       userAgent: String(request.headers['user-agent'] ?? ''),
     });
+  }
+
+  private posDevice(req: FastifyRequest) {
+    const agent = req.headers['user-agent'] ?? '';
+    const cookie = req.cookies[deviceCookie] ?? '';
+    const version = agent.match(/^HotelQRStaff\/(\d{1,4}\.\d{1,4}\.\d{1,4}) Android$/)?.[1];
+    if (version && Number(version.split('.')[0]) >= 3) return { cookie, version };
+    if (!/HotelQRDesktop\/\d+/.test(agent))
+      throw new ForbiddenException('Use an approved staff station.');
+    return cookie;
+  }
+
+  @Public()
+  @Get('profiles')
+  @Header('Cache-Control', 'no-store')
+  profiles(@Req() req: FastifyRequest) {
+    return this.authService.profiles(this.posDevice(req));
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Post('profiles')
+  @Throttle({ default: { limit: 10, ttl: 60000, blockDuration: 60000 } })
+  saveProfile(
+    @Req() req: FastifyRequest,
+    @CurrentUser() actor: StaffUserData,
+    @Body(
+      new ZodValidationPipe(
+        z.discriminatedUnion('action', [
+          z
+            .object({
+              action: z.literal('save'),
+              password: z.string().min(1).max(256),
+              pin: z.string().regex(/^\d{6}$/),
+            })
+            .strict(),
+          z.object({ action: z.literal('remove'), password: z.string().min(1).max(256) }).strict(),
+        ]),
+      ),
+    )
+    body: { password: string; pin?: string },
+  ) {
+    return this.authService.saveProfile(this.posDevice(req), actor, body.password, body.pin);
+  }
+
+  @Public()
+  @Post('profiles/login')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 20, ttl: 60000, blockDuration: 60000 } })
+  async profileLogin(
+    @Req() req: FastifyRequest,
+    @Res({ passthrough: true }) reply: FastifyReply,
+    @Body(
+      new ZodValidationPipe(
+        z
+          .object({
+            id: z.string().uuid(),
+            pin: z.string().regex(/^\d{6}$/),
+            mfaCode: z.string().max(64).optional(),
+          })
+          .strict(),
+      ),
+    )
+    body: { id: string; pin: string; mfaCode?: string },
+  ) {
+    return this.attachRefreshCookie(
+      await this.authService.profileLogin(this.posDevice(req), body.id, body.pin, body.mfaCode),
+      reply,
+    );
   }
 
   @Public()
@@ -262,8 +388,8 @@ export class AuthController {
   @UseGuards(JwtAuthGuard)
   @Post('passkeys/registration/options')
   @HttpCode(200)
-  passkeyRegistrationOptions(@CurrentUser() user: StaffUserData) {
-    return this.modernAuth.registrationOptions(user.id);
+  passkeyRegistrationOptions(@CurrentUser() user: StaffUserData, @Query('portal') portal?: string) {
+    return this.modernAuth.registrationOptions(user.id, portal);
   }
 
   @UseGuards(JwtAuthGuard)
@@ -272,12 +398,14 @@ export class AuthController {
   verifyPasskeyRegistration(
     @CurrentUser() user: StaffUserData,
     @Body(new ZodValidationPipe(PasskeyRegistrationSchema)) body: PasskeyRegistration,
+    @Query('portal') portal?: string,
   ) {
     return this.modernAuth.verifyRegistration(
       user.id,
       body.challengeId,
       body.response as unknown as RegistrationResponseJSON,
       body.name,
+      portal,
     );
   }
 
@@ -297,8 +425,8 @@ export class AuthController {
   @Post('passkeys/authentication/options')
   @Throttle({ default: { limit: 20, ttl: 60_000, blockDuration: 60_000 } })
   @HttpCode(200)
-  passkeyAuthenticationOptions() {
-    return this.modernAuth.authenticationOptions();
+  passkeyAuthenticationOptions(@Query('portal') portal?: string) {
+    return this.modernAuth.authenticationOptions(portal);
   }
 
   @Public()
@@ -307,12 +435,14 @@ export class AuthController {
   @HttpCode(200)
   verifyPasskeyAuthentication(
     @Body(new ZodValidationPipe(PasskeyCeremonySchema)) body: PasskeyCeremony,
+    @Query('portal') portal: string | undefined,
     @Res({ passthrough: true }) reply: FastifyReply,
   ) {
     return this.modernAuth
       .verifyAuthentication(
         body.challengeId,
         body.response as unknown as AuthenticationResponseJSON,
+        portal,
       )
       .then((session) => this.attachRefreshCookie(session, reply));
   }
@@ -347,7 +477,30 @@ export class AuthController {
   completeStaffCredential(
     @Body(new ZodValidationPipe(AcceptStaffCredentialSchema)) body: AcceptStaffCredential,
   ) {
-    return this.staffManagement.acceptCredential(body.token, body.password, body.profile);
+    return this.staffManagement.acceptCredential(
+      body.token,
+      body.password,
+      body.profile,
+      body.badgePin,
+    );
+  }
+
+  @Public()
+  @Post('credentials/badge-pin')
+  @Throttle({ default: { limit: 10, ttl: 60000, blockDuration: 300000 } })
+  @HttpCode(200)
+  completeBadgePin(
+    @Body(
+      new ZodValidationPipe(
+        StaffCredentialTokenSchema.extend({ badgePin: z.string().regex(/^\d{6}$/) }).strict(),
+      ),
+    )
+    body: {
+      token: string;
+      badgePin: string;
+    },
+  ) {
+    return this.staffManagement.completeBadgeSetup(body.token, body.badgePin);
   }
 
   @UseGuards(JwtAuthGuard)
@@ -402,6 +555,22 @@ export class AuthController {
   @Get('badges')
   ownBadges(@CurrentUser() user: StaffUserData) {
     return this.modernAuth.listOwnBadges(user.id);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Get('badges/:id/pdf')
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  async ownBadgePdf(
+    @CurrentUser() user: StaffUserData,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Res() reply: FastifyReply,
+  ) {
+    const file = await this.staffCards.ownBadgePdf(user.id, id);
+    return reply
+      .header('Cache-Control', 'private, no-store')
+      .header('Content-Disposition', 'attachment; filename="hotelqr-staff-badge.pdf"')
+      .type('application/pdf')
+      .send(Buffer.from(file.data));
   }
 
   @UseGuards(JwtAuthGuard)
@@ -504,13 +673,58 @@ export class AuthController {
     );
   }
 
+  @Post('native/remember')
+  @UseGuards(JwtAuthGuard)
+  @Header('Cache-Control', 'no-store')
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
+  rememberNative(@CurrentUser() user: StaffUserData, @Req() req: FastifyRequest) {
+    this.nativePlatform(req);
+    return this.authService.rememberNative(
+      user,
+      req.cookies[deviceCookie] ?? '',
+      req.cookies.hqr_staff_refresh ?? '',
+    );
+  }
+
+  private nativePlatform(req: FastifyRequest) {
+    const match = /^HotelQRStaff\/\d+\.\d+\.\d+ (Android|iOS)$/.exec(
+      req.headers['user-agent'] ?? '',
+    );
+    if (!match) throw new ForbiddenException('Use the native staff app.');
+    return match[1]!.toLowerCase();
+  }
+
+  @Public()
+  @Post('native/resume')
+  @Header('Cache-Control', 'no-store')
+  @Throttle({ default: { limit: 15, ttl: 60000 } })
+  async resumeNative(
+    @Body(
+      new ZodValidationPipe(
+        z.object({ refreshToken: z.string().regex(/^[a-f0-9]{64}$/) }).strict(),
+      ),
+    )
+    body: { refreshToken: string },
+    @Req() req: FastifyRequest,
+    @Res({ passthrough: true }) reply: FastifyReply,
+  ) {
+    return this.attachRefreshCookie(
+      await this.authService.resumeNative(
+        body.refreshToken,
+        req.cookies[deviceCookie] ?? '',
+        this.nativePlatform(req),
+      ),
+      reply,
+    );
+  }
   private async attachRefreshCookie<T extends { refreshToken: string }>(
     session: T,
     reply: FastifyReply,
   ): Promise<Omit<T, 'refreshToken'>> {
     const ua = String(reply.request?.headers['user-agent'] ?? '');
     const desktop = /HotelQRDesktop\/\d+/.test(ua);
-    if (desktop || /HotelQRStaff\/\d+/.test(ua)) {
+    const sku = ua.match(/^HotelSKU\/(\d{1,4}\.\d{1,4}\.\d{1,4}) Android/);
+    if (sku || desktop || /HotelQRStaff\/\d+/.test(ua)) {
       const previous = reply.request.cookies[deviceCookie] ?? '';
       const key = /^[A-Za-z0-9_-]{43}$/.test(previous)
         ? previous
@@ -526,9 +740,11 @@ export class AuthController {
         session.refreshToken,
         key,
         desktop ? 'windows' : /Android/i.test(ua) ? 'android' : 'ios',
-        desktop
-          ? ua.match(/HotelQRDesktop\/([0-9a-z.-]{1,32})/)?.[1]
-          : ua.match(/HotelQRStaff\/(\d{1,4}\.\d{1,4}\.\d{1,4})\b/)?.[1],
+        sku
+          ? 'sku-' + sku[1]
+          : desktop
+            ? ua.match(/HotelQRDesktop\/([0-9a-z.-]{1,32})/)?.[1]
+            : ua.match(/HotelQRStaff\/(\d{1,4}\.\d{1,4}\.\d{1,4})\b/)?.[1],
       );
     }
     reply.setCookie('hqr_staff_refresh', session.refreshToken, {

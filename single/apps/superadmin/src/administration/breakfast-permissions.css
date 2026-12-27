@@ -1,0 +1,70 @@
+.bf-access {
+  margin-top: 24px;
+  border-top: 1px solid #cddcd4;
+  padding-top: 20px;
+}
+.bf-access .bf-access-title,
+.bf-access-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.bf-access .bf-access-title > strong,
+.bf-access .bf-result {
+  border-radius: 15px;
+  padding: 4px 10px;
+  color: #355147;
+  background: #eef2ed;
+  font-size: 12px;
+}
+.bf-access .bf-result[data-enabled='true'],
+.bf-access .bf-access-title > strong {
+  color: #125238;
+  background: #dbf1e4;
+}
+.bf-access p,
+.bf-access small {
+  display: block;
+  color: #49615a;
+  font-size: 13px;
+  line-height: 1.5;
+  margin: 5px 0 10px;
+}
+.bf-access [role='alert'] {
+  color: #953111;
+}
+.bf-access fieldset {
+  border: 0;
+  margin: 12px 0;
+  padding: 0;
+  min-width: 0;
+}
+.bf-access fieldset label {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 1fr auto minmax(154px, 24%);
+  gap: 12px;
+  padding: 9px 0;
+  border-bottom: 1px solid #dae4dd;
+}
+.bf-access fieldset small {
+  margin: 2px 0;
+  font-weight: 400;
+}
+.bf-access fieldset select {
+  width: 100%;
+  min-width: 0;
+}
+.bf-access-actions {
+  justify-content: flex-end;
+}
+@media (max-width: 760px) {
+  .bf-access fieldset label {
+    grid-template-columns: 1fr auto;
+  }
+  .bf-access fieldset select {
+    grid-column: span 2;
+  }
+}

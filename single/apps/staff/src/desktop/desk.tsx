@@ -1,3 +1,10 @@
+import { defaultDestination } from '../features/assisted-orders/default-destination.js';
+import { CategoryTab, categoryKey } from '../features/assisted-orders/category-tab.js';
+import { useSalesScanner } from '../features/assisted-orders/scan.js';
+import { destinationPricing } from '../features/assisted-orders/destination-pricing.js';
+import { Handoff } from './handoff.js';
+import { ServiceForm } from './service-form.js';
+import { menuLabels, sectionOf, menuView, type Section } from './menus.js';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import {
   ArrowRight,
@@ -7,7 +14,6 @@ import {
   CirclePause,
   ClipboardList,
   Heart,
-  LayoutGrid,
   Image,
   List,
   MapPin,
@@ -28,8 +34,16 @@ import { methodNames, type Method } from '../features/assisted-orders/payment-re
 import { pos, vault } from './bridge.js';
 import './desk.css';
 
-type Basket = { outletId: string; destination: string; lines: Line[]; label: string; at: number };
+type Basket = {
+  serviceUnits?: number;
+  outletId: string;
+  destination: string;
+  lines: Line[];
+  label: string;
+  at: number;
+};
 type Props = {
+  charge?: ReturnType<typeof import('../features/assisted-orders/charge-control.js').useCharge>;
   user: string;
   outlets: Outlet[];
   outletId: string;
@@ -44,20 +58,23 @@ type Props = {
   lines: Line[];
   setLines: (lines: Line[]) => void;
   payment: ReactNode;
+  promo?: ReactNode;
   method: Method;
   allowed: boolean;
   busy: boolean;
+  internal?: React.ReactNode;
   review: () => void;
   quote: Quote | null;
   cancel: () => void;
   place: () => void;
-  edit: (id: string) => void;
+  edit: (id: string, scanLinkId?: string, scanSku?: string) => void;
   editor: ReactNode;
   error: string;
   extras: ReactNode;
   extraCount: number;
   connected: boolean;
-  offlineCash: boolean;
+  offlineOrder: boolean;
+  localNumber?: string;
 };
 export function Modal({
   title,
@@ -182,24 +199,44 @@ export function Desk(p: Props) {
     currency,
   });
   const amount = (n: number | string) => billFmt.format(Number(n) / 100);
+  const pricing = p.charge?.pricing ?? destinationPricing(menu, p.destination);
+  const roomPriceMissing =
+    p.destination.startsWith('room/') && !pricing && !quote && lines.length > 0;
   const totals =
     quote ??
-    (menu?.pricing
+    (pricing
       ? orderTotals(
           lines.map((l) => ({ linePriceMinor: l.quantity * l.unitPriceMinor })),
-          menu.pricing,
+          pricing,
         )
       : null);
   const subtotal = lines.reduce((s, l) => s + l.quantity * l.unitPriceMinor, 0);
   const count = lines.reduce((s, l) => s + l.quantity, 0);
+  const [selection, choose] = useState<{ outlet: string; section: Section }>();
+  const [service, setService] = useState<Item | null>(null);
+  const [sending, setSending] = useState(false);
+  const [confirmation, confirmService] = useState('');
+  useEffect(() => {
+    if (!confirmation) return;
+    const timer = setTimeout(() => confirmService(''), 4500);
+    return () => clearTimeout(timer);
+  }, [confirmation]);
+  const { tabs, active, items } = menuView(
+    menu,
+    selection?.outlet === p.outletId ? selection.section : undefined,
+  );
+  function switchMenu(section: Section) {
+    choose({ outlet: p.outletId, section });
+    reset();
+  }
   const categories = new Map<string, string>();
-  menu?.items.forEach((i) => {
+  items.forEach((i) => {
     if (i.category) categories.set(i.category.id, i.category.name);
   });
   const matches =
-    menu?.items.filter(
+    items.filter(
       (i) =>
-        (!category || (category === 'fav' ? favs.includes(i.id) : category === i.category?.id)) &&
+        (!category || (category === 'fav' ? favs.includes(i.id) : category === categoryKey(i))) &&
         [i.name, i.sku, i.category?.name].some((s) =>
           s?.toLowerCase().includes(query.trim().toLowerCase()),
         ),
@@ -224,13 +261,14 @@ export function Desk(p: Props) {
           outletId: p.outletId,
           destination: p.destination,
           lines,
+          serviceUnits: p.charge?.input.serviceUnits,
           label: p.label,
           at: Date.now(),
         }),
       );
       setHeld([...held, key]);
       p.setLines([]);
-      p.setDestination('');
+      p.setDestination(defaultDestination(p.outlets.find((o) => o.id === p.outletId)?.name));
       reset();
     } catch {
       warn('Unable to hold this order. Check disk space.');
@@ -240,22 +278,40 @@ export function Desk(p: Props) {
     vault.removeItem(key);
     setHeld(held.filter((k) => k !== key));
   }
-  function add(item: Item) {
-    if (locked) return;
+  const scanner = useSalesScanner({
+    currency,
+    input,
+    outlet,
+    items: menu?.items.filter((i) => tabs.includes(sectionOf(i))) ?? [],
+    enabled: !locked && !service && !!menu && !menu.paused,
+    record: p.connected && !pos?.practice && p.user !== 'practice',
+    add(item, units, link, sku) {
+      switchMenu(sectionOf(item));
+      add(item, units, link, sku);
+    },
+  });
+  function add(item: Item, units = 1, scanLinkId?: string, scanSku?: string) {
+    if (locked || menu?.paused || !outlet?.open) return;
+    if (item.serviceType && Number(item.priceMinor) === 0) {
+      setService(item);
+      return;
+    }
     if (item.modifierGroups.length || item.allergenTags.length) {
-      p.edit(item.id);
+      p.edit(item.id, scanLinkId, scanSku);
       return;
     }
     const found = lines.find(
       (l) =>
         l.outletMenuItemId === item.id &&
+        l.scanLinkId === scanLinkId &&
+        l.scanSku === scanSku &&
         !l.notes &&
         !l.options &&
-        l.quantity < 99 &&
+        l.quantity + units <= 99 &&
         l.unitPriceMinor === Number(item.priceMinor),
     );
     if (found) {
-      change(found, 1);
+      change(found, units);
       return;
     }
     p.setLines([
@@ -263,9 +319,11 @@ export function Desk(p: Props) {
       {
         key: crypto.randomUUID(),
         outletMenuItemId: item.id,
+        scanLinkId,
+        scanSku,
         name: item.name,
         options: '',
-        quantity: 1,
+        quantity: units,
         unitPriceMinor: Number(item.priceMinor),
         notes: null,
         selectedModifiers: [],
@@ -280,14 +338,24 @@ export function Desk(p: Props) {
           .filter((l) => l.quantity > 0),
       );
   }
+  useEffect(() => {
+    if (p.localNumber) show('saved');
+  }, [p.localNumber]);
   const status = !p.connected
-    ? p.offlineCash
-      ? 'Offline · cash orders queue locally'
+    ? p.offlineOrder
+      ? 'Offline · new orders stay unpaid'
       : 'Offline · draft only'
     : menu?.paused || (outlet && !outlet.open)
       ? 'Outlet paused'
       : undefined;
-  const issue = alert || p.error || status;
+  const issue =
+    alert ||
+    p.error ||
+    (roomPriceMissing
+      ? p.connected
+        ? 'Review the order to confirm the room service fee.'
+        : 'Reconnect to load room pricing before taking payment.'
+      : status);
   return (
     <main
       className="pos-desk"
@@ -348,17 +416,15 @@ export function Desk(p: Props) {
                   );
                   return;
                 }
-                const item =
-                  menu?.items.find((i) => scan && i.sku?.toLowerCase() === scan.toLowerCase()) ??
-                  (matches.length === 1 ? matches[0] : undefined);
-                if (item) {
-                  add(item);
-                  search('');
-                }
+                if (!scan) return;
+                e.preventDefault();
+                scanner.scan(scan);
+                search('');
               }}
             />
             <kbd>F2</kbd>
           </label>
+          {scanner.controls}
           <button
             type="button"
             className="pos-view"
@@ -378,20 +444,21 @@ export function Desk(p: Props) {
           </button>
         </div>
         <div className="pos-filters">
-          <button
-            aria-pressed={!category}
-            onClick={() => {
-              filter('');
-              move(0);
-            }}
-          >
-            <LayoutGrid size={16} />
-            All items
-          </button>
+          {tabs.map((section) => (
+            <button
+              key={section}
+              type="button"
+              className="pos-menu-tab"
+              aria-pressed={active === section}
+              onClick={() => switchMenu(section)}
+            >
+              {menuLabels[section]}
+            </button>
+          ))}
           <button
             aria-pressed={category === 'fav'}
             onClick={() => {
-              filter('fav');
+              filter(category === 'fav' ? '' : 'fav');
               move(0);
             }}
           >
@@ -415,7 +482,7 @@ export function Desk(p: Props) {
           </div>
           <select
             aria-label="Category"
-            value={category === 'fav' ? '' : category}
+            value={categories.has(category) ? category : ''}
             onChange={(e) => {
               filter(e.target.value);
               move(0);
@@ -430,6 +497,19 @@ export function Desk(p: Props) {
           </select>
         </div>
         <div className="pos-frame" ref={frame}>
+          {outlet && !p.loading && !p.failed && (
+            <CategoryTab
+              key={p.outletId + active}
+              items={items}
+              active={active}
+              selected={category}
+              choose={(id) => {
+                filter(id);
+                search('');
+                move(0);
+              }}
+            />
+          )}
           {p.loading ? (
             <div className="pos-products" aria-label="Loading products">
               {Array.from({ length: size }, (_, i) => (
@@ -438,7 +518,10 @@ export function Desk(p: Props) {
             </div>
           ) : p.failed ? (
             <div className="pos-blank">
-              Could not load this menu.<button onClick={p.retry}>Retry</button>
+              {!p.connected
+                ? 'No current saved menu. Reconnect and sync to continue.'
+                : 'Could not load this menu.'}
+              <button onClick={p.retry}>Retry</button>
             </div>
           ) : !outlet ? (
             <div className="pos-choose">
@@ -456,7 +539,7 @@ export function Desk(p: Props) {
           ) : !matches.length ? (
             <div className="pos-blank">
               {category === 'fav' ? 'Select a heart to save favourites.' : 'No matching items'}
-              <button onClick={reset}>Show all items</button>
+              <button onClick={reset}>Clear filters</button>
             </div>
           ) : (
             <div className="pos-products">
@@ -475,7 +558,11 @@ export function Desk(p: Props) {
                     >
                       {!textMode && <MenuPhoto product={i} />}
                       <span className="pos-name">{i.name}</span>
-                      <strong>{money(i.priceMinor)}</strong>
+                      <strong>
+                        {i.serviceType && Number(i.priceMinor) === 0
+                          ? 'Request service'
+                          : money(i.priceMinor)}
+                      </strong>
                       <span className="pos-plus">
                         <Plus size={19} />
                       </span>
@@ -624,6 +711,7 @@ export function Desk(p: Props) {
               {issue}
             </div>
           )}
+          {p.charge?.form}
           <div className="pos-summary">
             <span>
               Subtotal <b>{amount(subtotal)}</b>
@@ -639,10 +727,11 @@ export function Desk(p: Props) {
               </>
             )}
             <span>
-              Total <b>{amount(totals?.total ?? subtotal)}</b>
+              Total <b>{roomPriceMissing ? 'Pending' : amount(totals?.total ?? subtotal)}</b>
             </span>
           </div>
           <div className="pos-pay">{p.payment}</div>
+          {p.promo}
           <button
             ref={reviewButton}
             className="pos-action"
@@ -654,6 +743,32 @@ export function Desk(p: Props) {
           </button>
         </div>
       </aside>
+      {confirmation && (
+        <div role="status" className="pos-sent">
+          {confirmation}
+        </div>
+      )}
+      {service && menu && (
+        <Modal
+          title={service.name}
+          close={() => {
+            if (!sending) setService(null);
+          }}
+        >
+          <ServiceForm
+            item={service}
+            menu={menu}
+            outletId={p.outletId}
+            destination={p.destination}
+            connected={p.connected}
+            working={setSending}
+            done={() => {
+              confirmService(service.name + ' request sent');
+              setService(null);
+            }}
+          />
+        </Modal>
+      )}
       {noteLine && (
         <Modal title={noteLine.name} close={() => setNoteLine(null)}>
           <form
@@ -695,6 +810,21 @@ export function Desk(p: Props) {
       {panel === 'saved' && (
         <Modal title="Saved orders" close={() => show('')}>
           <div className="pos-saved">
+            {p.connected && p.outletId && !locked && (
+              <Handoff
+                key={p.user + p.outletId}
+                user={p.user}
+                outlet={p.outletId}
+                lines={lines}
+                receive={(v) => {
+                  p.setLines(v);
+                  p.setDestination(
+                    defaultDestination(p.outlets.find((o) => o.id === p.outletId)?.name),
+                  );
+                  reset();
+                }}
+              />
+            )}
             {!held.length && !p.extraCount && <p>No saved orders on this till.</p>}
             {held.map((k) => {
               const b = JSON.parse(vault.getItem(k) ?? 'null') as Basket | null;
@@ -709,6 +839,7 @@ export function Desk(p: Props) {
                     onClick={() => {
                       p.setOutlet(b.outletId);
                       p.setDestination(b.destination);
+                      p.charge?.setCount(String(b.serviceUnits ?? 1));
                       p.setLines(b.lines);
                       forget(k);
                       reset();
@@ -740,6 +871,7 @@ export function Desk(p: Props) {
           }}
         >
           <div className="pos-review">
+            {p.charge?.description && <strong>{p.charge.description}</strong>}
             <h3>{p.label}</h3>
             <p>{methodNames[p.method]}</p>
             {lines.map((l) => (
@@ -754,8 +886,19 @@ export function Desk(p: Props) {
               </div>
             ))}
             <div>
-              Items <b>{amount(quote.itemsSubtotal)}</b>
+              Items <b>{amount(quote.promotion?.listSubtotalMinor ?? quote.itemsSubtotal)}</b>
             </div>
+            {quote.promotion && (
+              <div>
+                {quote.promotion.name} <b>−{amount(quote.promotion.amountMinor)}</b>
+              </div>
+            )}
+            {quote.promoCode?.status === 'unavailable' && (
+              <p role="status">This code is unavailable for the current order.</p>
+            )}
+            {quote.promoCode?.status === 'better_offer' && (
+              <p role="status">A better offer is already applied.</p>
+            )}
             <div>
               VAT included <b>{amount(quote.ofWhichVat)}</b>
             </div>
@@ -767,20 +910,18 @@ export function Desk(p: Props) {
             </div>
             {!p.connected && (
               <p>
-                Offline estimate. The kitchen will receive this only after reconnection and
-                confirmation.
+                Offline · payment is not recorded. Print a guest check or kitchen ticket from Saved.
               </p>
             )}
             <button
               className="pos-action"
-              disabled={
-                busy || (!p.connected && (!p.offlineCash || p.method !== 'cash_on_delivery'))
-              }
+              disabled={busy || (!p.connected && !p.offlineOrder)}
               onClick={p.place}
             >
-              {p.connected ? 'Place order' : 'Queue cash order'}
+              {p.connected ? 'Place order' : 'Save unpaid order'}
               <ArrowRight size={18} />
             </button>
+            {p.internal}
           </div>
         </Modal>
       )}

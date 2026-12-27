@@ -1,3 +1,4 @@
+import { myTasks } from '../staff/tasks.js';
 import { Redis } from 'ioredis';
 import {
   BadRequestException,
@@ -56,16 +57,25 @@ export const clientSchema = z
   })
   .strict();
 export const chatGptCallback = 'https://chatgpt.com/connector_platform_oauth_redirect';
-const chatGptConnection = /^https:\/\/chatgpt\.com\/connector\/oauth\/[A-Za-z0-9_-]{1,256}$/;
+function chatGptConnection(redirect: string) {
+  if (!URL.canParse(redirect)) return false;
+  const url = new URL(redirect);
+  return (
+    url.origin === 'https://chatgpt.com' &&
+    /^\/connector\/oauth\/[A-Za-z0-9_-]{1,256}$/.test(url.pathname) &&
+    redirect === url.origin + url.pathname
+  );
+}
 const uuid = z.uuid();
 const dynamicId = (id: string, redirect: string) => 'dcr_' + id + '_' + digest(redirect);
 function allowedCallback(client: McpClient, redirect: string, dynamic: boolean) {
   return (
-    client.redirects.includes(redirect) ||
-    (dynamic &&
-      chatGptConnection.test(redirect) &&
-      new URL(redirect).href === redirect &&
-      client.redirects.includes(chatGptCallback))
+    Array.isArray(client.redirects) &&
+    client.redirects.some(
+      (registered) =>
+        registered === redirect ||
+        (dynamic && registered === chatGptCallback && chatGptConnection(redirect)),
+    )
   );
 }
 const registration = z.object({
@@ -154,6 +164,25 @@ export class McpAccessService {
     if (counts[0]! > 600 || counts[1]! > 120)
       throw new HttpException('MCP request limit reached. Retry in one minute.', 429);
   }
+  // Metadata only. Live authentication, permissions and throttling are always
+  // checked independently. A missed notification must not prevent a tool call.
+  async rememberCatalogue(grantId: string, revision: string) {
+    await this.cache
+      .set('mcp:catalogue:' + grantId, revision, 'EX', 7 * 86400)
+      .catch(() => Logger.warn('MCP discovery tracking unavailable', 'McpAccessService'));
+  }
+  async listedCatalogue(grantId: string) {
+    return this.cache.get('mcp:catalogue:' + grantId).catch(() => null);
+  }
+  async needsCatalogueRefresh(grantId: string, revision: string) {
+    if ((await this.listedCatalogue(grantId)) === revision) return false;
+    // A client with a frozen snapshot may ignore the hint. Avoid a refresh loop.
+    return (
+      (await this.cache
+        .set('mcp:notice:' + grantId + ':' + revision, '1', 'EX', 3600, 'NX')
+        .catch(() => null)) === 'OK'
+    );
+  }
   async cacheActionLinks(command: string, values: Record<string, unknown>) {
     await this.cache.set('mcp:action-link:' + command, JSON.stringify(values), 'EX', 300);
   }
@@ -215,7 +244,7 @@ export class McpAccessService {
         propertyId: policies[0]!.propertyId,
         enabled: true,
         redirects: {
-          hasSome: chatGptConnection.test(redirect) ? [redirect, chatGptCallback] : [redirect],
+          hasSome: chatGptConnection(redirect) ? [redirect, chatGptCallback] : [redirect],
         },
       },
       take: 2,
@@ -396,6 +425,15 @@ export class McpAccessService {
       )
       .map((r) => ({ role: r.role, propertyId: r.propertyId, outletId: r.outletId ?? undefined }));
     valid(roles.length);
+    // Keep page grants tied to the live role assignments accepted by this client.
+    const actor: StaffUserData = {
+      id: u.id,
+      name: u.name,
+      email: u.email,
+      propertyId: g.propertyId,
+      roles,
+    };
+    const grants = await myTasks(this.db, actor);
     const currentGroups = g.groups.filter((s) => c.groups.includes(s));
     const reportsAllowed =
       currentGroups.includes('reports') &&
@@ -408,7 +446,7 @@ export class McpAccessService {
       grant: g,
       groups: currentGroups,
       reportsAllowed,
-      actor: { id: u.id, name: u.name, email: u.email, propertyId: g.propertyId, roles },
+      actor: { ...actor, grants },
     };
   }
   async bearer(header: string | undefined) {

@@ -37,7 +37,13 @@ import { profiles, profile, automatic, recordDocument, copies } from '../printer
 import { letterhead, sheet, type SheetRow } from '../printer/sheet.js';
 import { combined } from '../printer/bill.js';
 import { buildFolioPdf } from '../pms/folio-pdf.js';
-import { stamp, documentNames, type OrderDocument } from '../order/receipt-pdf.js';
+import { reportDay, reportPrintDates } from '../reports/print-dates.js';
+import {
+  stamp,
+  internalOrderSignatures,
+  documentNames,
+  type OrderDocument,
+} from '../order/receipt-pdf.js';
 
 const hotel = () => Param('propertyId', ParseUUIDPipe);
 const stock = ['receive', 'count', 'transfer', 'waste'];
@@ -406,7 +412,9 @@ export async function renderRecord(
     style = profile(await profiles(db, id), kind),
     rows: SheetRow[] = [];
   let title: string;
-  let site = outletId;
+  let site: string | undefined;
+  let internal = false;
+  let reportDayKey: string | undefined;
   if (stock.includes(kind)) {
     const r = await db.stockMovement.findFirst({
       where: {
@@ -428,6 +436,7 @@ export async function renderRecord(
         ? 'Main store'
         : label(places.find((o) => o.id === key)?.nameI18n) || 'Outlet';
     title = stamp(r.createdAt, head.zone) ?? '';
+    reportDayKey = reportDay(r.createdAt, head.zone);
     rows.push(['Location', location(r.balance.locationKey)]);
     if (kind === 'transfer') {
       const destination = await db.stockMovement.findFirst({
@@ -472,6 +481,8 @@ export async function renderRecord(
     if (!o) throw new NotFoundException();
     site = o.outletId;
     title = o.number;
+    internal = o.paymentMethod === 'owner_internal';
+    if (o.dailyNumber) rows.push(['Record ID: ' + o.dailyNumber, undefined, 'heading']);
     rows.push(
       ['Outlet', label(o.outlet.nameI18n)],
       [
@@ -499,8 +510,11 @@ export async function renderRecord(
   } else throw new NotFoundException();
   const content = rows.slice();
   if (style.staff) rows.push(['Prepared by', actor.name.toUpperCase()]);
-  rows.push(['Received by', '____________', 'total']);
-  const bytes = await sheet(head, kind, style, title, rows);
+  if (internal)
+    for (const label of internalOrderSignatures) rows.push([label, undefined, 'signature']);
+  else rows.push(['Received by', '____________', 'total']);
+  const header = reportDayKey ? reportPrintDates({ day: reportDayKey, zone: head.zone }) : [];
+  const bytes = await sheet(head, kind, style, title, [...header, ...rows]);
   const issued = print
     ? await issuePdf(reply, bytes, db, actor.id, id, site ?? 'property', kind, ref, content)
     : bytes;

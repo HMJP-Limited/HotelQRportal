@@ -1,5 +1,33 @@
 # Windows POS releases from RC21
 
+## Repair from RC35 onwards
+
+Signed Standard and Legacy installs include an offline repair tool for that edition. An automatic update installs it too. The updater itself stays running during a silent upgrade. Repair is optional and never runs as part of routine checkout or startup.
+
+1. Finish the shift, sync orders and review any pending print jobs in every profile. Wait for any update or recovery to finish.
+2. On Home or an empty order, open **POS terminal → Repair updater**. Confirm **Close POS and repair**. If the app will not open, close POS in all sessions and choose **HotelQR Updater Repair** from Windows Start.
+3. Have an administrator approve the Windows prompt and verify the hotel CA fingerprint with IT. Confirm the repair. The tool checks the installed edition, registered service location and signed payload. It restores the previous binary if starting the replacement fails.
+4. Reopen POS as a normal user and choose **Check for updates**. No new terminal approval is necessary. Use QR Admin diagnostics to confirm the service is reporting.
+
+If the signed tool is missing, damaged or from a different version, reinstall the matching full setup. The separate QR Admin download supports RC26 through RC35 as a fallback. A missing service registration requires full setup.
+
+For release testing, run the extracted helper with `/verify` and compare the embedded updater with the signed service for that package. Exercise cancellation, pending work, administrator approval and service startup on a Windows test terminal before a fleet rollout.
+
+## Diagnostics and older installations
+
+Use **Software & Devices → Software Updates**. For an approved Windows terminal, open **View failure log** or **Diagnostics**. The owner can download the selected report or confirm **Run diagnostics** with MFA. A request expires after 24 hours. The updated service picks it up on the next successful check, including checks initiated from the app. It checks the machine certificate stores and up to two cached installers. A missing cache is normal before the first download.
+
+For a managed computer running RC26 through RC32, install the new service before relying on failure reports. A silent application update preserves the running service. Historical failures from older services cannot be reconstructed remotely.
+
+1. Finish transactions and printing. Sync and close POS in every Windows session. Let any active installation or recovery finish.
+2. Download the signed repair utility from Software Updates. Check the file SHA-256 against the release record and verify the publisher. Confirm the CA fingerprint below with hotel IT before accepting machine-wide certificate trust. Stop on a mismatch.
+3. Run as administrator. Repair detects the installed edition, checks the registered service location and replaces only the updater. It restores the prior service binary if startup fails. If prerequisites or the existing service are missing, use the matching full interactive setup.
+4. Run diagnostics. If nothing arrives, check terminal approval, network access, the HotelQRUpdates service and its local log. An unapproved terminal cannot upload. Check the diagnostic result before approving a fresh assignment for the appropriate edition. Retry retains the current target. Start with one till and verify the new installed version in QR Admin before expanding the rollout.
+
+Only structured updater events are sent. They contain time, version, job or diagnostic request ID, stage, installer digest and numeric results. The service queues up to 128 reports locally, sends up to eight per cycle, and discards reports older than 30 days. The API deduplicates reports by terminal and ID. The owner sees the latest 100 reports within 30 days. Diagnostics have no authority to install software or change a terminal's approval.
+
+Build the repair package on the signing host with `bash updates/build-repair.sh STANDARD_SERVICE LEGACY_SERVICE OUTPUT_DIRECTORY` from apps/desktop. Pass the two signed HotelQRUpdates.exe files extracted from their respective builds, in that order. Verify timestamps, compare the embedded resources with the two release services, and run the package with `/verify` before publishing. Deploy migration `20261220190500_pos_diagnostics` and the API before distributing the new service.
+
 ## Hotel IT
 
 - Install the signed all-users package once per computer. Extract the entire setup ZIP, verify its digest against the independently supplied release checksum and run Install-HotelQR.cmd as administrator. It checks the three files, installs the private code-signing root and publisher in the machine stores, validates Authenticode and the timestamp, and starts the interactive installer. Trust only on managed hotel computers. Removing POS does not remove machine trust.

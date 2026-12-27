@@ -1,0 +1,782 @@
+/* Screen-only tokens also reach native title-bar portals and dialogs mounted under body. */
+@media screen {
+  html[data-desk-style] {
+    --ui: 'Inter Variable', Inter, 'Segoe UI', sans-serif;
+    --technical: Oxanium, var(--ui);
+    --code: Plex, 'IBM Plex Mono', Consolas, monospace;
+    --heading: var(--technical);
+    --space: clamp(14px, 1.55vw, 28px);
+    --control: 42px;
+    --desk-title: clamp(23px, 1.8vw + 5px, 32px);
+    --desk-ui: clamp(14px, 0.29vw + 11.5px, 16px);
+    --pos-caption-color: var(--desk-menu);
+    --pos-caption-text: var(--desk-menuText);
+    --ok: #116349;
+    --attention: #8f4800;
+    --bad: #a32136;
+    --positive-bg: #daf5eb;
+    --caution-bg: #fff1d9;
+    --error-bg: #ffe1e7;
+    --series-2: #10775a;
+    --series-3: #aa570a;
+    --series-4: #8f4fa9;
+    --series-5: #ba3f5e;
+    --series-6: #157692;
+  }
+  html[data-desk-font='inter'] {
+    --heading: var(--ui);
+  }
+  html[data-desk-density='compact'] {
+    --space: 12px;
+    --control: 36px;
+    --desk-ui: 14px;
+    --desk-title: 24px;
+  }
+  html[data-desk-mode='dark'] {
+    color-scheme: dark;
+    --ok: #8ee8c4;
+    --attention: #ffcc84;
+    --bad: #ffb6c0;
+    --positive-bg: #163f36;
+    --caution-bg: #47331a;
+    --error-bg: #502736;
+    --series-2: #70df9b;
+    --series-3: #ffb956;
+    --series-4: #dba4ff;
+    --series-5: #ff92ab;
+    --series-6: #4fdbf5;
+  }
+  html[data-desk-style],
+  html[data-desk-style] :is(.rf[data-work-theme], .staff-shell, .pos-menubar, .ov, .tdx) {
+    --staff-bg: var(--desk-page) !important;
+    --staff-paper: var(--desk-paper) !important;
+    --staff-ink: var(--desk-ink) !important;
+    --staff-muted: var(--desk-muted) !important;
+    --staff-soft: var(--desk-tint) !important;
+    --staff-subtle: var(--desk-page) !important;
+    --staff-brand: var(--desk-brand) !important;
+    --staff-brand-dark: var(--desk-brand) !important;
+    --staff-line: var(--desk-line) !important;
+    --staff-focus: var(--desk-brand);
+    --staff-good: var(--ok);
+    --staff-good-bg: var(--positive-bg);
+    --staff-warning: var(--attention);
+    --staff-warning-bg: var(--caution-bg);
+    --staff-danger: var(--bad);
+    --staff-danger-bg: var(--error-bg);
+    --rail-bg: var(--desk-rail);
+    --rail-ink: #edf4ff;
+    --selected: var(--desk-selected);
+    --selected-ink: var(--desk-rail);
+    --work-action: var(--desk-action);
+    --work-highlight: var(--desk-rail);
+    --ink: var(--desk-ink);
+    --surface: var(--desk-paper);
+    --line: var(--desk-line);
+    --accent: var(--desk-action);
+    font-family: var(--ui);
+    font-variant-numeric: tabular-nums;
+  }
+  html[data-desk-style] :is(body, .rf, .staff-route-content, .rf-content, .my-access) {
+    background-color: var(--desk-page);
+    color: var(--desk-ink);
+  }
+  html[data-desk-style] .rf[data-work-theme] .tdx {
+    --panel: var(--desk-paper);
+    --bg: var(--desk-page);
+    --deep: var(--desk-page);
+    --fg: var(--desk-ink);
+    --mut: var(--desk-muted);
+    --sub: var(--desk-muted);
+    --line: var(--desk-line);
+    --tech: var(--heading);
+    --mono: var(--code);
+    --active: var(--desk-tint);
+    --ghost: var(--desk-tint);
+    --accent: var(--desk-brand);
+    --paint: var(--desk-brand);
+    --cool: var(--ok);
+    --gap: var(--space);
+    --red: var(--bad);
+    --warn: var(--attention);
+    --warm: var(--caution-bg);
+    --rose: var(--error-bg);
+    font-family: var(--ui);
+  }
+  html[data-desk-style]
+    :is(
+      .rf-side,
+      .rf-header,
+      .rf-search,
+      .staff-sidebar,
+      .staff-topbar,
+      .pos-menubar,
+      .pos-menu-panel,
+      .terminal-dock,
+      .workbar,
+      .oo-panel header,
+      h1,
+      h2,
+      h3,
+      .tdx h1,
+      .tdx h2,
+      .tdx h3,
+      .rf-content th,
+      .ov h1,
+      .ov h2,
+      .ma-tabs
+    ) {
+    font-family: var(--heading) !important;
+  }
+  html[data-desk-style]
+    :is(.rf-header, .rf-side, .pos-menubar, .staff-topbar, .staff-sidebar)
+    :is(button, a, select) {
+    font-family: var(--heading);
+    font-weight: 600;
+  }
+  html[data-desk-style]
+    :is(.pos-menu-strip button, .pos-menu-panel button, .rf-side nav button, .rf-side nav a) {
+    font-size: clamp(13px, 0.25vw + 10.5px, 15px);
+  }
+  html[data-desk-style]
+    :is(.rf, .staff-shell, .oo-panel, .bf-batch, .bf-service-form, .ops-workspace)
+    :is(
+      input,
+      textarea,
+      td,
+      .price,
+      .amount,
+      .qty,
+      .money,
+      .metric-value,
+      .history-list,
+      .ov-stats strong,
+      .bf-step,
+      .bf-status-filter b,
+      .oc-stats strong,
+      .exec-cards strong,
+      .oo-stats strong,
+      .bf-receipt-views b,
+      .bf-service-buttons b,
+      .work-value,
+      .book-blocks b,
+      .book-kpi strong,
+      .tdx td,
+      .tdx .money,
+      .rf-clock,
+      time
+    ) {
+    font-family: var(--ui);
+    font-variant-numeric: tabular-nums;
+  }
+  html[data-desk-style]
+    :is(
+      .desk-id,
+      .bf-room-label b,
+      #bf-room-title,
+      .receipt-grid tbody th,
+      .receipt-grid tbody td:nth-child(-n + 3),
+      .register-order-identity b,
+      .cashier-order-identity strong,
+      .placed-order-ids strong,
+      .record-label,
+      code,
+      .history-detail > strong
+    ) {
+    font-family: var(--code) !important;
+    font-weight: 600;
+    letter-spacing: 0.005em;
+    font-variant-numeric: tabular-nums;
+  }
+  html[data-desk-style]
+    :is(.rf, .staff-shell)
+    :is(.bf-title h1, .my-access h1, .ov h1, .rk-page h1, .bf-receipts .bf-title h1) {
+    font-size: var(--desk-title);
+    letter-spacing: -0.028em;
+    line-height: 1.18;
+    font-weight: 720;
+  }
+  html[data-desk-style] :is(.rf-side, .staff-sidebar) {
+    background: var(--desk-rail);
+    color: #fff;
+  }
+  html[data-desk-style] :is(.rf[data-work-theme] .rf-header, .staff-shell .staff-topbar) {
+    color: var(--desk-headerText) !important;
+    background: var(--desk-header) !important;
+    border-bottom: 1px solid #8191a733;
+  }
+  html[data-desk-style]
+    :is(.rf-header, .staff-topbar)
+    :is(
+      .rf-context strong,
+      .rf-context small,
+      .pos-identity,
+      .pos-identity small,
+      .oo-launch,
+      .rf-account > button small,
+      .staff-shell-icon,
+      .rf-theme,
+      .rf-theme select,
+      .prep-trigger,
+      .staff-topbar__leading,
+      .rf-bell,
+      .rf-collapse,
+      .rf-mobile,
+      .rf-top-search,
+      .rf-account > button,
+      .pos-header-more > button
+    ) {
+    color: var(--desk-headerText) !important;
+  }
+  html[data-desk-style] .staff-shell .staff-topbar :is(
+    .staff-topbar__property, .staff-topbar__property svg,
+    .staff-topbar__breadcrumb, .staff-topbar__breadcrumb strong, .staff-topbar__breadcrumb svg,
+    .staff-connection:not(.is-offline), .staff-profile-trigger, .staff-profile-trigger__text small, .staff-profile-trigger > svg
+  ) {
+    color: var(--desk-headerText);
+  }
+  html[data-desk-style] .staff-shell .staff-topbar .staff-profile-trigger:is(:hover,[aria-expanded=true]) {
+    background: var(--desk-tint);
+    color: var(--desk-ink);
+  }
+  html[data-desk-style] .staff-shell .staff-topbar .staff-profile-trigger:is(:hover,[aria-expanded=true]) :is(small,svg) {
+    color: inherit;
+  }
+  html[data-desk-style] .staff-shell .staff-topbar .staff-topbar__leading { overflow:hidden; }
+  html[data-desk-style] .rf-header .rf-theme {
+    background: transparent;
+    border-color: currentColor;
+  }
+  html[data-desk-style] .rf-header .rf-theme select {
+    background: transparent;
+  }
+  html[data-desk-style]
+    :is(
+      .rf-popup,
+      .rf-search,
+      .pos-menu-panel,
+      .pos-header-more__panel,
+      .staff-header-panel,
+      .rf-header .rf-theme option
+    ) {
+    background: var(--desk-paper);
+    color: var(--desk-ink);
+    border-color: var(--desk-line);
+  }
+  html[data-desk-style]
+    :is(.rf-header, .staff-topbar)
+    :is(.rf-popup, .pos-header-more__panel, .staff-header-panel)
+    :is(button, a, .staff-shell-icon) {
+    color: var(--desk-ink) !important;
+  }
+  html[data-desk-style] .rf[data-pos-header] .rf-header {
+    min-height: 60px;
+    padding-block: 6px;
+    z-index: 45;
+    flex-wrap: nowrap;
+  }
+  html[data-desk-style] .rf[data-pos-header] .rf-context {
+    display: none;
+  }
+  html[data-desk-style] .rf .pos-identity {
+    flex: 1;
+    gap: 10px;
+    min-width: 54px;
+  }
+  html[data-desk-style] .rf-header .pos-identity strong {
+    font-size: clamp(17px, 1.55vw, 22px);
+  }
+  html[data-desk-style] .rf .pos-identity time {
+    margin-left: auto;
+  }
+  html[data-desk-style] .rf-header .rf-mobile {
+    flex: none;
+  }
+  html[data-desk-style] .rf .rf-header > button {
+    flex: none;
+    justify-content: center;
+  }
+  html[data-desk-style] .rf-header .rf-account > button {
+    min-width: 0;
+  }
+  html[data-desk-style] .rf-header .rf-account > button span {
+    max-width: 148px;
+  }
+  html[data-desk-style] #pos-window-caption,
+  html[data-desk-style]
+    .pos-menubar:is(.pos-menubar--title_bar, .pos-menubar--command_row, .pos-menubar--compact) {
+    background: var(--desk-menu) !important;
+    color: var(--desk-menuText) !important;
+  }
+  html[data-desk-style] .pos-menubar--compact {
+    padding: 3px 6px;
+    border-radius: 8px;
+  }
+  html[data-desk-style]
+    .pos-menubar
+    :is(.pos-menu-search, .pos-compact-trigger, .pos-menu-group > button, .pos-menu-version) {
+    background: transparent;
+    color: var(--desk-menuText);
+    border-color: transparent;
+  }
+  html[data-desk-style] .pos-menubar .pos-menu-search {
+    border-color: currentColor;
+  }
+  html[data-desk-style]
+    .pos-menubar
+    :is(.pos-menu-search, .pos-compact-trigger, .pos-menu-group > button):is(
+      :hover,
+      [aria-expanded='true']
+    ) {
+    color: var(--desk-rail);
+    background: var(--desk-selected);
+  }
+  html[data-desk-style] .pos-menubar .pos-menu-panel {
+    color: var(--desk-ink);
+    background: var(--desk-paper);
+  }
+  html[data-desk-style] :is(.rf-header, .staff-topbar) :focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: -3px;
+  }
+  html[data-desk-style] .desk-preferences {
+    margin: auto;
+    max-height: 85vh;
+    width: min(395px, 94vw);
+    padding: 20px;
+    background: var(--desk-paper);
+    color: var(--desk-ink);
+    border-radius: 14px;
+    border: 1px solid var(--desk-line);
+    font: 500 14px var(--ui);
+    text-align: left;
+  }
+  .desk-preferences::backdrop {
+    background: #07142888;
+  }
+  .desk-preferences strong {
+    font: 700 18px var(--heading);
+  }
+  .desk-preferences button:first-of-type {
+    margin-left: auto;
+  }
+  html[data-desk-style] .desk-preferences label {
+    display: grid;
+    gap: 6px;
+    margin: 13px 0;
+  }
+  html[data-desk-style] .desk-preferences select {
+    width: 100%;
+    padding: 10px;
+    border-radius: 7px;
+    border: 1px solid var(--desk-line);
+    background: var(--desk-page);
+    color: var(--desk-ink);
+  }
+  html[data-desk-style] .rf .rf-header .desk-preferences button {
+    display: inline-flex;
+    color: var(--desk-brand);
+  }
+  html[data-desk-style] .rf .rf-header .desk-preferences button:first-of-type {
+    float: right;
+  }
+}
+@media screen and (max-width: 1250px) {
+  html[data-desk-style] .rf-header .rf-account > button span {
+    display: none;
+  }
+  html[data-desk-style] .rf[data-pos-header] .rf-header {
+    padding-inline: 6px;
+    gap: 2px;
+  }
+  html[data-desk-style] .rf .rf-header :is(button, a):not(:where(.pos-menubar *)) {
+    padding-inline: 6px;
+  }
+}
+@media screen and (max-width: 700px) {
+  html[data-desk-style] .rf:not([data-pos-header]) .rf-header {
+    flex-wrap: wrap;
+    justify-content: flex-start;
+  }
+  html[data-desk-style] .rf .rf-header > .rf-account {
+    margin-left: auto;
+  }
+}
+/* Shared service pages. Keep accent text and filled buttons separate in dark mode. */
+@media screen {
+  html[data-desk-style]
+    :is(.bf, .bf-receipts, .bf-service-form, .bf-batch, .oo-panel, .ov, .my-access) {
+    --ma-paper: var(--desk-paper);
+    --ma-ink: var(--desk-ink);
+    --ma-muted: var(--desk-muted);
+    --ma-line: var(--desk-line);
+    --ma-soft: var(--desk-tint);
+    --ma-extra: var(--positive-bg);
+    --ma-blue: var(--ok);
+    --bf-tint: var(--desk-tint);
+    --bf-pad: var(--space);
+    --oc-border: var(--desk-line);
+    --line: var(--desk-line);
+    --surface: var(--desk-paper);
+    --ink: var(--desk-ink);
+    font: 500 var(--desk-ui)/1.5 var(--ui);
+    font-variant-numeric: tabular-nums;
+    color: var(--desk-ink);
+  }
+  html[data-desk-style] :is(.bf, .bf-receipts, .my-access, .oc, .exec-dashboard) {
+    width: 100%;
+    max-width: 1760px;
+    margin: auto;
+    padding: var(--space);
+    padding-bottom: calc(var(--space) + 62px);
+  }
+  html[data-desk-style] :is(.bf-receipts .bf, .bf.bf-quick, .bf.bf-quick-pay) {
+    padding: 12px;
+  }
+  html[data-desk-style]
+    :is(
+      .ov-controls,
+      .my-access section,
+      .bf-date-bar,
+      .bf-service,
+      .bf-directory,
+      .bf-room-detail,
+      .bf-receipt-list,
+      .bf-receipt-controls,
+      .oo-panel,
+      .oo-panel details,
+      .bf-batch,
+      .bf-service-form,
+      .ov-box,
+      .exec-cards > div,
+      .oc-stats > div
+    ) {
+    box-shadow: 0 2px 4px #0d243305;
+    border-radius: 13px;
+    border-color: var(--desk-line);
+    background: var(--desk-paper);
+    color: var(--desk-ink);
+  }
+  html[data-desk-style] :is(.ov-controls, .bf-date-bar, .bf-service, .bf-receipt-controls) {
+    border: 1px solid var(--desk-line);
+    padding: clamp(10px, 1vw, 16px);
+    gap: 12px;
+  }
+  html[data-desk-style]
+    :is(.bf, .bf-batch, .bf-service-form, .bf-receipts, .oo-panel, .my-access, .ov)
+    :is(button, select, input:not([type='checkbox'], [type='radio']), textarea, .ops-button) {
+    border-color: var(--desk-line);
+    font-size: clamp(13px, 0.23vw + 11.5px, 15px);
+    border-radius: 8px;
+    accent-color: var(--desk-brand);
+  }
+  html[data-desk-style]
+    :is(.bf, .bf-batch, .bf-service-form, .bf-receipts, .oo-panel, .my-access, .ov-controls)
+    :is(input:not([type='checkbox'], [type='radio']), select, textarea) {
+    background-color: var(--desk-paper);
+    color: var(--desk-ink);
+    min-height: var(--control);
+  }
+  html[data-desk-style]
+    :is(.bf, .bf-receipts, .oo-panel, .my-access, .ov)
+    :is(input, textarea)::placeholder {
+    color: var(--desk-muted);
+  }
+  html[data-desk-style]
+    :is(.bf, .bf-receipts, .bf-batch, .bf-service-form, .my-access, .oo-panel)
+    :is(button, .ops-button) {
+    color: var(--desk-ink);
+    background: var(--desk-paper);
+    font-weight: 600;
+    min-height: var(--control);
+  }
+  html[data-desk-style]
+    :is(.bf, .bf-receipts, .bf-batch, .bf-service-form, .oo-panel, .my-access)
+    button:is(:hover, :focus-visible):not(:disabled) {
+    color: var(--desk-brand);
+    background: var(--desk-tint);
+    border-color: var(--desk-brand);
+  }
+  html[data-desk-style]
+    :is(
+      .bf,
+      .bf-batch,
+      .bf-service-form,
+      .bf-receipts,
+      .oo-panel,
+      .my-access,
+      .ov-controls,
+      .rk-tools
+    )
+    :is(
+      button.bf-main,
+      button.is-primary,
+      button.oo-green,
+      button[aria-pressed='true'],
+      button[type='submit']
+    ),
+  html[data-desk-style] .rf .ov:not(.staff-team) button[aria-pressed='true']:not(.oc-rank) {
+    background: var(--desk-action);
+    border-color: var(--desk-action);
+    color: white;
+  }
+  html[data-desk-style]
+    :is(.bf, .bf-receipts, .oo-panel, .my-access, .oc, .exec-dashboard)
+    :focus-visible {
+    outline: 2px solid var(--desk-brand);
+    outline-offset: 2px;
+  }
+  html[data-desk-style] .bf-heading {
+    gap: 12px 18px;
+    align-items: center;
+  }
+  html[data-desk-style] .bf-heading .bf-title {
+    flex: 0 1 auto;
+    max-width: 100%;
+    gap: 12px;
+  }
+  html[data-desk-style] .bf-heading .bf-heading-actions {
+    flex: 1 1 max-content;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    gap: 7px;
+    min-width: 0;
+  }
+  html[data-desk-style] .bf-heading-actions > *:first-child {
+    margin-inline-start: auto;
+  }
+  html[data-desk-style] .bf-title h1 {
+    overflow-wrap: normal;
+  }
+  html[data-desk-style]
+    :is(
+      .bf-mark,
+      .bf-service-buttons > button b,
+      .bf-room-heading,
+      .bf-date-bar .bf-zone,
+      .bf-receipt-list-heading,
+      .bf-receipt-views button[aria-pressed='true'],
+      .bf-service[data-mode='open'],
+      .oo-panel .oo-row strong,
+      .oo-panel summary b,
+      .ma-roles > div
+    ) {
+    color: var(--desk-brand);
+    background: var(--desk-tint);
+  }
+  html[data-desk-style] .bf-service {
+    border-inline-start: 4px solid var(--desk-brand);
+  }
+  html[data-desk-style] .bf-status-filter button {
+    border: 1px solid var(--desk-line);
+    min-height: 64px;
+    color: var(--desk-muted);
+    padding: 9px 10px;
+  }
+  html[data-desk-style] .bf .bf-status-filter button[aria-pressed='true'] b {
+    color: inherit;
+  }
+  html[data-desk-style] .bf .bf-rooms button {
+    border: 1px solid var(--desk-line);
+    min-height: 58px;
+  }
+  html[data-desk-style] .bf .bf-rooms button[aria-pressed='true'] {
+    background: var(--desk-tint);
+    color: var(--desk-brand);
+    border-color: var(--desk-brand);
+  }
+  html[data-desk-style] .bf .bf-room-status {
+    font-size: 12px;
+    font-weight: 600;
+  }
+  html[data-desk-style] .bf-service-form :is(select, option),
+  html[data-desk-style] .bf-batch :is(select, option) {
+    color: var(--desk-ink);
+    background: var(--desk-paper);
+  }
+  html[data-desk-style] .bf-receipts .bf-receipt-views button {
+    background: var(--desk-paper);
+    border-top: 3px solid var(--accent);
+    color: var(--desk-ink);
+    border-radius: 11px;
+  }
+  html[data-desk-style] .bf-receipts .bf-receipt-views [data-view='all'] {
+    --accent: var(--desk-brand);
+  }
+  html[data-desk-style] .bf-receipts .bf-receipt-views [data-view='executive'] {
+    --accent: var(--series-4);
+  }
+  html[data-desk-style] .bf-receipts .bf-receipt-views button[aria-pressed='true'] {
+    background: var(--desk-tint);
+    color: var(--desk-ink);
+    box-shadow: inset 0 0 0 1px var(--desk-brand);
+  }
+  html[data-desk-style] :is(.receipt-grid, .ov, .oo-panel) th {
+    color: white;
+    background: var(--desk-rail);
+  }
+  html[data-desk-style] .receipt-grid tbody :is(td, th) {
+    color: var(--desk-ink);
+    background: var(--desk-paper);
+    border-color: var(--desk-line);
+  }
+  html[data-desk-style] dialog.oo-panel {
+    width: min(910px, 94vw);
+    max-height: 88dvh;
+    padding: 0;
+    box-shadow: 0 24px 72px #0004;
+  }
+  html[data-desk-style] .oo-panel header {
+    background: var(--desk-rail);
+    color: #fff;
+    font: 650 20px var(--heading);
+    padding: 12px 20px;
+  }
+  html[data-desk-style] .oo-panel header button {
+    background: transparent;
+    border-color: #fff6;
+    color: white;
+  }
+  html[data-desk-style] .oo-panel section {
+    padding: var(--space);
+  }
+  html[data-desk-style] .oo-panel .oo-row {
+    gap: 9px;
+  }
+  html[data-desk-style] .oo-panel :is(.oo-item, details, .oo-stats > div, .oo-member, .oo-confirm) {
+    border-color: var(--desk-line);
+    color: var(--desk-ink);
+    background: var(--desk-paper);
+  }
+  html[data-desk-style] .oo-panel details[open] {
+    border-left: 4px solid var(--desk-brand);
+  }
+  html[data-desk-style] .oo-panel :is(.oo-row input, .oo-row select) {
+    min-width: min(170px, 100%);
+    flex: 1 1 190px;
+    max-width: 100%;
+  }
+  html[data-desk-style] .oo-panel .oo-row input[type='checkbox'] {
+    min-width: 0;
+    flex: 0 0 20px;
+  }
+  html[data-desk-style] .oo-panel [role='alert'] {
+    color: var(--bad);
+  }
+  html[data-desk-style] .oo-panel .oo-empty {
+    background: var(--desk-page);
+    color: var(--desk-muted);
+    padding: 36px 15px;
+    text-align: center;
+    border-radius: 10px;
+  }
+  html[data-desk-style] :is(.oc-stats, .exec-cards) > div {
+    border-top: 3px solid var(--desk-brand);
+  }
+  html[data-desk-style] :is(.oc-stats > div:first-child, .exec-cards > div:nth-child(3)) {
+    background: var(--desk-rail);
+    color: white;
+  }
+  html[data-desk-style] .oc-stats > div:first-child :is(small, span) {
+    color: #eef3ff;
+  }
+  html[data-desk-style] .oc-stats > div:nth-child(3) {
+    border-top-color: var(--series-3);
+  }
+  html[data-desk-style] .oc .oc-select button[aria-pressed='true'],
+  html[data-desk-style] .oc .oc-rank:is(:hover, [aria-pressed='true']) {
+    color: var(--desk-ink) !important;
+    background: var(--desk-tint) !important;
+    border-color: var(--desk-brand) !important;
+  }
+  html[data-desk-style] .oc .oc-rank:not([aria-pressed='true'], :hover) {
+    background: var(--desk-paper);
+    color: var(--desk-ink);
+  }
+  html[data-desk-style] .oc :is(.oc-line, svg text) {
+    color: var(--desk-ink);
+    fill: currentColor;
+  }
+  html[data-desk-style] .oc .oc-line polyline {
+    fill: none;
+  }
+  html[data-desk-style] .ov :is(.oc-grid, .exec-share progress) {
+    accent-color: var(--desk-brand);
+  }
+  html[data-desk-style] .my-access {
+    container: access / inline-size;
+  }
+  html[data-desk-style] .my-access header {
+    align-items: center;
+    margin: 0 0 14px;
+  }
+  html[data-desk-style] .my-access header > svg {
+    color: var(--desk-brand);
+  }
+  html[data-desk-style] .my-access .ma-controls {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+    gap: 12px;
+  }
+  html[data-desk-style] .my-access .ma-controls label,
+  html[data-desk-style] .my-access .ma-controls select {
+    width: 100%;
+    min-height: 46px;
+    padding: 2px 12px;
+    min-width: 0;
+  }
+  html[data-desk-style] .my-access h2 {
+    font: 650 17px var(--heading);
+    background: var(--desk-page);
+    border-radius: 14px 14px 0 0;
+  }
+  html[data-desk-style] .my-access li {
+    padding: 14px 16px;
+  }
+  html[data-desk-style] .my-access li svg {
+    color: var(--desk-brand);
+  }
+  html[data-desk-style] .my-access li span:not(.ma-extra) {
+    color: var(--desk-brand);
+  }
+  html[data-desk-style] .my-access .ma-roles span {
+    color: var(--desk-ink);
+  }
+  html[data-desk-style] .my-access section {
+    overflow: hidden;
+  }
+  @container access (max-width:620px) {
+    html[data-desk-style] .my-access .ma-controls {
+      grid-template-columns: 1fr;
+    }
+  }
+  @container breakfast (max-width:1050px) {
+    html[data-desk-style] .bf-heading-actions > *:first-child {
+      margin-inline-start: 0;
+    }
+    html[data-desk-style] .bf-status-filter {
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+    }
+  }
+  @container breakfast (max-width:530px) {
+    html[data-desk-style] .bf-status-filter {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+}
+
+@media screen and (min-width: 980px) {
+  html[data-desk-style] .rf[data-pos-header] .pos-identity time {
+    display: block;
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+}
+@media screen {
+  html:is([data-desk-palette='forest'], [data-desk-palette='teal']) {
+    --series-2: #3556ba;
+  }
+  html[data-desk-mode='dark']:is([data-desk-palette='forest'], [data-desk-palette='teal']) {
+    --series-2: #9ebcff;
+  }
+}

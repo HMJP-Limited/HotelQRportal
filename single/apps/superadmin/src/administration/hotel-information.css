@@ -163,6 +163,7 @@
   height: 1px;
 }
 .hi-slip .hi-reference {
+  text-align: left;
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -189,10 +190,25 @@
   line-height: 1.55;
   margin: 5px 0 12px;
 }
-.hi-contacts > div {
+.hi-contacts > div,
+.hi-record-options > div {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
   gap: 10px;
+}
+.hi-record-options {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+.hotel-info .hi-record-options legend {
+  font-size: 12px;
+  margin-bottom: 7px;
+}
+.hi-record-options label > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .hotel-info .hi-contacts label {
   display: flex;
@@ -225,10 +241,10 @@
   background: #64746d;
   cursor: pointer;
 }
-.hotel-info .hi-contacts input:checked {
+.hotel-info .hi-contacts input[type='checkbox']:checked {
   background: #126448;
 }
-.hi-contacts input::before {
+.hi-contacts input[type='checkbox']::before {
   content: '';
   display: block;
   width: 15px;
@@ -236,14 +252,14 @@
   border-radius: 50%;
   background: white;
 }
-.hi-contacts input:checked::before {
+.hi-contacts input[type='checkbox']:checked::before {
   transform: translateX(15px);
 }
 @media (forced-colors: active) {
   .hotel-info .hi-contacts input[type='checkbox'] {
     appearance: auto;
   }
-  .hi-contacts input::before {
+  .hi-contacts input[type='checkbox']::before {
     display: none;
   }
 }
@@ -336,4 +352,10 @@
     width: 100%;
     flex-basis: 100%;
   }
+}
+.hotel-info .hi-contacts input[type='radio'] {
+  accent-color: #126448;
+  width: 17px;
+  height: 17px;
+  margin: 0;
 }

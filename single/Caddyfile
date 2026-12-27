@@ -12,6 +12,13 @@
 			# and all other CRS checks enabled; extend only this resource's methods.
 			SecRule REQUEST_URI "@streq /api/v1/staff/appearance" "id:100010,phase:1,pass,nolog,t:none,setvar:'tx.allowed_methods=GET HEAD POST OPTIONS PUT'"
 			SecRule REQUEST_URI "@streq /api/v1/staff/auth-appearance" "id:100013,phase:1,pass,nolog,t:none,setvar:'tx.allowed_methods=GET HEAD POST OPTIONS PUT'"
+			# Personal workspace preference. Only the staff site accepts PATCH.
+			SecRule REQUEST_URI "@streq /api/v1/staff/workspace-theme" "id:100021,phase:1,pass,nolog,t:none,setvar:'tx.allowed_methods={args[3]}'"
+			# Hotel SKU saves products and prices only on the property resource.
+			SecRule REQUEST_URI "@rx ^/api/v1/staff/sku/[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$" "id:100019,phase:1,pass,nolog,t:none,setvar:'tx.allowed_methods=GET HEAD POST OPTIONS PUT'"
+			# Only the QR Admin listener accepts reporting grant updates. Keep
+			# request inspection enabled before the API checks scope and MFA.
+			SecRule REQUEST_URI "@rx ^/api/v1/staff/oversight/[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}/permissions/[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$" "id:100020,phase:1,pass,nolog,t:none,setvar:'tx.allowed_methods={args[2]}'"
 			# Authenticated administration uses REST update and revocation methods.
 			# Authorization and all request-body CRS checks remain enforced.
 			SecRule REQUEST_URI "@rx ^/api/v1/(?:admin|superadmin|reports)/" "id:100014,phase:1,pass,nolog,t:none,setvar:'tx.allowed_methods=GET HEAD POST OPTIONS PUT PATCH DELETE'"
@@ -30,6 +37,11 @@
 			SecRule ARGS:transport "@streq polling" "t:none,chain"
 			SecRule ARGS:EIO "@streq 4" "t:none,chain"
 			SecRule REQUEST_HEADERS:Content-Type "@rx ^text/plain(?:;|$)" "t:lowercase,setvar:'tx.allowed_request_content_type=|text/plain|'"
+			# Coraza flattens invitation fields into json.profile.* and CRS 930120
+			# mistakes the .profile segment for a file. Exclude only these five
+			# schema-defined keys from that rule. Values remain fully inspected.
+			SecRule REQUEST_URI "@streq /api/v1/auth/credentials/complete" "id:100018,phase:1,pass,nolog,t:none,chain"
+			SecRule REQUEST_METHOD "@streq POST" "t:none,ctl:ruleRemoveTargetById=930120;ARGS_NAMES:json.profile.name,ctl:ruleRemoveTargetById=930120;ARGS_NAMES:json.profile.phoneNumber,ctl:ruleRemoveTargetById=930120;ARGS_NAMES:json.profile.employeeNumber,ctl:ruleRemoveTargetById=930120;ARGS_NAMES:json.profile.department,ctl:ruleRemoveTargetById=930120;ARGS_NAMES:json.profile.jobTitle"
 			Include @owasp_crs/*.conf
 			SecRuleEngine On
 			SecRequestBodyAccess On
@@ -51,8 +63,8 @@
 			path_regexp ^/api/v1/admin/properties/[0-9a-fA-F-]{36}/brand/assets/(logo|logo_dark|icon|favicon|hero)$
 		}
 	}
-	import hotel_waf @brand_upload 7340032
-	import hotel_waf @ordinary_request 2097152
+	import hotel_waf @brand_upload 7340032 "{args[0]}" "{args[1]}"
+	import hotel_waf @ordinary_request 2097152 "{args[0]}" "{args[1]}"
 
 	rate_limit {
 		zone public_api_per_network {
@@ -79,7 +91,7 @@
 
 {$SITE_ADDRESS:order.hotelqr.invalid} {
 	encode zstd gzip
-	import edge_security
+	import edge_security "GET HEAD POST OPTIONS" "GET HEAD POST OPTIONS"
 
 	header {
 		-Server
@@ -107,7 +119,7 @@
 
 {$STAFF_SITE_ADDRESS:staff.hotelqr.invalid} {
 	encode zstd gzip
-	import edge_security
+	import edge_security "GET HEAD POST OPTIONS" "GET HEAD POST OPTIONS PATCH"
 
 	header {
 		-Server
@@ -151,7 +163,7 @@
 
 {$SUPERADMIN_SITE_ADDRESS:superadmin.hotelqr.invalid} {
 	encode zstd gzip
-	import edge_security
+	import edge_security "GET HEAD POST OPTIONS PUT" "GET HEAD POST OPTIONS"
 
 	header {
 		-Server

@@ -14,8 +14,16 @@ export function CartTotals({
     <dl className="totals-card">
       <div>
         <dt>{copy.itemsSubtotal}</dt>
-        <dd>{displayMoney(cart.totals.itemsSubtotal, context)}</dd>
+        <dd>
+          {displayMoney(cart.promotion?.listSubtotalMinor ?? cart.totals.itemsSubtotal, context)}
+        </dd>
       </div>
+      {cart.promotion && (
+        <div>
+          <dt>{cart.promotion.name}</dt>
+          <dd>−{displayMoney(cart.promotion.amountMinor, context)}</dd>
+        </div>
+      )}
       <div>
         <dt>{copy.vat}</dt>
         <dd>{displayMoney(cart.totals.ofWhichVat, context)}</dd>
@@ -26,7 +34,17 @@ export function CartTotals({
           {cart.serviceChargeBasis?.type === 'percent'
             ? ' (' + cart.serviceChargeBasis.percent + '%)'
             : cart.serviceChargeBasis?.type === 'fixed'
-              ? ' (' + (context.locale === 'ar' ? 'ثابت' : 'fixed fee') + ')'
+              ? ' (' +
+                (cart.serviceChargeBasis.unit
+                  ? context.locale === 'ar'
+                    ? cart.serviceChargeBasis.unit === 'tray'
+                      ? 'لكل صينية'
+                      : 'لكل شخص'
+                    : 'per ' + cart.serviceChargeBasis.unit
+                  : context.locale === 'ar'
+                    ? 'ثابت'
+                    : 'fixed fee') +
+                ')'
               : ''}
         </dt>
         <dd>{displayMoney(cart.totals.serviceCharge, context)}</dd>

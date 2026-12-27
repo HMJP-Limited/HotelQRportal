@@ -3,10 +3,26 @@ import {
   canOpenStaffPage,
   hasStaffAccessRole,
   isStaffHotelOwner,
+  managementOnly,
   type StaffRoleAssignment,
 } from '../../../packages/contracts/src/staff-permissions';
 export { orderTotals } from '../../../packages/contracts/src/pricing';
-export type User = { id: string; name: string; email: string; roles: StaffRoleAssignment[] };
+import {
+  grantCovers,
+  grantedPage,
+  propertyTask,
+  staffTaskKeys,
+  type StaffTask,
+  type StaffGrant,
+} from '../../../packages/contracts/src/staff-tasks';
+export type User = {
+  supervisor?: boolean;
+  grants?: StaffGrant[];
+  id: string;
+  name: string;
+  email: string;
+  roles: StaffRoleAssignment[];
+};
 export type Outlet = {
   id: string;
   propertyId: string;
@@ -22,9 +38,45 @@ export function scope(user: User, outlet: Outlet) {
   const has = (...keys: string[]) => hasStaffAccessRole({ roles }, ...keys);
   const propertyWide =
     isStaffHotelOwner({ roles }) || roles.some((r) => !r.outletId && r.role === 'property_admin');
-  const pages = STAFF_PORTAL_PAGES.filter((p) => roles.length && canOpenStaffPage({ roles }, p));
-  return { roles, has, pages, propertyWide };
+  const grants = (user.grants ?? [])
+    .filter(
+      (g) =>
+        grantCovers(g, outlet.propertyId, outlet.id) &&
+        Array.isArray(g.tasks) &&
+        roles.some(
+          (r) => r.propertyId === g.propertyId && (r.outletId || null) === (g.outletId || null),
+        ),
+    )
+    .map((g) => ({
+      ...g,
+      tasks: g.tasks.filter((t) => staffTaskKeys.includes(t) && (!propertyTask(t) || !g.outletId)),
+    }));
+  const task = (...keys: StaffTask[]) => grants.some((g) => keys.some((k) => g.tasks.includes(k)));
+  // Check the whole hotel before a scoped grant or an offline replay can expose order entry.
+  const oversight = isStaffHotelOwner(user) || managementOnly(user, outlet.propertyId);
+  const basic = (path: string) =>
+    !(path === '/assisted-orders' && oversight) &&
+    STAFF_PORTAL_PAGES.some(
+      (p) => p.to === path && !!roles.length && canOpenStaffPage({ roles }, p),
+    );
+  const pages = STAFF_PORTAL_PAGES.filter(
+    (p) =>
+      !(p.to === '/assisted-orders' && oversight) &&
+      (basic(p.to) ||
+        (p.to === '/restaurant' && has('manager')) ||
+        grants.some((g) => grantedPage(g, p.to))),
+  );
+  return {
+    roles,
+    has,
+    pages,
+    propertyWide,
+    task,
+    basic,
+    tasks: [...new Set(grants.flatMap((g) => g.tasks))].sort(),
+  };
 }
+import { localMethod } from './pilot32';
 export const cash = 'cash_on_delivery';
 export function replayable(row: any, user: User, outlet: Outlet) {
   return (
@@ -32,7 +84,9 @@ export function replayable(row: any, user: User, outlet: Outlet) {
     row.outlet === outlet.id &&
     row.body.outletId === outlet.id &&
     row.body.requestId === row.id &&
-    row.body.payment?.method === cash &&
+    localMethod(row.body.payment?.method) &&
+    !row.body.waiverReason &&
+    Object.keys(row.body.payment).length === 1 &&
     scope(user, outlet).pages.some((p) => p.to === '/assisted-orders')
   );
 }
@@ -66,6 +120,7 @@ export function buildLine(
     options: options.join(', '),
     entry: {
       outletMenuItemId: item.id,
+      ...(item.scanLinkId ? { scanLinkId: String(item.scanLinkId) } : {}),
       quantity,
       selectedModifiers,
       unitPriceMinor,

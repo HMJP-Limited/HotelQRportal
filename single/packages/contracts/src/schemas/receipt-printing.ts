@@ -113,6 +113,8 @@ export const DigitalReceiptDetailsSchema = z.object({
       currency: z.string(),
       time: z.string().nullable(),
       reference: z.string().optional(),
+      sender: z.string().optional(),
+      transferReference: z.string().optional(),
       tendered: z.string().nullable(),
       change: z.string().nullable(),
     }),
@@ -121,6 +123,7 @@ export const DigitalReceiptDetailsSchema = z.object({
   refunded: z.string(),
   outstanding: z.string(),
   promotion: z.string(),
+  promotionName: z.string().optional(),
   discount: z.string(),
   adjustment: z.string(),
   total: z.string(),
@@ -133,6 +136,10 @@ export const CustomerReceiptSchema = z.object({
   vatAvailable: z.boolean(),
   order: z.object({
     number: z.string(),
+    dailyNumber: z
+      .string()
+      .regex(/^[0-9]{4,12}$/)
+      .optional(),
     currency: z.string().length(3),
     items: z.array(
       z.object({

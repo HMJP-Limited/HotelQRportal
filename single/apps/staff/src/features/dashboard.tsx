@@ -1,5 +1,10 @@
+import { SplitReminder } from './split-hub.js';
+import { matchesOrderLabel } from './assisted-orders/order-label-search.js';
+import { canSee } from '../lib/portal-policy.js';
+import { Transactions } from './transactions.js';
+import { PaymentFilter } from './payment-filter.js';
 import { PrintCentre } from './assisted-orders/print-centre.js';
-import { MyOrders } from '../desktop/my-orders.js';
+
 import { ASSISTED_ORDER_ROLES } from '@hotelqr/contracts';
 import { SummaryButton } from '../desktop/daily-summary.js';
 import { MyStats } from '../desktop/my-stats.js';
@@ -50,6 +55,7 @@ interface LiveOrder {
   number: string;
   outletId: string;
   status: string;
+  paymentMethod: string;
   ageSeconds: number;
   placedAt?: string;
   placementNote?: string | null;
@@ -115,7 +121,7 @@ const lanes = [
 export function DashboardPage() {
   const user = currentUser();
   const appearance = useStaffAppearance();
-  const design = staffPortalDesign(appearance.data?.theme);
+  const design = staffPortalDesign(appearance.data?.theme ?? 'slate_operations');
   const graphite = design.id === 'graphite_night';
   const quickOutletFilters = true;
   const roles = user?.roles ?? [];
@@ -137,26 +143,49 @@ export function DashboardPage() {
     queryFn: () => api<Property[]>('/api/v1/admin/properties'),
   });
   const [selection, setSelection] = useState('');
+  const [method, setMethod] = useState('');
   const [filter, setFilter] = useState<Filter>('All');
   const [search, setSearch] = useState('');
   const [outletFilter, setOutletFilter] = useState('all');
   const [limit, setLimit] = useState(12);
   const [sort, setSort] = useState<'oldest' | 'priority' | 'newest'>('oldest');
   const [selectedOrder, setSelectedOrder] = useState<LiveOrder | null>(null);
-  const propertyOptions = admin
+  const propertyOptions: { id: string; name: string; timeZone?: string }[] = admin
     ? (properties.data ?? [])
     : [...new Set((outlets.data ?? []).map((o) => o.propertyId))].map((id) => ({
         id,
         name: `Assigned property ${id.slice(0, 8)}`,
         timeZone: undefined as string | undefined,
       }));
+  for (const property of user?.grantProperties ?? []) {
+    if (
+      !propertyOptions.some((item) => item.id === property.id) &&
+      roles.some((r) => r.propertyId === property.id)
+    ) {
+      if (!admin) propertyOptions.push(property);
+    }
+  }
   const propertyId = propertyOptions.some((p) => p.id === selection)
     ? selection
     : (propertyOptions[0]?.id ?? '');
+  const breakfast = useQuery({
+    queryKey: ['breakfast-access', user?.id, propertyId],
+    queryFn: () =>
+      api<{ view: boolean; receipts?: boolean }>(
+        '/api/v1/staff/breakfast/' + propertyId + '/access',
+      ),
+    enabled: !pos?.practice && !!propertyId && !!user,
+    retry: false,
+    staleTime: 60000,
+  });
   const propertyName = propertyOptions.find((p) => p.id === propertyId)?.name;
   const timeZone = propertyOptions.find((p) => p.id === propertyId)?.timeZone;
   useEffect(() => setSelectedOrder(null), [propertyId]);
-  const canReadLive = Boolean(propertyId && (owner || operationalPropertyIds.has(propertyId)));
+  const canReadLive = Boolean(
+    propertyId &&
+    (roles.some((r) => r.propertyId === propertyId && !r.outletId && r.role === 'group_admin') ||
+      operationalPropertyIds.has(propertyId)),
+  );
   const board = useQuery({
     queryKey: ['dashboard-live', user?.id, propertyId],
     queryFn: () => api<LiveBoard>(`/api/v1/staff/property/${propertyId}/live`),
@@ -188,13 +217,14 @@ export function DashboardPage() {
   const query = search.trim().toLocaleLowerCase();
   const matching = scopedOrders.filter(
     (o) =>
+      (!method || o.paymentMethod === method) &&
       (filter === 'All' ||
         (filter === 'Ready'
           ? o.status === 'ready'
           : filter === 'Delayed'
             ? o.sla === 'breached'
             : o.sla !== 'on_track')) &&
-      (!query ||
+      (matchesOrderLabel(query, o) ??
         `${o.number} ${destination(o)} ${outletName(o.outlet)} ${o.items.map((i) => i.menuItemSnapshot.name ?? '').join(' ')}`
           .toLocaleLowerCase()
           .includes(query)),
@@ -218,7 +248,7 @@ export function DashboardPage() {
     setFilter(value);
     setLimit(12);
   };
-  const [historyOpen, showHistory] = useState(false);
+
   const [statsRefresh, refreshStats] = useState(0);
   const refresh = () => {
     refreshStats((n) => n + 1);
@@ -257,49 +287,56 @@ export function DashboardPage() {
     changeFilter(next);
     requestAnimationFrame(focusOrders);
   };
-  const orderButton = (order: LiveOrder) => (
+  const orderButton = (order: LiveOrder, compact = false) => (
     <button
       className="staff-secondary dashboard-view-order"
       onClick={() => setSelectedOrder(order)}
       aria-label={`View order ${order.number}`}
     >
       <ArrowUpRight aria-hidden="true" />
-      <span>{graphite ? 'View order' : 'View'}</span>
+      {!compact && <span>{graphite ? 'View order' : 'View'}</span>}
     </button>
   );
   const ticket = (order: LiveOrder) => (
     <article className="dashboard-order" key={order.id} data-priority={order.sla}>
       <header>
-        <strong>#{order.number}</strong>
+        <strong>{destination(order)}</strong>
         <Status order={order} />
       </header>
-      <p>{destination(order)}</p>
-      <small>{outletName(order.outlet)}</small>
-      <span className="overview-stage">{stageName(order.status)}</span>
-      {(graphite || design.layout !== 'table') && (
-        <div className="graphite-order-items">
-          {order.items.slice(0, 2).map((item) => (
-            <p key={item.id}>
-              <span>{item.quantity}×</span> {item.menuItemSnapshot.name ?? 'Menu item'}
-            </p>
-          ))}
-          {order.items.length > 2 && (
-            <small>
-              +{order.items.length - 2} more {order.items.length === 3 ? 'item' : 'items'}
-            </small>
-          )}
-        </div>
-      )}
+      <div className="ticket-origin">
+        <span>{outletName(order.outlet)}</span>
+        <span className="overview-stage">{stageName(order.status)}</span>
+      </div>
+      <span className="ticket-number">#{order.number}</span>
+      <div className="ticket-items">
+        {order.items.slice(0, 2).map((item) => (
+          <div key={item.id}>
+            <b>{item.quantity}×</b>
+            <span title={item.menuItemSnapshot.name}>
+              {item.menuItemSnapshot.name || 'Menu item'}
+            </span>
+          </div>
+        ))}
+        {order.items.length > 2 && (
+          <small>
+            +{order.items.length - 2} more {order.items.length === 3 ? 'item' : 'items'}
+          </small>
+        )}
+      </div>
       <footer>
         <span>
-          {itemSummary(order)} · {orderDuration(order.ageSeconds)}
+          <Clock3 size={14} aria-hidden />
+          {orderDuration(order.ageSeconds)} · {itemSummary(order)}
         </span>
-        {orderButton(order)}
+        {orderButton(order, true)}
       </footer>
     </article>
   );
   return (
     <main className={`staff-page dashboard-page staff-overview dashboard-design--${design.id}`}>
+      {!pos?.practice && user && propertyId && canSee(user, '/split-orders', propertyId) && (
+        <SplitReminder property={propertyId} />
+      )}
       <header
         className={`staff-page__header${design.id === 'concierge' ? ' dashboard-welcome' : ''}`}
       >
@@ -318,26 +355,29 @@ export function DashboardPage() {
           </p>
         </div>
         <div className="dashboard-header-actions">
-          {!pos &&
-            user &&
-            propertyId &&
-            user.roles.some(
-              (r) =>
-                r.propertyId === propertyId &&
-                (r.role === 'group_admin' || ASSISTED_ORDER_ROLES.some((role) => role === r.role)),
-            ) && (
-              <>
-                <button type="button" className="ops-button" onClick={() => showHistory(true)}>
-                  My orders
-                </button>
-                {historyOpen && (
-                  <MyOrders
-                    key={propertyId + user.id}
-                    user={user}
-                    propertyId={propertyId}
-                    close={() => showHistory(false)}
-                  />
-                )}
+          {!pos?.practice && propertyId && breakfast.data?.view && !breakfast.error && (
+            <>
+              <Link className="ops-button" to="/breakfast" search={{ propertyId }}>
+                Breakfast register
+              </Link>
+              {breakfast.data.receipts && (
+                <Link className="ops-button" to="/breakfast-receipts" search={{ propertyId }}>
+                  Breakfast receipts
+                </Link>
+              )}
+            </>
+          )}
+          {!pos?.practice && user && propertyId && canSee(user, '/split-orders', propertyId) && (
+            <Link className="ops-button" to="/split-orders" search={{ propertyId }}>
+              Split orders
+            </Link>
+          )}
+          {!pos?.practice && user && propertyId && canSee(user, '/my-orders', propertyId) && (
+            <>
+              <Link className="ops-button" to="/my-orders" search={{ propertyId }}>
+                My orders
+              </Link>
+              {!pos && (
                 <a
                   className="ops-button"
                   href="/?practice=1"
@@ -346,8 +386,9 @@ export function DashboardPage() {
                 >
                   Practice
                 </a>
-              </>
-            )}
+              )}
+            </>
+          )}
           {user && propertyId && (
             <PrintCentre
               key={user.id + propertyId}
@@ -366,6 +407,14 @@ export function DashboardPage() {
             />
           )}
           <SummaryButton />
+          {propertyId && user && (
+            <Transactions
+              key={user.id + propertyId}
+              property={propertyId}
+              operator={user.id}
+              sites={propertyOutlets.map((o) => ({ id: o.id, name: outletName(o) }))}
+            />
+          )}
           {quickOutletFilters && canReadLive && (
             <Link
               className="staff-primary overview-service-link"
@@ -389,6 +438,7 @@ export function DashboardPage() {
                   setSelection(event.target.value);
                   changeFilter('All');
                   setSearch('');
+                  setMethod('');
                   setOutletFilter('all');
                   setSelectedOrder(null);
                 }}
@@ -593,7 +643,7 @@ export function DashboardPage() {
                   <input
                     type="search"
                     aria-label="Search orders"
-                    placeholder="Search orders…"
+                    placeholder="Search orders, labels or items…"
                     value={search}
                     onChange={(e) => {
                       setSearch(e.target.value);
@@ -601,6 +651,13 @@ export function DashboardPage() {
                     }}
                   />
                 </label>
+                <PaymentFilter
+                  value={method}
+                  change={(value) => {
+                    setMethod(value);
+                    setLimit(12);
+                  }}
+                />
                 <select
                   aria-label="Filter by outlet"
                   value={scopedOutlet}
@@ -642,13 +699,14 @@ export function DashboardPage() {
                     <option value="newest">Newest first</option>
                   </select>
                 </label>
-                {(filter !== 'All' || search || scopedOutlet !== 'all') && (
+                {(filter !== 'All' || method || search || scopedOutlet !== 'all') && (
                   <button
                     className="staff-secondary"
                     type="button"
                     onClick={() => {
                       changeFilter('All');
                       setSearch('');
+                      setMethod('');
                       setOutletFilter('all');
                     }}
                   >

@@ -1,0 +1,65 @@
+.director-access {
+  min-width: 0;
+  border: 1px solid #9cb5a6;
+  border-radius: 12px;
+  padding: 16px;
+  margin: 12px 0;
+  background: var(--surface, #fff);
+}
+.director-access legend,
+.director-access h4,
+.da-target,
+.da-cards > div,
+.da-target label,
+.da-target button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.director-access legend {
+  padding: 0 6px;
+  font-weight: 700;
+}
+.da-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+  gap: 8px;
+  margin: 14px 0;
+}
+.da-cards > div {
+  align-items: flex-start;
+  flex-wrap: nowrap;
+  border: 1px solid #43866380;
+  border-radius: 9px;
+  padding: 12px;
+  background: #4797660d;
+}
+.da-cards small,
+.director-access > small {
+  display: block;
+  line-height: 1.45;
+  margin-top: 4px;
+  opacity: 0.84;
+}
+.director-access input[type='checkbox'] {
+  height: 17px;
+  width: 17px;
+  flex: none;
+  accent-color: #21634c;
+}
+.da-target {
+  margin-top: 14px;
+}
+.da-target input[type='number'] {
+  max-width: 200px;
+}
+.director-access section {
+  padding: 12px 0;
+}
+.da-target button {
+  background: #205d47;
+  color: white;
+  border-radius: 8px;
+  padding: 12px;
+}

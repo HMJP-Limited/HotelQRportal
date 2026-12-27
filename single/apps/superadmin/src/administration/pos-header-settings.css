@@ -1,0 +1,65 @@
+.pos-header-settings h2,
+.pos-header-settings-footer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.pos-header-settings form {
+  display: grid;
+  gap: 12px;
+}
+.pos-header-settings fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 12px;
+  border: 1px solid #d9e3d9;
+  border-radius: 9px;
+}
+.pos-header-settings legend {
+  padding-inline: 6px;
+  font-weight: 700;
+}
+.pos-header-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+  gap: 8px;
+}
+.pos-header-options > label {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 9px 10px;
+  border: 1px solid #d9e3d9;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.pos-header-options > label:has(input:checked) {
+  background: #eaf2e9;
+  border-color: #779b87;
+}
+.pos-header-settings label span {
+  min-width: 0;
+  display: grid;
+  gap: 3px;
+}
+.pos-header-terminal {
+  display: grid;
+  grid-template-columns: 20px minmax(125px, 1fr) minmax(220px, 1fr);
+  gap: 8px;
+  align-items: center;
+  padding-block: 6px;
+}
+.pos-header-terminal select {
+  width: 100%;
+}
+.pos-header-settings-footer {
+  flex-wrap: wrap;
+}
+@media (max-width: 640px) {
+  .pos-header-terminal {
+    grid-template-columns: 20px 1fr;
+  }
+  .pos-header-terminal select {
+    grid-column: 2;
+  }
+}

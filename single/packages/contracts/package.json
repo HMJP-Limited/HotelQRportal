@@ -13,6 +13,14 @@
     "./openapi": {
       "types": "./dist/openapi.d.ts",
       "import": "./dist/openapi.js"
+    },
+    "./guest-designs": {
+      "types": "./dist/guest-designs.d.ts",
+      "import": "./dist/guest-designs.js"
+    },
+    "./guest-menu": {
+      "types": "./dist/guest-menu.d.ts",
+      "import": "./dist/guest-menu.js"
     }
   },
   "scripts": {

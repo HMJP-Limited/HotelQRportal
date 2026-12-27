@@ -1,4 +1,5 @@
 'use client';
+import { CheckoutSummary } from './order-summary';
 import { useGuestOrderSounds } from '../components/guest-order-sounds';
 import { GuestPageAction } from '../components/guest-action-layout';
 
@@ -27,21 +28,51 @@ import { chargeMoney, displayMoney, rateDisclosure } from '../lib/display-money'
 import { createRequestId } from '../lib/request-id';
 
 export function CheckoutForm({
-  cart,
+  options,
+  cart: original,
   context,
   summary,
 }: {
+  options?: { methods: string[]; mode: string };
   cart: CartResponse;
   context: GuestPropertyContext;
   summary: ReactNode;
 }) {
   const formId = useId();
+  const [count, setCount] = useState('1');
+  const basis = original.serviceChargeBasis;
+  const unit = basis?.type === 'fixed' ? basis.unit : undefined;
+  const valid = !unit || /^[1-9][0-9]?$/.test(count);
+  const units = valid ? Number(count) : 1;
+  const additional = unit && basis?.type === 'fixed' ? (units - 1) * Number(basis.minor) : 0;
+  const cart = additional
+    ? {
+        ...original,
+        totals: {
+          ...original.totals,
+          serviceCharge: String(Number(original.totals.serviceCharge) + additional),
+          total: String(Number(original.totals.total) + additional),
+        },
+      }
+    : original;
+
   const t = guestText(context.locale);
   const router = useRouter();
-  const methods = (context.checkoutMethods ?? defaultCheckoutMethods).filter(
-    (m) => m !== 'room_charge' || context.location?.type === 'room',
+  type Choice = PaymentMethod | 'transfer' | 'ussd';
+  const labels = { ...checkoutLabels, transfer: 'Bank transfer', ussd: 'USSD · GTBank' };
+  const methods = (
+    (options?.methods ?? context.checkoutMethods ?? defaultCheckoutMethods) as Choice[]
+  ).filter((m) => m !== 'room_charge' || context.location?.type === 'room');
+  const [method, setMethod] = useState<Choice>(
+    methods.includes('transfer')
+      ? 'transfer'
+      : methods.includes('manual_pos')
+        ? 'manual_pos'
+        : (methods[0] ?? 'card'),
   );
-  const [method, setMethod] = useState<PaymentMethod>(methods[0] ?? 'card');
+  const direct = method === 'transfer' || method === 'ussd' ? method : undefined;
+  const rail: PaymentMethod = method === 'transfer' || method === 'ussd' ? 'card' : method;
+  const needsEmail = method === 'ussd' || (method === 'transfer' && options?.mode === 'instant');
   const [roomNumber, setRoomNumber] = useState('');
   const [guestName, setGuestName] = useState('');
   const [business, setBusiness] = useState(false);
@@ -86,7 +117,7 @@ export function CheckoutForm({
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
-    if (inFlight.current || !methods.includes(method)) return;
+    if (!valid || inFlight.current || !methods.includes(method)) return;
     setError('');
     if (!placedOrder.current && warningItems.some((item) => !acknowledgedItems.includes(item.id))) {
       setError(t('Confirm every allergen warning again at checkout.'));
@@ -106,9 +137,9 @@ export function CheckoutForm({
       );
       return;
     }
-    const notifyHere = withSound && method !== 'card';
+    const notifyHere = withSound && rail !== 'card';
     if (notifyHere) sound.prepare();
-    checkoutMetric(cart.cartId, 'checkout_submitted', method);
+    checkoutMetric(cart.cartId, 'checkout_submitted', rail);
     inFlight.current = true;
     setBusy(true);
     orderKey.current ??= createRequestId();
@@ -123,8 +154,11 @@ export function CheckoutForm({
             signal: AbortSignal.timeout(20000),
             body: JSON.stringify({
               cartId: cart.cartId,
+              expectedPromotionId: cart.promotion?.id ?? null,
+              ...(unit ? { serviceUnits: units } : {}),
               expectedTotalMinor: Number(cart.totals.total),
-              paymentMethod: method,
+              paymentMethod: rail,
+              directChannel: direct,
               scheduledFor: schedule && scheduledFor ? new Date(scheduledFor).toISOString() : null,
               allergenAcknowledgements: context.allergensEnabled === false ? [] : acknowledgedItems,
               buyer: business ? { tin: buyerTin, name: buyerName, kind: buyerKind } : null,
@@ -140,7 +174,7 @@ export function CheckoutForm({
             }),
           }),
         );
-        checkoutMetric(cart.cartId, 'order_saved', method);
+        checkoutMetric(cart.cartId, 'order_saved', rail);
         placedOrder.current = placed;
         setPendingOrder(placed.order.id);
         try {
@@ -148,6 +182,16 @@ export function CheckoutForm({
           localStorage.setItem('hotelqr.lastOrder', placed.order.id);
         } catch {
           /* Browser storage is optional. */
+        }
+      }
+      if (direct && placed.payment?.outstandingMinor !== '0') {
+        try {
+          await guestClient('payments/direct/' + placed.order.id, {
+            method: 'POST',
+            body: JSON.stringify({ channel: direct, email: needsEmail ? email : undefined }),
+          });
+        } catch {
+          /* Resume using the same order. A lost response must never create a second order. */
         }
       }
       if (method === 'card' && placed.payment?.outstandingMinor !== '0') {
@@ -269,7 +313,7 @@ export function CheckoutForm({
                     setSplitPayment(false);
                   }}
                 />
-                {t(checkoutLabels[value])}
+                {t(labels[value])}
               </label>
             ))}
           </fieldset>
@@ -283,6 +327,17 @@ export function CheckoutForm({
               account={context.transferAccount}
               collection={context.posCollection}
             />
+          )}
+          {needsEmail && (
+            <label className="field-label">
+              Email for payment confirmation
+              <input
+                type="email"
+                required
+                value={email}
+                onChange={(e) => setEmail(e.currentTarget.value)}
+              />
+            </label>
           )}
           {methods.includes('card') && method === 'card' ? (
             <div className="field-grid">
@@ -509,12 +564,41 @@ export function CheckoutForm({
         )}
       </div>
       <aside className="guest-checkout-review">
-        {summary}
+        {unit && basis?.type === 'fixed' ? (
+          <>
+            <label className="field-label">
+              {context.locale === 'ar'
+                ? unit === 'person'
+                  ? 'عدد الأشخاص'
+                  : 'عدد الصواني'
+                : unit === 'person'
+                  ? 'Number of people'
+                  : 'Number of trays'}{' '}
+              · {displayMoney(basis.minor, context)} × {valid ? count : '—'}
+              <input
+                type="number"
+                min={1}
+                max={99}
+                step={1}
+                required
+                form={formId}
+                inputMode="numeric"
+                value={count}
+                disabled={busy || !!pendingOrder}
+                onChange={(e) => setCount(e.currentTarget.value)}
+              />
+              {!valid && <span role="alert">1–99</span>}
+            </label>
+            <CheckoutSummary cart={cart} context={context} />
+          </>
+        ) : (
+          summary
+        )}
 
         <div className="order-destination">
           <strong>{context.outletName ?? context.propertyName}</strong>
           <GuestLocation context={context} />
-          <span>{methods.includes(method) && t(checkoutLabels[method])}</span>
+          <span>{methods.includes(method) && t(labels[method])}</span>
         </div>
         <div className="checkout-total">
           <span>{t('Order total')}</span>
@@ -544,7 +628,7 @@ export function CheckoutForm({
           <div className="checkout-submit-panel">
             <button
               className="primary-button primary-button--wide"
-              disabled={busy || !methods.includes(method)}
+              disabled={!valid || busy || !methods.includes(method)}
               type="submit"
               form={formId}
             >

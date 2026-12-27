@@ -1,0 +1,74 @@
+dialog.pos-pin,
+dialog.pos-notes {
+  margin: auto;
+  max-height: 88vh;
+  width: min(390px, 94vw);
+  padding: 20px;
+  border: 1px solid #bed1c8;
+  border-radius: 16px;
+  background: #fffdf9;
+  color: #16382d;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  font-size: 15px;
+}
+dialog.pos-pin::backdrop,
+dialog.pos-notes::backdrop {
+  background: #10232d99;
+}
+.pos-pin form,
+.pos-pin label,
+.pos-notes form,
+.pos-notes label,
+.pos-notes section,
+.pos-profiles {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.pos-pin input,
+.pos-notes input,
+.pos-notes textarea,
+.pos-pin button,
+.pos-notes button,
+.pos-profiles button,
+button.pos-notes-open {
+  border: 1px solid #c2d4ca;
+  padding: 10px;
+  background: white;
+  color: #173c2d;
+  border-radius: 9px;
+  font: inherit;
+  min-width: 0;
+  min-height: 42px;
+}
+.pos-pin button[type='submit'],
+.pos-notes button[type='submit'] {
+  color: white;
+  background: #245f49;
+  font-weight: 650;
+}
+.pos-pin small,
+.pos-notes small {
+  font-size: 13px;
+  line-height: 1.45;
+}
+.pos-profiles {
+  margin-bottom: 16px;
+}
+.pos-profiles > div {
+  display: flex;
+  gap: 6px;
+  overflow: auto;
+  max-width: 100%;
+}
+.pos-profiles button {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.pos-pin [role='alert'],
+.pos-notes [role='alert'] {
+  color: #9b370d;
+}

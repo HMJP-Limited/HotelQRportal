@@ -1,8 +1,13 @@
+import { HotelSkuDownload } from './hotel-sku-download.js';
+import { HotelView } from './hotel-view.js';
+import { RepairDownload, TerminalLog } from './pos-diagnostics.js';
+import { ReleaseRetention } from './release-retention.js';
 import { Resources } from './resources.js';
 import { BackupSettings } from './backup-settings.js';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Monitor, Download, ShieldCheck, AlertCircle, RefreshCw, History } from 'lucide-react';
+import { Download, RefreshCw, History } from 'lucide-react';
+import { deploymentStatus } from './deployment-status.js';
 import { ownerApi } from '../api.js';
 import { StudioPage, useSettingsGuard } from './settings-studio.js';
 import { accessDate, useAccessMutation, type AccessNavigation } from './access-ui.js';
@@ -10,7 +15,7 @@ import { adminPages, type OwnerSection } from './navigation-data.js';
 import { available, installerName, windowsInstallers } from './windows-installers.js';
 import './software.css';
 
-type Policy = { enabled: boolean; minutes: number; start: string; end: string };
+type Policy = { rapid?: boolean; enabled: boolean; minutes: number; start: string; end: string };
 type Device = {
   id: string;
   name: string;
@@ -19,16 +24,19 @@ type Device = {
   status: string | null;
   percent?: number;
   blocker?: string;
+  listening?: boolean;
   hold?: string;
   paused: boolean;
   target: string | null;
   previous: string | null;
   seenAt: string | null;
+  changedAt?: string | null;
   immediate: boolean;
   requested?: string;
   reason?: string;
 };
 type Fleet = {
+  archived?: { version: string; sha: string; notes: string; kind: string; retiredAt: string }[];
   policy: Policy;
   timeZone: string;
   publisher: string;
@@ -69,7 +77,7 @@ function InstallerLink({
       <span className="sw-filename">{filename}</span>
       <a
         className="sw-installer"
-        href={`https://updates.ternopildew.com/downloads/${release.sha256}/${filename}`}
+        href={`https://updates.ternopildew.com/downloads/${release.sha256}.exe`}
         download={filename}
         referrerPolicy="no-referrer"
       >
@@ -82,10 +90,14 @@ function InstallerLink({
 
 function WindowsDownloads({ releases }: { releases: Fleet['releases'] }) {
   const installers = windowsInstallers(releases);
-  if (!installers.length) return <p>No current Windows installers are available.</p>;
   return (
     <section className="sw-downloads" aria-label="Windows POS installers">
-      <h2>Download HotelQR POS</h2>
+      <h2>Download LadyLynx POS</h2>
+      <p>
+        Use the installer for the PC’s Windows edition. Publishing a release leaves all existing
+        terminal assignments unchanged.
+      </p>
+      {!installers.length && <p>No current Windows installers are available.</p>}
       <div className="sw-editions">
         {installers.map((item) => (
           <section className="sw-download" key={item.version}>
@@ -105,6 +117,10 @@ function WindowsDownloads({ releases }: { releases: Fleet['releases'] }) {
           </section>
         ))}
       </div>
+      <details className="sw-troubleshoot">
+        <summary>Repair an existing Windows updater</summary>
+        <RepairDownload />
+      </details>
       <p>
         Close POS in every session, verify the download and run as administrator. Windows 7 is a
         compatibility pilot only. Neither installer supports Windows 7 without SP1, Windows 8 or
@@ -117,7 +133,10 @@ function WindowsDownloads({ releases }: { releases: Fleet['releases'] }) {
 const tabs = [
   'software/updates',
   'software/mobile',
+  'software/hotel-view',
+  'software/hotel-sku',
   'software/releases',
+  'software/retention',
   'software/policy',
   'software/history',
   'software/signing',
@@ -136,17 +155,18 @@ const updateFailure: Record<string, string> = {
 };
 const explain: Record<string, string> = {
   open_shift: 'Waiting for shift close',
-  printing: 'Waiting for prints',
+  printing: 'Finishing active printing',
   waiting: 'Waiting for POS to close or sync',
-  running: 'Close POS in all Windows sessions',
-  sync: 'Sync pending work or review print output on the PC',
-  review: 'Check the paper and review My recent print jobs',
+  running: 'Waiting for POS to be idle in all Windows sessions',
+  sync: 'Sync pending orders, payments and offline actions',
+  review: 'Older POS reports print review. Upgrade to preserve reviews without a hold.',
   draft: 'Finish the current task or return to Home',
   busy: 'Waiting for two minutes of inactivity',
   countdown: 'Closing soon · Staff can postpone',
   postponed: 'Staff postponed for 30 minutes',
   staged: 'Download verified',
   scheduled: 'Scheduled',
+  dispatching: 'Immediate · Awaiting Windows updater',
   installed: 'Installed',
   rolled_back: 'Rolled back',
   recovered: 'Recovered after failure',
@@ -177,7 +197,7 @@ function PolicyEditor({
     >
       <h2>Maintenance window</h2>
       <p>
-        Each computer checks for approved releases on this schedule. Turning updates off pauses all
+        The maintenance window applies to scheduled installs. Turning updates off pauses all
         scheduled work. An installation already underway will finish.
       </p>
       <label>
@@ -188,6 +208,18 @@ function PolicyEditor({
         />{' '}
         Enable automatic updates
       </label>
+      <label>
+        <input
+          type="checkbox"
+          checked={p.rapid !== false}
+          onChange={(e) => set({ ...p, rapid: e.target.checked })}
+        />{' '}
+        Keep Windows updaters connected for immediate delivery
+      </label>
+      <p>
+        Connected updaters wait for approvals and reconnect after 15 seconds. When this is off, the
+        regular check interval applies. A PC already waiting for its next check will join then.
+      </p>
       <div className="sw-grid">
         <label>
           Start time
@@ -208,7 +240,7 @@ function PolicyEditor({
           />
         </label>
         <label>
-          Check interval in minutes
+          Regular check interval in minutes
           <input
             type="number"
             min={1}
@@ -222,14 +254,62 @@ function PolicyEditor({
       <p>
         Leave Windows on and connected. RC30 or later can close an idle sign-in screen, Home or an
         empty order after a 60-second countdown. Staff can postpone for 30 minutes. Finish shifts,
-        sync pending work and review prints first. Exit older POS versions in all Windows sessions.
+        sync pending work and finish active printing first. Exit older POS versions in all Windows
+        sessions.
       </p>
       {p.start === p.end && <p role="alert">Choose different start and end times.</p>}
       <button disabled={pending || !dirty || p.start === p.end}>Save update policy</button>
     </form>
   );
 }
+function SoftwareTabs({ page, navigate }: { page: OwnerSection; navigate: AccessNavigation }) {
+  return (
+    <div className="sw-tabs">
+      {tabs.map((t) => (
+        <button key={t} aria-current={page === t ? 'page' : undefined} onClick={() => navigate(t)}>
+          {adminPages[t]}
+        </button>
+      ))}
+    </div>
+  );
+}
 export function Software(props: Parameters<typeof SoftwarePanel>[0]) {
+  if (props.page === 'software/hotel-sku')
+    return (
+      <StudioPage
+        eyebrow="Software & Devices"
+        title="Hotel SKU"
+        description="Install the Android app, control device access and review active sign-ins."
+        className="sw-page"
+      >
+        <SoftwareTabs page={props.page} navigate={props.navigate} />
+        <HotelSkuDownload key={props.propertyId} propertyId={props.propertyId} />
+      </StudioPage>
+    );
+  if (props.page === 'software/hotel-view')
+    return (
+      <StudioPage
+        eyebrow="Software & Devices"
+        title="Hotel View"
+        description="Manage the owner app, registered devices and executive alerts."
+        className="sw-page"
+      >
+        <SoftwareTabs page={props.page} navigate={props.navigate} />
+        <HotelView key={props.propertyId} propertyId={props.propertyId} />
+      </StudioPage>
+    );
+  if (props.page === 'software/retention')
+    return (
+      <StudioPage
+        eyebrow="Software & Devices"
+        title="Release Retention"
+        description="Keep Windows updates and recovery packages available while managing disk space."
+        className="sw-page"
+      >
+        <SoftwareTabs page={props.page} navigate={props.navigate} />
+        <ReleaseRetention key={props.propertyId} propertyId={props.propertyId} />
+      </StudioPage>
+    );
   if (props.page === 'software/resources')
     return <Resources key={props.propertyId} propertyId={props.propertyId} />;
   if (props.page === 'software/backups')
@@ -237,7 +317,7 @@ export function Software(props: Parameters<typeof SoftwarePanel>[0]) {
       <StudioPage
         eyebrow="Software & Devices"
         title="Backup Settings"
-        description="Manage encrypted backups of the Windows POS signing keys. Hotel records and order data are excluded."
+        description="Manage database recovery and Windows signing backups on independent schedules."
         className="sw-page"
       >
         <BackupSettings key={props.propertyId} propertyId={props.propertyId} />
@@ -262,14 +342,16 @@ function SoftwarePanel({
     enabled: !mobile,
     refetchInterval: (query) =>
       query.state.data?.devices.some((d) =>
-        ['downloading', 'installing', 'waiting'].includes(d.status ?? ''),
+        ['dispatching', 'scheduled', 'downloading', 'installing', 'waiting', 'staged'].includes(
+          d.status ?? '',
+        ),
       )
         ? 5000
         : 15000,
   });
   const [message, note] = useState(''),
     [target, choose] = useState(''),
-    [now, soon] = useState(false),
+    [timing, setTiming] = useState('window'),
     [selected, select] = useState<string[]>([]);
   const change = useAccessMutation(
     async (body: Record<string, unknown>) =>
@@ -277,7 +359,7 @@ function SoftwarePanel({
     async () => {
       await q.refetch();
       select([]);
-      note('Saved. Terminals pick up changes at their next check.');
+      note('Saved. Track delivery and installation below.');
     },
   );
   function send(data: Record<string, unknown>, text: string) {
@@ -289,19 +371,52 @@ function SoftwarePanel({
     devices = f?.devices ?? [],
     failed = devices.filter((d) => ['failed', 'recovered'].includes(d.status ?? ''));
   const offline = (d: Device) =>
-    !d.seenAt || Date.now() - Date.parse(d.seenAt) > ((f?.policy.minutes ?? 30) * 2 + 2) * 60000;
+    !d.listening &&
+    (!d.seenAt || Date.now() - Date.parse(d.seenAt) > ((f?.policy.minutes ?? 30) * 2 + 2) * 60000);
+  const [term, search] = useState('');
+  const [filter, filterBy] = useState('All');
+  const assess = deploymentStatus(f?.releases ?? []);
+  const summary = devices.map((d) => ({ d, ...assess(d, offline(d)) }));
+  const categories = [
+    'All',
+    'Current',
+    'Other version',
+    'Pending',
+    'Review',
+    'Paused',
+    'Awaiting setup',
+    'Offline',
+    'Pending over 1 hour',
+  ];
+  const matches = (row: (typeof summary)[number], id: string) =>
+    id === 'All' ||
+    (id === 'Pending over 1 hour' ? row.stale : id === 'Offline' ? row.offline : row.state === id);
+  const visible = summary.filter(
+    (row) =>
+      matches(row, filter) &&
+      [row.d.name, row.d.version, row.d.target, row.d.previous, row.d.channel]
+        .join(' ')
+        .toLowerCase()
+        .includes(term.toLowerCase().trim()),
+  );
+  const [inspected, inspect] = useState('');
+  const device = devices.find((d) => d.id === inspected);
   const eligible = devices.filter(
     (d) =>
       d.version &&
       d.version !== target &&
       d.version.endsWith('-legacy') === target.endsWith('-legacy') &&
       d.status !== 'installing' &&
+      (timing !== 'push' ||
+        !['downloading', 'staged', 'waiting', 'open_shift', 'printing'].includes(d.status ?? '')) &&
       f?.releases.some(
         (r) => r.version === target && (r.channel !== 'pilot' || d.channel === 'pilot'),
       ) &&
       f.releases.findIndex((r) => r.version === target) <
         f.releases.findIndex((r) => r.version === d.version),
   );
+  const visibleIds = new Set(visible.map((row) => row.d.id));
+  const options = eligible.filter((d) => visibleIds.has(d.id));
   const title = adminPages[page as keyof typeof adminPages];
   return (
     <StudioPage
@@ -314,17 +429,7 @@ function SoftwarePanel({
       }
       className="sw-page"
     >
-      <div className="sw-tabs">
-        {tabs.map((t) => (
-          <button
-            key={t}
-            aria-current={page === t ? 'page' : undefined}
-            onClick={() => navigate(t)}
-          >
-            {adminPages[t]}
-          </button>
-        ))}
-      </div>
+      <SoftwareTabs page={page} navigate={navigate} />
       {mobile ? (
         <MobileUpdates key={propertyId} propertyId={propertyId} navigate={navigate} />
       ) : q.isPending ? (
@@ -338,19 +443,177 @@ function SoftwarePanel({
           <div className="sw-line">
             <span>
               {f.policy.enabled ? 'Automatic updates enabled' : 'Automatic updates paused'} ·{' '}
-              {f.policy.start} – {f.policy.end} · {f.timeZone} · Every {f.policy.minutes} min
+              {f.policy.start} – {f.policy.end} · {f.timeZone} ·{' '}
+              {f.policy.rapid === false
+                ? 'Every ' + f.policy.minutes + ' min'
+                : 'Immediate delivery enabled'}
             </span>
             <button onClick={() => q.refetch()}>
               <RefreshCw size={15} /> Refresh
             </button>
           </div>
           {message && <p role="status">{message}</p>}
-          {change.error && <p role="alert">{change.error.message}</p>}
+          {change.error &&
+            (change.error.message === 'Verify your identity to manage updates.' ? (
+              <div role="alert" className="sw-box">
+                <strong>Identity verification was not completed</strong>
+                Review the selection and repeat the action with a fresh verification code. The
+                request was refused.
+                <div className="sw-line">
+                  <button onClick={() => navigate('access/security')}>Account security</button>
+                  <button onClick={() => change.reset()}>Dismiss</button>
+                </div>
+              </div>
+            ) : (
+              <p role="alert">{change.error.message}</p>
+            ))}
+          {q.isRefetchError && (
+            <p role="alert">
+              Refresh failed. Last known terminal status is shown. Refresh before approving updates.
+            </p>
+          )}
+          {page === 'software/updates' && (
+            <section className="sw-box sw-control">
+              <div className="sw-line">
+                <h2>Deployment overview</h2>
+                <span>Checked {accessDate(new Date(q.dataUpdatedAt).toISOString())}</span>
+              </div>
+              <div className="sw-summary">
+                {categories.map((id) => (
+                  <button
+                    key={id}
+                    aria-pressed={filter === id}
+                    onClick={() => {
+                      select([]);
+                      filterBy(id);
+                    }}
+                  >
+                    {id}
+                    <strong>{summary.filter((row) => matches(row, id)).length}</strong>
+                  </button>
+                ))}
+              </div>
+              <p>
+                Current means the latest signed release for this edition and channel. Offline can
+                overlap other groups. The one-hour flag uses the last update change and excludes
+                known holds and pauses. Rollback checks use the signed catalogue. Verify the local
+                copy on the PC before recovery.
+              </p>
+              <div className="sw-line">
+                <input
+                  type="search"
+                  aria-label="Find a terminal or version"
+                  placeholder="Find a terminal or version"
+                  value={term}
+                  onChange={(e) => {
+                    search(e.target.value);
+                    select([]);
+                  }}
+                />
+                <span>
+                  {visible.length} of {devices.length} terminals ·{' '}
+                  {summary.filter((row) => row.rollback && !row.problem).length} with a signed
+                  previous version
+                </span>
+                <button
+                  onClick={() => {
+                    select([]);
+                    filterBy('All');
+                    search('');
+                  }}
+                >
+                  Reset filters
+                </button>
+              </div>
+              {visible.length ? (
+                <div className="sw-table">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Terminal</th>
+                        <th>Installed</th>
+                        <th>Assigned</th>
+                        <th>Latest eligible</th>
+                        <th>Previous version</th>
+                        <th>Next step</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {visible.map(
+                        ({
+                          d,
+                          state,
+                          next,
+                          advice,
+                          problem,
+                          rollback,
+                          stale,
+                          minutes,
+                          recovery,
+                        }) => (
+                          <tr key={d.id}>
+                            <td>
+                              <strong>{d.name}</strong>
+                              <small>
+                                {state} · {d.channel}
+                              </small>
+                            </td>
+                            <td>{d.version || 'Unknown'}</td>
+                            <td>{d.target || 'Unassigned'}</td>
+                            <td>{next || '—'}</td>
+                            <td>
+                              {rollback || 'None reported'}
+                              <small>
+                                {problem ? 'Unavailable · ' : ''}
+                                {recovery}
+                              </small>
+                            </td>
+                            <td>
+                              <strong>{advice}</strong>
+                              <small>
+                                {minutes === null
+                                  ? 'No updater check recorded'
+                                  : minutes < 60
+                                    ? minutes + ' min since last check'
+                                    : 'Last check ' + accessDate(d.seenAt)}
+                              </small>
+                              {d.target && d.target !== d.version && (
+                                <small>
+                                  {explain[d.status ?? ''] ?? 'No report'}
+                                  {d.status === 'downloading' && d.percent != null
+                                    ? ' · ' + d.percent + '%'
+                                    : ''}
+                                  {stale ? ' · Pending for at least an hour' : ''}
+                                </small>
+                              )}
+                              {d.blocker && d.blocker !== 'idle' && (
+                                <small>{explain[d.blocker] ?? 'Check terminal'}</small>
+                              )}
+                              <button type="button" onClick={() => inspect(d.id)}>
+                                View diagnostics
+                              </button>
+                            </td>
+                          </tr>
+                        ),
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <p>No matching terminals.</p>
+              )}
+              <div className="sw-line">
+                <a href="#windows-actions">Manage filtered terminals ↓</a>
+                <button onClick={() => navigate('software/retention')}>
+                  Check release retention
+                </button>
+              </div>
+            </section>
+          )}
           {failed.length > 0 && (
             <p role="alert">
-              {failed.length} terminal(s) need attention. On the affected computer, open{' '}
-              <code>C:\Program Files\HotelQR Updates\update.log</code> for the Windows error. Select
-              Retry after correcting it.
+              {failed.length} terminal(s) need attention. Select View failure log beside a terminal.
+              Correct the issue before retrying.
             </p>
           )}
           {(page === 'software/updates' || page === 'software/releases') && (
@@ -358,40 +621,41 @@ function SoftwarePanel({
           )}
           {page === 'software/updates' && (
             <>
-              <div className="sw-grid">
-                {[
-                  { label: 'Approved terminals', icon: Monitor, n: devices.length },
-                  {
-                    label: 'Reporting',
-                    icon: ShieldCheck,
-                    n: devices.filter((d) => !offline(d)).length,
-                  },
-                  {
-                    label: 'In progress',
-                    icon: Download,
-                    n: devices.filter(
-                      (d) => d.target && d.version !== d.target && !d.paused && !failed.includes(d),
-                    ).length,
-                  },
-                  { label: 'Needs attention', icon: AlertCircle, n: failed.length },
-                ].map((m) => (
-                  <div key={m.label} className="sw-tile">
-                    <m.icon size={20} />
-                    {m.label}
-                    <strong>{m.n}</strong>
-                  </div>
-                ))}
-              </div>
+              {device && (
+                <TerminalLog
+                  key={path + device.id}
+                  path={path + '/' + device.id + '/diagnostics'}
+                  name={device.name}
+                  busy={change.isPending || device.status === 'installing' || !device.version}
+                  status={
+                    (explain[device.status ?? ''] ?? 'No report') +
+                    ' · ' +
+                    (device.version ?? 'Awaiting setup') +
+                    (device.percent != null ? ' · ' + device.percent + '%' : '')
+                  }
+                  problem={device.reason ? updateFailure[device.reason] : undefined}
+                  close={() => inspect('')}
+                  request={() =>
+                    send(
+                      { action: 'diagnose', id: device.id },
+                      'Check the certificate stores and cached update files on ' +
+                        device.name +
+                        ' at its next poll?',
+                    )
+                  }
+                />
+              )}
               <section className="sw-box">
                 <div className="sw-line">
-                  <h2>Windows terminals</h2>
+                  <h2 id="windows-actions">
+                    Windows terminals · {filter} ({visible.length})
+                  </h2>
                   <button onClick={() => navigate('access/terminals')}>Manage terminals</button>
                 </div>
                 <p>
-                  A request from a terminal needs owner approval. Select its release and terminal,
-                  choose the installation time and approve. For a failed assignment, use Retry.
-                  Windows verifies the installer and rollback copy before POS can close for
-                  installation.
+                  Select a signed release, choose when to install and approve the selected
+                  computers. Windows verifies both the update and rollback package. No staff login
+                  is required.
                 </p>
                 <div className="sw-grid">
                   <label>
@@ -414,31 +678,71 @@ function SoftwarePanel({
                   <label>
                     Install
                     <select
-                      value={now ? 'now' : 'window'}
-                      onChange={(e) => soon(e.target.value === 'now')}
+                      value={timing}
+                      onChange={(e) => {
+                        setTiming(e.target.value);
+                        select([]);
+                      }}
                     >
                       <option value="window">During maintenance</option>
                       <option value="now">As soon as safe</option>
+                      <option value="push" disabled={f.policy.rapid === false}>
+                        Immediate
+                      </option>
                     </select>
                   </label>
                   <button
-                    disabled={!selected.length || change.isPending || !f.policy.enabled}
+                    disabled={
+                      q.isRefetchError ||
+                      !selected.length ||
+                      change.isPending ||
+                      !f.policy.enabled ||
+                      (timing === 'push' && f.policy.rapid === false) ||
+                      selected.some((id) => !options.some((d) => d.id === id))
+                    }
                     onClick={() =>
                       send(
-                        { action: 'assign', devices: selected, target, immediate: now },
+                        {
+                          action: 'assign',
+                          devices: selected,
+                          target,
+                          immediate: timing !== 'window',
+                          ...(timing === 'push' ? { dispatch: true } : {}),
+                        },
                         'Approve ' +
                           target +
                           ' for ' +
                           selected.length +
                           ' terminal(s) ' +
-                          (now ? 'as soon as safe?' : 'during maintenance?'),
+                          (timing === 'push'
+                            ? 'immediately? Windows will install automatically when safe, without staff confirmation.'
+                            : timing === 'now'
+                              ? 'as soon as safe?'
+                              : 'during maintenance?'),
                       )
                     }
                   >
-                    Approve update ({selected.length})
+                    {timing === 'push' ? 'Approve now' : 'Approve update'} ({selected.length})
                   </button>
                 </div>
-                {devices.length ? (
+                {f.policy.rapid === false ? (
+                  <p>Enable immediate delivery in Update Policies to use Immediate.</p>
+                ) : timing === 'push' ? (
+                  <p className="sw-dispatch" role="status">
+                    <strong>Automatic installation · No staff confirmation required</strong>
+                    Connected PCs receive the update now. Others collect it when they reconnect.
+                    Windows waits for shifts to close, orders to sync and printing to finish. POS
+                    closes automatically from a safe idle screen.
+                  </p>
+                ) : (
+                  <p>
+                    {timing === 'window'
+                      ? 'Install during the maintenance window.'
+                      : 'Install at the next check when safe.'}{' '}
+                    Choose Immediate to send approval to connected updaters now.
+                  </p>
+                )}
+                {visible.length ? (
                   <div className="sw-table">
                     <table>
                       <thead>
@@ -447,10 +751,12 @@ function SoftwarePanel({
                             <input
                               type="checkbox"
                               aria-label="Select eligible terminals"
-                              disabled={!eligible.length}
-                              checked={!!eligible.length && eligible.length === selected.length}
+                              disabled={!options.length}
+                              checked={
+                                !!options.length && options.every((d) => selected.includes(d.id))
+                              }
                               onChange={(e) =>
-                                select(e.target.checked ? eligible.map((d) => d.id) : [])
+                                select(e.target.checked ? options.map((d) => d.id) : [])
                               }
                             />
                           </th>
@@ -463,7 +769,7 @@ function SoftwarePanel({
                         </tr>
                       </thead>
                       <tbody>
-                        {devices.map((d) => (
+                        {visible.map(({ d }) => (
                           <tr key={d.id}>
                             <td>
                               <input
@@ -482,7 +788,10 @@ function SoftwarePanel({
                             </td>
                             <td>
                               <strong>{d.name}</strong>
-                              <small>{d.channel}</small>
+                              <small>
+                                {d.channel}
+                                {d.listening ? ' · Connected' : ''}
+                              </small>
                               {d.requested && (
                                 <strong>
                                   {failed.includes(d) ? 'Retry requested' : 'Update requested'} ·{' '}
@@ -526,14 +835,19 @@ function SoftwarePanel({
                               )}
                               {d.status === 'scheduled' && !d.paused && (
                                 <small>
-                                  {d.immediate ? 'As soon as safe' : 'Maintenance window'} · Check
-                                  for updates on the PC to poll now.
+                                  {d.immediate ? 'As soon as safe' : 'Maintenance window'} ·
+                                  Automatic at next eligible check
                                 </small>
                               )}
-                              {offline(d) && <small>Offline or awaiting first check</small>}
+                              {offline(d) && (
+                                <small>Offline or overdue · Waiting for connection</small>
+                              )}
                             </td>
                             <td>{accessDate(d.seenAt)}</td>
                             <td>
+                              <button onClick={() => inspect(d.id)}>
+                                {failed.includes(d) ? 'View failure log' : 'Diagnostics'}
+                              </button>
                               {d.version &&
                                 [
                                   d.paused ? 'resume' : 'pause',
@@ -571,14 +885,17 @@ function SoftwarePanel({
                     </table>
                   </div>
                 ) : (
-                  <p>No approved Windows terminals yet.</p>
+                  <p>No terminals in this view. Reset filters to see all approved PCs.</p>
                 )}
               </section>
             </>
           )}
           {page === 'software/releases' && (
             <section className="sw-box">
-              <h2>Signed update packages</h2>
+              <div className="sw-line">
+                <h2>Signed update packages</h2>
+                <button onClick={() => navigate('software/retention')}>Release retention</button>
+              </div>
               <p>
                 For manual installation, use the downloads above. The Legacy update package below
                 requires a prepared PC. Choose eligible terminals in Software Updates to approve
@@ -602,6 +919,21 @@ function SoftwarePanel({
                 </article>
               ))}
               {!f.releases.length && <p>No verified releases available.</p>}
+              {!!f.archived?.length && (
+                <details>
+                  <summary>Archived packages ({f.archived.length})</summary>
+                  {f.archived.map((a) => (
+                    <article key={a.sha}>
+                      <strong>
+                        {a.version} · {a.kind} · ARCHIVED
+                      </strong>
+                      <small>{accessDate(a.retiredAt)}</small>
+                      <p>{a.notes}</p>
+                      <code>SHA-256 {a.sha}</code>
+                    </article>
+                  ))}
+                </details>
+              )}
               <button onClick={() => navigate('software/updates')}>Select computers</button>
             </section>
           )}
@@ -682,6 +1014,8 @@ type MobileFleet = {
       batteryPct?: number;
       powerSave?: boolean;
       blockedChannels?: number;
+      lastPushAt?: number;
+      lastOpenedAt?: number;
       printReview?: number;
       signalMs?: number;
       lastExit?: string;
@@ -692,8 +1026,18 @@ type MobileFleet = {
       freeMB: number;
       notifications: boolean;
       printMs?: number;
+      startupMs?: number;
+      station?: string;
+      unresolved?: number;
+      acknowledgedAt?: number;
       p95Ms?: number;
-      routes?: { route: string; primary: string; backup: string; checkedAt: number }[];
+      routes?: {
+        route: string;
+        primary: string;
+        backup: string;
+        confirmed?: boolean;
+        checkedAt: number;
+      }[];
       waiting: number;
       installation: string;
     } | null;
@@ -739,7 +1083,8 @@ function MobileUpdates({
     },
   );
   const probe = useAccessMutation(
-    async (id: string) => ownerApi(path + '/' + id + '/probe', { method: 'POST', body: '{}' }),
+    async ({ id, check }: { id: string; check: 'routes' | 'restart' }) =>
+      ownerApi(path + '/' + id + '/probe', { method: 'POST', body: JSON.stringify({ check }) }),
     async () => {
       note('Requested. Open the Android app and check for updates within one hour.');
       await q.refetch();
@@ -846,21 +1191,41 @@ function MobileUpdates({
         <section className="sw-box">
           <h2>HotelQR Staff for Android</h2>
           <p>
-            Native app · Pilot 21 · 2.0.0 (22). Sync pending orders and close the till before
+            Native app · Pilot 34 · 3.3.3 (41). Sync pending orders and close the till before
             installing over the existing pilot. This manual download is independent of scheduled
             rollouts.
           </p>
           <div className="sw-actions">
             <a
               className="policy-secondary"
-              href="https://staff.ternopildew.ltd.ng/downloads/HotelQR-Staff-Pilot21-2.0.0.apk"
+              href="https://staff.ternopildew.ltd.ng/downloads/HotelQR-Staff-Pilot34-3.3.3.apk"
             >
               Download Android APK
             </a>
-            <a href="https://staff.ternopildew.ltd.ng/downloads/HotelQR-Staff-Pilot21-2.0.0.apk.sha256">
+            <a href="https://staff.ternopildew.ltd.ng/downloads/HotelQR-Staff-Pilot34-3.3.3.apk.sha256">
               View SHA-256
             </a>
           </div>
+          <details>
+            <summary>Managed Android tills and recovery</summary>
+            <p>
+              Use the staff APK on personal phones. For dedicated tills, provision HotelQR Station
+              1.2 or later as device owner during enrolment on a test device. This helper requires
+              separate IT setup and the same signing identity. Allow Station notifications on the
+              device. Keep a recovery APK with a higher version code available.
+            </p>
+            <p>
+              Assign the signed release with its SHA-256 and maintenance window below. Close the
+              shift and clear pending work. Leave Home idle for two minutes with at least 40%
+              battery and 512 MB free. Staff can defer the 60-second countdown. Verify sign-in,
+              printer status and pending work after restart. If startup is unconfirmed, Station
+              attempts one relaunch. If startup is still unconfirmed, it uses the approved higher
+              build staged via the Android device profile, or flags the device for review.
+            </p>
+            <a href="https://staff.ternopildew.ltd.ng/downloads/HotelQR-Station-1.3.0.apk">
+              Station installer for IT
+            </a>
+          </details>
         </section>
       )}
       <form
@@ -1118,6 +1483,59 @@ function MobileUpdates({
             ))}
           </select>
         </label>
+        {platform === 'android' && (
+          <details>
+            <summary>Printer fleet · {visibleDevices.length} devices</summary>
+            <div style={{ overflowX: 'auto' }}>
+              <table style={{ width: '100%', textAlign: 'left' }}>
+                <thead>
+                  <tr>
+                    {[
+                      'Device',
+                      'Station',
+                      'Route',
+                      'Primary / backup',
+                      'Paper test',
+                      'Waiting',
+                      'Last probe',
+                    ].map((label) => (
+                      <th key={label}>{label}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {visibleDevices.map((d) =>
+                    d.health?.routes?.length ? (
+                      d.health.routes.map((r) => (
+                        <tr key={d.id + r.route}>
+                          <td>{d.id.slice(0, 8)}</td>
+                          <td>{d.health?.station ?? '—'}</td>
+                          <td>{r.route}</td>
+                          <td>
+                            {r.primary} / {r.backup}
+                          </td>
+                          <td>
+                            {r.confirmed == null ? '—' : r.confirmed ? 'Confirmed' : 'Required'}
+                          </td>
+                          <td>{d.health?.waiting}</td>
+                          <td>
+                            {Date.now() - r.checkedAt > 300000 ? 'Stale · ' : ''}
+                            {new Date(r.checkedAt).toLocaleString()}
+                          </td>
+                        </tr>
+                      ))
+                    ) : (
+                      <tr key={d.id}>
+                        <td>{d.id.slice(0, 8)}</td>
+                        <td colSpan={6}>No recent printer probe</td>
+                      </tr>
+                    ),
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </details>
+        )}
         {!visibleDevices.length ? (
           <p>{devices.length ? 'No matching incidents.' : 'No devices registered.'}</p>
         ) : (
@@ -1181,9 +1599,29 @@ function MobileUpdates({
                       Notifications {d.health.notifications ? 'allowed' : 'off'} · Last print{' '}
                       {d.health.printMs == null ? '—' : d.health.printMs + ' ms'}
                       {d.health.p95Ms != null && <> · P95 {d.health.p95Ms} ms</>}
+                      <span style={{ display: 'block' }}>
+                        Last in-app push ·{' '}
+                        {d.health.lastPushAt ? new Date(d.health.lastPushAt).toLocaleString() : '—'}{' '}
+                        · Last opened here ·{' '}
+                        {d.health.lastOpenedAt
+                          ? new Date(d.health.lastOpenedAt).toLocaleString()
+                          : '—'}
+                      </span>
+                      <span style={{ display: 'block' }}>
+                        Startup {d.health.startupMs ?? '—'} ms · Unresolved{' '}
+                        {d.health.unresolved ?? '—'} · Test acknowledged{' '}
+                        {d.health.acknowledgedAt
+                          ? new Date(d.health.acknowledgedAt).toLocaleString()
+                          : '—'}
+                      </span>
                       {d.health.routes?.map((r) => (
                         <span style={{ display: 'block' }} key={r.route}>
                           {r.route} · {r.primary} · Backup {r.backup} ·{' '}
+                          {r.confirmed == null
+                            ? ''
+                            : r.confirmed
+                              ? 'Paper confirmed · '
+                              : 'Test required · '}
                           {new Date(r.checkedAt).toLocaleString()}
                         </span>
                       ))}
@@ -1191,13 +1629,29 @@ function MobileUpdates({
                   </>
                 )}
                 {d.approval === 'approved' && d.platform === 'android' && (
-                  <button
-                    type="button"
-                    disabled={probe.isPending}
-                    onClick={() => void probe.run(d.id)}
-                  >
-                    Check printer routes
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      disabled={probe.isPending}
+                      onClick={() => {
+                        if (
+                          window.confirm(
+                            'Ask this device to reload Staff after local confirmation? Finish all sales and close the shift first.',
+                          )
+                        )
+                          void probe.run({ id: d.id, check: 'restart' });
+                      }}
+                    >
+                      Request safe reload
+                    </button>
+                    <button
+                      type="button"
+                      disabled={probe.isPending}
+                      onClick={() => void probe.run({ id: d.id, check: 'routes' })}
+                    >
+                      Check printer routes
+                    </button>
+                  </>
                 )}
               </article>
             ))}

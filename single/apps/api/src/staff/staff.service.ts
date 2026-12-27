@@ -1,3 +1,8 @@
+import { personalAccess } from './my-access.js';
+import { myTasks } from './tasks.js';
+import { staffPageAccess } from './page-access.js';
+import { authorize } from '../manager/transaction-policy.js';
+import { manager as managesDepartment } from '../service/teams.js';
 import { storedBrand } from '../common/hotel-identity.js';
 import { reserveStockLine, settleStockReservation } from '../catalog/catalog-inventory.js';
 import { Injectable, BadRequestException, ForbiddenException, Logger } from '@nestjs/common';
@@ -12,6 +17,12 @@ import { PaymentService } from '../payment/payment.service.js';
 import { PmsService } from '../pms/pms.service.js';
 import type { StaffUserData } from '../common/decorators/request.decorators.js';
 
+export function isService(snapshot: unknown) {
+  return Boolean((snapshot as { serviceType?: string } | null)?.serviceType);
+}
+const prepLines: Prisma.OrderItemWhereInput = {
+  menuItemSnapshot: { path: ['serviceType'], equals: Prisma.AnyNull },
+};
 @Injectable()
 export class StaffService {
   private readonly logger = new Logger(StaffService.name);
@@ -25,6 +36,39 @@ export class StaffService {
     private readonly payments: PaymentService,
     private readonly pms: PmsService,
   ) {}
+
+  async workspaceTheme(user: StaffUserData, theme?: 'accounts' | 'stores', _propertyId?: string) {
+    if (theme || user.lockedStation || !user.roles.length)
+      throw new ForbiddenException('Themes are managed in QR Admin.');
+    return { theme: null };
+  }
+
+  myAccess(user: StaffUserData) {
+    return personalAccess(this.prisma, user);
+  }
+
+  async myPageAccess(user: StaffUserData) {
+    const grants = await myTasks(this.prisma, user);
+    const properties = grants.length
+      ? await this.prisma.property.findMany({
+          where: { id: { in: grants.map((g) => g.propertyId) } },
+          select: {
+            id: true,
+            name: true,
+            baseCurrency: true,
+            timeZone: true,
+            locale: true,
+            allergenStandard: true,
+            allergensEnabled: true,
+            allergenTags: true,
+          },
+        })
+      : [];
+    return { grants, properties };
+  }
+  pageAccess(user: StaffUserData, propertyId: string, view?: string, path?: string) {
+    return staffPageAccess(this.prisma, user, propertyId, view, path);
+  }
 
   async hotelInformation(user: StaffUserData, propertyId: string) {
     if (!user.roles.some((r) => r.propertyId === propertyId)) throw new ForbiddenException();
@@ -67,7 +111,7 @@ export class StaffService {
   }
 
   /** Mobile waiter board: only operational data required to serve and settle active tables. */
-  async getWaiterBoard(outletId: string) {
+  async getWaiterBoard(outletId: string, actor: StaffUserData) {
     const outlet = await this.prisma.outlet.findUnique({
       where: { id: outletId },
       select: {
@@ -79,6 +123,11 @@ export class StaffService {
       },
     });
     if (!outlet) throw new BadRequestException('Outlet not found');
+    const excluded = managesDepartment(actor, outletId, outlet.propertyId)
+      ? []
+      : await this.prisma.$queryRaw<
+          { id: string }[]
+        >`select r.id from service_requests r join service_teams t on t."outletId"=r."outletId" and t.team=r."serviceTeam" where r."outletId"=${outletId} and r.status in ('open','claimed') and cardinality(t.members)>0 and not (${actor.id}=any(t.members))`;
     const [orders, tables, requests] = await Promise.all([
       this.prisma.order.findMany({
         where: {
@@ -120,7 +169,11 @@ export class StaffService {
         orderBy: { label: 'asc' },
       }),
       this.prisma.serviceRequest.findMany({
-        where: { outletId, status: { in: ['open', 'claimed'] } },
+        where: {
+          outletId,
+          id: { notIn: excluded.map((r) => r.id) },
+          status: { in: ['open', 'claimed'] },
+        },
         select: {
           id: true,
           type: true,
@@ -159,9 +212,13 @@ export class StaffService {
     });
     if (!outlet) throw new BadRequestException('Outlet not found');
     const station = actor ? this.kdsStation(actor, outlet.propertyId, outletId) : undefined;
-    const tickets = await this.prisma.order.findMany({
+    const routed = await this.prisma.$queryRaw<
+      { id: string }[]
+    >`select distinct o.id from active_orders o join prep_tickets t on t.order_id=o.id where o."outletId"=${outletId} and o.status in ('placed','accepted','preparing')`;
+    const rawTickets = await this.prisma.order.findMany({
       where: {
         outletId,
+        id: { notIn: routed.map((t) => t.id) },
         isSynthetic: false,
         status: { in: ['placed', 'accepted', 'preparing'] },
         OR: [{ releaseAt: null }, { releaseAt: { lte: new Date() } }],
@@ -189,6 +246,24 @@ export class StaffService {
       },
       orderBy: { placedAt: 'asc' },
     });
+    const tickets = rawTickets
+      .filter((t) => !t.items.length || t.items.some((i) => !isService(i.menuItemSnapshot)))
+      .map((t) => ({ ...t, items: t.items.filter((i) => !isService(i.menuItemSnapshot)) }));
+    if (station && actor?.lockedStation) {
+      const mixed = await this.prisma.order.findMany({
+        where: {
+          outletId,
+          id: { in: tickets.map((t) => t.id) },
+          items: { some: { ...prepLines, outletMenuItem: { kitchenStation: { not: station } } } },
+        },
+        select: { id: true },
+      });
+      const shared = new Set(mixed.map((t) => t.id));
+      return tickets.map((ticket) => ({
+        ...this.allergenView(ticket, outlet.property?.allergensEnabled !== false),
+        mixedStation: shared.has(ticket.id),
+      }));
+    }
     return tickets.map((ticket) =>
       this.allergenView(ticket, outlet.property?.allergensEnabled !== false),
     );
@@ -220,7 +295,18 @@ export class StaffService {
   }
 
   /** POST /staff/orders/:id/accept — accept ticket (FR-KT-003). */
+  private async requireLocalTicket(orderId: string) {
+    if (
+      (
+        await this.prisma.$queryRaw<
+          unknown[]
+        >`select 1 from prep_tickets where order_id=${orderId} limit 1`
+      ).length
+    )
+      throw new BadRequestException('Use Preparation tickets for this routed order.');
+  }
   async acceptOrder(orderId: string, actorId: string) {
+    await this.requireLocalTicket(orderId);
     const current = await this.prisma.order.findUnique({ where: { id: orderId } });
     if (
       current &&
@@ -251,6 +337,44 @@ export class StaffService {
   }
 
   /** POST /staff/orders/:id/reject — reject with mandatory reason (FR-KT-009). */
+  async checkTransaction(
+    user: import('../common/decorators/request.decorators.js').StaffUserData,
+    id: string,
+    reason: string,
+    items?: string[],
+  ) {
+    if (typeof reason !== 'string' || !reason.trim() || reason.length > 500)
+      throw new BadRequestException('A reason is required.');
+    const o = await this.prisma.order.findUniqueOrThrow({
+      where: { id },
+      include: { items: true, payments: true, cashCollections: true, pmsPostings: true },
+    });
+    if (o.paymentMethod === 'owner_internal')
+      throw new BadRequestException('Use Executive Orders.');
+    const amount = items
+      ? o.items
+          .filter((i) => items.includes(i.id) || i.status === 'missing')
+          .reduce((a, i) => a + i.linePriceMinor, 0)
+      : o.totalMinor;
+    const r = await authorize(
+      this.prisma,
+      user,
+      o,
+      items ? 'partial_void' : 'cancel',
+      amount,
+      !!items,
+    );
+    if (r.review)
+      throw new BadRequestException('Independent approval required. Use Home → Transactions.');
+    if (
+      o.payments.some((p) => p.status === 'captured' || p.status === 'authorised') ||
+      o.cashCollections.length ||
+      o.pmsPostings.length
+    ) {
+      const refund = await authorize(this.prisma, user, o, 'refund', amount);
+      if (refund.review) throw new BadRequestException('Use the refund approval workflow.');
+    }
+  }
   async rejectOrder(orderId: string, actorId: string, reason: string) {
     if (!reason || reason.trim().length === 0) {
       throw new BadRequestException({
@@ -318,6 +442,7 @@ export class StaffService {
     actorId: string,
     items: Array<{ id: string; status: string }> = [],
   ) {
+    await this.requireLocalTicket(orderId);
     if (!['preparing', 'ready'].includes(newStatus)) {
       throw new BadRequestException({
         error: { code: 'INVALID_KDS_STATUS', message: 'Kitchen may advance to preparing or ready' },
@@ -342,7 +467,7 @@ export class StaffService {
         });
       }
       const owned = await this.prisma.orderItem.count({
-        where: { orderId, id: { in: uniqueIds } },
+        where: { orderId, id: { in: uniqueIds }, ...prepLines },
       });
       if (owned !== uniqueIds.length)
         throw new BadRequestException('Order item does not belong to ticket');
@@ -377,6 +502,7 @@ export class StaffService {
   }
 
   async updateItemStatus(orderId: string, itemId: string, status: string, actor: StaffUserData) {
+    await this.requireLocalTicket(orderId);
     if (!['pending', 'preparing', 'done'].includes(status)) {
       throw new BadRequestException('Invalid item status');
     }
@@ -385,6 +511,7 @@ export class StaffService {
       include: { order: true, outletMenuItem: { select: { kitchenStation: true } } },
     });
     if (!existing) throw new BadRequestException('Order item not found');
+    if (isService(existing.menuItemSnapshot)) throw new ForbiddenException('Use Service Centre');
     const station = this.kdsStation(actor, existing.order.propertyId, existing.order.outletId);
     if (station && existing.outletMenuItem.kitchenStation !== station) {
       throw new ForbiddenException('This item belongs to another preparation station');
@@ -999,7 +1126,41 @@ export class StaffService {
     };
   }
 
+  async assertWholeTicket(id: string, actor: StaffUserData) {
+    if (!actor.lockedStation) {
+      const match = await this.prisma.orderItem.findFirst({
+        where: { orderId: id, ...prepLines },
+        select: { id: true },
+      });
+      if (!match) throw new ForbiddenException('No preparation items on this order');
+      return;
+    }
+    if (!actor.propertyId) throw new ForbiddenException();
+    const ticket = await this.prisma.order.findFirst({
+      where: {
+        id,
+        propertyId: actor.propertyId,
+        outletId: { in: actor.roles.flatMap((r) => (r.outletId ? [r.outletId] : [])) },
+        items: {
+          some: prepLines,
+          none: { ...prepLines, outletMenuItem: { kitchenStation: { not: actor.lockedStation } } },
+        },
+      },
+      select: { id: true },
+    });
+    if (!ticket) throw new ForbiddenException('A supervisor must handle mixed station tickets.');
+  }
+
   private kdsStation(actor: StaffUserData, propertyId: string, outletId: string) {
+    if (
+      actor.grants?.some(
+        (g) =>
+          g.propertyId === propertyId &&
+          (!g.outletId || g.outletId === outletId) &&
+          g.tasks.some((t) => t.startsWith('kitchen.')),
+      )
+    )
+      return actor.lockedStation;
     const assignments = actor.roles.filter(
       (role) => role.propertyId === propertyId && (!role.outletId || role.outletId === outletId),
     );
@@ -1008,9 +1169,13 @@ export class StaffService {
         ['kitchen', 'manager', 'property_admin', 'group_admin'].includes(role.role),
       )
     ) {
-      return undefined;
+      return actor.lockedStation;
     }
-    if (assignments.some((role) => role.role === 'bar')) return 'bar';
+    if (
+      (!actor.lockedStation || actor.lockedStation === 'bar') &&
+      assignments.some((role) => role.role === 'bar')
+    )
+      return 'bar';
     throw new ForbiddenException('No preparation-station access for this outlet');
   }
 

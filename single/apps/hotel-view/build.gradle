@@ -1,0 +1,28 @@
+// Resolve the Android client libraries for build.sh.
+repositories {
+    if (System.getenv('GOOGLE_MAVEN')) {
+      maven { url System.getenv('GOOGLE_MAVEN'); content { includeGroupByRegex 'androidx.*'; includeGroupByRegex 'com.google.firebase.*'; includeGroupByRegex 'com.google.android.*' } }
+    } else { google() }
+    mavenCentral()
+}
+configurations { lib }
+dependencies {
+    lib 'com.google.firebase:firebase-messaging:24.1.1'
+    lib 'androidx.core:core:1.2.0'
+}
+tasks.register('collect', Sync) {from configurations.lib; into 'build/libs'}
+
+configurations {
+    simulation {
+        attributes {
+            attribute(Usage.USAGE_ATTRIBUTE,objects.named(Usage,Usage.JAVA_RUNTIME))
+            attribute(TargetJvmEnvironment.TARGET_JVM_ENVIRONMENT_ATTRIBUTE,objects.named(TargetJvmEnvironment,TargetJvmEnvironment.STANDARD_JVM))
+        }
+    }
+}
+dependencies {
+    simulation 'org.robolectric:robolectric:4.14.1'
+    simulation 'junit:junit:4.13.2'
+    simulation 'org.robolectric:android-all:15-robolectric-12650502'
+}
+tasks.register('testLibraries', Sync) {from configurations.simulation; into 'build/test-libs'}

@@ -9,19 +9,24 @@ export const Route = createFileRoute('/assisted-orders')({
     tool?: 'handover' | 'folios';
     outletId?: string;
     bill?: string;
+    editMethod?: boolean;
     collection?: 'manual' | 'cash';
   } => ({
     ...(input.tool === 'handover' || input.tool === 'folios' ? { tool: input.tool } : {}),
     ...(typeof input.bill === 'string' &&
     input.bill.length <= 80 &&
     (input.collection === 'cash' || input.collection === 'manual')
-      ? { bill: input.bill, collection: input.collection }
+      ? {
+          bill: input.bill,
+          collection: input.collection,
+          ...(input.editMethod === true ? { editMethod: true } : {}),
+        }
       : {}),
     ...(typeof input.outletId === 'string' ? { outletId: input.outletId } : {}),
   }),
-  beforeLoad: () => {
+  beforeLoad: ({ location }) => {
     if (!isAuthenticated()) throw redirect({ to: '/login' });
-    if (!staffNavigation(currentUser()!).some((page) => page.to === '/assisted-orders'))
+    if (!staffNavigation(currentUser()!).some((page) => page.to === location.pathname))
       throw redirect({ to: '/' });
   },
   component: AssistedOrders,

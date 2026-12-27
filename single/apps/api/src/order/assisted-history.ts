@@ -1,25 +1,53 @@
-import { billPayments, dueOnBill } from '../finance/bill-balance.js';
+import { financials, displayAmounts } from '../finance/order-financials.js';
+import { mayInspectChanges, modifiedOrders, orderChanges } from './order-change-history.js';
+import { orderShifts } from '../finance/order-shift.js';
+import { discountLabelCredits, orderDiscountLabels } from './discount-labels.js';
+import { outletMoveScope } from './outlet-transfer.js';
+import { myTasks } from '../staff/tasks.js';
+import { saleScope } from '../manager/settlement.js';
+import { creditedOrders, firstOperator, transferable } from '../order/order-attribution.js';
+import { chargeSummary } from '../order/charge-report.js';
+import { orderSearch } from '../order/order-search.js';
+import {
+  billPayments,
+  billPaymentState,
+  dueOnBill,
+  portionPaymentState,
+} from '../finance/bill-balance.js';
 import { Temporal } from '@js-temporal/polyfill';
 import { BadRequestException } from '@nestjs/common';
-import { ForbiddenException } from '@nestjs/common';
+import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import type { PrismaClient, Prisma } from '@prisma/client';
-import { OrderStatusSchema } from '@hotelqr/contracts';
+import { OrderStatusSchema, PaymentMethodSchema } from '@hotelqr/contracts';
 import { z } from 'zod';
 import type { StaffUserData } from '../common/decorators/request.decorators.js';
 import { localToday, dateWindow } from '../reports/report-calendar.js';
 import { assistedOutletScope } from './assisted-scope.js';
 
-export const historyQuery = z
+export const historyFilters = z
   .object({
     day: z
-      .union([z.literal('today'), z.literal('all'), z.string().regex(/^\d{4}-\d{2}-\d{2}$/)])
+      .union([
+        z.literal('today'),
+        z.literal('all'),
+        z.literal('shift'),
+        z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+      ])
       .default('today'),
+    through: z.iso.date().optional(),
     q: z.string().trim().max(80).optional(),
     outletId: z.string().uuid().optional(),
     status: OrderStatusSchema.optional(),
-    page: z.coerce.number().int().min(1).max(10000000).default(1),
+    paymentMethod: PaymentMethodSchema.or(z.literal('owner_internal')).optional(),
   })
   .strict();
+
+export const historyQuery = historyFilters.extend({
+  page: z.coerce.number().int().min(1).max(10000000).default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).optional(),
+});
+const newestOrders: Prisma.OrderOrderByWithRelationInput[] = [{ placedAt: 'desc' }, { id: 'desc' }];
+type HistoryView = 'mine' | 'management' | 'till';
 
 export async function personalOrders(
   db: PrismaClient,
@@ -28,17 +56,107 @@ export async function personalOrders(
   query: z.infer<typeof historyQuery>,
   now = new Date(),
 ) {
-  const scope = assistedOutletScope(actor);
+  return readOrders(db, actor, propertyId, query, now, 'mine');
+}
+
+// Access is decided by the route. No client parameter can promote a personal query.
+export function allOrders(
+  db: PrismaClient,
+  actor: StaffUserData,
+  propertyId: string,
+  query: z.infer<typeof historyQuery>,
+  now = new Date(),
+) {
+  return readOrders(db, actor, propertyId, query, now, 'management');
+}
+
+export function tillOrders(
+  db: PrismaClient,
+  actor: StaffUserData,
+  propertyId: string,
+  query: z.infer<typeof historyQuery>,
+  now = new Date(),
+) {
+  return readOrders(db, actor, propertyId, query, now, 'till');
+}
+
+export async function assistedOrderChanges(
+  db: PrismaClient,
+  actor: StaffUserData,
+  propertyId: string,
+  orderId: string,
+  view: HistoryView,
+  page: number,
+) {
+  if (actor.lockedStation) throw new ForbiddenException();
+  const { where } = await resolveHistoryScope(
+    db,
+    actor,
+    propertyId,
+    { day: 'all' },
+    new Date(),
+    view,
+  );
+  const order = await db.order.findFirst({
+    where: { AND: [where, { id: orderId }] },
+    select: { id: true, propertyId: true, currency: true, outletId: true },
+  });
+  // A receiving outlet alone does not grant access to the full bill history.
+  if (!order) throw new NotFoundException('Order history unavailable in this scope.');
+  if (!mayInspectChanges(actor.roles, propertyId, order.outletId)) throw new ForbiddenException();
+  return orderChanges(db, order, page);
+}
+
+async function resolveHistoryScope(
+  db: Prisma.TransactionClient,
+  actor: StaffUserData,
+  propertyId: string,
+  query: z.infer<typeof historyFilters>,
+  now: Date,
+  view: HistoryView,
+) {
+  const managed = view === 'management';
+  const till = view === 'till';
+  if ((managed || till) && actor.lockedStation) throw new ForbiddenException();
+  const managementRoles = managed
+    ? actor.roles.filter(
+        (role) =>
+          role.propertyId === propertyId &&
+          ['property_admin', 'manager', 'group_admin'].includes(role.role) &&
+          (role.role !== 'group_admin' || !role.outletId),
+      )
+    : [];
+  if (managed) {
+    const transfer = await outletMoveScope(db, actor, propertyId);
+    const readGrants = (await myTasks(db, actor)).filter(
+      (grant) => grant.propertyId === propertyId && grant.tasks.includes('orders.read'),
+    );
+    if (transfer.all) managementRoles.push({ role: 'manager', propertyId });
+    else
+      for (const outletId of transfer.outlets)
+        managementRoles.push({ role: 'manager', propertyId, outletId });
+    for (const grant of readGrants)
+      managementRoles.push({ role: 'manager', propertyId, outletId: grant.outletId ?? undefined });
+  }
+  const scope = assistedOutletScope(managed ? { ...actor, roles: managementRoles } : actor, till);
   if (!actor.id || !scope.OR?.some((o) => o.propertyId === propertyId))
     throw new ForbiddenException();
   const property = await db.property.findFirstOrThrow({
     where: { id: propertyId },
-    select: { timeZone: true },
+    select: { timeZone: true, name: true },
   });
   const timeZone = property.timeZone;
   const today = localToday(timeZone, now);
   const day = query.day === 'today' ? today : query.day;
-  const period = day === 'all' ? null : dateWindow(day, day, timeZone);
+  const byShift = day === 'shift';
+  if (byShift && (managed || query.through))
+    throw new BadRequestException('Choose a valid order period.');
+  if (
+    (day === 'all' && query.through) ||
+    (!byShift && day !== 'all' && (day > today || (query.through ?? day) > today))
+  )
+    throw new BadRequestException('Choose a date range ending today or earlier.');
+  const period = day === 'all' || byShift ? null : dateWindow(day, query.through ?? day, timeZone);
   const outlets = (
     await db.outlet.findMany({
       where: { propertyId, ...scope },
@@ -52,36 +170,156 @@ export async function personalOrders(
     .sort((a, b) => a.name.localeCompare(b.name));
   if (query.outletId && !outlets.some((o) => o.id === query.outletId))
     throw new ForbiddenException();
-  const match = (s: string) => ({
-    contains: s.replace(/[\\%_]/g, '\\$&'),
-    mode: 'insensitive' as const,
-  });
-  const q = query.q;
-  const where: Prisma.OrderWhereInput = {
-    ...myOrdersWhere(actor, propertyId, scope),
-    outletId: query.outletId,
-    status: query.status,
-    ...(period && { placedAt: { gte: period.start, lt: period.end } }),
-    ...(q && {
-      OR: [
-        { number: match(q.replace(/^#(?=.)/, '')) },
-        { table: { label: match(q.replace(/^table\s+(?=.)/i, '')) } },
-        { room: { number: match(q.replace(/^room\s+(?=.)/i, '')) } },
-      ],
-    }),
+  const sites = query.outletId ? [query.outletId] : outlets.map((o) => o.id);
+  const shifts = byShift ? await orderShifts(db, actor, propertyId, sites, now) : undefined;
+  const sales =
+    view === 'mine'
+      ? await saleScope(db, propertyId, sites, actor.id, period?.start, period?.end, shifts)
+      : null;
+  const moves = await db.$queryRaw<
+    { id: string; outletId: string; name: string; matched: boolean; placedAt: Date }[]
+  >`
+    SELECT o.id, m.outlet_id AS "outletId", d."nameI18n"->>'en' AS name,
+      m.outlet_id = ANY(${sites}::text[]) AS matched, o."placedAt"
+    FROM paid_order_outlets m
+    JOIN active_orders o ON o.id=m.order_id
+    JOIN outlets d ON d.id=m.outlet_id
+    WHERE o."propertyId"=${propertyId} AND d."propertyId"=${propertyId}
+      AND (m.outlet_id=ANY(${sites}::text[]) OR o."outletId"=ANY(${sites}::text[]))
+      AND (${period?.start ?? null}::timestamp IS NULL OR o."placedAt">=${period?.start ?? null})
+      AND (${period?.end ?? null}::timestamp IS NULL OR o."placedAt"<${period?.end ?? null})
+  `;
+  const moved = new Map(moves.map((move) => [move.id, move]));
+  const ordinary = sales
+    ? sales.where({
+        ...myOrdersWhere(actor, propertyId, scope),
+        outletId: query.outletId,
+        ...(shifts && {
+          AND: {
+            OR: shifts.map((w) => ({
+              outletId: w.outletId,
+              placedAt: { gte: w.start, lt: w.end },
+            })),
+          },
+        }),
+      })
+    : {
+        propertyId,
+        outlet: { propertyId, ...scope },
+        outletId: query.outletId,
+        isSynthetic: false,
+      };
+  const moveScope: Prisma.OrderWhereInput = {
+    id: {
+      in: moves
+        .filter((move) =>
+          shifts
+            ? shifts.some(
+                (w) =>
+                  w.outletId === move.outletId && move.placedAt >= w.start && move.placedAt < w.end,
+              )
+            : move.matched || (view === 'mine' && !query.outletId),
+        )
+        .map((move) => move.id),
+    },
+    propertyId,
+    isSynthetic: false,
+    ...(view === 'mine' ? creditedOrders(actor.id) : {}),
   };
-  const pageSize = 20;
+  const where: Prisma.OrderWhereInput = {
+    OR: [{ AND: [ordinary, { id: { notIn: [...moved.keys()] } }] }, moveScope],
+    status: query.status,
+    paymentMethod: query.paymentMethod,
+    ...(period && { placedAt: { gte: period.start, lt: period.end } }),
+  };
+  if (query.q)
+    where.AND = await orderSearch(
+      db,
+      query.q,
+      query.outletId ? [query.outletId] : outlets.map((o) => o.id),
+      where,
+      sales ?? undefined,
+      [...moved.keys()],
+    );
+  return { property, timeZone, today, outlets, sales, moved, where, shifts };
+}
+
+export async function ordersMatchingOutletFilters(
+  tx: Prisma.TransactionClient,
+  actor: StaffUserData,
+  propertyId: string,
+  filters: z.infer<typeof historyFilters>,
+  view: HistoryView,
+  source: string,
+) {
+  if (filters.outletId && filters.outletId !== source)
+    throw new BadRequestException('The source outlet must match the current outlet filter.');
+  const { where, sales, moved } = await resolveHistoryScope(
+    tx,
+    actor,
+    propertyId,
+    { ...filters, outletId: source },
+    new Date(),
+    view,
+  );
+  const orders = await tx.order.findMany({
+    where,
+    orderBy: newestOrders,
+    select: {
+      id: true,
+      number: true,
+      outletId: true,
+      totalMinor: true,
+      currency: true,
+      room: { select: { number: true } },
+      table: { select: { label: true } },
+    },
+  });
+  return orders.flatMap((order) => {
+    const move = moved.get(order.id);
+    if ((move?.outletId ?? order.outletId) !== source || (!move && sales?.includes(order.id)))
+      return [];
+    return [
+      {
+        id: order.id,
+        number: order.number,
+        totalMinor: order.totalMinor,
+        currency: order.currency,
+        table: order.table?.label ?? null,
+        room: order.room?.number ?? null,
+      },
+    ];
+  });
+}
+
+async function readOrders(
+  db: PrismaClient,
+  actor: StaffUserData,
+  propertyId: string,
+  query: z.infer<typeof historyQuery>,
+  now: Date,
+  view: HistoryView,
+) {
+  const managed = view === 'management';
+  const { property, timeZone, today, outlets, sales, moved, where, shifts } =
+    await resolveHistoryScope(db, actor, propertyId, query, now, view);
+  const pageSize = query.pageSize ?? 20;
   const [total, rows] = await db.$transaction(
     [
       db.order.count({ where }),
       db.order.findMany({
         where,
-        orderBy: [{ placedAt: 'desc' }, { id: 'desc' }],
+        orderBy: newestOrders,
         skip: (query.page - 1) * pageSize,
         take: pageSize,
         select: {
           id: true,
           number: true,
+          dailyNumber: true,
+          financialRevision: true,
+          diningCheckId: true,
+          events: firstOperator,
+          attribution: true,
           outletId: true,
           placedAt: true,
           status: true,
@@ -93,10 +331,17 @@ export async function personalOrders(
           tipMinor: true,
           totalMinor: true,
           ...billPayments,
+          managerActions: discountLabelCredits,
           table: { select: { label: true } },
           room: { select: { number: true } },
           items: {
-            select: { quantity: true, menuItemSnapshot: true, linePriceMinor: true, status: true },
+            select: {
+              id: true,
+              quantity: true,
+              menuItemSnapshot: true,
+              linePriceMinor: true,
+              status: true,
+            },
             orderBy: { id: 'asc' },
           },
         },
@@ -104,30 +349,118 @@ export async function personalOrders(
     ],
     { isolationLevel: 'RepeatableRead' },
   );
+  const ids = rows.map((r) => r.id);
+  const [figures, project, modified] = await Promise.all([
+    financials(db, rows),
+    sales?.load(ids),
+    modifiedOrders(db, propertyId, ids),
+  ]);
+  const tags = ids.length
+    ? await db.$queryRaw<{ id: string; breakfast: boolean; split: boolean }[]>`select o.id,
+   exists(select 1 from breakfast_actions a where a."propertyId"=o."propertyId" and a."orderId"=o.id) as breakfast,
+   exists(select 1 from prep_tickets t where t.order_id=o.id and t.destination<>o."outletId" and t.stage<>'cancelled') as split
+   from active_orders o where o."propertyId"=${propertyId} and o.id=any(${ids}::text[])`
+    : [];
+  const staffIds = [
+    ...new Set(
+      rows
+        .flatMap((r) => [r.attribution?.staffId, r.events?.[0]?.actorId])
+        .filter((id): id is string => !!id),
+    ),
+  ];
+  const names = new Map(
+    staffIds.length
+      ? (
+          await db.user.findMany({
+            where: {
+              id: { in: staffIds },
+              OR: [{ propertyId }, { roleAssignments: { some: { propertyId } } }],
+            },
+            select: { id: true, name: true },
+          })
+        ).map((u) => [u.id, u.name])
+      : [],
+  );
+  const byId = new Map(tags.map((t) => [t.id, t]));
   return {
     today,
+    propertyName: property.name,
     timeZone,
     outlets,
     total,
     pageSize,
-    orders: rows.map((row) => {
+    shifts,
+    orders: rows.flatMap((row) => {
+      const move = moved.get(row.id);
+      const share = move ? undefined : project?.(row.id);
+      if (sales?.includes(row.id) && !share && !move) return [];
       const {
         items,
         table,
         room,
-        cashCollections,
-        cashPayouts,
-        managerActions,
-        pmsPostings,
-        payments,
+        cashCollections: _cashCollections,
+        cashPayouts: _cashPayouts,
+        managerActions: _managerActions,
+        pmsPostings: _pmsPostings,
+        payments: _payments,
+        attribution,
+        events,
         ...order
       } = row;
+      const dueMinor =
+        row.paymentMethod === 'owner_internal' ? 0 : (share?.dueMinor ?? dueOnBill(row));
+      const scopedItems = share
+        ? items.filter((item) => share.lines.has(item.id))
+        : items.filter((item) => item.status !== 'voided');
       return {
-        dueMinor: dueOnBill(row),
+        staffName: share
+          ? (names.get(actor.id) ?? null)
+          : (names.get(attribution?.staffId ?? events?.[0]?.actorId ?? '') ?? null),
+        originalName: managed && attribution ? names.get(events?.[0]?.actorId ?? '') : undefined,
+        reassigned: !!attribution,
+        assignmentVersion:
+          !share && events?.[0]?.actorId && transferable(row.status)
+            ? (attribution?.version ?? 0)
+            : null,
+        dueMinor,
+        ...orderDiscountLabels({ ...row, items: scopedItems }, !!share),
+        paymentState: share?.voided
+          ? null
+          : share && billPaymentState(row) && row.paymentMethod !== 'owner_internal'
+            ? portionPaymentState(share)
+            : billPaymentState(row, dueMinor),
         ...order,
+        ...(move && { registerOutletId: move.outletId, registerOutletName: move.name }),
+        ...chargeSummary(row),
+        ...(!share && displayAmounts(figures.get(row.id))),
+        ...(share
+          ? {
+              portion: share.codes,
+              ...(share.itemCredit > 0 && {
+                originalTotalMinor: share.totalMinor,
+                voidMinor: share.itemCredit,
+              }),
+              sourceOutlet: row.outletId,
+              ...(share.voided && { status: 'voided' }),
+              masterTotal: Math.max(
+                0,
+                row.totalMinor - _managerActions.reduce((n, a) => n + a.amountMinor, 0),
+              ),
+              totalMinor: share.totalMinor - share.itemCredit,
+              subtotalMinor: share.subtotalMinor,
+              serviceChargeMinor: share.serviceChargeMinor,
+              tipMinor: share.tipMinor,
+              taxMinor: share.taxMinor,
+              outletId: share.outletId,
+            }
+          : {}),
+        canViewChanges: mayInspectChanges(actor.roles, propertyId, row.outletId),
+        modified: modified.has(row.id),
+        breakfast: !!byId.get(row.id)?.breakfast,
+        split: !!byId.get(row.id)?.split,
         table: table?.label ?? null,
         room: room?.number ?? null,
-        items: items.map(({ menuItemSnapshot, ...line }) => ({
+        items: scopedItems.map(({ id: _id, menuItemSnapshot, ...line }) => ({
           ...line,
           name: String((menuItemSnapshot as { name?: string } | null)?.name || 'Item').slice(
             0,
@@ -149,7 +482,7 @@ function myOrdersWhere(
     outlet: { propertyId, ...scope },
     isSynthetic: false,
     // Later acceptance, collection or delivery does not make the actor the order taker.
-    events: { some: { revision: 1, actorType: 'staff', actorId: actor.id, fromStatus: null } },
+    ...creditedOrders(actor.id),
   };
 }
 export const statsQuery = z
@@ -236,29 +569,69 @@ export async function personalStats(
       actions: Object.fromEntries(actions.map((a) => [a.toStatus, a._count._all])),
     };
   }
-  const grouped = await db.order.groupBy({
-    by: ['currency', 'status'],
-    where: {
-      ...myOrdersWhere(actor, propertyId, scope),
-      outletId: query.outletId,
-      placedAt: interval,
-    },
-    _count: { _all: true },
-    _sum: { totalMinor: true },
-  });
+  const sites = query.outletId
+    ? [query.outletId]
+    : (await db.outlet.findMany({ where: { propertyId, ...scope }, select: { id: true } })).map(
+        (o) => o.id,
+      );
+  const sales = await saleScope(db, propertyId, sites, actor.id, start, end);
+  const where = {
+    paymentMethod: { not: 'owner_internal' as const },
+    ...sales.where({ ...myOrdersWhere(actor, propertyId, scope), outletId: query.outletId }),
+    placedAt: interval,
+  };
   let total = 0,
     fulfilled = 0,
-    cancelled = 0;
-  const values = new Map<string, number>();
-  for (const row of grouped) {
-    total += row._count._all;
-    if (['cancelled', 'voided'].includes(row.status)) cancelled += row._count._all;
-    if (['delivered', 'completed', 'completed_with_comp'].includes(row.status)) {
-      fulfilled += row._count._all;
-      values.set(row.currency, (values.get(row.currency) ?? 0) + (row._sum.totalMinor ?? 0));
+    cancelled = 0,
+    paid = 0,
+    pending = 0,
+    partial = 0,
+    noCharge = 0;
+  const amounts = new Map<string, { minor: number; sales: number; outstanding: number }>();
+  // Payment state is independent of delivery and of who collected the money.
+  // Bound the payments and credits loaded at once for long reporting periods.
+  let after: string | undefined;
+  for (;;) {
+    const batch = await db.order.findMany({
+      where: { ...where, ...(after ? { id: { gt: after } } : {}) },
+      orderBy: { id: 'asc' },
+      take: 500,
+      select: { id: true, currency: true, status: true, totalMinor: true, ...billPayments },
+    });
+    const project = await sales.load(batch.map((o) => o.id));
+    for (const row of batch) {
+      const share = project(row.id);
+      if (sales.includes(row.id) && (!share || share.voided)) continue;
+      total++;
+      if (['cancelled', 'voided', 'expired'].includes(row.status)) {
+        cancelled++;
+        continue;
+      }
+      const value = amounts.get(row.currency) ?? { minor: 0, sales: 0, outstanding: 0 };
+      amounts.set(row.currency, value);
+      const sale = share
+        ? share.totalMinor - share.credit
+        : Math.max(
+            0,
+            row.totalMinor - row.managerActions.reduce((sum, a) => sum + a.amountMinor, 0),
+          );
+      const due = share?.dueMinor ?? dueOnBill(row);
+      value.sales += sale;
+      value.outstanding += due;
+      if (due > 0) {
+        pending++;
+        if (due < sale) partial++;
+      } else if (sale === 0) noCharge++;
+      else paid++;
+      if (['delivered', 'completed', 'completed_with_comp'].includes(row.status)) {
+        fulfilled++;
+        value.minor += sale;
+      }
     }
+    if (batch.length < 500) break;
+    after = batch[batch.length - 1]!.id;
   }
-  if (!values.size) values.set(baseCurrency, 0);
+  if (!amounts.size) amounts.set(baseCurrency, { minor: 0, sales: 0, outstanding: 0 });
   return {
     ...range,
     timeZone,
@@ -266,6 +639,10 @@ export async function personalStats(
     total,
     fulfilled,
     cancelled,
-    values: Array.from(values, ([currency, minor]) => ({ currency, minor })),
+    paid,
+    pending,
+    partial,
+    noCharge,
+    values: Array.from(amounts, ([currency, value]) => ({ currency, ...value })),
   };
 }

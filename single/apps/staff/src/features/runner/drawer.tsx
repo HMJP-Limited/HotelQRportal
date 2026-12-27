@@ -1,3 +1,4 @@
+import { ReasonField } from '@hotelqr/report-ui';
 import { useEffect, useRef, useState } from 'react';
 import { Camera, Check, MapPin, ShieldAlert, Truck, X } from 'lucide-react';
 import {
@@ -549,13 +550,14 @@ function ResolutionForm({
         )}
         <label>
           Guest agreement or reason
-          <textarea
+          <ReasonField
+            category="order"
             autoFocus
             required
             minLength={3}
             maxLength={500}
             value={reason}
-            onChange={(e) => setReason(e.target.value)}
+            onValueChange={(reasonText) => setReason(reasonText)}
             disabled={disabled}
           />
         </label>

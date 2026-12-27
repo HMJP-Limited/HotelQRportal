@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { View } from 'react-native';
 import * as Crypto from 'expo-crypto';
 import { Text } from './locale';
-import { s, Button, Field, useFeed, useWork, red } from './ui';
+import { s, Button, Tabs, Field, useFeed, useWork, red } from './ui';
 
 export const station = (id: string) => '/staff/mobile/station/' + id;
 type Entry = {
@@ -27,6 +27,7 @@ export function Station() {
     [number, enter] = useState(''),
     [search, find] = useState(''),
     [history, toggle] = useState(false);
+  const [filter, select] = useState('all');
   const timeline = useFeed(
     data?.lead && search ? path + '/timeline/' + encodeURIComponent(search) : '',
   );
@@ -37,6 +38,7 @@ export function Station() {
       r.after.status &&
       r.after.status !== 'resolved',
   );
+  const overdue = open.filter((r) => r.after.due && r.after.due < Date.now());
   const submit = async (status: string, r?: Entry) => {
     await client.api(path, {
       type: r?.after.type ?? 'incident',
@@ -66,51 +68,71 @@ export function Station() {
       <Button
         light
         title={history ? 'Open tasks' : 'Station history'}
-        onPress={() => toggle(!history)}
+        onPress={() => {
+          select('all');
+          toggle(!history);
+        }}
       />
-      {(history ? rows : open).map((r) => (
-        <View key={r.id} style={s.card}>
-          <Text style={s.h}>
-            {r.after.type} ·{' '}
-            {r.after.status ??
-              (r.after.score !== undefined
-                ? r.after.score + '/5'
-                : r.after.opening
-                  ? 'Opening'
-                  : 'Handover')}
-          </Text>
-          <Text verbatim style={s.small}>
-            {r.operator} · {new Date(r.createdAt).toLocaleString()} · #{r.targetId.slice(-8)}
-          </Text>
-          {!!r.after.note && (
-            <Text verbatim style={s.text}>
-              {r.after.note}
+      <Tabs
+        value={filter}
+        set={select}
+        items={{
+          all: 'All tasks',
+          incident: 'Equipment',
+          settlement: 'Settlements',
+          ...(!history ? { due: 'Overdue · ' + overdue.length } : {}),
+        }}
+      />
+      {(history ? rows : open)
+        .filter(
+          (r) =>
+            filter === 'all' ||
+            r.after.type === filter ||
+            (!history && filter === 'due' && overdue.includes(r)),
+        )
+        .map((r) => (
+          <View key={r.id} style={s.card}>
+            <Text style={s.h}>
+              {r.after.type} ·{' '}
+              {r.after.status ??
+                (r.after.score !== undefined
+                  ? r.after.score + '/5'
+                  : r.after.opening
+                    ? 'Opening'
+                    : 'Handover')}
             </Text>
-          )}
-          {!history && !!r.after.due && (
-            <Text style={[s.small, Date.now() > r.after.due && { color: red }]}>
-              Due · {new Date(r.after.due).toLocaleString()}
+            <Text verbatim style={s.small}>
+              {r.operator} · {new Date(r.createdAt).toLocaleString()} · #{r.targetId.slice(-8)}
             </Text>
-          )}
-          {!history && data.lead && (
-            <View style={s.row}>
-              <Button
-                small
-                light
-                title="Take responsibility"
-                disabled={disabled}
-                onPress={() => submit('assigned', r)}
-              />
-              <Button
-                small
-                title="Resolve with note"
-                disabled={disabled}
-                onPress={() => submit('resolved', r)}
-              />
-            </View>
-          )}
-        </View>
-      ))}
+            {!!r.after.note && (
+              <Text verbatim style={s.text}>
+                {r.after.note}
+              </Text>
+            )}
+            {!history && !!r.after.due && (
+              <Text style={[s.small, Date.now() > r.after.due && { color: red }]}>
+                Due · {new Date(r.after.due).toLocaleString()}
+              </Text>
+            )}
+            {!history && data.lead && (
+              <View style={s.row}>
+                <Button
+                  small
+                  light
+                  title="Take responsibility"
+                  disabled={disabled}
+                  onPress={() => submit('assigned', r)}
+                />
+                <Button
+                  small
+                  title="Resolve with note"
+                  disabled={disabled}
+                  onPress={() => submit('resolved', r)}
+                />
+              </View>
+            )}
+          </View>
+        ))}
       {!history && !open.length && data && <Text style={s.small}>No open tasks</Text>}
       {data?.lead && (
         <>

@@ -1,3 +1,4 @@
+import { reminders } from '../order/change-tickets.js';
 import { ASSISTED_ORDER_ROLES } from '@hotelqr/contracts';
 import { assertMobileDevice, deviceCookie } from '../auth/mobile-device.js';
 import { notifyMobile } from './mobile-push.js';
@@ -62,8 +63,14 @@ export class RealtimeGateway
       'hotelqr-development-session-secret-change-before-production';
   }
 
+  private reminderTimer?: ReturnType<typeof setInterval>;
   afterInit(server: Server) {
     this.server = server;
+    this.reminderTimer = setInterval(
+      () => void reminders(this.prisma).catch(() => this.logger.warn('Amendment reminder failed')),
+      60000,
+    );
+    this.reminderTimer.unref();
     this.unwatchRevocations = this.revocations?.watch((userId) => {
       const sockets = this.server.local.in(userId ? `staff-auth:user:${userId}` : 'staff-auth:all');
       if (userId) sockets.emit('auth.revoked', { reason: 'Staff access changed. Sign in again.' });
@@ -71,6 +78,7 @@ export class RealtimeGateway
     });
   }
   onModuleDestroy() {
+    clearInterval(this.reminderTimer);
     this.unwatchRevocations?.();
   }
 
@@ -131,8 +139,12 @@ export class RealtimeGateway
             roles: user.roleAssignments,
             rooms: [] as string[],
           };
+          // Directors receive session revocation events only. Reports refresh via scoped HTTP reads.
           const authorizedRooms = new Set<string>();
-          for (const assignment of user.roleAssignments) {
+          const operationalRoles = user.roleAssignments.some((a) => a.role === 'director')
+            ? []
+            : user.roleAssignments;
+          for (const assignment of operationalRoles) {
             // A refresh hint only. The inbox checks current assignments on every request.
             if (
               ASSISTED_ORDER_ROLES.some((role) => role === assignment.role) ||
@@ -169,9 +181,7 @@ export class RealtimeGateway
               }
             }
           }
-          if (
-            user.roleAssignments.some(({ role, outletId }) => role === 'group_admin' && !outletId)
-          ) {
+          if (operationalRoles.some(({ role, outletId }) => role === 'group_admin' && !outletId)) {
             const properties = [...tenantScope.propertyIds];
             for (const propertyId of properties) authorizedRooms.add(`manager:${propertyId}`);
             const outlets = await this.prisma.outlet.findMany({
@@ -297,6 +307,9 @@ export class RealtimeGateway
   }
 
   private async subscribeToOrder(client: Socket, data: { orderId: string; sinceRevision: number }) {
+    const auth = client.data.auth;
+    if (auth?.kind === 'staff' && auth.roles.some((r: { role: string }) => r.role === 'director'))
+      throw new WsException('Order subscription not authorized');
     const sinceRevision =
       Number.isInteger(data.sinceRevision) && data.sinceRevision >= 0 ? data.sinceRevision : 0;
     const order = await this.prisma.order.findUnique({
@@ -310,7 +323,6 @@ export class RealtimeGateway
         deliveryEtaSeconds: true,
       },
     });
-    const auth = client.data.auth;
     const allowed =
       order &&
       (auth?.kind === 'guest'
@@ -486,11 +498,33 @@ export class RealtimeGateway
     this.server.to(`guest:${sessionId}`).emit('order.eta', correlatedPayload(payload));
   }
 
+  // Invalidate authorised dashboards only. All financial details are fetched over scoped HTTP.
+  collectionsChanged(property: string, outlet?: string) {
+    const rooms = ['manager:' + property];
+    if (outlet) rooms.push('arrival-outlet:' + outlet, 'arrival-property:' + property);
+    this.server.to(rooms).emit('collections.changed');
+  }
+
   emitOrderUpdated(outletId: string, payload: unknown) {
+    if ((payload as { amendment?: boolean })?.amendment) {
+      void notifyMobile(
+        this.prisma,
+        outletId,
+        'amended',
+        (payload as { orderId?: string })?.orderId,
+      ).catch(() => this.logger.warn('Amendment alert unavailable'));
+      this.server.to('runner:' + outletId).emit('order.updated', correlatedPayload(payload));
+    }
     this.server.to(`kitchen:${outletId}`).emit('order.updated', correlatedPayload(payload));
   }
 
   emitOrderCancelled(outletId: string, payload: unknown) {
+    void notifyMobile(
+      this.prisma,
+      outletId,
+      'cancelled',
+      (payload as { orderId?: string })?.orderId,
+    ).catch(() => this.logger.warn('Cancellation alert unavailable'));
     const eventPayload = correlatedPayload(payload);
     this.server.to(`kitchen:${outletId}`).emit('order.cancelled', eventPayload);
     this.server.to(`runner:${outletId}`).emit('ticket.revoked', eventPayload);

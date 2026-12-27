@@ -79,6 +79,11 @@ Function .onInit
  ${EndIf}
 FunctionEnd
 Section
+!ifdef HQR_SIGN
+ !ifndef HQR_LEGACY
+ !insertmacro ProvisionTrust
+ !endif
+!endif
  SetOutPath "$INSTDIR"
  File /r "win\*"
  ClearErrors
@@ -107,11 +112,13 @@ Section
  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\HotelQRPOS" "UninstallString" '"$INSTDIR\Uninstall.exe"'
 !ifdef HQR_SIGN
  !insertmacro InstallUpdater
+ CreateShortcut "$SMPROGRAMS\HotelQR Updater Repair.lnk" "$INSTDIR\resources\HotelQRRepair.exe"
 !endif
 SectionEnd
 Section "Uninstall"
 !ifdef HQR_SIGN
  !insertmacro RemoveUpdater
+ Delete "$SMPROGRAMS\HotelQR Updater Repair.lnk"
 !endif
  ReadRegStr $0 HKLM "Software\Classes\hotelqr-native\shell\open\command" ""
  ${If} $0 == '"$INSTDIR\HotelQR POS.exe" -- "%1"'

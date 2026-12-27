@@ -1,9 +1,17 @@
+import { groupEdit } from '../staff/custom-groups.js';
+import { AllowTask } from '../staff/tasks.js';
+import { taskEdit, type TaskEdit } from '../staff/tasks.js';
+import { operationsEdit, simulate } from '../manager/pos-operations.js';
+import { transactionEdit } from '../manager/transaction-policy.js';
+import { policyEdit } from '../order/breakfast-policy.js';
+import { permissionEdit } from '../order/breakfast-access.js';
 import {
   Body,
   Controller,
   Delete,
   ForbiddenException,
   Get,
+  Header,
   Headers,
   Param,
   Patch,
@@ -119,6 +127,26 @@ import { FinancialArchiveService } from '../privacy/financial-archive.service.js
 import { ModernAuthService } from '../auth/modern-auth.service.js';
 import { StaffManagementService } from '../auth/staff-management.service.js';
 import { AuthService } from '../auth/auth.service.js';
+
+const replaceInvitationSchema = z
+  .object({
+    propertyId: z.uuid(),
+    invitedAt: z.iso.datetime(),
+    email: z.email(),
+  })
+  .strict();
+const correctInvitationSchema = replaceInvitationSchema.extend({
+  newEmail: CreateStaffInvitationSchema.shape.email,
+});
+const signInEmailSchema = correctInvitationSchema
+  .omit({ invitedAt: true })
+  .extend({ updatedAt: z.iso.datetime() });
+const editDraftSchema = z
+  .object({
+    row: CreateStaffInvitationSchema.strict(),
+    newEmail: CreateStaffInvitationSchema.shape.email.nullable(),
+  })
+  .strict();
 
 const roleValues = AssignRoleSchema.pick({ role: true })
   .extend({ outletId: z.string().uuid().nullable() })
@@ -242,6 +270,14 @@ export class AdminController {
 
   // ─── Outlets ───
   @Get('outlets')
+  @AllowTask(
+    'outlets.read',
+    'qr.print',
+    'destinations.read',
+    'menus.read',
+    'catalogue.read',
+    'catalogue.edit',
+  )
   @Roles('group_admin', 'property_admin', 'manager')
   listOutlets(@Query('propertyId') propertyId: string) {
     return this.outletService.list(propertyId);
@@ -276,6 +312,7 @@ export class AdminController {
 
   // ─── Room/table destinations ───
   @Get('rooms')
+  @AllowTask('qr.print', 'destinations.read')
   @Roles('group_admin', 'property_admin', 'manager')
   listRooms(@Query('propertyId') propertyId: string) {
     return this.locationService.listRooms(propertyId);
@@ -303,6 +340,7 @@ export class AdminController {
   }
 
   @Get('tables')
+  @AllowTask('qr.print', 'destinations.read', 'restaurant.read')
   @Roles('group_admin', 'property_admin', 'manager')
   listTables(@Query('outletId') outletId: string) {
     return this.locationService.listTables(outletId);
@@ -331,6 +369,7 @@ export class AdminController {
 
   // ─── Menu Items (shared dish database) ───
   @Get('menu-items')
+  @AllowTask('catalogue.read', 'catalogue.edit', 'menus.read')
   @Roles('group_admin', 'property_admin', 'manager')
   listMenuItems(@Query('propertyId') propertyId: string) {
     return this.menuItemService.list(propertyId);
@@ -343,6 +382,7 @@ export class AdminController {
   }
 
   @Post('menu-items')
+  @AllowTask('catalogue.edit')
   @Roles('group_admin', 'property_admin')
   createMenuItem(
     @Body(new ZodValidationPipe(CreateMenuItemSchema)) body: CreateMenuItem,
@@ -352,6 +392,7 @@ export class AdminController {
   }
 
   @Put('menu-items/:id')
+  @AllowTask('catalogue.edit')
   @Roles('group_admin', 'property_admin')
   updateMenuItem(
     @Param('id') id: string,
@@ -389,6 +430,7 @@ export class AdminController {
 
   // ─── Outlet Menu (bind dishes to outlets + price) ───
   @Get('outlet-menu')
+  @AllowTask('menus.read')
   @Roles('group_admin', 'property_admin', 'manager')
   listOutletMenu(@Query('outletId') outletId: string) {
     return this.outletMenuService.list(outletId);
@@ -456,6 +498,7 @@ export class AdminController {
 
   // ─── QR Generation ───
   @Get('properties/:id/qr-design')
+  @AllowTask('qr.print')
   @Roles('group_admin', 'property_admin')
   readQrDesign(
     @Param('id', new ParseUUIDPipe()) id: string,
@@ -478,6 +521,7 @@ export class AdminController {
   }
 
   @Get('properties/:id/qr-design/preview')
+  @AllowTask('qr.print')
   @Roles('group_admin', 'property_admin')
   @Throttle({ default: { limit: 60, ttl: 60_000 } })
   previewQrDesign(
@@ -491,6 +535,7 @@ export class AdminController {
   }
 
   @Post('qr/generate')
+  @AllowTask('qr.print')
   @Roles('group_admin', 'property_admin')
   async generateQr(
     @CurrentUser() user: StaffUserData,
@@ -501,6 +546,7 @@ export class AdminController {
   }
 
   @Get('qr/pdf')
+  @AllowTask('qr.print')
   @Roles('group_admin', 'property_admin')
   @Throttle({ default: { limit: 12, ttl: 60_000 } })
   async downloadQrPdf(
@@ -520,6 +566,7 @@ export class AdminController {
   }
 
   @Get('qr/export')
+  @AllowTask('qr.print')
   @Roles('group_admin', 'property_admin')
   @Throttle({ default: { limit: 12, ttl: 60_000 } })
   async exportQr(
@@ -578,6 +625,156 @@ export class AdminController {
     return this.userService.create(body, user);
   }
 
+  @Get('properties/:propertyId/pos-operations')
+  @Roles('group_admin')
+  posOperations(
+    @CurrentUser() actor: StaffUserData,
+    @Param('propertyId', ParseUUIDPipe) p: string,
+  ) {
+    return this.userService.posOperations(p, actor);
+  }
+  @Put('properties/:propertyId/pos-operations')
+  @Roles('group_admin')
+  savePosOperations(
+    @CurrentUser() actor: StaffUserData,
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @Headers('x-step-up-token') proof: string | undefined,
+    @Body(new ZodValidationPipe(operationsEdit)) edit: z.infer<typeof operationsEdit>,
+  ) {
+    this.requireStepUp(proof, actor.id);
+    return this.userService.posOperations(p, actor, edit);
+  }
+  @Post('properties/:propertyId/pos-operations/simulate')
+  @Roles('group_admin')
+  simulateBank(
+    @CurrentUser() actor: StaffUserData,
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @Body(new ZodValidationPipe(simulate)) data: z.infer<typeof simulate>,
+  ) {
+    return this.userService.posOperations(p, actor, undefined, data);
+  }
+  @Get('properties/:propertyId/transaction-privileges')
+  @Roles('group_admin')
+  transactionSettings(
+    @CurrentUser() actor: StaffUserData,
+    @Param('propertyId', ParseUUIDPipe) p: string,
+  ) {
+    return this.userService.transactionSettings(p, actor);
+  }
+  @Put('properties/:propertyId/transaction-privileges')
+  @Roles('group_admin')
+  saveTransactionSettings(
+    @CurrentUser() actor: StaffUserData,
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @Headers('x-step-up-token') proof: string | undefined,
+    @Body(new ZodValidationPipe(transactionEdit)) body: z.infer<typeof transactionEdit>,
+  ) {
+    this.requireStepUp(proof, actor.id);
+    return this.userService.transactionSettings(p, actor, body);
+  }
+  @Get('properties/:propertyId/credentials')
+  @Roles('group_admin')
+  @Header('Cache-Control', 'private, no-store')
+  vault(@Param('propertyId', ParseUUIDPipe) p: string, @CurrentUser() actor: StaffUserData) {
+    return this.userService.credentialVault(p, actor);
+  }
+
+  @Post('properties/:propertyId/credentials')
+  @Roles('group_admin')
+  @Header('Cache-Control', 'private, no-store')
+  @HttpCode(200)
+  updateVault(
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @CurrentUser() actor: StaffUserData,
+    @Headers('x-step-up-token') proof: string | undefined,
+    @Body() body: unknown,
+  ) {
+    this.requireStepUp(proof, actor.id);
+    return this.userService.credentialVault(p, actor, body ?? null);
+  }
+
+  @Get('properties/:propertyId/access-groups')
+  @Roles('group_admin')
+  @Header('Cache-Control', 'private, no-store')
+  groups(@CurrentUser() actor: StaffUserData, @Param('propertyId', ParseUUIDPipe) p: string) {
+    return this.userService.customGroups(p, actor);
+  }
+  @Put('properties/:propertyId/access-groups')
+  @Roles('group_admin')
+  saveGroup(
+    @CurrentUser() actor: StaffUserData,
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @Headers('x-step-up-token') proof: string | undefined,
+    @Body(new ZodValidationPipe(groupEdit)) edit: z.infer<typeof groupEdit>,
+  ) {
+    this.requireStepUp(proof, actor.id);
+    return this.userService.customGroups(p, actor, edit);
+  }
+
+  @Get('properties/:propertyId/access-review/:targetId')
+  @Roles('group_admin')
+  @Header('Cache-Control', 'private, no-store')
+  reviewStaff(
+    @CurrentUser() actor: StaffUserData,
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @Param('targetId', ParseUUIDPipe) id: string,
+  ) {
+    return this.userService.reviewStaff(actor, p, id);
+  }
+
+  @Put('properties/:propertyId/page-access')
+  @Roles('group_admin')
+  savePageAccess(
+    @CurrentUser() actor: StaffUserData,
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @Headers('x-step-up-token') proof: string | undefined,
+    @Body(new ZodValidationPipe(taskEdit)) edit: TaskEdit,
+  ) {
+    this.requireStepUp(proof, actor.id);
+    return this.userService.savePageAccess(p, actor, edit);
+  }
+
+  @Get('properties/:propertyId/breakfast')
+  @Roles('group_admin')
+  breakfastSettings(
+    @CurrentUser() actor: StaffUserData,
+    @Param('propertyId', ParseUUIDPipe) p: string,
+  ) {
+    return this.userService.breakfastSettings(p, actor);
+  }
+  @Put('properties/:propertyId/breakfast')
+  @Roles('group_admin')
+  saveBreakfastSettings(
+    @CurrentUser() actor: StaffUserData,
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @Headers('x-step-up-token') proof: string | undefined,
+    @Body(new ZodValidationPipe(policyEdit)) body: z.infer<typeof policyEdit>,
+  ) {
+    this.requireStepUp(proof, actor.id);
+    return this.userService.breakfastSettings(p, actor, body);
+  }
+  @Get('users/:id/breakfast-permissions/:propertyId')
+  @Roles('group_admin')
+  breakfastAccess(
+    @CurrentUser() actor: StaffUserData,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('propertyId', ParseUUIDPipe) propertyId: string,
+  ) {
+    return this.userService.breakfastPermissions(id, propertyId, actor);
+  }
+  @Put('users/:id/breakfast-permissions/:propertyId')
+  @Roles('group_admin')
+  updateBreakfastAccess(
+    @CurrentUser() actor: StaffUserData,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('propertyId', ParseUUIDPipe) propertyId: string,
+    @Headers('x-step-up-token') proof: string | undefined,
+    @Body(new ZodValidationPipe(permissionEdit)) body: z.infer<typeof permissionEdit>,
+  ) {
+    this.requireStepUp(proof, actor.id);
+    return this.userService.breakfastPermissions(id, propertyId, actor, body);
+  }
+
   @Get('users/:id/roles')
   @Roles('group_admin')
   getUserRoles(@CurrentUser() user: StaffUserData, @Param('id') id: string) {
@@ -629,6 +826,41 @@ export class AdminController {
     return this.staffManagement.directory(user, query);
   }
 
+  @Get('properties/:propertyId/staff-invitation-queue')
+  @Roles('group_admin')
+  invitationQueue(
+    @CurrentUser() user: StaffUserData,
+    @Param('propertyId', ParseUUIDPipe) propertyId: string,
+    @Res({ passthrough: true }) response: FastifyReply,
+  ) {
+    response.header('Cache-Control', 'private, no-store');
+    return this.staffManagement.invitationQueue(user, propertyId);
+  }
+
+  @Patch('properties/:propertyId/staff-invitation-queue')
+  @Roles('group_admin')
+  editInvitationDraft(
+    @CurrentUser() user: StaffUserData,
+    @Param('propertyId', ParseUUIDPipe) propertyId: string,
+    @Headers('x-step-up-token') stepUpToken: string | undefined,
+    @Body(new ZodValidationPipe(editDraftSchema)) body: z.infer<typeof editDraftSchema>,
+  ) {
+    if (!user.familyId || !user.mfaAt) this.requireStepUp(stepUpToken, user.id);
+    return this.staffManagement.editInvitationDraft(user, propertyId, body);
+  }
+
+  @Post('properties/:propertyId/staff-invitation-queue/send')
+  @Roles('group_admin')
+  sendInvitationDraft(
+    @CurrentUser() user: StaffUserData,
+    @Param('propertyId', ParseUUIDPipe) propertyId: string,
+    @Headers('x-step-up-token') stepUpToken: string | undefined,
+    @Body(new ZodValidationPipe(CreateStaffInvitationSchema.strict())) body: CreateStaffInvitation,
+  ) {
+    if (!user.familyId || !user.mfaAt) this.requireStepUp(stepUpToken, user.id);
+    return this.staffManagement.sendInvitationDraft(user, propertyId, body);
+  }
+
   @Post('staff/invitations')
   @Roles('group_admin')
   createStaffInvitation(
@@ -641,6 +873,70 @@ export class AdminController {
     // MCP's delegated actor has no login session and must supply the approval proof.
     if (!user.familyId || !user.mfaAt) this.requireStepUp(stepUpToken, user.id);
     return this.staffManagement.invite(user, body, createOnly === 'true');
+  }
+
+  @Post('staff/:id/invitations/resend')
+  @Roles('group_admin')
+  resendStaffInvitation(
+    @CurrentUser() user: StaffUserData,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Headers('x-step-up-token') stepUpToken: string | undefined,
+    @Body(new ZodValidationPipe(replaceInvitationSchema))
+    body: z.infer<typeof replaceInvitationSchema>,
+  ) {
+    if (!user.familyId || !user.mfaAt) this.requireStepUp(stepUpToken, user.id);
+    return this.staffManagement.replaceInvitation('resend', user, id, body);
+  }
+
+  @Post('staff/:id/invitations/reissue')
+  @Roles('group_admin')
+  reissueStaffInvitation(
+    @CurrentUser() user: StaffUserData,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Headers('x-step-up-token') stepUpToken: string | undefined,
+    @Body(new ZodValidationPipe(replaceInvitationSchema))
+    body: z.infer<typeof replaceInvitationSchema>,
+  ) {
+    if (!user.familyId || !user.mfaAt) this.requireStepUp(stepUpToken, user.id);
+    return this.staffManagement.replaceInvitation('reissue', user, id, body);
+  }
+
+  @Post('staff/:id/invitations/delete')
+  @Roles('group_admin')
+  deleteStaffInvitation(
+    @CurrentUser() user: StaffUserData,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Headers('x-step-up-token') stepUpToken: string | undefined,
+    @Body(new ZodValidationPipe(replaceInvitationSchema))
+    body: z.infer<typeof replaceInvitationSchema>,
+  ) {
+    if (!user.familyId || !user.mfaAt) this.requireStepUp(stepUpToken, user.id);
+    return this.staffManagement.replaceInvitation('delete', user, id, body);
+  }
+
+  @Post('staff/:id/invitations/correct')
+  @Roles('group_admin')
+  correctStaffInvitation(
+    @CurrentUser() user: StaffUserData,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Headers('x-step-up-token') stepUpToken: string | undefined,
+    @Body(new ZodValidationPipe(correctInvitationSchema))
+    body: z.infer<typeof correctInvitationSchema>,
+  ) {
+    if (!user.familyId || !user.mfaAt) this.requireStepUp(stepUpToken, user.id);
+    return this.staffManagement.replaceInvitation('correct', user, id, body);
+  }
+
+  @Patch('staff/:id/email')
+  @Roles('group_admin')
+  changeStaffEmail(
+    @CurrentUser() user: StaffUserData,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Headers('x-step-up-token') stepUpToken: string | undefined,
+    @Body(new ZodValidationPipe(signInEmailSchema)) body: z.infer<typeof signInEmailSchema>,
+  ) {
+    this.requireStepUp(stepUpToken, user.id);
+    return this.staffManagement.changeSignInEmail(user, id, body);
   }
 
   @Patch('staff/:id/profile')

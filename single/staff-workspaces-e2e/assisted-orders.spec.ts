@@ -20,7 +20,7 @@ for (const design of STAFF_PORTAL_THEMES) {
         }),
       );
       await page.route(prefix + 'pending-cards', (route) => route.fulfill({ json: [] }));
-      await page.route(prefix + 'outlets/' + outletId, (route) =>
+      await page.route(prefix + 'outlets/' + outletId + '*', (route) =>
         route.fulfill({
           json: {
             paused: false,
@@ -117,10 +117,13 @@ for (const design of STAFF_PORTAL_THEMES) {
           }),
         );
         let printed = false;
-        await page.route(prefix + 'outlets/' + outletId + '/print/placed-one', (route) => {
-          printed = true;
-          return route.fulfill({ contentType: 'application/pdf', body: '%PDF-1.7\n%%EOF' });
-        });
+        await page.route(
+          prefix + 'outlets/' + outletId + '/print/placed-one?print=1&output=web',
+          (route) => {
+            printed = true;
+            return route.fulfill({ contentType: 'application/pdf', body: '%PDF-1.7\n%%EOF' });
+          },
+        );
         await page.getByRole('button', { name: 'Place order', exact: true }).click();
         await expect(page.getByRole('heading', { name: 'Order PC-123 placed' })).toBeVisible();
         await page.getByRole('button', { name: 'Print bill or receipt' }).click();
@@ -145,7 +148,7 @@ test('a cashier can open payments and table checks directly, print an outstandin
       json: [{ id: outletId, propertyId, name: 'Palm Court', property: 'Test Hotel', open: true }],
     }),
   );
-  await page.route('**/assisted-orders/outlets/' + outletId, (route) =>
+  await page.route('**/assisted-orders/outlets/' + outletId + '*', (route) =>
     route.fulfill({ json: { currency: 'NGN', tables: [], rooms: [], items: [] } }),
   );
   await page.route('**/manual-payments?*', (route) =>
@@ -170,10 +173,13 @@ test('a cashier can open payments and table checks directly, print an outstandin
     paid = true;
     return route.fulfill({ json: {} });
   });
-  await page.route('**/assisted-orders/outlets/' + outletId + '/print/bill-one', (route) => {
-    printed.push(paid);
-    return route.fulfill({ contentType: 'application/pdf', body: '%PDF-1.7\n%%EOF' });
-  });
+  await page.route(
+    '**/assisted-orders/outlets/' + outletId + '/print/bill-one?print=1&output=web',
+    (route) => {
+      printed.push(paid);
+      return route.fulfill({ contentType: 'application/pdf', body: '%PDF-1.7\n%%EOF' });
+    },
+  );
   await page.goto('/assisted-orders/table-checks');
   await expect(page.getByRole('heading', { name: 'Table checks', level: 1 })).toBeVisible();
   const nav = page.locator('.staff-sidebar');
@@ -193,7 +199,7 @@ test('a cashier can open payments and table checks directly, print an outstandin
   await page.getByRole('button', { name: 'Review payment' }).click();
   await page.getByLabel('Amount received').fill('1500');
   await page.getByLabel('Credited bank transaction reference').fill('TEST-0001');
-  await page.getByRole('button', { name: 'Confirm verified payment' }).click();
+  await page.getByRole('button', { name: 'Mark paid' }).click();
   await page.getByRole('button', { name: 'Print payment receipt' }).click();
   await expect.poll(() => printed.slice()).toEqual([false, true]);
 });
@@ -241,7 +247,7 @@ test('service team can open table checks and cannot open the cashier workspace',
       json: [{ id: outletId, propertyId, name: 'Palm Court', property: 'Test Hotel', open: true }],
     }),
   );
-  await page.route('**/assisted-orders/outlets/' + outletId, (route) =>
+  await page.route('**/assisted-orders/outlets/' + outletId + '*', (route) =>
     route.fulfill({ json: { currency: 'NGN', tables: [], rooms: [], items: [] } }),
   );
   await page.route('**/outlets/' + outletId + '/checks', (route) => route.fulfill({ json: [] }));

@@ -1,13 +1,111 @@
+import { isReportingDirector } from '@hotelqr/contracts';
+import { redirect } from '@tanstack/react-router';
+import { api } from '../lib/api.js';
+import { assistance } from '../lib/assistance.js';
 import { createRootRouteWithContext, Outlet, useRouterState } from '@tanstack/react-router';
 import type { QueryClient } from '@tanstack/react-query';
-import { currentUser } from '../lib/auth.js';
+import { isAuthenticated, setPageTasks, currentUser } from '../lib/auth.js';
 import { StaffShell } from '../components/staff-shell.js';
 import { useLayoutEffect } from 'react';
 import { initializeStaffAppearance } from '../lib/appearance.js';
 export interface RouterContext {
   queryClient: QueryClient;
 }
-export const Route = createRootRouteWithContext<RouterContext>()({ component: RootLayout });
+export const Route = createRootRouteWithContext<RouterContext>()({
+  beforeLoad: async ({ context, location }) => {
+    const user = currentUser();
+    if (
+      !user ||
+      !isAuthenticated() ||
+      assistance ||
+      ['/activate', '/login', '/setup', '/sso/callback'].includes(location.pathname)
+    )
+      return;
+    if (isReportingDirector(user)) {
+      if (
+        ![
+          '/breakfast',
+          '/breakfast-receipts',
+          '/payment-verification',
+          '/balance-ranking',
+          '/sales-ranking',
+          '/shift-reports',
+          '/god-view',
+          '/transactions',
+          '/tax-compliance',
+          '/security',
+          '/my-access',
+          '/executive-analytics',
+          '/outlet-comparison',
+          '/performance-targets',
+          '/team',
+        ].includes(location.pathname)
+      ) {
+        throw redirect({
+          to: '/god-view',
+          search: { propertyId: user.roles[0]!.propertyId },
+          replace: true,
+        });
+      }
+      return;
+    }
+    try {
+      const data = await context.queryClient.fetchQuery({
+        queryKey: ['my-page-access', user.id],
+        queryFn: ({ signal }) =>
+          api<NonNullable<Parameters<typeof setPageTasks>[1]>>('/api/v1/staff/my-page-access', {
+            signal:
+              typeof AbortSignal.any === 'function'
+                ? AbortSignal.any([signal, AbortSignal.timeout(5000)])
+                : signal,
+          }),
+        staleTime: 15000,
+        retry: false,
+        networkMode: 'always',
+      });
+      setPageTasks(user.id, data);
+    } catch {
+      setPageTasks(user.id);
+    }
+    if (
+      location.pathname === '/' &&
+      !window.hotelPOS?.practice &&
+      !location.searchStr.includes('operations=1') &&
+      user.roles.length
+    ) {
+      if (user.roles.every((r) => r.role === 'stock_keeper'))
+        throw redirect({ to: '/stores', replace: true });
+      if (user.roles.every((r) => ['accountant', 'manager'].includes(r.role)))
+        throw redirect({ to: '/accounts', replace: true });
+      if (
+        user.roles.every(
+          (r) => !['property_admin', 'group_admin', 'manager', 'accountant'].includes(r.role),
+        )
+      ) {
+        const grants = currentUser()?.grants;
+        const store = grants?.some((g) => !g.outletId && g.tasks.includes('stock.manage'));
+        const directory = store
+          ? []
+          : await context.queryClient
+              .fetchQuery({
+                queryKey: ['sku-properties', user.id],
+                queryFn: () =>
+                  api<{ id: string; inventory?: boolean; storeDuty?: boolean }[]>(
+                    '/api/v1/staff/sku/properties',
+                    { signal: AbortSignal.timeout(3500) },
+                  ),
+                staleTime: 30000,
+                retry: false,
+                networkMode: 'always',
+              })
+              .catch(() => []);
+        if (store || directory.some((h) => h.inventory && h.storeDuty))
+          throw redirect({ to: '/stores', replace: true });
+      }
+    }
+  },
+  component: RootLayout,
+});
 function RootLayout() {
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   const user = currentUser();

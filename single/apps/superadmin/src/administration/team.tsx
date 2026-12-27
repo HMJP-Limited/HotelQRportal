@@ -1,3 +1,10 @@
+import { AccessReview, WorkspaceGrants } from './workspace-grants.js';
+import { DirectorAccess } from './director-access.js';
+import { OversightAccess } from './oversight.js';
+import { StaffAssistance } from './assistance.js';
+import { InvitationEditor, type InvitationEdit } from './invitation-editor.js';
+import { BreakfastPermissions } from './breakfast-permissions.js';
+import { InvitationQueue } from './invitation-queue.js';
 import { StaffPhoneNumberSchema } from '@hotelqr/contracts';
 import { StaffClassificationFields, useStaffDirectoryOptions } from './staff-directory-options.js';
 import { BadgeCheck, ShieldCheck, UserRound, Users } from 'lucide-react';
@@ -19,6 +26,8 @@ import { ownerIdentity as currentUser } from '../auth.js';
 const roles = [
   'front_desk',
   'accountant',
+  'stock_keeper',
+  'director',
   'cashier',
   'waiter',
   'kitchen',
@@ -45,6 +54,7 @@ interface RoleAssignment {
 }
 
 interface StaffRecord {
+  intendedRole?: string;
   id: string;
   propertyId: string | null;
   email: string;
@@ -59,6 +69,10 @@ interface StaffRecord {
   ssoIssuer: string | null;
   status: string;
   invitedAt: string | null;
+  managedEmail?: boolean;
+  editableInvitation?: boolean;
+  revokedInvitationAt?: string | null;
+  pendingInvitationExpiresAt?: string | null;
   activatedAt: string | null;
   suspendedAt: string | null;
   deactivatedAt: string | null;
@@ -68,6 +82,20 @@ interface StaffRecord {
   property: { id: string; name: string } | null;
   roleAssignments: RoleAssignment[];
   _count: { passkeys: number; badges: number };
+}
+
+function invitationAction(person: StaffRecord) {
+  if (!person.invitedAt || !person.propertyId || person.status !== 'invited' || person.activatedAt)
+    return null;
+  if (person.revokedInvitationAt) return 'reissue';
+  return person.editableInvitation ? 'resend' : null;
+}
+
+function pendingLink(person: StaffRecord) {
+  return (
+    !!person.pendingInvitationExpiresAt &&
+    Date.parse(person.pendingInvitationExpiresAt) > Date.now()
+  );
 }
 
 interface DirectoryResponse {
@@ -134,6 +162,8 @@ export function TeamPage({
     title: string;
     operation: () => Promise<{ message: string; warning?: string; link?: SecureLink }>;
   } | null>(null);
+  const [invitationEdit, setInvitationEdit] = useState<InvitationEdit<StaffRecord> | null>(null);
+  const [resend, setResend] = useState<StaffRecord | null>(null);
   const photoJob = useRef(0);
   const confirmOperation = (
     title: string,
@@ -148,6 +178,7 @@ export function TeamPage({
   const [role, setRole] = useState('');
   const [search, setSearch] = useState('');
   const [selectedId, setSelectedId] = useState('');
+  const [unassigned, setUnassigned] = useState(false);
   const [showInvite, setShowInvite] = useState(false);
   const [inviteDraft, setInviteDraft] = useState<{
     name: string;
@@ -196,6 +227,7 @@ export function TeamPage({
     );
     setPropertyId(requestedProperty);
     setInviteDraft({ name, email, role });
+    setUnassigned(false);
     setShowInvite(true);
   }, [properties.data, initialPropertyId, canGrantGroup]);
 
@@ -225,6 +257,41 @@ export function TeamPage({
       setSelectedId(directoryItems[0]?.id ?? '');
     }
   }, [directoryItems, selectedId]);
+  // Review links only open a dialog. Never send on navigation or follow a later invitation.
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    const action = url.searchParams.has('reissue') ? 'reissue' : 'resend';
+    const id = url.searchParams.get(action);
+    if (
+      !id ||
+      !canGrantGroup ||
+      propertyId !== url.searchParams.get('property') ||
+      !directory.data ||
+      directory.isFetching
+    )
+      return;
+    const person = directoryItems.find((row) => row.id === id && row.propertyId === propertyId);
+    if (!person && directory.hasNextPage && !directory.isFetchNextPageError) {
+      void directory.fetchNextPage();
+      return;
+    }
+    const issued = url.searchParams.get('issued');
+    url.searchParams.delete(action);
+    url.searchParams.delete('issued');
+    window.history.replaceState(window.history.state, '', url);
+    if (
+      person?.invitedAt &&
+      String(Date.parse(person.invitedAt)) === issued &&
+      invitationAction(person) === action
+    ) {
+      setSelectedId(person.id);
+      setResend(person);
+    } else {
+      setError(
+        'This invitation is no longer current. Check the staff record before sending a new link.',
+      );
+    }
+  }, [canGrantGroup, propertyId, directory, directoryItems]);
   const selected = directoryItems.find((item) => item.id === selectedId) ?? null;
   const portrait = photo === undefined ? selected?.photoDataUrl : photo;
   const selectedProperty = properties.data?.find((property) => property.id === propertyId);
@@ -240,8 +307,12 @@ export function TeamPage({
   const options = useStaffDirectoryOptions(directoryProperty);
   const sessions = useQuery({
     queryKey: ['managed-staff-sessions', selectedId],
-    queryFn: () => api<StaffSession[]>(`/api/v1/admin/staff/${selectedId}/sessions`),
-    enabled: Boolean(selectedId),
+    // Unactivated invitations have no sessions. Avoid refetching a deleted staff ID.
+    queryFn: () =>
+      selected?.status === 'invited'
+        ? Promise.resolve([])
+        : api<StaffSession[]>(`/api/v1/admin/staff/${selectedId}/sessions`),
+    enabled: Boolean(selected),
   });
 
   const refresh = async () => {
@@ -266,6 +337,77 @@ export function TeamPage({
     if (mutation.error) setError(mutation.error.message);
   }, [mutation.error]);
 
+  async function changeInvitation(person: StaffRecord, newEmail: string | null) {
+    if (person.status === 'active') {
+      if (!newEmail) throw new Error('Enter a new sign-in email.');
+      await api('/api/v1/admin/staff/' + person.id + '/email', {
+        method: 'PATCH',
+        body: JSON.stringify({
+          propertyId:
+            person.propertyId ??
+            person.staffDirectoryPropertyId ??
+            person.roleAssignments[0]?.propertyId,
+          email: person.email,
+          newEmail,
+          updatedAt: person.updatedAt,
+        }),
+      });
+      setSecureLink(null);
+      return {
+        message: 'Sign-in email changed to ' + newEmail + '. Previous sessions have ended.',
+      };
+    }
+    if (newEmail !== null) return resendInvitation(person, newEmail);
+    await api('/api/v1/admin/staff/' + person.id + '/invitations/delete', {
+      method: 'POST',
+      body: JSON.stringify({
+        propertyId: person.propertyId,
+        email: person.email,
+        invitedAt: person.invitedAt,
+      }),
+    });
+    setSecureLink(null);
+    return { message: 'Invitation deleted for ' + person.email + '.' };
+  }
+
+  async function resendInvitation(person: StaffRecord, newEmail?: string) {
+    const result = await api<{ delivery: string; expiresAt: string }>(
+      '/api/v1/admin/staff/' +
+        person.id +
+        '/invitations/' +
+        (newEmail ? 'correct' : person.revokedInvitationAt ? 'reissue' : 'resend'),
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          propertyId: person.propertyId,
+          email: person.email,
+          newEmail,
+          invitedAt: person.invitedAt,
+        }),
+      },
+    );
+    setSecureLink(null);
+    if (result.delivery === 'email_accepted') {
+      return {
+        message:
+          'The email provider accepted the new invitation for ' +
+          (newEmail ?? person.email) +
+          '. The link expires ' +
+          formatDate(result.expiresAt) +
+          '.',
+      };
+    }
+    return {
+      message: '',
+      warning:
+        (newEmail ? 'Email updated to ' + newEmail + '. ' : '') +
+        (result.delivery === 'email_unconfirmed'
+          ? 'Email acceptance is unconfirmed.'
+          : 'The invitation email was not sent.') +
+        ' The previous link has been cancelled. Check Notification Settings before trying again.',
+    };
+  }
+
   const invite = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
@@ -277,7 +419,7 @@ export function TeamPage({
         activationUrl: string;
         expiresAt: string;
         delivery: 'email_accepted' | 'email_failed' | 'email_unconfirmed' | 'email_unavailable';
-      }>('/api/v1/admin/staff/invitations' + (inviteDraft ? '?createOnly=true' : ''), {
+      }>('/api/v1/admin/staff/invitations?createOnly=true', {
         method: 'POST',
         body: JSON.stringify({
           email,
@@ -343,14 +485,15 @@ export function TeamPage({
     setRoleDraft({
       userId: user.id,
       original,
-      role: original?.role ?? 'front_desk',
-      outletId: original?.outletId ?? '',
+      role: original?.role ?? user.intendedRole ?? 'front_desk',
+      outletId: original?.outletId ?? (user.intendedRole ? 'choose' : ''),
     });
   };
   const saveRole = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!selected || !roleDraft || roleDraft.userId !== selected.id || !roleProperty) return;
     const { role, outletId, original } = roleDraft;
+    if (outletId === 'choose') return;
     const path = '/api/v1/admin/users/' + selected.id + '/roles';
     mutation.run(async () => {
       await api(original ? path + '/' + original.id : path, {
@@ -398,16 +541,38 @@ export function TeamPage({
 
   const issueReset = () => {
     if (!selected || reason.trim().length < 8) return;
-    confirmOperation('Issue password reset', async () => {
-      const response = await api<{ resetUrl: string; expiresAt: string }>(
-        `/api/v1/admin/staff/${selected.id}/password-reset`,
-        {
-          method: 'POST',
-          body: JSON.stringify({ reason: reason.trim() }),
-        },
-      );
+    confirmOperation('Email password reset and revoke existing sessions', async () => {
+      const response = await api<{
+        resetUrl?: string;
+        expiresAt: string;
+        delivery: 'email_accepted' | 'email_unavailable' | 'email_failed' | 'email_unconfirmed';
+      }>(`/api/v1/admin/staff/${selected.id}/password-reset`, {
+        method: 'POST',
+        body: JSON.stringify({ reason: reason.trim() }),
+      });
+      const expiry = new Date(response.expiresAt).toLocaleString();
+      if (response.delivery === 'email_accepted') {
+        setSecureLink(null);
+        return {
+          message:
+            'Email provider accepted the password reset for ' +
+            selected.email +
+            '. The link expires ' +
+            expiry +
+            '. Existing sessions were revoked.',
+        };
+      }
+      if (!response.resetUrl)
+        throw new Error('Check Delivery History before issuing another password reset.');
+      const detail =
+        response.delivery === 'email_unavailable'
+          ? 'Enable and verify the hotel email channel in Notification Settings.'
+          : response.delivery === 'email_unconfirmed'
+            ? 'The provider did not confirm acceptance. Check Delivery History first.'
+            : 'The reset email was not sent. Check Delivery History.';
       return {
-        message: 'Password reset issued and all existing sessions revoked.',
+        message:
+          'Existing sessions were revoked. ' + detail + ' You can share the link below privately.',
         link: { kind: 'password reset', url: response.resetUrl, expiresAt: response.expiresAt },
       };
     });
@@ -432,6 +597,11 @@ export function TeamPage({
       <div className="access-toolbar">
         <div>
           <h2>Staff Management</h2>
+          {navigate && (
+            <button type="button" onClick={() => navigate('access/live-test', propertyId)}>
+              LIVE TEST Accounts
+            </button>
+          )}
           <p>Use the directory to select a person and manage a focused task.</p>
         </div>
         <button
@@ -441,6 +611,7 @@ export function TeamPage({
             setError('');
             mutation.reset();
             setInviteDraft(null);
+            setUnassigned(false);
             setShowInvite(true);
           }}
         >
@@ -462,6 +633,14 @@ export function TeamPage({
         <SecureLinkNotice value={secureLink} dismiss={() => setSecureLink(null)} />
       ) : null}
 
+      {selectedProperty && (
+        <InvitationQueue
+          key={selectedProperty.id}
+          propertyId={selectedProperty.id}
+          propertyName={selectedProperty.name}
+          refresh={refresh}
+        />
+      )}
       {showInvite ? (
         <AdminDialog
           title="Invite staff member"
@@ -539,7 +718,7 @@ export function TeamPage({
                   </select>
                 </label>
                 <label>
-                  Initial role
+                  {unassigned ? 'Intended role' : 'Initial role'}
                   <select name="role" defaultValue={inviteDraft?.role ?? 'front_desk'}>
                     {roles
                       .filter((item) => item !== 'group_admin' || canGrantGroup)
@@ -552,7 +731,14 @@ export function TeamPage({
                 </label>
                 <label>
                   Outlet scope
-                  <select name="outletId" aria-label="Outlet scope">
+                  <select
+                    key={propertyId}
+                    name="outletId"
+                    aria-label="Outlet scope"
+                    defaultValue={unassigned ? 'unassigned' : ''}
+                    onChange={(e) => setUnassigned(e.target.value === 'unassigned')}
+                  >
+                    <option value="unassigned">Unassigned · no outlet access</option>
                     <option value="">Entire property</option>
                     {(selectedProperty?.outlets ?? []).map((outlet) => (
                       <option key={outlet.id} value={outlet.id}>
@@ -566,6 +752,12 @@ export function TeamPage({
             {error && (
               <p role="alert" className="form-error">
                 {error}
+              </p>
+            )}
+            {unassigned && (
+              <p role="status">
+                They can activate their account, but cannot sign in until you grant access under
+                Roles &amp; scope. The intended role grants no permissions.
               </p>
             )}
             <div className="staff-invite__actions">
@@ -688,7 +880,11 @@ export function TeamPage({
               <span>
                 <strong>{member.name}</strong>
                 <small>{member.jobTitle || member.email}</small>
-                <em>{member.department || member.property?.name}</em>
+                <em>
+                  {member.intendedRole
+                    ? 'Unassigned · ' + roleLabel(member.intendedRole)
+                    : member.department || member.property?.name}
+                </em>
               </span>
               <span className={`team-status team-status--${member.status}`}>{member.status}</span>
             </button>
@@ -722,6 +918,93 @@ export function TeamPage({
                   </span>
                 </div>
               </header>
+              {canGrantGroup &&
+                selected.status === 'active' &&
+                selected.id !== signedIn?.id &&
+                !selected.roleAssignments.some((r) => r.role === 'group_admin') &&
+                selected.roleAssignments.some((r) => r.propertyId === propertyId) && (
+                  <StaffAssistance
+                    name={selected.name}
+                    propertyId={propertyId}
+                    staffId={selected.id}
+                  />
+                )}
+              {canGrantGroup &&
+                selected.status === 'active' &&
+                (selected.managedEmail ? (
+                  <p>Sign-in email managed by the identity provider.</p>
+                ) : (
+                  <button
+                    type="button"
+                    className="policy-secondary"
+                    disabled={mutation.isPending}
+                    onClick={() => {
+                      setError('');
+                      setInvitationEdit({ person: selected, action: 'correct' });
+                    }}
+                  >
+                    Change sign-in email
+                  </button>
+                ))}
+              {canGrantGroup && selected.editableInvitation && (
+                <div className="team-pending-invitation">
+                  <div>
+                    {selected.revokedInvitationAt ? (
+                      <>
+                        <strong>Invitation revoked</strong>
+                        <div>Revoked {formatDate(selected.revokedInvitationAt)}</div>
+                      </>
+                    ) : (
+                      <>
+                        <strong>
+                          {pendingLink(selected) ? 'Awaiting activation' : 'Invitation expired'}
+                        </strong>
+                        {pendingLink(selected) && selected.pendingInvitationExpiresAt && (
+                          <div>Link expires {formatDate(selected.pendingInvitationExpiresAt)}</div>
+                        )}
+                      </>
+                    )}
+                  </div>
+                  <div className="invitation-actions">
+                    <button
+                      type="button"
+                      className="policy-secondary"
+                      disabled={mutation.isPending}
+                      onClick={() => {
+                        setError('');
+                        setInvitationEdit({ person: selected, action: 'correct' });
+                      }}
+                    >
+                      Change email
+                    </button>
+                    {invitationAction(selected) && (
+                      <button
+                        type="button"
+                        className="team-primary"
+                        disabled={mutation.isPending}
+                        onClick={() => {
+                          setError('');
+                          setNotice('');
+                          setResend(selected);
+                        }}
+                      >
+                        {selected.revokedInvitationAt ? 'Reissue invitation' : 'Resend invitation'}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="policy-secondary invitation-remove"
+                      disabled={mutation.isPending}
+                      onClick={() => {
+                        setError('');
+                        setInvitationEdit({ person: selected, action: 'delete' });
+                      }}
+                    >
+                      Delete invitation
+                    </button>
+                  </div>
+                </div>
+              )}
               <div className="team-security-facts">
                 <span>
                   <strong>{selected._count.passkeys}</strong> passkeys
@@ -769,6 +1052,7 @@ export function TeamPage({
               <div hidden={detailTab !== 'cards'}>
                 {' '}
                 <StaffCardManager
+                  email={selected.email}
                   userId={selected.id}
                   propertyId={selected.propertyId ?? propertyId}
                   name={selected.name}
@@ -804,7 +1088,54 @@ export function TeamPage({
                 </button>
               </section>
               <section hidden={detailTab !== 'roles'} className="access-person-panel">
-                <h3>Roles & scope</h3>{' '}
+                <h3>Roles & scope</h3>
+                {canGrantGroup &&
+                  detailTab === 'roles' &&
+                  propertyId &&
+                  selected.roleAssignments.some((r) => r.propertyId === propertyId) && (
+                    <AccessReview
+                      key={propertyId + selected.id}
+                      propertyId={propertyId}
+                      userId={selected.id}
+                    />
+                  )}{' '}
+                {selected.roleAssignments.some((r) => r.role === 'director') ? (
+                  <section className="access-notice">
+                    <strong>Director · Reporting</strong>
+                    <p>
+                      God View, Transaction Centre and Tax &amp; Compliance are available for the
+                      assigned outlets or property. Directors can print and export reports. No
+                      sales, shifts or approvals are required.
+                    </p>
+                    <p>
+                      Edit the scope below or add another Director assignment to include another
+                      outlet.
+                    </p>
+                    {canGrantGroup &&
+                      detailTab === 'roles' &&
+                      propertyId &&
+                      selected.roleAssignments.some(
+                        (r) => r.role === 'director' && r.propertyId === propertyId,
+                      ) && (
+                        <DirectorAccess
+                          key={propertyId + selected.id}
+                          property={propertyId}
+                          user={selected.id}
+                        />
+                      )}
+                  </section>
+                ) : (
+                  detailTab === 'roles' &&
+                  canGrantGroup &&
+                  propertyId &&
+                  selected.id !== signedIn?.id && (
+                    <OversightAccess
+                      key={propertyId + selected.id}
+                      property={propertyId}
+                      user={selected.id}
+                    />
+                  )
+                )}
                 {selected.ssoIssuer && (
                   <div>
                     <p>Company identity: {selected.ssoIssuer}</p>
@@ -832,6 +1163,12 @@ export function TeamPage({
                       Unlink company identity
                     </button>
                   </div>
+                )}
+                {selected.intendedRole && (
+                  <p>
+                    Unassigned · No outlet access. Add a role and select an outlet to grant access.
+                    Intended role: {roleLabel(selected.intendedRole)}.
+                  </p>
                 )}
                 <ul className="team-role-list">
                   {selected.roleAssignments.map((assignment) => (
@@ -890,6 +1227,33 @@ export function TeamPage({
                 <button type="button" onClick={() => openRole(selected)}>
                   Assign role
                 </button>
+                {canGrantGroup &&
+                  !selected.roleAssignments.some((r) => r.role === 'director') &&
+                  detailTab === 'roles' &&
+                  selectedProperty &&
+                  (selected.roleAssignments.some((r) => r.propertyId === propertyId) ? (
+                    <>
+                      {signedIn?.id !== selected.id &&
+                        !selected.roleAssignments.some((r) => r.role === 'group_admin') && (
+                          <WorkspaceGrants
+                            key={
+                              selected.id + propertyId + JSON.stringify(selected.roleAssignments)
+                            }
+                            userId={selected.id}
+                            propertyId={propertyId}
+                          />
+                        )}
+                      <BreakfastPermissions
+                        key={selected.id + propertyId + JSON.stringify(selected.roleAssignments)}
+                        id={selected.id}
+                        name={selected.name}
+                        propertyId={propertyId}
+                        hotel={selectedProperty.name}
+                      />
+                    </>
+                  ) : (
+                    <p>Assign a staff role at this property to configure breakfast permissions.</p>
+                  ))}
               </section>
               <div hidden={detailTab !== 'security'} className="access-person-panel">
                 <section>
@@ -912,7 +1276,7 @@ export function TeamPage({
                         reason.trim().length < 8
                       }
                     >
-                      Issue password reset
+                      Email password reset
                     </button>
                     <button
                       onClick={() =>
@@ -1169,7 +1533,13 @@ export function TeamPage({
                             disabled={!!roleDraft.original}
                             onChange={(event) => {
                               setRolePropertyId(event.currentTarget.value);
-                              setRoleDraft({ ...roleDraft, outletId: '' });
+                              setRoleDraft({
+                                ...roleDraft,
+                                outletId:
+                                  selected.intendedRole && roleDraft.role !== 'group_admin'
+                                    ? 'choose'
+                                    : '',
+                              });
                             }}
                           >
                             {(properties.data ?? []).map((property) => (
@@ -1214,8 +1584,14 @@ export function TeamPage({
                               setRoleDraft({ ...roleDraft, outletId: event.currentTarget.value })
                             }
                           >
+                            {roleDraft.outletId === 'choose' && (
+                              <option value="choose" disabled>
+                                Select outlet scope
+                              </option>
+                            )}
                             <option value="">Entire property</option>
                             {roleDraft.outletId &&
+                              roleDraft.outletId !== 'choose' &&
                               !roleProperty?.outlets.some((o) => o.id === roleDraft.outletId) && (
                                 <option disabled value={roleDraft.outletId}>
                                   Outlet unavailable
@@ -1228,16 +1604,25 @@ export function TeamPage({
                             ))}
                           </select>
                         </label>
-                        <section aria-live="polite" className="team-scope-preview">
-                          <strong>New access · {roleLabel(roleDraft.role)}</strong>
-                          <ScopeDetails
-                            property={roleProperty}
-                            outletId={roleDraft.outletId || null}
-                          />
-                          {!roleDraft.outletId && (
-                            <small>Includes future outlets at this property.</small>
-                          )}
-                        </section>
+                        {roleDraft.role === 'director' && (
+                          <p>
+                            Reporting with optional privileges. Select one outlet or the entire
+                            property. To switch an existing employee, edit their current role and
+                            remove other operational roles first.
+                          </p>
+                        )}
+                        {roleDraft.outletId !== 'choose' && (
+                          <section aria-live="polite" className="team-scope-preview">
+                            <strong>New access · {roleLabel(roleDraft.role)}</strong>
+                            <ScopeDetails
+                              property={roleProperty}
+                              outletId={roleDraft.outletId || null}
+                            />
+                            {!roleDraft.outletId && (
+                              <small>Includes future outlets at this property.</small>
+                            )}
+                          </section>
+                        )}
                         <small>
                           Other assignments will stay in place. Saving a change signs this staff
                           member out on all devices.
@@ -1265,6 +1650,61 @@ export function TeamPage({
           )}
         </section>
       </div>
+      {invitationEdit && (
+        <InvitationEditor
+          edit={invitationEdit}
+          active={invitationEdit.person.status === 'active'}
+          busy={mutation.isPending}
+          error={error}
+          close={() => setInvitationEdit(null)}
+          submit={async (newEmail) => {
+            if (await mutation.run(() => changeInvitation(invitationEdit.person, newEmail)))
+              setInvitationEdit(null);
+          }}
+        />
+      )}
+      {resend && (
+        <AdminDialog
+          title={resend.revokedInvitationAt ? 'Reissue invitation' : 'Resend invitation'}
+          busy={mutation.isPending}
+          close={() => setResend(null)}
+        >
+          <div className="access-dialog-body team-resend-dialog">
+            <p>
+              Send a new activation link to <strong>{resend.name}</strong> at{' '}
+              <strong style={{ overflowWrap: 'anywhere' }}>{resend.email}</strong>?
+            </p>
+            <p>
+              {resend.revokedInvitationAt
+                ? 'The revoked link stays invalid.'
+                : pendingLink(resend)
+                  ? 'The previous link will stop working.'
+                  : 'The expired link stays invalid.'}{' '}
+              The staff profile, roles and outlet access will stay the same.
+            </p>
+            <AccessNotice error={error} />
+            <div className="access-dialog-actions">
+              <button
+                type="button"
+                className="policy-secondary"
+                disabled={mutation.isPending}
+                onClick={() => setResend(null)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={mutation.isPending}
+                onClick={async () => {
+                  if (await mutation.run(() => resendInvitation(resend))) setResend(null);
+                }}
+              >
+                {mutation.isPending ? 'Sending…' : 'Send new link'}
+              </button>
+            </div>
+          </div>
+        </AdminDialog>
+      )}
       {confirmation && (
         <AdminDialog
           title={confirmation.title}
@@ -1354,6 +1794,7 @@ function initials(name: string) {
 }
 function roleLabel(value: string) {
   if (value === 'group_admin') return 'Hotel Super Admin';
+  if (value === 'director') return 'Director · Reporting';
   return value.replaceAll('_', ' ').replace(/\b\w/g, (letter) => letter.toUpperCase());
 }
 function formatDate(value: string) {

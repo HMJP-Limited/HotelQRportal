@@ -1,3 +1,5 @@
+import { ReasonField } from '@hotelqr/report-ui';
+import { SplitReminder } from '../split-hub.js';
 import { Corrections } from './corrections.js';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -19,7 +21,7 @@ type Data = {
   runners: { id: string; name: string }[];
   nextCursor: string | null;
 };
-export function Handover({ outletId }: { outletId: string }) {
+export function Handover({ outletId, property }: { outletId: string; property: string }) {
   const base = '/api/v1/staff/outlets/' + outletId + '/handover';
   const [cursor, page] = useState(''),
     [notice, say] = useState(''),
@@ -46,6 +48,7 @@ export function Handover({ outletId }: { outletId: string }) {
     <>
       <section className="assisted-panel">
         <h2>Service handover</h2>
+        <SplitReminder property={property} site={outletId} />
         {notice && <p role="status">{notice}</p>}
         {query.isError && <p role="alert">Could not load service handover.</p>}
         {query.data?.orders.length === 0 && <p>No open service actions.</p>}
@@ -94,7 +97,13 @@ export function Handover({ outletId }: { outletId: string }) {
                 </label>
                 <label>
                   Assignment reason
-                  <input required minLength={3} maxLength={200} name="reason" />
+                  <ReasonField
+                    category="shift"
+                    required
+                    minLength={3}
+                    maxLength={200}
+                    name="reason"
+                  />
                 </label>
                 <button className="ops-button" disabled={busy}>
                   Assign runner

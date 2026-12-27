@@ -1,0 +1,233 @@
+import { activation } from './activation.js';
+import { closeCommand, dailyReview, reviewRights } from './daily-review.js';
+import { financialReview, statementAction } from './statements.js';
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  ForbiddenException,
+  Get,
+  Header,
+  Headers,
+  HttpCode,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  Query,
+  UseGuards,
+} from '@nestjs/common';
+import { PrismaClient } from '@prisma/client';
+import { z } from 'zod';
+import { AuthService } from '../auth/auth.service.js';
+import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
+import { CurrentUser, type StaffUserData } from '../common/decorators/request.decorators.js';
+import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
+import { inventoryPlan } from './inventory-onboarding.js';
+import { context, input, type Input } from './model.js';
+import { rollout, rolloutAccess, rolloutRequest, type RolloutInput } from './rollout.js';
+import { lock } from './finance.js';
+import { command, read } from './controls.js';
+
+@Controller('api/v1/staff/hotel-controls')
+@UseGuards(JwtAuthGuard)
+export class FoundationController {
+  constructor(
+    private db: PrismaClient,
+    private auth: AuthService,
+  ) {}
+  @Get()
+  @Header('Cache-Control', 'no-store')
+  async properties(@CurrentUser() actor: StaffUserData) {
+    if (!actor.familyId || actor.lockedStation) return [];
+    const list = await this.db.$queryRaw<
+      { id: string; name: string }[]
+    >`select distinct p.id,p.name from properties p join role_assignments r on r."propertyId"=p.id left join hotel_duties d on d.assignment=r.id and d.property_id=p.id where p.status='active' and r."userId"=${actor.id} and r."outletId" is null and coalesce(r.scope,'')<>'unassigned' and (r.role in ('group_admin','property_admin','accountant','front_desk') or d.duty is not null) order by p.name`;
+    return list.filter((p) => actor.roles.some((r) => r.propertyId === p.id && !r.outletId));
+  }
+  @Get(':propertyId/rollout/access')
+  @Header('Cache-Control', 'no-store')
+  access(@CurrentUser() user: StaffUserData, @Param('propertyId', ParseUUIDPipe) p: string) {
+    return this.db.$transaction(async (tx) => {
+      const access = await rolloutAccess(tx, p, user);
+      return {
+        visible: !!access,
+        financial: !!access?.financial,
+        inventory: !!access,
+      };
+    });
+  }
+  @Get(':propertyId/inventory-onboarding')
+  @Header('Cache-Control', 'no-store')
+  onboarding(@CurrentUser() user: StaffUserData, @Param('propertyId', ParseUUIDPipe) p: string) {
+    return this.db.$transaction(
+      async (tx) => {
+        const access = await rolloutAccess(tx, p, user);
+        if (!access) throw new ForbiddenException();
+        const plan = await inventoryPlan(tx, p);
+        // Match the existing Stores cost boundary even when a manager can sign off.
+        if (!access.accounts) {
+          for (const item of plan.products) {
+            item.cost = null;
+            item.recipeCost = null;
+          }
+        }
+        return { ...plan, ...(await activation(tx, p, plan)) };
+      },
+      { isolationLevel: 'RepeatableRead', timeout: 20000 },
+    );
+  }
+  @Get(':propertyId/daily/access')
+  @Header('Cache-Control', 'no-store')
+  accessDaily(@CurrentUser() user: StaffUserData, @Param('propertyId', ParseUUIDPipe) p: string) {
+    return this.db.$transaction(async (tx) => ({ visible: !!(await reviewRights(tx, p, user)) }));
+  }
+  @Get(':propertyId/daily')
+  @Header('Cache-Control', 'no-store')
+  getDaily(
+    @CurrentUser() user: StaffUserData,
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @Query('from') from?: string,
+    @Query('through') through?: string,
+  ) {
+    return this.db.$transaction((tx) => dailyReview(tx, p, user, from, through), {
+      isolationLevel: 'RepeatableRead',
+      timeout: 25000,
+    });
+  }
+  @Post(':propertyId/daily')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  async postDaily(
+    @CurrentUser() user: StaffUserData,
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @Body(new ZodValidationPipe(closeCommand)) body: z.infer<typeof closeCommand>,
+    @Headers('x-step-up-token') proof?: string,
+  ) {
+    if (!this.auth.verifyStepUp(proof, user.id))
+      throw new ForbiddenException({
+        error: { code: 'STEP_UP_REQUIRED', message: 'Verify your identity to continue.' },
+      });
+    await this.db.$transaction(
+      async (tx) => {
+        await lock(tx, p);
+        await dailyReview(tx, p, user, body.from, body.through, body);
+      },
+      { isolationLevel: 'Serializable', timeout: 25000 },
+    );
+    return { recorded: true };
+  }
+  @Get(':propertyId/statements')
+  @Header('Cache-Control', 'no-store')
+  statements(
+    @CurrentUser() user: StaffUserData,
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @Query('from') from?: string,
+    @Query('through') through?: string,
+  ) {
+    return this.db.$transaction((tx) => financialReview(tx, p, user, from, through), {
+      isolationLevel: 'RepeatableRead',
+      timeout: 25000,
+    });
+  }
+
+  @Post(':propertyId/statements')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  async review(
+    @CurrentUser() user: StaffUserData,
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @Body(new ZodValidationPipe(statementAction)) input: z.infer<typeof statementAction>,
+    @Headers('x-step-up-token') proof?: string,
+  ) {
+    if (!this.auth.verifyStepUp(proof, user.id))
+      throw new ForbiddenException({
+        error: { code: 'STEP_UP_REQUIRED', message: 'Verify your identity to continue.' },
+      });
+    await this.db.$transaction(
+      async (tx) => {
+        await lock(tx, p);
+        await financialReview(tx, p, user, input.from, input.through, input);
+      },
+      { isolationLevel: 'Serializable', timeout: 25000 },
+    );
+    return { recorded: true };
+  }
+
+  @Get(':propertyId/rollout')
+  @Header('Cache-Control', 'no-store')
+  readiness(
+    @CurrentUser() user: StaffUserData,
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @Query('through') through?: string,
+  ) {
+    return this.db.$transaction((tx) => rollout(tx, p, user, through), {
+      isolationLevel: 'RepeatableRead',
+      timeout: 20000,
+    });
+  }
+  @Post(':propertyId/rollout')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  record(
+    @CurrentUser() user: StaffUserData,
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @Body(new ZodValidationPipe(rolloutRequest)) input: RolloutInput,
+    @Headers('x-step-up-token') proof?: string,
+  ) {
+    if (!['accounts', 'stock'].includes(input.action) && !this.auth.verifyStepUp(proof, user.id))
+      throw new ForbiddenException({
+        error: { code: 'STEP_UP_REQUIRED', message: 'Verify your identity to continue.' },
+      });
+    return this.db.$transaction(
+      async (tx) => {
+        await lock(tx, p);
+        return rollout(tx, p, user, input.through, input);
+      },
+      { isolationLevel: 'Serializable', timeout: 20000 },
+    );
+  }
+  @Get(':propertyId')
+  @Header('Cache-Control', 'no-store')
+  show(
+    @CurrentUser() actor: StaffUserData,
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @Query('day') day?: string,
+  ) {
+    if (
+      day !== undefined &&
+      (!z.iso.date().safeParse(day).success || day < '1900-01-01' || day >= '2200-01-01')
+    )
+      throw new BadRequestException('Invalid day');
+    return this.db.$transaction(async (tx) => read(await context(tx, p, actor), day), {
+      isolationLevel: 'RepeatableRead',
+      timeout: 15000,
+    });
+  }
+  @Post(':propertyId')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  change(
+    @CurrentUser() actor: StaffUserData,
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @Body(new ZodValidationPipe(input)) body: Input,
+    @Headers('x-step-up-token') step?: string,
+  ) {
+    if (
+      ['Duty', 'Retention', 'Policy', 'Enforce', 'Approve'].includes(body.kind) &&
+      !this.auth.verifyStepUp(step, actor.id)
+    )
+      throw new ForbiddenException({
+        error: {
+          code: 'STEP_UP_REQUIRED',
+          message: 'Verify your identity before confirming this change.',
+        },
+      });
+    return this.db.$transaction(
+      async (tx) => {
+        await lock(tx, p);
+        return command(await context(tx, p, actor), body);
+      },
+      { timeout: 15000 },
+    );
+  }
+}

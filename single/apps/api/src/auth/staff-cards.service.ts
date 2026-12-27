@@ -1,5 +1,6 @@
+import { barcodeDigest, barcodeFor, lockBadgeOwner, badgePinState } from './badge-credentials.js';
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
-import { PrismaClient } from '@prisma/client';
+import { PrismaClient, type Prisma } from '@prisma/client';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import {
   StaffIdDesignSchema,
@@ -94,6 +95,15 @@ export class StaffCardsService {
       orderBy: { createdAt: 'desc' },
     });
   }
+  async pinStatus(actor: StaffUserData, userId: string) {
+    await this.target(actor, userId);
+    const state = await badgePinState(this.prisma, userId);
+    return { status: state?.pinHash ? 'ready' : state ? 'pending' : 'unset' };
+  }
+  async emailPin(actor: StaffUserData, userId: string) {
+    const user = await this.target(actor, userId);
+    return this.staff.sendBadgeSetup(actor, userId, user.propertyId);
+  }
   async issue(actor: StaffUserData, userId: string, input: StaffIdIssue) {
     const user = await this.target(actor, userId);
     if (user.status !== 'active')
@@ -106,8 +116,15 @@ export class StaffCardsService {
     const id = randomUUID(),
       secret = randomBytes(32).toString('base64url'),
       credential = `hqr_badge_v1_${id}_${secret}`,
-      pinHash = await hashPassword(input.pin);
+      legacyHash = input.pin ? await hashPassword(input.pin) : undefined;
     await this.prisma.$transaction(async (tx) => {
+      const current = await lockBadgeOwner(tx, userId);
+      if (current.propertyId !== user.propertyId)
+        throw new BadRequestException('Refresh the staff record.');
+      const state = await badgePinState(tx, userId);
+      const pinHash = state ? state.pinHash : legacyHash;
+      if (!pinHash)
+        throw new BadRequestException('Ask the staff member to complete badge PIN setup first.');
       if (input.replaceBadgeId) {
         const old = await tx.staffBadge.updateMany({
           where: { id: input.replaceBadgeId, userId, revokedAt: null },
@@ -135,6 +152,7 @@ export class StaffCardsService {
           orientation: input.orientation,
         },
       });
+      await tx.$executeRaw`INSERT INTO staff_badge_barcodes ("badgeId",digest) VALUES (${id},${barcodeDigest(barcodeFor(credential))})`;
       await tx.auditLog.create({
         data: {
           actorId: actor.id,
@@ -154,6 +172,12 @@ export class StaffCardsService {
         },
       });
     });
+    const delivery = await this.staff.sendStaffNotice(
+      user.propertyId,
+      user.email,
+      user.name,
+      'staff.badge_issued',
+    );
     return {
       id,
       userId,
@@ -161,8 +185,92 @@ export class StaffCardsService {
       expiresAt: expiry,
       design: input.design,
       orientation: input.orientation,
+      delivery,
     };
   }
+  async emailBadge(actor: StaffUserData, id: string) {
+    const badge = await this.prisma.staffBadge.findUnique({ where: { id } });
+    if (!badge) throw new NotFoundException('Card was not found');
+    const user = await this.target(actor, badge.userId);
+    if (
+      user.status !== 'active' ||
+      badge.revokedAt ||
+      (badge.expiresAt && badge.expiresAt <= new Date()) ||
+      !badge.credentialEncrypted
+    )
+      throw new BadRequestException('Only current, downloadable staff cards can be emailed.');
+    if (!(await this.settings.badgeEnabled(user.propertyId)))
+      throw new BadRequestException('Badge access is disabled for this property.');
+    return {
+      delivery: await this.staff.sendStaffNotice(
+        user.propertyId,
+        user.email,
+        user.name,
+        'staff.badge_issued',
+      ),
+    };
+  }
+
+  async ownBadgePdf(userId: string, id: string) {
+    const record = await this.prisma.staffBadge.findFirst({
+      where: {
+        id,
+        userId,
+        revokedAt: null,
+        user: { status: 'active' },
+        OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }],
+      },
+      include: { user: { include: { property: true } } },
+    });
+    if (
+      !record?.credentialEncrypted ||
+      !record.user.propertyId ||
+      !(await this.settings.badgeEnabled(record.user.propertyId))
+    )
+      throw new NotFoundException('A downloadable staff badge was not found');
+    const result = await exportStaffIds([await this.artwork(record)], {
+      badgeIds: [id],
+      format: 'pdf',
+      side: 'both',
+    });
+    await this.prisma.auditLog.create({
+      data: {
+        actorId: userId,
+        actorType: 'staff',
+        propertyId: record.user.propertyId,
+        action: 'staff.card.self_downloaded',
+        targetType: 'staff_badge',
+        targetId: id,
+      },
+    });
+    return result;
+  }
+
+  private async artwork(
+    badge: Prisma.StaffBadgeGetPayload<{ include: { user: { include: { property: true } } } }>,
+  ): Promise<StaffIdArtwork> {
+    if (!badge.credentialEncrypted)
+      throw new BadRequestException(
+        'This legacy badge cannot be reprinted. Replace it with a new card.',
+      );
+    const credential = this.encryption.decrypt(badge.credentialEncrypted);
+    await this.prisma
+      .$executeRaw`INSERT INTO staff_badge_barcodes ("badgeId",digest) VALUES (${badge.id},${barcodeDigest(barcodeFor(credential))}) ON CONFLICT ("badgeId") DO NOTHING`;
+    return {
+      id: badge.id,
+      name: badge.user.name,
+      employeeNumber: badge.user.employeeNumber,
+      jobTitle: badge.user.jobTitle,
+      department: badge.user.department,
+      photoDataUrl: badge.user.photoDataUrl,
+      hotel: badge.user.property?.name ?? 'HotelQR',
+      expiresAt: badge.expiresAt,
+      credential,
+      design: badge.design,
+      orientation: badge.orientation,
+    };
+  }
+
   async revoke(actor: StaffUserData, id: string, reason: string) {
     const badge = await this.prisma.staffBadge.findUnique({ where: { id } });
     if (!badge) throw new NotFoundException('Card was not found');
@@ -198,6 +306,9 @@ export class StaffCardsService {
     const user = await this.target(actor, badge.userId);
     const pinHash = await hashPassword(pin);
     await this.prisma.$transaction(async (tx) => {
+      await lockBadgeOwner(tx, user.id);
+      if (await badgePinState(tx, user.id))
+        throw new BadRequestException('Send a badge PIN setup email instead.');
       await tx.staffBadge.update({ where: { id }, data: { pinHash, pinChangedAt: new Date() } });
       await tx.user.update({ where: { id: user.id }, data: { authVersion: { increment: 1 } } });
       await tx.staffRefreshSession.updateMany({
@@ -205,7 +316,7 @@ export class StaffCardsService {
         data: { revokedAt: new Date() },
       });
       await tx.staffAuthThrottle.deleteMany({
-        where: { principalHash: authLookupDigest(`badge:${id}`) },
+        where: { principalHash: await authLookupDigest(`badge:${id}`) },
       });
       await tx.auditLog.create({
         data: {
@@ -241,23 +352,7 @@ export class StaffCardsService {
         throw new BadRequestException(
           'Revoked, expired and inactive-staff cards cannot be exported',
         );
-      if (!badge.credentialEncrypted)
-        throw new BadRequestException(
-          'This legacy badge cannot be reprinted. Replace it with a new card.',
-        );
-      cards.push({
-        id: badge.id,
-        name: badge.user.name,
-        employeeNumber: badge.user.employeeNumber,
-        jobTitle: badge.user.jobTitle,
-        department: badge.user.department,
-        photoDataUrl: badge.user.photoDataUrl,
-        hotel: badge.user.property?.name ?? 'HotelQR',
-        expiresAt: badge.expiresAt,
-        credential: this.encryption.decrypt(badge.credentialEncrypted),
-        design: badge.design,
-        orientation: badge.orientation,
-      });
+      cards.push(await this.artwork(badge));
     }
     const result = await exportStaffIds(cards, input);
     await this.prisma.auditLog.createMany({

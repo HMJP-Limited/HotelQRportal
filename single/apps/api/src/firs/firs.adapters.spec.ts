@@ -76,27 +76,30 @@ describe('NIBSS NInvoiceX adapter', () => {
     });
   });
 
-  it('submits B2C invoices without calling the B2B transmit route', async () => {
-    const fetcher = vi
-      .fn()
-      .mockResolvedValueOnce(jsonResponse({ access_token: 'access-token' }))
-      .mockResolvedValueOnce(
-        jsonResponse({ data: { irn: 'IRN-B2C', qr_code: 'https://verify.invalid/IRN-B2C' } }),
-      )
-      .mockResolvedValueOnce(jsonResponse({ code: 200 }))
-      .mockResolvedValueOnce(jsonResponse({ code: 200 }));
-    const adapter = new NibssNinvoiceAdapter(config(), fetcher as unknown as typeof fetch);
+  it.each([true, false])(
+    'submits B2C with settlement flag %s without calling the B2B transmit route',
+    async (paid) => {
+      const fetcher = vi
+        .fn()
+        .mockResolvedValueOnce(jsonResponse({ access_token: 'access-token' }))
+        .mockResolvedValueOnce(
+          jsonResponse({ data: { irn: 'IRN-B2C', qr_code: 'https://verify.invalid/IRN-B2C' } }),
+        )
+        .mockResolvedValueOnce(jsonResponse({ code: 200 }))
+        .mockResolvedValueOnce(jsonResponse({ code: 200 }));
+      const adapter = new NibssNinvoiceAdapter(config(), fetcher as unknown as typeof fetch);
 
-    await adapter.transmit({ ...invoice(), invoiceType: 'b2c', buyerTin: undefined });
+      await adapter.transmit({ ...invoice(), invoiceType: 'b2c', paid, buyerTin: undefined });
 
-    expect(fetcher.mock.calls[3]![0]).toBe(`${baseUrl}/invoices/IRN-B2C`);
-    const document = JSON.parse(String((fetcher.mock.calls[3]![1] as RequestInit).body));
-    expect(document).toMatchObject({
-      invoice_kind: 'B2C',
-      payment_status: 'PAID',
-      accounting_customer_party: { party_name: 'Walk-in Guest' },
-    });
-  });
+      expect(fetcher.mock.calls[3]![0]).toBe(`${baseUrl}/invoices/IRN-B2C`);
+      const document = JSON.parse(String((fetcher.mock.calls[3]![1] as RequestInit).body));
+      expect(document).toMatchObject({
+        invoice_kind: 'B2C',
+        payment_status: paid ? 'PAID' : 'PENDING',
+        accounting_customer_party: { party_name: 'Walk-in Guest' },
+      });
+    },
+  );
 
   it('re-authenticates and maps a transmitted provider status to reported', async () => {
     const fetcher = vi

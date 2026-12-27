@@ -146,7 +146,18 @@ async function fetchReport(path: string, signal: AbortSignal) {
   else signal.addEventListener('abort', abort, { once: true });
   const timer = setTimeout(abort, 18000);
   try {
-    return await ownerApi<SystemFinanceReport>(path, { signal: controller.signal });
+    return await ownerApi<
+      SystemFinanceReport & {
+        checks?: { number: string; issues: string[]; count: number }[];
+        hotelDay?: {
+          timeZone: string;
+          netRevenueMinor: number;
+          grossProfitMinor: number | null;
+          operatingEstimateMinor: number | null;
+          salesMinor: number;
+        };
+      }
+    >(path, { signal: controller.signal });
   } finally {
     clearTimeout(timer);
     signal.removeEventListener('abort', abort);
@@ -417,6 +428,61 @@ export function SystemFinancePage({
       {!data && !report.isError && <LoadingSkeleton label="Loading finance overview…" />}
       {data && (
         <>
+          {data.checks && (
+            <details className="sys-reconciliation">
+              <summary>Order reconciliation · {data.checks[0]?.count ?? 0} to review</summary>
+              <p>
+                Orders placed in this period and currency. Checks cover active items, adjustments,
+                VAT and payment balances. Original records are preserved.
+              </p>
+              {data.checks.length > 0 && (
+                <>
+                  <p>Most recent 25 exceptions</p>
+                  <ul>
+                    {data.checks.map((c, i) => (
+                      <li key={i}>
+                        <strong>{c.number}</strong> · {c.issues.join(' · ')}
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
+            </details>
+          )}
+          {data.hotelDay && (
+            <>
+              <h2>Hotel day · {data.hotelDay.timeZone}</h2>
+              <section className="sys-kpis" aria-label="Hotel trading results">
+                <FinanceKpi
+                  label="Delivered sales"
+                  amount={String(data.hotelDay.salesMinor)}
+                  currency={currency}
+                  detail="Local delivery date"
+                />
+                <FinanceKpi
+                  label="Net revenue"
+                  amount={String(data.hotelDay.netRevenueMinor)}
+                  currency={currency}
+                  detail="Excludes VAT, service and tips"
+                />
+                <FinanceKpi
+                  label="Gross profit"
+                  amount={String(data.hotelDay.grossProfitMinor ?? 0)}
+                  unavailable={data.hotelDay.grossProfitMinor == null}
+                  currency={currency}
+                  detail="Requires verified item costs"
+                />
+                <FinanceKpi
+                  label="Operating contribution"
+                  amount={String(data.hotelDay.operatingEstimateMinor ?? 0)}
+                  unavailable={data.hotelDay.operatingEstimateMinor == null}
+                  currency={currency}
+                  detail="After approved expenses"
+                />
+              </section>
+              <h2>Financial statement · UTC</h2>
+            </>
+          )}
           <section className="sys-kpis" aria-label="System financial totals">
             <FinanceKpi
               label="Completed order value"

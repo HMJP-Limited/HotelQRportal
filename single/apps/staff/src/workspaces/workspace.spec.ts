@@ -1,0 +1,63 @@
+import { expect, it } from 'vitest';
+import { Bell } from 'lucide-react';
+import { paymentBand } from './desk-ledger.js';
+import { groupPages, workspaceLabel } from './navigation.js';
+
+it('groups only the pages supplied for the role', () => {
+  const groups = groupPages(
+    [
+      ['home', 'Stores dashboard', Bell],
+      ['notifications', 'Inbox', Bell],
+    ],
+    false,
+  );
+  expect([...groups.keys()]).toEqual(['Workspace', 'My account']);
+  expect(groups.get('My account')?.map(([id]) => id)).toEqual(['notifications']);
+});
+it('puts the director overview first in the God View group', () => {
+  const groups = groupPages(
+    [
+      ['home', 'God View', Bell],
+      ['god-week', 'Current week', Bell],
+      ['comparison', 'Outlet comparison', Bell],
+    ],
+    true,
+    true,
+  );
+  expect([...groups.keys()]).toEqual(['God View', 'Reports & analytics']);
+  expect(groups.get('God View')?.map(([id]) => id)).toEqual(['home', 'god-week']);
+});
+const row = {
+  number: 'QA1',
+  at: '2026-12-24T07:00:00Z',
+  amount: 1200000,
+  due: 0,
+  status: 'placed',
+  method: 'manual_pos',
+  vat: 0,
+  credit: 0,
+};
+it('separates collection from service and preserves the order status', () => {
+  expect(paymentBand(row)).toBe('Paid · placed');
+  expect(paymentBand({ ...row, due: 1 })).toBe('Balance due');
+  expect(paymentBand({ ...row, due: row.amount })).toBe('Balance due');
+  expect(paymentBand({ ...row, status: 'completed' })).toBe('Paid');
+  expect(paymentBand({ ...row, method: 'owner_internal' })).toBe('Executive order');
+  expect(paymentBand({ ...row, status: 'voided' })).toBe('voided');
+  expect(paymentBand({ ...row, due: undefined })).not.toBe('Paid · placed');
+  expect(row.status).toBe('placed');
+});
+
+it('keeps dashboard labels scoped to this hotel, workspace and role', () => {
+  const roles = [
+    { propertyId: 'a', role: 'manager' },
+    { propertyId: 'b', role: 'accountant' },
+  ];
+  expect(workspaceLabel(roles, 'a', true)).toBe('Management');
+  expect(workspaceLabel(roles, 'a', false)).toBe('Storekeeping');
+  expect(workspaceLabel(roles, 'b', true)).toBe('Accounting');
+  expect(workspaceLabel(roles, 'b', true, true)).toBe('Director oversight');
+  expect(workspaceLabel([...roles, { propertyId: 'a', role: 'accountant' }], 'a', true)).toBe(
+    'Accounting',
+  );
+});

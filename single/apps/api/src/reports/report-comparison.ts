@@ -23,19 +23,19 @@ export async function withReportComparison(
   const previous = previousReportPeriod(input.localFrom, input.localTo);
   const current = dateWindow(input.localFrom, input.localTo, input.timeZone),
     prior = dateWindow(previous.from, previous.to, input.timeZone);
-  const scope = Prisma.sql`o."propertyId"=${input.propertyId} AND o."isSynthetic"=false ${input.outletIds.length ? Prisma.sql`AND o."outletId" IN (${Prisma.join(input.outletIds)})` : Prisma.empty}`;
+  const scope = Prisma.sql`o."propertyId"=${input.propertyId} AND o."isSynthetic"=false AND o."paymentMethod"<>'owner_internal' ${input.outletIds.length ? Prisma.sql`AND o."outletId" IN (${Prisma.join(input.outletIds)})` : Prisma.empty}`;
   type Row = { metric: string; currency: string; value: string };
   const collect = async (window: typeof current): Promise<Row[]> => {
     if (input.pack === 'products')
       return db.$queryRaw<Row[]>(
-        Prisma.sql`SELECT 'Completed product value' AS metric,o.currency,sum(i."linePriceMinor")::text AS value FROM order_items i JOIN orders o ON o.id=i."orderId" WHERE ${scope} AND o.status IN ('delivered','closed','partial_void') AND i.status NOT IN ('voided','cancelled','rejected','unavailable') AND o."deliveredAt">=${window.start} AND o."deliveredAt"<${window.end} GROUP BY o.currency`,
+        Prisma.sql`SELECT 'Completed product value' AS metric,o.currency,sum(i."linePriceMinor")::text AS value FROM order_items i JOIN active_orders o ON o.id=i."orderId" WHERE ${scope} AND o.status IN ('delivered','closed','partial_void') AND i.status NOT IN ('voided','cancelled','rejected','unavailable') AND o."deliveredAt">=${window.start} AND o."deliveredAt"<${window.end} GROUP BY o.currency`,
       );
     const rows = await db.$queryRaw<Row[]>(
-      Prisma.sql`SELECT 'Orders placed' AS metric,'' AS currency,count(*)::text AS value FROM orders o WHERE ${scope} AND o."placedAt">=${window.start} AND o."placedAt"<${window.end} UNION ALL SELECT 'Orders completed','',count(*)::text FROM orders o WHERE ${scope} AND o.status IN ('delivered','closed','partial_void') AND o."deliveredAt">=${window.start} AND o."deliveredAt"<${window.end}`,
+      Prisma.sql`SELECT 'Orders placed' AS metric,'' AS currency,count(*)::text AS value FROM active_orders o WHERE ${scope} AND o."placedAt">=${window.start} AND o."placedAt"<${window.end} UNION ALL SELECT 'Orders completed','',count(*)::text FROM active_orders o WHERE ${scope} AND o.status IN ('delivered','closed','partial_void') AND o."deliveredAt">=${window.start} AND o."deliveredAt"<${window.end}`,
     );
     if (input.pack === 'operations') return rows;
     const money = await db.$queryRaw<Row[]>(
-      Prisma.sql`SELECT 'Completed service value' AS metric,o.currency,sum(o."totalMinor")::text AS value FROM orders o WHERE ${scope} AND o.status IN ('delivered','closed','partial_void') AND o."deliveredAt">=${window.start} AND o."deliveredAt"<${window.end} GROUP BY o.currency UNION ALL SELECT 'Captured payments',p.currency,sum(p."amountMinor")::text FROM payments p JOIN orders o ON o.id=p."orderId" WHERE ${scope} AND p.status IN ('captured','refunded','partially_refunded','refund_initiating','refund_pending','refund_unknown') AND p."capturedAt">=${window.start} AND p."capturedAt"<${window.end} GROUP BY p.currency`,
+      Prisma.sql`SELECT 'Completed service value' AS metric,o.currency,sum(o.net_total)::text AS value FROM financial_orders o WHERE ${scope} AND o.status IN ('delivered','closed','partial_void') AND o."deliveredAt">=${window.start} AND o."deliveredAt"<${window.end} GROUP BY o.currency UNION ALL SELECT 'Captured payments',p.currency,sum(p."amountMinor")::text FROM payments p JOIN financial_orders o ON o.id=p."orderId" WHERE ${scope} AND p.status IN ('captured','refunded','partially_refunded','refund_initiating','refund_pending','refund_unknown') AND p."capturedAt">=${window.start} AND p."capturedAt"<${window.end} GROUP BY p.currency`,
     );
     return [...rows, ...money];
   };

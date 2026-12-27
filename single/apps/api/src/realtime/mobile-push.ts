@@ -2,7 +2,7 @@ import { applePush } from './apple-push.js';
 import { firebase, type FirebaseSender } from './firebase.js';
 import type { PrismaClient } from '@prisma/client';
 
-export type MobileEvent = 'placed' | 'ready' | 'payment';
+export type MobileEvent = 'amended' | 'cancelled' | 'placed' | 'ready' | 'payment';
 
 // The phone gets a generic signal only. Ticket data is fetched after unlocking.
 export async function notifyMobile(
@@ -21,11 +21,23 @@ export async function notifyMobile(
   if (!outlet) return;
   const roles = managersOnly
     ? ['manager', 'property_admin', 'group_admin']
-    : event === 'payment'
-      ? ['cashier']
-      : event === 'ready'
-        ? ['runner', 'waiter', 'manager', 'group_admin']
-        : ['kitchen', 'waiter', 'manager', 'property_admin', 'group_admin'];
+    : event === 'amended' || event === 'cancelled'
+      ? [
+          'kitchen',
+          'bar',
+          'runner',
+          'cashier',
+          'waiter',
+          'manager',
+          'property_admin',
+          'group_admin',
+          'front_desk',
+        ]
+      : event === 'payment'
+        ? ['cashier']
+        : event === 'ready'
+          ? ['runner', 'waiter', 'manager', 'group_admin']
+          : ['kitchen', 'waiter', 'manager', 'property_admin', 'group_admin'];
   if (
     !managersOnly &&
     event === 'placed' &&
@@ -76,7 +88,13 @@ export async function notifyMobile(
       batch.map((token) =>
         token.startsWith('apns:')
           ? applePush!.send(token.slice(5), { event, outletId })
-          : sender!.send(token.slice(4), { event, outletId }),
+          : sender!.send(token.slice(4), {
+              event,
+              outletId,
+              ...(orderId && ['amended', 'cancelled'].includes(event)
+                ? { requestId: orderId }
+                : {}),
+            }),
       ),
     );
     const invalid = batch.filter((_, index) => {

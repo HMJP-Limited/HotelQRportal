@@ -1,0 +1,22 @@
+[Unit]
+Description=HotelQR signed release retention
+After=docker.service
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/flock -n -E 75 /srv/hotelqr-provisioning/production-release.lock /opt/node22/bin/node /usr/local/libexec/hotelqr-retention.cjs
+SuccessExitStatus=75
+TimeoutStartSec=25min
+MemoryMax=300M
+IOSchedulingClass=idle
+Nice=17
+ProtectSystem=strict
+ReadWritePaths=/srv/hotelqr-provisioning
+InaccessiblePaths=-/mnt -/var/lib/docker -/var/lib/containerd -/var/backups -/etc/hotelqr-signing-backup
+ProtectHome=true
+PrivateDevices=true
+PrivateNetwork=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+NoNewPrivileges=true
+RestrictAddressFamilies=AF_UNIX
+UMask=0077
