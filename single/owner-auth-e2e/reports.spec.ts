@@ -45,6 +45,7 @@ async function setup(page: Page) {
   await adminFixture(page);
   const writes: Array<{ path: string; body: any }> = [];
   await page.route('**/api/v1/reports/**', async (r) => {
+    if (r.request().url().includes('/email-template')) return r.fallback();
     const path = new URL(r.request().url()).pathname;
     const body = r.request().postDataJSON();
     if (r.request().method() !== 'GET') {
@@ -347,15 +348,21 @@ test('SMTP, Resend and Brevo expose the correct setup fields on desktop and phon
         expect(
           (
             await new AxeBuilder({ page })
+              // The sandboxed, script-free email preview has an opaque origin.
+              // Scan the workspace and its frame title without injecting into the email.
+              .setLegacyMode(true)
               .include('.ntf-workspace')
               .withTags(['wcag2a', 'wcag2aa', 'wcag21aa'])
               .analyze()
           ).violations,
         ).toEqual([]);
       await editor.getByRole('button', { name: 'Save email provider', exact: true }).click();
-      await expect(page.locator('.ntf-workspace').getByRole('status')).toContainText(
-        'Email settings saved.',
-      );
+      await expect(
+        page
+          .locator('.ntf-workspace')
+          .getByRole('status')
+          .filter({ hasText: 'Email settings saved.' }),
+      ).toContainText('Email settings saved.');
       await expect(editor).toBeVisible();
       await expect(
         editor.getByRole('combobox', { name: 'Email provider', exact: true }),
@@ -418,8 +425,8 @@ test('email settings live under Notification Settings and preserve old bookmarks
       ? page.getByRole('dialog', { name: 'QR Admin menu' })
       : page.getByRole('complementary', { name: 'QR Admin sidebar' });
   await expect(
-    nav.getByRole('button', { name: 'Notification Settings', exact: true }),
-  ).toHaveAttribute('aria-expanded', 'true');
+    nav.getByRole('heading', { name: 'Notification Settings', exact: true }),
+  ).toBeVisible();
   await expect(nav.getByRole('link', { name: 'Email Settings', exact: true })).toHaveAttribute(
     'aria-current',
     'page',

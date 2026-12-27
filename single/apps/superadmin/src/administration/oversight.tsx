@@ -10,6 +10,7 @@ export function OversightAccess({ property, user }: { property: string; user: st
     let live = true;
     void api<Config>(path)
       .then((v) => {
+        if (!Array.isArray(v?.grants)) throw new Error('Invalid reporting permissions');
         if (live) set(v);
       })
       .catch(() => say('Reporting access unavailable.'));

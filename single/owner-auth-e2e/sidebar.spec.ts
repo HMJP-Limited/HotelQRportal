@@ -69,20 +69,23 @@ test('search finds real settings, supports keyboard navigation and browser histo
   await expect(back).toBeVisible();
 });
 
-test('group preferences survive refresh and deep links reveal the active page', async ({
+test('navigation groups remain accessible after refresh and deep links reveal the active page', async ({
   page,
 }) => {
   await fixture(page);
   await page.goto('/settings/general');
   let nav = await sidebar(page);
-  await nav.getByRole('button', { name: 'Payment Settings', exact: true }).click();
-  await expect(nav.getByRole('link', { name: 'FIRS eInvoicing', exact: true })).toBeVisible();
-  await page.reload();
-  nav = await sidebar(page);
-  await expect(nav.getByRole('button', { name: 'Payment Settings', exact: true })).toHaveAttribute(
-    'aria-expanded',
-    'true',
-  );
+  for (const refreshed of [false, true]) {
+    if (refreshed) {
+      await page.reload();
+      nav = await sidebar(page);
+    }
+    await expect(
+      nav
+        .getByRole('region', { name: 'Payments & Reconciliation' })
+        .getByRole('link', { name: 'FIRS eInvoicing' }),
+    ).toBeVisible();
+  }
   await page.goto('/access/privacy');
   nav = await sidebar(page);
   await expect(
@@ -114,7 +117,7 @@ test('fixed sidebar keeps identity and account controls available across screen 
     await expect(nav.getByRole('img', { name: 'Ternopil Dew Hotel & Suite logo' })).toBeVisible();
     await expect(nav.getByText('QR ADMIN', { exact: true })).toHaveCount(0);
     await expect(nav.getByText('Owner workspace', { exact: true })).toHaveCount(0);
-    await expect(nav.getByText('Workspace', { exact: true })).toHaveCount(0);
+    await expect(nav.getByRole('heading', { name: 'Workspace', exact: true })).toBeVisible();
     await expect(nav.getByRole('button', { name: 'Sign out', exact: true })).toBeInViewport();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(
       true,
@@ -122,9 +125,8 @@ test('fixed sidebar keeps identity and account controls available across screen 
     const frame = await nav.boundingBox();
     expect(frame?.y).toBe(0);
     expect(Math.abs(frame!.height - height)).toBeLessThanOrEqual(1);
-    for (const name of ['Settings', 'Payment Settings', 'Access & Audit']) {
-      const group = nav.getByRole('button', { name, exact: true });
-      if ((await group.getAttribute('aria-expanded')) === 'false') await group.click();
+    for (const name of ['Settings', 'Payments & Reconciliation', 'Access & Audit']) {
+      await expect(nav.getByRole('heading', { name, exact: true })).toBeVisible();
     }
     const accountBefore = await nav.locator('.owner-sidebar__account-row').boundingBox();
     await nav
@@ -163,7 +165,7 @@ test('sidebar is accessible, traps mobile focus and handles backdrop dismissal',
   await fixture(page);
   await page.goto('/settings/general');
   const nav = await sidebar(page);
-  await nav.getByRole('button', { name: 'Access & Audit', exact: true }).click();
+  await expect(nav.getByRole('region', { name: 'Access & Audit' })).toBeVisible();
   const violations = (
     await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()
   ).violations;

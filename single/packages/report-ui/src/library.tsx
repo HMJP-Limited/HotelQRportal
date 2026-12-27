@@ -212,42 +212,39 @@ export function ReportLibrary({
           )}
         </div>
       )}
-      {!staff && (
-        <div className="rpt-metrics" data-staff-widgets="" aria-label="Reports on this page">
-          <section>
-            <FileText aria-hidden="true" />
-            <span>Reports shown</span>
-            <strong>{list.data?.items.length ?? '—'}</strong>
-            <small>Current page · filtered results</small>
-          </section>
-          <section>
-            <CheckCircle2 aria-hidden="true" />
-            <span>Ready to download</span>
-            <strong>{list.data?.items.filter((r) => r.status === 'ready').length ?? '—'}</strong>
-            <small>Open a report to choose a format</small>
-          </section>
-          <section>
-            <Clock3 aria-hidden="true" />
-            <span>In progress</span>
-            <strong>
-              {list.data?.items.filter((r) => ['queued', 'processing'].includes(r.status)).length ??
-                '—'}
-            </strong>
-            <small>Updates automatically</small>
-          </section>
-          <section>
-            <AlertCircle aria-hidden="true" />
-            <span>Needs review</span>
-            <strong>
-              {list.data?.items.filter(
-                (r) =>
-                  r.status === 'failed' || (r.status === 'ready' && r.quality === 'preliminary'),
-              ).length ?? '—'}
-            </strong>
-            <small>Failed or preliminary reports</small>
-          </section>
-        </div>
-      )}
+      <div className="rpt-metrics" data-staff-widgets="" aria-label="Reports on this page">
+        <section>
+          <FileText aria-hidden="true" />
+          <span>Reports shown</span>
+          <strong>{list.data?.items.length ?? '—'}</strong>
+          <small>Current page · filtered results</small>
+        </section>
+        <section>
+          <CheckCircle2 aria-hidden="true" />
+          <span>Ready to download</span>
+          <strong>{list.data?.items.filter((r) => r.status === 'ready').length ?? '—'}</strong>
+          <small>Open a report to choose a format</small>
+        </section>
+        <section>
+          <Clock3 aria-hidden="true" />
+          <span>In progress</span>
+          <strong>
+            {list.data?.items.filter((r) => ['queued', 'processing'].includes(r.status)).length ??
+              '—'}
+          </strong>
+          <small>Updates automatically</small>
+        </section>
+        <section>
+          <AlertCircle aria-hidden="true" />
+          <span>Needs review</span>
+          <strong>
+            {list.data?.items.filter(
+              (r) => r.status === 'failed' || (r.status === 'ready' && r.quality === 'preliminary'),
+            ).length ?? '—'}
+          </strong>
+          <small>Failed or preliminary reports</small>
+        </section>
+      </div>
       {staff && (
         <div className="rpt-frequencies" aria-label="Report frequency" role="group">
           {[

@@ -115,7 +115,7 @@ test('menu pages reconcile 93 drinks, 141 foods and hidden charges outside the B
       });
   }
   await page.goto('/management/catalogue/services');
-  await expect(page.getByRole('heading', { name: 'Service pricing', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Hotel Services', exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Complimentary assistance' })).toBeVisible();
   if (info.project.name === 'desktop')
     expect(

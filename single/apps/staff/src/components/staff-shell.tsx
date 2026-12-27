@@ -468,7 +468,7 @@ function StaffWorkspace({
     !assistance &&
     (canSee(user, '/assisted-orders', propertyId) ||
       ownerAt(user, propertyId) ||
-      !!promotionAccess.data?.discountOutlets.length)
+      !!promotionAccess.data?.discountOutlets?.length)
   ) {
     items.push({
       to: '/promotions',
@@ -479,7 +479,7 @@ function StaffWorkspace({
       icon: Tag,
     });
   }
-  if (!pos && !assistance && !!promotionAccess.data?.discountOutlets.length) {
+  if (!pos && !assistance && !!promotionAccess.data?.discountOutlets?.length) {
     items.push({
       to: '/order-discounts',
       propertyId,

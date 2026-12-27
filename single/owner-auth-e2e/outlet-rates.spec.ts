@@ -32,12 +32,12 @@ test('outlet rates have their own page and every outlet inherits hotel VAT', asy
   const nav = page.getByRole('navigation', { name: 'Payment settings pages' });
   await expect(nav).toBeVisible();
   expect(reads).toBe(0);
-  await nav.getByRole('link', { name: 'VAT & Service Charges' }).click();
+  await nav.getByRole('link', { name: 'VAT & charges' }).click();
   await expect(page).toHaveURL(/\/payments\/vat-service-charges$/);
   const rows = page.locator('.charge-outlet summary');
   await expect(rows.first()).toContainText('7.5%');
   await expect(rows.first()).toContainText('10%');
-  await expect(rows.nth(1)).toContainText('Off');
+  await expect(rows.nth(1)).toContainText('Exempt · no charge');
   await page.getByLabel('VAT included in item prices (%)').fill('8');
   await rows.first().click();
   await page.getByLabel('Palm Court standard percentage').fill('12');
@@ -47,7 +47,7 @@ test('outlet rates have their own page and every outlet inherits hotel VAT', asy
   await expect(rows.first()).toContainText('12%');
   await expect(rows.first()).toContainText('8%');
   await expect(rows.nth(1)).toContainText('8%');
-  await expect(rows.nth(1)).toContainText('Off');
+  await expect(rows.nth(1)).toContainText('Exempt · no charge');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(
     true,
   );

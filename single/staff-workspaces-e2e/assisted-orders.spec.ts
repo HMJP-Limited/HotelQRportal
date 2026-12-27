@@ -6,7 +6,7 @@ for (const design of STAFF_PORTAL_THEMES) {
   test(
     design.name + ' supports selecting an outlet, building and reviewing an order',
     async ({ page }, info) => {
-      await fixture(page);
+      await fixture(page, 'cashier');
       await page.route('**/api/v1/staff/appearance', (route) =>
         route.fulfill({ json: { theme: design.id } }),
       );
@@ -126,7 +126,7 @@ for (const design of STAFF_PORTAL_THEMES) {
         );
         await page.getByRole('button', { name: 'Place order', exact: true }).click();
         await expect(page.getByRole('heading', { name: 'Order PC-123 placed' })).toBeVisible();
-        await page.getByRole('button', { name: 'Print bill or receipt' }).click();
+        await page.getByRole('button', { name: 'Print', exact: true }).click();
         await expect.poll(() => printed).toBe(true);
         return;
       }
@@ -169,6 +169,19 @@ test('a cashier can open payments and table checks directly, print an outstandin
   await page.route('**/till?*', (route) =>
     route.fulfill({ json: { day: null, shift: null, orders: [], currency: 'NGN' } }),
   );
+  await page.route('**/manual-payments/method?number=PC-0001', (route) =>
+    route.fulfill({
+      json: {
+        id: 'bill-one',
+        number: 'PC-0001',
+        revision: 1,
+        currency: 'NGN',
+        method: 'manual_transfer',
+        dueMinor: paid ? 0 : 150000,
+        enabled: ['manual_transfer'],
+      },
+    }),
+  );
   await page.route('**/manual-payments/bill-one/confirm', (route) => {
     paid = true;
     return route.fulfill({ json: {} });
@@ -194,9 +207,10 @@ test('a cashier can open payments and table checks directly, print an outstandin
   await expect(page).toHaveURL(/assisted-orders\/cashier$/);
   await page.reload();
   await expect(page.getByRole('heading', { name: 'Cashier & payments', level: 1 })).toBeVisible();
-  await page.getByRole('button', { name: 'Print bill', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'View order details for PC-0001' })).toBeVisible();
+  await page.getByRole('button', { name: 'Print', exact: true }).first().click();
   await expect.poll(() => printed.slice()).toEqual([false]);
-  await page.getByRole('button', { name: 'Review payment' }).click();
+  await page.getByRole('button', { name: 'Pay', exact: true }).click();
   await page.getByLabel('Amount received').fill('1500');
   await page.getByLabel('Credited bank transaction reference').fill('TEST-0001');
   await page.getByRole('button', { name: 'Mark paid' }).click();
@@ -259,6 +273,7 @@ test('service team can open table checks and cannot open the cashier workspace',
   await expect(page.getByRole('button', { name: 'Cashier & payments' })).toHaveCount(0);
   await page.goto('/assisted-orders/cashier');
   await expect(page).toHaveURL(/\/$/);
+  await expect(page.getByRole('link', { name: 'Cashier & payments' })).toHaveCount(0);
 });
 test('accountant opens finance and can select the assigned property', async ({ page }) => {
   await fixture(page, 'accountant');
@@ -267,5 +282,6 @@ test('accountant opens finance and can select the assigned property', async ({ p
     'Ternopil Test Hotel',
   );
   await page.goto('/assisted-orders');
-  await expect(page).toHaveURL(/\/$/);
+  await expect(page).toHaveURL(/\/accounts(?:\?|$)/);
+  await expect(page.getByRole('link', { name: 'Place an order' })).toHaveCount(0);
 });

@@ -68,6 +68,11 @@ type Data = {
   config?: { perOrder: number; daily: number; revision: number; directors: string[] };
   accounts?: (Person & { state: 'Enabled' | 'Disabled' | 'Available' })[];
 };
+function orderReport(data: Data) {
+  if (!Array.isArray(data?.entries)) throw new Error('Invalid executive order report');
+  return data;
+}
+
 const pay: Record<string, string> = {
   manual_pos: 'POS',
   manual_transfer: 'Bank transfer',
@@ -190,7 +195,7 @@ export function OwnerRequest(
   });
   const data = useQuery({
     queryKey: ['owner-orders', p.propertyId, p.operator, 'request'],
-    queryFn: () => p.request<Data>(url(p) + '?view=inbox'),
+    queryFn: () => p.request<Data>(url(p) + '?view=inbox').then(orderReport),
     enabled: !!id,
     gcTime: 0,
     retry: false,
@@ -732,7 +737,7 @@ export function OwnerOrders(p: Props) {
   const key = ['owner-orders', p.propertyId, p.operator, p.admin ? 'admin' : 'staff'];
   const inbox = useQuery({
     queryKey: [...key, 'inbox'],
-    queryFn: () => p.request<Data>(url(p) + '?view=inbox'),
+    queryFn: () => p.request<Data>(url(p) + '?view=inbox').then(orderReport),
     refetchInterval: 30000,
     retry: false,
     gcTime: 0,
@@ -754,15 +759,17 @@ export function OwnerOrders(p: Props) {
     queryKey: [...key, view, allDates, ...range],
     enabled: open && view !== 'inbox',
     queryFn: () =>
-      p.request<Data>(
-        url(p) +
-          '?view=' +
-          (view === 'all' && allDates ? 'history' : view) +
-          '&from=' +
-          range[0] +
-          '&to=' +
-          range[1],
-      ),
+      p
+        .request<Data>(
+          url(p) +
+            '?view=' +
+            (view === 'all' && allDates ? 'history' : view) +
+            '&from=' +
+            range[0] +
+            '&to=' +
+            range[1],
+        )
+        .then(orderReport),
     retry: false,
     gcTime: 0,
   });

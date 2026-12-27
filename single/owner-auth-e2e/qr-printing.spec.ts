@@ -23,7 +23,7 @@ test('QR Code Printing is a top-level admin menu and retains the design bookmark
   const nav = page.getByRole('navigation', { name: 'Hotel Super Admin navigation' });
   await expect(
     nav
-      .locator('.owner-sidebar__workspace')
+      .getByRole('region', { name: 'Quick Access' })
       .getByRole('link', { name: 'QR Code Printing', exact: true }),
   ).toBeVisible();
   await nav.getByRole('link', { name: 'QR Code Printing', exact: true }).click();

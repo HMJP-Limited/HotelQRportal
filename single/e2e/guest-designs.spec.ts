@@ -111,7 +111,10 @@ test('all ten admin designs persist through a real guest order, photos, totals a
         expect(
           await customer.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
         ).toBe(true);
-        await customer.locator('.menu-card__photo-link').click();
+        const photo = customer.locator('.menu-card__photo-link');
+        const detail = new URL((await photo.getAttribute('href'))!, customer.url());
+        await photo.click();
+        await customer.waitForURL((url) => url.pathname === detail.pathname);
         await expect(customer.locator('.item-hero img')).toHaveAttribute('src', photoUrl);
         await customer.getByLabel('Notes for the kitchen').fill(`Design ${design} · no garnish`);
         await customer.getByRole('button', { name: /Add to cart/ }).click();

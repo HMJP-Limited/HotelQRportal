@@ -1265,3 +1265,9 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* The interactive guest preview retains its own surface inside the admin form. */
+.policy-settings-page .hq-language button.hq-language-trigger {
+  background: #fff;
+  color: #17211b;
+}

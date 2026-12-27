@@ -34,9 +34,8 @@ test('identity and typography edits persist while unsafe colour combinations sta
 }) => {
   const f = await brandFixture(page);
   await page.goto('/settings/brand');
-  await page.getByRole('button', { name: 'Edit brand identity & colours', exact: true }).click();
+  await page.getByRole('button', { name: 'Edit typography', exact: true }).click();
   const dialog = page.getByRole('dialog');
-  await dialog.getByLabel('Brand display name').fill('Updated Hotel');
   await dialog.getByLabel('Heading font').selectOption('inter');
   await dialog.getByLabel('Authentication logo width (px)').fill('240');
   await dialog.getByLabel('Primary text colour', { exact: true }).fill('#155e45');
@@ -47,18 +46,20 @@ test('identity and typography edits persist while unsafe colour combinations sta
   await dialog.getByRole('button', { name: 'Save brand settings' }).click();
   await expect(dialog).toHaveCount(0);
   expect(f.writes[0]?.body.identity).toMatchObject({
-    displayName: 'Updated Hotel',
+    displayName: f.state.identity.displayName,
     headingFont: 'inter',
     authLogoWidth: 240,
   });
-  await page.getByRole('button', { name: 'Edit brand identity & colours', exact: true }).click();
+  await page.getByRole('button', { name: 'Edit typography', exact: true }).click();
   await expect(dialog.getByLabel('Authentication logo width (px)')).toHaveValue('240');
   await dialog.getByLabel('Authentication logo width (px)').fill('401');
   await dialog.getByRole('button', { name: 'Save brand settings' }).click();
   expect(f.writes).toHaveLength(1);
   await dialog.getByLabel('Authentication logo width (px)').fill('240');
   await page.keyboard.press('Escape');
-  await expect(page.getByRole('heading', { name: 'Updated Hotel', exact: true })).toBeVisible();
+  await expect(
+    page.getByRole('heading', { name: f.state.identity.displayName, exact: true }),
+  ).toBeVisible();
 });
 test('admin previews, saves and replaces the uploaded logo from the dashboard', async ({
   page,
@@ -109,9 +110,7 @@ test('regular staff cannot open the branding page', async ({ page }) => {
   await brandFixture(page, 'waiter');
   await page.goto('/settings/brand');
   await expect(page.getByLabel('Owner email')).toBeVisible();
-  await expect(
-    page.getByRole('button', { name: 'Edit brand identity & colours', exact: true }),
-  ).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Edit typography', exact: true })).toHaveCount(0);
 });
 
 test('dark logo and favicon uploads update the portal identity', async ({ page }) => {

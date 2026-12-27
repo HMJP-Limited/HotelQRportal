@@ -148,6 +148,7 @@ for (const scenario of [
         r.fulfill({ contentType: 'application/pdf', body: '%PDF-1.7\n%%EOF' }),
       );
       await page.goto('/assisted-orders');
+      if (app) await page.getByRole('button', { name: /Restaurant · Outlet pickup/ }).click();
       const dest = page.getByRole('combobox', { name: 'Destination', exact: true });
       await dest.selectOption('room/empty');
       await expect(page.locator('option[value="room_charge"]')).toHaveCount(0);
@@ -186,6 +187,7 @@ for (const scenario of [
           ...expected,
           requestId: expect.any(String),
           expectedTotalMinor: 440000,
+          expectedPromotionId: null,
           payment: { method },
         });
         await expect(page.getByText('Confirmed · X001')).toBeVisible();
@@ -210,6 +212,7 @@ for (const scenario of [
         ...expected,
         requestId: room ? body.payment.checkoutId : expect.any(String),
         expectedTotalMinor: 440000,
+        expectedPromotionId: null,
         payment: room ? { method, verification: 'room-proof' } : { method },
       });
       await expect(page.getByRole('heading', { name: /Order X001/ })).toBeVisible();
@@ -225,7 +228,7 @@ for (const scenario of [
         const pdfRequest = page.waitForRequest(
           root + '/outlets/' + outletId + '/print/ticket?print=1&output=web',
         );
-        await page.getByRole('button', { name: 'Print bill or receipt' }).click();
+        await page.getByRole('button', { name: 'Print', exact: true }).click();
         await pdfRequest;
         if (app)
           await expect(page.locator('html')).toHaveAttribute(

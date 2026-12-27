@@ -1006,7 +1006,7 @@
     transform: rotate(360deg);
   }
 }
-@media (max-width: 1400px) {
+@media (max-width: 1600px) {
   .staff-connection {
     display: none;
   }
@@ -1020,7 +1020,10 @@
     max-width: 320px;
   }
 }
-@media (max-width: 1150px) {
+@media (max-width: 1480px) {
+  .staff-shell--fixed .staff-topbar .pos-incoming {
+    max-width: 170px;
+  }
   .staff-shell--fixed .staff-shell-search {
     width: 40px;
     height: 44px;

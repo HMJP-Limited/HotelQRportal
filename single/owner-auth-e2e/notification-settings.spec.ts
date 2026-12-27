@@ -46,6 +46,7 @@ async function fixture(page: Page) {
     nativeWebhookConfigured: false,
   };
   await page.route('**/api/v1/reports/**', (r) => {
+    if (r.request().url().includes('/email-template')) return r.fallback();
     const p = new URL(r.request().url()).pathname,
       method = r.request().method();
     if (method !== 'GET') {
@@ -148,6 +149,9 @@ test('notification settings summary, forms and navigation fit phone through desk
         expect(
           (
             await new AxeBuilder({ page })
+              // The sandboxed, script-free email preview has an opaque origin.
+              // Scan the workspace and its frame title without injecting into the email.
+              .setLegacyMode(true)
               .include('.ntf-workspace')
               .withTags(['wcag2a', 'wcag2aa', 'wcag21aa'])
               .analyze()
@@ -328,34 +332,39 @@ test('webhook endpoints filter, edit, replay, rotate and delete across screen si
   expect(writes.some((w) => w.method === 'DELETE')).toBe(true);
 });
 
-test('notification surfaces inherit portal colours and preserve readable controls', async ({
-  page,
-}) => {
-  await fixture(page);
-  for (const palette of [
-    {
-      paper: '#ffffff',
-      wash: '#f2f5f1',
-      ink: '#10201a',
-      muted: '#65736c',
-      line: '#dce3de',
-      green: '#14664a',
-    },
-    {
-      paper: '#172333',
-      wash: '#101b2b',
-      ink: '#edf4fa',
-      muted: '#b1c1d2',
-      line: '#465970',
-      green: '#83dec0',
-    },
-  ]) {
-    for (const path of ['channels', 'email', 'sms', 'webhooks']) {
+for (const palette of [
+  {
+    paper: '#ffffff',
+    wash: '#f2f5f1',
+    ink: '#10201a',
+    muted: '#65736c',
+    line: '#dce3de',
+    green: '#14664a',
+  },
+  {
+    paper: '#172333',
+    wash: '#101b2b',
+    ink: '#edf4fa',
+    muted: '#b1c1d2',
+    line: '#465970',
+    green: '#83dec0',
+  },
+]) {
+  for (const path of ['channels', 'email', 'sms', 'webhooks']) {
+    test(`notification surfaces inherit portal colours and preserve readable controls · ${path} ${palette.paper}`, async ({
+      page,
+    }) => {
+      await fixture(page);
       await page.goto('/notifications/' + path);
       await page.evaluate((values) => {
         for (const [key, value] of Object.entries(values))
           document.documentElement.style.setProperty('--' + key, value);
       }, palette);
+      if (path === 'email') {
+        const preview = page.getByTitle('Email design preview', { exact: true });
+        await expect(preview).toHaveAttribute('sandbox', '');
+        await expect(preview.contentFrame().getByText('Welcome', { exact: true })).toBeVisible();
+      }
       const colours = await page.locator('.ntf-hero').evaluate((el) => ({
         paper: getComputedStyle(el).backgroundColor,
         ink: getComputedStyle(el.querySelector('h1')!).color,
@@ -378,14 +387,17 @@ test('notification surfaces inherit portal colours and preserve readable control
       expect(
         (
           await new AxeBuilder({ page })
+            // The sandboxed, script-free email preview has an opaque origin.
+            // Scan the workspace and its frame title without injecting into the email.
+            .setLegacyMode(true)
             .include('.ntf-workspace')
             .withTags(['wcag2a', 'wcag2aa', 'wcag21aa'])
             .analyze()
         ).violations,
       ).toEqual([]);
-    }
+    });
   }
-});
+}
 
 test('loading failures remain visible and retry instead of presenting empty webhook history', async ({
   page,

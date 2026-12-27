@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { propertyId } from './administration-fixture.js';
 import { brandFixture, image } from './brand-fixture.js';
-const edit = 'Edit brand identity & colours';
+const edit = 'Edit typography';
 
 test('the library, saved identity, real font preview and usage guide organize every existing feature', async ({
   page,
@@ -102,9 +102,9 @@ test('background changes preserve the open draft and conflict reload failures ne
   await page.goto('/settings/brand');
   await page.getByRole('button', { name: edit, exact: true }).click();
   const dialog = page.getByRole('dialog');
-  await dialog.getByLabel('Brand display name').fill('Draft hotel name');
+  await dialog.getByLabel('Authentication logo width (px)').fill('244');
   const before = f.reads();
-  f.state.identity.displayName = 'New saved hotel';
+  f.state.identity.authLogoWidth = 225;
   f.state.revision++;
   await page.clock.fastForward(16000);
   await page.evaluate(() => {
@@ -112,7 +112,7 @@ test('background changes preserve the open draft and conflict reload failures ne
     window.dispatchEvent(new Event('online'));
   });
   await expect.poll(() => f.reads()).toBeGreaterThan(before);
-  await expect(dialog.getByLabel('Brand display name')).toHaveValue('Draft hotel name');
+  await expect(dialog.getByLabel('Authentication logo width (px)')).toHaveValue('244');
   await dialog.getByRole('button', { name: 'Save brand settings', exact: true }).click();
   await expect(dialog.locator('.brand-panel-error')).toContainText('changed');
   expect(f.writes).toHaveLength(0);
@@ -122,12 +122,12 @@ test('background changes preserve the open draft and conflict reload failures ne
   await expect(dialog.locator('.brand-panel-error')).toContainText('could not load', {
     timeout: 20000,
   });
-  await expect(dialog.getByLabel('Brand display name')).toHaveValue('Draft hotel name');
+  await expect(dialog.getByLabel('Authentication logo width (px)')).toHaveValue('244');
   f.failRead(false);
   await dialog.getByRole('button', { name: 'Reload latest brand kit' }).click();
   await expect(dialog).toHaveCount(0);
   await page.getByRole('button', { name: edit, exact: true }).click();
-  await expect(dialog.getByLabel('Brand display name')).toHaveValue('New saved hotel');
+  await expect(dialog.getByLabel('Authentication logo width (px)')).toHaveValue('225');
 });
 
 test('pending mutations disable the editor and failed saves preserve values for a retry', async ({
@@ -139,14 +139,14 @@ test('pending mutations disable the editor and failed saves preserve values for 
   await page.goto('/settings/brand');
   await page.getByRole('button', { name: edit, exact: true }).click();
   const dialog = page.getByRole('dialog');
-  await dialog.getByLabel('Brand display name').fill('Retry Hotel');
+  await dialog.getByLabel('Authentication logo width (px)').fill('241');
   await dialog.getByRole('button', { name: 'Save brand settings', exact: true }).click();
-  await expect(dialog.getByLabel('Brand display name')).toBeDisabled();
+  await expect(dialog.getByLabel('Authentication logo width (px)')).toBeDisabled();
   await expect(dialog.getByRole('button', { name: 'Close panel' })).toBeDisabled();
   await expect.poll(() => f.attempts.length).toBe(1);
   f.release();
   await expect(dialog.locator('.brand-panel-error')).toContainText('Unable to save');
-  await expect(dialog.getByLabel('Brand display name')).toHaveValue('Retry Hotel');
+  await expect(dialog.getByLabel('Authentication logo width (px)')).toHaveValue('241');
   f.hold(false);
   f.failSave(false);
   await dialog.getByRole('button', { name: 'Save brand settings', exact: true }).click();
@@ -249,7 +249,6 @@ test('brand workspace and scrolling editors fit all supported screen sizes witho
       `${width}px editor overflow`,
     ).toBe(true);
     for (const label of [
-      'Brand display name',
       'Authentication logo width (px)',
       'Body font',
       'Primary text colour hex',

@@ -23,7 +23,6 @@ html[data-pos] button.pos-guide-login {
 .pos-guide kbd {
   font: inherit;
   font-size: 11px;
-  opacity: 0.8;
 }
 html button.pos-guide-trigger:hover {
   border-color: currentColor;

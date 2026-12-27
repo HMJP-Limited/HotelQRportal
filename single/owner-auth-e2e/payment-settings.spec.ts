@@ -159,7 +159,7 @@ test('FIRS local sandbox validates TIN, reviews changes and persists both transm
   await expect(page.getByRole('dialog')).toHaveCount(0);
 });
 
-test('FIRS provider sandbox and live use separate managed credentials; disabling clears identity and preserves timing', async ({
+test('FIRS provider sandbox and live use separate managed credentials; disabling retains identity and preserves timing', async ({
   page,
 }) => {
   const f = await paymentFixture(page);
@@ -187,13 +187,13 @@ test('FIRS provider sandbox and live use separate managed credentials; disabling
   await expect(page.getByRole('radio', { name: /Live/ })).toBeChecked();
   await page.getByRole('radio', { name: /Disabled/ }).check();
   await page.getByRole('button', { name: 'Save FIRS configuration', exact: true }).click();
-  await expect(page.getByRole('dialog')).toContainText('will be cleared');
+  await expect(page.getByRole('dialog')).toContainText('TIN and credentials will be retained');
   await review(page);
   await saved(page);
   expect(f.firs).toMatchObject({
     mode: 'disabled',
     provider: 'none',
-    merchantTin: null,
+    merchantTin: '12345678',
     credentialsRef: null,
     transmissionSchedule: '24h',
   });
@@ -261,7 +261,7 @@ for (const [path, label, change] of [
     const other = page
       .getByRole('navigation', { name: 'Payment settings pages' })
       .getByRole('link', {
-        name: path === 'firs' ? 'Payment Providers' : 'FIRS eInvoicing',
+        name: path === 'firs' ? 'Providers' : 'eInvoicing',
         exact: true,
       });
     await other.click();
