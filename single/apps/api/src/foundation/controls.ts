@@ -122,11 +122,28 @@ async function execute(c: Ctx, k: string, v: Data, id: string) {
 export async function command(c: Ctx, request: Input) {
   const { tx, p, who } = c,
     { kind: k, fields: v, id, reason } = request;
+  // Keep the guest match value on the stay only. A retry must still match that stay.
+  const evidence = JSON.stringify(
+    k === 'Arrival' ? { ...request, fields: { ...v, guest: 'Verified' } } : request,
+  );
   const [prior] = await tx.$queryRaw<
     { actor: string; match: boolean }[]
-  >`select actor,request=${JSON.stringify(k === 'Arrival' ? { ...request, fields: { ...v, guest: 'Verified' } } : request)}::jsonb as match from hotel_evidence where property_id=${p} and id=${id}`;
+  >`select actor,request=${evidence}::jsonb as match from hotel_evidence where property_id=${p} and id=${id}`;
   if (prior) {
     current(prior.match && prior.actor === who);
+    if (k === 'Arrival') {
+      current(
+        await tx.roomStay.findFirst({
+          where: {
+            id: v.booking,
+            room: { propertyId: p },
+            source: 'desk_pilot',
+            guestNameDigest: v.guest,
+          },
+          select: { id: true },
+        }),
+      );
+    }
     return { message: 'Already recorded' };
   }
   let result: object = {},
@@ -237,7 +254,7 @@ export async function command(c: Ctx, request: Input) {
       message = two ? 'Sent for two independent reviews' : 'Sent for independent review';
     } else result = await execute(c, k, v, id);
   }
-  await tx.$executeRaw`insert into hotel_evidence(property_id,id,actor,operation,request,result) values(${p},${id},${who},${k},${JSON.stringify(request)}::jsonb,${JSON.stringify(result)}::jsonb)`;
+  await tx.$executeRaw`insert into hotel_evidence(property_id,id,actor,operation,request,result) values(${p},${id},${who},${k},${evidence}::jsonb,${JSON.stringify(result)}::jsonb)`;
   // Sensitive personnel information stays in the restricted evidence register.
   await tx.auditLog.create({
     data: {

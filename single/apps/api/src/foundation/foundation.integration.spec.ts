@@ -1379,7 +1379,16 @@ it('runs an inspected registered stay, deposit refund, one room posting, indepen
     });
     await post(admin, 'Approve', { ticket });
   }
-  await post(desk, 'Arrival', arrival);
+  const arrivalId = await post(desk, 'Arrival', arrival);
+  await post(desk, 'Arrival', arrival, arrivalId);
+  await expect(
+    post(desk, 'Arrival', { ...arrival, guest: 'different-index' }, arrivalId),
+  ).rejects.toMatchObject({ status: 409 });
+  const stored = await db.$queryRaw<
+    { guest: string }[]
+  >`select request->'fields'->>'guest' guest from hotel_evidence where property_id=${p} and id=${arrivalId}`;
+  expect(stored).toEqual([{ guest: 'Verified' }]);
+  expect(await db.roomStay.count({ where: { roomId: room } })).toBe(1);
   await expect(post(desk, 'Arrival', arrival)).rejects.toMatchObject({ status: 400 });
   const bill = await db.order.create({
     data: {
