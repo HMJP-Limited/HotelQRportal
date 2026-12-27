@@ -1061,6 +1061,22 @@ it('separates fulfilment from settlement, requires independent evidence for quie
     value: 0,
     due: 0,
   });
+  const ack = closeCommand.parse({
+    id: open!.id,
+    version: open!.version,
+    owner: finance.id,
+    from,
+    through,
+    due: today,
+    decision: 'Acknowledge',
+    revision: 0,
+    note: 'Checking with station',
+  });
+  await expect(get(director, ack)).rejects.toThrow();
+  await expect(get(admin, ack)).rejects.toThrow();
+  await get(finance, ack);
+  expect((await get(owner)).cases.find((c) => c.id === open!.id)?.state).toBe('Acknowledged');
+  await expect(get(finance, ack)).rejects.toThrow();
   await db.$executeRaw`update prep_tickets set stage='accepted',accepted_at=now() where id=${ticket}`;
   expect((await get(finance)).items.find((i) => i.id === 'prep/' + ticket)).toMatchObject({
     overdue: false,

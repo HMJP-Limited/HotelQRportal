@@ -32,6 +32,7 @@ const categories = [
   'Stock losses',
   'Breakfast',
   'Service queue',
+  'Dispatch alerts',
 ];
 export function DailyLink({ p, user }: Props) {
   const [open, toggle] = useState(false);
@@ -109,7 +110,14 @@ export function DailyReview({ p, user, match, go }: Props) {
   const insights = analysis(group, cash, r, !outlet);
   const service = list('Service queue');
   const assignments = group.filter((i) => byKey.has(i.id));
-  const escalated = assignments.filter((i) => ['Reopened', 'Overdue'].includes(state(i)));
+  const escalated = group.filter(
+    (i) =>
+      ['Reopened', 'Overdue'].includes(state(i)) ||
+      (i.overdue &&
+        state(i) === 'Unassigned' &&
+        ['Service queue', 'Dispatch alerts'].includes(i.category)),
+  );
+  const alerts = list('Dispatch alerts');
   const current =
       category === 'Money received'
         ? group.filter((i) => ['Collections', 'Cash movements'].includes(i.category))
@@ -351,6 +359,17 @@ export function DailyReview({ p, user, match, go }: Props) {
         Order value follows placement. Collections follow capture. Unmatched allocations need bank
         evidence. They do not establish a cash shortage.
       </p>
+      {alerts.length > 0 && (
+        <section className="run-row" aria-label="Report and notification health">
+          <button onClick={() => navigate('Dispatch alerts')}>
+            Report and notification alerts · {alerts.length}
+          </button>
+          <strong>{alerts.filter((i) => state(i) === 'Unassigned').length} unassigned</strong>
+          <small>
+            Acknowledging takes responsibility for follow-up. It never resends a message.
+          </small>
+        </section>
+      )}
       {service.length > 0 && (
         <section className="run-row" aria-label="Service follow-up">
           <button onClick={() => navigate('Service queue')}>
@@ -724,8 +743,8 @@ export function DailyReview({ p, user, match, go }: Props) {
                     mutation.mutate({
                       from: r.from,
                       through: r.through,
-                      owner: v.get('owner'),
-                      due: v.get('due'),
+                      owner: decision === 'Acknowledge' ? user : v.get('owner'),
+                      due: decision === 'Acknowledge' ? h.today : v.get('due'),
                       decision,
                       note: v.get('note'),
                       id: row.id,
@@ -784,6 +803,14 @@ export function DailyReview({ p, user, match, go }: Props) {
                       )
                     ) : (
                       <>
+                        {['Service queue', 'Dispatch alerts'].includes(row.category) &&
+                          (!c ||
+                            c.version !== row.version ||
+                            (c.owner === user && c.state === 'Assigned')) && (
+                            <button value="Acknowledge" disabled={busy}>
+                              Acknowledge and take today
+                            </button>
+                          )}
                         <button value="Assign" disabled={busy}>
                           Assign
                         </button>
