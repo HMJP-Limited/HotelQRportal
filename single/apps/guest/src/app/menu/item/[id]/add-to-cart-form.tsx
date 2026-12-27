@@ -3,8 +3,8 @@ import { GuestPageAction } from '../../../components/guest-action-layout';
 
 import { journeyError } from '../../../lib/journey-copy';
 import { firstItemAdded } from '../../../lib/order-metrics';
+import { allergenConflicts } from '@hotelqr/contracts/guest-menu';
 import {
-  AllergenTagSchema,
   type AllergenTag,
   type LanguageTag,
   type MenuItemDetail,
@@ -137,13 +137,13 @@ export function AddToCartForm({
       }
     } catch (caught) {
       if (caught instanceof GuestClientError && caught.code === 'ALLERGEN_ACK_REQUIRED') {
-        const values = AllergenTagSchema.array().safeParse(
+        const values = allergenConflicts(
           (caught.details as { conflicts?: unknown } | undefined)?.conflicts,
         );
-        setConflicts(values.success ? [...new Set(values.data)] : []);
+        setConflicts([...new Set(values)]);
         setAcknowledged([]);
         setError(copy.conflictError);
-        focus(values.success && values.data.length ? 'acknowledgement' : 'error');
+        focus(values.length ? 'acknowledgement' : 'error');
       } else {
         const sessionExpired = caught instanceof GuestClientError && caught.status === 401;
         setExpired(sessionExpired);

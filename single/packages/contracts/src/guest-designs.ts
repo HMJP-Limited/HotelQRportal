@@ -1,0 +1,115 @@
+import type { GuestDesign } from './schemas/guest-presentation.js';
+export const GUEST_DESIGNS: Record<
+  GuestDesign,
+  {
+    name: string;
+    description: string;
+    heading: string;
+    subheading: string;
+    primaryColor: string;
+    primaryForegroundColor: string;
+    accentColor: string;
+    surfaceColor: string;
+  }
+> = {
+  express: {
+    name: 'Express',
+    description: 'Compact photo rows for quick ordering.',
+    heading: 'Dinner, delivered.',
+    subheading: 'Fresh favourites. A few taps away.',
+    primaryColor: '#2854a0',
+    primaryForegroundColor: '#ffffff',
+    accentColor: '#b8832f',
+    surfaceColor: '#f6f8fb',
+  },
+  boutique: {
+    name: 'Boutique',
+    description: 'Editorial typography and generous thumbnails.',
+    heading: 'A little indulgence.',
+    subheading: 'Good food, enjoyed at your own pace.',
+    primaryColor: '#255c3d',
+    primaryForegroundColor: '#ffffff',
+    accentColor: '#b8832f',
+    surfaceColor: '#fffdf8',
+  },
+  bistro: {
+    name: 'Bistro',
+    description: 'Warm, generous photo tiles.',
+    heading: 'Stay in. Eat well.',
+    subheading: 'Big flavours. Your kind of evening.',
+    primaryColor: '#943d25',
+    primaryForegroundColor: '#ffffff',
+    accentColor: '#b8832f',
+    surfaceColor: '#faf2e7',
+  },
+  gallery: {
+    name: 'Gallery',
+    description: 'A signature dish leads into smaller cards.',
+    heading: 'An evening to savour.',
+    subheading: 'Explore a little. Find something you love.',
+    primaryColor: '#725321',
+    primaryForegroundColor: '#ffffff',
+    accentColor: '#b8832f',
+    surfaceColor: '#f7f5f1',
+  },
+  garden: {
+    name: 'Garden',
+    description: 'Circular photos and open, relaxed spacing.',
+    heading: 'Simple pleasures.',
+    subheading: 'Comforting dishes and refreshing sips.',
+    primaryColor: '#326444',
+    primaryForegroundColor: '#ffffff',
+    accentColor: '#8b6a30',
+    surfaceColor: '#f3f7ef',
+  },
+  spotlight: {
+    name: 'Spotlight',
+    description: 'Explore one dish at a time with photo navigation.',
+    heading: 'Find your next favourite.',
+    subheading: 'See each dish. Make it yours.',
+    primaryColor: '#684990',
+    primaryForegroundColor: '#ffffff',
+    accentColor: '#b8832f',
+    surfaceColor: '#f4f1f9',
+  },
+  concierge: {
+    name: 'Concierge',
+    description: 'A personal welcome and photo categories.',
+    heading: 'Make yourself at home.',
+    subheading: 'Your next meal is taken care of.',
+    primaryColor: '#1d636b',
+    primaryForegroundColor: '#ffffff',
+    accentColor: '#b8832f',
+    surfaceColor: '#eff6f6',
+  },
+  market: {
+    name: 'Market',
+    description: 'A category rail alongside larger dish images.',
+    heading: 'Good things, freshly made.',
+    subheading: 'Find your favourites, one category at a time.',
+    primaryColor: '#4b6234',
+    primaryForegroundColor: '#ffffff',
+    accentColor: '#8b6a30',
+    surfaceColor: '#fbfbf8',
+  },
+  mosaic: {
+    name: 'Mosaic',
+    description: 'An expressive, asymmetric photo collection.',
+    heading: 'A feast for the eyes.',
+    subheading: 'A little discovery. A lot of flavour.',
+    primaryColor: '#983e58',
+    primaryForegroundColor: '#ffffff',
+    accentColor: '#a06c32',
+    surfaceColor: '#faf1ed',
+  },
+  resort: {
+    name: 'Resort',
+    description: 'A welcoming hero and relaxed dining cards.',
+    heading: 'A taste of the good life.',
+    subheading: 'Something delicious, wherever you unwind.',
+    primaryColor: '#1f6a88',
+    primaryForegroundColor: '#ffffff',
+    accentColor: '#a06c32',
+    surfaceColor: '#f2f8fa',
+  },
+};

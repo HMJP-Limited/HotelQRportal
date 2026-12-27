@@ -1,11 +1,6 @@
 'use client';
 
-import {
-  ServiceRequestSchema,
-  ServiceOfferSchema,
-  type ServiceOffer,
-  type ServiceRequestType,
-} from '@hotelqr/contracts';
+import { type ServiceOffer, type ServiceRequestType } from '@hotelqr/contracts';
 import { useRouter } from 'next/navigation';
 import { useState, useEffect } from 'react';
 import { guestClient } from '../lib/guest-client';
@@ -68,6 +63,7 @@ export function ServiceRequests() {
     setLoading(true);
     setState('');
     try {
+      const { ServiceOfferSchema } = await import('@hotelqr/contracts');
       setOffers(ServiceOfferSchema.array().parse(await guestClient('service/catalogue')));
     } catch {
       setOffers([]);
@@ -99,6 +95,7 @@ export function ServiceRequests() {
         router.refresh();
         return;
       }
+      const { ServiceRequestSchema } = await import('@hotelqr/contracts');
       const request = ServiceRequestSchema.parse(await guestClient('service/requests', init));
       setState(
         request.status === 'claimed'

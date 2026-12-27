@@ -70,8 +70,12 @@ const uuid = z.uuid();
 const dynamicId = (id: string, redirect: string) => 'dcr_' + id + '_' + digest(redirect);
 function allowedCallback(client: McpClient, redirect: string, dynamic: boolean) {
   return (
-    client.redirects.includes(redirect) ||
-    (dynamic && chatGptConnection(redirect) && client.redirects.includes(chatGptCallback))
+    Array.isArray(client.redirects) &&
+    client.redirects.some(
+      (registered) =>
+        registered === redirect ||
+        (dynamic && registered === chatGptCallback && chatGptConnection(redirect)),
+    )
   );
 }
 const registration = z.object({

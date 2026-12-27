@@ -1216,20 +1216,6 @@ input {
 }
 
 @font-face {
-  font-family: 'Brand Inter';
-  src: url('/brand-fonts/inter-400.ttf') format('truetype');
-  font-style: normal;
-  font-weight: 400;
-  font-display: swap;
-}
-@font-face {
-  font-family: 'Brand Inter';
-  src: url('/brand-fonts/inter-500.ttf') format('truetype');
-  font-style: normal;
-  font-weight: 500 900;
-  font-display: swap;
-}
-@font-face {
   font-family: 'Brand Cormorant Garamond';
   src: url('/brand-fonts/cormorant-garamond-400.ttf') format('truetype');
   font-style: normal;

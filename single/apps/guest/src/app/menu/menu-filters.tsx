@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useId, useRef, useState } from 'react';
+import { DIETARY_TAGS } from '@hotelqr/contracts/guest-menu';
 import {
-  DietaryTagSchema,
   type AllergenTag,
   type DietaryTag,
   type GuestMenuSection,
@@ -92,7 +92,7 @@ export function MenuFilters({
             <fieldset>
               <legend>{copy.dietaryPreferences}</legend>
               <div className="menu-filter-choices">
-                {DietaryTagSchema.options.map((tag) => (
+                {DIETARY_TAGS.map((tag) => (
                   <label key={tag}>
                     <input
                       type="checkbox"

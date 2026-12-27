@@ -4,7 +4,7 @@ import { firstItemAdded } from '../lib/order-metrics';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { AllergenTagSchema } from '@hotelqr/contracts';
+import { allergenConflicts } from '@hotelqr/contracts/guest-menu';
 import { GuestClientError, guestClient } from '../lib/guest-client';
 import { AddToCartForm } from './item/[id]/add-to-cart-form';
 import { journeyError } from '../lib/journey-copy';
@@ -181,10 +181,10 @@ export function MenuBrowser({
       added(item);
     } catch (e) {
       if (e instanceof GuestClientError && e.code === 'ALLERGEN_ACK_REQUIRED') {
-        const tags = AllergenTagSchema.array().safeParse(
+        const tags = allergenConflicts(
           (e.details as { conflicts?: unknown } | undefined)?.conflicts,
         );
-        setPreview({ item, conflicts: tags.success ? tags.data : [] });
+        setPreview({ item, conflicts: tags });
       } else setNotice(journeyError(menu.language, e));
     } finally {
       adding.current = false;

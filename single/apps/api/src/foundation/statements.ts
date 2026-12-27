@@ -157,17 +157,16 @@ export async function financialReview(
   >`select (now() at time zone "timeZone")::date::text today,"timeZone" zone,"baseCurrency" currency,name from properties where id=${p} and status='active'`;
   permit(hotel);
   const { zone, currency, today } = hotel;
-  requireThat(end === undefined || typeof end === 'string', 'Choose a valid end date.');
-  requireThat(start === undefined || typeof start === 'string', 'Choose a valid start date.');
-  const through = end ?? today,
-    from = start ?? through.slice(0, 7) + '-01';
+  const parsedEnd = z.iso.date().safeParse(end === undefined ? today : end);
+  requireThat(parsedEnd.success, 'Choose a valid end date.');
+  const through = parsedEnd.data;
+  const parsedStart = z.iso
+    .date()
+    .safeParse(start === undefined ? through.slice(0, 7) + '-01' : start);
+  requireThat(parsedStart.success, 'Choose a valid start date.');
+  const from = parsedStart.data;
   requireThat(
-    z.iso.date().safeParse(through).success &&
-      z.iso.date().safeParse(from).success &&
-      from >= '2000-01-01' &&
-      through <= today &&
-      from <= through &&
-      days(from, through) < 366,
+    from >= '2000-01-01' && through <= today && from <= through && days(from, through) < 366,
     'Choose up to 366 days through today.',
   );
   const { book, pairs, previous } = await periodLedger(tx, p, zone, from, through);
