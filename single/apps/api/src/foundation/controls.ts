@@ -1,3 +1,4 @@
+import { pilotChecks } from './deployment-health.js';
 import { expenseDetails, expenseRelease } from './expenses.js';
 import { createHash } from 'node:crypto';
 import { forms, choices, validate } from './forms.js';
@@ -10,6 +11,7 @@ import {
   current,
   amount,
   lookup,
+  save,
 } from './model.js';
 import { organisation, qualified } from './people.js';
 import { roomWork, bookings, reservations } from './rooms.js';
@@ -82,6 +84,32 @@ function revision(c: Ctx, k: string, v: Data) {
     .digest('hex');
 }
 async function execute(c: Ctx, k: string, v: Data, id: string) {
+  if (k === 'Pilot' || k === 'AccessMonth' || k === 'RestoreTest') {
+    if (k === 'Pilot') {
+      const device = (await pilotChecks(c.tx, c.p)).find((d) => d.id === v.device);
+      requireThat(
+        device && device.action === 'Confirmed' && device.version === v.build,
+        'Check the device assignment, reported version and heartbeat.',
+      );
+      requireThat(
+        v.printer !== 'Mobile only' || ['android', 'ios'].includes(device.platform),
+        'Test printer failure and recovery on the PC.',
+      );
+    }
+    const checked = c.today;
+    const outcome = ['printer', 'interrupted', 'replay', 'sync', 'rollback', 'checks'].some(
+      (x) => v[x] === 'Fail',
+    )
+      ? 'Review required'
+      : 'Recorded';
+    return save(
+      c,
+      k,
+      k === 'Pilot' ? v.device : checked.slice(0, 7),
+      { ...v, checked, outcome },
+      id,
+    );
+  }
   if (k === 'Expense') return expenseRelease(c, v, id);
   if (k === 'Enforce' || k === 'Recovery' || forms[k].area === 'Accounts')
     return finance(c, k, v, id);
@@ -297,6 +325,7 @@ export async function read(c: Ctx, date?: string) {
     today: c.today,
     currency: c.currency,
     access,
+    devices: access.admin ? await pilotChecks(tx, p) : [],
     forms: visible,
     choices,
     staff,

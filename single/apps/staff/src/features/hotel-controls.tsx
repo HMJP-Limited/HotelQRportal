@@ -474,6 +474,26 @@ export function HotelControls({
       )}
       {active === 'Governance' && (
         <>
+          {d.access.admin && (
+            <>
+              <h3>Operational evidence · {d.today.slice(0, 7)}</h3>
+              {table(
+                ['Check', 'Date', 'Result', 'Reference'],
+                d.controls
+                  .filter((x) => ['Pilot', 'AccessMonth', 'RestoreTest'].includes(x.kind))
+                  .map((x) => [
+                    d.forms[x.kind]?.title + (x.data.build ? ' · ' + x.data.build : ''),
+                    x.data.checked,
+                    x.data.outcome,
+                    x.data.evidence,
+                  ]),
+              )}
+              {d.access.owner &&
+                !d.controls.some(
+                  (x) => x.kind === 'AccessMonth' && x.code === d.today.slice(0, 7),
+                ) && <p>Monthly access review due.</p>}
+            </>
+          )}
           {d.retention && (
             <section>
               <h2>Evidence review</h2>

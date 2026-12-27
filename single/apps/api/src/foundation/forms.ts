@@ -271,7 +271,37 @@ form(
   'Submit the original reference and proof of resolution for independent review. Post any correction separately.',
   true,
 );
+form(
+  'Pilot',
+  'Record device rehearsal',
+  'Governance',
+  'admin',
+  'device build printer interrupted replay sync rollback evidence',
+  'Use an approved pilot with a current matching heartbeat. Record real outcomes. A failed check prevents a pass.',
+);
+form(
+  'AccessMonth',
+  'Monthly access review',
+  'Governance',
+  'owner',
+  'assignments exceptions evidence',
+  'Review active assignments, revoked access and MFA exceptions. Use a register reference and remediation notes, without passwords.',
+);
+form(
+  'RestoreTest',
+  'Record isolated restore',
+  'Governance',
+  'admin',
+  'snapshot minutes checks evidence',
+  'Identify the backup and record integrity, data and recovery checks on an isolated target.',
+);
 const choices: Record<string, string[]> = {
+  printer: ['Pass', 'Fail', 'Mobile only'],
+  interrupted: ['Pass', 'Fail'],
+  replay: ['Pass', 'Fail'],
+  sync: ['Pass', 'Fail'],
+  rollback: ['Pass', 'Fail'],
+  checks: ['Pass', 'Fail'],
   problem: ['Chargeback', 'Unresolved deposit'],
   operation: ['Approve', 'Void'],
   duty: ['HR', 'Payroll', 'Housekeeping', 'Inspector', 'Auditor'],

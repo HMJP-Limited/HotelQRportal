@@ -53,6 +53,7 @@ type State = {
   }[];
   departments: { id: string; name: string }[];
   outlets: { id: string; nameI18n: Data }[];
+  devices?: { id: string; name: string; version: string | null; action: string }[];
   rooms: { id: string; number: string; occupied: boolean }[];
   work: { room: string; worker: string; state: string; version: number }[];
   bookings: {
@@ -165,6 +166,10 @@ function options(d: State) {
       .map((s) => [s.assignment, s.name + ' · ' + words(s.role)]),
     worker: d.staff.filter((s) => s.duty === 'Housekeeping').map((s) => [s.id, s.name]),
     department: d.departments.map((x) => [x.id, x.name]),
+    device: (d.devices ?? []).map((x) => [
+      x.id,
+      x.name + ' · ' + (x.version ?? 'Unknown') + ' · ' + x.action,
+    ]),
     room: d.rooms.map((x) => [x.id, 'Room ' + x.number + (x.occupied ? ' · occupied' : '')]),
     location: [
       ['shared', 'Shared'],

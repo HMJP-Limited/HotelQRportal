@@ -36,3 +36,44 @@ export async function deploymentHealth(tx: Tx, p: string) {
  count(*) filter(where approved and problem)::int issues,
  count(*) filter(where not approved)::int enrolling from checks group by platform order by platform`;
 }
+
+export async function pilotChecks(tx: Tx, p: string) {
+  const devices = await tx.$queryRaw<
+    {
+      id: string;
+      name: string;
+      platform: string;
+      version: string | null;
+      target: string | null;
+      state: string | null;
+      seen: Date | null;
+      paused: boolean;
+      fresh: boolean;
+    }[]
+  >`
+ with d as (select d.id,coalesce(d.terminal->>'name',d.platform||' '||left(d.id,8)) name,d.platform,
+ case when d.platform='windows' then u.version else m.version end as version,
+ case when d.platform='windows' then u.target else m.target end as target,
+ case when d.platform='windows' then u.status else m.status end as state,
+ case when d.platform='windows' then u."seenAt" else m."seenAt" end as seen,
+ coalesce(u.paused,false) paused from staff_devices d left join pos_updates u on u."deviceId"=d.id left join staff_update_status m on m."deviceId"=d.id
+ where d."propertyId"=${p} and d.status='approved' and d.platform in ('windows','ios','android','hotel-sku'))
+ select *,coalesce(seen between now()-interval '24 hours' and now()+interval '1 minute',false) fresh from d order by platform,name,id`;
+  return devices.map((d) => {
+    const action =
+      d.paused || d.state === 'paused'
+        ? 'Review pause in QR Admin'
+        : ['failed', 'recovered', 'rolled_back'].includes(d.state ?? '')
+          ? 'Review failure log and rollback before retry'
+          : !d.fresh
+            ? 'Reconnect and open the app to refresh its heartbeat'
+            : !d.target
+              ? 'No approved target'
+              : d.version !== d.target
+                ? d.platform === 'windows'
+                  ? 'Check updater, network and idle window'
+                  : 'Open mobile updates and confirm installation'
+                : 'Confirmed';
+    return { ...d, action };
+  });
+}

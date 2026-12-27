@@ -556,10 +556,25 @@ it('reconciles two independent registers against seven signed days without chang
   });
   await db.$executeRaw`insert into pos_updates ("deviceId",version,target,status,"seenAt") values(${device.id},'1.0.0-rc.48.95','1.0.0-rc.48.95','installed',now())`;
   const pilot = await readRun(owner);
+  expect(pilot.devices?.[0]?.action).toBe('Confirmed');
+  const rehearsal = {
+    device: device.id,
+    build: '1.0.0-rc.48.95',
+    printer: 'Pass',
+    interrupted: 'Pass',
+    replay: 'Pass',
+    sync: 'Pass',
+    rollback: 'Pass',
+    evidence: 'Rehearsal log',
+  };
+  await post(owner, 'Pilot', rehearsal);
+  await expect(post(keeper, 'Pilot', rehearsal)).rejects.toMatchObject({ status: 403 });
   expect(pilot.deployment?.[0]).toMatchObject({ tracked: 1, assigned: 1, verified: 1, stale: 0 });
   expect((await readRun(keeper)).deployment).toBeUndefined();
   await db.$executeRaw`update pos_updates set "seenAt"=now()-interval '2 days' where "deviceId"=${device.id}`;
   const stale = await readRun(owner);
+  expect(stale.devices?.[0].action).toContain('Reconnect');
+  await expect(post(owner, 'Pilot', rehearsal)).rejects.toMatchObject({ status: 400 });
   expect(stale.deployment?.[0]).toMatchObject({ verified: 0, stale: 1 });
   expect(stale.version).toBe(pilot.version);
   const submit = async (

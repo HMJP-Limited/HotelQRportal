@@ -213,7 +213,16 @@ export class FoundationController {
     @Headers('x-step-up-token') step?: string,
   ) {
     if (
-      ['Duty', 'Retention', 'Policy', 'Enforce', 'Approve'].includes(body.kind) &&
+      [
+        'Duty',
+        'Retention',
+        'Policy',
+        'Enforce',
+        'Approve',
+        'Pilot',
+        'RestoreTest',
+        'AccessMonth',
+      ].includes(body.kind) &&
       !this.auth.verifyStepUp(step, actor.id)
     )
       throw new ForbiddenException({
