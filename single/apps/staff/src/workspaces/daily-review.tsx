@@ -31,6 +31,7 @@ const categories = [
   'Shift deductions',
   'Stock losses',
   'Breakfast',
+  'Service queue',
 ];
 export function DailyLink({ p, user }: Props) {
   const [open, toggle] = useState(false);
@@ -65,6 +66,12 @@ export function DailyReview({ p, user, match, go }: Props) {
   const q = useQuery({
     queryKey: ['daily-review', p, user, range],
     queryFn: () => api<CloseReview>(path + range),
+    refetchInterval: (q) =>
+      category === 'Service queue' &&
+      !selected &&
+      q.state.data?.through === q.state.data?.hotel.today
+        ? 60000
+        : false,
   });
   const mutation = useMutation({
     mutationFn: (body: object) => api(path, { method: 'POST', body: JSON.stringify(body) }),
@@ -100,6 +107,7 @@ export function DailyReview({ p, user, match, go }: Props) {
   const byKey = new Map(cases.map((c) => [c.id, c]));
   const state = (i: CloseItem) => caseState(i, byKey.get(i.id), h.today);
   const insights = analysis(group, cash, r, !outlet);
+  const service = list('Service queue');
   const assignments = group.filter((i) => byKey.has(i.id));
   const escalated = assignments.filter((i) => ['Reopened', 'Overdue'].includes(state(i)));
   const current =
@@ -292,6 +300,16 @@ export function DailyReview({ p, user, match, go }: Props) {
           <input required type="date" name="end" max={h.today} defaultValue={r.through} />
         </label>
         <button disabled={busy}>Apply dates</button>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => {
+            navigate('Service queue');
+            setRange('?from=' + h.today + '&through=' + h.today);
+          }}
+        >
+          Today’s service queue
+        </button>
         <select
           aria-label="Review outlet"
           value={outlet}
@@ -333,6 +351,20 @@ export function DailyReview({ p, user, match, go }: Props) {
         Order value follows placement. Collections follow capture. Unmatched allocations need bank
         evidence. They do not establish a cash shortage.
       </p>
+      {service.length > 0 && (
+        <section className="run-row" aria-label="Service follow-up">
+          <button onClick={() => navigate('Service queue')}>
+            Open service tasks · {service.length}
+          </button>
+          <button onClick={() => navigate('Service queue', 'Past service target')}>
+            Escalate · {service.filter((i) => i.overdue).length}
+          </button>
+          <small>
+            Stations have 5 minutes to acknowledge. Failed prints and station issues need immediate
+            attention.
+          </small>
+        </section>
+      )}
       {pending.length > 0 && (
         <section aria-label="Fulfilment exceptions" className="run-row">
           <strong>Service target · {r.serviceMinutes ?? 60} min</strong>
@@ -491,6 +523,7 @@ export function DailyReview({ p, user, match, go }: Props) {
             }}
           >
             <option value="">Every status</option>
+            {category === 'Service queue' && <option>Past service target</option>}
             {category === 'Orders' && (
               <>
                 <option>All balances</option>
@@ -609,6 +642,13 @@ export function DailyReview({ p, user, match, go }: Props) {
               Review single-outlet deposit
             </button>
           </details>
+        )}
+        {category === 'Service queue' && (
+          <p>
+            Open a record to assign follow-up. Complete the task in the original station, breakfast
+            or delivery workflow. The queue follows order placement and breakfast service dates.
+            Today’s queue refreshes every minute while no record is selected.
+          </p>
         )}
         {category === 'Shift deductions' && (
           <p>
@@ -821,7 +861,11 @@ export function DailyReview({ p, user, match, go }: Props) {
                     {i.pending && (
                       <small>
                         {i.ageMinutes} min · {i.overdue ? 'Past target · ' : ''}
-                        {i.action ? 'Verify service' : 'On hold'}
+                        {i.category === 'Service queue'
+                          ? 'Follow up'
+                          : i.action
+                            ? 'Verify service'
+                            : 'On hold'}
                       </small>
                     )}
                   </td>

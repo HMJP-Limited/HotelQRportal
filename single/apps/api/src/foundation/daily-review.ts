@@ -1,3 +1,4 @@
+import { serviceExceptions } from './service-exceptions.js';
 import { stockIntegrity } from './stock-integrity.js';
 import { postings, tills } from './reconciliation.js';
 import { periodLedger } from './statements.js';
@@ -460,6 +461,22 @@ export async function dailyReview(
  union all select 'breakfast/'||"serviceDate"::text||'/'||(e->>'status'),'Breakfast',"serviceDate"::text,null,'Room service',e->>'status',0,count(*)||' meals' from breakfast_register, lateral jsonb_array_elements(entries) e where "propertyId"=${p} and "serviceDate" between ${from}::date and ${through}::date group by "serviceDate",e->>'status'
  order by 3,1`;
   const sites = new Map(calendar.map((d) => [d.outlet, d.name]));
+  for (const task of await serviceExceptions(tx, p, zone, from, through, serviceMinutes)) {
+    add(
+      task.id,
+      'Service queue',
+      task.at,
+      task.site ? (sites.get(task.site) ?? 'Outlet') : 'Property',
+      task.ref,
+      task.status,
+      0,
+      0,
+      task.info,
+      {},
+      task.token,
+    );
+    Object.assign(items.at(-1)!, { pending: true, ageMinutes: task.age, overdue: task.late });
+  }
   for (const x of more)
     add(x.id, x.area, x.at, sites.get(x.site) ?? 'Property', x.ref, x.status, x.amount, 0, x.info);
   for (const r of await stockIntegrity(tx, p, zone, from, through)) {

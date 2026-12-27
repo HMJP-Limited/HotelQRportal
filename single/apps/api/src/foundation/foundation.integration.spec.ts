@@ -1051,6 +1051,23 @@ it('separates fulfilment from settlement, requires independent evidence for quie
   expect(
     (await db.$transaction(async (tx) => activation(tx, p, await reviewPlan(tx, p)))).low,
   ).toEqual([]);
+  await db.$executeRaw`insert into prep_orders(order_id,source,policy_revision,rule) values(${order.id},${outlet},1,'{}')`;
+  const ticket = uuid();
+  await db.$executeRaw`insert into prep_tickets(id,order_id,destination,section,lines,stage,change,waiting_since) values(${ticket},${order.id},${outlet},'drinks','[]','waiting','new',now()-interval '6 minutes')`;
+  const open = (await get(director)).items.find((i) => i.id === 'prep/' + ticket);
+  expect(open).toMatchObject({
+    overdue: true,
+    status: 'Awaiting acknowledgement',
+    value: 0,
+    due: 0,
+  });
+  await db.$executeRaw`update prep_tickets set stage='accepted',accepted_at=now() where id=${ticket}`;
+  expect((await get(finance)).items.find((i) => i.id === 'prep/' + ticket)).toMatchObject({
+    overdue: false,
+    status: 'In preparation',
+  });
+  await db.$executeRaw`delete from prep_tickets where id=${ticket}`;
+  await db.$executeRaw`delete from prep_orders where order_id=${order.id}`;
   const r = await get(owner);
   expect(r.items.find((x) => x.category === 'Orders')).toMatchObject({ due: 0, pending: true });
   expect(r.items.find((x) => x.category === 'Collections')).toMatchObject({
