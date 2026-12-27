@@ -40,6 +40,7 @@ type History = {
   }[];
 };
 type Detail = {
+  completion?: { completed: number; remaining: number; checked: string } | null;
   operator: string;
   property: string;
   live: boolean;
@@ -252,6 +253,18 @@ function SettlementSummary({ d, money }: { d: Detail; money: (v: number) => stri
               : 'There are no outstanding customer sales in this report.'}
           </p>
         )}
+        {!d.live &&
+          !outstanding &&
+          (d.completion ? (
+            <p>
+              Automatically completed after balance · {d.completion.completed}{' '}
+              {d.completion.remaining > 0 && (
+                <strong> · {d.completion.remaining} awaiting clearance</strong>
+              )}
+            </p>
+          ) : (
+            <p>Eligible paid orders will complete on the next shift check.</p>
+          ))}
         {!!cancelled && <p>Cancelled or voided entries excluded from sales · {cancelled}</p>}
         {!!d.totals.review && (
           <p>

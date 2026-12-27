@@ -1,3 +1,4 @@
+import { LoyaltyModule } from '../loyalty/loyalty.module.js';
 import { BrevoTracking } from './brevo-tracking.js';
 import { BrevoTrackingJobs } from './brevo-tracking.jobs.js';
 import { NotificationCoreModule } from '../notification/notification-core.module.js';
@@ -19,6 +20,7 @@ import {
 } from './report-jobs.js';
 @Module({
   imports: [
+    LoyaltyModule,
     NotificationCoreModule,
     AuthModule,
     AuditModule,

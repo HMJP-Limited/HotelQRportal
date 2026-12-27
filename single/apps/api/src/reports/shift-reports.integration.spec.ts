@@ -42,6 +42,19 @@ it('finalizes extended shifts an hour after the new end, respects staff visibili
         endsAt: new Date(+now - 30 * 60000),
       },
     });
+    const sku = await db.menuItem.create({
+      data: {
+        propertyId,
+        sku: randomUUID(),
+        baseNameI18n: { en: 'Tea' },
+        baseDescI18n: {},
+        allergenTags: [],
+        dietaryTags: [],
+      },
+    });
+    const listing = await db.outletMenuItem.create({
+      data: { menuItemId: sku.id, outletId: site.id, priceMinor: 150000 },
+    });
     const order = await db.order.create({
       data: {
         propertyId,
@@ -51,6 +64,15 @@ it('finalizes extended shifts an hour after the new end, respects staff visibili
         currency: 'NGN',
         paymentMethod: 'manual_pos',
         placedAt: new Date(+now - 7200000),
+        items: {
+          create: {
+            outletMenuItemId: listing.id,
+            menuItemSnapshot: { name: 'Tea' },
+            quantity: 1,
+            unitPriceMinor: 150000,
+            linePriceMinor: 150000,
+          },
+        },
         subtotalMinor: 150000,
         totalMinor: 150000,
         taxMinor: 0,
@@ -135,6 +157,7 @@ it('finalizes extended shifts an hour after the new end, respects staff visibili
       verified: true,
       reference,
     };
+    expect((await db.order.findUniqueOrThrow({ where: { id: order.id } })).status).toBe('placed');
     const mine = await balances.list(employee, propertyId, { view: 'mine' });
     expect(mine.rows).toMatchObject([{ id: order.id, locked: true, due: amountMinor }]);
     expect((await balances.list(accounts, propertyId, { view: 'due' })).ranking[0]).toMatchObject({
@@ -173,6 +196,18 @@ it('finalizes extended shifts an hour after the new end, respects staff visibili
     expect(refreshed.outstanding).toBe(0);
     expect(+refreshed.lastRun!).toBeGreaterThan(+refreshed.firstRun!);
     const settled = await detail(db, propertyId, accountant.id, d.id);
+    expect(settled.bills[0]?.status).toBe('completed');
+    expect(settled.completion).toMatchObject({ completed: 1, remaining: 0 });
+    await shiftDigests(db, mail, new Date());
+    expect(await db.orderEvent.count({ where: { orderId: order.id, toStatus: 'completed' } })).toBe(
+      1,
+    );
+    expect(await db.payment.count({ where: { orderId: order.id } })).toBe(1);
+    expect(
+      await db.auditLog.count({
+        where: { targetId: order.id, action: 'shift.balanced.completed' },
+      }),
+    ).toBe(1);
     expect(settled.lastRun).toEqual(refreshed.lastRun);
     expect(settled.parties).toContainEqual(
       expect.objectContaining({ number: order.number, collectors: [accountant.name] }),
@@ -224,7 +259,10 @@ it('finalizes extended shifts an hour after the new end, respects staff visibili
     const where = { propertyId };
     await db.payment.deleteMany({ where: { order: { propertyId } } });
     await db.orderEvent.deleteMany({ where: { order: { propertyId } } });
+    await db.orderItem.deleteMany({ where: { order: { propertyId } } });
     await db.order.deleteMany({ where });
+    await db.outletMenuItem.deleteMany({ where: { outlet: { propertyId } } });
+    await db.menuItem.deleteMany({ where });
     await db.staffShift.deleteMany({ where });
     await db.reportRecipient.deleteMany({ where });
     await db.reportEmailChannel.deleteMany({ where });

@@ -68,7 +68,7 @@ export function DailyReview({ p, user, match, go }: Props) {
     queryKey: ['daily-review', p, user, range],
     queryFn: () => api<CloseReview>(path + range),
     refetchInterval: (q) =>
-      category === 'Service queue' &&
+      (category === 'Service queue' || category === 'Paid orders awaiting completion') &&
       !selected &&
       q.state.data?.through === q.state.data?.hotel.today
         ? 60000
@@ -118,12 +118,17 @@ export function DailyReview({ p, user, match, go }: Props) {
         ['Service queue', 'Dispatch alerts'].includes(i.category)),
   );
   const alerts = list('Dispatch alerts');
+  const awaiting = list('Orders')
+    .filter((i) => i.pending && i.due === 0 && i.value > 0)
+    .sort((a, b) => (b.ageMinutes ?? 0) - (a.ageMinutes ?? 0));
   const current =
-      category === 'Money received'
-        ? group.filter((i) => ['Collections', 'Cash movements'].includes(i.category))
-        : category === 'Needs attention'
-          ? escalated
-          : list(category),
+      category === 'Paid orders awaiting completion'
+        ? awaiting
+        : category === 'Money received'
+          ? group.filter((i) => ['Collections', 'Cash movements'].includes(i.category))
+          : category === 'Needs attention'
+            ? escalated
+            : list(category),
     orders = list('Orders'),
     payments = list('Collections'),
     collected = sum(payments) + sum(list('Cash movements')),
@@ -384,6 +389,22 @@ export function DailyReview({ p, user, match, go }: Props) {
           </small>
         </section>
       )}
+      {awaiting.length > 0 && (
+        <section className="run-row" aria-label="Paid orders">
+          <button onClick={() => navigate('Paid orders awaiting completion')}>
+            Paid orders awaiting completion · {awaiting.length}
+          </button>
+          <strong>{cash(sum(awaiting))} covered</strong>
+          <span>
+            Awaiting posting · {cash(awaiting.reduce((t, i) => t + i.value - (i.ledger ?? 0), 0))} ·
+            VAT {cash(awaiting.reduce((t, i) => t + (i.vat ?? 0) - (i.ledgerVat ?? 0), 0))}
+          </span>
+          <small>
+            Balanced shifts close eligible paid bills automatically. Review holds, unassigned bills
+            and exceptions. Do not collect again.
+          </small>
+        </section>
+      )}
       {pending.length > 0 && (
         <section aria-label="Fulfilment exceptions" className="run-row">
           <strong>Service target · {r.serviceMinutes ?? 60} min</strong>
@@ -511,14 +532,21 @@ export function DailyReview({ p, user, match, go }: Props) {
       )}
       <section id="daily-table" style={{ scrollMarginTop: 135 }}>
         <div className="run-row">
-          {[...categories, 'Money received', 'Needs attention'].map((k) => (
+          {[
+            ...categories,
+            'Paid orders awaiting completion',
+            'Money received',
+            'Needs attention',
+          ].map((k) => (
             <button key={k} aria-pressed={category === k} onClick={() => navigate(k)}>
               {k} ·{' '}
-              {k === 'Needs attention'
-                ? escalated.length
-                : k === 'Money received'
-                  ? payments.length + list('Cash movements').length
-                  : list(k).length}
+              {k === 'Paid orders awaiting completion'
+                ? awaiting.length
+                : k === 'Needs attention'
+                  ? escalated.length
+                  : k === 'Money received'
+                    ? payments.length + list('Cash movements').length
+                    : list(k).length}
             </button>
           ))}
         </div>
@@ -901,6 +929,13 @@ export function DailyReview({ p, user, match, go }: Props) {
                   <td>
                     {state(i)}
                     <small>{byKey.get(i.id)?.due}</small>
+                    {category === 'Paid orders awaiting completion' && (
+                      <small>
+                        {r.people.find((x) => x.id === byKey.get(i.id)?.owner)?.name ??
+                          'Unassigned'}{' '}
+                        · {i.serviceHold}
+                      </small>
+                    )}
                   </td>
                 </tr>
               ))}

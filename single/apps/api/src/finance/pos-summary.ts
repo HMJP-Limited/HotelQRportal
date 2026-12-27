@@ -92,6 +92,7 @@ export function shiftPeriod(day: string, from: string, to: string, zone: string)
   return { start: instant(day, from, zone), end: instant(endDay, to, zone), timed: true };
 }
 type Window = {
+  completionIds?: string[];
   executiveOnly?: boolean;
   withCosts?: boolean;
   historyOutlets?: string[];
@@ -233,6 +234,14 @@ export async function summary(tx: Tx, sites: Site[], w: Window) {
       ['completed', 'delivered', 'completed_with_comp'].includes(o.status)
         ? 'covered'
         : (link?.state ?? 'review');
+    if (
+      !cancelled &&
+      !internal &&
+      ['placed', 'accepted', 'preparing', 'ready', 'delivered', 'out_for_delivery'].includes(
+        o.status,
+      )
+    )
+      w.completionIds?.push(o.id);
     let amount = 0;
     if (cancelled) totals.cancelled++;
     else {
