@@ -25,9 +25,12 @@ export const terminalPolicy = z
   })
   .strict();
 
-type Assignment = { propertyId: string; outletId?: string | null };
-// A locked till requires the account itself to be outlet-scoped. Never transform a
-// property-wide administrator into an outlet-level administrator.
+type Assignment = { role?: string; propertyId: string; outletId?: string | null };
+// The authenticated hotel owner may manage an approved device without rewriting
+// their assignment. The terminal policy (station, routes and cash settings) still applies.
+function ownsDevice(roles: Assignment[], p: string) {
+  return roles.some((r) => r.propertyId === p && r.role === 'group_admin' && !r.outletId);
+}
 export function checkTerminal(
   device: { platform: string; terminal: unknown; status: string; propertyId: string },
   roles: Assignment[],
@@ -38,6 +41,7 @@ export function checkTerminal(
     throw new ForbiddenException('Approve this terminal in QR Admin.');
   if (
     policy.data.outletId &&
+    !ownsDevice(roles, device.propertyId) &&
     (!roles.length ||
       roles.some((r) => r.propertyId !== device.propertyId || r.outletId !== policy.data.outletId))
   )
@@ -174,7 +178,9 @@ export function androidProfile(
   const assigned = roles.filter((r) => r.propertyId === device.propertyId);
   if (
     !assigned.length ||
-    (outletId && roles.some((r) => r.outletId !== outletId || r.propertyId !== device.propertyId))
+    (outletId &&
+      !ownsDevice(roles, device.propertyId) &&
+      roles.some((r) => r.outletId !== outletId || r.propertyId !== device.propertyId))
   )
     throw new ForbiddenException('This device requires an account assigned only to its outlet.');
   return {

@@ -2324,6 +2324,7 @@ model McpPolicy {
 }
 
 model McpClient {
+  blockedTools String[] @default([])
   id String @id @default(uuid())
   propertyId String
   name String
@@ -2339,6 +2340,7 @@ model McpClient {
 }
 
 model McpGrant {
+  mfaAt DateTime?
   oauthClientId String?
   id String @id @default(uuid())
   propertyId String

@@ -152,7 +152,7 @@ try {
     await call('POST', base + '/clients', ownerHeaders, {
       name: 'Fixture client',
       redirects: [redirect],
-      roles,
+      roles: [...roles, 'director', 'stock_keeper'],
       groups,
       outletIds: [],
     }),
@@ -372,6 +372,23 @@ try {
   console.log(
     'Dynamic registration, staff password sign-in, both ChatGPT callbacks, ten scoped roles, refresh and revocation passed.',
   );
+  for (const role of ['director', 'stock_keeper']) {
+    const specialist = await user(role, hotel.id, null);
+    const session = await connect(specialist, groups.join(' '), null);
+    const names = (await tool(session.access_token, 'get_my_scope')).tools;
+    assert(names.includes('explain_my_access'));
+    assert(names.includes(role === 'director' ? 'get_director_dashboard' : 'get_stores'));
+    assert(!names.includes('confirm_collection') && !names.includes('place_assisted_order'));
+    if (role === 'director') {
+      assert(!names.includes('prepare_shift_request'));
+      await tool(session.access_token, 'get_director_dashboard', {
+        from: '2025-01-01T00:00',
+        to: '2025-01-02T00:00',
+      });
+    } else await tool(session.access_token, 'get_stores', {});
+    await denied(session.access_token, 'list_orders', { outletId: one.id });
+    console.log('PASS specialist', role);
+  }
   const tokens = {};
   for (const role of roles) {
     const account = people[role];
@@ -391,13 +408,19 @@ try {
     );
     assert.equal(
       names.includes('place_assisted_order'),
-      ['cashier', 'waiter', 'front_desk', 'manager', 'property_admin', 'group_admin'].includes(
-        role,
-      ),
+      ['cashier', 'waiter', 'front_desk', 'group_admin'].includes(role),
       role,
     );
-    assert.equal(names.includes('confirm_collection'), role === 'cashier', role);
-    assert.equal(names.includes('apply_check_split'), role === 'cashier', role);
+    assert.equal(
+      names.includes('confirm_collection'),
+      ['cashier', 'group_admin'].includes(role),
+      role,
+    );
+    assert.equal(
+      names.includes('apply_check_split'),
+      ['cashier', 'group_admin'].includes(role),
+      role,
+    );
     assert.deepEqual((await tool(token, 'get_my_scope', {})).tools, [...names].sort());
     await tool(token, 'get_hotel_information', {});
     assert.equal(names.includes('get_folio_pdf'), false);
@@ -457,6 +480,23 @@ try {
       assert.ok(
         names.every((n) =>
           [
+            'get_my_access',
+            'adjust_stock',
+            'get_duty_stock',
+            'get_executive_orders',
+            'get_oversight_report',
+            'get_stores',
+            'get_team',
+            'list_my_shifts',
+            'list_shift_handovers',
+            'list_staff_approvals',
+            'list_staff_notifications',
+            'list_stock_requests',
+            'prepare_read_notifications',
+            'prepare_shift_handover',
+            'prepare_shift_request',
+            'prepare_stock_request',
+            'record_stock_count',
             'get_my_scope',
             'explain_my_access',
             'get_hotel_information',
@@ -571,7 +611,27 @@ try {
   const ownerTools = (await rpc(propertyOwner, 'tools/list')).result.tools;
   const ownerNames = ownerTools.map((t) => t.name);
   assert.deepEqual(ownerNames, [...ownerNames].sort());
-  assert.ok(ownerNames.length >= 142);
+  assert.ok(ownerNames.length >= 200);
+  console.log('Full owner directory', ownerNames.length);
+  for (const name of [
+    'get_my_access',
+    'list_my_reports',
+    'get_team',
+    'list_access_groups',
+    'get_transaction_privileges',
+    'get_sku_catalogue',
+    'get_stores',
+    'get_finance_workspace',
+    'list_categories',
+    'list_rooms',
+    'list_admin_outlets',
+    'get_catalogue',
+  ]) {
+    console.log('Owner read', name);
+    await tool(propertyOwner, name);
+  }
+  await tool(propertyOwner, 'prepare_collection', { outletId: one.id });
+  await denied(propertyOwner, 'prepare_collection', { outletId: three.id });
   assert.ok(
     ownerTools.every((t) => t.inputSchema.properties && t.annotations?.readOnlyHint !== undefined),
   );
@@ -634,7 +694,7 @@ try {
   assert.deepEqual((await tool(propertyOwner, 'get_my_scope', {})).tools, ownerNames);
   assert.equal(new Set(ownerNames).size, ownerNames.length);
   assert.ok(ownerNames.includes('get_folio_pdf'));
-  assert.ok(!ownerNames.includes('confirm_collection'));
+  assert.ok(ownerNames.includes('confirm_collection'));
   assert.ok(ownerTools.every((t) => t.inputSchema.type === 'object'));
   console.log('Property owner catalogue', JSON.stringify(ownerNames));
   const missing = [
@@ -654,7 +714,7 @@ try {
     tool: 'confirm_collection',
     visibleTools: ownerNames.filter((n) => !missing.includes(n)),
   });
-  assert.equal(diagnostic.reason, 'cashier_required');
+  assert.equal(diagnostic.reason, 'allowed');
   assert.deepEqual(diagnostic.missingInClient, missing);
   for (const name of [
     'list_fiscal_exceptions',
@@ -1742,6 +1802,9 @@ try {
       where: { id: delegate.id },
       data: { staffDirectoryPropertyId: hotel.id, jobTitle: 'Supervisor' },
     });
+    const observer = (await connect(delegate, groups.join(' '), null)).access_token;
+    await denied(observer, 'list_breakfast_receipts', { day });
+    await db.user.update({ where: { id: delegate.id }, data: { jobTitle: null } });
     const delegated = (await connect(delegate, groups.join(' '), null)).access_token;
     await denied(delegated, 'preview_order_reassignment', { orderIds: [actual.id] });
     await db.$executeRaw`insert into staff_page_grants(assignment_id,user_id,property_id,role,tasks)
@@ -1895,7 +1958,28 @@ try {
   );
   const revoked = await call('GET', '/mcp', bearer(rotated.access_token));
   assert.equal(revoked.statusCode, 401);
+  const editedClient = {
+    name: 'Fixture client',
+    redirects: [redirect],
+    roles: [...roles, 'director', 'stock_keeper'],
+    groups,
+    outletIds: [],
+    blockedTools: ['prepare_collection'],
+  };
+  const editPath = base + '/clients/' + client.id;
+  assert.equal(
+    (await call('PUT', editPath, ownerHeaders, { ...editedClient, blockedTools: ['unknown_tool'] }))
+      .statusCode,
+    400,
+  );
+  success(await call('PUT', editPath, ownerHeaders, editedClient));
+  assert.equal((await call('GET', '/mcp', bearer(propertyOwner))).statusCode, 401);
+  const revisedToken = (await connect(admin, groups.join(' '), null)).access_token;
+  const newTools = (await rpc(revisedToken, 'tools/list')).result.tools.map((t) => t.name);
+  assert.ok(!newTools.includes('prepare_collection') && newTools.includes('confirm_collection'));
+  await denied(revisedToken, 'prepare_collection', { outletId: one.id });
   success(await call('PUT', base, ownerHeaders, { enabled: false }));
+  assert.equal((await call('GET', '/mcp', bearer(revisedToken))).statusCode, 401);
   assert.equal((await call('GET', '/mcp', bearer(tokens.group_admin))).statusCode, 401);
   assert.equal((await register(callback)).statusCode, 403);
   console.log(

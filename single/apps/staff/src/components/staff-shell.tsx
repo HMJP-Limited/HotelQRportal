@@ -119,7 +119,13 @@ export function StaffShell(props: ShellProps) {
     if (!assistance) window.location.replace('/login');
   }
   if (signingOut) return <SignInSkeleton label="Signing out…" />;
-  if (isReportingDirector(props.user)) return <DirectorWorkspace {...props} onSignOut={signOut} />;
+  if (isReportingDirector(props.user))
+    return (
+      <>
+        <DirectorWorkspace {...props} onSignOut={signOut} />
+        <McpDialog />
+      </>
+    );
   if (!assistance && !pos?.practice && (pathname === '/accounts' || pathname === '/stores'))
     return (
       <RoleWorkspace

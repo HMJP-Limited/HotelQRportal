@@ -137,6 +137,10 @@ export function managementOnly(
   user: StaffAccessIdentity & { supervisor?: boolean },
   propertyId: string,
 ) {
+  if (
+    user.roles.some((r) => r.propertyId === propertyId && r.role === 'group_admin' && !r.outletId)
+  )
+    return false;
   return (
     !!user.supervisor ||
     user.roles.some(
@@ -156,8 +160,9 @@ export function takesOrders(
     (r) =>
       (!propertyId || r.propertyId === propertyId) &&
       !managementOnly(user, r.propertyId) &&
-      (((!r.outletId || !outlet || r.outletId === outlet) &&
-        (ORDER_TAKER_ROLES as readonly string[]).includes(r.role)) ||
+      ((r.role === 'group_admin' && !r.outletId) ||
+        ((!r.outletId || !outlet || r.outletId === outlet) &&
+          (ORDER_TAKER_ROLES as readonly string[]).includes(r.role)) ||
         user.grants?.some(
           (g) =>
             g.propertyId === r.propertyId &&

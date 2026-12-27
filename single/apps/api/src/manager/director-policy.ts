@@ -33,13 +33,22 @@ export const directorPolicy = z.strictObject({
 });
 export type DirectorPolicy = z.infer<typeof directorPolicy>;
 export type DirectorScope = Awaited<ReturnType<typeof directorScope>>;
-export async function directorScope(tx: Tx, p: string, u: string, lock = false) {
+export async function directorScope(
+  tx: Tx,
+  p: string,
+  u: string,
+  lock = false,
+  allowOwner = false,
+) {
   const roles = await tx.roleAssignment.findMany({
     where: { propertyId: p, userId: u },
     select: { id: true, role: true, outletId: true },
     orderBy: { id: 'asc' },
   });
-  if (!roles.length || roles.some((r) => r.role !== 'director'))
+  if (
+    !(allowOwner && roles.some((r) => r.role === 'group_admin' && !r.outletId)) &&
+    (!roles.length || roles.some((r) => r.role !== 'director'))
+  )
     throw new ForbiddenException('Director assignment required.');
   const assignments = roles.map((r) => r.id + ':' + (r.outletId ?? '*'));
   const [row] = await tx.$queryRaw<

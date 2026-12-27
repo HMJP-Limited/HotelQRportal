@@ -163,7 +163,7 @@ export function registerBreakfast(read: RegisterRead, write: RegisterWrite, lead
           .map((r) => ({ ...r, people: r.people?.map((p, slot) => ({ ...p, slot })) ?? null })),
       };
     },
-    true,
+    false,
   );
   read(
     'list_breakfast_receipts',
@@ -212,7 +212,7 @@ export function registerBreakfast(read: RegisterRead, write: RegisterWrite, lead
         bills: matches.slice((i.page - 1) * i.pageSize, i.page * i.pageSize),
       };
     },
-    true,
+    false,
   );
   write(
     'prepare_breakfast_delivery',
@@ -228,7 +228,7 @@ export function registerBreakfast(read: RegisterRead, write: RegisterWrite, lead
         amendHistory: true,
         requestId: c.key,
       }),
-    true,
+    false,
   );
   write(
     'prepare_breakfast_update',
@@ -237,7 +237,7 @@ export function registerBreakfast(read: RegisterRead, write: RegisterWrite, lead
     'Prepare a register, correction or fulfilment action against the current room revision. Use recordPastService with amendHistory and a reason for dated entries. No payment confirmation.',
     breakfastInput,
     prepare,
-    true,
+    false,
   );
   write(
     'prepare_breakfast_rooms',
@@ -262,6 +262,6 @@ export function registerBreakfast(read: RegisterRead, write: RegisterWrite, lead
         preview: { ...summary(b, changes), reason: i.reason },
       };
     },
-    true,
+    false,
   );
 }

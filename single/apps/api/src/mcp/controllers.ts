@@ -35,7 +35,7 @@ import {
   resource,
 } from './access.js';
 import { invitationTools } from './invitations.js';
-import { requiresStepUp } from './tools.js';
+import { requiresStepUp, toolDirectory } from './tools.js';
 import { McpRuntime } from './runtime.js';
 import { resolveStaffTenantScope } from '../prisma/tenant-context.js';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
@@ -319,6 +319,7 @@ export class McpAdminController {
       endpoint: resource(),
       groups,
       roles: roleNames,
+      tools: toolDirectory(),
       outlets,
       clients,
       grants: grants.map((g) => ({
@@ -379,6 +380,7 @@ export class McpAdminController {
     @Body(new ZodValidationPipe(clientSchema)) b: z.infer<typeof clientSchema>,
   ) {
     await this.owner(a, p, true, step);
+    validateTools(b.blockedTools);
     const ids = [...new Set(b.outletIds)];
     if (
       ids.length !==
@@ -401,6 +403,7 @@ export class McpAdminController {
     @Body(new ZodValidationPipe(clientSchema)) settings: z.infer<typeof clientSchema>,
   ) {
     await this.owner(actor, propertyId, true, step);
+    validateTools(settings.blockedTools);
     const ids = [...new Set(settings.outletIds)];
     if (
       ids.length !==
@@ -415,7 +418,13 @@ export class McpAdminController {
         where: { clientId: id, propertyId, revokedAt: null },
         data: { revokedAt: new Date() },
       }),
-      this.audit(actor, propertyId, 'client.update', { id, groups: settings.groups }),
+      this.audit(actor, propertyId, 'client.update', {
+        id,
+        groups: settings.groups,
+        ...(settings.blockedTools ? { blockedTools: settings.blockedTools } : {}),
+        roles: settings.roles,
+        outletIds: settings.outletIds,
+      }),
     ]);
     return { id };
   }
@@ -463,4 +472,9 @@ export class McpAdminController {
       data: { actorType: 'staff', actorId: a.id, propertyId: p, action: 'mcp.' + event, after },
     });
   }
+}
+
+function validateTools(blocked: string[] = []) {
+  const names = new Set(toolDirectory().map((t) => t.name));
+  if (blocked.some((k) => !names.has(k))) throw new BadRequestException('Unknown MCP tool');
 }

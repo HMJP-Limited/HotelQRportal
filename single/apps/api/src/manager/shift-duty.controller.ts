@@ -48,7 +48,7 @@ const selection = z.strictObject({ day: z.iso.date(), outletId: z.uuid() });
 const startInput = selection.extend({ startsAt: z.iso.datetime(), endsAt: z.iso.datetime() });
 const requestInput = z.strictObject({ requestedEnd: localTime, reason });
 const change = z.strictObject({ updatedAt: z.iso.datetime(), reason });
-const extendInput = z.discriminatedUnion('decision', [
+export const extendInput = z.discriminatedUnion('decision', [
   change.extend({ decision: z.literal('extend'), endsAt: localTime }),
   change.extend({ decision: z.literal('approved'), requestId: z.uuid(), endsAt: localTime }),
   change.extend({ decision: z.literal('declined'), requestId: z.uuid() }),
