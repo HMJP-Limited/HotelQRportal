@@ -55,7 +55,7 @@ export const AUTH_DESIGN_COPY = {
   quiet_focus: {
     key: 'quiet',
     title: 'One clear step at a time.',
-    story: 'An uncluttered path from work email to verified access.',
+    story: 'An uncluttered path from email or phone to verified access.',
   },
   shift_desk: {
     key: 'shift',
@@ -75,7 +75,7 @@ export const AUTH_DESIGN_COPY = {
   access_hub: {
     key: 'hub',
     title: 'Choose your way in.',
-    story: 'Work email, passkey or staff badge. The right path for each member of the team.',
+    story: 'Email or phone, passkey or staff badge. The right path for each member of the team.',
   },
 } satisfies Record<AuthDesign, { key: string; title: string; story: string }>;
 

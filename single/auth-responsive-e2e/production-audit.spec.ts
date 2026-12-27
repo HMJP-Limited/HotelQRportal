@@ -171,7 +171,7 @@ for (const theme of themes) {
     await staffFixture(page, theme);
     await page.goto('/login');
     await expect(page.locator('main')).toHaveAttribute('data-auth-theme', theme);
-    if (theme === 'access_hub') await page.getByRole('button', { name: /^Work email/ }).click();
+    if (theme === 'access_hub') await page.getByRole('button', { name: /^Email or phone/ }).click();
     if (theme === 'scan')
       await page.getByRole('button', { name: 'Email & password', exact: true }).click();
     if (theme === 'shift_desk')

@@ -17,7 +17,7 @@ type Props = Pick<
   | 'children'
 >;
 const steps = [
-  { label: 'Work email', icon: Mail },
+  { label: 'Email or phone', icon: Mail },
   { label: 'Password', icon: KeyRound },
   { label: 'Verification', icon: ShieldCheck },
 ];
@@ -88,7 +88,7 @@ export function PromptAuthFrame({
               ? 'Keep your recovery codes somewhere private. Each one can help you sign in if your authenticator is unavailable.'
               : security
                 ? 'Use your authenticator to confirm it’s you, then continue to your hotel workspace.'
-                : 'Start with your work email. We’ll guide you through your password and any verification your account requires.'}
+                : 'Start with your email or phone number. We’ll guide you through your password and any verification your account requires.'}
           </p>
           <div className="prompt-note">
             <span aria-hidden="true">“</span>
