@@ -15,9 +15,16 @@ test('Prompt advances with Enter, validates email locally and clears passwords w
   const email = page.locator('input[name=email]');
   await expect(email).toBeVisible();
   await expect(page.locator('input[name=password]')).toHaveCount(0);
-  await email.fill('invalid-address');
-  await email.press('Enter');
-  await expect(page.locator('input[name=password]')).toHaveCount(0);
+  for (const invalid of ['invalid-address', '   ', '01234']) {
+    await email.fill(invalid);
+    await email.press('Enter');
+    await expect(email).toBeFocused();
+    await expect(email).toHaveJSProperty(
+      'validationMessage',
+      'Enter a valid email address or phone number.',
+    );
+    await expect(page.locator('input[name=password]')).toHaveCount(0);
+  }
   expect(loginRequests).toBe(0);
   await email.fill('owner@example.test');
   await email.press('Enter');
@@ -29,11 +36,11 @@ test('Prompt advances with Enter, validates email locally and clears passwords w
   await password.fill('A-fixture-password1!');
   await page.getByRole('button', { name: 'Show password' }).click();
   await expect(password).toHaveAttribute('type', 'text');
-  await page.getByRole('button', { name: 'Change email' }).click();
+  await page.getByRole('button', { name: 'Change sign-in details' }).click();
   await expect(email).toBeFocused();
   await expect(email).toHaveValue('owner@example.test');
   await expect(password).toHaveCount(0);
-  await expect(page.locator('.prompt-progress [aria-current=step]')).toHaveText('Work email');
+  await expect(page.locator('.prompt-progress [aria-current=step]')).toHaveText('Email or phone');
   await email.press('Enter');
   await expect(password).toHaveValue('');
   await expect(password).toHaveAttribute('type', 'password');
@@ -76,7 +83,7 @@ test('Prompt keeps alternate sign-in failures on the email step', async ({ page 
   );
   await expect(page.getByLabel('Six-digit staff PIN')).toHaveAttribute('type', 'password');
   await page.getByLabel('Six-digit staff PIN').fill('123456');
-  await page.getByRole('button', { name: 'Use email and password' }).click();
+  await page.getByRole('button', { name: 'Use email or phone and password' }).click();
   await expect(page.locator('input[name=email]')).toBeVisible();
   await expect(page.locator('input[name=password]')).toHaveCount(0);
   await expect(page.locator('input[name=pin]')).toHaveCount(0);

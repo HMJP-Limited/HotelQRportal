@@ -46,9 +46,8 @@ test('Access Hub keeps MFA separate, retries safely and accepts a recovery code'
   });
   await page.goto('/login?theme=access_hub');
   await expectHotelIdentity(page.locator('main header'));
+  await page.getByRole('button', { name: /^Email or phone/ }).click();
   const signIn = async () => {
-    if (await page.getByRole('button', { name: /^Work email/ }).count())
-      await page.getByRole('button', { name: /^Work email/ }).click();
     await page.locator('input[name=email]').fill('OWNER@example.test');
     await page.locator('input[name=password]').fill('A-fixture-password1!');
     await page.locator('input[name=password]').press('Enter');
@@ -117,10 +116,10 @@ test('Access Hub guides keyboard entry and clears values when returning to its c
   await page.goto('/login');
   const choice = page.getByRole('group', { name: 'Choose a sign-in method' });
   await expect(choice.getByRole('button')).toHaveCount(3);
-  await expect(page.getByRole('button', { name: /^Work email/ })).toBeFocused();
+  await expect(page.getByRole('button', { name: /^Email or phone/ })).toBeFocused();
   await page.getByRole('button', { name: /^Passkey/ }).click();
   await expect(page.getByRole('alert')).toBeVisible();
-  await page.getByRole('button', { name: /^Work email/ }).press('Enter');
+  await page.getByRole('button', { name: /^Email or phone/ }).press('Enter');
   await expect(page.getByRole('alert')).toHaveCount(0);
   await expect(page.locator('input[name=email]')).toBeFocused();
   await expect(choice).toHaveCount(0);
@@ -129,14 +128,14 @@ test('Access Hub guides keyboard entry and clears values when returning to its c
   await page.getByRole('button', { name: 'Show password' }).click();
   await page.getByRole('button', { name: 'Choose another sign-in method' }).click();
   await expect(page.locator('input[name=password]')).toHaveCount(0);
-  await expect(page.getByRole('button', { name: /^Work email/ })).toBeFocused();
+  await expect(page.getByRole('button', { name: /^Email or phone/ })).toBeFocused();
   await page.getByRole('button', { name: /^Staff badge/ }).click();
   await expect(page.getByLabel('Badge code')).toBeFocused();
   await page.getByLabel('Badge code').fill('fixture-badge');
   await page.getByLabel('Six-digit staff PIN').fill('123456');
   await page.getByRole('button', { name: 'Show staff PIN' }).click();
   await page.getByRole('button', { name: /Choose another sign-in method/ }).click();
-  await page.getByRole('button', { name: /^Work email/ }).click();
+  await page.getByRole('button', { name: /^Email or phone/ }).click();
   await expect(page.locator('input[name=password]')).toHaveValue('');
   await expect(page.locator('input[name=password]')).toHaveAttribute('type', 'password');
   await page.getByRole('button', { name: 'Choose another sign-in method' }).click();
@@ -182,7 +181,7 @@ test('Access Hub shows only enabled methods and supports email-only fallback', a
       await expect(page.getByRole('button', { name: /^Staff badge/ })).toHaveCount(
         next.badgeEnabled ? 1 : 0,
       );
-      await page.getByRole('button', { name: /^Work email/ }).click();
+      await page.getByRole('button', { name: /^Email or phone/ }).click();
     } else {
       await expect(page.locator('.auth-choice')).toHaveCount(0);
       await expect(page.getByRole('button', { name: /Choose another/ })).toHaveCount(0);

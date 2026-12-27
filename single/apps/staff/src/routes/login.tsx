@@ -14,6 +14,7 @@ import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   SsoStatusSchema,
+  StaffLoginSchema,
   StaffSuperAdminSetupStatusSchema,
   StaffAuthThemeSchema,
   type StaffAuthTheme,
@@ -733,8 +734,11 @@ function CredentialForm({
       onSubmit={(event) => {
         if (progressive && !identified) {
           event.preventDefault();
-          const input = event.currentTarget.elements.namedItem('email');
-          if (input instanceof HTMLInputElement && input.reportValidity()) setIdentified(true);
+          const input = emailInput.current;
+          if (!input) return;
+          const valid = StaffLoginSchema.shape.email.safeParse(input.value).success;
+          input.setCustomValidity(valid ? '' : t('login.invalidIdentifier'));
+          if (input.reportValidity()) setIdentified(true);
         } else onSubmit(event);
       }}
       aria-label="Staff sign in"
@@ -789,7 +793,10 @@ function CredentialForm({
             placeholder={t('login.email')}
             required
             value={email}
-            onChange={(event) => setEmail(event.target.value)}
+            onChange={(event) => {
+              event.currentTarget.setCustomValidity('');
+              setEmail(event.currentTarget.value);
+            }}
           />
         </label>
       )}

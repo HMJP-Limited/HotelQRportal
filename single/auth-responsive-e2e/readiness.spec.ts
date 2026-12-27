@@ -20,7 +20,7 @@ for (const theme of ['workspace', 'scan', 'prompt', 'access_hub']) {
     await expect(page.locator('main')).toHaveAttribute('data-auth-theme', theme);
     if (theme === 'scan')
       await page.getByRole('button', { name: 'Email & password', exact: true }).click();
-    if (theme === 'access_hub') await page.getByRole('button', { name: /^Work email/ }).click();
+    if (theme === 'access_hub') await page.getByRole('button', { name: /^Email or phone/ }).click();
     const email = page.locator('input[name=email]');
     await email.fill('OWNER@example.test');
     if (theme === 'prompt') await email.press('Enter');

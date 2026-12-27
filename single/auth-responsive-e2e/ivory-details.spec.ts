@@ -31,7 +31,7 @@ test('Ivory Identity clears failed method messages, badge values and password vi
   await page.getByLabel('Badge code').fill('fixture-badge');
   await page.getByLabel('Six-digit staff PIN').fill('123456');
   await page.getByRole('button', { name: 'Show staff PIN' }).click();
-  await page.getByRole('button', { name: 'Use email and password', exact: true }).click();
+  await page.getByRole('button', { name: 'Use email or phone and password', exact: true }).click();
   await expect(page.locator('input[name=pin]')).toHaveCount(0);
   await page.locator('input[name=password]').fill('A-fixture-password1!');
   await page.getByRole('button', { name: 'Show password' }).click();
@@ -39,7 +39,7 @@ test('Ivory Identity clears failed method messages, badge values and password vi
   await expect(page.getByLabel('Badge code')).toHaveValue('');
   await expect(page.getByLabel('Six-digit staff PIN')).toHaveValue('');
   await expect(page.getByLabel('Six-digit staff PIN')).toHaveAttribute('type', 'password');
-  await page.getByRole('button', { name: 'Use email and password', exact: true }).click();
+  await page.getByRole('button', { name: 'Use email or phone and password', exact: true }).click();
   await expect(page.locator('input[name=password]')).toHaveValue('');
   await expect(page.locator('input[name=password]')).toHaveAttribute('type', 'password');
   await layout(page, 'Ivory Identity method return');

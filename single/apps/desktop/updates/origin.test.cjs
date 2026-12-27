@@ -46,10 +46,14 @@ test('manual downloads use the approved filename and identical updater bytes', a
   assert.equal((await fetch(link, { method: 'POST' })).status, 405);
 });
 
-test('RC48.92 names isolate Standard, Legacy updates and Legacy Auto Setup', () => {
-  const version = '1.0.0-rc.48.92';
-  assert.equal(downloadName(version), 'HotelQR-POS-RC48.92-Standard-Windows10-11-x64.exe');
-  assert.equal(downloadName(version + '-legacy'), 'HotelQR-POS-RC48.92-Legacy-Update-Windows7-SP1-x64.exe');
-  assert.equal(downloadName(version + '-legacy', true), 'HotelQR-POS-RC48.92-Legacy-AutoSetup-Windows7-SP1-x64.exe');
-  for (const invalid of ['48.0', '48.05', '48.93']) assert.throws(() => downloadName('1.0.0-rc.' + invalid));
+test('current release names isolate Standard, Legacy updates and Legacy Auto Setup', () => {
+  const { version } = require('../package.json');
+  const match = /^1\.0\.0-rc\.48\.(\d+)$/.exec(version);
+  assert.ok(match);
+  const prefix = 'HotelQR-POS-RC48.' + match[1];
+  assert.equal(downloadName(version), prefix + '-Standard-Windows10-11-x64.exe');
+  assert.equal(downloadName(version + '-legacy'), prefix + '-Legacy-Update-Windows7-SP1-x64.exe');
+  assert.equal(downloadName(version + '-legacy', true), prefix + '-Legacy-AutoSetup-Windows7-SP1-x64.exe');
+  const next = '48.' + (Number(match[1]) + 1);
+  for (const invalid of ['48.0', '48.05', next]) assert.throws(() => downloadName('1.0.0-rc.' + invalid));
 });
