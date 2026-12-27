@@ -15,6 +15,10 @@ with dates as(select ${from}::date+i as d from generate_series(0,${through}::dat
 activity as (
  select "outletId" site,("placedAt" at time zone 'UTC' at time zone ${zone})::date d from active_orders where "propertyId"=${p} and not "isSynthetic"
  union all select o."outletId",(coalesce(t."capturedAt",t."createdAt") at time zone 'UTC' at time zone ${zone})::date from payments t join active_orders o on o.id=t."orderId" where o."propertyId"=${p} and not o."isSynthetic"
+ union all select o."outletId",(c."collectedAt" at time zone 'UTC' at time zone ${zone})::date from cash_collections c join active_orders o on o.id=c."orderId" where o."propertyId"=${p} and not o."isSynthetic"
+ union all select o."outletId",(c."createdAt" at time zone 'UTC' at time zone ${zone})::date from cash_payouts c join active_orders o on o.id=c."orderId" where o."propertyId"=${p} and not o."isSynthetic"
+ union all select o."outletId",(m."requestedAt" at time zone 'UTC' at time zone ${zone})::date from manager_action_requests m join active_orders o on o.id=m."orderId" where o."propertyId"=${p} and not o."isSynthetic"
+ union all select s.destination,(o."placedAt" at time zone 'UTC' at time zone ${zone})::date from split_sales s join active_orders o on o.id=s.order_id where o."propertyId"=${p} and not o."isSynthetic"
  union all select location,(created at time zone ${zone})::date from store_effective24 where property_id=${p}
  union all select "outletId","incurredOn" from expenses where "propertyId"=${p}
  union all select outlet_id,(created at time zone ${zone})::date from active_owner_orders where property_id=${p}

@@ -30,6 +30,7 @@ type Device = {
   target: string | null;
   previous: string | null;
   seenAt: string | null;
+  changedAt?: string | null;
   immediate: boolean;
   requested?: string;
   reason?: string;
@@ -385,9 +386,10 @@ function SoftwarePanel({
     'Paused',
     'Awaiting setup',
     'Offline',
+    'Pending over 1 hour',
   ];
   const matches = (row: (typeof summary)[number], id: string) =>
-    id === 'All' || (id === 'Offline' ? row.offline : row.state === id);
+    id === 'All' || (id==='Pending over 1 hour' ? row.stale : id === 'Offline' ? row.offline : row.state === id);
   const visible = summary.filter(
     (row) =>
       matches(row, filter) &&
@@ -492,7 +494,7 @@ function SoftwarePanel({
               </div>
               <p>
                 Current means the latest signed release for this edition and channel. Offline can
-                overlap other groups. Rollback checks use the signed catalogue. Verify the local
+                overlap other groups. The one-hour flag uses the last update change and excludes known holds and pauses. Rollback checks use the signed catalogue. Verify the local
                 copy on the PC before recovery.
               </p>
               <div className="sw-line">
@@ -535,7 +537,7 @@ function SoftwarePanel({
                       </tr>
                     </thead>
                     <tbody>
-                      {visible.map(({ d, state, next, advice, problem, rollback }) => (
+                      {visible.map(({ d, state, next, advice, problem, rollback, stale, minutes, recovery }) => (
                         <tr key={d.id}>
                           <td>
                             <strong>{d.name}</strong>
@@ -548,9 +550,15 @@ function SoftwarePanel({
                           <td>{next || '—'}</td>
                           <td>
                             {rollback || 'None reported'}
-                            {problem && <small>Unavailable</small>}
+                            <small>{problem?'Unavailable · ':''}{recovery}</small>
                           </td>
-                          <td>{advice}</td>
+                          <td>
+                            <strong>{advice}</strong>
+                            <small>{minutes===null?'No updater check recorded':minutes<60?minutes+' min since last check':'Last check '+accessDate(d.seenAt)}</small>
+                            {d.target&&d.target!==d.version&&<small>{explain[d.status??'']??'No report'}{d.status==='downloading'&&d.percent!=null?' · '+d.percent+'%':''}{stale?' · Pending for at least an hour':''}</small>}
+                            {d.blocker&&d.blocker!=='idle'&&<small>{explain[d.blocker]??'Check terminal'}</small>}
+                            <button type="button" onClick={()=>inspect(d.id)}>View diagnostics</button>
+                          </td>
                         </tr>
                       ))}
                     </tbody>

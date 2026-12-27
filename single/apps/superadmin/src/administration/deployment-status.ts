@@ -9,6 +9,10 @@ type Device = {
   status: string | null;
   paused: boolean;
   hold?: string;
+  changedAt?: string | null;
+  seenAt?: string | null;
+  percent?: number;
+  blocker?: string;
 };
 
 export function deploymentStatus(releases: Release[], now = Date.now()) {
@@ -37,6 +41,16 @@ export function deploymentStatus(releases: Release[], now = Date.now()) {
       pending &&
       (!versions.has(d.target) ||
         (!!d.version && d.target.endsWith('-legacy') !== d.version.endsWith('-legacy')));
+    const changed = d.changedAt ? Date.parse(d.changedAt) : NaN;
+    const stale = !!(
+      pending &&
+      !d.paused &&
+      !d.hold &&
+      Number.isFinite(changed) &&
+      now - changed >= 60 * 60000
+    );
+    const last = d.seenAt ? Date.parse(d.seenAt) : NaN;
+    const minutes = Number.isFinite(last) ? Math.max(0, Math.floor((now - last) / 60000)) : null;
     const failed = ['failed', 'recovered'].includes(d.status ?? '');
     const state =
       failed || unavailable || problem
@@ -54,6 +68,13 @@ export function deploymentStatus(releases: Release[], now = Date.now()) {
                   : 'Other version';
     return {
       state,
+      stale,
+      minutes,
+      recovery: problem
+        ? 'Package missing or incompatible'
+        : rollback
+          ? 'Signed version in catalogue'
+          : 'No prior version reported',
       next,
       offline,
       pending,
@@ -73,13 +94,23 @@ export function deploymentStatus(releases: Release[], now = Date.now()) {
                   ? 'Updates paused'
                   : d.hold === 'open_shift'
                     ? 'Wait for shift close'
-                    : pending
-                      ? 'Follow delivery status'
-                      : !next
-                        ? 'No eligible release'
-                        : state === 'Current'
-                          ? 'On latest eligible release'
-                          : 'Review before assigning',
+                    : d.hold === 'scheduled'
+                      ? 'Wait for maintenance window'
+                      : pending && d.blocker && d.blocker !== 'idle'
+                        ? 'Resolve POS hold'
+                        : stale && d.status === 'dispatching'
+                          ? 'Run diagnostics and check Windows updater service'
+                          : stale && d.status === 'installing'
+                            ? 'Confirm Windows setup status before retrying'
+                            : stale
+                              ? 'Review the last update report before retrying'
+                              : pending
+                                ? 'Follow delivery status'
+                                : !next
+                                  ? 'No eligible release'
+                                  : state === 'Current'
+                                    ? 'On latest eligible release'
+                                    : 'Review before assigning',
     };
   };
 }

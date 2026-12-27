@@ -36,3 +36,31 @@ it('flags lost rollback, unavailable targets and failures without implying deliv
   expect(status({ ...device, status: 'failed' }, false).state).toBe('Review');
   expect(deploymentStatus([{ ...release('86'), expires: 1 }])(device, false).state).toBe('Review');
 });
+
+it('distinguishes old dispatches from holds and keeps rollback checks independent', () => {
+  const at = Date.now();
+  const assess = deploymentStatus([release('91'), release('86'), release('85')], at);
+  const waiting = {
+    ...device,
+    status: 'dispatching',
+    target: release('91').version,
+    version: release('86').version,
+    previous: release('85').version,
+    seenAt: new Date(at - 120000).toISOString(),
+    changedAt: new Date(at - 3600000).toISOString(),
+  };
+  expect(assess(waiting, false)).toMatchObject({
+    stale: true,
+    minutes: 2,
+    recovery: 'Signed version in catalogue',
+    state: 'Pending',
+  });
+  expect(assess(waiting, false).advice).toContain('diagnostics');
+  expect(assess({ ...waiting, hold: 'scheduled' }, false).stale).toBe(false);
+  expect(assess({ ...waiting, paused: true }, false).stale).toBe(false);
+  expect(assess({ ...waiting, changedAt: undefined, seenAt: null }, true)).toMatchObject({
+    stale: false,
+    minutes: null,
+  });
+  expect(assess({ ...waiting, previous: release('85-legacy').version }, false).problem).toBe(true);
+});

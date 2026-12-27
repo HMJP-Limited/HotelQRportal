@@ -56,7 +56,10 @@ export async function activation(tx: Tx, p: string, plan: Plan) {
     }[]
   >`
  select r.location site,r.item,r.minimum,r.target,r.pack,s.id vendor,s.name supplier,b."onHand"-b.reserved free,
- exists(select from store_documents d where d.property_id=r.property_id and d.source=r.location and d.kind='Order' and d.state not in ('Closed','Rejected','Cancelled') and (d.data->>'lines' like '%'||i.sku||'%' or d.data::text like '%'||i.id||'%')) pending
+ exists(select from store_documents d where d.property_id=r.property_id and d.source=r.location and d.kind='Order'
+ and d.state in ('Requested','Pending','Ordered','Part received','Matched')
+ and exists(select from jsonb_array_elements(coalesce(nullif(d.data->>'lineItems',''),'[]')::jsonb) l
+ where l->>'item'=r.item and (l->>'qty')::numeric>coalesce((l->>'received')::numeric,0))) pending
  from store_rules r join stock_balances b on r.item=b."menuItemId" and r.location=b."locationKey" and b."propertyId"=r.property_id
  join menu_items i on i.id=r.item and i."isActive" and i."stockTracked"
  left join suppliers s on s.id=r.supplier and s."propertyId"=r.property_id and s.status='active'

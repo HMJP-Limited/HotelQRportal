@@ -1,3 +1,5 @@
+import { activation } from './activation.js';
+import { inventoryPlan as reviewPlan } from './inventory-onboarding.js';
 import { randomUUID as uuid } from 'node:crypto';
 import { afterAll, it, expect } from 'vitest';
 import { PrismaClient } from '@prisma/client';
@@ -1033,6 +1035,9 @@ it('separates fulfilment from settlement, requires independent evidence for quie
       capturedAt: new Date(from + 'T10:01Z'),
     },
   });
+  expect(
+    (await db.$transaction(async (tx) => activation(tx, p, await reviewPlan(tx, p)))).low,
+  ).toEqual([]);
   const r = await get(owner);
   expect(r.items.find((x) => x.category === 'Orders')).toMatchObject({ due: 0, pending: true });
   expect(r.items.find((x) => x.category === 'Collections')).toMatchObject({
@@ -1068,4 +1073,52 @@ it('separates fulfilment from settlement, requires independent evidence for quie
     data: { placedAt: new Date(through + 'T11:00Z') },
   });
   expect((await get(owner)).items.some((i) => i.status === 'No trading')).toBe(false);
+  const product = await db.menuItem.create({
+    data: {
+      propertyId: p,
+      sku: uuid(),
+      baseNameI18n: { en: 'Drink' },
+      baseDescI18n: { en: 'Drink' },
+    },
+  });
+  const offer = await db.outletMenuItem.create({
+    data: { outletId: outlet, menuItemId: product.id, priceMinor: 12000 },
+  });
+  const guest = await db.guestSession.create({
+    data: { outletId: outlet, orderChannel: 'staff', qrToken: uuid(), signedTokenHash: uuid() },
+  });
+  await db.order.update({ where: { id: order.id }, data: { guestSessionId: guest.id } });
+  await db.orderItem.create({
+    data: {
+      orderId: order.id,
+      outletMenuItemId: offer.id,
+      quantity: 1,
+      menuItemSnapshot: { name: 'Drink' },
+      unitPriceMinor: 12000,
+      linePriceMinor: 12000,
+    },
+  });
+  const bill = (await get(finance)).items.find((i) => i.id === 'order/' + order.id)!;
+  expect(bill.action).toBe('Service');
+  const evidence = {
+    ...cmd,
+    id: bill.id,
+    version: bill.version,
+    note: 'Checked signed pickup record',
+  };
+  await get(finance, evidence);
+  const approve = { ...evidence, decision: 'Approve' as const, revision: 1 };
+  await expect(get(finance, approve)).rejects.toThrow();
+  await get(admin, approve);
+  await expect(get(admin, approve)).rejects.toThrow();
+  expect((await db.order.findUniqueOrThrow({ where: { id: order.id } })).status).toBe('completed');
+  expect(await db.orderEvent.count({ where: { orderId: order.id, toStatus: 'completed' } })).toBe(
+    1,
+  );
+  expect(await db.payment.count({ where: { orderId: order.id } })).toBe(1);
+  expect((await get(finance)).items.find((x) => x.id === bill.id)).toMatchObject({
+    pending: false,
+    due: 0,
+    value: 12000,
+  });
 });
