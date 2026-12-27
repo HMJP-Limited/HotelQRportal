@@ -157,6 +157,8 @@ export function Practice() {
         editor={
           item && (
             <ItemEditor
+              existing={lines}
+              outletId="practice"
               item={item}
               currency="NGN"
               onClose={() => edit('')}

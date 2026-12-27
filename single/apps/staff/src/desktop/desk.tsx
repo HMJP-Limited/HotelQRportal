@@ -1,3 +1,4 @@
+import { useStockCheck, stockError } from '../features/assisted-orders/stock-check.js';
 import { defaultDestination } from '../features/assisted-orders/default-destination.js';
 import { CategoryTab, categoryKey } from '../features/assisted-orders/category-tab.js';
 import { useSalesScanner } from '../features/assisted-orders/scan.js';
@@ -278,6 +279,7 @@ export function Desk(p: Props) {
     vault.removeItem(key);
     setHeld(held.filter((k) => k !== key));
   }
+  const checkStock = useStockCheck(p.outletId, lines, warn);
   const scanner = useSalesScanner({
     currency,
     input,
@@ -287,11 +289,13 @@ export function Desk(p: Props) {
     record: p.connected && !pos?.practice && p.user !== 'practice',
     add(item, units, link, sku) {
       switchMenu(sectionOf(item));
-      add(item, units, link, sku);
+      return add(item, units, link, sku);
     },
   });
-  function add(item: Item, units = 1, scanLinkId?: string, scanSku?: string) {
+  async function add(item: Item, units = 1, scanLinkId?: string, scanSku?: string) {
     if (locked || menu?.paused || !outlet?.open) return;
+    if (!(await checkStock(item, units))) return false;
+    warn('');
     if (item.serviceType && Number(item.priceMinor) === 0) {
       setService(item);
       return;
@@ -311,7 +315,7 @@ export function Desk(p: Props) {
         l.unitPriceMinor === Number(item.priceMinor),
     );
     if (found) {
-      change(found, units);
+      applyChange(found, units);
       return;
     }
     p.setLines([
@@ -330,7 +334,13 @@ export function Desk(p: Props) {
       },
     ]);
   }
-  function change(line: Line, by: number) {
+  async function change(line: Line, by: number) {
+    const item = menu?.items.find((i) => i.id === line.outletMenuItemId);
+    if (by > 0 && (!item || !(await checkStock(item, by)))) return;
+    warn('');
+    applyChange(line, by);
+  }
+  function applyChange(line: Line, by: number) {
     if (!locked)
       p.setLines(
         lines
@@ -559,9 +569,10 @@ export function Desk(p: Props) {
                       {!textMode && <MenuPhoto product={i} />}
                       <span className="pos-name">{i.name}</span>
                       <strong>
-                        {i.serviceType && Number(i.priceMinor) === 0
-                          ? 'Request service'
-                          : money(i.priceMinor)}
+                        {stockError(i, lines, 1) ||
+                          (i.serviceType && Number(i.priceMinor) === 0
+                            ? 'Request service'
+                            : money(i.priceMinor))}
                       </strong>
                       <span className="pos-plus">
                         <Plus size={19} />

@@ -49,6 +49,7 @@ export class CartService {
     const cart = await this.ensureOpenCart(guestSessionId, outletId);
     const menuItem = await this.resolveMenuItem(outletId, input.outletMenuItemId);
     this.assertAvailable(menuItem);
+    await this.checkQuantity(menuItem, cart.id, input.quantity);
 
     const preferences = await this.getPreferences(guestSessionId);
     const selection = this.validateSelection(
@@ -102,6 +103,7 @@ export class CartService {
     const acknowledgements = updates.allergenAcknowledgements ?? cartItem.allergenAcknowledgements;
     const menuItem = await this.resolveMenuItem(cartItem.cart.outletId, cartItem.outletMenuItemId);
     this.assertAvailable(menuItem);
+    await this.checkQuantity(menuItem, cartItem.cartId, quantity, itemId);
 
     const selection = this.validateSelection(
       menuItem,
@@ -206,7 +208,7 @@ export class CartService {
       }
       if (availableStock(menuItem.menuItem, menuItem) === 0)
         throw new BadRequestException({
-          error: { code: 'INSUFFICIENT_STOCK', message: 'This product is sold out' },
+          error: { code: 'INSUFFICIENT_STOCK', message: 'Out of stock' },
         });
       if (menuItem.availability86s.length > 0) {
         errors.push({ code: 'ITEM_86D', message: 'Item is sold out', itemId: item.id });
@@ -219,7 +221,7 @@ export class CartService {
       if (shortages.has(menuItem.id) || (available !== null && quantityInCart > available))
         errors.push({
           code: 'INSUFFICIENT_STOCK',
-          message: 'Not enough stock for this quantity',
+          message: 'Out of stock for this quantity',
           itemId: item.id,
         });
       const windows = parseItemDayparts(menuItem.availabilityWindows);
@@ -488,6 +490,24 @@ export class CartService {
     });
   }
 
+  private async checkQuantity(
+    item: NonNullable<Awaited<ReturnType<CartService['findMenuItem']>>>,
+    cartId: string,
+    quantity: number,
+    except?: string,
+  ) {
+    const free = availableStock(item.menuItem, item);
+    if (free === null) return;
+    const other = await this.prisma.cartItem.aggregate({
+      where: { cartId, outletMenuItemId: item.id, ...(except ? { id: { not: except } } : {}) },
+      _sum: { quantity: true },
+    });
+    if (quantity + (other._sum.quantity ?? 0) > free)
+      throw new BadRequestException({
+        error: { code: 'INSUFFICIENT_STOCK', message: 'Out of stock for this quantity' },
+      });
+  }
+
   private assertAvailable(menuItem: Awaited<ReturnType<CartService['findMenuItem']>>) {
     if (
       !menuItem ||
@@ -500,7 +520,7 @@ export class CartService {
     }
     if (availableStock(menuItem.menuItem, menuItem) === 0)
       throw new BadRequestException({
-        error: { code: 'INSUFFICIENT_STOCK', message: 'This product is sold out' },
+        error: { code: 'INSUFFICIENT_STOCK', message: 'Out of stock' },
       });
     if (menuItem.availability86s.length > 0) {
       throw new BadRequestException({

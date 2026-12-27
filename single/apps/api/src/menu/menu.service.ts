@@ -100,6 +100,7 @@ export class MenuService {
               sku: item.menuItem.sku,
               barcodes: codes?.get(item.menuItemId) ?? [],
               kitchenStation: item.kitchenStation,
+              stockLimit: availableStock(item.menuItem, item) ?? undefined,
               lowStock: (availableStock(item.menuItem, item) ?? Infinity) <= 5,
               stockBand:
                 [2, 5, 10].find(

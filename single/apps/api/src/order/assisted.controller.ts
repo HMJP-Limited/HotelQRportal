@@ -55,6 +55,7 @@ import { RolesGuard } from '../auth/guards/roles.guard.js';
 import { Roles } from '../auth/roles.decorator.js';
 import { CurrentUser, type StaffUserData } from '../common/decorators/request.decorators.js';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
+import { loadSupply, availableStock } from '../catalog/catalog-inventory.js';
 import { MenuService } from '../menu/menu.service.js';
 import { PaymentService } from '../payment/payment.service.js';
 import { Public } from '../auth/public.decorator.js';
@@ -294,12 +295,36 @@ export class AssistedOrderController {
       throw new ConflictException('Request changed');
     return previous ? this.calls.response(previous) : this.calls.create(session.id, body.request);
   }
+  @Get('outlets/:id/stock/:binding')
+  @ScopedTask('waiter', 'tables.manage', 'orders.take')
+  @Header('Cache-Control', 'no-store')
+  async stockLimit(
+    @CurrentUser() actor: StaffUserData,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('binding', ParseUUIDPipe) binding: string,
+  ) {
+    const item = await this.db.outletMenuItem.findFirst({
+      where: {
+        id: binding,
+        outletId: id,
+        isAvailable: true,
+        outlet: { ...assistedOutletScope(actor), status: 'active' },
+        menuItem: { isActive: true },
+      },
+      include: { menuItem: { include: { stockBalances: true } } },
+    });
+    if (!item) throw new NotFoundException('Product unavailable');
+    await loadSupply(this.db, item.menuItem.propertyId, id, [item]);
+    return { limit: availableStock(item.menuItem, item) };
+  }
+
   @Get('outlets/:id')
   @ScopedTask('waiter', 'tables.manage', 'orders.take')
   async context(
     @CurrentUser() actor: StaffUserData,
     @Param('id', ParseUUIDPipe) id: string,
     @Query('posMenus') desktop?: string,
+    @Query('showStock') showStock?: string,
   ) {
     const outlet = await this.db.outlet.findFirst({
       where: { ...assistedOutletScope(actor), id, status: 'active' },
@@ -375,7 +400,7 @@ export class AssistedOrderController {
       items: menu.items.filter(
         (item) =>
           (!rule || rule.order.includes(item.menuSection)) &&
-          item.available &&
+          (item.available || (showStock === '1' && item.stockLimit === 0)) &&
           item.currency === outlet.property.baseCurrency,
       ),
       checkoutMethods: outlet.property.checkoutMethods,
