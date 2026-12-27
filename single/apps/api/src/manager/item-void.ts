@@ -1,3 +1,4 @@
+import { syncFullVoid } from '../support/completed-void.js';
 import { ConflictException, ForbiddenException } from '@nestjs/common';
 import type { Prisma, PrismaClient } from '@prisma/client';
 import { z } from 'zod';
@@ -356,6 +357,7 @@ export async function voidItems(
           ...(full && { cancelReason: b.reason, cancelledAt: now }),
         },
       });
+      if (full && !b.assign) await syncFullVoid(tx, p, id, actor, actionId);
       const remaining = offer.remaining - (b.assign ? 0 : amount);
       const revised = await balances(tx, [id]);
       if (

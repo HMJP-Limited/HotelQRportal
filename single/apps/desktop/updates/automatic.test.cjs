@@ -103,3 +103,54 @@ test('restart waits for a complete readiness message and rejects an early exit',
     else process.env.SystemRoot = root;
   }
 });
+const force = { job: 'test', target: 'rc30', ready: true, force: true };
+test('force skips inactivity but displays a full warning during activity', async () => {
+  const x = fixture();
+  x.set(force);
+  await x.advance(0);
+  assert.equal(x.notices[0].force, true);
+  x.input();
+  await x.advance(59999);
+  x.input();
+  assert.deepEqual(x.installs, []);
+  await x.advance(1);
+  assert.deepEqual(x.installs, ['rc30']);
+});
+test('force never overrides work, navigation, lost approval or a changed job', async () => {
+  for (const block of [
+    (x) => x.hold('printing'),
+    (x) => x.hold('sync'),
+    (x) => x.hold('busy'),
+    (x) => x.set(null),
+    (x) => x.cancel(),
+    (x) => x.set({ ...force, ready: false }),
+    (x) => x.set({ ...force, job: 'replacement' }),
+    (x) => x.set({ ...force, force: false }),
+    (x) => x.set(Promise.reject(Error('offline'))),
+  ]) {
+    const x = fixture();
+    x.set(force);
+    await x.advance(0);
+    block(x);
+    await x.advance(60000);
+    assert.deepEqual(x.installs, []);
+  }
+});
+test('input during final helper startup invalidates force', async () => {
+  let time = 0,
+    result;
+  const x = automatic({
+    clock: () => time,
+    local: () => null,
+    check: async () => force,
+    notice: () => {},
+    install: async (_, safe) => {
+      x.input();
+      result = safe();
+    },
+  });
+  await x.poll();
+  time = 60000;
+  await x.poll();
+  assert.equal(result, false);
+});

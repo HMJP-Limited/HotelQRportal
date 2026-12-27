@@ -2618,7 +2618,7 @@ function amount24(raw: string, signed = false) {
 }
 async function bank24(tx: Tx, p: string, c: Context, d: Doc, post: boolean) {
   const v = d.data,
-    credit = v.credit.toLowerCase(),
+    credit = v.credit.trim().toLowerCase(),
     fees = amount24(v.fees),
     net = amount24(v.net, true);
   const sites = new Map<string, string>();
@@ -2650,6 +2650,10 @@ async function bank24(tx: Tx, p: string, c: Context, d: Doc, post: boolean) {
     unknown[]
   >`select 1 from store_settlements24 where property_id=${p} and reference=${credit} union all select 1 from store_reconciled23 where property_id=${p} and reference=${credit} union all select 1 from store_allocations26 where property_id=${p} and reference=${credit} union all select 1 from store_bank25 where property_id=${p} and reference=${credit} limit 1`;
   check(!taken, 'Bank reference already used');
+  const [pending] = await tx.$queryRaw<
+    unknown[]
+  >`select 1 from store_documents where property_id=${p} and kind='BankBatch' and id<>${d.id} and state in ('Requested','Pending') and lower(trim(data->>'credit'))=${credit} limit 1`;
+  check(!pending, 'A settlement with this reference is waiting for review');
   const ids = new Set<string>();
   let gross = 0;
   for (const line of parts) {

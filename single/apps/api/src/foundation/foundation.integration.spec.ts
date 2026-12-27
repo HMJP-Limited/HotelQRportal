@@ -1113,10 +1113,28 @@ it('separates fulfilment from settlement, requires independent evidence for quie
   });
   const bill = (await get(finance)).items.find((i) => i.id === 'order/' + order.id)!;
   expect(bill.action).toBe('Service');
+  expect(bill.overdue).toBe(true);
+  const policy = {
+    ...cmd,
+    decision: 'Policy' as const,
+    cutoff: 10,
+    quick: false,
+    priorService: false,
+    serviceMinutes: 30,
+  };
+  await expect(get(finance, policy)).rejects.toThrow();
+  await get(owner, policy);
+  const locked = await get(owner);
+  expect(locked.serviceMinutes).toBe(30);
+  expect(locked.items.find((i) => i.id === bill.id)?.action).toBeUndefined();
+  await get(owner, { ...policy, revision: 1, priorService: true });
+  const refreshed = (await get(finance)).items.find((i) => i.id === bill.id)!;
+  expect(refreshed.action).toBe('Service');
+  expect(refreshed.version).not.toBe(bill.version);
   const evidence = {
     ...cmd,
     id: bill.id,
-    version: bill.version,
+    version: refreshed.version,
     note: 'Checked signed pickup record',
   };
   await get(finance, evidence);
@@ -1129,9 +1147,79 @@ it('separates fulfilment from settlement, requires independent evidence for quie
     1,
   );
   expect(await db.payment.count({ where: { orderId: order.id } })).toBe(1);
-  expect((await get(finance)).items.find((x) => x.id === bill.id)).toMatchObject({
+  const next = await get(finance);
+  expect(next.items.find((i) => i.id === bill.id)?.ledger).toBe(0);
+  const posted = await db.$transaction((tx) => dailyReview(tx, p, finance, today, today));
+  expect(
+    posted.items.find((i) => i.category === 'Sales journal' && i.reference === order.number),
+  ).toMatchObject({ status: 'Outside placements', value: 12000 });
+  expect(next.items.find((i) => i.id === bill.id)).toMatchObject({
     pending: false,
     due: 0,
     value: 12000,
   });
+});
+
+it('links a full void once and requires independent MFA owner review for deleted order support', async () => {
+  const { p, owner, worker, admin, outlet } = await fixture();
+  const { SupportService } = await import('../support/support.module.js');
+  const { syncFullVoid } = await import('../support/completed-void.js');
+  const service = new SupportService(db, undefined as never);
+  const removed = uuid(),
+    linked = uuid();
+  const o = await db.order.create({
+    data: {
+      propertyId: p,
+      outletId: outlet,
+      number: uuid(),
+      subtotalMinor: 100,
+      totalMinor: 100,
+      serviceChargeMinor: 0,
+      taxMinor: 0,
+      paymentMethod: 'manual_pos',
+      currency: 'NGN',
+      status: 'voided',
+    },
+  });
+  await db.$executeRaw`insert into staff_support_requests (id,property_id,order_id,order_number,requester_id,kind,reason,created_at) values
+ (${removed},${p},NULL,'Removed',${worker.id},'void','Removed check',now()-interval '1 minute'),
+ (${linked},${p},${o.id},${o.number},${worker.id},'void','Full void',now()-interval '1 minute')`;
+  const settings = (await service.config(p)).settings;
+  const verified = { ...owner, mfaAt: Date.now() };
+  expect((await service.queue(p, owner, settings)).some((i) => i.id === removed)).toBe(false);
+  expect((await service.queue(p, verified, settings)).find((i) => i.id === removed)).toMatchObject({
+    canAct: false,
+    review: true,
+    canComplete: false,
+  });
+  for (const actor of [worker, owner, { ...admin, mfaAt: Date.now() }])
+    await expect(
+      service.resolve(p, actor, removed, { state: 'declined', note: 'Archived receipt' }),
+    ).rejects.toThrow();
+  await expect(
+    service.resolve(p, verified, removed, { state: 'completed', note: 'Closed' }),
+  ).rejects.toThrow();
+  await service.resolve(p, verified, removed, { state: 'declined', note: 'Archived receipt' });
+  const credit = await db.managerActionRequest.create({
+    data: {
+      orderId: o.id,
+      propertyId: p,
+      action: 'void',
+      status: 'completed',
+      amountMinor: 100,
+      requestedBy: admin.id,
+      reason: 'Accidental sale',
+      idempotencyKey: uuid(),
+      executedAt: new Date(),
+    },
+  });
+  for (const actor of [worker.id, admin.id, admin.id])
+    await db.$transaction((tx) => syncFullVoid(tx, p, o.id, actor, credit.id));
+  expect(
+    await db.auditLog.count({ where: { propertyId: p, targetId: { in: [linked, removed] } } }),
+  ).toBe(2);
+  expect((await service.queue(p, worker, settings)).find((i) => i.id === linked)?.state).toBe(
+    'completed',
+  );
+  expect(await db.managerActionRequest.count({ where: { orderId: o.id } })).toBe(1);
 });

@@ -562,12 +562,13 @@ async function start() {
       }
     });
   }
-  async function finishUpdate(target,safe){
+  async function finishUpdate(target,safe,cleanScreen){
     if(repairing||preparing||!safe())return;
     preparing=true;
     let helper;
     try{
       helper=await require('./automatic.cjs').reopen();
+      if(cleanScreen && !(await cleanScreen()))return;
       if(!safe() || fs.readFileSync(path.join(updateHome,'pending.txt'),'utf8').trim()!==target)return;
       fs.writeFileSync(path.join(folder,'check-updates'),'1');
       win.close();

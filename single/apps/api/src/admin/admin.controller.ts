@@ -711,6 +711,16 @@ export class AdminController {
     return this.userService.customGroups(p, actor, edit);
   }
 
+  @Get('properties/:propertyId/access-health')
+  @Roles('group_admin')
+  @Header('Cache-Control', 'private, no-store')
+  staffAccessHealth(
+    @CurrentUser() actor: StaffUserData,
+    @Param('propertyId', ParseUUIDPipe) p: string,
+  ) {
+    return this.userService.staffAccessHealth(actor, p);
+  }
+
   @Get('properties/:propertyId/access-review/:targetId')
   @Roles('group_admin')
   @Header('Cache-Control', 'private, no-store')

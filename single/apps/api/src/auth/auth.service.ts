@@ -22,8 +22,8 @@ import { verifyPassword, hashPassword } from './password.js';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { MfaService } from './mfa.service.js';
 import { authLookupDigest } from './auth-digest.js';
+import { MFA_ROLES, requiresAuthenticator } from './mfa-policy.js';
 
-export const MFA_ROLES = new Set(['manager', 'property_admin', 'group_admin']);
 const AUTH_FAILURE_WINDOW_MS = 15 * 60_000;
 const AUTH_LOCK_DURATION_MS = 15 * 60_000;
 const AUTH_FAILURE_LIMIT = 5;
@@ -197,7 +197,11 @@ export class AuthService {
       }
     }
     await this.clearCredentialFailures(key);
-    return this.issueSession(user.id, user.mfaSecret ? Date.now() : undefined);
+    return this.issueSession(
+      user.id,
+      user.mfaSecret ? Date.now() : undefined,
+      user.mfaSecret ? 'authenticator' : undefined,
+    );
   }
 
   private async passwordAccount(value: string) {
@@ -277,10 +281,14 @@ export class AuthService {
     }
 
     await this.clearCredentialFailures(throttleKey);
-    return this.issueSession(user.id, mfaRequired ? Date.now() : undefined);
+    return this.issueSession(
+      user.id,
+      mfaRequired ? Date.now() : undefined,
+      mfaRequired ? 'authenticator' : undefined,
+    );
   }
 
-  async issueSession(userId: string, mfaAt?: number) {
+  async issueSession(userId: string, mfaAt?: number, factor?: 'authenticator') {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
       include: { roleAssignments: true },
@@ -300,7 +308,14 @@ export class AuthService {
       });
     }
     const privileged = user.roleAssignments.some((assignment) => MFA_ROLES.has(assignment.role));
-    if (privileged && !mfaAt) {
+    if (requiresAuthenticator(user.roleAssignments) && !user.mfaSecret)
+      throw new ForbiddenException({
+        error: { code: 'MFA_ENROLLMENT_REQUIRED', message: 'Set up your authenticator app.' },
+      });
+    if (
+      (privileged && !mfaAt) ||
+      (requiresAuthenticator(user.roleAssignments) && factor !== 'authenticator')
+    ) {
       throw new ForbiddenException({
         error: { code: 'MFA_REQUIRED', message: 'Multi-factor authentication is required' },
       });
@@ -370,7 +385,7 @@ export class AuthService {
     return this.beginMfaForVerifiedUser(user.id);
   }
 
-  // Internal first-factor adapters call this only after verifying a password or signed OIDC identity.
+  // Internal first-factor adapters call this only after verifying the primary credential.
   async beginMfaForVerifiedUser(userId: string) {
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
     if (!user || user.status !== 'active')
@@ -398,12 +413,12 @@ export class AuthService {
     return this.completeMfaForVerifiedUser(user.id, code);
   }
 
-  async validateMfaEnrollment(userId: string, code: string) {
+  async validateMfaEnrollment(userId: string, code: string, throttleKey = `sso:${userId}`) {
     const enrollment = await this.prisma.mfaEnrollment.findFirst({
       where: { userId, expiresAt: { gt: new Date() } },
     });
     if (!enrollment || !this.mfa.verify(this.mfa.decrypt(enrollment.secretEnvelope), code)) {
-      await this.recordCredentialFailure(`sso:${userId}`);
+      await this.recordCredentialFailure(throttleKey);
       throw new UnauthorizedException({
         error: {
           code: 'INVALID_MFA',
@@ -414,7 +429,10 @@ export class AuthService {
   }
 
   async completeMfaForVerifiedUser(userId: string, code: string) {
-    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      include: { roleAssignments: true },
+    });
     if (!user || user.status !== 'active' || user.mfaSecret)
       throw new UnauthorizedException('Authenticator enrollment is unavailable');
     const enrollment = await this.prisma.mfaEnrollment.findFirst({
@@ -429,11 +447,24 @@ export class AuthService {
       });
     }
     const recoveryCodes = Array.from({ length: 10 }, () => this.newRecoveryCode());
+    const director = requiresAuthenticator(user.roleAssignments);
     await this.prisma.$transaction([
       this.prisma.user.update({
-        where: { id: user.id },
-        data: { mfaSecret: this.mfa.encrypt(secret) },
+        where: { id: user.id, mfaSecret: null, authVersion: user.authVersion },
+        data: {
+          mfaSecret: this.mfa.encrypt(secret),
+          ...(director && { authVersion: { increment: 1 } }),
+        },
       }),
+      // A passkey-only session from before setup must not become usable after setup.
+      ...(director
+        ? [
+            this.prisma.staffRefreshSession.updateMany({
+              where: { userId, revokedAt: null },
+              data: { revokedAt: new Date() },
+            }),
+          ]
+        : []),
       this.prisma.mfaEnrollment.delete({ where: { userId: user.id } }),
       this.prisma.staffMfaRecoveryCode.deleteMany({ where: { userId: user.id } }),
       this.prisma.staffMfaRecoveryCode.createMany({
@@ -446,7 +477,7 @@ export class AuthService {
       }),
     ]);
     await this.clearCredentialFailures(`password:${user.email}`);
-    return { ...(await this.issueSession(user.id, Date.now())), recoveryCodes };
+    return { ...(await this.issueSession(user.id, Date.now(), 'authenticator')), recoveryCodes };
   }
 
   async stepUp(userId: string, code?: string, mfaAt?: number) {
@@ -573,7 +604,10 @@ export class AuthService {
         const privileged = session.user.roleAssignments.some((assignment) =>
           MFA_ROLES.has(assignment.role),
         );
-        if (privileged && !session.mfaAt) {
+        if (
+          (privileged && !session.mfaAt) ||
+          (requiresAuthenticator(session.user.roleAssignments) && !session.user.mfaSecret)
+        ) {
           await tx.staffRefreshSession.updateMany({
             where: { familyId: session.familyId, revokedAt: null },
             data: { revokedAt: new Date() },

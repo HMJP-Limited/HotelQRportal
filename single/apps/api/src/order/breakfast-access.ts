@@ -67,8 +67,19 @@ export async function breakfastAccess(
   const [saved] = await db.$queryRaw<
     { revision: number; overrides: Overrides }[]
   >`SELECT revision,overrides FROM breakfast_permissions WHERE "propertyId"=${propertyId} AND "userId"=${userId}`;
+  const [person] = await db.$queryRaw<
+    { title: string | null }[]
+  >`select "jobTitle" title from users where id=${userId}`;
   const { superAdmin, approveLimit, constraints, rights, defaults, overrides } =
-    breakfastRoleRights(settings, grants, eligible, roomOutlet, saved?.overrides, limit);
+    breakfastRoleRights(
+      settings,
+      grants,
+      eligible,
+      roomOutlet,
+      saved?.overrides,
+      limit,
+      /\bsupervisor\b/i.test(person?.title ?? ''),
+    );
   return {
     settings,
     managesBreakfast: grants.some(
@@ -97,6 +108,7 @@ export function breakfastRoleRights(
   roomOutlet?: { id: string },
   savedOverrides: Overrides = {},
   limit = 0,
+  supervisorTitle = false,
 ) {
   const has = (...names: string[]) =>
     grants.some(
@@ -140,7 +152,7 @@ export function breakfastRoleRights(
     afterHours: false,
   };
   // Read-only service records take precedence over grants, overrides and mixed roles.
-  if (managementOnly({ roles: grants }, grants[0]?.propertyId ?? '')) {
+  if (managementOnly({ roles: grants, supervisor: supervisorTitle }, grants[0]?.propertyId ?? '')) {
     for (const k of capabilities) defaults[k] = false;
     if (
       grants.some(

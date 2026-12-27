@@ -45,6 +45,7 @@ const change = z.discriminatedUnion('action', [
       target: version,
       immediate: z.boolean(),
       dispatch: z.boolean().optional(),
+      force: z.boolean().optional(),
     })
     .strict(),
   z
@@ -136,6 +137,7 @@ type Row = {
   rollback: boolean;
   paused: boolean;
   immediate: boolean;
+  force: boolean;
   status: string;
   seenAt: Date | null;
   changedAt: Date;
@@ -162,7 +164,7 @@ async function policy(tx: Tx, p: string): Promise<z.infer<typeof settings>> {
 async function fleet(tx: Tx, p: string, lock = false) {
   const rows = await tx.$queryRaw<
     Row[]
-  >`SELECT d.id,d.terminal,u.version,u.previous,u.target,u.job,u.rollback,u.paused,u.immediate,u.status,u."seenAt",u."changedAt" FROM staff_devices d LEFT JOIN pos_updates u ON u."deviceId"=d.id WHERE d."propertyId"=${p} AND d.platform='windows' AND d.status='approved' ORDER BY d.id ${lock ? Prisma.sql`FOR UPDATE OF d` : Prisma.empty}`;
+  >`SELECT d.id,d.terminal,u.version,u.previous,u.target,u.job,u.rollback,u.paused,u.immediate,u.force_update AS "force",u.status,u."seenAt",u."changedAt" FROM staff_devices d LEFT JOIN pos_updates u ON u."deviceId"=d.id WHERE d."propertyId"=${p} AND d.platform='windows' AND d.status='approved' ORDER BY d.id ${lock ? Prisma.sql`FOR UPDATE OF d` : Prisma.empty}`;
   return rows.map(({ terminal, ...r }) => {
     const device = terminalPolicy.parse(terminal);
     return { ...r, name: device.name, channel: device.channel ?? 'pilot', outlet: device.outletId };
@@ -377,7 +379,8 @@ export class UpdateAdmin {
     if (!parsed.success) invalid();
     const c = parsed.data;
     const dispatch = c.action === 'assign' && c.dispatch;
-    if (dispatch && !c.immediate) invalid();
+    const force = c.action === 'assign' && c.force === true;
+    if ((dispatch && !c.immediate) || (force && !dispatch)) invalid();
     const saved = await this.db.$transaction(async (tx) => {
       // Serialize assignment decisions with the short catalogue retirement commit.
       await tx.$queryRaw`SELECT singleton FROM pos_retention FOR SHARE`;
@@ -426,12 +429,25 @@ export class UpdateAdmin {
               invalid();
             if (
               dispatch &&
+              !force &&
               ['downloading', 'staged', 'waiting', 'open_shift', 'printing'].includes(d.status)
             )
               invalid();
             const now =
               c.action === 'assign' ? c.immediate : c.action === 'rollback' || d.immediate;
-            await tx.$executeRaw`UPDATE pos_updates SET target=${target},job=${randomUUID()},rollback=${rollback},paused=false,immediate=${now},status=${dispatch ? 'dispatching' : 'scheduled'},"changedAt"=now() WHERE "deviceId"=${id}`;
+            // Reuse a staged job when escalating the same release. A different
+            // target gets a fresh job so stale approvals can never install it.
+            if (
+              force &&
+              target === d.target &&
+              d.job &&
+              !d.rollback &&
+              ['downloading', 'staged', 'waiting', 'open_shift', 'printing'].includes(d.status)
+            ) {
+              await tx.$executeRaw`UPDATE pos_updates SET force_update=true, immediate=true, paused=false, "changedAt"=now() WHERE "deviceId"=${id}`;
+            } else {
+              await tx.$executeRaw`UPDATE pos_updates SET force_update=${force},target=${target},job=${randomUUID()},rollback=${rollback},paused=false,immediate=${now},status=${dispatch ? 'dispatching' : 'scheduled'},"changedAt"=now() WHERE "deviceId"=${id}`;
+            }
           }
           await tx.auditLog.create({
             data: {
@@ -452,6 +468,7 @@ export class UpdateAdmin {
                       ? d.previous
                       : d.target,
                 ...(dispatch ? { dispatch: true } : {}),
+                ...(force ? { force: true } : {}),
                 immediate:
                   c.action === 'assign' ? c.immediate : c.action === 'rollback' || d.immediate,
               },
@@ -706,6 +723,7 @@ export class UpdateClient {
           if (observing) {
             if (b.job) observe(id, d.job, b.percent, b.blocker);
             return {
+              force: d.force && config.rapid !== false,
               ready:
                 ready &&
                 !!d.seenAt &&
@@ -755,6 +773,7 @@ export class UpdateClient {
         await tx.$executeRaw`INSERT INTO pos_updates ("deviceId",version,status,"seenAt") VALUES (${id},${b.version},${status},now())
  ON CONFLICT ("deviceId") DO UPDATE SET version=EXCLUDED.version,status=EXCLUDED.status,"seenAt"=now(),previous=${previous ?? null},
  "changedAt"=CASE WHEN pos_updates.status<>EXCLUDED.status THEN now() ELSE pos_updates."changedAt" END,
+ force_update=CASE WHEN ${finished || cancelled} THEN false ELSE pos_updates.force_update END,
  target=CASE WHEN ${cancelled} THEN NULL ELSE pos_updates.target END, job=CASE WHEN ${cancelled} THEN NULL ELSE pos_updates.job END`;
         if (changed || status !== d.status)
           await tx.auditLog.create({

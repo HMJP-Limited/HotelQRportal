@@ -17,6 +17,7 @@ export async function accessReview(
       name: true,
       status: true,
       lastAuthenticatedAt: true,
+      jobTitle: true,
       roleAssignments: {
         where: { propertyId: p, OR: [{ scope: null }, { scope: { not: 'unassigned' } }] },
         select: { role: true, outletId: true, propertyId: true },
@@ -30,8 +31,16 @@ export async function accessReview(
   const access =
     target.status !== 'active' || mixed
       ? null
-      : (await personalAccess(tx, { id, name: target.name, propertyId: p, email: '', roles }))
-          .properties[0];
+      : (
+          await personalAccess(tx, {
+            id,
+            name: target.name,
+            propertyId: p,
+            email: '',
+            supervisor: /\bsupervisor\b/i.test(target.jobTitle ?? ''),
+            roles,
+          })
+        ).properties[0];
   const history = await tx.auditLog.findMany({
     where: { propertyId: p, targetId: id, action: { startsWith: 'staff.' } },
     select: { action: true, createdAt: true, actorId: true },

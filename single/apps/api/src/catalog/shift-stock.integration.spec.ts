@@ -220,3 +220,44 @@ it('restocks a depleted SKU and rejects combined lines that exceed its balance',
   });
   expect(await count(inner)).toBe(3);
 });
+
+import { stockIntegrity } from '../foundation/stock-integrity.js';
+import { inventoryPlan } from '../foundation/inventory-onboarding.js';
+it('reconciles routed debits, flags a historic shortage, and only returns what was deducted', async () => {
+  const { inner, other, prior, current, stock, count, order, propertyId: p } = await fixture();
+  await stock(inner, 3);
+  const day = new Date().toISOString().slice(0, 10);
+  const run = () => stockIntegrity(db, p, 'UTC', day, day);
+  const before = await order(inner, 2, prior.userId);
+  const bill = await order(other, 4);
+  await db.$executeRaw`insert into prep_orders(order_id,source,policy_revision,rule) values(${bill.id},${other},1,'{}'::jsonb)`;
+  await db.$transaction(async (tx) => {
+    await tx.$executeRaw`insert into split_sales(id,order_id,section,destination,staff_id,line_ids) values(${randomUUID()},${bill.id},'drinks',${inner},${current.userId},ARRAY[${bill.items[0]!.id}])`;
+    await tx.$queryRaw`select 1 from shift_stock_apply(${bill.id},true)`;
+  });
+  const audit = await run();
+  expect(audit.find((r) => r.ticket === before.number)).toMatchObject({
+    status: 'Covered at opening',
+    actual: 0,
+    gap: 0,
+  });
+  expect(audit.find((r) => r.ticket === bill.number)).toMatchObject({
+    source: 'Other',
+    outlet: 'Inner',
+    actual: 3,
+    movements: 3,
+    gap: 1,
+    status: 'Short deduction',
+    cost: null,
+  });
+  expect(await count(inner)).toBe(0);
+  await db.order.update({ where: { id: bill.id }, data: { status: 'voided' } });
+  expect(await count(inner)).toBe(3);
+  expect((await run()).some((r) => r.ticket === bill.number)).toBe(false);
+  const route = (await inventoryPlan(db, p)).routes.find(
+    (r) => r.source === inner && r.section === 'drinks',
+  )!;
+  expect(route.shiftStart).toBeTruthy();
+  expect(route.issues).toContain('Counting disabled');
+  expect(route.lines.flatMap((l) => l.issues)).not.toContain('Tracking off');
+});

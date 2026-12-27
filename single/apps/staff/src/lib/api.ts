@@ -112,6 +112,15 @@ async function apiResponse(path: string, init: RequestInit = {}): Promise<Respon
             { method: 'POST', body: JSON.stringify({ code }) },
             accessToken(),
           );
+          if (!verified.ok) {
+            const failure = await verified.json().catch(() => null);
+            throw new ApiError(
+              verified.status,
+              failure?.error?.message ?? 'Verification failed. Please try again.',
+            );
+          }
+        } else {
+          throw new ApiError(403, 'Verification cancelled. No changes were made.');
         }
       } else if (challenge?.error?.code === 'SSO_REAUTH_REQUIRED') {
         rememberReportLink('staff');

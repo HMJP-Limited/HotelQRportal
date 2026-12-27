@@ -1,3 +1,4 @@
+import { syncFullVoid } from '../support/completed-void.js';
 import { itemOffer } from './item-void.js';
 import { ConflictException, ForbiddenException } from '@nestjs/common';
 import type { PrismaClient } from '@prisma/client';
@@ -209,6 +210,7 @@ export async function correctSplit(
             executedAt: now,
           },
         });
+        if (last) await syncFullVoid(tx, p, id, user.id, credit.id);
         await tx.$executeRaw`insert into order_item_voids(action_id,order_id,recorded_by,lines) values(${credit.id},${id},${user.id},${JSON.stringify(allocation)}::jsonb)`;
       }
       const revision = o.revision + 1;

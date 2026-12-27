@@ -1,3 +1,4 @@
+import { syncFullVoid } from '../support/completed-void.js';
 import { financials, activeLine } from '../finance/order-financials.js';
 import { modifiedOrders } from '../order/order-change-history.js';
 import { discountLabelCredits, orderDiscountLabels } from '../order/discount-labels.js';
@@ -1243,10 +1244,19 @@ export class ManagerService {
             revision: order.revision + 1,
           },
         });
-        return tx.managerActionRequest.update({
+        const result = await tx.managerActionRequest.update({
           where: { id: request.id },
           data: { status: 'completed', executedAt: new Date() },
         });
+        if (full && request.action === 'void')
+          await syncFullVoid(
+            tx,
+            order.propertyId,
+            order.id,
+            request.approvedBy ?? request.requestedBy,
+            request.id,
+          );
+        return result;
       });
       if (order.guestSessionId) {
         this.realtime.emitOrderStatus(order.guestSessionId, order.propertyId, order.outletId, {

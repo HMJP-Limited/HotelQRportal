@@ -1,3 +1,4 @@
+import { accessHealth } from '../staff/access-health.js';
 import { accessReview } from '../staff/access-review.js';
 import { customGroups, type groupEdit } from '../staff/custom-groups.js';
 import { credentials } from './credentials.js';
@@ -1172,6 +1173,11 @@ export class AdminUserService {
   customGroups(p: string, actor: StaffUserData, edit?: BreakfastZod.infer<typeof groupEdit>) {
     return this.prisma.$transaction((tx) => customGroups(tx, p, actor, edit), {
       isolationLevel: 'Serializable',
+    });
+  }
+  staffAccessHealth(actor: StaffUserData, p: string) {
+    return this.prisma.$transaction((tx) => accessHealth(tx, actor, p), {
+      isolationLevel: 'RepeatableRead',
     });
   }
   reviewStaff(actor: StaffUserData, p: string, id: string) {

@@ -26,7 +26,7 @@ import {
   AcceptStaffCredentialSchema,
   BadgeLoginSchema,
   ChangeStaffPasswordSchema,
-  PasskeyCeremonySchema,
+  PasskeySignInSchema,
   PasskeyRegistrationSchema,
   RefreshSessionSchema,
   StaffCredentialTokenSchema,
@@ -44,7 +44,7 @@ import type {
   AcceptStaffCredential,
   BadgeLogin,
   ChangeStaffPassword,
-  PasskeyCeremony,
+  PasskeySignIn,
   PasskeyRegistration,
   RefreshSession,
   StaffCredentialToken,
@@ -433,18 +433,26 @@ export class AuthController {
   @Post('passkeys/authentication/verify')
   @Throttle({ default: { limit: 10, ttl: 60_000, blockDuration: 5 * 60_000 } })
   @HttpCode(200)
-  verifyPasskeyAuthentication(
-    @Body(new ZodValidationPipe(PasskeyCeremonySchema)) body: PasskeyCeremony,
+  @Header('Cache-Control', 'no-store')
+  async verifyPasskeyAuthentication(
+    @Body(new ZodValidationPipe(PasskeySignInSchema)) body: PasskeySignIn,
     @Query('portal') portal: string | undefined,
     @Res({ passthrough: true }) reply: FastifyReply,
   ) {
-    return this.modernAuth
-      .verifyAuthentication(
-        body.challengeId,
-        body.response as unknown as AuthenticationResponseJSON,
-        portal,
-      )
-      .then((session) => this.attachRefreshCookie(session, reply));
+    if ('authenticatorChallenge' in body) {
+      const session = await this.modernAuth.finishPasskeySignIn(
+        body.authenticatorChallenge,
+        body.mfaCode,
+      );
+      return this.attachRefreshCookie(session, reply);
+    }
+    const result = await this.modernAuth.verifyAuthentication(
+      body.challengeId,
+      body.response as unknown as AuthenticationResponseJSON,
+      portal,
+    );
+    if ('authenticatorChallenge' in result) return result;
+    return this.attachRefreshCookie(result, reply);
   }
 
   @Public()

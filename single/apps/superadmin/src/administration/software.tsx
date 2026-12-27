@@ -31,6 +31,7 @@ type Device = {
   previous: string | null;
   seenAt: string | null;
   changedAt?: string | null;
+  force?: boolean;
   immediate: boolean;
   requested?: string;
   reason?: string;
@@ -559,7 +560,10 @@ function SoftwarePanel({
                               </small>
                             </td>
                             <td>{d.version || 'Unknown'}</td>
-                            <td>{d.target || 'Unassigned'}</td>
+                            <td>
+                              {d.target || 'Unassigned'}
+                              {d.force && <small>Force Update</small>}
+                            </td>
                             <td>{next || '—'}</td>
                             <td>
                               {rollback || 'None reported'}
@@ -689,6 +693,9 @@ function SoftwarePanel({
                       <option value="push" disabled={f.policy.rapid === false}>
                         Immediate
                       </option>
+                      <option value="force" disabled={f.policy.rapid === false}>
+                        Force Update
+                      </option>
                     </select>
                   </label>
                   <button
@@ -697,7 +704,7 @@ function SoftwarePanel({
                       !selected.length ||
                       change.isPending ||
                       !f.policy.enabled ||
-                      (timing === 'push' && f.policy.rapid === false) ||
+                      (['push', 'force'].includes(timing) && f.policy.rapid === false) ||
                       selected.some((id) => !options.some((d) => d.id === id))
                     }
                     onClick={() =>
@@ -708,25 +715,41 @@ function SoftwarePanel({
                           target,
                           immediate: timing !== 'window',
                           ...(timing === 'push' ? { dispatch: true } : {}),
+                          ...(timing === 'force' ? { dispatch: true, force: true } : {}),
                         },
                         'Approve ' +
                           target +
                           ' for ' +
                           selected.length +
                           ' terminal(s) ' +
-                          (timing === 'push'
-                            ? 'immediately? Windows will install automatically when safe, without staff confirmation.'
-                            : timing === 'now'
-                              ? 'as soon as safe?'
-                              : 'during maintenance?'),
+                          (timing === 'force'
+                            ? 'with Force Update? This replaces previous assignments. RC48.95 and newer skip the idle wait after a 60-second warning. Earlier versions still need idle time.'
+                            : timing === 'push'
+                              ? 'immediately? Windows will install automatically when safe, without staff confirmation.'
+                              : timing === 'now'
+                                ? 'as soon as safe?'
+                                : 'during maintenance?'),
                       )
                     }
                   >
-                    {timing === 'push' ? 'Approve now' : 'Approve update'} ({selected.length})
+                    {timing === 'force'
+                      ? 'Force Update'
+                      : timing === 'push'
+                        ? 'Approve now'
+                        : 'Approve update'}{' '}
+                    ({selected.length})
                   </button>
                 </div>
                 {f.policy.rapid === false ? (
                   <p>Enable immediate delivery in Update Policies to use Immediate.</p>
+                ) : timing === 'force' ? (
+                  <p className="sw-dispatch" role="status">
+                    <strong>Required update · 60-second warning</strong>
+                    PCs running RC48.95 or newer skip the idle wait. Earlier versions still need an
+                    idle screen or a normal POS close. Open tills, unfinished orders, payments,
+                    syncing and printing still block installation. Offline PCs receive the
+                    assignment when they reconnect.
+                  </p>
                 ) : timing === 'push' ? (
                   <p className="sw-dispatch" role="status">
                     <strong>Automatic installation · No staff confirmation required</strong>
@@ -839,6 +862,7 @@ function SoftwarePanel({
                                   Automatic at next eligible check
                                 </small>
                               )}
+                              {d.force && <small>Force Update assigned</small>}
                               {offline(d) && (
                                 <small>Offline or overdue · Waiting for connection</small>
                               )}

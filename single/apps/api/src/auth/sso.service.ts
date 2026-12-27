@@ -9,7 +9,8 @@ import { ConfigService } from '@nestjs/config';
 import { createHash, randomBytes } from 'node:crypto';
 import { PrismaClient } from '@prisma/client';
 import { createRemoteJWKSet, customFetch, jwtVerify } from 'jose';
-import { AuthService, MFA_ROLES } from './auth.service.js';
+import { AuthService } from './auth.service.js';
+import { MFA_ROLES, requiresAuthenticator } from './mfa-policy.js';
 import { AuditService } from '../audit/audit.service.js';
 import { StaffAccessConfigService } from './staff-access-config.service.js';
 import { oidcFetch, oidcUrl } from './oidc-http.js';
@@ -281,7 +282,8 @@ export class SsoService {
     const key = `sso:${user.id}`;
     if (await this.auth.isCredentialLocked(key))
       throw new UnauthorizedException('Sign-in is temporarily locked. Try again later.');
-    if (user.roleAssignments.some((r) => MFA_ROLES.has(r.role)) && !mfaAt) {
+    const appRequired = requiresAuthenticator(user.roleAssignments);
+    if (appRequired || (user.roleAssignments.some((r) => MFA_ROLES.has(r.role)) && !mfaAt)) {
       if (!user.mfaSecret) {
         if (!mfaCode)
           return {
@@ -320,8 +322,9 @@ export class SsoService {
       targetType: 'user',
       targetId: user.id,
     });
-    return enrollmentRequired
-      ? this.auth.completeMfaForVerifiedUser(user.id, mfaCode!)
+    if (enrollmentRequired) return this.auth.completeMfaForVerifiedUser(user.id, mfaCode!);
+    return appRequired
+      ? this.auth.issueSession(user.id, mfaAt, 'authenticator')
       : this.auth.issueSession(user.id, mfaAt);
   }
   private async resolveUser(o: Runtime, subject: string, emailValue: string, name: unknown) {

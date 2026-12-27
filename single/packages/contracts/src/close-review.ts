@@ -9,13 +9,22 @@ export type CloseItem = {
   info: string;
   category: string;
   version: string;
-  action?: 'Service' | 'NoTrade';
+  action?: 'Service' | 'NoTrade' | 'StockReview';
   staff?: string;
   person?: string;
   vat?: number;
+  original?: number;
+  originalVat?: number;
+  ledger?: number;
+  ledgerVat?: number;
+  providerRef?: string;
+  exceptions?: string[];
   payment?: string;
   source?: string;
   pending?: boolean;
+  ageMinutes?: number;
+  serviceHold?: string;
+  overdue?: boolean;
 };
 export type CloseCase = {
   id: string;
@@ -49,6 +58,8 @@ export type CloseReview = {
   rights: { manage: boolean; accounts: boolean; owner: boolean; export: boolean };
   cutoff: number;
   quick: boolean;
+  serviceMinutes?: number;
+  priorService?: boolean;
   policyRevision: number;
 };
 export function serviceQueue(status: string, due: number, placed: string, today: string) {

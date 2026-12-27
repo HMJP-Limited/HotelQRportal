@@ -1,3 +1,4 @@
+import { AccessHealth } from './access-health.js';
 import { AccessReview, WorkspaceGrants } from './workspace-grants.js';
 import { DirectorAccess } from './director-access.js';
 import { OversightAccess } from './oversight.js';
@@ -633,6 +634,23 @@ export function TeamPage({
         <SecureLinkNotice value={secureLink} dismiss={() => setSecureLink(null)} />
       ) : null}
 
+      {selectedProperty &&
+        signedIn?.roles.some(
+          (r) => r.role === 'group_admin' && r.propertyId === propertyId && !r.outletId,
+        ) && (
+          <AccessHealth
+            key={'health-' + propertyId}
+            propertyId={propertyId}
+            openStaff={(name) => {
+              if (canLeaveAccess()) {
+                setStatus('');
+                setRole('');
+                setSearch(name);
+                document.querySelector('.team-filters')?.scrollIntoView({ block: 'start' });
+              }
+            }}
+          />
+        )}
       {selectedProperty && (
         <InvitationQueue
           key={selectedProperty.id}

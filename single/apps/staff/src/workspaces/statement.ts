@@ -17,8 +17,12 @@ export function statementRows(text: string, receipts: Receipt[]) {
     rows.length > 200
   )
     throw Error('Use the CSV header and 1 to 200 lines.');
-  const refs = new Set<string>(),
-    seen = new Set<string>();
+  const refs = new Map<string, number>(),
+    seen = new Map<string, number>();
+  const minor = (s: string) => {
+    const [whole, part = ''] = s.split('.');
+    return Number(whole) * 100 + Number(part.padEnd(2, '0'));
+  };
   const results = rows.map((line) => {
     const fields = line.split(',').map((s) => s.trim());
     const [reference = '', payment = '', amount = '', fee = ''] = fields;
@@ -27,8 +31,8 @@ export function statementRows(text: string, receipts: Receipt[]) {
       /^[\w./:-]{1,90}$/.test(reference) &&
       !!payment &&
       [amount, fee].every((s) => /^\d{1,8}(\.\d{1,2})?$/.test(s));
-    const gross = Math.round(Number(amount) * 100),
-      fees = Math.round(Number(fee) * 100);
+    const gross = minor(amount),
+      fees = minor(fee);
     const matches = receipts.filter(
       (r) => r.id === payment || r.providerRef === payment || r.number === payment,
     );
@@ -40,11 +44,10 @@ export function statementRows(text: string, receipts: Receipt[]) {
           ? 'Unknown or ambiguous payment'
           : !['Unmatched', 'Partial'].includes(r.status) || gross !== r.diff
             ? 'Check outstanding amount'
-            : refs.has(reference.toLowerCase()) || seen.has(r.id)
-              ? 'Duplicate entry'
-              : '';
-    refs.add(reference.toLowerCase());
-    if (r) seen.add(r.id);
+            : '';
+    const key = reference.toLowerCase();
+    refs.set(key, 1 + (refs.get(key) ?? 0));
+    if (r) seen.set(r.id, 1 + (seen.get(r.id) ?? 0));
     return {
       reference,
       payment,
@@ -61,5 +64,11 @@ export function statementRows(text: string, receipts: Receipt[]) {
       },
     };
   });
-  return results;
+  return results.map((r) => {
+    const payment = r.values.allocation.split(',')[0]!;
+    return !r.reason &&
+      ((refs.get(r.reference.toLowerCase()) ?? 0) > 1 || (seen.get(payment) ?? 0) > 1)
+      ? { ...r, reason: 'Duplicate entry' }
+      : r;
+  });
 }

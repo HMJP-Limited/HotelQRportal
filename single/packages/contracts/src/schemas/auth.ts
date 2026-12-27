@@ -101,6 +101,15 @@ export const PasskeyCeremonySchema = z.object({
 });
 export type PasskeyCeremony = z.infer<typeof PasskeyCeremonySchema>;
 
+export const PasskeySignInSchema = z.union([
+  PasskeyCeremonySchema,
+  z.strictObject({
+    authenticatorChallenge: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
+    mfaCode: MfaVerificationCodeSchema,
+  }),
+]);
+export type PasskeySignIn = z.infer<typeof PasskeySignInSchema>;
+
 export const PasskeyRegistrationSchema = PasskeyCeremonySchema.extend({
   name: z.string().trim().min(1).max(80),
 });

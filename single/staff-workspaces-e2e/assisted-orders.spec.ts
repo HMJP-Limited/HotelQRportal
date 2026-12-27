@@ -236,7 +236,14 @@ test('cashier workspaces fit every portal design', async ({ page }) => {
   );
   for (const design of STAFF_PORTAL_THEMES) {
     activeTheme = design.id;
-    await page.goto('/');
+    // A new page paints the previous design from storage until the policy arrives.
+    // Check the server's selection and the resulting layout independently.
+    const [response] = await Promise.all([
+      page.waitForResponse('**/api/v1/staff/appearance'),
+      page.goto('/'),
+    ]);
+    expect(response.ok()).toBe(true);
+    expect(await response.json()).toEqual({ theme: design.id });
     await expect(page.locator('html')).toHaveAttribute('data-staff-theme', design.id);
     const cards = page.locator('.daily-workspace-grid');
     await expect(cards.getByRole('link', { name: 'Table checks' })).toBeVisible();

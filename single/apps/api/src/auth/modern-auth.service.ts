@@ -29,10 +29,16 @@ import {
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { AuditService } from '../audit/audit.service.js';
 import type { StaffUserData } from '../common/decorators/request.decorators.js';
-import { AuthService, MFA_ROLES } from './auth.service.js';
+import { AuthService } from './auth.service.js';
+import { MFA_ROLES, requiresAuthenticator } from './mfa-policy.js';
 import { hashPassword, verifyPassword } from './password.js';
 import QRCode from 'qrcode';
 import { StaffAccessConfigService } from './staff-access-config.service.js';
+
+// Bind the one-use second step to the verified key, credential version and enrolment state.
+function directorChallenge(user: { authVersion: number; mfaSecret: string | null }, keyId: string) {
+  return 'director_app:' + user.authVersion + ':' + (user.mfaSecret ? 'verify:' : 'setup:') + keyId;
+}
 
 const CHALLENGE_TTL_MS = 5 * 60_000;
 const appOrigins = () =>
@@ -215,15 +221,70 @@ export class ModernAuthService {
         lastUsedAt: new Date(),
       },
     });
+    const { user } = passkey;
+    if (requiresAuthenticator(user.roleAssignments)) {
+      const authenticatorChallenge = randomBytes(32).toString('base64url');
+      const enrollment = user.mfaSecret
+        ? undefined
+        : await this.auth.beginMfaForVerifiedUser(user.id);
+      await this.rememberChallenge(
+        authenticatorChallenge,
+        directorChallenge(user, passkey.id),
+        user.id,
+      );
+      return { authenticatorChallenge, enrollment, account: user.email };
+    }
+    await this.recordPasskeyLogin(user, passkey.id);
+    return this.auth.issueSession(user.id, Date.now());
+  }
+
+  async finishPasskeySignIn(token: string, code: string) {
+    const challenge = await this.prisma.staffAuthChallenge.findFirst({
+      where: { challengeHash: digest(token), usedAt: null, expiresAt: { gt: new Date() } },
+      include: { user: { include: { roleAssignments: true, passkeys: { select: { id: true } } } } },
+    });
+    const user = challenge?.user;
+    const key = user?.passkeys.find((k) => challenge?.purpose === directorChallenge(user, k.id));
+    if (
+      !challenge ||
+      !user ||
+      user.status !== 'active' ||
+      !key ||
+      !requiresAuthenticator(user.roleAssignments)
+    )
+      throw new UnauthorizedException('Passkey verification expired. Start sign-in again.');
+
+    const throttle = 'passkey-mfa:' + user.id;
+    if (await this.auth.isCredentialLocked(throttle))
+      throw new UnauthorizedException('Sign-in is temporarily locked. Try again later.');
+    if (user.mfaSecret) {
+      if (!(await this.auth.verifyMfaCode(user.id, user.mfaSecret, code))) {
+        await this.auth.recordCredentialFailure(throttle);
+        throw new UnauthorizedException({
+          error: { code: 'INVALID_MFA', message: 'Check your authenticator code and try again.' },
+        });
+      }
+    } else {
+      await this.auth.validateMfaEnrollment(user.id, code, throttle);
+    }
+    await this.consumeChallenge(challenge.id);
+    const session = user.mfaSecret
+      ? await this.auth.issueSession(user.id, Date.now(), 'authenticator')
+      : await this.auth.completeMfaForVerifiedUser(user.id, code);
+    await this.auth.clearCredentialFailures(throttle);
+    await this.recordPasskeyLogin(user, key.id);
+    return session;
+  }
+
+  private async recordPasskeyLogin(user: { id: string; propertyId: string | null }, keyId: string) {
     await this.audit.log({
-      actorId: passkey.userId,
+      actorId: user.id,
       actorType: 'staff_passkey',
-      propertyId: passkey.user.propertyId ?? undefined,
+      propertyId: user.propertyId ?? undefined,
       action: 'auth.passkey.login',
       targetType: 'staff_passkey',
-      targetId: passkey.id,
+      targetId: keyId,
     });
-    return this.auth.issueSession(passkey.userId, Date.now());
   }
 
   async listPasskeys(userId: string) {
@@ -522,7 +583,9 @@ export class ModernAuthService {
       targetType: 'staff_badge',
       targetId: badge.id,
     });
-    return this.auth.issueSession(badge.userId, privileged ? Date.now() : undefined);
+    return privileged
+      ? this.auth.issueSession(badge.userId, Date.now(), 'authenticator')
+      : this.auth.issueSession(badge.userId, undefined);
   }
 
   private async rememberChallenge(challenge: string, purpose: string, userId?: string) {

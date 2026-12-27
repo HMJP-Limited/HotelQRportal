@@ -1,3 +1,4 @@
+import { billFilters, billFilter, BankImport } from './reconciliation.js';
 import { OperationsAnalysis, analysis } from './operations-analysis.js';
 import { useState } from 'react';
 import { useQuery, useMutation } from '@tanstack/react-query';
@@ -19,12 +20,15 @@ const categories = [
   'Collections',
   'Credited sales',
   'Cash movements',
+  'Sales journal',
+  'Till controls',
   'Combined receipts',
   'Closing calendar',
   'Executive orders',
   'Adjustments',
   'Expenses',
   'Stock readiness',
+  'Shift deductions',
   'Stock losses',
   'Breakfast',
 ];
@@ -112,8 +116,16 @@ export function DailyReview({ p, user, match, go }: Props) {
   const shown = current.filter(
     (i) =>
       (!status ||
+        billFilter(i, status) ||
+        (status === 'Stock exceptions' && i.action === 'StockReview') ||
+        (status === 'Uncosted' &&
+          i.category === 'Shift deductions' &&
+          i.info.includes('Missing unit cost')) ||
         (status === 'All balances' && i.due > 0) ||
         (status === 'Pending service' && i.pending) ||
+        (status === 'Past service target' && i.overdue) ||
+        (status === 'Verify service' && i.action === 'Service') ||
+        (status === 'Service holds' && i.pending && !i.action) ||
         (status === 'Bank exceptions' && i.status !== 'Matched') ||
         i.status === status ||
         i.info.split(' · ')[0] === status) &&
@@ -157,7 +169,22 @@ export function DailyReview({ p, user, match, go }: Props) {
     rows: rows.map((i) => [
       i.at,
       i.outlet + ' · ' + i.reference,
-      [i.status, i.info, byKey.has(i.id) ? state(i) : ''].filter(Boolean).join(' · '),
+      [
+        i.status,
+        i.info,
+        i.category === 'Orders'
+          ? [
+              'VAT ' + cash(i.vat ?? 0),
+              'Journal ' + cash(i.ledger ?? 0),
+              'Posted VAT ' + cash(i.ledgerVat ?? 0),
+            ].join(' · ')
+          : '',
+        i.serviceHold,
+        i.pending ? i.ageMinutes + ' min' : '',
+        byKey.has(i.id) ? state(i) : '',
+      ]
+        .filter(Boolean)
+        .join(' · '),
       cash(i.value),
       cash(i.due),
     ]),
@@ -306,11 +333,49 @@ export function DailyReview({ p, user, match, go }: Props) {
         Order value follows placement. Collections follow capture. Unmatched allocations need bank
         evidence. They do not establish a cash shortage.
       </p>
+      {pending.length > 0 && (
+        <section aria-label="Fulfilment exceptions" className="run-row">
+          <strong>Service target · {r.serviceMinutes ?? 60} min</strong>
+          {(['Past service target', 'Verify service', 'Service holds'] as const).map((label, k) => (
+            <button key={label} onClick={() => navigate('Orders', label)}>
+              {label} ·{' '}
+              {pending.filter((i) => (k === 0 ? i.overdue : k === 1 ? i.action : !i.action)).length}
+            </button>
+          ))}
+          <small>
+            Oldest pending · {pending.reduce((n, i) => Math.max(n, i.ageMinutes ?? 0), 0)} min.
+            Check service evidence before completion.
+          </small>
+        </section>
+      )}
       {escalated.length > 0 && (
         <button type="button" onClick={() => navigate('Needs attention')}>
           Review overdue or reopened cases · {escalated.length}
         </button>
       )}
+      <div className="run-row">
+        <strong>Reconcile</strong>
+        <button onClick={() => navigate('Orders', 'Journal differences')}>
+          Bill and journal differences ·{' '}
+          {orders.filter((i) => billFilter(i, 'Journal differences')).length}
+        </button>
+        <button onClick={() => navigate('Sales journal', 'Outside placements')}>
+          Other placement dates ·{' '}
+          {list('Sales journal').filter((i) => i.status === 'Outside placements').length}
+        </button>
+        <button onClick={() => navigate('Shift deductions', 'Stock exceptions')}>
+          Stock discrepancies ·{' '}
+          {list('Shift deductions').filter((r) => r.action === 'StockReview').length}
+        </button>
+        <button onClick={() => navigate('Till controls')}>
+          Tills to check · {list('Till controls').filter((i) => i.status !== 'Balanced').length}
+        </button>
+        <button onClick={() => navigate('Closing calendar')}>Closing calendar</button>
+      </div>
+      <p>
+        Figures are provisional. The journal follows service and adjustment dates. Posted VAT can
+        differ from adjusted bill VAT. Check timing and tax allocations before sign-off.
+      </p>
       <OperationsAnalysis
         data={insights}
         cash={cash}
@@ -353,12 +418,29 @@ export function DailyReview({ p, user, match, go }: Props) {
                 note: v.get('reason'),
                 cutoff: Number(v.get('hour')),
                 quick: v.has('quick'),
+                priorService: v.has('priorService'),
+                serviceMinutes: Number(v.get('minutes')),
               });
             }}
           >
             <label>
               Review by hour next day (0–23)
               <input type="number" name="hour" required min={0} max={23} defaultValue={r.cutoff} />
+            </label>
+            <label>
+              Service target (minutes)
+              <input
+                name="minutes"
+                type="number"
+                min={5}
+                max={1440}
+                defaultValue={r.serviceMinutes ?? 60}
+                required
+              />
+            </label>
+            <label>
+              <input name="priorService" type="checkbox" defaultChecked={r.priorService ?? true} />{' '}
+              Allow verified prior-day service
             </label>
             <label>
               <input name="quick" type="checkbox" defaultChecked={r.quick} /> Allow same-day
@@ -412,7 +494,19 @@ export function DailyReview({ p, user, match, go }: Props) {
             {category === 'Orders' && (
               <>
                 <option>All balances</option>
+                {billFilters.map((x) => (
+                  <option key={x}>{x}</option>
+                ))}
                 <option>Pending service</option>
+                <option>Past service target</option>
+                <option>Verify service</option>
+                <option>Service holds</option>
+              </>
+            )}
+            {category === 'Shift deductions' && (
+              <>
+                <option>Stock exceptions</option>
+                <option>Uncosted</option>
               </>
             )}
             {category === 'Collections' && <option>Bank exceptions</option>}
@@ -452,8 +546,15 @@ export function DailyReview({ p, user, match, go }: Props) {
         {category === 'Collections' && match && rights.accounts && (
           <details>
             <summary>
-              Match deposit · {checks.length} selected · {cash(sum(checks, 'due'))}
+              Import statement or match deposit · {checks.length} selected ·{' '}
+              {cash(sum(checks, 'due'))}
             </summary>
+            <BankImport
+              key={p + r.from + r.through + outlet}
+              payments={payments}
+              match={match}
+              currency={h.currency}
+            />
             <form
               className="run-row"
               onSubmit={(e) => {
@@ -509,6 +610,13 @@ export function DailyReview({ p, user, match, go }: Props) {
             </button>
           </details>
         )}
+        {category === 'Shift deductions' && (
+          <p>
+            Values use current unit costs for deducted quantities. A dash can mean a missing cost.
+            Confirm the supplying outlet, physical count and movement records. Approving evidence
+            never changes stock.
+          </p>
+        )}
         {msg && <p role="status">{msg}</p>}
         {row && (
           <div className="daily-detail" key={row.id + row.version + c?.revision}>
@@ -522,12 +630,35 @@ export function DailyReview({ p, user, match, go }: Props) {
               <button onClick={() => focus('')}>Close</button>
             </div>
             <p>{row.info}</p>
+            {row.category === 'Orders' && (
+              <p>
+                Original {cash(row.original ?? row.value)} including VAT{' '}
+                {cash(row.originalVat ?? 0)} · Adjusted {cash(row.value)} including VAT{' '}
+                {cash(row.vat ?? 0)} · This period’s journal {cash(row.ledger ?? 0)} including
+                posted VAT {cash(row.ledgerVat ?? 0)}.{' '}
+                {row.pending
+                  ? 'Awaiting fulfilment.'
+                  : billFilter(row, 'Journal differences')
+                    ? 'Check service dates, credits and tax allocation.'
+                    : ''}
+              </p>
+            )}
+            {row.pending && (
+              <p>
+                <strong>
+                  {row.ageMinutes} min · {row.overdue ? 'Past target' : 'Within target'}
+                </strong>{' '}
+                · {row.serviceHold}
+              </p>
+            )}
             <p>
-              {row.action === 'Service'
-                ? 'Submit only after verifying every item and portion was served. Approval records fulfilment and settles remaining reservations once. No payment will be recorded.'
-                : row.action === 'NoTrade'
-                  ? 'Check the trading log. A second manager must independently confirm no trading. New activity invalidates the decision.'
-                  : 'Follow-up only. Use the original order, bank or till workflow to change the underlying record.'}
+              {row.action === 'StockReview'
+                ? 'Record the physical count reference, cause and authorised adjustment if needed. An independent manager must review this evidence. The original discrepancy remains visible.'
+                : row.action === 'Service'
+                  ? 'Submit only after verifying every item and portion was served. Approval records fulfilment and settles remaining reservations once. No payment will be recorded.'
+                  : row.action === 'NoTrade'
+                    ? 'Check the trading log. A second manager must independently confirm no trading. New activity invalidates the decision.'
+                    : 'Follow-up only. Use the original order, bank or till workflow to change the underlying record.'}
             </p>
             {c && (
               <>
@@ -687,6 +818,12 @@ export function DailyReview({ p, user, match, go }: Props) {
                   <td>
                     {i.status}
                     <small>{i.info.split(' · ')[0]}</small>
+                    {i.pending && (
+                      <small>
+                        {i.ageMinutes} min · {i.overdue ? 'Past target · ' : ''}
+                        {i.action ? 'Verify service' : 'On hold'}
+                      </small>
+                    )}
                   </td>
                   <td>{i.value ? cash(i.value) : '—'}</td>
                   <td>{i.due ? cash(i.due) : '—'}</td>
