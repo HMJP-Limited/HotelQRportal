@@ -575,6 +575,8 @@ read(
       propertyId: c.property,
       outletId: c.access.grant.outletId,
       groups: c.access.groups,
+      oversight: c.access.oversight,
+      directorRights: c.access.directorRights,
       tools: names,
       discovery: {
         count: names.length,
@@ -1938,6 +1940,15 @@ const nativeScope = new Set([
   'adjust_stock',
   'get_live_service',
 ]);
+const directorRequirements: Record<string, string[]> = {
+  get_director_trade: ['finance', 'inventory'],
+  get_director_distributions: ['finance'],
+  get_director_executive: ['register'],
+  get_executive_orders: ['register'],
+  prepare_executive_decision: ['approve'],
+  review_director_exception: ['review', 'exceptions'],
+  prepare_director_analysis: ['ai'],
+};
 const specialists = ['director', 'stock_keeper'];
 function accessReason(a: McpAccess, t: Tool) {
   if (!a.groups.includes(t.group)) return 'group_not_granted';
@@ -2012,6 +2023,20 @@ function accessReason(a: McpAccess, t: Tool) {
         : 'observer_only';
     }
   }
+  if (
+    !owner &&
+    a.directorRights &&
+    directorRequirements[t.name]?.some((k) => !a.directorRights!.includes(k))
+  )
+    return 'director_permission_required';
+  if (a.team && !owner && (t.name === 'get_team' || t.name === 'export_team'))
+    return (t.name === 'get_team' ? a.team.read : a.team.export)
+      ? 'allowed'
+      : 'team_permission_required';
+  if (t.name === 'get_oversight_report' && a.oversight && !owner)
+    return a.oversight.some((k) => ['god', 'transactions', 'tax'].includes(k))
+      ? 'allowed'
+      : 'oversight_required';
   if (a.duty && ['get_hotel_controls', 'prepare_hotel_control'].includes(t.name)) return 'allowed';
   if (a.storeDuty && ['get_stores', 'prepare_store_operation'].includes(t.name)) return 'allowed';
   if (a.sku && ['get_sku_catalogue', 'register_sku'].includes(t.name)) return 'allowed';

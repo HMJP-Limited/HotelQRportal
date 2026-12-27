@@ -72,6 +72,17 @@ it('inherits the complete Director role for regular and live test users without 
     );
     expect(saved.config.grants).toEqual(rights);
     expect(saved.config.schedules).toEqual([]);
+    const limited = await db.$transaction((tx) =>
+      saveDirector(tx, p, standard.id, owner.id, {
+        ...saved.config,
+        granular: true,
+        grants: ['finance'],
+        schedules: ['daily'],
+      }),
+    );
+    expect(limited.config.grants).toEqual(['finance']);
+    expect(limited.config.schedules).toEqual([]);
+    await expect(panel.trade(standard, p, range)).rejects.toMatchObject({ status: 403 });
     await db.roleAssignment.deleteMany({ where: { userId: test.id } });
     await expect(directorScope(db, p, test.id)).rejects.toMatchObject({ status: 403 });
     expect(

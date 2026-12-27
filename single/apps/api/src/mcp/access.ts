@@ -1,3 +1,6 @@
+import { teamAccess, teamPermissions } from '../auth/team-scope.js';
+import { directorScope } from '../manager/director-policy.js';
+import { areas, permits, profile } from '../manager/oversight-access.js';
 import { breakfastAccess, type Rights } from '../order/breakfast-access.js';
 import { resolveStaffTenantScope } from '../prisma/tenant-context.js';
 import { managementOnly } from '@hotelqr/contracts';
@@ -111,6 +114,9 @@ export type McpAccess = {
   grant: McpGrant;
   client: McpClient;
   reportsAllowed: boolean;
+  team?: { read: boolean; export: boolean };
+  directorRights?: string[];
+  oversight?: string[];
   breakfast?: Rights;
   duty?: boolean;
   storeDuty?: boolean;
@@ -485,6 +491,27 @@ export class McpAccessService {
     };
     const grants = await myTasks(this.db, actor);
     const currentGroups = g.groups.filter((s) => c.groups.includes(s));
+    const directorRights = roles.some((r) => r.role === 'director')
+      ? (await directorScope(this.db, g.propertyId, u.id)).config.grants
+      : undefined;
+    const config = currentGroups.some((g) => g === 'reports' || g === 'management')
+      ? await profile(this.db, g.propertyId, u.id)
+      : undefined;
+    const reporting = roles.map((r) =>
+      r.role === 'manager' && /\bsupervisor\b/i.test(u.jobTitle ?? '')
+        ? { ...r, role: 'supervisor' }
+        : r,
+    );
+    const oversight =
+      config && currentGroups.includes('reports')
+        ? areas.filter((area) => reporting.some((r) => permits(r.role, config, area)))
+        : undefined;
+    const team =
+      config && currentGroups.includes('management')
+        ? { read: teamAccess(reporting, g.propertyId, grants).allowed, export: false }
+        : undefined;
+    if (team?.read && config)
+      team.export = teamPermissions(reporting, g.propertyId, config, false, grants).canExport;
     const breakfast =
       currentGroups.includes('reception') &&
       !roles.some((r) => r.role === 'director') &&
@@ -508,6 +535,9 @@ export class McpAccessService {
       grant: g,
       groups: currentGroups,
       ...duties,
+      team,
+      directorRights,
+      oversight,
       breakfast,
       reportsAllowed: owner || reportsAllowed,
       actor: { ...actor, grants },

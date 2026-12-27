@@ -26,8 +26,8 @@ import { JwtAuthGuard } from './guards/jwt-auth.guard.js';
 import { AuthService } from './auth.service.js';
 import { StaffManagementService, applyStaffStatus } from './staff-management.service.js';
 import { criteria, selectSales } from '../manager/sales-retirement.js';
-import { teamScope } from './team-scope.js';
-import { permits, reportingRoles } from '../manager/oversight-access.js';
+import { teamPermissions } from './team-scope.js';
+import { reportingRoles } from '../manager/oversight-access.js';
 import { PhoneEncryptionService } from '../privacy/phone-encryption.service.js';
 
 const invite = CreateStaffInvitationSchema.omit({
@@ -84,32 +84,7 @@ export class StaffTeamController {
   private async scope(db: Prisma.TransactionClient, a: Actor, p: string, testing = false) {
     if (a.lockedStation || !a.roles.some((r) => r.propertyId === p)) throw new ForbiddenException();
     const { roles, config } = await reportingRoles(db, a, p);
-    const scope = teamScope(roles, p, testing, a.grants);
-    // Never combine a narrow export grant with a broader directory scope.
-    const exporter = (outlet?: string) =>
-      roles.some(
-        (r) =>
-          (!r.outletId || r.outletId === outlet) &&
-          (permits(r.role, config, 'export') ||
-            (r.role === 'property_admin' && config.profile === 'default')) &&
-          ['manager', 'director', 'accountant', 'group_admin', 'property_admin'].includes(r.role),
-      ) ||
-      !!a.grants?.some(
-        (g) =>
-          g.propertyId === p &&
-          (!g.outletId || g.outletId === outlet) &&
-          g.tasks.includes('team.export'),
-      );
-    const canExport = scope.full
-      ? exporter()
-      : scope.outlets.length > 0 && scope.outlets.every((o) => exporter(o));
-    const history =
-      canExport &&
-      roles.some(
-        (r) =>
-          !r.outletId && ['director', 'group_admin', 'property_admin', 'manager'].includes(r.role),
-      );
-    return { ...scope, canExport, history };
+    return teamPermissions(roles, p, config, testing, a.grants);
   }
   private verify(a: Actor, token?: string) {
     if (!this.auth.verifyStepUp(token, a.id))
