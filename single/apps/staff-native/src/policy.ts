@@ -3,7 +3,7 @@ import {
   canOpenStaffPage,
   hasStaffAccessRole,
   isStaffHotelOwner,
-  managementOnly,
+  takesOrders,
   type StaffRoleAssignment,
 } from '../../../packages/contracts/src/staff-permissions';
 export { orderTotals } from '../../../packages/contracts/src/pricing';
@@ -53,15 +53,15 @@ export function scope(user: User, outlet: Outlet) {
     }));
   const task = (...keys: StaffTask[]) => grants.some((g) => keys.some((k) => g.tasks.includes(k)));
   // Check the whole hotel before a scoped grant or an offline replay can expose order entry.
-  const oversight = isStaffHotelOwner(user) || managementOnly(user, outlet.propertyId);
+  const canOrder = takesOrders({ ...user, grants }, outlet.propertyId, outlet.id);
   const basic = (path: string) =>
-    !(path === '/assisted-orders' && oversight) &&
+    (path !== '/assisted-orders' || canOrder) &&
     STAFF_PORTAL_PAGES.some(
       (p) => p.to === path && !!roles.length && canOpenStaffPage({ roles }, p),
     );
   const pages = STAFF_PORTAL_PAGES.filter(
     (p) =>
-      !(p.to === '/assisted-orders' && oversight) &&
+      (p.to !== '/assisted-orders' || canOrder) &&
       (basic(p.to) ||
         (p.to === '/restaurant' && has('manager')) ||
         grants.some((g) => grantedPage(g, p.to))),

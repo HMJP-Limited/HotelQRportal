@@ -125,6 +125,8 @@ test('live design gallery preserves hotel settings through ten complete ordering
         await expect(guest.locator('html')).toHaveAttribute('data-guest-design', design);
         await guest.reload();
         await expect(guest.locator('html')).toHaveAttribute('data-guest-design', design);
+        // The server-rendered link is visible before the reloaded order page reconnects.
+        await expect(guest.getByText('Live updates connected', { exact: true })).toBeVisible();
         const orderId = new URL(guest.url()).pathname.split('/').pop()!;
         const receipt = await customer.request.get(
           `${process.env.E2E_GUEST_BASE_URL}/guest-api/orders/${orderId}/receipt`,

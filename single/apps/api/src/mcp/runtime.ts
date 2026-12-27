@@ -296,6 +296,8 @@ export class McpRuntime {
                       'orderId',
                       'count',
                       'unchanged',
+                      'message',
+                      ...(tool.name === 'prepare_director_analysis' ? ['generated', 'answer'] : []),
                       'batchId',
                       'staffName',
                     ].includes(k) && typeof v !== 'object',

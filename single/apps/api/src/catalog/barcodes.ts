@@ -83,7 +83,7 @@ const options = z
     labelHeight: z.number().int().min(20).max(150).default(30),
   })
   .strict();
-const link = z
+export const link = z
   .object({
     item: uuid,
     code: z.string().trim().min(3).max(160),

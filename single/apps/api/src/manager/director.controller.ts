@@ -43,7 +43,7 @@ const date = z
     }
   });
 const range = z.strictObject({ from: date, to: date, outlet: z.uuid().optional() });
-const review = z.strictObject({
+export const review = z.strictObject({
   order: z.uuid(),
   revision: z.number().int().min(0),
   result: z.enum(['Reviewed', 'Needs investigation', 'Resolved']),
@@ -73,10 +73,17 @@ export class DirectorController {
       end: Date,
     ) => Promise<T>,
   ) {
-    ensure(!a.lockedStation && a.roles.some((r) => r.role === 'director' && r.propertyId === p));
+    ensure(
+      !a.lockedStation &&
+        a.roles.some(
+          (r) =>
+            (r.role === 'director' || (r.role === 'group_admin' && !r.outletId && a.mfaAt)) &&
+            r.propertyId === p,
+        ),
+    );
     return this.db.$transaction(
       async (tx) => {
-        const scope = await directorScope(tx, p, a.id);
+        const scope = await directorScope(tx, p, a.id, false, !!a.mfaAt);
 
         if (b.outlet) ensure(scope.full || scope.ids.includes(b.outlet));
         const sites = await tx.outlet.findMany({
@@ -237,9 +244,16 @@ export class DirectorController {
       throw new ForbiddenException({
         error: { code: 'STEP_UP_REQUIRED', message: 'Verify this review with MFA.' },
       });
-    ensure(!a.lockedStation && a.roles.some((r) => r.role === 'director' && r.propertyId === p));
+    ensure(
+      !a.lockedStation &&
+        a.roles.some(
+          (r) =>
+            (r.role === 'director' || (r.role === 'group_admin' && !r.outletId && a.mfaAt)) &&
+            r.propertyId === p,
+        ),
+    );
     return this.db.$transaction(async (tx) => {
-      const scope = await directorScope(tx, p, a.id, true);
+      const scope = await directorScope(tx, p, a.id, true, !!a.mfaAt);
       ensure(scope.config.grants.includes('review') && scope.config.grants.includes('exceptions'));
       const order = await tx.order.findFirst({
         where: { propertyId: p, id: b.order, isSynthetic: false },

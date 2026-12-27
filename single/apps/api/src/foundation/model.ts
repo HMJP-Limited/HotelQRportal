@@ -52,7 +52,11 @@ export async function members(tx: Tx, p: string) {
   >`select u.id,u.name,r.role,r.id assignment,r."outletId" outlet,h.duty from role_assignments r join users u on u.id=r."userId" left join hotel_duties h on h.assignment=r.id and h.property_id=r."propertyId" where r."propertyId"=${p} and u.status='active' and coalesce(r.scope,'')<>'unassigned' order by u.name,r.id`;
 }
 export async function context(tx: Tx, p: string, user: StaffUserData) {
-  permit(user.familyId && !user.lockedStation && user.roles.some((r) => r.propertyId === p));
+  permit(
+    (user.familyId || user.mcpGrantId) &&
+      !user.lockedStation &&
+      user.roles.some((r) => r.propertyId === p),
+  );
   const staff = await members(tx, p);
   const mine = staff.filter(
     (s) =>
@@ -74,7 +78,7 @@ export async function context(tx: Tx, p: string, user: StaffUserData) {
     pay: owner || duty('Payroll'),
     front: admin || has('front_desk'),
     inspector: admin || duty('Inspector'),
-    cleaner: duty('Housekeeping'),
+    cleaner: owner || duty('Housekeeping'),
     audit: owner || duty('Auditor'),
   };
   permit(Object.values(access).some(Boolean));

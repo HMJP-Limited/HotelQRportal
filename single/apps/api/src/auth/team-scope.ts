@@ -1,3 +1,4 @@
+import { permits, type Settings } from '../manager/oversight-access.js';
 import { ForbiddenException } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import type { StaffUserData } from '../common/decorators/request.decorators.js';
@@ -119,4 +120,39 @@ export function teamScope(
     owner,
     checkGrant,
   };
+}
+
+export function teamPermissions(
+  roles: StaffUserData['roles'],
+  p: string,
+  config: Settings,
+  testing = false,
+  tasks: StaffUserData['grants'] = [],
+) {
+  const scope = teamScope(roles, p, testing, tasks);
+  // Never combine a narrow export grant with a broader directory scope.
+  const exporter = (outlet?: string) =>
+    roles.some(
+      (r) =>
+        (!r.outletId || r.outletId === outlet) &&
+        (permits(r.role, config, 'export') ||
+          (r.role === 'property_admin' && config.profile === 'default')) &&
+        ['manager', 'director', 'accountant', 'group_admin', 'property_admin'].includes(r.role),
+    ) ||
+    !!tasks?.some(
+      (g) =>
+        g.propertyId === p &&
+        (!g.outletId || g.outletId === outlet) &&
+        g.tasks.includes('team.export'),
+    );
+  const canExport = scope.full
+    ? exporter()
+    : scope.outlets.length > 0 && scope.outlets.every((o) => exporter(o));
+  const history =
+    canExport &&
+    roles.some(
+      (r) =>
+        !r.outletId && ['director', 'group_admin', 'property_admin', 'manager'].includes(r.role),
+    );
+  return { ...scope, canExport, history };
 }

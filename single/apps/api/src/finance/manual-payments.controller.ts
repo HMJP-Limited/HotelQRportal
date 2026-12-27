@@ -83,7 +83,7 @@ const confirmation = z
   })
   .strict();
 
-const splitConfirmation = confirmation
+export const splitConfirmation = confirmation
   .omit({ moniepoint: true })
   .required({ expectedMethod: true })
   .extend({ review: splitReview })
