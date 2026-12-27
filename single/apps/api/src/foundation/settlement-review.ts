@@ -6,7 +6,7 @@ export const settlements = (
   from: string,
   through: string,
 ) => Prisma.sql` with payments_due as (
- select t.id,o.number,t.method,t.status,o."outletId" as outlet,coalesce(t."capturedAt",t."createdAt") at time zone 'UTC' at time zone ${zone} as local_at,coalesce(t."providerTransactionId",t."providerRef",t.id) reference,
+ select t.id,o.id order_id,o.number,t.method,t.status,o."outletId" as outlet,coalesce(t."capturedAt",t."createdAt") at time zone 'UTC' at time zone ${zone} as local_at,coalesce(t."providerTransactionId",t."providerRef",t.id) reference,
  t."amountMinor"-coalesce(t."refundedAmountMinor",0) net,
  case when exists(select from store_reconciled23 r where r.property_id=${p} and r.payment=t.id)
  or exists(select from settlement_lines l where l."paymentId"=t.id and l."outletId"=o."outletId" and l."amountMinor"=t."amountMinor"-coalesce(t."refundedAmountMinor",0) and l.currency=t.currency)

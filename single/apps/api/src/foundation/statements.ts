@@ -168,18 +168,7 @@ export async function financialReview(
       days(from, through) < 366,
     'Choose up to 366 days through today.',
   );
-  const previous = dayOffset(from, -days(from, through) - 1);
-  const pairs = await tx.$queryRaw<Pair[]>`
- with journal as (
- select e.*, (created at time zone ${zone})::date d from store_effective24 e
- where property_id=${p} and created<(${through}::date+1)::timestamp at time zone ${zone})
- select debit,credit,count(*) filter(where d>=${from}::date)::int events,count(*) filter(where amount is null)::int missing,
- coalesce(sum(amount*1000000) filter(where d<${from}::date),0)::numeric(50,0)::text opening,
- coalesce(sum(amount*1000000) filter(where d>=${previous}::date and d<${from}::date),0)::numeric(50,0)::text prior,
- coalesce(sum(amount*1000000) filter(where d>=${from}::date),0)::numeric(50,0)::text movement,
- encode(sha256(convert_to(string_agg(to_jsonb(journal)::text,',' order by event),'UTF8')),'hex') key
- from journal group by debit,credit order by debit,credit`;
-  const book = statements(pairs, await ledgerNames(tx, p));
+  const { book, pairs, previous } = await periodLedger(tx, p, zone, from, through);
   // Placed orders are a separate cohort. Current due on those orders includes later settlements.
   const [billing] = await tx.$queryRaw<
     {
@@ -376,4 +365,20 @@ ${settlements(p, zone, currency, from, through)}
       note: h.data.note,
     })),
   };
+}
+
+export async function periodLedger(tx: Tx, p: string, zone: string, from: string, through: string) {
+  const previous = dayOffset(from, -days(from, through) - 1);
+  const pairs = await tx.$queryRaw<Pair[]>`
+ with journal as (
+ select e.*, (created at time zone ${zone})::date d from store_effective24 e
+ where property_id=${p} and created<(${through}::date+1)::timestamp at time zone ${zone})
+ select debit,credit,count(*) filter(where d>=${from}::date)::int events,count(*) filter(where amount is null)::int missing,
+ coalesce(sum(amount*1000000) filter(where d<${from}::date),0)::numeric(50,0)::text opening,
+ coalesce(sum(amount*1000000) filter(where d>=${previous}::date and d<${from}::date),0)::numeric(50,0)::text prior,
+ coalesce(sum(amount*1000000) filter(where d>=${from}::date),0)::numeric(50,0)::text movement,
+ encode(sha256(convert_to(string_agg(to_jsonb(journal)::text,',' order by event),'UTF8')),'hex') key
+ from journal group by debit,credit order by debit,credit`;
+  const book = statements(pairs, await ledgerNames(tx, p));
+  return { book, pairs, previous };
 }

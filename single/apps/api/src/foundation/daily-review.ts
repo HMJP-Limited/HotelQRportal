@@ -1,3 +1,6 @@
+import { periodLedger } from './statements.js';
+import { balances } from '../manager/settlement.js';
+import { directorScope } from '../manager/director-policy.js';
 import { inventoryPlan } from './inventory-onboarding.js';
 import { siteProgress } from './activation.js';
 import { createHash, randomUUID } from 'node:crypto';
@@ -39,6 +42,7 @@ export async function reviewRights(tx: Tx, p: string, user: StaffUserData) {
     const [r] = await tx.$queryRaw<
       { ok: boolean }[]
     >`select true ok from role_assignments a join users u on a."userId"=u.id where u.id=${user.id} and u.status='active' and not u."isTestAccount" and a."propertyId"=${p} and a."outletId" is null and a.role='director' and coalesce(a.scope,'')<>'unassigned'`;
+    if (r) await directorScope(tx, p, user.id);
     return r ? { manage: false, accounts: false, owner: false, export: true } : null;
   }
   if (!access?.financial) return null;
@@ -64,6 +68,9 @@ type Bill = {
   eligible: boolean;
   split: boolean;
   bar: boolean;
+  name: string;
+  staff: string;
+  vat: number;
   token: string;
 };
 const stamp = (s: unknown) => createHash('sha256').update(JSON.stringify(s)).digest('hex');
@@ -118,7 +125,7 @@ export async function dailyReview(
   >`select data,revision from hotel_controls where property_id=${p} and kind='ClosePolicy' and code='policy'`;
   const { cutoff, quick } = policy?.data ?? { cutoff: 12, quick: false };
   const bills = await tx.$queryRaw<Bill[]>`
- select o.id,coalesce(u."nameI18n"->>'en',u.id) outlet,o.number,o.status,
+ select o.id,coalesce(a.name,'Unassigned') name,coalesce(a.id,'') staff,coalesce(c.net_tax,0)::float8 vat,coalesce(u."nameI18n"->>'en',u.id) outlet,o.number,o.status,
  to_char(o."placedAt" at time zone 'UTC' at time zone ${zone},'YYYY-MM-DD HH24:MI') as at,
  coalesce(c.net_total,0)::float8 total,coalesce(c.due,0)::float8 due,coalesce(c.issues,'{}') issues,o.revision,
  concat_ws(' · ',o."paymentMethod",coalesce(a.name,'Unassigned'),case when o."roomId" is not null then 'Room delivery' when o."tableId" is not null then 'Table' else 'Pickup' end,
@@ -135,7 +142,7 @@ export async function dailyReview(
  and not exists(select from payments t where t."orderId"=o.id and t.status not in ('captured','failed','cancelled'))
  and not exists(select from store_periods22 z where z.property_id=${p} and z.opened_by is null and z.through_day>=(o."placedAt" at time zone 'UTC' at time zone ${zone})::date)) eligible
  from active_orders o join outlets u on u.id=o."outletId" left join order_financial_checks c on c.id=o.id
- left join order_attributions r on r."orderId"=o.id left join users a on a.id=coalesce(r."staffId",o."createdByStaff")
+ left join order_attributions r on r."orderId"=o.id left join users a on a.id=coalesce(r."staffId",(select e."actorId" from order_events e where e."orderId"=o.id and e."actorType"='staff' and e.revision=1 and e."fromStatus" is null limit 1),o."createdByStaff")
  where o."propertyId"=${p} and not o."isSynthetic" and o."paymentMethod"<>'owner_internal' and o.currency=${currency} and (c.id is not null or o.status in ('cancelled','voided','expired')) and (o."placedAt" at time zone 'UTC' at time zone ${zone})::date between ${from}::date and ${through}::date order by o."placedAt",o.id`;
   for (const b of bills) {
     const done = serviceQueue(b.status, b.due, b.at, today);
@@ -150,7 +157,7 @@ export async function dailyReview(
       b.total,
       b.due,
       [done, b.info, ...b.issues].join(' · '),
-      { pending: done.endsWith('pending'), ...(allow && { action: 'Service' }) },
+      { vat: b.vat, pending: done.endsWith('pending'), ...(allow && { action: 'Service' }) },
       b.revision + '/' + b.token,
     );
   }
@@ -166,9 +173,12 @@ export async function dailyReview(
       net: number;
       balance: number;
       reference: string;
+      person: string;
+      staff: string;
     }[]
   >`${settlements(p, zone, currency, from, through)}
- select t.id,to_char(t.local_at,'YYYY-MM-DD HH24:MI') as at,u.id source,coalesce(u."nameI18n"->>'en',u.id) outlet,t.number,t.method,t.status,t.net::float8 net,t.balance::float8 balance,t.reference from payments_due t join outlets u on u.id=t.outlet order by t.local_at,t.id`;
+ select t.id,to_char(t.local_at,'YYYY-MM-DD HH24:MI') as at,u.id source,coalesce(u."nameI18n"->>'en',u.id) outlet,t.number,t.method,t.status,t.net::float8 net,t.balance::float8 balance,t.reference,coalesce(v.name,'Unattributed') person,coalesce(v.id,'') staff from payments_due t join outlets u on u.id=t.outlet
+ left join lateral (select a."actorId" from audit_logs a where a."propertyId"=${p} and a."targetId"=t.order_id and a.action='manual.payment.confirmed' and a.after->>'paymentId'=t.id order by a."createdAt" desc limit 1) collector on true left join users v on v.id=collector."actorId" order by t.local_at,t.id`;
   for (const b of bank)
     add(
       'payment/' + b.id,
@@ -185,9 +195,114 @@ export async function dailyReview(
             : 'Partial',
       b.net,
       b.balance,
-      b.method + ' · ' + b.reference,
-      { payment: b.id, source: b.source },
+      b.method + ' · ' + b.reference + ' · ' + b.person,
+      { person: b.person, staff: b.staff, payment: b.id, source: b.source },
     );
+  let ledger: CloseReview['ledger'];
+  if (!command) {
+    const { book, pairs } = await periodLedger(tx, p, zone, from, through);
+    ledger = {
+      income: book.income,
+      expense: book.expense,
+      result: book.result,
+      cost: book.cost,
+      balanced: book.balanced,
+      missing: pairs.reduce((n, r) => n + r.missing, 0),
+      unclassified: book.trial.filter((r) => r.category === 'Unclassified').length,
+    };
+    const byOrder = new Map(bills.map((b) => [b.id, b]));
+    for (const b of bills)
+      if (!b.split && b.total > 0)
+        add(
+          'credit/' + b.id,
+          'Credited sales',
+          b.at,
+          b.outlet,
+          b.number,
+          'Whole order',
+          b.total,
+          b.due,
+          b.name,
+          { person: b.name, staff: b.staff },
+        );
+    for (const x of await balances(
+      tx,
+      bills.filter((b) => b.split && b.total > 0).map((b) => b.id),
+    )) {
+      const b = byOrder.get(x.order_id)!;
+      if (x.active && x.net > 0 && !x.voided)
+        add(
+          'portion/' + x.id,
+          'Credited sales',
+          b.at,
+          x.outlet || x.destination,
+          b.number,
+          x.section,
+          x.net,
+          x.due,
+          (x.name ?? 'Unassigned') + ' · ' + x.code,
+          { person: x.name ?? 'Unassigned', staff: x.staff_id ?? '' },
+        );
+    }
+    const cash = await tx.$queryRaw<
+      {
+        id: string;
+        at: string;
+        outlet: string;
+        number: string;
+        amount: number;
+        person: string;
+        staff: string;
+      }[]
+    >`
+   with movements as (
+   select 'cash/'||id id,"orderId" bill,"collectedAt" as moment,"collectorId" staff,"amountMinor" amount from cash_collections
+   union all select 'payout/'||id,"orderId","createdAt","paidBy",-"amountMinor" from cash_payouts)
+   select m.id,to_char(m.moment at time zone 'UTC' at time zone ${zone},'YYYY-MM-DD HH24:MI') as at,coalesce(u."nameI18n"->>'en',u.id) outlet,o.number,m.amount::float8 amount,coalesce(v.name,'Unattributed') person,coalesce(v.id,'') staff
+   from movements m join active_orders o on o.id=m.bill join outlets u on u.id=o."outletId" left join users v on v.id=m.staff
+   where o."propertyId"=${p} and o.currency=${currency} and not o."isSynthetic" and o."paymentMethod"<>'owner_internal' and (m.moment at time zone 'UTC' at time zone ${zone})::date between ${from}::date and ${through}::date order by m.moment,m.id`;
+    for (const x of cash)
+      add(
+        x.id,
+        'Cash movements',
+        x.at,
+        x.outlet,
+        x.number,
+        x.amount < 0 ? 'Payout' : 'Cash in',
+        x.amount,
+        0,
+        x.person,
+        { person: x.person, staff: x.staff },
+      );
+    const merged = await tx.$queryRaw<
+      {
+        id: string;
+        at: string;
+        outlet: string;
+        ref: string;
+        method: string;
+        amount: number;
+        info: string;
+      }[]
+    >`
+   select a."targetId" id,to_char(a."createdAt" at time zone 'UTC' at time zone ${zone},'YYYY-MM-DD HH24:MI') as at,coalesce(u."nameI18n"->>'en','Property') outlet,
+   coalesce(a.after->'receipt'->>'reference',a."targetId") ref,a.after->'receipt'->>'method' method,(a.after->'receipt'->>'totalMinor')::float8 amount,
+   (select string_agg(l->>'number',', ' order by l->>'number') from jsonb_array_elements(a.after->'receipt'->'lines') l) info
+   from audit_logs a left join outlets u on u.id=a.after->'receipt'->>'outletId' where a."propertyId"=${p} and a.action='payment.merged' and (a."createdAt" at time zone 'UTC' at time zone ${zone})::date between ${from}::date and ${through}::date
+   and not exists(select from jsonb_array_elements(a.after->'receipt'->'lines') line where not exists(select from active_orders o where o."propertyId"=${p} and o.currency=${currency} and not o."isSynthetic" and o.number=line->>'number')) order by a."createdAt",a.id`;
+    for (const x of merged)
+      add(
+        'merged/' + x.id,
+        'Combined receipts',
+        x.at,
+        x.outlet,
+        x.ref,
+        x.method,
+        x.amount,
+        0,
+        'Reference only · ' + x.info,
+      );
+  }
   const calendar = await tradingCalendar(tx, p, zone, from, through);
   for (const d of calendar) {
     const can = d.status === 'missing' && !d.activity && !d.verified && d.day < today;
@@ -396,6 +511,7 @@ export async function dailyReview(
   }
   return {
     hotel,
+    ledger,
     from,
     through,
     items,

@@ -88,3 +88,89 @@
 .daily [role='status'] {
   font-weight: 600;
 }
+
+.daily .ops-insights {
+  padding: 16px;
+  border: 1px solid var(--staff-line);
+  border-radius: 14px;
+  background: var(--staff-paper);
+  min-width: 0;
+  margin: 16px 0;
+}
+.daily .ops-insights h2 {
+  font-size: 18px;
+  margin: 0;
+}
+.daily .ops-scroll {
+  overflow-x: auto;
+}
+.daily .ops-chart {
+  display: flex;
+  gap: 10px;
+  padding: 12px 0;
+}
+.daily .ops-chart > div {
+  min-width: 54px;
+  flex: 1;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: end;
+  justify-items: center;
+  gap: 4px;
+}
+.daily .ops-chart small {
+  grid-column: 1/-1;
+}
+.daily .ops-key {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  flex-wrap: wrap;
+  font-size: 13px;
+}
+.daily .ops-chart button {
+  display: flex;
+  align-items: flex-end;
+  height: 124px;
+  width: 100%;
+  max-width: 38px;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  justify-content: center;
+}
+.daily .ops-chart button:hover {
+  outline: 1px solid var(--action-color);
+}
+.daily .ops-chart button span,
+.daily .ops-key span:before {
+  display: inline-block;
+  background: var(--action-color);
+  width: 100%;
+  min-height: 1px;
+  border-radius: 4px 4px 0 0;
+  color: white;
+  font-weight: bold;
+}
+.daily .ops-key span:before {
+  content: '';
+  width: 12px;
+  height: 12px;
+  margin-right: 6px;
+}
+.daily .ops-chart button:nth-child(2) span,
+.daily .ops-key span:nth-child(2):before {
+  background: #c27720;
+}
+.daily .ops-insights details {
+  border-top: 1px solid var(--staff-line);
+  padding: 11px 0;
+}
+.daily .ops-insights summary {
+  font-weight: 600;
+  cursor: pointer;
+}
+.daily .ops-insights td {
+  font-variant-numeric: tabular-nums;
+}

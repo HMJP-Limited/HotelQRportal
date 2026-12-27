@@ -10,6 +10,9 @@ export type CloseItem = {
   category: string;
   version: string;
   action?: 'Service' | 'NoTrade';
+  staff?: string;
+  person?: string;
+  vat?: number;
   payment?: string;
   source?: string;
   pending?: boolean;
@@ -28,6 +31,15 @@ export type CloseCase = {
   history: string[];
 };
 export type CloseReview = {
+  ledger?: {
+    income: string;
+    expense: string;
+    result: string;
+    cost: string;
+    balanced: boolean;
+    missing: number;
+    unclassified: number;
+  };
   hotel: { name: string; zone: string; currency: string; today: string };
   from: string;
   through: string;

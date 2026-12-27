@@ -1040,6 +1040,10 @@ it('separates fulfilment from settlement, requires independent evidence for quie
     status: 'Unmatched',
   });
   expect(r.items.some((x) => x.action === 'NoTrade' && x.at === from)).toBe(false);
+  expect(r.items.filter((x) => x.category === 'Credited sales').map((x) => x.value)).toEqual([
+    12000,
+  ]);
+  expect(r.ledger?.balanced).toBe(true);
   const day = r.items.find((x) => x.action === 'NoTrade')!;
   const cmd = closeCommand.parse({
     id: day.id,

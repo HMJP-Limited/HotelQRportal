@@ -1,3 +1,4 @@
+import { OperationsAnalysis, analysis } from './operations-analysis.js';
 import { useState } from 'react';
 import { useQuery, useMutation } from '@tanstack/react-query';
 import { caseState, suggestCredit, type CloseReview, type CloseItem } from '@hotelqr/contracts';
@@ -16,6 +17,9 @@ type Props = {
 const categories = [
   'Orders',
   'Collections',
+  'Credited sales',
+  'Cash movements',
+  'Combined receipts',
   'Closing calendar',
   'Executive orders',
   'Adjustments',
@@ -85,15 +89,24 @@ export function DailyReview({ p, user, match, go }: Props) {
   const { hotel: h, items, cases, rights } = r,
     allowed = rights.accounts || rights.manage,
     busy = q.isFetching || mutation.isPending;
-  const cash = (n: number) =>
-    new Intl.NumberFormat('en-NG', { style: 'currency', currency: h.currency }).format(n / 100);
+  const currency = new Intl.NumberFormat('en-NG', { style: 'currency', currency: h.currency });
+  const cash = (n: number) => currency.format(n / 100);
   const group = items.filter((i) => !outlet || i.outlet === outlet);
   const list = (name: string) => group.filter((i) => i.category === name);
   const byKey = new Map(cases.map((c) => [c.id, c]));
   const state = (i: CloseItem) => caseState(i, byKey.get(i.id), h.today);
-  const current = list(category),
+  const insights = analysis(group, cash, r, !outlet);
+  const assignments = group.filter((i) => byKey.has(i.id));
+  const escalated = assignments.filter((i) => ['Reopened', 'Overdue'].includes(state(i)));
+  const current =
+      category === 'Money received'
+        ? group.filter((i) => ['Collections', 'Cash movements'].includes(i.category))
+        : category === 'Needs attention'
+          ? escalated
+          : list(category),
     orders = list('Orders'),
     payments = list('Collections'),
+    collected = sum(payments) + sum(list('Cash movements')),
     pending = orders.filter((x) => x.pending),
     unmatched = payments.filter((i) => i.status !== 'Matched');
   const shown = current.filter(
@@ -128,7 +141,10 @@ export function DailyReview({ p, user, match, go }: Props) {
   const desc = [h.name, h.zone, outlet || 'All outlets', r.from + ' – ' + r.through].join(' · ');
   const summary = [
     ['Order value after adjustments', cash(sum(orders))],
-    ['Collections, net of refunds', cash(sum(payments))],
+    ['Collections, net of refunds', cash(collected)],
+    ['Adjusted VAT', cash(insights.vat)],
+    ['Reopened or overdue', String(escalated.length)],
+    ['Combined receipts', 'Reference only. Already allocated to individual checks.'],
     ['Customer balance', cash(sum(orders, 'due'))],
     ['Covered but service pending', String(pending.filter((i) => !i.due).length)],
     ['Unmatched allocations', String(unmatched.length)],
@@ -155,6 +171,22 @@ export function DailyReview({ p, user, match, go }: Props) {
               headers: ['Measure', 'Result'],
               widths: [5, 2],
               rows: summary,
+            },
+            ...insights.sections,
+            {
+              title: 'Follow-up register',
+              headers: ['Record', 'Owner', 'Deadline', 'State', 'Latest note'],
+              widths: [2, 2, 2, 2, 4],
+              rows: assignments.map((i) => {
+                const c = byKey.get(i.id)!;
+                return [
+                  i.reference,
+                  r!.people.find((x) => x.id === c.owner)?.name ?? c.owner,
+                  c.due,
+                  state(i),
+                  c.note,
+                ];
+              }),
             },
             ...categories.map((k) => section(k, list(k))),
           ]
@@ -254,7 +286,7 @@ export function DailyReview({ p, user, match, go }: Props) {
             ['Order value', cash(sum(orders)), 'Orders', ''],
             ['Balance due', cash(sum(orders, 'due')), 'Orders', 'All balances'],
             ['Awaiting service', pending.length, 'Orders', 'Pending service'],
-            ['Net collections', cash(sum(payments)), 'Collections', ''],
+            ['Net collections', cash(collected), 'Collections', ''],
             ['Bank exceptions', unmatched.length, 'Collections', 'Bank exceptions'],
             [
               'Missing days',
@@ -274,6 +306,20 @@ export function DailyReview({ p, user, match, go }: Props) {
         Order value follows placement. Collections follow capture. Unmatched allocations need bank
         evidence. They do not establish a cash shortage.
       </p>
+      {escalated.length > 0 && (
+        <button type="button" onClick={() => navigate('Needs attention')}>
+          Review overdue or reopened cases · {escalated.length}
+        </button>
+      )}
+      <OperationsAnalysis
+        data={insights}
+        cash={cash}
+        drill={(day, tab) => {
+          navigate(tab);
+          find(day);
+          document.getElementById('daily-table')?.scrollIntoView({ block: 'start' });
+        }}
+      />
       {go && (
         <div className="run-row">
           {[
@@ -330,11 +376,16 @@ export function DailyReview({ p, user, match, go }: Props) {
           </form>
         </details>
       )}
-      <section>
+      <section id="daily-table" style={{ scrollMarginTop: 135 }}>
         <div className="run-row">
-          {categories.map((k) => (
+          {[...categories, 'Money received', 'Needs attention'].map((k) => (
             <button key={k} aria-pressed={category === k} onClick={() => navigate(k)}>
-              {k} · {list(k).length}
+              {k} ·{' '}
+              {k === 'Needs attention'
+                ? escalated.length
+                : k === 'Money received'
+                  ? payments.length + list('Cash movements').length
+                  : list(k).length}
             </button>
           ))}
         </div>
@@ -489,92 +540,95 @@ export function DailyReview({ p, user, match, go }: Props) {
                 ))}
               </>
             )}
-            {allowed && (
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  const v = new FormData(e.currentTarget);
-                  const decision = (e.nativeEvent as SubmitEvent).submitter?.getAttribute('value');
-                  if (!decision) return;
-                  mutation.mutate({
-                    from: r.from,
-                    through: r.through,
-                    owner: v.get('owner'),
-                    due: v.get('due'),
-                    decision,
-                    note: v.get('note'),
-                    id: row.id,
-                    version: row.version,
-                    revision: c?.revision ?? 0,
-                  });
-                }}
-              >
-                <div className="run-row">
-                  <label>
-                    Responsible colleague
-                    <select name="owner" defaultValue={c?.owner ?? user}>
-                      {r.people.map((a) => (
-                        <option key={a.id} value={a.id}>
-                          {a.name}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <label>
-                    Due
-                    <input
-                      required
-                      type="date"
-                      name="due"
-                      min={h.today}
-                      defaultValue={dueDate(c?.due ?? h.today)}
-                    />
-                  </label>
-                  <label>
-                    Reason and evidence
-                    <input
-                      required
-                      minLength={6}
-                      maxLength={400}
-                      name="note"
-                      placeholder="Evidence reference"
-                    />
-                  </label>
-                </div>
-                <div className="run-row">
-                  {c?.state === 'Submitted' && c.version === row.version ? (
-                    rights.manage && user !== c.author ? (
-                      <>
-                        <button value="Return">Return</button>
-                        <button value="Approve" className="run-cta" disabled={busy}>
-                          {row.action === 'Service'
-                            ? 'Confirm all service complete'
-                            : row.action === 'NoTrade'
-                              ? 'Confirm no trading'
-                              : 'Approve follow-up'}
-                        </button>
-                      </>
+            {allowed &&
+              !['Credited sales', 'Cash movements', 'Combined receipts'].includes(row.category) && (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const v = new FormData(e.currentTarget);
+                    const decision = (e.nativeEvent as SubmitEvent).submitter?.getAttribute(
+                      'value',
+                    );
+                    if (!decision) return;
+                    mutation.mutate({
+                      from: r.from,
+                      through: r.through,
+                      owner: v.get('owner'),
+                      due: v.get('due'),
+                      decision,
+                      note: v.get('note'),
+                      id: row.id,
+                      version: row.version,
+                      revision: c?.revision ?? 0,
+                    });
+                  }}
+                >
+                  <div className="run-row">
+                    <label>
+                      Responsible colleague
+                      <select name="owner" defaultValue={c?.owner ?? user}>
+                        {r.people.map((a) => (
+                          <option key={a.id} value={a.id}>
+                            {a.name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label>
+                      Due
+                      <input
+                        required
+                        type="date"
+                        name="due"
+                        min={h.today}
+                        defaultValue={dueDate(c?.due ?? h.today)}
+                      />
+                    </label>
+                    <label>
+                      Reason and evidence
+                      <input
+                        required
+                        minLength={6}
+                        maxLength={400}
+                        name="note"
+                        placeholder="Evidence reference"
+                      />
+                    </label>
+                  </div>
+                  <div className="run-row">
+                    {c?.state === 'Submitted' && c.version === row.version ? (
+                      rights.manage && user !== c.author ? (
+                        <>
+                          <button value="Return">Return</button>
+                          <button value="Approve" className="run-cta" disabled={busy}>
+                            {row.action === 'Service'
+                              ? 'Confirm all service complete'
+                              : row.action === 'NoTrade'
+                                ? 'Confirm no trading'
+                                : 'Approve follow-up'}
+                          </button>
+                        </>
+                      ) : (
+                        'Waiting for an independent manager.'
+                      )
                     ) : (
-                      'Waiting for an independent manager.'
-                    )
-                  ) : (
-                    <>
-                      <button value="Assign" disabled={busy}>
-                        Assign
-                      </button>
-                      <button value="Submit" disabled={busy}>
-                        Submit evidence
-                      </button>
-                      {!row.action && (
-                        <button value="Resolve" disabled={busy}>
-                          Resolve follow-up only
+                      <>
+                        <button value="Assign" disabled={busy}>
+                          Assign
                         </button>
-                      )}
-                    </>
-                  )}
-                </div>
-              </form>
-            )}
+                        <button value="Submit" disabled={busy}>
+                          Submit evidence
+                        </button>
+                        {!row.action && (
+                          <button value="Resolve" disabled={busy}>
+                            Resolve follow-up only
+                          </button>
+                        )}
+                      </>
+                    )}
+                  </div>
+                </form>
+              )}
           </div>
         )}
         <div className="run-row">
