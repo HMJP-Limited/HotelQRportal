@@ -50,6 +50,26 @@ it('explicit retry uses the same order ID after a lost response and stops after 
   await syncCash('A', 'same');
   await syncCash('A', 'same');
   expect(api).toHaveBeenCalledTimes(2);
-  expect(vi.mocked(api).mock.calls[0]).toEqual(vi.mocked(api).mock.calls[1]);
+  for (const [url, options] of vi.mocked(api).mock.calls) {
+    expect(url).toBe('/api/v1/staff/assisted-orders');
+    expect(options).toMatchObject({
+      method: 'POST',
+      body: JSON.stringify(row.body),
+      signal: expect.any(AbortSignal),
+    });
+  }
   expect([...rows.values()][0]).toContain('Q123');
+});
+
+it('keeps the original cash ticket and waits for the in-flight replay before shift upload', async () => {
+  const row = entry();
+  enqueueCash('A', row);
+  expect(() => enqueueCash('A', row)).toThrow('already saved');
+  vi.mocked(api).mockResolvedValue({ number: 'T001' });
+  const first = syncCash('A');
+  expect(syncCash('A')).toBe(first);
+  await first;
+  await syncCash('A', 'same');
+  expect(api).toHaveBeenCalledTimes(1);
+  expect([...rows.values()][0]).toContain('T001');
 });

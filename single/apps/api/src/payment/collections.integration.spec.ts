@@ -394,6 +394,7 @@ it.each([
   [110000, 109999, 'Short payment'],
   [120000, 120001, 'Excess payment'],
   [130000, 156000, 'Large excess payment'],
+  [140000, 140000, 'Conflicting payment instructions'],
 ] as const)(
   'assigns manual POS on placement and safely handles ₦%i against %i',
   async (amount, received, reason) => {
@@ -420,7 +421,13 @@ it.each([
     const a = await db.collectionAllocation.findFirstOrThrow({ where: { orderId: o.id } });
     expect(a.mode).toBe('pool');
     expect(await db.collectionAllocation.count({ where: { orderId: o.id } })).toBe(1);
-    const v = makeCredit(received);
+    const prior =
+      reason === 'Conflicting payment instructions'
+        ? await db.collectionAllocation.findFirstOrThrow({
+            where: { propertyId, id: { not: a.id } },
+          })
+        : null;
+    const v = makeCredit(received, prior?.ref);
     await service.receive(propertyId, {
       ...v,
       authorization: {

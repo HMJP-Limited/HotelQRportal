@@ -55,13 +55,13 @@ export function scope(user: User, outlet: Outlet) {
   // Check the whole hotel before a scoped grant or an offline replay can expose order entry.
   const canOrder = takesOrders({ ...user, grants }, outlet.propertyId, outlet.id);
   const basic = (path: string) =>
-    (path !== '/assisted-orders' || canOrder) &&
+    (!['/assisted-orders', '/my-balances'].includes(path) || canOrder) &&
     STAFF_PORTAL_PAGES.some(
       (p) => p.to === path && !!roles.length && canOpenStaffPage({ roles }, p),
     );
   const pages = STAFF_PORTAL_PAGES.filter(
     (p) =>
-      (p.to !== '/assisted-orders' || canOrder) &&
+      (!['/assisted-orders', '/my-balances'].includes(p.to) || canOrder) &&
       (basic(p.to) ||
         (p.to === '/restaurant' && has('manager')) ||
         grants.some((g) => grantedPage(g, p.to))),

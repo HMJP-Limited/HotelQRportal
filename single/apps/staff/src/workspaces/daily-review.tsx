@@ -31,6 +31,8 @@ const categories = [
   'Shift deductions',
   'Stock losses',
   'Breakfast',
+  'Service queue',
+  'Dispatch alerts',
 ];
 export function DailyLink({ p, user }: Props) {
   const [open, toggle] = useState(false);
@@ -65,6 +67,12 @@ export function DailyReview({ p, user, match, go }: Props) {
   const q = useQuery({
     queryKey: ['daily-review', p, user, range],
     queryFn: () => api<CloseReview>(path + range),
+    refetchInterval: (q) =>
+      category === 'Service queue' &&
+      !selected &&
+      q.state.data?.through === q.state.data?.hotel.today
+        ? 60000
+        : false,
   });
   const mutation = useMutation({
     mutationFn: (body: object) => api(path, { method: 'POST', body: JSON.stringify(body) }),
@@ -100,8 +108,16 @@ export function DailyReview({ p, user, match, go }: Props) {
   const byKey = new Map(cases.map((c) => [c.id, c]));
   const state = (i: CloseItem) => caseState(i, byKey.get(i.id), h.today);
   const insights = analysis(group, cash, r, !outlet);
+  const service = list('Service queue');
   const assignments = group.filter((i) => byKey.has(i.id));
-  const escalated = assignments.filter((i) => ['Reopened', 'Overdue'].includes(state(i)));
+  const escalated = group.filter(
+    (i) =>
+      ['Reopened', 'Overdue'].includes(state(i)) ||
+      (i.overdue &&
+        state(i) === 'Unassigned' &&
+        ['Service queue', 'Dispatch alerts'].includes(i.category)),
+  );
+  const alerts = list('Dispatch alerts');
   const current =
       category === 'Money received'
         ? group.filter((i) => ['Collections', 'Cash movements'].includes(i.category))
@@ -292,6 +308,16 @@ export function DailyReview({ p, user, match, go }: Props) {
           <input required type="date" name="end" max={h.today} defaultValue={r.through} />
         </label>
         <button disabled={busy}>Apply dates</button>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => {
+            navigate('Service queue');
+            setRange('?from=' + h.today + '&through=' + h.today);
+          }}
+        >
+          Today’s service queue
+        </button>
         <select
           aria-label="Review outlet"
           value={outlet}
@@ -333,6 +359,31 @@ export function DailyReview({ p, user, match, go }: Props) {
         Order value follows placement. Collections follow capture. Unmatched allocations need bank
         evidence. They do not establish a cash shortage.
       </p>
+      {alerts.length > 0 && (
+        <section className="run-row" aria-label="Report and notification health">
+          <button onClick={() => navigate('Dispatch alerts')}>
+            Report and notification alerts · {alerts.length}
+          </button>
+          <strong>{alerts.filter((i) => state(i) === 'Unassigned').length} unassigned</strong>
+          <small>
+            Acknowledging takes responsibility for follow-up. It never resends a message.
+          </small>
+        </section>
+      )}
+      {service.length > 0 && (
+        <section className="run-row" aria-label="Service follow-up">
+          <button onClick={() => navigate('Service queue')}>
+            Open service tasks · {service.length}
+          </button>
+          <button onClick={() => navigate('Service queue', 'Past service target')}>
+            Escalate · {service.filter((i) => i.overdue).length}
+          </button>
+          <small>
+            Stations have 5 minutes to acknowledge. Failed prints and station issues need immediate
+            attention.
+          </small>
+        </section>
+      )}
       {pending.length > 0 && (
         <section aria-label="Fulfilment exceptions" className="run-row">
           <strong>Service target · {r.serviceMinutes ?? 60} min</strong>
@@ -491,6 +542,7 @@ export function DailyReview({ p, user, match, go }: Props) {
             }}
           >
             <option value="">Every status</option>
+            {category === 'Service queue' && <option>Past service target</option>}
             {category === 'Orders' && (
               <>
                 <option>All balances</option>
@@ -610,6 +662,13 @@ export function DailyReview({ p, user, match, go }: Props) {
             </button>
           </details>
         )}
+        {category === 'Service queue' && (
+          <p>
+            Open a record to assign follow-up. Complete the task in the original station, breakfast
+            or delivery workflow. The queue follows order placement and breakfast service dates.
+            Today’s queue refreshes every minute while no record is selected.
+          </p>
+        )}
         {category === 'Shift deductions' && (
           <p>
             Values use current unit costs for deducted quantities. A dash can mean a missing cost.
@@ -684,8 +743,8 @@ export function DailyReview({ p, user, match, go }: Props) {
                     mutation.mutate({
                       from: r.from,
                       through: r.through,
-                      owner: v.get('owner'),
-                      due: v.get('due'),
+                      owner: decision === 'Acknowledge' ? user : v.get('owner'),
+                      due: decision === 'Acknowledge' ? h.today : v.get('due'),
                       decision,
                       note: v.get('note'),
                       id: row.id,
@@ -744,6 +803,14 @@ export function DailyReview({ p, user, match, go }: Props) {
                       )
                     ) : (
                       <>
+                        {['Service queue', 'Dispatch alerts'].includes(row.category) &&
+                          (!c ||
+                            c.version !== row.version ||
+                            (c.owner === user && c.state === 'Assigned')) && (
+                            <button value="Acknowledge" disabled={busy}>
+                              Acknowledge and take today
+                            </button>
+                          )}
                         <button value="Assign" disabled={busy}>
                           Assign
                         </button>
@@ -821,7 +888,11 @@ export function DailyReview({ p, user, match, go }: Props) {
                     {i.pending && (
                       <small>
                         {i.ageMinutes} min · {i.overdue ? 'Past target · ' : ''}
-                        {i.action ? 'Verify service' : 'On hold'}
+                        {i.category === 'Service queue'
+                          ? 'Follow up'
+                          : i.action
+                            ? 'Verify service'
+                            : 'On hold'}
                       </small>
                     )}
                   </td>

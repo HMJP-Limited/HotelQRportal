@@ -27,7 +27,7 @@ type TerminalBridge = {
   ) => Promise<string | null>;
   jobs: (
     operator: string,
-  ) => Promise<Array<{ ref: string; state: string; at: number; reason: string }>>;
+  ) => Promise<Array<{ ref: string; state: string; at: number; printer?: string; reason: string }>>;
   checkPrint: (operator: string, at: number) => ReturnType<TerminalBridge['jobs']>;
   browserSignIn: () => Promise<{ code: string; verifier: string } | null>;
   cancelSignIn: () => Promise<void>;

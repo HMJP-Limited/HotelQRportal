@@ -3,6 +3,7 @@ import { AppState, ScrollView, View } from 'react-native';
 import { Text } from './locale';
 import { Button, s, Workspace } from './ui';
 import { Order, Outbox } from './Order';
+import { CountSheet, prepared } from './CountSheet';
 import { OfflineTill } from './Till31';
 import { scope } from './policy';
 import type { Client } from './client';
@@ -73,7 +74,12 @@ export function OfflineStation({ c }: { c: Client }) {
           · {new Date(c.deadline).toLocaleTimeString()}
         </Text>
         <View style={s.row}>
-          {['Order', 'Saved', ...(access.has('cashier') ? ['Offline till'] : [])].map((v) => (
+          {[
+            'Order',
+            'Saved',
+            ...(!c.profile?.lockStation && prepared(c, o) ? ['Counts'] : []),
+            ...(access.has('cashier') ? ['Offline till'] : []),
+          ].map((v) => (
             <Button key={v} small light={tab !== v} title={v} onPress={() => show(v)} />
           ))}
           <Button small title="Lock or switch staff" light onPress={() => c.lockSession()} />
@@ -83,7 +89,9 @@ export function OfflineStation({ c }: { c: Client }) {
           <Order />
         ) : (
           <ScrollView contentContainerStyle={{ gap: 12 }}>
-            {tab === 'Saved' ? (
+            {tab === 'Counts' ? (
+              <CountSheet />
+            ) : tab === 'Saved' ? (
               <>
                 <Text style={s.h}>Saved · {c.jobs(o).length}</Text>
                 <Outbox />

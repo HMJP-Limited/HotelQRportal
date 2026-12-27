@@ -615,7 +615,8 @@ export class CollectionsService {
                 WHERE property_id=${p} AND customer=${customer} AND confirmed_at IS NOT NULL
                   AND last_four=${dest.slice(-4)} AND confirmed_at<=${paidAt} LIMIT 1`
             : [];
-        const exact = await tx.collectionAllocation.findFirst({
+        const candidates = await tx.collectionAllocation.findMany({
+          take: 2,
           where: {
             propertyId: p,
             ...(invoiceId
@@ -623,6 +624,7 @@ export class CollectionsService {
               : { ref: v.reference }),
           },
         });
+        const exact = candidates.length === 1 ? candidates[0] : undefined;
         if (acct && beforeImport && !issued) return;
         if (!acct && !exact && !['pos', 'dedicated_nuban'].includes(v.channel)) return;
         if (
@@ -669,7 +671,9 @@ export class CollectionsService {
           (await tx.collectionAccount.count({
             where: { id: acct.id, status: 'active', propertyId: p },
           }));
+        const conflict = candidates.length > 1 || (acct && exact && exact.id !== a?.id);
         const wallet =
+          !conflict &&
           active &&
           acct?.memberId &&
           paidAt >= acct.createdAt &&
@@ -680,7 +684,8 @@ export class CollectionsService {
           }));
         let reason = '';
         if (!wallet) {
-          if (issued) reason = 'Transfer before DVA import · ' + issued.reference;
+          if (conflict) reason = 'Conflicting payment instructions';
+          else if (issued) reason = 'Transfer before DVA import · ' + issued.reference;
           else if (!a || !o) reason = 'No matching active instruction';
           else if (
             !(await tx.collectionAllocation.count({ where: { id: a.id, state: { in: open } } })) ||

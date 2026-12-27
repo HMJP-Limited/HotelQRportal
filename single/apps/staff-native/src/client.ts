@@ -185,7 +185,11 @@ export class Client {
   private queues = new QueueReads();
   queue(o: Outlet, path: string, tick: number) {
     const roles = scope(this.user, o).roles.map((r) => [r.role, r.outletId, r.propertyId]);
-    return this.queues.get(JSON.stringify([o.id, roles, tick]), path, (url) => this.api(url));
+    return this.queues.get(
+      JSON.stringify([o.id, roles, this.assignmentKey(o), tick]),
+      path,
+      (url) => this.api(url),
+    );
   }
   assignmentKey(o: Outlet) {
     const scope = accessKey(this.user, o);

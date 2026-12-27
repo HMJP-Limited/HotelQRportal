@@ -1,3 +1,4 @@
+import { TerminalReview } from './terminal-review.js';
 import { useState } from 'react';
 import {
   Beaker,
@@ -23,6 +24,7 @@ import './collections.css';
 
 type Matching = Options['moniepoint']['settings'];
 type Props = {
+  path: string;
   data: Options;
   saved: Options['moniepoint'];
   navigate: Navigate;
@@ -64,6 +66,7 @@ const amount = new Intl.NumberFormat('en-NG', { style: 'currency', currency: 'NG
 const jump = (id: string) => document.getElementById(id)?.scrollIntoView({ block: 'start' });
 
 export function Moniepoint({
+  path,
   data,
   saved,
   navigate,
@@ -155,6 +158,7 @@ export function Moniepoint({
         />
       </div>
       <PaymentLinks current="payments/moniepoint" navigate={navigate} />
+      <TerminalReview key={path} path={path} />
       <form
         className="mp-editor"
         onSubmit={(e) => {

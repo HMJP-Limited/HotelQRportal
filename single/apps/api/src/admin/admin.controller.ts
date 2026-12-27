@@ -1,3 +1,4 @@
+import { terminalStatement } from '../payment/terminal-review.js';
 import { groupEdit } from '../staff/custom-groups.js';
 import { AllowTask } from '../staff/tasks.js';
 import { taskEdit, type TaskEdit } from '../staff/tasks.js';
@@ -643,6 +644,17 @@ export class AdminController {
   ) {
     this.requireStepUp(proof, actor.id);
     return this.userService.posOperations(p, actor, edit);
+  }
+  @Post('properties/:propertyId/pos-operations/statement')
+  @Roles('group_admin')
+  checkStatement(
+    @CurrentUser() actor: StaffUserData,
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @Headers('x-step-up-token') proof: string | undefined,
+    @Body(new ZodValidationPipe(terminalStatement)) rows: z.infer<typeof terminalStatement>,
+  ) {
+    this.requireStepUp(proof, actor.id);
+    return this.userService.checkStatement(p, actor, rows);
   }
   @Post('properties/:propertyId/pos-operations/simulate')
   @Roles('group_admin')

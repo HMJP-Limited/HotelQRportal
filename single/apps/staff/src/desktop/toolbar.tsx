@@ -217,7 +217,8 @@ export function TerminalSettings({ user }: { user: StaffIdentity }) {
                   <summary>My recent print jobs ({history.length})</summary>
                   {history.map((job) => (
                     <p key={job.at}>
-                      {job.ref} · {new Date(job.at).toLocaleString()} · {job.state} {job.reason}
+                      {job.ref} · {new Date(job.at).toLocaleString()} · {job.state} {job.printer}{' '}
+                      {job.reason}
                       {job.state === 'check output' && (
                         <button
                           type="button"
@@ -238,8 +239,8 @@ export function TerminalSettings({ user }: { user: StaffIdentity }) {
                     </p>
                   ))}
                   <small>
-                    Submitted jobs went to the print queue. Check the paper before printing again.
-                    Reviews are kept through updates.
+                    Check the paper first. If missing, open the original document and choose Paper
+                    or printer fault to issue a marked copy. Reviews are kept through updates.
                   </small>
                 </details>
                 {message && <p role="status">{message}</p>}

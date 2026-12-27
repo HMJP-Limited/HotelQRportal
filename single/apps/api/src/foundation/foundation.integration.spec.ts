@@ -523,6 +523,23 @@ it('reconciles two independent registers against seven signed days without chang
       if (!('version' in report)) throw Error('Missing report');
       return report;
     });
+  const device = await db.staffDevice.create({
+    data: {
+      propertyId: p,
+      digest: uuid(),
+      platform: 'windows',
+      status: 'approved',
+      lastUser: owner.id,
+    },
+  });
+  await db.$executeRaw`insert into pos_updates ("deviceId",version,target,status,"seenAt") values(${device.id},'1.0.0-rc.48.95','1.0.0-rc.48.95','installed',now())`;
+  const pilot = await readRun(owner);
+  expect(pilot.deployment?.[0]).toMatchObject({ tracked: 1, assigned: 1, verified: 1, stale: 0 });
+  expect((await readRun(keeper)).deployment).toBeUndefined();
+  await db.$executeRaw`update pos_updates set "seenAt"=now()-interval '2 days' where "deviceId"=${device.id}`;
+  const stale = await readRun(owner);
+  expect(stale.deployment?.[0]).toMatchObject({ verified: 0, stale: 1 });
+  expect(stale.version).toBe(pilot.version);
   const submit = async (
     who: typeof owner,
     action: import('./rollout.js').RolloutInput['action'],
@@ -1051,6 +1068,39 @@ it('separates fulfilment from settlement, requires independent evidence for quie
   expect(
     (await db.$transaction(async (tx) => activation(tx, p, await reviewPlan(tx, p)))).low,
   ).toEqual([]);
+  await db.$executeRaw`insert into prep_orders(order_id,source,policy_revision,rule) values(${order.id},${outlet},1,'{}')`;
+  const ticket = uuid();
+  await db.$executeRaw`insert into prep_tickets(id,order_id,destination,section,lines,stage,change,waiting_since) values(${ticket},${order.id},${outlet},'drinks','[]','waiting','new',now()-interval '6 minutes')`;
+  const open = (await get(director)).items.find((i) => i.id === 'prep/' + ticket);
+  expect(open).toMatchObject({
+    overdue: true,
+    status: 'Awaiting acknowledgement',
+    value: 0,
+    due: 0,
+  });
+  const ack = closeCommand.parse({
+    id: open!.id,
+    version: open!.version,
+    owner: finance.id,
+    from,
+    through,
+    due: today,
+    decision: 'Acknowledge',
+    revision: 0,
+    note: 'Checking with station',
+  });
+  await expect(get(director, ack)).rejects.toThrow();
+  await expect(get(admin, ack)).rejects.toThrow();
+  await get(finance, ack);
+  expect((await get(owner)).cases.find((c) => c.id === open!.id)?.state).toBe('Acknowledged');
+  await expect(get(finance, ack)).rejects.toThrow();
+  await db.$executeRaw`update prep_tickets set stage='accepted',accepted_at=now() where id=${ticket}`;
+  expect((await get(finance)).items.find((i) => i.id === 'prep/' + ticket)).toMatchObject({
+    overdue: false,
+    status: 'In preparation',
+  });
+  await db.$executeRaw`delete from prep_tickets where id=${ticket}`;
+  await db.$executeRaw`delete from prep_orders where order_id=${order.id}`;
   const r = await get(owner);
   expect(r.items.find((x) => x.category === 'Orders')).toMatchObject({ due: 0, pending: true });
   expect(r.items.find((x) => x.category === 'Collections')).toMatchObject({

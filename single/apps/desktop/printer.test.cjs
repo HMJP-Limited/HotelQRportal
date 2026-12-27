@@ -42,3 +42,10 @@ test('print validation distinguishes a malformed document from a large report or
   large.set(new Uint8Array(pdf));
   assert.throws(() => validatePrintDocument(large.buffer, 'Summary', 'outlet'), /too large/);
 });
+
+test('new print jobs never evict unconfirmed output', () => {
+  const review = { ref: 'test', state: 'check output' };
+  const result = require('./printer.cjs').priorJobs([...Array(75).fill({state:'submitted'}),review]);
+  assert.equal(result.length, 50);
+  assert.equal(result.at(-1), review);
+});

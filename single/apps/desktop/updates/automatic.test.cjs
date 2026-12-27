@@ -154,3 +154,13 @@ test('input during final helper startup invalidates force', async () => {
   await x.poll();
   assert.equal(result, false);
 });
+
+test('resume after sleep requires a new warning and a fresh clean-screen interval', async () => {
+  const x = fixture();
+  await x.advance(120000);
+  await x.advance(3600000);
+  assert.deepEqual(x.installs, []);
+  await x.advance(15000);
+  await x.advance(60000);
+  assert.deepEqual(x.installs, ['rc30']);
+});

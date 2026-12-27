@@ -1,3 +1,4 @@
+import { terminalStatement, reviewTerminal } from '../payment/terminal-review.js';
 import { accessHealth } from '../staff/access-health.js';
 import { accessReview } from '../staff/access-review.js';
 import { customGroups, type groupEdit } from '../staff/custom-groups.js';
@@ -1156,6 +1157,15 @@ export class AdminUserService {
         phoneCoverage: { missing, total: staff.length },
       };
     });
+  }
+  async checkStatement(
+    p: string,
+    actor: StaffUserData,
+    rows: BreakfastZod.infer<typeof terminalStatement>,
+  ) {
+    if (!this.isGroupAdmin(actor) || !(await this.visiblePropertyIds(actor)).includes(p))
+      throw new ForbiddenException();
+    return this.prisma.$transaction((tx) => reviewTerminal(tx, p, actor.id, rows));
   }
   async transactionSettings(
     propertyId: string,

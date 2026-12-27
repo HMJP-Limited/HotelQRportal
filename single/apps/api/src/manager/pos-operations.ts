@@ -1,3 +1,6 @@
+import { code, slipReference } from '../payment/terminal-evidence.js';
+import type { evidence } from '../payment/terminal-evidence.js';
+export { evidence, bankRef, slipReference } from '../payment/terminal-evidence.js';
 import {
   devices,
   permitted,
@@ -29,20 +32,6 @@ import { menuSection } from '../menu/menu.service.js';
 type Tx = Prisma.TransactionClient;
 const uuid = z.string().uuid();
 const reason = z.string().trim().min(5).max(200);
-const code = z
-  .string()
-  .trim()
-  .toUpperCase()
-  .regex(/^[A-Z0-9_-]{3,48}$/);
-export const bankRef = z
-  .string()
-  .trim()
-  .toUpperCase()
-  .regex(/^[A-Z0-9][A-Z0-9.|/_-]{3,79}$/);
-export const slipReference = bankRef.refine(
-  (v) => !/^\d{13,19}$/.test(v) && !v.includes('//'),
-  'Use a complete transaction reference. Never enter a payment card number.',
-);
 const unit = z.strictObject({ source: uuid, food: uuid, drinks: uuid, autoPrint: z.boolean() });
 type Unit = z.infer<typeof unit>;
 const route = z.strictObject({
@@ -257,11 +246,6 @@ export async function simulateEntry(tx: Tx, p: string, actor: string, d: z.infer
   if (!count) throw new ConflictException('Duplicate reference or mismatched test transaction.');
   return { simulation: true };
 }
-export const evidence = z.strictObject({
-  terminal: code,
-  channel: z.enum(['transfer', 'card']),
-  checked: z.literal(true),
-});
 export async function matchSlip(
   tx: Tx,
   p: string,

@@ -1,3 +1,5 @@
+import { deliveryHealth, recoveryHint } from './delivery-health.js';
+import { serviceExceptions } from './service-exceptions.js';
 import { stockIntegrity } from './stock-integrity.js';
 import { postings, tills } from './reconciliation.js';
 import { periodLedger } from './statements.js';
@@ -23,7 +25,7 @@ export const closeCommand = z.strictObject({
   id: z.string().max(200),
   version: z.string().max(100),
   revision: z.number().int().min(0),
-  decision: z.enum(['Assign', 'Submit', 'Return', 'Approve', 'Resolve', 'Policy']),
+  decision: z.enum(['Acknowledge', 'Assign', 'Submit', 'Return', 'Approve', 'Resolve', 'Policy']),
   due: z.iso.date(),
   owner: z.string().uuid(),
   note: z.string().trim().min(6).max(400),
@@ -460,6 +462,37 @@ export async function dailyReview(
  union all select 'breakfast/'||"serviceDate"::text||'/'||(e->>'status'),'Breakfast',"serviceDate"::text,null,'Room service',e->>'status',0,count(*)||' meals' from breakfast_register, lateral jsonb_array_elements(entries) e where "propertyId"=${p} and "serviceDate" between ${from}::date and ${through}::date group by "serviceDate",e->>'status'
  order by 3,1`;
   const sites = new Map(calendar.map((d) => [d.outlet, d.name]));
+  for (const task of await serviceExceptions(tx, p, zone, from, through, serviceMinutes)) {
+    add(
+      task.id,
+      'Service queue',
+      task.at,
+      task.site ? (sites.get(task.site) ?? 'Outlet') : 'Property',
+      task.ref,
+      task.status,
+      0,
+      0,
+      task.info,
+      {},
+      task.token,
+    );
+    Object.assign(items.at(-1)!, { pending: true, ageMinutes: task.age, overdue: task.late });
+  }
+  for (const job of await deliveryHealth(tx, p, zone, from, through)) {
+    add(
+      job.id,
+      'Dispatch alerts',
+      job.at,
+      job.site ? (sites.get(job.site) ?? 'Outlet') : 'Property',
+      job.ref + ' · ' + job.id.split('/')[1]?.slice(0, 8),
+      job.status,
+      0,
+      0,
+      job.attempts + ' attempts · ' + recoveryHint(job.status),
+      { overdue: true },
+      job.token,
+    );
+  }
   for (const x of more)
     add(x.id, x.area, x.at, sites.get(x.site) ?? 'Property', x.ref, x.status, x.amount, 0, x.info);
   for (const r of await stockIntegrity(tx, p, zone, from, through)) {
@@ -571,7 +604,18 @@ export async function dailyReview(
         'Choose an eligible reviewer.',
       );
       const waiting = old?.state === 'Submitted' && old.version === row.version;
-      if (decision === 'Submit' || decision === 'Assign') {
+      if (decision === 'Acknowledge') {
+        requireThat(
+          ['Dispatch alerts', 'Service queue'].includes(row.category) &&
+            !waiting &&
+            owner === user.id &&
+            due === today &&
+            (!old ||
+              old.version !== row.version ||
+              (old.owner === user.id && old.state === 'Assigned')),
+          'Only the responsible reviewer can acknowledge this current alert.',
+        );
+      } else if (decision === 'Submit' || decision === 'Assign') {
         requireThat(
           !waiting && due >= today,
           'Use a current deadline. Review any pending decision first.',
@@ -623,6 +667,7 @@ export async function dailyReview(
         requireThat(!row.action && !waiting, 'Use the evidence review for this record.');
       }
       const state = {
+        Acknowledge: 'Acknowledged',
         Assign: 'Assigned',
         Submit: 'Submitted',
         Approve: 'Approved',

@@ -1,3 +1,4 @@
+import { reviewTerminal, terminalStatement } from '../payment/terminal-review.js';
 import { loadSupply, reserveOrderStock } from '../catalog/catalog-inventory.js';
 import { correctSplit } from './split-correction.js';
 import { review, reconcile } from './split-reconciliation.js';
@@ -373,6 +374,16 @@ it('routes mixed bills atomically and matches one payment with separate simulate
       settings: { mode: 'manual', terminals },
     });
     const paid = await pay();
+    const row = { ...entry, currency: 'NGN' };
+    const check = (...rows: unknown[]) =>
+      reviewTerminal(db, propertyId, cashier.id, terminalStatement.parse(rows));
+    expect((await check(row)).matched).toBe(1);
+    expect((await check(row, row)).matched).toBe(0);
+    expect((await check({ ...row, amount: 1 })).rows[0]?.status).toBe('Amount differs');
+    expect((await check({ ...row, channel: 'card' })).matched).toBe(0);
+    expect((await check({ ...row, terminal: 'DIFFERENT' })).matched).toBe(0);
+    expect(terminalStatement.safeParse([{ ...row, currency: 'USD' }]).success).toBe(false);
+    expect(await db.payment.count({ where: { orderId: id } })).toBe(1);
     expect(await stats(cashier)).toMatchObject({
       total: 1,
       paid: 1,
