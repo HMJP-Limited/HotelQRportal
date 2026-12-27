@@ -22,10 +22,17 @@ export async function inventoryPlan(tx: Tx, p: string) {
   permit(hotel);
   const split = await splitRoutes(tx, p);
   const sites = await tx.$queryRaw<
-    { id: string; label: string; enabled: boolean; scope: string; revision: number }[]
+    {
+      id: string;
+      label: string;
+      shiftStart: string | null;
+      enabled: boolean;
+      scope: string;
+      revision: number;
+    }[]
   >`
- select o.id,coalesce(o."nameI18n"->>'en',o.id) label,coalesce(c.enabled,false) enabled,coalesce(c.menu_scope,'all') scope,coalesce(c.revision,0) revision
- from outlets o left join outlet_stock_controls c on c.property_id=o."propertyId" and c.outlet_id=o.id
+ select o.id,coalesce(o."nameI18n"->>'en',o.id) label,coalesce(c.enabled,false) enabled,coalesce(c.menu_scope,'all') scope,coalesce(c.revision,0) revision,z.first_shift::text "shiftStart"
+ from outlets o left join shift_stock_sites z on z.outlet_id=o.id and z.property_id=o."propertyId" left join outlet_stock_controls c on c.property_id=o."propertyId" and c.outlet_id=o.id
  where o."propertyId"=${p} and o.status='active' order by label,o.id`;
   const [setup] = await tx.$queryRaw<
     { keepers: number; suppliers: number; pending: number; activated: boolean }[]
@@ -35,10 +42,10 @@ export async function inventoryPlan(tx: Tx, p: string) {
  (select count(*)::int from store_documents where property_id=${p} and state in ('Requested','Pending') and kind in ('CostSheet','Classify','Opening','Intake','Certificate','SupplyRoute','VendorImport','Rule')) pending,
  exists(select from hotel_controls where property_id=${p} and kind='Rollout' and code='activate') activated`;
   const policies = await tx.$queryRaw<
-    { id: string; category: string | null; recipe: Recipe | null }[]
+    { id: string; category: string | null; drink: boolean; recipe: Recipe | null }[]
   >`
- select i.id,c.category,r.payload recipe from menu_items i
- left join store_policy27 c on c.property_id=i."propertyId" and c.item=i.id
+ select i.id,c.category,r.payload recipe,shift_drink(i,mc.code) drink from menu_items i
+ left join menu_categories mc on mc.id=i."categoryId" left join store_policy27 c on c.property_id=i."propertyId" and c.item=i.id
  left join lateral store_recipe_for25(i."propertyId",i.id) r on true
  where i."propertyId"=${p} and (i."isActive" or i."stockTracked") order by i.id`;
   const policy = new Map(policies.map((x) => [x.id, x]));
@@ -167,7 +174,9 @@ export async function inventoryPlan(tx: Tx, p: string) {
       const dest = bySite.get(target);
       const counted = handles(dest, section);
       // Drinks are part of an enabled split plan. Food remains optional for drinks-only hotels.
-      const required = counted || handles(source, section) || (!!routing && section === 'drinks');
+      const shiftScope = section === 'drinks' && !!dest?.shiftStart;
+      const required =
+        shiftScope || counted || handles(source, section) || (!!routing && section === 'drinks');
       const issues: string[] = [];
       if (required) {
         if (!dest) issues.push('Supplying outlet inactive');
@@ -185,6 +194,11 @@ export async function inventoryPlan(tx: Tx, p: string) {
             continue;
           const binding = bindings.get(target + '/' + i.id);
           const gaps = [...sale.issues];
+          const shift = !!(shiftScope && policy.get(i.id)?.drink && !sale.tracked);
+          if (shift && (sale.consume || sale.category === 'Non-stock'))
+            gaps.push('Shift deduction conflicts with recipe or non-stock classification');
+          if (shift && binding?.supplyLocation && binding.supplyLocation !== target)
+            gaps.push('Shift deduction differs from configured stock source');
           if (!binding?.isAvailable || !canSellProduct(i, target))
             gaps.push('Unavailable at supplier');
           if (binding && sale.category !== 'Non-stock') {
@@ -198,14 +212,13 @@ export async function inventoryPlan(tx: Tx, p: string) {
                 continue;
               }
               const key = target + '/' + item.id;
-              const actual = saleStockLocation(
-                target,
-                binding,
-                sale.consume ? bindings.get(key) : binding,
-              );
+              const actual =
+                shift && !sale.consume
+                  ? target
+                  : saleStockLocation(target, binding, sale.consume ? bindings.get(key) : binding);
               const card = balances.get(key);
               const checks = [...item.issues];
-              if (!item.tracked) checks.push('Tracking off');
+              if (!item.tracked && !(shift && !sale.consume)) checks.push('Tracking off');
               if (actual !== target) checks.push('Stock drawn elsewhere');
               if (!card) checks.push('No local balance');
               else {
@@ -231,7 +244,16 @@ export async function inventoryPlan(tx: Tx, p: string) {
           }
           lines.push({ id: sale.id, issues: [...new Set(gaps)] });
         }
-      return { source: source.id, section, target, required, counted, issues, lines };
+      return {
+        shiftStart: shiftScope ? dest?.shiftStart : null,
+        source: source.id,
+        section,
+        target,
+        required,
+        counted,
+        issues,
+        lines,
+      };
     }),
   );
   const requirements = [...needs.values()].map((row) => ({

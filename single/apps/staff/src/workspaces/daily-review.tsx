@@ -28,6 +28,7 @@ const categories = [
   'Adjustments',
   'Expenses',
   'Stock readiness',
+  'Shift deductions',
   'Stock losses',
   'Breakfast',
 ];
@@ -116,6 +117,10 @@ export function DailyReview({ p, user, match, go }: Props) {
     (i) =>
       (!status ||
         billFilter(i, status) ||
+        (status === 'Stock exceptions' && i.action === 'StockReview') ||
+        (status === 'Uncosted' &&
+          i.category === 'Shift deductions' &&
+          i.info.includes('Missing unit cost')) ||
         (status === 'All balances' && i.due > 0) ||
         (status === 'Pending service' && i.pending) ||
         (status === 'Past service target' && i.overdue) ||
@@ -358,6 +363,10 @@ export function DailyReview({ p, user, match, go }: Props) {
           Other placement dates ·{' '}
           {list('Sales journal').filter((i) => i.status === 'Outside placements').length}
         </button>
+        <button onClick={() => navigate('Shift deductions', 'Stock exceptions')}>
+          Stock discrepancies ·{' '}
+          {list('Shift deductions').filter((r) => r.action === 'StockReview').length}
+        </button>
         <button onClick={() => navigate('Till controls')}>
           Tills to check · {list('Till controls').filter((i) => i.status !== 'Balanced').length}
         </button>
@@ -494,6 +503,12 @@ export function DailyReview({ p, user, match, go }: Props) {
                 <option>Service holds</option>
               </>
             )}
+            {category === 'Shift deductions' && (
+              <>
+                <option>Stock exceptions</option>
+                <option>Uncosted</option>
+              </>
+            )}
             {category === 'Collections' && <option>Bank exceptions</option>}
             {[
               ...new Set(
@@ -595,6 +610,13 @@ export function DailyReview({ p, user, match, go }: Props) {
             </button>
           </details>
         )}
+        {category === 'Shift deductions' && (
+          <p>
+            Values use current unit costs for deducted quantities. A dash can mean a missing cost.
+            Confirm the supplying outlet, physical count and movement records. Approving evidence
+            never changes stock.
+          </p>
+        )}
         {msg && <p role="status">{msg}</p>}
         {row && (
           <div className="daily-detail" key={row.id + row.version + c?.revision}>
@@ -630,11 +652,13 @@ export function DailyReview({ p, user, match, go }: Props) {
               </p>
             )}
             <p>
-              {row.action === 'Service'
-                ? 'Submit only after verifying every item and portion was served. Approval records fulfilment and settles remaining reservations once. No payment will be recorded.'
-                : row.action === 'NoTrade'
-                  ? 'Check the trading log. A second manager must independently confirm no trading. New activity invalidates the decision.'
-                  : 'Follow-up only. Use the original order, bank or till workflow to change the underlying record.'}
+              {row.action === 'StockReview'
+                ? 'Record the physical count reference, cause and authorised adjustment if needed. An independent manager must review this evidence. The original discrepancy remains visible.'
+                : row.action === 'Service'
+                  ? 'Submit only after verifying every item and portion was served. Approval records fulfilment and settles remaining reservations once. No payment will be recorded.'
+                  : row.action === 'NoTrade'
+                    ? 'Check the trading log. A second manager must independently confirm no trading. New activity invalidates the decision.'
+                    : 'Follow-up only. Use the original order, bank or till workflow to change the underlying record.'}
             </p>
             {c && (
               <>

@@ -9,7 +9,7 @@ export type CloseItem = {
   info: string;
   category: string;
   version: string;
-  action?: 'Service' | 'NoTrade';
+  action?: 'Service' | 'NoTrade' | 'StockReview';
   staff?: string;
   person?: string;
   vat?: number;

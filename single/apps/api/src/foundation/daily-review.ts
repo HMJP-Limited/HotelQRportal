@@ -1,3 +1,4 @@
+import { stockIntegrity } from './stock-integrity.js';
 import { postings, tills } from './reconciliation.js';
 import { periodLedger } from './statements.js';
 import { balances } from '../manager/settlement.js';
@@ -461,6 +462,30 @@ export async function dailyReview(
   const sites = new Map(calendar.map((d) => [d.outlet, d.name]));
   for (const x of more)
     add(x.id, x.area, x.at, sites.get(x.site) ?? 'Property', x.ref, x.status, x.amount, 0, x.info);
+  for (const r of await stockIntegrity(tx, p, zone, from, through)) {
+    add(
+      'deduction/' + r.line,
+      'Shift deductions',
+      r.date,
+      r.outlet,
+      r.ticket,
+      r.status,
+      r.cost === null ? 0 : r.cost * r.actual,
+      0,
+      [
+        r.sku + ' · ' + r.name,
+        r.source + ' → ' + r.outlet,
+        r.person,
+        'Shift ' + (r.duty ?? 'unassigned'),
+        'Ordered ' + r.expected + ' · deducted ' + r.actual + ' · movements ' + r.movements,
+        r.covered ? 'Counted at opening' : 'Quantity gap ' + r.gap,
+        r.cost === null ? 'Missing unit cost' : 'Current cost per unit ' + money(r.cost),
+        ...r.issues,
+      ].join(' · '),
+      { exceptions: r.issues, ...(r.issues.length && { action: 'StockReview' as const }) },
+      stamp(r),
+    );
+  }
   const plan = await inventoryPlan(tx, p);
   for (const a of siteProgress(plan)) {
     const label = sites.get(a.id) ?? a.id;

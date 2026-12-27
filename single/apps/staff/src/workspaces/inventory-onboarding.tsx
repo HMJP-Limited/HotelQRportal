@@ -78,6 +78,7 @@ type Plan = {
   products: Product[];
   cards: Card[];
   routes: {
+    shiftStart?: string | null;
     source: string;
     target: string;
     section: string;
@@ -196,7 +197,11 @@ function Dashboard({ plan, data, launch, go, canConfigure, p }: Props & { plan: 
       [
         ['Ordering outlet', 'Menu', 'Supplying outlet', 'SKU', 'Product', 'Stock source', 'Action'],
         ...routes.flatMap((r) => {
-          const common = [label(r.source), r.section, label(r.target)];
+          const common = [
+            label(r.source),
+            r.section + (r.shiftStart ? ' · shift deductions from ' + r.shiftStart + ' UTC' : ''),
+            label(r.target),
+          ];
           if (!r.required || !r.lines.length)
             return [
               [
@@ -570,7 +575,10 @@ function Dashboard({ plan, data, launch, go, canConfigure, p }: Props & { plan: 
                       <td>{label(r.source)}</td>
                       <td>{r.section}</td>
                       <td>{label(r.target)}</td>
-                      <td>{r.counted ? 'Enabled' : 'Off'}</td>
+                      <td>
+                        {r.counted ? 'Enabled' : 'Off'}
+                        {r.shiftStart && <small> · Shift deductions from {r.shiftStart} UTC</small>}
+                      </td>
                       <td>
                         {r.issues.length > 0 && (
                           <strong data-pass="false">{r.issues.join(' · ')}</strong>
