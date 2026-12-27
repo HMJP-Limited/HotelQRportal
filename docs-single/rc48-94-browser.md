@@ -19,3 +19,11 @@ The RC48.93 main run exposed failures in both QR Admin and Staff workspaces. A s
 ## Rollout
 
 Stage both signed desktop editions, validate update and rollback in isolation and verify published downloads by checksum. Preserve the current terminal assignments. No database migration is required for these browser fixes.
+
+## Signed packages
+
+The production build includes the existing MCP permissions and Director authenticator changes. Its source tree combines the live baseline `0f78e784` with this release. The installer files use the following SHA-256 checksums.
+
+- HotelQR-POS-RC48.94-Legacy-Update-Windows7-SP1-x64.exe — `337ea5e96475e187991b516375d789ff0d97b10200299f1c83df8e057ce7fc64`
+- HotelQR-POS-RC48.94-Legacy-AutoSetup-Windows7-SP1-x64.exe — `4da383947ba7657d1647e87461ae3db35cc44f2a919fa728d4a3b301adc400bf`
+- HotelQR-POS-RC48.94-Standard-Windows10-11-x64.exe — `b5e1f21f014e99f788a0b8105986f10c06de694e6c442119d9ec6e4d0964ed13`
