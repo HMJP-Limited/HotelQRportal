@@ -1,3 +1,4 @@
+import { LoyaltyService } from '../loyalty/loyalty.service.js';
 import { shiftDigests } from './shift-reports.js';
 import { checkTargets } from '../manager/outlet-targets.js';
 import { directorDigests } from './director-digest.js';
@@ -34,6 +35,7 @@ export class ReportJobs implements OnModuleInit {
     @InjectQueue('report-delivery') private readonly delivery: Queue,
     @Optional() private readonly notificationPolicy?: NotificationPolicyService,
     @Optional() private readonly notificationLedger?: NotificationLedgerService,
+    @Optional() private readonly loyalty?: LoyaltyService,
   ) {}
   async onModuleInit() {
     await this.tick.upsertJobScheduler(
@@ -46,7 +48,7 @@ export class ReportJobs implements OnModuleInit {
     await checkTargets(this.reports.db, now).catch(() =>
       this.logger.warn('Outlet target check unavailable'),
     );
-    await shiftDigests(this.reports.db, this.reports.mail, now).catch(() =>
+    await shiftDigests(this.reports.db, this.reports.mail, now, this.loyalty).catch(() =>
       this.logger.warn('Shift report dispatch unavailable'),
     );
     await directorDigests(this.reports.db, this.reports.mail, now).catch(() =>

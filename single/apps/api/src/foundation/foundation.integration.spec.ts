@@ -224,6 +224,13 @@ it('serializes competing holds, checks staff assignment, applies deposits only a
       await expect(post(desk, 'Cancel', { booking })).rejects.toMatchObject({ status: 400 });
   }
   await post(desk, 'Cancel', { booking });
+  await post(admin, 'RoomBlock', { room, condition: 'Maintenance', evidence: 'Plumbing' });
+  await expect(post(desk, 'Hold', { ...h, reference: 'Next' })).rejects.toMatchObject({
+    status: 400,
+  });
+  await expect(
+    post(admin, 'RoomBlock', { room, condition: 'Available', evidence: 'Plumbing' }),
+  ).rejects.toMatchObject({ status: 400 });
   expect((await get(finance)).finance?.ledger).toHaveLength(2);
   expect((await get(worker)).bookings).toHaveLength(0);
 });
@@ -232,6 +239,18 @@ it.each([false, true])(
   'requires signed days, reconciliation and account sign-off for monthly certification %s',
   async (monthly) => {
     const { p, outlet, department, owner, finance, admin, post, get, today } = await fixture();
+    const product = await db.menuItem.create({
+      data: {
+        propertyId: p,
+        sku: uuid(),
+        baseNameI18n: { en: 'Drink' },
+        baseDescI18n: { en: 'Drink' },
+        costPriceMinor: 5000,
+      },
+    });
+    const offer = await db.outletMenuItem.create({
+      data: { outletId: outlet, menuItemId: product.id, priceMinor: 10000 },
+    });
     const end = dayOffset(monthly ? today.slice(0, 7) + '-01' : today, -1);
     const centre = await post(admin, 'Centre', {
       code: 'HQ',
@@ -278,6 +297,16 @@ it.each([false, true])(
           serviceChargeMinor: 0,
           totalMinor: 10000,
           paymentMethod: 'manual_pos',
+        },
+      });
+      await db.orderItem.create({
+        data: {
+          orderId: order.id,
+          outletMenuItemId: offer.id,
+          quantity: 1,
+          menuItemSnapshot: { name: 'Drink' },
+          unitPriceMinor: 10000,
+          linePriceMinor: 10000,
         },
       });
       const pay = await db.payment.create({
@@ -534,10 +563,25 @@ it('reconciles two independent registers against seven signed days without chang
   });
   await db.$executeRaw`insert into pos_updates ("deviceId",version,target,status,"seenAt") values(${device.id},'1.0.0-rc.48.95','1.0.0-rc.48.95','installed',now())`;
   const pilot = await readRun(owner);
+  expect(pilot.devices?.[0]?.action).toBe('Confirmed');
+  const rehearsal = {
+    device: device.id,
+    build: '1.0.0-rc.48.95',
+    printer: 'Pass',
+    interrupted: 'Pass',
+    replay: 'Pass',
+    sync: 'Pass',
+    rollback: 'Pass',
+    evidence: 'Rehearsal log',
+  };
+  await post(owner, 'Pilot', rehearsal);
+  await expect(post(keeper, 'Pilot', rehearsal)).rejects.toMatchObject({ status: 403 });
   expect(pilot.deployment?.[0]).toMatchObject({ tracked: 1, assigned: 1, verified: 1, stale: 0 });
   expect((await readRun(keeper)).deployment).toBeUndefined();
   await db.$executeRaw`update pos_updates set "seenAt"=now()-interval '2 days' where "deviceId"=${device.id}`;
   const stale = await readRun(owner);
+  expect(stale.devices?.[0].action).toContain('Reconnect');
+  await expect(post(owner, 'Pilot', rehearsal)).rejects.toMatchObject({ status: 400 });
   expect(stale.deployment?.[0]).toMatchObject({ verified: 0, stale: 1 });
   expect(stale.version).toBe(pilot.version);
   const submit = async (
@@ -745,6 +789,28 @@ it('reconciles two independent registers against seven signed days without chang
   expect(await db.order.count({ where: { propertyId: p } })).toBe(0);
   await db.stockBalance.update({ where: { id: balance.id }, data: { revision: { increment: 1 } } });
   expect((await readRun(owner)).ready).toBe(false);
+});
+it('holds reconciliation for a chargeback until separately reviewed, without posting a receipt', async () => {
+  const { p, admin, finance, worker, today, outlet, post } = await fixture();
+  const { closeBlocks } = await import('./close-blocks.js');
+  const read = () => closeBlocks(db, p, 'UTC', today, today);
+  const evidence = 'Bank advice 1234',
+    reference = 'DEP-1';
+  const fields = {
+    day: today,
+    location: outlet,
+    problem: 'Chargeback',
+    reference,
+    total: '100',
+    evidence,
+  };
+  await expect(post(worker, 'BankIssue', fields)).rejects.toMatchObject({ status: 403 });
+  await post(finance, 'BankIssue', fields);
+  expect(await read()).toHaveLength(1);
+  const ticket = await post(finance, 'ClearBank', { reference, evidence });
+  await expect(post(finance, 'Approve', { ticket })).rejects.toMatchObject({ status: 403 });
+  await post(admin, 'Approve', { ticket });
+  expect(await read()).toHaveLength(0);
 });
 it('reconciles exact cash, prior earnings and statement sign-off with independent review and invalidation', async () => {
   const { financialReview } = await import('./statements.js');
@@ -1272,4 +1338,116 @@ it('links a full void once and requires independent MFA owner review for deleted
     'completed',
   );
   expect(await db.managerActionRequest.count({ where: { orderId: o.id } })).toBe(1);
+});
+
+it('runs an inspected registered stay, deposit refund, one room posting, independent settlement and night reconciliation', async () => {
+  const { p, desk, admin, owner, finance, worker, post, get, today, room, outlet } =
+    await fixture();
+  await post(owner, 'Duty', {
+    assignment: worker.assignment,
+    duty: 'Housekeeping',
+    action: 'Grant',
+  });
+  await post(admin, 'RoomType', { room, type: 'DBL', capacity: '2' });
+  const end = dayOffset(today, 1);
+  await post(admin, 'Rate', { code: 'DESK', type: 'DBL', start: today, end, nightly: '100' });
+  const booking = await post(desk, 'Hold', {
+    room,
+    plan: 'DESK',
+    reference: 'REG1',
+    guests: '1',
+    minutes: '10',
+    start: today,
+    end,
+  });
+  await post(desk, 'Confirm', { booking });
+  const arrival = { guest: 'qa-index', registration: 'REF001', guests: '1', booking };
+  await expect(post(desk, 'Arrival', arrival)).rejects.toMatchObject({ status: 400 });
+  await post(admin, 'Assign', { room, worker: worker.id, version: '0' });
+  await post(worker, 'Clean', { room, version: '1' });
+  await post(admin, 'Inspect', { room, version: '2', outcome: 'Released' });
+  for (const [direction, total] of [
+    ['Receipt', '50'],
+    ['Refund', '10'],
+  ]) {
+    const ticket = await post(finance, 'Deposit', {
+      direction,
+      total,
+      booking,
+      account: 'Bank',
+      reference: direction,
+    });
+    await post(admin, 'Approve', { ticket });
+  }
+  const arrivalId = await post(desk, 'Arrival', arrival);
+  await post(desk, 'Arrival', arrival, arrivalId);
+  await expect(
+    post(desk, 'Arrival', { ...arrival, guest: 'different-index' }, arrivalId),
+  ).rejects.toMatchObject({ status: 409 });
+  const stored = await db.$queryRaw<
+    { guest: string }[]
+  >`select request->'fields'->>'guest' guest from hotel_evidence where property_id=${p} and id=${arrivalId}`;
+  expect(stored).toEqual([{ guest: 'Verified' }]);
+  expect(await db.roomStay.count({ where: { roomId: room } })).toBe(1);
+  await expect(post(desk, 'Arrival', arrival)).rejects.toMatchObject({ status: 400 });
+  const bill = await db.order.create({
+    data: {
+      propertyId: p,
+      outletId: outlet,
+      number: uuid(),
+      roomId: room,
+      roomStayId: booking,
+      paymentMethod: 'room_charge',
+      status: 'completed',
+      subtotalMinor: 2500,
+      totalMinor: 2500,
+      taxMinor: 0,
+      serviceChargeMinor: 0,
+    },
+  });
+  expect((await get(desk)).folios[0].blocked).toBe(true);
+  await db.pmsPosting.create({
+    data: {
+      orderId: bill.id,
+      pmsVendor: 'local_ledger',
+      pmsFolioRef: 'REG1',
+      amountMinor: 2500,
+      status: 'posted',
+      idempotencyKey: uuid(),
+    },
+  });
+  expect((await get(desk)).folios[0]).toMatchObject({ blocked: false, due: 8500 });
+  const ticket = await post(finance, 'Departure', {
+    booking,
+    account: 'Cash',
+    reference: 'OUT001',
+    total: '85',
+  });
+  await expect(post(finance, 'Approve', { ticket })).rejects.toMatchObject({ status: 403 });
+  await post(admin, 'Approve', { ticket });
+  const report = await get(finance);
+  expect(report.night).toMatchObject({
+    cash: 8500,
+    bank: 4000,
+    room: 10000,
+    pos: 2500,
+    advances: 0,
+    receivable: 0,
+  });
+  expect(report.bookings[0].state).toBe('Departed');
+  expect((await get(admin)).work[0].state).toBe('Rework');
+  expect(await db.payment.count({ where: { orderId: bill.id } })).toBe(0);
+  const day = dayOffset(today, -1);
+  const n = (await get(finance, day)).night!;
+  const t = await post(finance, 'Night', {
+    day,
+    cash: '0',
+    bank: '0',
+    posted: '0',
+    accommodation: '0',
+    fingerprint: n.key,
+    evidence: 'Register',
+  });
+  await post(admin, 'Approve', { ticket: t });
+  expect((await get(finance, day)).night?.signed).toBe(true);
 });

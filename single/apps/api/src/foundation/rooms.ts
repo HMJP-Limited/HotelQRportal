@@ -1,3 +1,5 @@
+import { depart, signNight } from './desk.js';
+import { stayStatement } from '../pms/folio-pdf.js';
 import {
   type Ctx,
   type Data,
@@ -25,7 +27,8 @@ type Booking = {
 export async function bookings(c: Ctx) {
   return c.tx.$queryRaw<
     Booking[]
-  >`select id,room,reference,arrival::text,departure::text,plan,nightly,expires::text,deposit::text,case when state='Held' and expires<=now() then 'Expired' else state end state from hotel_bookings where property_id=${c.p} order by arrival desc`;
+  >`select id,room,reference,arrival::text,departure::text,plan,nightly,expires::text,deposit::text,case when exists(select from room_stays s where s.id=hotel_bookings.id and s."roomId"=hotel_bookings.room and s."checkedOutAt" is not null) then 'Departed'
+ when exists(select from room_stays s where s.id=hotel_bookings.id and s."roomId"=hotel_bookings.room) then 'In house' when state='Held' and expires<=now() then 'Expired' else state end state from hotel_bookings where property_id=${c.p} order by arrival desc`;
 }
 type Work = { room: string; worker: string; version: number; state: string };
 export function roomWork(c: Ctx) {
@@ -35,6 +38,7 @@ export function roomWork(c: Ctx) {
 }
 export async function reservations(c: Ctx, k: string, v: Data, id: string) {
   const { tx, p, who } = c;
+  if (k === 'Night') return signNight(c, v, id);
   if (k === 'Rate') {
     requireThat(
       c.controls.some((x) => x.kind === 'RoomType' && x.data.type === v.type),
@@ -49,8 +53,58 @@ export async function reservations(c: Ctx, k: string, v: Data, id: string) {
   if (v.booking) {
     const booking = (await bookings(c)).find((x) => x.id === v.booking);
     requireThat(booking, 'Select a booking at this property');
+    if (k === 'Arrival') {
+      requireThat(
+        booking.state === 'Confirmed' && booking.arrival === c.today,
+        'Check the confirmed arrival date.',
+      );
+      await tx.$queryRaw`select id from rooms where id=${booking.room} and "propertyId"=${p} for update`;
+      const type = lookup(c, 'RoomType', booking.room)?.data;
+      const [work] = await tx.$queryRaw<
+        { state: string }[]
+      >`select state from hotel_room_work where property_id=${p} and room=${booking.room}`;
+      requireThat(
+        work?.state === 'Released' &&
+          lookup(c, 'RoomBlock', booking.room)?.data.condition !== 'Maintenance',
+        'A released, inspected room is required.',
+      );
+      requireThat(
+        type &&
+          +type.capacity >= +v.guests &&
+          !(await tx.roomStay.findFirst({ where: { roomId: booking.room, checkedOutAt: null } })),
+        'Check occupancy and guest capacity.',
+      );
+      const accommodation = booking.nightly * days(booking.arrival, booking.departure);
+      requireThat(
+        accommodation <= 2147483647 && v.registration.trim().length >= 3,
+        'Verify the registration and booking value.',
+      );
+      await tx.roomStay.create({
+        data: {
+          id: booking.id,
+          roomId: booking.room,
+          folioRef: booking.reference,
+          source: 'desk_pilot',
+          checkedInAt: new Date(),
+          guestNameDigest: v.guest,
+          canCharge: true,
+          stayCharges: {
+            accommodation,
+            other: 0,
+            paid: Number(booking.deposit),
+            currency: c.currency,
+            revision: 1,
+          },
+        },
+      });
+      return { booking: booking.id, registration: v.registration, guests: v.guests, accommodation };
+    }
+    if (k === 'Departure') {
+      requireThat(booking.state === 'In house', 'Select a current registered stay.');
+      return depart(c, v, Number(booking.deposit), booking.room);
+    }
     if (k === 'Deposit') {
-      requireThat(booking.state === 'Confirmed', 'Confirm the booking first');
+      requireThat(['Confirmed', 'In house'].includes(booking.state), 'Confirm the booking first');
       const n = amount(v.total),
         refund = v.direction === 'Refund';
       const next = Number(booking.deposit) + (refund ? -n : n);
@@ -64,6 +118,14 @@ export async function reservations(c: Ctx, k: string, v: Data, id: string) {
         'Receipt reference already used',
       );
       await tx.$executeRaw`update hotel_bookings set deposit=${next} where property_id=${p} and id=${v.booking}`;
+      if (booking.state === 'In house') {
+        const s = await tx.roomStay.findUniqueOrThrow({ where: { id: booking.id } }),
+          base = stayStatement.parse(s.stayCharges);
+        await tx.roomStay.update({
+          where: { id: s.id },
+          data: { stayCharges: { ...base, paid: next, revision: base.revision + 1 } },
+        });
+      }
       return { booking: v.booking, before: booking.deposit, after: String(next), event };
     }
     requireThat(
@@ -98,7 +160,29 @@ export async function reservations(c: Ctx, k: string, v: Data, id: string) {
     return save(c, k, v.room, v, id);
   }
   const occupied = await tx.roomStay.findFirst({ where: { roomId: v.room, checkedOutAt: null } });
+  if (k === 'RoomBlock') {
+    requireThat(
+      !occupied &&
+        !(await bookings(c)).some(
+          (b) =>
+            b.room === v.room && ['Held', 'Confirmed'].includes(b.state) && b.departure > c.today,
+        ),
+      'Review stays and future arrivals first.',
+    );
+    if (v.condition === 'Maintenance')
+      await tx.$executeRaw`update hotel_room_work set state='Rework',version=version+1 where property_id=${p} and room=${v.room}`;
+    else
+      requireThat(
+        (await roomWork(c)).some((w) => w.room === v.room && w.state === 'Released'),
+        'Inspect and release this room first.',
+      );
+    return save(c, k, v.room, v, id);
+  }
   if (k === 'Hold') {
+    requireThat(
+      lookup(c, 'RoomBlock', v.room)?.data.condition !== 'Maintenance',
+      'This room is out of service.',
+    );
     const type = lookup(c, 'RoomType', v.room)?.data,
       plan = lookup(c, 'Rate', v.plan)?.data;
     requireThat(
@@ -113,6 +197,7 @@ export async function reservations(c: Ctx, k: string, v: Data, id: string) {
       v.start >= c.today &&
         days(v.start, v.end) > 0 &&
         days(v.start, v.end) <= 365 &&
+        amount(plan.nightly) * days(v.start, v.end) <= 2147483647 &&
         v.start >= plan.start &&
         days(plan.end, v.end) <= 1,
       'Select up to 365 nights covered by the plan',

@@ -1,3 +1,5 @@
+import { finishBalanced } from './shift-completion.js';
+import type { LoyaltyService } from '../loyalty/loyalty.service.js';
 import { BadRequestException, ForbiddenException, ConflictException } from '@nestjs/common';
 import type { PrismaClient, StaffShift } from '@prisma/client';
 import { z } from 'zod';
@@ -240,9 +242,15 @@ export async function detail(
   const get = async () =>
     (
       await db.$queryRaw<
-        { firstRun: Date; detail: Snapshot; correction: string | null; lastRun: Date }[]
+        {
+          firstRun: Date;
+          detail: Snapshot;
+          completion: { completed: number; remaining: number; checked: string } | null;
+          correction: string | null;
+          lastRun: Date;
+        }[]
       >`
-    select detail->>'correction' as correction,issued as "firstRun",coalesce(detail->'latest',detail) as detail,
+    select detail->'completion' as completion,detail->>'correction' as correction,issued as "firstRun",coalesce(detail->'latest',detail) as detail,
       coalesce((detail->'latest'->>'issued')::timestamptz,issued) as "lastRun"
     from shift_report where property_id=${p} and shift_id=${id} and staff_id=${s.userId}
       and starts=${s.startsAt} and ends=${s.endsAt} and scope=${scope}`
@@ -260,7 +268,7 @@ export async function detail(
     // Keep the issued snapshot unchanged, replace just the rolling result. A slower
     // worker must not overwrite a later run or reopen a balanced report.
     const fresh = await compute(db, s);
-    await db.$executeRaw`update shift_report set detail=jsonb_set(detail-'correction','{latest}',${JSON.stringify(fresh)}::jsonb)
+    await db.$executeRaw`update shift_report set detail=jsonb_set(detail-'correction'-'completion','{latest}',${JSON.stringify(fresh)}::jsonb)
       where property_id=${p} and shift_id=${id} and staff_id=${s.userId} and scope=${scope}
       and starts=${s.startsAt} and ends=${s.endsAt}
       and (detail->>'correction') is not distinct from ${stored.correction}::text
@@ -317,6 +325,7 @@ export async function detail(
   return {
     ...data,
     parties,
+    completion: stored?.completion,
     losses: await db.$queryRaw<
       {
         at: Date;
@@ -342,7 +351,12 @@ export async function detail(
   };
 }
 // Never send historical mail on opt-in. Claim each delivery once, including uncertain responses.
-export async function shiftDigests(db: PrismaClient, mail: Pick<ReportMail, 'send'>, now: Date) {
+export async function shiftDigests(
+  db: PrismaClient,
+  mail: Pick<ReportMail, 'send'>,
+  now: Date,
+  loyalty?: Pick<LoyaltyService, 'awardOrder'>,
+) {
   const due = new Date(+now - 3600000);
   const rows = await db.$queryRaw<
     { id: string; p: string; userId: string; endsAt: Date; outletId: string | null }[]
@@ -380,6 +394,7 @@ export async function shiftDigests(db: PrismaClient, mail: Pick<ReportMail, 'sen
         /* Retry after transient errors. */
       }
     });
+  await finishBalanced(db, due, loyalty);
   const queue = await db.$queryRaw<
     {
       p: string;

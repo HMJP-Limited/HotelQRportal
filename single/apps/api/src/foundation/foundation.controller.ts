@@ -1,3 +1,4 @@
+import { PhoneEncryptionService } from '../privacy/phone-encryption.service.js';
 import { activation } from './activation.js';
 import { closeCommand, dailyReview, reviewRights } from './daily-review.js';
 import { financialReview, statementAction } from './statements.js';
@@ -34,6 +35,7 @@ export class FoundationController {
   constructor(
     private db: PrismaClient,
     private auth: AuthService,
+    private encryption: PhoneEncryptionService,
   ) {}
   @Get()
   @Header('Cache-Control', 'no-store')
@@ -213,7 +215,16 @@ export class FoundationController {
     @Headers('x-step-up-token') step?: string,
   ) {
     if (
-      ['Duty', 'Retention', 'Policy', 'Enforce', 'Approve'].includes(body.kind) &&
+      [
+        'Duty',
+        'Retention',
+        'Policy',
+        'Enforce',
+        'Approve',
+        'Pilot',
+        'RestoreTest',
+        'AccessMonth',
+      ].includes(body.kind) &&
       !this.auth.verifyStepUp(step, actor.id)
     )
       throw new ForbiddenException({
@@ -225,6 +236,12 @@ export class FoundationController {
     return this.db.$transaction(
       async (tx) => {
         await lock(tx, p);
+        if (body.kind === 'Arrival') {
+          const name = body.fields.guest;
+          if (!name || name.length > 120)
+            throw new BadRequestException('Enter the registered guest name.');
+          body.fields.guest = this.encryption.blindIndex('room-charge-guest-name', name);
+        }
         return command(await context(tx, p, actor), body);
       },
       { timeout: 15000 },

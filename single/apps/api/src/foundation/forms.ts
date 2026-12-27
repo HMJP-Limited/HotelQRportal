@@ -159,6 +159,40 @@ form(
   true,
 );
 form(
+  'Departure',
+  'Settle folio and check out',
+  'Reservations',
+  'finance',
+  'booking account total reference',
+  'Match the full remaining balance to a verified receipt. Enter zero for a fully prepaid stay. This posts the agreed stay including early departures and never initiates payment.',
+  true,
+);
+form(
+  'Night',
+  'Reconcile reception night',
+  'Reservations',
+  'finance',
+  'day cash bank accommodation posted fingerprint evidence',
+  'Compare independent cash, bank, room and POS totals in currency units for a finished day. Include refunds as negative amounts.',
+  true,
+);
+form(
+  'Arrival',
+  'Register and check in',
+  'Reservations',
+  'front',
+  'booking guest registration guests',
+  'Check the identity document privately. Enter the guest name for room verification only and the registration reference, never the document number.',
+);
+form(
+  'RoomBlock',
+  'Block or release a room',
+  'Reservations',
+  'admin',
+  'room condition evidence',
+  'Take a vacant room out of service for maintenance. Clear the block only after inspection.',
+);
+form(
   'Assign',
   'Assign room cleaning',
   'Reservations',
@@ -254,7 +288,56 @@ form(
   'Approve reopening the latest locked period in Store & Inventory before correcting its sources.',
   true,
 );
+form(
+  'BankIssue',
+  'Log a bank exception',
+  'Accounts',
+  'finance',
+  'day location problem reference total evidence',
+  'Use the statement or provider reference. This immediately holds reconciliation and does not post money.',
+);
+form(
+  'ClearBank',
+  'Close a bank exception',
+  'Accounts',
+  'finance',
+  'reference evidence',
+  'Submit the original reference and proof of resolution for independent review. Post any correction separately.',
+  true,
+);
+form(
+  'Pilot',
+  'Record device rehearsal',
+  'Governance',
+  'admin',
+  'device build printer interrupted replay sync rollback evidence',
+  'Use an approved pilot with a current matching heartbeat. Record real outcomes. A failed check prevents a pass.',
+);
+form(
+  'AccessMonth',
+  'Monthly access review',
+  'Governance',
+  'owner',
+  'assignments exceptions evidence',
+  'Review active assignments, revoked access and MFA exceptions. Use a register reference and remediation notes, without passwords.',
+);
+form(
+  'RestoreTest',
+  'Record isolated restore',
+  'Governance',
+  'admin',
+  'snapshot minutes checks evidence',
+  'Identify the backup and record integrity, data and recovery checks on an isolated target.',
+);
 const choices: Record<string, string[]> = {
+  printer: ['Pass', 'Fail', 'Mobile only'],
+  interrupted: ['Pass', 'Fail'],
+  replay: ['Pass', 'Fail'],
+  sync: ['Pass', 'Fail'],
+  rollback: ['Pass', 'Fail'],
+  checks: ['Pass', 'Fail'],
+  condition: ['Maintenance', 'Available'],
+  problem: ['Chargeback', 'Unresolved deposit'],
   operation: ['Approve', 'Void'],
   duty: ['HR', 'Payroll', 'Housekeeping', 'Inspector', 'Auditor'],
   action: ['Grant', 'Revoke'],

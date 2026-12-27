@@ -1,0 +1,147 @@
+import { createHash } from 'node:crypto';
+import { type Ctx, type Data, amount, save, requireThat, lookup } from './model.js';
+import { stayStatement } from '../pms/folio-pdf.js';
+import { billPayments, dueOnBill } from '../finance/bill-balance.js';
+
+export async function deskFolios(c: Ctx, id?: string) {
+  const { tx, p } = c;
+  const stays = await tx.roomStay.findMany({
+    where: {
+      id,
+      source: 'desk_pilot',
+      room: { propertyId: p },
+      ...(!id && { checkedOutAt: null }),
+    },
+    include: { room: true },
+  });
+  if (!stays.length) return [];
+  const bills = await tx.order.findMany({
+    where: {
+      propertyId: p,
+      isSynthetic: false,
+      roomStayId: { in: stays.map((s) => s.id) },
+      OR: [{ paymentMethod: 'room_charge' }, { pmsPostings: { some: {} } }],
+    },
+    include: { ...billPayments, pmsPostings: true },
+    orderBy: { id: 'asc' },
+  });
+  return stays.map((s) => {
+    const base = stayStatement.parse(s.stayCharges);
+    const charges = bills
+      .filter((b) => b.roomStayId === s.id)
+      .map((b) => {
+        const posted = b.pmsPostings.filter((x) => x.status === 'posted');
+        const value = posted.reduce((n, x) => n + x.amountMinor, 0);
+        const cancelled = ['cancelled', 'voided', 'expired'].includes(b.status);
+        const hold =
+          b.currency !== base.currency ||
+          b.roomId !== s.roomId ||
+          b.pmsPostings.some((t) => !['posted', 'reversed', 'cancelled'].includes(t.status)) ||
+          posted.some((t) => t.pmsFolioRef !== s.folioRef) ||
+          (cancelled
+            ? value !== 0
+            : !['completed', 'delivered', 'completed_with_comp'].includes(b.status) ||
+              dueOnBill({ ...b, pmsPostings: posted }) !== 0);
+        return { number: b.number, value, hold };
+      });
+    const total = base.accommodation + base.other + charges.reduce((n, b) => n + b.value, 0);
+    return {
+      id: s.id,
+      reference: s.folioRef,
+      number: s.room.number,
+      room: s.roomId,
+      base,
+      charges,
+      total,
+      due: total - base.paid,
+      blocked: base.currency !== c.currency || charges.some((b) => b.hold) || !!s.checkedOutAt,
+    };
+  });
+}
+export async function depart(c: Ctx, v: Data, deposit: number, room: string) {
+  const { tx, p } = c;
+  await tx.$queryRaw`select id from rooms where id=${room} and "propertyId"=${p} for update`;
+  await tx.$queryRaw`select id from room_stays where id=${v.booking} for update`;
+  const [f] = await deskFolios(c, v.booking);
+  requireThat(
+    f &&
+      !f.blocked &&
+      f.room === room &&
+      deposit === f.base.paid &&
+      f.total <= 2147483647 &&
+      f.due === amount(v.total),
+    'Check the current folio, posting status, verified payment and exact balance.',
+  );
+  const event = 'departure/' + v.reference.toLowerCase();
+  const ref = f.reference + ' · ' + v.reference;
+  // POS has already debited Room receivables and recognised the sale.
+  const post = async (suffix: string, debit: string, credit: string, n: number) => {
+    if (n)
+      requireThat(
+        await tx.$executeRaw`insert into store_postings(property_id,location,event,reference,debit,credit,amount) values(${p},'shared',${event + suffix},${ref},${debit},${credit},${n}) on conflict do nothing`,
+        'Departure reference already posted.',
+      );
+  };
+  await post('/room', 'Room receivables', 'Accommodation', f.base.accommodation);
+  await post('/advance', 'Guest advances', 'Room receivables', deposit);
+  await post('/payment', v.account, 'Room receivables', f.due);
+  await tx.roomStay.update({
+    where: { id: v.booking },
+    data: {
+      checkedOutAt: new Date(),
+      canCharge: false,
+      stayCharges: { ...f.base, paid: f.total, revision: f.base.revision + 1 },
+    },
+  });
+  await tx.$executeRaw`update hotel_bookings set deposit=0 where property_id=${p} and id=${v.booking}`;
+  await tx.$executeRaw`delete from hotel_nights where property_id=${p} and booking=${v.booking} and night>=${c.today}::date`;
+  await tx.$executeRaw`update hotel_room_work set state='Rework',version=version+1,updated=now() where property_id=${p} and room=${room}`;
+  return { booking: v.booking, deposit, received: f.due, total: f.total, charges: f.charges };
+}
+export async function night(c: Ctx, day: string) {
+  const { tx, p, zone } = c;
+  const rows = await tx.$queryRaw<
+    { event: string; debit: string; credit: string; n: number; ref: string }[]
+  >`
+ select event,debit,credit,amount::float8 n,reference ref from store_effective24
+ where property_id=${p} and (created at time zone ${zone})::date=${day}::date and
+ (event like 'reservation/%' or event like 'departure/%' or event like 'folio/%') order by event`;
+  const net = (account: string) =>
+    rows.reduce(
+      (n, r) => n + (r.debit === account ? r.n : 0) - (r.credit === account ? r.n : 0),
+      0,
+    );
+  const open = await tx.$queryRaw<
+    { reference: string }[]
+  >`select b.reference from hotel_bookings b left join room_stays s on s.id=b.id and s."roomId"=b.room where b.property_id=${p} and b.state='Confirmed' and b.arrival<=${day}::date and (s.id is null or (b.departure<=${day}::date and s."checkedOutAt" is null)) order by b.id`;
+  const key = createHash('sha256')
+    .update(JSON.stringify([rows, open]))
+    .digest('hex');
+  return {
+    cash: net('Cash'),
+    bank: net('Bank'),
+    room: -net('Accommodation') || 0,
+    pos: rows.filter((x) => x.event.startsWith('folio/')).reduce((n, x) => n + x.n, 0),
+    advances: -net('Guest advances') || 0,
+    receivable: net('Room receivables'),
+    open,
+    key,
+    rows,
+    signed: lookup(c, 'Night', day)?.data.key === key,
+  };
+}
+export async function signNight(c: Ctx, v: Data, id: string) {
+  const n = await night(c, v.day);
+  requireThat(
+    v.day < c.today &&
+      !n.open.length &&
+      !n.signed &&
+      n.key === v.fingerprint &&
+      n.cash === amount(v.cash, true) &&
+      n.bank === amount(v.bank, true) &&
+      n.room === amount(v.accommodation) &&
+      n.pos === amount(v.posted, true),
+    'Check the closed day, arrivals, departures and independent tender and charge totals.',
+  );
+  return save(c, 'Night', v.day, { ...v, key: n.key }, id);
+}

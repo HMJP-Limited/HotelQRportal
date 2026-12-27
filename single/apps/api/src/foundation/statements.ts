@@ -1,3 +1,5 @@
+import { closedPeriodChanges } from './closed-period-changes.js';
+import { closeBlocks } from './close-blocks.js';
 import { settlements } from './settlement-review.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
@@ -244,7 +246,7 @@ ${settlements(p, zone, currency, from, through)}
     }[]
   >`
  select exists(select from store_effective24 where property_id=${p} and event like 'opening28/%' and amount>0 and (created at time zone ${zone})::date<=${through}::date) opening,
- (select count(*)::int from hotel_close_drift where property_id=${p}) drift,
+ (select count(*)::int from (${closedPeriodChanges(p)}) changes) drift,
  (select count(*)::int from active_orders o where o."propertyId"=${p} and not o."isSynthetic" and o.currency<>${currency} and o."paymentMethod"<>'owner_internal' and (o."placedAt" at time zone 'UTC' at time zone ${zone})::date<=${through}::date) as foreign,
  (select count(*)::int from menu_items where "propertyId"=${p} and "isActive" and coalesce("costPriceMinor",0)<=0) costs,
  (select count(*)::int from expenses e where e."propertyId"=${p} and e."incurredOn"<=${through}::date and
@@ -256,7 +258,17 @@ ${settlements(p, zone, currency, from, through)}
  (select encode(sha256(convert_to(string_agg(to_jsonb(b)::text,',' order by id),'UTF8')),'hex') from business_days b where "propertyId"=${p} and "businessDate" between ${from}::date and ${through}::date) proof`;
   const entries = pairs.reduce((s, x) => s + x.events, 0),
     missing = pairs.reduce((s, x) => s + x.missing, 0);
+  const holds = await closeBlocks(tx, p, zone, from, through);
   const issues = [
+    [
+      'Unresolved deposits and chargebacks',
+      holds.filter((h) => ['Chargeback', 'Unresolved deposit', 'Till deposit'].includes(h.reason))
+        .length,
+    ],
+    [
+      'VAT differs from the recognised journal',
+      holds.filter((h) => h.reason === 'VAT difference').length,
+    ],
     ['Journal has no activity', entries ? 0 : 1],
     ['Trial or statement difference', book.balanced ? 0 : 1],
     ['Duplicate journal events', checks.duplicates],
@@ -274,7 +286,20 @@ ${settlements(p, zone, currency, from, through)}
     ['Unmatched or disputed payment allocations', bank.unmatched],
   ] as const;
   const blockers = issues.filter(([, n]) => n > 0);
-  const key = hash([p, zone, currency, from, through, pairs, book, billing, bank, merged, checks]);
+  const key = hash([
+    p,
+    zone,
+    currency,
+    from,
+    through,
+    pairs,
+    book,
+    billing,
+    bank,
+    merged,
+    checks,
+    ...holds,
+  ]);
   const period = from + '/' + through;
   const history = await tx.$queryRaw<
     {

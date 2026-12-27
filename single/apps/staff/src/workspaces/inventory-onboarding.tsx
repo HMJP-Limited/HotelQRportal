@@ -161,6 +161,8 @@ function Dashboard({ plan, data, launch, go, canConfigure, p }: Props & { plan: 
       ? '—'
       : (v / 100).toLocaleString('en-GB', { style: 'currency', currency: plan.hotel.baseCurrency });
   const missing = products.filter((i) => i.issues.includes('Missing cost'));
+  const drinks = products.filter((i) => i.active && i.section === 'drinks');
+  const priced = drinks.filter((i) => i.cost !== null && i.cost > 0);
   const supplierSites = sites.filter((s) => requirements.some((r) => r.site === s.id));
   const at = supplierSites.find((s) => s.id === location) ?? supplierSites[0];
   const physical = requirements.filter((r) => r.site === at?.id);
@@ -236,6 +238,21 @@ function Dashboard({ plan, data, launch, go, canConfigure, p }: Props & { plan: 
         <div className="run-row">
           <div>
             <h2>Supplying outlet readiness</h2>
+            <p>
+              <strong>
+                Drinks pilot · {priced.length} of {drinks.length} costed
+              </strong>{' '}
+              · {setup.suppliers} active suppliers · {setup.keepers} storekeepers
+            </p>
+            {(!drinks.length ||
+              priced.length !== drinks.length ||
+              !setup.suppliers ||
+              !setup.keepers) && (
+              <p>
+                Before the pilot, classify drinks, complete the cost sheet, register a supplier and
+                assign a storekeeper.
+              </p>
+            )}
             <span>
               Each physical product is counted once, including drinks supplied to other outlets.
             </span>

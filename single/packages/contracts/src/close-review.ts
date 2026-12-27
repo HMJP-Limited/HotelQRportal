@@ -18,6 +18,7 @@ export type CloseItem = {
   ledger?: number;
   ledgerVat?: number;
   providerRef?: string;
+  links?: { id: string; label: string; units: number }[];
   exceptions?: string[];
   payment?: string;
   source?: string;
@@ -38,6 +39,8 @@ export type CloseCase = {
   version: string;
   author: string;
   history: string[];
+  recount?: number;
+  movement?: string;
 };
 export type CloseReview = {
   ledger?: {

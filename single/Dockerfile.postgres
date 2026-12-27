@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 
-ARG GO_VERSION=1.26.8
+ARG GO_VERSION=1.27.5
 ARG POSTGRES_VERSION=17
 ARG WALG_VERSION=3.0.9
 ARG WALG_COMMIT=3e493188db28335fb93a45bd680c6ff8fc3028c1
@@ -18,8 +18,8 @@ RUN git clone https://github.com/wal-g/wal-g.git . \
     && git checkout --detach "${WALG_COMMIT}" \
     && test "$(git rev-parse HEAD)" = "${WALG_COMMIT}"
 
-ENV GOEXPERIMENT=jsonv2
-RUN go get google.golang.org/grpc@v1.83.2
+ENV GOTOOLCHAIN=go1.27.5
+RUN go get google.golang.org/grpc@v1.83.2 github.com/go-jose/go-jose/v4@v4.1.6 github.com/klauspost/compress@v1.20.2 golang.org/x/net@v0.64.0
 RUN cd main/pg \
     && CGO_ENABLED=0 GOOS="${TARGETOS}" GOARCH="${TARGETARCH}" \
       go build -mod=mod -trimpath \

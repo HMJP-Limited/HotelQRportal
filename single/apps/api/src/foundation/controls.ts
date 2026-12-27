@@ -1,3 +1,5 @@
+import { pilotChecks } from './deployment-health.js';
+import { deskFolios, night } from './desk.js';
 import { expenseDetails, expenseRelease } from './expenses.js';
 import { createHash } from 'node:crypto';
 import { forms, choices, validate } from './forms.js';
@@ -10,6 +12,7 @@ import {
   current,
   amount,
   lookup,
+  save,
 } from './model.js';
 import { organisation, qualified } from './people.js';
 import { roomWork, bookings, reservations } from './rooms.js';
@@ -60,7 +63,9 @@ function canSee(c: Ctx, k: string) {
     !!f &&
     (c.access[f.access] ||
       (c.access.audit && f.area !== 'People') ||
-      (f.area === 'Reservations' && ['Rate', 'RoomType'].includes(k) && c.access.front) ||
+      (f.area === 'Reservations' &&
+        ['Rate', 'RoomType', 'RoomBlock'].includes(k) &&
+        c.access.front) ||
       (k === 'Centre' && c.access.finance))
   );
 }
@@ -82,6 +87,32 @@ function revision(c: Ctx, k: string, v: Data) {
     .digest('hex');
 }
 async function execute(c: Ctx, k: string, v: Data, id: string) {
+  if (k === 'Pilot' || k === 'AccessMonth' || k === 'RestoreTest') {
+    if (k === 'Pilot') {
+      const device = (await pilotChecks(c.tx, c.p)).find((d) => d.id === v.device);
+      requireThat(
+        device && device.action === 'Confirmed' && device.version === v.build,
+        'Check the device assignment, reported version and heartbeat.',
+      );
+      requireThat(
+        v.printer !== 'Mobile only' || ['android', 'ios'].includes(device.platform),
+        'Test printer failure and recovery on the PC.',
+      );
+    }
+    const checked = c.today;
+    const outcome = ['printer', 'interrupted', 'replay', 'sync', 'rollback', 'checks'].some(
+      (x) => v[x] === 'Fail',
+    )
+      ? 'Review required'
+      : 'Recorded';
+    return save(
+      c,
+      k,
+      k === 'Pilot' ? v.device : checked.slice(0, 7),
+      { ...v, checked, outcome },
+      id,
+    );
+  }
   if (k === 'Expense') return expenseRelease(c, v, id);
   if (k === 'Enforce' || k === 'Recovery' || forms[k].area === 'Accounts')
     return finance(c, k, v, id);
@@ -91,11 +122,28 @@ async function execute(c: Ctx, k: string, v: Data, id: string) {
 export async function command(c: Ctx, request: Input) {
   const { tx, p, who } = c,
     { kind: k, fields: v, id, reason } = request;
+  // Keep the guest match value on the stay only. A retry must still match that stay.
+  const evidence = JSON.stringify(
+    k === 'Arrival' ? { ...request, fields: { ...v, guest: 'Verified' } } : request,
+  );
   const [prior] = await tx.$queryRaw<
     { actor: string; match: boolean }[]
-  >`select actor,request=${JSON.stringify(request)}::jsonb as match from hotel_evidence where property_id=${p} and id=${id}`;
+  >`select actor,request=${evidence}::jsonb as match from hotel_evidence where property_id=${p} and id=${id}`;
   if (prior) {
     current(prior.match && prior.actor === who);
+    if (k === 'Arrival') {
+      current(
+        await tx.roomStay.findFirst({
+          where: {
+            id: v.booking,
+            room: { propertyId: p },
+            source: 'desk_pilot',
+            guestNameDigest: v.guest,
+          },
+          select: { id: true },
+        }),
+      );
+    }
     return { message: 'Already recorded' };
   }
   let result: object = {},
@@ -206,7 +254,7 @@ export async function command(c: Ctx, request: Input) {
       message = two ? 'Sent for two independent reviews' : 'Sent for independent review';
     } else result = await execute(c, k, v, id);
   }
-  await tx.$executeRaw`insert into hotel_evidence(property_id,id,actor,operation,request,result) values(${p},${id},${who},${k},${JSON.stringify(request)}::jsonb,${JSON.stringify(result)}::jsonb)`;
+  await tx.$executeRaw`insert into hotel_evidence(property_id,id,actor,operation,request,result) values(${p},${id},${who},${k},${evidence}::jsonb,${JSON.stringify(result)}::jsonb)`;
   // Sensitive personnel information stays in the restricted evidence register.
   await tx.auditLog.create({
     data: {
@@ -297,6 +345,7 @@ export async function read(c: Ctx, date?: string) {
     today: c.today,
     currency: c.currency,
     access,
+    devices: access.admin ? await pilotChecks(tx, p) : [],
     forms: visible,
     choices,
     staff,
@@ -311,6 +360,8 @@ export async function read(c: Ctx, date?: string) {
       : [],
     rooms: roomList.map((r) => ({ id: r.id, number: r.number, occupied: !!r.stays.length })),
     work,
+    folios: access.front || access.finance ? await deskFolios(c) : [],
+    night: financial ? await night(c, day) : null,
     bookings: access.front || access.finance ? await bookings(c) : [],
     controls: c.controls.filter((x) => canSee(c, x.kind)),
     queue,

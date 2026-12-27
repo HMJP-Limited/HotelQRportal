@@ -3,16 +3,16 @@ ARG ALPINE_VERSION=3.24
 ARG CADDY_VERSION=2.11.9
 
 FROM caddy:${CADDY_VERSION}-builder-alpine AS edge-builder
-ENV GOTOOLCHAIN=go1.27.3
+ENV GOTOOLCHAIN=go1.27.5
 RUN xcaddy build \
   --with github.com/corazawaf/coraza-caddy/v2@v2.5.0 \
   --with github.com/mholt/caddy-ratelimit@5625512f24f6f59d6f64fb3aafe5eecff0b286db \
   --replace github.com/corazawaf/coraza/v3=github.com/corazawaf/coraza/v3@v3.8.1 \
   --replace github.com/go-jose/go-jose/v4=github.com/go-jose/go-jose/v4@v4.1.6 \
-  --replace github.com/klauspost/compress=github.com/klauspost/compress@v1.18.7 \
+  --replace github.com/klauspost/compress=github.com/klauspost/compress@v1.20.2 \
   --replace golang.org/x/crypto=golang.org/x/crypto@v0.58.1-0.20261009181718-2f1f834330b2 \
-  --replace golang.org/x/net=golang.org/x/net@v0.62.0 \
-  --replace golang.org/x/text=golang.org/x/text@v0.41.0 \
+  --replace golang.org/x/net=golang.org/x/net@v0.64.0 \
+  --replace golang.org/x/text=golang.org/x/text@v0.43.0 \
   --replace github.com/go-chi/chi/v5=github.com/go-chi/chi/v5@v5.4.0 \
   --replace github.com/google/cel-go=github.com/google/cel-go@v0.29.0 \
   --replace go.opentelemetry.io/otel=go.opentelemetry.io/otel@v1.47.0 \

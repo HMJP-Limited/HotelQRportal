@@ -53,8 +53,30 @@ type State = {
   }[];
   departments: { id: string; name: string }[];
   outlets: { id: string; nameI18n: Data }[];
+  devices?: { id: string; name: string; version: string | null; action: string }[];
   rooms: { id: string; number: string; occupied: boolean }[];
   work: { room: string; worker: string; state: string; version: number }[];
+  folios?: {
+    id: string;
+    number: string;
+    reference: string;
+    charges: { number: string; value: number; hold: boolean }[];
+    base: { accommodation: number; paid: number };
+    due: number;
+    blocked: boolean;
+  }[];
+  night?: {
+    cash: number;
+    bank: number;
+    room: number;
+    pos: number;
+    advances: number;
+    receivable: number;
+    key: string;
+    open: { reference: string }[];
+    signed: boolean;
+    rows: { ref: string; debit: string; credit: string; n: number }[];
+  } | null;
   bookings: {
     id: string;
     room: string;
@@ -165,13 +187,17 @@ function options(d: State) {
       .map((s) => [s.assignment, s.name + ' · ' + words(s.role)]),
     worker: d.staff.filter((s) => s.duty === 'Housekeeping').map((s) => [s.id, s.name]),
     department: d.departments.map((x) => [x.id, x.name]),
+    device: (d.devices ?? []).map((x) => [
+      x.id,
+      x.name + ' · ' + (x.version ?? 'Unknown') + ' · ' + x.action,
+    ]),
     room: d.rooms.map((x) => [x.id, 'Room ' + x.number + (x.occupied ? ' · occupied' : '')]),
     location: [
       ['shared', 'Shared'],
       ...d.outlets.map((x) => [x.id, x.nameI18n.en || x.id] as [string, string]),
     ],
     booking: d.bookings
-      .filter((b) => ['Held', 'Confirmed'].includes(b.state))
+      .filter((b) => ['Held', 'Confirmed', 'In house'].includes(b.state))
       .map((x) => [x.id, x.reference + ' · ' + x.state]),
     centre: d.controls
       .filter(

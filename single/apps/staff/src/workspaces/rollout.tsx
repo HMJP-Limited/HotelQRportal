@@ -9,6 +9,15 @@ type Action = Area | 'start' | 'certify' | 'approve' | 'return' | 'activate';
 type Report = {
   name: string;
   access: Record<Area | 'manage' | 'financial' | 'owner', boolean>;
+  devices?: {
+    id: string;
+    name: string;
+    platform: string;
+    version: string | null;
+    target: string | null;
+    seen: string | null;
+    action: string;
+  }[];
   deployment?: Array<{
     platform: string;
     tracked: number;
@@ -402,6 +411,22 @@ export function Rollout({
                 also be waiting. Check pauses, failures and recoveries in QR Admin. Device checks
                 are separate from financial sign-off.
               </p>
+              {!!r.devices?.length && (
+                <details>
+                  <summary>Check individual devices · {r.devices.length}</summary>
+                  {r.devices.map((d) => (
+                    <p key={d.id}>
+                      <strong>
+                        {d.name} · {d.platform}
+                      </strong>{' '}
+                      · {d.version ?? 'Unknown'} → {d.target ?? 'Unassigned'} ·{' '}
+                      {d.seen ? new Date(d.seen).toLocaleString() : 'Never seen'}
+                      <br />
+                      {d.action}
+                    </p>
+                  ))}
+                </details>
+              )}
               {!r.deployment.length && <p>No approved or pending devices.</p>}
               {r.deployment.map((d) => (
                 <div key={d.platform}>
