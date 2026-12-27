@@ -26,6 +26,7 @@ const rights = [
 ] as const;
 type Config = {
   director: true;
+  granular?: boolean;
   grants: string[];
   revision: number;
   target: number;
@@ -81,7 +82,7 @@ export function DirectorAccess({ property, user }: { property: string; user: str
       show(
         await ownerApi<View>(path, {
           method: 'PUT',
-          body: JSON.stringify({ ...c, target: Math.round(Number(amount) * 100) }),
+          body: JSON.stringify({ ...c, granular: true, target: Math.round(Number(amount) * 100) }),
         }),
       );
       say('Director settings saved.');
@@ -97,14 +98,25 @@ export function DirectorAccess({ property, user }: { property: string; user: str
         <ShieldCheck size={18} /> Director privileges
       </legend>
       <p>
-        All Directors automatically receive these privileges within their assigned scope. Only
-        report delivery and the monthly target are personal settings.
+        Directors start with all privileges within their assigned scope. Select the privileges this
+        Director needs. Removing scheduled reports also clears delivery times. Review exceptions
+        requires exception indicators. Trade control requires finance and inventory.
       </p>
       {data.reset && <strong>Assignment changed. Review the target and email schedule.</strong>}
       <div className="da-cards">
         {rights.map(([key, label, detail]) => (
           <div key={key}>
-            <Check size={17} aria-hidden="true" />
+            <input
+              type="checkbox"
+              aria-label={label}
+              checked={c.grants.includes(key)}
+              onChange={(e) =>
+                change({
+                  grants: e.target.checked ? [...c.grants, key] : c.grants.filter((k) => k !== key),
+                  ...(!e.target.checked && key === 'email' ? { schedules: [] } : {}),
+                })
+              }
+            />
             <span>
               <b>{label}</b>
               <small>{detail}</small>
@@ -144,6 +156,7 @@ export function DirectorAccess({ property, user }: { property: string; user: str
             <label key={f}>
               <input
                 type="checkbox"
+                disabled={!c.grants.includes('email')}
                 checked={c.schedules.includes(f)}
                 onChange={(e) =>
                   change({

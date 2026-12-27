@@ -1,3 +1,5 @@
+import { settings as oversightSettings } from '../manager/oversight-access.js';
+import { directorPolicy } from '../manager/director-policy.js';
 import { input as control } from '../foundation/model.js';
 import { closeCommand } from '../foundation/daily-review.js';
 import { statementAction } from '../foundation/statements.js';
@@ -394,28 +396,26 @@ export function registerPermissions(read: RegisterRead, write: RegisterWrite) {
     'catalogue',
     [...admin, 'stock_keeper'],
     'Record a receipt, count, transfer or store request using the native form fields and document revision.',
-    storeCommand
-      .pick({ id: true, revision: true, values: true })
-      .extend({
-        action: z.enum([
-          'Issue',
-          'Deposit',
-          'Transfer',
-          'Count',
-          'Loss',
-          'Return',
-          'Production',
-          'Purchase',
-          'Opening',
-          'Adjustment',
-          'Quote',
-          'Receive',
-          'Accept',
-          'Counted',
-          'Recount',
-          'Dispatch',
-        ]),
-      }),
+    storeCommand.pick({ id: true, revision: true, values: true }).extend({
+      action: z.enum([
+        'Issue',
+        'Deposit',
+        'Transfer',
+        'Count',
+        'Loss',
+        'Return',
+        'Production',
+        'Purchase',
+        'Opening',
+        'Adjustment',
+        'Quote',
+        'Receive',
+        'Accept',
+        'Counted',
+        'Recount',
+        'Dispatch',
+      ]),
+    }),
     async (c, i) => ({ method: 'POST', path: sku(c) + '/stores', body: { ...i, request: c.key } }),
   );
 
@@ -466,6 +466,45 @@ export function registerPermissions(read: RegisterRead, write: RegisterWrite) {
       method: 'POST',
       path: 'reports/runs',
       body: { ...i, propertyId: c.property },
+    }),
+    true,
+  );
+  read(
+    'get_reporting_permissions',
+    'staff_access',
+    owner,
+    'Review oversight permissions or Director settings at this hotel.',
+    z.strictObject({ userId: id, director: z.boolean().default(false) }),
+    async (c, i) => {
+      await c.db.roleAssignment.findFirstOrThrow({
+        where: { propertyId: c.property, userId: i.userId },
+        select: { id: true },
+      });
+      return c.native(
+        oversight(c) + '/permissions/' + i.userId + (i.director ? '?view=director' : ''),
+      );
+    },
+    true,
+  );
+  write(
+    'prepare_reporting_permissions',
+    'staff_access',
+    owner,
+    'Set oversight grants or individual Director permissions. Use the current revision and include all intended privileges.',
+    z.strictObject({
+      userId: id,
+      settings: z.union([
+        oversightSettings,
+        directorPolicy.extend({
+          granular: z.literal(true),
+          grants: directorPolicy.shape.grants.removeDefault(),
+        }),
+      ]),
+    }),
+    async (c, i) => ({
+      method: 'PUT',
+      path: oversight(c) + '/permissions/' + i.userId,
+      body: i.settings,
     }),
     true,
   );

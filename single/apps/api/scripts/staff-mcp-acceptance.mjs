@@ -385,10 +385,43 @@ try {
         from: '2025-01-01T00:00',
         to: '2025-01-02T00:00',
       });
+      const path = '/api/v1/staff/oversight/' + hotel.id + '/permissions/' + specialist.id;
+      success(
+        await call('PUT', path, ownerHeaders, {
+          director: true,
+          granular: true,
+          revision: 0,
+          grants: ['finance'],
+          schedules: [],
+          hour: 8,
+          target: 0,
+        }),
+      );
+      const narrowed = await tool(session.access_token, 'get_my_scope');
+      assert.deepEqual(narrowed.directorRights, ['finance']);
+      assert(narrowed.tools.includes('get_director_distributions'));
+      for (const toolName of [
+        'get_director_trade',
+        'get_executive_orders',
+        'prepare_director_analysis',
+        'review_director_exception',
+      ])
+        assert(!narrowed.tools.includes(toolName));
     } else await tool(session.access_token, 'get_stores', {});
     await denied(session.access_token, 'list_orders', { outletId: one.id });
     console.log('PASS specialist', role);
   }
+  const monitor = await user('manager', hotel.id, one.id);
+  await db.staffJobTitle.create({ data: { propertyId: hotel.id, name: 'Shift Supervisor' } });
+  await db.user.update({
+    where: { id: monitor.id },
+    data: { staffDirectoryPropertyId: hotel.id, jobTitle: 'Shift Supervisor' },
+  });
+  const monitorToken = (await connect(monitor)).access_token;
+  const monitorScope = await tool(monitorToken, 'get_my_scope');
+  assert.deepEqual(monitorScope.oversight, ['transactions']);
+  assert(!monitorScope.tools.includes('get_team') && !monitorScope.tools.includes('export_team'));
+  await db.user.update({ where: { id: monitor.id }, data: { jobTitle: null } });
   const tokens = {};
   for (const role of roles) {
     const account = people[role];
@@ -487,6 +520,7 @@ try {
             'get_oversight_report',
             'get_stores',
             'get_team',
+            'export_team',
             'list_my_shifts',
             'list_shift_handovers',
             'list_staff_approvals',
