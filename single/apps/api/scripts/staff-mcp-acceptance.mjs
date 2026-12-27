@@ -18,6 +18,7 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { AppModule } from '../dist/app.module.js';
 import { tenantContextMiddleware } from '../dist/prisma/tenant-context.js';
 import { JwtAuthGuard } from '../dist/auth/guards/jwt-auth.guard.js';
+import { MFA_ROLES, requiresAuthenticator } from '../dist/auth/mfa-policy.js';
 import { MfaService } from '../dist/auth/mfa.service.js';
 import { ReportMail } from '../dist/reports/report-mail.js';
 import { groups, McpAccessService } from '../dist/mcp/access.js';
@@ -106,12 +107,17 @@ try {
     'accountant',
     'cashier',
   ];
+  // RFC 6238's public test seed, enrolled only in the disposable hotel.
+  const testSecret = 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ';
   async function user(role, propertyId, outletId) {
     const u = await db.user.create({
       data: {
         propertyId,
         email: uuid() + '@example.invalid',
         name: role,
+        ...(requiresAuthenticator([{ role }])
+          ? { mfaSecret: app.get(MfaService).encrypt(testSecret) }
+          : {}),
         roleAssignments: {
           create: { role, propertyId, outletId, scope: outletId ? 'outlet' : 'property' },
         },
@@ -124,7 +130,7 @@ try {
           sub: u.id,
           type: 'access',
           av: u.authVersion,
-          ...(role === 'group_admin' ? { mfaAt: Date.now() } : {}),
+          ...(MFA_ROLES.has(role) ? { mfaAt: Date.now() } : {}),
         }),
       ),
       step: jwt.signJwt({ sub: u.id, type: 'step_up' }, 300),
@@ -181,6 +187,16 @@ try {
     assert.equal(start.statusCode, 302, start.payload);
     assert.equal(new URL(start.headers.location).origin, process.env.STAFF_PUBLIC_ORIGIN);
     const req = new URL(start.headers.location).searchParams.get('mcp_connect');
+    if (MFA_ROLES.has(account.name)) {
+      const missingFactor = bearer(
+        jwt.signJwt({ sub: account.id, type: 'access', av: account.authVersion }),
+      );
+      const denied = await call('POST', '/api/v1/staff/mcp/connection', missingFactor, {
+        request: req,
+      });
+      assert.equal(denied.statusCode, 401);
+      assert.equal(denied.json().error.code, 'MFA_REQUIRED');
+    }
     const preview = success(
       await call('POST', '/api/v1/staff/mcp/connection', account.headers, { request: req }),
     );
@@ -953,8 +969,6 @@ try {
     sent++;
     return 'fixture-message';
   };
-  // RFC 6238's public test seed, enrolled only in the disposable hotel.
-  const testSecret = 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ';
   await db.user.update({
     where: { id: admin.id },
     data: {
