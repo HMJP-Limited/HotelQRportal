@@ -16,7 +16,7 @@ type Props = Pick<
   | 'contentOwnsHeading'
   | 'children'
 >;
-const steps = ['Work email', 'Password', 'Verification'];
+const steps = ['Email or phone', 'Password', 'Verification'];
 
 export function QuietAuthFrame({
   hotelName,

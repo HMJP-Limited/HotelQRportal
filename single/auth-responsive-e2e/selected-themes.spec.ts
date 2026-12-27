@@ -30,7 +30,7 @@ for (const { id: theme } of [
     expect(await page.locator('main').evaluate((n) => getComputedStyle(n).colorScheme)).toBe(
       theme === 'graphite_security' ? 'dark' : 'light',
     );
-    if (theme === 'access_hub') await page.getByRole('button', { name: /Work email/ }).click();
+    if (theme === 'access_hub') await page.getByRole('button', { name: /^Email or phone/ }).click();
     if (theme === 'scan')
       await page.getByRole('button', { name: 'Email & password', exact: true }).click();
     if (theme === 'shift_desk')
