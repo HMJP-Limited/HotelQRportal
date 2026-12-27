@@ -232,6 +232,18 @@ it.each([false, true])(
   'requires signed days, reconciliation and account sign-off for monthly certification %s',
   async (monthly) => {
     const { p, outlet, department, owner, finance, admin, post, get, today } = await fixture();
+    const product = await db.menuItem.create({
+      data: {
+        propertyId: p,
+        sku: uuid(),
+        baseNameI18n: { en: 'Drink' },
+        baseDescI18n: { en: 'Drink' },
+        costPriceMinor: 5000,
+      },
+    });
+    const offer = await db.outletMenuItem.create({
+      data: { outletId: outlet, menuItemId: product.id, priceMinor: 10000 },
+    });
     const end = dayOffset(monthly ? today.slice(0, 7) + '-01' : today, -1);
     const centre = await post(admin, 'Centre', {
       code: 'HQ',
@@ -278,6 +290,16 @@ it.each([false, true])(
           serviceChargeMinor: 0,
           totalMinor: 10000,
           paymentMethod: 'manual_pos',
+        },
+      });
+      await db.orderItem.create({
+        data: {
+          orderId: order.id,
+          outletMenuItemId: offer.id,
+          quantity: 1,
+          menuItemSnapshot: { name: 'Drink' },
+          unitPriceMinor: 10000,
+          linePriceMinor: 10000,
         },
       });
       const pay = await db.payment.create({
@@ -745,6 +767,28 @@ it('reconciles two independent registers against seven signed days without chang
   expect(await db.order.count({ where: { propertyId: p } })).toBe(0);
   await db.stockBalance.update({ where: { id: balance.id }, data: { revision: { increment: 1 } } });
   expect((await readRun(owner)).ready).toBe(false);
+});
+it('holds reconciliation for a chargeback until separately reviewed, without posting a receipt', async () => {
+  const { p, admin, finance, worker, today, outlet, post } = await fixture();
+  const { closeBlocks } = await import('./close-blocks.js');
+  const read = () => closeBlocks(db, p, 'UTC', today, today);
+  const evidence = 'Bank advice 1234',
+    reference = 'DEP-1';
+  const fields = {
+    day: today,
+    location: outlet,
+    problem: 'Chargeback',
+    reference,
+    total: '100',
+    evidence,
+  };
+  await expect(post(worker, 'BankIssue', fields)).rejects.toMatchObject({ status: 403 });
+  await post(finance, 'BankIssue', fields);
+  expect(await read()).toHaveLength(1);
+  const ticket = await post(finance, 'ClearBank', { reference, evidence });
+  await expect(post(finance, 'Approve', { ticket })).rejects.toMatchObject({ status: 403 });
+  await post(admin, 'Approve', { ticket });
+  expect(await read()).toHaveLength(0);
 });
 it('reconciles exact cash, prior earnings and statement sign-off with independent review and invalidation', async () => {
   const { financialReview } = await import('./statements.js');

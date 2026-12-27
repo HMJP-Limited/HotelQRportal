@@ -1,3 +1,4 @@
+import { closeBlocks } from './close-blocks.js';
 import { deliveryHealth, recoveryHint } from './delivery-health.js';
 import { serviceExceptions } from './service-exceptions.js';
 import { stockIntegrity } from './stock-integrity.js';
@@ -416,8 +417,20 @@ export async function dailyReview(
       );
   }
   const calendar = await tradingCalendar(tx, p, zone, from, through);
+  const holds = await closeBlocks(tx, p, zone, from, through);
   for (const d of calendar) {
-    const can = d.status === 'missing' && !d.activity && !d.verified && d.day < today;
+    const reasons = holds
+      .filter((h) => h.day === d.day && h.outlet === d.outlet)
+      .map((h) => h.reason + ' · ' + h.ref);
+    const unsettled = bank.filter(
+      (b) =>
+        b.source === d.outlet &&
+        b.at.startsWith(d.day) &&
+        (b.balance || b.status.startsWith('refund_')),
+    );
+    if (unsettled.length) reasons.push(unsettled.length + ' unmatched or pending payments');
+    const can =
+      !reasons.length && d.status === 'missing' && !d.activity && !d.verified && d.day < today;
     const late =
       d.day < dayOffset(today, -1) || (d.day === dayOffset(today, -1) && hotel.hour >= cutoff);
     add(
@@ -426,20 +439,23 @@ export async function dailyReview(
       d.day,
       d.name,
       d.day,
-      d.verified
-        ? 'No trading'
-        : d.status === 'closed'
-          ? d.variance
-            ? 'Variance'
-            : 'Closed'
-          : d.status === 'missing'
-            ? 'Missing'
-            : late
-              ? 'Overdue'
-              : 'Open',
+      reasons.length
+        ? 'On hold'
+        : d.verified
+          ? 'No trading'
+          : d.status === 'closed'
+            ? d.variance
+              ? 'Variance'
+              : 'Closed'
+            : d.status === 'missing'
+              ? 'Missing'
+              : late
+                ? 'Overdue'
+                : 'Open',
       0,
       d.variance,
-      (d.activity ? 'Activity recorded' : 'No detected activity') +
+      (reasons.length ? reasons.join(' · ') + ' · ' : '') +
+        (d.activity ? 'Activity recorded' : 'No detected activity') +
         (late && d.status !== 'closed' && !d.verified ? ' · Review overdue' : ''),
       can ? { action: 'NoTrade' } : {},
       d.revision,

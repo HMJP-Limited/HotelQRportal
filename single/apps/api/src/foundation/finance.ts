@@ -1,3 +1,4 @@
+import { closeBlocks } from './close-blocks.js';
 import { tradingCalendar } from './trading-calendar.js';
 import { createHash } from 'node:crypto';
 import { builtins } from './accounts.js';
@@ -86,11 +87,15 @@ export async function activity(c: Scope, end: string) {
         row.fingerprint = 'verified-no-trading';
       }
   }
+  const holds = await closeBlocks(tx, p, zone, dayOffset(end, -6), end);
+  for (const row of rows)
+    row.issues += holds.filter((h) => h.day === row.day && h.outlet === row.outlet).length;
   return Array.from({ length: 7 }, (_, i) => {
     const day = dayOffset(end, i - 6),
       outlets = rows.filter((r) => r.day === day);
     const clear =
       outlets.length > 0 &&
+      !holds.some((h) => h.day === day) &&
       outlets.every(
         (r) =>
           ['closed', 'No trading'].includes(r.status) &&
@@ -223,6 +228,29 @@ export async function periodGuard(tx: Tx, p: string, k: string, day: string, zon
 }
 export async function finance(c: Ctx, k: string, v: Data, id: string) {
   const { tx, p } = c;
+  if (k === 'BankIssue' || k === 'ClearBank') {
+    const code = v.reference.trim().toLowerCase(),
+      old = lookup(c, 'BankIssue', code);
+    if (k === 'ClearBank') {
+      requireThat(old?.data.state === 'Open', 'Select an open bank exception.');
+      return save(
+        c,
+        'BankIssue',
+        code,
+        { ...old.data, state: 'Closed', resolution: v.evidence },
+        id,
+      );
+    }
+    requireThat(
+      !old &&
+        code &&
+        amount(v.total) > 0 &&
+        v.day <= c.today &&
+        (await tx.outlet.findFirst({ where: { id: v.location, propertyId: p } })),
+      'Use a unique reference, positive amount, valid date and outlet.',
+    );
+    return save(c, k, code, { ...v, state: 'Open' }, id);
+  }
   if (k === 'Enforce') {
     requireThat(
       !lookup(c, k, k) && v.start <= c.today,

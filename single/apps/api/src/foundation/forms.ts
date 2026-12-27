@@ -254,7 +254,25 @@ form(
   'Approve reopening the latest locked period in Store & Inventory before correcting its sources.',
   true,
 );
+form(
+  'BankIssue',
+  'Log a bank exception',
+  'Accounts',
+  'finance',
+  'day location problem reference total evidence',
+  'Use the statement or provider reference. This immediately holds reconciliation and does not post money.',
+);
+form(
+  'ClearBank',
+  'Close a bank exception',
+  'Accounts',
+  'finance',
+  'reference evidence',
+  'Submit the original reference and proof of resolution for independent review. Post any correction separately.',
+  true,
+);
 const choices: Record<string, string[]> = {
+  problem: ['Chargeback', 'Unresolved deposit'],
   operation: ['Approve', 'Void'],
   duty: ['HR', 'Payroll', 'Housekeeping', 'Inspector', 'Auditor'],
   action: ['Grant', 'Revoke'],

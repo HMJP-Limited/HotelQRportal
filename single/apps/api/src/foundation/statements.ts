@@ -1,3 +1,4 @@
+import { closeBlocks } from './close-blocks.js';
 import { settlements } from './settlement-review.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
@@ -256,7 +257,17 @@ ${settlements(p, zone, currency, from, through)}
  (select encode(sha256(convert_to(string_agg(to_jsonb(b)::text,',' order by id),'UTF8')),'hex') from business_days b where "propertyId"=${p} and "businessDate" between ${from}::date and ${through}::date) proof`;
   const entries = pairs.reduce((s, x) => s + x.events, 0),
     missing = pairs.reduce((s, x) => s + x.missing, 0);
+  const holds = await closeBlocks(tx, p, zone, from, through);
   const issues = [
+    [
+      'Unresolved deposits and chargebacks',
+      holds.filter((h) => ['Chargeback', 'Unresolved deposit', 'Till deposit'].includes(h.reason))
+        .length,
+    ],
+    [
+      'VAT differs from the recognised journal',
+      holds.filter((h) => h.reason === 'VAT difference').length,
+    ],
     ['Journal has no activity', entries ? 0 : 1],
     ['Trial or statement difference', book.balanced ? 0 : 1],
     ['Duplicate journal events', checks.duplicates],
@@ -274,7 +285,20 @@ ${settlements(p, zone, currency, from, through)}
     ['Unmatched or disputed payment allocations', bank.unmatched],
   ] as const;
   const blockers = issues.filter(([, n]) => n > 0);
-  const key = hash([p, zone, currency, from, through, pairs, book, billing, bank, merged, checks]);
+  const key = hash([
+    p,
+    zone,
+    currency,
+    from,
+    through,
+    pairs,
+    book,
+    billing,
+    bank,
+    merged,
+    checks,
+    ...holds,
+  ]);
   const period = from + '/' + through;
   const history = await tx.$queryRaw<
     {
