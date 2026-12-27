@@ -157,6 +157,7 @@ try {
       outletIds: [],
     }),
   );
+  let firstExchange;
   async function connect(
     account,
     scope = groups.join(' '),
@@ -211,6 +212,7 @@ try {
       );
     }
     const tokens = success(await call('POST', '/oauth/token', {}, payload));
+    firstExchange ??= Date.now();
     assert.equal((await call('POST', '/oauth/token', {}, payload)).statusCode, 400);
     return tokens;
   }
@@ -2011,6 +2013,9 @@ try {
   );
   success(await call('PUT', editPath, ownerHeaders, editedClient));
   assert.equal((await call('GET', '/mcp', bearer(propertyOwner))).statusCode, 401);
+  // Every connection tests invalid PKCE and replay. Allow the shared IP quota to reset.
+  const delay = firstExchange + 61000 - Date.now();
+  if (delay > 0) await new Promise((resolve) => setTimeout(resolve, delay));
   const revisedToken = (await connect(admin, groups.join(' '), null)).access_token;
   const newTools = (await rpc(revisedToken, 'tools/list')).result.tools.map((t) => t.name);
   assert.ok(!newTools.includes('prepare_collection') && newTools.includes('confirm_collection'));
