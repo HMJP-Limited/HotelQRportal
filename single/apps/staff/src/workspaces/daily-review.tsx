@@ -20,6 +20,7 @@ const categories = [
   'Executive orders',
   'Adjustments',
   'Expenses',
+  'Stock readiness',
   'Stock losses',
   'Breakfast',
 ];

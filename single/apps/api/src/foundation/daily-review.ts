@@ -1,3 +1,5 @@
+import { inventoryPlan } from './inventory-onboarding.js';
+import { siteProgress } from './activation.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { serviceQueue, type CloseReview, type CloseItem, type CloseCase } from '@hotelqr/contracts';
@@ -106,7 +108,10 @@ export async function dailyReview(
     token = '',
   ) => {
     const row = { id, category, at, outlet, reference, status, value, due, info, ...extra };
-    items.push({ ...row, version: stamp([row, token]) });
+    items.push({
+      ...row,
+      version: stamp([{ ...row, at: category === 'Stock readiness' ? 'current' : at }, token]),
+    });
   };
   const [policy] = await tx.$queryRaw<
     { data: { cutoff: number; quick: boolean }; revision: number }[]
@@ -234,6 +239,49 @@ export async function dailyReview(
   const sites = new Map(calendar.map((d) => [d.outlet, d.name]));
   for (const x of more)
     add(x.id, x.area, x.at, sites.get(x.site) ?? 'Property', x.ref, x.status, x.amount, 0, x.info);
+  const plan = await inventoryPlan(tx, p);
+  for (const a of siteProgress(plan)) {
+    const label = sites.get(a.id) ?? a.id;
+    add(
+      'site/' + a.id,
+      'Stock readiness',
+      today,
+      label,
+      label,
+      a.ready === a.total && a.total > 0 ? 'Verified lines' : 'Needs review',
+      0,
+      0,
+      [a.ready + ' / ' + a.total + ' ready', a.missing + ' unsigned openings', ...a.issues].join(
+        ' · ',
+      ),
+      {},
+      stamp(plan.requirements.filter((x) => x.site === a.id)),
+    );
+  }
+  for (const i of plan.products.filter((i) => i.active && i.issues.length))
+    add(
+      'catalogue/' + i.id,
+      'Stock readiness',
+      today,
+      'Property',
+      i.sku,
+      'Product check',
+      0,
+      0,
+      [i.name, ...i.issues].join(' · '),
+    );
+  if (!plan.setup.keepers || !plan.setup.suppliers)
+    add(
+      'stock/setup',
+      'Stock readiness',
+      today,
+      'Property',
+      'Supplier and stock keeper',
+      'Needs review',
+      0,
+      0,
+      plan.setup.keepers + ' storekeepers · ' + plan.setup.suppliers + ' suppliers',
+    );
   const people =
     rights.manage || rights.accounts
       ? await tx.$queryRaw<

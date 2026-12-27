@@ -1,3 +1,4 @@
+import { activation } from './activation.js';
 import { closeCommand, dailyReview, reviewRights } from './daily-review.js';
 import { financialReview, statementAction } from './statements.js';
 import {
@@ -70,7 +71,7 @@ export class FoundationController {
             item.recipeCost = null;
           }
         }
-        return plan;
+        return { ...plan, ...(await activation(tx, p, plan)) };
       },
       { isolationLevel: 'RepeatableRead', timeout: 20000 },
     );

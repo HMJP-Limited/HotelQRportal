@@ -580,6 +580,12 @@ it('reconciles two independent registers against seven signed days without chang
   });
   const vendor = await db.supplier.create({ data: { propertyId: p, name: 'QA Supplier' } });
   await db.$executeRaw`insert into store_rules values(${p},${item.id},${outlet},1,20,1,'Retail',1,${vendor.id})`;
+  const { activation } = await import('./activation.js');
+  const { inventoryPlan } = await import('./inventory-onboarding.js');
+  await db.$executeRaw`update store_rules set minimum=12 where property_id=${p} and location=${outlet}`;
+  const plan = await db.$transaction(async (tx) => activation(tx, p, await inventoryPlan(tx, p)));
+  expect(plan.low).toMatchObject([{ units: 10, vendor: vendor.id, site: outlet }]);
+  await db.$executeRaw`update store_rules set minimum=1 where property_id=${p} and location=${outlet}`;
   await db.$executeRaw`insert into store_postings(property_id,location,event,reference,created,debit,credit,amount) values(${p},${outlet},'opening28/1','Opening sheet',${start}::date,'Inventory','Opening balances',10000)`;
   const centre = await post(admin, 'Centre', {
     code: 'HQ',

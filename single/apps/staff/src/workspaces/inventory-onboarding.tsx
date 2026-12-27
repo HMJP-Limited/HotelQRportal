@@ -42,6 +42,36 @@ type Card = {
   used: boolean;
 };
 type Plan = {
+  progress: {
+    id: string;
+    total: number;
+    ready: number;
+    percent: number;
+    missing: number;
+    issues: string[];
+    origins: string[];
+  }[];
+  low: {
+    site: string;
+    item: string;
+    minimum: number;
+    target: number;
+    pack: number;
+    vendor: string | null;
+    supplier: string | null;
+    free: number;
+    pending: boolean;
+    units: number;
+  }[];
+  variance: {
+    site: string;
+    day: string;
+    sku: string;
+    unit: string;
+    expected: number;
+    actual: number;
+    doc: string;
+  }[];
   hotel: { name: string; baseCurrency: string; timeZone: string };
   setup: { keepers: number; suppliers: number; pending: number; activated: boolean };
   sites: { id: string; label: string; enabled: boolean; scope: string }[];
@@ -197,6 +227,156 @@ function Dashboard({ plan, data, launch, go, canConfigure, p }: Props & { plan: 
     );
   return (
     <>
+      <section className="activation">
+        <div className="run-row">
+          <div>
+            <h2>Supplying outlet readiness</h2>
+            <span>
+              Each physical product is counted once, including drinks supplied to other outlets.
+            </span>
+          </div>
+          <button
+            onClick={() =>
+              downloadStock(
+                [
+                  [
+                    'Supplying outlet',
+                    'Ordering outlets',
+                    'Ready',
+                    'Required',
+                    'Unsigned',
+                    'Checks',
+                  ],
+                  ...plan.progress.map((a) => [
+                    label(a.id),
+                    a.origins.map(label).join(', '),
+                    String(a.ready),
+                    String(a.total),
+                    String(a.missing),
+                    a.issues.join(', '),
+                  ]),
+                ],
+                'Stock-activation',
+                true,
+              )
+            }
+          >
+            Readiness Excel
+          </button>
+        </div>
+        <div className="activation-sites">
+          {plan.progress.map((a) => (
+            <button
+              key={a.id}
+              onClick={() => {
+                site(a.id);
+                select('Opening stock');
+              }}
+            >
+              <strong>
+                {label(a.id)} · {a.total ? a.percent + '%' : 'No products'}
+              </strong>
+              <progress max={100} value={a.percent} aria-label={label(a.id)} />
+              <span>
+                {a.ready} / {a.total} ready · {a.missing} unsigned
+              </span>
+              <small>Supplies {a.origins.map(label).join(', ')}</small>
+              <small>{a.issues.join(' · ')}</small>
+            </button>
+          ))}
+        </div>
+        {!plan.progress.length && (
+          <p>No count routes are enabled. Confirm the physical stock source before opening.</p>
+        )}
+        <details>
+          <summary>Procurement · {plan.low.length} at or below minimum</summary>
+          <p>
+            Suggestions use available stock after reservations, rounded up to a full pack. Check
+            existing orders, approved price and budget before submitting.
+          </p>
+          {plan.low.map((a) => {
+            const product = byId.get(a.item);
+            return (
+              <div className="run-row" key={a.site + a.item}>
+                <div>
+                  <b>
+                    {label(a.site)} · {product?.sku} · {product?.name}
+                  </b>
+                  <br />
+                  {a.supplier ?? 'Active supplier required'} · Available {a.free} · Minimum{' '}
+                  {a.minimum} · Target {a.target} · Pack {a.pack}
+                </div>
+                <strong>
+                  {a.pending
+                    ? 'Open purchase order'
+                    : a.units
+                      ? 'Suggest ' + a.units
+                      : 'Check count or rule'}
+                </strong>
+                {!a.pending &&
+                  a.vendor &&
+                  !!a.units &&
+                  product &&
+                  command('Order', 'Prepare order', {
+                    source: a.site,
+                    supplier: a.vendor,
+                    lines: [
+                      product.sku,
+                      a.units,
+                      product.cost ? (product.cost / 100).toFixed(2) : '',
+                    ].join(','),
+                    note: 'Review replenishment for ' + product.sku,
+                  })}
+                {!a.vendor && command('Rule', 'Review supplier', { item: a.item, source: a.site })}
+              </div>
+            );
+          })}
+          {command('Supplier', 'Register supplier')} {command('Delegate', 'Assign stock duty')}
+        </details>
+        <details>
+          <summary>Latest closed counts · {plan.variance.length} differences</summary>
+          <p>
+            Latest completed stocktake for each location. Differences have already been recorded.
+            Investigate before making adjustments.
+          </p>
+          {plan.variance.length > 0 && (
+            <button
+              onClick={() =>
+                downloadStock(
+                  [
+                    ['Source', 'Day', 'Count', 'SKU', 'Unit', 'Expected', 'Counted', 'Difference'],
+                    ...plan.variance.map((a) => [
+                      label(a.site),
+                      a.day,
+                      a.doc,
+                      a.sku,
+                      a.unit,
+                      String(a.expected),
+                      String(a.actual),
+                      String(a.actual - a.expected),
+                    ]),
+                  ],
+                  'Count-variance',
+                  true,
+                )
+              }
+            >
+              Variance Excel
+            </button>
+          )}
+          {plan.variance.map((a) => (
+            <div className="run-row" key={a.site + a.sku}>
+              <div>
+                {label(a.site)} · {a.day} · {a.doc} · {a.sku}
+              </div>
+              <b>
+                {a.actual} counted − {a.expected} expected = {a.actual - a.expected} {a.unit}
+              </b>
+              {command('Incident', 'Investigate', { source: a.site, note: a.doc + ' · ' + a.sku })}
+            </div>
+          ))}
+        </details>
+      </section>
       <div className="run-status">
         <div>
           <b>
