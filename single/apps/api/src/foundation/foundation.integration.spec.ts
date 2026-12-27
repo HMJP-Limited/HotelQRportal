@@ -1147,7 +1147,13 @@ it('separates fulfilment from settlement, requires independent evidence for quie
     1,
   );
   expect(await db.payment.count({ where: { orderId: order.id } })).toBe(1);
-  expect((await get(finance)).items.find((x) => x.id === bill.id)).toMatchObject({
+  const next = await get(finance);
+  expect(next.items.find((i) => i.id === bill.id)?.ledger).toBe(0);
+  const posted = await db.$transaction((tx) => dailyReview(tx, p, finance, today, today));
+  expect(
+    posted.items.find((i) => i.category === 'Sales journal' && i.reference === order.number),
+  ).toMatchObject({ status: 'Outside placements', value: 12000 });
+  expect(next.items.find((i) => i.id === bill.id)).toMatchObject({
     pending: false,
     due: 0,
     value: 12000,

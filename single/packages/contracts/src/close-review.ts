@@ -13,6 +13,12 @@ export type CloseItem = {
   staff?: string;
   person?: string;
   vat?: number;
+  original?: number;
+  originalVat?: number;
+  ledger?: number;
+  ledgerVat?: number;
+  providerRef?: string;
+  exceptions?: string[];
   payment?: string;
   source?: string;
   pending?: boolean;

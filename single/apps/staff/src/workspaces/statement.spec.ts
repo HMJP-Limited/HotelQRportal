@@ -14,3 +14,16 @@ it('flags wrong amounts, repeated payments and unsafe rows', () => {
   expect(rows('ref,QA,44,0\nref,aa,43.50,0\n=cmd,QA,43.50,0').every((r) => !!r.reason)).toBe(true);
   expect(() => statementRows('a,b,c', data)).toThrow();
 });
+
+it('blocks both sides of bank and payment duplicates, including aliases, and refuses refund review', () => {
+  expect(rows('A,aa,43.50,0\nB,PS-1,43.50,0').map((x) => x.reason)).toEqual([
+    'Duplicate entry',
+    'Duplicate entry',
+  ]);
+  expect(rows('A,aa,43.50,0\na,unknown,43.50,0')[0]?.reason).toBe('Duplicate entry');
+  expect(
+    statementRows('reference,payment,amount,fee\nA,aa,43.50,0', [
+      { ...data[0]!, status: 'Refund review' },
+    ])[0]?.reason,
+  ).toBeTruthy();
+});

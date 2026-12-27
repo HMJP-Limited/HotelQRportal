@@ -1,3 +1,4 @@
+import { postings, tills } from './reconciliation.js';
 import { periodLedger } from './statements.js';
 import { balances } from '../manager/settlement.js';
 import { directorScope } from '../manager/director-policy.js';
@@ -69,6 +70,8 @@ type Bill = {
   info: string;
   eligible: boolean;
   age: number;
+  original: number;
+  originalVat: number;
   blocked: boolean;
   split: boolean;
   bar: boolean;
@@ -134,7 +137,7 @@ export async function dailyReview(
   const serviceMinutes = policy?.data.serviceMinutes ?? 60;
   const priorService = policy?.data.priorService ?? true;
   const bills = await tx.$queryRaw<Bill[]>`
- select o.id,greatest(0,floor(extract(epoch from (now() - (o."placedAt" at time zone 'UTC')))/60))::float8 age,
+ select o.id,o."totalMinor" original,o."taxMinor" "originalVat",greatest(0,floor(extract(epoch from (now() - (o."placedAt" at time zone 'UTC')))/60))::float8 age,
  (exists(select from staff_support_requests s where s.order_id=o.id and s.state='open') or
  exists(select from transaction_reviews tr where tr."orderId"=o.id and tr.status='pending')) blocked,
  coalesce(a.name,'Unassigned') name,coalesce(a.id,'') staff,coalesce(c.net_tax,0)::float8 vat,coalesce(u."nameI18n"->>'en',u.id) outlet,o.number,o.status,
@@ -156,6 +159,14 @@ export async function dailyReview(
  from active_orders o join outlets u on u.id=o."outletId" left join order_financial_checks c on c.id=o.id
  left join order_attributions r on r."orderId"=o.id left join users a on a.id=coalesce(r."staffId",(select e."actorId" from order_events e where e."orderId"=o.id and e."actorType"='staff' and e.revision=1 and e."fromStatus" is null limit 1),o."createdByStaff")
  where o."propertyId"=${p} and not o."isSynthetic" and o."paymentMethod"<>'owner_internal' and o.currency=${currency} and (c.id is not null or o.status in ('cancelled','voided','expired')) and (o."placedAt" at time zone 'UTC' at time zone ${zone})::date between ${from}::date and ${through}::date order by o."placedAt",o.id`;
+  const entries = await postings(tx, p, zone, from, through);
+  const sums = new Map<string, { ledger: number; ledgerVat: number }>();
+  for (const t of entries) {
+    const a = sums.get(t.bill) ?? { ledger: 0, ledgerVat: 0 };
+    a.ledger += t.gross - t.adjustment;
+    a.ledgerVat += t.tax;
+    sums.set(t.bill, a);
+  }
   for (const b of bills) {
     const done = serviceQueue(b.status, b.due, b.at, today);
     const pending = done.endsWith('pending');
@@ -187,6 +198,9 @@ export async function dailyReview(
       [done, b.info, ...b.issues].join(' · '),
       {
         vat: b.vat,
+        original: b.original,
+        originalVat: b.originalVat,
+        exceptions: b.issues,
         pending,
         ...(pending && { serviceHold: hold }),
         ...(allow && { action: 'Service' }),
@@ -194,8 +208,59 @@ export async function dailyReview(
       b.revision + '/' + b.token + (allow ? '/' + (policy?.revision ?? 0) : ''),
     );
     // Age is informational. It must never invalidate submitted evidence on its own.
+    Object.assign(items.at(-1)!, sums.get(b.id) ?? { ledger: 0, ledgerVat: 0 });
     if (pending)
       Object.assign(items.at(-1)!, { ageMinutes: b.age, overdue: b.age >= serviceMinutes });
+  }
+  const money = (n: number | null) =>
+    n === null ? 'Unrecorded' : currency + ' ' + (n / 100).toFixed(2);
+  const placed = new Set(bills.map((b) => b.id));
+  for (const t of entries)
+    add(
+      'posting/' + stamp([t.bill, t.outlet, t.reference]),
+      'Sales journal',
+      t.first,
+      t.outlet,
+      t.reference,
+      placed.has(t.bill) ? 'Placed in period' : 'Outside placements',
+      t.gross - t.adjustment,
+      0,
+      [
+        'Through ' + t.last,
+        'Gross ' + money(t.gross),
+        'Adjustments ' + money(t.adjustment),
+        'Posted VAT ' + money(t.tax),
+      ].join(' · '),
+      { vat: t.tax, original: t.gross },
+    );
+  for (const t of await tills(tx, p, from, through)) {
+    const missing = t.expected === null || t.counted === null;
+    const diff = missing ? 0 : t.counted! - t.expected!;
+    add(
+      'till/' + t.id,
+      'Till controls',
+      t.day,
+      t.outlet,
+      t.register,
+      !t.closed
+        ? t.siteClosed
+          ? 'Open after close'
+          : 'Open'
+        : missing
+          ? 'Missing count'
+          : diff
+            ? 'Variance'
+            : 'Balanced',
+      t.counted ?? 0,
+      diff,
+      [
+        t.cashier,
+        'Float ' + money(t.opening),
+        'Expected ' + money(t.expected),
+        'Counted ' + money(t.counted),
+        'Count less expected ' + money(diff),
+      ].join(' · '),
+    );
   }
   const bank = await tx.$queryRaw<
     {
@@ -232,7 +297,13 @@ export async function dailyReview(
       b.net,
       b.balance,
       b.method + ' · ' + b.reference + ' · ' + b.person,
-      { person: b.person, staff: b.staff, payment: b.id, source: b.source },
+      {
+        providerRef: b.reference,
+        person: b.person,
+        staff: b.staff,
+        payment: b.id,
+        source: b.source,
+      },
     );
   let ledger: CloseReview['ledger'];
   if (!command) {

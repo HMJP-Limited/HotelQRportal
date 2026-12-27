@@ -1,3 +1,4 @@
+import { billFilters, billFilter, BankImport } from './reconciliation.js';
 import { OperationsAnalysis, analysis } from './operations-analysis.js';
 import { useState } from 'react';
 import { useQuery, useMutation } from '@tanstack/react-query';
@@ -19,6 +20,8 @@ const categories = [
   'Collections',
   'Credited sales',
   'Cash movements',
+  'Sales journal',
+  'Till controls',
   'Combined receipts',
   'Closing calendar',
   'Executive orders',
@@ -112,6 +115,7 @@ export function DailyReview({ p, user, match, go }: Props) {
   const shown = current.filter(
     (i) =>
       (!status ||
+        billFilter(i, status) ||
         (status === 'All balances' && i.due > 0) ||
         (status === 'Pending service' && i.pending) ||
         (status === 'Past service target' && i.overdue) ||
@@ -163,6 +167,13 @@ export function DailyReview({ p, user, match, go }: Props) {
       [
         i.status,
         i.info,
+        i.category === 'Orders'
+          ? [
+              'VAT ' + cash(i.vat ?? 0),
+              'Journal ' + cash(i.ledger ?? 0),
+              'Posted VAT ' + cash(i.ledgerVat ?? 0),
+            ].join(' · ')
+          : '',
         i.serviceHold,
         i.pending ? i.ageMinutes + ' min' : '',
         byKey.has(i.id) ? state(i) : '',
@@ -337,6 +348,25 @@ export function DailyReview({ p, user, match, go }: Props) {
           Review overdue or reopened cases · {escalated.length}
         </button>
       )}
+      <div className="run-row">
+        <strong>Reconcile</strong>
+        <button onClick={() => navigate('Orders', 'Journal differences')}>
+          Bill and journal differences ·{' '}
+          {orders.filter((i) => billFilter(i, 'Journal differences')).length}
+        </button>
+        <button onClick={() => navigate('Sales journal', 'Outside placements')}>
+          Other placement dates ·{' '}
+          {list('Sales journal').filter((i) => i.status === 'Outside placements').length}
+        </button>
+        <button onClick={() => navigate('Till controls')}>
+          Tills to check · {list('Till controls').filter((i) => i.status !== 'Balanced').length}
+        </button>
+        <button onClick={() => navigate('Closing calendar')}>Closing calendar</button>
+      </div>
+      <p>
+        Figures are provisional. The journal follows service and adjustment dates. Posted VAT can
+        differ from adjusted bill VAT. Check timing and tax allocations before sign-off.
+      </p>
       <OperationsAnalysis
         data={insights}
         cash={cash}
@@ -455,6 +485,9 @@ export function DailyReview({ p, user, match, go }: Props) {
             {category === 'Orders' && (
               <>
                 <option>All balances</option>
+                {billFilters.map((x) => (
+                  <option key={x}>{x}</option>
+                ))}
                 <option>Pending service</option>
                 <option>Past service target</option>
                 <option>Verify service</option>
@@ -498,8 +531,15 @@ export function DailyReview({ p, user, match, go }: Props) {
         {category === 'Collections' && match && rights.accounts && (
           <details>
             <summary>
-              Match deposit · {checks.length} selected · {cash(sum(checks, 'due'))}
+              Import statement or match deposit · {checks.length} selected ·{' '}
+              {cash(sum(checks, 'due'))}
             </summary>
+            <BankImport
+              key={p + r.from + r.through + outlet}
+              payments={payments}
+              match={match}
+              currency={h.currency}
+            />
             <form
               className="run-row"
               onSubmit={(e) => {
@@ -568,6 +608,19 @@ export function DailyReview({ p, user, match, go }: Props) {
               <button onClick={() => focus('')}>Close</button>
             </div>
             <p>{row.info}</p>
+            {row.category === 'Orders' && (
+              <p>
+                Original {cash(row.original ?? row.value)} including VAT{' '}
+                {cash(row.originalVat ?? 0)} · Adjusted {cash(row.value)} including VAT{' '}
+                {cash(row.vat ?? 0)} · This period’s journal {cash(row.ledger ?? 0)} including
+                posted VAT {cash(row.ledgerVat ?? 0)}.{' '}
+                {row.pending
+                  ? 'Awaiting fulfilment.'
+                  : billFilter(row, 'Journal differences')
+                    ? 'Check service dates, credits and tax allocation.'
+                    : ''}
+              </p>
+            )}
             {row.pending && (
               <p>
                 <strong>

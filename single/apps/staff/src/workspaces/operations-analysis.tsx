@@ -1,3 +1,4 @@
+import { bridge } from './reconciliation.js';
 import type { CloseItem, CloseReview } from '@hotelqr/contracts';
 import type { Section } from '../features/a4-report.js';
 type Metric = { name: string; orders: Set<string>; value: number; due: number; collected: number };
@@ -112,6 +113,7 @@ export function analysis(
         ['Before sign-off', 'Verify product costs, opening balances and period certification.'],
       ],
     });
+  sections.push(bridge(items, cash));
   return { sections, trend, vat };
 }
 type Props = {
