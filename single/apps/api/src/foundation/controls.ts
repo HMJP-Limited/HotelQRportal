@@ -62,7 +62,9 @@ function canSee(c: Ctx, k: string) {
     !!f &&
     (c.access[f.access] ||
       (c.access.audit && f.area !== 'People') ||
-      (f.area === 'Reservations' && ['Rate', 'RoomType'].includes(k) && c.access.front) ||
+      (f.area === 'Reservations' &&
+        ['Rate', 'RoomType', 'RoomBlock'].includes(k) &&
+        c.access.front) ||
       (k === 'Centre' && c.access.finance))
   );
 }
@@ -121,7 +123,7 @@ export async function command(c: Ctx, request: Input) {
     { kind: k, fields: v, id, reason } = request;
   const [prior] = await tx.$queryRaw<
     { actor: string; match: boolean }[]
-  >`select actor,request=${JSON.stringify(request)}::jsonb as match from hotel_evidence where property_id=${p} and id=${id}`;
+  >`select actor,request=${JSON.stringify(k === 'Arrival' ? { ...request, fields: { ...v, guest: 'Verified' } } : request)}::jsonb as match from hotel_evidence where property_id=${p} and id=${id}`;
   if (prior) {
     current(prior.match && prior.actor === who);
     return { message: 'Already recorded' };

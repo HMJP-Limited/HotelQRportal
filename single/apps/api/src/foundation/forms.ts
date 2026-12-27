@@ -159,6 +159,22 @@ form(
   true,
 );
 form(
+  'Arrival',
+  'Register and check in',
+  'Reservations',
+  'front',
+  'booking guest registration guests',
+  'Check the identity document privately. Enter the guest name for room verification only and the registration reference, never the document number.',
+);
+form(
+  'RoomBlock',
+  'Block or release a room',
+  'Reservations',
+  'admin',
+  'room condition evidence',
+  'Take a vacant room out of service for maintenance. Clear the block only after inspection.',
+);
+form(
   'Assign',
   'Assign room cleaning',
   'Reservations',
@@ -302,6 +318,7 @@ const choices: Record<string, string[]> = {
   sync: ['Pass', 'Fail'],
   rollback: ['Pass', 'Fail'],
   checks: ['Pass', 'Fail'],
+  condition: ['Maintenance', 'Available'],
   problem: ['Chargeback', 'Unresolved deposit'],
   operation: ['Approve', 'Void'],
   duty: ['HR', 'Payroll', 'Housekeeping', 'Inspector', 'Auditor'],

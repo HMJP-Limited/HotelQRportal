@@ -13,6 +13,15 @@ import type { StaffUserData } from '../common/decorators/request.decorators.js';
 import { AuditService } from '../audit/audit.service.js';
 import { PhoneEncryptionService } from '../privacy/phone-encryption.service.js';
 
+export async function guardDiary(tx: Prisma.TransactionClient, roomId: string) {
+  const blocked = await tx.$queryRaw<
+    unknown[]
+  >`select 1 from rooms r join properties p on p.id=r."propertyId" where r.id=${roomId} and
+ (exists(select from hotel_bookings b where b.room=r.id and b.property_id=p.id and b.departure>(now() at time zone p."timeZone")::date and (b.state='Confirmed' or (b.state='Held' and b.expires>now())))
+ or exists(select from hotel_controls h where h.property_id=p.id and h.kind='RoomBlock' and h.code=r.id and h.data->>'condition'='Maintenance'))`;
+  if (blocked?.length)
+    throw new ConflictException('Review the reservation diary or maintenance block first.');
+}
 @Injectable()
 export class RoomChargeService {
   constructor(
@@ -36,6 +45,8 @@ export class RoomChargeService {
   private async unresolved(tx: Prisma.TransactionClient, roomId: string) {
     const stay = await tx.roomStay.findFirst({ where: { roomId, checkedOutAt: null } });
     if (!stay) return;
+    if (stay.source === 'desk_pilot')
+      throw new ConflictException('Check out the registered booking in Reservations.');
     const root = stay.folioGroupId ?? stay.id;
     const orders = await tx.order.findMany({
       where: {
@@ -60,6 +71,7 @@ export class RoomChargeService {
     const now = new Date();
     const stay = await this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM rooms WHERE id=${room.id} FOR UPDATE`;
+      await guardDiary(tx, room.id);
       await this.unresolved(tx, room.id);
       await tx.roomStay.updateMany({
         where: { roomId: room.id, checkedOutAt: null },

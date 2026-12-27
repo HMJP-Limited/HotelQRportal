@@ -1,6 +1,7 @@
 import { issuePdf } from '../printer/snapshot.js';
 import { profiles, profile, recordDocument, copies } from '../printer/profiles.js';
 import { letterhead } from '../printer/sheet.js';
+import { guardDiary } from './room-charge.service.js';
 import { buildFolioPdf, stayAmounts, stayStatement } from './folio-pdf.js';
 import type { FastifyReply } from 'fastify';
 import {
@@ -109,6 +110,8 @@ export class FolioController {
       const first = await tx.roomStay.findFirstOrThrow({
         where: { id: root, room: { propertyId: stay.room.propertyId } },
       });
+      if (first.source === 'desk_pilot')
+        throw new ConflictException('Manage this folio in Reservations.');
       const before = first.stayCharges ? stayStatement.parse(first.stayCharges) : null;
       if (
         (before?.revision ?? 0) !== input.revision ||
@@ -298,6 +301,9 @@ export class FolioController {
       const destination = input.action === 'move' ? input.roomId : current.roomId;
       await tx.$queryRaw`SELECT id FROM rooms WHERE id IN (${current.roomId},${destination}) ORDER BY id FOR UPDATE`;
       const stay = await tx.roomStay.findUniqueOrThrow({ where: { id } });
+      if (stay.source === 'desk_pilot')
+        throw new ConflictException('Manage this stay in Reservations.');
+      if (input.action === 'move') await guardDiary(tx, destination);
       let next = id;
       if (input.action === 'move') {
         const prior = await tx.roomStay.findUnique({ where: { id: input.requestId } });

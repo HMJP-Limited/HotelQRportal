@@ -224,6 +224,13 @@ it('serializes competing holds, checks staff assignment, applies deposits only a
       await expect(post(desk, 'Cancel', { booking })).rejects.toMatchObject({ status: 400 });
   }
   await post(desk, 'Cancel', { booking });
+  await post(admin, 'RoomBlock', { room, condition: 'Maintenance', evidence: 'Plumbing' });
+  await expect(post(desk, 'Hold', { ...h, reference: 'Next' })).rejects.toMatchObject({
+    status: 400,
+  });
+  await expect(
+    post(admin, 'RoomBlock', { room, condition: 'Available', evidence: 'Plumbing' }),
+  ).rejects.toMatchObject({ status: 400 });
   expect((await get(finance)).finance?.ledger).toHaveLength(2);
   expect((await get(worker)).bookings).toHaveLength(0);
 });

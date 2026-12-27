@@ -198,6 +198,10 @@ export function HotelControls({
   const [room, choose] = useState('');
   const [filter, search] = useState('');
   const [nonce, reset] = useState(0);
+  const [quote, setQuote] = useState<Data>({});
+  const [arrival, arrive] = useState('');
+  const [departure, depart] = useState('');
+  const [guests, size] = useState('1');
   const [notice, say] = useState('');
   const key = useRef({ data: '', id: '' });
   const url = base + '/' + hotel;
@@ -254,6 +258,47 @@ export function HotelControls({
     new Intl.NumberFormat('en-NG', { style: 'currency', currency: d.currency }).format(
       Number(n) / 100,
     );
+  const start = arrival || d.today,
+    end = departure || new Date(Date.parse(start) + 86400000).toISOString().slice(0, 10);
+  const nights = (Date.parse(end) - Date.parse(start)) / 86400000;
+  const available = d.rooms.flatMap((r) => {
+    if (
+      r.occupied ||
+      start < d.today ||
+      nights < 1 ||
+      nights > 365 ||
+      !Number.isInteger(+guests) ||
+      +guests < 1 ||
+      d.bookings.some(
+        (b) =>
+          b.room === r.id &&
+          ['Held', 'Confirmed', 'In house'].includes(b.state) &&
+          b.arrival < end &&
+          b.departure > start,
+      ) ||
+      d.controls.some(
+        (x) => x.kind === 'RoomBlock' && x.code === r.id && x.data.condition === 'Maintenance',
+      )
+    )
+      return [];
+    const type = d.controls.find((x) => x.kind === 'RoomType' && x.code === r.id)?.data;
+    if (!type || +type.capacity < +guests) return [];
+    return d.controls
+      .filter(
+        (x) =>
+          x.kind === 'Rate' &&
+          x.data.type === type.type &&
+          x.data.start <= start &&
+          Date.parse(x.data.end) + 86400000 >= Date.parse(end),
+      )
+      .map((x) => ({
+        room: r.id,
+        plan: x.code,
+        number: r.number,
+        type: type.type,
+        nightly: Math.round(Number(x.data.nightly) * 100),
+      }));
+  });
   const roomName = (s: string) => opts.room.get(s) || s;
   const person = (s: string) => opts.employee.get(s) || s;
   const waiting = d.queue.filter((t) => t.canDecide);
@@ -318,7 +363,7 @@ export function HotelControls({
           <select
             name={name}
             required
-            defaultValue=""
+            defaultValue={op === 'Hold' ? (quote[name] ?? '') : ''}
             onChange={(e) => {
               if (name === 'room') choose(e.target.value);
             }}
@@ -337,6 +382,7 @@ export function HotelControls({
             name={name}
             required
             type={type}
+            defaultValue={op === 'Hold' ? quote[name] : undefined}
             maxLength={160}
             inputMode={money ? 'decimal' : undefined}
             placeholder={
@@ -426,6 +472,67 @@ export function HotelControls({
               Local calendar only. Check external reservations and live stays before holding a room.
               Departure day is excluded.
             </p>
+            {d.forms.Hold && (
+              <>
+                <div className="hc-quote">
+                  <label>
+                    Arrival
+                    <input
+                      type="date"
+                      min={d.today}
+                      value={start}
+                      onChange={(e) => arrive(e.target.value)}
+                    />
+                  </label>
+                  <label>
+                    Departure
+                    <input
+                      type="date"
+                      min={start}
+                      value={end}
+                      onChange={(e) => depart(e.target.value)}
+                    />
+                  </label>
+                  <label>
+                    Guests
+                    <input
+                      type="number"
+                      min={1}
+                      max={100}
+                      value={guests}
+                      onChange={(e) => size(e.target.value)}
+                    />
+                  </label>
+                </div>
+                {table(
+                  ['Available', 'Type', 'Rate plan', 'Nightly', nights + ' nights', 'Reservation'],
+                  available.map((r) => [
+                    r.number,
+                    r.type,
+                    r.plan,
+                    format(r.nightly),
+                    format(r.nightly * nights),
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setQuote({ room: r.room, plan: r.plan, start, end, guests, minutes: '15' });
+                        pick('Hold');
+                        choose(r.room);
+                        reset((x) => x + 1);
+                        requestAnimationFrame(() =>
+                          document
+                            .querySelector<HTMLInputElement>('input[name="reference"]')
+                            ?.focus(),
+                        );
+                      }}
+                    >
+                      Prepare hold
+                    </button>,
+                  ]),
+                  'No matching rooms and rates. Check dates, capacity and room setup.',
+                )}
+              </>
+            )}
             {table(
               ['Room', 'Type', 'Occupancy', 'Locked nights', 'Housekeeping', 'Assigned to'],
               d.rooms.map((r) => {
@@ -434,7 +541,16 @@ export function HotelControls({
                   r.number,
                   d.controls.find((x) => x.kind === 'RoomType' && x.code === r.id)?.data.type ||
                     '—',
-                  r.occupied ? 'Occupied' : 'No active stay',
+                  d.controls.some(
+                    (x) =>
+                      x.kind === 'RoomBlock' &&
+                      x.code === r.id &&
+                      x.data.condition === 'Maintenance',
+                  )
+                    ? 'Maintenance'
+                    : r.occupied
+                      ? 'Occupied'
+                      : 'No active stay',
                   d.bookings
                     .filter(
                       (b) =>
