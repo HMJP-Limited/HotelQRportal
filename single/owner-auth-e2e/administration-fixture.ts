@@ -103,6 +103,56 @@ export async function adminFixture(page: Page, role = 'group_admin') {
       url = new URL(request.url()),
       path = url.pathname,
       method = request.method();
+    if (method === 'GET') {
+      if (path.startsWith('/api/v1/superadmin/pos-menus/'))
+        return route.fulfill({
+          json: {
+            revision: 1,
+            policy: {
+              outlets: {},
+              hotel: { order: ['food', 'drinks', 'services'], first: 'auto', hideEmpty: true },
+            },
+          },
+        });
+      if (path.includes('/owner-orders/'))
+        return route.fulfill({ json: { entries: [], people: [], methods: [], outlets: [] } });
+      if (path.includes('/breakfast-permissions/'))
+        return route.fulfill({
+          json: {
+            superAdmin: false,
+            exceptionsAllowed: [],
+            blocked: [],
+            constraints: [],
+            revision: 0,
+            assignments: [],
+            defaults: { view: false },
+            overrides: {},
+          },
+        });
+      if (path.includes('/permissions/'))
+        return route.fulfill({ json: { profile: 'none', grants: [], revision: 0 } });
+      if (path.endsWith('/badge-pin')) return route.fulfill({ json: { status: 'ready' } });
+      if (path.endsWith('/email-template'))
+        return route.fulfill({
+          json: {
+            design: 'classic',
+            revision: 1,
+            approvedWelcomeVersion: 1,
+            welcomeVersion: 1,
+            designs: [
+              {
+                id: 'classic',
+                name: 'Classic',
+                description: 'Hotel correspondence',
+                accent: '#234234',
+                background: '#ffffff',
+              },
+            ],
+          },
+        });
+      if (path.endsWith('/email-template/preview'))
+        return route.fulfill({ json: { subject: 'Welcome', html: '<p>Welcome</p>' } });
+    }
     if (path.endsWith('/auth/setup/status'))
       return route.fulfill({
         json: { setupAvailable: false, setupConfigured: true, hotelName: property.name },
@@ -159,9 +209,12 @@ export async function adminFixture(page: Page, role = 'group_admin') {
             status: 'active',
           },
         });
-        return route.fulfill({ status: 201, json: cards.at(-1) });
+        return route.fulfill({
+          status: 201,
+          json: { ...cards.at(-1), delivery: 'email_accepted' },
+        });
       }
-      if (path.endsWith('/pin')) {
+      if (path.endsWith('/badge-pin')) {
         if (resetFails) {
           resetFails = false;
           return route.fulfill({
@@ -169,7 +222,7 @@ export async function adminFixture(page: Page, role = 'group_admin') {
             json: { error: { message: 'Please retry the PIN reset.' } },
           });
         }
-        return route.fulfill({ json: { updated: true } });
+        return route.fulfill({ json: { delivery: 'email_accepted' } });
       }
       if (method === 'DELETE' && path.endsWith(`/cards/${cardId}`)) {
         Object.assign(cards[0], {

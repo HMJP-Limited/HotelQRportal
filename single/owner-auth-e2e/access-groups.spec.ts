@@ -26,9 +26,8 @@ test('compares page and action access, opens group details, and downloads the fu
     .filter({ has: page.getByRole('button', { name: 'View Front desk access details' }) });
   expect(await owner.locator('td').allTextContents()).toEqual([
     'Allowed',
-    'Allowed',
     'Restricted',
-    ...Array(7).fill('Allowed'),
+    ...Array(11).fill('Allowed'),
   ]);
   expect(await front.locator('td').allTextContents()).toEqual([
     'Allowed',
@@ -40,6 +39,7 @@ test('compares page and action access, opens group details, and downloads the fu
     'Restricted',
     'Restricted',
     'Restricted',
+    ...Array(3).fill('Restricted'),
     'Allowed',
   ]);
   await page.getByRole('button', { name: 'Management & admin', exact: true }).click();
@@ -74,7 +74,10 @@ test('compares page and action access, opens group details, and downloads the fu
   const csv = await readFile((await download.path())!, 'utf8');
   expect(csv).toContain('Approve / reject expenses');
   expect(csv).toContain('Front desk');
-  const rowsPerGroup = STAFF_PORTAL_PAGES.length + STAFF_ACTION_ACCESS.length + 1;
+  const rowsPerGroup = STAFF_PORTAL_PAGES.length + STAFF_ACTION_ACCESS.length + 4 + 1; // Reporting defaults and QR Admin
+  expect(csv.split('\r\n').filter((row) => row.includes('\"Reporting defaults\"'))).toHaveLength(
+    STAFF_ACCESS_GROUPS.length * 4,
+  );
   expect(csv.split('\r\n')).toHaveLength(1 + STAFF_ACCESS_GROUPS.length * rowsPerGroup);
   expect(csv).toContain('"front_desk","Staff page","Place an order","Allowed"');
   expect(csv).toContain('"runner","Staff page","Place an order","Restricted"');

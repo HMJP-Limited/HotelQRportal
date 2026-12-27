@@ -194,7 +194,7 @@ test('unified staff mobile scans a destination and preserves a draft across navi
       ),
     );
     await expect(page.locator('html')).toHaveAttribute('data-staff-theme', theme);
-    await expect(page.locator('h1')).toHaveCSS('font-family', /Plus Jakarta Sans/);
+    await expect(page.locator('h1')).toHaveCSS('font-family', /Oxanium|Inter Variable/);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
       true,
     );
@@ -205,7 +205,7 @@ test('unified staff mobile scans a destination and preserves a draft across navi
   await expect(page.locator('.mobile-product')).toHaveCount(2);
   await page.getByRole('searchbox').fill('water');
   await expect(page.locator('.mobile-product')).toHaveCount(1);
-  await expect(page.locator('.mobile-photo svg')).toBeVisible();
+  await expect(page.locator('.mobile-product .mobile-photo svg')).toBeVisible();
   await page.getByRole('searchbox').clear();
   await page.getByRole('button', { name: 'All items', exact: true }).click();
   await page.getByRole('button', { name: /Jollof rice/ }).click();
@@ -362,9 +362,42 @@ test('Switch identifies an unpinned workspace and preserves the manager shortcut
     Object.assign(window, { ReactNativeWebView: { postMessage: () => undefined } });
   });
   await page.goto('/assisted-orders');
+  await expect(page).toHaveURL(/\/accounts/);
+  await expect(page.getByRole('button', { name: 'Place an order' })).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Management overview' })).toBeVisible();
+  const menu = page.getByRole('button', { name: 'Open menu', exact: true });
+  if (await menu.isVisible()) await menu.click();
+  await expect(
+    page.getByRole('button', { name: 'Management dashboard', exact: true }),
+  ).toBeVisible();
+});
+
+test('Switch opens unpinned reports and preserves the administrator shortcuts', async ({
+  page,
+}) => {
+  await fixture(page, 'property_admin');
+
+  await page.route('**/api/v1/staff/assisted-orders/outlets', (r) => r.fulfill({ json: [] }));
+  await page.route('**/api/v1/staff/assisted-orders/pending-cards', (r) => r.fulfill({ json: [] }));
+  await page.route('**/api/v1/reports/my?**', (r) =>
+    r.fulfill({ json: { items: [], nextCursor: null } }),
+  );
+  await page.route('**/api/v1/reports/inbox', (r) =>
+    r.fulfill({ json: { recipients: [], items: [] } }),
+  );
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'userAgent', {
+      value: navigator.userAgent + ' HotelQRStaff/1.0.0',
+    });
+    Object.assign(window, { ReactNativeWebView: { postMessage: () => undefined } });
+  });
+  await page.goto('/');
   const dock = page.getByRole('navigation', { name: 'Quick access' });
   const more = dock.getByRole('button', { name: 'Switch' });
-  await expect(dock.locator('[aria-current]')).toHaveAccessibleName('Order');
+  await expect(dock.locator('[aria-current]')).toHaveAccessibleName('Home');
+  const first = dock.getByRole('link').first();
+  await first.click();
+  await expect(first).toHaveAttribute('aria-current', /page|true/);
   const tabs = await dock.locator('a').allTextContents();
   await more.click();
   const sheet = page.getByRole('dialog', { name: 'Workspaces' });
@@ -374,6 +407,6 @@ test('Switch identifies an unpinned workspace and preserves the manager shortcut
   await expect(more).toHaveAttribute('aria-expanded', 'false');
   await expect(dock.locator('[aria-current]')).toHaveAccessibleName('Switch');
   expect(await dock.locator('a').allTextContents()).toEqual(tabs);
-  await dock.getByRole('link', { name: 'Order' }).click();
-  await expect(dock.locator('[aria-current]')).toHaveAccessibleName('Order');
+  await first.click();
+  await expect(first).toHaveAttribute('aria-current', /page|true/);
 });

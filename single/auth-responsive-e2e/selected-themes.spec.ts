@@ -44,7 +44,12 @@ for (const { id: theme } of [
     await page.getByRole('button', { name: 'Show password' }).click();
     await expect(page.locator('input[name=password]')).toHaveAttribute('type', 'text');
     await page.getByRole('button', { name: 'Hide password' }).click();
+    await expect(page.locator('input[name=password]')).toHaveAttribute('type', 'password');
+    const challenge = page.waitForResponse(
+      (res) => res.request().method() === 'POST' && new URL(res.url()).pathname.endsWith('/login'),
+    );
     await page.locator('button[type=submit]').click();
+    expect((await challenge).status()).toBe(401);
     await expect(page.locator('input[name=mfaCode]')).toBeVisible();
     await expect(page.locator('input[name=email], input[name=password]')).toHaveCount(0);
     await expect(page.getByRole('img', { name: /Scan to add/ })).toBeVisible();

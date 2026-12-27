@@ -1,8 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { adminFixture } from './administration-fixture.js';
-test('Staff Management is a standalone menu item immediately after Finance and remains searchable', async ({
-  page,
-}) => {
+test('Staff Management is pinned in Quick Access and remains searchable', async ({ page }) => {
   await adminFixture(page);
   await page.goto('/access/security');
   const mobile = await page.getByRole('button', { name: 'Menu', exact: true }).isVisible();
@@ -14,30 +12,23 @@ test('Staff Management is a standalone menu item immediately after Finance and r
     name: 'Hotel Super Admin navigation',
     exact: true,
   });
-  const labels = await navigation.getByRole('link').allTextContents();
-  const finance = labels.findIndex((label) => label.trim() === 'Finance');
-  expect(labels[finance + 1].trim()).toBe('Staff Management');
-  await expect(navigation.getByRole('link', { name: 'Staff Management', exact: true })).toHaveCount(
-    1,
-  );
-  await navigation.getByRole('button', { name: 'Access & Audit', exact: true }).click();
+  const pinned = navigation
+    .getByRole('region', { name: 'Quick Access' })
+    .getByRole('link', { name: 'Staff Management', exact: true });
+  await expect(pinned).toHaveAttribute('href', '/access/staff');
   await expect(
-    navigation.getByRole('link', { name: 'Staff Management', exact: true }),
-  ).toBeVisible();
-  await navigation.getByRole('link', { name: 'Staff Management', exact: true }).click();
+    navigation
+      .getByRole('region', { name: 'Access & Audit' })
+      .getByRole('link', { name: 'Staff Management' }),
+  ).toHaveAttribute('href', '/access/staff');
+  await pinned.click();
   await expect(
     page.getByRole('heading', { level: 1, name: 'Staff team', exact: true }),
   ).toBeVisible();
-  await expect(page.getByRole('navigation', { name: 'Breadcrumb', exact: true })).not.toContainText(
-    'Access & Audit',
-  );
-  if (mobile) await page.getByRole('button', { name: 'Menu', exact: true }).click();
-  await expect(
-    navigation.getByRole('button', { name: 'Access & Audit', exact: true }),
-  ).toHaveAttribute('aria-expanded', 'false');
+  await expect(page).toHaveURL(/\/access\/staff$/);
   await sidebar.getByRole('searchbox').fill('Staff Management');
   await expect(
-    navigation.getByRole('link', { name: 'Staff Management', exact: true }),
+    navigation.getByRole('link', { name: 'Staff Management', exact: true }).first(),
   ).toBeVisible();
   await page.goto('/configuration');
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();

@@ -218,7 +218,7 @@ test('brand navigation guards unsaved choices and the enlarged preview restores 
   await page.goto(route);
   await page.getByRole('radio', { name: /3\. Midnight Brass/ }).check();
   const prompt = page.waitForEvent('dialog');
-  const following = page.getByRole('link', { name: 'Logos & Brand Kit' }).click();
+  const following = page.locator('main').getByRole('link', { name: 'Logos & Brand Kit' }).click();
   await (await prompt).dismiss();
   await following;
   await expect(page).toHaveURL(/\/settings\/qr-designs$/);

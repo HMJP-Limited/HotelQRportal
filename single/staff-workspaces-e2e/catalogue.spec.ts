@@ -87,17 +87,21 @@ test('stock and outlet overrides expose independent quantities and inheritance',
   await page.getByRole('button', { name: 'Stock', exact: true }).click();
   const dialog = page.getByRole('region', { name: 'Product Studio: Jollof rice' });
   await dialog.getByLabel('Quantity (bottle)').fill('24');
-  await dialog.getByLabel('Reason', { exact: true }).fill('Opening stock count');
+  await dialog.getByLabel('Reason', { exact: true }).click();
+  await dialog.getByRole('option', { name: 'Others', exact: true }).click();
+  await dialog.getByLabel('Specific reason').fill('Opening stock count');
   await dialog.getByRole('button', { name: 'Save stock movement' }).click();
-  expect(f.writes[1]).toMatchObject({
-    body: {
-      locationKey: 'shared',
-      kind: 'receipt',
-      quantity: 24,
-      expectedRevision: 0,
-      reason: 'Opening stock count',
-    },
-  });
+  await expect
+    .poll(() => f.writes[1])
+    .toMatchObject({
+      body: {
+        locationKey: 'shared',
+        kind: 'receipt',
+        quantity: 24,
+        expectedRevision: 0,
+        reason: 'Opening stock count',
+      },
+    });
   expect(f.writes[1].body.idempotencyKey).toMatch(/^[a-f0-9-]{36}$/);
 });
 

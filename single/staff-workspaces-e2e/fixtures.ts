@@ -108,7 +108,13 @@ export async function fixture(page: Page, role = 'group_admin') {
           id: 'fixture-owner',
           name: 'Fixture Owner',
           email: 'fixture@example.test',
-          roles: [{ role, propertyId }],
+          roles:
+            role === 'group_admin'
+              ? [
+                  { role, propertyId },
+                  { role, propertyId: '44444444-4444-4444-8444-444444444444' },
+                ]
+              : [{ role, propertyId }],
         }),
       );
     },
@@ -208,7 +214,26 @@ export async function fixture(page: Page, role = 'group_admin') {
     }
     reads.push(path);
     let body: unknown = [];
-    if (path.endsWith('/auth/branding'))
+    if (path.startsWith('/api/v1/staff/owner-orders/'))
+      body = {
+        entries: [],
+        people: [],
+        methods: [],
+        zone: property.timeZone,
+        hotel: property.name,
+        today: '2026-12-27',
+        actor: 'fixture-owner',
+        admin: role === 'group_admin',
+      };
+    else if (path.startsWith('/api/v1/staff/promotions/'))
+      body = {
+        discountOutlets: [],
+        campaigns: [],
+        baseCurrency: 'NGN',
+        timeZone: property.timeZone,
+        canManage: role === 'group_admin',
+      };
+    else if (path.endsWith('/auth/branding'))
       body = {
         hotelName: 'HotelQR',
         authLogoWidth: 156,
@@ -245,8 +270,53 @@ export async function fixture(page: Page, role = 'group_admin') {
           },
         ],
       };
+    else if (path.endsWith('/my-shifts'))
+      body = {
+        zone: property.timeZone,
+        today: new Date().toISOString().slice(0, 10),
+        outlets: [
+          {
+            id: outletId,
+            name: 'Palm Court',
+            periods: [],
+            current: null,
+            previous: null,
+            ambiguous: [],
+            off: [],
+          },
+        ],
+      };
     else if (path.endsWith('/shifts')) body = { timeZone: property.timeZone, shifts: [] };
     else if (path.endsWith('/live')) body = { propertyId, totalInFlight: 0, activeOrders: [] };
+    else if (path.endsWith('/finance/dashboard'))
+      body = {
+        hotel: property,
+        day: '2026-12-27',
+        today: '2026-12-27',
+        series: [],
+        stats: [],
+        payments: [],
+        openDays: [],
+        expenses: [],
+      };
+    else if (path.startsWith('/api/v1/staff/transactions/')) body = { options: [] };
+    else if (path.endsWith('/collections')) body = { methods: [], mode: 'disabled', terminals: [] };
+    else if (path.endsWith('/notifications')) body = { rows: [] };
+    else if (path.endsWith('/team'))
+      body = {
+        hotel: property,
+        full: true,
+        manageFull: false,
+        managedOutlets: [],
+        readOnly: true,
+        canTest: false,
+        testing: false,
+        outlets: [],
+        roles: [],
+        departments: [],
+        titles: [],
+        staff: [],
+      };
     else if (path.endsWith('/finance/report'))
       body = {
         currency: 'NGN',
@@ -257,6 +327,7 @@ export async function fixture(page: Page, role = 'group_admin') {
         operatingContributionMinor: 0,
         missingCostLines: 0,
         expenseCount: 0,
+        daily: [],
         byCategory: [],
         daily: [],
         budgets: [],
@@ -335,5 +406,8 @@ export async function navigate(page: Page, group: string, name: string) {
   const groupButton = page.getByRole('button', { name: group, exact: true });
   if ((await groupButton.count()) && (await groupButton.getAttribute('aria-expanded')) === 'false')
     await groupButton.click();
-  await page.getByRole('link', { name, exact: true }).click();
+  await page
+    .getByRole('navigation', { name: 'Staff navigation' })
+    .getByRole('link', { name, exact: true })
+    .click();
 }

@@ -33,6 +33,7 @@ test('QR Admin owns settings, payments, staff management and audit workspaces', 
   await expect(page.locator('.form-success[role=status]')).toContainText('Changes saved');
   expect(f.writes.at(-1)?.body.name).toBe('Updated Test Hotel');
   await page.goto('/payments/providers');
+  await page.getByRole('button', { name: 'Manage gateway' }).click();
   await page.getByRole('radio', { name: /Flutterwave/ }).check();
   await page.getByRole('button', { name: 'Save payment provider' }).click();
   await expect(page.locator('.policy-save-status[role=status]')).toContainText('Changes saved');
@@ -114,7 +115,7 @@ test('a direct invitation link opens an editable draft and sends once when submi
 });
 test('unconfirmed invitation email provides a private fallback link', async ({ page }) => {
   await adminFixture(page);
-  await page.route('**/api/v1/admin/staff/invitations', (route) =>
+  await page.route('**/api/v1/admin/staff/invitations?createOnly=true', (route) =>
     route.fulfill({
       status: 201,
       json: {
@@ -151,35 +152,34 @@ test('staff ID issuance, protected download, PIN retry and revocation work in di
   await drawer
     .getByRole('combobox', { name: 'Card orientation', exact: true })
     .selectOption('landscape');
-  await drawer.getByLabel('Six-digit PIN', { exact: true }).fill('482795');
-  await drawer.getByLabel('Confirm PIN', { exact: true }).fill('482795');
+  await expect(drawer.getByLabel(/Six-digit PIN/)).toHaveCount(0);
   await drawer.getByRole('button', { name: 'Issue card', exact: true }).click();
   await approve(page);
   await expect(drawer).not.toBeVisible();
   await expect(
-    page.getByText('Card issued. Download both sides and deliver the PIN separately.'),
+    page.getByText('Card issued and badge email accepted by the provider.'),
   ).toBeVisible();
   expect(f.writes.find((w) => w.path.endsWith(`/staff/${staffId}/cards`))?.body).toMatchObject({
     design: 'midnight_brass',
     orientation: 'landscape',
-    pin: '482795',
   });
   const waiting = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Download ID', exact: true }).click();
   await approve(page);
   expect((await waiting).suggestedFilename()).toBe('hotelqr-staff-cards.pdf');
-  await page.getByRole('button', { name: 'Reset PIN', exact: true }).click();
-  const pin = page.getByRole('dialog', { name: 'Reset badge PIN' });
-  await pin.getByLabel('Reason').fill('Identity checked by hotel owner.');
-  await pin.getByLabel('Six-digit PIN', { exact: true }).fill('582936');
-  await pin.getByLabel('Confirm PIN', { exact: true }).fill('582936');
-  await pin.getByRole('button', { name: 'Reset PIN and sign out sessions' }).click();
+  await page.getByRole('button', { name: 'Email badge PIN reset', exact: true }).click();
+  const pin = page.getByRole('dialog', { name: 'Email badge PIN setup' });
+  const send = pin.getByRole('button', { name: 'Send badge PIN email' });
+  await send.click();
   await approve(page);
   await expect(pin.getByRole('alert')).toContainText('Please retry');
-  await expect(pin.getByLabel('Six-digit PIN', { exact: true })).toHaveValue('582936');
-  await pin.getByRole('button', { name: 'Reset PIN and sign out sessions' }).click();
+  await send.click();
   await approve(page);
   await expect(pin).not.toBeVisible();
+  expect(f.writes.filter((w) => w.path.endsWith('/badge-pin')).map((w) => w.body)).toEqual([
+    {},
+    {},
+  ]);
   await page.getByRole('button', { name: 'Revoke', exact: true }).click();
   const revoke = page.getByRole('dialog', { name: 'Revoke staff card' });
   await revoke.getByLabel('Reason').fill('Lost card reported during shift.');
@@ -293,8 +293,12 @@ test('navigation exposes all administration groups at every screen size', async 
     ? page.getByRole('dialog', { name: 'QR Admin menu' })
     : page.locator('.owner-sidebar');
   await expect(scope.getByRole('link', { name: 'General Settings', exact: true })).toBeVisible();
-  await scope.getByRole('button', { name: 'Access & Audit', exact: true }).click();
-  await expect(scope.getByRole('link', { name: 'Staff Management', exact: true })).toBeVisible();
+  await expect(scope.getByRole('heading', { name: 'Access & Audit', exact: true })).toBeVisible();
+  await expect(
+    scope
+      .getByRole('region', { name: 'Quick Access' })
+      .getByRole('link', { name: 'Staff Management', exact: true }),
+  ).toBeVisible();
   await scope.getByRole('link', { name: 'Corporate SSO', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Corporate SSO', exact: true })).toBeVisible();
   if (mobile) {
@@ -351,7 +355,7 @@ test('owner submits a mixed batch exactly once with 96 hour invitations', async 
   }));
   const posted: unknown[] = [];
   await page.route('**/staff-invitation-queue', (r) => r.fulfill({ json: rows }));
-  await page.route('**/staff/invitations?createOnly=true', (r) => {
+  await page.route('**/staff-invitation-queue/send', (r) => {
     posted.push(r.request().postDataJSON());
     return r.fulfill({ json: { delivery: 'email_accepted' } });
   });

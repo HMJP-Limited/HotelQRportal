@@ -196,6 +196,24 @@
     line-height: 1.18;
     font-weight: 720;
   }
+  /* The administrator's rail colour overrides the layout theme. Keep its text
+     and interactive states on the same palette, including light layouts. */
+  html[data-desk-style] .staff-sidebar {
+    --staff-nav: var(--desk-rail);
+    --staff-nav-ink: #fff;
+    --staff-nav-muted: #e3ebf6;
+    --staff-nav-active: var(--desk-selected);
+    --staff-nav-surface: #ffffff12;
+    --staff-nav-line: #ffffff33;
+  }
+  html[data-desk-style]
+    .staff-shell--fixed
+    .staff-sidebar
+    .staff-nav-group
+    a[data-status='active'] {
+    color: var(--desk-rail);
+    background: var(--desk-selected);
+  }
   html[data-desk-style] :is(.rf-side, .staff-sidebar) {
     background: var(--desk-rail);
     color: #fff;
@@ -228,21 +246,39 @@
     ) {
     color: var(--desk-headerText) !important;
   }
-  html[data-desk-style] .staff-shell .staff-topbar :is(
-    .staff-topbar__property, .staff-topbar__property svg,
-    .staff-topbar__breadcrumb, .staff-topbar__breadcrumb strong, .staff-topbar__breadcrumb svg,
-    .staff-connection:not(.is-offline), .staff-profile-trigger, .staff-profile-trigger__text small, .staff-profile-trigger > svg
-  ) {
+  html[data-desk-style]
+    .staff-shell
+    .staff-topbar
+    :is(
+      .staff-topbar__property,
+      .staff-topbar__property svg,
+      .staff-topbar__breadcrumb,
+      .staff-topbar__breadcrumb strong,
+      .staff-topbar__breadcrumb svg,
+      .staff-connection:not(.is-offline),
+      .staff-profile-trigger,
+      .staff-profile-trigger__text small,
+      .staff-profile-trigger > svg
+    ) {
     color: var(--desk-headerText);
   }
-  html[data-desk-style] .staff-shell .staff-topbar .staff-profile-trigger:is(:hover,[aria-expanded=true]) {
+  html[data-desk-style]
+    .staff-shell
+    .staff-topbar
+    .staff-profile-trigger:is(:hover, [aria-expanded='true']) {
     background: var(--desk-tint);
     color: var(--desk-ink);
   }
-  html[data-desk-style] .staff-shell .staff-topbar .staff-profile-trigger:is(:hover,[aria-expanded=true]) :is(small,svg) {
+  html[data-desk-style]
+    .staff-shell
+    .staff-topbar
+    .staff-profile-trigger:is(:hover, [aria-expanded='true'])
+    :is(small, svg) {
     color: inherit;
   }
-  html[data-desk-style] .staff-shell .staff-topbar .staff-topbar__leading { overflow:hidden; }
+  html[data-desk-style] .staff-shell .staff-topbar .staff-topbar__leading {
+    overflow: hidden;
+  }
   html[data-desk-style] .rf-header .rf-theme {
     background: transparent;
     border-color: currentColor;

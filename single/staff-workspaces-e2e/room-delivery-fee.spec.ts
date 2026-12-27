@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { fixture, outletId, propertyId } from './fixtures.js';
 
 test('counter recalculates a single delivery fee when switching destinations', async ({ page }) => {
-  await fixture(page);
+  await fixture(page, 'waiter');
   const prefix = '**/api/v1/staff/assisted-orders/';
   await page.route(prefix + 'outlets', (route) =>
     route.fulfill({

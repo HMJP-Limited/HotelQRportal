@@ -41,7 +41,7 @@ test('owner can edit, reorder, publish, and download the room card', async ({ pa
   if (isMobile) await page.getByRole('button', { name: 'Menu', exact: true }).click();
   const nav = page.getByRole('navigation', { name: 'Hotel Super Admin navigation' });
   const cards = nav
-    .locator('.owner-sidebar__workspace')
+    .getByRole('region', { name: 'Quick Access' })
     .getByRole('link', { name: 'Guest Information Cards', exact: true });
   await expect(cards.locator('xpath=preceding-sibling::*[1]')).toHaveText('QR Code Printing');
   await cards.click();

@@ -1,6 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { adminFixture, propertyId } from './administration-fixture.js';
+import { configurationFeatures } from '../apps/superadmin/src/administration/configuration-data.js';
 import { adminPages } from '../apps/superadmin/src/administration/navigation-data.js';
 const secondId = '66666666-6666-4666-8666-666666666666',
   outletId = '22222222-2222-4222-8222-222222222222';
@@ -128,9 +129,12 @@ test('hub organizes every admin feature and real management handoff into six use
     page.getByRole('heading', { name: 'Hotel configuration', exact: true }),
   ).toBeVisible();
   const features = page.locator('.config-feature-groups');
-  await expect(features.locator('.config-group')).toHaveCount(6);
-  for (const section of Object.keys(adminPages))
+  await expect(features.locator('.config-group')).toHaveCount(8);
+  for (const { section } of configurationFeatures) {
+    if (!section || section === 'finance') continue;
+    expect(adminPages).toHaveProperty(section);
     await expect(features.locator(`a[href^="/${section}?"]`), section).toHaveCount(1);
+  }
   for (const path of [
     '/management/outlets',
     '/management/destinations',
@@ -162,13 +166,13 @@ test('feature search and area filters make the full hub easy to browse', async (
   await page.getByRole('button', { name: 'Clear configuration search' }).click();
   await page.getByRole('button', { name: 'Payments', exact: true }).click();
   await expect(features.locator('.config-group')).toHaveCount(1);
-  await expect(features.locator('.config-group-links > a')).toHaveCount(8);
+  await expect(features.locator('.config-group-links > a')).toHaveCount(12);
   await page.getByLabel('Search configuration features').fill('not-a-real-feature');
   await expect(
     page.getByRole('heading', { name: 'No matching configuration features' }),
   ).toBeVisible();
   await page.getByRole('button', { name: 'Clear search and show all areas' }).click();
-  await expect(features.locator('.config-group')).toHaveCount(6);
+  await expect(features.locator('.config-group')).toHaveCount(8);
 });
 
 test('settings navigation and reload keep the selected property instead of reverting to the first hotel', async ({

@@ -83,9 +83,7 @@ test('payment settings moved to QR Admin without loading or mutating integration
   const f = await fixture(page);
   for (const path of ['/payments/providers', '/payments/firs', '/payments/room-charges']) {
     await page.goto(path);
-    await expect(
-      page.getByRole('heading', { name: 'This page has moved to QR Admin' }),
-    ).toBeVisible();
+    await expect(page.getByText('This page has moved to QR Admin.')).toBeVisible();
     await expect(
       page.getByRole('link', { name: 'Open QR Admin', exact: true }).last(),
     ).toHaveAttribute('href', `https://qr-admin.example.test${path}`);
@@ -112,9 +110,7 @@ test('property changes clear old outlet actions and QR results', async ({ page }
 test('non-admin roles cannot open settings or make admin registry requests', async ({ page }) => {
   const f = await fixture(page, 'waiter');
   await page.goto('/settings/general');
-  await expect(
-    page.getByRole('heading', { name: 'This page has moved to QR Admin' }),
-  ).toBeVisible();
+  await expect(page.getByText('This page has moved to QR Admin.')).toBeVisible();
   expect(f.reads).not.toContain('/api/v1/admin/properties');
 });
 

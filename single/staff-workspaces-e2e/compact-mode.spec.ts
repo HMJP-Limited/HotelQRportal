@@ -20,9 +20,9 @@ test('workspace layout follows the screen and remembers the terminal preference'
   await expect(page.getByRole('heading', { name: 'Preparation queue' })).toBeInViewport();
   await menu.click();
   const nav = page.getByRole('dialog', { name: 'Staff navigation' });
-  await nav.getByRole('link', { name: 'Place an order' }).click();
+  await nav.getByRole('link', { name: 'Outlet Management' }).click();
   await expect(nav).toBeHidden();
-  await expect(page).toHaveURL(/assisted-orders/);
+  await expect(page).toHaveURL(/management\/outlets/);
   await choose('full');
   await page.reload();
   await expect(page.locator('.staff-sidebar')).toBeVisible();

@@ -328,18 +328,16 @@ export function HotelConfigurationPage({
               aria-pressed={area === group.id}
               onClick={() => setArea(group.id)}
             >
-              {
-                (
-                  {
-                    hotel: 'Hotel & guest',
-                    service: 'Service & catalog',
-                    appearance: 'Appearance',
-                    payments: 'Payments',
-                    people: 'People & access',
-                    policies: 'Policies & audit',
-                  } as Record<string, string>
-                )[group.id]
-              }
+              {(
+                {
+                  hotel: 'Hotel & guest',
+                  service: 'Service & catalog',
+                  appearance: 'Appearance',
+                  payments: 'Payments',
+                  people: 'People & access',
+                  policies: 'Policies & audit',
+                } as Record<string, string>
+              )[group.id] ?? group.title}
             </button>
           ))}
         </div>

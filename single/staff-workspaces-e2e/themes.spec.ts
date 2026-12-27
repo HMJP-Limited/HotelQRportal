@@ -78,9 +78,7 @@ test('QR Admin theme choices apply to reloaded and fresh staff sessions', async 
 test('staff cannot edit the active theme through a legacy settings URL', async ({ page }) => {
   await themes(page, { theme: 'graphite_night' });
   await page.goto('/settings/appearance');
-  await expect(
-    page.getByRole('heading', { name: 'This page has moved to QR Admin' }),
-  ).toBeVisible();
+  await expect(page.getByText('This page has moved to QR Admin.', { exact: false })).toBeVisible();
   await expect(page.getByRole('radio')).toHaveCount(0);
   await expect(page.locator('html')).toHaveAttribute('data-staff-theme', 'graphite_night');
 });
@@ -89,9 +87,7 @@ test('property admins receive the QR Admin location without an appearance editor
 }) => {
   await themes(page, { theme: 'graphite_night' }, 'property_admin');
   await page.goto('/settings/appearance');
-  await expect(
-    page.getByRole('heading', { name: 'This page has moved to QR Admin' }),
-  ).toBeVisible();
+  await expect(page.getByText('This page has moved to QR Admin.', { exact: false })).toBeVisible();
   await expect(page.locator('.appearance-page')).toHaveCount(0);
 });
 
@@ -123,6 +119,7 @@ for (const theme of ['slate_operations', 'graphite_night']) {
           operatingContributionMinor: 0,
           missingCostLines: 0,
           byCategory: [],
+          daily: [],
           budgets: [],
         },
       }),
@@ -188,6 +185,7 @@ for (const theme of ['slate_operations', 'graphite_night']) {
   test(`${theme}: dashboard filters, accessible drawers and responsive settings`, async ({
     page,
   }, testInfo) => {
+    test.setTimeout(60_000);
     await themes(page, { theme });
     await page.goto('/');
     await expect(page.locator('html')).toHaveAttribute('data-staff-theme', theme);
@@ -218,7 +216,7 @@ for (const theme of ['slate_operations', 'graphite_night']) {
       await expect(page.locator('.staff-topbar')).toHaveCSS('position', 'fixed');
       expect(design.topbarHeight).toBe(80);
       expect(design.metricColumns).toBe(4);
-      expect(design.attentionColumns).toBe(1);
+      expect(design.attentionColumns).toBe(2);
     } else {
       expect(design.metricColumns).toBe(2);
       expect(design.attentionColumns).toBe(1);

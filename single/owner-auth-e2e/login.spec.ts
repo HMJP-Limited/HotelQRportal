@@ -85,6 +85,14 @@ for (const enrollment of [true, false]) {
             recentAudit: [],
           };
         } else {
+          if (path.endsWith('/auth/session/clock'))
+            return route.fulfill({
+              json: {
+                familyId: 'owner-session',
+                idleUntil: Date.now() + 900000,
+                expiresAt: Date.now() + 3600000,
+              },
+            });
           throw new Error(`Unexpected fixture API request: ${path}`);
         }
         await route.fulfill({

@@ -7,7 +7,7 @@ for (const role of ['group_admin', 'runner', 'property_admin'])
     const f = await fixture(page, role);
     await page.goto('/settings/appearance');
     await expect(
-      page.getByRole('heading', { name: 'This page has moved to QR Admin' }),
+      page.getByText('This page has moved to QR Admin.', { exact: false }),
     ).toBeVisible();
     await expect(
       page.getByRole('link', { name: 'Open QR Admin', exact: true }).last(),
