@@ -36,7 +36,7 @@ export async function myTasks(db: DB, user: StaffUserData): Promise<StaffGrant[]
     SELECT a."propertyId",a."outletId",a.role,g.tasks FROM staff_effective_grants g
     JOIN role_assignments a ON a.id=g.assignment_id AND a.role=g.role AND a."userId"=g.user_id
      AND a."propertyId"=g.property_id AND a."outletId" IS NOT DISTINCT FROM g.outlet_id
-    WHERE g.user_id=${user.id} AND cardinality(g.tasks)>0
+    WHERE g.user_id=${user.id} AND coalesce(a.scope,'')<>'unassigned' AND cardinality(g.tasks)>0
     AND (a."outletId" IS NULL OR EXISTS(SELECT 1 FROM outlets o WHERE o.id=a."outletId" AND o."propertyId"=a."propertyId" AND o.status='active'))`;
   return rows.flatMap(({ propertyId, outletId, role, tasks }) =>
     user.roles.some(
@@ -70,6 +70,7 @@ export async function assertGrantOwner(db: DB, actor: StaffUserData, propertyId:
       userId: actor.id,
       role: 'group_admin',
       outletId: null,
+      OR: [{ scope: null }, { scope: { not: 'unassigned' } }],
       user: { status: 'active' },
     },
     select: { id: true },
@@ -108,6 +109,14 @@ export async function saveTasks(tx: DB, actor: StaffUserData, propertyId: string
     AND (a."outletId" IS NULL OR EXISTS(SELECT 1 FROM outlets l WHERE l.id=a."outletId" AND l."propertyId"=${propertyId} AND l.status='active'))
    FOR UPDATE OF a`;
   if (!current) throw new ConflictException('The staff assignment changed. Reopen access.');
+  if (edit.tasks.includes('orders.take')) {
+    const [blocked] = await tx.$queryRaw<
+      unknown[]
+    >`select 1 from users u where u.id=${edit.userId} and
+     (coalesce(u."jobTitle",'') ~* '\\msupervisor\\M' or exists(select from role_assignments a where a."userId"=u.id and a."propertyId"=${propertyId} and a.role in ('supervisor','manager','director','property_admin','accountant','group_admin') and coalesce(a.scope,'')<>'unassigned'))`;
+    if (blocked)
+      throw new BadRequestException('Oversight duties prevent order entry at this property.');
+  }
   const [saved] = await tx.$queryRaw<
     { revision: number; tasks: StaffTask[]; valid: boolean; expiry: Record<string, string> }[]
   >`

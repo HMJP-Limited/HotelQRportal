@@ -1,0 +1,62 @@
+.access-health {
+  min-width: 0;
+  max-width: 100%;
+  padding: 16px;
+  margin-block: 12px;
+}
+.access-health summary {
+  cursor: pointer;
+  font-weight: 650;
+  padding: 6px 0;
+}
+.access-health .health-controls {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-block: 12px;
+}
+.access-health .health-controls label {
+  min-width: 0;
+  max-width: 100%;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.access-health :is(select, input, button) {
+  max-width: 100%;
+  min-width: 0;
+}
+.access-health button[aria-pressed='true'] {
+  background: #165841;
+  color: white;
+}
+.access-health .health-scroll {
+  max-height: 420px;
+  overflow: auto;
+  margin-top: 12px;
+}
+.access-health table {
+  border-collapse: collapse;
+  width: 100%;
+  min-width: 620px;
+  text-align: left;
+  font-size: 14px;
+}
+.access-health :is(td, th) {
+  padding: 10px;
+  border-bottom: 1px solid #899e952e;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+.access-health th {
+  background: #183f35;
+  color: white;
+  position: sticky;
+  top: 0;
+}
+.access-health small {
+  display: block;
+  margin-top: 5px;
+}

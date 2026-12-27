@@ -1,4 +1,4 @@
-import { requiresAuthenticator } from '../mfa-policy.js';
+import { MFA_ROLES, requiresAuthenticator } from '../mfa-policy.js';
 import { checkDirectorRequest } from '../director-access.js';
 import { myTasks, taskMetadata } from '../../staff/tasks.js';
 import { assistanceActor } from '../staff-assistance.js';
@@ -115,7 +115,7 @@ export class JwtAuthGuard implements CanActivate {
           },
         });
       if (
-        (director || user.roleAssignments.some((r) => r.role === 'group_admin' && !r.outletId)) &&
+        user.roleAssignments.some((r) => MFA_ROLES.has(r.role)) &&
         (!Number.isSafeInteger(payload.mfaAt) ||
           !payload.mfaAt ||
           payload.mfaAt < 1 ||

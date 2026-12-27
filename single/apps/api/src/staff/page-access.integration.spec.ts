@@ -1,3 +1,4 @@
+import { accessHealth } from './access-health.js';
 import { accessReview } from './access-review.js';
 import { customGroups, groupEdit } from './custom-groups.js';
 import { STAFF_ACCESS_GROUPS } from '@hotelqr/contracts';
@@ -116,6 +117,15 @@ it('binds tasks to a current hotel assignment with scoped edits, audit, immediat
           expiresAt: new Date(Date.now() + 86400000).toISOString(),
         });
         await expect(accessReview(tx, user, p, owner.id)).rejects.toThrow();
+        await expect(accessHealth(tx, owner, p)).rejects.toThrow();
+        const verified = { ...owner, mfaAt: Date.now() };
+        await expect(accessHealth(tx, verified, other)).rejects.toThrow();
+        const coverage = await accessHealth(tx, verified, p);
+        expect(coverage.find((i) => i.id === user.id)?.flags).toContain(
+          'Duty expires within 7 days',
+        );
+        expect(coverage.find((i) => i.id === owner.id)?.flags).toContain('Check MFA enrolment');
+        expect(JSON.stringify(coverage)).not.toContain('mfaSecret');
         const review = await accessReview(tx, owner, p, user.id);
         expect(review.access?.entries.some((e) => e.additional)).toBe(true);
         expect(review.history[0].action).toBe('staff.page_access.changed');
