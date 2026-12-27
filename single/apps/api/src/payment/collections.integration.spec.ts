@@ -421,10 +421,25 @@ it.each([
     const a = await db.collectionAllocation.findFirstOrThrow({ where: { orderId: o.id } });
     expect(a.mode).toBe('pool');
     expect(await db.collectionAllocation.count({ where: { orderId: o.id } })).toBe(1);
+    // Give the conflict a distinct, unused reference. Borrowing another test's
+    // reference can correctly trigger webhook deduplication before matching.
     const prior =
       reason === 'Conflicting payment instructions'
-        ? await db.collectionAllocation.findFirstOrThrow({
-            where: { propertyId, id: { not: a.id } },
+        ? await db.collectionAllocation.create({
+            data: {
+              propertyId,
+              outletId,
+              accountId: acct,
+              orderId: (await create(amount)).id,
+              ref: randomUUID(),
+              mode: 'pool',
+              state: 'expired',
+              amount,
+              revision: a.revision,
+              createdAt: new Date(Date.now() - 120000),
+              expires: new Date(Date.now() - 60000),
+              closedAt: new Date(Date.now() - 60000),
+            },
           })
         : null;
     const v = makeCredit(received, prior?.ref);

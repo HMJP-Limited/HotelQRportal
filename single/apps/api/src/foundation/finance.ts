@@ -1,3 +1,4 @@
+import { closedPeriodChanges } from './closed-period-changes.js';
 import { closeBlocks } from './close-blocks.js';
 import { tradingCalendar } from './trading-calendar.js';
 import { createHash } from 'node:crypto';
@@ -158,7 +159,7 @@ export async function overview(c: Scope, day: string) {
   >`select event,reference,trim_scale(amount)::text amount,debit,credit from store_effective24 where property_id=${p} and (created at time zone ${zone})::date=${day}::date order by created,event`;
   const drift = await tx.$queryRaw<
     { event: string; previous: unknown; current_entry: unknown }[]
-  >`select event,previous,current_entry from hotel_close_drift where property_id=${p}`;
+  >`${closedPeriodChanges(p)}`;
   const exceptions = await tx.$queryRaw<
     { number: string; outlet: string; total: number; paid: string }[]
   >`select o.number,o."outletId" outlet,o."totalMinor" total,coalesce(sum(t."amountMinor"-coalesce(t."refundedAmountMinor",0)),0)::text paid from active_orders o left join payments t on t."orderId"=o.id and t.status='captured' where o."propertyId"=${p} and o.status not in ('completed','delivered','completed_with_comp','cancelled','voided','cart_pending') and not o."isSynthetic" and o."paymentMethod"<>'owner_internal' and (o."placedAt" at time zone 'UTC' at time zone ${zone})::date<=${day}::date group by o.id,o.number,o."outletId",o."totalMinor" order by paid desc,o.id`;
