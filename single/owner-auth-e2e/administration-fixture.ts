@@ -2,6 +2,23 @@ import { type Page, expect } from '@playwright/test';
 export const propertyId = '11111111-1111-4111-8111-111111111111',
   staffId = '33333333-3333-4333-8333-333333333333',
   cardId = '44444444-4444-4444-8444-444444444444';
+export async function reconnectProperty(page: Page) {
+  const start = await page.evaluate(() => Date.now());
+  // Reconnect only after the header observed the disconnect and the property query is stale.
+  await page.context().setOffline(true);
+  const sync = page.locator('.owner-header__sync');
+  await expect(sync).toHaveText('Offline');
+  await page.clock.setFixedTime(start + 30_000);
+  const refreshed = page.waitForResponse(
+    (response) =>
+      response.request().method() === 'GET' &&
+      new URL(response.url()).pathname === '/api/v1/admin/properties/' + propertyId,
+  );
+  await page.context().setOffline(false);
+  await expect(sync).not.toHaveText('Offline');
+  return refreshed;
+}
+
 export async function adminFixture(page: Page, role = 'group_admin') {
   const writes: Array<{ path: string; method: string; body: any }> = [];
   let requiresProof = true;

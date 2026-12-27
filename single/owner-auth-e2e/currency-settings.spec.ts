@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
-import { adminFixture, propertyId } from './administration-fixture.js';
+import { adminFixture, propertyId, reconnectProperty } from './administration-fixture.js';
 const annexId = '66666666-6666-4666-8666-666666666666';
 async function fixture(page: Page, empty = false) {
   const source = await adminFixture(page);
@@ -110,14 +110,6 @@ async function navigateToConfiguration(page: Page) {
   if (await menu.isVisible())
     await menu.getByRole('button', { name: 'Close menu', exact: true }).click();
 }
-const refresh = async (page: Page) => {
-  await page.clock.fastForward(16000);
-  await page.evaluate(() => {
-    window.dispatchEvent(new Event('offline'));
-    window.dispatchEvent(new Event('online'));
-  });
-};
-
 test('settlement, saved overview and all supported currencies are organized with honest pricing guidance', async ({
   page,
 }) => {
@@ -358,20 +350,16 @@ test('changed saved rates are detected before saving and can be loaded without l
 test('background refresh updates pristine forms, preserves drafts on errors, and property switching changes the base', async ({
   page,
 }) => {
-  await page.clock.install();
+  await page.clock.setFixedTime(Date.now());
   const f = await fixture(page);
   await page.goto('/settings/currencies');
   await expect(rate(page)).toHaveValue('0.00065');
   f.first.currencyDisplay!.rates.USD = '0.0008';
-  let reads = f.reads();
-  await refresh(page);
-  await expect.poll(() => f.reads()).toBeGreaterThan(reads);
+  expect((await reconnectProperty(page)).ok()).toBe(true);
   await expect(rate(page)).toHaveValue('0.0008');
   await rate(page).fill('0.0009');
   f.failRead(true);
-  reads = f.reads();
-  await refresh(page);
-  await expect.poll(() => f.reads()).toBeGreaterThan(reads);
+  expect((await reconnectProperty(page)).status()).toBe(503);
   await expect(rate(page)).toHaveValue('0.0009');
   f.failRead(false);
   const dialog = page.waitForEvent('dialog');

@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
-import { adminFixture, propertyId } from './administration-fixture.js';
+import { adminFixture, propertyId, reconnectProperty } from './administration-fixture.js';
 const annexId = '66666666-6666-4666-8666-666666666666';
 async function fixture(page: Page, assignedCode = false) {
   const source = await adminFixture(page);
@@ -21,7 +21,6 @@ async function fixture(page: Page, assignedCode = false) {
     mobileCode: null,
   };
   const writes: Array<{ id: string; body: Record<string, unknown> }> = [];
-  let reads = 0;
   let readFailure = false,
     saveFailure = false,
     holdSave = false;
@@ -42,7 +41,6 @@ async function fixture(page: Page, assignedCode = false) {
   await page.route(/\/api\/v1\/admin\/properties\/[a-f0-9-]+$/, async (route) => {
     const property = route.request().url().endsWith(annexId) ? annex : first;
     if (route.request().method() === 'GET') {
-      reads++;
       return route.fulfill(
         readFailure
           ? { status: 503, json: { error: { message: 'Hotel settings are unavailable' } } }
@@ -66,7 +64,6 @@ async function fixture(page: Page, assignedCode = false) {
   return {
     first,
     annex,
-    reads: () => reads,
     writes,
     failRead: (value: boolean) => {
       readFailure = value;
@@ -263,18 +260,14 @@ test('loading failures have a usable retry instead of empty editable values', as
 test('background refresh preserves a draft and a property change uses the new hotel values', async ({
   page,
 }) => {
-  await page.clock.install();
+  await page.clock.setFixedTime(Date.now());
   const f = await fixture(page);
   await page.goto('/settings/general');
   await page.getByLabel('Property name', { exact: true }).fill('Draft stays');
   f.first.reservationUrl = 'https://book.example.test/server-update';
-  const readsBefore = f.reads();
-  await page.clock.fastForward(16_000);
-  await page.evaluate(() => {
-    window.dispatchEvent(new Event('offline'));
-    window.dispatchEvent(new Event('online'));
-  });
-  await expect.poll(() => f.reads()).toBeGreaterThan(readsBefore);
+  const property = await reconnectProperty(page);
+  expect(property.ok()).toBe(true);
+  expect(await property.json()).toMatchObject({ reservationUrl: f.first.reservationUrl });
   await expect(page.getByLabel('Property name', { exact: true })).toHaveValue('Draft stays');
   const dialog = page.waitForEvent('dialog');
   const selecting = page
