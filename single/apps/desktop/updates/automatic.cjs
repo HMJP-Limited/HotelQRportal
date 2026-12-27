@@ -61,7 +61,9 @@ function automatic({ clock = Date.now, check, local, notice, install }) {
   }
   function input() {
     activity = clock();
-    cancel();
+    // Activity can continue during a forced warning. Once the deadline arrives
+    // any input invalidates the final readiness check, including helper startup.
+    if (!pending?.force || activity >= pending.deadline) cancel();
   }
   async function poll() {
     if (running) return;
@@ -71,18 +73,22 @@ function automatic({ clock = Date.now, check, local, notice, install }) {
       const state = () =>
         local() || (clock() < defer ? 'postponed' : clock() - activity < 120000 ? 'busy' : null);
       const gate = await check(state() || (pending ? 'countdown' : 'idle'));
+      const force = gate?.force === true;
+      const blocked = () => (force ? local() : state());
       if (
         generation !== epoch ||
         !gate?.ready ||
         !gate.job ||
         !gate.target ||
-        state() ||
-        (pending && (pending.job !== gate.job || pending.target !== gate.target))
+        blocked() ||
+        (pending &&
+          (pending.force !== force || pending.job !== gate.job || pending.target !== gate.target))
       )
         return cancel();
-      if (!pending) pending = { job: gate.job, target: gate.target, deadline: clock() + 60000 };
+      if (!pending)
+        pending = { force, job: gate.job, target: gate.target, deadline: clock() + 60000 };
       if (clock() < pending.deadline) return notice(pending);
-      await install(pending.target, () => generation === epoch && !state());
+      await install(pending.target, () => generation === epoch && !blocked());
       cancel();
     } catch {
       cancel();
@@ -90,7 +96,7 @@ function automatic({ clock = Date.now, check, local, notice, install }) {
       running = false;
     }
   }
-  return { poll, input, postpone: () => cancel(true) };
+  return { poll, input, cancel: () => cancel(), postpone: () => cancel(true) };
 }
 function supervise({ win, session, origin, version, folder, home, local, install, ipc }) {
   const wc = win.webContents;
@@ -116,7 +122,7 @@ function supervise({ win, session, origin, version, folder, home, local, install
       announce();
     },
     install: async (target, safe) => {
-      if (stage() === target && safe()) await install(target, safe);
+      if (stage() === target && safe()) await install(target, safe, cleanScreen);
     },
     async check(blocker) {
       // Only a current, server-authorized assignment may be displayed.
@@ -124,7 +130,8 @@ function supervise({ win, session, origin, version, folder, home, local, install
       try {
         return await observe(blocker);
       } finally {
-        if (!offered || countdown?.job !== offered.job) countdown = null;
+        if (!offered || countdown?.job !== offered.job || countdown?.force !== offered.force)
+          countdown = null;
         announce();
       }
     },
@@ -161,22 +168,25 @@ function supervise({ win, session, origin, version, folder, home, local, install
     meta = await res.json();
     job = meta.job || '';
     if (!job || !meta.target || meta.target === version) return;
-    offered = { job, target: meta.target };
+    offered = { job, target: meta.target, force: meta.force === true };
     if (!meta.ready || meta.target !== stage()) return;
-    const safe = await wc.executeJavaScript(`(() => {
+    const safe = await cleanScreen();
+    draft = !safe;
+    if (!safe) return;
+    return meta;
+  }
+  function cleanScreen() {
+    return wc.executeJavaScript(`(() => {
       if(document.readyState!=='complete'||document.querySelector('dialog[open], [aria-busy=true], [role=dialog], [contenteditable=true]'))return false;
       if([...document.querySelectorAll('input:not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=range]), textarea')].some(x=>x.value && x.offsetWidth))return false;
       return location.pathname==='/' || location.pathname==='/login' ||
         !!document.querySelector('.pos-desk[data-pos-clean=yes]');
     })()`);
-    draft = !safe;
-    if (!safe) return;
-    return meta;
   }
   ipc('postpone', controller.postpone);
   ipc('activity', controller.input);
   wc.on('before-input-event', controller.input);
-  wc.on('did-start-navigation', controller.input);
+  wc.on('did-start-navigation', controller.cancel);
   const tick = setInterval(() => void controller.poll(), 15000);
   win.once('closed', () => clearInterval(tick));
   void controller.poll();

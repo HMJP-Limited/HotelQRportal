@@ -137,9 +137,16 @@ it.runIf(process.env.POS_FIXTURE)(
       const assign = { action: 'assign', devices: [id], target: b, immediate: true };
       await expect(action({ ...assign, devices: [other] })).rejects.toThrow();
       const rapid = { ...assign, dispatch: true };
+      const forced = { ...rapid, force: true };
+      await expect(action({ ...assign, force: true })).rejects.toThrow();
+      await expect(admin.change(actor, p, '', forced)).rejects.toThrow();
+      await expect(
+        admin.change({ ...actor, roles: [{ role: 'manager', propertyId: p }] }, p, 'valid', forced),
+      ).rejects.toThrow();
       await expect(action({ ...rapid, immediate: false })).rejects.toThrow();
       await action({ action: 'policy', policy: { ...defaults, rapid: false } });
       await expect(action(rapid)).rejects.toThrow();
+      await expect(action(forced)).rejects.toThrow();
       expect(
         await client.check(
           'Device ' + token,
@@ -149,13 +156,15 @@ it.runIf(process.env.POS_FIXTURE)(
       ).toMatchObject({ seconds: 1800 });
       await action({ action: 'policy', policy: defaults });
       // An offline PC can claim a committed assignment without a live listener.
-      await action(rapid);
+      await action(forced);
+      expect((await admin.read(actor, p)).devices[0]).toMatchObject({ force: true });
       expect(await check(a)).toMatchObject({ ready: true });
       await action({ action: 'pause', id });
       expect(await check(a)).not.toHaveProperty('target');
       await action({ action: 'resume', id });
       await action({ action: 'policy', policy: { ...defaults, enabled: false } });
       await expect(action(rapid)).rejects.toThrow();
+      await expect(action(forced)).rejects.toThrow();
       await action({ action: 'policy', policy: defaults });
       await db.$executeRaw`DELETE FROM pos_updates WHERE "deviceId"=${id}`;
       const waiting = client.check(
@@ -215,7 +224,16 @@ it.runIf(process.env.POS_FIXTURE)(
       });
       expect(await observe()).toMatchObject({ ready: false });
       await check(a, 'waiting', job);
-      expect(await observe()).toMatchObject({ ready: true, job, target: b });
+      expect(await observe()).toMatchObject({ ready: true, job, target: b, force: false });
+      await expect(action(rapid)).rejects.toThrow();
+      await expect(action({ ...forced, devices: [id, other] })).rejects.toThrow();
+      expect(await observe()).toMatchObject({ force: false });
+      await action(forced);
+      expect(await observe()).toMatchObject({ ready: true, force: true, job, target: b });
+      expect((await admin.read(actor, p)).history[0]?.after).toMatchObject({ force: true });
+      await action({ action: 'policy', policy: { ...defaults, rapid: false } });
+      expect(await observe()).toMatchObject({ force: false });
+      await action({ action: 'policy', policy: defaults });
       expect((await admin.read(actor, p)).devices[0]).toMatchObject({
         status: 'waiting',
         blocker: 'countdown',
@@ -262,11 +280,14 @@ it.runIf(process.env.POS_FIXTURE)(
         data: { businessDayId: day.id, cashierId: actor.id, openingMinor: 0, registerName: 'Test' },
       });
       expect(await check(a, 'staged', job)).toMatchObject({ ready: false });
+      expect(await observe()).toMatchObject({ ready: false });
       await db.tillShift.delete({ where: { id: shift.id } });
       await db.businessDay.delete({ where: { id: day.id } });
       expect(await check(a, 'installing', job)).toMatchObject({ ready: true });
+      await expect(action(forced)).rejects.toThrow();
       await expect(check(a, 'installed', job)).rejects.toThrow();
       await check(b, 'installed', job);
+      expect((await admin.read(actor, p)).devices[0]).toMatchObject({ force: false });
       await action({ action: 'rollback', id });
       expect(await check(b)).toMatchObject({ ready: true, rollback: true });
       const rollbackPlan = await check(b);

@@ -43,19 +43,18 @@ if (process.isMainFrame && location.origin === 'https://staff.ternopildew.ltd.ng
 }
 
 if (process.isMainFrame && location.origin === 'https://staff.ternopildew.ltd.ng') {
-  let banner, visible, lastActivity = 0;
+  let banner, visible, timer;
   function activity() {
-    if (Date.now() - lastActivity < 1000) return;
-    lastActivity = Date.now();
     void ipcRenderer.invoke('pos:activity').catch(() => {});
   }
   for (const name of ['pointerdown', 'keydown', 'input', 'wheel'])
     window.addEventListener(name, activity, true);
 
   function render(state) {
-    const key = state ? state.target + ':' + (state.deadline ?? '') : null;
+    const key = state ? state.job + ':' + state.force + ':' + (state.deadline ?? '') : null;
     if (visible === key) return;
     visible = key;
+    clearInterval(timer);
     banner?.remove();
     banner = null;
     if (!state || !document.body) return;
@@ -70,6 +69,20 @@ if (process.isMainFrame && location.origin === 'https://staff.ternopildew.ltd.ng
     detail.textContent = state.deadline
       ? 'POS will restart shortly if it stays idle. No action needed.'
       : 'POS will install this update automatically when safe. No action needed.';
+    if (state.force) {
+      title.textContent = 'Required POS update · ' + state.target;
+      detail.textContent = 'Finish orders and payments. POS will restart when safe.';
+      if (state.deadline) {
+        const tick = () => {
+          const left = Math.max(0, Math.ceil((state.deadline - Date.now()) / 1000));
+          detail.textContent = left
+            ? 'Restart in ' + left + ' seconds. Finish orders and payments now.'
+            : 'Checking orders, payments and printing before restart…';
+        };
+        tick();
+        timer = setInterval(tick, 1000);
+      }
+    }
     banner.append(title, detail);
     document.body.append(banner);
   }

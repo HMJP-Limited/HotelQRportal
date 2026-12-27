@@ -138,3 +138,64 @@ test('owner can navigate all Windows update views and select an eligible pilot c
     );
   }
 });
+
+test('Force Update can escalate a waiting till only after confirmation', async ({ page }) => {
+  await adminFixture(page);
+  const target = '1.0.0-rc.48.95',
+    version = '1.0.0-rc.48.94';
+  const writes: unknown[] = [];
+  await page.route('**/api/v1/superadmin/pos-updates/' + propertyId, (route) => {
+    if (route.request().method() === 'POST') {
+      writes.push(route.request().postDataJSON());
+      return route.fulfill({ json: { saved: true } });
+    }
+    return route.fulfill({
+      json: {
+        devices: [
+          {
+            id: staffId,
+            name: 'Pool Bar',
+            version,
+            target,
+            status: 'waiting',
+            channel: 'pilot',
+            seenAt: new Date().toISOString(),
+          },
+        ],
+        releases: [target, version].map((v) => ({
+          version: v,
+          sha256: 'a'.repeat(64),
+          size: 15000000,
+          expires: 1900000000,
+          channel: 'pilot',
+          notes: 'Pilot',
+        })),
+        history: [],
+        policy: { enabled: true, rapid: true, start: '02:00', end: '05:00', minutes: 30 },
+        publisher: 'a'.repeat(64),
+        timeZone: 'Africa/Lagos',
+        certExpires: '2028-12-17',
+      },
+    });
+  });
+  await page.goto('/software/updates');
+  await page.getByLabel('Signed release').selectOption(target);
+  await page.getByRole('combobox', { name: 'Install', exact: true }).selectOption('force');
+  await expect(page.getByText(/60-second warning/)).toBeVisible();
+  await page.getByLabel('Select eligible terminals').check();
+  const button = page.getByRole('button', { name: 'Force Update (1)' });
+  page.once('dialog', (dialog) => dialog.dismiss());
+  await button.click();
+  expect(writes).toHaveLength(0);
+  page.once('dialog', (dialog) => dialog.accept());
+  await button.click();
+  await expect.poll(() => writes.length).toBe(1);
+  expect(writes[0]).toEqual({
+    action: 'assign',
+    devices: [staffId],
+    target,
+    immediate: true,
+    dispatch: true,
+    force: true,
+  });
+});
