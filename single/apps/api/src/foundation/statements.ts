@@ -1,3 +1,4 @@
+import { settlements } from './settlement-review.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { StaffUserData } from '../common/decorators/request.decorators.js';
@@ -201,7 +202,7 @@ export async function financialReview(
  count(*) filter(where pending)::int open,coalesce(sum(net_total) filter(where pending),0)::text pending,
  count(*) filter(where cardinality(issues)>0)::int issues,
  encode(sha256(convert_to(string_agg(to_jsonb(bills)::text,',' order by id),'UTF8')),'hex') key,
- coalesce((select jsonb_agg(x) from (select number,status,due::text,issues from bills where due>0 or pending or cardinality(issues)>0 order by cardinality(issues) desc,due desc,number limit 100)x),'[]') exceptions from bills`;
+ coalesce((select jsonb_agg(x) from (select number,status,due::text,issues from bills where due>0 or pending or cardinality(issues)>0 order by cardinality(issues) desc,due desc,number)x),'[]') exceptions from bills`;
   const [bank] = await tx.$queryRaw<
     {
       captures: number;
@@ -212,20 +213,11 @@ export async function financialReview(
       exceptions: { number: string; method: string; reference: string; balance: string }[];
     }[]
   >`
- with payments_due as (
- select t.id,o.number,t.method,t.status,coalesce(t."providerTransactionId",t."providerRef",t.id) reference,
- t."amountMinor"-coalesce(t."refundedAmountMinor",0) net,
- case when exists(select from store_reconciled23 r where r.property_id=${p} and r.payment=t.id)
- or exists(select from settlement_lines l where l."paymentId"=t.id and l."outletId"=o."outletId" and l."amountMinor"=t."amountMinor"-coalesce(t."refundedAmountMinor",0) and l.currency=t.currency)
- then 0 else t."amountMinor"-coalesce(t."refundedAmountMinor",0)-coalesce((select sum(amount) from store_settlements24 s where s.payment=t.id and s.property_id=${p}),0) end balance
- from payments t join active_orders o on o.id=t."orderId" where o."propertyId"=${p} and not o."isSynthetic" and o."paymentMethod"<>'owner_internal'
- and t.currency=${currency} and t.status in ('captured','refunded','refund_pending','refund_unknown','refund_initiating')
- and (coalesce(t."capturedAt",t."createdAt") at time zone 'UTC' at time zone ${zone})::date between ${from}::date and ${through}::date),
- exceptions as (select * from payments_due where balance<>0 or status like 'refund_%')
+${settlements(p, zone, currency, from, through)}
  select count(*)::int captures,coalesce(sum(net),0)::text net,(select count(*)::int from exceptions) unmatched,
- encode(sha256(convert_to(string_agg(to_jsonb(payments_due)::text,',' order by id),'UTF8')),'hex') key,
+ encode(sha256(convert_to(string_agg((to_jsonb(payments_due)-'local_at'-'outlet')::text,',' order by id),'UTF8')),'hex') key,
  (select coalesce(sum(abs(balance)),0)::text from exceptions) outstanding,
- coalesce((select jsonb_agg(x) from (select number,method,reference,balance::text from exceptions order by abs(balance) desc,id limit 100)x),'[]') exceptions from payments_due`;
+ coalesce((select jsonb_agg(x) from (select number,method,reference,balance::text from exceptions order by abs(balance) desc,id)x),'[]') exceptions from payments_due`;
   const merged = await tx.$queryRaw<
     {
       id: string;

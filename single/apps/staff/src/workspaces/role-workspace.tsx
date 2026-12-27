@@ -55,6 +55,7 @@ import { HotelControls } from '../features/hotel-controls.js';
 import { Metric, Graph, Health, Rack, num } from './visuals.js';
 import './dashboard.css';
 
+const DailyReview=lazy(async()=>({default:(await import('./daily-review.js')).DailyReview}));
 const FinancialReview = lazy(async () => ({ default: (await import('./financial-review.js')).FinancialReview }));
 const InventoryOnboarding = lazy(async () => ({ default: (await import('./inventory-onboarding.js')).InventoryOnboarding }));
 const Rollout = lazy(async () => ({ default: (await import('./rollout.js')).Rollout }));
@@ -274,7 +275,7 @@ function Workspace({
     queryKey: ['stores', p, user.id, 'dashboard'],
     queryFn: () => api<StoreData>(path + '?dashboard=1'),
     enabled:
-      canStock && (!f || ['actions', 'detail', 'inventory-onboarding', 'financial-statements'].includes(page) || page === 'control' || !!editor),
+      canStock && (!f || ['actions', 'detail', 'inventory-onboarding', 'financial-statements','daily-review'].includes(page) || page === 'control' || !!editor),
     refetchInterval: 60000,
     retry: 1,
     gcTime: 0,
@@ -511,6 +512,7 @@ function Workspace({
   const nav: Nav[] = [
     ['home', management ? 'Management dashboard' : f ? 'Accounts dashboard' : 'Stores dashboard', LayoutDashboard],
     ...balancePages.filter(([, , ,view])=>view==='mine'?balanceRights?.mine:(view==='verify'?balanceRights?.verify:balanceRights?.team)).map(([id,label,icon]):Nav=>[id,label,icon]),
+    ...(!outlet && launchAccess.data?.financial ? [['daily-review','Daily reconciliation',CalendarCheck] as Nav]:[]),
     ...(!outlet && launchAccess.data?.inventory ? [['inventory-onboarding', 'Inventory onboarding', Boxes] as Nav] : []),
     ...(!outlet && launchAccess.data?.visible ? [['rollout', 'Parallel operations', CalendarCheck] as Nav] : []),
     ...(!outlet && launchAccess.data?.financial ? [['financial-statements', 'Financial statements', FileCheck] as Nav] : []),
@@ -673,6 +675,7 @@ function Workspace({
         <button onClick={() => go('home')}>Return to dashboard</button>
       </main>,
     );
+  if(page==='daily-review')return frame(<><DailyReview p={p} key={p+user.id} user={user.id} go={go} match={s?.forms.some(t=>t.action==='BankBatch')?initial=>actions.launch('BankBatch',initial):undefined}/>{editorPanel}</>)
   if (page === 'financial-statements') return frame(<>
     <FinancialReview key={p+user.id+focus} user={user.id} p={p} week={focus}
       match={s?.forms.some(t=>t.action==='BankBatch')?initial=>actions.launch('BankBatch',initial):undefined}/>

@@ -1,3 +1,4 @@
+import { closeCommand, dailyReview, reviewRights } from './daily-review.js';
 import { financialReview, statementAction } from './statements.js';
 import {
   BadRequestException,
@@ -73,6 +74,46 @@ export class FoundationController {
       },
       { isolationLevel: 'RepeatableRead', timeout: 20000 },
     );
+  }
+  @Get(':propertyId/daily/access')
+  @Header('Cache-Control', 'no-store')
+  accessDaily(@CurrentUser() user: StaffUserData, @Param('propertyId', ParseUUIDPipe) p: string) {
+    return this.db.$transaction(async (tx) => ({ visible: !!(await reviewRights(tx, p, user)) }));
+  }
+  @Get(':propertyId/daily')
+  @Header('Cache-Control', 'no-store')
+  getDaily(
+    @CurrentUser() user: StaffUserData,
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @Query('from') from?: string,
+    @Query('through') through?: string,
+  ) {
+    return this.db.$transaction((tx) => dailyReview(tx, p, user, from, through), {
+      isolationLevel: 'RepeatableRead',
+      timeout: 25000,
+    });
+  }
+  @Post(':propertyId/daily')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  async postDaily(
+    @CurrentUser() user: StaffUserData,
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @Body(new ZodValidationPipe(closeCommand)) body: z.infer<typeof closeCommand>,
+    @Headers('x-step-up-token') proof?: string,
+  ) {
+    if (!this.auth.verifyStepUp(proof, user.id))
+      throw new ForbiddenException({
+        error: { code: 'STEP_UP_REQUIRED', message: 'Verify your identity to continue.' },
+      });
+    await this.db.$transaction(
+      async (tx) => {
+        await lock(tx, p);
+        await dailyReview(tx, p, user, body.from, body.through, body);
+      },
+      { isolationLevel: 'Serializable', timeout: 25000 },
+    );
+    return { recorded: true };
   }
   @Get(':propertyId/statements')
   @Header('Cache-Control', 'no-store')

@@ -989,3 +989,73 @@ it('merges one verified tender across scoped checks with atomic rollback, replay
   expect((await till.bulkCollect(outlet, actor, request)).repeated).toBe(true);
   expect(await db.cashCollection.count({ where: { shiftId: shift.id } })).toBe(2);
 });
+import { dailyReview, closeCommand } from './daily-review.js';
+it('separates fulfilment from settlement, requires independent evidence for quiet days and reopens after late activity', async () => {
+  const { p, owner, finance, admin, member, outlet, worker, today } = await fixture();
+  const from = dayOffset(today, -2),
+    through = dayOffset(today, -1);
+  type Who = Parameters<typeof dailyReview>[2];
+  const get = (u: Who, action?: Parameters<typeof dailyReview>[5]) =>
+    db.$transaction((tx) => dailyReview(tx, p, u, from, through, action));
+  await expect(get(worker)).rejects.toThrow();
+  await expect(get(await member('manager', outlet))).rejects.toThrow();
+  const director = await member('director');
+  expect((await get(director)).rights.manage).toBe(false);
+  const order = await db.order.create({
+    data: {
+      propertyId: p,
+      outletId: outlet,
+      number: uuid(),
+      placedAt: new Date(from + 'T10:00Z'),
+      subtotalMinor: 12000,
+      totalMinor: 12000,
+      serviceChargeMinor: 0,
+      taxMinor: 0,
+      paymentMethod: 'manual_pos',
+      currency: 'NGN',
+    },
+  });
+  await db.payment.create({
+    data: {
+      orderId: order.id,
+      provider: 'manual',
+      method: 'manual_pos',
+      currency: 'NGN',
+      idempotencyKey: uuid(),
+      amountMinor: 12000,
+      status: 'captured',
+      capturedAt: new Date(from + 'T10:01Z'),
+    },
+  });
+  const r = await get(owner);
+  expect(r.items.find((x) => x.category === 'Orders')).toMatchObject({ due: 0, pending: true });
+  expect(r.items.find((x) => x.category === 'Collections')).toMatchObject({
+    due: 12000,
+    status: 'Unmatched',
+  });
+  expect(r.items.some((x) => x.action === 'NoTrade' && x.at === from)).toBe(false);
+  const day = r.items.find((x) => x.action === 'NoTrade')!;
+  const cmd = closeCommand.parse({
+    id: day.id,
+    version: day.version,
+    owner: finance.id,
+    from,
+    through,
+    due: today,
+    decision: 'Submit',
+    revision: 0,
+    note: 'Confirmed closed for repairs',
+  });
+  await expect(get(director, cmd)).rejects.toThrow();
+  await get(finance, cmd);
+  await expect(get(finance, cmd)).rejects.toThrow();
+  const agree = { ...cmd, decision: 'Approve' as const, revision: 1 };
+  await expect(get(finance, agree)).rejects.toThrow();
+  await get(admin, agree);
+  expect((await get(owner)).items.some((i) => i.status === 'No trading')).toBe(true);
+  await db.order.update({
+    where: { id: order.id },
+    data: { placedAt: new Date(through + 'T11:00Z') },
+  });
+  expect((await get(owner)).items.some((i) => i.status === 'No trading')).toBe(false);
+});

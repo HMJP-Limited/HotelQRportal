@@ -134,7 +134,7 @@ function sections(r: Review): Section[][] {
         ]),
       },
       {
-        title: 'Orders for review · first 100',
+        title: 'Orders for review',
         headers: ['Order', 'Status', 'Due', 'Checks'],
         widths: [3, 2, 2, 3],
         rows: o.exceptions.map((x) => [
@@ -145,7 +145,7 @@ function sections(r: Review): Section[][] {
         ]),
       },
       {
-        title: 'Settlement exceptions · first 100 allocations',
+        title: 'Settlement exceptions',
         headers: ['Order', 'Reference', 'Method', 'Unmatched'],
         widths: [3, 3, 2, 2],
         rows: bank.exceptions.map((x) => [
@@ -238,6 +238,60 @@ function sections(r: Review): Section[][] {
       },
     ],
   ];
+}
+function ReviewTable({ t }: { t: Section }) {
+  const [page, turn] = useState(0);
+  const [query, search] = useState('');
+  const rows = t.rows.filter((row) =>
+    row.join(' ').toLowerCase().includes(query.toLowerCase().trim()),
+  );
+  const last = Math.max(0, Math.ceil(rows.length / 50) - 1),
+    index = Math.min(last, page);
+  return (
+    <>
+      {t.rows.length > 10 && (
+        <div className="run-row">
+          <input
+            aria-label={'Filter ' + t.title}
+            type="search"
+            value={query}
+            placeholder="Find in this table"
+            onChange={(e) => {
+              search(e.target.value);
+              turn(0);
+            }}
+          />
+          <button disabled={!index} onClick={() => turn(index - 1)}>
+            Previous
+          </button>
+          {rows.length} rows · {index + 1} / {last + 1}
+          <button disabled={index >= last} onClick={() => turn(index + 1)}>
+            Next
+          </button>
+        </div>
+      )}
+      <div className="run-table">
+        <table>
+          <thead>
+            <tr>
+              {t.headers.map((x) => (
+                <th key={x}>{x}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.slice(index * 50, index * 50 + 50).map((row, i) => (
+              <tr key={i}>
+                {row.map((x, j) => (
+                  <td key={j}>{x}</td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </>
+  );
 }
 export function FinancialReview({
   week,
@@ -502,26 +556,7 @@ export function FinancialReview({
           {!t.rows.length ? (
             <p>No entries.</p>
           ) : (
-            <div className="run-table">
-              <table>
-                <thead>
-                  <tr>
-                    {t.headers.map((x) => (
-                      <th key={x}>{x}</th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {t.rows.map((row, i) => (
-                    <tr key={i}>
-                      {row.map((x, j) => (
-                        <td key={j}>{x}</td>
-                      ))}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <ReviewTable t={t} key={r.from + r.through + t.title} />
           )}
         </section>
       ))}

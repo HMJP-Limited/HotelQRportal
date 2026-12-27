@@ -1,3 +1,4 @@
+import { tradingCalendar } from './trading-calendar.js';
 import { createHash } from 'node:crypto';
 import { builtins } from './accounts.js';
 import {
@@ -72,13 +73,31 @@ export async function activity(c: Scope, end: string) {
  left join open_orders r on r.outlet=o.id and r.d=d.d
  where o."propertyId"=${p} and (o.status='active' or b.id is not null or t.location is not null or r.n>0)
  order by d.d,o.id`;
+  // A no-trade decision is valid only while the outlet still has no activity.
+  if (rows.some((r) => r.status === 'Missing')) {
+    const verified = new Set(
+      (await tradingCalendar(tx, p, zone, dayOffset(end, -6), end))
+        .filter((d) => d.verified)
+        .map((d) => d.outlet + '/' + d.day),
+    );
+    for (const row of rows)
+      if (row.status === 'Missing' && verified.has(row.outlet + '/' + row.day)) {
+        row.status = 'No trading';
+        row.fingerprint = 'verified-no-trading';
+      }
+  }
   return Array.from({ length: 7 }, (_, i) => {
     const day = dayOffset(end, i - 6),
       outlets = rows.filter((r) => r.day === day);
     const clear =
       outlets.length > 0 &&
       outlets.every(
-        (r) => r.status === 'closed' && !r.unmatched && !r.pending && !r.variance && !r.issues,
+        (r) =>
+          ['closed', 'No trading'].includes(r.status) &&
+          !r.unmatched &&
+          !r.pending &&
+          !r.variance &&
+          !r.issues,
       );
     const key = digest(outlets);
     return {
