@@ -94,6 +94,23 @@ export class TenantPrismaClient extends PrismaClient {
   constructor(options?: Prisma.PrismaClientOptions) {
     super(options);
     this.$use(tenantMiddleware);
+    // Prisma 5 can report success if a deferred constraint fails at COMMIT
+    // in an interactive transaction. Flush the stock checks while errors still
+    // propagate to the caller. Batch transactions already surface commit errors.
+    this.$transaction = new Proxy(this.$transaction, {
+      apply(target, client, args) {
+        const [work, options] = args;
+        if (typeof work !== 'function') return Reflect.apply(target, client, args);
+        return Reflect.apply(target, client, [
+          async (tx: Prisma.TransactionClient) => {
+            const result = await work(tx);
+            await tx.$executeRaw`SET CONSTRAINTS shift_items, shift_status, shift_split, shift_attribution, shift_routing IMMEDIATE`;
+            return result;
+          },
+          options,
+        ]);
+      },
+    });
   }
 }
 
