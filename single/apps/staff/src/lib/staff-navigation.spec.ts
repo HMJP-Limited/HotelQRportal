@@ -79,10 +79,8 @@ describe('staff navigation access policy', () => {
     expect(visible).toContain('/finance');
     expect(visible).not.toContain('/runner');
   });
-  it('owners can oversee the cashier workspace without placing orders', () => {
-    expect(paths(user('group_admin'))).toEqual(
-      STAFF_PORTAL_PAGES.map((page) => page.to).filter((path) => path !== '/assisted-orders'),
-    );
+  it('whole owners can open every page including assisted ordering', () => {
+    expect(paths(user('group_admin'))).toEqual(STAFF_PORTAL_PAGES.map((page) => page.to));
     expect(paths(user('group_admin', 'outlet'))).toEqual(['/', '/security']);
     expect(isHotelOwner(user('group_admin', 'outlet'))).toBe(false);
     expect(paths(user('unknown'))).toEqual(['/', '/security']);
@@ -141,14 +139,7 @@ it('groups sidebar links independently of mobile workspaces', () => {
 });
 
 it('management blocks order taking even with a second operational assignment or task', () => {
-  for (const role of [
-    'manager',
-    'director',
-    'accountant',
-    'property_admin',
-    'group_admin',
-    'supervisor',
-  ]) {
+  for (const role of ['manager', 'director', 'accountant', 'property_admin', 'supervisor']) {
     const actor = {
       ...user(role),
       roles: [...user(role).roles, ...user('cashier').roles],
@@ -161,4 +152,10 @@ it('management blocks order taking even with a second operational assignment or 
     canSee({ ...user('cashier'), ...{ supervisor: true } }, '/assisted-orders', 'property'),
   ).toBe(false);
   expect(canSee(user('cashier'), '/my-balances', 'property')).toBe(true);
+  const owner = {
+    ...user('group_admin'),
+    roles: [...user('group_admin').roles, ...user('cashier').roles],
+  };
+  for (const path of ['/my-balances', '/assisted-orders'])
+    expect(canSee(owner, path, 'property')).toBe(true);
 });

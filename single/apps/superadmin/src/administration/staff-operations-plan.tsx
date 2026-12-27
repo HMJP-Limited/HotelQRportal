@@ -1,4 +1,3 @@
-import { McpFeatureCoverage } from './mcp-feature-coverage.js';
 import { McpControls } from './mcp-controls.js';
 import { TimeoutEditor } from './timeout-editor.js';
 import { AccessPage, type AccessNavigation } from './access-ui.js';
@@ -137,7 +136,6 @@ export function StaffMcpPlan({
       description="Connect approved assistants to HotelQR through the Model Context Protocol."
     >
       <McpControls key={propertyId} propertyId={propertyId} />
-      <McpFeatureCoverage />
       <section className="staff-panel ops-plan">
         <h2>Implementation contract</h2>
         {requirements.map(([name, body]) => (
