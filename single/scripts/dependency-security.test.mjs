@@ -93,3 +93,17 @@ test(
     }
   },
 );
+
+test('BullMQ repeat and scheduler paths preserve Lagos time, bounds and intervals', () => {
+  const { getNextMillis, defaultRepeatStrategy } = apiRequire('bullmq');
+  const before = Date.parse('2026-12-26T22:59:00Z');
+  const midnight = Date.parse('2026-12-26T23:00:00Z');
+  const options = { pattern: '0 0 * * *', tz: 'Africa/Lagos' };
+  for (const schedule of [getNextMillis, defaultRepeatStrategy]) {
+    assert.equal(schedule(before, options), midnight);
+    assert.equal(schedule(midnight, options), midnight + 86_400_000);
+    assert.equal(schedule(before, { ...options, endDate: new Date(before + 1000) }), undefined);
+    assert.throws(() => schedule(before, { pattern: 'invalid' }));
+  }
+  assert.equal(getNextMillis(before, { every: 60_000 }), midnight);
+});

@@ -37,8 +37,10 @@ jobs:
         with:
           languages: javascript-typescript
       - run: pnpm install --frozen-lockfile
-      - name: Block high and critical production dependency advisories
-        run: pnpm audit --audit-level high --prod
+      - name: Audit all locked workspace and Legacy dependencies
+        run: |
+          pnpm audit --audit-level low
+          npm --prefix apps/desktop/legacy audit --package-lock-only --audit-level=low
       - run: pnpm build
       - name: Test SARIF security gate
         run: node --test scripts/sarif-security-gate.test.mjs
@@ -92,6 +94,8 @@ jobs:
       - run: pnpm build
       - run: pnpm lint
       - run: pnpm typecheck
+      - run: npm --prefix apps/desktop/legacy ci --ignore-scripts --omit=optional --no-audit
+      - run: node --test scripts/legacy-dependency.test.mjs
       - run: pnpm test:unit
       - run: pnpm sri:test
       - run: pnpm openapi

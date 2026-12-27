@@ -88,8 +88,8 @@ def consolidate(container, output, overrides):
         return json.loads(capture(*cmd,'config','--format','json'))
     current=resolve(old)
     selected = dict(v.split('=',1) for v in overrides)
-    if set(selected) - {'api','edge'}:
-        raise ValueError('Only api and edge can be released here')
+    if set(selected) - {'api','edge','guest'}:
+        raise ValueError('Only api, edge and guest can be released here')
     for service,tag in selected.items():
         inspect(tag)
         current['services'][service]['image']=tag
