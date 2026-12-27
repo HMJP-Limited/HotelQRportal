@@ -10,7 +10,7 @@ import {
 import { deskCommand } from '../staff/desk.controller.js';
 import type { RegisterRead, RegisterWrite, ToolContext } from './tools.js';
 
-const staff = STAFF_ACCESS_GROUPS.map((r) => r.role);
+const staff = STAFF_ACCESS_GROUPS.map((r) => r.role).filter((r) => r !== 'director');
 const browse = z.strictObject({
   outletId: z.uuid().optional(),
   status: z.string().max(60).optional(),
@@ -161,7 +161,7 @@ export function registerDesks(read: RegisterRead, write: RegisterWrite) {
           rows: matches.slice((i.page - 1) * i.pageSize, i.page * i.pageSize),
         };
       },
-      true,
+      false,
     );
   }
   // Derive the command shapes from the portal. Each tool fixes both the page and the allowed actions.
@@ -215,7 +215,7 @@ export function registerDesks(read: RegisterRead, write: RegisterWrite) {
         body: command,
         preview: { command, ...(await preview(c, page, command)) },
       }),
-      true,
+      false,
     );
   }
 }

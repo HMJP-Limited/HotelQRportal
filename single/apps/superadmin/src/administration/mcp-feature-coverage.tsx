@@ -286,7 +286,7 @@ const groups: ReadonlyArray<{ title: string; rows: readonly Feature[] }> = [
       ],
       [
         'Report Schedules',
-        null,
+        'Owners can list schedules and prepare creation, edits or a pause for confirmation.',
         'Create, edit or pause daily, weekly, monthly, quarterly, semiannual and annual schedules.',
       ],
       [

@@ -4,7 +4,11 @@ import type { Tx } from './model.js';
 import { counterOnly } from '../catalog/stores.js';
 
 export async function rolloutAccess(tx: Tx, p: string, user: StaffUserData) {
-  if (!user.familyId || user.lockedStation || user.roles.some((r) => r.role === 'director'))
+  if (
+    !(user.familyId || user.mcpGrantId) ||
+    user.lockedStation ||
+    user.roles.some((r) => r.role === 'director')
+  )
     return null;
   const person = await tx.user.findUnique({
     where: { id: user.id },

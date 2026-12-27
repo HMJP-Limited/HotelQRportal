@@ -5,6 +5,7 @@ import { ownerApi } from '../api.js';
 import { AccessState, AccessNotice, useAccessMutation } from './access-ui.js';
 import { STAFF_ACCESS_GROUPS } from '@hotelqr/contracts';
 type Client = {
+  blockedTools?: string[];
   id: string;
   name: string;
   groups: string[];
@@ -13,6 +14,7 @@ type Client = {
   redirects: string[];
 };
 type State = {
+  tools?: { name: string; group: string; description: string }[];
   enabled: boolean;
   endpoint: string;
   groups: string[];
@@ -96,8 +98,9 @@ function RegistrationGuide({ endpoint }: { endpoint: string }) {
         </p>
         <p>
           Choose an assigned outlet at consent. In a new chat, select the plugin and ask “Use
-          get_my_scope to show my role and outlet, then use list_orders to show my queue.” Compare
-          the result with that person’s staff portal for the same outlet.
+          get_my_scope to show my role, outlet and allowed tools.” Try list_orders for service
+          staff, get_director_dashboard for directors or get_stores for stock keepers when
+          available. Compare the result with that person’s staff portal for the same outlet.
         </p>
         <p>
           Check that an order outside the grant is denied. For kitchen, bar and runner accounts,
@@ -143,6 +146,7 @@ export function McpControls({ propertyId }: { propertyId: string }) {
   const [name, setName] = useState(''),
     [redirect, setRedirect] = useState(''),
     [groups, setGroups] = useState(['identity', 'orders']),
+    [blockedTools, setBlockedTools] = useState<string[]>([]),
     [roles, setRoles] = useState<string[]>([]),
     [outlets, setOutlets] = useState<string[]>([]),
     [notice, info] = useState(''),
@@ -163,6 +167,7 @@ export function McpControls({ propertyId }: { propertyId: string }) {
         setRedirect('');
         setEditing(null);
         setRoles([]);
+        setBlockedTools([]);
         setGroups(['identity', 'orders']);
         setOutlets([]);
       }
@@ -247,6 +252,7 @@ export function McpControls({ propertyId }: { propertyId: string }) {
                       setRedirect(c.redirects[0] ?? '');
                       setGroups(c.groups);
                       setRoles(c.roles);
+                      setBlockedTools(c.blockedTools ?? []);
                       setOutlets(c.outletIds);
                       if (formPanel.current) {
                         formPanel.current.open = true;
@@ -292,6 +298,7 @@ export function McpControls({ propertyId }: { propertyId: string }) {
                       groups,
                       roles,
                       outletIds: outlets,
+                      blockedTools,
                     },
                   });
                 }}
@@ -328,6 +335,40 @@ export function McpControls({ propertyId }: { propertyId: string }) {
                   value={groups}
                   change={setGroups}
                 />
+                <details>
+                  <summary>Individual tool restrictions ({blockedTools.length} blocked)</summary>
+                  <p>
+                    Blocked tools are unavailable to everyone on this connection. Role and hotel
+                    permissions still apply to all other tools.
+                  </p>
+                  {data.groups
+                    .filter((group) => groups.includes(group))
+                    .map((group) => (
+                      <details key={group}>
+                        <summary>{group}</summary>
+                        {(data.tools ?? [])
+                          .filter((t) => t.group === group)
+                          .map((t) => (
+                            <label key={t.name} style={{ display: 'block', padding: '8px' }}>
+                              <input
+                                type="checkbox"
+                                checked={blockedTools.includes(t.name)}
+                                onChange={(e) =>
+                                  setBlockedTools(
+                                    e.target.checked
+                                      ? [...blockedTools, t.name]
+                                      : blockedTools.filter((k) => k !== t.name),
+                                  )
+                                }
+                              />{' '}
+                              Block <code>{t.name}</code>
+                              <br />
+                              <small>{t.description}</small>
+                            </label>
+                          ))}
+                      </details>
+                    ))}
+                </details>
                 <Choices
                   title="Staff roles"
                   options={STAFF_ACCESS_GROUPS.map((r) => ({ id: r.role, name: r.name }))}
@@ -357,6 +398,7 @@ export function McpControls({ propertyId }: { propertyId: string }) {
                       setRedirect('');
                       setGroups(['identity', 'orders']);
                       setRoles([]);
+                      setBlockedTools([]);
                       setOutlets([]);
                     }}
                   >

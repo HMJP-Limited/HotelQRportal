@@ -1,3 +1,5 @@
+import { registerPermissions } from './permission-tools.js';
+import { takesOrders, managementOnly } from '@hotelqr/contracts';
 import { catalogue } from './discovery.js';
 import { registerStaffWorkflows, workflowGrant } from './staff-workflows.js';
 import { creditedOrders } from '../order/order-attribution.js';
@@ -20,7 +22,6 @@ import {
   AssistedDraftSchema,
   ASSISTED_ORDER_ROLES,
   CASHIER_ROLES,
-  requiresCashier,
   CreateStaffShiftSchema,
   CreateStaffInvitationSchema,
   STAFF_ACCESS_GROUPS,
@@ -149,7 +150,8 @@ export class ToolContext {
   async orders(input: z.output<typeof page>, only?: string, queue?: 'kitchen' | 'delivery') {
     const { outletId, limit, search, status, after } = input;
     const outletSettings = await this.outlet(outletId);
-    const full = this.has(service),
+    const full =
+        this.has(service) || !!this.actor.grants?.some((g) => g.tasks.includes('orders.take')),
       kitchen = this.has(prep),
       runner = this.has(deliver);
     const station =
@@ -1146,7 +1148,11 @@ write(
       where: { outletId: i.outletId, id: i.outletMenuItemId },
       select: { id: true, revision: true, kitchenStation: true },
     });
-    if (!c.has(['kitchen', 'manager']) && row.kitchenStation !== 'bar')
+    if (
+      !workflowGrant(c.access, 'set_availability') &&
+      !c.has(['kitchen', 'manager']) &&
+      row.kitchenStation !== 'bar'
+    )
       throw new ForbiddenException();
     return {
       method: i.available ? 'DELETE' : 'POST',
@@ -1291,7 +1297,7 @@ read(
     const o = c.access.grant.outletId;
     if (o) q.set('outletId', o);
     const result = await c.native<{ items: { outletIds: string[] }[]; nextCursor: string | null }>(
-      'reports/my?' + q,
+      (c.has([]) ? 'reports/runs?' : 'reports/my?') + q,
     );
     return {
       ...result,
@@ -1894,6 +1900,45 @@ for (const mode of ['mine', 'outlet'] as const) {
   );
 }
 
+// Property endpoints without an explicit outlet argument may only run when
+// every assignment in the native actor is confined to the consented outlet.
+const nativeScope = new Set([
+  'get_my_access',
+  'list_service_dispatch',
+  'prepare_service_dispatch',
+  'list_my_shifts',
+  'prepare_shift_request',
+  'list_shift_handovers',
+  'prepare_shift_handover',
+  'list_staff_approvals',
+  'list_staff_notifications',
+  'prepare_read_notifications',
+  'list_stock_requests',
+  'prepare_stock_request',
+  'get_team',
+  'export_team',
+  'get_staff_shifts',
+  'get_staff_shift_details',
+  'manage_staff_shift',
+  'get_stores',
+  'prepare_store_operation',
+  'get_executive_orders',
+  'prepare_executive_decision',
+  'get_oversight_report',
+  'get_director_dashboard',
+  'get_director_trade',
+  'get_director_distributions',
+  'get_director_executive',
+  'review_director_exception',
+  'prepare_director_analysis',
+  'list_split_tickets',
+  'prepare_split_ticket',
+  'get_duty_stock',
+  'record_stock_count',
+  'adjust_stock',
+  'get_live_service',
+]);
+const specialists = ['director', 'stock_keeper'];
 function accessReason(a: McpAccess, t: Tool) {
   if (!a.groups.includes(t.group)) return 'group_not_granted';
   if (
@@ -1913,15 +1958,72 @@ function accessReason(a: McpAccess, t: Tool) {
   )
     return 'role_required';
   if (t.whole && a.grant.outletId) return 'property_grant_required';
+  const { actor, grant } = a;
+  const owner = actor.roles.some((r) => r.role === 'group_admin' && !r.outletId);
+  if (a.client?.blockedTools?.includes(t.name)) return 'tool_blocked';
+  if (
+    actor.roles.some((r) => r.role === 'director') &&
+    (!actor.roles.every((r) => r.role === 'director') ||
+      (!t.roles.includes('director') &&
+        !['get_my_scope', 'explain_my_access', 'list_outlets'].includes(t.name)))
+  )
+    return 'director_scope';
+  if (
+    grant.outletId &&
+    (nativeScope.has(t.name) || t.name.includes('breakfast')) &&
+    actor.roles.some((r) => r.outletId !== grant.outletId)
+  )
+    return 'property_grant_required';
+  if (
+    ['place_assisted_order', 'quote_order'].includes(t.name) &&
+    !owner &&
+    !takesOrders(actor, grant.propertyId, grant.outletId ?? undefined)
+  )
+    return 'order_taker_required';
+  if (['list_my_reports', 'get_report_download'].includes(t.name) && !owner && !a.reportsAllowed)
+    return 'report_recipient_required';
+  if (t.group === 'reception' && t.name.includes('breakfast')) {
+    if (!owner && managementOnly(actor, grant.propertyId) && a.breakfast) {
+      if (!a.breakfast.view || (t.name === 'list_breakfast_receipts' && !a.breakfast.financial))
+        return 'observer_only';
+    }
+    const b = a.breakfast;
+    if (t.prepare && !owner && managementOnly(actor, grant.propertyId)) return 'observer_only';
+    if (workflowGrant(a, t.name)) return 'allowed';
+    if (b && !owner) {
+      if (!b.view) return 'breakfast_required';
+      if (t.name === 'list_breakfast_receipts')
+        return b.payment || b.financial ? 'allowed' : 'financial_required';
+      if (t.name === 'list_breakfast_rooms') return 'allowed';
+      if (t.name === 'prepare_breakfast_rooms')
+        return b.correct && b.approve && b.requests && b.occupancy
+          ? 'allowed'
+          : 'breakfast_lead_required';
+      if (t.name === 'prepare_breakfast_delivery')
+        return b.delivery && b.requests ? 'allowed' : 'delivery_required';
+      return b.occupancy ||
+        b.guests ||
+        b.prepare ||
+        b.requests ||
+        b.correct ||
+        b.approve ||
+        b.delivery
+        ? 'allowed'
+        : 'observer_only';
+    }
+  }
+  if (a.duty && ['get_hotel_controls', 'prepare_hotel_control'].includes(t.name)) return 'allowed';
+  if (a.storeDuty && ['get_stores', 'prepare_store_operation'].includes(t.name)) return 'allowed';
+  if (a.sku && ['get_sku_catalogue', 'register_sku'].includes(t.name)) return 'allowed';
+  if (a.sku === 'inventory' && ['get_stores', 'prepare_store_operation'].includes(t.name))
+    return 'allowed';
   if (workflowGrant(a, t.name)) return 'allowed';
   if (
-    !a.actor.roles.some(
-      (r) => (r.role === 'group_admin' && !requiresCashier(t.roles)) || t.roles.includes(r.role),
-    )
+    ['get_my_scope', 'explain_my_access', 'list_outlets'].includes(t.name) &&
+    actor.roles.some((r) => specialists.includes(r.role))
   )
-    return requiresCashier(t.roles) ? 'cashier_required' : 'role_required';
-  if (['list_my_reports', 'get_report_download'].includes(t.name) && !a.reportsAllowed)
-    return 'report_recipient_required';
+    return 'allowed';
+  if (!owner && !actor.roles.some((r) => t.roles.includes(r.role))) return 'role_required';
   return 'allowed';
 }
 export const toolsFor = (a: McpAccess) => registry.filter((t) => accessReason(a, t) === 'allowed');
@@ -1929,6 +2031,9 @@ const grantedNames = (a: McpAccess) =>
   [...toolsFor(a).map((t) => t.name), 'get_command_status'].sort();
 export type RegisterRead = typeof read;
 export type RegisterWrite = typeof write;
+registerPermissions(read, write);
+export const toolDirectory = () =>
+  registry.map(({ name, group, description }) => ({ name, group, description }));
 registerStaffWorkflows(read, write);
 registerInsights(read);
 registerOperations(write);
@@ -1936,8 +2041,19 @@ registerConfiguration(read, write);
 
 export function requiresStepUp(tool: Tool) {
   return (
+    tool.group === 'hotel_controls' ||
+    tool.group === 'staff_access' ||
     (tool.whole && tool.roles.length === 1 && tool.roles[0] === 'group_admin') ||
     [
+      'prepare_executive_decision',
+      'prepare_director_analysis',
+      'review_director_exception',
+      'prepare_outlet_move',
+      'prepare_split_collection',
+      'manage_staff_shift',
+      'adjust_stock',
+      'prepare_store_operation',
+      'prepare_executive_conversion',
       'prepare_order_reassignment',
       'prepare_breakfast_update',
       'prepare_breakfast_delivery',

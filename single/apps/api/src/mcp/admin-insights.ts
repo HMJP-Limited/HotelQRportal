@@ -266,6 +266,7 @@ export function registerInsights(read: RegisterRead) {
           name: true,
           enabled: true,
           roles: true,
+          blockedTools: true,
           groups: true,
           grants: {
             where: {

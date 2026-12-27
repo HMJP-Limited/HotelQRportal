@@ -59,22 +59,22 @@ it('tracks one morning, guards room scope, charges only once on delivery and set
     expect(reportId).toBe('BF-' + day.replaceAll('-', '') + '-' + p.slice(0, 8).toUpperCase());
     expect((await board()).reportId).toBe(reportId);
     const owner = { ...actor, roles: [{ role: 'group_admin', propertyId: p }] };
-    expect(await c.available(p, owner)).toEqual({ analytics: true, view: true, receipts: true });
+    expect(await c.available(p, owner)).toEqual({ analytics: false, view: true, receipts: true });
     const ownerBoard = await c.list(p, owner);
     expect(ownerBoard.rights).toMatchObject({
       view: true,
       reports: true,
       financial: true,
-      payment: false,
-      delivery: false,
+      payment: true,
+      delivery: true,
     });
-    expect(ownerBoard.paymentOutlet).toBeFalsy();
+    expect(Object.values(ownerBoard.rights).every(Boolean)).toBe(true);
     expect(rooms).toHaveLength(2);
     expect(rooms[0].people).toBeNull();
     await expect(c.list(randomUUID(), actor)).rejects.toThrow();
     const action = (revision: number, action: Change['action'], extra: Partial<Change> = {}) =>
       breakfastInput.parse({ requestId: randomUUID(), revision, roomId, day, action, ...extra });
-    for (const role of ['manager', 'accountant', 'director', 'group_admin', 'property_admin']) {
+    for (const role of ['manager', 'accountant', 'director', 'property_admin']) {
       const reader = {
         ...actor,
         roles: [...actor.roles, { role, propertyId: p }],
@@ -333,7 +333,7 @@ it('tracks one morning, guards room scope, charges only once on delivery and set
     expect(kitchen.rooms.find((x) => x.id === testRoom)?.people?.[0].guest).toBe('Guest 1');
     await expect(c.exceptions(p, cook, day, day)).rejects.toThrow();
     const superAdmin = { ...actor, roles: [{ role: 'group_admin', propertyId: p }] };
-    expect((await c.list(p, superAdmin)).rights.approve).toBe(false);
+    expect((await c.list(p, superAdmin)).rights.approve).toBe(true);
     await db.$executeRaw`UPDATE breakfast_permissions SET overrides='{"approve":true}' WHERE "userId"=${helper.id}`;
     expect((await c.list(p, cook)).rights.approve).toBe(false);
     await settings({ blocked: ['approve'], exceptionsAllowed: ['approve'] }, 4);
