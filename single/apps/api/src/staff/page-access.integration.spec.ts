@@ -1,3 +1,4 @@
+import { accessReview } from './access-review.js';
 import { customGroups, groupEdit } from './custom-groups.js';
 import { STAFF_ACCESS_GROUPS } from '@hotelqr/contracts';
 import { ReportPermissions } from '../reports/report-permissions.js';
@@ -107,7 +108,24 @@ it('binds tasks to a current hotel assignment with scoped edits, audit, immediat
         ).rejects.toThrow();
         await expect(saveTasks(tx, owner, p, { ...input, path: '/runner' })).rejects.toThrow();
         await expect(saveTasks(tx, owner, p, { ...input, outletId: elsewhere })).rejects.toThrow();
-        await saveTasks(tx, owner, p, input);
+        await expect(
+          saveTasks(tx, owner, p, { ...input, expiresAt: new Date(0).toISOString() }),
+        ).rejects.toThrow(/future/);
+        await saveTasks(tx, owner, p, {
+          ...input,
+          expiresAt: new Date(Date.now() + 86400000).toISOString(),
+        });
+        await expect(accessReview(tx, user, p, owner.id)).rejects.toThrow();
+        const review = await accessReview(tx, owner, p, user.id);
+        expect(review.access?.entries.some((e) => e.additional)).toBe(true);
+        expect(review.history[0].action).toBe('staff.page_access.changed');
+        await tx.$executeRaw`update staff_page_grants set task_expiry=jsonb_build_object('kitchen.items','2020-01-01T00:00:00Z') where assignment_id=${assignment}`;
+        expect(await myTasks(tx, user)).toEqual([]);
+        expect(
+          (await staffPageAccess(tx, owner, p, 'standard', '/kds')).assignments[0].tasks,
+        ).toEqual([]);
+        await tx.$executeRaw`update staff_page_grants set task_expiry='{}' where assignment_id=${assignment}`;
+
         await expect(saveTasks(tx, owner, p, input)).rejects.toThrow(/changed/);
         const panel = await staffPageAccess(tx, owner, p, 'standard', '/kds');
         expect(panel.assignments[0].tasks).toEqual(['kitchen.items']);

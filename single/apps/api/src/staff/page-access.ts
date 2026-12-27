@@ -68,14 +68,15 @@ export async function staffPageAccess(
           outlet: string | null;
           revision: number;
           tasks: StaffTask[];
+          expiry: Record<string, string>;
         }[]
       >`
-    SELECT a.id,u.name,a.role,a."userId",a."outletId",o."nameI18n"->>'en' AS outlet,COALESCE(g.revision,0) AS revision,
-     CASE WHEN g.property_id=a."propertyId" AND g.user_id=u.id AND g.role=a.role AND g.outlet_id IS NOT DISTINCT FROM a."outletId" THEN g.tasks ELSE '{}'::text[] END AS tasks
+    SELECT a.id,u.name,a.role,a."userId",a."outletId",o."nameI18n"->>'en' AS outlet,COALESCE(g.revision,0) AS revision,coalesce(g.task_expiry,'{}'::jsonb) expiry,
+     CASE WHEN g.property_id=a."propertyId" AND g.user_id=u.id AND g.role=a.role AND g.outlet_id IS NOT DISTINCT FROM a."outletId" THEN ARRAY(SELECT t FROM unnest(g.tasks)t WHERE NOT(g.task_expiry ? t) OR (g.task_expiry->>t)::timestamptz>statement_timestamp()) ELSE '{}'::text[] END AS tasks
     FROM role_assignments a JOIN users u ON u.id=a."userId" LEFT JOIN outlets o ON o.id=a."outletId" AND o."propertyId"=a."propertyId"
      LEFT JOIN staff_page_grants g ON g.assignment_id=a.id
-    WHERE a."propertyId"=${propertyId} AND u.status='active'  AND u.id<>${actor.id} AND (a."outletId" IS NULL OR o.status='active')
-    AND NOT EXISTS(SELECT 1 FROM role_assignments b WHERE b."userId"=u.id AND b.role='group_admin' AND b."propertyId"=a."propertyId")
+    WHERE a."propertyId"=${propertyId} AND u.status='active' AND coalesce(a.scope,'')<>'unassigned' AND u.id<>${actor.id} AND (a."outletId" IS NULL OR o.status='active')
+    AND NOT EXISTS(SELECT 1 FROM role_assignments b WHERE b."userId"=u.id AND b.role in ('group_admin','director') AND b."propertyId"=a."propertyId")
     ORDER BY u.name,a.role,outlet,a.id`
     : [];
   return {

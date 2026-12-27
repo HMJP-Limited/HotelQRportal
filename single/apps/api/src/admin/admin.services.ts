@@ -1,3 +1,4 @@
+import {accessReview} from '../staff/access-review.js';
 import {customGroups,type groupEdit} from '../staff/custom-groups.js';
 import {credentials} from './credentials.js';
 import { checkDirectorCombination } from '../auth/director-access.js';
@@ -1169,6 +1170,9 @@ export class AdminUserService {
 
   customGroups(p:string,actor:StaffUserData,edit?:BreakfastZod.infer<typeof groupEdit>){
     return this.prisma.$transaction(tx=>customGroups(tx,p,actor,edit),{isolationLevel:'Serializable'});
+  }
+  reviewStaff(actor:StaffUserData,p:string,id:string){
+    return this.prisma.$transaction(tx=>accessReview(tx,actor,p,id),{isolationLevel:'RepeatableRead'});
   }
   savePageAccess(p: string, actor: StaffUserData, edit: TaskEdit) {
     return this.prisma.$transaction((tx) => saveTasks(tx, actor, p, edit));

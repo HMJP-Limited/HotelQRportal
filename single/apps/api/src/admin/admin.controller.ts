@@ -703,6 +703,13 @@ export class AdminController {
     return this.userService.customGroups(p,actor,edit);
   }
 
+  @Get('properties/:propertyId/access-review/:targetId')
+  @Roles('group_admin')
+  @Header('Cache-Control','private, no-store')
+  reviewStaff(@CurrentUser() actor: StaffUserData,@Param('propertyId',ParseUUIDPipe) p:string,@Param('targetId',ParseUUIDPipe) id:string){
+    return this.userService.reviewStaff(actor,p,id);
+  }
+
   @Put('properties/:propertyId/page-access')
   @Roles('group_admin')
   savePageAccess(

@@ -1,4 +1,4 @@
-import { WorkspaceGrants } from './workspace-grants.js';
+import { AccessReview,WorkspaceGrants } from './workspace-grants.js';
 import { DirectorAccess } from "./director-access.js";
 import { OversightAccess } from './oversight.js';
 import { StaffAssistance } from './assistance.js';
@@ -1083,7 +1083,8 @@ export function TeamPage({
                 </button>
               </section>
               <section hidden={detailTab !== 'roles'} className="access-person-panel">
-                <h3>Roles & scope</h3>{' '}
+                <h3>Roles & scope</h3>
+{canGrantGroup&&detailTab==='roles'&&propertyId&&selected.roleAssignments.some(r=>r.propertyId===propertyId)&&<AccessReview key={propertyId+selected.id} propertyId={propertyId} userId={selected.id}/>}{' '}
                 {selected.roleAssignments.some((r) => r.role === 'director') ? (
                   <section className="access-notice">
                     <strong>Director · Reporting</strong>

@@ -17,6 +17,7 @@ type Assignment = {
   outlet: string | null;
   revision: number;
   tasks: StaffTask[];
+  expiry?: Record<string, string>;
 };
 const pages = [...new Set(staffTaskKeys.map((k) => STAFF_TASKS[k][0]))];
 
@@ -99,6 +100,9 @@ function GrantEditor({
   const choices = tasksForPath(path).filter((k) => !a.outletId || !propertyTask(k));
   const [tasks, setTasks] = useState(a.tasks);
   const [reason, setReason] = useState('');
+  const [mode, setMode] = useState('keep');
+  const [until, setUntil] = useState('');
+  const invalid = mode === 'until' && !(Date.parse(until) > Date.now());
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   async function save() {
@@ -115,6 +119,8 @@ function GrantEditor({
           outletId: a.outletId,
           revision: a.revision,
           tasks,
+          expiresAt:
+            mode === 'keep' ? undefined : mode === 'until' ? new Date(until).toISOString() : null,
           reason: reason.trim(),
         }),
       });
@@ -125,7 +131,9 @@ function GrantEditor({
       setSaving(false);
     }
   }
-  const dirty = choices.some((k) => a.tasks.includes(k) !== tasks.includes(k));
+  const dirty =
+    (tasks.length > 0 && mode !== 'keep') ||
+    choices.some((k) => a.tasks.includes(k) !== tasks.includes(k));
   return (
     <fieldset disabled={saving}>
       <legend>
@@ -145,16 +153,58 @@ function GrantEditor({
               setTasks(e.target.checked ? [...tasks, task] : tasks.filter((k) => k !== task))
             }
           />
-          {STAFF_TASKS[task][1]}
+          {STAFF_TASKS[task][1]}{' '}
+          {a.expiry?.[task] && (
+            <small>
+              {Date.parse(a.expiry[task]) <= Date.now() ? 'Expired' : 'Until'}{' '}
+              {new Date(a.expiry[task]).toLocaleString()}
+            </small>
+          )}
         </label>
       ))}
+      {tasks.length > 0 && (
+        <>
+          <label>
+            Duration for selected tasks on this page
+            <select value={mode} onChange={(e) => setMode(e.target.value)}>
+              <option value="keep">Keep existing dates · new tasks have no expiry</option>
+              <option value="until">Temporary access</option>
+              <option value="always">Remove expiry</option>
+            </select>
+          </label>
+          {mode === 'until' && (
+            <label>
+              End date and time · {Intl.DateTimeFormat().resolvedOptions().timeZone}
+              <input
+                type="datetime-local"
+                value={until}
+                onChange={(e) => setUntil(e.target.value)}
+              />
+              {invalid && 'Choose a future date and time.'}
+            </label>
+          )}
+          {mode === 'keep' &&
+            tasks.some((t) => a.expiry?.[t] && Date.parse(a.expiry[t]) <= Date.now()) && (
+              <p>Choose a new duration to restore expired duties.</p>
+            )}
+        </>
+      )}
       {dirty && (
         <>
           <label>
             Reason for change
             <input value={reason} maxLength={300} onChange={(e) => setReason(e.target.value)} />
           </label>
-          <button type="button" disabled={reason.trim().length < 4} onClick={() => void save()}>
+          <button
+            type="button"
+            disabled={
+              reason.trim().length < 4 ||
+              invalid ||
+              (mode === 'keep' &&
+                tasks.some((t) => a.expiry?.[t] && Date.parse(a.expiry[t]) <= Date.now()))
+            }
+            onClick={() => void save()}
+          >
             {saving ? 'Saving…' : 'Save responsibilities'}
           </button>
         </>
@@ -168,5 +218,133 @@ function GrantEditor({
         </p>
       )}
     </fieldset>
+  );
+}
+
+type Review = {
+  access: null | {
+    entries: {
+      label: string;
+      area: string;
+      additional: boolean;
+      outletId?: string;
+      note?: string;
+    }[];
+    outlets: { name: string; id: string }[];
+  };
+  flags: string[];
+  roster: {
+    day: string;
+    scheduled: number;
+    worked: number | null;
+    pending: boolean;
+    leave: boolean;
+    shifts: number;
+  }[];
+  history: { action: string; createdAt: string; actorId: string }[];
+};
+export function AccessReview({ propertyId, userId }: { propertyId: string; userId: string }) {
+  const [open, setOpen] = useState(false);
+  const q = useQuery({
+    queryKey: ['review', propertyId, userId],
+    enabled: open,
+    gcTime: 0,
+    retry: false,
+    refetchInterval: 60000,
+    queryFn: ({ signal }) =>
+      ownerApi<Review>('/api/v1/admin/properties/' + propertyId + '/access-review/' + userId, {
+        signal,
+      }),
+  });
+  const data = q.data;
+  return (
+    <details className="bf-access" onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary>
+        <strong>Effective access, attendance and changes</strong>
+      </summary>
+      {open && (
+        <>
+          <button type="button" disabled={q.isFetching} onClick={() => void q.refetch()}>
+            Refresh review
+          </button>
+          {q.isError ? (
+            <p role="alert">Unable to review this assignment.</p>
+          ) : !data ? (
+            <p>Checking access…</p>
+          ) : (
+            <>
+              {data.flags.map((x) => (
+                <p key={x}>{x}</p>
+              ))}
+              <h4>Completed shifts · past 30 days</h4>
+              <p>
+                Minutes by shift start date in hotel time. Check differences against approved
+                attendance and leave in People. Missing records do not establish absence.
+              </p>
+              {data.roster.length ? (
+                <div style={{ overflowX: 'auto' }}>
+                  <table>
+                    <thead>
+                      <tr>
+                        {['Day', 'Shifts', 'Scheduled', 'Worked', 'Review'].map((x) => (
+                          <th key={x}>{x}</th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {data.roster.map((r) => (
+                        <tr key={r.day}>
+                          <td>{r.day}</td>
+                          <td>{r.shifts}</td>
+                          <td>{r.scheduled}</td>
+                          <td>{r.worked ?? '—'}</td>
+                          <td>
+                            {r.pending
+                              ? 'Pending review'
+                              : r.leave
+                                ? 'Leave overlap'
+                                : r.worked == null
+                                  ? 'Missing record'
+                                  : r.worked === r.scheduled
+                                    ? 'Matched'
+                                    : r.worked - r.scheduled + ' min difference'}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <p>No ended shifts in this window.</p>
+              )}
+              {data.access && (
+                <details>
+                  <summary>Current duties ({data.access.entries.length})</summary>
+                  <p>Preview of My access. Shift, approval and MFA requirements still apply.</p>
+                  {data.access.entries.map((r, i) => (
+                    <p key={i}>
+                      <strong>{r.label}</strong> · {r.area} ·{' '}
+                      {r.outletId
+                        ? (data.access?.outlets.find((o) => o.id === r.outletId)?.name ??
+                          'Assigned outlet')
+                        : 'Property'}{' '}
+                      · {r.additional ? 'Additional permission' : 'Role'} {r.note}
+                    </p>
+                  ))}
+                </details>
+              )}
+              <details>
+                <summary>Recent staff audit events ({data.history.length})</summary>
+                {data.history.map((r, i) => (
+                  <p key={i}>
+                    {new Date(r.createdAt).toLocaleString()} · {r.action} · {r.actorId || 'System'}
+                  </p>
+                ))}
+              </details>
+            </>
+          )}
+        </>
+      )}
+    </details>
   );
 }

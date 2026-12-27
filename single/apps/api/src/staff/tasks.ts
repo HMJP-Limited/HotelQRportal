@@ -86,6 +86,7 @@ export const taskEdit = z.strictObject({
   userId: z.string().uuid(),
   revision: z.number().int().nonnegative(),
   tasks: z.array(task).max(20),
+  expiresAt: z.iso.datetime().nullable().optional(),
   reason: z.string().trim().min(4).max(300),
 });
 export type TaskEdit = z.infer<typeof taskEdit>;
@@ -97,18 +98,20 @@ export async function saveTasks(tx: DB, actor: StaffUserData, propertyId: string
   )
     throw new BadRequestException('Choose a task for this page and assignment.');
   await assertGrantOwner(tx, actor, propertyId);
-  if (actor.id === edit.userId || edit.role === 'group_admin')
+  if (actor.id === edit.userId || ['group_admin', 'director'].includes(edit.role))
     throw new ForbiddenException('Choose another staff member.');
   const [current] = await tx.$queryRaw<{ id: string }[]>`
    SELECT a.id FROM role_assignments a JOIN users u ON a."userId"=u.id
    WHERE a.id=${edit.assignmentId} AND a."propertyId"=${propertyId} AND a."userId"=${edit.userId}
-    AND a.role=${edit.role} AND a."outletId" IS NOT DISTINCT FROM ${edit.outletId} AND u.status='active'
-    AND NOT EXISTS(SELECT 1 FROM role_assignments o WHERE o."userId"=u.id AND o.role='group_admin' AND o."propertyId"=${propertyId})
+    AND coalesce(a.scope,'')<>'unassigned' AND a.role=${edit.role} AND a."outletId" IS NOT DISTINCT FROM ${edit.outletId} AND u.status='active'
+    AND NOT EXISTS(SELECT 1 FROM role_assignments o WHERE o."userId"=u.id AND o.role in ('group_admin','director') AND o."propertyId"=${propertyId})
     AND (a."outletId" IS NULL OR EXISTS(SELECT 1 FROM outlets l WHERE l.id=a."outletId" AND l."propertyId"=${propertyId} AND l.status='active'))
    FOR UPDATE OF a`;
   if (!current) throw new ConflictException('The staff assignment changed. Reopen access.');
-  const [saved] = await tx.$queryRaw<{ revision: number; tasks: StaffTask[]; valid: boolean }[]>`
-    SELECT revision,tasks,(property_id=${propertyId} AND outlet_id IS NOT DISTINCT FROM ${edit.outletId}
+  const [saved] = await tx.$queryRaw<
+    { revision: number; tasks: StaffTask[]; valid: boolean; expiry: Record<string, string> }[]
+  >`
+    SELECT revision,tasks,task_expiry expiry,(property_id=${propertyId} AND outlet_id IS NOT DISTINCT FROM ${edit.outletId}
       AND role=${edit.role} AND user_id=${edit.userId}) AS valid FROM staff_page_grants WHERE assignment_id=${current.id}`;
   if ((saved?.revision ?? 0) !== edit.revision)
     throw new ConflictException('Access changed. Reopen this panel before saving.');
@@ -116,12 +119,24 @@ export async function saveTasks(tx: DB, actor: StaffUserData, propertyId: string
   const next = staffTaskKeys.filter((k) =>
     choices.includes(k) ? edit.tasks.includes(k) : previous.includes(k),
   );
-  if (JSON.stringify(previous) === JSON.stringify(next))
+  const prior = saved?.valid ? saved.expiry : {};
+  if (edit.expiresAt && Date.parse(edit.expiresAt) <= Date.now())
+    throw new BadRequestException('Choose a future expiry.');
+  const expiry: Record<string, string> = {};
+  for (const task of next) {
+    const end =
+      choices.includes(task) && edit.expiresAt !== undefined ? edit.expiresAt : prior[task];
+    if (end) expiry[task] = end;
+  }
+  if (
+    JSON.stringify(previous) === JSON.stringify(next) &&
+    next.every((t) => prior[t] === expiry[t])
+  )
     throw new BadRequestException('No changes to save.');
   const payload = JSON.stringify(next);
-  await tx.$executeRaw`INSERT INTO staff_page_grants (assignment_id,property_id,outlet_id,user_id,role,tasks)
-    VALUES (${current.id},${propertyId},${edit.outletId},${edit.userId},${edit.role}, ARRAY(SELECT jsonb_array_elements_text(${payload}::jsonb)))
-    ON CONFLICT (assignment_id) DO UPDATE SET tasks=EXCLUDED.tasks,revision=staff_page_grants.revision+1,updated_at=now(),
+  await tx.$executeRaw`INSERT INTO staff_page_grants (assignment_id,property_id,outlet_id,user_id,role,tasks,task_expiry)
+    VALUES (${current.id},${propertyId},${edit.outletId},${edit.userId},${edit.role}, ARRAY(SELECT jsonb_array_elements_text(${payload}::jsonb)),${JSON.stringify(expiry)}::jsonb)
+    ON CONFLICT (assignment_id) DO UPDATE SET tasks=EXCLUDED.tasks,task_expiry=EXCLUDED.task_expiry,revision=staff_page_grants.revision+1,updated_at=now(),
       property_id=EXCLUDED.property_id,outlet_id=EXCLUDED.outlet_id,role=EXCLUDED.role,user_id=EXCLUDED.user_id`;
   await tx.auditLog.create({
     data: {
@@ -132,8 +147,9 @@ export async function saveTasks(tx: DB, actor: StaffUserData, propertyId: string
       targetId: edit.userId,
       targetType: 'user',
       reason: edit.reason,
-      before: { tasks: previous, revision: edit.revision },
+      before: { expiry: prior, tasks: previous, revision: edit.revision },
       after: {
+        expiry,
         tasks: next,
         path: edit.path,
         assignmentId: edit.assignmentId,
