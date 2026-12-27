@@ -2045,6 +2045,8 @@ export function requiresStepUp(tool: Tool) {
     tool.group === 'staff_access' ||
     (tool.whole && tool.roles.length === 1 && tool.roles[0] === 'group_admin') ||
     [
+      'prepare_expense',
+      'review_expense',
       'prepare_executive_decision',
       'prepare_director_analysis',
       'review_director_exception',

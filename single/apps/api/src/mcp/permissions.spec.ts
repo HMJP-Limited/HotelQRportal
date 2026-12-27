@@ -1,3 +1,5 @@
+import { breakfastRoleRights, capabilities } from '../order/breakfast-access.js';
+import { policy } from '../order/breakfast-policy.js';
 import { describe, expect, it } from 'vitest';
 import { staffTaskKeys } from '@hotelqr/contracts';
 import { groups, roleNames, type McpAccess } from './access.js';
@@ -25,6 +27,35 @@ const names = (a: McpAccess) =>
     .map((t) => t.name)
     .sort();
 describe('MCP permission boundaries', () => {
+  it('keeps all breakfast privileges for a whole owner and honors personal exceptions for staff', () => {
+    const restrictive = policy.parse({
+      blocked: [...capabilities],
+      delivery: false,
+      extras: 'blocked',
+      corrections: 'blocked',
+    });
+    const result = breakfastRoleRights(
+      restrictive,
+      [
+        { role: 'group_admin', propertyId: 'p' },
+        { role: 'manager', propertyId: 'p' },
+      ],
+      [],
+      undefined,
+      { view: false },
+    );
+    expect(Object.values(result.rights)).toEqual(Array(15).fill(true));
+    for (const afterHours of [true, false]) {
+      const staff = breakfastRoleRights(
+        policy.parse({}),
+        ['waiter', 'cashier'].map((role) => ({ propertyId: 'p', outletId: 'o', role })),
+        [{ id: 'o' }],
+        undefined,
+        { afterHours },
+      );
+      expect(staff.rights.afterHours).toBe(afterHours);
+    }
+  });
   it('provides the full property directory to an owner', () => {
     expect(roleNames).toHaveLength(12);
     expect(names(access('group_admin'))).toEqual(
@@ -32,6 +63,15 @@ describe('MCP permission boundaries', () => {
         .map((t) => t.name)
         .sort(),
     );
+  });
+  it('keeps expense submission and independent review separate from finance reads', () => {
+    expect(names(access('fixture', ['finance.read']))).not.toContain('prepare_expense');
+    const preparer = names(access('fixture', ['finance.expenses']));
+    expect(preparer).toContain('prepare_expense');
+    expect(preparer).toContain('submit_expense');
+    expect(preparer).not.toContain('review_expense');
+    expect(names(access('accountant'))).not.toContain('review_expense');
+    expect(names(access('property_admin'))).toContain('review_expense');
   });
   it.each(roleNames)('isolates consent and tool switches for %s', (role) => {
     const a = access(role);

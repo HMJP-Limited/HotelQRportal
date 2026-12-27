@@ -613,6 +613,9 @@ try {
   assert.deepEqual(ownerNames, [...ownerNames].sort());
   assert.ok(ownerNames.length >= 200);
   console.log('Full owner directory', ownerNames.length);
+  const auditOwner = (
+    await connect(await user('group_admin', hotel.id, null), groups.join(' '), null)
+  ).access_token;
   for (const name of [
     'get_my_access',
     'list_my_reports',
@@ -628,10 +631,10 @@ try {
     'get_catalogue',
   ]) {
     console.log('Owner read', name);
-    await tool(propertyOwner, name);
+    await tool(auditOwner, name);
   }
-  await tool(propertyOwner, 'prepare_collection', { outletId: one.id });
-  await denied(propertyOwner, 'prepare_collection', { outletId: three.id });
+  await tool(auditOwner, 'prepare_collection', { outletId: one.id });
+  await denied(auditOwner, 'prepare_collection', { outletId: three.id });
   assert.ok(
     ownerTools.every((t) => t.inputSchema.properties && t.annotations?.readOnlyHint !== undefined),
   );
