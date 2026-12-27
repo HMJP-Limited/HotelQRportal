@@ -247,6 +247,24 @@ describe('corporate OIDC verification', () => {
     expect(new Headers(call[1]?.headers).get('authorization')).toBeNull();
     expect(String(call[1]?.body)).toContain('client_secret=server-secret');
   });
+  it('requires the Director authenticator even with fresh provider MFA', async () => {
+    prisma.user.findUnique.mockResolvedValue({
+      id: 'user-1',
+      status: 'active',
+      mfaSecret: 'encrypted',
+      authVersion: 0,
+      roleAssignments: [{ role: 'director' }],
+    });
+    const v = await verified();
+    await expect(subject.exchange(v.code, v.browser)).rejects.toMatchObject({
+      response: { error: { code: 'MFA_REQUIRED' } },
+    });
+    expect(auth.issueSession).not.toHaveBeenCalled();
+    await subject.exchange(v.code, v.browser, '123456');
+    expect(auth.verifyMfaCode).toHaveBeenCalledWith('user-1', 'encrypted', '123456');
+    expect(auth.issueSession).toHaveBeenCalledWith('user-1', expect.any(Number), 'authenticator');
+  });
+
   it('requires local MFA when provider MFA is not recent', async () => {
     profile.auth_time = Math.floor(Date.now() / 1000) - 3600;
     const value = await verified();

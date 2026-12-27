@@ -65,7 +65,7 @@ import {
   MfaStepUpSchema,
   BadgeLoginSchema,
   CreateStaffBadgeSchema,
-  PasskeyCeremonySchema,
+  PasskeySignInSchema,
   PasskeyRegistrationSchema,
   RefreshSessionSchema,
   SsoExchangeSchema,
@@ -447,10 +447,13 @@ registry.registerPath({
   method: 'post',
   path: '/api/v1/auth/passkeys/authentication/verify',
   tags: ['auth'],
-  summary: 'Verify a passkey assertion and issue a staff session',
-  request: { body: { content: { 'application/json': { schema: PasskeyCeremonySchema } } } },
+  summary: 'Verify a passkey assertion or complete the Director authenticator challenge',
+  request: { body: { content: { 'application/json': { schema: PasskeySignInSchema } } } },
   responses: {
-    200: { description: 'Staff access token, identity, and HttpOnly rotating refresh cookie' },
+    200: {
+      description:
+        'Director authenticator challenge with optional setup, or a staff session with a rotating HttpOnly refresh cookie',
+    },
     401: { description: 'Challenge or authenticator verification failed' },
   },
 });

@@ -3,11 +3,22 @@ import { Reflector } from '@nestjs/core';
 import { PrismaClient } from '@prisma/client';
 import { createHmac, randomUUID } from 'node:crypto';
 import { authLookupDigest } from './auth-digest.js';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { AuthService } from './auth.service.js';
 import { JwtAuthGuard } from './guards/jwt-auth.guard.js';
 import { MfaService } from './mfa.service.js';
+import { ModernAuthService } from './modern-auth.service.js';
 import { hashPassword } from './password.js';
+
+// The browser supplies a verified WebAuthn assertion. Exercise the local second factor
+// and challenge consumption against the database.
+vi.mock('@simplewebauthn/server', async (original) => ({
+  ...(await original<typeof import('@simplewebauthn/server')>()),
+  verifyAuthenticationResponse: async () => ({
+    verified: true,
+    authenticationInfo: { userVerified: true, newCounter: 0, credentialBackedUp: false },
+  }),
+}));
 
 const prisma = new PrismaClient();
 const password = 'Correct-Horse-Battery-Staple-42!';
@@ -152,6 +163,116 @@ describe('NFR-SEC-005/006 privileged staff MFA and step-up', () => {
     } finally {
       await prisma.roleAssignment.deleteMany({ where: { userId: ssoUser.id } });
       await prisma.user.delete({ where: { id: ssoUser.id } });
+    }
+  });
+
+  it.each([false, true])(
+    'requires app enrolment, sign-in and fresh approval proof for Directors (test account %s)',
+    async (isTestAccount) => {
+      const email = 'director-' + randomUUID() + '@example.invalid';
+      const user = await prisma.user.create({
+        data: {
+          propertyId,
+          email,
+          name: 'Director MFA',
+          isTestAccount,
+          passwordHash: await hashPassword(password),
+          roleAssignments: { create: { propertyId, role: 'waiter', scope: 'property' } },
+        },
+      });
+      try {
+        const prior = await auth.issueSession(user.id, Date.now());
+        await prisma.roleAssignment.updateMany({
+          where: { userId: user.id },
+          data: { role: 'director' },
+        });
+        await expect(auth.login(email, password)).rejects.toMatchObject({
+          response: { error: { code: 'MFA_ENROLLMENT_REQUIRED' } },
+        });
+        await expect(auth.issueSession(user.id, Date.now())).rejects.toMatchObject({ status: 403 });
+        await expect(auth.refresh(prior.refreshToken)).rejects.toMatchObject({ status: 401 });
+        const setup = await auth.startMfaEnrollment(email, password);
+        const code = currentTotp(setup.secret);
+        const session = await auth.confirmMfaEnrollment(email, password, code);
+        expect(session.recoveryCodes).toHaveLength(10);
+        await expect(auth.login(email, password)).rejects.toMatchObject({
+          response: { error: { code: 'MFA_REQUIRED' } },
+        });
+        await expect(auth.issueSession(user.id, Date.now())).rejects.toMatchObject({ status: 403 });
+        await expect(auth.login(email, password, code)).resolves.toHaveProperty('accessToken');
+        const { accessToken } = await auth.refresh(session.refreshToken);
+        const mfaAt = jwtGuard.verifyJwt(accessToken).mfaAt;
+        await expect(auth.stepUp(user.id, undefined, mfaAt)).rejects.toMatchObject({
+          response: { error: { code: 'MFA_CODE_REQUIRED' } },
+        });
+        const proof = await auth.stepUp(user.id, currentTotp(setup.secret), mfaAt);
+        expect(auth.verifyStepUp(proof.stepUpToken, user.id)).toBe(true);
+        expect(auth.verifyStepUp(proof.stepUpToken, userId)).toBe(false);
+      } finally {
+        await prisma.roleAssignment.deleteMany({ where: { userId: user.id } });
+        await prisma.user.delete({ where: { id: user.id } });
+      }
+    },
+  );
+
+  it('withholds a Director session after a passkey and consumes app challenges only once', async () => {
+    const id = randomUUID();
+    const keyId = randomUUID();
+    const log = vi.fn();
+    const service = new ModernAuthService(
+      prisma,
+      new ConfigService({
+        staff: { webauthnRpId: 'staff.example.com', webauthnOrigin: 'https://staff.example.com' },
+      }),
+      auth,
+      { log } as never,
+    );
+    await prisma.user.create({
+      data: {
+        id,
+        propertyId,
+        email: id + '@example.invalid',
+        name: 'Director passkey',
+        roleAssignments: { create: { propertyId, role: 'director', scope: 'property' } },
+        passkeys: {
+          create: {
+            id: keyId,
+            name: 'Test',
+            publicKey: Buffer.alloc(32),
+            transports: [],
+            deviceType: 'singleDevice',
+          },
+        },
+      },
+    });
+    async function start() {
+      const { challengeId } = await service.authenticationOptions('staff');
+      const next = await service.verifyAuthentication(challengeId, { id: keyId } as never, 'staff');
+      expect(next).not.toHaveProperty('accessToken');
+      expect(next).not.toHaveProperty('refreshToken');
+      if (!('authenticatorChallenge' in next)) throw new Error('Missing Director challenge');
+      return next;
+    }
+    try {
+      const setup = await start();
+      expect(log).not.toHaveBeenCalled();
+      const secret = setup.enrollment!.secret;
+      const finish = (token: string) => service.finishPasskeySignIn(token, currentTotp(secret));
+      await expect(finish(setup.authenticatorChallenge)).resolves.toHaveProperty('recoveryCodes');
+      const login = await start();
+      expect(login.enrollment).toBeUndefined();
+      await expect(
+        service.finishPasskeySignIn(login.authenticatorChallenge, 'invalid'),
+      ).rejects.toMatchObject({ status: 401 });
+      await expect(finish(login.authenticatorChallenge)).resolves.toHaveProperty('accessToken');
+      await expect(finish(login.authenticatorChallenge)).rejects.toMatchObject({ status: 401 });
+      const revoked = await start();
+      await prisma.staffPasskey.delete({ where: { id: keyId } });
+      await expect(finish(revoked.authenticatorChallenge)).rejects.toMatchObject({ status: 401 });
+      expect(log).toHaveBeenCalledTimes(2);
+    } finally {
+      await prisma.roleAssignment.deleteMany({ where: { userId: id } });
+      await prisma.user.delete({ where: { id } });
     }
   });
 

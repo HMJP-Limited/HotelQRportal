@@ -94,12 +94,17 @@ function LoginForm({ settings }: { settings?: SsoStatus }) {
   const [method, setMethod] = useState<AuthMethod>('password');
   const [step, setStep] = useState<AuthStep>('password');
   const [mfaRequired, setMfaRequired] = useState(false);
+  const [passkeyStep, setPasskeyStep] = useState<{
+    authenticatorChallenge: string;
+    account: string;
+  } | null>(null);
   const [credentials, setCredentials] = useState<{ email: string; password: string } | null>(null);
   const [recoveryCodes, setRecoveryCodes] = useState<string[] | null>(null);
   const [enrollment, setEnrollment] = useState<{ secret: string; provisioningUri: string } | null>(
     null,
   );
   function restartSignIn() {
+    setPasskeyStep(null);
     setCredentials(null);
     setMfaRequired(false);
     setEnrollment(null);
@@ -149,6 +154,20 @@ function LoginForm({ settings }: { settings?: SsoStatus }) {
       const mfaCode = String(form.get('mfaCode') ?? '')
         .trim()
         .toUpperCase();
+      if (passkeyStep) {
+        const result = await fetch('/api/v1/auth/passkeys/authentication/verify?portal=staff', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            authenticatorChallenge: passkeyStep.authenticatorChallenge,
+            mfaCode,
+          }),
+        });
+        await saveLoginResponse(result);
+        setPasskeyStep(null);
+        setEnrollment(null);
+        return;
+      }
       const endpoint = enrollment ? '/api/v1/auth/mfa/confirm' : '/api/v1/auth/login';
       let response = await fetch(endpoint, {
         method: 'POST',
@@ -309,6 +328,22 @@ function LoginForm({ settings }: { settings?: SsoStatus }) {
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ challengeId: ceremony.challengeId, response }),
       });
+      if (verification.ok) {
+        const next = (await verification.clone().json()) as {
+          authenticatorChallenge?: string;
+          account?: string;
+          enrollment?: { secret: string; provisioningUri: string };
+        };
+        if (next.authenticatorChallenge) {
+          setPasskeyStep({
+            authenticatorChallenge: next.authenticatorChallenge,
+            account: next.account ?? '',
+          });
+          setEnrollment(next.enrollment ?? null);
+          setMfaRequired(true);
+          return;
+        }
+      }
       await saveLoginResponse(verification);
     } catch (reason) {
       showPrior(true);
@@ -372,7 +407,7 @@ function LoginForm({ settings }: { settings?: SsoStatus }) {
       badgeEnabled={badgeEnabled}
       mfaRequired={mfaRequired}
       enrollment={enrollment}
-      account={credentials?.email ?? ''}
+      account={passkeyStep?.account ?? credentials?.email ?? ''}
       onBack={restartSignIn}
       onSubmit={signIn}
       onPasskey={() => signInWithPasskey()}

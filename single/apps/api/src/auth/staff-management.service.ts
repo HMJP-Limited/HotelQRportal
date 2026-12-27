@@ -1,3 +1,4 @@
+import { MFA_ROLES } from './mfa-policy.js';
 import { teamScope } from './team-scope.js';
 import { reportingRoles } from '../manager/oversight-access.js';
 import { lockBadgeOwner, saveBadgePin, validateBadgePin } from './badge-credentials.js';
@@ -957,9 +958,7 @@ export class StaffManagementService {
       })
       .catch(handleDirectoryAssignmentError);
     if (!claimed) throw new UnauthorizedException('Credential link was already used');
-    const privileged = credential.user.roleAssignments.some((role) =>
-      ['manager', 'property_admin', 'group_admin'].includes(role.role),
-    );
+    const privileged = credential.user.roleAssignments.some((role) => MFA_ROLES.has(role.role));
     await this.audit.log({
       actorId: credential.userId,
       actorType: credential.purpose === 'invite' ? 'staff_invitation' : 'staff_password_reset',
