@@ -202,8 +202,10 @@ export class ScimService {
         await tx.staffAuthThrottle.deleteMany({
           where: {
             principalHash: {
-              in: [existing.email, user.email].map((email) =>
-                authLookupDigest(`password:${email.toLowerCase()}`),
+              in: await Promise.all(
+                [existing.email, user.email].map((email) =>
+                  authLookupDigest(`password:${email.toLowerCase()}`),
+                ),
               ),
             },
           },

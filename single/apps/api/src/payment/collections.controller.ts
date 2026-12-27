@@ -158,7 +158,8 @@ export class StaffCollections {
     @Query('code') code: string,
   ) {
     const { propertyId } = await this.outlet(outlet, actor);
-    if (!/^HQ[A-F0-9]{16}$/.test(code)) throw new BadRequestException('Scan a Guest Check');
+    if (typeof code !== 'string' || !/^HQ[A-F0-9]{16}$/.test(code))
+      throw new BadRequestException('Scan a Guest Check');
     const v = code.slice(2).toLowerCase(),
       start = v.slice(0, 8) + '-' + v.slice(8, 12) + '-' + v.slice(12) + '-';
     const rows = await this.service.db.order.findMany({

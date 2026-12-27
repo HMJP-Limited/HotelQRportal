@@ -9,8 +9,11 @@ remaining updates. No database migration or terminal assignment is required.
 
 On 27 December 2026, the two original lockfiles matched 47 active public
 GitHub advisories across 16 packages. The initial repository warning listed
-46 alerts. The table groups by public advisory ID and severity, excluding
-withdrawn duplicates. It does not identify private Dependabot alert numbers.
+46 alerts. GitHub later reported 50 on the default branch, including one
+critical, nine high, 32 moderate and eight low. The public dependency graph
+listed Next.js 15.5.28 twice, accounting for three repeated moderate findings.
+The table groups by public advisory ID and severity, excluding withdrawn
+duplicates. Private Dependabot alert numbers were unavailable.
 The updated package versions returned no active matches. Semver 6 is a
 separate, unaffected dependency line.
 

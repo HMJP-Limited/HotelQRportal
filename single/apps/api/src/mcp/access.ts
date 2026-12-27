@@ -57,16 +57,21 @@ export const clientSchema = z
   })
   .strict();
 export const chatGptCallback = 'https://chatgpt.com/connector_platform_oauth_redirect';
-const chatGptConnection = /^https:\/\/chatgpt\.com\/connector\/oauth\/[A-Za-z0-9_-]{1,256}$/;
+function chatGptConnection(redirect: string) {
+  if (!URL.canParse(redirect)) return false;
+  const url = new URL(redirect);
+  return (
+    url.origin === 'https://chatgpt.com' &&
+    /^\/connector\/oauth\/[A-Za-z0-9_-]{1,256}$/.test(url.pathname) &&
+    redirect === url.origin + url.pathname
+  );
+}
 const uuid = z.uuid();
 const dynamicId = (id: string, redirect: string) => 'dcr_' + id + '_' + digest(redirect);
 function allowedCallback(client: McpClient, redirect: string, dynamic: boolean) {
   return (
     client.redirects.includes(redirect) ||
-    (dynamic &&
-      chatGptConnection.test(redirect) &&
-      new URL(redirect).href === redirect &&
-      client.redirects.includes(chatGptCallback))
+    (dynamic && chatGptConnection(redirect) && client.redirects.includes(chatGptCallback))
   );
 }
 const registration = z.object({
@@ -235,7 +240,7 @@ export class McpAccessService {
         propertyId: policies[0]!.propertyId,
         enabled: true,
         redirects: {
-          hasSome: chatGptConnection.test(redirect) ? [redirect, chatGptCallback] : [redirect],
+          hasSome: chatGptConnection(redirect) ? [redirect, chatGptCallback] : [redirect],
         },
       },
       take: 2,

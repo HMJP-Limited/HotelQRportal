@@ -778,7 +778,7 @@ function CredentialForm({
         </>
       ) : (
         <label className="staff-auth-field staff-auth-field--email">
-          <span>Email or phone number</span>
+          <span>{t('login.email')}</span>
           <input
             ref={emailInput}
             name="email"
@@ -786,7 +786,7 @@ function CredentialForm({
             autoCapitalize="none"
             spellCheck={false}
             autoComplete="username"
-            placeholder="Email or phone number"
+            placeholder={t('login.email')}
             required
             value={email}
             onChange={(event) => setEmail(event.target.value)}

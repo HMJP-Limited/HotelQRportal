@@ -7792,7 +7792,7 @@ export async function inventoryArchive(
     )
   )
     throw new ForbiddenException();
-  check(search.length <= 120, 'Use a shorter search');
+  check(typeof search === 'string' && search.length <= 120, 'Use a shorter search');
   const after = cursor === 'first' ? '' : z.string().uuid().parse(cursor);
   const rows = await db.$queryRaw<
     { request: string; image: string | null }[]
@@ -8546,11 +8546,14 @@ export async function inventoryHistory(
       z.string().date().safeParse(period.start).success &&
         z.string().date().safeParse(period.end).success &&
         period.start <= period.end &&
-        (!period.account || period.account.length <= 100),
+        (period.account === undefined ||
+          (typeof period.account === 'string' && period.account.length <= 100)),
       'Choose valid journal dates',
     );
   check(
-    ['stock', 'journal', 'settlements'].includes(kind) &&
+    typeof page === 'string' &&
+      typeof search === 'string' &&
+      ['stock', 'journal', 'settlements'].includes(kind) &&
       /^\d{1,6}$/.test(page) &&
       search.length <= 100,
     'Invalid history request',

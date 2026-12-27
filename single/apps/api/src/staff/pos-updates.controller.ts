@@ -462,7 +462,12 @@ export class UpdateAdmin {
       return { saved: true };
     });
     // Never wake the service until the assignment AND its audit record commit.
-    if (dispatch) for (const id of new Set(c.devices)) listening.get(id)?.(true);
+    if (dispatch) {
+      for (const id of new Set(c.devices)) {
+        const wake = listening.get(id);
+        if (typeof wake === 'function') wake(true);
+      }
+    }
     return saved;
   }
 }

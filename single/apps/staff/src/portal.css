@@ -756,7 +756,8 @@
       display: none;
     }
   }
-  @media (max-width: 365px) {
+  @media (max-width: 460px) {
+    /* Reserve space for the access shortcut alongside the profile on narrow phones. */
     .staff-shell .staff-topbar .staff-topbar__actions {
       gap: 0;
     }
@@ -771,8 +772,8 @@
         .staff-profile-trigger
       ),
     .staff-shell .staff-topbar .staff-topbar__actions .rpt-inbox > button {
-      width: 34px;
-      min-width: 34px;
+      width: clamp(28px, calc((100vw - 104px) / 7), 38px);
+      min-width: 28px;
       padding-inline: 0;
     }
     .staff-shell .staff-topbar {

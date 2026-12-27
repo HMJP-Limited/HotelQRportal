@@ -316,7 +316,7 @@ export class StaffCardsService {
         data: { revokedAt: new Date() },
       });
       await tx.staffAuthThrottle.deleteMany({
-        where: { principalHash: authLookupDigest(`badge:${id}`) },
+        where: { principalHash: await authLookupDigest(`badge:${id}`) },
       });
       await tx.auditLog.create({
         data: {

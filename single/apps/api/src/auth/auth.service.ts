@@ -125,7 +125,7 @@ export class AuthService {
       throw new BadRequestException('Choose a PIN without repeated or sequential digits.');
     const hash = pin
       ? await hashPassword(
-          authLookupDigest(
+          await authLookupDigest(
             'pos:' + device.id + ':' + user.id + ':' + user.passwordHash + ':' + pin,
           ),
         )
@@ -177,7 +177,9 @@ export class AuthService {
       throw new ForbiddenException('Use a managed Android station.');
     if (
       !(await verifyPassword(
-        authLookupDigest('pos:' + device.id + ':' + user.id + ':' + user.passwordHash + ':' + pin),
+        await authLookupDigest(
+          'pos:' + device.id + ':' + user.id + ':' + user.passwordHash + ':' + pin,
+        ),
         profile.pinHash,
       ))
     ) {
@@ -435,10 +437,12 @@ export class AuthService {
       this.prisma.mfaEnrollment.delete({ where: { userId: user.id } }),
       this.prisma.staffMfaRecoveryCode.deleteMany({ where: { userId: user.id } }),
       this.prisma.staffMfaRecoveryCode.createMany({
-        data: recoveryCodes.map((recoveryCode) => ({
-          userId: user.id,
-          codeHash: this.hashRecoveryCode(user.id, recoveryCode),
-        })),
+        data: await Promise.all(
+          recoveryCodes.map(async (recoveryCode) => ({
+            userId: user.id,
+            codeHash: await this.hashRecoveryCode(user.id, recoveryCode),
+          })),
+        ),
       }),
     ]);
     await this.clearCredentialFailures(`password:${user.email}`);
@@ -778,7 +782,7 @@ export class AuthService {
     const consumed = await this.prisma.staffMfaRecoveryCode.updateMany({
       where: {
         userId,
-        codeHash: this.hashRecoveryCode(userId, normalized),
+        codeHash: await this.hashRecoveryCode(userId, normalized),
         consumedAt: null,
       },
       data: { consumedAt: now },
@@ -788,13 +792,13 @@ export class AuthService {
 
   async isCredentialLocked(principal: string) {
     const state = await this.prisma.staffAuthThrottle.findUnique({
-      where: { principalHash: this.hashPrincipal(principal) },
+      where: { principalHash: await this.hashPrincipal(principal) },
     });
     return Boolean(state?.lockedUntil && state.lockedUntil > new Date());
   }
 
   async recordCredentialFailure(principal: string) {
-    const principalHash = this.hashPrincipal(principal);
+    const principalHash = await this.hashPrincipal(principal);
     const now = new Date();
     // A single PostgreSQL upsert keeps parallel attempts from losing increments.
     const [state] = await this.prisma.$queryRaw<
@@ -836,9 +840,9 @@ export class AuthService {
     }
   }
 
-  clearCredentialFailures(principal: string) {
+  async clearCredentialFailures(principal: string) {
     return this.prisma.staffAuthThrottle.deleteMany({
-      where: { principalHash: this.hashPrincipal(principal) },
+      where: { principalHash: await this.hashPrincipal(principal) },
     });
   }
 

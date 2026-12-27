@@ -92,7 +92,15 @@ export class CollectionGateway {
     method?: 'DELETE',
   ) {
     try {
-      const res = await fetch('https://api.paystack.co/' + path, {
+      // Set only the path and query on a fixed origin. Never resolve input as a URL.
+      if (!/^[a-zA-Z0-9_-]/.test(path) || /[\\#]/.test(path))
+        throw new Error('Invalid Paystack path');
+      const endpoint = new URL('https://api.paystack.co/');
+      const query = path.indexOf('?');
+      endpoint.pathname = query === -1 ? path : path.slice(0, query);
+      if (query !== -1) endpoint.search = path.slice(query);
+      if (endpoint.origin !== 'https://api.paystack.co') throw new Error('Invalid Paystack origin');
+      const res = await fetch(endpoint.href, {
         method: method ?? (body ? 'POST' : 'GET'),
         headers: {
           Authorization: 'Bearer ' + this.keys.secretKey,

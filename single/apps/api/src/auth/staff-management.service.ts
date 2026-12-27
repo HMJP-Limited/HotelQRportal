@@ -921,7 +921,9 @@ export class StaffManagementService {
         });
         await tx.staffAuthThrottle.deleteMany({
           where: {
-            principalHash: authLookupDigest(`password:${credential.user.email.toLowerCase()}`),
+            principalHash: await authLookupDigest(
+              `password:${credential.user.email.toLowerCase()}`,
+            ),
           },
         });
         const activated = await tx.user.update({
@@ -1291,7 +1293,7 @@ export class StaffManagementService {
       this.prisma.mfaEnrollment.deleteMany({ where: { userId } }),
       this.prisma.staffMfaRecoveryCode.deleteMany({ where: { userId } }),
       this.prisma.staffAuthThrottle.deleteMany({
-        where: { principalHash: authLookupDigest(`password:${target.email.toLowerCase()}`) },
+        where: { principalHash: await authLookupDigest(`password:${target.email.toLowerCase()}`) },
       }),
       this.prisma.staffRefreshSession.updateMany({
         where: { userId, revokedAt: null },
@@ -1540,7 +1542,7 @@ export async function applyStaffStatus(
   }
   if (status === 'active') {
     await tx.staffAuthThrottle.deleteMany({
-      where: { principalHash: authLookupDigest(`password:${target.email.toLowerCase()}`) },
+      where: { principalHash: await authLookupDigest(`password:${target.email.toLowerCase()}`) },
     });
   }
   if (status === 'inactive') {

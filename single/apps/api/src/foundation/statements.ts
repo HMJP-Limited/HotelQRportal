@@ -157,6 +157,8 @@ export async function financialReview(
   >`select (now() at time zone "timeZone")::date::text today,"timeZone" zone,"baseCurrency" currency,name from properties where id=${p} and status='active'`;
   permit(hotel);
   const { zone, currency, today } = hotel;
+  requireThat(end === undefined || typeof end === 'string', 'Choose a valid end date.');
+  requireThat(start === undefined || typeof start === 'string', 'Choose a valid start date.');
   const through = end ?? today,
     from = start ?? through.slice(0, 7) + '-01';
   requireThat(

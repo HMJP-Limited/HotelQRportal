@@ -61,11 +61,10 @@ test('V1 staff language preference persists and the SSO callback fails safely', 
 });
 
 async function setLanguage(page: import('@playwright/test').Page, language: string) {
-  const menu = page.locator('.staff-menu-toggle');
-  if (await menu.isVisible()) await menu.click();
-  await page.locator('.staff-locale-select select:visible').selectOption(language);
-  if (await page.locator('dialog.staff-nav-drawer[open]').count())
-    await page.keyboard.press('Escape');
+  const profile = page.locator('.staff-profile-trigger');
+  await profile.click();
+  await page.locator('.staff-profile-locale select').first().selectOption(language);
+  if ((await profile.getAttribute('aria-expanded')) === 'true') await profile.click();
 }
 test('V1 operational route copy switches between French and Pidgin', async ({ page }) => {
   await signInStaff(page);
@@ -215,14 +214,14 @@ test('V1 manager schedules scoped staff coverage and reads property analytics', 
   try {
     await signInStaff(page);
     await openStaffWorkspace(page, 'Manager');
-    await expect(page.getByRole('heading', { name: 'Service command' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Service management' })).toBeVisible();
     const dashboardLocale = (language: string) => setLanguage(page, language);
     await dashboardLocale('fr');
     await expect(page.getByRole('heading', { name: 'Pilotage du service' })).toBeVisible();
     await dashboardLocale('pcm');
     await expect(page.getByRole('heading', { name: 'Service control' })).toBeVisible();
     await dashboardLocale('en');
-    await expect(page.getByRole('heading', { name: 'Service command' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Service management' })).toBeVisible();
     await page.getByRole('tab', { name: 'Performance' }).click();
     await expect(page.getByRole('heading', { name: 'Property performance' })).toBeVisible();
     await expect(page.getByText('Cart conversion')).toBeVisible();
@@ -281,23 +280,23 @@ test('M-2 guest configures a cart, checks out with cash, and opens the receipt',
   await page.getByRole('spinbutton', { name: 'Quantity', exact: true }).fill('2');
   await page.getByLabel('Notes for the kitchen').fill('No garnish');
   await page.getByRole('button', { name: /Add to cart/ }).click();
-  await expect(page).toHaveURL(/\/cart$/);
+  await expect(page).toHaveURL((url) => url.pathname === '/cart');
   await expect(page.getByRole('heading', { name: 'Smoky jollof rice' })).toBeVisible();
   await expect(page.getByText('No garnish')).toBeVisible();
   await page.getByRole('button', { name: 'Continue to checkout' }).click();
   await page.getByLabel('Cash on delivery').check();
   await page.getByRole('button', { name: 'Place order' }).click();
-  await expect(page).toHaveURL(/\/orders\/[0-9a-f-]{36}$/i);
+  await expect(page).toHaveURL((url) => /^\/orders\/[0-9a-f-]{36}$/i.test(url.pathname));
   await expect(page.getByText('Placed', { exact: true })).toBeVisible();
   await expect(page.getByText('2 × Smoky jollof rice')).toBeVisible();
   await page.getByRole('link', { name: 'View receipt' }).click();
-  await expect(page.getByText('Receipt', { exact: true })).toBeVisible();
-  await expect(page.getByText('Items (VAT included)')).toBeVisible();
-  await expect(page.getByText('of which VAT')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Guest check', exact: true })).toBeVisible();
+  await expect(page.getByText('Subtotal', { exact: true })).toBeVisible();
+  await expect(page.getByText(/^VAT 7\.5% \(incl\.\)$/)).toBeVisible();
   const downloadPromise = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Download receipt PDF' }).click();
   const download = await downloadPromise;
-  expect(download.suggestedFilename()).toMatch(/^receipt-.+\.pdf$/);
+  expect(download.suggestedFilename()).toMatch(/^bill-.+\.pdf$/);
   const downloadPath = await download.path();
   expect(downloadPath).not.toBeNull();
   expect((await readFile(downloadPath!)).subarray(0, 5).toString()).toBe('%PDF-');

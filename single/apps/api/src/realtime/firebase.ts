@@ -1,4 +1,4 @@
-import { createSign } from 'node:crypto';
+import { sign } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { setTimeout as wait } from 'node:timers/promises';
 
@@ -30,9 +30,10 @@ export class FirebaseSender {
       exp: now + 3600,
     });
     const input = encode({ alg: 'RS256', typ: 'JWT' }) + '.' + claims;
-    const signature = createSign('RSA-SHA256')
-      .update(input)
-      .sign(this.account.private_key, 'base64url');
+    // Sign the service assertion as RS256 using the account's RSA key.
+    const signature = sign('RSA-SHA256', Buffer.from(input), this.account.private_key).toString(
+      'base64url',
+    );
     const response = await fetch(oauth, {
       method: 'POST',
       body: new URLSearchParams({
