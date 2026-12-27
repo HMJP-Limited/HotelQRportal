@@ -162,7 +162,7 @@ export async function financialReview(
   const through = parsedEnd.data;
   const parsedStart = z.iso
     .date()
-    .safeParse(start === undefined ? through.slice(0, 7) + '-01' : start);
+    .safeParse(start === undefined ? through.replace(/-\d{2}$/, '-01') : start);
   requireThat(parsedStart.success, 'Choose a valid start date.');
   const from = parsedStart.data;
   requireThat(

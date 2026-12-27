@@ -749,6 +749,19 @@ it('reconciles exact cash, prior earnings and statement sign-off with independen
   await expect(
     db.$transaction((tx) => financialReview(tx, p, finance, '2000-01-01', today)),
   ).rejects.toThrow();
+  const defaultPeriod = await db.$transaction((tx) =>
+    financialReview(tx, p, finance, undefined, '2024-02-29'),
+  );
+  expect(defaultPeriod).toMatchObject({ from: '2024-02-01', through: '2024-02-29' });
+  const repeatedDate = [today, today] as unknown as string;
+  for (const [start, end] of [
+    [repeatedDate, today],
+    [undefined, repeatedDate],
+  ]) {
+    await expect(
+      db.$transaction((tx) => financialReview(tx, p, finance, start, end)),
+    ).rejects.toMatchObject({ status: 400 });
+  }
   const add = async (event: string, debit: string, credit: string, value: number, dt = today) => {
     await db.$executeRaw`insert into store_postings(property_id,location,event,reference,created,debit,credit,amount) values(${p},${outlet},${event},'test',${dt}::date::timestamp at time zone 'Africa/Lagos',${debit},${credit},${value})`;
   };
