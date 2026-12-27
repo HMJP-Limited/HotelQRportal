@@ -29,6 +29,8 @@ export const closeCommand = z.strictObject({
   due: z.iso.date(),
   owner: z.string().uuid(),
   note: z.string().trim().min(6).max(400),
+  recount: z.number().int().min(0).max(100000000).optional(),
+  movement: z.string().uuid().optional(),
   cutoff: z.number().int().min(0).max(23).optional(),
   quick: z.boolean().optional(),
   priorService: z.boolean().optional(),
@@ -495,7 +497,8 @@ export async function dailyReview(
   }
   for (const x of more)
     add(x.id, x.area, x.at, sites.get(x.site) ?? 'Property', x.ref, x.status, x.amount, 0, x.info);
-  for (const r of await stockIntegrity(tx, p, zone, from, through)) {
+  const deductions = await stockIntegrity(tx, p, zone, from, through);
+  for (const r of deductions) {
     add(
       'deduction/' + r.line,
       'Shift deductions',
@@ -513,9 +516,14 @@ export async function dailyReview(
         'Ordered ' + r.expected + ' · deducted ' + r.actual + ' · movements ' + r.movements,
         r.covered ? 'Counted at opening' : 'Quantity gap ' + r.gap,
         r.cost === null ? 'Missing unit cost' : 'Current cost per unit ' + money(r.cost),
+        ...(r.evidence ? ['Linked ' + r.linked + ' · ' + r.evidence] : []),
         ...r.issues,
       ].join(' · '),
-      { exceptions: r.issues, ...(r.issues.length && { action: 'StockReview' as const }) },
+      {
+        links: r.links,
+        exceptions: r.issues,
+        ...(r.issues.length && { action: 'StockReview' as const }),
+      },
       stamp(r),
     );
   }
@@ -603,6 +611,18 @@ export async function dailyReview(
         row && people.some((a) => a.id === owner) && people.some((a) => a.id === user.id),
         'Choose an eligible reviewer.',
       );
+      const stock = row.action === 'StockReview';
+      if (stock && decision === 'Submit') {
+        requireThat(command.recount !== undefined, 'Record a physical recount, including zero.');
+        requireThat(
+          !command.movement || row.links?.some((l) => l.id === command.movement),
+          'Select a current adjustment for this stock line.',
+        );
+      } else
+        requireThat(
+          command.recount === undefined && !command.movement,
+          'Use the stock evidence form.',
+        );
       const waiting = old?.state === 'Submitted' && old.version === row.version;
       if (decision === 'Acknowledge') {
         requireThat(
@@ -623,7 +643,32 @@ export async function dailyReview(
       } else if (decision === 'Approve' || decision === 'Return') {
         requireThat(waiting && old, 'The original evidence is no longer current.');
         permit(rights.manage && old.author !== user.id && people.some((a) => a.id === old.author));
-        if (decision === 'Approve' && row.action === 'Service') {
+        if (decision === 'Approve' && stock) {
+          requireThat(old.recount !== undefined, 'Return for a fresh recount.');
+          if (old.movement) {
+            const link = row.links?.find((l) => l.id === old.movement),
+              d = deductions.find((d) => 'deduction/' + d.line === id);
+            requireThat(link && d && !d.evidence, 'Recheck the available opening quantity.');
+            await write(
+              tx,
+              p,
+              user,
+              'StockLink',
+              d.line,
+              {
+                movement: link.id,
+                units: link.units,
+                product: d.product,
+                site: d.destination,
+                recount: old.recount,
+                submittedBy: old.author,
+              },
+              undefined,
+              decision,
+              note,
+            );
+          }
+        } else if (decision === 'Approve' && row.action === 'Service') {
           const key = id.slice(6);
           const found = await tx.order.findFirstOrThrow({ where: { id: key, propertyId: p } });
           current(
@@ -686,7 +731,23 @@ export async function dailyReview(
         author: user.id,
         note,
         updated,
-        history: [...(old?.history ?? []), updated + ' · ' + who + ' · ' + state + ' · ' + note],
+        ...(stock && {
+          recount: waiting ? old?.recount : command.recount,
+          movement: waiting ? old?.movement : command.movement,
+        }),
+        history: [
+          ...(old?.history ?? []),
+          updated +
+            ' · ' +
+            who +
+            ' · ' +
+            state +
+            ' · ' +
+            note +
+            (command.recount === undefined
+              ? ''
+              : ' · Count ' + command.recount + ' · ' + (command.movement ?? 'No link')),
+        ],
       };
       await write(tx, p, user, 'CloseCase', id, entry, old, decision, note);
     }

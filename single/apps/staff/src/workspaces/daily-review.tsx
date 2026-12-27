@@ -774,6 +774,11 @@ export function DailyReview({ p, user, match, go }: Props) {
                       owner: decision === 'Acknowledge' ? user : v.get('owner'),
                       due: decision === 'Acknowledge' ? h.today : v.get('due'),
                       decision,
+                      ...(decision === 'Submit' &&
+                        row.action === 'StockReview' && {
+                          recount: v.get('recount') !== '' ? Number(v.get('recount')) : undefined,
+                          movement: v.get('movement') || undefined,
+                        }),
                       note: v.get('note'),
                       id: row.id,
                       version: row.version,
@@ -814,6 +819,29 @@ export function DailyReview({ p, user, match, go }: Props) {
                     </label>
                   </div>
                   <div className="run-row">
+                    {row.action === 'StockReview' &&
+                      !(c?.state === 'Submitted' && c.version === row.version) && (
+                        <>
+                          <label>
+                            Physical recount
+                            <input type="number" min="0" step="1" name="recount" />
+                          </label>
+                          {!!row.links?.length && (
+                            <label>
+                              Historical adjustment
+                              <select name="movement">
+                                <option value="">No link</option>
+                                {row.links.map((l) => (
+                                  <option key={l.id} value={l.id}>
+                                    {l.label} · Link {l.units}
+                                  </option>
+                                ))}
+                              </select>
+                              Link only with the original count sheet. Stock will not change.
+                            </label>
+                          )}
+                        </>
+                      )}
                     {c?.state === 'Submitted' && c.version === row.version ? (
                       rights.manage && user !== c.author ? (
                         <>
