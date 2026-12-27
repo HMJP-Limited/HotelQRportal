@@ -85,6 +85,15 @@ it('prevents outbox replay after user, outlet, role, request or method change', 
   ])
     expect(replayable({ ...job, ...changed }, user, outlet)).toBe(false);
 });
+it('allows owner order entry and replay only at an authorized hotel', () => {
+  const owner = { ...user, roles: [role('group_admin', null), role('manager')] };
+  expect(scope(owner, outlet).basic('/assisted-orders')).toBe(true);
+  expect(replayable(job, owner, outlet)).toBe(true);
+  const foreign = { ...outlet, propertyId: 'other' };
+  expect(scope(owner, foreign).basic('/assisted-orders')).toBe(false);
+  expect(replayable(job, owner, foreign)).toBe(false);
+  expect(replayable(job, { ...user, roles: [role('group_admin')] }, outlet)).toBe(false);
+});
 it('blocks management order entry and replay across outlets even with an explicit grant', () => {
   const grants = [{ propertyId: 'hotel', outletId: outlet.id, tasks: ['orders.take' as const] }];
   for (const staff of [
