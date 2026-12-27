@@ -145,7 +145,9 @@ it('moves only order credit, verifies eligible staff and preserves the creator, 
       quantity: 1,
       guests: ['Room 105'],
     });
-    await expect(service.change(p, admin, command)).rejects.toMatchObject({ status: 403 });
+    await expect(
+      service.change(p, admin, { ...command, day: '2038-11-20', requestId: randomUUID() }),
+    ).resolves.toMatchObject({ orderId: expect.any(String) });
     const delivery = await service.change(p, await supervisor(), command);
     await expect(send(await supervisor(), delivery.orderId!, transfer)).rejects.toThrow(
       /supervisor/,

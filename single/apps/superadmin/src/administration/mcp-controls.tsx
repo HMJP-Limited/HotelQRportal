@@ -1,3 +1,4 @@
+import { McpFeatureCoverage } from './mcp-feature-coverage.js';
 import { McpInvitations } from './mcp-invitations.js';
 import { useState, useRef } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -462,6 +463,7 @@ export function McpControls({ propertyId }: { propertyId: string }) {
           <p>Connection and tool activity will appear here.</p>
         )}
       </section>
+      <McpFeatureCoverage tools={data.tools ?? []} />
       <AccessNotice notice={notice} error={save.error?.message} />
     </>
   );
