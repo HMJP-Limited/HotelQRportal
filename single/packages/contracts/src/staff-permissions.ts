@@ -122,7 +122,12 @@ export const requiresCashier = (roles: readonly string[]) =>
   roles.length === 1 && roles[0] === 'cashier';
 export const ORDER_TAKER_ROLES = ['waiter', 'cashier', 'front_desk'] as const;
 export const OVERSIGHT_ROLES = [
-  'supervisor', 'manager', 'accountant', 'property_admin', 'group_admin', 'director',
+  'supervisor',
+  'manager',
+  'accountant',
+  'property_admin',
+  'group_admin',
+  'director',
 ] as const;
 // Managers retain history and correction rights on existing orders.
 const operators = ['manager', 'property_admin'] as const;
@@ -135,9 +140,7 @@ export function managementOnly(
   return (
     !!user.supervisor ||
     user.roles.some(
-      (r) =>
-        r.propertyId === propertyId &&
-        (OVERSIGHT_ROLES as readonly string[]).includes(r.role),
+      (r) => r.propertyId === propertyId && (OVERSIGHT_ROLES as readonly string[]).includes(r.role),
     )
   );
 }

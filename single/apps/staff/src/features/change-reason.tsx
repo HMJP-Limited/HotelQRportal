@@ -27,7 +27,7 @@ export function ChangeReason({ kind, disabled, initial = '', onChange }: Props) 
   const [open, expand] = useState(false);
   const [active, highlight] = useState(0);
   const matches = matchingReasons(kind, query);
-  const options = matches.includes(other) ? matches : [...matches,other];
+  const options = matches.includes(other) ? matches : [...matches, other];
   const value = auditReason(choice, detail);
   const listId = id + '-options';
   const optionId = (index: number) => listId + '-' + index;
@@ -124,7 +124,7 @@ export function ChangeReason({ kind, disabled, initial = '', onChange }: Props) 
                 data-active={active === i}
                 onClick={() => pick(label)}
               >
-                {label===other?'Others — explain your reason':label}
+                {label === other ? 'Others — explain your reason' : label}
               </div>
             ))}
           </div>

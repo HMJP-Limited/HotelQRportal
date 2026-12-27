@@ -109,20 +109,52 @@ it('requires Pilot 14 for managed local hardware and requires Pilot 15 for local
       false,
     );
 });
-it('limits managed calibration to the assigned roll and capable builds',()=>{
- const calibration={dots:384,density:160,feed:3,cut:true};
- const terminal={...profile,routes:[{...route,model:'58',calibration}]};
- expect(androidProfile({...tablet,terminal},[assigned],'1.5.0')?.routes[0]?.calibration).toEqual(calibration);
- expect(()=>androidProfile({...tablet,terminal},[assigned],'1.4.0')).toThrow();
- for(const patch of [{dots:392},{dots:323},{feed:0},{density:211},{cut:'yes'}]){
-  expect(androidPolicy.safeParse({...terminal,routes:[{...terminal.routes[0],calibration:{...calibration,...patch}}]}).success).toBe(false)
- }
-})
-it('protects operation limits and rejects incompatible clients',()=>{
- const operations={layout:'pos',retrySeconds:30,attempts:3,orderHours:4,printMinutes:5,delayMinutes:15};
- const terminal={...profile,operations};
- expect(androidProfile({...tablet,terminal},[assigned],'1.6.0')?.operations).toEqual(operations)
- expect(()=>androidProfile({...tablet,terminal},[assigned],'1.5.0')).toThrow()
- for(const patch of [{retrySeconds:0},{attempts:6},{orderHours:9},{printMinutes:0},{delayMinutes:1.5},{layout:'unknown'},{admin:true}])
- expect(androidPolicy.safeParse({...terminal,operations:{...operations,...patch}}).success).toBe(false)
-})
+it('limits managed calibration to the assigned roll and capable builds', () => {
+  const calibration = { dots: 384, density: 160, feed: 3, cut: true };
+  const terminal = { ...profile, routes: [{ ...route, model: '58', calibration }] };
+  expect(
+    androidProfile({ ...tablet, terminal }, [assigned], '1.5.0')?.routes[0]?.calibration,
+  ).toEqual(calibration);
+  expect(() => androidProfile({ ...tablet, terminal }, [assigned], '1.4.0')).toThrow();
+  for (const patch of [
+    { dots: 392 },
+    { dots: 323 },
+    { feed: 0 },
+    { density: 211 },
+    { cut: 'yes' },
+  ]) {
+    expect(
+      androidPolicy.safeParse({
+        ...terminal,
+        routes: [{ ...terminal.routes[0], calibration: { ...calibration, ...patch } }],
+      }).success,
+    ).toBe(false);
+  }
+});
+it('protects operation limits and rejects incompatible clients', () => {
+  const operations = {
+    layout: 'pos',
+    retrySeconds: 30,
+    attempts: 3,
+    orderHours: 4,
+    printMinutes: 5,
+    delayMinutes: 15,
+  };
+  const terminal = { ...profile, operations };
+  expect(androidProfile({ ...tablet, terminal }, [assigned], '1.6.0')?.operations).toEqual(
+    operations,
+  );
+  expect(() => androidProfile({ ...tablet, terminal }, [assigned], '1.5.0')).toThrow();
+  for (const patch of [
+    { retrySeconds: 0 },
+    { attempts: 6 },
+    { orderHours: 9 },
+    { printMinutes: 0 },
+    { delayMinutes: 1.5 },
+    { layout: 'unknown' },
+    { admin: true },
+  ])
+    expect(
+      androidPolicy.safeParse({ ...terminal, operations: { ...operations, ...patch } }).success,
+    ).toBe(false);
+});

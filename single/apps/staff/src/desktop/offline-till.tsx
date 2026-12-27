@@ -430,7 +430,8 @@ export function OfflineTill({
                                       <input name={'reject-' + e.id} type="checkbox" /> Reject and
                                       leave unpaid
                                     </label>
-                                    <ReasonField category="finance"
+                                    <ReasonField
+                                      category="finance"
                                       name={'reason-' + e.id}
                                       maxLength={200}
                                       aria-label={'Reason ' + e.number}
@@ -441,7 +442,13 @@ export function OfflineTill({
                               {!!sums.variance && (
                                 <label>
                                   Variance reason
-                                  <ReasonField category="finance" name="variance" minLength={5} maxLength={200} required />
+                                  <ReasonField
+                                    category="finance"
+                                    name="variance"
+                                    minLength={5}
+                                    maxLength={200}
+                                    required
+                                  />
                                 </label>
                               )}
                               <label>

@@ -1,5 +1,5 @@
 import { ReasonField } from '@hotelqr/report-ui';
-import {splitAccess} from '../lib/portal-policy.js';
+import { splitAccess } from '../lib/portal-policy.js';
 import { Link, redirect } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
@@ -103,7 +103,12 @@ export function SplitHub({ path, property: p }: { path: SplitPagePath; property:
   const title = splitPages.find((i) => i.to === path)!.label;
   if (path === '/split-incoming' || path === '/split-outgoing')
     return <Preparation property={p} user={user.id} page initialMode={path.slice(7)} />;
-  if (path==='/split-actions'||path === '/split-sales' || path === '/split-unassigned' || path === '/split-collections')
+  if (
+    path === '/split-actions' ||
+    path === '/split-sales' ||
+    path === '/split-unassigned' ||
+    path === '/split-collections'
+  )
     return (
       <main className="split-hub">
         <SalesPanel
@@ -405,7 +410,8 @@ function Review({ p }: { p: string }) {
               ? 'I confirmed service is complete and these tickets can leave the live queue.'
               : 'I verified the receiving outlets. New portions will require staff review.'}
           </label>
-          <ReasonField category="order"
+          <ReasonField
+            category="order"
             aria-label="Reason"
             required
             minLength={5}

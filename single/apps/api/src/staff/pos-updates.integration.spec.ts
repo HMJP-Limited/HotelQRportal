@@ -227,8 +227,8 @@ it.runIf(process.env.POS_FIXTURE)(
       expect(await observe()).toMatchObject({ ready: true });
       expect((await admin.read(actor, p)).devices[0]?.hold).toBeUndefined();
       await db.$executeRaw`UPDATE pos_updates SET status='printing' WHERE "deviceId"=${id}`;
-      expect(await observe()).toMatchObject({ready:true});
-      expect(await check(a,'staged',job)).toMatchObject({ready:true});
+      expect(await observe()).toMatchObject({ ready: true });
+      expect(await check(a, 'staged', job)).toMatchObject({ ready: true });
       await db.staffRefreshSession.create({
         data: {
           familyId: randomUUID(),

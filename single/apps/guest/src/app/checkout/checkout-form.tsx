@@ -28,11 +28,13 @@ import { chargeMoney, displayMoney, rateDisclosure } from '../lib/display-money'
 import { createRequestId } from '../lib/request-id';
 
 export function CheckoutForm({
-  options, cart: original,
+  options,
+  cart: original,
   context,
   summary,
 }: {
-  options?:{methods:string[];mode:string};cart: CartResponse;
+  options?: { methods: string[]; mode: string };
+  cart: CartResponse;
   context: GuestPropertyContext;
   summary: ReactNode;
 }) {
@@ -56,15 +58,21 @@ export function CheckoutForm({
 
   const t = guestText(context.locale);
   const router = useRouter();
-  type Choice=PaymentMethod|'transfer'|'ussd';
-  const labels={...checkoutLabels,transfer:'Bank transfer',ussd:'USSD · GTBank'};
-  const methods = ((options?.methods??context.checkoutMethods ?? defaultCheckoutMethods) as Choice[]).filter(
-    (m) => m !== 'room_charge' || context.location?.type === 'room',
+  type Choice = PaymentMethod | 'transfer' | 'ussd';
+  const labels = { ...checkoutLabels, transfer: 'Bank transfer', ussd: 'USSD · GTBank' };
+  const methods = (
+    (options?.methods ?? context.checkoutMethods ?? defaultCheckoutMethods) as Choice[]
+  ).filter((m) => m !== 'room_charge' || context.location?.type === 'room');
+  const [method, setMethod] = useState<Choice>(
+    methods.includes('transfer')
+      ? 'transfer'
+      : methods.includes('manual_pos')
+        ? 'manual_pos'
+        : (methods[0] ?? 'card'),
   );
-  const [method, setMethod] = useState<Choice>(methods.includes('transfer')?'transfer':methods.includes('manual_pos') ? 'manual_pos' : (methods[0] ?? 'card'));
-  const direct=method==='transfer'||method==='ussd'?method:undefined;
-  const rail:PaymentMethod=method==='transfer'||method==='ussd'?'card':method;
-  const needsEmail=method==='ussd'||(method==='transfer'&&options?.mode==='instant');
+  const direct = method === 'transfer' || method === 'ussd' ? method : undefined;
+  const rail: PaymentMethod = method === 'transfer' || method === 'ussd' ? 'card' : method;
+  const needsEmail = method === 'ussd' || (method === 'transfer' && options?.mode === 'instant');
   const [roomNumber, setRoomNumber] = useState('');
   const [guestName, setGuestName] = useState('');
   const [business, setBusiness] = useState(false);
@@ -149,7 +157,8 @@ export function CheckoutForm({
               expectedPromotionId: cart.promotion?.id ?? null,
               ...(unit ? { serviceUnits: units } : {}),
               expectedTotalMinor: Number(cart.totals.total),
-              paymentMethod: rail,directChannel:direct,
+              paymentMethod: rail,
+              directChannel: direct,
               scheduledFor: schedule && scheduledFor ? new Date(scheduledFor).toISOString() : null,
               allergenAcknowledgements: context.allergensEnabled === false ? [] : acknowledgedItems,
               buyer: business ? { tin: buyerTin, name: buyerName, kind: buyerKind } : null,
@@ -175,9 +184,15 @@ export function CheckoutForm({
           /* Browser storage is optional. */
         }
       }
-      if(direct&&placed.payment?.outstandingMinor!=='0'){
-        try{await guestClient('payments/direct/'+placed.order.id,{method:'POST',body:JSON.stringify({channel:direct,email:needsEmail?email:undefined})})}
-        catch{ /* Resume using the same order. A lost response must never create a second order. */ }
+      if (direct && placed.payment?.outstandingMinor !== '0') {
+        try {
+          await guestClient('payments/direct/' + placed.order.id, {
+            method: 'POST',
+            body: JSON.stringify({ channel: direct, email: needsEmail ? email : undefined }),
+          });
+        } catch {
+          /* Resume using the same order. A lost response must never create a second order. */
+        }
       }
       if (method === 'card' && placed.payment?.outstandingMinor !== '0') {
         setPaymentEditable(false);
@@ -313,7 +328,17 @@ export function CheckoutForm({
               collection={context.posCollection}
             />
           )}
-          {needsEmail&&<label className="field-label">Email for payment confirmation<input type="email" required value={email} onChange={e=>setEmail(e.currentTarget.value)}/></label>}
+          {needsEmail && (
+            <label className="field-label">
+              Email for payment confirmation
+              <input
+                type="email"
+                required
+                value={email}
+                onChange={(e) => setEmail(e.currentTarget.value)}
+              />
+            </label>
+          )}
           {methods.includes('card') && method === 'card' ? (
             <div className="field-grid">
               <label className="field-label field-grid__wide">

@@ -1,6 +1,6 @@
 import { ReasonField } from '@hotelqr/report-ui';
-import {FinanceControl} from '../workspaces/control.js';
-import { OwnerOrders, DistributionReport,type DistributionRow } from '@hotelqr/report-ui';
+import { FinanceControl } from '../workspaces/control.js';
+import { OwnerOrders, DistributionReport, type DistributionRow } from '@hotelqr/report-ui';
 import { saveOwnerStatement } from '../desktop/owner-statement.js';
 import { pos } from '../desktop/bridge.js';
 import { useState } from 'react';
@@ -83,8 +83,8 @@ type Dashboard = {
 const names = {
   overview: 'Revenue',
   finance: 'Profit & loss',
-  trade:'Accounts & stock',
-  distribution:'Paystack distributions',
+  trade: 'Accounts & stock',
+  distribution: 'Paystack distributions',
   ranking: 'Staff performance',
   rooms: 'Hotel performance',
   inventory: 'Inventory & waste',
@@ -155,7 +155,12 @@ export function DirectorPanel({
   if (!d) return <p>Preparing Director dashboard…</p>;
   const has = (grant: string) => d.grants.includes(grant);
   const optionsList = (Object.keys(names) as Tab[]).filter(
-    (k) => k === 'overview' || ((k==='trade'?has('inventory')&&has('finance'):has(k==='distribution'?'finance':k)) && (k !== 'rooms' || d.rooms)),
+    (k) =>
+      k === 'overview' ||
+      ((k === 'trade'
+        ? has('inventory') && has('finance')
+        : has(k === 'distribution' ? 'finance' : k)) &&
+        (k !== 'rooms' || d.rooms)),
   );
   const available = optionsList.filter(
     (k) => k === 'overview' || !has('customise') || !prefs.hidden.includes(k),
@@ -306,8 +311,10 @@ export function DirectorPanel({
           </button>
         ))}
       </div>
-      {tab==='trade'&&<FinanceControl url={path+'/trade-control?'+query} user={user}/>}
-      {tab==='distribution'&&<DistributionPanel user={user} path={path+'/distributions?'+query}/>}
+      {tab === 'trade' && <FinanceControl url={path + '/trade-control?' + query} user={user} />}
+      {tab === 'distribution' && (
+        <DistributionPanel user={user} path={path + '/distributions?' + query} />
+      )}
       {tab === 'overview' && (
         <>
           <div className="dr-cols">
@@ -408,7 +415,10 @@ export function DirectorPanel({
       {tab === 'finance' && f && (
         <>
           <h3>Management P&amp;L · POS activity</h3>
-          <p>Trading profit excludes executive orders and their consumption costs. {has('register') && 'Review them separately in Executive analytics.'}</p>
+          <p>
+            Trading profit excludes executive orders and their consumption costs.{' '}
+            {has('register') && 'Review them separately in Executive analytics.'}
+          </p>
           <Table
             columns={['Measure', 'Value']}
             rows={[
@@ -416,7 +426,10 @@ export function DirectorPanel({
               ['Less VAT', cash(f.vat)],
               ['Revenue excluding VAT', cash(f.revenue)],
               ['Recorded cost of sales', f.missing ? 'Incomplete' : cash(f.cogs)],
-              ['Executive cost (excluded)', f.consumptionMissing ? 'Incomplete' : cash(f.consumption)],
+              [
+                'Executive cost (excluded)',
+                f.consumptionMissing ? 'Incomplete' : cash(f.consumption),
+              ],
 
               ['Approved expenditure', cash(f.spent)],
               ['Estimated operating result', cash(f.profit)],
@@ -427,7 +440,10 @@ export function DirectorPanel({
             ]}
           />
           {f.missing > 0 && (
-            <p role="status">{f.missing} units have no saved cost. See Cost coverage in Outlet comparison. Profit and margin are unavailable.</p>
+            <p role="status">
+              {f.missing} units have no saved cost. See Cost coverage in Outlet comparison. Profit
+              and margin are unavailable.
+            </p>
           )}
           <h3>Revenue vs expenditure</h3>
           {[
@@ -669,7 +685,8 @@ export function DirectorPanel({
           </label>
           <label>
             Review note
-            <ReasonField category="order"
+            <ReasonField
+              category="order"
               maxLength={400}
               value={note}
               onValueChange={(reasonText) => write(reasonText)}
@@ -693,7 +710,22 @@ export function DirectorPanel({
   );
 }
 
-function DistributionPanel({user,path}:{user:string;path:string}){
- const q=useQuery({queryKey:[user,path],queryFn:()=>api<DistributionRow[]>(path),retry:false,gcTime:0,refetchInterval:60000});
- return <div className="dr-chart"><h3>Paystack distributions</h3>{q.data?<DistributionReport rows={q.data}/>:<p>{q.isError?'Could not load distributions. Check finance access.':'Loading…'}</p>}</div>
+function DistributionPanel({ user, path }: { user: string; path: string }) {
+  const q = useQuery({
+    queryKey: [user, path],
+    queryFn: () => api<DistributionRow[]>(path),
+    retry: false,
+    gcTime: 0,
+    refetchInterval: 60000,
+  });
+  return (
+    <div className="dr-chart">
+      <h3>Paystack distributions</h3>
+      {q.data ? (
+        <DistributionReport rows={q.data} />
+      ) : (
+        <p>{q.isError ? 'Could not load distributions. Check finance access.' : 'Loading…'}</p>
+      )}
+    </div>
+  );
 }

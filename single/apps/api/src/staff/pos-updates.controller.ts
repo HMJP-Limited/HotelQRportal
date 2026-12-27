@@ -315,11 +315,7 @@ export class UpdateAdmin {
         const hint = details(d.id, d.job);
         return {
           ...hint,
-          hold: gate.open
-            ? 'open_shift'
-            : !gate.ready
-                ? 'scheduled'
-                : undefined,
+          hold: gate.open ? 'open_shift' : !gate.ready ? 'scheduled' : undefined,
         };
       }),
     );
@@ -619,11 +615,7 @@ export class UpdateClient {
         return { state: 'unavailable' };
       const gate = await readiness(tx, p, d, config);
       return {
-        state: gate.ready
-          ? 'ready'
-          : gate.open
-            ? 'shift'
-            : 'scheduled',
+        state: gate.ready ? 'ready' : gate.open ? 'shift' : 'scheduled',
         target: d.target,
         rollback: d.rollback,
         phase: d.status,

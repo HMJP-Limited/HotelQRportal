@@ -548,7 +548,13 @@ export function FinanceForm({
           {edit.decision !== 'submit' && (
             <label className="span-2">
               Decision reason
-              <ReasonField category="finance" name="reason" minLength={3} maxLength={500} required  />
+              <ReasonField
+                category="finance"
+                name="reason"
+                minLength={3}
+                maxLength={500}
+                required
+              />
             </label>
           )}
           <p>

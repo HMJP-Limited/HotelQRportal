@@ -132,7 +132,13 @@ export function Corrections({ outletId }: { outletId: string }) {
               </label>
               <label>
                 Reason
-                <ReasonField category="finance" name="reason" required minLength={3} maxLength={500} />
+                <ReasonField
+                  category="finance"
+                  name="reason"
+                  required
+                  minLength={3}
+                  maxLength={500}
+                />
               </label>
               <button className="ops-button" disabled={busy}>
                 Submit refund for approval

@@ -7,7 +7,6 @@ import {
   styleOptions,
 } from '@hotelqr/contracts';
 
-
 function luminance(hex: string) {
   const [r, g, b] = [1, 3, 5].map((offset) => {
     const c = parseInt(hex.slice(offset, offset + 2), 16) / 255;
@@ -21,17 +20,19 @@ function contrast(a: string, b: string) {
   return Math.max(l / r, r / l);
 }
 describe('hotel display policy', () => {
-  it('ignores old device settings and validates per-group assignments',()=>{
-    const policy=defaultDeskPolicy()
-    policy.allowWorkspace=true
-    policy.themes.stores.allow=['mode','palette']
-    policy.groupThemes.director='accounts'
-    const result=DeskPolicySchema.parse(policy)
-    expect(result.allowWorkspace).toBe(false)
-    expect(result.themes.stores.allow).toEqual([])
-    expect(result.groupThemes.director).toBe('accounts')
-    expect(DeskPolicySchema.safeParse({...policy,groupThemes:{other:'accounts'}}).success).toBe(false)
-  })
+  it('ignores old device settings and validates per-group assignments', () => {
+    const policy = defaultDeskPolicy();
+    policy.allowWorkspace = true;
+    policy.themes.stores.allow = ['mode', 'palette'];
+    policy.groupThemes.director = 'accounts';
+    const result = DeskPolicySchema.parse(policy);
+    expect(result.allowWorkspace).toBe(false);
+    expect(result.themes.stores.allow).toEqual([]);
+    expect(result.groupThemes.director).toBe('accounts');
+    expect(
+      DeskPolicySchema.safeParse({ ...policy, groupThemes: { other: 'accounts' } }).success,
+    ).toBe(false);
+  });
   it('requires every theme and rejects unrecognised settings and groups', () => {
     const policy = defaultDeskPolicy();
     expect(DeskPolicySchema.parse(policy)).toEqual(policy);

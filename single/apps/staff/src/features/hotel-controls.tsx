@@ -183,9 +183,17 @@ function Accounts({
   );
 }
 
-export function HotelControls({ hotel, user,initialArea }: { hotel: string; user: string;initialArea?:string }) {
+export function HotelControls({
+  hotel,
+  user,
+  initialArea,
+}: {
+  hotel: string;
+  user: string;
+  initialArea?: string;
+}) {
   const [date, setDate] = useState('');
-  const [area, select] = useState(initialArea||'');
+  const [area, select] = useState(initialArea || '');
   const [kind, pick] = useState('');
   const [room, choose] = useState('');
   const [filter, search] = useState('');
@@ -551,7 +559,8 @@ export function HotelControls({ hotel, user,initialArea }: { hotel: string; user
             {form.fields.split(' ').map(input)}
             <label className="hc-full">
               Reason or supporting note
-              <ReasonField category="review"
+              <ReasonField
+                category="review"
                 name="reason"
                 required
                 minLength={5}
@@ -627,7 +636,13 @@ export function HotelControls({ hotel, user,initialArea }: { hotel: string; user
                 >
                   <label className="hc-full">
                     Decision note
-                    <ReasonField category="review" required name="reason" minLength={5} maxLength={300} />
+                    <ReasonField
+                      category="review"
+                      required
+                      name="reason"
+                      minLength={5}
+                      maxLength={300}
+                    />
                   </label>
                   {t.canWithdraw ? (
                     <button value="Withdraw" disabled={pending}>

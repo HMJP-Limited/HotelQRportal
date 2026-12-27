@@ -106,7 +106,9 @@ export function OutletBalances({
           <BulkPayments
             outletId={outlets[0].id}
             outlets={outlets}
-            bills={rows.filter(o=>o.method!=='cash_on_delivery').map(o=>({...o,outletId:o.site.id}))}
+            bills={rows
+              .filter((o) => o.method !== 'cash_on_delivery')
+              .map((o) => ({ ...o, outletId: o.site.id }))}
             disabled={loading}
           />
         )}

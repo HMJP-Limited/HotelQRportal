@@ -135,7 +135,7 @@ export class JwtAuthGuard implements CanActivate {
         email: user.email,
         name: user.name,
         propertyId: user.propertyId,
-        ...(/\bsupervisor\b/i.test(user.jobTitle ?? '') && {supervisor:true}),
+        ...(/\bsupervisor\b/i.test(user.jobTitle ?? '') && { supervisor: true }),
         roles: user.roleAssignments.map((ra) => ({
           role: ra.role,
           propertyId: ra.propertyId,

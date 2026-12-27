@@ -1,4 +1,4 @@
-import { deliveredSales,reviewOrders } from '../finance/order-financials.js';
+import { deliveredSales, reviewOrders } from '../finance/order-financials.js';
 import { hotelTrading } from '../finance/trading.js';
 import { NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
@@ -29,7 +29,12 @@ export async function collectSystemFinance(
   ownedProperties: Property[],
   q: SystemFinanceQuery,
   now: Date,
-): Promise<SystemFinanceReport & { checks?:Awaited<ReturnType<typeof reviewOrders>>;hotelDay?: Awaited<ReturnType<typeof hotelTrading>> }> {
+): Promise<
+  SystemFinanceReport & {
+    checks?: Awaited<ReturnType<typeof reviewOrders>>;
+    hotelDay?: Awaited<ReturnType<typeof hotelTrading>>;
+  }
+> {
   const properties = q.propertyId
     ? ownedProperties.filter((p) => p.id === q.propertyId)
     : ownedProperties;
@@ -93,7 +98,7 @@ export async function collectSystemFinance(
     totalBudgets,
     compensatedOrders,
   ] = await Promise.all([
-    deliveredSales(db,ids,start,end,q.outletId),
+    deliveredSales(db, ids, start, end, q.outletId),
     db.expense.groupBy({
       by: ['propertyId', 'outletId', 'categoryId', 'currency'],
       where: expenses,
@@ -240,7 +245,7 @@ export async function collectSystemFinance(
           ),
         }
       : {}),
-    checks:await reviewOrders(db,ids,q.outletId,{start,end,currency}),
+    checks: await reviewOrders(db, ids, q.outletId, { start, end, currency }),
     generatedAt: now.toISOString(),
     from: q.from,
     to: q.to,

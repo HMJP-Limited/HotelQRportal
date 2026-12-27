@@ -8,19 +8,19 @@ This is the current plan for Windows POS releases. It supersedes the original of
 
 ## Release allocation
 
-| Release | Status | Scope |
-| --- | --- | --- |
-| [RC42](RC42.md) | Delivered | Offline foundation, menu and price sync, image cache and connection monitoring |
-| [RC43](RC43.md) | Delivered | Independent tills, offline PIN access, orders, guest checks, kitchen tickets, local printing and recovery |
-| [RC44](RC44.md) | Delivered | Offline payment recording, verification, shifts, daily summaries and reconciliation |
-| [RC45](RC45.md) | Published pilot | SKU and barcode support, incoming order details, multi-outlet Till, daily and breakfast reports, Owner / Director orders |
-| [RC46](RC46.md) | Published pilot | Barcode sales, camera input, selling unit selection and order line audit |
-| [RC47](RC47.md) | Published pilot | Breakfast management, calendar reports and photo categories |
-| RC48 | Open | Scope to be selected |
-| RC49 | Open | Scope to be selected |
-| RC50 | Open | Scope to be selected |
-| RC51 | Deferred from RC46 | Hotel local server and shared operations during internet outages |
-| RC52 | Deferred from RC47 | Production resilience for shared operations |
+| Release         | Status             | Scope                                                                                                                    |
+| --------------- | ------------------ | ------------------------------------------------------------------------------------------------------------------------ |
+| [RC42](RC42.md) | Delivered          | Offline foundation, menu and price sync, image cache and connection monitoring                                           |
+| [RC43](RC43.md) | Delivered          | Independent tills, offline PIN access, orders, guest checks, kitchen tickets, local printing and recovery                |
+| [RC44](RC44.md) | Delivered          | Offline payment recording, verification, shifts, daily summaries and reconciliation                                      |
+| [RC45](RC45.md) | Published pilot    | SKU and barcode support, incoming order details, multi-outlet Till, daily and breakfast reports, Owner / Director orders |
+| [RC46](RC46.md) | Published pilot    | Barcode sales, camera input, selling unit selection and order line audit                                                 |
+| [RC47](RC47.md) | Published pilot    | Breakfast management, calendar reports and photo categories                                                              |
+| RC48            | Open               | Scope to be selected                                                                                                     |
+| RC49            | Open               | Scope to be selected                                                                                                     |
+| RC50            | Open               | Scope to be selected                                                                                                     |
+| RC51            | Deferred from RC46 | Hotel local server and shared operations during internet outages                                                         |
+| RC52            | Deferred from RC47 | Production resilience for shared operations                                                                              |
 
 ## Working through RC48–RC50
 

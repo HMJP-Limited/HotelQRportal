@@ -462,14 +462,20 @@ export function Distribution({
   const run = async (body: Record<string, unknown>) => {
     if (busy) return;
     if (
-      ['pause','schedule', 'release', 'approve', 'resolve', 'bank', 'poolCode'].includes(String(body.type)) &&
+      ['pause', 'schedule', 'release', 'approve', 'resolve', 'bank', 'poolCode'].includes(
+        String(body.type),
+      ) &&
       !confirm(
         'Confirm ' +
           body.type +
           ' for ' +
           String(body.ref ?? body.version ?? body.code ?? body.name ?? 'this property') +
           '?' +
-          (body.type === 'schedule'?' This authorises a real Paystack transfer at the scheduled time.':body.type === 'release' ? ' This will initiate a real Paystack transfer.' : ''),
+          (body.type === 'schedule'
+            ? ' This authorises a real Paystack transfer at the scheduled time.'
+            : body.type === 'release'
+              ? ' This will initiate a real Paystack transfer.'
+              : ''),
       )
     )
       return;
@@ -1412,8 +1418,31 @@ export function Distribution({
                         Request payout
                       </button>
                     )}
-                    {l.state==='scheduled'&&d.operator&&<button disabled={disabled} onClick={()=>action('withdraw',l.recipient)}>Cancel schedule</button>}
-                    {l.state==='requested'&&d.approver&&l.maker!==d.user&&!r.issue&&<form onSubmit={e=>{e.preventDefault();const due=new Date(String(new FormData(e.currentTarget).get('due')));void run({type:'schedule',ref:r.ref,to:l.recipient,due:due.toISOString()})}}><label>Transfer time · device local time<input type="datetime-local" name="due" required/></label><button disabled={disabled}>Schedule transfer</button></form>}
+                    {l.state === 'scheduled' && d.operator && (
+                      <button disabled={disabled} onClick={() => action('withdraw', l.recipient)}>
+                        Cancel schedule
+                      </button>
+                    )}
+                    {l.state === 'requested' && d.approver && l.maker !== d.user && !r.issue && (
+                      <form
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          const due = new Date(String(new FormData(e.currentTarget).get('due')));
+                          void run({
+                            type: 'schedule',
+                            ref: r.ref,
+                            to: l.recipient,
+                            due: due.toISOString(),
+                          });
+                        }}
+                      >
+                        <label>
+                          Transfer time · device local time
+                          <input type="datetime-local" name="due" required />
+                        </label>
+                        <button disabled={disabled}>Schedule transfer</button>
+                      </form>
+                    )}
                     {l.state === 'requested' && (
                       <>
                         {d.approver && l.maker !== d.user && !r.issue && (

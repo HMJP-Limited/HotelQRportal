@@ -1,14 +1,14 @@
-import {mergedPayment,mergedReceipt} from './merged-payment.js';
+import { mergedPayment, mergedReceipt } from './merged-payment.js';
 import { financials, displayAmounts } from './order-financials.js';
-import {cashierAccess} from '@hotelqr/contracts';
-import {assertCollectionWindow} from './shift-balances.js';
-import {manual as recordDistribution} from '../payment/distribution-ledger.js';
-import {available,staffSurface} from '../payment/collections-policy.js';
-import {invalidateAllocation} from '../payment/collections.service.js';
+import { cashierAccess } from '@hotelqr/contracts';
+import { assertCollectionWindow } from './shift-balances.js';
+import { manual as recordDistribution } from '../payment/distribution-ledger.js';
+import { available, staffSurface } from '../payment/collections-policy.js';
+import { invalidateAllocation } from '../payment/collections.service.js';
 import { mayInspectChanges, modifiedOrders } from '../order/order-change-history.js';
 import { discountLabelCredits, orderDiscountLabels } from '../order/discount-labels.js';
 import { tillOrderWindow } from './order-shift.js';
-import { allowed as splitAllowed,allocate, splitReview } from '../manager/settlement.js';
+import { allowed as splitAllowed, allocate, splitReview } from '../manager/settlement.js';
 import { chargeSummary } from '../order/charge-report.js';
 import { orderSearch } from '../order/order-search.js';
 import { splitLabels } from '../order/split-labels.js';
@@ -75,7 +75,8 @@ const correction = z
 
 const confirmation = z
   .object({
-    expectedMethod: z.enum(['manual_pos', 'manual_transfer']).optional(), tender:z.enum(['card','transfer','unknown']).optional(),
+    expectedMethod: z.enum(['manual_pos', 'manual_transfer']).optional(),
+    tender: z.enum(['card', 'transfer', 'unknown']).optional(),
     amountMinor: z.number().int().positive().max(2147483647),
     reference: bankRef.or(z.literal('')).optional(),
     moniepoint: evidence.optional(),
@@ -178,8 +179,8 @@ export class ManualPaymentsController {
         items: { select: { menuItemSnapshot: true, status: true } },
       },
     });
-    const [figures,split,modified] = await Promise.all([
-      financials(this.db,rows),
+    const [figures, split, modified] = await Promise.all([
+      financials(this.db, rows),
       splitLabels(this.db, rows),
       rows[0]
         ? modifiedOrders(
@@ -195,7 +196,7 @@ export class ManualPaymentsController {
         id: order.id,
         number: order.number,
         dailyNumber: order.dailyNumber,
-        diningCheckId:order.diningCheckId,
+        diningCheckId: order.diningCheckId,
         breakfast: order.idempotencyKey?.startsWith('breakfast:') ?? false,
         split: split.has(order.id),
         modified: modified.has(order.id),
@@ -296,7 +297,7 @@ export class ManualPaymentsController {
     });
     if (!order) throw new NotFoundException('Order unavailable in this outlet.');
     const labels = orderDiscountLabels(order);
-    const amounts=(await financials(this.db,[order])).get(order.id);
+    const amounts = (await financials(this.db, [order])).get(order.id);
     const placed = order.attribution?.staffId ?? order.events[0]?.actorId;
     const by = placed
       ? await this.db.user.findUnique({ where: { id: placed }, select: { name: true } })
@@ -336,7 +337,8 @@ export class ManualPaymentsController {
         zone: order.property.timeZone,
         by: by?.name ?? (placed ? 'Former staff' : 'Guest / system'),
         total: amounts?.netTotalMinor ?? order.totalMinor - labels.discountMinor,
-        voidMinor:amounts?.voidMinor,originalTotalMinor:amounts?.originalTotalMinor,
+        voidMinor: amounts?.voidMinor,
+        originalTotalMinor: amounts?.originalTotalMinor,
         items: order.items.map((i) => ({
           quantity: i.quantity,
           amount: i.linePriceMinor,
@@ -368,7 +370,12 @@ export class ManualPaymentsController {
         },
         include: {
           property: {
-            select: { collectionPolicy:true, checkoutMethods: true, posCollection: true, transferAccount: true },
+            select: {
+              collectionPolicy: true,
+              checkoutMethods: true,
+              posCollection: true,
+              transferAccount: true,
+            },
           },
           _count: {
             select: {
@@ -388,7 +395,7 @@ export class ManualPaymentsController {
       if (!order) throw new NotFoundException('Order unavailable in this outlet.');
       if (order.paymentMethod !== body.from || order.financialRevision !== body.revision)
         throw new ConflictException('This order changed. Refresh and check the method again.');
-      if (!available(order.property,outletId,await staffSurface(tx,actor)).includes(body.to))
+      if (!available(order.property, outletId, await staffSurface(tx, actor)).includes(body.to))
         throw new ConflictException('This method is disabled in payment settings.');
       if (
         !order.trackCashCollection ||
@@ -674,7 +681,7 @@ export class ManualPaymentsController {
           id,
           propertyId: {
             in: actor.roles
-              .filter((r) => splitAllowed(actor,r.propertyId,collector,'collect'))
+              .filter((r) => splitAllowed(actor, r.propertyId, collector, 'collect'))
               .map((r) => r.propertyId),
           },
         },
@@ -711,8 +718,12 @@ export class ManualPaymentsController {
 
   @Get('merged-receipt')
   @Header('Cache-Control', 'no-store')
-  async receipt(@Param('outletId', ParseUUIDPipe) outletId: string, @CurrentUser() actor: StaffUserData, @Query('number',new ZodValidationPipe(z.string().trim().min(1).max(100))) number:string){
-    return this.db.$transaction(tx=>mergedReceipt(tx,actor,outletId,number));
+  async receipt(
+    @Param('outletId', ParseUUIDPipe) outletId: string,
+    @CurrentUser() actor: StaffUserData,
+    @Query('number', new ZodValidationPipe(z.string().trim().min(1).max(100))) number: string,
+  ) {
+    return this.db.$transaction((tx) => mergedReceipt(tx, actor, outletId, number));
   }
   @Post('bulk-confirm')
   async bulkConfirm(
@@ -748,15 +759,40 @@ export class ManualPaymentsController {
       throw new ForbiddenException();
     return this.db.$transaction(
       async (tx) => {
-        if(input.singlePayer){
-          if(breakfastOnly||lines.some(l=>l.reference))throw new BadRequestException('Use one payment reference for a merged check.');
-          const reference=input.singlePayer.toUpperCase();
-          return mergedPayment(tx,actor,outletId,input,lines,reference,async(line,site,index)=>{
-            const result=await this.recordWithin(tx,site,line.orderId,actor,
-              {amountMinor:line.amountMinor,reference,expectedMethod:lines[0]!.expectedMethod},undefined,false,
-              {batchId:input.batchId,currency:input.currency,revision:line.revision,allocation:index});
-            return result.paymentId;
-          });
+        if (input.singlePayer) {
+          if (breakfastOnly || lines.some((l) => l.reference))
+            throw new BadRequestException('Use one payment reference for a merged check.');
+          const reference = input.singlePayer.toUpperCase();
+          return mergedPayment(
+            tx,
+            actor,
+            outletId,
+            input,
+            lines,
+            reference,
+            async (line, site, index) => {
+              const result = await this.recordWithin(
+                tx,
+                site,
+                line.orderId,
+                actor,
+                {
+                  amountMinor: line.amountMinor,
+                  reference,
+                  expectedMethod: lines[0]!.expectedMethod,
+                },
+                undefined,
+                false,
+                {
+                  batchId: input.batchId,
+                  currency: input.currency,
+                  revision: line.revision,
+                  allocation: index,
+                },
+              );
+              return result.paymentId;
+            },
+          );
         }
         await lockBatch(tx, lines, outletId);
         const payments = [];
@@ -790,12 +826,43 @@ export class ManualPaymentsController {
       this.recordWithin(tx, outletId, id, actor, body, terminal, breakfastOnly),
     );
   }
-  async settleNewBreakfast(tx:Prisma.TransactionClient,outlet:string,id:string,actor:StaffUserData,input:unknown){
-    return this.recordWithin(tx,outlet,id,actor,confirmation.required({expectedMethod:true}).parse(input),undefined,true)
+  async settleNewBreakfast(
+    tx: Prisma.TransactionClient,
+    outlet: string,
+    id: string,
+    actor: StaffUserData,
+    input: unknown,
+  ) {
+    return this.recordWithin(
+      tx,
+      outlet,
+      id,
+      actor,
+      confirmation.required({ expectedMethod: true }).parse(input),
+      undefined,
+      true,
+    );
   }
   // Only called inside the verified, scoped, serializable shift settlement.
-  verifiedPayment(tx:Prisma.TransactionClient,site:string,id:string,a:StaffUserData,input:unknown){
-    return this.recordWithin(tx,site,id,a,confirmation.parse(input),undefined,false,undefined,undefined,true);
+  verifiedPayment(
+    tx: Prisma.TransactionClient,
+    site: string,
+    id: string,
+    a: StaffUserData,
+    input: unknown,
+  ) {
+    return this.recordWithin(
+      tx,
+      site,
+      id,
+      a,
+      confirmation.parse(input),
+      undefined,
+      false,
+      undefined,
+      undefined,
+      true,
+    );
   }
   private async recordWithin(
     tx: Prisma.TransactionClient,
@@ -805,9 +872,9 @@ export class ManualPaymentsController {
     body: z.infer<typeof confirmation>,
     terminal?: { revision: number; currency: string; target: string },
     breakfastOnly = false,
-    bulk?: { batchId: string; revision: number; currency: string; allocation?:number },
+    bulk?: { batchId: string; revision: number; currency: string; allocation?: number },
     split?: { collector: string; review: z.infer<typeof splitReview> },
-    verifiedLate=false,
+    verifiedLate = false,
   ) {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${id}))`;
     await tx.$queryRaw`SELECT id FROM active_orders WHERE id=${id} AND "outletId"=${outletId} FOR UPDATE`;
@@ -815,11 +882,12 @@ export class ManualPaymentsController {
       where: {
         id,
         outletId,
-        outlet: split || verifiedLate
-          ? { propertyId: { in: actor.roles.map((r) => r.propertyId) } }
-          : breakfastOnly
-            ? { propertyId: { in: actor.roles.map((r) => r.propertyId) }, type: 'in_room_dining' }
-            : assistedOutletScope(actor, true),
+        outlet:
+          split || verifiedLate
+            ? { propertyId: { in: actor.roles.map((r) => r.propertyId) } }
+            : breakfastOnly
+              ? { propertyId: { in: actor.roles.map((r) => r.propertyId) }, type: 'in_room_dining' }
+              : assistedOutletScope(actor, true),
         isSynthetic: false,
         paymentMethod: { in: methods },
       },
@@ -856,8 +924,16 @@ export class ManualPaymentsController {
         (order.createdByStaff === actor.id || order.attribution?.staffId === actor.id)
       )
         throw new ForbiddenException('A different employee must verify this delivery payment.');
-      if((await tx.$queryRaw`SELECT id FROM active_owner_orders WHERE order_id=${id} AND state='requested'` as {id:string}[]).length)
-        throw new ConflictException('Resolve the executive breakfast request before taking payment.');
+      if (
+        (
+          (await tx.$queryRaw`SELECT id FROM active_owner_orders WHERE order_id=${id} AND state='requested'`) as {
+            id: string;
+          }[]
+        ).length
+      )
+        throw new ConflictException(
+          'Resolve the executive breakfast request before taking payment.',
+        );
       if (!linked.length || (!rights.payment && !verifiedLate) || roomOutlet?.id !== outletId)
         throw new ForbiddenException('Breakfast payment access required.');
     }
@@ -894,11 +970,14 @@ export class ManualPaymentsController {
       throw new ConflictException('Select a POS bill and enter the verified reference.');
     // Anchor the bank reference on the first allocation to enforce normal duplicate protection.
     // Other allocations share the external reference but have distinct internal keys.
-    const key = bulk?.allocation ? 'allocation:'+bulk.batchId+':'+id : ['manual', order.propertyId, method, reference].join(':');
+    const key = bulk?.allocation
+      ? 'allocation:' + bulk.batchId + ':' + id
+      : ['manual', order.propertyId, method, reference].join(':');
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${key},1))`;
     const prior = await tx.payment.findUnique({ where: { providerRef: key } });
     if (prior) {
-      if(bulk?.allocation!==undefined)throw new ConflictException('This payment reference was already used.');
+      if (bulk?.allocation !== undefined)
+        throw new ConflictException('This payment reference was already used.');
       if (split || verifiedLate)
         throw new ConflictException('Reference already recorded. Refresh before collecting.');
       if (
@@ -929,7 +1008,7 @@ export class ManualPaymentsController {
     }
     if (await retiredReference(tx, order.propertyId, key))
       throw new ConflictException('Reference already used on a corrected or deleted order.');
-    if(!verifiedLate&&!terminal)await assertCollectionWindow(tx,id);
+    if (!verifiedLate && !terminal) await assertCollectionWindow(tx, id);
     if (split || bulk || !body.reference || verifiedLate) {
       if (
         await tx.payment.count({
@@ -950,7 +1029,8 @@ export class ManualPaymentsController {
       )
         throw new ConflictException('Resolve outstanding provider payments first.');
       if (
-        !verifiedLate && await tx.businessDay.findFirst({
+        !verifiedLate &&
+        (await tx.businessDay.findFirst({
           where: {
             outletId,
             status: { not: 'open' },
@@ -958,7 +1038,7 @@ export class ManualPaymentsController {
             closedAt: { gte: order.placedAt },
           },
           select: { id: true },
-        })
+        }))
       )
         throw new ConflictException('This business day is closed. Contact Finance.');
       const request = await tx.auditLog.findFirst({
@@ -993,9 +1073,16 @@ export class ManualPaymentsController {
     await assertNoPendingCorrection(tx, id);
     if (!split && dueOnBill(order) !== body.amountMinor)
       throw new ConflictException('The balance has changed. Check the receipt and amount again.');
-    const policy=await tx.property.findUniqueOrThrow({where:{id:order.propertyId},select:{collectionPolicy:true,checkoutMethods:true}});
-    if(policy.collectionPolicy&&!available(policy,outletId,await staffSurface(tx,actor)).includes(method)) throw new ForbiddenException('Disabled on this channel');
-    if(policy.collectionPolicy)await invalidateAllocation(tx,id);
+    const policy = await tx.property.findUniqueOrThrow({
+      where: { id: order.propertyId },
+      select: { collectionPolicy: true, checkoutMethods: true },
+    });
+    if (
+      policy.collectionPolicy &&
+      !available(policy, outletId, await staffSurface(tx, actor)).includes(method)
+    )
+      throw new ForbiddenException('Disabled on this channel');
+    if (policy.collectionPolicy) await invalidateAllocation(tx, id);
     const paid = await tx.payment.create({
       data: {
         orderId: id,
@@ -1011,7 +1098,15 @@ export class ManualPaymentsController {
         capturedAt: new Date(),
       },
     });
-    await recordDistribution(tx,order.propertyId,id,paid.id,paid.amountMinor,await staffSurface(tx,actor),paid.id);
+    await recordDistribution(
+      tx,
+      order.propertyId,
+      id,
+      paid.id,
+      paid.amountMinor,
+      await staffSurface(tx, actor),
+      paid.id,
+    );
     if (split)
       await tx.$executeRaw`insert into split_receipts(payment_id,order_id,collector,staff_id,target,allocations) values(${paid.id},${id},${split.collector},${actor.id},${split.review.mode === 'portion' ? split.review.sale : null},${JSON.stringify(allocation)}::jsonb)`;
     if (body.moniepoint)
@@ -1036,10 +1131,16 @@ export class ManualPaymentsController {
         targetId: id,
         after: {
           ...(split ? { collector: split.collector, mode: split.review.mode, allocation } : {}),
-          ...(bulk ? { batchId: bulk.batchId, ...(bulk.allocation!==undefined?{singlePayer:true}:{}) } : {}),
+          ...(bulk
+            ? {
+                batchId: bulk.batchId,
+                ...(bulk.allocation !== undefined ? { singlePayer: true } : {}),
+              }
+            : {}),
           ...(!body.reference ? { generatedReference: true } : {}),
           ...(terminal ? { verifiedBy: 'terminal', target: terminal.target } : {}),
-          paymentId: paid.id,tender:body.tender??"unknown",
+          paymentId: paid.id,
+          tender: body.tender ?? 'unknown',
           outletId,
           method,
           amountMinor: body.amountMinor,

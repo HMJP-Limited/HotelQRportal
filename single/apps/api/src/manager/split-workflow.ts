@@ -114,11 +114,7 @@ export async function station(tx: Tx, p: string, a: StaffUserData, w: Workflow) 
 export function permitted(w: Workflow, a: StaffUserData, p: string, dest: string, section: string) {
   if (a.lockedStation) return false;
   const r = w.outlets.find((o) => o.outlet === dest);
-  return (
-    !!r &&
-    (section === 'food' ? r.food : r.drinks).includes(a.id) &&
-    takesOrders(a, p, dest)
-  );
+  return !!r && (section === 'food' ? r.food : r.drinks).includes(a.id) && takesOrders(a, p, dest);
 }
 export async function chooseStaff(tx: Tx, p: string, dest: string, w: Workflow) {
   const r = w.outlets.find((o) => o.outlet === dest);

@@ -1,4 +1,4 @@
-import {cashierAccess} from '@hotelqr/contracts';
+import { cashierAccess } from '@hotelqr/contracts';
 import { currentUser } from '../lib/auth.js';
 import { createFileRoute, redirect } from '@tanstack/react-router';
 export const Route = createFileRoute('/assisted-orders/cashier')({

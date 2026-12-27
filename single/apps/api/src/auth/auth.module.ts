@@ -27,7 +27,13 @@ import { AuthBrandingService } from './auth-branding.service.js';
 
 @Module({
   imports: [AuditModule, NotificationCoreModule],
-  controllers: [StaffTeamController, AuthController, ScimController, StaffAuthThemeController, StaffAccessController],
+  controllers: [
+    StaffTeamController,
+    AuthController,
+    ScimController,
+    StaffAuthThemeController,
+    StaffAccessController,
+  ],
   providers: [
     StaffInvitationMail,
     ReportMail,

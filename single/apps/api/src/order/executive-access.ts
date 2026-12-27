@@ -27,7 +27,7 @@ export async function policy(tx: Tx, p: string) {
 }
 // Some older supervisor accounts share the manager role. A title may narrow that role only.
 export async function transferRoles(tx: Tx, p: string, a: Actor) {
-  const elevated = ['group_admin', 'property_admin','director'];
+  const elevated = ['group_admin', 'property_admin', 'director'];
   if (!a.roles.some((r) => r.propertyId === p && r.role === 'manager')) return elevated;
   const person = await tx.user.findUniqueOrThrow({
     where: { id: a.id },

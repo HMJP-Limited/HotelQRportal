@@ -350,8 +350,8 @@ async function readOrders(
     { isolationLevel: 'RepeatableRead' },
   );
   const ids = rows.map((r) => r.id);
-  const [figures,project,modified] = await Promise.all([
-    financials(db,rows),
+  const [figures, project, modified] = await Promise.all([
+    financials(db, rows),
     sales?.load(ids),
     modifiedOrders(db, propertyId, ids),
   ]);
@@ -436,7 +436,10 @@ async function readOrders(
         ...(share
           ? {
               portion: share.codes,
-              ...(share.itemCredit>0 && {originalTotalMinor:share.totalMinor,voidMinor:share.itemCredit}),
+              ...(share.itemCredit > 0 && {
+                originalTotalMinor: share.totalMinor,
+                voidMinor: share.itemCredit,
+              }),
               sourceOutlet: row.outletId,
               ...(share.voided && { status: 'voided' }),
               masterTotal: Math.max(

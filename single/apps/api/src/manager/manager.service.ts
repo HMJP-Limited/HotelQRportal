@@ -27,19 +27,27 @@ type ManagerAction = 'refund' | 'void' | 'comp';
 // A comp remains visible in gross service value. Voids remove the item
 // from gross. For net sales, a refund settling a manager credit is one
 // reduction even when both records exist on the bill.
-async function reportOrders<T extends {
-  id: string; totalMinor: number; paymentMethod: string; status: string;
-  payments: {refundedAmountMinor: number | null}[];
-}>(db: Pick<PrismaClient, '$queryRaw'>, orders: T[]) {
+async function reportOrders<
+  T extends {
+    id: string;
+    totalMinor: number;
+    paymentMethod: string;
+    status: string;
+    payments: { refundedAmountMinor: number | null }[];
+  },
+>(db: Pick<PrismaClient, '$queryRaw'>, orders: T[]) {
   const amounts = await financials(db, orders);
-  return orders.map(order => {
+  return orders.map((order) => {
     const f = amounts.get(order.id);
-    const grossMinor = order.paymentMethod === 'owner_internal'
-      ? 0 : Math.max(0, order.totalMinor - (f?.voidMinor ?? 0));
-    const totalMinor = order.paymentMethod === 'owner_internal' ? 0 : (f?.netTotalMinor ?? grossMinor);
-    const refunded = order.payments.reduce((n,r) => n + (r.refundedAmountMinor ?? 0),0);
-    const settled = Math.max(0,(f?.creditMinor ?? 0)-(f?.discountMinor ?? 0));
-    return {...order, grossMinor, totalMinor, extraRefundMinor: Math.max(0, refunded - settled)};
+    const grossMinor =
+      order.paymentMethod === 'owner_internal'
+        ? 0
+        : Math.max(0, order.totalMinor - (f?.voidMinor ?? 0));
+    const totalMinor =
+      order.paymentMethod === 'owner_internal' ? 0 : (f?.netTotalMinor ?? grossMinor);
+    const refunded = order.payments.reduce((n, r) => n + (r.refundedAmountMinor ?? 0), 0);
+    const settled = Math.max(0, (f?.creditMinor ?? 0) - (f?.discountMinor ?? 0));
+    return { ...order, grossMinor, totalMinor, extraRefundMinor: Math.max(0, refunded - settled) };
   });
 }
 
@@ -572,8 +580,9 @@ export class ManagerService {
     );
     const comped = orders.filter((order) => order.status === 'completed_with_comp');
     const grossRevenueMinor = completed.reduce((sum, order) => sum + order.grossMinor, 0);
-    const netRevenueMinor = completed.reduce((sum, order) => sum + order.totalMinor, 0)
-      - orders.reduce((sum, order) => sum + order.extraRefundMinor, 0);
+    const netRevenueMinor =
+      completed.reduce((sum, order) => sum + order.totalMinor, 0) -
+      orders.reduce((sum, order) => sum + order.extraRefundMinor, 0);
     const refundMinor = orders.reduce(
       (sum, order) =>
         sum +
@@ -840,8 +849,9 @@ export class ManagerService {
     const completed = orders.filter((order) => completedStatuses.has(order.status));
     const cancelled = orders.filter((order) => ['cancelled', 'voided'].includes(order.status));
     const grossRevenueMinor = completed.reduce((sum, order) => sum + order.grossMinor, 0);
-    const netRevenueMinor = completed.reduce((sum, order) => sum + order.totalMinor, 0)
-      - orders.reduce((sum, order) => sum + order.extraRefundMinor, 0);
+    const netRevenueMinor =
+      completed.reduce((sum, order) => sum + order.totalMinor, 0) -
+      orders.reduce((sum, order) => sum + order.extraRefundMinor, 0);
     const refundMinor = orders.reduce(
       (sum, order) =>
         sum +

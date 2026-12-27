@@ -302,12 +302,17 @@ async function context(tx: Tx, p: string, user: StaffUserData, grant: boolean) {
   const admin = global('property_admin') || global('group_admin'),
     accounts = global('accountant');
   const keepers = roles.filter((r) => r.role === 'stock_keeper');
-  const viewers = (user.grants ?? []).filter(g=>g.propertyId===p && g.tasks.includes('stock.view'));
+  const viewers = (user.grants ?? []).filter(
+    (g) => g.propertyId === p && g.tasks.includes('stock.view'),
+  );
   const stock = admin || grant || keepers.length > 0;
   // A second job (for example, hotel-wide waiter) cannot widen a keeper's authority.
-  const permitted = admin || grant || accounts ? roles : keepers.length
-    ? keepers
-    : [...roles.filter(r=>r.role==='manager'), ...viewers];
+  const permitted =
+    admin || grant || accounts
+      ? roles
+      : keepers.length
+        ? keepers
+        : [...roles.filter((r) => r.role === 'manager'), ...viewers];
   if (!permitted.length) throw new ForbiddenException();
   const scope = permitted.some((r) => !r.outletId)
     ? null
@@ -430,10 +435,13 @@ async function context(tx: Tx, p: string, user: StaffUserData, grant: boolean) {
       ).filter((d) => !scope || scope.has(d.location))
     : [];
   // Never replace an explicit assignment or silently expand a blind count.
-  if (keepers.length && !duties.some(d=>d.duty==='Counter')) {
+  if (keepers.length && !duties.some((d) => d.duty === 'Counter')) {
     for (const loc of visible) {
-      if (keepers.some(r=>!r.outletId||r.outletId===loc.id) && !duties.some(d=>d.location===loc.id))
-        duties.push({location:loc.id,duty:'Storekeeper',ceiling:0});
+      if (
+        keepers.some((r) => !r.outletId || r.outletId === loc.id) &&
+        !duties.some((d) => d.location === loc.id)
+      )
+        duties.push({ location: loc.id, duty: 'Storekeeper', ceiling: 0 });
     }
   }
   const keeper = duties.some((d) => d.duty === 'Storekeeper');
@@ -810,8 +818,10 @@ async function authorizeCost(tx: Tx, p: string, loc: string, amount: number) {
 // After sign-off, additional stock must use a receipt or an audited adjustment.
 async function checkOpeningWindow(tx: Tx, p: string) {
   await tx.$queryRaw`select 1 from pg_advisory_xact_lock(hashtextextended(${'hotel-controls/' + p},0))`;
-  const [activation] = await tx.$queryRaw<unknown[]>`select 1 from hotel_controls where property_id=${p} and kind='Rollout' and code='activate'`;
-  check(!activation,'Opening is certified. Use an approved receipt or correction.');
+  const [activation] = await tx.$queryRaw<
+    unknown[]
+  >`select 1 from hotel_controls where property_id=${p} and kind='Rollout' and code='activate'`;
+  check(!activation, 'Opening is certified. Use an approved receipt or correction.');
 }
 async function stockSnapshot(tx: Tx, p: string, loc: string) {
   const lines = await tx.$queryRaw<
@@ -1440,7 +1450,7 @@ async function controls27(tx: Tx, p: string, c: Context, d: Doc, cmd?: Command) 
     }
   }
   if (k === 'OpeningLedger') {
-    await checkOpeningWindow(tx,p);
+    await checkOpeningWindow(tx, p);
     const rows = v.lines
       .trim()
       .split(/\r?\n/)
@@ -2237,9 +2247,7 @@ async function prepare25(tx: Tx, p: string, c: Context, d: Doc) {
         role: { in: ['property_admin', 'group_admin', 'accountant'] },
       },
     });
-    const [delegated] = await tx.$queryRaw<
-      unknown[]
-    >`select from role_assignments r
+    const [delegated] = await tx.$queryRaw<unknown[]>`select from role_assignments r
       join users u on u.id=r."userId" and u.status='active'
       left join store_delegations a on a.property_id=r."propertyId" and a.staff=u.id and a.location=${loc}
       left join sku_options o on o.property_id=r."propertyId"
@@ -2613,18 +2621,28 @@ async function bank24(tx: Tx, p: string, c: Context, d: Doc, post: boolean) {
     credit = v.credit.toLowerCase(),
     fees = amount24(v.fees),
     net = amount24(v.net, true);
-  const sites = new Map<string,string>();
+  const sites = new Map<string, string>();
   let parts = v.allocation.split(/\r?\n/);
   // An approved hotel-wide deposit can span outlets only via a single,
   // immutable merged receipt. Never trust client-supplied allocation amounts.
   if (v.allocation.startsWith('MERGED/')) {
-    check(c.admin || c.accounts,'Hotel-wide accounting access required');
-    const group = await tx.auditLog.findFirst({where:{propertyId:p,action:'payment.merged',targetId:v.allocation.slice(7)}});
-    const receipt = (group?.after as unknown as {receipt:import('../finance/merged-payment.js').Receipt}|null)?.receipt;
-    check(receipt && receipt.method!=='cash_on_delivery' && receipt.outletId===d.source && receipt.currency===c.property.baseCurrency,'Check the merged payment and collection outlet');
-    parts=receipt!.lines.map(l=>{
-      sites.set(l.allocation,l.outletId);
-      return l.allocation+','+(l.amountMinor/100).toFixed(2);
+    check(c.admin || c.accounts, 'Hotel-wide accounting access required');
+    const group = await tx.auditLog.findFirst({
+      where: { propertyId: p, action: 'payment.merged', targetId: v.allocation.slice(7) },
+    });
+    const receipt = (
+      group?.after as unknown as { receipt: import('../finance/merged-payment.js').Receipt } | null
+    )?.receipt;
+    check(
+      receipt &&
+        receipt.method !== 'cash_on_delivery' &&
+        receipt.outletId === d.source &&
+        receipt.currency === c.property.baseCurrency,
+      'Check the merged payment and collection outlet',
+    );
+    parts = receipt!.lines.map((l) => {
+      sites.set(l.allocation, l.outletId);
+      return l.allocation + ',' + (l.amountMinor / 100).toFixed(2);
     });
   }
   check(parts.length > 0 && parts.length <= 200, 'Use up to 200 payment lines');
@@ -2646,7 +2664,7 @@ async function bank24(tx: Tx, p: string, c: Context, d: Doc, post: boolean) {
      (case when r.payment is null then 0 else t."amountMinor" end + coalesce((select sum(amount) from store_settlements24 where payment=t.id and amount>0),0))::text applied,
      coalesce((select -sum(amount) from store_settlements24 where payment=t.id and amount<0),0)::text reversed
      from payments t join active_orders o on o.id=t."orderId" left join store_reconciled23 r on r.payment=t.id
-     where (t.id=${ref} or t."providerRef"=${ref}) and o."propertyId"=${p} and o."outletId"=${sites.get(ref)??d.source} and not o."isSynthetic" and o."paymentMethod"<>'owner_internal' and t.currency=o.currency and t.currency=${c.property.baseCurrency} and t.status in ('captured','refunded') and not exists(select from settlement_lines x where x."paymentId"=t.id) for update of t`;
+     where (t.id=${ref} or t."providerRef"=${ref}) and o."propertyId"=${p} and o."outletId"=${sites.get(ref) ?? d.source} and not o."isSynthetic" and o."paymentMethod"<>'owner_internal' and t.currency=o.currency and t.currency=${c.property.baseCurrency} and t.status in ('captured','refunded') and not exists(select from settlement_lines x where x."paymentId"=t.id) for update of t`;
     check(rows.length === 1, 'Find one captured or refunded payment in this outlet for ' + ref);
     const t = rows[0];
     check(!ids.has(t.id), 'Duplicate payment in batch');
@@ -2658,17 +2676,20 @@ async function bank24(tx: Tx, p: string, c: Context, d: Doc, post: boolean) {
       'Amount exceeds remaining capture or settled refund for ' + ref,
     );
     if (sites.size) {
-      check(!t.refund && !+t.applied && t.paid===amount,'A merged payment was adjusted or settled. Review the individual allocations.');
-      const site=sites.get(ref)!;
-      if(post && site!==d.source){
+      check(
+        !t.refund && !+t.applied && t.paid === amount,
+        'A merged payment was adjusted or settled. Review the individual allocations.',
+      );
+      const site = sites.get(ref)!;
+      if (post && site !== d.source) {
         // Clear the receipt in its own outlet. The matching due-to and
         // due-from cancel at property level, leaving one net bank deposit.
-        for(const [location,debit,creditAccount] of [
-          [site,'Department clearing','Settlement clearing'],
-          [d.source,'Settlement clearing','Department clearing']
-        ]){
+        for (const [location, debit, creditAccount] of [
+          [site, 'Department clearing', 'Settlement clearing'],
+          [d.source, 'Settlement clearing', 'Department clearing'],
+        ]) {
           await tx.$executeRaw`insert into store_postings(property_id,location,event,reference,debit,credit,amount)
-          values(${p},${location},${'batch/'+d.id+'/'+location+'/'+t.id},${v.credit},${debit},${creditAccount},${amount})`;
+          values(${p},${location},${'batch/' + d.id + '/' + location + '/' + t.id},${v.credit},${debit},${creditAccount},${amount})`;
         }
       }
     }
@@ -2743,7 +2764,10 @@ async function request24(tx: Tx, p: string, c: Context, d: Doc) {
       'Returned and wasted portions exceed service',
     );
     const i = c.products.find((x) => x.id === d.item);
-    check(i?.stockTracked && i.costPriceMinor != null && i.costPriceMinor > 0, 'Choose a tracked, costed finished product');
+    check(
+      i?.stockTracked && i.costPriceMinor != null && i.costPriceMinor > 0,
+      'Choose a tracked, costed finished product',
+    );
     v.served = String(used - +v.discarded);
     v.perGuest =
       c.property.baseCurrency + ' ' + ((used * i.costPriceMinor) / (100 * +v.covers)).toFixed(2);
@@ -2995,7 +3019,13 @@ async function request23(tx: Tx, p: string, c: Context, d: Doc) {
     const a = c.products.find((i) => i.id === d.item),
       b = c.products.find((i) => i.id === v.alternate);
     check(
-      a && b && a.id !== b.id && a.costPriceMinor != null && a.costPriceMinor > 0 && b.costPriceMinor != null && b.costPriceMinor > 0,
+      a &&
+        b &&
+        a.id !== b.id &&
+        a.costPriceMinor != null &&
+        a.costPriceMinor > 0 &&
+        b.costPriceMinor != null &&
+        b.costPriceMinor > 0,
       'Select two costed ingredients',
     );
     const diff = +v.measure * b.costPriceMinor - +v.qty * a.costPriceMinor;
@@ -3736,7 +3766,7 @@ async function register(tx: Tx, p: string, c: Context, d: Doc) {
     }
     if (kind === 'Shipment') check(loc !== d.destination, 'Choose a different destination');
     if (kind === 'Intake') {
-      await checkOpeningWindow(tx,p);
+      await checkOpeningWindow(tx, p);
       for (const l of lines) {
         const existing = await tx.stockBalance.findFirst({
           where: { propertyId: p, menuItemId: l.item, locationKey: loc! },
@@ -3905,7 +3935,7 @@ async function advanceBulk(tx: Tx, p: string, c: Context, d: Doc, user: string, 
   if (a === 'Approve') {
     v.approver = user;
     if (d.kind === 'Intake') {
-      await checkOpeningWindow(tx,p);
+      await checkOpeningWindow(tx, p);
       for (const l of lines) {
         check(!l.expires || l.expires >= c.today, 'Expired intake batch ' + l.sku);
         const bal = await balance(tx, p, l.item, loc);
@@ -3928,7 +3958,11 @@ async function advanceBulk(tx: Tx, p: string, c: Context, d: Doc, user: string, 
           data: { stockTracked: true, revision: { increment: 1 } },
         });
         await tx.menuItem.updateMany({
-          where: { id: l.item, propertyId: p, OR: [{costPriceMinor:null},{costPriceMinor:0}] },
+          where: {
+            id: l.item,
+            propertyId: p,
+            OR: [{ costPriceMinor: null }, { costPriceMinor: 0 }],
+          },
           data: { costPriceMinor: l.cost },
         });
       }
@@ -4508,7 +4542,7 @@ async function openDoc(tx: Tx, p: string, c: Context, d: Doc) {
     const product = c.products.find((i) => i.id === item);
     check(product, 'Select a product');
     if (kind === 'Opening') {
-      await checkOpeningWindow(tx,p);
+      await checkOpeningWindow(tx, p);
       const [active] = await tx.$queryRaw<
         { consumes: boolean }[]
       >`select payload->>'consume'='true' as consumes from sku_operations where property_id=${p} and kind='profile' and payload->>'item'=${item} order by created desc limit 1`;
@@ -4696,7 +4730,7 @@ async function progress(tx: Tx, p: string, c: Context, d: Doc, user: string, b: 
       await move(+v.variance, 'count');
     }
     if (kind === 'Opening') {
-      await checkOpeningWindow(tx,p);
+      await checkOpeningWindow(tx, p);
       const [active] = await tx.$queryRaw<
         { consumes: boolean }[]
       >`select payload->>'consume'='true' as consumes from sku_operations where property_id=${p} and kind='profile' and payload->>'item'=${item} order by created desc limit 1`;
@@ -4717,7 +4751,7 @@ async function progress(tx: Tx, p: string, c: Context, d: Doc, user: string, b: 
         data: { stockTracked: true, revision: { increment: 1 } },
       });
       await tx.menuItem.updateMany({
-        where: { id: item, propertyId: p, OR: [{costPriceMinor:null},{costPriceMinor:0}] },
+        where: { id: item, propertyId: p, OR: [{ costPriceMinor: null }, { costPriceMinor: 0 }] },
         data: { costPriceMinor: money(v.cost) },
       });
     }
@@ -5306,10 +5340,14 @@ export async function storeRead(
     };
   });
   // Count progress is document-scoped. Never expose quantities to a blind counter.
-  const binProgress = dashboard ? await db.$queryRaw<{document:string; total:number; done:number}[]>`select document,count(*)::int total,count(quantity)::int done from store_bins26 where property_id=${p} and document=any(${documents.filter(d=>d.kind==='BinRound'&&d.state==='Counting bins').map(d=>d.id)}::text[]) group by document` : [];
+  const binProgress = dashboard
+    ? await db.$queryRaw<
+        { document: string; total: number; done: number }[]
+      >`select document,count(*)::int total,count(quantity)::int done from store_bins26 where property_id=${p} and document=any(${documents.filter((d) => d.kind === 'BinRound' && d.state === 'Counting bins').map((d) => d.id)}::text[]) group by document`
+    : [];
   if (c.blindOnly)
     return {
-      ...(dashboard ? { dashboard: {blind:true,binProgress} } : {}),
+      ...(dashboard ? { dashboard: { blind: true, binProgress } } : {}),
       proposals: [],
       readiness: 0,
       property: c.property.name,
@@ -5360,7 +5398,7 @@ export async function storeRead(
       actor: string;
     }[]
   >`select m."balanceId" balance,m.kind,m.quantity qty,m."createdAt" at,m.reason,c.price,c.closing,u.name actor from stock_movements m left join store_costs c on c.movement=m.id left join users u on u.id=m."actorId" where m."propertyId"=${p} and m."balanceId"=any(${balances.map((b) => b.id)}::text[]) and m."createdAt">=now()-interval '90 days' order by m."createdAt" desc limit 5000`;
-  const demand = await db.$queryRaw<(Demand&{id:string})[]>`
+  const demand = await db.$queryRaw<(Demand & { id: string })[]>`
  select "balanceId" id,
  coalesce(-sum(quantity) filter(where kind in ('fulfill','production_use','department_issue')),0)::int units,
  coalesce(-sum(quantity) filter(where kind in ('fulfill','production_use','department_issue') and "createdAt">=(now() at time zone 'UTC')-interval '7 days'),0)::int recent,
@@ -5369,8 +5407,13 @@ export async function storeRead(
  count(*) filter(where kind in ('count','adjustment') and quantity<>0)::int changes,
  coalesce(sum(quantity) filter(where kind in ('count','adjustment')),0)::int counted
  from stock_movements where "propertyId"=${p} and "createdAt">=(now() at time zone 'UTC')-interval '30 days' group by 1`;
- const usage=new Map(demand.map(r=>[r.id,r]))
- const planning:(ReturnType<typeof planStock>&{item:string;location:string;source:string;blocked:boolean})[]=[]
+  const usage = new Map(demand.map((r) => [r.id, r]));
+  const planning: (ReturnType<typeof planStock> & {
+    item: string;
+    location: string;
+    source: string;
+    blocked: boolean;
+  })[] = [];
   const byId = new Map(balances.map((b) => [b.id, b]));
   const rows: Values[] = [];
   function row(
@@ -6079,7 +6122,7 @@ export async function storeRead(
     );
   }
 
-  const health: {item:string;location:string;free:number;low:boolean}[]=[];
+  const health: { item: string; location: string; free: number; low: boolean }[] = [];
   let riskValue = 0;
   let valuation = 0,
     missing = 0;
@@ -6112,7 +6155,7 @@ export async function storeRead(
       );
     const low = !b.locationKey.startsWith('transit:') && left <= (rule?.minimum ?? 0);
     if (dashboard && i.isActive && i.stockTracked && !b.locationKey.startsWith('transit:'))
-      health.push({item:i.id, location:location(b.locationKey),free:left,low});
+      health.push({ item: i.id, location: location(b.locationKey), free: left, low });
     for (const lot of here) {
       const days = lot.expires
         ? Math.round((Date.parse(lot.expires) - Date.parse(c.today)) / 86400000)
@@ -6143,8 +6186,23 @@ export async function storeRead(
         );
     }
     if (dashboard && i.isActive && i.stockTracked && !b.locationKey.startsWith('transit:')) {
- const exp=here.flatMap(l=>l.expires?[{days:Math.round((Date.parse(l.expires)-Date.parse(c.today))/86400000),units:l.remaining}]:[])
- planning.push({item:i.id,location:location(b.locationKey),source:b.locationKey,blocked:!!held.length,...planStock(left,rule,usage.get(b.id),exp)})
+      const exp = here.flatMap((l) =>
+        l.expires
+          ? [
+              {
+                days: Math.round((Date.parse(l.expires) - Date.parse(c.today)) / 86400000),
+                units: l.remaining,
+              },
+            ]
+          : [],
+      );
+      planning.push({
+        item: i.id,
+        location: location(b.locationKey),
+        source: b.locationKey,
+        blocked: !!held.length,
+        ...planStock(left, rule, usage.get(b.id), exp),
+      });
     }
     const need = usage.get(b.id)?.units || 0;
     const valuePerUnit = unitPrice(i.id, b.locationKey);
@@ -6352,7 +6410,11 @@ export async function storeRead(
         complete = true;
       const parts = profile.parts.map((part) => {
         const ingredient = itemMap.get(part.item);
-        if (!ingredient?.costPriceMinor || ingredient.costPriceMinor < 0 || (part.unit && part.unit !== ingredient.stockUnit))
+        if (
+          !ingredient?.costPriceMinor ||
+          ingredient.costPriceMinor < 0 ||
+          (part.unit && part.unit !== ingredient.stockUnit)
+        )
           complete = false;
         total += part.quantity * (ingredient?.costPriceMinor ?? 0);
         return (
@@ -6870,9 +6932,11 @@ export async function storeRead(
     shared: number;
   }[] = [];
   // Use the same supplying outlet and physical count plan as opening certification.
-  const supply = costing && c.property && await db.property.count({where:{id:p,status:'active'}})
-    ? await inventoryPlan(db,p) : null;
-  const planned = supply?.routes.some(r=>r.required) ? supply : null;
+  const supply =
+    costing && c.property && (await db.property.count({ where: { id: p, status: 'active' } }))
+      ? await inventoryPlan(db, p)
+      : null;
+  const planned = supply?.routes.some((r) => r.required) ? supply : null;
   if (costing) {
     const policy = await db.$queryRaw<
       { item: string; category: string }[]
@@ -7133,62 +7197,74 @@ export async function storeRead(
         gaps: [] as string[],
       };
       if (planned) {
-        const demand = new Map<string,Set<string>>();
-        for(const route of planned.routes.filter(r=>r.required&&r.target===outlet.id)){
-          for(const line of route.lines){
+        const demand = new Map<string, Set<string>>();
+        for (const route of planned.routes.filter((r) => r.required && r.target === outlet.id)) {
+          for (const line of route.lines) {
             const reasons = demand.get(line.id) ?? new Set<string>();
-            for(const message of [...route.issues,...line.issues]) reasons.add(message);
-            demand.set(line.id,reasons);
+            for (const message of [...route.issues, ...line.issues]) reasons.add(message);
+            demand.set(line.id, reasons);
           }
         }
-        if(!demand.size)continue;
-        for(const [id,issues] of demand){
-          const i=itemMap.get(id);
-          if(!i)continue;
-          const category=categories.get(id);
-          if(category==='Non-stock'&&!issues.size)continue;
+        if (!demand.size) continue;
+        for (const [id, issues] of demand) {
+          const i = itemMap.get(id);
+          if (!i) continue;
+          const category = categories.get(id);
+          if (category === 'Non-stock' && !issues.size) continue;
           stat.total++;
-          if(['Retail','Beverage','Returnable','Minibar'].includes(category||'')&&!coded.has(id)) issues.add('barcode');
-          if(planned.requirements.some(r=>r.site===outlet.id&&r.items.includes(id)&&r.locations.includes('shared')))stat.shared++;
-          if(issues.size)stat.gaps.push(i.sku+' · '+Array.from(issues).join(', '));
+          if (
+            ['Retail', 'Beverage', 'Returnable', 'Minibar'].includes(category || '') &&
+            !coded.has(id)
+          )
+            issues.add('barcode');
+          if (
+            planned.requirements.some(
+              (r) => r.site === outlet.id && r.items.includes(id) && r.locations.includes('shared'),
+            )
+          )
+            stat.shared++;
+          if (issues.size) stat.gaps.push(i.sku + ' · ' + Array.from(issues).join(', '));
           else stat.ready++;
         }
-      } else for (const i of live) {
-        const binding = i.outletMenuItems.find((m) => m.outletId === outlet.id && m.isAvailable);
-        if (!binding) continue;
-        const category = categories.get(i.id),
-          profile = profileById.get(i.id);
-        if (category === 'Non-stock' && !i.stockTracked && !profile?.consume) continue;
-        stat.total++;
-        const issues = new Set<string>();
-        if (!category) issues.add('classification');
-        if (category === 'Non-stock') issues.add('tracking still active');
-        if (category === 'Prepared meal' && !profile?.ingredients?.length) issues.add('recipe');
-        if (
-          ['Retail', 'Beverage', 'Returnable', 'Minibar'].includes(category || '') &&
-          !coded.has(i.id)
-        )
-          issues.add('barcode');
-        const parts = profile?.consume ? profile.ingredients || [] : [{ item: i.id, quantity: 1 }];
-        if (!parts.length) issues.add('recipe');
-        let usesShared = false;
-        for (const part of parts) {
-          const raw = itemMap.get(part.item);
-          const stock = raw?.outletMenuItems.find((m) => m.outletId === outlet.id);
-          const source =
-            binding.supplyLocation ??
-            stock?.supplyLocation ??
-            (stock?.stockMode === 'outlet' ? outlet.id : 'shared');
-          if (source === 'shared') usesShared = true;
-          if (!raw?.stockTracked) issues.add('tracking');
-          if ((raw?.costPriceMinor ?? 0) <= 0) issues.add('cost');
-          if (!openings.has(part.item + '/' + source)) issues.add('balance');
-          if (!rules.has(part.item + '/' + source)) issues.add('reorder rule');
+      } else
+        for (const i of live) {
+          const binding = i.outletMenuItems.find((m) => m.outletId === outlet.id && m.isAvailable);
+          if (!binding) continue;
+          const category = categories.get(i.id),
+            profile = profileById.get(i.id);
+          if (category === 'Non-stock' && !i.stockTracked && !profile?.consume) continue;
+          stat.total++;
+          const issues = new Set<string>();
+          if (!category) issues.add('classification');
+          if (category === 'Non-stock') issues.add('tracking still active');
+          if (category === 'Prepared meal' && !profile?.ingredients?.length) issues.add('recipe');
+          if (
+            ['Retail', 'Beverage', 'Returnable', 'Minibar'].includes(category || '') &&
+            !coded.has(i.id)
+          )
+            issues.add('barcode');
+          const parts = profile?.consume
+            ? profile.ingredients || []
+            : [{ item: i.id, quantity: 1 }];
+          if (!parts.length) issues.add('recipe');
+          let usesShared = false;
+          for (const part of parts) {
+            const raw = itemMap.get(part.item);
+            const stock = raw?.outletMenuItems.find((m) => m.outletId === outlet.id);
+            const source =
+              binding.supplyLocation ??
+              stock?.supplyLocation ??
+              (stock?.stockMode === 'outlet' ? outlet.id : 'shared');
+            if (source === 'shared') usesShared = true;
+            if (!raw?.stockTracked) issues.add('tracking');
+            if ((raw?.costPriceMinor ?? 0) <= 0) issues.add('cost');
+            if (!openings.has(part.item + '/' + source)) issues.add('balance');
+            if (!rules.has(part.item + '/' + source)) issues.add('reorder rule');
+          }
+          if (usesShared) stat.shared++;
+          if (issues.size) stat.gaps.push(i.sku + ' · ' + Array.from(issues).join(', '));
+          else stat.ready++;
         }
-        if (usesShared) stat.shared++;
-        if (issues.size) stat.gaps.push(i.sku + ' · ' + Array.from(issues).join(', '));
-        else stat.ready++;
-      }
       row(
         'Outlet readiness',
         '',
@@ -7336,13 +7412,18 @@ export async function storeRead(
     : [];
 
   for (const place of c.options.source) {
-    const items = planned ? c.products.filter(i=>planned.requirements.some(r=>r.id===i.id&&r.site===place.id)) : live.filter((i) =>
-      i.outletMenuItems.some(
-        (m) =>
-          (m.supplyLocation ?? (m.stockMode === 'outlet' ? m.outletId : 'shared')) === place.id &&
-          (!c.scope || c.scope.has(m.outletId)),
-      ),
-    );
+    const items = planned
+      ? c.products.filter((i) =>
+          planned.requirements.some((r) => r.id === i.id && r.site === place.id),
+        )
+      : live.filter((i) =>
+          i.outletMenuItems.some(
+            (m) =>
+              (m.supplyLocation ?? (m.stockMode === 'outlet' ? m.outletId : 'shared')) ===
+                place.id &&
+              (!c.scope || c.scope.has(m.outletId)),
+          ),
+        );
     if (!items.length) continue;
     const open = items.filter((i) =>
       balances.some((b) => b.locationKey === place.id && b.menuItemId === i.id),
@@ -7353,7 +7434,10 @@ export async function storeRead(
     const tracked = items.filter((i) => i.stockTracked).length;
     const missing = items.filter((i) => (i.costPriceMinor ?? 0) <= 0).length;
     const valid =
-      (!planned || !planned.routes.some(r=>r.target===place.id && (r.issues.length || r.lines.some(l=>l.issues.length)))) &&
+      (!planned ||
+        !planned.routes.some(
+          (r) => r.target === place.id && (r.issues.length || r.lines.some((l) => l.issues.length)),
+        )) &&
       tracked === items.length &&
       open === items.length &&
       covered === items.length &&
@@ -7403,22 +7487,31 @@ export async function storeRead(
     reportEnd: range?.end ?? c.today,
     outstanding,
     supplierNames,
-    ...(dashboard ? {dashboard:{
-        blind:false,health,binProgress,planning,
-        codes:await db.$queryRaw<{item:string;code:string}[]>`select item_id item,code from sku_links where property_id=${p} and state='active' and item_id=any(${c.products.filter(i=>i.isActive).map(i=>i.id)}::text[])`,
-        movement:await db.$queryRaw<{day:string;received:number;issued:number}[]>`
+    ...(dashboard
+      ? {
+          dashboard: {
+            blind: false,
+            health,
+            binProgress,
+            planning,
+            codes: await db.$queryRaw<
+              { item: string; code: string }[]
+            >`select item_id item,code from sku_links where property_id=${p} and state='active' and item_id=any(${c.products.filter((i) => i.isActive).map((i) => i.id)}::text[])`,
+            movement: await db.$queryRaw<{ day: string; received: number; issued: number }[]>`
         select (m."createdAt" at time zone 'UTC' at time zone ${c.property.timeZone})::date::text as "day",
         count(*) filter(where m.quantity>0)::int received,count(*) filter(where m.quantity<0)::int issued
         from stock_movements m join stock_balances b on b.id=m."balanceId" where m."propertyId"=${p}
-        and b.id=any(${balances.filter(b=>!b.locationKey.startsWith('transit:')).map(b=>b.id)}::text[])
-        and m.kind not in ('opening','count','adjustment') and m."createdAt">=((${c.today}::date-29)::timestamp at time zone ${c.property.timeZone} at time zone 'UTC') group by 1 order by 1`
-    }}:{}),
+        and b.id=any(${balances.filter((b) => !b.locationKey.startsWith('transit:')).map((b) => b.id)}::text[])
+        and m.kind not in ('opening','count','adjustment') and m."createdAt">=((${c.today}::date-29)::timestamp at time zone ${c.property.timeZone} at time zone 'UTC') group by 1 order by 1`,
+          },
+        }
+      : {}),
     readiness,
     property: c.property.name,
     staffName: user.name,
     products: c.products.map((i) => ({
       id: i.id,
-      ...(dashboard ? {active:i.isActive}:{}),
+      ...(dashboard ? { active: i.isActive } : {}),
       tracked: i.stockTracked,
       coded: coded.has(i.id),
       ...(costing ? { costMinor: i.costPriceMinor } : {}),
@@ -7752,7 +7845,8 @@ async function alertDevices(db: PrismaClient) {
     if (
       !roles.some(
         (r) =>
-          setting.inventory || r.role === 'stock_keeper' ||
+          setting.inventory ||
+          r.role === 'stock_keeper' ||
           (!r.outletId && ['accountant', 'property_admin', 'group_admin'].includes(r.role)),
       )
     ) {

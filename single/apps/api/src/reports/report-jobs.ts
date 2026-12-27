@@ -1,6 +1,6 @@
-import {shiftDigests} from './shift-reports.js';
-import {checkTargets} from '../manager/outlet-targets.js';
-import {directorDigests} from "./director-digest.js";
+import { shiftDigests } from './shift-reports.js';
+import { checkTargets } from '../manager/outlet-targets.js';
+import { directorDigests } from './director-digest.js';
 import { addStatement } from '../hotel-view/statement.js';
 import { NotificationPolicyService } from '../notification/notification-policy.service.js';
 import { NotificationLedgerService } from '../notification/notification-ledger.service.js';
@@ -43,9 +43,15 @@ export class ReportJobs implements OnModuleInit {
     );
   }
   async dispatch(now = new Date()) {
-    await checkTargets(this.reports.db,now).catch(()=>this.logger.warn('Outlet target check unavailable'));
-    await shiftDigests(this.reports.db,this.reports.mail,now).catch(()=>this.logger.warn("Shift report dispatch unavailable"));
-    await directorDigests(this.reports.db,this.reports.mail,now).catch(()=>this.logger.warn("Director digest dispatch unavailable"));
+    await checkTargets(this.reports.db, now).catch(() =>
+      this.logger.warn('Outlet target check unavailable'),
+    );
+    await shiftDigests(this.reports.db, this.reports.mail, now).catch(() =>
+      this.logger.warn('Shift report dispatch unavailable'),
+    );
+    await directorDigests(this.reports.db, this.reports.mail, now).catch(() =>
+      this.logger.warn('Director digest dispatch unavailable'),
+    );
     const db = this.reports.db;
     const schedules = await db.reportSchedule.findMany({
       where: { status: 'active', nextRunAt: { lte: now } },

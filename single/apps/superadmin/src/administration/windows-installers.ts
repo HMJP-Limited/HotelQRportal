@@ -4,274 +4,274 @@ type Release = { version: string; sha256: string; size: number; expires: number 
 // bootstrap to the update service or associate it with a different payload.
 const autoSetups = [
   {
-    "version": "1.0.0-rc.48.92-legacy",
-    "payload": "38c74abbfb9fa7e2b96269c9889967475bbff64190f2c0969072939e2a9a4144",
-    "sha256": "9d5e9305add5854f017004a59a43bafed504b3aa10a59bd7e98fefb4d66918cd",
-    "size": 378184200
+    version: '1.0.0-rc.48.92-legacy',
+    payload: '38c74abbfb9fa7e2b96269c9889967475bbff64190f2c0969072939e2a9a4144',
+    sha256: '9d5e9305add5854f017004a59a43bafed504b3aa10a59bd7e98fefb4d66918cd',
+    size: 378184200,
   },
   {
-    "version": "1.0.0-rc.48.91-legacy",
-    "payload": "46eed4c0ccda2aab0a8928b9b296b2d2d663f2351002cfa01e712a03a875529a",
-    "sha256": "a564336502e26f4fc457ba423b8d6a1d0b7d8d8f27aec299b60bea6eb42de688",
-    "size": 378184208
+    version: '1.0.0-rc.48.91-legacy',
+    payload: '46eed4c0ccda2aab0a8928b9b296b2d2d663f2351002cfa01e712a03a875529a',
+    sha256: 'a564336502e26f4fc457ba423b8d6a1d0b7d8d8f27aec299b60bea6eb42de688',
+    size: 378184208,
   },
   {
-    "version": "1.0.0-rc.48.86-legacy",
-    "payload": "6f3176a9be1ebf11954542bbedb8e5bc6955d69fe6649f12ee70a318f6bec1ae",
-    "sha256": "ef2118213e03c4ed6c4e02b060a40e65bf4bf8ac984f957d9e788b4d61dab3f4",
-    "size": 378178064
+    version: '1.0.0-rc.48.86-legacy',
+    payload: '6f3176a9be1ebf11954542bbedb8e5bc6955d69fe6649f12ee70a318f6bec1ae',
+    sha256: 'ef2118213e03c4ed6c4e02b060a40e65bf4bf8ac984f957d9e788b4d61dab3f4',
+    size: 378178064,
   },
   {
-    "version": "1.0.0-rc.48.85-legacy",
-    "payload": "7f36c7fceae2da9ce39e5d640d3f13ab067c10ba0e160834581443aec93693fd",
-    "sha256": "b395c1ce1f5e73618fbc75bfd256fe0b135dfcd8f40740777e11c029297ee6b9",
-    "size": 378173968
+    version: '1.0.0-rc.48.85-legacy',
+    payload: '7f36c7fceae2da9ce39e5d640d3f13ab067c10ba0e160834581443aec93693fd',
+    sha256: 'b395c1ce1f5e73618fbc75bfd256fe0b135dfcd8f40740777e11c029297ee6b9',
+    size: 378173968,
   },
   {
-    "version": "1.0.0-rc.48.84-legacy",
-    "payload": "50aac14032e74ee8b3d8bda89f0d62f692539940f0127985b176cd6e5727055b",
-    "sha256": "b1c314af571dd9cd74c05b3b36a898dbbd9f1f8be180566be5051287fdf3958b",
-    "size": 378166800
+    version: '1.0.0-rc.48.84-legacy',
+    payload: '50aac14032e74ee8b3d8bda89f0d62f692539940f0127985b176cd6e5727055b',
+    sha256: 'b1c314af571dd9cd74c05b3b36a898dbbd9f1f8be180566be5051287fdf3958b',
+    size: 378166800,
   },
   {
-    "version": "1.0.0-rc.48.83-legacy",
-    "payload": "70c74532f1a452569380f3beff20f45d2016e424731581f73d5cd929eae2dc28",
-    "sha256": "dabbc408280f337226e82f9d5a75cc7722c7e50d5a6302708bcfc76bc1cdef67",
-    "size": 378161168
+    version: '1.0.0-rc.48.83-legacy',
+    payload: '70c74532f1a452569380f3beff20f45d2016e424731581f73d5cd929eae2dc28',
+    sha256: 'dabbc408280f337226e82f9d5a75cc7722c7e50d5a6302708bcfc76bc1cdef67',
+    size: 378161168,
   },
   {
-    "version": "1.0.0-rc.48.82-legacy",
-    "payload": "252c8c99337eeec79654e5ad49132bfb8e95605fc6653d7e39d2e3a1614c9fc8",
-    "sha256": "b8b4468479601d10e3d0a6c3dfc95f007be061a93a2fda9fd07a5287146df260",
-    "size": 378468360
+    version: '1.0.0-rc.48.82-legacy',
+    payload: '252c8c99337eeec79654e5ad49132bfb8e95605fc6653d7e39d2e3a1614c9fc8',
+    sha256: 'b8b4468479601d10e3d0a6c3dfc95f007be061a93a2fda9fd07a5287146df260',
+    size: 378468360,
   },
   {
-    "version": "1.0.0-rc.48.81-legacy",
-    "payload": "72a5adc2d972db3d56742a67e2d95a214691c86b9420979ce4e3bf098e5bae02",
-    "sha256": "b8074c1e5a692998fa418687bbff23299a63b188972d55be46bc4e819cb3ea7c",
-    "size": 378302472
+    version: '1.0.0-rc.48.81-legacy',
+    payload: '72a5adc2d972db3d56742a67e2d95a214691c86b9420979ce4e3bf098e5bae02',
+    sha256: 'b8074c1e5a692998fa418687bbff23299a63b188972d55be46bc4e819cb3ea7c',
+    size: 378302472,
   },
   {
-    "version": "1.0.0-rc.48.80-legacy",
-    "payload": "881cbe26dc45d42558ee835c2f773ba915000dae78846412a18e2592af8eaac8",
-    "sha256": "575f42646db11b3056f6be0b882eb55f72184270e8ca117285d49ade075e8e3c",
-    "size": 378268168
+    version: '1.0.0-rc.48.80-legacy',
+    payload: '881cbe26dc45d42558ee835c2f773ba915000dae78846412a18e2592af8eaac8',
+    sha256: '575f42646db11b3056f6be0b882eb55f72184270e8ca117285d49ade075e8e3c',
+    size: 378268168,
   },
   {
-    "version": "1.0.0-rc.48.79-legacy",
-    "payload": "711787d04beebd2adeef69cef6089c777a53fd8a652caf7c6b136ee4064ba5f7",
-    "sha256": "517874db57a84180a3779fd80b2d4da71302fdcff8c300dd7a4645e3f6bc8acf",
-    "size": 378266632
+    version: '1.0.0-rc.48.79-legacy',
+    payload: '711787d04beebd2adeef69cef6089c777a53fd8a652caf7c6b136ee4064ba5f7',
+    sha256: '517874db57a84180a3779fd80b2d4da71302fdcff8c300dd7a4645e3f6bc8acf',
+    size: 378266632,
   },
   {
-    "version": "1.0.0-rc.48.78-legacy",
-    "payload": "1f67f1fba6f31bb13a18a8881fd96fb7357188d45e281eb8c07a8d531e291bca",
-    "sha256": "3e91897368cb1c65fb47d0b3ab68edf8d5c1793cc59275e30327adc7f171531f",
-    "size": 378265104
+    version: '1.0.0-rc.48.78-legacy',
+    payload: '1f67f1fba6f31bb13a18a8881fd96fb7357188d45e281eb8c07a8d531e291bca',
+    sha256: '3e91897368cb1c65fb47d0b3ab68edf8d5c1793cc59275e30327adc7f171531f',
+    size: 378265104,
   },
   {
-    "version": "1.0.0-rc.48.77-legacy",
-    "payload": "d2978811b02af301971d04c5fde2b995c8239a518cd9b7f3370b46af7d9fe190",
-    "sha256": "03654b450ec90da1f6376693bcbaf81795f2564595d7621276e070859ba39ae3",
-    "size": 378260488
+    version: '1.0.0-rc.48.77-legacy',
+    payload: 'd2978811b02af301971d04c5fde2b995c8239a518cd9b7f3370b46af7d9fe190',
+    sha256: '03654b450ec90da1f6376693bcbaf81795f2564595d7621276e070859ba39ae3',
+    size: 378260488,
   },
   {
-    "version": "1.0.0-rc.48.76-legacy",
-    "payload": "0c135105948dee02e4a4497ef1f505d752498774a0927a608367834c39588fa6",
-    "sha256": "0ae54e8f3bfe3693f776f34f77a88e1b2139151ab1ed1b2cd192eefc55789219",
-    "size": 378253840
+    version: '1.0.0-rc.48.76-legacy',
+    payload: '0c135105948dee02e4a4497ef1f505d752498774a0927a608367834c39588fa6',
+    sha256: '0ae54e8f3bfe3693f776f34f77a88e1b2139151ab1ed1b2cd192eefc55789219',
+    size: 378253840,
   },
   {
-    "version": "1.0.0-rc.48.75-legacy",
-    "payload": "b91c88bce7761cc73663aabca10ba42400affd34aa4c851f36fafa28accc8969",
-    "sha256": "fb3b5ca3b13b2e5b5e3fa82fb4da8e8b53d1584193e2d480ec5cc75acdda0d35",
-    "size": 378238472
+    version: '1.0.0-rc.48.75-legacy',
+    payload: 'b91c88bce7761cc73663aabca10ba42400affd34aa4c851f36fafa28accc8969',
+    sha256: 'fb3b5ca3b13b2e5b5e3fa82fb4da8e8b53d1584193e2d480ec5cc75acdda0d35',
+    size: 378238472,
   },
   {
-    "version": "1.0.0-rc.48.74-legacy",
-    "payload": "f0cea9935f9863180c0a7290358e49d24c092d691688fc042148fe15bff8736b",
-    "sha256": "15e414973ba1dda7aef3869d2e65f5d37c36003a5f50e99cb5d27935e151de44",
-    "size": 378238472
+    version: '1.0.0-rc.48.74-legacy',
+    payload: 'f0cea9935f9863180c0a7290358e49d24c092d691688fc042148fe15bff8736b',
+    sha256: '15e414973ba1dda7aef3869d2e65f5d37c36003a5f50e99cb5d27935e151de44',
+    size: 378238472,
   },
   {
-    "version": "1.0.0-rc.48.73-legacy",
-    "payload": "a234a8e83192b4393523e88c74ac5b3e1c42e77109f3dc9f62cb5fe805170304",
-    "sha256": "7e681834f95684ffdfaa0edbacda01910daca03a22fbcb0af40b84f6db6eb397",
-    "size": 378236424
+    version: '1.0.0-rc.48.73-legacy',
+    payload: 'a234a8e83192b4393523e88c74ac5b3e1c42e77109f3dc9f62cb5fe805170304',
+    sha256: '7e681834f95684ffdfaa0edbacda01910daca03a22fbcb0af40b84f6db6eb397',
+    size: 378236424,
   },
   {
-    "version": "1.0.0-rc.48.72-legacy",
-    "payload": "ca54e6b15dce774dcbf6287e824b4179c0e1c3451a8e9a0288b37b9b8e295432",
-    "sha256": "89071bb45d5c18ab2f2af4a463ff1c02d0c97f9b949998d1b0495d1c041d3c4d",
-    "size": 378229776
+    version: '1.0.0-rc.48.72-legacy',
+    payload: 'ca54e6b15dce774dcbf6287e824b4179c0e1c3451a8e9a0288b37b9b8e295432',
+    sha256: '89071bb45d5c18ab2f2af4a463ff1c02d0c97f9b949998d1b0495d1c041d3c4d',
+    size: 378229776,
   },
   {
-    "version": "1.0.0-rc.48.71-legacy",
-    "payload": "269d194f21405c20571cca2baf3c28f63343e05e2813170dc74c07516f22d5f0",
-    "sha256": "3d07a5a394bd7d8f75c45c3ae037ee27dd14a7e4bec948e9c3b8e995d6ca307f",
-    "size": 378221584
+    version: '1.0.0-rc.48.71-legacy',
+    payload: '269d194f21405c20571cca2baf3c28f63343e05e2813170dc74c07516f22d5f0',
+    sha256: '3d07a5a394bd7d8f75c45c3ae037ee27dd14a7e4bec948e9c3b8e995d6ca307f',
+    size: 378221584,
   },
   {
-    "version": "1.0.0-rc.48.70-legacy",
-    "payload": "092a1c9cbcc6d4de9a3196fede6d19f6f49cc6e2746e3cde16d7df94c79edc0d",
-    "sha256": "75f6728a33459c204995365d9d3dc45321c83fec63239b193b750bb5f414060c",
-    "size": 378221064
+    version: '1.0.0-rc.48.70-legacy',
+    payload: '092a1c9cbcc6d4de9a3196fede6d19f6f49cc6e2746e3cde16d7df94c79edc0d',
+    sha256: '75f6728a33459c204995365d9d3dc45321c83fec63239b193b750bb5f414060c',
+    size: 378221064,
   },
   {
-    "version": "1.0.0-rc.48.69-legacy",
-    "payload": "65a66fbf459dc1de6a8df56596e604606b0583efe334ad84ffde99eb0184cebe",
-    "sha256": "1ef11961112fb2ed8310723d6b88a37a28a6a7e9ba0532f734e4dc2f6aff7a49",
-    "size": 378212872
+    version: '1.0.0-rc.48.69-legacy',
+    payload: '65a66fbf459dc1de6a8df56596e604606b0583efe334ad84ffde99eb0184cebe',
+    sha256: '1ef11961112fb2ed8310723d6b88a37a28a6a7e9ba0532f734e4dc2f6aff7a49',
+    size: 378212872,
   },
   {
-    "version": "1.0.0-rc.48.68-legacy",
-    "payload": "7b58097b855307b7508ba1063fd24df18d2c20b6bd17f9268331c6fc4621aff4",
-    "sha256": "a33b706e39cd8a2d9889325be432ff25b7d5d334febf00762f2940d1ebb53a31",
-    "size": 378150920
+    version: '1.0.0-rc.48.68-legacy',
+    payload: '7b58097b855307b7508ba1063fd24df18d2c20b6bd17f9268331c6fc4621aff4',
+    sha256: 'a33b706e39cd8a2d9889325be432ff25b7d5d334febf00762f2940d1ebb53a31',
+    size: 378150920,
   },
   {
-    "version": "1.0.0-rc.48.66-legacy",
-    "payload": "36fa84941ac07c48439d3329ee09e9475d2370f736a71c839f1d1b973cfa6ed9",
-    "sha256": "3baa6ea5718dbedbf5ea8323a8a3adb9b1c5adbfab49a7b74f632b7eabd5dc34",
-    "size": 378141200
+    version: '1.0.0-rc.48.66-legacy',
+    payload: '36fa84941ac07c48439d3329ee09e9475d2370f736a71c839f1d1b973cfa6ed9',
+    sha256: '3baa6ea5718dbedbf5ea8323a8a3adb9b1c5adbfab49a7b74f632b7eabd5dc34',
+    size: 378141200,
   },
   {
-    "version": "1.0.0-rc.48.57-legacy",
-    "payload": "7778459be144881b8db4246928d14bf39e79fd9dc7d972099a7a5ac1ef8594a6",
-    "sha256": "6fd7fb8f6014059b73316a7317d19e59bb7e887ad320abb2dcff831d706e0a35",
-    "size": 378136080
+    version: '1.0.0-rc.48.57-legacy',
+    payload: '7778459be144881b8db4246928d14bf39e79fd9dc7d972099a7a5ac1ef8594a6',
+    sha256: '6fd7fb8f6014059b73316a7317d19e59bb7e887ad320abb2dcff831d706e0a35',
+    size: 378136080,
   },
   {
-    "version": "1.0.0-rc.48.56-legacy",
-    "payload": "aefb244b2a19bace86cd8566e1d9d3595c5fc18dcddfb27378c138d2d2df789b",
-    "sha256": "bd95781e699d945e3e1b9fd90304062f0e65e8074d8bde7fba24c71cae05208e",
-    "size": 378131976
+    version: '1.0.0-rc.48.56-legacy',
+    payload: 'aefb244b2a19bace86cd8566e1d9d3595c5fc18dcddfb27378c138d2d2df789b',
+    sha256: 'bd95781e699d945e3e1b9fd90304062f0e65e8074d8bde7fba24c71cae05208e',
+    size: 378131976,
   },
   {
-    "version": "1.0.0-rc.48.55-legacy",
-    "payload": "971a1828c33ea7d4b0eeb8e35a1891ea11c977a746f96883e6b7a44a28a696dd",
-    "sha256": "931544335544c7109cb2a3f2b4c15a20d56867d88459842b1eaea66db48de124",
-    "size": 378126864
+    version: '1.0.0-rc.48.55-legacy',
+    payload: '971a1828c33ea7d4b0eeb8e35a1891ea11c977a746f96883e6b7a44a28a696dd',
+    sha256: '931544335544c7109cb2a3f2b4c15a20d56867d88459842b1eaea66db48de124',
+    size: 378126864,
   },
   {
-    "version": "1.0.0-rc.48.37-legacy",
-    "payload": "4c8f080c40e256871149b52172bf2fa0b920e01ef7feaffd3297b668e8b45f09",
-    "sha256": "f17eda360b9c0e22cfde05f098073b84a749aae3eff793704c05a083f1a53d7d",
-    "size": 378126344
+    version: '1.0.0-rc.48.37-legacy',
+    payload: '4c8f080c40e256871149b52172bf2fa0b920e01ef7feaffd3297b668e8b45f09',
+    sha256: 'f17eda360b9c0e22cfde05f098073b84a749aae3eff793704c05a083f1a53d7d',
+    size: 378126344,
   },
   {
-    "version": "1.0.0-rc.48.36-legacy",
-    "payload": "e1291e68173076207cb00f22f2908a536439545f2d22163e3e5aea3a2c3a1bb4",
-    "sha256": "7e53a0d8219d6ecf677e419464d7c56beee3550bf85d5487272a81537ed6c343",
-    "size": 378120208
+    version: '1.0.0-rc.48.36-legacy',
+    payload: 'e1291e68173076207cb00f22f2908a536439545f2d22163e3e5aea3a2c3a1bb4',
+    sha256: '7e53a0d8219d6ecf677e419464d7c56beee3550bf85d5487272a81537ed6c343',
+    size: 378120208,
   },
   {
-    "version": "1.0.0-rc.48.35-legacy",
-    "payload": "4771d8fe5e917a30e03dbd7e5cb288bd15d9452e6ca796e23d5e44dd58373622",
-    "sha256": "8970bfe1f9461e82a9505f21ed63f8280897ff124d3f92f5e16c0aa5316a2b21",
-    "size": 378101264
+    version: '1.0.0-rc.48.35-legacy',
+    payload: '4771d8fe5e917a30e03dbd7e5cb288bd15d9452e6ca796e23d5e44dd58373622',
+    sha256: '8970bfe1f9461e82a9505f21ed63f8280897ff124d3f92f5e16c0aa5316a2b21',
+    size: 378101264,
   },
   {
-    "version": "1.0.0-rc.48.34-legacy",
-    "payload": "a0d61820fbad5a9e15f4496df96ecacae379eddc16b8fb01619f8e70e20b1c2b",
-    "sha256": "ad061bd07a12a717e1ee2972b960a9047548e45568d9b2d2cf9e91383e4cefa6",
-    "size": 378097168
+    version: '1.0.0-rc.48.34-legacy',
+    payload: 'a0d61820fbad5a9e15f4496df96ecacae379eddc16b8fb01619f8e70e20b1c2b',
+    sha256: 'ad061bd07a12a717e1ee2972b960a9047548e45568d9b2d2cf9e91383e4cefa6',
+    size: 378097168,
   },
   {
-    "version": "1.0.0-rc.48.33-legacy",
-    "payload": "a5a79645b30e7dd13cd3cf7a942f41756d8d6b95ce307d9810c67cf99d06b1a1",
-    "sha256": "e50376bb60178d1fc6aeaa8a443146400080f76902c37948c778c9bff260d176",
-    "size": 378093072
+    version: '1.0.0-rc.48.33-legacy',
+    payload: 'a5a79645b30e7dd13cd3cf7a942f41756d8d6b95ce307d9810c67cf99d06b1a1',
+    sha256: 'e50376bb60178d1fc6aeaa8a443146400080f76902c37948c778c9bff260d176',
+    size: 378093072,
   },
   {
-    "version": "1.0.0-rc.48.32-legacy",
-    "payload": "aa0ef2eba6bfa0f7fd61f365b6cdfd96509e500d3fdc3e520ac4c9b2bc761515",
-    "sha256": "6da5a8316286d38367be8ebd2dbe64ed21abed664388c3b7cb8528c3d8ee2372",
-    "size": 378091536
+    version: '1.0.0-rc.48.32-legacy',
+    payload: 'aa0ef2eba6bfa0f7fd61f365b6cdfd96509e500d3fdc3e520ac4c9b2bc761515',
+    sha256: '6da5a8316286d38367be8ebd2dbe64ed21abed664388c3b7cb8528c3d8ee2372',
+    size: 378091536,
   },
   {
-    "version": "1.0.0-rc.48.31-legacy",
-    "payload": "51d3f00f87c1bbc910c42f15d5ae5df74bab8eba475f3b627a73621f5dfb710f",
-    "sha256": "167118778270316de81269c23030f630e9a65442402a09d71cedc4a2df05520d",
-    "size": 378090512
+    version: '1.0.0-rc.48.31-legacy',
+    payload: '51d3f00f87c1bbc910c42f15d5ae5df74bab8eba475f3b627a73621f5dfb710f',
+    sha256: '167118778270316de81269c23030f630e9a65442402a09d71cedc4a2df05520d',
+    size: 378090512,
   },
   {
-    "version": "1.0.0-rc.48.30-legacy",
-    "payload": "0d42e133898c9b8393dd06688b67e3e36792dafae326d19047a4e89f26a62c57",
-    "sha256": "2420215d9d90a7ebd8266e34082c5cfa160c4ea4709bd12c1dc08122450d47a3",
-    "size": 378087440
+    version: '1.0.0-rc.48.30-legacy',
+    payload: '0d42e133898c9b8393dd06688b67e3e36792dafae326d19047a4e89f26a62c57',
+    sha256: '2420215d9d90a7ebd8266e34082c5cfa160c4ea4709bd12c1dc08122450d47a3',
+    size: 378087440,
   },
   {
-    "version": "1.0.0-rc.48.29-legacy",
-    "payload": "1299297b844b7c00708873d57410728a06b32923c9860a39be7c81dbce00641a",
-    "sha256": "c14416fbed9150a025600f8b8b4f7685bad175ced6748bff0e0d8e23fcb4661f",
-    "size": 378084360
+    version: '1.0.0-rc.48.29-legacy',
+    payload: '1299297b844b7c00708873d57410728a06b32923c9860a39be7c81dbce00641a',
+    sha256: 'c14416fbed9150a025600f8b8b4f7685bad175ced6748bff0e0d8e23fcb4661f',
+    size: 378084360,
   },
   {
-    "version": "1.0.0-rc.48.28-legacy",
-    "payload": "b65c8e4f246c672b620c6a2e2d0fc0c2ea5236ca9100c787cde1c7c02067ee6a",
-    "sha256": "c507b0c3932ae1861c5f94abac189fc05dacdcf793fbe4e2562d419d2bc7e29e",
-    "size": 378081808
+    version: '1.0.0-rc.48.28-legacy',
+    payload: 'b65c8e4f246c672b620c6a2e2d0fc0c2ea5236ca9100c787cde1c7c02067ee6a',
+    sha256: 'c507b0c3932ae1861c5f94abac189fc05dacdcf793fbe4e2562d419d2bc7e29e',
+    size: 378081808,
   },
   {
-    "version": "1.0.0-rc.48.27-legacy",
-    "payload": "fcc1fd16950b38f4e955df106bfaf2a32020b61cf4ee3daf7eaf2074efab16d8",
-    "sha256": "b2aeab628e2661ca9d221498370d4df469ecc6909c2cfb1d367d32fb2e686976",
-    "size": 378077712
+    version: '1.0.0-rc.48.27-legacy',
+    payload: 'fcc1fd16950b38f4e955df106bfaf2a32020b61cf4ee3daf7eaf2074efab16d8',
+    sha256: 'b2aeab628e2661ca9d221498370d4df469ecc6909c2cfb1d367d32fb2e686976',
+    size: 378077712,
   },
   {
-    "version": "1.0.0-rc.48.26-legacy",
-    "payload": "a986271213fd66b64992884b551d440536d072850eac04498dd2f082827eed21",
-    "sha256": "0770eefe7eb8477c3df9a8a9fad12c935d1503e5059275a0cce6a49460a6b55d",
-    "size": 378072584
+    version: '1.0.0-rc.48.26-legacy',
+    payload: 'a986271213fd66b64992884b551d440536d072850eac04498dd2f082827eed21',
+    sha256: '0770eefe7eb8477c3df9a8a9fad12c935d1503e5059275a0cce6a49460a6b55d',
+    size: 378072584,
   },
   {
-    "version": "1.0.0-rc.48.25-legacy",
-    "payload": "9ca645351286b04cd19e21201f976dfe7cbd5c601e26ce60c582633327d3c9f0",
-    "sha256": "7f4479ee148a1f91efa80fa206d96e200ef4a45320a82668b045589a2109d131",
-    "size": 378071560
+    version: '1.0.0-rc.48.25-legacy',
+    payload: '9ca645351286b04cd19e21201f976dfe7cbd5c601e26ce60c582633327d3c9f0',
+    sha256: '7f4479ee148a1f91efa80fa206d96e200ef4a45320a82668b045589a2109d131',
+    size: 378071560,
   },
   {
-    "version": "1.0.0-rc.48.24-legacy",
-    "payload": "b2f9a6b85bcd0cdbac27b2cb958d55caa9b3b29903c7566a819ad1e51cd27720",
-    "sha256": "63ea2982a74297ee91c6d1bc848d842931593cddd5e803903ad8dddebc54c6d1",
-    "size": 378069000
+    version: '1.0.0-rc.48.24-legacy',
+    payload: 'b2f9a6b85bcd0cdbac27b2cb958d55caa9b3b29903c7566a819ad1e51cd27720',
+    sha256: '63ea2982a74297ee91c6d1bc848d842931593cddd5e803903ad8dddebc54c6d1',
+    size: 378069000,
   },
   {
-    "version": "1.0.0-rc.48.23-legacy",
-    "payload": "b27d7cf6b8bc1179e1faa5d84ecfc0c09afe3bbdf72259c624cef15f00c92445",
-    "sha256": "774c493e9142d42ef9ae40b389cbc1e23c13f58aeea904bda47d9687e1bb9376",
-    "size": 378054152
+    version: '1.0.0-rc.48.23-legacy',
+    payload: 'b27d7cf6b8bc1179e1faa5d84ecfc0c09afe3bbdf72259c624cef15f00c92445',
+    sha256: '774c493e9142d42ef9ae40b389cbc1e23c13f58aeea904bda47d9687e1bb9376',
+    size: 378054152,
   },
   {
-    "version": "1.0.0-rc.48.22-legacy",
-    "payload": "b40f56ef7f7e4efa369d28bc3334948a4ec5a830d190725a14c16b7080282de4",
-    "sha256": "6f434a1d3e0be5c4f036c83aab57d47bf34178bf45c477fb79b663f9039b3a7d",
-    "size": 378037264
+    version: '1.0.0-rc.48.22-legacy',
+    payload: 'b40f56ef7f7e4efa369d28bc3334948a4ec5a830d190725a14c16b7080282de4',
+    sha256: '6f434a1d3e0be5c4f036c83aab57d47bf34178bf45c477fb79b663f9039b3a7d',
+    size: 378037264,
   },
   {
-    "version": "1.0.0-rc.48.21-legacy",
-    "payload": "ba4a3ed8eb57ab6868e28579646a8ebd04ed48d109f70f879c24ff29b324c31c",
-    "sha256": "685592eb24e733f486af389264ab58c02dd4b0cd038699ed5db37a13aa5cd245",
-    "size": 378027016
+    version: '1.0.0-rc.48.21-legacy',
+    payload: 'ba4a3ed8eb57ab6868e28579646a8ebd04ed48d109f70f879c24ff29b324c31c',
+    sha256: '685592eb24e733f486af389264ab58c02dd4b0cd038699ed5db37a13aa5cd245',
+    size: 378027016,
   },
   {
-    "version": "1.0.0-rc.48.20-legacy",
-    "payload": "ef7c88b1aee723aba0831691b55f9450da47fec493585e60fdcd84f97501f5c0",
-    "sha256": "614f8ad7cbced30af7b8aaef5d10a90821829046356f9d93073946a0af4df2fd",
-    "size": 378026504
+    version: '1.0.0-rc.48.20-legacy',
+    payload: 'ef7c88b1aee723aba0831691b55f9450da47fec493585e60fdcd84f97501f5c0',
+    sha256: '614f8ad7cbced30af7b8aaef5d10a90821829046356f9d93073946a0af4df2fd',
+    size: 378026504,
   },
   {
-    "version": "1.0.0-rc.48.19-legacy",
-    "payload": "755648c34dcf38687cd430347bcbeb6d6bb1f8a926acb810c1e39de886cfee4d",
-    "sha256": "b513f0a26c3f8c6a1c4c2064a40da9610457ed2f6067ddf99a8ce563e6382485",
-    "size": 378024464
+    version: '1.0.0-rc.48.19-legacy',
+    payload: '755648c34dcf38687cd430347bcbeb6d6bb1f8a926acb810c1e39de886cfee4d',
+    sha256: 'b513f0a26c3f8c6a1c4c2064a40da9610457ed2f6067ddf99a8ce563e6382485',
+    size: 378024464,
   },
   {
-    "version": "1.0.0-rc.48.18-legacy",
-    "payload": "3fda26a4ecbc125b24233e0e9fa9f303107f38c594a5d3a9032e21e43d372d6d",
-    "sha256": "6144203600adfe9cbf22568bf965a4179c29c50bb37246532d8b36d465365883",
-    "size": 378022416
+    version: '1.0.0-rc.48.18-legacy',
+    payload: '3fda26a4ecbc125b24233e0e9fa9f303107f38c594a5d3a9032e21e43d372d6d',
+    sha256: '6144203600adfe9cbf22568bf965a4179c29c50bb37246532d8b36d465365883',
+    size: 378022416,
   },
   {
     version: '1.0.0-rc.48.17-legacy',

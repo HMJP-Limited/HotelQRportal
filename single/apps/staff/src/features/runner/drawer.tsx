@@ -550,7 +550,8 @@ function ResolutionForm({
         )}
         <label>
           Guest agreement or reason
-          <ReasonField category="order"
+          <ReasonField
+            category="order"
             autoFocus
             required
             minLength={3}

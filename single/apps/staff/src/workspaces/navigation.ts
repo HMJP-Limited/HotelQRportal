@@ -6,18 +6,22 @@ const groups: Record<string, string> = {
   'inventory-onboarding': 'Go-live controls',
   rollout: 'Go-live controls',
   certification: 'Go-live controls',
-  'duty-stock':'Outlet stock',credentials:'Credentials',
+  'duty-stock': 'Outlet stock',
+  credentials: 'Credentials',
   'staff-directory': 'Shifts & team',
   'director-staff': 'Shifts & team',
   'director-executive': 'Reports & analytics',
-  'bf-register':'Breakfast','bf-receipts':'Breakfast','bf-reports':'Breakfast',home: 'Workspace',
+  'bf-register': 'Breakfast',
+  'bf-receipts': 'Breakfast',
+  'bf-reports': 'Breakfast',
+  home: 'Workspace',
   search: 'Workspace',
   alerts: 'Workspace',
   scan: 'Workspace',
   actions: 'Workspace',
-  'all-orders':'Orders & adjustments',
-  'refund-requests':'Orders & adjustments',
-  'order-changes':'Orders & adjustments',
+  'all-orders': 'Orders & adjustments',
+  'refund-requests': 'Orders & adjustments',
+  'order-changes': 'Orders & adjustments',
   sales: 'Sales & collections',
   transactions: 'Sales & collections',
   bank: 'Sales & collections',
@@ -40,10 +44,10 @@ const groups: Record<string, string> = {
   controls: 'Administration',
   setup: 'Administration',
   sku: 'Catalogue',
-  'my-balances':'Shifts & team',
-  'payment-verification':'Shifts & team',
-  'balance-ranking':'Shifts & team',
-  'sales-ranking':'Shifts & team',
+  'my-balances': 'Shifts & team',
+  'payment-verification': 'Shifts & team',
+  'balance-ranking': 'Shifts & team',
+  'sales-ranking': 'Shifts & team',
   'staff-shifts': 'Shifts & team',
   'my-shifts': 'Shifts & team',
   'shift-handover': 'Shifts & team',
@@ -62,7 +66,10 @@ const groups: Record<string, string> = {
   security: 'My account',
 };
 export const section = (id: string, finance: boolean, director = false) =>
-  (director && id === 'home') || id.startsWith('god-') ? 'God View':(id==='setup' && finance ? 'Administration' : groups[id]) ?? (finance ? 'Ledger & reports' : 'Stock operations');
+  (director && id === 'home') || id.startsWith('god-')
+    ? 'God View'
+    : ((id === 'setup' && finance ? 'Administration' : groups[id]) ??
+      (finance ? 'Ledger & reports' : 'Stock operations'));
 export function groupPages(nav: Nav[], finance: boolean, director = false) {
   const result = new Map<string, Nav[]>();
   for (const item of nav) {

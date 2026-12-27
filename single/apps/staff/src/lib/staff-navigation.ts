@@ -31,7 +31,10 @@ import {
 
 export type StaffPage =
   | StaffPortalPage['to']
-  | '/stores' | '/accounts' | '/duty-stock' | '/credentials'
+  | '/stores'
+  | '/accounts'
+  | '/duty-stock'
+  | '/credentials'
   | '/support'
   | '/support-requests'
   | '/support-reminders'
@@ -69,7 +72,8 @@ export interface StaffNavItem {
   group:
     | StaffPortalPage['group']
     | 'Store & Inventory'
-    | 'Credentials' | 'Outlet stock'
+    | 'Credentials'
+    | 'Outlet stock'
     | 'Accounting'
     | 'Team & service'
     | 'Split Orders'
@@ -84,11 +88,7 @@ export interface StaffNavItem {
 export function sidebarGroup({ to, group }: StaffNavItem) {
   if (to === '/breakfast' || to === '/breakfast-receipts') return 'Breakfast';
   if (to === '/finance' || to === '/reports' || to === '/summary') return 'Finance & reports';
-  if (
-    to.startsWith('/assisted-orders') ||
-    to === '/all-orders' ||
-    to === '/my-orders'
-  )
+  if (to.startsWith('/assisted-orders') || to === '/all-orders' || to === '/my-orders')
     return 'Orders & payments';
   return group;
 }

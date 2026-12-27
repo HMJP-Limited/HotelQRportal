@@ -1,9 +1,9 @@
-import {mergedPayment} from './merged-payment.js';
+import { mergedPayment } from './merged-payment.js';
 import { financials, displayAmounts } from './order-financials.js';
-import {assertCollectionWindow} from './shift-balances.js';
-import {manual as recordDistribution} from '../payment/distribution-ledger.js';
-import {available,staffSurface} from '../payment/collections-policy.js';
-import {invalidateAllocation} from '../payment/collections.service.js';
+import { assertCollectionWindow } from './shift-balances.js';
+import { manual as recordDistribution } from '../payment/distribution-ledger.js';
+import { available, staffSurface } from '../payment/collections-policy.js';
+import { invalidateAllocation } from '../payment/collections.service.js';
 import { modifiedOrders } from '../order/order-change-history.js';
 import { discountLabelCredits, orderDiscountLabels } from '../order/discount-labels.js';
 import { tillOrderWindow } from './order-shift.js';
@@ -20,7 +20,8 @@ import { IntegrationConfigService } from '../integrations/integration-config.ser
 import { assertNoPendingCorrection } from './bill-balance.js';
 import { billPayments, dueOnBill, billNetDue } from './bill-balance.js';
 import {
-  ForbiddenException,BadRequestException,
+  ForbiddenException,
+  BadRequestException,
   Body,
   ConflictException,
   Controller,
@@ -59,7 +60,7 @@ const collectionSchema = z
   .refine((x) => x.tenderedMinor >= x.amountMinor, 'Cash received must cover the amount applied');
 const cashBatch = batchInfo
   .extend({
-    singlePayer:z.literal(true).optional(),
+    singlePayer: z.literal(true).optional(),
     shiftId: z.string().uuid(),
     lines: z
       .array(dueLine.extend({ requestId: z.string().uuid() }).strict())
@@ -254,8 +255,8 @@ export class TillController {
         items: { select: { menuItemSnapshot: true, status: true } },
       },
     });
-    const [figures,split,modified] = await Promise.all([
-      financials(this.db,orders),
+    const [figures, split, modified] = await Promise.all([
+      financials(this.db, orders),
       splitLabels(this.db, orders),
       modifiedOrders(
         this.db,
@@ -279,8 +280,8 @@ export class TillController {
         destination: billDestination(order),
         status: order.status,
         revision: order.financialRevision,
-        diningCheckId:order.diningCheckId,
-        breakfast:order.idempotencyKey?.startsWith("breakfast:")??false,
+        diningCheckId: order.diningCheckId,
+        breakfast: order.idempotencyKey?.startsWith('breakfast:') ?? false,
         totalMinor: order.totalMinor,
         ...chargeSummary(order),
         ...displayAmounts(figures.get(order.id)),
@@ -347,15 +348,35 @@ export class TillController {
   ) {
     const outlet = await this.outlet(id, actor);
     const lines = reviewed(input.lines, input.totalMinor);
-    if(input.singlePayer){
-      const payment=await this.db.$transaction(tx=>mergedPayment(tx,actor,id,input,lines,'',async(line)=>{
-        const result=await this.collectWithin(tx,id,actor,{orderId:line.orderId,amountMinor:line.amountMinor,tenderedMinor:line.amountMinor,shiftId:input.shiftId,requestId:line.requestId!},
-          {revision:line.revision,currency:input.currency,batchId:input.batchId});
-        if(!result.created)throw new ConflictException('Cash already recorded.');
-        return result.row.id;
-      }),{timeout:20000});
-      const drawer=payment.repeated?null:await this.drawer(outlet,{id:payment.receipt.lines[0]!.allocation},true);
-      return {...payment,drawerFailed:!!(drawer&&'drawerFailed' in drawer&&drawer.drawerFailed)};
+    if (input.singlePayer) {
+      const payment = await this.db.$transaction(
+        (tx) =>
+          mergedPayment(tx, actor, id, input, lines, '', async (line) => {
+            const result = await this.collectWithin(
+              tx,
+              id,
+              actor,
+              {
+                orderId: line.orderId,
+                amountMinor: line.amountMinor,
+                tenderedMinor: line.amountMinor,
+                shiftId: input.shiftId,
+                requestId: line.requestId!,
+              },
+              { revision: line.revision, currency: input.currency, batchId: input.batchId },
+            );
+            if (!result.created) throw new ConflictException('Cash already recorded.');
+            return result.row.id;
+          }),
+        { timeout: 20000 },
+      );
+      const drawer = payment.repeated
+        ? null
+        : await this.drawer(outlet, { id: payment.receipt.lines[0]!.allocation }, true);
+      return {
+        ...payment,
+        drawerFailed: !!(drawer && 'drawerFailed' in drawer && drawer.drawerFailed),
+      };
     }
     const paid = await this.db.$transaction(
       async (tx) => {
@@ -390,10 +411,31 @@ export class TillController {
       drawerFailed: !!(drawer && 'drawerFailed' in drawer && drawer.drawerFailed),
     };
   }
-  async verifiedCash(tx:Prisma.TransactionClient,site:string,actor:StaffUserData,orderId:string,amountMinor:number,shiftId:string,requestId:string){
-   const {row,created}=await this.collectWithin(tx,site,actor,collectionSchema.parse({requestId,orderId,shiftId,amountMinor,tenderedMinor:amountMinor}),undefined,true);
-   if(!created)throw new ConflictException('This collection has already been recorded.');
-   return row.id;
+  async verifiedCash(
+    tx: Prisma.TransactionClient,
+    site: string,
+    actor: StaffUserData,
+    orderId: string,
+    amountMinor: number,
+    shiftId: string,
+    requestId: string,
+  ) {
+    const { row, created } = await this.collectWithin(
+      tx,
+      site,
+      actor,
+      collectionSchema.parse({
+        requestId,
+        orderId,
+        shiftId,
+        amountMinor,
+        tenderedMinor: amountMinor,
+      }),
+      undefined,
+      true,
+    );
+    if (!created) throw new ConflictException('This collection has already been recorded.');
+    return row.id;
   }
   private async collectWithin(
     tx: Prisma.TransactionClient,
@@ -401,12 +443,16 @@ export class TillController {
     actor: StaffUserData,
     input: z.infer<typeof collectionSchema>,
     bulk?: { revision: number; currency: string; batchId: string },
-    verifiedLate=false,
+    verifiedLate = false,
   ) {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${input.orderId}))`;
     await tx.$queryRaw`SELECT id FROM active_orders WHERE id=${input.orderId} AND "outletId"=${id} FOR UPDATE`;
     const shift = await tx.tillShift.findFirst({
-      where: { id: input.shiftId, ...(!verifiedLate&&{cashierId:actor.id}), businessDay: { outletId: id } },
+      where: {
+        id: input.shiftId,
+        ...(!verifiedLate && { cashierId: actor.id }),
+        businessDay: { outletId: id },
+      },
     });
     if (!shift) throw new NotFoundException('Till unavailable');
     const existing = await tx.cashCollection.findUnique({
@@ -440,7 +486,7 @@ export class TillController {
       include: billPayments,
     });
     if (!order) throw new NotFoundException('Bill unavailable for cash collection.');
-    if(!verifiedLate)await assertCollectionWindow(tx,order.id);
+    if (!verifiedLate) await assertCollectionWindow(tx, order.id);
     await assertNoPendingCorrection(tx, order.id);
     const legacy =
       order.deliveredAt &&
@@ -476,13 +522,25 @@ export class TillController {
         bulk.currency !== order.currency)
     )
       throw new ConflictException('Refresh changed bills and settle shared checks separately.');
-    const settings=await tx.property.findUniqueOrThrow({where:{id:order.propertyId},select:{checkoutMethods:true,collectionPolicy:true}});
-    if(settings.collectionPolicy){
-      if(!available(settings,id,await staffSurface(tx,actor)).includes('cash_on_delivery'))throw new ForbiddenException('Cash is disabled for this channel.');
-      await invalidateAllocation(tx,order.id);
+    const settings = await tx.property.findUniqueOrThrow({
+      where: { id: order.propertyId },
+      select: { checkoutMethods: true, collectionPolicy: true },
+    });
+    if (settings.collectionPolicy) {
+      if (!available(settings, id, await staffSurface(tx, actor)).includes('cash_on_delivery'))
+        throw new ForbiddenException('Cash is disabled for this channel.');
+      await invalidateAllocation(tx, order.id);
     }
     const row = await tx.cashCollection.create({ data: { ...input, collectorId: actor.id } });
-    await recordDistribution(tx,order.propertyId,order.id,row.id,row.amountMinor,await staffSurface(tx,actor),null);
+    await recordDistribution(
+      tx,
+      order.propertyId,
+      order.id,
+      row.id,
+      row.amountMinor,
+      await staffSurface(tx, actor),
+      null,
+    );
     if (bulk)
       await tx.auditLog.create({
         data: {

@@ -29,13 +29,19 @@ export function checkSignature(
       Math.abs(Math.floor(now / 1000) - Number(t)) > 300
     )
       deny();
-    const valid=[keys.webhookSecret,...(keys.previousWebhookSecret?[keys.previousWebhookSecret]:[])].some(secret=>{
-    const mac = createHmac('sha512', secret)
-      .update(t + '.')
-      .update(raw)
-      .digest();
-    return fields.some((v) => /^v1=whk_[^:]+:/.test(v) && match(mac, v.slice(v.indexOf(':') + 1)))
-    });if(!valid)deny();
+    const valid = [
+      keys.webhookSecret,
+      ...(keys.previousWebhookSecret ? [keys.previousWebhookSecret] : []),
+    ].some((secret) => {
+      const mac = createHmac('sha512', secret)
+        .update(t + '.')
+        .update(raw)
+        .digest();
+      return fields.some(
+        (v) => /^v1=whk_[^:]+:/.test(v) && match(mac, v.slice(v.indexOf(':') + 1)),
+      );
+    });
+    if (!valid) deny();
   } else if (
     !keys.secretKey ||
     !match(createHmac('sha512', keys.secretKey).update(raw).digest(), legacy ?? '')
@@ -79,7 +85,12 @@ export class CollectionGateway {
     if (!keys?.secretKey)
       throw new ServiceUnavailableException('Configure Paystack in Payment Providers.');
   }
-  async call(path: string, body?: unknown, observe?: (status: number, data: unknown) => void, method?: 'DELETE') {
+  async call(
+    path: string,
+    body?: unknown,
+    observe?: (status: number, data: unknown) => void,
+    method?: 'DELETE',
+  ) {
     try {
       const res = await fetch('https://api.paystack.co/' + path, {
         method: method ?? (body ? 'POST' : 'GET'),

@@ -92,22 +92,35 @@ it('keeps a shortage in transit until review and does not post a receipt twice',
   >`select remaining from sku_lots where property_id=${p} and remaining>0 and lot='001' order by remaining`;
   expect(lots.map((l) => l.remaining)).toEqual([1, 4, 5]);
   const keeper = await staff();
-  const native = { ...keeper, roles: [
-    { role: 'stock_keeper', propertyId: p, outletId: outlet },
-    { role: 'waiter', propertyId: p },
-  ] };
+  const native = {
+    ...keeper,
+    roles: [
+      { role: 'stock_keeper', propertyId: p, outletId: outlet },
+      { role: 'waiter', propertyId: p },
+    ],
+  };
   const nativeData = await storeRead(db, p, native, false);
-  expect(nativeData.forms.map(f => f.action)).toEqual(expect.arrayContaining(['Intake','Count','Transfer']));
-  expect(nativeData.forms.some(f=>['Delegate','Order','Payment','Stocktake'].includes(f.action))).toBe(false);
-  const intake = (source: string) => ({request: randomUUID(), action:'Intake',
-    values: { source, lines: 'STORE-1,10,2,B1', note: 'Receipt' }});
-  await expect(storeWrite(db,p,native,false,intake('shared'))).rejects.toThrow();
-  const viewer = { ...keeper, roles:[{role:'waiter',propertyId:p,outletId:outlet}],
-    grants:[{propertyId:p,outletId:outlet,tasks:['stock.view' as const]}]};
-  const viewed=await storeRead(db,p,viewer,false);
+  expect(nativeData.forms.map((f) => f.action)).toEqual(
+    expect.arrayContaining(['Intake', 'Count', 'Transfer']),
+  );
+  expect(
+    nativeData.forms.some((f) => ['Delegate', 'Order', 'Payment', 'Stocktake'].includes(f.action)),
+  ).toBe(false);
+  const intake = (source: string) => ({
+    request: randomUUID(),
+    action: 'Intake',
+    values: { source, lines: 'STORE-1,10,2,B1', note: 'Receipt' },
+  });
+  await expect(storeWrite(db, p, native, false, intake('shared'))).rejects.toThrow();
+  const viewer = {
+    ...keeper,
+    roles: [{ role: 'waiter', propertyId: p, outletId: outlet }],
+    grants: [{ propertyId: p, outletId: outlet, tasks: ['stock.view' as const] }],
+  };
+  const viewed = await storeRead(db, p, viewer, false);
   expect(viewed.forms).toHaveLength(0);
-  await expect(storeWrite(db,p,viewer,false,intake(outlet))).rejects.toThrow();
-  await expect(storeRead(db,p,{...viewer,grants:[]},false)).rejects.toThrow();
+  await expect(storeWrite(db, p, viewer, false, intake(outlet))).rejects.toThrow();
+  await expect(storeRead(db, p, { ...viewer, grants: [] }, false)).rejects.toThrow();
   const scoped = { ...keeper, roles: [{ role: 'waiter', propertyId: p, outletId: outlet }] };
   await db.roleAssignment.create({
     data: { userId: keeper.id, role: 'waiter', propertyId: p, outletId: outlet },
@@ -543,7 +556,7 @@ it('runs a two-item stock cycle and rolls back simulations and invalid receipts'
   await db.$executeRaw`insert into hotel_controls(property_id,id,kind,code,data,author) values(${p},${randomUUID()},'Rollout','activate','{}'::jsonb,${lead.id})`;
   await expect(submit(other, 'Approve', {}, id)).rejects.toThrow(/certified/);
   await expect(submit(lead, 'Intake', opening)).rejects.toThrow(/certified/);
-  expect(await db.stockBalance.count({where:{propertyId:p}})).toBe(0);
+  expect(await db.stockBalance.count({ where: { propertyId: p } })).toBe(0);
   await db.$executeRaw`delete from hotel_controls where property_id=${p} and kind='Rollout' and code='activate'`;
   await submit(other, 'Approve', {}, id);
   const { today, products } = await storeRead(db, p, lead, true);
@@ -1875,14 +1888,35 @@ it('reconciles a beer purchase through receipt, transfer, sale, COGS and bank ma
   expect(report.journal.reduce((n: number, j: { delta: number }) => n + j.delta, 0)).toBe(0);
   const dashboard = await accountDashboard(db, lead, { propertyId: p });
   expect(dashboard.payments).toMatchObject([{ status: 'Matched', diff: 0 }]);
-  await db.order.create({data:{
-    propertyId:p,outletId:outlet,number:randomUUID(),status:'placed',currency:'NGN',
-    paymentMethod:'manual_pos',subtotalMinor:3300,totalMinor:3300,taxMinor:0,serviceChargeMinor:0,
-  }});
-  const current=await accountDashboard(db,lead,{propertyId:p,days:'7'});
+  await db.order.create({
+    data: {
+      propertyId: p,
+      outletId: outlet,
+      number: randomUUID(),
+      status: 'placed',
+      currency: 'NGN',
+      paymentMethod: 'manual_pos',
+      subtotalMinor: 3300,
+      totalMinor: 3300,
+      taxMinor: 0,
+      serviceChargeMinor: 0,
+    },
+  });
+  const current = await accountDashboard(db, lead, { propertyId: p, days: '7' });
   expect(current.activity).toHaveLength(7);
-  expect(current.activity.at(-1)).toMatchObject({orders:2,outlets:[{
-    id:outlet,sales:4500,paid:1200,due:3300,delivered:1200,receipts:1200,review:0,
-  }]});
+  expect(current.activity.at(-1)).toMatchObject({
+    orders: 2,
+    outlets: [
+      {
+        id: outlet,
+        sales: 4500,
+        paid: 1200,
+        due: 3300,
+        delivered: 1200,
+        receipts: 1200,
+        review: 0,
+      },
+    ],
+  });
   expect(current.stats[0]?.sales).toBe(1200);
 });

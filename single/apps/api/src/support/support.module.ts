@@ -1,4 +1,4 @@
-import {cashierAccess} from '@hotelqr/contracts';
+import { cashierAccess } from '@hotelqr/contracts';
 import {
   BadRequestException,
   Body,
@@ -43,8 +43,8 @@ import {
   StaffAiService,
 } from './staff-ai.service.js';
 
-import {ledger} from '../manager/settlement.js';
-const kind = z.enum(['void', 'executive','cancel']);
+import { ledger } from '../manager/settlement.js';
+const kind = z.enum(['void', 'executive', 'cancel']);
 type Kind = z.infer<typeof kind>;
 const roles = z
   .array(
@@ -95,7 +95,9 @@ const save = z.strictObject({
 });
 const savePreferences = z.strictObject({ revision: z.int().nonnegative(), settings: preferences });
 const request = z.strictObject({
-  split:z.strictObject({order:z.uuid(),sale:z.uuid(),revision:z.int().nonnegative()}).optional(),
+  split: z
+    .strictObject({ order: z.uuid(), sale: z.uuid(), revision: z.int().nonnegative() })
+    .optional(),
   kind,
   orderNumber: z.string().trim().min(6).max(80),
   reason: z.string().trim().min(6).max(500),
@@ -286,21 +288,28 @@ class SupportService {
       const { settings: current } = await this.config(p, tx);
       if (!enabled(current, input.kind))
         throw new ForbiddenException('This request type is disabled.');
-      if(input.kind==='cancel'&&!input.split)throw new BadRequestException('Open a split order first.');
-      if(input.split){
-        const {order,sale,revision}=input.split;
+      if (input.kind === 'cancel' && !input.split)
+        throw new BadRequestException('Open a split order first.');
+      if (input.split) {
+        const { order, sale, revision } = input.split;
         await tx.$queryRaw`SELECT id FROM active_orders WHERE id=${order} AND "propertyId"=${p} FOR UPDATE`;
-        const item=(await ledger(tx,p,actor,undefined,order)).rows.find(r=>r.id===sale);
-        if(!item?.canRequest||input.kind==='executive')throw new ForbiddenException();
-        if(!item.active||item.revision!==revision||item.shared||
-          (input.kind==='cancel'&&(item.status!=='placed'||item.remaining!==item.total)))
-          throw new ConflictException('The bill changed or is ineligible. Refresh and review the full order.');
+        const item = (await ledger(tx, p, actor, undefined, order)).rows.find((r) => r.id === sale);
+        if (!item?.canRequest || input.kind === 'executive') throw new ForbiddenException();
+        if (
+          !item.active ||
+          item.revision !== revision ||
+          item.shared ||
+          (input.kind === 'cancel' && (item.status !== 'placed' || item.remaining !== item.total))
+        )
+          throw new ConflictException(
+            'The bill changed or is ineligible. Refresh and review the full order.',
+          );
       }
       const matches = await tx.order.findMany({
         where: {
           propertyId: p,
           isSynthetic: false,
-          AND: [input.split?{id:input.split.order}:scope],
+          AND: [input.split ? { id: input.split.order } : scope],
           status: { notIn: inactive },
           number: { equals: input.orderNumber.replace(/^#/, ''), mode: 'insensitive' },
         },
@@ -348,8 +357,14 @@ class SupportService {
         where: { orderId: order.id, action: 'discount', status: 'completed' },
         _sum: { amountMinor: true },
       });
-      if(type==='cancel'){
-        const result=await authorize(tx,actor,order,'cancel',order.totalMinor-(discount._sum.amountMinor??0));
+      if (type === 'cancel') {
+        const result = await authorize(
+          tx,
+          actor,
+          order,
+          'cancel',
+          order.totalMinor - (discount._sum.amountMinor ?? 0),
+        );
         return !result.review;
       }
       const permit = await authorize(
@@ -440,7 +455,11 @@ class SupportService {
   }
 
   private async wasApplied(tx: Tx, p: string, row: RequestRow, order: SupportOrder) {
-    if(row.kind==='cancel')return order.status==='cancelled'&&!!(await tx.order.count({where:{id:order.id,cancelledAt:{gte:row.created_at}}}));
+    if (row.kind === 'cancel')
+      return (
+        order.status === 'cancelled' &&
+        !!(await tx.order.count({ where: { id: order.id, cancelledAt: { gte: row.created_at } } }))
+      );
     return row.kind === 'executive'
       ? order.paymentMethod === 'owner_internal' &&
           (
@@ -476,7 +495,11 @@ class SupportService {
             select: orderSelect,
           }));
         const { settings: current } = await this.config(p, tx);
-        if (row.requester_id===actor.id || !order || !(await this.reviewer(tx, actor, order, row.kind, current)))
+        if (
+          row.requester_id === actor.id ||
+          !order ||
+          !(await this.reviewer(tx, actor, order, row.kind, current))
+        )
           throw new ForbiddenException(
             'Your current transaction privileges do not allow this review.',
           );

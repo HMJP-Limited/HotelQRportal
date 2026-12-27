@@ -238,7 +238,8 @@ export function TerminalSettings({ user }: { user: StaffIdentity }) {
                     </p>
                   ))}
                   <small>
-                    Submitted jobs went to the print queue. Check the paper before printing again. Reviews are kept through updates.
+                    Submitted jobs went to the print queue. Check the paper before printing again.
+                    Reviews are kept through updates.
                   </small>
                 </details>
                 {message && <p role="status">{message}</p>}

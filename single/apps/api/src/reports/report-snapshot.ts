@@ -147,12 +147,15 @@ export async function collectReportSnapshot(
   if (items.length > 35_000) return collectAggregateReport(db, input, now);
   const grouped = new Map<string, typeof items>();
   for (const item of items) {
-    if(['voided','cancelled','rejected','unavailable'].includes(item.status))continue;
+    if (['voided', 'cancelled', 'rejected', 'unavailable'].includes(item.status)) continue;
     const list = grouped.get(item.orderId) ?? [];
     list.push(item);
     grouped.set(item.orderId, list);
   }
-  const orders = (await adjustedRows(db, orderRecords)).map((order) => ({ ...order, items: grouped.get(order.id) ?? [] }));
+  const orders = (await adjustedRows(db, orderRecords)).map((order) => ({
+    ...order,
+    items: grouped.get(order.id) ?? [],
+  }));
   const delivered = orders.filter(
     (o) =>
       completed.includes(o.status) &&

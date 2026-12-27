@@ -3,10 +3,14 @@ import { productCatalogueGroup } from '@hotelqr/contracts';
 import { BadRequestException, ConflictException } from '@nestjs/common';
 import type { MenuItem, OutletMenuItem, Prisma, StockBalance } from '@prisma/client';
 
-type StockLink = Pick<OutletMenuItem,'stockMode'|'supplyLocation'>;
+type StockLink = Pick<OutletMenuItem, 'stockMode' | 'supplyLocation'>;
 // Recipes may override the ingredient's own supplying location on the finished item.
-export function saleStockLocation(outlet:string, sale:StockLink, stock:StockLink|undefined) {
-  return sale.supplyLocation ?? stock?.supplyLocation ?? (stock?.stockMode==='outlet'?outlet:'shared');
+export function saleStockLocation(outlet: string, sale: StockLink, stock: StockLink | undefined) {
+  return (
+    sale.supplyLocation ??
+    stock?.supplyLocation ??
+    (stock?.stockMode === 'outlet' ? outlet : 'shared')
+  );
 }
 
 export function canSellProduct(

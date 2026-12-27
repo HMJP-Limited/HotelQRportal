@@ -453,7 +453,9 @@ export function TillPanel({
                 {!initialNumber && bill.dueMinor > 0 && (
                   <button
                     type="button"
-                    className="ops-button order-icon" title="Change payment method" aria-label="Change payment method"
+                    className="ops-button order-icon"
+                    title="Change payment method"
+                    aria-label="Change payment method"
                     disabled={busy}
                     onClick={() =>
                       void navigate({

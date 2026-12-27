@@ -1,4 +1,4 @@
-import {cashierAccess} from '@hotelqr/contracts';
+import { cashierAccess } from '@hotelqr/contracts';
 import { ArrowLeftRight, WalletCards } from 'lucide-react';
 import { OrderSearchHints } from '../features/assisted-orders/order-label-search.js';
 import {
@@ -387,7 +387,8 @@ export function MyOrders({
                       {place(o)} · {outletName(o)} <Indicators order={o} />
                     </b>
                     <small>
-                      {o.portion && <b>{o.portion} · </b>}<span className="desk-id">#{o.number}</span> ·{' '}
+                      {o.portion && <b>{o.portion} · </b>}
+                      <span className="desk-id">#{o.number}</span> ·{' '}
                       {paymentLabels[o.paymentMethod as Method] ?? label(o.paymentMethod)}
                     </small>
                     <small>{format.format(new Date(o.placedAt))}</small>
@@ -475,7 +476,8 @@ export function MyOrders({
               )}
               {order.dailyNumber && (
                 <div>
-                  <span className="record-label">Record ID:</span> <span className="desk-id">{order.dailyNumber}</span>
+                  <span className="record-label">Record ID:</span>{' '}
+                  <span className="desk-id">{order.dailyNumber}</span>
                 </div>
               )}
               {order.canViewChanges && (
@@ -514,11 +516,15 @@ export function MyOrders({
                 ))}
               </ul>
               <dl>
-                {!!order.voidMinor && <>
-                  <dt>Original {order.portion ? 'portion' : 'total'}</dt><dd>{price(order,order.originalTotalMinor)}</dd>
-                  <dt>Voided</dt><dd>{price(order,-order.voidMinor)}</dd>
-                </>}
-                <dt>{order.voidMinor?'Adjusted subtotal':'Subtotal'}</dt>
+                {!!order.voidMinor && (
+                  <>
+                    <dt>Original {order.portion ? 'portion' : 'total'}</dt>
+                    <dd>{price(order, order.originalTotalMinor)}</dd>
+                    <dt>Voided</dt>
+                    <dd>{price(order, -order.voidMinor)}</dd>
+                  </>
+                )}
+                <dt>{order.voidMinor ? 'Adjusted subtotal' : 'Subtotal'}</dt>
                 <dd>{price(order, order.subtotalMinor)}</dd>
                 <dt>
                   {order.paymentMethod === 'owner_internal' && !order.taxMinor
@@ -546,8 +552,19 @@ export function MyOrders({
                     <dd>{price(order, -order.discountMinor)}</dd>
                   </>
                 )}
-                {!!order.adjustmentMinor && <><dt>Other credits</dt><dd>{price(order,-order.adjustmentMinor)}</dd></>}
-                <dt>{order.portion ? 'My portion' : order.voidMinor ? 'Adjusted order total' : 'Order total'}</dt>
+                {!!order.adjustmentMinor && (
+                  <>
+                    <dt>Other credits</dt>
+                    <dd>{price(order, -order.adjustmentMinor)}</dd>
+                  </>
+                )}
+                <dt>
+                  {order.portion
+                    ? 'My portion'
+                    : order.voidMinor
+                      ? 'Adjusted order total'
+                      : 'Order total'}
+                </dt>
                 <dd>{price(order)}</dd>
               </dl>
               <small>
@@ -558,7 +575,9 @@ export function MyOrders({
               </small>
               {collect &&
                 !order.breakfast &&
-                !order.voidMinor && !order.adjustmentMinor && order.dueMinor === order.totalMinor &&
+                !order.voidMinor &&
+                !order.adjustmentMinor &&
+                order.dueMinor === order.totalMinor &&
                 order.currency === 'NGN' &&
                 ['placed', 'accepted', 'preparing'].includes(order.status) &&
                 user.roles.some(
@@ -578,40 +597,49 @@ export function MyOrders({
                     done={() => void result.refetch()}
                   />
                 )}
-              <div className='order-tools'>
-              {!['voided', 'cancelled', 'expired', 'refunded'].includes(order.status) &&
-                order.paymentMethod !== 'owner_internal' && (
-                  <SupportOrderActions
-                    property={propertyId}
-                    number={order.number}
-                    convertible={
-                      !!collect &&
-                      !order.breakfast &&
-                      !order.voidMinor && !order.adjustmentMinor && order.dueMinor === order.totalMinor &&
-                      ['placed', 'accepted', 'preparing'].includes(order.status)
-                    }
-                  />
-                )}
-              {collect && cashier && !order.voidMinor && !order.adjustmentMinor && order.dueMinor === order.totalMinor && (
-                <button
-                  type="button"
-                  className="ops-button order-icon" title="Change payment method" aria-label="Change payment method"
-                  disabled={print.isPending || search.trim() !== query}
-                  onClick={() => {
-                    void navigate({
-                      to: '/assisted-orders/cashier',
-                      search: {
-                        outletId: order.outletId,
-                        bill: order.number,
-                        collection: order.paymentMethod === 'cash_on_delivery' ? 'cash' : 'manual',
-                        editMethod: true,
-                      },
-                    });
-                  }}
-                >
-                  <ArrowLeftRight size={18} aria-hidden />
-                </button>
-              )}
+              <div className="order-tools">
+                {!['voided', 'cancelled', 'expired', 'refunded'].includes(order.status) &&
+                  order.paymentMethod !== 'owner_internal' && (
+                    <SupportOrderActions
+                      property={propertyId}
+                      number={order.number}
+                      convertible={
+                        !!collect &&
+                        !order.breakfast &&
+                        !order.voidMinor &&
+                        !order.adjustmentMinor &&
+                        order.dueMinor === order.totalMinor &&
+                        ['placed', 'accepted', 'preparing'].includes(order.status)
+                      }
+                    />
+                  )}
+                {collect &&
+                  cashier &&
+                  !order.voidMinor &&
+                  !order.adjustmentMinor &&
+                  order.dueMinor === order.totalMinor && (
+                    <button
+                      type="button"
+                      className="ops-button order-icon"
+                      title="Change payment method"
+                      aria-label="Change payment method"
+                      disabled={print.isPending || search.trim() !== query}
+                      onClick={() => {
+                        void navigate({
+                          to: '/assisted-orders/cashier',
+                          search: {
+                            outletId: order.outletId,
+                            bill: order.number,
+                            collection:
+                              order.paymentMethod === 'cash_on_delivery' ? 'cash' : 'manual',
+                            editMethod: true,
+                          },
+                        });
+                      }}
+                    >
+                      <ArrowLeftRight size={18} aria-hidden />
+                    </button>
+                  )}
               </div>
               {!order.portion &&
                 order.dueMinor === 0 &&
@@ -637,7 +665,7 @@ export function MyOrders({
                 <SplitSales
                   key={order.id}
                   property={propertyId}
-                  label={cashier&&order.dueMinor>0?"Split sales · Pay":"Split sales"}
+                  label={cashier && order.dueMinor > 0 ? 'Split sales · Pay' : 'Split sales'}
                   order={order.id}
                   site={order.outletId}
                 />
@@ -646,7 +674,9 @@ export function MyOrders({
               )}
               {!order.portion &&
                 order.totalMinor > 0 &&
-                !order.voidMinor && !order.adjustmentMinor && order.dueMinor === order.totalMinor &&
+                !order.voidMinor &&
+                !order.adjustmentMinor &&
+                order.dueMinor === order.totalMinor &&
                 ['placed', 'accepted', 'preparing'].includes(order.status) && (
                   <EditUnpaid
                     outletId={order.outletId}
@@ -659,7 +689,10 @@ export function MyOrders({
                   key={order.id}
                   property={propertyId}
                   operator={userId}
-                  site={{id:order.sourceOutlet??order.outletId,name:order.portion?'Original bill':outletName(order)}}
+                  site={{
+                    id: order.sourceOutlet ?? order.outletId,
+                    name: order.portion ? 'Original bill' : outletName(order),
+                  }}
                   number={order.number}
                   disabled={print.isPending || search.trim() !== query}
                 />
@@ -669,7 +702,10 @@ export function MyOrders({
                   key={order.id + '-discount'}
                   property={propertyId}
                   operator={userId}
-                  site={{id:order.sourceOutlet??order.outletId,name:order.portion?'Original bill':outletName(order)}}
+                  site={{
+                    id: order.sourceOutlet ?? order.outletId,
+                    name: order.portion ? 'Original bill' : outletName(order),
+                  }}
                   number={order.number}
                   correctDiscount
                 />
@@ -680,7 +716,8 @@ export function MyOrders({
                 </small>
               )}
               {!order.portion && (
-                <button className="order-action action-print"
+                <button
+                  className="order-action action-print"
                   disabled={print.isPending || search.trim() !== query}
                   onClick={() => print.mutate(order)}
                 >
@@ -689,7 +726,8 @@ export function MyOrders({
                 </button>
               )}
               {collect && cashier && (
-                <button className="order-action action-payment"
+                <button
+                  className="order-action action-payment"
                   disabled={print.isPending || search.trim() !== query}
                   onClick={() => {
                     void navigate({

@@ -219,7 +219,8 @@ function MoveDialog({ order, propertyId, close, onSuccess }: Props & { close: ()
               <>
                 <label>
                   Transfer reason
-                  <ReasonField category="order"
+                  <ReasonField
+                    category="order"
                     required
                     disabled={saving}
                     minLength={5}

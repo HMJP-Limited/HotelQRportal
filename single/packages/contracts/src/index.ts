@@ -71,5 +71,5 @@ export * from './schemas/promotions.js';
 
 export * from './pos-header.js';
 
-export {transactionLabel} from './transaction-label.js';
+export { transactionLabel } from './transaction-label.js';
 export * from './close-review.js';

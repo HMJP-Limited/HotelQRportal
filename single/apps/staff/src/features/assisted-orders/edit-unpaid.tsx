@@ -21,7 +21,7 @@ type Original = {
   canReduce: boolean;
 };
 type Bill = {
-  canAdd:boolean;
+  canAdd: boolean;
   room: boolean;
   service?: { units?: number; waived: boolean };
   id: string;
@@ -303,32 +303,36 @@ function EditDialog({ outletId, reference, close, onSaved }: Props & { close: ()
                     <p>A manager must confirm or remove the existing exemption.</p>
                   )}
                   {charge.form}
-                  {bill.canAdd&&<><h3>Add items</h3>
-                  <label className="edit-search">
-                    <Search size={17} />
-                    <input
-                      type="search"
-                      placeholder="Find a menu item"
-                      value={query}
-                      onChange={(e) => search(e.target.value)}
-                    />
-                  </label>
-                  {results.map((i) => (
-                    <button
-                      type="button"
-                      className="edit-product"
-                      key={i.id}
-                      disabled={busy}
-                      onClick={() => choose(i)}
-                    >
-                      <span>
-                        {i.name}
-                        <small>{money(Number(i.priceMinor))}</small>
-                      </span>
-                      <Plus size={17} />
-                    </button>
-                  ))}
-                  {!results.length && <p>No matching items available.</p>}</>}
+                  {bill.canAdd && (
+                    <>
+                      <h3>Add items</h3>
+                      <label className="edit-search">
+                        <Search size={17} />
+                        <input
+                          type="search"
+                          placeholder="Find a menu item"
+                          value={query}
+                          onChange={(e) => search(e.target.value)}
+                        />
+                      </label>
+                      {results.map((i) => (
+                        <button
+                          type="button"
+                          className="edit-product"
+                          key={i.id}
+                          disabled={busy}
+                          onClick={() => choose(i)}
+                        >
+                          <span>
+                            {i.name}
+                            <small>{money(Number(i.priceMinor))}</small>
+                          </span>
+                          <Plus size={17} />
+                        </button>
+                      ))}
+                      {!results.length && <p>No matching items available.</p>}
+                    </>
+                  )}
                 </>
               )}
             </section>

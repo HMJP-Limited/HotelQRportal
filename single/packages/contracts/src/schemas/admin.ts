@@ -611,7 +611,10 @@ export const CreateStaffInvitationSchema = z.object({
   ...StaffProfileFields,
   propertyId: z.string().uuid(),
   role: StaffRoleSchema,
-  outletId: z.union([z.string().uuid(), z.literal('unassigned')]).nullable().optional(),
+  outletId: z
+    .union([z.string().uuid(), z.literal('unassigned')])
+    .nullable()
+    .optional(),
   expiresInHours: z.number().int().min(1).max(168).optional(),
 });
 export type CreateStaffInvitation = z.infer<typeof CreateStaffInvitationSchema>;
@@ -652,7 +655,10 @@ export const StaffCredentialTokenSchema = z.object({
 export type StaffCredentialToken = z.infer<typeof StaffCredentialTokenSchema>;
 
 export const AcceptStaffCredentialSchema = StaffCredentialTokenSchema.extend({
-  badgePin: z.string().regex(/^\d{6}$/).optional(),
+  badgePin: z
+    .string()
+    .regex(/^\d{6}$/)
+    .optional(),
   password: z.string().min(12).max(256),
   profile: z
     .object({
@@ -772,7 +778,11 @@ const invoiceFields = {
   supplierState: 'State',
 };
 export const integrationFields = {
-  paystack: { secretKey: 'Secret API key', webhookSecret: 'Webhook signing secret (optional)', previousWebhookSecret:'Previous signing secret during rotation (optional)' },
+  paystack: {
+    secretKey: 'Secret API key',
+    webhookSecret: 'Webhook signing secret (optional)',
+    previousWebhookSecret: 'Previous signing secret during rotation (optional)',
+  },
   flutterwave: gatewayFields,
   stripe: gatewayFields,
   opera: bridgeFields,

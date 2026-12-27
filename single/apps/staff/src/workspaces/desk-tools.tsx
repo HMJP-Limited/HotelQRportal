@@ -1,6 +1,6 @@
-import {OutletStock,ProjectVault} from '@hotelqr/report-ui/operations';
-import {Boxes} from 'lucide-react';
-import {KeyRound} from 'lucide-react';
+import { OutletStock, ProjectVault } from '@hotelqr/report-ui/operations';
+import { Boxes } from 'lucide-react';
+import { KeyRound } from 'lucide-react';
 import { Breakfast } from '../desktop/breakfast.js';
 import { BreakfastReceipts } from '../desktop/breakfast-receipts.js';
 import { Coffee, FileChartColumn } from 'lucide-react';
@@ -175,13 +175,19 @@ export function useDeskTools(
     queryKey: ['breakfast-access', user.id, p],
     enabled: !!p && f,
     queryFn: () =>
-      api<{ view: boolean; analytics?:boolean; receipts?: boolean }>('/api/v1/staff/breakfast/' + p + '/access'),
+      api<{ view: boolean; analytics?: boolean; receipts?: boolean }>(
+        '/api/v1/staff/breakfast/' + p + '/access',
+      ),
     retry: false,
   });
   if (f && access.data?.view) {
-    if(!access.data.analytics)pages.push(['bf-register', 'Breakfast register', Coffee]);
+    if (!access.data.analytics) pages.push(['bf-register', 'Breakfast register', Coffee]);
     if (access.data.receipts) pages.push(['bf-receipts', 'Breakfast receipts', Receipt]);
-    pages.push(['bf-reports', access.data.analytics?'Breakfast analytics':'Breakfast reports', FileChartColumn]);
+    pages.push([
+      'bf-reports',
+      access.data.analytics ? 'Breakfast analytics' : 'Breakfast reports',
+      FileChartColumn,
+    ]);
   }
   const orderAccess =
     f &&
@@ -235,8 +241,9 @@ export function useDeskTools(
     if (!blind && support.data.reminders && visible('/support-reminders'))
       pages.push(['reminders', 'Balance reminders', Wallet]);
   }
-  if(!blind&&visible('/duty-stock'))pages.push(['duty-stock','Shift counts & balances',Boxes]);
-  if(visible('/credentials'))pages.push(['credentials','Credential vault',KeyRound]);
+  if (!blind && visible('/duty-stock'))
+    pages.push(['duty-stock', 'Shift counts & balances', Boxes]);
+  if (visible('/credentials')) pages.push(['credentials', 'Credential vault', KeyRound]);
   pages.push(['access', 'My access', BadgeCheck], ['security', 'Account security', ShieldCheck]);
   const active = pages.find(([id]) => id === page),
     item = team.find((t) => t.id === page);
@@ -272,7 +279,7 @@ export function useDeskTools(
               propertyId={p}
               user={user}
               initialDay={bfDate}
-              initialReports={page === 'bf-reports'&&!access.data?.analytics}
+              initialReports={page === 'bf-reports' && !access.data?.analytics}
               openReceipts={(d) => {
                 setBfDate(d);
                 go('bf-receipts');
@@ -290,7 +297,7 @@ export function useDeskTools(
               changeDay={setBfDate}
               register={(d) => {
                 setBfDate(d);
-                go(access.data?.analytics?'bf-reports':'bf-register');
+                go(access.data?.analytics ? 'bf-reports' : 'bf-register');
               }}
             />
           );
@@ -299,9 +306,19 @@ export function useDeskTools(
           body = <AccountSecurityPage />;
           break;
         case 'duty-stock':
-          body=<OutletStock key={p+user.id+outlet} api={api} property={p} user={user.id} outlet={outlet}/>;break;
+          body = (
+            <OutletStock
+              key={p + user.id + outlet}
+              api={api}
+              property={p}
+              user={user.id}
+              outlet={outlet}
+            />
+          );
+          break;
         case 'credentials':
-          body=<ProjectVault key={p+user.id} api={api} property={p} user={user.id}/>;break;
+          body = <ProjectVault key={p + user.id} api={api} property={p} user={user.id} />;
+          break;
         case 'access':
           body = <Permissions p={p} user={user.id} />;
           break;
@@ -362,17 +379,23 @@ export function useDeskTools(
     pages,
     unread: inbox.isError ? 0 : (inbox.data?.rows.filter((r) => r.status === 'unread').length ?? 0),
     content: active ? (
-      page === 'staff-directory' ? body : <main className="rk">
-        {!['comparison', 'staff-shifts', 'security','credentials','duty-stock'].includes(page) && <h1>{active[1]}</h1>}
-        {item && (
-          <p>
-            {item.id === 'approvals'
-              ? 'Review decisions for your assigned work.'
-              : item.description}
-          </p>
-        )}
-        {body}
-      </main>
+      page === 'staff-directory' ? (
+        body
+      ) : (
+        <main className="rk">
+          {!['comparison', 'staff-shifts', 'security', 'credentials', 'duty-stock'].includes(
+            page,
+          ) && <h1>{active[1]}</h1>}
+          {item && (
+            <p>
+              {item.id === 'approvals'
+                ? 'Review decisions for your assigned work.'
+                : item.description}
+            </p>
+          )}
+          {body}
+        </main>
+      )
     ) : null,
   };
 }

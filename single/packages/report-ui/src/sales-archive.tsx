@@ -243,7 +243,8 @@ function Workspace({
   const reason = (
     <label>
       Reason
-      <ReasonField category="review"
+      <ReasonField
+        category="review"
         name="reason"
         minLength={8}
         maxLength={300}

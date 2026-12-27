@@ -181,9 +181,7 @@ export class RealtimeGateway
               }
             }
           }
-          if (
-            operationalRoles.some(({ role, outletId }) => role === 'group_admin' && !outletId)
-          ) {
+          if (operationalRoles.some(({ role, outletId }) => role === 'group_admin' && !outletId)) {
             const properties = [...tenantScope.propertyIds];
             for (const propertyId of properties) authorizedRooms.add(`manager:${propertyId}`);
             const outlets = await this.prisma.outlet.findMany({
@@ -501,10 +499,10 @@ export class RealtimeGateway
   }
 
   // Invalidate authorised dashboards only. All financial details are fetched over scoped HTTP.
-  collectionsChanged(property:string,outlet?:string) {
-    const rooms=['manager:'+property]
-    if(outlet)rooms.push('arrival-outlet:'+outlet,'arrival-property:'+property)
-    this.server.to(rooms).emit('collections.changed')
+  collectionsChanged(property: string, outlet?: string) {
+    const rooms = ['manager:' + property];
+    if (outlet) rooms.push('arrival-outlet:' + outlet, 'arrival-property:' + property);
+    this.server.to(rooms).emit('collections.changed');
   }
 
   emitOrderUpdated(outletId: string, payload: unknown) {

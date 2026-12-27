@@ -6,10 +6,10 @@ The selected architecture combines an independent database on each till with a h
 
 ## Choose the failure to cover
 
-| Option | What continues during an internet outage | Main trade-off |
-| --- | --- | --- |
-| Extend the existing local cache | Menu and price lookup, holds, permitted cash orders and local printing | No common bill or kitchen view across devices |
-| Independent SQLite database on each till | Above plus local order history, provisional shifts and an auditable queue of actions | Two isolated tills can sell the same last item or try to collect the same check |
+| Option                                       | What continues during an internet outage                                                                       | Main trade-off                                                                         |
+| -------------------------------------------- | -------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| Extend the existing local cache              | Menu and price lookup, holds, permitted cash orders and local printing                                         | No common bill or kitchen view across devices                                          |
+| Independent SQLite database on each till     | Above plus local order history, provisional shifts and an auditable queue of actions                           | Two isolated tills can sell the same last item or try to collect the same check        |
 | Local hotel service plus SQLite on each till | Shared checks, kitchen routing, stock and till coordination over hotel Wi-Fi or Ethernet while the WAN is down | Requires a maintained local host on backup power, local networking and tested recovery |
 
 Start with reliable per-till operation and add the local service for Pool Bar, Restaurant and Inner Bar. Keep each SQLite database local. SQLite WAL relies on processes sharing a host, as described in the [SQLite WAL documentation](https://www.sqlite.org/wal.html). The local service should expose authenticated requests and own the ordering of writes for the property. Do not put the SQLite file on a shared drive. Define one authority per check even when cloud connectivity is intermittent.

@@ -387,7 +387,7 @@ export class ShiftDutyController {
     @Param('shift', ParseUUIDPipe) id: string,
   ) {
     allow(a, p);
-    return detail(this.db, p, a.id, id,false,live==='1');
+    return detail(this.db, p, a.id, id, false, live === '1');
   }
   @Put('staff/oversight/:propertyId/shift-reports')
   mailSettings(

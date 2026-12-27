@@ -1,4 +1,4 @@
-import {ShiftBalances,balancePages,useBalanceRights} from '../features/shift-balances.js';
+import { ShiftBalances, balancePages, useBalanceRights } from '../features/shift-balances.js';
 import { Activity, type TradingDay } from './activity.js';
 import { ShiftReports } from '../features/shift-reports.js';
 import { RoleFrame } from './role-frame.js';
@@ -55,9 +55,15 @@ import { HotelControls } from '../features/hotel-controls.js';
 import { Metric, Graph, Health, Rack, num } from './visuals.js';
 import './dashboard.css';
 
-const DailyReview=lazy(async()=>({default:(await import('./daily-review.js')).DailyReview}));
-const FinancialReview = lazy(async () => ({ default: (await import('./financial-review.js')).FinancialReview }));
-const InventoryOnboarding = lazy(async () => ({ default: (await import('./inventory-onboarding.js')).InventoryOnboarding }));
+const DailyReview = lazy(async () => ({
+  default: (await import('./daily-review.js')).DailyReview,
+}));
+const FinancialReview = lazy(async () => ({
+  default: (await import('./financial-review.js')).FinancialReview,
+}));
+const InventoryOnboarding = lazy(async () => ({
+  default: (await import('./inventory-onboarding.js')).InventoryOnboarding,
+}));
 const Rollout = lazy(async () => ({ default: (await import('./rollout.js')).Rollout }));
 type Props = { user: StaffIdentity; finance: boolean; signOut: () => Promise<void> };
 type FinanceScope = {
@@ -264,7 +270,8 @@ function Workspace({
     [search, find] = useState(''),
     [tab, filter] = useState(0),
     [index, move] = useState(0),
-    [bucket, group] = useState(-1), [receiptId, chooseReceipt]=useState('');
+    [bucket, group] = useState(-1),
+    [receiptId, chooseReceipt] = useState('');
   const [editor, edit] = useState<{
     initial?: Record<string, string>;
     doc?: Document;
@@ -275,7 +282,17 @@ function Workspace({
     queryKey: ['stores', p, user.id, 'dashboard'],
     queryFn: () => api<StoreData>(path + '?dashboard=1'),
     enabled:
-      canStock && (!f || ['actions', 'detail', 'inventory-onboarding', 'financial-statements','daily-review'].includes(page) || page === 'control' || !!editor),
+      canStock &&
+      (!f ||
+        [
+          'actions',
+          'detail',
+          'inventory-onboarding',
+          'financial-statements',
+          'daily-review',
+        ].includes(page) ||
+        page === 'control' ||
+        !!editor),
     refetchInterval: 60000,
     retry: 1,
     gcTime: 0,
@@ -295,8 +312,11 @@ function Workspace({
     gcTime: 0,
   });
   const launchAccess = useQuery({
-    queryKey: ['rollout-access',user.id,p],
-    queryFn: () => api<{visible:boolean;financial:boolean;inventory:boolean}>('/api/v1/staff/hotel-controls/'+p+'/rollout/access'),
+    queryKey: ['rollout-access', user.id, p],
+    queryFn: () =>
+      api<{ visible: boolean; financial: boolean; inventory: boolean }>(
+        '/api/v1/staff/hotel-controls/' + p + '/rollout/access',
+      ),
     enabled: !outlet,
     retry: false,
   });
@@ -408,7 +428,10 @@ function Workspace({
           : /Order|Intake|Receipt|Receive|Unload|Return/.test(r.name)),
   );
   const start = index < visible.length ? index : 0;
-  const selectedReceipt=payments.find(t=>t.id===receiptId&&visible.slice(start,start+6).some(row=>row.id===t.id))??payments.find(t=>t.id===visible[start]?.id)
+  const selectedReceipt =
+    payments.find(
+      (t) => t.id === receiptId && visible.slice(start, start + 6).some((row) => row.id === t.id),
+    ) ?? payments.find((t) => t.id === visible[start]?.id);
   const payment = payments.find((x) => x.id === focus),
     doc = docs.find((x) => x.id === focus);
   const books =
@@ -433,7 +456,7 @@ function Workspace({
         ['Pending', 'Pending approvals', ClipboardCheck],
       ]
     : [];
-  const balanceRights=useBalanceRights(p);
+  const balanceRights = useBalanceRights(p);
   const financeNav: Nav[] = [
     ['sales', 'Sales', Banknote],
     ['staff-shifts', 'Staff shifts', Clock],
@@ -461,8 +484,10 @@ function Workspace({
     ['overview', 'Finance reports', ChartColumn],
   ];
   const receiving = /^(Intake|Receive|Unload|Deliver|Accept|Inspect)$/;
-  const canReceive = !d?.blind && (s?.forms.some(t=>receiving.test(t.action)) ||
-    docs.some(doc=>doc.actions.some(t=>receiving.test(t.action))));
+  const canReceive =
+    !d?.blind &&
+    (s?.forms.some((t) => receiving.test(t.action)) ||
+      docs.some((doc) => doc.actions.some((t) => receiving.test(t.action))));
   const storeNav: Nav[] = [
     ['scan', 'Scan SKU', ScanLine],
     ['alerts', 'Stock alerts', TriangleAlert],
@@ -510,13 +535,35 @@ function Workspace({
   const label = workspaceLabel(user.roles, p, f);
   const management = label === 'Management';
   const nav: Nav[] = [
-    ['home', management ? 'Management dashboard' : f ? 'Accounts dashboard' : 'Stores dashboard', LayoutDashboard],
-    ...balancePages.filter(([, , ,view])=>view==='mine'?balanceRights?.mine:(view==='verify'?balanceRights?.verify:balanceRights?.team)).map(([id,label,icon]):Nav=>[id,label,icon]),
-    ...(!outlet && launchAccess.data?.financial ? [['daily-review','Daily reconciliation',CalendarCheck] as Nav]:[]),
-    ...(!outlet && launchAccess.data?.inventory ? [['inventory-onboarding', 'Inventory onboarding', Boxes] as Nav] : []),
-    ...(!outlet && launchAccess.data?.visible ? [['rollout', 'Parallel operations', CalendarCheck] as Nav] : []),
-    ...(!outlet && launchAccess.data?.financial ? [['financial-statements', 'Financial statements', FileCheck] as Nav] : []),
-    ...(!outlet && launchAccess.data?.financial ? [['certification', 'Opening certification', FileCheck] as Nav] : []),
+    [
+      'home',
+      management ? 'Management dashboard' : f ? 'Accounts dashboard' : 'Stores dashboard',
+      LayoutDashboard,
+    ],
+    ...balancePages
+      .filter(([, , , view]) =>
+        view === 'mine'
+          ? balanceRights?.mine
+          : view === 'verify'
+            ? balanceRights?.verify
+            : balanceRights?.team,
+      )
+      .map(([id, label, icon]): Nav => [id, label, icon]),
+    ...(!outlet && launchAccess.data?.financial
+      ? [['daily-review', 'Daily reconciliation', CalendarCheck] as Nav]
+      : []),
+    ...(!outlet && launchAccess.data?.inventory
+      ? [['inventory-onboarding', 'Inventory onboarding', Boxes] as Nav]
+      : []),
+    ...(!outlet && launchAccess.data?.visible
+      ? [['rollout', 'Parallel operations', CalendarCheck] as Nav]
+      : []),
+    ...(!outlet && launchAccess.data?.financial
+      ? [['financial-statements', 'Financial statements', FileCheck] as Nav]
+      : []),
+    ...(!outlet && launchAccess.data?.financial
+      ? [['certification', 'Opening certification', FileCheck] as Nav]
+      : []),
     ['search', f ? 'Find receipts' : 'Find stock & documents', Search],
     ...(allowed
       ? [['control', f ? 'Financial control' : 'Stock planning', ClipboardCheck] as Nav]
@@ -675,18 +722,64 @@ function Workspace({
         <button onClick={() => go('home')}>Return to dashboard</button>
       </main>,
     );
-  if(page==='daily-review')return frame(<><DailyReview p={p} key={p+user.id} user={user.id} go={go} match={s?.forms.some(t=>t.action==='BankBatch')?initial=>actions.launch('BankBatch',initial):undefined}/>{editorPanel}</>)
-  if (page === 'financial-statements') return frame(<>
-    <FinancialReview key={p+user.id+focus} user={user.id} p={p} week={focus}
-      match={s?.forms.some(t=>t.action==='BankBatch')?initial=>actions.launch('BankBatch',initial):undefined}/>
-    {editorPanel}
-  </>);
+  if (page === 'daily-review')
+    return frame(
+      <>
+        <DailyReview
+          p={p}
+          key={p + user.id}
+          user={user.id}
+          go={go}
+          match={
+            s?.forms.some((t) => t.action === 'BankBatch')
+              ? (initial) => actions.launch('BankBatch', initial)
+              : undefined
+          }
+        />
+        {editorPanel}
+      </>,
+    );
+  if (page === 'financial-statements')
+    return frame(
+      <>
+        <FinancialReview
+          key={p + user.id + focus}
+          user={user.id}
+          p={p}
+          week={focus}
+          match={
+            s?.forms.some((t) => t.action === 'BankBatch')
+              ? (initial) => actions.launch('BankBatch', initial)
+              : undefined
+          }
+        />
+        {editorPanel}
+      </>,
+    );
   if (page === 'inventory-onboarding')
-    return frame(<>
-      <InventoryOnboarding key={p+user.id} user={user.id} p={p} canConfigure={canSee(user,'/duty-stock',p)} {...actions}/>
-      {editorPanel}
-    </>);
-  if(page==='rollout'||page==='certification') return frame(<Rollout go={go} approval={page==='certification'} key={p+user.id+page} p={p} user={user.id} finance={f}/>);
+    return frame(
+      <>
+        <InventoryOnboarding
+          key={p + user.id}
+          user={user.id}
+          p={p}
+          canConfigure={canSee(user, '/duty-stock', p)}
+          {...actions}
+        />
+        {editorPanel}
+      </>,
+    );
+  if (page === 'rollout' || page === 'certification')
+    return frame(
+      <Rollout
+        go={go}
+        approval={page === 'certification'}
+        key={p + user.id + page}
+        p={p}
+        user={user.id}
+        finance={f}
+      />,
+    );
   if (tools.content)
     return frame(
       <div key={page} className="role-section">
@@ -696,8 +789,12 @@ function Workspace({
   if (page !== 'home' && !panel)
     return frame(
       <div className="role-section" key={page}>
-        {balancePages.some(([id])=>page===id)?<ShiftBalances key={p+page+outlet} page={page} property={p} outlet={outlet}/>: page === 'staff-shifts' && f ? (
-          <ShiftReports initialId={focus} key={focus+outlet}
+        {balancePages.some(([id]) => page === id) ? (
+          <ShiftBalances key={p + page + outlet} page={page} property={p} outlet={outlet} />
+        ) : page === 'staff-shifts' && f ? (
+          <ShiftReports
+            initialId={focus}
+            key={focus + outlet}
             property={p}
             outlet={outlet}
             initialFrom={a?.activity?.[0]?.date}
@@ -815,7 +912,15 @@ function Workspace({
   const queue = (
     <section className="box tablebox">
       <div className="head">
-        <h2>{f ? desk?'Settlement queue':'Review queue' : desk?'Movement queue':'Today’s tasks'}</h2>
+        <h2>
+          {f
+            ? desk
+              ? 'Settlement queue'
+              : 'Review queue'
+            : desk
+              ? 'Movement queue'
+              : 'Today’s tasks'}
+        </h2>
         <div className="tabs">
           {['All ' + rows.length, ...(f ? ['Review', 'Matched'] : ['Inbound', 'Outbound'])].map(
             (n, i) => (
@@ -854,13 +959,17 @@ function Workspace({
               <tr
                 key={r.id}
                 tabIndex={0}
-                aria-selected={desk&&f?r.id===selectedReceipt?.id:undefined}
-                onClick={desk&&f?()=>chooseReceipt(r.id):r.open}
+                aria-selected={desk && f ? r.id === selectedReceipt?.id : undefined}
+                onClick={desk && f ? () => chooseReceipt(r.id) : r.open}
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter') desk&&f?chooseReceipt(r.id):r.open();
+                  if (e.key !== 'Enter') return;
+                  if (desk && f) chooseReceipt(r.id);
+                  else r.open();
                 }}
               >
-                <td className="id" title={r.ref}>{r.ref}</td>
+                <td className="id" title={r.ref}>
+                  {r.ref}
+                </td>
                 <td>
                   <b>{r.name}</b>
                 </td>
@@ -924,17 +1033,38 @@ function Workspace({
       </button>
     </section>
   );
-  const bank = selectedReceipt ? <section className="box match">
-  <div className="head"><h2>Match details</h2><Landmark size={18}/></div>
-  <div className="rec">
-  <div className="between"><b>{selectedReceipt.number}</b><span className={'tag '+(selectedReceipt.status==='Matched'?'good':'warning')}>{selectedReceipt.status}</span></div>
-  <h3>{selectedReceipt.outlet}</h3><small>{caption(selectedReceipt.method)} · {a?.day}</small>
-  </div>
-  <div className="finline between">Gross amount<b>{amount(selectedReceipt.amount)}</b></div>
-  <div className="finline between">Matched amount<b>{amount(selectedReceipt.settled)}</b></div>
-  <div className="finline between">Difference<b>{amount(selectedReceipt.diff)}</b></div>
-  <button className="primary full" onClick={()=>inspect(selectedReceipt.id)}>Review match</button>
-  </section> : (
+  const bank = selectedReceipt ? (
+    <section className="box match">
+      <div className="head">
+        <h2>Match details</h2>
+        <Landmark size={18} />
+      </div>
+      <div className="rec">
+        <div className="between">
+          <b>{selectedReceipt.number}</b>
+          <span className={'tag ' + (selectedReceipt.status === 'Matched' ? 'good' : 'warning')}>
+            {selectedReceipt.status}
+          </span>
+        </div>
+        <h3>{selectedReceipt.outlet}</h3>
+        <small>
+          {caption(selectedReceipt.method)} · {a?.day}
+        </small>
+      </div>
+      <div className="finline between">
+        Gross amount<b>{amount(selectedReceipt.amount)}</b>
+      </div>
+      <div className="finline between">
+        Matched amount<b>{amount(selectedReceipt.settled)}</b>
+      </div>
+      <div className="finline between">
+        Difference<b>{amount(selectedReceipt.diff)}</b>
+      </div>
+      <button className="primary full" onClick={() => inspect(selectedReceipt.id)}>
+        Review match
+      </button>
+    </section>
+  ) : (
     <section className="box match">
       <div className="head">
         <h2>Receipt matching</h2>
@@ -1026,7 +1156,9 @@ function Workspace({
                   {f
                     ? desk
                       ? 'Reconciliation desk'
-                      : management ? 'Management overview' : 'Accounts overview'
+                      : management
+                        ? 'Management overview'
+                        : 'Accounts overview'
                     : desk
                       ? 'Stock control'
                       : 'Store overview'}
@@ -1042,17 +1174,21 @@ function Workspace({
                     onChange={(e) => setDay(e.target.value)}
                   />
                 ) : (
-                  !d?.blind && <button className="secondary" onClick={() => open(f ? 'bank' : 'scan')}>
-                    <ScanLine />
-                    {f ? 'Match receipts' : 'Scan SKU'}
-                    {desk && <kbd>F2</kbd>}
+                  !d?.blind && (
+                    <button className="secondary" onClick={() => open(f ? 'bank' : 'scan')}>
+                      <ScanLine />
+                      {f ? 'Match receipts' : 'Scan SKU'}
+                      {desk && <kbd>F2</kbd>}
+                    </button>
+                  )
+                )}
+                {(f || canReceive) && (
+                  <button className="primary" onClick={() => open(f ? 'close' : 'receive')}>
+                    {f ? <ClipboardCheck /> : <PackagePlus />}
+                    {f ? 'Review close' : 'Receive goods'}
+                    {desk && <kbd>F4</kbd>}
                   </button>
                 )}
-                {(f || canReceive) && <button className="primary" onClick={() => open(f ? 'close' : 'receive')}>
-                  {f ? <ClipboardCheck /> : <PackagePlus />}
-                  {f ? 'Review close' : 'Receive goods'}
-                  {desk && <kbd>F4</kbd>}
-                </button>}
               </div>
             </div>
             {data.isError || !date ? (
@@ -1074,12 +1210,20 @@ function Workspace({
                       {f ? (
                         <>
                           <Metric
-                            name={desk?'Batch total':'Delivered sales'}
-                            value={amount(desk?payments.reduce((n,t)=>n+t.amount,0):sum('sales'))}
-                            detail={desk?payments.length+' receipts':'By supplying outlet'}
+                            name={desk ? 'Batch total' : 'Delivered sales'}
+                            value={amount(
+                              desk ? payments.reduce((n, t) => n + t.amount, 0) : sum('sales'),
+                            )}
+                            detail={desk ? payments.length + ' receipts' : 'By supplying outlet'}
                             Icon={ChartColumn}
-                            action={() => open(desk?'bank':'sales')}
-                            values={desk?a?.activity?.map(x=>x.outlets.reduce((n,t)=>n+t.receipts,0)):series.map((r) => r.first)}
+                            action={() => open(desk ? 'bank' : 'sales')}
+                            values={
+                              desk
+                                ? a?.activity?.map((x) =>
+                                    x.outlets.reduce((n, t) => n + t.receipts, 0),
+                                  )
+                                : series.map((r) => r.first)
+                            }
                           />
                           <Metric
                             name="Matched receipts"
@@ -1093,7 +1237,9 @@ function Workspace({
                             name="Outstanding"
                             value={amount(sum('due'))}
                             detail="On these sales"
-                            values={a?.activity?.map(x=>x.outlets.reduce((n,t)=>n+t.due,0))}
+                            values={a?.activity?.map((x) =>
+                              x.outlets.reduce((n, t) => n + t.due, 0),
+                            )}
                             Icon={Clock}
                             tone="warning"
                             action={() => open('sales')}
@@ -1102,7 +1248,9 @@ function Workspace({
                             name="To reconcile"
                             value={String(unmatched.length)}
                             detail="Receipts for review"
-                            values={a?.activity?.map(x=>x.outlets.reduce((n,t)=>n+t.review,0))}
+                            values={a?.activity?.map((x) =>
+                              x.outlets.reduce((n, t) => n + t.review, 0),
+                            )}
                             tone="danger"
                             Icon={Files}
                             action={() => open('bank')}
@@ -1178,7 +1326,7 @@ function Workspace({
                           {a?.stats
                             .slice()
                             .sort((x, y) => y.sales - x.sales)
-                            .map((t,i) => (
+                            .map((t, i) => (
                               <button key={t.id} onClick={() => open('sales')}>
                                 {t.name}
                                 <span className="price">{amount(t.sales)}</span>
@@ -1186,10 +1334,11 @@ function Workspace({
                                   <i
                                     style={{
                                       width:
-                                        (Math.max(0,t.sales) / Math.max(1, ...a.stats.map((x) => x.sales))) *
+                                        (Math.max(0, t.sales) /
+                                          Math.max(1, ...a.stats.map((x) => x.sales))) *
                                           100 +
                                         '%',
-                                      opacity:Math.max(.48,1-i*.085)
+                                      opacity: Math.max(0.48, 1 - i * 0.085),
                                     }}
                                   />
                                 </span>
@@ -1232,7 +1381,7 @@ function Workspace({
                 {!d?.blind && (
                   <section className="box bottom">
                     <div>
-                      <h3>{f ? 'Close checks' : desk?'Stock alerts':'Priority items'}</h3>
+                      <h3>{f ? 'Close checks' : desk ? 'Stock alerts' : 'Priority items'}</h3>
                       <button className="link" onClick={() => open(f ? 'bank' : 'alerts')}>
                         Review all ↗
                       </button>
@@ -1249,23 +1398,22 @@ function Workspace({
                     {!notifications.length && <small>No alerts in this view</small>}
                   </section>
                 )}
-                    {f && !!a?.activity?.length && (
-                      <>
-                        <Activity
-                          days={a.activity}
-                          period={setDays}
-                          property={p}
-                          user={user.id}
-                          outlet={outlet}
-                          zone={a.hotel.timeZone}
-                          currency={a.hotel.baseCurrency}
-                          amount={amount}
-                          shifts={id => go('staff-shifts',id)}
-                          select={setDay}
-                        />
-
-                      </>
-                    )}
+                {f && !!a?.activity?.length && (
+                  <>
+                    <Activity
+                      days={a.activity}
+                      period={setDays}
+                      property={p}
+                      user={user.id}
+                      outlet={outlet}
+                      zone={a.hotel.timeZone}
+                      currency={a.hotel.baseCurrency}
+                      amount={amount}
+                      shifts={(id) => go('staff-shifts', id)}
+                      select={setDay}
+                    />
+                  </>
+                )}
               </>
             )}
           </main>

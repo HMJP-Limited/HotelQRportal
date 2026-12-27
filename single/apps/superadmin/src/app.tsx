@@ -1,8 +1,8 @@
 import { DirectorAccess } from './administration/director-access.js';
-import {StaffDirectory} from '@hotelqr/report-ui/staff-team';
-import {Distribution} from './administration/distribution.js';
-import {PaystackOperationsPage} from './administration/paystack-operations.js';
-import {Collections} from './administration/collections.js';
+import { StaffDirectory } from '@hotelqr/report-ui/staff-team';
+import { Distribution } from './administration/distribution.js';
+import { PaystackOperationsPage } from './administration/paystack-operations.js';
+import { Collections } from './administration/collections.js';
 import { AiProviders } from './administration/ai-providers.js';
 import { AiRouting } from './administration/ai-routing.js';
 import { AiActivity } from './administration/ai-activity.js';
@@ -41,8 +41,8 @@ import { SystemOverviewPanel } from './administration/system-overview.js';
 import { HotelLogo, useHotelBrand } from '@hotelqr/auth-ui/brand';
 import { Suspense, lazy, useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import {SalesArchive} from '@hotelqr/report-ui/sales-archive';
-import {OutletStock,ProjectVault} from '@hotelqr/report-ui/operations';
+import { SalesArchive } from '@hotelqr/report-ui/sales-archive';
+import { OutletStock, ProjectVault } from '@hotelqr/report-ui/operations';
 import { ownerApi } from './api.js';
 import { loadOwnerSetupStatus } from './owner-setup-status.js';
 import QRCode from 'qrcode';
@@ -1010,9 +1010,40 @@ function HotelCommandCenter({
             {section === 'access/staff-mcp' && (
               <StaffMcpPlan navigate={navigate} propertyId={propertyId} />
             )}
-            {section==='inventory/outlets'&&propertyId&&<OutletStock key={propertyId+identity.id} user={identity.id} api={ownerApi} property={propertyId} settings/>}
-            {section==='credentials/vault'&&propertyId&&identity.roles.some(r=>r.propertyId===propertyId&&r.role==='group_admin'&&!r.outletId)&&<ProjectVault key={propertyId+identity.id} user={identity.id} api={ownerApi} property={propertyId}/>}
-            {section === 'access/groups' ? <AccessGroupsPage key={propertyId} property={identity.roles.some(r=>r.propertyId===propertyId&&r.role==='group_admin'&&!r.outletId)?propertyId:undefined} navigate={navigate} /> : null}
+            {section === 'inventory/outlets' && propertyId && (
+              <OutletStock
+                key={propertyId + identity.id}
+                user={identity.id}
+                api={ownerApi}
+                property={propertyId}
+                settings
+              />
+            )}
+            {section === 'credentials/vault' &&
+              propertyId &&
+              identity.roles.some(
+                (r) => r.propertyId === propertyId && r.role === 'group_admin' && !r.outletId,
+              ) && (
+                <ProjectVault
+                  key={propertyId + identity.id}
+                  user={identity.id}
+                  api={ownerApi}
+                  property={propertyId}
+                />
+              )}
+            {section === 'access/groups' ? (
+              <AccessGroupsPage
+                key={propertyId}
+                property={
+                  identity.roles.some(
+                    (r) => r.propertyId === propertyId && r.role === 'group_admin' && !r.outletId,
+                  )
+                    ? propertyId
+                    : undefined
+                }
+                navigate={navigate}
+              />
+            ) : null}
             {section === 'access/security' ? <OwnerAccountSecurity navigate={navigate} /> : null}
             {section.startsWith('printing/') && propertyId && (
               <PrintManagement
@@ -1057,7 +1088,9 @@ function HotelCommandCenter({
                 property={propertyId}
                 admin
                 request={ownerApi}
-                directorSettings={(id) => <DirectorAccess key={id} property={propertyId} user={id} />}
+                directorSettings={(id) => (
+                  <DirectorAccess key={id} property={propertyId} user={id} />
+                )}
               />
             )}
             {section === 'access/staff' ? (
@@ -1083,9 +1116,27 @@ function HotelCommandCenter({
             {section === 'access/privacy' ? (
               <PrivacyPage key={propertyId} initialPropertyId={propertyId} navigate={navigate} />
             ) : null}
-            {section.startsWith('distribution/')&&<Distribution navigate={navigate} page={section.slice(13)} property={propertyId} key={propertyId}/>}
-            {(section.startsWith('paystack/')||section.startsWith('paystack-system/')||section.startsWith('paystack-lab/'))&&<PaystackOperationsPage navigate={navigate} section={section} propertyId={propertyId} key={propertyId+section}/>}
-            {section==='payments/collections'&&<Collections navigate={navigate} propertyId={propertyId} key={propertyId}/>}
+            {section.startsWith('distribution/') && (
+              <Distribution
+                navigate={navigate}
+                page={section.slice(13)}
+                property={propertyId}
+                key={propertyId}
+              />
+            )}
+            {(section.startsWith('paystack/') ||
+              section.startsWith('paystack-system/') ||
+              section.startsWith('paystack-lab/')) && (
+              <PaystackOperationsPage
+                navigate={navigate}
+                section={section}
+                propertyId={propertyId}
+                key={propertyId + section}
+              />
+            )}
+            {section === 'payments/collections' && (
+              <Collections navigate={navigate} propertyId={propertyId} key={propertyId} />
+            )}
             {(section === 'settings/order-routing' || section === 'payments/moniepoint') && (
               <PosOperations
                 navigate={navigate}
@@ -1094,7 +1145,15 @@ function HotelCommandCenter({
                 bank={section === 'payments/moniepoint'}
               />
             )}
-            {section.startsWith('data/') && <SalesArchive key={section+propertyId} property={propertyId} admin view={section.slice(5)} request={ownerApi}/>}
+            {section.startsWith('data/') && (
+              <SalesArchive
+                key={section + propertyId}
+                property={propertyId}
+                admin
+                view={section.slice(5)}
+                request={ownerApi}
+              />
+            )}
             {section === 'ai/providers' && <AiProviders key={propertyId} propertyId={propertyId} />}
             {section === 'ai/routing' && <AiRouting key={propertyId} propertyId={propertyId} />}
             {section === 'ai/activity' && <AiActivity key={propertyId} propertyId={propertyId} />}
@@ -1203,7 +1262,9 @@ function sectionFromPath(): Section {
   const path = window.location.pathname.replace(/^\/|\/$/g, '');
   if (path === 'settings/staff-support') {
     window.history.replaceState(
-      window.history.state, '', '/ai/support' + window.location.search + window.location.hash,
+      window.history.state,
+      '',
+      '/ai/support' + window.location.search + window.location.hash,
     );
     return 'ai/support';
   }

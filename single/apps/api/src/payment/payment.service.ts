@@ -590,7 +590,10 @@ export class PaymentService {
   /** Initiate a full or partial provider refund once under the request key. */
   async refund(paymentId: string, amountMinor: number | undefined, idempotencyKey: string) {
     const payment = await this.requirePayment(paymentId);
-    if(payment.provider==='paystack'&&payment.providerRef?.startsWith('allocation-')) throw new ConflictException('Review the original transfer in Paystack exceptions before a refund.')
+    if (payment.provider === 'paystack' && payment.providerRef?.startsWith('allocation-'))
+      throw new ConflictException(
+        'Review the original transfer in Paystack exceptions before a refund.',
+      );
     const scope = `payment-refund:${paymentId}`;
     const requestHash = hashJson({ amountMinor: amountMinor ?? null });
     const prior = await this.prisma.idempotencyRecord.findUnique({

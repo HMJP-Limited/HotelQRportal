@@ -97,7 +97,9 @@ export function BillPayment({
         {bill && !paid && !change && bill.dueMinor > 0 && alternatives.length > 0 && (
           <button
             type="button"
-            className="ops-button order-icon" title="Change payment method" aria-label="Change payment method"
+            className="ops-button order-icon"
+            title="Change payment method"
+            aria-label="Change payment method"
             onClick={() => {
               tell('');
               setEditing(true);

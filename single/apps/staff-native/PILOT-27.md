@@ -22,14 +22,14 @@ In [QR Admin printer settings](https://qr-admin.ternopildew.ltd.ng/settings/prin
 
 Use a managed Android till assigned to the outlet for automatic department printing. In Service Centre, choose a department, select its direct printer, calibrate the matching roll and enable automatic tickets. Leave the station signed in, connected and unlocked. A powered-off or force-stopped phone cannot serve as a print station.
 
-| Check | Expected result |
-| --- | --- |
-| Mixed meal, drink and towels | Kitchen and bar tickets contain only their preparation lines. The service queue receives the towels. |
-| Two tills try the same original | One reservation succeeds. A later manual reprint carries the COPY label. |
-| Gateway handles a paid service | Automatic Android dispatch skips the paid item. Complimentary requests remain eligible. |
-| Temporary connection failure | The station retries with increasing delays. If the result is uncertain, inspect the paper and print history before reprinting. |
-| Printer mismatch or failed calibration | Fix the printer setup and re-enable automatic printing if paused. |
-| Paper | Check 58, 76 and 80 mm rolls and A5, A4 and Letter sheets. The common renderer caps the printable width on wider rolls at 72 mm. |
+| Check                                  | Expected result                                                                                                                  |
+| -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| Mixed meal, drink and towels           | Kitchen and bar tickets contain only their preparation lines. The service queue receives the towels.                             |
+| Two tills try the same original        | One reservation succeeds. A later manual reprint carries the COPY label.                                                         |
+| Gateway handles a paid service         | Automatic Android dispatch skips the paid item. Complimentary requests remain eligible.                                          |
+| Temporary connection failure           | The station retries with increasing delays. If the result is uncertain, inspect the paper and print history before reprinting.   |
+| Printer mismatch or failed calibration | Fix the printer setup and re-enable automatic printing if paused.                                                                |
+| Paper                                  | Check 58, 76 and 80 mm rolls and A5, A4 and Letter sheets. The common renderer caps the printable width on wider rolls at 72 mm. |
 
 The fleet panel shows the latest report from subscribed Android stations. Three minutes without a report marks a station stale. A ready status confirms software checks only. Verify the cut, margins and output on paper.
 

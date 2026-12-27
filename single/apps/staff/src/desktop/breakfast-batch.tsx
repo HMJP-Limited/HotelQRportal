@@ -468,7 +468,8 @@ export function BreakfastBatch({
                 </label>
                 <label>
                   Reason for entry
-                  <ReasonField category="breakfast"
+                  <ReasonField
+                    category="breakfast"
                     placeholder="e.g. Morning service log"
                     value={reason}
                     maxLength={160}

@@ -1,10 +1,22 @@
 import { teamAccess } from '../auth/team-scope.js';
 import { AllowTask } from '../staff/tasks.js';
-import {transactionLabel} from '@hotelqr/contracts';
-import {salesLedger} from '../prisma/tenant-prisma-client.js';
-import { acknowledgeTarget,acknowledgeInput,saveTarget,targetInput,targetView } from './outlet-targets.js';
+import { transactionLabel } from '@hotelqr/contracts';
+import { salesLedger } from '../prisma/tenant-prisma-client.js';
+import {
+  acknowledgeTarget,
+  acknowledgeInput,
+  saveTarget,
+  targetInput,
+  targetView,
+} from './outlet-targets.js';
 import { outletComparison } from './outlet-comparison.js';
-import {directorScope,directorAdmin, directorPolicy,saveDirector,type DirectorPolicy} from './director-policy.js';
+import {
+  directorScope,
+  directorAdmin,
+  directorPolicy,
+  saveDirector,
+  type DirectorPolicy,
+} from './director-policy.js';
 import { FirsService } from '../firs/firs.service.js';
 import { FirsSandboxAdapter } from '../firs/firs.adapters.js';
 import { batch, recordTax, taxLedger } from './oversight-tax.js';
@@ -36,7 +48,11 @@ import {
 } from '../common/decorators/request.decorators.js';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
 import { outletSelect, summary } from '../finance/pos-summary.js';
-import { mayInspectChanges, orderChanges, changeHistoryPage } from '../order/order-change-history.js';
+import {
+  mayInspectChanges,
+  orderChanges,
+  changeHistoryPage,
+} from '../order/order-change-history.js';
 
 const operation = z.strictObject({
   order: z.uuid(),
@@ -44,10 +60,18 @@ const operation = z.strictObject({
   record: z.uuid().optional(),
   mode: z.enum(['sandbox', 'live']),
 });
-import {areas, permits, settings, profile, reportingRoles, type Area, type Settings} from './oversight-access.js';
-export {permits} from './oversight-access.js';
+import {
+  areas,
+  permits,
+  settings,
+  profile,
+  reportingRoles,
+  type Area,
+  type Settings,
+} from './oversight-access.js';
+export { permits } from './oversight-access.js';
 const input = z.strictObject({
-  archived:z.literal('yes').optional(),
+  archived: z.literal('yes').optional(),
   area: z.enum(['transactions', 'god', 'tax']),
   from: z.string().regex(/^\d{4}-\d\d-\d\dT\d\d:\d\d$/),
   to: z.string().regex(/^\d{4}-\d\d-\d\dT\d\d:\d\d$/),
@@ -84,7 +108,7 @@ export class OversightController {
     private firs: FirsService,
   ) {}
   private async scope(a: Actor, p: string) {
-    guard(!a.lockedStation && a.roles.some(r=>r.propertyId===p));
+    guard(!a.lockedStation && a.roles.some((r) => r.propertyId === p));
     const { roles, config } = await reportingRoles(this.db, a, p);
     const full = (key: Area) => roles.some((r) => !r.outletId && permits(r.role, config, key));
     const sites = await this.db.outlet.findMany({
@@ -104,13 +128,13 @@ export class OversightController {
   }
   @Get('permissions/:user')
   async permissions(
-    @Query("view") view:string,
+    @Query('view') view: string,
     @CurrentUser() a: Actor,
     @Param('propertyId', ParseUUIDPipe) p: string,
     @Param('user', ParseUUIDPipe) u: string,
   ) {
     guard(admin(a, p));
-    if (view === "director") return directorAdmin(this.db,p,u);
+    if (view === 'director') return directorAdmin(this.db, p, u);
     return profile(this.db, p, u);
   }
   @Put('permissions/:user')
@@ -118,7 +142,7 @@ export class OversightController {
     @CurrentUser() a: Actor,
     @Param('propertyId', ParseUUIDPipe) p: string,
     @Param('user', ParseUUIDPipe) u: string,
-    @Body(new ZodValidationPipe(z.union([settings,directorPolicy]))) b: Settings|DirectorPolicy,
+    @Body(new ZodValidationPipe(z.union([settings, directorPolicy]))) b: Settings | DirectorPolicy,
     @Headers('x-step-up-token') token?: string,
   ) {
     guard(admin(a, p) && a.id !== u);
@@ -127,9 +151,10 @@ export class OversightController {
         error: { code: 'STEP_UP_REQUIRED', message: 'Verify the reporting access change.' },
       });
     return this.db.$transaction(async (tx) => {
-      if ("director" in b) return saveDirector(tx,p,u,a.id,b);
+      if ('director' in b) return saveDirector(tx, p, u, a.id, b);
       const assignments = await tx.roleAssignment.findMany({
-        where: { propertyId: p, userId: u }, select: { role: true },
+        where: { propertyId: p, userId: u },
+        select: { role: true },
       });
       guard(assignments.length && !assignments.some((r) => r.role === 'director'));
       const before = await profile(tx, p, u);
@@ -159,23 +184,40 @@ export class OversightController {
     guard(!a.lockedStation && a.roles.some((r) => r.propertyId === p && r.role === 'director'));
     const ids = a.roles.filter((r) => r.role === 'director').map((r) => r.propertyId);
     const properties = await this.db.property.findMany({
-      where: { id: { in: ids } }, select: { id: true, name: true }, orderBy: { name: 'asc' },
+      where: { id: { in: ids } },
+      select: { id: true, name: true },
+      orderBy: { name: 'asc' },
     });
-    return Promise.all(properties.map(async hotel => ({
-      ...hotel,
-      executive: (await directorScope(this.db, hotel.id, a.id)).config.grants.includes('register'),
-    })));
+    return Promise.all(
+      properties.map(async (hotel) => ({
+        ...hotel,
+        executive: (await directorScope(this.db, hotel.id, a.id)).config.grants.includes(
+          'register',
+        ),
+      })),
+    );
   }
   @Get('access')
   @AllowTask('team.read')
   @Header('Cache-Control', 'private, no-store')
   async access(@CurrentUser() a: Actor, @Param('propertyId', ParseUUIDPipe) p: string) {
     const { allowed, roles } = await this.scope(a, p);
-    const archive = admin(a,p) || (!a.lockedStation && a.roles.some(r=>r.propertyId===p&&!r.outletId&&r.role==='property_admin') &&
-      (await this.db.$queryRaw<unknown[]>`SELECT property_id FROM sales_retirement_settings WHERE property_id=${p} AND allow_admin_read`).length>0);
-    return {archive,team: teamAccess(roles,p,a.grants).allowed, ...Object.fromEntries(
-      ['transactions', 'god', 'tax'].map((k) => [k, allowed(k as Area).length > 0]),
-    )};
+    const archive =
+      admin(a, p) ||
+      (!a.lockedStation &&
+        a.roles.some((r) => r.propertyId === p && !r.outletId && r.role === 'property_admin') &&
+        (
+          await this.db.$queryRaw<
+            unknown[]
+          >`SELECT property_id FROM sales_retirement_settings WHERE property_id=${p} AND allow_admin_read`
+        ).length > 0);
+    return {
+      archive,
+      team: teamAccess(roles, p, a.grants).allowed,
+      ...Object.fromEntries(
+        ['transactions', 'god', 'tax'].map((k) => [k, allowed(k as Area).length > 0]),
+      ),
+    };
   }
   @Get('options/:area')
   @Header('Cache-Control', 'private, no-store')
@@ -189,17 +231,22 @@ export class OversightController {
     const sites = allowed(key);
     guard(sites.length);
     const ids = sites.map((s) => s.id);
-    const directoryFilter = a.roles.some(r => r.role === 'director')
+    const directoryFilter = a.roles.some((r) => r.role === 'director')
       ? { user: { roleAssignments: { none: { role: 'group_admin' } } } }
       : {};
     const staff = await this.db.roleAssignment.findMany({
-      where: { propertyId: p, ...directoryFilter, OR: [{ outletId: null }, { outletId: { in: ids } }] },
+      where: {
+        propertyId: p,
+        ...directoryFilter,
+        OR: [{ outletId: null }, { outletId: { in: ids } }],
+      },
       select: { user: { select: { id: true, name: true } } },
       distinct: ['userId'],
     });
     const shifts = await this.db.staffShift.findMany({
       where: {
-        propertyId: p, ...directoryFilter,
+        propertyId: p,
+        ...directoryFilter,
         OR: [{ outletId: null }, { outletId: { in: ids } }],
         status: { not: 'cancelled' },
         startsAt: { lte: new Date() },
@@ -234,7 +281,11 @@ export class OversightController {
       where: {
         id,
         propertyId: p,
-        outletId: { in: allowed('transactions').filter(s => mayInspectChanges(a.roles, p, s.id)).map(s => s.id) },
+        outletId: {
+          in: allowed('transactions')
+            .filter((s) => mayInspectChanges(a.roles, p, s.id))
+            .map((s) => s.id),
+        },
         isSynthetic: false,
       },
       select: { id: true, propertyId: true, currency: true },
@@ -395,47 +446,78 @@ export class OversightController {
       { timeout: 20000 },
     );
   }
-  private async performanceScope(a: Actor,p: string) {
-    const {allowed,roles}=await this.scope(a,p);
-    const sites=allowed('god');
+  private async performanceScope(a: Actor, p: string) {
+    const { allowed, roles } = await this.scope(a, p);
+    const sites = allowed('god');
     guard(sites.length);
-    const editable=a.roles.some(r=>r.role==='director')?[]:sites.filter(s=>roles.some(r=>
-      ['manager','group_admin','property_admin'].includes(r.role)&&(!r.outletId||r.outletId===s.id)));
-    return {sites,editable};
+    const editable = a.roles.some((r) => r.role === 'director')
+      ? []
+      : sites.filter((s) =>
+          roles.some(
+            (r) =>
+              ['manager', 'group_admin', 'property_admin'].includes(r.role) &&
+              (!r.outletId || r.outletId === s.id),
+          ),
+        );
+    return { sites, editable };
   }
 
   @Get('targets')
-  @Header('Cache-Control','private, no-store')
-  async targets(@CurrentUser() a: Actor,@Param('propertyId',ParseUUIDPipe) p:string) {
-    const {sites,editable}=await this.performanceScope(a,p);
-    return this.db.$transaction(tx=>targetView(tx,sites,editable.map(s=>s.id)),{isolationLevel:'RepeatableRead'});
+  @Header('Cache-Control', 'private, no-store')
+  async targets(@CurrentUser() a: Actor, @Param('propertyId', ParseUUIDPipe) p: string) {
+    const { sites, editable } = await this.performanceScope(a, p);
+    return this.db.$transaction(
+      (tx) =>
+        targetView(
+          tx,
+          sites,
+          editable.map((s) => s.id),
+        ),
+      { isolationLevel: 'RepeatableRead' },
+    );
   }
 
   @Get('targets/count')
-  @Header('Cache-Control','private, no-store')
-  async targetCount(@CurrentUser() a: Actor,@Param('propertyId',ParseUUIDPipe) p:string) {
-    const {sites}=await this.performanceScope(a,p);
-    const [row]=await this.db.$queryRaw<{count:number}[]>`SELECT count(*)::int AS count FROM outlet_variances v
+  @Header('Cache-Control', 'private, no-store')
+  async targetCount(@CurrentUser() a: Actor, @Param('propertyId', ParseUUIDPipe) p: string) {
+    const { sites } = await this.performanceScope(a, p);
+    const [row] = await this.db.$queryRaw<
+      { count: number }[]
+    >`SELECT count(*)::int AS count FROM outlet_variances v
       JOIN outlet_targets t ON t.id=v.target_id WHERE v.cleared IS NULL AND v.acknowledged IS NULL
-      AND t.enabled AND t.property_id=${p} AND t.outlet_id=ANY(${sites.map(s=>s.id)}::text[])`;
+      AND t.enabled AND t.property_id=${p} AND t.outlet_id=ANY(${sites.map((s) => s.id)}::text[])`;
     return row;
   }
 
   @Put('targets')
-  async setTarget(@CurrentUser() a:Actor,@Param('propertyId',ParseUUIDPipe) p:string,
-    @Body(new ZodValidationPipe(targetInput)) b:z.infer<typeof targetInput>) {
-    const {editable}=await this.performanceScope(a,p);
-    const site=editable.find(s=>s.id===b.outlet);
+  async setTarget(
+    @CurrentUser() a: Actor,
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @Body(new ZodValidationPipe(targetInput)) b: z.infer<typeof targetInput>,
+  ) {
+    const { editable } = await this.performanceScope(a, p);
+    const site = editable.find((s) => s.id === b.outlet);
     guard(site);
-    return this.db.$transaction(tx=>saveTarget(tx,site,a.id,b),{timeout:30000});
+    return this.db.$transaction((tx) => saveTarget(tx, site, a.id, b), { timeout: 30000 });
   }
 
   @Post('targets/acknowledge')
-  async acknowledge(@CurrentUser() a:Actor,@Param('propertyId',ParseUUIDPipe) p:string,
-    @Body(new ZodValidationPipe(acknowledgeInput)) b:z.infer<typeof acknowledgeInput>){
-    const {editable}=await this.performanceScope(a,p);
+  async acknowledge(
+    @CurrentUser() a: Actor,
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @Body(new ZodValidationPipe(acknowledgeInput)) b: z.infer<typeof acknowledgeInput>,
+  ) {
+    const { editable } = await this.performanceScope(a, p);
     guard(editable.length);
-    return this.db.$transaction(tx=>acknowledgeTarget(tx,p,editable.map(s=>s.id),a.id,b));
+    return this.db.$transaction((tx) =>
+      acknowledgeTarget(
+        tx,
+        p,
+        editable.map((s) => s.id),
+        a.id,
+        b,
+      ),
+    );
   }
 
   @Get('outlet-comparison')
@@ -448,54 +530,91 @@ export class OversightController {
     const sites = (await this.scope(a, p)).allowed('god');
     guard(sites.length);
     const zone = sites[0]!.property.timeZone;
-    const start = instant(b.from, zone), until = instant(b.to, zone);
+    const start = instant(b.from, zone),
+      until = instant(b.to, zone);
     if (+start >= Date.now() || +until <= +start || +until - +start > 370 * 86400000)
       throw new BadRequestException('Select a started period of up to 370 days.');
-    return this.db.$transaction(async (tx) => {
-      const director = a.roles.some(r => r.role === 'director');
-      const finance = director
-        ? (await directorScope(tx, p, a.id)).config.grants.includes('finance')
-        : sites.every(site => a.roles.some(r => r.propertyId === p &&
-            ['group_admin', 'accountant'].includes(r.role) && (!r.outletId || site.id === r.outletId)));
-      return outletComparison(tx, sites, start, until, b.compare === 'year', finance);
-    }, { timeout: 45000, isolationLevel: 'RepeatableRead' });
+    return this.db.$transaction(
+      async (tx) => {
+        const director = a.roles.some((r) => r.role === 'director');
+        const finance = director
+          ? (await directorScope(tx, p, a.id)).config.grants.includes('finance')
+          : sites.every((site) =>
+              a.roles.some(
+                (r) =>
+                  r.propertyId === p &&
+                  ['group_admin', 'accountant'].includes(r.role) &&
+                  (!r.outletId || site.id === r.outletId),
+              ),
+            );
+        return outletComparison(tx, sites, start, until, b.compare === 'year', finance);
+      },
+      { timeout: 45000, isolationLevel: 'RepeatableRead' },
+    );
   }
 
   @Get('lifetime')
-  @Header('Cache-Control','private, no-store')
-  async lifetime(@CurrentUser() a:Actor,@Param('propertyId',ParseUUIDPipe) p:string,
-    @Query(new ZodValidationPipe(z.strictObject({outlet:z.uuid().optional()}))) query:{outlet?:string}){
-    const {allowed}=await this.scope(a,p);
-    const sites=allowed('god').filter(s=>!query.outlet||s.id===query.outlet);
+  @Header('Cache-Control', 'private, no-store')
+  async lifetime(
+    @CurrentUser() a: Actor,
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @Query(new ZodValidationPipe(z.strictObject({ outlet: z.uuid().optional() })))
+    query: { outlet?: string },
+  ) {
+    const { allowed } = await this.scope(a, p);
+    const sites = allowed('god').filter((s) => !query.outlet || s.id === query.outlet);
     guard(sites.length);
-    const ids=sites.map(s=>s.id),zone=sites[0]!.property.timeZone;
-    return this.db.$transaction(async tx=>{
-      // Include cross-outlet sales, collections and proposals without a linked bill.
-      const [first]=await tx.$queryRaw<{first:Date|null}[]>`
+    const ids = sites.map((s) => s.id),
+      zone = sites[0]!.property.timeZone;
+    return this.db.$transaction(
+      async (tx) => {
+        // Include cross-outlet sales, collections and proposals without a linked bill.
+        const [first] = await tx.$queryRaw<{ first: Date | null }[]>`
       SELECT min(d) AS first FROM (
         SELECT min(o."placedAt") d FROM active_orders o WHERE o."propertyId"=${p} AND NOT o."isSynthetic"
         AND (o."outletId"=any(${ids}::text[]) OR EXISTS(SELECT FROM split_sales s WHERE s.order_id=o.id AND s.destination=any(${ids}::text[]))
         OR EXISTS(SELECT FROM split_receipts r WHERE r.order_id=o.id AND r.collector=any(${ids}::text[])))
         UNION ALL SELECT min(created) FROM active_owner_orders WHERE property_id=${p} AND outlet_id=any(${ids}::text[])
       ) dates`;
-      const end=new Date(),start=first?.first??end;
-      const years=[],totals:Record<string,number>={},types=new Map<string,{label:string;count:number;amount:number}>();
-      let cursor=start;
-      while(cursor<end){
-        const year=Temporal.Instant.fromEpochMilliseconds(+cursor).toZonedDateTimeISO(zone).year;
-        const until=new Date(Math.min(+end,+instant((year+1)+'-01-01T00:00',zone)));
-        const r=await summary(tx,sites,{start:cursor,end:until,scope:'hotel',timed:true,oversight:true});
-        years.push({year,totals:r.totals});
-        for(const [key,v] of Object.entries(r.totals))totals[key]=(totals[key]??0)+v;
-        for(const bill of r.bills){
-          const label=transactionLabel(bill);
-          const row=types.get(label)??{label,count:0,amount:0};
-          row.count++;row.amount+=bill.amount;types.set(label,row);
+        const end = new Date(),
+          start = first?.first ?? end;
+        const years = [],
+          totals: Record<string, number> = {},
+          types = new Map<string, { label: string; count: number; amount: number }>();
+        let cursor = start;
+        while (cursor < end) {
+          const year =
+            Temporal.Instant.fromEpochMilliseconds(+cursor).toZonedDateTimeISO(zone).year;
+          const until = new Date(Math.min(+end, +instant(year + 1 + '-01-01T00:00', zone)));
+          const r = await summary(tx, sites, {
+            start: cursor,
+            end: until,
+            scope: 'hotel',
+            timed: true,
+            oversight: true,
+          });
+          years.push({ year, totals: r.totals });
+          for (const [key, v] of Object.entries(r.totals)) totals[key] = (totals[key] ?? 0) + v;
+          for (const bill of r.bills) {
+            const label = transactionLabel(bill);
+            const row = types.get(label) ?? { label, count: 0, amount: 0 };
+            row.count++;
+            row.amount += bill.amount;
+            types.set(label, row);
+          }
+          cursor = until;
         }
-        cursor=until;
-      }
-      return {start,end,currency:sites[0]!.property.baseCurrency,years,totals,types:[...types.values()]};
-    },{timeout:60000,isolationLevel:'RepeatableRead'});
+        return {
+          start,
+          end,
+          currency: sites[0]!.property.baseCurrency,
+          years,
+          totals,
+          types: [...types.values()],
+        };
+      },
+      { timeout: 60000, isolationLevel: 'RepeatableRead' },
+    );
   }
 
   @Get('report')
@@ -532,96 +651,120 @@ export class OversightController {
           },
         }),
       );
-    const historyOutlets = sites.filter(s => mayInspectChanges(a.roles, p, s.id)).map(s => s.id);
-    const w = { start, end, scope: 'hotel', operator: b.staff, timed: true, oversight: true, historyOutlets };
-    const include = b.area==='tax' || b.archived==='yes';
-    if(b.archived==='yes') guard(admin(a,p));
-    return salesLedger(include,()=>this.db.$transaction(
-      async (tx) => {
-        if(include) await tx.$queryRaw`select set_config('hotelqr.include_archived','on',true)`;
-        const result = await summary(tx, sites, w);
-        if (b.area === 'tax') {
-          guard(!b.staff && !b.shift);
-          const whole = full('tax') && !b.outlet;
-          const nrs = whole
-            ? {
-                ...(await this.firs.readiness(p)),
-                orders: await tx.order.findMany({
-                  where: {
-                    propertyId: p,
-                    isSynthetic: false,
-                    placedAt: { gte: start, lt: end },
-                    paymentMethod: { not: 'owner_internal' },
-                    status: {
-                      notIn: ['cart_pending', 'cancelled', 'voided', 'expired', 'refunded'],
-                    },
-                  },
-                  orderBy: { placedAt: 'desc' },
-                  select: {
-                    id: true,
-                    number: true,
-                    invoiceType: true,
-                    financialRevision: true,
-                    firsRecords: {
-                      orderBy: { invoiceRevision: 'desc' },
-                      select: {
-                        id: true,
-                        invoiceRevision: true,
-                        invoiceNumber: true,
-                        status: true,
-                        sandbox: true,
-                        firsReference: true,
-                        attempts: true,
-                        errorCode: true,
-                        nextAttemptAt: true,
-                        transmittedAt: true,
+    const historyOutlets = sites
+      .filter((s) => mayInspectChanges(a.roles, p, s.id))
+      .map((s) => s.id);
+    const w = {
+      start,
+      end,
+      scope: 'hotel',
+      operator: b.staff,
+      timed: true,
+      oversight: true,
+      historyOutlets,
+    };
+    const include = b.area === 'tax' || b.archived === 'yes';
+    if (b.archived === 'yes') guard(admin(a, p));
+    return salesLedger(include, () =>
+      this.db.$transaction(
+        async (tx) => {
+          if (include) await tx.$queryRaw`select set_config('hotelqr.include_archived','on',true)`;
+          const result = await summary(tx, sites, w);
+          if (b.area === 'tax') {
+            guard(!b.staff && !b.shift);
+            const whole = full('tax') && !b.outlet;
+            const nrs = whole
+              ? {
+                  ...(await this.firs.readiness(p)),
+                  orders: await tx.order.findMany({
+                    where: {
+                      propertyId: p,
+                      isSynthetic: false,
+                      placedAt: { gte: start, lt: end },
+                      paymentMethod: { not: 'owner_internal' },
+                      status: {
+                        notIn: ['cart_pending', 'cancelled', 'voided', 'expired', 'refunded'],
                       },
                     },
-                  },
-                }),
-              }
-            : null;
+                    orderBy: { placedAt: 'desc' },
+                    select: {
+                      id: true,
+                      number: true,
+                      invoiceType: true,
+                      financialRevision: true,
+                      firsRecords: {
+                        orderBy: { invoiceRevision: 'desc' },
+                        select: {
+                          id: true,
+                          invoiceRevision: true,
+                          invoiceNumber: true,
+                          status: true,
+                          sandbox: true,
+                          firsReference: true,
+                          attempts: true,
+                          errorCode: true,
+                          nextAttemptAt: true,
+                          transmittedAt: true,
+                        },
+                      },
+                    },
+                  }),
+                }
+              : null;
+            return {
+              ...result,
+              nrs,
+              shifts: [],
+              register: whole ? await taxLedger(tx, p, zone, start, end) : null,
+            };
+          }
+          const shifts = await tx.tillShift.findMany({
+            where: {
+              businessDay: { propertyId: p, outletId: { in: ids } },
+              cashierId: b.staff,
+              openedAt: { lt: end },
+              OR: [{ closedAt: null }, { closedAt: { gte: start } }],
+            },
+            select: {
+              cashierId: true,
+              registerName: true,
+              openedAt: true,
+              closedAt: true,
+              openingMinor: true,
+              expectedMinor: true,
+              countedMinor: true,
+              businessDay: { select: { outletId: true, status: true } },
+            },
+          });
           return {
             ...result,
-            nrs,
-            shifts: [],
-            register: whole ? await taxLedger(tx, p, zone, start, end) : null,
-          };
-        }
-        const shifts = await tx.tillShift.findMany({
-          where: {
-            businessDay: { propertyId: p, outletId: { in: ids } },
-            cashierId: b.staff,
-            openedAt: { lt: end },
-            OR: [{ closedAt: null }, { closedAt: { gte: start } }],
-          },
-          select: {
-            cashierId: true,
-            registerName: true,
-            openedAt: true,
-            closedAt: true,
-            openingMinor: true,
-            expectedMinor: true,
-            countedMinor: true,
-            businessDay: { select: { outletId: true, status: true } },
-          },
-        });
-        return {
-          ...result,
-          ...(!b.staff&&{collections:await tx.$queryRaw`
+            ...(!b.staff && {
+              collections: await tx.$queryRaw`
           SELECT c.channel, count(*)::int AS count, sum(c.amount)::float8 AS gross, sum(c.fee)::float8 AS fees,
           count(c.fee)::int AS reported FROM collection_credits c
           JOIN active_orders o ON o.id=c."orderId" AND o."propertyId"=c."propertyId"
           WHERE c."propertyId"=${p} AND c.state='applied' AND o."outletId" IN (${Prisma.join(ids)})
           AND c."paidAt">=${start} AND c."paidAt"<${end}
-          GROUP BY c.channel ORDER BY c.channel`}),
-          shifts,
-          ...(b.area === 'god' && {
-            pulse: await pulse(tx, sites, start, end, full('god') && !b.outlet, b.staff,a.roles.some(r=>r.role==='director')?(await directorScope(tx,p,a.id)).config.grants:undefined),
-          }),
-        };
-      },
-      { timeout: 30000, isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
-    ));
+          GROUP BY c.channel ORDER BY c.channel`,
+            }),
+            shifts,
+            ...(b.area === 'god' && {
+              pulse: await pulse(
+                tx,
+                sites,
+                start,
+                end,
+                full('god') && !b.outlet,
+                b.staff,
+                a.roles.some((r) => r.role === 'director')
+                  ? (await directorScope(tx, p, a.id)).config.grants
+                  : undefined,
+              ),
+            }),
+          };
+        },
+        { timeout: 30000, isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+      ),
+    );
   }
 }

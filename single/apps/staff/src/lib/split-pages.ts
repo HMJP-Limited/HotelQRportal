@@ -15,7 +15,7 @@ export const splitPages = [
   { to: '/split-incoming', label: 'Incoming orders', icon: ArrowDownLeft },
   { to: '/split-outgoing', label: 'Outgoing orders', icon: ArrowUpRight },
   { to: '/split-orders', label: 'Preparation queue', icon: ChefHat },
-  { to:'/split-actions',label:'Order actions',icon:ClipboardCheck },
+  { to: '/split-actions', label: 'Order actions', icon: ClipboardCheck },
   { to: '/split-sales', label: 'Split sales', icon: Receipt },
   { to: '/split-unassigned', label: 'Unassigned sales', icon: UserRoundSearch },
   { to: '/split-collections', label: 'Collections', icon: Wallet },

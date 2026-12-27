@@ -1,5 +1,5 @@
-import {PaystackLab,TestWebhook} from './paystack-lab.controller.js';
-import {PaystackOperations} from './paystack-operations.controller.js';
+import { PaystackLab, TestWebhook } from './paystack-lab.controller.js';
+import { PaystackOperations } from './paystack-operations.controller.js';
 import { DistributionController } from './distribution.controller.js';
 import { CollectionsService } from './collections.service.js';
 import {
@@ -18,7 +18,10 @@ import { ConfigService } from '@nestjs/config';
 
 @Module({
   imports: [AuthModule],
-  controllers: [PaystackLab,TestWebhook,PaystackOperations,
+  controllers: [
+    PaystackLab,
+    TestWebhook,
+    PaystackOperations,
     DistributionController,
     PaymentController,
     CollectionAdmin,

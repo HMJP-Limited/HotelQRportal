@@ -426,7 +426,7 @@ it.each([
       authorization: {
         ...v.authorization,
         narration: a.ref,
-        sender_bank: 'QA bank',
+        sender_bank: '  QA\u001fbank\u0000',
         sender_bank_account_number: '1234567890',
       },
     });

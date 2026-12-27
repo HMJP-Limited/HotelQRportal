@@ -156,17 +156,59 @@ export function BreakfastReceipts({
           : ('paid' as const),
   }));
   documents.sort((a, b) => Number(b.id === created) - Number(a.id === created));
-  async function download(rows:typeof documents){
-    if(!data||busy||q.isError)return
-    lock(true)
-    try{
-      const {saveA4}=await import('../features/a4-report.js')
-      const message=await saveA4({hotel:data.propertyName,title:rows.length===1?'Breakfast document':'Breakfast receipts',description:data.day+'   /   '+rows.length+' document(s)   /   '+data.zone,zone:data.zone,name:'Breakfast-receipts-'+data.day,
-      sections:rows.flatMap(b=>[{title:'Room '+(b.room||'—')+'   /   '+b.number,headers:['Service','Qty','Rate','Amount'],widths:[46,10,22,22],rows:[...(b.lines||[]).map(l=>[l.name,l.quantity,money(l.unitMinor),money(l.total)]),...((b.gross??b.total)>b.total?[['Credits','','',money(b.total-b.gross!)]]:[]),['Total','','',money(b.total)]]},
-      {title:b.group==='inactive'?b.status.toUpperCase():b.group.toUpperCase(),headers:['Record','Staff','Method','Balance due'],widths:[18,34,26,22],rows:[[b.dailyNumber,b.staffName,b.method.replaceAll('_',' '),b.group==='inactive'?'—':money(b.due)]]}])})
-      say({message})
-    }catch(e){say({message:e instanceof Error?e.message:'Unable to export breakfast receipts.',error:true})}
-    finally{lock(false)}
+  async function download(rows: typeof documents) {
+    if (!data || busy || q.isError) return;
+    lock(true);
+    try {
+      const { saveA4 } = await import('../features/a4-report.js');
+      const message = await saveA4({
+        hotel: data.propertyName,
+        title: rows.length === 1 ? 'Breakfast document' : 'Breakfast receipts',
+        description: data.day + '   /   ' + rows.length + ' document(s)   /   ' + data.zone,
+        zone: data.zone,
+        name: 'Breakfast-receipts-' + data.day,
+        sections: rows.flatMap((b) => [
+          {
+            title: 'Room ' + (b.room || '—') + '   /   ' + b.number,
+            headers: ['Service', 'Qty', 'Rate', 'Amount'],
+            widths: [46, 10, 22, 22],
+            rows: [
+              ...(b.lines || []).map((l) => [
+                l.name,
+                l.quantity,
+                money(l.unitMinor),
+                money(l.total),
+              ]),
+              ...((b.gross ?? b.total) > b.total
+                ? [['Credits', '', '', money(b.total - b.gross!)]]
+                : []),
+              ['Total', '', '', money(b.total)],
+            ],
+          },
+          {
+            title: b.group === 'inactive' ? b.status.toUpperCase() : b.group.toUpperCase(),
+            headers: ['Record', 'Staff', 'Method', 'Balance due'],
+            widths: [18, 34, 26, 22],
+            rows: [
+              [
+                b.dailyNumber,
+                b.staffName,
+                b.method.replaceAll('_', ' '),
+                b.group === 'inactive' ? '—' : money(b.due),
+              ],
+            ],
+          },
+        ]),
+      });
+      say({ message });
+    } catch (e) {
+      say({
+        message: e instanceof Error ? e.message : 'Unable to export breakfast receipts.',
+        error: true,
+      });
+    } finally {
+      lock(false);
+    }
   }
   const counts = { all: documents.length, paid: 0, due: 0, executive: 0, inactive: 0 };
   let dueTotal = 0;
@@ -307,7 +349,7 @@ export function BreakfastReceipts({
           )}
           {register ? (
             <button className="ops-button" onClick={() => register(day || data?.day || '')}>
-              {data?.analytics?"Breakfast analytics":"Breakfast register"}
+              {data?.analytics ? 'Breakfast analytics' : 'Breakfast register'}
             </button>
           ) : (
             <Link
@@ -315,7 +357,8 @@ export function BreakfastReceipts({
               to="/breakfast"
               search={{ propertyId, day: day || data?.day }}
             >
-              <ArrowLeft size={16} aria-hidden /> {data?.analytics?"Breakfast analytics":"Breakfast register"}
+              <ArrowLeft size={16} aria-hidden />{' '}
+              {data?.analytics ? 'Breakfast analytics' : 'Breakfast register'}
             </Link>
           )}
         </div>
@@ -509,24 +552,36 @@ export function BreakfastReceipts({
                     }))}
                 />
               )}
-              {!data.analytics&&<BulkMove
-                key={day}
-                propertyId={propertyId}
-                disabled={printDisabled}
-                onSuccess={(message) => say({ message })}
-                orders={bills.map((order) => ({
-                  order,
-                  amount: money(order.total),
-                  location: 'Room ' + (order.room ?? '—'),
-                }))}
-              />}
-              {data.analytics?<button className="ops-button is-primary" disabled={!bills.length||printDisabled} onClick={()=>void download(bills)}>Download PDF ({bills.length})</button>:<button
-                className="ops-button is-primary"
-                disabled={!paid.length || printDisabled}
-                onClick={() => void print(paid)}
-              >
-                <Printer size={16} aria-hidden /> Print paid ({paid.length})
-              </button>}
+              {!data.analytics && (
+                <BulkMove
+                  key={day}
+                  propertyId={propertyId}
+                  disabled={printDisabled}
+                  onSuccess={(message) => say({ message })}
+                  orders={bills.map((order) => ({
+                    order,
+                    amount: money(order.total),
+                    location: 'Room ' + (order.room ?? '—'),
+                  }))}
+                />
+              )}
+              {data.analytics ? (
+                <button
+                  className="ops-button is-primary"
+                  disabled={!bills.length || printDisabled}
+                  onClick={() => void download(bills)}
+                >
+                  Download PDF ({bills.length})
+                </button>
+              ) : (
+                <button
+                  className="ops-button is-primary"
+                  disabled={!paid.length || printDisabled}
+                  onClick={() => void print(paid)}
+                >
+                  <Printer size={16} aria-hidden /> Print paid ({paid.length})
+                </button>
+              )}
             </header>
             {!bills.length && (
               <div className="bf-receipt-empty">
@@ -596,15 +651,19 @@ export function BreakfastReceipts({
                             <td>{b.number}</td>
                             <td>{b.dailyNumber ?? '—'}</td>
                             <td>
-                              {data.analytics?b.staffName||"—":<AssignmentRow
-                                compact
-                                order={b}
-                                propertyId={propertyId}
-                                location={'Breakfast · Room ' + (b.room ?? '—')}
-                                amount={money(b.total)}
-                                disabled={busy || q.isError}
-                                onSuccess={(message) => say({ message })}
-                              />}
+                              {data.analytics ? (
+                                b.staffName || '—'
+                              ) : (
+                                <AssignmentRow
+                                  compact
+                                  order={b}
+                                  propertyId={propertyId}
+                                  location={'Breakfast · Room ' + (b.room ?? '—')}
+                                  amount={money(b.total)}
+                                  disabled={busy || q.isError}
+                                  onSuccess={(message) => say({ message })}
+                                />
+                              )}
                             </td>
                             <td>
                               <BillLines bill={b} />
@@ -654,27 +713,39 @@ export function BreakfastReceipts({
                                       Pay
                                     </button>
                                   ))}
-                                {data.analytics?<button type="button" className="ops-button" disabled={printDisabled} aria-label={'Download PDF for '+b.number} onClick={()=>void download([b])}>PDF</button>:<button
-                                  className="ops-button"
-                                  aria-label={
-                                    (b.due ? 'Print guest check' : 'Print receipt') +
-                                    ' for ' +
-                                    b.number
-                                  }
-                                  disabled={
-                                    printDisabled || !canPrint(b.outlet) || b.group === 'inactive'
-                                  }
-                                  title={
-                                    canPrint(b.outlet)
-                                      ? b.due
-                                        ? 'Print guest check'
-                                        : 'Print receipt'
-                                      : 'Order access at this outlet is required'
-                                  }
-                                  onClick={() => void print([b])}
-                                >
-                                  <Printer size={16} aria-hidden />
-                                </button>}
+                                {data.analytics ? (
+                                  <button
+                                    type="button"
+                                    className="ops-button"
+                                    disabled={printDisabled}
+                                    aria-label={'Download PDF for ' + b.number}
+                                    onClick={() => void download([b])}
+                                  >
+                                    PDF
+                                  </button>
+                                ) : (
+                                  <button
+                                    className="ops-button"
+                                    aria-label={
+                                      (b.due ? 'Print guest check' : 'Print receipt') +
+                                      ' for ' +
+                                      b.number
+                                    }
+                                    disabled={
+                                      printDisabled || !canPrint(b.outlet) || b.group === 'inactive'
+                                    }
+                                    title={
+                                      canPrint(b.outlet)
+                                        ? b.due
+                                          ? 'Print guest check'
+                                          : 'Print receipt'
+                                        : 'Order access at this outlet is required'
+                                    }
+                                    onClick={() => void print([b])}
+                                  >
+                                    <Printer size={16} aria-hidden />
+                                  </button>
+                                )}
                               </div>
                             </td>
                           </tr>

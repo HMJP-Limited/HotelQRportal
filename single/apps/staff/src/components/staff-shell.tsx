@@ -1,7 +1,7 @@
-import {balancePages,useBalanceRights} from '../features/shift-balances.js';
-import {KeyRound} from 'lucide-react';
-import {splitAccess} from '../lib/portal-policy.js';
-import {splitPages} from '../lib/split-pages.js';
+import { balancePages, useBalanceRights } from '../features/shift-balances.js';
+import { KeyRound } from 'lucide-react';
+import { splitAccess } from '../lib/portal-policy.js';
+import { splitPages } from '../lib/split-pages.js';
 import { UsersRound } from 'lucide-react';
 import { useTargetCount } from '../lib/use-target-count.js';
 import { Target as TargetIcon } from 'lucide-react';
@@ -43,7 +43,7 @@ import { DesktopMenuBar } from '../desktop/menu-bar.js';
 import { StaffSupport, useSupportAttention, useSupportConfig } from '../features/staff-support.js';
 import { TerminalInfo, TerminalDock } from '../desktop/dock.js';
 import { DesktopActions, LockTerminal, TerminalSettings } from '../desktop/toolbar.js';
-import {DeskStyle,useDeskPolicy} from '../lib/desk-style.js';
+import { DeskStyle, useDeskPolicy } from '../lib/desk-style.js';
 import { ProfileSettings } from '../desktop/profiles.js';
 import { pos } from '../desktop/bridge.js';
 import { MobileDock } from './mobile-dock.js';
@@ -96,7 +96,7 @@ import { useWorkspaceLayout } from '../lib/workspace-layout.js';
 type Panel = 'profile' | 'notifications';
 type ShellProps = { children: ReactNode; user: StaffIdentity };
 export function StaffShell(props: ShellProps) {
-  const pathname = useRouterState({select:s=>s.location.pathname});
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
   const [signingOut, setSigningOut] = useState(false);
   const client = useQueryClient();
   async function signOut() {
@@ -120,7 +120,15 @@ export function StaffShell(props: ShellProps) {
   }
   if (signingOut) return <SignInSkeleton label="Signing out…" />;
   if (isReportingDirector(props.user)) return <DirectorWorkspace {...props} onSignOut={signOut} />;
-  if (!assistance && !pos?.practice && (pathname==='/accounts'||pathname==='/stores')) return <RoleWorkspace key={pathname} user={props.user} finance={pathname==='/accounts'} signOut={signOut}/>;
+  if (!assistance && !pos?.practice && (pathname === '/accounts' || pathname === '/stores'))
+    return (
+      <RoleWorkspace
+        key={pathname}
+        user={props.user}
+        finance={pathname === '/accounts'}
+        signOut={signOut}
+      />
+    );
   return <StaffWorkspace {...props} onSignOut={signOut} />;
 }
 
@@ -147,9 +155,28 @@ function StaffWorkspace({
     ),
     owner = isHotelOwner(user),
     role = staffRoleLabel(user);
-  if(!assistance && !pos?.practice){
-    if(sku.data?.some(h=>h.inventory)) items.unshift({to:'/stores',group:'Store & Inventory',icon:ClipboardCheck,label:'Stores dashboard',description:'Goods, stock movements and cycle counts'});
-    if(user.roles.some(r=>['accountant','manager','group_admin','property_admin'].includes(r.role))||user.grants?.some(g=>g.tasks.includes('finance.read'))) items.unshift({to:'/accounts',group:'Accounting',icon:Receipt,label:'Accounts dashboard',description:'Revenue, settlements and close checks'});
+  if (!assistance && !pos?.practice) {
+    if (sku.data?.some((h) => h.inventory))
+      items.unshift({
+        to: '/stores',
+        group: 'Store & Inventory',
+        icon: ClipboardCheck,
+        label: 'Stores dashboard',
+        description: 'Goods, stock movements and cycle counts',
+      });
+    if (
+      user.roles.some((r) =>
+        ['accountant', 'manager', 'group_admin', 'property_admin'].includes(r.role),
+      ) ||
+      user.grants?.some((g) => g.tasks.includes('finance.read'))
+    )
+      items.unshift({
+        to: '/accounts',
+        group: 'Accounting',
+        icon: Receipt,
+        label: 'Accounts dashboard',
+        description: 'Revenue, settlements and close checks',
+      });
   }
   if (controlHotels.data?.length && !controlHotels.isError)
     items.push({
@@ -228,7 +255,11 @@ function StaffWorkspace({
       '/transactions',
       '/sales-archive',
       '/staff-shifts',
-      '/my-balances','/payment-verification','/balance-ranking','/sales-ranking','/executive-orders',
+      '/my-balances',
+      '/payment-verification',
+      '/balance-ranking',
+      '/sales-ranking',
+      '/executive-orders',
       '/shift-reports',
       '/god-view',
       '/outlet-comparison',
@@ -241,43 +272,157 @@ function StaffWorkspace({
       ? requestedHotel
       : '';
   const propertyId = pagePropertyId || visibleScope?.propertyId || defaultPropertyId;
-  const deskPolicy=useDeskPolicy(user.id,propertyId);
-  const group=deskPolicy.supervisor?'supervisor':user.roles.find(r=>r.propertyId===propertyId)?.role
-  const grouped=deskPolicy.policy.groupThemes[group as keyof typeof deskPolicy.policy.groupThemes]
-  const portalTheme=grouped&&grouped!=='stores'&&grouped!=='accounts'?grouped:appearance.data?.theme??'slate_operations'
-  const logoSurface=['slate_operations','concierge'].includes(portalTheme)?'light':'dark'
+  const deskPolicy = useDeskPolicy(user.id, propertyId);
+  const group = deskPolicy.supervisor
+    ? 'supervisor'
+    : user.roles.find((r) => r.propertyId === propertyId)?.role;
+  const grouped =
+    deskPolicy.policy.groupThemes[group as keyof typeof deskPolicy.policy.groupThemes];
+  const portalTheme =
+    grouped && grouped !== 'stores' && grouped !== 'accounts'
+      ? grouped
+      : (appearance.data?.theme ?? 'slate_operations');
+  const logoSurface = ['slate_operations', 'concierge'].includes(portalTheme) ? 'light' : 'dark';
   const breakfastHotel =
     [
       '/breakfast',
       '/breakfast-receipts',
       '/management/catalogue/sku',
-      '/sales-archive',...splitPages.map(s=>s.to),
+      '/sales-archive',
+      ...splitPages.map((s) => s.to),
       '/my-orders',
       '/summary',
     ].includes(pathname) && user.roles.some((r) => r.propertyId === requestedHotel)
       ? requestedHotel
       : propertyId;
-  const balanceRights=useBalanceRights(propertyId,online&&!assistance);
-  if(online&&!assistance&&!pos?.practice&&propertyId){
-    for(const [id,label,icon,view] of balancePages)if(view==='mine'?balanceRights?.mine:(view==='verify'?balanceRights?.verify:balanceRights?.team))items.push({to:`/${id}` as const,propertyId,label,icon,group:'Shifts & team',description:label});
-    if(canSee(user,'/duty-stock',propertyId))items.push({to:'/duty-stock',propertyId,label:'Shift counts & balances',group:'Outlet stock',icon:ClipboardCheck,description:'Record opening and closing stock and review differences'});
-    if(ownerAt(user,propertyId))items.push({to:'/credentials',propertyId,label:'Credential vault',group:'Credentials',icon:KeyRound,description:'Manage encrypted project credentials'});
+  const balanceRights = useBalanceRights(propertyId, online && !assistance);
+  if (online && !assistance && !pos?.practice && propertyId) {
+    for (const [id, label, icon, view] of balancePages)
+      if (
+        view === 'mine'
+          ? balanceRights?.mine
+          : view === 'verify'
+            ? balanceRights?.verify
+            : balanceRights?.team
+      )
+        items.push({
+          to: `/${id}` as const,
+          propertyId,
+          label,
+          icon,
+          group: 'Shifts & team',
+          description: label,
+        });
+    if (canSee(user, '/duty-stock', propertyId))
+      items.push({
+        to: '/duty-stock',
+        propertyId,
+        label: 'Shift counts & balances',
+        group: 'Outlet stock',
+        icon: ClipboardCheck,
+        description: 'Record opening and closing stock and review differences',
+      });
+    if (ownerAt(user, propertyId))
+      items.push({
+        to: '/credentials',
+        propertyId,
+        label: 'Credential vault',
+        group: 'Credentials',
+        icon: KeyRound,
+        description: 'Manage encrypted project credentials',
+      });
   }
-  const views=useQuery({
-   queryKey:['oversight-access',user.id,propertyId],enabled:!!propertyId&&online&&!assistance&&!pos?.practice,
-   queryFn:()=>api<Record<string,boolean>>('/api/v1/staff/oversight/'+propertyId+'/access'),retry:false,refetchInterval:60000
+  const views = useQuery({
+    queryKey: ['oversight-access', user.id, propertyId],
+    enabled: !!propertyId && online && !assistance && !pos?.practice,
+    queryFn: () =>
+      api<Record<string, boolean>>('/api/v1/staff/oversight/' + propertyId + '/access'),
+    retry: false,
+    refetchInterval: 60000,
   });
-  if (online && !assistance && !pos?.practice && propertyId && canSee(user, '/staff-shifts', propertyId))
-    items.push({ to: '/staff-shifts', propertyId, label: 'Staff shifts', group: 'Shifts & team', icon: Clock,
-      description: 'Extend shifts, review transactions and print staff summaries' });
-  if(online&&!assistance&&!pos?.practice&&propertyId)items.push({to:'/shift-reports',propertyId,label:'Shift history',group:'Shifts & team',icon:Receipt,description:'Review employee orders, payments and shift emails'});
-  if(online&&!assistance&&!pos?.practice&&views.data?.transactions)items.push({to:'/transactions',propertyId,label:'Orders & reconciliation',group:'Transaction Centre',icon:Receipt,description:'Transaction Centre · Orders & reconciliation'});
-  if(online&&!assistance&&!pos?.practice&&views.data?.god)items.push({to:'/god-view',propertyId,label:'Hotel performance',group:'God View',icon:ChartNoAxesCombined,description:'God View · Hotel performance'});
-  if(online&&!assistance&&!pos?.practice&&views.data?.god)items.push({to:'/outlet-comparison',propertyId,label:'Outlet comparison',group:'God View',icon:ChartColumnBig,description:'God View · Outlet comparison'});
-  const varianceCount=useTargetCount(propertyId,user.id,!!(online&&!assistance&&!pos?.practice&&views.data?.god));
-  if(online&&!assistance&&!pos?.practice&&views.data?.god)items.push({to:'/performance-targets',propertyId,label:'Performance targets'+(varianceCount?' ('+varianceCount+')':''),group:'God View',icon:TargetIcon,description:'God View · Performance targets and variance alerts'});
-  if(online && !assistance && !pos?.practice && views.data?.team) items.push({to:'/team',propertyId,label:'Staff directory',group:'Shifts & team',icon:UsersRound,description:'Staff profiles, roles, invitations and account status'});
-  if(online&&!assistance&&!pos?.practice&&views.data?.tax)items.push({to:'/tax-compliance',propertyId,label:'Tax workspace',group:'Tax & Compliance',icon:ClipboardCheck,description:'Tax & Compliance · Tax workspace'});
+  if (
+    online &&
+    !assistance &&
+    !pos?.practice &&
+    propertyId &&
+    canSee(user, '/staff-shifts', propertyId)
+  )
+    items.push({
+      to: '/staff-shifts',
+      propertyId,
+      label: 'Staff shifts',
+      group: 'Shifts & team',
+      icon: Clock,
+      description: 'Extend shifts, review transactions and print staff summaries',
+    });
+  if (online && !assistance && !pos?.practice && propertyId)
+    items.push({
+      to: '/shift-reports',
+      propertyId,
+      label: 'Shift history',
+      group: 'Shifts & team',
+      icon: Receipt,
+      description: 'Review employee orders, payments and shift emails',
+    });
+  if (online && !assistance && !pos?.practice && views.data?.transactions)
+    items.push({
+      to: '/transactions',
+      propertyId,
+      label: 'Orders & reconciliation',
+      group: 'Transaction Centre',
+      icon: Receipt,
+      description: 'Transaction Centre · Orders & reconciliation',
+    });
+  if (online && !assistance && !pos?.practice && views.data?.god)
+    items.push({
+      to: '/god-view',
+      propertyId,
+      label: 'Hotel performance',
+      group: 'God View',
+      icon: ChartNoAxesCombined,
+      description: 'God View · Hotel performance',
+    });
+  if (online && !assistance && !pos?.practice && views.data?.god)
+    items.push({
+      to: '/outlet-comparison',
+      propertyId,
+      label: 'Outlet comparison',
+      group: 'God View',
+      icon: ChartColumnBig,
+      description: 'God View · Outlet comparison',
+    });
+  const varianceCount = useTargetCount(
+    propertyId,
+    user.id,
+    !!(online && !assistance && !pos?.practice && views.data?.god),
+  );
+  if (online && !assistance && !pos?.practice && views.data?.god)
+    items.push({
+      to: '/performance-targets',
+      propertyId,
+      label: 'Performance targets' + (varianceCount ? ' (' + varianceCount + ')' : ''),
+      group: 'God View',
+      icon: TargetIcon,
+      description: 'God View · Performance targets and variance alerts',
+    });
+  if (online && !assistance && !pos?.practice && views.data?.team)
+    items.push({
+      to: '/team',
+      propertyId,
+      label: 'Staff directory',
+      group: 'Shifts & team',
+      icon: UsersRound,
+      description: 'Staff profiles, roles, invitations and account status',
+    });
+  if (online && !assistance && !pos?.practice && views.data?.tax)
+    items.push({
+      to: '/tax-compliance',
+      propertyId,
+      label: 'Tax workspace',
+      group: 'Tax & Compliance',
+      icon: ClipboardCheck,
+      description: 'Tax & Compliance · Tax workspace',
+    });
   const support = useSupportConfig(propertyId, user.id, online && !assistance);
   const supportEnabled = online && !!support.data && Object.values(support.data).some(Boolean);
   const supportAttention = useSupportAttention(propertyId, user.id, supportEnabled);
@@ -341,7 +486,7 @@ function StaffWorkspace({
   const availability = useQuery({
     queryKey: ['breakfast-access', user.id, breakfastHotel],
     queryFn: () =>
-      api<{ view: boolean; analytics?:boolean; receipts?: boolean }>(
+      api<{ view: boolean; analytics?: boolean; receipts?: boolean }>(
         '/api/v1/staff/breakfast/' + breakfastHotel + '/access',
       ),
     enabled: !pos?.practice && !!breakfastHotel,
@@ -353,8 +498,10 @@ function StaffWorkspace({
     items.push({
       to: '/breakfast',
       propertyId: breakfastHotel,
-      label: availability.data.analytics?'Breakfast analytics':'Breakfast register',
-      description: availability.data.analytics?'Service, payments and reports':'Occupancy, meals, kitchen, deliveries and reports',
+      label: availability.data.analytics ? 'Breakfast analytics' : 'Breakfast register',
+      description: availability.data.analytics
+        ? 'Service, payments and reports'
+        : 'Occupancy, meals, kitchen, deliveries and reports',
       group: 'Operations',
       icon: Coffee,
     });
@@ -386,8 +533,28 @@ function StaffWorkspace({
         group: 'Operations',
         icon: ChartNoAxesCombined,
       });
-    if(online&&!assistance&&views.data?.archive&&canSee(user,'/sales-archive',breakfastHotel))items.push({to:'/sales-archive',propertyId:breakfastHotel,label:'Sales archive',group:'Transaction Centre',description:'Find and print archived sales',icon:Receipt});
-    for(const page of splitPages)if(splitAccess(user,breakfastHotel,page.to))items.push({...page,propertyId:breakfastHotel,group:'Split Orders',description:'Split orders · '+page.label});
+    if (
+      online &&
+      !assistance &&
+      views.data?.archive &&
+      canSee(user, '/sales-archive', breakfastHotel)
+    )
+      items.push({
+        to: '/sales-archive',
+        propertyId: breakfastHotel,
+        label: 'Sales archive',
+        group: 'Transaction Centre',
+        description: 'Find and print archived sales',
+        icon: Receipt,
+      });
+    for (const page of splitPages)
+      if (splitAccess(user, breakfastHotel, page.to))
+        items.push({
+          ...page,
+          propertyId: breakfastHotel,
+          group: 'Split Orders',
+          description: 'Split orders · ' + page.label,
+        });
   }
   const pinKey = 'hotelqr.staff.pins.' + user.id + '.' + breakfastHotel;
   const [pinState, setPinState] = useState<{ key: string; paths: string[] }>();
@@ -616,7 +783,8 @@ function StaffWorkspace({
           'Orders & payments',
           'Split Orders',
           'Transaction Centre',
-          'Outlet stock', 'Credentials',
+          'Outlet stock',
+          'Credentials',
           'Shifts & team',
           'God View',
           'Tax & Compliance',
@@ -815,7 +983,7 @@ function StaffWorkspace({
           <div className="staff-topbar__actions">
             {!assistance && !pos?.practice && <MyAccessLink />}
             {!pos && guide}
-            <DeskStyle user={user} property={propertyId} settings={deskPolicy} id={portalTheme}/>
+            <DeskStyle user={user} property={propertyId} settings={deskPolicy} id={portalTheme} />
             {!pos && supportItems.length > 0 && (
               <Link
                 className="staff-shell-icon support-launch"
@@ -1236,7 +1404,7 @@ function StaffWorkspace({
           id="staff-page-content"
           tabIndex={-1}
         >
-          <StaffAppearanceSync override={portalTheme}/>
+          <StaffAppearanceSync override={portalTheme} />
           {children}
         </div>
       </section>

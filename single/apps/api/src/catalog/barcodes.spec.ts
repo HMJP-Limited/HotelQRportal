@@ -79,13 +79,20 @@ it('lists only properties with a matching barcode role or grant and excludes loc
     actor.id,
     roles.map((r) => r.propertyId),
   );
-  const keeper = { ...actor, roles: [{ propertyId: '7', role: 'stock_keeper', outletId: 'outlet' }] };
+  const keeper = {
+    ...actor,
+    roles: [{ propertyId: '7', role: 'stock_keeper', outletId: 'outlet' }],
+  };
   query.mockResolvedValue([rows[7]]);
   expect(await controller.properties(keeper)).toEqual([
     { id: '7', name: 'Hotel 7', inventory: true, storesOnly: true, storeDuty: true },
   ]);
-  await expect(controller.properties({...actor, grants:[{propertyId:'7',outletId:'outlet',tasks:['stock.view']}]}))
-    .resolves.toEqual([{id:'7',name:'Hotel 7',inventory:true,storesOnly:true}]);
+  await expect(
+    controller.properties({
+      ...actor,
+      grants: [{ propertyId: '7', outletId: 'outlet', tasks: ['stock.view'] }],
+    }),
+  ).resolves.toEqual([{ id: '7', name: 'Hotel 7', inventory: true, storesOnly: true }]);
 });
 
 it('rejects price and studio changes without property-wide product administration', async () => {

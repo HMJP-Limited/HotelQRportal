@@ -6,14 +6,28 @@ type Assignment = { role: string };
 // privileges from another assignment, an old task grant, or a reporting override.
 export function checkDirectorRequest(assignments: Assignment[], method: string, route: string) {
   if (!assignments.some((r) => r.role === 'director')) return;
-  const ownAccount = route.startsWith('/api/v1/auth/') ||
-    (route === '/api/v1/staff/workspace-theme' && method==='GET');
+  const ownAccount =
+    route.startsWith('/api/v1/auth/') ||
+    (route === '/api/v1/staff/workspace-theme' && method === 'GET');
   const read =
     method === 'GET' &&
-    (['/api/v1/staff/hotel-controls/:propertyId/daily','/api/v1/staff/hotel-controls/:propertyId/daily/access'].includes(route) || route.startsWith('/api/v1/staff/oversight/') || ['/api/v1/staff/shift-balances/:propertyId','/api/v1/staff/shift-balances/:propertyId/rights'].includes(route) ||
+    ([
+      '/api/v1/staff/hotel-controls/:propertyId/daily',
+      '/api/v1/staff/hotel-controls/:propertyId/daily/access',
+    ].includes(route) ||
+      route.startsWith('/api/v1/staff/oversight/') ||
+      [
+        '/api/v1/staff/shift-balances/:propertyId',
+        '/api/v1/staff/shift-balances/:propertyId/rights',
+      ].includes(route) ||
       /^\/api\/v1\/staff\/breakfast\/:propertyId(?:\/(?:access|report|exceptions))?$/.test(route) ||
       route === '/api/v1/staff/owner-orders/:propertyId' ||
-      ['/api/v1/staff/my-access', '/api/v1/staff/appearance/policy/:id', '/api/v1/staff/appearance', '/api/v1/staff/auth-appearance'].includes(route));
+      [
+        '/api/v1/staff/my-access',
+        '/api/v1/staff/appearance/policy/:id',
+        '/api/v1/staff/appearance',
+        '/api/v1/staff/auth-appearance',
+      ].includes(route));
   const optional =
     method === 'POST' &&
     [

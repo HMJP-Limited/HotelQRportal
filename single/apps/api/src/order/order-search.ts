@@ -75,7 +75,6 @@ export async function orderSearch(
     });
     const grouped = new Map<string, string[]>();
     for (const { id, propertyId } of orders) {
-
       const ids = grouped.get(propertyId) ?? [];
       ids.push(id);
       grouped.set(propertyId, ids);

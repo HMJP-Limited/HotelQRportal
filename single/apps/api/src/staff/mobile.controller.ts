@@ -1,4 +1,4 @@
-import {cashierAccess} from '@hotelqr/contracts';
+import { cashierAccess } from '@hotelqr/contracts';
 import { presets, readPresets } from '../catalog/sku-presets.js';
 import { readSkuAccess, skuPlatform, skuAccess } from '../auth/hotel-sku-access.js';
 import { board, change, changeStation } from './station.js';

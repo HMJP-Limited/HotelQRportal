@@ -37,10 +37,10 @@ export class StaffService {
     private readonly pms: PmsService,
   ) {}
 
-  async workspaceTheme(user: StaffUserData, theme?: 'accounts'|'stores', _propertyId?:string) {
-    if(theme || user.lockedStation || !user.roles.length)
+  async workspaceTheme(user: StaffUserData, theme?: 'accounts' | 'stores', _propertyId?: string) {
+    if (theme || user.lockedStation || !user.roles.length)
       throw new ForbiddenException('Themes are managed in QR Admin.');
-    return {theme:null};
+    return { theme: null };
   }
 
   myAccess(user: StaffUserData) {

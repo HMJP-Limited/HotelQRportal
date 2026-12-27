@@ -586,7 +586,9 @@ export function BulkPayments({
                 )}
                 <button
                   className="ops-button is-primary"
-                  disabled={busy || !!disabled || chosen.length < 2 || (stage !== 'pick' && !verified)}
+                  disabled={
+                    busy || !!disabled || chosen.length < 2 || (stage !== 'pick' && !verified)
+                  }
                   type="submit"
                 >
                   {stage === 'pick'

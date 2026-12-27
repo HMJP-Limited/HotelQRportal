@@ -195,7 +195,8 @@ export function AdjustmentForm({
       )}
       <label>
         Reason
-        <ReasonField category="order"
+        <ReasonField
+          category="order"
           required
           minLength={3}
           maxLength={500}
@@ -298,7 +299,8 @@ export function DecisionForm({
       )}
       <label>
         Review reason
-        <ReasonField category="order"
+        <ReasonField
+          category="order"
           autoFocus
           required
           minLength={3}

@@ -247,7 +247,8 @@ export async function summary(tx: Tx, sites: Site[], w: Window) {
         totals.credits += credit;
         totals.sales += amount;
         totals.vat += netTax;
-        totals.service += share?.serviceChargeMinor ?? net?.serviceChargeMinor ?? o.serviceChargeMinor;
+        totals.service +=
+          share?.serviceChargeMinor ?? net?.serviceChargeMinor ?? o.serviceChargeMinor;
         totals.outstanding += due;
       }
       for (const i of o.items) {

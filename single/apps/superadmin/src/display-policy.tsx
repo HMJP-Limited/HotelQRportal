@@ -266,7 +266,7 @@ export function DisplayPolicy({ propertyId, onDirty, onBusy }: Props) {
                 }}
               >
                 <div style={{ background: c.menu, color: c.menuText }}>
-                  File　 Orders　 Reports <span>—　□　×</span>
+                  File&emsp; Orders&emsp; Reports <span>—&emsp;□&emsp;×</span>
                 </div>
                 <div
                   style={{
@@ -275,7 +275,7 @@ export function DisplayPolicy({ propertyId, onDirty, onBusy }: Props) {
                     paddingBlock: rule.density === 'compact' ? 6 : 15,
                   }}
                 >
-                  ◉　Hotel POS <span>Online</span>
+                  ◉&emsp;Hotel POS <span>Online</span>
                 </div>
                 <div style={{ background: c.rail, color: '#fff' }}>
                   Overview

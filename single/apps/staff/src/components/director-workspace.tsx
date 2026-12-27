@@ -1,5 +1,5 @@
-import {balancePages} from '../features/shift-balances.js';
-import {godPeriods,godPeriod} from '../features/god-periods.js';
+import { balancePages } from '../features/shift-balances.js';
+import { godPeriods, godPeriod } from '../features/god-periods.js';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate, useRouterState } from '@tanstack/react-router';
 import {
@@ -54,13 +54,15 @@ export function DirectorWorkspace({
   const full = assignments.some((r) => r.propertyId === propertyId && !r.outletId);
   const entries: Nav[] = [
     ['home', 'God View', ChartNoAxesCombined],
-    ...godPeriods.map(({id,label,icon}):Nav=>['god-'+id,label,icon]),
+    ...godPeriods.map(({ id, label, icon }): Nav => ['god-' + id, label, icon]),
     ['comparison', 'Outlet comparison', ChartColumnBig],
     ['targets', 'Performance targets', Target, varianceCount],
     ['director-executive', 'Executive analytics', ChartPie],
     ['tax', 'Tax & Compliance', FileText],
     ['transactions', 'Transaction Centre', Receipt],
-    ...balancePages.filter(([, , ,view])=>view!=='mine').map(([id,text,icon]):Nav=>[id,text,icon]),
+    ...balancePages
+      .filter(([, , , view]) => view !== 'mine')
+      .map(([id, text, icon]): Nav => [id, text, icon]),
     ['staff-shifts', 'Shift reports', FileText],
     ['director-staff', 'Staff directory', UsersRound],
   ];
@@ -77,10 +79,10 @@ export function DirectorWorkspace({
     'director-executive': '/executive-analytics',
     tax: '/tax-compliance',
     transactions: '/transactions',
-    'my-balances':'/my-balances',
-    'payment-verification':'/payment-verification',
-    'balance-ranking':'/balance-ranking',
-    'sales-ranking':'/sales-ranking',
+    'my-balances': '/my-balances',
+    'payment-verification': '/payment-verification',
+    'balance-ranking': '/balance-ranking',
+    'sales-ranking': '/sales-ranking',
     'staff-shifts': '/shift-reports',
     'director-staff': '/team',
     'bf-register': '/breakfast',
@@ -89,11 +91,19 @@ export function DirectorWorkspace({
     security: '/security',
   } as const;
   const route = (id: string) => routes[id as keyof typeof routes];
-  const period=location.pathname==='/god-view'?godPeriod(new URLSearchParams(location.searchStr).get('period')):undefined;
-  const active = period?entries.find(([id])=>id==='god-'+period.id):entries.find(([id]) => route(id) === location.pathname);
+  const period =
+    location.pathname === '/god-view'
+      ? godPeriod(new URLSearchParams(location.searchStr).get('period'))
+      : undefined;
+  const active = period
+    ? entries.find(([id]) => id === 'god-' + period.id)
+    : entries.find(([id]) => route(id) === location.pathname);
   function jump(id: string) {
-    const selected=godPeriods.find(g=>id==='god-'+g.id);
-    if(selected){void navigate({to:'/god-view', search:{propertyId,period:selected.id}});return}
+    const selected = godPeriods.find((g) => id === 'god-' + g.id);
+    if (selected) {
+      void navigate({ to: '/god-view', search: { propertyId, period: selected.id } });
+      return;
+    }
     if (entries.some(([key]) => key === id))
       void navigate({ to: route(id), search: { propertyId } as never });
   }

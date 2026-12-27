@@ -143,10 +143,11 @@ it('transfers an unpaid room order once and preserves order details and enforces
     await db.$executeRaw`DELETE FROM staff_page_grants WHERE assignment_id=${secondGrant}`;
     await expect(move(local)).rejects.toMatchObject({ status: 403 });
     await expect(
-      moveOutlet(db, sourceManager, p, {id: o.id, source: a, destination: b}),
-    ).rejects.toMatchObject({status: 403});
-    await expect(allOrders(db, sourceManager, p, {day:'all', page:1, outletId:b}))
-      .rejects.toMatchObject({status:403});
+      moveOutlet(db, sourceManager, p, { id: o.id, source: a, destination: b }),
+    ).rejects.toMatchObject({ status: 403 });
+    await expect(
+      allOrders(db, sourceManager, p, { day: 'all', page: 1, outletId: b }),
+    ).rejects.toMatchObject({ status: 403 });
     await expect(
       moveOutlet(db, manager, p, { id: o.id, source: a, destination: b }),
     ).resolves.toMatchObject({ total: 60000 });
@@ -233,9 +234,10 @@ it('transfers an unpaid room order once and preserves order details and enforces
         source: b,
         destination: a,
       }),
-    ).rejects.toMatchObject({status:403});
-    await expect(moveOutlet(db, manager, p, {id:o.id, source:b, destination:a}))
-      .resolves.toMatchObject({ paid: true, outlets: [{ id: a }] });
+    ).rejects.toMatchObject({ status: 403 });
+    await expect(
+      moveOutlet(db, manager, p, { id: o.id, source: b, destination: a }),
+    ).resolves.toMatchObject({ paid: true, outlets: [{ id: a }] });
     await expect(moveOutlet(db, admin, p, back)).resolves.toMatchObject({
       moved: true,
       paid: true,

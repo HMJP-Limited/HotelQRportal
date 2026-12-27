@@ -10,15 +10,15 @@ Open **Software & Devices → Backup Settings**. This page protects the Windows 
 4. Choose **Back up now** or set a daily, weekly or monthly schedule. Times use Africa/Lagos. Monthly runs use days 1–28. After downtime the scheduler catches up once. Pausing also suspends scheduled local recovery checks.
 5. Check **Backup history**. The latest 250 events show completion, actor, destination, verification outcome and the archive digest when available. Preserve the digest independently. An unchanged key set reuses the verified archive.
 
-| Destination | Connection requirements |
-| --- | --- |
-| Hetzner Storage Box | Enable SSH, use the account hostname, SFTP port 23, verified public host key and backup account password. |
+| Destination            | Connection requirements                                                                                           |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| Hetzner Storage Box    | Enable SSH, use the account hostname, SFTP port 23, verified public host key and backup account password.         |
 | Hetzner Object Storage | Use an existing bucket, its location, access key ID and secret key. The S3 endpoint is derived from the location. |
-| OneDrive | Use `rclone authorize "onedrive"` and the selected drive ID and type. |
-| Dropbox | Use `rclone authorize "dropbox"`. |
-| Google Drive | Use `rclone authorize "drive"`. |
-| SFTP | Use a public host, port 22, verified server host key and password. |
-| FTP over TLS | Use explicit TLS on port 21 or implicit TLS on port 990 with a trusted certificate. Plain FTP is blocked. |
+| OneDrive               | Use `rclone authorize "onedrive"` and the selected drive ID and type.                                             |
+| Dropbox                | Use `rclone authorize "dropbox"`.                                                                                 |
+| Google Drive           | Use `rclone authorize "drive"`.                                                                                   |
+| SFTP                   | Use a public host, port 22, verified server host key and password.                                                |
+| FTP over TLS           | Use explicit TLS on port 21 or implicit TLS on port 990 with a trusted certificate. Plain FTP is blocked.         |
 
 Run OAuth commands on a trusted workstation. Use the same rclone client configuration as the server. Enter only the resulting token JSON in the masked field. Keep tokens out of tickets, chat, logs and screenshots.
 

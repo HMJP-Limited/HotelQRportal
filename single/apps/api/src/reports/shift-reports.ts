@@ -288,12 +288,12 @@ export async function detail(
     : [];
   // Keep issued snapshots immutable. Load names only for whole-property reviewers,
   // for this report's orders, never for an employee or an email digest.
-  const numbers = r.all && !mail
-    ? Array.from(new Set([...data.bills, ...data.receipts].map(x => x.number)))
-    : [];
-  const parties = numbers.length ? await db.$queryRaw<
-    { number: string; sellers: string[]; collectors: string[] }[]
-  >`
+  const numbers =
+    r.all && !mail
+      ? Array.from(new Set([...data.bills, ...data.receipts].map((x) => x.number)))
+      : [];
+  const parties = numbers.length
+    ? await db.$queryRaw<{ number: string; sellers: string[]; collectors: string[] }[]>`
     select o.number,
       array(select distinct u.name from users u where u.id in (
         select x.staff_id from split_sales x where x.order_id=o.id
@@ -312,7 +312,8 @@ export async function detail(
         union all select c."collectorId" from cash_collections c where c."orderId"=o.id and c."collectedAt"<=${new Date(data.issued)}
       ) and not exists(select from role_assignments ra where ra."userId"=u.id and ra.role='group_admin')
       order by u.name) as collectors
-    from active_orders o where o."propertyId"=${p} and not o."isSynthetic" and o.number=any(${numbers}::text[])` : [];
+    from active_orders o where o."propertyId"=${p} and not o."isSynthetic" and o.number=any(${numbers}::text[])`
+    : [];
   return {
     ...data,
     parties,

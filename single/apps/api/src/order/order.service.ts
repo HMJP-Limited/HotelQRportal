@@ -1,8 +1,8 @@
 import { ForbiddenException } from '@nestjs/common';
 import { takesOrders } from '@hotelqr/contracts';
 import { documentOrder } from '../finance/order-financials.js';
-import {assignAtPlacement,receiptTransfers} from "../payment/collections.service.js";
-import {instruction,policyOf,available,staffSurface} from '../payment/collections-policy.js';
+import { assignAtPlacement, receiptTransfers } from '../payment/collections.service.js';
+import { instruction, policyOf, available, staffSurface } from '../payment/collections-policy.js';
 import { bookPromotion, quotePromotion, type CampaignLine } from '../promotion/campaigns.js';
 import type { CampaignDiscount, PromoCodeState } from '@hotelqr/contracts';
 import { enqueueChanges } from './change-tickets.js';
@@ -425,7 +425,7 @@ export class OrderService {
     if (!order || (guestSessionId && order.guestSessionId !== guestSessionId)) {
       this.orderNotFound();
     }
-    return this.formatOrderResponse(await documentOrder(this.prisma,order));
+    return this.formatOrderResponse(await documentOrder(this.prisma, order));
   }
 
   /** Return receipt data only when payment and B2B/B2G clearance gates permit issuance. */
@@ -443,20 +443,27 @@ export class OrderService {
             taxConfig: true,
             receiptPrintDesign: true,
             receiptPrintPaper: true,
-            receiptPrintMarginMm: true,collectionPolicy:true,
+            receiptPrintMarginMm: true,
+            collectionPolicy: true,
           },
         },
         ...documentInclude,
       },
     });
     this.assertReceiptIssuable(original, guestSessionId);
-    const order=await documentOrder(this.prisma,original);
+    const order = await documentOrder(this.prisma, original);
     const data = documentData(
       order,
       order.property.timeZone,
       this.receiptRate(order.property.taxConfig),
     );
-    await receiptTransfers(this.prisma,order.propertyId,order.id,order.property.collectionPolicy,data.payments);
+    await receiptTransfers(
+      this.prisma,
+      order.propertyId,
+      order.id,
+      order.property.collectionPolicy,
+      data.payments,
+    );
     const issuer = invoiceIssuer(order);
     return {
       ...this.formatOrderResponse({
@@ -637,7 +644,12 @@ export class OrderService {
             `
               )[0]?.name ?? undefined)
             : undefined;
-        return { order: order?await documentOrder(tx,order,requested==='vat'):null, settlements, staffName, executiveName };
+        return {
+          order: order ? await documentOrder(tx, order, requested === 'vat') : null,
+          settlements,
+          staffName,
+          executiveName,
+        };
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
     );
@@ -673,14 +685,45 @@ export class OrderService {
       order.currency,
       order.status,
     );
-    if(['digital','sales','vat'].includes(kind))await receiptTransfers(this.prisma,order.propertyId,order.id,order.property.collectionPolicy,data.payments);
-    if(kind==='check'&&guestBill&&order.paymentMethod!=='owner_internal'&&order.property.collectionPolicy){
-      const policy=policyOf(order.property.collectionPolicy);
-      data.lookup=policy.code;
-      if(policy.print&&settlement.showBalance){
-        const a=await this.prisma.collectionAllocation.findFirst({where:{propertyId:order.propertyId,orderId:order.id,outletId:order.outletId,state:'active',mode:{in:['pool','instant']},amount:Number(settlement.balance),revision:order.financialRevision,expires:{gt:new Date(Date.now()+60000)}}});
-        const account=instruction.safeParse(a?.details);
-        if(a&&account.success&&(!a.accountId||await this.prisma.collectionAccount.count({where:{id:a.accountId,propertyId:order.propertyId,status:'active'}})))data.transfer={...account.data,ref:a.ref,expires:a.expires};
+    if (['digital', 'sales', 'vat'].includes(kind))
+      await receiptTransfers(
+        this.prisma,
+        order.propertyId,
+        order.id,
+        order.property.collectionPolicy,
+        data.payments,
+      );
+    if (
+      kind === 'check' &&
+      guestBill &&
+      order.paymentMethod !== 'owner_internal' &&
+      order.property.collectionPolicy
+    ) {
+      const policy = policyOf(order.property.collectionPolicy);
+      data.lookup = policy.code;
+      if (policy.print && settlement.showBalance) {
+        const a = await this.prisma.collectionAllocation.findFirst({
+          where: {
+            propertyId: order.propertyId,
+            orderId: order.id,
+            outletId: order.outletId,
+            state: 'active',
+            mode: { in: ['pool', 'instant'] },
+            amount: Number(settlement.balance),
+            revision: order.financialRevision,
+            expires: { gt: new Date(Date.now() + 60000) },
+          },
+        });
+        const account = instruction.safeParse(a?.details);
+        if (
+          a &&
+          account.success &&
+          (!a.accountId ||
+            (await this.prisma.collectionAccount.count({
+              where: { id: a.accountId, propertyId: order.propertyId, status: 'active' },
+            })))
+        )
+          data.transfer = { ...account.data, ref: a.ref, expires: a.expires };
       }
     }
     if (kind === 'refund' && settlement.refunded <= 0n)
@@ -900,7 +943,13 @@ export class OrderService {
               select: {
                 id: true,
                 propertyId: true,
-                property: { select: { checkoutMethods: true, collectionPolicy:true, serviceChargeRevision: true } },
+                property: {
+                  select: {
+                    checkoutMethods: true,
+                    collectionPolicy: true,
+                    serviceChargeRevision: true,
+                  },
+                },
               },
             });
             if (!outlet) throw new NotFoundException('Outlet unavailable');
@@ -911,8 +960,10 @@ export class OrderService {
               this.assertRequestHash(prior.idempotencyRequestHash, hash);
               return prior;
             }
-            if (!takesOrders(actor,outlet.propertyId,outlet.id))
-              throw new ForbiddenException('An operational order taker is required at this outlet.');
+            if (!takesOrders(actor, outlet.propertyId, outlet.id))
+              throw new ForbiddenException(
+                'An operational order taker is required at this outlet.',
+              );
             if (
               draft.pricingRevision !== undefined &&
               outlet.property.serviceChargeRevision !== draft.pricingRevision
@@ -971,7 +1022,10 @@ export class OrderService {
               throw new BadRequestException('Choose a table at this outlet');
             const method = draft.payment?.method ?? 'cash_on_delivery';
             let stay: { stayId: string; verification: string } | undefined;
-            if (!internal && !available(outlet.property,outlet.id,await staffSurface(tx,actor)).includes(method))
+            if (
+              !internal &&
+              !available(outlet.property, outlet.id, await staffSurface(tx, actor)).includes(method)
+            )
               throw new ConflictException('This payment method is disabled.');
             if (method === 'card' || method === 'room_charge') {
               const allowed = await this.assistedPolicy?.forProperty(tx, outlet.propertyId);
@@ -1158,7 +1212,12 @@ export class OrderService {
     }
     if (
       !assisted?.internal &&
-      ((input.directChannel && (assisted||input.paymentMethod!=='card'))||!available(cart.outlet.property,cart.outletId,assisted?await staffSurface(tx,assisted.actor):'guest').includes(input.directChannel??input.paymentMethod))
+      ((input.directChannel && (assisted || input.paymentMethod !== 'card')) ||
+        !available(
+          cart.outlet.property,
+          cart.outletId,
+          assisted ? await staffSurface(tx, assisted.actor) : 'guest',
+        ).includes(input.directChannel ?? input.paymentMethod))
     ) {
       throw new ConflictException(
         'This payment method has been disabled. Refresh checkout and choose an available method.',
@@ -1390,7 +1449,8 @@ export class OrderService {
         totalMinor: Number(totals.total),
         currency: cart.outlet.property.baseCurrency,
         trackCashCollection: !assisted?.internal,
-        directChannel:input.directChannel, paymentMethod: assisted?.internal ? 'owner_internal' : input.paymentMethod,
+        directChannel: input.directChannel,
+        paymentMethod: assisted?.internal ? 'owner_internal' : input.paymentMethod,
         invoiceType: input.buyer?.kind ?? 'b2c',
         buyerTin: input.buyer?.tin,
         buyerName: input.buyer?.name,
@@ -1447,7 +1507,14 @@ export class OrderService {
       data: { status: 'placed', scheduledFor: input.scheduledFor ? fulfilmentAt : null },
     });
     if (cartUpdate.count !== 1) this.revisionConflict();
-    if(cart.outlet.property.collectionPolicy)await assignAtPlacement(tx,order,cart.outlet.property,assisted?await staffSurface(tx,assisted.actor):'guest',assisted?.actor.id);
+    if (cart.outlet.property.collectionPolicy)
+      await assignAtPlacement(
+        tx,
+        order,
+        cart.outlet.property,
+        assisted ? await staffSurface(tx, assisted.actor) : 'guest',
+        assisted?.actor.id,
+      );
     return { order, checkoutVat };
   }
 
@@ -1467,7 +1534,7 @@ export class OrderService {
           if (input.expectedTotalMinor !== undefined) {
             const target = await tx.order.findFirst({
               where: {
-                ...await guestDocumentScope(tx,actor,outletId,reference),
+                ...(await guestDocumentScope(tx, actor, outletId, reference)),
                 OR: [{ id: reference }, { number: reference }],
               },
               select: { id: true },
@@ -1479,9 +1546,9 @@ export class OrderService {
           const order = await editableOrder(tx, actor, outletId, reference);
           // Cross-outlet receipt access applies only to the linked bill. All
           // pricing, stock movements and audit entries use the selling outlet.
-          outletId=order.outletId;
+          outletId = order.outletId;
           const { id, revision, outlet, propertyId, currency } = order;
-          if(input.additions.length&&!takesOrders(actor,propertyId,outletId))
+          if (input.additions.length && !takesOrders(actor, propertyId, outletId))
             throw new ForbiddenException('Only operational order takers can add items.');
           if (revision !== input.revision) this.revisionConflict();
           const reduced = new Map(input.reductions.map((i) => [i.id, i.remaining]));
@@ -2062,7 +2129,8 @@ export class OrderService {
     const credited = sum(order.managerActions);
     return {
       order: {
-        directChannel:order.directChannel??undefined,posCollection: order.posCollection,
+        directChannel: order.directChannel ?? undefined,
+        posCollection: order.posCollection,
         transferAccount: order.transferAccount,
         id: order.id,
         number: order.number,

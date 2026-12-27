@@ -352,8 +352,8 @@ export class AuthService {
         id: user.id,
         email: user.email,
         name: user.name,
-        ...(user.isTestAccount && {isTestAccount:true}),
-        ...(/\bsupervisor\b/i.test(user.jobTitle ?? '') && {supervisor:true}),
+        ...(user.isTestAccount && { isTestAccount: true }),
+        ...(/\bsupervisor\b/i.test(user.jobTitle ?? '') && { supervisor: true }),
         roles: user.roleAssignments.map((ra) => ({
           role: ra.role,
           propertyId: ra.propertyId,
@@ -630,9 +630,9 @@ export class AuthService {
             id: session.user.id,
             email: session.user.email,
             name: session.user.name,
-            ...(session.user.isTestAccount && {isTestAccount:true}),
-            ...(/\bsupervisor\b/i.test(session.user.jobTitle ?? '') && {supervisor:true}),
-        roles: session.user.roleAssignments.map((assignment) => ({
+            ...(session.user.isTestAccount && { isTestAccount: true }),
+            ...(/\bsupervisor\b/i.test(session.user.jobTitle ?? '') && { supervisor: true }),
+            roles: session.user.roleAssignments.map((assignment) => ({
               role: assignment.role,
               propertyId: assignment.propertyId,
               outletId: assignment.outletId,

@@ -326,7 +326,8 @@ export function ShiftDuty({
             </label>
             <label>
               Reason
-              <ReasonField category="shift"
+              <ReasonField
+                category="shift"
                 required
                 minLength={3}
                 maxLength={300}

@@ -1,4 +1,4 @@
-import {groupEdit} from '../staff/custom-groups.js';
+import { groupEdit } from '../staff/custom-groups.js';
 import { AllowTask } from '../staff/tasks.js';
 import { taskEdit, type TaskEdit } from '../staff/tasks.js';
 import { operationsEdit, simulate } from '../manager/pos-operations.js';
@@ -674,40 +674,52 @@ export class AdminController {
   }
   @Get('properties/:propertyId/credentials')
   @Roles('group_admin')
-  @Header('Cache-Control','private, no-store')
-  vault(@Param('propertyId',ParseUUIDPipe) p:string,@CurrentUser() actor:StaffUserData) {
-    return this.userService.credentialVault(p,actor);
+  @Header('Cache-Control', 'private, no-store')
+  vault(@Param('propertyId', ParseUUIDPipe) p: string, @CurrentUser() actor: StaffUserData) {
+    return this.userService.credentialVault(p, actor);
   }
 
   @Post('properties/:propertyId/credentials')
   @Roles('group_admin')
-  @Header('Cache-Control','private, no-store')
+  @Header('Cache-Control', 'private, no-store')
   @HttpCode(200)
-  updateVault(@Param('propertyId',ParseUUIDPipe) p:string,@CurrentUser() actor:StaffUserData,
-    @Headers('x-step-up-token') proof:string|undefined,@Body() body:unknown) {
-    this.requireStepUp(proof,actor.id);
-    return this.userService.credentialVault(p,actor,body??null);
+  updateVault(
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @CurrentUser() actor: StaffUserData,
+    @Headers('x-step-up-token') proof: string | undefined,
+    @Body() body: unknown,
+  ) {
+    this.requireStepUp(proof, actor.id);
+    return this.userService.credentialVault(p, actor, body ?? null);
   }
 
   @Get('properties/:propertyId/access-groups')
   @Roles('group_admin')
-  @Header('Cache-Control','private, no-store')
-  groups(@CurrentUser() actor:StaffUserData,@Param('propertyId',ParseUUIDPipe) p:string){
-    return this.userService.customGroups(p,actor);
+  @Header('Cache-Control', 'private, no-store')
+  groups(@CurrentUser() actor: StaffUserData, @Param('propertyId', ParseUUIDPipe) p: string) {
+    return this.userService.customGroups(p, actor);
   }
   @Put('properties/:propertyId/access-groups')
   @Roles('group_admin')
-  saveGroup(@CurrentUser() actor:StaffUserData,@Param('propertyId',ParseUUIDPipe) p:string,
-    @Headers('x-step-up-token') proof:string|undefined,@Body(new ZodValidationPipe(groupEdit)) edit:z.infer<typeof groupEdit>){
-    this.requireStepUp(proof,actor.id);
-    return this.userService.customGroups(p,actor,edit);
+  saveGroup(
+    @CurrentUser() actor: StaffUserData,
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @Headers('x-step-up-token') proof: string | undefined,
+    @Body(new ZodValidationPipe(groupEdit)) edit: z.infer<typeof groupEdit>,
+  ) {
+    this.requireStepUp(proof, actor.id);
+    return this.userService.customGroups(p, actor, edit);
   }
 
   @Get('properties/:propertyId/access-review/:targetId')
   @Roles('group_admin')
-  @Header('Cache-Control','private, no-store')
-  reviewStaff(@CurrentUser() actor: StaffUserData,@Param('propertyId',ParseUUIDPipe) p:string,@Param('targetId',ParseUUIDPipe) id:string){
-    return this.userService.reviewStaff(actor,p,id);
+  @Header('Cache-Control', 'private, no-store')
+  reviewStaff(
+    @CurrentUser() actor: StaffUserData,
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @Param('targetId', ParseUUIDPipe) id: string,
+  ) {
+    return this.userService.reviewStaff(actor, p, id);
   }
 
   @Put('properties/:propertyId/page-access')

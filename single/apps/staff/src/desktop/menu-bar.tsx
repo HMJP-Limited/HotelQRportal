@@ -29,7 +29,13 @@ import { pos } from './bridge.js';
 import { captionId } from './window-header.js';
 import './menu-bar.css';
 
-type Command = { active?: boolean; count?: number; label: string; icon: LucideIcon; run: () => void };
+type Command = {
+  active?: boolean;
+  count?: number;
+  label: string;
+  icon: LucideIcon;
+  run: () => void;
+};
 type Entry = StaffNavItem | Command;
 export type DesktopMenuGroup = { label: string; icon: LucideIcon; entries: Entry[] };
 const openButton = (label: string) =>
@@ -59,116 +65,154 @@ export function DesktopMenuBar({
   executive: boolean;
 }) {
   const ops = ['Operations', 'Breakfast'];
-  const finance = ['Accounting','Finance & reports'];
-  const groups: DesktopMenuGroup[] = workspaceGroups ?? [
-    {
-      label: 'File',
-      icon: UserRound,
-      entries: [
-        ...items.filter((item) => item.to === '/security'),
-        ...(pos?.practice
-          ? []
-          : [
-              {
-                label: 'My PIN & profile',
-                icon: KeyRound,
-                run: () => openButton('My PIN & profile'),
-              },
-            ]),
-        { label: 'Lock terminal', icon: LockKeyhole, run: () => openButton('Lock terminal') },
-      ],
-    },
-    {
-      label: 'Orders',
-      icon: ClipboardList,
-      entries: [
-        ...items.filter(
-          (item) =>
-            sidebarGroup(item) === 'Orders & payments' && item.to !== '/assisted-orders/cashier',
+  const finance = ['Accounting', 'Finance & reports'];
+  const groups: DesktopMenuGroup[] =
+    workspaceGroups ??
+    [
+      {
+        label: 'File',
+        icon: UserRound,
+        entries: [
+          ...items.filter((item) => item.to === '/security'),
+          ...(pos?.practice
+            ? []
+            : [
+                {
+                  label: 'My PIN & profile',
+                  icon: KeyRound,
+                  run: () => openButton('My PIN & profile'),
+                },
+              ]),
+          { label: 'Lock terminal', icon: LockKeyhole, run: () => openButton('Lock terminal') },
+        ],
+      },
+      {
+        label: 'Orders',
+        icon: ClipboardList,
+        entries: [
+          ...items.filter(
+            (item) =>
+              sidebarGroup(item) === 'Orders & payments' && item.to !== '/assisted-orders/cashier',
+          ),
+          ...(executive
+            ? [
+                {
+                  label: 'Executive orders',
+                  icon: ShieldCheck,
+                  run: () => openButton('Executive orders'),
+                },
+              ]
+            : []),
+        ],
+      },
+      {
+        label: 'Split Orders',
+        icon: ClipboardList,
+        entries: items.filter((i) => sidebarGroup(i) === 'Split Orders'),
+      },
+      {
+        label: 'Operations',
+        icon: Store,
+        entries: items.filter(
+          (item) => ops.includes(sidebarGroup(item)) && item.to !== '/security',
         ),
-        ...(executive
-          ? [
-              {
-                label: 'Executive orders',
-                icon: ShieldCheck,
-                run: () => openButton('Executive orders'),
-              },
-            ]
-          : []),
-      ],
-    },
-    {
-      label:'Split Orders',icon:ClipboardList,entries:items.filter(i=>sidebarGroup(i)==='Split Orders')
-    },{
-      label: 'Operations',
-      icon: Store,
-      entries: items.filter((item) => ops.includes(sidebarGroup(item)) && item.to !== '/security'),
-    },
-    {
-      label: 'Finance',
-      icon: Wallet,
-      entries: items.filter(
-        (item) => finance.includes(sidebarGroup(item)) || item.to === '/assisted-orders/cashier',
-      ),
-    },
-    {
-      label: 'Transaction Centre',icon:ClipboardList,entries:items.filter(i=>sidebarGroup(i)==='Transaction Centre')
-    }, {
-      label:'Outlet stock',icon:ClipboardList,entries:items.filter(i=>sidebarGroup(i)==='Outlet stock')
-    }, {
-      label:'Credentials',icon:KeyRound,entries:items.filter(i=>sidebarGroup(i)==='Credentials')
-    }, {
-      label:'Shifts & team',icon:ClipboardList,entries:items.filter(i=>sidebarGroup(i)==='Shifts & team')
-    }, {
-      label: 'God View',icon:ClipboardList,entries:items.filter(i=>sidebarGroup(i)==='God View')
-    }, {
-      label: 'Tax & Compliance',icon:ClipboardList,entries:items.filter(i=>sidebarGroup(i)==='Tax & Compliance')
-    }, {
-      label: 'Management',
-      icon: Settings2,
-      entries: items.filter(
-        (item) =>
-          ![...ops, ...finance,'Credentials','Outlet stock', 'Tax & Compliance', 'Shifts & team', 'God View', 'Transaction Centre', 'Orders & payments'].includes(sidebarGroup(item)) &&
-          item.to !== '/security',
-      ),
-    },
-    {
-      label: 'View',
-      icon: Eye,
-      entries: [
-        { label: 'Find a page', icon: Search, run: search },
-        { label: 'Refresh workspace', icon: RefreshCw, run: refresh },
-        {
-          label: 'Toggle full screen',
-          icon: Maximize,
-          run: () => {
-            void pos?.fullscreen();
+      },
+      {
+        label: 'Finance',
+        icon: Wallet,
+        entries: items.filter(
+          (item) => finance.includes(sidebarGroup(item)) || item.to === '/assisted-orders/cashier',
+        ),
+      },
+      {
+        label: 'Transaction Centre',
+        icon: ClipboardList,
+        entries: items.filter((i) => sidebarGroup(i) === 'Transaction Centre'),
+      },
+      {
+        label: 'Outlet stock',
+        icon: ClipboardList,
+        entries: items.filter((i) => sidebarGroup(i) === 'Outlet stock'),
+      },
+      {
+        label: 'Credentials',
+        icon: KeyRound,
+        entries: items.filter((i) => sidebarGroup(i) === 'Credentials'),
+      },
+      {
+        label: 'Shifts & team',
+        icon: ClipboardList,
+        entries: items.filter((i) => sidebarGroup(i) === 'Shifts & team'),
+      },
+      {
+        label: 'God View',
+        icon: ClipboardList,
+        entries: items.filter((i) => sidebarGroup(i) === 'God View'),
+      },
+      {
+        label: 'Tax & Compliance',
+        icon: ClipboardList,
+        entries: items.filter((i) => sidebarGroup(i) === 'Tax & Compliance'),
+      },
+      {
+        label: 'Management',
+        icon: Settings2,
+        entries: items.filter(
+          (item) =>
+            ![
+              ...ops,
+              ...finance,
+              'Credentials',
+              'Outlet stock',
+              'Tax & Compliance',
+              'Shifts & team',
+              'God View',
+              'Transaction Centre',
+              'Orders & payments',
+            ].includes(sidebarGroup(item)) && item.to !== '/security',
+        ),
+      },
+      {
+        label: 'View',
+        icon: Eye,
+        entries: [
+          { label: 'Find a page', icon: Search, run: search },
+          { label: 'Refresh workspace', icon: RefreshCw, run: refresh },
+          {
+            label: 'Toggle full screen',
+            icon: Maximize,
+            run: () => {
+              void pos?.fullscreen();
+            },
           },
-        },
-        { label: 'POS terminal', icon: MonitorCog, run: () => openButton('POS terminal') },
-      ],
-    },
-    {
-      label: 'Help',
-      icon: BookOpen,
-      entries: [
-        { label: 'Staff guide', icon: BookOpen, run: guide },
-        ...(support
-          ? [
-              {
-                label: 'Staff support',
-                icon: MessageSquare,
-                run: () => openButton('Staff support'),
-              },
-            ]
-          : []),
-      ],
-    },
-  ].filter((group) => group.entries.length);
+          { label: 'POS terminal', icon: MonitorCog, run: () => openButton('POS terminal') },
+        ],
+      },
+      {
+        label: 'Help',
+        icon: BookOpen,
+        entries: [
+          { label: 'Staff guide', icon: BookOpen, run: guide },
+          ...(support
+            ? [
+                {
+                  label: 'Staff support',
+                  icon: MessageSquare,
+                  run: () => openButton('Staff support'),
+                },
+              ]
+            : []),
+        ],
+      },
+    ].filter((group) => group.entries.length);
 
   const breakpoint = workspaceGroups
-    ? 420 + groups.reduce((n,g)=>n+46+g.label.length*8,0) + (layout==='title_bar'?138:0)
-    : layout==='title_bar'?1510:1370;
+    ? 420 +
+      groups.reduce((n, g) => n + 46 + g.label.length * 8, 0) +
+      (layout === 'title_bar' ? 138 : 0)
+    : layout === 'title_bar'
+      ? 1510
+      : 1370;
   const title = layout === 'title_bar';
   const inline = layout === 'compact';
   const [narrow, setNarrow] = useState(false);
@@ -184,7 +228,7 @@ export function DesktopMenuBar({
   const [focused, setFocused] = useState('File');
 
   useEffect(() => {
-    const media = matchMedia('(max-width: '+breakpoint+'px)');
+    const media = matchMedia('(max-width: ' + breakpoint + 'px)');
     const update = () => setNarrow(media.matches);
     update();
     media.addEventListener('change', update);
@@ -305,7 +349,7 @@ export function DesktopMenuBar({
       ) : (
         <button
           key={entry.label}
-          aria-current={entry.active ? "page" : undefined}
+          aria-current={entry.active ? 'page' : undefined}
           role="menuitem"
           tabIndex={compact ? 0 : -1}
           type="button"
@@ -329,7 +373,11 @@ export function DesktopMenuBar({
       {attention}
     </span>
   );
-  const version = <span className="pos-menu-version" dir="ltr">LadyLynx POS v{pos?.version}</span>;
+  const version = (
+    <span className="pos-menu-version" dir="ltr">
+      LadyLynx POS v{pos?.version}
+    </span>
+  );
   const bar = (
     <div
       className={'pos-menubar pos-menubar--' + layout}

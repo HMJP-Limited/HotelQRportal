@@ -342,19 +342,24 @@ export class StaffManagementService {
   async invite(actor: StaffUserData, input: CreateStaffInvitation, createOnly = false) {
     await this.assertPropertyScope(actor, input.propertyId);
     this.assertRoleGrant(actor, input.role);
-    return this.issueInvitation(actor,input,createOnly);
+    return this.issueInvitation(actor, input, createOnly);
   }
 
-  async inviteTeamMember(actor: StaffUserData, input: CreateStaffInvitation, testing=false) {
+  async inviteTeamMember(actor: StaffUserData, input: CreateStaffInvitation, testing = false) {
     if (actor.lockedStation) throw new ForbiddenException();
-    const { roles } = await reportingRoles(this.prisma,actor,input.propertyId);
-    teamScope(roles,input.propertyId,testing).checkGrant(input.role,input.outletId ?? null);
+    const { roles } = await reportingRoles(this.prisma, actor, input.propertyId);
+    teamScope(roles, input.propertyId, testing).checkGrant(input.role, input.outletId ?? null);
     if (input.outletId === 'unassigned') throw new ForbiddenException();
-    const { delivery } = await this.issueInvitation(actor,input,true,testing);
-    return {delivery};
+    const { delivery } = await this.issueInvitation(actor, input, true, testing);
+    return { delivery };
   }
 
-  private async issueInvitation(actor: StaffUserData, input: CreateStaffInvitation, createOnly: boolean, testing=false) {
+  private async issueInvitation(
+    actor: StaffUserData,
+    input: CreateStaffInvitation,
+    createOnly: boolean,
+    testing = false,
+  ) {
     if (input.role === 'group_admin' && input.outletId)
       throw new BadRequestException('Hotel super admin access must cover the property');
     const outletId = input.outletId ?? null;
@@ -1098,7 +1103,7 @@ export class StaffManagementService {
     await this.prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(712833013)`;
       if (input.status !== 'active') await this.assertAdminContinuity(target.id, tx);
-      await applyStaffStatus(tx,target,input.status);
+      await applyStaffStatus(tx, target, input.status);
     });
     await this.audit.log({
       actorId: actor.id,
@@ -1415,7 +1420,8 @@ export class StaffManagementService {
       where: { id: userId },
       include: { roleAssignments: true },
     });
-    if (!target || (target.isTestAccount && !this.isGroupAdmin(actor))) throw new NotFoundException('Staff user was not found');
+    if (!target || (target.isTestAccount && !this.isGroupAdmin(actor)))
+      throw new NotFoundException('Staff user was not found');
     const visible = await this.visiblePropertyIds(actor);
     const targetProperties = new Set([
       ...(target.propertyId ? [target.propertyId] : []),
@@ -1508,39 +1514,43 @@ function handleDirectoryAssignmentError(error: unknown): never {
   throw error;
 }
 
-export async function applyStaffStatus(tx: Prisma.TransactionClient, target: {id:string;email:string;activatedAt:Date|null}, status: UpdateStaffStatus['status']) {
-  const userId=target.id;
-  const now=new Date();
-      await tx.user.update({
-        where: { id: userId },
-        data: {
-          status,
-          suspendedAt: status === 'suspended' ? now : null,
-          deactivatedAt: status === 'inactive' ? now : null,
-          ...(status === 'active' ? { activatedAt: target.activatedAt ?? now } : {}),
-          ...(status !== 'active' ? { authVersion: { increment: 1 } } : {}),
-        },
-      });
-      if (status !== 'active') {
-        await tx.staffRefreshSession.updateMany({
-          where: { userId, revokedAt: null },
-          data: { revokedAt: now },
-        });
-        await tx.staffAuthChallenge.deleteMany({ where: { userId } });
-      }
-      if (status === 'active') {
-        await tx.staffAuthThrottle.deleteMany({
-          where: { principalHash: authLookupDigest(`password:${target.email.toLowerCase()}`) },
-        });
-      }
-      if (status === 'inactive') {
-        await tx.staffBadge.updateMany({
-          where: { userId, revokedAt: null },
-          data: { revokedAt: now },
-        });
-        await tx.staffCredentialToken.updateMany({
-          where: { userId, consumedAt: null, revokedAt: null },
-          data: { revokedAt: now },
-        });
-      }
+export async function applyStaffStatus(
+  tx: Prisma.TransactionClient,
+  target: { id: string; email: string; activatedAt: Date | null },
+  status: UpdateStaffStatus['status'],
+) {
+  const userId = target.id;
+  const now = new Date();
+  await tx.user.update({
+    where: { id: userId },
+    data: {
+      status,
+      suspendedAt: status === 'suspended' ? now : null,
+      deactivatedAt: status === 'inactive' ? now : null,
+      ...(status === 'active' ? { activatedAt: target.activatedAt ?? now } : {}),
+      ...(status !== 'active' ? { authVersion: { increment: 1 } } : {}),
+    },
+  });
+  if (status !== 'active') {
+    await tx.staffRefreshSession.updateMany({
+      where: { userId, revokedAt: null },
+      data: { revokedAt: now },
+    });
+    await tx.staffAuthChallenge.deleteMany({ where: { userId } });
+  }
+  if (status === 'active') {
+    await tx.staffAuthThrottle.deleteMany({
+      where: { principalHash: authLookupDigest(`password:${target.email.toLowerCase()}`) },
+    });
+  }
+  if (status === 'inactive') {
+    await tx.staffBadge.updateMany({
+      where: { userId, revokedAt: null },
+      data: { revokedAt: now },
+    });
+    await tx.staffCredentialToken.updateMany({
+      where: { userId, consumedAt: null, revokedAt: null },
+      data: { revokedAt: now },
+    });
+  }
 }

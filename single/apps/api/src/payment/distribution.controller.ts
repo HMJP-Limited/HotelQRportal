@@ -60,7 +60,7 @@ const actions = z.discriminatedUnion('type', [
     name: z.string().trim().min(2).max(100).optional(),
   }),
   z.object({ type: z.literal('sync') }),
-  z.object({type:z.literal('schedule'),ref,to:ref,note:reason,due:z.string().datetime()}),
+  z.object({ type: z.literal('schedule'), ref, to: ref, note: reason, due: z.string().datetime() }),
   z.object({ type: z.literal('poolCode'), config: schema, profile: ref }),
   z.object({
     type: z.enum(['request', 'release', 'hold', 'resolve', 'acknowledge', 'withdraw']),
@@ -369,7 +369,11 @@ export class DistributionController {
     if (!data.success)
       throw new BadRequestException(data.error.issues[0]?.message ?? 'Check settings');
     const b = data.data;
-    if (['approve', 'reject', 'release', 'resolve','schedule'].includes(b.type) ? !approver : !operator)
+    if (
+      ['approve', 'reject', 'release', 'resolve', 'schedule'].includes(b.type)
+        ? !approver
+        : !operator
+    )
       throw new ForbiddenException();
     const gateway = () => this.service.gateway(p);
     if (b.type === 'bank')
@@ -396,16 +400,20 @@ export class DistributionController {
       await event(this.db, p, a.id, 'created code', code.split_code, profile.name);
       return code;
     }
-    if(b.type==='schedule'){
-      const due=new Date(b.due)
-      requireValid(v?.config.enabled&& +due>Date.now()+60000&&+due<Date.now()+30*86400000,'Choose a time in the next 30 days with distribution enabled.')
-      await this.db.$transaction(async tx=>{
-        const n=await tx.$executeRaw`update ps_lines l set state='scheduled',checker=${a.id},updated=now() from ps_plans d where d.ref=l.ref and d.property_id=${p} and d.issue is null and d.recovered=0 and l.ref=${b.ref} and l.recipient=${b.to} and l.state='requested' and l.maker<>${a.id}`
-        requireValid(n===1,'Check the payout and independent approval.')
-        await tx.$executeRaw`insert into ps_payout_queue(property_id,ref,recipient,actor,due,state,version) values(${p},${b.ref},${b.to},${a.id},${due},'scheduled',${v.version}) on conflict(property_id,ref,recipient) do update set actor=excluded.actor,version=excluded.version,due=excluded.due,state='scheduled',updated=now()`
-        await event(tx,p,a.id,'payout scheduled',b.ref,b.to+' '+b.due+' '+b.note)
-      })
-      return {ok:true}
+    if (b.type === 'schedule') {
+      const due = new Date(b.due);
+      requireValid(
+        v?.config.enabled && +due > Date.now() + 60000 && +due < Date.now() + 30 * 86400000,
+        'Choose a time in the next 30 days with distribution enabled.',
+      );
+      await this.db.$transaction(async (tx) => {
+        const n =
+          await tx.$executeRaw`update ps_lines l set state='scheduled',checker=${a.id},updated=now() from ps_plans d where d.ref=l.ref and d.property_id=${p} and d.issue is null and d.recovered=0 and l.ref=${b.ref} and l.recipient=${b.to} and l.state='requested' and l.maker<>${a.id}`;
+        requireValid(n === 1, 'Check the payout and independent approval.');
+        await tx.$executeRaw`insert into ps_payout_queue(property_id,ref,recipient,actor,due,state,version) values(${p},${b.ref},${b.to},${a.id},${due},'scheduled',${v.version}) on conflict(property_id,ref,recipient) do update set actor=excluded.actor,version=excluded.version,due=excluded.due,state='scheduled',updated=now()`;
+        await event(tx, p, a.id, 'payout scheduled', b.ref, b.to + ' ' + b.due + ' ' + b.note);
+      });
+      return { ok: true };
     }
     if (b.type === 'release') {
       await payout(this.db, await gateway(), p, a.id, b.ref, b.to, b.note, v?.version);
@@ -487,9 +495,9 @@ export class DistributionController {
         await event(tx, p, a.id, b.type, String(b.version), b.note);
       } else if ('ref' in b) {
         let n = 0;
-        if(b.type==='withdraw'){
-          await tx.$executeRaw`update ps_payout_queue set state='cancelled',updated=now() where property_id=${p} and ref=${b.ref} and recipient=${b.to} and state in ('scheduled','blocked')`
-          await tx.$executeRaw`update ps_lines l set state='requested' from ps_plans d where d.ref=l.ref and d.property_id=${p} and l.ref=${b.ref} and l.recipient=${b.to} and l.state='scheduled'`
+        if (b.type === 'withdraw') {
+          await tx.$executeRaw`update ps_payout_queue set state='cancelled',updated=now() where property_id=${p} and ref=${b.ref} and recipient=${b.to} and state in ('scheduled','blocked')`;
+          await tx.$executeRaw`update ps_lines l set state='requested' from ps_plans d where d.ref=l.ref and d.property_id=${p} and l.ref=${b.ref} and l.recipient=${b.to} and l.state='scheduled'`;
         }
         if (b.type === 'request' || b.type === 'withdraw') {
           n =

@@ -41,12 +41,12 @@ export class FinanceService {
     private readonly audit: AuditService,
   ) {}
 
-  orders(actor: StaffUserData,query:unknown) {
-    return accountOrders(this.prisma,actor,query);
+  orders(actor: StaffUserData, query: unknown) {
+    return accountOrders(this.prisma, actor, query);
   }
 
-  dashboard(actor: StaffUserData,query:unknown) {
-    return accountDashboard(this.prisma,actor,query);
+  dashboard(actor: StaffUserData, query: unknown) {
+    return accountDashboard(this.prisma, actor, query);
   }
   async workspace(actor: StaffUserData) {
     const roles = actor.roles.filter(

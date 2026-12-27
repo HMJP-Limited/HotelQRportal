@@ -1,4 +1,4 @@
-import {cashierAccess} from '@hotelqr/contracts';
+import { cashierAccess } from '@hotelqr/contracts';
 import { registerOutput } from '../printer/register.js';
 import { copies } from '../printer/profiles.js';
 import { terminalBridge } from '../integrations/hotel-bridge.js';

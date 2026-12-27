@@ -68,8 +68,8 @@ it('keeps order history within the chosen hotel dates and operator scope', async
   expect(filter).toMatchObject({
     paymentMethod: 'manual_transfer',
     OR: [
-      { AND: [{propertyId:'p',isSynthetic:false, OR: credited}, { id: {notIn: []} }] },
-      { propertyId:'p',isSynthetic:false, OR: credited, id:{in:[]} },
+      { AND: [{ propertyId: 'p', isSynthetic: false, OR: credited }, { id: { notIn: [] } }] },
+      { propertyId: 'p', isSynthetic: false, OR: credited, id: { in: [] } },
     ],
     placedAt: { gte: new Date('2025-12-27T23:00Z'), lt: new Date('2026-01-02T23:00Z') },
   });
@@ -84,7 +84,9 @@ it('restricts management history to the property and outlets of qualifying roles
   let promoted = false;
   const id = '75619f15-c02b-494c-b570-d9466ef795db';
   const db = {
-    roleAssignment: {findMany: async () => promoted ? [{propertyId:'p',role:'manager',outletId:id}] : []},
+    roleAssignment: {
+      findMany: async () => (promoted ? [{ propertyId: 'p', role: 'manager', outletId: id }] : []),
+    },
     $queryRaw: async () => [],
     property: { findFirstOrThrow: async () => ({ name: 'Test', timeZone: 'UTC' }) },
     outlet: { findMany: async () => [{ id, nameI18n: { en: 'Test' } }] },
@@ -121,14 +123,19 @@ it('restricts management history to the property and outlets of qualifying roles
     expect(where).toMatchObject({
       paymentMethod: 'manual_pos',
       OR: [
-        {AND: [{propertyId:'p',isSynthetic:false,outlet:{propertyId:'p'}}, {id:{notIn:[]}}]},
-        {propertyId:'p',isSynthetic:false,id:{in:[]}},
+        {
+          AND: [
+            { propertyId: 'p', isSynthetic: false, outlet: { propertyId: 'p' } },
+            { id: { notIn: [] } },
+          ],
+        },
+        { propertyId: 'p', isSynthetic: false, id: { in: [] } },
       ],
     });
     const ordinary = (where as any).OR[0].AND[0];
     expect(ordinary).not.toHaveProperty('events');
     expect(ordinary.outlet.OR.length).toBeGreaterThan(0);
-    for (const site of ordinary.outlet.OR) expect(site).toEqual({propertyId:'p', id});
+    for (const site of ordinary.outlet.OR) expect(site).toEqual({ propertyId: 'p', id });
   }
   await expect(allOrders(db, manager, 'third', query)).rejects.toThrow();
   expect(() => historyQuery.parse({ view: 'management' })).toThrow();

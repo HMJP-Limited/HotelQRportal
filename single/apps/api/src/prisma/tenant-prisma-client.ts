@@ -5,7 +5,10 @@ import { addTenantProperty, currentTenantScope } from './tenant-context.js';
 type Where = Record<string, unknown>;
 
 const directPropertyModels = new Set([
-  "CollectionAccount", "CollectionAllocation", "CollectionCredit", "WalletPosting",
+  'CollectionAccount',
+  'CollectionAllocation',
+  'CollectionCredit',
+  'WalletPosting',
   'McpPolicy',
   'McpClient',
   'McpGrant',
@@ -96,19 +99,34 @@ export class TenantPrismaClient extends PrismaClient {
 
 // The financial retention worker and statutory processes use the full, unmodified ledger.
 const historicalRead = new AsyncLocalStorage<boolean>();
-export function salesLedger<T>(include:boolean, f:()=>Promise<T>) {
- return historicalRead.run(include,f);
+export function salesLedger<T>(include: boolean, f: () => Promise<T>) {
+  return historicalRead.run(include, f);
 }
-const saleChildren = new Set(['OrderItem','OrderEvent','CashCollection','CashPayout','Payment','ManagerActionRequest','PmsPosting','OrderAttribution']);
+const saleChildren = new Set([
+  'OrderItem',
+  'OrderEvent',
+  'CashCollection',
+  'CashPayout',
+  'Payment',
+  'ManagerActionRequest',
+  'PmsPosting',
+  'OrderAttribution',
+]);
 export const tenantMiddleware: Prisma.Middleware = async (params, next) => {
   const scope = currentTenantScope();
-  if (scope && params.model && scopedOperations.has(params.action) && params.action !== 'upsert' && !historicalRead.getStore()) {
+  if (
+    scope &&
+    params.model &&
+    scopedOperations.has(params.action) &&
+    params.action !== 'upsert' &&
+    !historicalRead.getStore()
+  ) {
     const active = { retiredBatchId: null };
-    const guard = params.model === 'Order' ? active :
-      saleChildren.has(params.model) ? {order:active} : null;
+    const guard =
+      params.model === 'Order' ? active : saleChildren.has(params.model) ? { order: active } : null;
     if (guard) {
-      const where=params.args?.where ?? {};
-      params.args={...params.args,where:{...where,AND:[...whereList(where.AND),guard]}};
+      const where = params.args?.where ?? {};
+      params.args = { ...params.args, where: { ...where, AND: [...whereList(where.AND), guard] } };
     }
   }
   if (!scope || !params.model) return next(params);

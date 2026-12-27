@@ -1,6 +1,6 @@
-import {assertCollectionWindow} from './shift-balances.js';
-import {manual as recordDistribution} from '../payment/distribution-ledger.js';
-import {available} from "../payment/collections-policy.js";
+import { assertCollectionWindow } from './shift-balances.js';
+import { manual as recordDistribution } from '../payment/distribution-ledger.js';
+import { available } from '../payment/collections-policy.js';
 import { retiredReference } from './recorded-method.js';
 import {
   BadRequestException,
@@ -166,7 +166,14 @@ export class OfflineFinanceController {
         ...assistedOutletScope(actor, true),
       },
       select: {
-        property: { select: { timeZone: true, baseCurrency: true, checkoutMethods: true,collectionPolicy:true } },
+        property: {
+          select: {
+            timeZone: true,
+            baseCurrency: true,
+            checkoutMethods: true,
+            collectionPolicy: true,
+          },
+        },
       },
     });
     if (!outlet || outlet.property.baseCurrency !== 'NGN') throw new ForbiddenException();
@@ -174,7 +181,11 @@ export class OfflineFinanceController {
       deviceId: device.id,
       propertyId: device.propertyId,
       zone: outlet.property.timeZone,
-      methods: available(outlet.property,outletId,device.platform==="windows"?"desktop":"mobile").filter(
+      methods: available(
+        outlet.property,
+        outletId,
+        device.platform === 'windows' ? 'desktop' : 'mobile',
+      ).filter(
         (m) =>
           m === 'manual_transfer' ||
           m === 'manual_pos' ||
@@ -436,7 +447,7 @@ export class OfflineFinanceController {
             })
           )
             fail('Payment still in progress. Check settlement first.');
-          await assertCollectionWindow(tx,id);
+          await assertCollectionWindow(tx, id);
           if (e.method === 'cash_on_delivery') {
             if (
               !o.trackCashCollection ||
@@ -462,7 +473,15 @@ export class OfflineFinanceController {
                 collectedAt: new Date(e.at),
               },
             });
-            await recordDistribution(tx,propertyId,id,cash.id,cash.amountMinor,'desktop',null);
+            await recordDistribution(
+              tx,
+              propertyId,
+              id,
+              cash.id,
+              cash.amountMinor,
+              'desktop',
+              null,
+            );
             posted.push({
               id: e.id,
               collectionId: cash.id,
@@ -492,7 +511,15 @@ export class OfflineFinanceController {
                 capturedAt: new Date(),
               },
             });
-            await recordDistribution(tx,propertyId,id,payment.id,payment.amountMinor,'desktop',payment.id);
+            await recordDistribution(
+              tx,
+              propertyId,
+              id,
+              payment.id,
+              payment.amountMinor,
+              'desktop',
+              payment.id,
+            );
             await tx.auditLog.create({
               data: {
                 propertyId,

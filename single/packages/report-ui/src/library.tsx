@@ -1,4 +1,4 @@
-import {ReasonField} from './reason-field.js';
+import { ReasonField } from './reason-field.js';
 import { LoadingSkeleton } from '@hotelqr/auth-ui/loading-skeleton';
 import {
   CheckCircle2,
@@ -792,20 +792,42 @@ export function ReportLibrary({
                     </button>
                   )}
                   {run.status !== 'expired' && (
-                    <form key={run.id + String(run.hold)} onSubmit={(e) => {
-                      e.preventDefault();
-                      const form=e.currentTarget;
-                      const reason=String(new FormData(form).get('reason')??'').trim();
-                      if(reason.length<8)return;
-                      const submitter=(e.nativeEvent as SubmitEvent).submitter;
-                      if(submitter?.getAttribute('value')==='hold')void act(`/api/v1/reports/runs/${run.id}/hold`,{hold:!run.hold,reason},'PATCH');
-                      else if(submitter?.getAttribute('value')==='correct')void act(`/api/v1/reports/runs/${run.id}/regenerate`,{reason});
-                    }}>
-                      <label>Reason for correction or retention change
-                        <ReasonField category="review" minLength={8} name="reason" required disabled={busy}/>
+                    <form
+                      key={run.id + String(run.hold)}
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        const form = e.currentTarget;
+                        const reason = String(new FormData(form).get('reason') ?? '').trim();
+                        if (reason.length < 8) return;
+                        const submitter = (e.nativeEvent as SubmitEvent).submitter;
+                        if (submitter?.getAttribute('value') === 'hold')
+                          void act(
+                            `/api/v1/reports/runs/${run.id}/hold`,
+                            { hold: !run.hold, reason },
+                            'PATCH',
+                          );
+                        else if (submitter?.getAttribute('value') === 'correct')
+                          void act(`/api/v1/reports/runs/${run.id}/regenerate`, { reason });
+                      }}
+                    >
+                      <label>
+                        Reason for correction or retention change
+                        <ReasonField
+                          category="review"
+                          minLength={8}
+                          name="reason"
+                          required
+                          disabled={busy}
+                        />
                       </label>
-                      {['ready','failed'].includes(run.status)&&<button type="submit" value="correct" disabled={busy}>Generate corrected version</button>}
-                      <button type="submit" value="hold" disabled={busy}>{run.hold ? 'Release retention hold' : 'Place retention hold'}</button>
+                      {['ready', 'failed'].includes(run.status) && (
+                        <button type="submit" value="correct" disabled={busy}>
+                          Generate corrected version
+                        </button>
+                      )}
+                      <button type="submit" value="hold" disabled={busy}>
+                        {run.hold ? 'Release retention hold' : 'Place retention hold'}
+                      </button>
                     </form>
                   )}
                 </div>

@@ -36,8 +36,8 @@ export async function editableOrder(
 ) {
   const order = await db.order.findFirst({
     where: {
-      ...await guestDocumentScope(db,actor,outletId,reference),
-      AND:[{outlet:{status:'active'}}],
+      ...(await guestDocumentScope(db, actor, outletId, reference)),
+      AND: [{ outlet: { status: 'active' } }],
       OR: [{ id: reference }, { number: reference }],
     },
     include: {
@@ -105,7 +105,7 @@ export async function editableOrder(
   if (
     await db.businessDay.findFirst({
       where: {
-        outletId:order.outletId,
+        outletId: order.outletId,
         status: { not: 'open' },
         openedAt: { lte: order.placedAt },
         closedAt: { gte: order.placedAt },

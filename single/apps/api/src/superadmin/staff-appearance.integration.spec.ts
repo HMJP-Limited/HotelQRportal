@@ -149,7 +149,11 @@ describe.sequential(
       const id = ids[0]!;
       const settings = defaultDeskPolicy();
       expect(await inHotel(() => service.policy(owner, id))).toEqual(settings);
-      settings.groupThemes={director:'stores',supervisor:'accounts',cashier:'heritage_desk'};
+      settings.groupThemes = {
+        director: 'stores',
+        supervisor: 'accounts',
+        cashier: 'heritage_desk',
+      };
       expect(settings.allowWorkspace).toBe(false);
       settings.themes.accounts.header = 'white';
       settings.sections.cashier = 'inter';

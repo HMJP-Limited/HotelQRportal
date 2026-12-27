@@ -23,8 +23,9 @@ function cachedAppearance(id?: string): StaffAppearance | undefined {
 }
 
 function applyAppearance(theme: StaffPortalTheme) {
-  const forced=document.documentElement.dataset.deskMode;
-  document.documentElement.dataset.posMode = forced ?? (theme === 'graphite_night' ? 'dark' : 'light');
+  const forced = document.documentElement.dataset.deskMode;
+  document.documentElement.dataset.posMode =
+    forced ?? (theme === 'graphite_night' ? 'dark' : 'light');
   const design = staffPortalDesign(theme);
   const root = document.documentElement;
   root.dataset.staffTheme = theme;
@@ -58,13 +59,13 @@ export function useStaffAppearance() {
   });
 }
 
-export function StaffAppearanceSync({override}:{override?:StaffPortalTheme}) {
+export function StaffAppearanceSync({ override }: { override?: StaffPortalTheme }) {
   const queryClient = useQueryClient();
   const appearance = useStaffAppearance();
   const id = currentUser()?.id;
   useLayoutEffect(() => {
     const theme = appearance.data?.theme ?? 'slate_operations';
-    applyAppearance(override??theme);
+    applyAppearance(override ?? theme);
     if (id && appearance.data) {
       try {
         localStorage.setItem(cacheKey(id), theme);
@@ -72,7 +73,7 @@ export function StaffAppearanceSync({override}:{override?:StaffPortalTheme}) {
         /* Storage is optional. */
       }
     }
-  }, [appearance.data, id,override]);
+  }, [appearance.data, id, override]);
   useEffect(() => {
     const sync = (event: StorageEvent) => {
       if (id && event.key === cacheKey(id))

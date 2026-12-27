@@ -1,16 +1,16 @@
-import {OwnerOrders} from '@hotelqr/report-ui';
-import {saveOwnerStatement} from '../desktop/owner-statement.js';
-import {DesktopActions,LockTerminal,TerminalSettings} from '../desktop/toolbar.js';
-import {ProfileSettings} from '../desktop/profiles.js';
-import {PosGuide} from '../desktop/guide.js';
-import {StaffSupport} from '../features/staff-support.js';
-import {canSee} from '../lib/portal-policy.js';
-import {TerminalInfo} from '../desktop/dock.js';
-import {useStaffAlerts} from '../lib/use-staff-alerts.js';
-import type {AlertOutlet} from '../lib/staff-alerts.js';
-import {useQuery} from '@tanstack/react-query';
-import {IncomingOrders} from '../desktop/incoming.js';
-import {Preparation} from '../features/preparation.js';
+import { OwnerOrders } from '@hotelqr/report-ui';
+import { saveOwnerStatement } from '../desktop/owner-statement.js';
+import { DesktopActions, LockTerminal, TerminalSettings } from '../desktop/toolbar.js';
+import { ProfileSettings } from '../desktop/profiles.js';
+import { PosGuide } from '../desktop/guide.js';
+import { StaffSupport } from '../features/staff-support.js';
+import { canSee } from '../lib/portal-policy.js';
+import { TerminalInfo } from '../desktop/dock.js';
+import { useStaffAlerts } from '../lib/use-staff-alerts.js';
+import type { AlertOutlet } from '../lib/staff-alerts.js';
+import { useQuery } from '@tanstack/react-query';
+import { IncomingOrders } from '../desktop/incoming.js';
+import { Preparation } from '../features/preparation.js';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useQueryClient } from '@tanstack/react-query';
@@ -41,7 +41,7 @@ import { accessToken, clearSession, type StaffIdentity } from '../lib/auth.js';
 import { api } from '../lib/api.js';
 import { DesktopMenuBar, type DesktopMenuGroup } from '../desktop/menu-bar.js';
 import { usePosHeaderLayout } from '../desktop/window-header.js';
-import { DeskStyle,useDeskPolicy } from '../lib/desk-style.js';
+import { DeskStyle, useDeskPolicy } from '../lib/desk-style.js';
 import { pos } from '../desktop/bridge.js';
 import { groupPages, section, workspaceLabel, type Nav } from './navigation.js';
 import './role-frame.css';
@@ -95,16 +95,27 @@ export function RoleFrame({
 }) {
   const client = useQueryClient();
   const layout = usePosHeaderLayout();
-  const settings=useDeskPolicy(user.id,property);
-  const label = workspaceLabel(user.roles, property, finance, director)
-  const group=director?'director':settings.supervisor?'supervisor':!finance?'stock_keeper':label==='Management'?'manager':'accountant'
-  const selected=settings.policy.groupThemes[group]??settings.policy.workspace
-  const theme=selected==='accounts'||selected==='stores'?selected:finance?'accounts':'stores'
-  useEffect(()=>{
-    const html=document.documentElement;
-    html.dataset.workPalette=theme;
-    return ()=>{delete html.dataset.workPalette};
-  },[theme]);
+  const settings = useDeskPolicy(user.id, property);
+  const label = workspaceLabel(user.roles, property, finance, director);
+  const group = director
+    ? 'director'
+    : settings.supervisor
+      ? 'supervisor'
+      : !finance
+        ? 'stock_keeper'
+        : label === 'Management'
+          ? 'manager'
+          : 'accountant';
+  const selected = settings.policy.groupThemes[group] ?? settings.policy.workspace;
+  const theme =
+    selected === 'accounts' || selected === 'stores' ? selected : finance ? 'accounts' : 'stores';
+  useEffect(() => {
+    const html = document.documentElement;
+    html.dataset.workPalette = theme;
+    return () => {
+      delete html.dataset.workPalette;
+    };
+  }, [theme]);
   const otherLabel = workspaceLabel(user.roles, property, !finance);
   const key = label + '.navigation.' + property + '.' + user.id;
   const [collapsed, fold] = useState(() => read(key).includes('collapsed'));
@@ -118,10 +129,12 @@ export function RoleFrame({
     account = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const matches = nav.filter(([id, text]) =>
-    (text + ' ' + section(id, finance, director)).toLowerCase().includes(query.trim().toLowerCase()),
+    (text + ' ' + section(id, finance, director))
+      .toLowerCase()
+      .includes(query.trim().toLowerCase()),
   );
   const groups = groupPages(nav, finance, director);
-  const navigate=useNavigate();
+  const navigate = useNavigate();
   const jump = (id: string) => {
     drawer.current?.close();
     search.current?.close();
@@ -182,9 +195,31 @@ export function RoleFrame({
         entries: [
           { label: 'Find a page', icon: Search, run: lookup },
           { label: 'Refresh workspace', icon: RefreshCw, run: () => void refresh() },
-          ...(other?[{label:otherLabel,icon:finance?Warehouse:Wallet,run:()=>void navigate({to:finance?'/stores':'/accounts',search:{propertyId:property} as never})}]:[]),
-          ...(!director?[{label:'Staff home',icon:ArrowLeft,run:()=>void navigate({to:'/',search:{operations:1}})}]:[]),
-          ...nav.filter(([id])=>pinned.includes(id)).map(([id,text,icon])=>({label:text,icon,run:()=>jump(id)})),
+          ...(other
+            ? [
+                {
+                  label: otherLabel,
+                  icon: finance ? Warehouse : Wallet,
+                  run: () =>
+                    void navigate({
+                      to: finance ? '/stores' : '/accounts',
+                      search: { propertyId: property } as never,
+                    }),
+                },
+              ]
+            : []),
+          ...(!director
+            ? [
+                {
+                  label: 'Staff home',
+                  icon: ArrowLeft,
+                  run: () => void navigate({ to: '/', search: { operations: 1 } }),
+                },
+              ]
+            : []),
+          ...nav
+            .filter(([id]) => pinned.includes(id))
+            .map(([id, text, icon]) => ({ label: text, icon, run: () => jump(id) })),
           { label: 'Lock terminal', icon: LockKeyhole, run: () => void pos?.lock() },
           { label: 'Sign out', icon: LogOut, run: () => void signOut() },
         ],
@@ -308,32 +343,40 @@ export function RoleFrame({
     >
       <SessionClock request={api} token={accessToken} clear={clearSession} />
       {pos && layout !== 'compact' && desktopMenu()}
-      {!pos&&<><aside className="rf-side">{side()}</aside>
-      <dialog ref={drawer} className="rf-drawer" aria-label={label + ' menu'}>
-        <div className="rf-side">{side(true)}</div>
-      </dialog></>}
+      {!pos && (
+        <>
+          <aside className="rf-side">{side()}</aside>
+          <dialog ref={drawer} className="rf-drawer" aria-label={label + ' menu'}>
+            <div className="rf-side">{side(true)}</div>
+          </dialog>
+        </>
+      )}
       <div className="rf-body">
         <header className="rf-header">
           {pos && layout === 'compact' && desktopMenu()}
-          {!pos&&<><button
-            className="rf-collapse"
-            aria-expanded={!collapsed}
-            aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-            onClick={() => {
-              fold(!collapsed);
-              save(key, collapsed ? [] : ['collapsed']);
-            }}
-          >
-            {collapsed ? <PanelLeftOpen /> : <PanelLeftClose />}
-          </button>
-          <button
-            className="rf-mobile"
-            aria-label="Open menu"
-            onClick={() => drawer.current?.showModal()}
-          >
-            <Menu />
-          </button></>}
-          {pos&&<TerminalInfo hotel={hotel}/>}
+          {!pos && (
+            <>
+              <button
+                className="rf-collapse"
+                aria-expanded={!collapsed}
+                aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+                onClick={() => {
+                  fold(!collapsed);
+                  save(key, collapsed ? [] : ['collapsed']);
+                }}
+              >
+                {collapsed ? <PanelLeftOpen /> : <PanelLeftClose />}
+              </button>
+              <button
+                className="rf-mobile"
+                aria-label="Open menu"
+                onClick={() => drawer.current?.showModal()}
+              >
+                <Menu />
+              </button>
+            </>
+          )}
+          {pos && <TerminalInfo hotel={hotel} />}
           <div className="rf-context">
             <strong>
               <Building2 />
@@ -346,15 +389,31 @@ export function RoleFrame({
             </small>
           </div>
 
-          {!director&&online&&!pos?.practice&&canSee(user,'/split-orders',property)&&<OrderTools key={property+user.id} property={property} user={user}/>}
-          {online&&!pos?.practice&&<OwnerOrders key={'executive'+property+user.id} request={api} propertyId={property} operator={user.id}
-            save={pos?lines=>saveOwnerStatement(lines,user.id):undefined}/>}
-          {pos&&<LockTerminal/>}
+          {!director && online && !pos?.practice && canSee(user, '/split-orders', property) && (
+            <OrderTools key={property + user.id} property={property} user={user} />
+          )}
+          {online && !pos?.practice && (
+            <OwnerOrders
+              key={'executive' + property + user.id}
+              request={api}
+              propertyId={property}
+              operator={user.id}
+              save={pos ? (lines) => saveOwnerStatement(lines, user.id) : undefined}
+            />
+          )}
+          {pos && <LockTerminal />}
           <DesktopActions>
-            <PosGuide/>
-            {!director&&<StaffSupport key={user.id+property} property={property} user={user.id} online={online}/>}
-            {pos&&<TerminalSettings user={user}/>}
-            {pos&&!pos.practice&&<ProfileSettings name={user.name}/>}
+            <PosGuide />
+            {!director && (
+              <StaffSupport
+                key={user.id + property}
+                property={property}
+                user={user.id}
+                online={online}
+              />
+            )}
+            {pos && <TerminalSettings user={user} />}
+            {pos && !pos.practice && <ProfileSettings name={user.name} />}
           </DesktopActions>
           <span className={'rf-connection' + (!online ? ' offline' : '')}>
             {online ? 'Online' : 'Offline'}
@@ -374,8 +433,13 @@ export function RoleFrame({
           <button title="My access" aria-label="My access" onClick={() => jump('access')}>
             <UserRoundCheck />
           </button>
-          <DeskStyle user={user} property={property} id={theme} settings={settings}
-            section={group}/>
+          <DeskStyle
+            user={user}
+            property={property}
+            id={theme}
+            settings={settings}
+            section={group}
+          />
           {nav.some(([id]) => id === 'notifications') && (
             <button
               className="rf-bell"
@@ -485,11 +549,24 @@ export function RoleFrame({
   );
 }
 
-function OrderTools({user,property}:{user:StaffIdentity;property:string}){
- const {data=[]}=useQuery({queryKey:['staff-outlets',user.id],queryFn:()=>api<AlertOutlet[]>('/api/v1/staff/outlets'),retry:false});
- const alerts=useStaffAlerts(user,property,data.filter(o=>o.propertyId===property),data);
- return <>
- {alerts.incoming.enabled&&<IncomingOrders incoming={alerts.incoming} sound={alerts.sound}/>}
- <Preparation user={user.id} property={property} playOnce={alerts.playOnce}/>
- </>;
+function OrderTools({ user, property }: { user: StaffIdentity; property: string }) {
+  const { data = [] } = useQuery({
+    queryKey: ['staff-outlets', user.id],
+    queryFn: () => api<AlertOutlet[]>('/api/v1/staff/outlets'),
+    retry: false,
+  });
+  const alerts = useStaffAlerts(
+    user,
+    property,
+    data.filter((o) => o.propertyId === property),
+    data,
+  );
+  return (
+    <>
+      {alerts.incoming.enabled && (
+        <IncomingOrders incoming={alerts.incoming} sound={alerts.sound} />
+      )}
+      <Preparation user={user.id} property={property} playOnce={alerts.playOnce} />
+    </>
+  );
 }

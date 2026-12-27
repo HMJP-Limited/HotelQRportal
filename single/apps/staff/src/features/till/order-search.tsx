@@ -81,11 +81,17 @@ export function TillOrderSearch({
             onChange={(e) => change(e.target.value)}
           />
         </label>
-        <select aria-label="Search by order label"
-          value={orderSearchLabels.find(s => s.toLowerCase() === term.toLowerCase()) ?? ''}
-          onChange={e => change(e.target.value)}>
+        <select
+          aria-label="Search by order label"
+          value={orderSearchLabels.find((s) => s.toLowerCase() === term.toLowerCase()) ?? ''}
+          onChange={(e) => change(e.target.value)}
+        >
           <option value="">All labels</option>
-          {orderSearchLabels.map(s => <option key={s} value={s}>{s}</option>)}
+          {orderSearchLabels.map((s) => (
+            <option key={s} value={s}>
+              {s}
+            </option>
+          ))}
         </select>
         {searching && (
           <button type="button" className="ops-button" onClick={() => change('')}>
@@ -99,7 +105,11 @@ export function TillOrderSearch({
           {query.isError && (
             <p role="alert">
               Orders could not be loaded.{' '}
-              <button type="button" className="ops-button order-action action-payment" onClick={() => void query.refetch()}>
+              <button
+                type="button"
+                className="ops-button order-action action-payment"
+                onClick={() => void query.refetch()}
+              >
                 Retry
               </button>
             </p>

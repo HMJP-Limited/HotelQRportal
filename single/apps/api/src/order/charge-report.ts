@@ -103,7 +103,7 @@ export async function chargeReport(
       items: { take: 1, select: { menuItemSnapshot: true } },
     },
   });
-  const amounts=await financials(db,list);
+  const amounts = await financials(db, list);
   const audits = await db.auditLog.findMany({
     where: {
       propertyId: o.propertyId,
@@ -135,7 +135,8 @@ export async function chargeReport(
     rows: list.slice(0, 100).map((r) => {
       const c = chargeSummary(r).serviceCount;
       const audit = c?.waived ? audits.find((a) => a.targetId === r.id) : null;
-      const due = dueOnBill(r);const f=amounts.get(r.id);
+      const due = dueOnBill(r);
+      const f = amounts.get(r.id);
       return {
         number: r.number,
         date: r.placedAt,
@@ -155,9 +156,9 @@ export async function chargeReport(
         unit: c?.unit,
         units: c?.units,
         rateMinor: c?.rateMinor,
-        vatMinor: f?.taxMinor??r.taxMinor,
-        totalMinor: f?.netTotalMinor??r.totalMinor,
-        chargeMinor: f?.serviceChargeMinor??r.serviceChargeMinor,
+        vatMinor: f?.taxMinor ?? r.taxMinor,
+        totalMinor: f?.netTotalMinor ?? r.totalMinor,
+        chargeMinor: f?.serviceChargeMinor ?? r.serviceChargeMinor,
         waivedMinor: c?.waived
           ? (c.waivedMinor ?? (c.rateMinor && c.units ? c.units * c.rateMinor : null))
           : 0,

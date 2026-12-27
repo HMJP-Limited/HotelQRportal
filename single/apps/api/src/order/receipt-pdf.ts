@@ -1,5 +1,5 @@
 import JsBarcode from 'jsbarcode';
-import {lookupCode} from '../payment/collections-policy.js';
+import { lookupCode } from '../payment/collections-policy.js';
 import type { PrintStyle } from '@hotelqr/contracts';
 import { receiptFont, thermalLogo, receiptCode, invoiceImage } from './receipt-platform.js';
 import { PDFDocument, rgb, type PDFFont, type PDFImage, type PDFPage } from 'pdf-lib';
@@ -27,8 +27,14 @@ export const documentNames = {
 } as const;
 export type OrderDocument = keyof typeof documentNames;
 export interface ReceiptPrintContext {
- lookup?:'qr'|'barcode'|'off';
- transfer?:{bankName:string;accountName:string;accountNumber:string;expires:Date;ref:string};
+  lookup?: 'qr' | 'barcode' | 'off';
+  transfer?: {
+    bankName: string;
+    accountName: string;
+    accountNumber: string;
+    expires: Date;
+    ref: string;
+  };
   serviceCount?: {
     unit?: 'tray' | 'person';
     units?: number;
@@ -96,7 +102,8 @@ export interface ReceiptPrintContext {
     method: string;
     provider: string;
     reference?: string | null;
-    sender?:string;transferReference?:string;
+    sender?: string;
+    transferReference?: string;
     status: string;
     amountMinor: string;
     refundedMinor?: string;
@@ -197,7 +204,8 @@ export function receiptSettlement(
 
 export function paymentLabel(method: string) {
   switch (method.toLowerCase()) {
-    case 'ussd': return 'USSD';
+    case 'ussd':
+      return 'USSD';
     case 'manual_transfer':
     case 'transfer':
     case 'bank_transfer':
@@ -240,7 +248,8 @@ export function customerPayments(context: ReceiptPrintContext) {
         amount: p.amountMinor,
         currency: p.currency,
         reference: p.customerReference,
-        sender:p.sender,transferReference:p.transferReference,
+        sender: p.sender,
+        transferReference: p.transferReference,
         time: stamp(p.paidAt ?? undefined, context.timeZone ?? 'UTC'),
         tendered: change > 0n ? tendered.toString() : null,
         change: change > 0n ? change.toString() : null,
@@ -829,9 +838,9 @@ async function renderReceipt(
     if (kind !== 'refund') {
       divider();
       const promotion = BigInt(context.promotionMinor ?? '0');
-      if(context.originalTotalMinor && context.voidMinor){
-        row('Original total',money(context.originalTotalMinor));
-        row('Voided',money(-BigInt(context.voidMinor)));
+      if (context.originalTotalMinor && context.voidMinor) {
+        row('Original total', money(context.originalTotalMinor));
+        row('Voided', money(-BigInt(context.voidMinor)));
       }
       if (totals.itemsSubtotal !== totals.total || discount || adjustment || context.voidMinor)
         row('Subtotal', money(totals.itemsSubtotal));
@@ -880,8 +889,8 @@ async function renderReceipt(
         row('Tendered', money(entry.tendered, entry.currency));
         row('Change', money(entry.change, entry.currency));
       }
-      if(entry.sender) text('From '+entry.sender,false,grey);
-      if(entry.transferReference) text('Transfer ref '+entry.transferReference,false,grey);
+      if (entry.sender) text('From ' + entry.sender, false, grey);
+      if (entry.transferReference) text('Transfer ref ' + entry.transferReference, false, grey);
       if (entry.reference) text('Ref ' + entry.reference, false, grey);
       if (kind === 'digital' && paid.length > 1 && entry.time) text(entry.time, false, grey);
     }
@@ -963,32 +972,41 @@ async function renderReceipt(
       }
     }
   }
-  if(kind==='check'&&!ownerMeal&&!context.local){
-    const transfer=context.transfer;
-    if(transfer&&transfer.expires>new Date()&&settlement.showBalance){
-      line();aligned('PAY BY TRANSFER','center',true);
-      aligned(transfer.bankName,'center');aligned(transfer.accountName,'center',false,9);
-      aligned(transfer.accountNumber,'center',true,15);
-      aligned('Send exactly '+money(settlement.balance),'center',true);
-      aligned('Narration '+transfer.ref,'center',true,9);
-      aligned('Valid until '+stamp(transfer.expires,zone),'center',false,8);
-      aligned('Use once for this order only','center',false,8);
+  if (kind === 'check' && !ownerMeal && !context.local) {
+    const transfer = context.transfer;
+    if (transfer && transfer.expires > new Date() && settlement.showBalance) {
+      line();
+      aligned('PAY BY TRANSFER', 'center', true);
+      aligned(transfer.bankName, 'center');
+      aligned(transfer.accountName, 'center', false, 9);
+      aligned(transfer.accountNumber, 'center', true, 15);
+      aligned('Send exactly ' + money(settlement.balance), 'center', true);
+      aligned('Narration ' + transfer.ref, 'center', true, 9);
+      aligned('Valid until ' + stamp(transfer.expires, zone), 'center', false, 8);
+      aligned('Use once for this order only', 'center', false, 8);
     }
-    if(context.lookup&&context.lookup!=='off'){
-      const code=lookupCode(receipt.order.id);
-      if(context.lookup==='qr'){
-        const img=await document.embedPng(await receiptCode(code,192));
-        ensure(94);page!.drawImage(img,{x:(pageWidth-72)/2,y:y-73,width:72,height:72});y-=78;
-      }else{
-        const bars:{encodings?:{data:string}[]}={};
-        JsBarcode(bars,code,{format:'CODE128',displayValue:false});
-        const bits=bars.encodings!.map(e=>e.data).join('');
-        const step=Math.min(content/(bits.length+24),1.2);
-        ensure(60);let x=(pageWidth-step*bits.length)/2;
-        for(const bit of bits){if(bit==='1')page!.drawRectangle({x,y:y-40,width:step,height:36,color:ink});x+=step;}
-        y-=47;
+    if (context.lookup && context.lookup !== 'off') {
+      const code = lookupCode(receipt.order.id);
+      if (context.lookup === 'qr') {
+        const img = await document.embedPng(await receiptCode(code, 192));
+        ensure(94);
+        page!.drawImage(img, { x: (pageWidth - 72) / 2, y: y - 73, width: 72, height: 72 });
+        y -= 78;
+      } else {
+        const bars: { encodings?: { data: string }[] } = {};
+        JsBarcode(bars, code, { format: 'CODE128', displayValue: false });
+        const bits = bars.encodings!.map((e) => e.data).join('');
+        const step = Math.min(content / (bits.length + 24), 1.2);
+        ensure(60);
+        let x = (pageWidth - step * bits.length) / 2;
+        for (const bit of bits) {
+          if (bit === '1')
+            page!.drawRectangle({ x, y: y - 40, width: step, height: 36, color: ink });
+          x += step;
+        }
+        y -= 47;
       }
-      aligned('STAFF LOOKUP  '+code,'center',false,7,grey);
+      aligned('STAFF LOOKUP  ' + code, 'center', false, 7, grey);
     }
   }
   // The lookup carries no payment or guest data. Staff must verify the live record.

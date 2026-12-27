@@ -331,7 +331,15 @@ export async function insights(
       };
     }
     case 'tax': {
-      const rows = await db.$queryRaw<{outletId:string;appliedVatRate:number|null;serviceChargeIsFixed:boolean;_count:number;_sum:Record<string,number>}[]>`
+      const rows = await db.$queryRaw<
+        {
+          outletId: string;
+          appliedVatRate: number | null;
+          serviceChargeIsFixed: boolean;
+          _count: number;
+          _sum: Record<string, number>;
+        }[]
+      >`
         SELECT o."outletId",o."appliedVatRate",o."serviceChargeIsFixed",count(*)::int AS _count,
         jsonb_build_object('serviceChargeMinor',sum(net_service),'taxMinor',sum(net_tax),'totalMinor',sum(net_total)) AS _sum
         FROM financial_orders o WHERE ${done} GROUP BY 1,2,3`;
@@ -471,13 +479,16 @@ export async function insights(
         .toZonedDateTimeISO(property.timeZone)
         .subtract({ years: 1 });
       const comparison = async (from: Date, through: Date) => {
-        const [row] = await db.$queryRaw<{orders:number; amount:number}[]>`
+        const [row] = await db.$queryRaw<{ orders: number; amount: number }[]>`
           SELECT count(*)::int orders,coalesce(sum(net_total),0)::float8 amount FROM financial_orders o
           WHERE ${sql} AND o.status IN (${Prisma.join(COMPLETED)}) AND o."deliveredAt">=${from} AND o."deliveredAt"<${through}`;
         return { _count: row!.orders, _sum: { totalMinor: row!.amount } };
       };
       const prev = await comparison(w.priorStart, w.priorEnd);
-      const year = await comparison(new Date(prior.epochMilliseconds), new Date(priorEnd.epochMilliseconds));
+      const year = await comparison(
+        new Date(prior.epochMilliseconds),
+        new Date(priorEnd.epochMilliseconds),
+      );
       const review = await hotelTrading(db, p, property.timeZone, currency, q.from, q.to, outletId);
       const captures = await db.payment.aggregate({
         where: {

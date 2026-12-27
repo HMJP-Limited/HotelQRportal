@@ -69,7 +69,8 @@ export function KitchenActionDialog({
         {prompt.reason && (
           <label>
             Reason
-            <ReasonField category="order"
+            <ReasonField
+              category="order"
               autoFocus
               required
               maxLength={500}

@@ -93,12 +93,20 @@ it('enforces scoped limits, independent approval, revocation and single capture 
     };
     const o = await db.order.create({ data: { ...data, number } });
     await expect(authorize(db, admin, o, 'void', 100)).rejects.toMatchObject({ status: 403 });
-    const ownerSession = { ...admin, roles: [{ propertyId, role: 'group_admin' }], mfaAt: Date.now() };
+    const ownerSession = {
+      ...admin,
+      roles: [{ propertyId, role: 'group_admin' }],
+      mfaAt: Date.now(),
+    };
     await expect(authorize(db, ownerSession, o, 'void', 2000000)).resolves.toMatchObject({
-      allowed: true, review: false, limit: null,
+      allowed: true,
+      review: false,
+      limit: null,
     });
     const restricted = { ...ownerSession, roles: [{ propertyId, role: 'group_admin', outletId }] };
-    await expect(authorize(db, restricted, o, 'void', 2000000)).rejects.toMatchObject({ status: 403 });
+    await expect(authorize(db, restricted, o, 'void', 2000000)).rejects.toMatchObject({
+      status: 403,
+    });
     await expect(authorize(db, staff, o, 'cancel', 1150001)).rejects.toMatchObject({ status: 403 });
     await expect(
       authorize(db, staff, { ...o, outletId: other }, 'cancel', 10),

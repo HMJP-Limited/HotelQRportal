@@ -584,8 +584,8 @@ function CampaignReport({ url }: { url: string }) {
   return (
     <Fields title="Campaign report" icon={<BarChart3 size={20} />}>
       <p>
-        Amounts are item subtotals for issued orders. Pending checkouts and reversed orders are counted in
-        their own column.
+        Amounts are item subtotals for issued orders. Pending checkouts and reversed orders are
+        counted in their own column.
       </p>
       <div className="promotion-grid">
         <label>

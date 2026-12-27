@@ -17,7 +17,10 @@ export const STAFF_TASKS = {
     '/assisted-orders',
     'Take and review guest orders, place service requests and see own history',
   ],
-  'orders.executive_report': ['/executive-orders', 'Read Executive Order reports in the assigned outlets'],
+  'orders.executive_report': [
+    '/executive-orders',
+    'Read Executive Order reports in the assigned outlets',
+  ],
   'split.collect': ['/split-orders', 'Confirm verified split payments at assigned outlets'],
   'orders.history': ['/my-orders', 'Review own order history in scope'],
   'reports.operations': ['/reports', 'Open shared operations and product reports'],
@@ -43,7 +46,10 @@ export const STAFF_TASKS = {
     'Read financial reports, expenses, suppliers, budgets and business days',
   ],
   'finance.expenses': ['/finance', 'Read finance, record and submit expenses'],
-  'team.export': ['/team', 'Export directory and employee reports within existing staff visibility'],
+  'team.export': [
+    '/team',
+    'Export directory and employee reports within existing staff visibility',
+  ],
   'team.read': ['/team', 'View staff names, roles, status and shifts in assigned outlets'],
   'shifts.review': [
     '/staff-shifts',
@@ -69,15 +75,22 @@ export const STAFF_TASKS = {
   ],
   'sku.register': ['/management/catalogue/sku', 'Look up and register product codes for review'],
   'stock.count': ['/management/inventory', 'Record opening and closing stock counts on own shifts'],
-  'stock.adjust': ['/management/inventory', 'Add, reduce and correct outlet balances with a reason'],
-  'stock.view': ['/management/inventory', 'View stock balances and movements within the assigned scope'],
+  'stock.adjust': [
+    '/management/inventory',
+    'Add, reduce and correct outlet balances with a reason',
+  ],
+  'stock.view': [
+    '/management/inventory',
+    'View stock balances and movements within the assigned scope',
+  ],
   'stock.manage': ['/management/inventory', 'Manage stock with inventory operator permissions'],
 } as const;
 export type StaffTask = keyof typeof STAFF_TASKS;
 export type StaffGrant = { propertyId: string; outletId?: string | null; tasks: StaffTask[] };
 export const staffTaskKeys = Object.keys(STAFF_TASKS) as StaffTask[];
 export const propertyTask = (id: StaffTask) =>
-  !['stock.view', 'stock.count', 'stock.adjust'].includes(id) && /^(breakfast|rota|approvals|supplies|manager|finance|qr|reports|restaurant|catalogue|outlets|destinations|menus|information|sku|stock)\./.test(
+  !['stock.view', 'stock.count', 'stock.adjust'].includes(id) &&
+  /^(breakfast|rota|approvals|supplies|manager|finance|qr|reports|restaurant|catalogue|outlets|destinations|menus|information|sku|stock)\./.test(
     id,
   );
 export function tasksForPath(path: string) {

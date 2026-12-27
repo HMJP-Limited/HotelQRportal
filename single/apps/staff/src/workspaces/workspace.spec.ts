@@ -15,11 +15,15 @@ it('groups only the pages supplied for the role', () => {
   expect(groups.get('My account')?.map(([id]) => id)).toEqual(['notifications']);
 });
 it('puts the director overview first in the God View group', () => {
-  const groups = groupPages([
-    ['home', 'God View', Bell],
-    ['god-week', 'Current week', Bell],
-    ['comparison', 'Outlet comparison', Bell],
-  ], true, true);
+  const groups = groupPages(
+    [
+      ['home', 'God View', Bell],
+      ['god-week', 'Current week', Bell],
+      ['comparison', 'Outlet comparison', Bell],
+    ],
+    true,
+    true,
+  );
   expect([...groups.keys()]).toEqual(['God View', 'Reports & analytics']);
   expect(groups.get('God View')?.map(([id]) => id)).toEqual(['home', 'god-week']);
 });

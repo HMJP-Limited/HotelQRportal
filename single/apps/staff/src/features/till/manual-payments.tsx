@@ -1,5 +1,5 @@
-import {CollectionTools,ScanCheck,PaymentMonitor} from './collection.js';
-import {SplitSales} from '../split-sales.js';
+import { CollectionTools, ScanCheck, PaymentMonitor } from './collection.js';
+import { SplitSales } from '../split-sales.js';
 import { ModifiedOrderLabel } from '../assisted-orders/order-change-history.js';
 import { OrderSavingsLabels, type OrderSavings } from './order-savings.js';
 import { TillOrderDetailsButton } from './order-details.js';
@@ -159,8 +159,24 @@ export function ManualPayments({
       </header>
       {bill ? (
         <>
-          <CollectionTools key={bill.id} id={bill.id} outlet={outletId} done={()=>{select(null);notify('Paystack payment verified.');void bills.refetch();onConfirmed?.()}}/>
-          {bill.split&&assignment&&<SplitSales property={assignment.propertyId} order={bill.id} label="Split sales · Pay"/>}
+          <CollectionTools
+            key={bill.id}
+            id={bill.id}
+            outlet={outletId}
+            done={() => {
+              select(null);
+              notify('Paystack payment verified.');
+              void bills.refetch();
+              onConfirmed?.();
+            }}
+          />
+          {bill.split && assignment && (
+            <SplitSales
+              property={assignment.propertyId}
+              order={bill.id}
+              label="Split sales · Pay"
+            />
+          )}
           {operator && assignment && (
             <OrderTransactionButton
               key={bill.id}
@@ -217,7 +233,8 @@ export function ManualPayments({
                           },
                         }
                       : {}),
-                    tender:fields.get('tender')||undefined,reference: reference.trim() || undefined,
+                    tender: fields.get('tender') || undefined,
+                    reference: reference.trim() || undefined,
                     amountMinor: bill.dueMinor,
                     expectedMethod: bill.method,
                   }),
@@ -236,7 +253,16 @@ export function ManualPayments({
               }
             }}
           >
-            {bill.method==='manual_pos'&&!terminal&&<label>Terminal payment type<select name="tender"><option value="unknown">Unspecified</option><option value="card">Card</option><option value="transfer">Bank transfer</option></select></label>}
+            {bill.method === 'manual_pos' && !terminal && (
+              <label>
+                Terminal payment type
+                <select name="tender">
+                  <option value="unknown">Unspecified</option>
+                  <option value="card">Card</option>
+                  <option value="transfer">Bank transfer</option>
+                </select>
+              </label>
+            )}
             <h3>
               {bill.destination} · {bill.number} · {checkoutLabels[bill.method]}{' '}
               <SplitLabel bill={bill} />
@@ -411,7 +437,11 @@ export function ManualPayments({
         ))
       ) : (
         <>
-          <div style={{display:"flex",gap:8,flexWrap:"wrap"}}><ScanCheck key={outletId} outlet={outletId}/><PaymentMonitor key={"payments-"+outletId} outlet={outletId}/></div><div className="manual-tools">
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <ScanCheck key={outletId} outlet={outletId} />
+            <PaymentMonitor key={'payments-' + outletId} outlet={outletId} />
+          </div>
+          <div className="manual-tools">
             <strong>{count} Not Paid</strong>
             <BulkPayments
               outletId={outletId}
@@ -466,13 +496,19 @@ export function ManualPayments({
                       </small>
                     </div>
                     <strong className="cashier-balance till-bill-amount">{money(b)}</strong>
-                    {b.split&&assignment&&<SplitSales property={assignment.propertyId} order={b.id} label="Split sales"/>}
+                    {b.split && assignment && (
+                      <SplitSales
+                        property={assignment.propertyId}
+                        order={b.id}
+                        label="Split sales"
+                      />
+                    )}
                     <TillOrderDetailsButton outletId={outletId} number={b.number} />
                     <PrintOrder outletId={outletId} reference={b.id} label="Print" />
                     <button
                       className="ops-button order-action action-payment"
-                      title={b.alternatives?.length ? "Change payment method" : "Pay"}
-                      aria-label={b.alternatives?.length ? "Change payment method" : "Pay"}
+                      title={b.alternatives?.length ? 'Change payment method' : 'Pay'}
+                      aria-label={b.alternatives?.length ? 'Change payment method' : 'Pay'}
                       onClick={() => {
                         void navigate({
                           to: '/assisted-orders/cashier',
@@ -480,7 +516,13 @@ export function ManualPayments({
                         });
                       }}
                     >
-                      {b.alternatives?.length ? <ArrowLeftRight size={17} aria-hidden /> : <><WalletCards size={17} aria-hidden /> Pay</>}
+                      {b.alternatives?.length ? (
+                        <ArrowLeftRight size={17} aria-hidden />
+                      ) : (
+                        <>
+                          <WalletCards size={17} aria-hidden /> Pay
+                        </>
+                      )}
                     </button>
                   </li>
                 ))}

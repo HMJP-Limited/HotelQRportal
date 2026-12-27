@@ -1,4 +1,4 @@
-import {cashierAccess} from '@hotelqr/contracts';
+import { cashierAccess } from '@hotelqr/contracts';
 import { TillOrderSearch } from '../till/order-search.js';
 import { TillViewOptions, useTillView, type TillPeriod } from '../till/view-options.js';
 import { TillShiftRanges } from '../till/shift-range.js';

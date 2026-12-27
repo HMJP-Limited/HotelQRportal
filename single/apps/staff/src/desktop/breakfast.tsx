@@ -1,5 +1,5 @@
 import { BreakfastAnalytics } from './breakfast-analytics.js';
-import {cashierAccess} from '@hotelqr/contracts';
+import { cashierAccess } from '@hotelqr/contracts';
 import { ReasonField } from '@hotelqr/report-ui';
 import {
   ServiceButtons,
@@ -88,7 +88,7 @@ type Room = {
   updatedAt?: string;
 };
 export type Board = {
-  analytics?:boolean;
+  analytics?: boolean;
   reportId?: string;
   policy: {
     revision: number;
@@ -158,7 +158,7 @@ export type Board = {
     paymentState?: 'paid' | 'pending' | 'partial' | 'no_charge' | 'owner' | null;
     collected?: Record<'pos' | 'cash' | 'transfer' | 'online' | 'room' | 'credits', number>;
     lines?: ServiceLine[];
-    gross?:number;
+    gross?: number;
     total: number;
     quantity: number;
     status: string;
@@ -629,7 +629,10 @@ export function Breakfast({
     }
   }
   return (
-    <main className="bf" aria-label={data?.analytics?'Breakfast analytics':'Breakfast register'}>
+    <main
+      className="bf"
+      aria-label={data?.analytics ? 'Breakfast analytics' : 'Breakfast register'}
+    >
       {createPortal(
         <dialog
           ref={previewDialog}
@@ -763,7 +766,7 @@ export function Breakfast({
             <Coffee size={24} aria-hidden />
           </span>
           <div>
-            <h1>{data?.analytics?'Breakfast analytics':'Breakfast register'}</h1>
+            <h1>{data?.analytics ? 'Breakfast analytics' : 'Breakfast register'}</h1>
             <p>{data?.propertyName ?? 'Breakfast service'}</p>
           </div>
         </div>
@@ -804,26 +807,30 @@ export function Breakfast({
           )}
           {data?.rights.reports && (
             <>
-              {!data.analytics && <><button
-                type="button"
-                title="Print a blank A4 worksheet for all rooms on the selected service date"
-                disabled={saving || !data.rooms.length}
-                onClick={() => void printWorksheet()}
-              >
-                <FileText size={16} aria-hidden /> Worksheet A4
-              </button>
-              <button
-                type="button"
-                title={
-                  pos
-                    ? 'Send a blank worksheet to the configured receipt printer'
-                    : 'Open a receipt-roll worksheet PDF'
-                }
-                disabled={saving || !data.rooms.length}
-                onClick={() => void printWorksheet(true)}
-              >
-                <Printer size={16} aria-hidden /> Print Worksheet
-              </button></>}
+              {!data.analytics && (
+                <>
+                  <button
+                    type="button"
+                    title="Print a blank A4 worksheet for all rooms on the selected service date"
+                    disabled={saving || !data.rooms.length}
+                    onClick={() => void printWorksheet()}
+                  >
+                    <FileText size={16} aria-hidden /> Worksheet A4
+                  </button>
+                  <button
+                    type="button"
+                    title={
+                      pos
+                        ? 'Send a blank worksheet to the configured receipt printer'
+                        : 'Open a receipt-roll worksheet PDF'
+                    }
+                    disabled={saving || !data.rooms.length}
+                    onClick={() => void printWorksheet(true)}
+                  >
+                    <Printer size={16} aria-hidden /> Print Worksheet
+                  </button>
+                </>
+              )}
               <button
                 aria-label="Daily summary"
                 aria-haspopup="dialog"
@@ -940,10 +947,12 @@ export function Breakfast({
         <p className="bf-empty">
           {query.isFetching ? 'Loading rooms…' : 'Breakfast records unavailable.'}
         </p>
-      ) : data.analytics ? <>
-         {success&&<p role="status">{success}</p>}
-         <BreakfastAnalytics key={data.day} board={data} propertyId={propertyId} />
-       </> : (
+      ) : data.analytics ? (
+        <>
+          {success && <p role="status">{success}</p>}
+          <BreakfastAnalytics key={data.day} board={data} propertyId={propertyId} />
+        </>
+      ) : (
         <>
           <section
             className="bf-service"
@@ -1065,7 +1074,8 @@ export function Breakfast({
                 {people.filter((p) => p.status === 'waiting').length} waiting · {pending.length}{' '}
                 awaiting review
               </span>
-              <ReasonField category="breakfast"
+              <ReasonField
+                category="breakfast"
                 aria-label="Service review reason"
                 placeholder="Reason or handover notes"
                 maxLength={160}
@@ -1700,7 +1710,8 @@ function PastGroup({
         </label>
         <label>
           Reason for recording
-          <ReasonField category="breakfast"
+          <ReasonField
+            category="breakfast"
             required
             minLength={3}
             maxLength={160}
@@ -1867,7 +1878,8 @@ export function PastBreakfast({
         </label>
         <label>
           Reason for recording
-          <ReasonField category="breakfast"
+          <ReasonField
+            category="breakfast"
             value={reason}
             onValueChange={(reasonText) => setReason(reasonText)}
             minLength={3}
@@ -1922,7 +1934,8 @@ function RoomEditor({
   const correcting = !!room.people;
   const delivery = first?.mode === 'delivery';
   const reasonInput = (
-    <ReasonField category="breakfast"
+    <ReasonField
+      category="breakfast"
       placeholder="Reason (required)"
       aria-label="Reason"
       value={reason}
@@ -1971,7 +1984,8 @@ function RoomEditor({
         {outside && editable && (rights.occupancy || rights.requests || rights.guests) && (
           <label>
             Outside breakfast hours · Reason required to register or request a meal
-            <ReasonField category="breakfast"
+            <ReasonField
+              category="breakfast"
               aria-label="After-hours reason"
               value={overrideReason}
               onValueChange={(reasonText) => justify(reasonText)}

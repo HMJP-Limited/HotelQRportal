@@ -1,9 +1,9 @@
-import {desktopLab} from './desktop-lab.js';
+import { desktopLab } from './desktop-lab.js';
 import { requireRelease, unlocked } from './paystack-compliance.js';
-import {generationAction, generationStatus, changeGeneration} from './pool-generation.js';
-import {activate} from './paystack-health.js';
-import {propose} from './credit-cases.js';
-import {drainInbox,enqueue,incident,type Envelope} from './paystack-inbox.js';
+import { generationAction, generationStatus, changeGeneration } from './pool-generation.js';
+import { activate } from './paystack-health.js';
+import { propose } from './credit-cases.js';
+import { drainInbox, enqueue, incident, type Envelope } from './paystack-inbox.js';
 import { checkTransfer } from './distribution-provider.js';
 import { syncSettlements } from './collection-settlements.js';
 import {
@@ -118,22 +118,39 @@ export class StaffCollections {
     return this.service.options(propertyId, outlet, await staffSurface(this.service.db, actor));
   }
   @Get('lab')
-  async lab(@Param('outletId',ParseUUIDPipe) outlet:string,@CurrentUser() user:StaffUserData){
-    return desktopLab(this.service.db,(await this.outlet(outlet,user)).propertyId,outlet,user)
+  async lab(@Param('outletId', ParseUUIDPipe) outlet: string, @CurrentUser() user: StaffUserData) {
+    return desktopLab(this.service.db, (await this.outlet(outlet, user)).propertyId, outlet, user);
   }
   @Post('lab')
-  async exercise(@Param('outletId',ParseUUIDPipe) outlet:string,@CurrentUser() user:StaffUserData,@Body() input:unknown){
-    return desktopLab(this.service.db,(await this.outlet(outlet,user)).propertyId,outlet,user,input??null)
+  async exercise(
+    @Param('outletId', ParseUUIDPipe) outlet: string,
+    @CurrentUser() user: StaffUserData,
+    @Body() input: unknown,
+  ) {
+    return desktopLab(
+      this.service.db,
+      (await this.outlet(outlet, user)).propertyId,
+      outlet,
+      user,
+      input ?? null,
+    );
   }
   @Get('monitor')
-  async monitor(@Param('outletId',ParseUUIDPipe) outlet:string,@CurrentUser() actor:StaffUserData){
-    const {propertyId:p}=await this.outlet(outlet,actor)
-    const db=this.service.db
-    const prop=await db.property.findUniqueOrThrow({where:{id:p},select:profileSelect})
-    if(!prop.collectionPolicy||!policyOf(prop.collectionPolicy).enabled)return {enabled:false}
-    const rows=await db.$queryRaw`select a.ref,a.mode,a.amount,a.state,a.expires,o.number,issue.ref as exception,issue.reason,issue.amount as received,d.terminal,d.status delivery,u.name cashier from collection_allocations a join orders o on o.id=a."orderId" left join ps_delivery d on d.property_id=a."propertyId" and d.ref=a.ref left join users u on u.id=d.actor left join lateral (select c.ref,c.reason,c.amount from collection_credits c where c."propertyId"=a."propertyId" and c."allocationId"=a.id and c.state in ('review','proposed','refund_pending','refund_failed') order by c."createdAt" desc limit 1) issue on true where a."propertyId"=${p} and a."outletId"=${outlet} and o."outletId"=${outlet} and o."retiredBatchId" is null and not o."isSynthetic" and a."createdAt">now()-interval '48 hours' order by a."createdAt" desc limit 150`
-    const [health]=await db.$queryRaw<{ok:boolean}[]>`select not failed and last_verified>now()-interval '35 minutes' as ok from collection_health where property_id=${p}`
-    return {enabled:true,rows,ok:!!health?.ok}
+  async monitor(
+    @Param('outletId', ParseUUIDPipe) outlet: string,
+    @CurrentUser() actor: StaffUserData,
+  ) {
+    const { propertyId: p } = await this.outlet(outlet, actor);
+    const db = this.service.db;
+    const prop = await db.property.findUniqueOrThrow({ where: { id: p }, select: profileSelect });
+    if (!prop.collectionPolicy || !policyOf(prop.collectionPolicy).enabled)
+      return { enabled: false };
+    const rows =
+      await db.$queryRaw`select a.ref,a.mode,a.amount,a.state,a.expires,o.number,issue.ref as exception,issue.reason,issue.amount as received,d.terminal,d.status delivery,u.name cashier from collection_allocations a join orders o on o.id=a."orderId" left join ps_delivery d on d.property_id=a."propertyId" and d.ref=a.ref left join users u on u.id=d.actor left join lateral (select c.ref,c.reason,c.amount from collection_credits c where c."propertyId"=a."propertyId" and c."allocationId"=a.id and c.state in ('review','proposed','refund_pending','refund_failed') order by c."createdAt" desc limit 1) issue on true where a."propertyId"=${p} and a."outletId"=${outlet} and o."outletId"=${outlet} and o."retiredBatchId" is null and not o."isSynthetic" and a."createdAt">now()-interval '48 hours' order by a."createdAt" desc limit 150`;
+    const [health] = await db.$queryRaw<
+      { ok: boolean }[]
+    >`select not failed and last_verified>now()-interval '35 minutes' as ok from collection_health where property_id=${p}`;
+    return { enabled: true, rows, ok: !!health?.ok };
   }
   @Get('lookup') async lookup(
     @Param('outletId', ParseUUIDPipe) outlet: string,
@@ -363,7 +380,7 @@ export class CollectionAdmin {
     });
     return {
       settlement,
-      held: !await unlocked(this.db,p),
+      held: !(await unlocked(this.db, p)),
       configured,
       reserve,
       health,
@@ -400,18 +417,21 @@ export class CollectionAdmin {
         where: { id: p },
         select: profileSelect,
       });
-      if(input.enabled||input.wallets||input.autoExpand) await requireRelease(tx,p);
+      if (input.enabled || input.wallets || input.autoExpand) await requireRelease(tx, p);
       const old = policyOf(hotel.collectionPolicy);
       if (old.version !== input.version)
         throw new ConflictException('Settings changed. Refresh first.');
       const ids = [
         ...new Set(
-          [...input.rules,...input.windows, ...input.terminals].map((r) => r.outlet).filter((id) => id !== '*'),
+          [...input.rules, ...input.windows, ...input.terminals]
+            .map((r) => r.outlet)
+            .filter((id) => id !== '*'),
         ),
       ];
       if ((await tx.outlet.count({ where: { propertyId: p, id: { in: ids } } })) !== ids.length)
         throw new ForbiddenException();
-      if(input.enabled||input.rulesOnly||input.settlements||input.wallets)await activate(tx,p,input,hotel.checkoutMethods)
+      if (input.enabled || input.rulesOnly || input.settlements || input.wallets)
+        await activate(tx, p, input, hotel.checkoutMethods);
       const policy = { ...input, version: old.version + 1 };
       await tx.property.update({ where: { id: p }, data: { collectionPolicy: policy } });
       await audit(tx, p, actor.id, 'policy', p, { before: old, policy });
@@ -429,7 +449,7 @@ export class CollectionAdmin {
     if (body.type === 'settlements')
       return syncSettlements(this.db, await this.service.gateway(p), p, actor.id);
     if (body.type === 'queue') {
-      await requireRelease(this.db,p);
+      await requireRelease(this.db, p);
       return this.db.$transaction(async (tx) => {
         let added = 0;
         for (const customer of new Set(body.customers)) {
@@ -478,21 +498,44 @@ export class CollectionAdmin {
       await audit(this.db, p, actor.id, 'rechecked', body.ref);
       return { ok: true };
     }
-    if(body.type==='refund'){
-    const c=await this.db.collectionCredit.findFirstOrThrow({where:{id:body.id,propertyId:p,state:'review'}})
-    return propose(this.db,p,actor.id,{type:'propose',credit:c.id,refund:c.amount,deposit:0,lines:[],note:body.note})
+    if (body.type === 'refund') {
+      const c = await this.db.collectionCredit.findFirstOrThrow({
+        where: { id: body.id, propertyId: p, state: 'review' },
+      });
+      return propose(this.db, p, actor.id, {
+        type: 'propose',
+        credit: c.id,
+        refund: c.amount,
+        deposit: 0,
+        lines: [],
+        note: body.note,
+      });
     }
     return this.db.$transaction(
       async (tx) => {
         const a = await tx.collectionAccount.findFirstOrThrow({
           where: { id: body.id, propertyId: p },
         });
-        if (!a.memberId && body.state!=='suspended' && !(await tx.$queryRaw<unknown[]>`select 1 from ps_inventory where property_id=${p} and provider_id=${a.providerId} and eligible and retirement is null and beneficiary=${a.name} and confirmed_at is not null`).length) throw new ConflictException('Verify the beneficiary in Testing & Compliance first.');
-        if(['retiring','retired'].includes(a.status)) throw new ConflictException('Retired accounts cannot be reactivated.');
+        if (
+          !a.memberId &&
+          body.state !== 'suspended' &&
+          !(
+            await tx.$queryRaw<
+              unknown[]
+            >`select 1 from ps_inventory where property_id=${p} and provider_id=${a.providerId} and eligible and retirement is null and beneficiary=${a.name} and confirmed_at is not null`
+          ).length
+        )
+          throw new ConflictException('Verify the beneficiary in Testing & Compliance first.');
+        if (['retiring', 'retired'].includes(a.status))
+          throw new ConflictException('Retired accounts cannot be reactivated.');
         if (
           body.state !== 'suspended' &&
           (await tx.collectionCredit.count({
-            where: { propertyId: p, accountId: a.id, state: { in: ['review','proposed','refund_pending','refund_failed'] } },
+            where: {
+              propertyId: p,
+              accountId: a.id,
+              state: { in: ['review', 'proposed', 'refund_pending', 'refund_failed'] },
+            },
           }))
         )
           throw new ConflictException('Resolve all exceptions first');
@@ -547,7 +590,7 @@ export class CollectionEvents {
       sent = new Date(body.sent_at);
     if (sent > new Date(+now + 60000) || sent < new Date(+now - 300000)) return reject;
     const db = this.service.db;
-    if (!await unlocked(db,p)) return reject;
+    if (!(await unlocked(db, p))) return reject;
     const acct = await db.collectionAccount.findFirst({
       where: { propertyId: p, number: body.receiver_account_number, status: 'active' },
     });
@@ -612,26 +655,35 @@ export class CollectionEvents {
     if (!req.rawBody) throw new BadRequestException();
     const gw = await this.service.gateway(p);
     checkSignature(req.rawBody, signed, legacy, gw.keys);
-    if((req.body as {data?:{domain?:string}})?.data?.domain==='test') throw new BadRequestException('Use the Test Bank webhook.');
-    return enqueue(this.service.db,p,req.body)
+    if ((req.body as { data?: { domain?: string } })?.data?.domain === 'test')
+      throw new BadRequestException('Use the Test Bank webhook.');
+    return enqueue(this.service.db, p, req.body);
   }
-  private timer?: NodeJS.Timeout
-  private running=false
-  onModuleInit(){
-    this.timer=setInterval(()=>{void this.drain().catch(()=>console.warn('Paystack inbox unavailable'))},3000)
-    this.timer.unref()
+  private timer?: NodeJS.Timeout;
+  private running = false;
+  onModuleInit() {
+    this.timer = setInterval(() => {
+      void this.drain().catch(() => console.warn('Paystack inbox unavailable'));
+    }, 3000);
+    this.timer.unref();
   }
-  onModuleDestroy(){clearInterval(this.timer)}
-  async drain(){
-    if(this.running)return
-    this.running=true
-    try{await drainInbox(this.service.db,(p,e)=>this.processEvent(p,e))}
-    finally{this.running=false}
+  onModuleDestroy() {
+    clearInterval(this.timer);
   }
-  private async processEvent(p:string,event:Envelope){
-    if(event.event==='ping')return
-    if(event.event.startsWith('refund.')||event.event.startsWith('charge.dispute.'))return incident(this.service.db,p,event)
-    const gw=await this.service.gateway(p)
+  async drain() {
+    if (this.running) return;
+    this.running = true;
+    try {
+      await drainInbox(this.service.db, (p, e) => this.processEvent(p, e));
+    } finally {
+      this.running = false;
+    }
+  }
+  private async processEvent(p: string, event: Envelope) {
+    if (event.event === 'ping') return;
+    if (event.event.startsWith('refund.') || event.event.startsWith('charge.dispute.'))
+      return incident(this.service.db, p, event);
+    const gw = await this.service.gateway(p);
     if (['transfer.success', 'transfer.failed', 'transfer.reversed'].includes(event.event)) {
       const transfer = z.object({ reference: z.string().min(1).max(160) }).parse(event.data);
       await checkTransfer(this.service.db, gw, p, transfer.reference);
@@ -640,7 +692,7 @@ export class CollectionEvents {
       const inv = z.object({ request_code: z.string().min(1) }).parse(event.data);
       await this.service.invoice(p, inv.request_code);
     }
-    if (event.event === 'charge.success'||event.event==='charge.failed') {
+    if (event.event === 'charge.success' || event.event === 'charge.failed') {
       const { reference } = z.object({ reference: z.string().min(1).max(200) }).parse(event.data);
       if (
         await this.service.db.collectionCredit.count({ where: { propertyId: p, ref: reference } })
@@ -651,9 +703,15 @@ export class CollectionEvents {
           where: { order: { propertyId: p }, providerRef: reference, provider: 'paystack' },
         })
       ) {
-        return this.hosted.handleWebhook(Buffer.from(JSON.stringify(event)),event,'','paystack',p);
+        return this.hosted.handleWebhook(
+          Buffer.from(JSON.stringify(event)),
+          event,
+          '',
+          'paystack',
+          p,
+        );
       }
-      if(event.event==='charge.failed')return
+      if (event.event === 'charge.failed') return;
       const verified = await gw.verify(reference);
       if (verified.channel === 'pos') await this.service.checkInvoices(p);
       await this.service.receive(p, verified);

@@ -27,7 +27,7 @@ export default async function CheckoutPage() {
   }
   if (!cart.items.length) redirect('/cart');
   const t = guestText(context.locale);
-  const options=await guestApi('/payments/direct',sid) as {methods:string[];mode:string};
+  const options = (await guestApi('/payments/direct', sid)) as { methods: string[]; mode: string };
   const brand = await guestLogoBrand(context);
   return (
     <main
@@ -54,7 +54,8 @@ export default async function CheckoutPage() {
         </div>
         <PromoCode code={cart.promoCode} />
         <CheckoutForm
-          options={options} cart={cart}
+          options={options}
+          cart={cart}
           context={context}
           summary={<CheckoutSummary cart={cart} context={context} />}
         />

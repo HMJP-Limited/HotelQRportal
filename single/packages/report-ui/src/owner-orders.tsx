@@ -54,7 +54,8 @@ type Entry = {
   addition?: boolean;
 };
 type Data = {
-  canReport?:boolean; canOpen?:boolean;
+  canReport?: boolean;
+  canOpen?: boolean;
   today: string;
   zone: string;
   hotel: string;
@@ -90,8 +91,12 @@ const url = (p: Props) =>
 const ref = (r: Entry) => r.number || 'Request ' + r.id.slice(-8);
 const note = (e: unknown) =>
   e instanceof Error ? e.message : 'Could not save. Refresh and check the request.';
-function RegisterPage({children}:{title:string;close:()=>void;children:ReactNode}){
-  return <div className="oo-panel oo-page"><section>{children}</section></div>;
+function RegisterPage({ children }: { title: string; close: () => void; children: ReactNode }) {
+  return (
+    <div className="oo-panel oo-page">
+      <section>{children}</section>
+    </div>
+  );
 }
 function WindowBox({
   title,
@@ -306,7 +311,13 @@ export function OwnerRequest(
               {converting && (
                 <label>
                   Reason for conversion
-                  <ReasonField category="order" name="reason" required minLength={3} maxLength={400} />
+                  <ReasonField
+                    category="order"
+                    name="reason"
+                    required
+                    minLength={3}
+                    maxLength={400}
+                  />
                 </label>
               )}
               {error && <p role="alert">{error}</p>}
@@ -449,7 +460,14 @@ function Accounts({ data, p, done }: { data: Data; p: Props; done: () => void })
           </strong>
           <label>
             Reason for change
-            <ReasonField category="order" name="reason" required minLength={3} maxLength={400} autoFocus />
+            <ReasonField
+              category="order"
+              name="reason"
+              required
+              minLength={3}
+              maxLength={400}
+              autoFocus
+            />
           </label>
           {error && <p role="alert">{error}</p>}
           <div className="oo-row">
@@ -666,7 +684,13 @@ function Decision({ data, p, r, done }: { data: Data; p: Props; r: Entry; done: 
               )}
               <label>
                 Reason
-                <ReasonField category="order" name="reason" minLength={3} maxLength={400} required />
+                <ReasonField
+                  category="order"
+                  name="reason"
+                  minLength={3}
+                  maxLength={400}
+                  required
+                />
               </label>
             </>
           )}
@@ -700,7 +724,7 @@ export function OwnerOrders(p: Props) {
   const [allDates, setAllDates] = useState(false);
   const Panel = p.registerPage ? RegisterPage : WindowBox;
   const [open, toggle] = useState(!!p.registerPage),
-    [view, change] = useState(p.registerPage?'all':'inbox'),
+    [view, change] = useState(p.registerPage ? 'all' : 'inbox'),
     [range, set] = useState(['', '']),
     [filters, filter] = useState<string[]>([]),
     [msg, say] = useState('');
@@ -714,7 +738,7 @@ export function OwnerOrders(p: Props) {
     gcTime: 0,
   });
   useEffect(() => {
-    if (p.admin||p.registerPage) return;
+    if (p.admin || p.registerPage) return;
     const review = (event: Event) => {
       const detail = (event as CustomEvent<{ property: string; number: string }>).detail;
       if (detail.property !== p.propertyId) return;
@@ -829,35 +853,46 @@ export function OwnerOrders(p: Props) {
       ),
     ]),
   ];
-  if(p.registerPage&&!inbox.data?.canReport)return <p role="status">{inbox.isPending?'Checking report access…':inbox.isError?'Unable to load the report.':'Executive Order reporting permission is required.'}</p>;
+  if (p.registerPage && !inbox.data?.canReport)
+    return (
+      <p role="status">
+        {inbox.isPending
+          ? 'Checking report access…'
+          : inbox.isError
+            ? 'Unable to load the report.'
+            : 'Executive Order reporting permission is required.'}
+      </p>
+    );
   return (
     <>
-      {!p.registerPage&&<button
-        type="button"
-        className={'oo-launch ' + (p.admin ? 'oo-admin' : '')}
-        disabled={inbox.data?.canOpen===false}
-        aria-label="Executive orders"
-        title="Executive orders"
-        onClick={() => {
-          setConversionNumber('');
-          toggle(true);
-          change(p.reporting ? 'all' : 'inbox');
-          say('');
-          filter([]);
-          void inbox.refetch();
-        }}
-      >
-        <BookUser size={19} />
-        {(p.admin || p.reporting) && 'Executive orders'}
-        {!!count && <b>{count}</b>}
-      </button>}
+      {!p.registerPage && (
+        <button
+          type="button"
+          className={'oo-launch ' + (p.admin ? 'oo-admin' : '')}
+          disabled={inbox.data?.canOpen === false}
+          aria-label="Executive orders"
+          title="Executive orders"
+          onClick={() => {
+            setConversionNumber('');
+            toggle(true);
+            change(p.reporting ? 'all' : 'inbox');
+            say('');
+            filter([]);
+            void inbox.refetch();
+          }}
+        >
+          <BookUser size={19} />
+          {(p.admin || p.reporting) && 'Executive orders'}
+          {!!count && <b>{count}</b>}
+        </button>
+      )}
       {open && (
         <Panel title="Executive orders" close={() => toggle(false)}>
           <div className="oo-row">
             {Object.entries({
               ...(!p.reporting ? { inbox: 'To review', mine: 'My statement' } : {}),
               ...(inbox.data?.admin ? { accounts: 'Executive accounts' } : {}),
-              ...(inbox.data?.canReport?{all:'Register'}:{}),
+              ...(inbox.data?.canReport ? { all: 'Register' } : {}),
               ...(p.admin && inbox.data?.admin ? { policy: 'Settings' } : {}),
             }).map(([v, n]) => (
               <button
@@ -993,8 +1028,8 @@ export function OwnerOrders(p: Props) {
               {rows.map((r) => (
                 <details key={r.id}>
                   <summary>
-                    {r.name} · {r.outlet} · <span className="desk-id">{ref(r)}</span> · {money(r.amount)} <b>{r.state}</b>{' '}
-                    {r.reminder}
+                    {r.name} · {r.outlet} · <span className="desk-id">{ref(r)}</span> ·{' '}
+                    {money(r.amount)} <b>{r.state}</b> {r.reminder}
                   </summary>
                   <p>
                     {stamp(r.created)} · {r.destination} · Entered by {r.creatorName}{' '}

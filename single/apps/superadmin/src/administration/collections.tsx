@@ -58,7 +58,7 @@ const methods = {
 };
 type Rule = { outlet: string; surface: string; methods: string[] };
 type Policy = Record<keyof typeof numbers, number> & {
-  windows: {outlet:string;type:string;minutes:number}[];
+  windows: { outlet: string; type: string; minutes: number }[];
   autoAssign: boolean;
   printSender: boolean;
   printReference: boolean;
@@ -184,12 +184,12 @@ export function Collections({
   navigate,
   initialTab,
 }: {
-  initialTab?:Tab;
+  initialTab?: Tab;
   propertyId: string;
   navigate: Navigate;
 }) {
   const path = '/api/v1/admin/properties/' + p + '/collections';
-  const [tab, show] = useState<Tab>(initialTab??'Settings'),
+  const [tab, show] = useState<Tab>(initialTab ?? 'Settings'),
     [draft, edit] = useState<Policy>(),
     [busy, lock] = useState(false),
     [notice, tell] = useState(''),
@@ -285,11 +285,22 @@ export function Collections({
         fetching={q.isFetching}
         refresh={() => void q.refetch()}
       >
-        <button onClick={()=>navigate('paystack-system/readiness')}><ShieldCheck size={16}/>Activation checks</button>
-        {tab==='Exceptions'&&<button onClick={()=>navigate('paystack/refunds')}>Allocate & review refunds</button>}
-        {tab==='Account pool'&&<button onClick={()=>navigate('paystack/generation')}>DVA generation</button>}
-        {tab==='Account pool'&&<button onClick={()=>navigate('paystack/inventory')}>Import accounts</button>}
-        {tab==='Terminals'&&<button onClick={()=>navigate('paystack/devices')}>Discover terminals</button>}
+        <button onClick={() => navigate('paystack-system/readiness')}>
+          <ShieldCheck size={16} />
+          Activation checks
+        </button>
+        {tab === 'Exceptions' && (
+          <button onClick={() => navigate('paystack/refunds')}>Allocate & review refunds</button>
+        )}
+        {tab === 'Account pool' && (
+          <button onClick={() => navigate('paystack/generation')}>DVA generation</button>
+        )}
+        {tab === 'Account pool' && (
+          <button onClick={() => navigate('paystack/inventory')}>Import accounts</button>
+        )}
+        {tab === 'Terminals' && (
+          <button onClick={() => navigate('paystack/devices')}>Discover terminals</button>
+        )}
         {d.configured && (
           <button className="apply" onClick={() => navigate('payments/providers')}>
             <KeyRound size={16} />
@@ -297,7 +308,13 @@ export function Collections({
           </button>
         )}
       </WorkspaceHeader>
-      {d.held && <div className="ps-callout"><ShieldCheck size={18}/><span>Compliance hold · Direct collections and live generation are disabled.</span><button onClick={()=>navigate('paystack-lab/compliance')}>Review checklist</button></div>}
+      {d.held && (
+        <div className="ps-callout">
+          <ShieldCheck size={18} />
+          <span>Compliance hold · Direct collections and live generation are disabled.</span>
+          <button onClick={() => navigate('paystack-lab/compliance')}>Review checklist</button>
+        </div>
+      )}
       {!d.configured && (
         <div className="ps-callout">
           <KeyRound size={18} />
@@ -403,7 +420,7 @@ export function Collections({
                       <input
                         type="checkbox"
                         checked={policy[k]}
-                        disabled={d.held && ['enabled','autoExpand','wallets'].includes(k)}
+                        disabled={d.held && ['enabled', 'autoExpand', 'wallets'].includes(k)}
                         onChange={(e) => {
                           const enabled = e.target.checked;
                           if (
@@ -488,15 +505,89 @@ export function Collections({
           </section>
           <section>
             <PanelTitle icon={Landmark}>Pool capacity & reuse</PanelTitle>
-            <div className="collection-fields">{numeric(['target', 'limit', 'batch', 'low','critical'])}</div>
+            <div className="collection-fields">
+              {numeric(['target', 'limit', 'batch', 'low', 'critical'])}
+            </div>
             <h3>Payment window overrides</h3>
-            <p>Choose a service and outlet. Specific rules take priority over the default window. Existing instructions keep their expiry.</p>
-            {(policy.windows??[]).map((w,i)=><div className="collection-fields" key={i}>
-            <label>Outlet<select value={w.outlet} onChange={e=>change({windows:policy.windows.map((a,j)=>j===i?{...a,outlet:e.target.value}:a)})}><option value="*">All outlets</option>{d.outlets.map(o=><option key={o.id} value={o.id}>{o.name}</option>)}</select></label>
-            <label>Service<select value={w.type} onChange={e=>change({windows:policy.windows.map((a,j)=>j===i?{...a,type:e.target.value}:a)})}>{['any','guest','room','table','pickup','breakfast'].map(t=><option key={t}>{t}</option>)}</select></label>
-            <label>Minutes<input type="number" min={15} max={480} value={w.minutes} onChange={e=>change({windows:policy.windows.map((a,j)=>j===i?{...a,minutes:Number(e.target.value)}:a)})}/></label>
-            <button onClick={()=>change({windows:policy.windows.filter((_,j)=>j!==i)})}>Remove</button></div>)}
-            <button onClick={()=>change({windows:[...(policy.windows??[]),{outlet:'*',type:'any',minutes:policy.validity}]})}><Plus size={15}/>Add override</button>
+            <p>
+              Choose a service and outlet. Specific rules take priority over the default window.
+              Existing instructions keep their expiry.
+            </p>
+            {(policy.windows ?? []).map((w, i) => (
+              <div className="collection-fields" key={i}>
+                <label>
+                  Outlet
+                  <select
+                    value={w.outlet}
+                    onChange={(e) =>
+                      change({
+                        windows: policy.windows.map((a, j) =>
+                          j === i ? { ...a, outlet: e.target.value } : a,
+                        ),
+                      })
+                    }
+                  >
+                    <option value="*">All outlets</option>
+                    {d.outlets.map((o) => (
+                      <option key={o.id} value={o.id}>
+                        {o.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  Service
+                  <select
+                    value={w.type}
+                    onChange={(e) =>
+                      change({
+                        windows: policy.windows.map((a, j) =>
+                          j === i ? { ...a, type: e.target.value } : a,
+                        ),
+                      })
+                    }
+                  >
+                    {['any', 'guest', 'room', 'table', 'pickup', 'breakfast'].map((t) => (
+                      <option key={t}>{t}</option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  Minutes
+                  <input
+                    type="number"
+                    min={15}
+                    max={480}
+                    value={w.minutes}
+                    onChange={(e) =>
+                      change({
+                        windows: policy.windows.map((a, j) =>
+                          j === i ? { ...a, minutes: Number(e.target.value) } : a,
+                        ),
+                      })
+                    }
+                  />
+                </label>
+                <button
+                  onClick={() => change({ windows: policy.windows.filter((_, j) => j !== i) })}
+                >
+                  Remove
+                </button>
+              </div>
+            ))}
+            <button
+              onClick={() =>
+                change({
+                  windows: [
+                    ...(policy.windows ?? []),
+                    { outlet: '*', type: 'any', minutes: policy.validity },
+                  ],
+                })
+              }
+            >
+              <Plus size={15} />
+              Add override
+            </button>
             <h3>Reuse safeguards</h3>
             <div className="collection-fields">{numeric(['paid', 'unpaid', 'same'])}</div>
           </section>
@@ -660,7 +751,8 @@ export function Collections({
           >
             <input
               name="account"
-              placeholder={d.held?"Verified DVA ID":"DVA ID or CUS_…"} pattern={d.held?"[0-9]+":undefined}
+              placeholder={d.held ? 'Verified DVA ID' : 'DVA ID or CUS_…'}
+              pattern={d.held ? '[0-9]+' : undefined}
               aria-label="Paystack account"
               required
             />
@@ -692,7 +784,7 @@ export function Collections({
                 name="codes"
                 placeholder="CUS_… one per line"
               />
-              <button className="apply" disabled={busy||d.held}>
+              <button className="apply" disabled={busy || d.held}>
                 Queue customers
               </button>
             </form>
@@ -803,7 +895,9 @@ export function Collections({
                       <td>{active ? 'After closure' : date(a.availableAt)}</td>
                       <td>
                         {['active', 'suspended', ...(a.memberId ? [] : ['reserve'])]
-                          .filter((s) => s !== a.status && !['retired','retiring'].includes(a.status))
+                          .filter(
+                            (s) => s !== a.status && !['retired', 'retiring'].includes(a.status),
+                          )
                           .map((s) => (
                             <button
                               key={s}

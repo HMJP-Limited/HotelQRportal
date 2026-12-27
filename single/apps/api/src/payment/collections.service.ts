@@ -24,7 +24,9 @@ import { billPayments, dueOnBill, assertNoPendingCorrection } from '../finance/b
 import { IntegrationKeys, deploymentGatewayFields } from '../integrations/integration-keys.js';
 import { RealtimeGateway } from '../realtime/realtime.gateway.js';
 import {
-  validityFor,policyOf,mismatch,
+  validityFor,
+  policyOf,
+  mismatch,
   available,
   minute,
   releaseAt,
@@ -43,7 +45,8 @@ const included = {
 type Bill = Prisma.OrderGetPayload<{ include: typeof included }>;
 const invalid = (o: Bill) =>
   o.currency !== 'NGN' ||
-  o.isSynthetic || !!o.retiredBatchId ||
+  o.isSynthetic ||
+  !!o.retiredBatchId ||
   ['owner_internal', 'room_charge'].includes(o.paymentMethod) ||
   ['refunded', 'expired', 'voided', 'cancelled'].includes(o.status) ||
   dueOnBill(o) <= 0;
@@ -95,7 +98,8 @@ async function close(tx: Tx, a: CollectionAllocation, p: Policy, state: string) 
       data: { availableAt: at },
     });
   }
-  if(a.mode==='terminal')await tx.$executeRaw`update ps_delivery set status=${state},updated=now() where property_id=${a.propertyId} and ref=${a.ref}`
+  if (a.mode === 'terminal')
+    await tx.$executeRaw`update ps_delivery set status=${state},updated=now() where property_id=${a.propertyId} and ref=${a.ref}`;
   await audit(tx, a.propertyId, null, 'allocation.' + state, a.id, { order: a.orderId });
 }
 export async function invalidateAllocation(tx: Tx, orderId: string) {
@@ -131,7 +135,7 @@ async function allocate(
     id = o.id,
     now = new Date();
   const amount = dueOnBill(o);
-  const expires = new Date(+now + validityFor(cfg,o,surface) * minute);
+  const expires = new Date(+now + validityFor(cfg, o, surface) * minute);
   const ref = 'HQ' + randomBytes(9).toString('hex').toUpperCase();
   let accountId: string | undefined, details: Prisma.InputJsonObject | undefined;
   const distribution = await reserve(
@@ -266,7 +270,9 @@ export async function receiptTransfers(
 ) {
   if (!payments?.some((entry) => entry.provider === 'paystack')) return;
   const cfg = policyOf(policy);
-  const rows = await db.$queryRaw<{ lookup:string;ref: string; bank: string | null; last_four: string | null }[]>`
+  const rows = await db.$queryRaw<
+    { lookup: string; ref: string; bank: string | null; last_four: string | null }[]
+  >`
  SELECT c.ref,s.bank,s.last_four,c.ref AS lookup FROM collection_credits c LEFT JOIN collection_sender_evidence s ON c.id=s.credit_id
  WHERE c."propertyId"=${p} AND c."orderId"=${id} AND c.state='applied' AND c.channel IN ('bank_transfer','dedicated_nuban')
  UNION ALL SELECT c.ref,s.bank,s.last_four,t."providerRef" FROM collection_credits c join ps_cases x on x.credit=c.id join ps_applications a on a.case_id=x.id join payments t on t.id=a.payment_id LEFT JOIN collection_sender_evidence s ON c.id=s.credit_id where c."propertyId"=${p} and a.order_id=${id}`;
@@ -300,9 +306,13 @@ export class CollectionsService {
       select: profileSelect,
     });
     const policy = policyOf(hotel.collectionPolicy);
-    const [preferred]=policy.terminals.length?await this.db.$queryRaw<{terminal:string}[]>`select terminal from ps_preferences where property_id=${p} and outlet=${outlet} and station='*'`:[]
+    const [preferred] = policy.terminals.length
+      ? await this.db.$queryRaw<
+          { terminal: string }[]
+        >`select terminal from ps_preferences where property_id=${p} and outlet=${outlet} and station='*'`
+      : [];
     return {
-      preferred:preferred?.terminal,
+      preferred: preferred?.terminal,
       methods: available(hotel, outlet, surface),
       mode: policy.enabled ? policy.mode : 'off',
       terminals: policy.terminals.filter((t) => t.outlet === outlet).map((t) => t.terminal),
@@ -317,7 +327,7 @@ export class CollectionsService {
   ) {
     const gw = await this.gateway(p);
     const a = await this.db.$transaction(async (tx) => {
-      await requireRelease(tx,p);
+      await requireRelease(tx, p);
       const o = await lockBill(tx, p, id);
       if (
         o.outletId !== owner.outlet ||
@@ -335,7 +345,7 @@ export class CollectionsService {
         await tx.collectionCredit.count({
           where: {
             propertyId: p,
-            state: { in: ['review','proposed','refund_pending','refund_failed'] },
+            state: { in: ['review', 'proposed', 'refund_pending', 'refund_failed'] },
             allocationId: {
               in: (
                 await tx.collectionAllocation.findMany({
@@ -362,12 +372,21 @@ export class CollectionsService {
       const current = await tx.collectionAllocation.findFirst({
         where: { propertyId: p, orderId: id, state: { in: open } },
       });
-      if(input.renewRef){
-        if(!owner.actor||input.channel!=='transfer'||input.replacePoolRef||cfg.mode!=='pool'||current?.ref!==input.renewRef||current.mode!=='pool'||current.state!=='active') throw new ConflictException('Refresh this payment instruction.')
-        await close(tx,current,cfg,'superseded')
-        const next=await allocate(tx,o,cfg,'pool',owner.actor,false,surface)
-        if(!next)throw new ConflictException('No replacement available')
-        return {allocation:next,fresh:false}
+      if (input.renewRef) {
+        if (
+          !owner.actor ||
+          input.channel !== 'transfer' ||
+          input.replacePoolRef ||
+          cfg.mode !== 'pool' ||
+          current?.ref !== input.renewRef ||
+          current.mode !== 'pool' ||
+          current.state !== 'active'
+        )
+          throw new ConflictException('Refresh this payment instruction.');
+        await close(tx, current, cfg, 'superseded');
+        const next = await allocate(tx, o, cfg, 'pool', owner.actor, false, surface);
+        if (!next) throw new ConflictException('No replacement available');
+        return { allocation: next, fresh: false };
       }
       if (
         input.replacePoolRef &&
@@ -397,7 +416,8 @@ export class CollectionsService {
       if (mode !== 'pool' && !input.email)
         throw new BadRequestException('A customer email is required.');
       const allocation = await allocate(tx, o, cfg, mode, owner.actor, false, surface);
-      if(allocation && mode==='terminal')await tx.$executeRaw`insert into ps_delivery(property_id,ref,actor,terminal,status) values(${p},${allocation.ref},${owner.actor},${input.terminal!},'starting')`
+      if (allocation && mode === 'terminal')
+        await tx.$executeRaw`insert into ps_delivery(property_id,ref,actor,terminal,status) values(${p},${allocation.ref},${owner.actor},${input.terminal!},'starting')`;
       if (!allocation) throw new ConflictException('Account unavailable.');
       return { allocation, fresh: true };
     });
@@ -425,7 +445,9 @@ export class CollectionsService {
       },
       split,
     );
-    if(row.mode==='terminal')await this.db.$executeRaw`update ps_delivery set status='sent',updated=now() where property_id=${p} and ref=${row.ref} and status='starting'`
+    if (row.mode === 'terminal')
+      await this.db
+        .$executeRaw`update ps_delivery set status='sent',updated=now() where property_id=${p} and ref=${row.ref} and status='starting'`;
     const expiry = 'expiry' in details && details.expiry ? new Date(details.expiry) : row.expires;
     const updated = await this.db.collectionAllocation.updateMany({
       where: { id: row.id, propertyId: p, state: 'starting' },
@@ -455,7 +477,7 @@ export class CollectionsService {
       return { state: 'closed' };
     if (!dueOnBill(o)) return { state: 'paid' };
     if (!a) return { state: 'none' };
-    if(a.state==='review')return {state:'review'};
+    if (a.state === 'review') return { state: 'review' };
     if (a.expires <= new Date() || changed(a, o)) return { state: 'expired' };
     if (
       a.accountId &&
@@ -578,7 +600,11 @@ export class CollectionsService {
         const beforeImport = !acct || paidAt < acct.createdAt;
         const customer = v.customer?.customer_code;
         const [issued] =
-          beforeImport && v.channel === 'dedicated_nuban' && customer && dest && /^\d{10}$/.test(dest)
+          beforeImport &&
+          v.channel === 'dedicated_nuban' &&
+          customer &&
+          dest &&
+          /^\d{10}$/.test(dest)
             ? await tx.$queryRaw<{ reference: string }[]>`
                 SELECT reference FROM ps_pool_issues
                 WHERE property_id=${p} AND state='verified' AND customer=${customer}
@@ -634,7 +660,7 @@ export class CollectionsService {
           (await tx.property.findUniqueOrThrow({ where: { id: p }, select: profileSelect }))
             .collectionPolicy,
         );
-        const accountId = issued ? undefined : acct?.id ?? a?.accountId;
+        const accountId = issued ? undefined : (acct?.id ?? a?.accountId);
         if (accountId)
           await tx.$queryRaw`SELECT id FROM collection_accounts WHERE id=${accountId} AND "propertyId"=${p} FOR UPDATE`;
         const active =
@@ -666,7 +692,7 @@ export class CollectionsService {
             reason = 'Late or inactive instruction';
           else if (changed(a, o)) reason = 'Bill changed or settled';
           else if (a.amount !== v.amount)
-            reason = mismatch(a.amount,v.amount,cfg.largeExcessPercent);
+            reason = mismatch(a.amount, v.amount, cfg.largeExcessPercent);
           else if (a.mode === 'pool') {
             if (!active || !acct || acct.id !== a.accountId) reason = 'Account identity mismatch';
             else if (
@@ -723,7 +749,9 @@ export class CollectionsService {
             v.authorization?.sender_bank_account_number?.trim().match(/([0-9]{4})$/)?.[1] ?? null;
           const bank =
             v.authorization?.sender_bank
-              ?.replace(/[\u0000-\u001f]/g, ' ')
+              ?.split('')
+              .map((char) => (char.charCodeAt(0) < 32 ? ' ' : char))
+              .join('')
               .trim()
               .slice(0, 96) || null;
           if (last || bank)
@@ -739,12 +767,12 @@ export class CollectionsService {
         if (reason) {
           if (accountId)
             await tx.collectionAccount.updateMany({
-              where: { propertyId: p, id: accountId, status:{notIn:['retiring','retired']} },
+              where: { propertyId: p, id: accountId, status: { notIn: ['retiring', 'retired'] } },
               data: { status: 'quarantine' },
             });
           if (a && open.includes(a.state)) await close(tx, a, cfg, 'review');
           await audit(tx, p, null, 'exception', credit.id, { reason, amount: v.amount });
-          return {review:true,outlet:a?.outletId};
+          return { review: true, outlet: a?.outletId };
         }
         const posted = await this.capture(tx, o!, credit);
         await close(tx, a!, cfg, 'paid');
@@ -753,7 +781,7 @@ export class CollectionsService {
       { isolationLevel: 'Serializable', timeout: 12000 },
     );
     if (result) this.signalCollection(p, result.outlet);
-    if(result && !('review' in result))await this.notify(result);
+    if (result && !('review' in result)) await this.notify(result);
   }
   async resolve(
     p: string,
@@ -843,13 +871,20 @@ export class CollectionsService {
         )
           throw new ForbiddenException();
       } else if (
-        (await tx.collectionAccount.count({ where: { propertyId: p, memberId: null,status:{not:'retired'} } })) >=
-        cfg.limit
+        (await tx.collectionAccount.count({
+          where: { propertyId: p, memberId: null, status: { not: 'retired' } },
+        })) >= cfg.limit
       )
         throw new ConflictException('Pool limit reached.');
-      const [record] = await tx.$queryRaw<{retirement:string|null;confirmed:boolean}[]>`select retirement,(confirmed_at is not null and eligible and beneficiary=${account.account_name} and last_four=${account.account_number.slice(-4)} and bank=${account.bank.name} and customer=${account.customer.customer_code}) confirmed from ps_inventory where property_id=${p} and provider_id=${providerId}`;
-      if(record?.retirement) throw new ConflictException('Account retirement is in progress or complete.');
-      if (!memberId && !expectedCustomer && !record?.confirmed) throw new ConflictException('Sync and verify the beneficiary name in Testing & Compliance first.');
+      const [record] = await tx.$queryRaw<
+        { retirement: string | null; confirmed: boolean }[]
+      >`select retirement,(confirmed_at is not null and eligible and beneficiary=${account.account_name} and last_four=${account.account_number.slice(-4)} and bank=${account.bank.name} and customer=${account.customer.customer_code}) confirmed from ps_inventory where property_id=${p} and provider_id=${providerId}`;
+      if (record?.retirement)
+        throw new ConflictException('Account retirement is in progress or complete.');
+      if (!memberId && !expectedCustomer && !record?.confirmed)
+        throw new ConflictException(
+          'Sync and verify the beneficiary name in Testing & Compliance first.',
+        );
       const row = await tx.collectionAccount.create({
         data: {
           propertyId: p,
@@ -872,7 +907,7 @@ export class CollectionsService {
     });
   }
   async provision(p: string, actor: string, customer: string, memberId?: string) {
-    await requireRelease(this.db,p);
+    await requireRelease(this.db, p);
     const cfg = policyOf(
       (await this.db.property.findUniqueOrThrow({ where: { id: p }, select: profileSelect }))
         .collectionPolicy,
@@ -967,7 +1002,7 @@ export class CollectionsService {
         )
           return;
         const total = await tx.collectionAccount.count({
-          where: { propertyId: p, memberId: null,status:{not:'retired'} },
+          where: { propertyId: p, memberId: null, status: { not: 'retired' } },
         });
         const [free] = await tx.$queryRaw<
           { n: number }[]
@@ -1069,7 +1104,7 @@ export class CollectionsService {
             await audit(this.db, p, null, 'settlement.failed', p);
           }
         }
-        if (cfg.enabled && cfg.mode === 'pool' && cfg.autoExpand && await unlocked(this.db,p)) {
+        if (cfg.enabled && cfg.mode === 'pool' && cfg.autoExpand && (await unlocked(this.db, p))) {
           await this.replenish(p, cfg);
           await this.generateReserve(p, cfg);
         }

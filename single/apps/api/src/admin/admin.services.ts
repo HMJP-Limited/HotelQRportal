@@ -1,6 +1,6 @@
-import {accessReview} from '../staff/access-review.js';
-import {customGroups,type groupEdit} from '../staff/custom-groups.js';
-import {credentials} from './credentials.js';
+import { accessReview } from '../staff/access-review.js';
+import { customGroups, type groupEdit } from '../staff/custom-groups.js';
+import { credentials } from './credentials.js';
 import { checkDirectorCombination } from '../auth/director-access.js';
 import { saveTasks, type TaskEdit } from '../staff/tasks.js';
 import {
@@ -1076,7 +1076,8 @@ export class AdminUserService {
       }
     }
     return this.prisma.user.findMany({
-      where: { isTestAccount: false,
+      where: {
+        isTestAccount: false,
         OR: [
           { propertyId: { in: [...new Set(propertyIds)] } },
           { roleAssignments: { some: { propertyId: { in: [...new Set(propertyIds)] } } } },
@@ -1164,15 +1165,19 @@ export class AdminUserService {
       throw new ForbiddenException();
     return this.prisma.$transaction((tx) => configureTransactions(tx, propertyId, actor.id, edit));
   }
-  credentialVault(p:string,actor:StaffUserData,input?:unknown){
-    return credentials(this.prisma,p,actor,input);
+  credentialVault(p: string, actor: StaffUserData, input?: unknown) {
+    return credentials(this.prisma, p, actor, input);
   }
 
-  customGroups(p:string,actor:StaffUserData,edit?:BreakfastZod.infer<typeof groupEdit>){
-    return this.prisma.$transaction(tx=>customGroups(tx,p,actor,edit),{isolationLevel:'Serializable'});
+  customGroups(p: string, actor: StaffUserData, edit?: BreakfastZod.infer<typeof groupEdit>) {
+    return this.prisma.$transaction((tx) => customGroups(tx, p, actor, edit), {
+      isolationLevel: 'Serializable',
+    });
   }
-  reviewStaff(actor:StaffUserData,p:string,id:string){
-    return this.prisma.$transaction(tx=>accessReview(tx,actor,p,id),{isolationLevel:'RepeatableRead'});
+  reviewStaff(actor: StaffUserData, p: string, id: string) {
+    return this.prisma.$transaction((tx) => accessReview(tx, actor, p, id), {
+      isolationLevel: 'RepeatableRead',
+    });
   }
   savePageAccess(p: string, actor: StaffUserData, edit: TaskEdit) {
     return this.prisma.$transaction((tx) => saveTasks(tx, actor, p, edit));
@@ -1307,9 +1312,13 @@ export class AdminUserService {
         },
       });
       if (existing) return { assignment: existing, created: false };
-      checkDirectorCombination(data.role, await tx.roleAssignment.findMany({
-        where: { userId }, select: { role: true },
-      }));
+      checkDirectorCombination(
+        data.role,
+        await tx.roleAssignment.findMany({
+          where: { userId },
+          select: { role: true },
+        }),
+      );
       const role = await tx.roleAssignment.create({ data: { userId, ...data } });
       if (data.role === 'director') await this.resetDirector(tx, data.propertyId, userId);
       await this.refreshPermissions(tx, userId);
@@ -1403,15 +1412,20 @@ export class AdminUserService {
         })
       )
         throw new ConflictException('This role and outlet scope are already assigned.');
-      checkDirectorCombination(role, await tx.roleAssignment.findMany({
-        where: { userId, id: { not: id } }, select: { role: true },
-      }));
+      checkDirectorCombination(
+        role,
+        await tx.roleAssignment.findMany({
+          where: { userId, id: { not: id } },
+          select: { role: true },
+        }),
+      );
       if (role !== current.role || outletId) await this.requireReplacement(tx, current);
       const updated = await tx.roleAssignment.update({
         where: { id },
         data: { role, outletId, scope: outletId ? 'outlet' : 'property' },
       });
-      if (current.role === 'director' || role === 'director') await this.resetDirector(tx, propertyId, userId);
+      if (current.role === 'director' || role === 'director')
+        await this.resetDirector(tx, propertyId, userId);
       await this.refreshPermissions(tx, userId);
       await tx.auditLog.create({
         data: {
@@ -1449,7 +1463,8 @@ export class AdminUserService {
         throw new ConflictException('This assignment has changed. Refresh and try again.');
       await this.requireReplacement(tx, existing);
       const role = await tx.roleAssignment.delete({ where: { id: roleAssignmentId } });
-      if (role.role === 'director') await this.resetDirector(tx, existing.propertyId, existing.userId);
+      if (role.role === 'director')
+        await this.resetDirector(tx, existing.propertyId, existing.userId);
       await this.refreshPermissions(tx, existing.userId);
       return role;
     });

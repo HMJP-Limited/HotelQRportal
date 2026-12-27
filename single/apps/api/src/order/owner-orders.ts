@@ -133,7 +133,14 @@ type RecordRow = {
     breakfastRevision?: number;
   };
 };
-import {type Policy,supervisor,finance,role,policy,transferRoles} from './executive-access.js';
+import {
+  type Policy,
+  supervisor,
+  finance,
+  role,
+  policy,
+  transferRoles,
+} from './executive-access.js';
 const closed = ['cancelled', 'voided', 'expired'];
 function allowed(ok: unknown): asserts ok {
   if (!ok) throw new ForbiddenException('You cannot perform this action.');
@@ -218,7 +225,8 @@ async function record(tx: Tx, p: string, a: Actor, id: string, action: string, r
 async function subject(tx: Tx, p: string, id: string) {
   const user = await tx.user.findFirst({
     where: { id, status: 'active' },
-    select: {jobTitle:true,
+    select: {
+      jobTitle: true,
       id: true,
       name: true,
       email: true,
@@ -232,7 +240,7 @@ async function subject(tx: Tx, p: string, id: string) {
   allowed(user);
   return {
     ...user,
-    supervisor:/\bsupervisor\b/i.test(user.jobTitle??''),
+    supervisor: /\bsupervisor\b/i.test(user.jobTitle ?? ''),
     roles: user.roleAssignments.map((r) => ({ ...r, outletId: r.outletId ?? undefined })),
   };
 }
@@ -247,45 +255,114 @@ async function find(tx: Tx, p: string, id: string) {
 // Check scope before returning any order details. Repeat the checks under lock on conversion.
 // A cashier can propose an executive breakfast. It stays a collectible bill until
 // the beneficiary or an authorised reviewer accepts it under the executive policy.
-export async function breakfastBeneficiaries(tx:Tx,p:string,a:Actor,site:string) {
-  const admin=role(a,p,['group_admin']);
-  const people=await directory(tx,p,await policy(tx,p));
-  const sites=await tx.roleAssignment.findMany({where:{propertyId:p,role:'director',userId:{in:people.map(x=>x.id)}},select:{userId:true,outletId:true}})
-  return people.filter(u=>{
-    const scope=sites.filter(x=>x.userId===u.id)
-    return (admin||u.id!==a.id)&&(!scope.length||scope.some(x=>!x.outletId||x.outletId===site))
-  }).map(({id,name})=>({id,name}))
+export async function breakfastBeneficiaries(tx: Tx, p: string, a: Actor, site: string) {
+  const admin = role(a, p, ['group_admin']);
+  const people = await directory(tx, p, await policy(tx, p));
+  const sites = await tx.roleAssignment.findMany({
+    where: { propertyId: p, role: 'director', userId: { in: people.map((x) => x.id) } },
+    select: { userId: true, outletId: true },
+  });
+  return people
+    .filter((u) => {
+      const scope = sites.filter((x) => x.userId === u.id);
+      return (
+        (admin || u.id !== a.id) &&
+        (!scope.length || scope.some((x) => !x.outletId || x.outletId === site))
+      );
+    })
+    .map(({ id, name }) => ({ id, name }));
 }
-async function acceptBreakfast(tx:Tx,p:string,order:string,amount:number,site:string,revision:number){
+async function acceptBreakfast(
+  tx: Tx,
+  p: string,
+  order: string,
+  amount: number,
+  site: string,
+  revision: number,
+) {
   await tx.$queryRaw`SELECT id FROM active_orders WHERE id=${order} AND "propertyId"=${p} FOR UPDATE`;
-  const changed=await tx.order.updateMany({
-    where:{id:order,propertyId:p,outletId:site,status:'completed',isSynthetic:false,
-      idempotencyKey:{startsWith:'breakfast:'+p+':'},financialRevision:revision,totalMinor:amount,
-      paymentMethod:{in:['manual_pos','manual_transfer']},payments:{none:{}},cashCollections:{none:{}},
-      cashMovements:{none:{}},cashPayouts:{none:{}},managerActions:{none:{}},pmsPostings:{none:{}},firsRecords:{none:{}},diningCheckId:null},
-    data:{paymentMethod:'owner_internal',taxMinor:0,appliedVatRate:'0',trackCashCollection:false,
-      transferAccount:Prisma.DbNull,posCollection:null,financialRevision:{increment:1},revision:{increment:1}}
-  })
-  check(changed.count===1,'Breakfast was already paid or changed. Review the original bill.')
+  const changed = await tx.order.updateMany({
+    where: {
+      id: order,
+      propertyId: p,
+      outletId: site,
+      status: 'completed',
+      isSynthetic: false,
+      idempotencyKey: { startsWith: 'breakfast:' + p + ':' },
+      financialRevision: revision,
+      totalMinor: amount,
+      paymentMethod: { in: ['manual_pos', 'manual_transfer'] },
+      payments: { none: {} },
+      cashCollections: { none: {} },
+      cashMovements: { none: {} },
+      cashPayouts: { none: {} },
+      managerActions: { none: {} },
+      pmsPostings: { none: {} },
+      firsRecords: { none: {} },
+      diningCheckId: null,
+    },
+    data: {
+      paymentMethod: 'owner_internal',
+      taxMinor: 0,
+      appliedVatRate: '0',
+      trackCashCollection: false,
+      transferAccount: Prisma.DbNull,
+      posCollection: null,
+      financialRevision: { increment: 1 },
+      revision: { increment: 1 },
+    },
+  });
+  check(changed.count === 1, 'Breakfast was already paid or changed. Review the original bill.');
 }
-export async function executiveBreakfast(tx:Tx,p:string,a:Actor,site:string,id:string,order:string,beneficiary:string,reason:string){
-  await lock(tx,p);
-  const admin=role(a,p,['group_admin'])
-  if(admin)allowed(role(await subject(tx,p,a.id),p,['group_admin']))
-  const person=(await breakfastBeneficiaries(tx,p,a,site)).find(u=>u.id===beneficiary)
-  allowed(person)
-  const q=await tx.order.findFirstOrThrow({where:{id:order,propertyId:p,outletId:site,createdByStaff:a.id},include:{room:true,outlet:true,items:true}})
-  const snapshot:RecordRow['snapshot']={
-    breakfastRevision:q.financialRevision,checkoutVat:{taxMinor:q.taxMinor,appliedVatRate:q.appliedVatRate},
-    lines:q.items.map(i=>({name:(i.menuItemSnapshot as {name:string}).name,qty:i.quantity,amount:i.linePriceMinor})),
-    charges:{vat:0,service:0},purpose:'Personal meal',occasion:reason,guests:1,destination:'Room '+q.room?.number,
-    source:q.number,name:person.name,creatorName:a.name,adminCreator:admin?a.id:undefined,outlet:(q.outlet.nameI18n as {en:string}).en||'Rooms'
-  }
-  if(admin)await acceptBreakfast(tx,p,order,q.totalMinor,site,q.financialRevision)
-  const state=admin?'approved':'requested'
-  const history=[{...event(a,admin?'confirm':'request',reason),state,...(admin?{authority:'group_admin'}:{})}]
-  await tx.$executeRaw`INSERT INTO owner_orders(id,property_id,outlet_id,creator,beneficiary,order_id,state,amount,snapshot,history) VALUES(${id},${p},${site},${a.id},${person.id},${order},${state},${q.totalMinor},${JSON.stringify(snapshot)}::jsonb,${JSON.stringify(history)}::jsonb)`
-  await record(tx,p,a,id,admin?'confirm':'request',reason)
+export async function executiveBreakfast(
+  tx: Tx,
+  p: string,
+  a: Actor,
+  site: string,
+  id: string,
+  order: string,
+  beneficiary: string,
+  reason: string,
+) {
+  await lock(tx, p);
+  const admin = role(a, p, ['group_admin']);
+  if (admin) allowed(role(await subject(tx, p, a.id), p, ['group_admin']));
+  const person = (await breakfastBeneficiaries(tx, p, a, site)).find((u) => u.id === beneficiary);
+  allowed(person);
+  const q = await tx.order.findFirstOrThrow({
+    where: { id: order, propertyId: p, outletId: site, createdByStaff: a.id },
+    include: { room: true, outlet: true, items: true },
+  });
+  const snapshot: RecordRow['snapshot'] = {
+    breakfastRevision: q.financialRevision,
+    checkoutVat: { taxMinor: q.taxMinor, appliedVatRate: q.appliedVatRate },
+    lines: q.items.map((i) => ({
+      name: (i.menuItemSnapshot as { name: string }).name,
+      qty: i.quantity,
+      amount: i.linePriceMinor,
+    })),
+    charges: { vat: 0, service: 0 },
+    purpose: 'Personal meal',
+    occasion: reason,
+    guests: 1,
+    destination: 'Room ' + q.room?.number,
+    source: q.number,
+    name: person.name,
+    creatorName: a.name,
+    adminCreator: admin ? a.id : undefined,
+    outlet: (q.outlet.nameI18n as { en: string }).en || 'Rooms',
+  };
+  if (admin) await acceptBreakfast(tx, p, order, q.totalMinor, site, q.financialRevision);
+  const state = admin ? 'approved' : 'requested';
+  const history = [
+    {
+      ...event(a, admin ? 'confirm' : 'request', reason),
+      state,
+      ...(admin ? { authority: 'group_admin' } : {}),
+    },
+  ];
+  await tx.$executeRaw`INSERT INTO owner_orders(id,property_id,outlet_id,creator,beneficiary,order_id,state,amount,snapshot,history) VALUES(${id},${p},${site},${a.id},${person.id},${order},${state},${q.totalMinor},${JSON.stringify(snapshot)}::jsonb,${JSON.stringify(history)}::jsonb)`;
+  await record(tx, p, a, id, admin ? 'confirm' : 'request', reason);
 }
 
 export async function conversionBill(
@@ -458,14 +535,18 @@ export class OwnerOrdersController {
       ? { start: new Date(0), end: new Date() }
       : dateWindow(from || today, to || from || today, zone);
     const movers = await transferRoles(this.db, p, a);
-    const reportRoles=[...movers,...finance];
-    const reportGrants=a.grants?.filter(g=>g.propertyId===p&&g.tasks.includes('orders.executive_report'))??[];
-    const full = reporting?.full ?? (role(a, p, reportRoles)||reportGrants.some(g=>!g.outletId));
-    const outlets = reporting?.ids ?? [...reportGrants.flatMap(g=>g.outletId?[g.outletId]:[]),...a.roles
-        .filter(
-          (r) => r.propertyId === p && r.outletId && reportRoles.includes(r.role),
-        )
-        .map((r) => r.outletId!)];
+    const reportRoles = [...movers, ...finance];
+    const reportGrants =
+      a.grants?.filter((g) => g.propertyId === p && g.tasks.includes('orders.executive_report')) ??
+      [];
+    const full =
+      reporting?.full ?? (role(a, p, reportRoles) || reportGrants.some((g) => !g.outletId));
+    const outlets = reporting?.ids ?? [
+      ...reportGrants.flatMap((g) => (g.outletId ? [g.outletId] : [])),
+      ...a.roles
+        .filter((r) => r.propertyId === p && r.outletId && reportRoles.includes(r.role))
+        .map((r) => r.outletId!),
+    ];
     const rows = await this.db.$queryRaw<
       (RecordRow & { dailyNumber: string | null; number: string | null; status: string | null })[]
     >`
@@ -509,14 +590,14 @@ export class OwnerOrdersController {
           : [];
       if (!cancelled) {
         if (
-          (mine || (admin && state!=='requested')) &&
+          (mine || (admin && state !== 'requested')) &&
           (admin || !own) &&
           people.some((u) => u.id === r.beneficiary) &&
           ['requested', 'released'].includes(state)
         )
-          if (state==='requested' && r.snapshot.breakfastRevision!==undefined) actions.push('confirm','reject');
+          if (state === 'requested' && r.snapshot.breakfastRevision !== undefined)
+            actions.push('confirm', 'reject');
           else actions.push('confirm', 'personal', 'correct', 'reject');
-
 
         if (review && state === 'disputed') actions.push('cover', 'waste');
         if (manager && state === 'disputed' && r.status === 'placed') actions.push('stop');
@@ -558,7 +639,9 @@ export class OwnerOrdersController {
         revision: r.revision,
         created: r.created,
         amount: r.amount,
-        actions: reporting ? actions.filter(x=>['confirm','reject','correct','reassign'].includes(x)) : actions,
+        actions: reporting
+          ? actions.filter((x) => ['confirm', 'reject', 'correct', 'reassign'].includes(x))
+          : actions,
         reassignTo,
         mine,
         own,
@@ -579,9 +662,16 @@ export class OwnerOrdersController {
     });
     return {
       ...base,
-      people: creator ? selectable : selectable.filter(u=>entries.some(e=>e.reassignTo.includes(u.id))),
-      canReport:full||outlets.length>0,
-      canOpen:creator||full||outlets.length>0||people.some(u=>u.id===a.id)||entries.some(e=>e.own),
+      people: creator
+        ? selectable
+        : selectable.filter((u) => entries.some((e) => e.reassignTo.includes(u.id))),
+      canReport: full || outlets.length > 0,
+      canOpen:
+        creator ||
+        full ||
+        outlets.length > 0 ||
+        people.some((u) => u.id === a.id) ||
+        entries.some((e) => e.own),
       entries: entries.filter(
         (r) =>
           allDates ||
@@ -639,13 +729,18 @@ export class OwnerOrdersController {
     this.access(p, a);
     const admin = role(a, p, ['group_admin']);
     if (a.roles.some((r) => r.role === 'director')) {
-      allowed(b.action === 'decide' && ['confirm', 'reject', 'correct','reassign'].includes(b.decision));
-      if(!this.auth.verifyStepUp(token,a.id))throw new ForbiddenException({error:{code:'STEP_UP_REQUIRED',message:'Verify your Director action with MFA.'}});
+      allowed(
+        b.action === 'decide' && ['confirm', 'reject', 'correct', 'reassign'].includes(b.decision),
+      );
+      if (!this.auth.verifyStepUp(token, a.id))
+        throw new ForbiddenException({
+          error: { code: 'STEP_UP_REQUIRED', message: 'Verify your Director action with MFA.' },
+        });
       const rights = await directorScope(this.db, p, a.id);
       allowed(rights.config.grants.includes('approve'));
       const row = await find(this.db, p, b.id);
       allowed(
-        (b.decision==='reassign'||(row.beneficiary === a.id && row.creator !== a.id)) &&
+        (b.decision === 'reassign' || (row.beneficiary === a.id && row.creator !== a.id)) &&
           (rights.full || rights.ids.includes(row.outlet_id)),
       );
       return this.decide(p, a, b);
@@ -953,7 +1048,7 @@ export class OwnerOrdersController {
         const scope = await directorScope(tx, p, a.id, true);
         allowed(
           scope.config.grants.includes('approve') &&
-            (choice==='reassign'||(r.beneficiary === a.id && r.creator !== a.id)) &&
+            (choice === 'reassign' || (r.beneficiary === a.id && r.creator !== a.id)) &&
             (scope.full || scope.ids.includes(r.outlet_id)),
         );
       }
@@ -970,7 +1065,7 @@ export class OwnerOrdersController {
             !self &&
               next.id !== a.id &&
               next.id !== r.creator &&
-              role(a, p, [...supervisor,'director'], r.outlet_id) &&
+              role(a, p, [...supervisor, 'director'], r.outlet_id) &&
               role(await subject(tx, p, a.id), p, await transferRoles(tx, p, a), r.outlet_id),
           );
           if (r.order_id) {
@@ -1013,25 +1108,43 @@ export class OwnerOrdersController {
         return;
       }
       // A cashier proposal cannot enter service until its named beneficiary decides.
-      if(r.state==='requested'){
-        allowed(self && r.creator!==a.id && choice!=='release' && eligible.some(u=>u.id===a.id));
-        allowed(await executiveOutlet(tx,p,a.id,r.outlet_id));
+      if (r.state === 'requested') {
+        allowed(
+          self && r.creator !== a.id && choice !== 'release' && eligible.some((u) => u.id === a.id),
+        );
+        allowed(await executiveOutlet(tx, p, a.id, r.outlet_id));
       }
-      if (r.snapshot.breakfastRevision!==undefined && r.state==='requested' && r.order_id) {
-        const release=choice==='release'
-        allowed(release?manager:((self||admin)&&(choice==='confirm'||choice==='reject')))
-        const approved=choice!=='reject'
-        const exception=release&&!admin
-        if(approved){
-          allowed(eligible.some(u=>u.id===r.beneficiary)&&await executiveOutlet(tx,p,r.beneficiary,r.outlet_id))
-          if(exception)await cap(tx,p,r.amount)
-          await acceptBreakfast(tx,p,r.order_id,r.amount,r.outlet_id,r.snapshot.breakfastRevision)
+      if (r.snapshot.breakfastRevision !== undefined && r.state === 'requested' && r.order_id) {
+        const release = choice === 'release';
+        allowed(
+          release ? manager : (self || admin) && (choice === 'confirm' || choice === 'reject'),
+        );
+        const approved = choice !== 'reject';
+        const exception = release && !admin;
+        if (approved) {
+          allowed(
+            eligible.some((u) => u.id === r.beneficiary) &&
+              (await executiveOutlet(tx, p, r.beneficiary, r.outlet_id)),
+          );
+          if (exception) await cap(tx, p, r.amount);
+          await acceptBreakfast(
+            tx,
+            p,
+            r.order_id,
+            r.amount,
+            r.outlet_id,
+            r.snapshot.breakfastRevision,
+          );
         }
-        const state=exception?'released':approved?'approved':'rejected'
-        const change={...event(a,choice,b.reason),state,...(admin?{authority:'group_admin'}:{})}
-        await tx.$executeRaw`UPDATE owner_orders SET state=${state},revision=revision+1,changed=now(),history=history||${JSON.stringify([change])}::jsonb,exception_at=${exception?new Date():null},exception_by=${exception?a.id:null} WHERE id=${r.id}`
-        await record(tx,p,a,r.id,choice,b.reason)
-        return
+        const state = exception ? 'released' : approved ? 'approved' : 'rejected';
+        const change = {
+          ...event(a, choice, b.reason),
+          state,
+          ...(admin ? { authority: 'group_admin' } : {}),
+        };
+        await tx.$executeRaw`UPDATE owner_orders SET state=${state},revision=revision+1,changed=now(),history=history||${JSON.stringify([change])}::jsonb,exception_at=${exception ? new Date() : null},exception_by=${exception ? a.id : null} WHERE id=${r.id}`;
+        await record(tx, p, a, r.id, choice, b.reason);
+        return;
       }
       const linked = r.order_id ?? placed;
       const order = linked
@@ -1171,11 +1284,7 @@ export class OwnerOrdersController {
     };
     if (!before.order_id && ['confirm', 'release', 'personal'].includes(choice)) {
       allowed(before.state === 'requested' && before.snapshot.draft);
-      allowed(
-        choice === 'release'
-          ? false
-          : before.beneficiary === a.id,
-      );
+      allowed(choice === 'release' ? false : before.beneficiary === a.id);
       const creator = await subject(this.db, p, before.creator);
       await this.orders.assistedOrder(
         creator,

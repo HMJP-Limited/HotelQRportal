@@ -1,6 +1,6 @@
 import { mergedReceipt } from '../finance/merged-payment.js';
-import {takesOrders} from '@hotelqr/contracts';
-import {available,staffSurface} from '../payment/collections-policy.js';
+import { takesOrders } from '@hotelqr/contracts';
+import { available, staffSurface } from '../payment/collections-policy.js';
 import { changeHistoryPage } from './order-change-history.js';
 import { bulkMoveOutlet, bulkOutletMoveInput } from './outlet-transfer-batch.js';
 import { moveOutlet, outletMoveInput, outletMoveScope } from './outlet-transfer.js';
@@ -183,14 +183,15 @@ export class AssistedOrderController {
   @Get('outlets')
   @ScopedTask('waiter', 'tables.manage', 'orders.take')
   async outlets(@CurrentUser() actor: StaffUserData) {
-    const surface=await staffSurface(this.db,actor);const outlets = await this.db.outlet.findMany({
+    const surface = await staffSurface(this.db, actor);
+    const outlets = await this.db.outlet.findMany({
       where: { ...assistedOutletScope(actor), status: 'active' },
       select: {
         id: true,
         nameI18n: true,
         isAcceptingOrders: true,
         propertyId: true,
-        property: { select: { name: true, checkoutMethods: true, collectionPolicy:true } },
+        property: { select: { name: true, checkoutMethods: true, collectionPolicy: true } },
       },
       orderBy: { id: 'asc' },
     });
@@ -199,7 +200,9 @@ export class AssistedOrderController {
         id: outlet.id,
         name: String((outlet.nameI18n as Record<string, string>)?.en || 'Outlet'),
         property: outlet.property.name,
-        checkoutMethods: available(outlet.property,outlet.id,surface).filter(m=>outlet.property.checkoutMethods.includes(m)),
+        checkoutMethods: available(outlet.property, outlet.id, surface).filter((m) =>
+          outlet.property.checkoutMethods.includes(m),
+        ),
         propertyId: outlet.propertyId,
         open: outlet.isAcceptingOrders,
       }))
@@ -217,7 +220,7 @@ export class AssistedOrderController {
     });
     if (
       !outlet ||
-      !takesOrders(actor,outlet.propertyId,id)||
+      !takesOrders(actor, outlet.propertyId, id) ||
       !(await posRule(this.db, outlet.propertyId, id, actor)).order.includes('services')
     )
       throw new NotFoundException('Services unavailable');
@@ -307,7 +310,8 @@ export class AssistedOrderController {
           select: {
             branding: true,
             baseCurrency: true,
-            checkoutMethods: true,collectionPolicy:true,
+            checkoutMethods: true,
+            collectionPolicy: true,
             taxConfig: true,
             serviceChargePolicy: true,
             serviceChargeRevision: true,
@@ -319,7 +323,12 @@ export class AssistedOrderController {
     });
     if (!outlet) throw new NotFoundException('Outlet unavailable');
     const rule = await posRule(this.db, outlet.propertyId, id, actor);
-    outlet.property.checkoutMethods=available(outlet.property,id,await staffSurface(this.db,actor)).filter(m=>outlet.property.checkoutMethods.includes(m));const [menu, tables, rooms, allowed] = await Promise.all([
+    outlet.property.checkoutMethods = available(
+      outlet.property,
+      id,
+      await staffSurface(this.db, actor),
+    ).filter((m) => outlet.property.checkoutMethods.includes(m));
+    const [menu, tables, rooms, allowed] = await Promise.all([
       this.menu.getOutletMenu(
         {
           propertyId: outlet.propertyId,
@@ -501,8 +510,8 @@ export class AssistedOrderController {
     @Param('outletId', ParseUUIDPipe) outletId: string,
     @Param('reference') reference: string,
   ) {
-    const order=await editableOrder(this.db, actor, outletId, reference);
-    return {...editView(order),canAdd:takesOrders(actor,order.propertyId,order.outletId)};
+    const order = await editableOrder(this.db, actor, outletId, reference);
+    return { ...editView(order), canAdd: takesOrders(actor, order.propertyId, order.outletId) };
   }
 
   @Post('outlets/:outletId/unpaid/:reference')
@@ -558,7 +567,11 @@ export class AssistedOrderController {
     // Combined checks use a checkout UUID, not an individual order number.
     // A pre-payment print is only a draft and never constitutes evidence of payment.
     const logCheckout = async (paid: boolean) => {
-      if (actor.lockedStation || !actor.familyId || !z.string().uuid().safeParse(result.reference).success)
+      if (
+        actor.lockedStation ||
+        !actor.familyId ||
+        !z.string().uuid().safeParse(result.reference).success
+      )
         throw new NotFoundException();
       return this.db.$transaction(async (tx) => {
         const site = await tx.outlet.findFirst({

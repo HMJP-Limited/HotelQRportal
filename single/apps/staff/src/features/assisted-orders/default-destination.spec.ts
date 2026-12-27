@@ -13,10 +13,7 @@ describe('New assisted order destination', () => {
   ])('defaults %s to outlet pickup', (name) => {
     expect(defaultDestination(name)).toBe('pickup');
   });
-  it.each(['Rooms', 'Palm Court', 'Inner Bar Annex', undefined])(
-    'leaves %s unselected',
-    (name) => {
-      expect(defaultDestination(name)).toBe('');
-    },
-  );
+  it.each(['Rooms', 'Palm Court', 'Inner Bar Annex', undefined])('leaves %s unselected', (name) => {
+    expect(defaultDestination(name)).toBe('');
+  });
 });

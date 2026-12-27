@@ -172,8 +172,12 @@ describe('Hotel information', () => {
       placedAt: new Date(),
       invoiceType: 'b2c',
     };
-    const upsert = vi.fn().mockResolvedValue({invoiceType: 'b2c'});
-    const db = { order: { findUnique: async () => order }, firsInvoiceRecord: { upsert }, $queryRaw: async () => [] };
+    const upsert = vi.fn().mockResolvedValue({ invoiceType: 'b2c' });
+    const db = {
+      order: { findUnique: async () => order },
+      firsInvoiceRecord: { upsert },
+      $queryRaw: async () => [],
+    };
     const service = new FirsService(
       { ...db, $transaction: (work: (tx: typeof db) => unknown) => work(db) } as never,
       new ConfigService({

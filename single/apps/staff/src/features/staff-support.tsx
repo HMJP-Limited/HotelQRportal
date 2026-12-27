@@ -45,7 +45,7 @@ type Config = {
 type Request = {
   id: string;
   number: string;
-  kind: Kind|'cancel';
+  kind: Kind | 'cancel';
   reason: string;
   state: 'open' | Action;
   createdAt: string;
@@ -535,7 +535,8 @@ export function StaffSupport({
                 {draft.kind === 'executive'
                   ? 'Who requested the order and why?'
                   : 'Why should this order be voided?'}
-                <ReasonField category="order"
+                <ReasonField
+                  category="order"
                   value={draft.reason}
                   minLength={6}
                   maxLength={500}
@@ -577,7 +578,8 @@ export function StaffSupport({
               {decision.state !== 'withdrawn' && (
                 <label>
                   Review note
-                  <ReasonField category="review"
+                  <ReasonField
+                    category="review"
                     value={note}
                     onValueChange={setNote}
                     maxLength={500}
@@ -655,7 +657,12 @@ export function StaffSupport({
                   )}
                   <div>
                     <h3>
-                      {row.kind === 'cancel'?'Cancellation':row.kind === 'void' ? 'Full void' : 'Executive Order'} · {row.number}
+                      {row.kind === 'cancel'
+                        ? 'Cancellation'
+                        : row.kind === 'void'
+                          ? 'Full void'
+                          : 'Executive Order'}{' '}
+                      · {row.number}
                     </h3>
                     <small>
                       {row.outlet} · {date(row.createdAt)}
@@ -673,7 +680,7 @@ export function StaffSupport({
                 <div className="support-order-actions">
                   {row.canAct && row.kind !== 'executive' && row.outletId && (
                     <button className="ops-button" onClick={() => setReview(row)}>
-                      {row.kind==='cancel'?'Review cancellation':'Review void'}
+                      {row.kind === 'cancel' ? 'Review cancellation' : 'Review void'}
                     </button>
                   )}
                   {row.canAct && row.kind === 'executive' && (
@@ -904,7 +911,7 @@ export function StaffSupport({
           operator={user}
           sites={[{ id: review.outletId, name: review.outlet }]}
           initialNumber={review.number}
-          initialAction={review.kind==='cancel'?'cancel':'void'}
+          initialAction={review.kind === 'cancel' ? 'cancel' : 'void'}
           close={() => {
             setReview(undefined);
             void inbox.refetch();

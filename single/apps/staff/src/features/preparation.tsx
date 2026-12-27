@@ -1,5 +1,5 @@
-import {canSee} from '../lib/portal-policy.js';
-import {currentUser} from '../lib/auth.js';
+import { canSee } from '../lib/portal-policy.js';
+import { currentUser } from '../lib/auth.js';
 import { ReasonField } from '@hotelqr/report-ui';
 import { SplitSales } from './split-sales.js';
 import { useNavigate, useRouterState, useRouter } from '@tanstack/react-router';
@@ -120,7 +120,7 @@ export function Preparation({
   initialMode?: string;
 }) {
   const viewer = currentUser();
-  const showSales = !!viewer && canSee(viewer,'/split-actions',property);
+  const showSales = !!viewer && canSee(viewer, '/split-actions', property);
   const navigate = useNavigate();
   const router = useRouter();
   const onPage = useRouterState({ select: (s) => s.location.pathname.startsWith('/split-') });
@@ -324,8 +324,14 @@ export function Preparation({
     <main className="prep-board" aria-label="Split orders">
       <header>
         <ChefHat />
-        <h2>{mode === 'incoming' ? 'Incoming orders' : mode === 'outgoing' ? 'Outgoing orders' : 'Split orders'}</h2>
-        {showSales&&<SplitSales property={property} initialDay={day} />}
+        <h2>
+          {mode === 'incoming'
+            ? 'Incoming orders'
+            : mode === 'outgoing'
+              ? 'Outgoing orders'
+              : 'Split orders'}
+        </h2>
+        {showSales && <SplitSales property={property} initialDay={day} />}
         <span className="split-tag">{day ? 'History · Read only' : 'Live queue'}</span>
         <div className="ticket-display" role="group" aria-label="Ticket layout">
           {(['list', 'grid'] as const).map((view) => (
@@ -475,7 +481,13 @@ export function Preparation({
             </p>
           )}
           {message && <p role="status">{message}</p>}
-          {!shown.length && <p>{!configured && (mode === 'incoming' || mode === 'outgoing') ? 'Choose an outlet above to view these tickets.' : 'No matching tickets.'}</p>}
+          {!shown.length && (
+            <p>
+              {!configured && (mode === 'incoming' || mode === 'outgoing')
+                ? 'Choose an outlet above to view these tickets.'
+                : 'No matching tickets.'}
+            </p>
+          )}
           <div className="split-tickets" data-layout={layout}>
             {shown.map((t) => (
               <article key={t.id} data-stage={t.stage}>
@@ -497,7 +509,9 @@ export function Preparation({
                   <div className="ticket-identifiers">
                     <span>
                       #{t.number}
-                      {showSales&&!t.archived_at&&t.order_id&&<SplitSales property={property} order={t.order_id} label="Order actions"/>}
+                      {showSales && !t.archived_at && t.order_id && (
+                        <SplitSales property={property} order={t.order_id} label="Order actions" />
+                      )}
                       {t.dailyNumber && (
                         <b>
                           <span className="record-label">Record ID:</span> {t.dailyNumber}
@@ -582,7 +596,8 @@ export function Preparation({
                       {(next[t.stage] ||
                         t.stage === 'issue' ||
                         (pos && t.print_state !== 'pending')) && (
-                        <ReasonField category="order"
+                        <ReasonField
+                          category="order"
                           maxLength={200}
                           aria-label="Reason"
                           placeholder="Reason for issue, resolution or reprint"

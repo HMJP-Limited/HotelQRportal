@@ -112,7 +112,7 @@ export async function collectSystemOverview(
       where: { ...order, placedAt: window },
       _count: { _all: true },
     }),
-    deliveredSales(db,ids,from,now,undefined,undefined,true),
+    deliveredSales(db, ids, from, now, undefined, undefined, true),
     db.order.groupBy({ by: ['outletId', 'status'], where: current, _count: { _all: true } }),
     db.order.groupBy({ by: ['outletId', 'status'], where: older, _count: { _all: true } }),
     db.order.count({ where: { ...order, status: 'cancelled', cancelledAt: window } }),

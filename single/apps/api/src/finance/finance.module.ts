@@ -1,4 +1,4 @@
-import {ShiftBalancesController} from './shift-balances.controller.js';
+import { ShiftBalancesController } from './shift-balances.controller.js';
 import { OfflineFinanceController } from './offline-finance.controller.js';
 import { DayScheduler, DayRulesController } from './pos-day.js';
 import { SummaryController } from './pos-summary.js';

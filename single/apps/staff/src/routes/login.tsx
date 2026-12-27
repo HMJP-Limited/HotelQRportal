@@ -440,7 +440,9 @@ function LoginForm({ settings }: { settings?: SsoStatus }) {
       hotelName={hotelName}
       title={title}
       description={description}
-      kicker={window.hotelPOS ? `LadyLynx POS v${window.hotelPOS.version} · ${signInStep}` : signInStep}
+      kicker={
+        window.hotelPOS ? `LadyLynx POS v${window.hotelPOS.version} · ${signInStep}` : signInStep
+      }
       stage={enrolling ? 'enroll' : verifying ? 'verify' : 'signin'}
       method={method}
       step={step}

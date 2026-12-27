@@ -1,4 +1,4 @@
-import {SplitReminder} from './split-hub.js';
+import { SplitReminder } from './split-hub.js';
 import { matchesOrderLabel } from './assisted-orders/order-label-search.js';
 import { canSee } from '../lib/portal-policy.js';
 import { Transactions } from './transactions.js';
@@ -121,9 +121,7 @@ const lanes = [
 export function DashboardPage() {
   const user = currentUser();
   const appearance = useStaffAppearance();
-  const design = staffPortalDesign(
-    appearance.data?.theme ?? 'slate_operations',
-  );
+  const design = staffPortalDesign(appearance.data?.theme ?? 'slate_operations');
   const graphite = design.id === 'graphite_night';
   const quickOutletFilters = true;
   const roles = user?.roles ?? [];
@@ -336,7 +334,9 @@ export function DashboardPage() {
   );
   return (
     <main className={`staff-page dashboard-page staff-overview dashboard-design--${design.id}`}>
-    {!pos?.practice&&user&&propertyId&&canSee(user,'/split-orders',propertyId)&&<SplitReminder property={propertyId}/>}
+      {!pos?.practice && user && propertyId && canSee(user, '/split-orders', propertyId) && (
+        <SplitReminder property={propertyId} />
+      )}
       <header
         className={`staff-page__header${design.id === 'concierge' ? ' dashboard-welcome' : ''}`}
       >

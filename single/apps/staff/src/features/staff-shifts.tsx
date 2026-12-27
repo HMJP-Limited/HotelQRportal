@@ -285,7 +285,8 @@ function Extend({
           )}
           <label>
             Reason
-            <ReasonField category="shift"
+            <ReasonField
+              category="shift"
 
               maxLength={300}
               required

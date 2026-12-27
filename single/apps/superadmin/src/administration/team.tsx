@@ -1,5 +1,5 @@
-import { AccessReview,WorkspaceGrants } from './workspace-grants.js';
-import { DirectorAccess } from "./director-access.js";
+import { AccessReview, WorkspaceGrants } from './workspace-grants.js';
+import { DirectorAccess } from './director-access.js';
 import { OversightAccess } from './oversight.js';
 import { StaffAssistance } from './assistance.js';
 import { InvitationEditor, type InvitationEdit } from './invitation-editor.js';
@@ -92,7 +92,10 @@ function invitationAction(person: StaffRecord) {
 }
 
 function pendingLink(person: StaffRecord) {
-  return !!person.pendingInvitationExpiresAt && Date.parse(person.pendingInvitationExpiresAt) > Date.now();
+  return (
+    !!person.pendingInvitationExpiresAt &&
+    Date.parse(person.pendingInvitationExpiresAt) > Date.now()
+  );
 }
 
 interface DirectoryResponse {
@@ -594,7 +597,11 @@ export function TeamPage({
       <div className="access-toolbar">
         <div>
           <h2>Staff Management</h2>
-          {navigate && <button type="button" onClick={() => navigate("access/live-test", propertyId)}>LIVE TEST Accounts</button>}
+          {navigate && (
+            <button type="button" onClick={() => navigate('access/live-test', propertyId)}>
+              LIVE TEST Accounts
+            </button>
+          )}
           <p>Use the directory to select a person and manage a focused task.</p>
         </div>
         <button
@@ -950,9 +957,7 @@ export function TeamPage({
                     ) : (
                       <>
                         <strong>
-                          {pendingLink(selected)
-                            ? 'Awaiting activation'
-                            : 'Invitation expired'}
+                          {pendingLink(selected) ? 'Awaiting activation' : 'Invitation expired'}
                         </strong>
                         {pendingLink(selected) && selected.pendingInvitationExpiresAt && (
                           <div>Link expires {formatDate(selected.pendingInvitationExpiresAt)}</div>
@@ -1084,15 +1089,43 @@ export function TeamPage({
               </section>
               <section hidden={detailTab !== 'roles'} className="access-person-panel">
                 <h3>Roles & scope</h3>
-{canGrantGroup&&detailTab==='roles'&&propertyId&&selected.roleAssignments.some(r=>r.propertyId===propertyId)&&<AccessReview key={propertyId+selected.id} propertyId={propertyId} userId={selected.id}/>}{' '}
+                {canGrantGroup &&
+                  detailTab === 'roles' &&
+                  propertyId &&
+                  selected.roleAssignments.some((r) => r.propertyId === propertyId) && (
+                    <AccessReview
+                      key={propertyId + selected.id}
+                      propertyId={propertyId}
+                      userId={selected.id}
+                    />
+                  )}{' '}
                 {selected.roleAssignments.some((r) => r.role === 'director') ? (
                   <section className="access-notice">
                     <strong>Director · Reporting</strong>
-                    <p>God View, Transaction Centre and Tax &amp; Compliance are available for the assigned outlets or property. Directors can print and export reports. No sales, shifts or approvals are required.</p>
-                    <p>Edit the scope below or add another Director assignment to include another outlet.</p>
-                    {canGrantGroup && detailTab==="roles" && propertyId && selected.roleAssignments.some(r=>r.role==="director"&&r.propertyId===propertyId) && <DirectorAccess key={propertyId+selected.id} property={propertyId} user={selected.id}/>}
+                    <p>
+                      God View, Transaction Centre and Tax &amp; Compliance are available for the
+                      assigned outlets or property. Directors can print and export reports. No
+                      sales, shifts or approvals are required.
+                    </p>
+                    <p>
+                      Edit the scope below or add another Director assignment to include another
+                      outlet.
+                    </p>
+                    {canGrantGroup &&
+                      detailTab === 'roles' &&
+                      propertyId &&
+                      selected.roleAssignments.some(
+                        (r) => r.role === 'director' && r.propertyId === propertyId,
+                      ) && (
+                        <DirectorAccess
+                          key={propertyId + selected.id}
+                          property={propertyId}
+                          user={selected.id}
+                        />
+                      )}
                   </section>
-                ) : detailTab === 'roles' &&
+                ) : (
+                  detailTab === 'roles' &&
                   canGrantGroup &&
                   propertyId &&
                   selected.id !== signedIn?.id && (
@@ -1101,7 +1134,8 @@ export function TeamPage({
                       property={propertyId}
                       user={selected.id}
                     />
-                  )}
+                  )
+                )}
                 {selected.ssoIssuer && (
                   <div>
                     <p>Company identity: {selected.ssoIssuer}</p>
@@ -1193,19 +1227,30 @@ export function TeamPage({
                 <button type="button" onClick={() => openRole(selected)}>
                   Assign role
                 </button>
-                {canGrantGroup && !selected.roleAssignments.some((r) => r.role === 'director') &&
+                {canGrantGroup &&
+                  !selected.roleAssignments.some((r) => r.role === 'director') &&
                   detailTab === 'roles' &&
                   selectedProperty &&
                   (selected.roleAssignments.some((r) => r.propertyId === propertyId) ? (
                     <>
-                    {signedIn?.id !== selected.id && !selected.roleAssignments.some(r => r.role === "group_admin") && <WorkspaceGrants key={selected.id + propertyId + JSON.stringify(selected.roleAssignments)} userId={selected.id} propertyId={propertyId} />}
-                    <BreakfastPermissions
-                      key={selected.id + propertyId + JSON.stringify(selected.roleAssignments)}
-                      id={selected.id}
-                      name={selected.name}
-                      propertyId={propertyId}
-                      hotel={selectedProperty.name}
-                    /></>
+                      {signedIn?.id !== selected.id &&
+                        !selected.roleAssignments.some((r) => r.role === 'group_admin') && (
+                          <WorkspaceGrants
+                            key={
+                              selected.id + propertyId + JSON.stringify(selected.roleAssignments)
+                            }
+                            userId={selected.id}
+                            propertyId={propertyId}
+                          />
+                        )}
+                      <BreakfastPermissions
+                        key={selected.id + propertyId + JSON.stringify(selected.roleAssignments)}
+                        id={selected.id}
+                        name={selected.name}
+                        propertyId={propertyId}
+                        hotel={selectedProperty.name}
+                      />
+                    </>
                   ) : (
                     <p>Assign a staff role at this property to configure breakfast permissions.</p>
                   ))}
@@ -1560,7 +1605,11 @@ export function TeamPage({
                           </select>
                         </label>
                         {roleDraft.role === 'director' && (
-                          <p>Reporting with optional privileges. Select one outlet or the entire property. To switch an existing employee, edit their current role and remove other operational roles first.</p>
+                          <p>
+                            Reporting with optional privileges. Select one outlet or the entire
+                            property. To switch an existing employee, edit their current role and
+                            remove other operational roles first.
+                          </p>
                         )}
                         {roleDraft.outletId !== 'choose' && (
                           <section aria-live="polite" className="team-scope-preview">
@@ -1628,7 +1677,9 @@ export function TeamPage({
             <p>
               {resend.revokedInvitationAt
                 ? 'The revoked link stays invalid.'
-                : pendingLink(resend) ? 'The previous link will stop working.' : 'The expired link stays invalid.'}{' '}
+                : pendingLink(resend)
+                  ? 'The previous link will stop working.'
+                  : 'The expired link stays invalid.'}{' '}
               The staff profile, roles and outlet access will stay the same.
             </p>
             <AccessNotice error={error} />

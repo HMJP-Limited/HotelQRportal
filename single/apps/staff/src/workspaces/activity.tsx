@@ -59,7 +59,7 @@ export function Activity({
   outlet: string;
   user: string;
   currency: string;
-  shifts: (id?:string) => void;
+  shifts: (id?: string) => void;
   select: (v: string) => void;
   zone: string;
 }) {
@@ -80,20 +80,18 @@ export function Activity({
   });
   const shift = shiftQuery.data;
   const shown = daily
-    ? [...days]
-        .reverse()
-        .map((day) => ({
-          id: day.date,
-          name: day.date,
-          orders: day.orders,
-          sales: total(day.outlets, 'sales'),
-          paid: total(day.outlets, 'paid'),
-          due: total(day.outlets, 'due'),
-          delivered: total(day.outlets, 'delivered'),
-          executive: total(day.outlets, 'executive'),
-          receipts: total(day.outlets, 'receipts'),
-          review: total(day.outlets, 'review'),
-        }))
+    ? [...days].reverse().map((day) => ({
+        id: day.date,
+        name: day.date,
+        orders: day.orders,
+        sales: total(day.outlets, 'sales'),
+        paid: total(day.outlets, 'paid'),
+        due: total(day.outlets, 'due'),
+        delivered: total(day.outlets, 'delivered'),
+        executive: total(day.outlets, 'executive'),
+        receipts: total(day.outlets, 'receipts'),
+        review: total(day.outlets, 'review'),
+      }))
     : rows;
   const series = days.map((d) => ({
     date: d.date,
@@ -109,7 +107,7 @@ export function Activity({
             {start} – {end} · {zone}
           </span>
         </div>
-        <button className="secondary" onClick={()=>shifts()}>
+        <button className="secondary" onClick={() => shifts()}>
           <Users />
           Staff shifts{shift ? ' · ' + shift.count : ''}
           <ChevronRight />
@@ -138,7 +136,7 @@ export function Activity({
         <section className="box">
           <div className="head">
             <h2>Staff shifts</h2>
-            <button className="link" onClick={()=>shifts()}>
+            <button className="link" onClick={() => shifts()}>
               History ↗
             </button>
           </div>
@@ -152,7 +150,7 @@ export function Activity({
             shift.rows.slice(0, 4).map((s) => {
               const remaining = Date.parse(s.endsAt) - Date.now();
               return (
-                <button className="row" key={s.id} onClick={()=>shifts(s.id)}>
+                <button className="row" key={s.id} onClick={() => shifts(s.id)}>
                   <Clock />
                   <span className="grow">
                     <b>{s.user.name}</b>

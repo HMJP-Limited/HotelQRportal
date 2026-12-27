@@ -81,7 +81,10 @@ let successfulOrderId: string;
 let blockedOrderId: string;
 
 const operator = (): StaffUserData => ({
-  ...staff(), id: "cashier-"+marker, email: "cashier-"+marker+"@integration.invalid", roles:[{role:"cashier",propertyId}],
+  ...staff(),
+  id: 'cashier-' + marker,
+  email: 'cashier-' + marker + '@integration.invalid',
+  roles: [{ role: 'cashier', propertyId }],
 });
 const staff = (): StaffUserData => ({
   id: `front-desk-${marker}`,
@@ -348,7 +351,9 @@ describe.sequential('M-2 verified room charge → FIRS clearance → local folio
       expect(preview.totalMinor).toBe((count + 1) * item.unitPriceMinor);
       const confirm = { ...edit, expectedTotalMinor: preview.totalMinor };
       await orders.changeUnpaid(operator(), outletId, original.id, confirm);
-      await expect(orders.changeUnpaid(operator(), outletId, original.id, confirm)).rejects.toThrow();
+      await expect(
+        orders.changeUnpaid(operator(), outletId, original.id, confirm),
+      ).rejects.toThrow();
       const saved = await prisma.order.findUniqueOrThrow({
         where: { id: original.id },
         include: { items: true },
@@ -772,9 +777,11 @@ describe.sequential('M-2 verified room charge → FIRS clearance → local folio
       orders.assistedOrder({ ...staff(), roles: [{ role: 'cashier', propertyId }] }, waived),
     ).rejects.toThrow(/manager/);
     await expect(orders.assistedOrder(staff(), waived)).rejects.toThrow(/order taker/);
-    expect(await prisma.auditLog.count({
-      where: { propertyId, action: 'order.service_charge_waived' },
-    })).toBe(0);
+    expect(
+      await prisma.auditLog.count({
+        where: { propertyId, action: 'order.service_charge_waived' },
+      }),
+    ).toBe(0);
     const cart = await carts.getOrCreateCart(guestSessionId, outletId);
     expect(cart.serviceChargeBasis).toMatchObject({ unit: 'tray', minor: '100000' });
     const input = {

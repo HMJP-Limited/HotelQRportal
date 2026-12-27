@@ -18,7 +18,7 @@ Use a clean isolated PostgreSQL 17 instance with the required roles, extensions 
 1. Download the selected .dump.age archive over host-key-verified SFTP from TernopilDew/HotelQR-Database under the property UUID. Compare its SHA-256 with the recorded verified digest. Retrieve the matching private age identity separately from private Dropbox into a protected temporary directory. Confirm its public recipient matches the recorded identity before decrypting.
 2. Set ARCHIVE and KEY to local file paths and DRILL to the disposable container name. Run in Bash.
 
-~~~bash
+```bash
 set -euo pipefail
 umask 077
 age -d -i "$KEY" "$ARCHIVE" |
@@ -26,7 +26,7 @@ age -d -i "$KEY" "$ARCHIVE" |
 docker exec -i "$DRILL" psql -XAtq -v ON_ERROR_STOP=1 -U hotelqr -d hotelqr \
   < database-compare.sql 2> restored-rows
 cmp snapshot-rows restored-rows
-~~~
+```
 
 3. For a supervised drill, require exact agreement on counts and sorted row digests across every public table. For an ordinary recovery without a same-snapshot manifest, validate application migrations, sales, payments, reporting totals and business cutoffs independently. Record results and destroy disposable resources and temporary key material. Require a separate cutover decision before serving a restored database.
 4. Each successful upload is read back and checked before publication. Pruning happens only after success. It only targets tracked archives past retention and checks the three most recent verified names on storage first. Untracked archives, other directories and pre-launch copies are outside this policy. Protect the broker metadata separately for recovery of schedules and history.

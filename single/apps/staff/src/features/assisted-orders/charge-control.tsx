@@ -71,7 +71,8 @@ export function useCharge(
           </label>
         )}
         {waiver && (
-          <ReasonField category="order"
+          <ReasonField
+            category="order"
             style={{ width: '100%' }}
             disabled={locked}
             aria-label="Exemption reason"

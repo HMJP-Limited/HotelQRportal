@@ -323,14 +323,14 @@ export class FirsService {
           items: { orderBy: { id: 'asc' } },
           property: true,
           managerActions: {
-            where: { action: {in:['discount','partial_void','void']}, status: 'completed' },
-            select: { amountMinor: true,action:true },
+            where: { action: { in: ['discount', 'partial_void', 'void'] }, status: 'completed' },
+            select: { amountMinor: true, action: true },
           },
         },
       })
       .then((order) => {
         if (!order) throw new NotFoundException('Order not found');
-        return documentOrder(db,order,true);
+        return documentOrder(db, order, true);
       });
   }
 

@@ -1,4 +1,4 @@
-import {available,staffSurface} from '../payment/collections-policy.js';
+import { available, staffSurface } from '../payment/collections-policy.js';
 import { ScopedTask } from '../staff/tasks.js';
 import { chargeSummary } from '../order/charge-report.js';
 import { issuePdf } from '../printer/snapshot.js';
@@ -87,7 +87,7 @@ export class CheckController {
         },
         orders: {
           where: {
-            retiredBatchId:null,
+            retiredBatchId: null,
             isSynthetic: false,
             status: { notIn: ['cancelled', 'voided', 'expired', 'cart_pending'] },
           },
@@ -263,9 +263,13 @@ export class CheckController {
     if (!order?.guestSessionId) throw new NotFoundException('Open round unavailable.');
     const settings = await this.db.property.findUniqueOrThrow({
       where: { id: order.propertyId },
-      select: { checkoutMethods: true,collectionPolicy:true },
+      select: { checkoutMethods: true, collectionPolicy: true },
     });
-    if (!available(settings,outletId,await staffSurface(this.db,actor)).includes(input.method === 'room' ? 'room_charge' : 'card'))
+    if (
+      !available(settings, outletId, await staffSurface(this.db, actor)).includes(
+        input.method === 'room' ? 'room_charge' : 'card',
+      )
+    )
       throw new ConflictException('This payment method is disabled.');
     const policy = await this.policy.forProperty(this.db, order.propertyId);
     if (input.method !== 'room') {
@@ -381,7 +385,7 @@ export class CheckController {
       await tx.$queryRaw`SELECT id FROM tables WHERE id=${check.tableId} FOR UPDATE`;
       const current = await tx.diningCheck.findUniqueOrThrow({
         where: { id },
-        include: { orders: { where:{retiredBatchId:null},include: billPayments } },
+        include: { orders: { where: { retiredBatchId: null }, include: billPayments } },
       });
       if (current.closedAt) return { id, closedAt: current.closedAt };
       if (current.orders.some((o) => billNetDue(o) !== 0 || o.status === 'cart_pending'))

@@ -12,12 +12,15 @@ const runner: StaffIdentity = {
 };
 describe('page permission coverage', () => {
   it('shows the staff directory only for eligible roles or a scoped directory task', () => {
-    for (const role of ['accountant', 'manager', 'director', 'group_admin','property_admin']) {
+    for (const role of ['accountant', 'manager', 'director', 'group_admin', 'property_admin']) {
       const user = { roles: [{ propertyId: 'A', role, outletId: 'bar' }] };
       expect(canSee(user, '/team', 'A', 'bar')).toBe(true);
       expect(canSee(user, '/team', 'A', 'rooms')).toBe(false);
     }
-    const granted = { ...runner, grants: [{ propertyId: 'A', outletId: 'bar', tasks: ['team.read' as const] }] };
+    const granted = {
+      ...runner,
+      grants: [{ propertyId: 'A', outletId: 'bar', tasks: ['team.read' as const] }],
+    };
     expect(canSee(granted, '/team', 'A', 'bar')).toBe(true);
     expect(canSee(granted, '/team', 'A', 'rooms')).toBe(false);
     expect(canSee(granted, '/team', 'B')).toBe(false);
@@ -39,17 +42,25 @@ describe('page permission coverage', () => {
     expect(canSee(granted, path, 'A', 'bar')).toBe(true);
     expect(canSee(granted, path, 'A', 'rooms')).toBe(false);
   });
-  it('keeps operational dashboards scoped and away from Director-only logins',()=>{
-    const user={roles:[{role:'accountant',propertyId:'A',outletId:'bar'}]};
-    expect(canSee(user,'/accounts','A','bar')).toBe(true);
-    expect(canSee(user,'/accounts','A','restaurant')).toBe(false);
-    expect(canSee(user,'/stores','A')).toBe(false);
-    for(const path of ['/accounts','/stores']){
-      expect(canSee({roles:[{role:'director',propertyId:'A'}]},path,'A')).toBe(false);
-      expect(canSee(runner,path,'A')).toBe(false);
+  it('keeps operational dashboards scoped and away from Director-only logins', () => {
+    const user = { roles: [{ role: 'accountant', propertyId: 'A', outletId: 'bar' }] };
+    expect(canSee(user, '/accounts', 'A', 'bar')).toBe(true);
+    expect(canSee(user, '/accounts', 'A', 'restaurant')).toBe(false);
+    expect(canSee(user, '/stores', 'A')).toBe(false);
+    for (const path of ['/accounts', '/stores']) {
+      expect(canSee({ roles: [{ role: 'director', propertyId: 'A' }] }, path, 'A')).toBe(false);
+      expect(canSee(runner, path, 'A')).toBe(false);
     }
-    expect(canSee({...runner,grants:[{propertyId:'A',tasks:['stock.manage']}]},'/stores','A')).toBe(true);
-    expect(canSee({...runner,grants:[{propertyId:'A',tasks:['finance.expenses']}]},'/accounts','A')).toBe(false);
+    expect(
+      canSee({ ...runner, grants: [{ propertyId: 'A', tasks: ['stock.manage'] }] }, '/stores', 'A'),
+    ).toBe(true);
+    expect(
+      canSee(
+        { ...runner, grants: [{ propertyId: 'A', tasks: ['finance.expenses'] }] },
+        '/accounts',
+        'A',
+      ),
+    ).toBe(false);
   });
   it('accounts for every staff route, excluding redirects and sign-in', () => {
     const routes = Object.keys(import.meta.glob('../routes/*.tsx'))
@@ -118,14 +129,15 @@ describe('page permission coverage', () => {
 
 it('separates stock and accounting access for roles and scoped tasks', () => {
   const keeper = { roles: [{ role: 'stock_keeper', propertyId: 'A', outletId: 'bar' }] };
-  const delegated: StaffIdentity = { ...runner, grants: [
-    {propertyId:'A',outletId:'bar',tasks:['stock.view']},
-  ] };
-  for (const staff of [keeper,delegated]){
-    expect(canSee(staff,'/stores','A','bar')).toBe(true);
-    expect(canSee(staff,'/stores','B')).toBe(false);
-    expect(canSee(staff,'/stores','A','pool')).toBe(false);
-    expect(canSee(staff,'/accounts','A','bar')).toBe(false);
+  const delegated: StaffIdentity = {
+    ...runner,
+    grants: [{ propertyId: 'A', outletId: 'bar', tasks: ['stock.view'] }],
+  };
+  for (const staff of [keeper, delegated]) {
+    expect(canSee(staff, '/stores', 'A', 'bar')).toBe(true);
+    expect(canSee(staff, '/stores', 'B')).toBe(false);
+    expect(canSee(staff, '/stores', 'A', 'pool')).toBe(false);
+    expect(canSee(staff, '/accounts', 'A', 'bar')).toBe(false);
   }
-  expect(canSee(runner,'/stores','A','bar')).toBe(false);
+  expect(canSee(runner, '/stores', 'A', 'bar')).toBe(false);
 });

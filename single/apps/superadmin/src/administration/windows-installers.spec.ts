@@ -169,7 +169,9 @@ it('matches RC48.36 Auto Setup only to its signed Legacy update', () => {
     size: 378120208,
   });
   expect(installerName(payload)).toBe('HotelQR-POS-RC48.36-Legacy-Update-Windows7-SP1-x64.exe');
-  expect(windowsInstallers([{ ...payload, sha256: 'a'.repeat(64) }])[0]?.sha256).toBe('a'.repeat(64));
+  expect(windowsInstallers([{ ...payload, sha256: 'a'.repeat(64) }])[0]?.sha256).toBe(
+    'a'.repeat(64),
+  );
 });
 
 it('matches RC48.37 Auto Setup only to its signed Legacy update', () => {
@@ -187,7 +189,9 @@ it('matches RC48.37 Auto Setup only to its signed Legacy update', () => {
     size: 378126344,
   });
   expect(installerName(payload)).toBe('HotelQR-POS-RC48.37-Legacy-Update-Windows7-SP1-x64.exe');
-  expect(windowsInstallers([{ ...payload, sha256: 'a'.repeat(64) }])[0]?.sha256).toBe('a'.repeat(64));
+  expect(windowsInstallers([{ ...payload, sha256: 'a'.repeat(64) }])[0]?.sha256).toBe(
+    'a'.repeat(64),
+  );
 });
 
 it('matches RC48.55 Auto Setup only to its signed Legacy update', () => {
@@ -205,7 +209,9 @@ it('matches RC48.55 Auto Setup only to its signed Legacy update', () => {
     size: 378126864,
   });
   expect(installerName(payload)).toBe('HotelQR-POS-RC48.55-Legacy-Update-Windows7-SP1-x64.exe');
-  expect(windowsInstallers([{ ...payload, sha256: 'a'.repeat(64) }])[0]?.sha256).toBe('a'.repeat(64));
+  expect(windowsInstallers([{ ...payload, sha256: 'a'.repeat(64) }])[0]?.sha256).toBe(
+    'a'.repeat(64),
+  );
 });
 
 it('matches RC48.56 Auto Setup only to its signed Legacy update', () => {
@@ -223,7 +229,9 @@ it('matches RC48.56 Auto Setup only to its signed Legacy update', () => {
     size: 378131976,
   });
   expect(installerName(payload)).toBe('HotelQR-POS-RC48.56-Legacy-Update-Windows7-SP1-x64.exe');
-  expect(windowsInstallers([{ ...payload, sha256: 'a'.repeat(64) }])[0]?.sha256).toBe('a'.repeat(64));
+  expect(windowsInstallers([{ ...payload, sha256: 'a'.repeat(64) }])[0]?.sha256).toBe(
+    'a'.repeat(64),
+  );
 });
 
 it('matches RC48.57 Auto Setup only to its signed Legacy update', () => {
@@ -241,5 +249,7 @@ it('matches RC48.57 Auto Setup only to its signed Legacy update', () => {
     size: 378136080,
   });
   expect(installerName(payload)).toBe('HotelQR-POS-RC48.57-Legacy-Update-Windows7-SP1-x64.exe');
-  expect(windowsInstallers([{ ...payload, sha256: 'a'.repeat(64) }])[0]?.sha256).toBe('a'.repeat(64));
+  expect(windowsInstallers([{ ...payload, sha256: 'a'.repeat(64) }])[0]?.sha256).toBe(
+    'a'.repeat(64),
+  );
 });

@@ -4,7 +4,8 @@ import {
   Header,
   Param,
   ParseUUIDPipe,
-  Post,Query,
+  Post,
+  Query,
   Get,
   Put,
   UseGuards,
@@ -29,15 +30,20 @@ export class StaffAppearanceController {
 
   @Get('policy/:id')
   @Header('Cache-Control', 'private, no-store')
-  async policy(@CurrentUser() actor: StaffUserData, @Param('id', ParseUUIDPipe) id: string,@Query('groups') groups?:string) {
-    const result=await this.appearance.currentPolicy(actor,id);
-    if(groups==='1')return result;
+  async policy(
+    @CurrentUser() actor: StaffUserData,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query('groups') groups?: string,
+  ) {
+    const result = await this.appearance.currentPolicy(actor, id);
+    if (groups === '1') return result;
     // Older desktop clients strictly validate their original response shape.
-    const {groupThemes,...policy}=result.policy;
-    const role=actor.roles.find(r=>r.propertyId===id)?.role;
-    const theme=groupThemes[(result.supervisor?'supervisor':role) as keyof typeof groupThemes]
-    if(theme==='accounts'||theme==='stores')policy.workspace=theme;
-    return {...result,policy};
+    const { groupThemes, ...policy } = result.policy;
+    const role = actor.roles.find((r) => r.propertyId === id)?.role;
+    const theme =
+      groupThemes[(result.supervisor ? 'supervisor' : role) as keyof typeof groupThemes];
+    if (theme === 'accounts' || theme === 'stores') policy.workspace = theme;
+    return { ...result, policy };
   }
 
   @Post('policy/:id')

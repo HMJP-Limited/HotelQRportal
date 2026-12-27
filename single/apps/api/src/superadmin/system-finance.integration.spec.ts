@@ -100,9 +100,10 @@ describe.sequential(
                   quantity: 2,
                   unitPriceMinor: amount,
                   linePriceMinor: amount,
-                  menuItemSnapshot: i === 1 && amount === 20000
-                    ? { costPriceMinor: 500, costCurrency: 'USD' }
-                    : { costPriceMinor: 100, costCurrency: currency },
+                  menuItemSnapshot:
+                    i === 1 && amount === 20000
+                      ? { costPriceMinor: 500, costCurrency: 'USD' }
+                      : { costPriceMinor: 100, costCurrency: currency },
                 },
               ],
             },

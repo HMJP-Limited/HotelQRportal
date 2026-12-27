@@ -1262,7 +1262,8 @@ function ProductStock({ item }: { item: MenuItem }) {
         </label>
         <label>
           Reason
-          <ReasonField category="stock"
+          <ReasonField
+            category="stock"
             name="reason"
             minLength={3}
             maxLength={500}

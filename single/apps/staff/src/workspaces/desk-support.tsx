@@ -138,14 +138,21 @@ export function DeskSupport({ p, user, outlet, balances, config }: Props) {
                 {r.outlet} · {r.state} · {new Date(r.createdAt).toLocaleString('en-GB')}
               </small>
               <h2>
-                {r.kind === 'cancel'?'Cancellation':r.kind === 'void' ? 'Full void' : 'Executive order'} · {r.number}
+                {r.kind === 'cancel'
+                  ? 'Cancellation'
+                  : r.kind === 'void'
+                    ? 'Full void'
+                    : 'Executive order'}{' '}
+                · {r.number}
               </h2>
               <p>{r.reason}</p>
               <p>{r.decision}</p>
               {r.state === 'open' && (
                 <div className="rk-tools">
                   {r.canAct && r.kind !== 'executive' && r.outletId && (
-                    <button onClick={() => setReview(r.id)}>{r.kind==='cancel'?'Review cancellation':'Review void'}</button>
+                    <button onClick={() => setReview(r.id)}>
+                      {r.kind === 'cancel' ? 'Review cancellation' : 'Review void'}
+                    </button>
                   )}
                   {r.canAct && r.kind === 'executive' && (
                     <button
@@ -186,7 +193,8 @@ export function DeskSupport({ p, user, outlet, balances, config }: Props) {
                     >
                       <label>
                         Decision note
-                        <ReasonField category="review"
+                        <ReasonField
+                          category="review"
                           name="note"
                           maxLength={500}
                           minLength={6}
@@ -211,7 +219,7 @@ export function DeskSupport({ p, user, outlet, balances, config }: Props) {
               operator={user}
               sites={[{ id: selected.outletId, name: selected.outlet }]}
               initialNumber={selected.number}
-              initialAction={selected.kind==='cancel'?'cancel':'void'}
+              initialAction={selected.kind === 'cancel' ? 'cancel' : 'void'}
               close={() => {
                 setReview('');
                 void inbox.refetch();

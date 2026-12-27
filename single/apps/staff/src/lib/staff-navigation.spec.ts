@@ -81,7 +81,7 @@ describe('staff navigation access policy', () => {
   });
   it('owners can oversee the cashier workspace without placing orders', () => {
     expect(paths(user('group_admin'))).toEqual(
-      STAFF_PORTAL_PAGES.map((page) => page.to).filter(path=>path!=='/assisted-orders'),
+      STAFF_PORTAL_PAGES.map((page) => page.to).filter((path) => path !== '/assisted-orders'),
     );
     expect(paths(user('group_admin', 'outlet'))).toEqual(['/', '/security']);
     expect(isHotelOwner(user('group_admin', 'outlet'))).toBe(false);
@@ -140,11 +140,25 @@ it('groups sidebar links independently of mobile workspaces', () => {
   expect(items.map(sidebarGroup)).toContain('Finance & reports');
 });
 
-it('management blocks order taking even with a second operational assignment or task',()=>{
-  for(const role of ['manager','director','accountant','property_admin','group_admin','supervisor']){
-    const actor={...user(role),roles:[...user(role).roles,...user('cashier').roles],grants:[{propertyId:'property',tasks:['orders.take' as const]}]}
-    for(const path of ['/my-balances','/assisted-orders'])expect(canSee(actor,path,'property')).toBe(false)
+it('management blocks order taking even with a second operational assignment or task', () => {
+  for (const role of [
+    'manager',
+    'director',
+    'accountant',
+    'property_admin',
+    'group_admin',
+    'supervisor',
+  ]) {
+    const actor = {
+      ...user(role),
+      roles: [...user(role).roles, ...user('cashier').roles],
+      grants: [{ propertyId: 'property', tasks: ['orders.take' as const] }],
+    };
+    for (const path of ['/my-balances', '/assisted-orders'])
+      expect(canSee(actor, path, 'property')).toBe(false);
   }
-  expect(canSee({...user('cashier'),...{supervisor:true}},'/assisted-orders','property')).toBe(false)
-  expect(canSee(user('cashier'),'/my-balances','property')).toBe(true)
-})
+  expect(
+    canSee({ ...user('cashier'), ...{ supervisor: true } }, '/assisted-orders', 'property'),
+  ).toBe(false);
+  expect(canSee(user('cashier'), '/my-balances', 'property')).toBe(true);
+});

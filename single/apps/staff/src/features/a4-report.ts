@@ -40,7 +40,7 @@ export async function renderA4(report: Report, fonts: ArrayBuffer[], author: str
     y = 0;
   const plain = (val: unknown) =>
     String(val == null || val === '' ? '—' : val)
-      .replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ')
+      .replace(/\p{Cc}/gu, ' ')
       .trim();
   function wrap(val: unknown, w: number, size = 9, face = font) {
     const lines: string[] = [];

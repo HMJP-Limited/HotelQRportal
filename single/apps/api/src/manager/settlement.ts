@@ -157,7 +157,11 @@ export function divide(total: number, weights: number[]) {
   return result;
 }
 const sum = (a: number[]) => a.reduce((x, y) => x + y, 0);
-export async function balances(tx: Tx, ids: string[], purpose: 'report' | 'assign-void' = 'report') {
+export async function balances(
+  tx: Tx,
+  ids: string[],
+  purpose: 'report' | 'assign-void' = 'report',
+) {
   if (!ids.length) return [];
   const sales = await tx.$queryRaw<
     Sale[]
@@ -193,13 +197,19 @@ export async function balances(tx: Tx, ids: string[], purpose: 'report' | 'assig
     },
     orderBy: { placedAt: 'desc' },
   });
-  const historical = await financials(tx, purpose === 'assign-void' ? [] : orders.filter((o) =>
-    o.managerActions.some((a) =>
-      ['void', 'partial_void'].includes(a.action) &&
-      !a.idempotencyKey.startsWith('split-void:') &&
-      !allocated(o.id).some((record) => record.action_id === a.id),
-    ),
-  ));
+  const historical = await financials(
+    tx,
+    purpose === 'assign-void'
+      ? []
+      : orders.filter((o) =>
+          o.managerActions.some(
+            (a) =>
+              ['void', 'partial_void'].includes(a.action) &&
+              !a.idempotencyKey.startsWith('split-void:') &&
+              !allocated(o.id).some((record) => record.action_id === a.id),
+          ),
+        ),
+  );
   return orders.flatMap((o) => {
     const parts = sales.filter((s) => s.order_id === o.id);
     const items = parts.map((s) => o.items.filter((i) => s.line_ids.includes(i.id)));
@@ -256,9 +266,14 @@ export async function balances(tx: Tx, ids: string[], purpose: 'report' | 'assig
     // exact component totals across the surviving portions, including odd kobo.
     // After assignment the original line-specific components take precedence.
     const projected = historical.get(o.id);
-    const component = (key: 'sub' | 'tax' | 'service' | 'tip', values: number[], target?: number) => {
-      const weights = values.map((v, i) => removed(i) ? 0 : Math.max(0, v - reduction(i, key)));
-      if (inactive || target === undefined || !projected?.unassigned || !sum(weights)) return weights;
+    const component = (
+      key: 'sub' | 'tax' | 'service' | 'tip',
+      values: number[],
+      target?: number,
+    ) => {
+      const weights = values.map((v, i) => (removed(i) ? 0 : Math.max(0, v - reduction(i, key))));
+      if (inactive || target === undefined || !projected?.unassigned || !sum(weights))
+        return weights;
       return divide(target, weights);
     };
     const subtotal = component('sub', sub, projected?.subtotalMinor);

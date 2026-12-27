@@ -1,4 +1,4 @@
-import {DailyLink} from '../workspaces/daily-review.js';
+import { DailyLink } from '../workspaces/daily-review.js';
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -569,7 +569,7 @@ export function ShiftReports({
           <RefreshCw size={16} /> <span>Refresh</span>
         </button>
       </header>
-      {!id&&!outlet&&<DailyLink p={property} user={staff}/>}
+      {!id && !outlet && <DailyLink p={property} user={staff} />}
       {!id && (
         <p className="shift-note">
           View live activity now. Scheduled reports start one hour after shift end and refresh until

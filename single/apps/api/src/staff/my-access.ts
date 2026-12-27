@@ -114,9 +114,15 @@ export async function personalAccess(db: DB, actor: Actor) {
     const fullTax = reportRoles.some((r) => !r.outletId && permits(r.role, config, 'tax'));
     for (const r of reportRoles) {
       if (r.outletId && !outlets.some((o) => o.id === r.outletId)) continue;
-      if (['director','accountant','property_admin','group_admin','manager'].includes(r.role)) {
+      if (['director', 'accountant', 'property_admin', 'group_admin', 'manager'].includes(r.role)) {
         const read = r.role === 'director' || r.role === 'accountant';
-        add('Shifts & team', read ? 'View staff directory' : 'Manage staff within assigned outlets', false, undefined, r.outletId);
+        add(
+          'Shifts & team',
+          read ? 'View staff directory' : 'Manage staff within assigned outlets',
+          false,
+          undefined,
+          r.outletId,
+        );
       }
       for (const area of areas) {
         if (!permits(r.role, config, area)) continue;
@@ -132,7 +138,7 @@ export async function personalAccess(db: DB, actor: Actor) {
     if (reporting) {
       const { config: settings, full } = await directorScope(db, p, actor.id);
       for (const key of settings.grants) {
-        if(key==='approve'&&blocked) continue;
+        if (key === 'approve' && blocked) continue;
         if (key === 'rooms' && !full) continue;
         for (const r of roles)
           add(
@@ -143,20 +149,32 @@ export async function personalAccess(db: DB, actor: Actor) {
             r.outletId,
           );
       }
-      for(const r of roles) add(executive,'Move orders between other beneficiaries',false,'Requires MFA',r.outletId);
+      for (const r of roles)
+        add(
+          executive,
+          'Move orders between other beneficiaries',
+          false,
+          'Requires MFA',
+          r.outletId,
+        );
       if (!blocked && (manual || settings.grants.includes('approve')))
         for (const r of roles)
           add(executive, 'Receive executive orders as a beneficiary', false, undefined, r.outletId);
       continue;
     }
-    const memberships=await db.$queryRaw<{name:string;outlet:string|null}[]>`SELECT g.name,m.outlet_id AS outlet FROM staff_group_members m
+    const memberships = await db.$queryRaw<
+      { name: string; outlet: string | null }[]
+    >`SELECT g.name,m.outlet_id AS outlet FROM staff_group_members m
        JOIN staff_access_groups g ON g.id=m.group_id JOIN staff_group_tree t ON t.id=m.group_id AND t.enabled
        JOIN role_assignments a ON a.id=m.assignment_id AND a."propertyId"=g.property_id AND a."userId"=m.user_id
           AND a.role=m.role AND a."outletId" IS NOT DISTINCT FROM m.outlet_id
        WHERE m.user_id=${actor.id} AND g.property_id=${p}`;
-    for(const g of memberships)add('Custom access groups',g.name,true,undefined,g.outlet??undefined);
+    for (const g of memberships)
+      add('Custom access groups', g.name, true, undefined, g.outlet ?? undefined);
     for (const g of grants.filter((g) => g.propertyId === p))
-      for (const task of g.tasks.filter(k=>k!=='orders.take'||takesOrders({...actor,grants},p)))
+      for (const task of g.tasks.filter(
+        (k) => k !== 'orders.take' || takesOrders({ ...actor, grants }, p),
+      ))
         add('Assigned tasks', STAFF_TASKS[task][1], true, undefined, g.outletId ?? undefined);
     const owner = role(actor, p, ['group_admin']);
     if (owner) {
@@ -173,7 +191,7 @@ export async function personalAccess(db: DB, actor: Actor) {
     const movers = await transferRoles(db, p, actor);
     const canRelease = account.daily > 0 && account.perOrder > 0;
     for (const { id } of outlets) {
-      if (takesOrders({...actor,grants},p,id)) {
+      if (takesOrders({ ...actor, grants }, p, id)) {
         add(
           executive,
           'Request an executive order',
@@ -227,10 +245,16 @@ export async function personalAccess(db: DB, actor: Actor) {
       { grant: string }[]
     >`SELECT settings->'grants'->>${actor.id} AS "grant" FROM sku_options WHERE property_id=${p}`;
     const tasks = grants.filter((g) => g.propertyId === p && !g.outletId).flatMap((g) => g.tasks);
-    for(const r of roles.filter(r=>r.role==='stock_keeper'))
-      add('Storekeeping','Receive goods, record stock, request transfers and complete handovers',false,'Location duties and independent approval limits apply.',r.outletId??undefined);
-    for(const g of grants.filter(g=>g.propertyId===p && g.tasks.includes('stock.view')))
-      add('Storekeeping','View inventory',true,'Read only',g.outletId??undefined);
+    for (const r of roles.filter((r) => r.role === 'stock_keeper'))
+      add(
+        'Storekeeping',
+        'Receive goods, record stock, request transfers and complete handovers',
+        false,
+        'Location duties and independent approval limits apply.',
+        r.outletId ?? undefined,
+      );
+    for (const g of grants.filter((g) => g.propertyId === p && g.tasks.includes('stock.view')))
+      add('Storekeeping', 'View inventory', true, 'Read only', g.outletId ?? undefined);
     const stock = sku?.grant === 'inventory' || tasks.includes('stock.manage');
     const manager = role(actor, p, supervisor);
     const admin = role(actor, p, ['group_admin', 'property_admin']);

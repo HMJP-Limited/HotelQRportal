@@ -1,4 +1,4 @@
-import { deliveredSales,financials,activeLine } from '../finance/order-financials.js';
+import { deliveredSales, financials, activeLine } from '../finance/order-financials.js';
 import { Prisma, PrismaClient } from '@prisma/client';
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { z } from 'zod';
@@ -108,8 +108,10 @@ export async function dashboard(db: PrismaClient, user: Viewer, p: string, input
   const stale = new Date(+now - opts.delay * 60000);
   return db.$transaction(
     async (tx) => {
-      const sales=await deliveredSales(tx,[p],w.start,w.end,q.outlet,currency);
-      const previous=(await deliveredSales(tx,[p],w.priorStart,w.priorEnd,q.outlet,currency)).reduce((n,r)=>n+r._sum.totalMinor,0);
+      const sales = await deliveredSales(tx, [p], w.start, w.end, q.outlet, currency);
+      const previous = (
+        await deliveredSales(tx, [p], w.priorStart, w.priorEnd, q.outlet, currency)
+      ).reduce((n, r) => n + r._sum.totalMinor, 0);
       const series = await tx.$queryRaw<
         { bucket: string; amount: number }[]
       >`SELECT to_char(o."deliveredAt" AT TIME ZONE 'UTC' AT TIME ZONE ${zone},${w.from === w.to ? 'HH24' : 'YYYY-MM-DD'}) AS bucket,sum(o.net_total)::float8 AS amount FROM financial_orders o WHERE ${completeSql} GROUP BY 1 ORDER BY 1`;
@@ -723,9 +725,9 @@ export async function drill(
       ...page,
       include: { ...billLocation, ...billPayments, items: true },
     });
-    const figures=await financials(db,bills);
+    const figures = await financials(db, bills);
     for (const b of bills) {
-      const f=figures.get(b.id);
+      const f = figures.get(b.id);
       const due = dueOnBill(b);
       rows.push({
         title: b.number + ' · ' + billDestination(b),
@@ -733,7 +735,11 @@ export async function drill(
           .filter(Boolean)
           .join(' · '),
         amount:
-          key === 'outstanding' ? due : key === 'charges' ? (f?.serviceChargeMinor??b.serviceChargeMinor) : (f?.netTotalMinor??b.totalMinor),
+          key === 'outstanding'
+            ? due
+            : key === 'charges'
+              ? (f?.serviceChargeMinor ?? b.serviceChargeMinor)
+              : (f?.netTotalMinor ?? b.totalMinor),
         order: key === 'bill' ? undefined : b.id,
       });
       if (key === 'bill') {
@@ -751,11 +757,11 @@ export async function drill(
             { serviceCount?: { units: number; unit: string; waived: boolean } } | undefined
         )?.serviceCount;
         rows.push(
-          { title: 'VAT included', amount: f?.taxMinor??b.taxMinor },
+          { title: 'VAT included', amount: f?.taxMinor ?? b.taxMinor },
           {
             title: 'Service charge',
             note: c ? (c.waived ? 'Waived' : c.units + ' × ' + c.unit) : '',
-            amount: f?.serviceChargeMinor??b.serviceChargeMinor,
+            amount: f?.serviceChargeMinor ?? b.serviceChargeMinor,
           },
           { title: 'Outstanding', amount: due },
         );

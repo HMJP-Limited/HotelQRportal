@@ -90,7 +90,8 @@ export function DistributionReview({ property }: { property: string }) {
       </p>
       <label>
         Reason for decision{' '}
-        <ReasonField category="finance"
+        <ReasonField
+          category="finance"
           value={note}
           onValueChange={(reasonText) => set(reasonText)}
           placeholder="At least five characters"

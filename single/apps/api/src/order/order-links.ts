@@ -7,7 +7,7 @@ import type { StaffUserData } from '../common/decorators/request.decorators.js';
 import { settleOrderStock } from '../catalog/catalog-inventory.js';
 import { billPayments, billNetDue, assertNoPendingCorrection } from '../finance/bill-balance.js';
 import { enqueueOrderNotification } from '../notification/notification-outbox.js';
-import { assistedOutletScope,guestDocumentScope } from './assisted-scope.js';
+import { assistedOutletScope, guestDocumentScope } from './assisted-scope.js';
 import { canWaive } from './service-count.js';
 import { editableOrder, canReduce, snapshot } from './unpaid-edit.js';
 
@@ -60,7 +60,9 @@ export function orderNotes(
       const scope = { ...assistedOutletScope(actor), status: 'active' };
       const order = await tx.order.findFirst({
         where: {
-          ...(['read','comment'].includes(input.action)?await guestDocumentScope(tx,actor,outletId,input.reference):{outletId,outlet:scope,isSynthetic:false}),
+          ...(['read', 'comment'].includes(input.action)
+            ? await guestDocumentScope(tx, actor, outletId, input.reference)
+            : { outletId, outlet: scope, isSynthetic: false }),
           OR: [{ id: input.reference }, { number: input.reference }],
         },
         include: {

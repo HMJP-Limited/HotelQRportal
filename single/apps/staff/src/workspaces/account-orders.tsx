@@ -14,9 +14,9 @@ type Row = {
   status: string;
   method: string;
   total: number;
-  originalTotal?:number;
-  voided?:number;
-  discount?:number;
+  originalTotal?: number;
+  voided?: number;
+  discount?: number;
   currency: string;
   tax: number;
   service: number;
@@ -37,7 +37,13 @@ type Row = {
     open: boolean;
   };
 };
-type Result = { checks?: {number:string;issues:string[];count:number}[]; timeZone: string; count: number; size: number; rows: Row[] };
+type Result = {
+  checks?: { number: string; issues: string[]; count: number }[];
+  timeZone: string;
+  count: number;
+  size: number;
+  rows: Row[];
+};
 export function orderPath(propertyId: string, outlet: string, view: string) {
   return (
     '/api/v1/admin/finance/orders?' +
@@ -150,11 +156,31 @@ export function AccountOrders({
         <p>Loading records…</p>
       ) : (
         <>
-          {all && data.checks && <details className="ao-checks">
-            <summary>Reconciliation · {data.checks[0]?.count ?? 0} orders to review</summary>
-            <p>All service dates in the selected outlet scope. Original records are preserved. {data.checks.length?'Select an order to investigate. Showing the latest 25 at most.':'No discrepancies detected.'}</p>
-            {data.checks.map(c=><p key={c.number}><button className="secondary" onClick={()=>{search(c.number);turn(1)}}>{c.number}</button> {c.issues.join(' · ')}</p>)}
-          </details>}
+          {all && data.checks && (
+            <details className="ao-checks">
+              <summary>Reconciliation · {data.checks[0]?.count ?? 0} orders to review</summary>
+              <p>
+                All service dates in the selected outlet scope. Original records are preserved.{' '}
+                {data.checks.length
+                  ? 'Select an order to investigate. Showing the latest 25 at most.'
+                  : 'No discrepancies detected.'}
+              </p>
+              {data.checks.map((c) => (
+                <p key={c.number}>
+                  <button
+                    className="secondary"
+                    onClick={() => {
+                      search(c.number);
+                      turn(1);
+                    }}
+                  >
+                    {c.number}
+                  </button>{' '}
+                  {c.issues.join(' · ')}
+                </p>
+              ))}
+            </details>
+          )}
           <header>
             <strong>
               {data.count} {orders ? 'orders' : 'requests'}
@@ -246,7 +272,11 @@ export function AccountOrders({
                       · {words(item.status)} · {money(item.amount)}
                     </p>
                   ))}
-                  {!!r.voided && <p>Original total {money(r.originalTotal!)} · Voided {money(-r.voided)}</p>}
+                  {!!r.voided && (
+                    <p>
+                      Original total {money(r.originalTotal!)} · Voided {money(-r.voided)}
+                    </p>
+                  )}
                   {!!r.discount && <p>Discount {money(-r.discount)}</p>}
                   <p>
                     VAT {money(r.tax)} · Service {money(r.service)} · Total {money(r.total)}

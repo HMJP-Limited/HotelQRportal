@@ -24,7 +24,10 @@ export const documentInclude = {
   firsRecords: { orderBy: { invoiceRevision: 'desc' }, take: 1 },
 } satisfies Prisma.OrderInclude;
 
-type Snapshot = Prisma.OrderGetPayload<{ include: typeof documentInclude }> & {voidMinor?:number;originalTotalMinor?:number};
+type Snapshot = Prisma.OrderGetPayload<{ include: typeof documentInclude }> & {
+  voidMinor?: number;
+  originalTotalMinor?: number;
+};
 // Identify the original operator, never the person printing a later copy.
 // Manual confirmations store their operator in the order audit event.
 export async function receiptStaffName(
@@ -118,7 +121,10 @@ export function documentData(
     .join(' · ');
   const current = order.firsRecords.find((f) => f.invoiceRevision === order.financialRevision);
   return {
-    ...(order.voidMinor && {voidMinor:String(order.voidMinor),originalTotalMinor:String(order.originalTotalMinor)}),
+    ...(order.voidMinor && {
+      voidMinor: String(order.voidMinor),
+      originalTotalMinor: String(order.originalTotalMinor),
+    }),
     serviceCount: (
       order.items[0]?.menuItemSnapshot as {
         serviceCount?: ReceiptPrintContext['serviceCount'];
@@ -232,7 +238,10 @@ export function digitalSummary(order: Snapshot, context: ReceiptPrintContext) {
     discount: context.discountMinor ?? '0',
     subtotal: String(order.subtotalMinor),
     adjustment: context.adjustedMinor ?? '0',
-    ...(context.voidMinor && {voided:context.voidMinor,originalTotal:context.originalTotalMinor}),
+    ...(context.voidMinor && {
+      voided: context.voidMinor,
+      originalTotal: context.originalTotalMinor,
+    }),
     total: String(
       Math.max(
         0,

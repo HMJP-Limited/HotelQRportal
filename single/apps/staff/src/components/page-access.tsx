@@ -407,7 +407,8 @@ function EditTasks({
       <p>Untick a task to remove this grant. Other assignments and fixed roles still apply.</p>
       <label>
         Reason for change
-        <ReasonField category="access"
+        <ReasonField
+          category="access"
           required
           minLength={4}
           maxLength={300}

@@ -53,7 +53,7 @@ it('protects generation, reserves one reference on concurrent submits and verifi
     expect(call).not.toHaveBeenCalled();
     await db.$executeRaw`INSERT INTO ps_diagnostics(property_id,checked,result,revision) VALUES(${p},now(),'{"environment":"Live","providers":["titan-paystack"],"missing":[],"endpoint":true}'::jsonb,0)`;
     await db.$executeRaw`INSERT INTO ps_inbox(property_id,id,received,payload,kind,state) VALUES(${p},${randomUUID()},now(),'{}'::jsonb,'ping','done')`;
-    await expect(changeGeneration(svc,p,actor,request)).rejects.toThrow('compliance hold');
+    await expect(changeGeneration(svc, p, actor, request)).rejects.toThrow('compliance hold');
     expect(call).not.toHaveBeenCalled();
     await db.$executeRaw`INSERT INTO ps_compliance(property_id,released) VALUES(${p},true)`;
     const results = await Promise.allSettled([
@@ -134,23 +134,21 @@ it('protects generation, reserves one reference on concurrent submits and verifi
     await db.$executeRaw`update ps_pool_issues set state='creating' where reference=${last} and property_id=${p}`;
     vi.stubGlobal(
       'fetch',
-      vi
-        .fn()
-        .mockResolvedValue(
-          Response.json(
-            {
-              status: false,
-              message: 'Invalid field',
-              data: {
-                account_number: '1234567890',
-                bvn: 'private',
-                authorization: 'private',
-                secret: 'private',
-              },
+      vi.fn().mockResolvedValue(
+        Response.json(
+          {
+            status: false,
+            message: 'Invalid field',
+            data: {
+              account_number: '1234567890',
+              bvn: 'private',
+              authorization: 'private',
+              secret: 'private',
             },
-            { status: 422 },
-          ),
+          },
+          { status: 422 },
         ),
+      ),
     );
     await expect(
       recordPoolCalls(db, p, last, gw)('customer', { first_name: 'PAY' }),

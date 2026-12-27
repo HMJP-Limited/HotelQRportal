@@ -166,7 +166,8 @@ function NotesDialog({ outletId, reference, close }: Props & { close: () => void
                 </label>
                 <label>
                   Reason for linking
-                  <ReasonField category="order"
+                  <ReasonField
+                    category="order"
                     required
                     minLength={5}
                     maxLength={300}
