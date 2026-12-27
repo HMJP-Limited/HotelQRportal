@@ -24,11 +24,8 @@ test('compares page and action access, opens group details, and downloads the fu
   const front = table
     .getByRole('row')
     .filter({ has: page.getByRole('button', { name: 'View Front desk access details' }) });
-  expect(await owner.locator('td').allTextContents()).toEqual([
-    'Allowed',
-    'Restricted',
-    ...Array(11).fill('Allowed'),
-  ]);
+  // The hotel-wide owner has an explicit order-entry exception.
+  expect(await owner.locator('td').allTextContents()).toEqual(Array(13).fill('Allowed'));
   expect(await front.locator('td').allTextContents()).toEqual([
     'Allowed',
     'Allowed',
@@ -79,6 +76,8 @@ test('compares page and action access, opens group details, and downloads the fu
     STAFF_ACCESS_GROUPS.length * 4,
   );
   expect(csv.split('\r\n')).toHaveLength(1 + STAFF_ACCESS_GROUPS.length * rowsPerGroup);
+  expect(csv).toContain('"group_admin","Staff page","Place an order","Allowed"');
+  expect(csv).toContain('"manager","Staff page","Place an order","Restricted"');
   expect(csv).toContain('"front_desk","Staff page","Place an order","Allowed"');
   expect(csv).toContain('"runner","Staff page","Place an order","Restricted"');
   expect(fixture.writes).toEqual([]);
