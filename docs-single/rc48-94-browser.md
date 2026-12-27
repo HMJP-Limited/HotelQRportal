@@ -22,8 +22,8 @@ Stage both signed desktop editions, validate update and rollback in isolation an
 
 ## Signed packages
 
-The production build includes the existing MCP permissions and Director authenticator changes. Its source tree combines the live baseline `0f78e784` with this release. The installer files use the following SHA-256 checksums.
+The Windows packages and portals include the bar stock controls on main. The production build combines RC48.94 with the Director authenticator changes already deployed in `0f78e784`. The installer files use the following SHA-256 checksums.
 
-- HotelQR-POS-RC48.94-Legacy-Update-Windows7-SP1-x64.exe — `337ea5e96475e187991b516375d789ff0d97b10200299f1c83df8e057ce7fc64`
-- HotelQR-POS-RC48.94-Legacy-AutoSetup-Windows7-SP1-x64.exe — `4da383947ba7657d1647e87461ae3db35cc44f2a919fa728d4a3b301adc400bf`
-- HotelQR-POS-RC48.94-Standard-Windows10-11-x64.exe — `b5e1f21f014e99f788a0b8105986f10c06de694e6c442119d9ec6e4d0964ed13`
+- HotelQR-POS-RC48.94-Legacy-AutoSetup-Windows7-SP1-x64.exe — `7484ef1f3f5543737b36d68873cb0095b73b48285f85c46608bbdb0c1c5a1df8`
+- HotelQR-POS-RC48.94-Legacy-Update-Windows7-SP1-x64.exe — `903a408d5ce926c4ca8c26b01d1301f9caf07849789d7c64ee4388ee6ec740ff`
+- HotelQR-POS-RC48.94-Standard-Windows10-11-x64.exe — `c99f2a8003015eea349a7c34c9bdb904e556d7fa4e142390e5eb0768c02a4303`

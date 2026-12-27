@@ -5,8 +5,8 @@ type Release = { version: string; sha256: string; size: number; expires: number 
 const autoSetups = [
   {
     version: '1.0.0-rc.48.94-legacy',
-    payload: '337ea5e96475e187991b516375d789ff0d97b10200299f1c83df8e057ce7fc64',
-    sha256: '4da383947ba7657d1647e87461ae3db35cc44f2a919fa728d4a3b301adc400bf',
+    payload: '903a408d5ce926c4ca8c26b01d1301f9caf07849789d7c64ee4388ee6ec740ff',
+    sha256: '7484ef1f3f5543737b36d68873cb0095b73b48285f85c46608bbdb0c1c5a1df8',
     size: 378184712,
   },
   {
