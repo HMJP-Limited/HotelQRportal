@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import type { Prisma } from '@prisma/client';
-import { bankSettings, evidence, slipReference } from '../manager/pos-operations.js';
+import { bankSettings } from '../manager/pos-operations.js';
+import { evidence, slipReference } from './terminal-evidence.js';
 
 export const terminalStatement = z
   .array(

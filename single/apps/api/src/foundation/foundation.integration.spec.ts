@@ -523,6 +523,23 @@ it('reconciles two independent registers against seven signed days without chang
       if (!('version' in report)) throw Error('Missing report');
       return report;
     });
+  const device = await db.staffDevice.create({
+    data: {
+      propertyId: p,
+      digest: uuid(),
+      platform: 'windows',
+      status: 'approved',
+      lastUser: owner.id,
+    },
+  });
+  await db.$executeRaw`insert into pos_updates ("deviceId",version,target,status,"seenAt") values(${device.id},'1.0.0-rc.48.95','1.0.0-rc.48.95','installed',now())`;
+  const pilot = await readRun(owner);
+  expect(pilot.deployment?.[0]).toMatchObject({ tracked: 1, assigned: 1, verified: 1, stale: 0 });
+  expect((await readRun(keeper)).deployment).toBeUndefined();
+  await db.$executeRaw`update pos_updates set "seenAt"=now()-interval '2 days' where "deviceId"=${device.id}`;
+  const stale = await readRun(owner);
+  expect(stale.deployment?.[0]).toMatchObject({ verified: 0, stale: 1 });
+  expect(stale.version).toBe(pilot.version);
   const submit = async (
     who: typeof owner,
     action: import('./rollout.js').RolloutInput['action'],

@@ -9,6 +9,16 @@ type Action = Area | 'start' | 'certify' | 'approve' | 'return' | 'activate';
 type Report = {
   name: string;
   access: Record<Area | 'manage' | 'financial' | 'owner', boolean>;
+  deployment?: Array<{
+    platform: string;
+    tracked: number;
+    assigned: number;
+    verified: number;
+    waiting: number;
+    issues: number;
+    stale: number;
+    enrolling: number;
+  }>;
   today: string;
   end: string;
   zone: string;
@@ -208,6 +218,32 @@ export function Rollout({
               rows: r.gates.map(([a, ok]) => [a, ok ? 'Verified' : 'Pending']),
             },
             {
+              title: 'Current device checks · last 24 hours',
+              headers: [
+                'Platform',
+                'Approved',
+                'Assigned',
+                'Confirmed',
+                'Waiting',
+                'Stale',
+                'Review',
+                'Enrolling',
+              ],
+              widths: [2, 1, 1, 1, 1, 1, 1, 1],
+              rows: (r.deployment ?? []).map((d) =>
+                [
+                  d.platform,
+                  d.tracked,
+                  d.assigned,
+                  d.verified,
+                  d.waiting,
+                  d.stale,
+                  d.issues,
+                  d.enrolling,
+                ].map(String),
+              ),
+            },
+            {
               title: 'Parallel operations',
               headers: ['Hotel date', 'Accounts', 'Stock'],
               widths: [2, 1, 1],
@@ -358,6 +394,28 @@ export function Rollout({
               Review statements <ArrowRight size={16} />
             </button>
           </div>
+          {r.deployment && (
+            <section className="run-gates" aria-label="Current device checks">
+              <h3>Device checks · last 24 hours</h3>
+              <p>
+                Confirmed devices reported their assigned version in the last day. Stale devices may
+                also be waiting. Check pauses, failures and recoveries in QR Admin. Device checks
+                are separate from financial sign-off.
+              </p>
+              {!r.deployment.length && <p>No approved or pending devices.</p>}
+              {r.deployment.map((d) => (
+                <div key={d.platform}>
+                  <strong>
+                    {d.platform} · {d.verified} of {d.assigned} confirmed
+                  </strong>
+                  <p>
+                    {d.tracked} approved · {d.enrolling} pending approval · {d.waiting} waiting ·{' '}
+                    {d.stale} stale · {d.issues} for review
+                  </p>
+                </div>
+              ))}
+            </section>
+          )}
           <div className="run-measures">
             <div>
               Readiness checks

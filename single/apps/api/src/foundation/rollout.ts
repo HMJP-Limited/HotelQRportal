@@ -1,3 +1,4 @@
+import { deploymentHealth } from './deployment-health.js';
 import { inventoryPlan, supplyGapsFor } from './inventory-onboarding.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
@@ -421,6 +422,7 @@ export async function rollout(
     access.financial && live && certification ? JSON.parse(certification.data.snapshot) : null;
   return {
     access,
+    deployment: access.financial && !command ? await deploymentHealth(tx, p) : undefined,
     ...hotel,
     end,
     version,
