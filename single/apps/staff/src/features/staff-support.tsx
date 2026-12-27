@@ -700,9 +700,8 @@ export function StaffSupport({
                   )}
                   {row.review &&
                     (['completed', 'declined'] as const)
-                      .filter(
-                        (state) =>
-                          !page || (state === 'completed' ? row.canComplete : !row.canComplete),
+                      .filter((state) =>
+                        state === 'completed' ? row.canComplete : !row.canComplete,
                       )
                       .map((state) => (
                         <button

@@ -114,6 +114,9 @@ export function DailyReview({ p, user, match, go }: Props) {
       (!status ||
         (status === 'All balances' && i.due > 0) ||
         (status === 'Pending service' && i.pending) ||
+        (status === 'Past service target' && i.overdue) ||
+        (status === 'Verify service' && i.action === 'Service') ||
+        (status === 'Service holds' && i.pending && !i.action) ||
         (status === 'Bank exceptions' && i.status !== 'Matched') ||
         i.status === status ||
         i.info.split(' · ')[0] === status) &&
@@ -157,7 +160,15 @@ export function DailyReview({ p, user, match, go }: Props) {
     rows: rows.map((i) => [
       i.at,
       i.outlet + ' · ' + i.reference,
-      [i.status, i.info, byKey.has(i.id) ? state(i) : ''].filter(Boolean).join(' · '),
+      [
+        i.status,
+        i.info,
+        i.serviceHold,
+        i.pending ? i.ageMinutes + ' min' : '',
+        byKey.has(i.id) ? state(i) : '',
+      ]
+        .filter(Boolean)
+        .join(' · '),
       cash(i.value),
       cash(i.due),
     ]),
@@ -306,6 +317,21 @@ export function DailyReview({ p, user, match, go }: Props) {
         Order value follows placement. Collections follow capture. Unmatched allocations need bank
         evidence. They do not establish a cash shortage.
       </p>
+      {pending.length > 0 && (
+        <section aria-label="Fulfilment exceptions" className="run-row">
+          <strong>Service target · {r.serviceMinutes ?? 60} min</strong>
+          {(['Past service target', 'Verify service', 'Service holds'] as const).map((label, k) => (
+            <button key={label} onClick={() => navigate('Orders', label)}>
+              {label} ·{' '}
+              {pending.filter((i) => (k === 0 ? i.overdue : k === 1 ? i.action : !i.action)).length}
+            </button>
+          ))}
+          <small>
+            Oldest pending · {pending.reduce((n, i) => Math.max(n, i.ageMinutes ?? 0), 0)} min.
+            Check service evidence before completion.
+          </small>
+        </section>
+      )}
       {escalated.length > 0 && (
         <button type="button" onClick={() => navigate('Needs attention')}>
           Review overdue or reopened cases · {escalated.length}
@@ -353,12 +379,29 @@ export function DailyReview({ p, user, match, go }: Props) {
                 note: v.get('reason'),
                 cutoff: Number(v.get('hour')),
                 quick: v.has('quick'),
+                priorService: v.has('priorService'),
+                serviceMinutes: Number(v.get('minutes')),
               });
             }}
           >
             <label>
               Review by hour next day (0–23)
               <input type="number" name="hour" required min={0} max={23} defaultValue={r.cutoff} />
+            </label>
+            <label>
+              Service target (minutes)
+              <input
+                name="minutes"
+                type="number"
+                min={5}
+                max={1440}
+                defaultValue={r.serviceMinutes ?? 60}
+                required
+              />
+            </label>
+            <label>
+              <input name="priorService" type="checkbox" defaultChecked={r.priorService ?? true} />{' '}
+              Allow verified prior-day service
             </label>
             <label>
               <input name="quick" type="checkbox" defaultChecked={r.quick} /> Allow same-day
@@ -413,6 +456,9 @@ export function DailyReview({ p, user, match, go }: Props) {
               <>
                 <option>All balances</option>
                 <option>Pending service</option>
+                <option>Past service target</option>
+                <option>Verify service</option>
+                <option>Service holds</option>
               </>
             )}
             {category === 'Collections' && <option>Bank exceptions</option>}
@@ -522,6 +568,14 @@ export function DailyReview({ p, user, match, go }: Props) {
               <button onClick={() => focus('')}>Close</button>
             </div>
             <p>{row.info}</p>
+            {row.pending && (
+              <p>
+                <strong>
+                  {row.ageMinutes} min · {row.overdue ? 'Past target' : 'Within target'}
+                </strong>{' '}
+                · {row.serviceHold}
+              </p>
+            )}
             <p>
               {row.action === 'Service'
                 ? 'Submit only after verifying every item and portion was served. Approval records fulfilment and settles remaining reservations once. No payment will be recorded.'
@@ -687,6 +741,12 @@ export function DailyReview({ p, user, match, go }: Props) {
                   <td>
                     {i.status}
                     <small>{i.info.split(' · ')[0]}</small>
+                    {i.pending && (
+                      <small>
+                        {i.ageMinutes} min · {i.overdue ? 'Past target · ' : ''}
+                        {i.action ? 'Verify service' : 'On hold'}
+                      </small>
+                    )}
                   </td>
                   <td>{i.value ? cash(i.value) : '—'}</td>
                   <td>{i.due ? cash(i.due) : '—'}</td>

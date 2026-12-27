@@ -165,7 +165,7 @@ const orderSelect = {
 type SupportOrder = Prisma.OrderGetPayload<{ select: typeof orderSelect }>;
 
 @Injectable()
-class SupportService {
+export class SupportService {
   constructor(
     readonly db: PrismaClient,
     private readonly vault: ReportCrypto,
@@ -385,6 +385,7 @@ class SupportService {
   }
 
   async queue(p: string, actor: Actor, current: Settings) {
+    const ownerReview = !!actor.mfaAt && (await ownsProperty(this.db, actor, p));
     const direct = actor.roles.filter((role) => role.propertyId === p);
     const allOutlets =
       direct.some((role) => !role.outletId) || (await ownsProperty(this.db, actor, p));
@@ -392,6 +393,7 @@ class SupportService {
     const rows = await this.db.$queryRaw<RequestRow[]>`
       SELECT r.* FROM staff_support_requests r LEFT JOIN active_orders o ON o.id=r.order_id
       WHERE r.property_id=${p} AND (r.order_id IS NULL OR o.id IS NOT NULL) AND (r.requester_id=${actor.id} OR
+        (r.order_id IS NULL AND ${ownerReview} AND (r.state='open' OR r.decided_by=${actor.id})) OR
         ((r.state='open' OR r.decided_by=${actor.id}) AND o."propertyId"=${p}
           AND (${allOutlets} OR o."outletId"=any(${outlets}::text[]))))
       ORDER BY r.state='open' DESC, r.created_at DESC LIMIT 250
@@ -407,9 +409,11 @@ class SupportService {
       const order = index.get(row.order_id ?? '');
       const mine = row.requester_id === actor.id;
       const eligibleReviewer =
-        !!order &&
         (row.state === 'open' || row.decided_by === actor.id) &&
-        (await this.reviewer(this.db, actor, order, row.kind, current));
+        (order
+          ? (ownerReview && inactive.includes(order.status)) ||
+            (await this.reviewer(this.db, actor, order, row.kind, current))
+          : !row.order_id && ownerReview);
       const review = !mine && row.state === 'open' && eligibleReviewer;
       const reviewedByMe = row.state !== 'open' && row.decided_by === actor.id && eligibleReviewer;
       if (!mine && !review && !reviewedByMe) continue;
@@ -448,7 +452,7 @@ class SupportService {
         canComplete:
           review && !!order && !canAct && (await this.wasApplied(this.db, p, row, order)),
         outletId: order?.outletId,
-        outlet: outletName(order?.outlet.nameI18n),
+        outlet: order ? outletName(order.outlet.nameI18n) : 'Order removed · close with a reason',
       });
     }
     return result;
@@ -497,15 +501,22 @@ class SupportService {
         const { settings: current } = await this.config(p, tx);
         if (
           row.requester_id === actor.id ||
-          !order ||
-          !(await this.reviewer(tx, actor, order, row.kind, current))
+          !(order
+            ? (inactive.includes(order.status) &&
+                actor.mfaAt &&
+                (await ownsProperty(this.db, actor, p))) ||
+              (await this.reviewer(tx, actor, order, row.kind, current))
+            : !row.order_id &&
+              input.state === 'declined' &&
+              actor.mfaAt &&
+              (await ownsProperty(this.db, actor, p)))
         )
           throw new ForbiddenException(
             'Your current transaction privileges do not allow this review.',
           );
         if (input.state === 'declined' && input.note.length < 6)
           throw new BadRequestException('Explain why this request was declined.');
-        const applied = await this.wasApplied(tx, p, row, order);
+        const applied = order && (await this.wasApplied(tx, p, row, order));
         if (input.state === 'declined' && applied)
           throw new ConflictException(
             'The order change has already been applied. Close this request as completed.',
@@ -522,6 +533,23 @@ class SupportService {
         UPDATE staff_support_requests SET state=${input.state}, decided_at=now(),
         decided_by=${actor.id}, decision=${input.note || null} WHERE id=${id}
       `;
+      await tx.auditLog.create({
+        data: {
+          propertyId: p,
+          actorId: actor.id,
+          actorType: 'staff',
+          targetType: 'staff_support_request',
+          targetId: row.id,
+          action: 'staff_support.decision',
+          before: { state: row.state },
+          after: {
+            state: input.state,
+            order: row.order_id,
+            number: row.order_number,
+            note: input.note,
+          },
+        },
+      });
       return { state: input.state };
     });
   }

@@ -16,6 +16,9 @@ export type CloseItem = {
   payment?: string;
   source?: string;
   pending?: boolean;
+  ageMinutes?: number;
+  serviceHold?: string;
+  overdue?: boolean;
 };
 export type CloseCase = {
   id: string;
@@ -49,6 +52,8 @@ export type CloseReview = {
   rights: { manage: boolean; accounts: boolean; owner: boolean; export: boolean };
   cutoff: number;
   quick: boolean;
+  serviceMinutes?: number;
+  priorService?: boolean;
   policyRevision: number;
 };
 export function serviceQueue(status: string, due: number, placed: string, today: string) {

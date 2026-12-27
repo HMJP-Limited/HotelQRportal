@@ -27,6 +27,8 @@ export const closeCommand = z.strictObject({
   note: z.string().trim().min(6).max(400),
   cutoff: z.number().int().min(0).max(23).optional(),
   quick: z.boolean().optional(),
+  priorService: z.boolean().optional(),
+  serviceMinutes: z.number().int().min(5).max(1440).optional(),
 });
 export async function reviewRights(tx: Tx, p: string, user: StaffUserData) {
   const dir = user.roles.some((r) => r.role === 'director');
@@ -66,6 +68,8 @@ type Bill = {
   revision: number;
   info: string;
   eligible: boolean;
+  age: number;
+  blocked: boolean;
   split: boolean;
   bar: boolean;
   name: string;
@@ -121,11 +125,19 @@ export async function dailyReview(
     });
   };
   const [policy] = await tx.$queryRaw<
-    { data: { cutoff: number; quick: boolean }; revision: number }[]
+    {
+      data: { cutoff: number; quick: boolean; serviceMinutes?: number; priorService?: boolean };
+      revision: number;
+    }[]
   >`select data,revision from hotel_controls where property_id=${p} and kind='ClosePolicy' and code='policy'`;
   const { cutoff, quick } = policy?.data ?? { cutoff: 12, quick: false };
+  const serviceMinutes = policy?.data.serviceMinutes ?? 60;
+  const priorService = policy?.data.priorService ?? true;
   const bills = await tx.$queryRaw<Bill[]>`
- select o.id,coalesce(a.name,'Unassigned') name,coalesce(a.id,'') staff,coalesce(c.net_tax,0)::float8 vat,coalesce(u."nameI18n"->>'en',u.id) outlet,o.number,o.status,
+ select o.id,greatest(0,floor(extract(epoch from (now() - (o."placedAt" at time zone 'UTC')))/60))::float8 age,
+ (exists(select from staff_support_requests s where s.order_id=o.id and s.state='open') or
+ exists(select from transaction_reviews tr where tr."orderId"=o.id and tr.status='pending')) blocked,
+ coalesce(a.name,'Unassigned') name,coalesce(a.id,'') staff,coalesce(c.net_tax,0)::float8 vat,coalesce(u."nameI18n"->>'en',u.id) outlet,o.number,o.status,
  to_char(o."placedAt" at time zone 'UTC' at time zone ${zone},'YYYY-MM-DD HH24:MI') as at,
  coalesce(c.net_total,0)::float8 total,coalesce(c.due,0)::float8 due,coalesce(c.issues,'{}') issues,o.revision,
  concat_ws(' · ',o."paymentMethod",coalesce(a.name,'Unassigned'),case when o."roomId" is not null then 'Room delivery' when o."tableId" is not null then 'Table' else 'Pickup' end,
@@ -146,7 +158,23 @@ export async function dailyReview(
  where o."propertyId"=${p} and not o."isSynthetic" and o."paymentMethod"<>'owner_internal' and o.currency=${currency} and (c.id is not null or o.status in ('cancelled','voided','expired')) and (o."placedAt" at time zone 'UTC' at time zone ${zone})::date between ${from}::date and ${through}::date order by o."placedAt",o.id`;
   for (const b of bills) {
     const done = serviceQueue(b.status, b.due, b.at, today);
-    const allow = b.eligible && (b.at.slice(0, 10) < today || (quick && b.bar && !b.split));
+    const pending = done.endsWith('pending');
+    const allow =
+      pending &&
+      b.eligible &&
+      !b.blocked &&
+      (b.at.slice(0, 10) < today ? priorService : quick && b.bar && !b.split);
+    const hold = allow
+      ? 'Evidence and independent approval required'
+      : b.due
+        ? 'Payment outstanding'
+        : b.blocked
+          ? 'Open request or transaction review'
+          : b.issues.length
+            ? 'Financial exception'
+            : !b.eligible
+              ? 'Use original service workflow. Check preparation, delivery, adjustments and period locks.'
+              : 'Outside approved counter-service policy';
     add(
       'order/' + b.id,
       'Orders',
@@ -157,9 +185,17 @@ export async function dailyReview(
       b.total,
       b.due,
       [done, b.info, ...b.issues].join(' · '),
-      { vat: b.vat, pending: done.endsWith('pending'), ...(allow && { action: 'Service' }) },
-      b.revision + '/' + b.token,
+      {
+        vat: b.vat,
+        pending,
+        ...(pending && { serviceHold: hold }),
+        ...(allow && { action: 'Service' }),
+      },
+      b.revision + '/' + b.token + (allow ? '/' + (policy?.revision ?? 0) : ''),
     );
+    // Age is informational. It must never invalidate submitted evidence on its own.
+    if (pending)
+      Object.assign(items.at(-1)!, { ageMinutes: b.age, overdue: b.age >= serviceMinutes });
   }
   const bank = await tx.$queryRaw<
     {
@@ -420,7 +456,12 @@ export async function dailyReview(
         user,
         'ClosePolicy',
         'policy',
-        { cutoff: command.cutoff, quick: command.quick },
+        {
+          cutoff: command.cutoff,
+          quick: command.quick,
+          serviceMinutes: command.serviceMinutes ?? serviceMinutes,
+          priorService: command.priorService ?? priorService,
+        },
         policy?.data,
         decision,
         note,
@@ -520,6 +561,8 @@ export async function dailyReview(
     rights,
     cutoff,
     quick,
+    priorService,
+    serviceMinutes,
     policyRevision: policy?.revision ?? 0,
   };
 }
