@@ -1,3 +1,4 @@
+import { registerAccess } from '../order/breakfast-access.js';
 import { slipOrderFilter } from '../payment/collections-policy.js';
 import { outletRules } from './profiles.js';
 import sharp from 'sharp';
@@ -141,11 +142,12 @@ export function permittedDocuments(actor: StaffUserData, propertyId: string, out
 @UseGuards(JwtAuthGuard, RolesGuard)
 export class MobilePrintController {
   constructor(private db: PrismaClient) {}
-  private async authorize(actor: StaffUserData, outletId: string, kind?: PrintKind) {
+  private async outletAccess(actor: StaffUserData, outletId: string) {
     const outlet = await this.db.outlet.findFirst({
       where: { id: outletId, status: 'active' },
       select: {
         propertyId: true,
+        type: true,
         property: {
           select: { receiptPrintPaper: true, receiptPrintMarginMm: true, receiptPrintDesign: true },
         },
@@ -153,8 +155,13 @@ export class MobilePrintController {
     });
     if (!outlet) throw new ForbiddenException();
     const allowed = permittedDocuments(actor, outlet.propertyId, outletId);
-    if (!allowed.length || (kind && !allowed.includes(kind))) throw new ForbiddenException();
     return { ...outlet, allowed };
+  }
+  private async authorize(actor: StaffUserData, outletId: string, kind?: PrintKind) {
+    const outlet = await this.outletAccess(actor, outletId);
+    if (!outlet.allowed.length || (kind && !outlet.allowed.includes(kind)))
+      throw new ForbiddenException();
+    return outlet;
   }
   @Get('floor')
   async floor(@CurrentUser() actor: StaffUserData, @site() outletId: string) {
@@ -485,8 +492,18 @@ export class MobilePrintController {
   @Get('rules')
   @Header('Cache-Control', 'private, no-store')
   async rules(@CurrentUser() actor: StaffUserData, @site() outletId: string) {
-    const { propertyId } = await this.authorize(actor, outletId);
-    return outletRules(await profiles(this.db, propertyId), outletId);
+    const { propertyId, type, allowed } = await this.outletAccess(actor, outletId);
+    if (allowed.length) return outletRules(await profiles(this.db, propertyId), outletId);
+    // The register routes breakfast reports through Rooms even for restaurant-only staff.
+    if (type !== 'in_room_dining') throw new ForbiddenException();
+    const { roomOutlet, rights, lead } = await registerAccess(this.db, propertyId, actor);
+    if (roomOutlet?.id !== outletId || (!rights.reports && !lead)) throw new ForbiddenException();
+    return outletRules(await profiles(this.db, propertyId), outletId).filter(
+      (row) =>
+        row.kind === 'breakfast' ||
+        row.kind === 'worksheet' ||
+        (rights.reports && row.kind === 'breakfastPeriod'),
+    );
   }
   @Get('templates')
   @Header('Cache-Control', 'private, no-store')
