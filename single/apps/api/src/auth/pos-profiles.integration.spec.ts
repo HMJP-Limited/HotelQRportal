@@ -1,3 +1,4 @@
+import { runWithTenantScope } from '../prisma/tenant-context.js';
 import { ConfigService } from '@nestjs/config';
 import { Reflector } from '@nestjs/core';
 import { PrismaClient } from '@prisma/client';
@@ -8,7 +9,10 @@ import { AuthService } from './auth.service.js';
 import { hashPassword } from './password.js';
 import { MfaService } from './mfa.service.js';
 import { JwtAuthGuard } from './guards/jwt-auth.guard.js';
-import { digest } from './mobile-device.js';
+import type { ExecutionContext } from '@nestjs/common';
+import { MobileController } from '../staff/mobile.controller.js';
+import type { StaffUserData } from '../common/decorators/request.decorators.js';
+import { deviceCookie, digest } from './mobile-device.js';
 
 it.each(['windows', 'android'] as const)(
   'binds PINs to a single approved %s device and enforces lockout, MFA, removal and revocation',
@@ -25,7 +29,7 @@ it.each(['windows', 'android'] as const)(
       targetId = randomUUID(),
       id = randomUUID(),
       key = randomBytes(32).toString('base64url'),
-      version = platform === 'windows' ? '1.0.0-rc.38' : '3.0.0',
+      version = platform === 'windows' ? '1.0.0-rc.48.117' : '3.0.0',
       cookie = platform === 'windows' ? key : { cookie: key, version },
       password = randomUUID(),
       pin = '691482';
@@ -82,6 +86,39 @@ it.each(['windows', 'android'] as const)(
       });
       await auth.clearCredentialFailures('pos-pin:' + id);
       expect((await auth.profileLogin(cookie, profile!.id, pin)).user.id).toBe(id);
+      if (platform === 'windows') {
+        // Upgrade the same approved till without resetting the operator's saved PIN.
+        for (const revision of ['1.0.0-rc.48.117', '1.0.0-rc.48.118']) {
+          const login = await auth.profileLogin(cookie, profile!.id, pin);
+          await auth.bindMobileDevice(login.refreshToken, key, 'windows', revision);
+          const authorize = async (url: string) => {
+            const req = {
+              headers: { authorization: 'Bearer ' + login.accessToken },
+              cookies: { [deviceCookie]: key },
+              url,
+              method: 'POST',
+              routeOptions: { url },
+              user: undefined as StaffUserData | undefined,
+            };
+            await runWithTenantScope([propertyId], () =>
+              guard.canActivate({
+                getClass: () => MobileController,
+                getHandler: () => MobileController.prototype.terminal,
+                switchToHttp: () => ({ getRequest: () => req }),
+              } as unknown as ExecutionContext),
+            );
+            return req.user!;
+          };
+          const cashier = await authorize('/api/v1/staff/mobile/terminal');
+          expect(
+            await new MobileController(db, cfg).terminal(cashier, { version: revision }),
+          ).toMatchObject({ name: 'Test' });
+          await expect(authorize('/api/v1/staff/outlets/:id/till')).rejects.toMatchObject({
+            status: 403,
+          });
+          await auth.logout(login.refreshToken);
+        }
+      }
       const privileged = await db.roleAssignment.create({
         data: { userId: id, propertyId, role: 'manager' },
       });

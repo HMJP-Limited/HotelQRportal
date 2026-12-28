@@ -53,6 +53,14 @@ the .msu extension. Extract Win7AndW2K8R2-KB3191566-x64.msu from the WMF ZIP as
 
 Cashiers start a shift before trading and can request an extension when it ends. Scan a guest check or sales receipt in Till to review the order before taking payment. QR Admin controls barcode and QR printing. Food and drink favourites rank separately. Items Sold and breakfast worksheets use the compact layouts.
 
+## RC48.118
+
+Approved Windows tills can verify the device before shift check-in. Cashiers see shift times, extension decisions and the next available action. Orders and payments still require an active shift.
+
+For transaction printing, select the staff profile, choose **Master PIN · Print transactions**, select your own saved Super Admin profile and complete PIN and authenticator verification. This opens a full administrator session filtered to the selected staff member. Sign out after printing. Use **My PIN & profile** after full sign-in to enrol on each approved PC.
+
+Staff with breakfast reporting access can print the selected service date through the Rooms print rules, including past dates outside breakfast hours.
+
 ## RC48.117
 
 Items Sold shows ADDED alongside ST-B4. ST-A is expected stock after regular and executive sales. Earlier sealed reports retain their original balances.

@@ -41,7 +41,7 @@ export async function requireCashierDuty(
   const hotels = cashierProperties(actor);
   if (
     !hotels.length ||
-    /^\/api\/v1\/(?:auth\/(?:logout|session\/(?:clock|activity)|refresh|mobile\/refresh)|staff\/(?:my-page-access|mobile\/profile|outlets|properties\/[^/]+\/shift-duty(?:\/preview|\/start|\/[^/]+\/extensions)?))\/?$/.test(
+    /^\/api\/v1\/(?:auth\/(?:logout|session\/(?:clock|activity)|refresh|mobile\/refresh)|staff\/(?:my-page-access|mobile\/(?:profile|terminal)|outlets|properties\/[^/]+\/shift-duty(?:\/preview|\/start|\/[^/]+\/extensions)?))\/?$/.test(
       endpoint,
     )
   )

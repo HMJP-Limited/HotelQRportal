@@ -67,6 +67,15 @@ it('checks in once, follows the selected shift through expiry and applies author
     await db.$executeRaw`INSERT INTO shift_plans (property_id, revision, effective, settings, publisher, reason)
       VALUES (${property}, 1, ${day}::date, ${plan}::jsonb, ${owner.id}, 'QA schedule')`;
     expect((await service.status(property, staff)).state).toBe('unstarted');
+    // Both PIN and full desktop sign-in verify the device before showing shift controls.
+    const terminal = '/api/v1/staff/mobile/terminal';
+    await requireCashierDuty(db, staff, terminal);
+    for (const route of [
+      terminal + 's/:id',
+      '/api/v1/staff/outlets/:id/orders',
+      '/api/v1/staff/outlets/:id/payments',
+    ])
+      await expect(requireCashierDuty(db, staff, route)).rejects.toMatchObject({ status: 403 });
     const check = () => requireCashierDuty(db, staff, '/api/v1/staff/outlets/:id/till');
     await expect(check()).rejects.toMatchObject({ status: 403 });
     await requireCashierDuty(db, staff, '/api/v1/staff/properties/:propertyId/shift-duty/start');
@@ -94,6 +103,7 @@ it('checks in once, follows the selected shift through expiry and applies author
     await expect(
       requireCashierDuty(db, staff, '/api/v1/staff/outlets/:id/till', new Date(preview.endsAt)),
     ).rejects.toMatchObject({ status: 403 });
+    await requireCashierDuty(db, staff, terminal, new Date(preview.endsAt));
     const request = { requestedEnd: '2026-12-25T12:30', reason: 'Finish the remaining orders' };
     await expect(service.request(property, shift.id, staff, request)).rejects.toThrow(
       'still active',
