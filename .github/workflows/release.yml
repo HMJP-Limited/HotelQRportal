@@ -25,29 +25,25 @@ jobs:
     name: Verify release source
     uses: ./.github/workflows/ci.yml
 
-  publish:
-    name: Publish ${{ matrix.target }}
+  # Native runners avoid hanging pnpm lifecycle scripts under ARM emulation.
+  build:
+    name: Build and scan ${{ matrix.target }} / ${{ matrix.arch }}
     needs: verify
-    runs-on: ubuntu-24.04
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
+        target: [api, guest, edge, backup, synthetic]
+        arch: [amd64, arm64]
         include:
-          - target: api
-            dockerfile: single/Dockerfile
-          - target: guest
-            dockerfile: single/Dockerfile
-          - target: edge
-            dockerfile: single/Dockerfile
+          - dockerfile: single/Dockerfile
           - target: backup
             dockerfile: single/Dockerfile.postgres
           - target: synthetic
             dockerfile: single/Dockerfile.synthetic
     steps:
       - uses: actions/checkout@v7
-
-      - name: Set up QEMU
-        uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
@@ -75,34 +71,27 @@ jobs:
             type=sha,prefix=sha-
             type=raw,value=canary,enable=${{ github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch' }}
 
-      - name: Build and publish image
+      - name: Build native image and push by digest
         id: build
         uses: docker/build-push-action@f2a1d5e99d037542a71f64918e516c093c6f3fc4 # v6.18.0
         with:
           context: single
           file: ${{ matrix.dockerfile }}
           target: ${{ matrix.target }}
-          platforms: linux/amd64,linux/arm64
-          push: true
-          tags: ${{ steps.metadata.outputs.tags }}
+          platforms: linux/${{ matrix.arch }}
+          outputs: type=image,name=${{ steps.image.outputs.name }},push-by-digest=true,name-canonical=true,push=true
           labels: ${{ steps.metadata.outputs.labels }}
-          cache-from: type=gha,scope=${{ matrix.target }}
-          cache-to: type=gha,mode=min,scope=${{ matrix.target }}
-
-      - name: Generate SPDX SBOM
-        uses: anchore/sbom-action@v0
-        with:
-          image: ${{ steps.image.outputs.name }}@${{ steps.build.outputs.digest }}
-          format: spdx-json
-          artifact-name: ${{ matrix.target }}-${{ github.sha }}.spdx.json
-          output-file: /tmp/${{ matrix.target }}.spdx.json
+          cache-from: type=gha,scope=${{ matrix.target }}-${{ matrix.arch }}
+          cache-to: type=gha,mode=min,scope=${{ matrix.target }}-${{ matrix.arch }}
 
       - name: Scan image and enforce vulnerability gate
         uses: aquasecurity/trivy-action@v0.36.0
+        env:
+          TRIVY_PLATFORM: linux/${{ matrix.arch }}
         with:
           image-ref: ${{ steps.image.outputs.name }}@${{ steps.build.outputs.digest }}
           format: sarif
-          output: /tmp/${{ matrix.target }}-trivy.sarif
+          output: ${{ matrix.target }}-trivy.sarif
           severity: HIGH,CRITICAL
           limit-severities-for-sarif: true
           ignore-unfixed: true
@@ -111,12 +100,107 @@ jobs:
           exit-code: "1"
 
       - name: Upload scan results
-        if: ${{ always() }}
+        if: ${{ always() && hashFiles('*.sarif') != '' }}
         uses: github/codeql-action/upload-sarif@v4
         continue-on-error: true
         with:
-          sarif_file: /tmp/${{ matrix.target }}-trivy.sarif
-          category: image-${{ matrix.target }}
+          sarif_file: ${{ matrix.target }}-trivy.sarif
+          category: image-${{ matrix.target }}-${{ matrix.arch }}
+
+      - name: Record scanned digest
+        shell: bash
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
+          echo "$DIGEST" > "$RUNNER_TEMP/${{ matrix.arch }}"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: digest-${{ matrix.target }}-${{ matrix.arch }}
+          path: ${{ runner.temp }}/${{ matrix.arch }}
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
+
+  publish:
+    name: Publish ${{ matrix.target }}
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [api, guest, edge, backup, synthetic]
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: digest-${{ matrix.target }}-*
+          path: ${{ runner.temp }}/digests
+          merge-multiple: true
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+
+      - name: Resolve lowercase image name
+        id: image
+        shell: bash
+        run: echo "name=ghcr.io/${GITHUB_REPOSITORY,,}-${{ matrix.target }}" >> "$GITHUB_OUTPUT"
+
+      - name: Log in to GHCR
+        uses: docker/login-action@65b78e6e13532edd9afa3aa52ac7964289d1a9c1 # v3.6.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Generate image metadata
+        id: metadata
+        uses: docker/metadata-action@9ec57ed1fcdbf14dcef7dfbe97b2010124a938b7 # v5.8.0
+        with:
+          images: ${{ steps.image.outputs.name }}
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=sha,prefix=sha-
+            type=raw,value=canary,enable=${{ github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch' }}
+
+      - name: Publish and verify multi-platform image
+        id: build
+        shell: bash
+        env:
+          TAGS: ${{ steps.metadata.outputs.tags }}
+          IMAGE: ${{ steps.image.outputs.name }}
+        run: |
+          set -euo pipefail
+          sources=()
+          for arch in amd64 arm64; do
+            digest=$(cat "$RUNNER_TEMP/digests/$arch")
+            [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+            sources+=("$IMAGE@$digest")
+          done
+          [[ "${sources[0]}" != "${sources[1]}" ]]
+          tags=()
+          while IFS= read -r tag; do
+            [[ -z "$tag" ]] || tags+=(-t "$tag")
+          done <<< "$TAGS"
+          (( ${#tags[@]} > 0 ))
+          docker buildx imagetools create "${tags[@]}" --metadata-file "$RUNNER_TEMP/index.json" "${sources[@]}"
+          digest=$(jq -er '."containerimage.descriptor".digest' "$RUNNER_TEMP/index.json")
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          docker buildx imagetools inspect --raw "$IMAGE@$digest" |
+            jq -e '([.manifests[].platform | select(.os=="linux") | .architecture] | sort) == ["amd64","arm64"]'
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+
+      - name: Generate SPDX SBOM
+        uses: anchore/sbom-action@v0
+        with:
+          image: ${{ steps.image.outputs.name }}@${{ steps.build.outputs.digest }}
+          format: spdx-json
+          artifact-name: ${{ matrix.target }}-${{ github.sha }}.spdx.json
+          output-file: /tmp/${{ matrix.target }}.spdx.json
 
       - name: Attest published image
         uses: actions/attest@v4
