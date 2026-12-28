@@ -148,3 +148,16 @@
     padding: 14px;
   }
 }
+.gd-filters {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  gap: 12px;
+}
+.gd-filters label {
+  min-width: 0;
+}
+@media (max-width: 660px) {
+  .gd-filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

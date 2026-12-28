@@ -4,6 +4,7 @@ import { ownerApi } from '../api.js';
 import { NotificationWorkspace } from './notification-layout.js';
 import type { OwnerSection } from './navigation-data.js';
 import './greetings.css';
+import { GreetingCard } from './greeting-card.js';
 type Copy = {
   subject: string;
   heading: string;
@@ -13,7 +14,10 @@ type Copy = {
   note: string;
   p3: string;
 };
+type Group = 'staff' | 'guests' | 'loyalty';
+const groups = { staff: 'Staff', guests: 'All opted-in guests', loyalty: 'Loyalty members only' };
 type Draft = Copy & {
+  audienceType: Group;
   design: number;
   occasion: string;
   confirmed: boolean;
@@ -56,6 +60,12 @@ type Data = {
   reviewer: string;
   tracking: boolean;
   staff: Staff[];
+  contacts: (Pick<Staff, 'name' | 'email' | 'id' | 'status' | 'unavailable'> & {
+    memberCode: string;
+    grantedAt: string;
+    evidence: string;
+  })[];
+  guestLinksReady: boolean;
   calendar: Record<string, string>[];
   confirm: string[];
   personal: string[];
@@ -114,6 +124,7 @@ function initial(d: Data, k: string, date: string): Draft {
             ', we wish you and your loved ones peace and time together.'
           : 'Thank you for the care you bring to every shift. Your warmth makes our guests feel at home.';
   return {
+    audienceType: 'staff',
     occasion: k,
     localDate: date,
     localTime: special ? '07:00' : '08:00',
@@ -134,15 +145,45 @@ function initial(d: Data, k: string, date: string): Draft {
         }),
   };
 }
-function csv(rows: Result[]) {
+function guestCopy(k: string): Copy {
+  const heading =
+    k === 'Christmas'
+      ? 'Merry Christmas'
+      : k === 'New Year'
+        ? 'Happy New Year'
+        : k === 'Easter'
+          ? 'Happy Easter'
+          : k.startsWith('Eid')
+            ? 'Eid Mubarak'
+            : k === 'Ramadan'
+              ? 'Ramadan Mubarak'
+              : k === 'Custom'
+                ? 'A warm welcome'
+                : k;
+  return {
+    subject: heading + ' from {{hotel_name}}',
+    heading,
+    p0: 'Dear {{first_name}},',
+    p1: 'Thank you for making our hotel part of your story. It’s always a pleasure to welcome you.',
+    p2:
+      k === 'Christmas'
+        ? 'May your table be full, your guests stay a little longer and your hearts be light.'
+        : 'Wishing you moments of peace, good company and many reasons to smile.',
+    note: '',
+    p3: 'We look forward to welcoming you again at {{hotel_name}}.',
+  };
+}
+function csv(rows: Result[], campaigns: Data['campaigns']) {
   const data = [
-    ['Time', 'Type', 'Masked recipient', 'Status', 'Campaign'],
+    ['Time', 'Type', 'Masked recipient', 'Status', 'Campaign', 'Audience', 'Occasion'],
     ...rows.map((r) => [
       r.createdAt,
-      r.test ? 'Test' : 'Staff',
+      r.test ? 'Test' : 'Recipient',
       r.recipient ?? '',
       r.status,
       r.campaignId,
+      campaigns.find((c) => c.id === r.campaignId)?.content.audienceType || 'staff',
+      campaigns.find((c) => c.id === r.campaignId)?.content.occasion || '',
     ]),
   ];
   const url = URL.createObjectURL(
@@ -185,6 +226,10 @@ export function GreetingsPage({
     [feedback, note] = useState(''),
     [busy, wait] = useState(false),
     [person, edit] = useState<Staff>();
+  const [filter, filterBy] = useState(''),
+    [receipt, byReceipt] = useState(''),
+    [kind, byKind] = useState('all');
+  const [syncing, sync] = useState(false);
   const d = q.data;
   const wrap = (children: React.ReactNode) => (
     <NotificationWorkspace page="notifications/greetings" navigate={navigate}>
@@ -192,6 +237,26 @@ export function GreetingsPage({
     </NotificationWorkspace>
   );
   if (!d) return wrap(<p>{q.error?.message || 'Loading celebrations…'}</p>);
+  const deliveries = d.results.filter(
+    (r) =>
+      (!filter || r.campaignId === filter) && (kind === 'all' || (kind === 'tests') === r.test),
+  );
+  const matching = deliveries.filter((r) => !receipt || r.status === receipt);
+  const syncReceipts = async () => {
+    sync(true);
+    try {
+      const status = await ownerApi<{ error: string | null }>(
+        '/api/v1/reports/properties/' + propertyId + '/channel/tracking/sync',
+        { method: 'POST' },
+      );
+      await q.refetch();
+      note(status.error || 'Brevo events refreshed.');
+    } catch (e) {
+      note(e instanceof Error ? e.message : 'Check the Brevo connection.');
+    } finally {
+      sync(false);
+    }
+  };
   const known = d.calendar
     .flatMap((c) => Object.entries(c))
     .sort((a, b) => a[1].localeCompare(b[1]))
@@ -207,7 +272,9 @@ export function GreetingsPage({
     show('');
   };
   const rule = draft && d.personal.includes(draft.occasion);
-  const names = new Map(d.staff.map((u) => [u.id, u.name]));
+  const contacts = d.contacts || [];
+  const directory = [...d.staff, ...contacts];
+  const names = new Map(directory.map((u) => [u.id, u.name]));
   const send = async (path: string, body: unknown = {}, after?: () => void) => {
     if (busy) return;
     wait(true);
@@ -244,8 +311,11 @@ export function GreetingsPage({
       />
     </div>
   );
-  const tabs = ['Calendar', 'Compose', 'Campaigns', 'Staff', 'Delivery'];
-  const people = d.staff.filter((u) => u.status === 'active' || draft?.includeInvited);
+  const tabs = ['Calendar', 'Compose', 'Campaigns', 'Staff', 'Guests', 'Share cards', 'Delivery'];
+  const external = draft?.audienceType && draft.audienceType !== 'staff';
+  const people = external
+    ? contacts.filter((c) => draft.audienceType === 'guests' || c.status === 'loyalty')
+    : d.staff.filter((u) => u.status === 'active' || draft?.includeInvited);
   return wrap(
     <div className="gd">
       <div className="gd-strip">
@@ -322,13 +392,160 @@ export function GreetingsPage({
           </div>
         </div>
       )}
+      {tab === 'Guests' && (
+        <div className="gd-grid">
+          <article>
+            <h2>Guest email permission</h2>
+            <p>
+              Record explicit permission for seasonal emails. Order notifications and loyalty
+              membership do not count as permission.
+            </p>
+            {!d.guestLinksReady && (
+              <p role="status">
+                Configure the public guest website to enable unsubscribe links before scheduling.
+              </p>
+            )}
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const form = e.currentTarget;
+                const v = new FormData(form);
+                send(
+                  'contacts',
+                  {
+                    name: v.get('name'),
+                    email: v.get('email'),
+                    memberCode: v.get('memberCode'),
+                    evidence: v.get('evidence'),
+                    permission: v.has('permission'),
+                  },
+                  () => form.reset(),
+                );
+              }}
+            >
+              <label>
+                Guest name
+                <input name="name" required maxLength={90} />
+              </label>
+              <label>
+                Email address
+                <input name="email" type="email" required maxLength={254} />
+              </label>
+              <label>
+                Loyalty member code (optional)
+                <input name="memberCode" maxLength={60} />
+              </label>
+              <label>
+                Permission source and date
+                <input
+                  name="evidence"
+                  required
+                  minLength={5}
+                  maxLength={180}
+                  placeholder="Signed guest form, 28 Dec 2026"
+                />
+              </label>
+              <label>
+                <input name="permission" type="checkbox" required /> This guest agreed to receive
+                hotel greeting emails.
+              </label>
+              <button className="gd-ok" disabled={busy}>
+                Record permission
+              </button>
+            </form>
+          </article>
+          <article>
+            <h2>Guest directory · {contacts.length}</h2>
+            <p>
+              Withdrawing permission removes contact details and blocks future enrollment of that
+              email.
+            </p>
+            {contacts.map((c) => (
+              <div key={c.id} className="gd-item">
+                <b>
+                  {c.name} · {c.status}
+                </b>
+                <p>
+                  {c.email} {c.memberCode} {c.unavailable ? ' · unavailable' : ''}
+                </p>
+                <p>
+                  {c.evidence} · Recorded {new Date(c.grantedAt).toLocaleDateString('en-GB')}
+                </p>
+                <button
+                  disabled={busy}
+                  onClick={() =>
+                    window.confirm(
+                      'Withdraw permission and remove ' + c.name + ' from future guest greetings?',
+                    ) && send('contacts/' + c.id + '/withdraw')
+                  }
+                >
+                  Withdraw permission
+                </button>
+              </div>
+            ))}
+          </article>
+        </div>
+      )}
+      {tab === 'Share cards' && (
+        <GreetingCard
+          key={propertyId}
+          base={base}
+          occasions={[...Object.keys(d.calendar[0]!), ...d.confirm, ...d.personal, ...d.other]}
+        />
+      )}
       {tab === 'Compose' && draft && (
         <div className="gd-grid">
           <article>
             <h2>{draft.occasion}</h2>
+            {!rule && draft.occasion !== 'Staff recognition' && (
+              <label>
+                Audience
+                <select
+                  value={draft.audienceType || 'staff'}
+                  onChange={(e) => {
+                    const group = e.target.value as Group;
+                    if (
+                      (group === 'staff') !== !external &&
+                      !window.confirm(
+                        'Replace the message with wording for the new audience and clear selections?',
+                      )
+                    )
+                      return;
+                    const fresh = initial(d, draft.occasion, draft.localDate);
+                    patch({
+                      ...(group === 'staff' ? fresh : external ? {} : guestCopy(draft.occasion)),
+                      localTime: draft.localTime,
+                      confirmed: draft.confirmed,
+                      audienceType: group,
+                      exclude: [],
+                      includeInvited: false,
+                    });
+                  }}
+                >
+                  {Object.entries(groups).map(([value, title]) => (
+                    <option key={value} value={value}>
+                      {title}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
             <label>
               Occasion
-              <select value={draft.occasion} onChange={(e) => pick(e.target.value)}>
+              <select
+                value={draft.occasion}
+                onChange={(e) => {
+                  const k = e.target.value;
+                  if (external && (d.personal.includes(k) || k === 'Staff recognition')) {
+                    if (!window.confirm('This occasion is staff only. Switch to staff?')) return;
+                  }
+                  pick(k);
+                  if (external && !d.personal.includes(k) && k !== 'Staff recognition')
+                    set(
+                      (old) => old && { ...old, ...guestCopy(k), audienceType: draft.audienceType },
+                    );
+                }}
+              >
                 {[...Object.keys(d.calendar[0]!), ...d.confirm, ...d.personal, ...d.other].map(
                   (k) => (
                     <option key={k}>{k}</option>
@@ -405,14 +622,22 @@ export function GreetingsPage({
                 </p>
               ) : (
                 <>
-                  <label>
-                    <input
-                      type="checkbox"
-                      checked={draft.includeInvited}
-                      onChange={(e) => patch({ includeInvited: e.target.checked })}
-                    />{' '}
-                    Include invited staff
-                  </label>
+                  {external ? (
+                    <p>
+                      Only contacts with recorded email permission are listed. An unsubscribe link
+                      is included automatically.{' '}
+                      {!d.guestLinksReady && 'Guest website configuration required.'}
+                    </p>
+                  ) : (
+                    <label>
+                      <input
+                        type="checkbox"
+                        checked={draft.includeInvited}
+                        onChange={(e) => patch({ includeInvited: e.target.checked })}
+                      />{' '}
+                      Include invited staff
+                    </label>
+                  )}
                   {people.map((u) => (
                     <label key={u.id}>
                       <input
@@ -438,7 +663,7 @@ export function GreetingsPage({
               </button>
               <button
                 className="gd-ok"
-                disabled={busy}
+                disabled={busy || !!(external && !d.guestLinksReady)}
                 onClick={() =>
                   send('campaigns', draft, () => {
                     change('Campaigns');
@@ -474,8 +699,8 @@ export function GreetingsPage({
                     {c.content.subject} · {c.status}
                   </b>
                   <p>
-                    {c.content.occasion} · {c.content.localDate} {c.content.localTime} · Test{' '}
-                    {c.test || 'not sent'}
+                    {groups[c.content.audienceType || 'staff']} · {c.content.occasion} ·{' '}
+                    {c.content.localDate} {c.content.localTime} · Test {c.test || 'not sent'}
                   </p>
                   {annual ? (
                     <p>Annual rule for all eligible opted-in staff, including future staff.</p>
@@ -485,13 +710,24 @@ export function GreetingsPage({
                       {c.audience.map((a) => (
                         <p key={a.id}>
                           {names.get(a.id) || 'Removed'} ·{' '}
-                          {d.staff.find((u) => u.id === a.id)?.email} · {a.status}
+                          {directory.find((u) => u.id === a.id)?.email} · {a.status}
                           {a.changed ? ' · excluded after change' : ''}
                         </p>
                       ))}
                     </details>
                   )}
                   <button onClick={() => act('view')}>View</button>
+                  <button
+                    onClick={() => {
+                      filterBy(c.id);
+                      byReceipt('');
+                      byKind('all');
+                      change('Delivery');
+                      show('');
+                    }}
+                  >
+                    Delivery report
+                  </button>
                   <button
                     onClick={() => {
                       set(c.content);
@@ -627,21 +863,63 @@ export function GreetingsPage({
       {tab === 'Delivery' && (
         <article>
           <h2>Individual delivery history</h2>
-          <button onClick={() => csv(d.results)}>Export CSV</button>{' '}
+          <div className="gd-filters">
+            <label>
+              Campaign
+              <select
+                value={filter}
+                onChange={(e) => {
+                  filterBy(e.target.value);
+                  byReceipt('');
+                }}
+              >
+                <option value="">All campaigns</option>
+                {d.campaigns.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.content.localDate} · {c.content.subject} · {c.id.slice(0, 6)}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Message type
+              <select
+                value={kind}
+                onChange={(e) => {
+                  byKind(e.target.value);
+                  byReceipt('');
+                }}
+              >
+                <option value="all">All messages</option>
+                <option value="tests">Tests only</option>
+                <option value="recipients">Recipients only</option>
+              </select>
+            </label>
+          </div>
+          <button disabled={!matching.length} onClick={() => csv(matching, d.campaigns)}>
+            Export CSV ({matching.length})
+          </button>{' '}
+          <button disabled={syncing} onClick={syncReceipts}>
+            {syncing ? 'Checking…' : 'Sync Brevo events'}
+          </button>
           <button onClick={() => q.refetch()}>Refresh</button>
           <p>
             Accepted means the relay queued the email. Delivered means the receiving server
             acknowledged it.
           </p>
-          {[...new Set(d.results.map((r) => r.status))].map((s) => (
-            <span key={s} className="gd-stat">
-              {s} · {d.results.filter((r) => r.status === s).length}
-            </span>
+          <button aria-pressed={!receipt} onClick={() => byReceipt('')}>
+            All · {deliveries.length}
+          </button>
+          {[...new Set(deliveries.map((r) => r.status))].map((s) => (
+            <button key={s} aria-pressed={receipt === s} onClick={() => byReceipt(s)}>
+              {s} · {deliveries.filter((r) => r.status === s).length}
+            </button>
           ))}
-          {d.results.map((r) => (
+          {!matching.length && <p>No matching deliveries.</p>}
+          {matching.map((r) => (
             <div key={r.id} className="gd-item">
               <b>
-                {r.test ? 'Test' : names.get(r.userId || '') || 'Former staff'} · {r.status}
+                {r.test ? 'Test' : names.get(r.userId || '') || 'Removed recipient'} · {r.status}
               </b>
               <p>
                 {d.campaigns.find((c) => c.id === r.campaignId)?.content.subject} · {r.recipient} ·{' '}

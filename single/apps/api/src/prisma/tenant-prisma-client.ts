@@ -15,6 +15,7 @@ const directPropertyModels = new Set([
   'McpCommand',
   'NotificationTemplate',
   'GreetingCampaign',
+  'GreetingContact',
   'GreetingDispatch',
   'CelebrationProfile',
   'NotificationRule',

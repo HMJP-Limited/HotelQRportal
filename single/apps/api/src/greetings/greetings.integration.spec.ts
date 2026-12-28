@@ -66,6 +66,7 @@ beforeAll(async () => {
   vi.stubEnv('GREETINGS_MODE', 'live');
   vi.stubEnv('GREETINGS_PROPERTY_ID', p);
   vi.stubEnv('GREETINGS_TEST_EMAIL', test);
+  vi.stubEnv('GREETINGS_GUEST_ORIGIN', 'https://guests.example.test');
   await db.property.create({ data: { id: p, name: 'Hotel' } });
   await db.staffDepartment.create({ data: { propertyId: p, name: 'Reception' } });
   await db.user.createMany({
@@ -248,4 +249,109 @@ it('keeps ambiguous SMTP results out of automatic retries', () =>
     expect((await svc.history(p)).some((x) => x.campaignId === id && x.status === 'unknown')).toBe(
       true,
     );
+  }));
+it('separates guest permission from staff, protects preferences and honors link withdrawals', () =>
+  scope(async () => {
+    vi.stubEnv('GREETINGS_GUEST_ORIGIN', 'https://guests.example.test');
+    const input = {
+      name: 'Visitor',
+      email: 'Guest@example.test',
+      memberCode: '',
+      evidence: 'Front desk signed register 17',
+      permission: true as const,
+    };
+    await expect(svc.enrollContact({ ...owner, roles: [] }, p, input)).rejects.toThrow();
+    await expect(
+      svc.enrollContact(owner, p, { ...input, permission: false as never }),
+    ).rejects.toThrow();
+    const { id } = await svc.enrollContact(owner, p, input);
+    await expect(
+      svc.enrollContact(owner, p, { ...input, email: 'guest@example.test' }),
+    ).rejects.toThrow();
+    const contact = await db.greetingContact.findFirstOrThrow({ where: { propertyId: p, id } });
+    expect(contact.detailsEnc).not.toContain('guest@example.test');
+    const config = { ...d, includeInvited: false, audienceType: 'guests' as const };
+    vi.stubEnv('GREETINGS_GUEST_ORIGIN', 'http://invalid.example.test');
+    await expect(create(config)).rejects.toThrow(/public guest website/);
+    vi.stubEnv('GREETINGS_GUEST_ORIGIN', 'https://guests.example.test');
+    const campaign = await create(config);
+    expect((await get(campaign)).audience).toHaveLength(1);
+    await tested(campaign);
+    await svc.action(owner, p, campaign, 'approve');
+    const c = await get(campaign);
+    sent.mockClear();
+    await svc.dispatch(c, c.scheduledAt);
+    expect(sent).toHaveBeenCalledTimes(1);
+    const message = sent.mock.calls[0][0] as unknown as {
+      html: string;
+      text: string;
+      to: { address: string };
+    };
+    expect(message.to.address).toBe('guest@example.test');
+    const dispatch = await db.greetingDispatch.findFirstOrThrow({
+      where: { propertyId: p, campaignId: campaign, test: false },
+    });
+    expect(dispatch.outcome).toBe('accepted');
+    await db.notificationDelivery.updateMany({
+      where: { propertyId: p, id: dispatch.id, event: 'guest.greeting' },
+      data: { status: 'delivered' },
+    });
+    expect(
+      (await db.greetingDispatch.findFirstOrThrow({ where: { propertyId: p, id: dispatch.id } }))
+        .outcome,
+    ).toBe('delivered');
+
+    const token = message.text.split('#' + p + '.')[1];
+    expect(token).toMatch(/^[\w-]{43}$/);
+    expect(message.html).toContain(
+      'https://guests.example.test/greeting-preferences#' + p + '.' + token,
+    );
+    expect(JSON.stringify(await svc.dashboard(owner, p))).not.toContain(token);
+    const { withdraw } = await import('./contacts.js');
+    await expect(withdraw(db, p, { token: 'a'.repeat(43) })).rejects.toThrow();
+    await withdraw(db, p, { token });
+    await withdraw(db, p, { token });
+    expect(
+      (await db.greetingContact.findFirstOrThrow({ where: { propertyId: p, id } })).detailsEnc,
+    ).toBeNull();
+    await expect(create(config)).rejects.toThrow();
+    await expect(svc.enrollContact(owner, p, input)).rejects.toThrow();
+  }));
+it('excludes loyalty members who leave and guests who withdraw after approval', () =>
+  scope(async () => {
+    const input = {
+      name: 'Member',
+      email: 'member@example.test',
+      memberCode: 'GOLD123',
+      evidence: 'Signed request 18',
+      permission: true as const,
+    };
+    await expect(svc.enrollContact(owner, p, input)).rejects.toThrow();
+    const member = await db.loyaltyAccount.create({
+      data: { propertyId: p, memberCode: input.memberCode, name: input.name, pinHash: 'fixture' },
+    });
+    await svc.enrollContact(owner, p, input);
+    const ordinary = await svc.enrollContact(owner, p, {
+      ...input,
+      email: 'visitor@example.test',
+      memberCode: '',
+    });
+    const config = { ...d, includeInvited: false, audienceType: 'loyalty' as const };
+    expect((await get(await create(config))).audience).toHaveLength(1);
+    const id = await create({ ...config, audienceType: 'guests' });
+    expect((await get(id)).audience).toHaveLength(2);
+    await tested(id);
+    await svc.action(owner, p, id, 'approve');
+    await svc.removeContact(owner, p, ordinary.id);
+    await db.loyaltyAccount.updateMany({
+      where: { id: member.id, propertyId: p },
+      data: { status: 'inactive' },
+    });
+    sent.mockClear();
+    const c = await get(id);
+    await svc.dispatch(c, c.scheduledAt);
+    expect(sent).not.toHaveBeenCalled();
+    expect(
+      (await svc.history(p)).filter((r) => r.campaignId === id && r.status === 'skipped'),
+    ).toHaveLength(2);
   }));

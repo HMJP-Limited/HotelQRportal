@@ -73,6 +73,7 @@ const line = z
 const para = z.string().trim().max(1200);
 export const draft = z
   .object({
+    audienceType: z.enum(['staff', 'guests', 'loyalty']).default('staff'),
     occasion: line,
     localDate: day,
     localTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
@@ -98,6 +99,8 @@ export function schedule(x: Draft, zone: string) {
       ? dates[k] === x.localDate
       : [...confirm, ...personal, ...other].includes(k)) ||
     (confirm.includes(k) && !x.confirmed) ||
+    (x.audienceType !== 'staff' &&
+      (x.includeInvited || recurring(k) || k === 'Staff recognition')) ||
     (recurring(k) && x.includeInvited) ||
     (x.design > 0 && k !== 'Christmas')
   )

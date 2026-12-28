@@ -27,7 +27,7 @@ import { useSettingsGuard } from './settings-studio.js';
 import type { OwnerSection } from './navigation-data.js';
 import './notification-settings.css';
 export const channelPages = [
-  { section:'notifications/greetings',title:'Greetings & Celebrations',short:'Greetings',icon:Mail,description:'Plan staff celebrations, review test emails and follow individual deliveries.' },
+  { section:'notifications/greetings',title:'Greetings & Celebrations',short:'Greetings',icon:Mail,description:'Plan staff and guest greetings, share cards and check delivery.' },
   {
     section: 'notifications/channels',
     title: 'Notification channels',

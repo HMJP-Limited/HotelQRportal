@@ -14,13 +14,20 @@ const escape = (s: string) =>
     .replaceAll('>', '&gt;')
     .replaceAll('"', '&quot;')
     .replaceAll('\n', '<br>');
-export type Brand = { name: string; logo: Buffer; light: Buffer; website: string };
+export type Brand = {
+  name: string;
+  logo: Buffer;
+  light: Buffer;
+  website: string;
+  preferences?: string;
+};
 export function compose(
   d: Draft,
   brand: Brand,
   first = 'Ada',
   year = +d.localDate.slice(0, 4),
   years = 1,
+  contactToken?: string,
 ) {
   const ns: Record<string, string> = {
     first_name: first,
@@ -85,6 +92,22 @@ export function compose(
     .filter(Boolean)
     .map(fill)
     .join('\n\n');
+  if (d.audienceType && d.audienceType !== 'staff') {
+    const link = contactToken ? brand.preferences + '.' + contactToken : '';
+    const footer = link
+      ? '<a style="color:#104831" href="' + escape(link) + '">Unsubscribe from hotel greetings</a>'
+      : 'Unsubscribe from hotel greetings (sample)';
+    const block =
+      '<div style="background:#fff;color:#104831;text-align:center;padding:18px;font:14px Arial">' +
+      footer +
+      '</div>';
+    return {
+      subject: fill(d.subject),
+      html: html.includes('</body>') ? html.replace('</body>', block + '</body>') : html + block,
+      text: text + '\n\nUnsubscribe from hotel greetings ' + (link || '(sample)'),
+      attachments,
+    };
+  }
   return { subject: fill(d.subject), html, text, attachments };
 }
 export function preview(mail: ReturnType<typeof compose>) {
@@ -97,7 +120,12 @@ export function preview(mail: ReturnType<typeof compose>) {
     mail.html,
   );
 }
-export function fingerprint(mail: ReturnType<typeof compose>, revision: number, reviewer: string) {
+export function fingerprint(
+  mail: ReturnType<typeof compose>,
+  revision: number,
+  reviewer: string,
+  preferences?: string,
+) {
   return tokenHash(
     JSON.stringify([
       mail.subject,
@@ -106,6 +134,7 @@ export function fingerprint(mail: ReturnType<typeof compose>, revision: number, 
       mail.attachments.map((a) => tokenHash(a.content.toString('base64'))),
       revision,
       reviewer,
+      ...(preferences ? [preferences] : []),
     ]),
   );
 }

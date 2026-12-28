@@ -1,3 +1,6 @@
+import { Public } from '../auth/public.decorator.js';
+import { runWithTenantScope } from '../prisma/tenant-context.js';
+import { enrollment, optOut, withdraw } from './contacts.js';
 import { Body, Controller, Get, Post, Param, ParseUUIDPipe, UseGuards } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { z } from 'zod';
@@ -14,6 +17,41 @@ export class GreetingsController {
   constructor(private svc: GreetingsService) {}
   @Get() list(@CurrentUser() actor: StaffUserData, @Param('property', ParseUUIDPipe) p: string) {
     return this.svc.dashboard(actor, p);
+  }
+  @Get('card')
+  async card(@CurrentUser() actor: StaffUserData, @Param('property', ParseUUIDPipe) p: string) {
+    await this.svc.access(actor, p);
+    const { brand } = await this.svc.context(p);
+    return {
+      name: brand.name,
+      website: brand.website,
+      logo: 'data:image/png;base64,' + Buffer.from(brand.light).toString('base64'),
+    };
+  }
+  @Post('contacts')
+  add(
+    @CurrentUser() actor: StaffUserData,
+    @Param('property', ParseUUIDPipe) p: string,
+    @Body(new ZodValidationPipe(enrollment)) input: z.infer<typeof enrollment>,
+  ) {
+    return this.svc.enrollContact(actor, p, input);
+  }
+  @Post('contacts/:id/withdraw')
+  remove(
+    @CurrentUser() actor: StaffUserData,
+    @Param('property', ParseUUIDPipe) p: string,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.svc.removeContact(actor, p, id);
+  }
+  @Public()
+  @Post('unsubscribe')
+  @Throttle({ default: { limit: 30, ttl: 60000 } })
+  unsubscribe(
+    @Param('property', ParseUUIDPipe) p: string,
+    @Body(new ZodValidationPipe(optOut)) input: z.infer<typeof optOut>,
+  ) {
+    return runWithTenantScope([p], () => withdraw(this.svc.db, p, input));
   }
   @Post('profiles/:uid') update(
     @CurrentUser() actor: StaffUserData,

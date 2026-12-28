@@ -378,7 +378,7 @@ const keywords: Partial<Record<keyof typeof adminPages, string>> = {
   'notifications/rules': 'event channel routing recipients consent alerts',
   'notifications/history': 'unified message delivery attempts retry provider email SMS push',
   'notifications/email': 'SMTP Resend Brevo mail sender provider notification delivery channel',
-  'notifications/greetings': 'birthday anniversary seasonal greeting staff Christmas Eid holiday calendar',
+  'notifications/greetings': 'birthday anniversary seasonal greeting staff guests loyalty WhatsApp card Christmas Eid holiday calendar',
   'reports/recipients': 'report access grants verification recipients storage',
   'data/archive': 'Sales Archive retirement archived sales',
   'access/live-test': 'testing transactions convert staff account history',

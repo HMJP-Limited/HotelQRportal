@@ -102,6 +102,7 @@ model Property {
   rooms                Room[]
   users                User[]
   greetings GreetingCampaign[]
+  greetingContacts GreetingContact[]
   greetingDispatches GreetingDispatch[]
   celebrations CelebrationProfile[]
   menuItems            MenuItem[]
@@ -2668,4 +2669,20 @@ model GreetingDispatch {
   @@index([propertyId,campaignId])
   @@index([propertyId,outcome])
   @@map("greeting_dispatches")
+}
+
+model GreetingContact {
+  id String @id @default(uuid())
+  propertyId String
+  property Property @relation(fields:[propertyId],references:[id],onDelete:Cascade)
+  addressHash String
+  detailsEnc String?
+  tokenHash String
+  memberId String?
+  grantedAt DateTime @default(now())
+  withdrawnAt DateTime?
+  @@unique([propertyId,addressHash])
+  @@unique([propertyId,tokenHash])
+  @@unique([propertyId,memberId])
+  @@map("greeting_contacts")
 }

@@ -61,3 +61,28 @@ describe('Staff occasions', () => {
     expect(profile.safeParse({ ...p, birthday: '1980-01-01' }).success).toBe(false);
   });
 });
+it('keeps staff-only occasions and invited users out of guest campaigns', () => {
+  for (const audienceType of ['loyalty', 'guests'] as const) {
+    for (const occasion of ['Birthday', 'Work anniversary', 'Staff recognition']) {
+      expect(() => schedule({ ...d, audienceType, occasion, design: 0 }, 'Africa/Lagos')).toThrow();
+    }
+    expect(() => schedule({ ...d, audienceType, includeInvited: true }, 'Africa/Lagos')).toThrow();
+  }
+});
+it('includes the opt-out in both formats only for guest messages and protects test previews', () => {
+  const cfg = { ...d, audienceType: 'guests' as const };
+  const identity = {
+    ...brand,
+    preferences: 'https://guest.example.test/greeting-preferences#hotel',
+  };
+  const test = compose(cfg, identity);
+  expect(test.html).toContain('Unsubscribe from hotel greetings (sample)');
+  expect(test.text).not.toContain(identity.preferences);
+  const mail = compose(cfg, identity, 'J', 2027, 0, 'secret');
+  expect(mail.html).toContain(identity.preferences + '.secret');
+  expect(mail.text).toContain(identity.preferences + '.secret');
+  expect(compose(d, identity).html).not.toContain('Unsubscribe');
+  expect(fingerprint(test, 2, 'a', identity.preferences)).not.toEqual(
+    fingerprint(test, 2, 'a', 'https://new.example.test'),
+  );
+});

@@ -1,3 +1,4 @@
+import { contacts, enrollment, enroll, withdraw, publicOrigin } from './contacts.js';
 import { ConflictException, ForbiddenException, Injectable } from '@nestjs/common';
 import { Prisma, PrismaClient, type GreetingCampaign } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
@@ -94,28 +95,37 @@ export class GreetingsService {
       .string()
       .regex(/^[a-zA-Z0-9.-]+$/)
       .parse(process.env.GREETINGS_WEBSITE ?? 'www.ternopildew.com');
-    return { brand: { name: hotel.name, logo, light, website }, zone: hotel.timeZone, ch };
+    return {
+      brand: {
+        name: hotel.name,
+        logo,
+        light,
+        website,
+        preferences: publicOrigin()
+          ? publicOrigin() + '/greeting-preferences#' + propertyId
+          : undefined,
+      },
+      zone: hotel.timeZone,
+      ch,
+    };
   }
-  async people(propertyId: string) {
-    const [users, profiles, failures, previous] = await Promise.all([
+  async enrollContact(actor: StaffUserData, p: string, input: z.infer<typeof enrollment>) {
+    await this.access(actor, p);
+    return enroll(this.db, this.crypto, p, actor.id, input);
+  }
+  async removeContact(actor: StaffUserData, p: string, id: string) {
+    await this.access(actor, p);
+    return withdraw(this.db, p, { actorId: actor.id, id });
+  }
+  async people(propertyId: string, onlyId?: string) {
+    const [users, profiles, blocked] = await Promise.all([
       this.db.user.findMany({
-        where: eligible(propertyId),
+        where: { ...eligible(propertyId), id: onlyId },
         select: { id: true, name: true, status: true, email: true },
         orderBy: { id: 'asc' },
       }),
-      this.db.celebrationProfile.findMany({ where: { propertyId } }),
-      this.db.notificationDelivery.findMany({
-        where: { propertyId, channel: 'email', status: { in: ['bounced', 'complained'] } },
-        select: { recipientAddressHash: true },
-      }),
-      this.db.greetingDispatch.findMany({
-        where: { propertyId, outcome: { in: ['bounced', 'complained'] } },
-        select: { addressHash: true },
-      }),
-    ]);
-    const blocked = new Set([
-      ...previous.map((r) => r.addressHash),
-      ...failures.map((r) => r.recipientAddressHash),
+      this.db.celebrationProfile.findMany({ where: { propertyId, userId: onlyId } }),
+      this.blocked(propertyId),
     ]);
     return users.map((u) => {
       const rec = profiles.find((r) => r.userId === u.id);
@@ -134,6 +144,25 @@ export class GreetingsService {
           prefs.optOut || blocked.has(hash) || !z.string().email().safeParse(u.email).success,
       };
     });
+  }
+  private async blocked(propertyId: string) {
+    const [failures, previous] = await Promise.all([
+      this.db.notificationDelivery.findMany({
+        where: { propertyId, channel: 'email', status: { in: ['bounced', 'complained'] } },
+        select: { recipientAddressHash: true },
+      }),
+      this.db.greetingDispatch.findMany({
+        where: { propertyId, outcome: { in: ['bounced', 'complained'] } },
+        select: { addressHash: true },
+      }),
+    ]);
+    return new Set([
+      ...previous.map((r) => r.addressHash),
+      ...failures.map((r) => r.recipientAddressHash),
+    ]);
+  }
+  private async external(propertyId: string, id?: string) {
+    return contacts(this.db, this.crypto, propertyId, await this.blocked(propertyId), id);
   }
   async save(actor: StaffUserData, propertyId: string, userId: string, data: Details) {
     await this.access(actor, propertyId);
@@ -166,6 +195,8 @@ export class GreetingsService {
     const { zone, ch } = await this.context(propertyId);
     const today = Temporal.Now.plainDateISO(zone);
     const people = await this.people(propertyId);
+    const guests = await this.external(propertyId);
+    const directory = [...people, ...guests];
     const campaigns = await this.db.greetingCampaign.findMany({
       where: { propertyId },
       orderBy: { createdAt: 'desc' },
@@ -183,6 +214,19 @@ export class GreetingsService {
       personal,
       other,
       christmas,
+      guestLinksReady: !!publicOrigin(),
+      contacts: guests.map(
+        ({ id, name, email, status, unavailable, evidence, memberCode, grantedAt }) => ({
+          id,
+          name,
+          email,
+          status,
+          unavailable,
+          evidence,
+          memberCode,
+          grantedAt,
+        }),
+      ),
       staff: people.map(({ id, name, email, status, prefs, unavailable }) => ({
         id,
         name,
@@ -204,15 +248,13 @@ export class GreetingsService {
       })),
       campaigns: campaigns.map((c) => ({
         ...c,
-        audience: aud
-          .parse(c.audience)
-          .map((a) => ({
-            id: a.id,
-            status: a.status,
-            changed: !people.some(
-              (u) => u.id === a.id && a.hash === u.hash && !u.unavailable && u.status === a.status,
-            ),
-          })),
+        audience: aud.parse(c.audience).map((a) => ({
+          id: a.id,
+          status: a.status,
+          changed: !directory.some(
+            (u) => u.id === a.id && a.hash === u.hash && !u.unavailable && u.status === a.status,
+          ),
+        })),
         test: results.find((r) => r.id === c.testId)?.status,
       })),
       results,
@@ -224,7 +266,10 @@ export class GreetingsService {
       orderBy: { createdAt: 'desc' },
     });
     const ledger = await this.db.notificationDelivery.findMany({
-      where: { propertyId, event: { in: ['staff.greeting', 'system.greeting_test'] } },
+      where: {
+        propertyId,
+        event: { in: ['staff.greeting', 'guest.greeting', 'system.greeting_test'] },
+      },
       select: { id: true, status: true, recipientLabel: true, lastError: true },
     });
     const byId = new Map(ledger.map((l) => [l.id, l]));
@@ -248,12 +293,19 @@ export class GreetingsService {
     const mail = compose(input, brand);
     if (onlyPreview) return { html: preview(mail) };
     const seen = new Set<string>();
-    const audience = (await this.people(propertyId))
+    const external = input.audienceType !== 'staff';
+    check(
+      !external || brand.preferences,
+      'Configure the public guest website for unsubscribe links first.',
+    );
+    const audience = (external ? await this.external(propertyId) : await this.people(propertyId))
       .filter((u) => {
         if (
           u.unavailable ||
           input.exclude.includes(u.id) ||
-          (u.status !== 'active' && !input.includeInvited) ||
+          (external
+            ? input.audienceType === 'loyalty' && u.status !== 'loyalty'
+            : u.status !== 'active' && !input.includeInvited) ||
           seen.has(u.hash)
         )
           return false;
@@ -261,7 +313,7 @@ export class GreetingsService {
         return true;
       })
       .map(({ id, hash, status }) => ({ id, hash, status }));
-    check(recurring(input.occasion) || audience.length, 'No eligible staff selected');
+    check(recurring(input.occasion) || audience.length, 'No eligible recipients selected');
     const id = randomUUID();
     await this.db.$transaction([
       this.db.greetingCampaign.create({
@@ -276,7 +328,12 @@ export class GreetingsService {
           occasion: input.occasion,
           content: input,
           audience: recurring(input.occasion) ? [] : audience,
-          fingerprint: fingerprint(mail, ch?.revision ?? -1, reviewer()),
+          fingerprint: fingerprint(
+            mail,
+            ch?.revision ?? -1,
+            reviewer(),
+            external ? brand.preferences : undefined,
+          ),
         },
       }),
       this.db.auditLog.create({ data: audit(propertyId, actor.id, id, 'draft') }),
@@ -296,7 +353,14 @@ export class GreetingsService {
     const input = draft.parse(c.content),
       mail = compose(input, brand);
     check(
-      zone === c.zone && fingerprint(mail, ch.revision, reviewer()) === c.fingerprint,
+      (input.audienceType === 'staff' || !!brand.preferences) &&
+        zone === c.zone &&
+        fingerprint(
+          mail,
+          ch.revision,
+          reviewer(),
+          input.audienceType === 'staff' ? undefined : brand.preferences,
+        ) === c.fingerprint,
       'Brand, timezone, reviewer or channel changed. Create a new draft.',
     );
     check(await this.tracking.ready(c.propertyId), 'Connect and sync Brevo tracking first');
@@ -411,6 +475,13 @@ export class GreetingsService {
         }))
       )
         return false;
+      if (userId && draft.parse(c.content).audienceType !== 'staff') {
+        const current = await tx.greetingContact.findFirst({
+          where: { propertyId, id: userId, addressHash: address(to), withdrawnAt: null },
+          select: { id: true },
+        });
+        if (!current) return false;
+      }
       const claim = await tx.greetingDispatch.createMany({
         data: [{ id, propertyId, userId, campaignId: c.id, addressHash: address(to), test, key }],
         skipDuplicates: true,
@@ -422,7 +493,11 @@ export class GreetingsService {
           propertyId,
           dedupKey: 'greeting:' + id,
           channel: 'email',
-          event: test ? 'system.greeting_test' : 'staff.greeting',
+          event: test
+            ? 'system.greeting_test'
+            : draft.parse(c.content).audienceType === 'staff'
+              ? 'staff.greeting'
+              : 'guest.greeting',
           recipientKind: 'system',
           recipientLabel: maskNotificationRecipient(to),
           recipientAddressHash: address(to),
@@ -441,6 +516,7 @@ export class GreetingsService {
     if (!claimed) {
       if (
         !test &&
+        (await this.db.greetingDispatch.count({ where: { propertyId, key } })) &&
         !(await this.db.greetingDispatch.count({ where: { propertyId, campaignId: c.id, key } }))
       )
         await this.db.greetingDispatch.createMany({
@@ -542,9 +618,9 @@ export class GreetingsService {
         }))
       )
         return;
-      const person = (await this.people(p)).find(
-        (u) => u.id === a.id && u.hash === a.hash && u.status === a.status && !u.unavailable,
-      );
+      const person = (
+        input.audienceType === 'staff' ? await this.people(p, a.id) : await this.external(p, a.id)
+      ).find((u) => u.id === a.id && u.hash === a.hash && u.status === a.status && !u.unavailable);
       if (!person || input.exclude.includes(a.id)) {
         if (!rule)
           await this.db.greetingDispatch.createMany({
@@ -567,7 +643,14 @@ export class GreetingsService {
       if (rule && occasionDay(c.occasion, person.prefs, date.year) !== String(date)) continue;
       const first = person.prefs.preferred || person.name.trim().split(/\s+/)[0] || 'Colleague';
       const years = person.prefs.start ? date.year - Number(person.prefs.start.slice(0, 4)) : 0;
-      const message = compose(input, brand, first, date.year, years);
+      const message = compose(
+        input,
+        brand,
+        first,
+        date.year,
+        years,
+        'token' in person && typeof person.token === 'string' ? person.token : undefined,
+      );
       const key = tokenHash(
         JSON.stringify([
           c.occasion,
