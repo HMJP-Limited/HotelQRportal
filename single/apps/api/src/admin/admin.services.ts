@@ -1303,8 +1303,8 @@ export class AdminUserService {
     if (!visiblePropertyIds.includes(data.propertyId)) {
       throw new ForbiddenException('The role property is outside your administration scope');
     }
-    if (data.role === 'group_admin' && !this.isGroupAdmin(actor)) {
-      throw new ForbiddenException('Only a group administrator can grant group administration');
+    if (['ceo', 'hotel_manager', 'group_admin'].includes(data.role) && !this.isGroupAdmin(actor)) {
+      throw new ForbiddenException('Only a hotel owner can grant this role');
     }
     const [user, property, outlet] = await Promise.all([
       this.prisma.user.findUnique({ where: { id: userId } }),
@@ -1529,7 +1529,9 @@ export class AdminUserService {
     }
     if (
       !this.isGroupAdmin(actor) &&
-      target.roleAssignments.some((assignment) => assignment.role === 'group_admin')
+      target.roleAssignments.some((assignment) =>
+        ['group_admin', 'ceo', 'hotel_manager'].includes(assignment.role),
+      )
     ) {
       throw new ForbiddenException('Only a group administrator can administer this user');
     }

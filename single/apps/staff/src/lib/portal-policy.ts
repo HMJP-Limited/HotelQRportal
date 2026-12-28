@@ -1,3 +1,4 @@
+import { greetingRights, STAFF_TASKS } from '@hotelqr/contracts';
 import { takesOrders } from '@hotelqr/contracts';
 import { cashierAccess } from '@hotelqr/contracts';
 import { splitPages } from './split-pages.js';
@@ -101,6 +102,19 @@ export function canSee(
   property?: string,
   outlet?: string,
 ) {
+  if (path === '/greetings')
+    return user.roles.some(
+      (r) =>
+        (!property || property === r.propertyId) &&
+        (!outlet || !r.outletId || r.outletId === outlet) &&
+        greetingRights(
+          {
+            ...user,
+            roles: user.roles.filter((x) => !outlet || !x.outletId || x.outletId === outlet),
+          },
+          r.propertyId,
+        ).length > 0,
+    );
   if (path === '/my-balances' || path === '/assisted-orders')
     return takesOrders(user, property, outlet);
   if (user.roles.some((r) => r.role === 'director')) {
@@ -194,7 +208,9 @@ export function canSee(
   }
   if (
     path === '/staff-shifts' &&
-    roles.some((r) => ['manager', 'property_admin', 'group_admin'].includes(r.role))
+    roles.some((r) =>
+      ['supervisor', 'hotel_manager', 'manager', 'property_admin', 'group_admin'].includes(r.role),
+    )
   )
     return true;
 
@@ -360,7 +376,7 @@ export const notes: Record<string, string> = {
   '/finance':
     'Reporting and cash scope are separate. Expense approvals require a different authorised person.',
   '/staff-shifts':
-    'Supervisors use manager access. Changes require verification and a reason. Staff cannot extend their own shifts.',
+    'Changes require verification and a reason. Staff cannot extend their own shifts.',
   '/summary': 'The selected period and assignment limit the available reports.',
   '/management/inventory':
     'Inventory access covers the whole Store & Inventory group. Store duties and independent approvals still apply.',
@@ -379,8 +395,10 @@ export function groupActions(path: string, role: StaffAccessRole, live?: AccessG
   const owner = role === 'group_admin',
     admin = owner || role === 'property_admin',
     lead = admin || role === 'manager';
+  if (path === '/greetings')
+    return greetingRights(who, 'reference-property').map((t) => STAFF_TASKS[t][1]);
   if (path === '/staff-shifts')
-    return lead
+    return lead || role === 'hotel_manager' || role === 'supervisor'
       ? [
           'Review shifts and transactions',
           'Print staff summaries',

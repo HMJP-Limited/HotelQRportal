@@ -1394,8 +1394,8 @@ export class StaffManagementService {
   }
 
   private assertRoleGrant(actor: StaffUserData, role: string) {
-    if (role === 'group_admin' && !this.isGroupAdmin(actor)) {
-      throw new ForbiddenException('Only a group administrator can grant group administration');
+    if (['ceo', 'hotel_manager', 'group_admin'].includes(role) && !this.isGroupAdmin(actor)) {
+      throw new ForbiddenException('Only a hotel owner can grant this role');
     }
   }
 
@@ -1434,7 +1434,9 @@ export class StaffManagementService {
     }
     if (
       !this.isGroupAdmin(actor) &&
-      target.roleAssignments.some((role) => role.role === 'group_admin')
+      target.roleAssignments.some((role) =>
+        ['group_admin', 'ceo', 'hotel_manager'].includes(role.role),
+      )
     ) {
       throw new ForbiddenException('Only a group administrator can administer this user');
     }

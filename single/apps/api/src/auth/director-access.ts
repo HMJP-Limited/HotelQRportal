@@ -13,6 +13,14 @@ export function checkDirectorRequest(assignments: Assignment[], method: string, 
     (method === 'POST' &&
       ['/api/v1/staff/mcp/connection', '/api/v1/staff/mcp/consent'].includes(route)) ||
     (['GET', 'POST'].includes(method) && route === '/api/v1/staff/mcp/actions/:id');
+  const greetings =
+    (method === 'GET' &&
+      [
+        '/api/v1/greetings/:property',
+        '/api/v1/greetings/:property/card',
+        '/api/v1/greetings/:property/export',
+      ].includes(route)) ||
+    (method === 'POST' && route === '/api/v1/greetings/:property/campaigns/:id/:action');
   const read =
     method === 'GET' &&
     ([
@@ -43,7 +51,8 @@ export function checkDirectorRequest(assignments: Assignment[], method: string, 
     ].includes(route);
   if (
     ownAccount ||
-    ((read || optional || connector) && assignments.every((r) => r.role === 'director'))
+    ((greetings || read || optional || connector) &&
+      assignments.every((r) => r.role === 'director'))
   )
     return;
   throw new ForbiddenException('This action is outside the Director workspace.');

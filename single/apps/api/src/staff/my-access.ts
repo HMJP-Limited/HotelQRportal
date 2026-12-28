@@ -1,7 +1,8 @@
+import { greetingRights } from '@hotelqr/contracts';
 import { takesOrders } from '@hotelqr/contracts';
 import { ForbiddenException } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
-import { ASSISTED_ORDER_ROLES, STAFF_TASKS } from '@hotelqr/contracts';
+import { STAFF_TASKS } from '@hotelqr/contracts';
 import type { StaffUserData as Actor } from '../common/decorators/request.decorators.js';
 import { directorScope } from '../manager/director-policy.js';
 import { areas, permits, reportingRoles } from '../manager/oversight-access.js';
@@ -110,6 +111,19 @@ export async function personalAccess(db: DB, actor: Actor) {
       for (const site of outletId ? [outletId] : scopes)
         entries.push({ area, label, additional, note, outletId: site });
     };
+    for (const task of greetingRights({ roles }, p))
+      add('Greetings & Celebrations', STAFF_TASKS[task][1]);
+    for (const r of roles)
+      if (
+        ['supervisor', 'hotel_manager', 'manager', 'group_admin', 'property_admin'].includes(r.role)
+      )
+        add(
+          'Staff shifts',
+          STAFF_TASKS['shifts.manage'][1],
+          false,
+          undefined,
+          r.outletId ?? undefined,
+        );
     const { roles: reportRoles, config } = await reportingRoles(db, actor, p);
     const fullTax = reportRoles.some((r) => !r.outletId && permits(r.role, config, 'tax'));
     for (const r of reportRoles) {

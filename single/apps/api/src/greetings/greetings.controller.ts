@@ -10,7 +10,7 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
 import { RolesGuard } from '../auth/guards/roles.guard.js';
 import { draft, profile, type Details, type Draft } from './calendar.js';
 import { GreetingsService } from './greetings.service.js';
-const action = z.enum(['test', 'approve', 'pause', 'resume', 'cancel', 'view']);
+const action = z.enum(['schedule', 'test', 'approve', 'pause', 'resume', 'cancel', 'view']);
 @Controller('api/v1/greetings/:property')
 @UseGuards(JwtAuthGuard, RolesGuard)
 export class GreetingsController {
@@ -20,13 +20,40 @@ export class GreetingsController {
   }
   @Get('card')
   async card(@CurrentUser() actor: StaffUserData, @Param('property', ParseUUIDPipe) p: string) {
-    await this.svc.access(actor, p);
+    await this.svc.access(actor, p, 'greetings.cards');
     const { brand } = await this.svc.context(p);
     return {
       name: brand.name,
       website: brand.website,
       logo: 'data:image/png;base64,' + Buffer.from(brand.light).toString('base64'),
     };
+  }
+  @Get('export') download(
+    @CurrentUser() actor: StaffUserData,
+    @Param('property', ParseUUIDPipe) p: string,
+  ) {
+    return this.svc.exportResults(actor, p);
+  }
+  @Post('refresh') @Throttle({ default: { limit: 5, ttl: 60000 } }) refresh(
+    @CurrentUser() actor: StaffUserData,
+    @Param('property', ParseUUIDPipe) p: string,
+  ) {
+    return this.svc.sync(actor, p);
+  }
+  @Post('templates') template(
+    @CurrentUser() actor: StaffUserData,
+    @Param('property', ParseUUIDPipe) p: string,
+    @Body(new ZodValidationPipe(draft)) input: Draft,
+  ) {
+    return this.svc.create(actor, p, input, false, 'template');
+  }
+  @Post('revisions/:id') revise(
+    @CurrentUser() actor: StaffUserData,
+    @Param('property', ParseUUIDPipe) p: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(draft)) input: Draft,
+  ) {
+    return this.svc.create(actor, p, input, false, id);
   }
   @Post('contacts')
   add(

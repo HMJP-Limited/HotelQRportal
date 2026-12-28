@@ -109,6 +109,7 @@ describe('staff navigation permissions', () => {
       '/',
       '/assisted-orders',
       '/assisted-orders/table-checks',
+      '/greetings',
       '/security',
       '/service-dispatch',
       '/my-shifts',

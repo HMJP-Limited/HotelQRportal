@@ -74,6 +74,7 @@ export class JwtAuthGuard implements CanActivate {
     const token = authHeader.slice(7);
 
     if (token.startsWith('assist_')) {
+      if (endpoint.startsWith('/api/v1/greetings/')) throw new ForbiddenException();
       const subject = await assistanceActor(
         this.prisma,
         token,
@@ -145,11 +146,13 @@ export class JwtAuthGuard implements CanActivate {
         name: user.name,
         propertyId: user.propertyId,
         ...(/\bsupervisor\b/i.test(user.jobTitle ?? '') && { supervisor: true }),
-        roles: user.roleAssignments.map((ra) => ({
-          role: ra.role,
-          propertyId: ra.propertyId,
-          outletId: ra.outletId ?? undefined,
-        })),
+        roles: user.roleAssignments
+          .filter((r) => !endpoint.startsWith('/api/v1/greetings/') || r.scope !== 'unassigned')
+          .map((ra) => ({
+            role: ra.role,
+            propertyId: ra.propertyId,
+            outletId: ra.outletId ?? undefined,
+          })),
         mfaAt: payload.mfaAt,
         familyId: payload.fid,
       };
@@ -160,6 +163,7 @@ export class JwtAuthGuard implements CanActivate {
         !lockedStation &&
         ((typeof context.getHandler() === 'function' &&
           Reflect.hasMetadata(taskMetadata, context.getHandler())) ||
+          endpoint.startsWith('/api/v1/greetings/') ||
           endpoint.startsWith('/api/v1/reports/') ||
           endpoint.startsWith('/api/v1/staff/sku/') ||
           endpoint.startsWith('/api/v1/staff/owner-orders/') ||

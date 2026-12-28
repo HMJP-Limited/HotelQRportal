@@ -2,6 +2,9 @@ import { z, partialWithoutDefaults } from '../zod.js';
 
 export const SchedulableStaffRoleSchema = z.enum([
   'manager',
+  'hotel_manager',
+  'supervisor',
+  'security',
   'kitchen',
   'bar',
   'waiter',

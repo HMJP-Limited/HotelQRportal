@@ -113,7 +113,7 @@ export async function saveTasks(tx: DB, actor: StaffUserData, propertyId: string
     const [blocked] = await tx.$queryRaw<
       unknown[]
     >`select 1 from users u where u.id=${edit.userId} and
-     (coalesce(u."jobTitle",'') ~* '\\msupervisor\\M' or exists(select from role_assignments a where a."userId"=u.id and a."propertyId"=${propertyId} and a.role in ('supervisor','manager','director','property_admin','accountant','group_admin') and coalesce(a.scope,'')<>'unassigned'))`;
+     (coalesce(u."jobTitle",'') ~* '\\msupervisor\\M' or exists(select from role_assignments a where a."userId"=u.id and a."propertyId"=${propertyId} and a.role in ('hotel_manager','ceo','supervisor','manager','director','property_admin','accountant','group_admin') and coalesce(a.scope,'')<>'unassigned'))`;
     if (blocked)
       throw new BadRequestException('Oversight duties prevent order entry at this property.');
   }

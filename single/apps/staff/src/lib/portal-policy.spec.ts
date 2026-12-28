@@ -28,7 +28,13 @@ describe('page permission coverage', () => {
   });
   it('limits shift oversight to leads and explicit grants in the selected hotel and outlet', () => {
     const path = '/staff-shifts';
-    for (const role of ['manager', 'property_admin', 'group_admin'] as const) {
+    for (const role of [
+      'supervisor',
+      'hotel_manager',
+      'manager',
+      'property_admin',
+      'group_admin',
+    ] as const) {
       const lead = { roles: [{ role, propertyId: 'A' }] };
       expect(canSee(lead, path, 'A')).toBe(true);
       expect(canSee(lead, path, 'B')).toBe(false);
@@ -87,7 +93,11 @@ describe('page permission coverage', () => {
   it.each(staffTaskKeys)(
     '%s is tied to a known staff page and cannot grant cashier or hotel administration',
     (k) => {
-      const user = { ...runner, grants: [{ propertyId: 'A', tasks: [k] }] };
+      const user = {
+        ...runner,
+        roles: [{ role: 'runner', propertyId: 'A' }],
+        grants: [{ propertyId: 'A', tasks: [k] }],
+      };
       const page = STAFF_TASKS[k][0];
       expect(accessPages[page]).toBeTruthy();
       expect(canSee(user, page, 'A')).toBe(true);
@@ -96,6 +106,21 @@ describe('page permission coverage', () => {
       expect(ownerAt(user, 'A')).toBe(false);
     },
   );
+  it('limits greeting grants to matching scope', () => {
+    const bar = {
+      ...runner,
+      grants: [{ propertyId: 'A', outletId: 'bar', tasks: ['greetings.cards' as const] }],
+    };
+    expect(canSee(bar, '/greetings', 'A', 'bar')).toBe(true);
+    expect(canSee(bar, '/greetings', 'A', 'rooms')).toBe(false);
+    expect(
+      canSee(
+        { ...runner, grants: [{ propertyId: 'A', tasks: ['greetings.staff'] }] },
+        '/greetings',
+        'A',
+      ),
+    ).toBe(false);
+  });
   it('keeps limited tasks and access inspection scoped to the right location', () => {
     expect(task(runner, 'A', 'bar', 'kitchen.items')).toBe(true);
     expect(task(runner, 'A', 'bar', 'kitchen.advance')).toBe(false);

@@ -80,7 +80,10 @@ type Operation = 'convert' | 'resend' | 'invite' | 'profile' | 'status' | 'assig
 const roleNames: Record<string, string> = {
   property_admin: 'Hotel administrator',
   waiter: 'Service team',
-  manager: 'Manager',
+  manager: 'Shift manager',
+  ceo: 'CEO',
+  hotel_manager: 'General Manager (Hotel Manager)',
+  supervisor: 'Shift Supervisor',
   bar: 'Bar team',
   front_desk: 'Front desk',
   accountant: 'Accountant',

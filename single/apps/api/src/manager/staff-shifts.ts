@@ -30,7 +30,11 @@ export const outputQuery = z.strictObject({
 
 function access(actor: Actor, propertyId: string, write = false) {
   const ids = actor.roles
-    .filter((r) => r.propertyId === propertyId && supervisor.includes(r.role))
+    .filter(
+      (r) =>
+        r.propertyId === propertyId &&
+        [...supervisor, 'hotel_manager', 'supervisor'].includes(r.role),
+    )
     .map((r) => r.outletId);
   for (const g of actor.grants ?? []) {
     if (

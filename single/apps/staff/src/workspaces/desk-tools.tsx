@@ -1,3 +1,4 @@
+import { GreetingsWorkspace } from '@hotelqr/report-ui/greetings';
 import { OutletStock, ProjectVault } from '@hotelqr/report-ui/operations';
 import { Boxes } from 'lucide-react';
 import { KeyRound } from 'lucide-react';
@@ -218,6 +219,7 @@ export function useDeskTools(
       (!blind || ['my-shifts', 'notifications', 'shift-handover'].includes(t.id)),
   );
   for (const t of team) pages.push([t.id, t.label, t.icon]);
+  if (visible('/greetings')) pages.push(['greetings', 'Greetings & Celebrations', BookText]);
   if (!blind && visible('/reports')) pages.push(['library', 'Shared reports', BookText]);
   if (!f && !blind && !sku.isError && sku.data?.some((x) => x.id === p && !x.storesOnly))
     pages.push(['sku', 'SKU & barcodes', ScanBarcode]);
@@ -358,6 +360,9 @@ export function useDeskTools(
           break;
         case 'staff-shifts':
           body = <ShiftReports property={p} />;
+          break;
+        case 'greetings':
+          body = <GreetingsWorkspace key={p} propertyId={p} request={api} userId={user.id} />;
           break;
         case 'library':
           body = <Reports p={p} user={user.id} outlet={outlet} />;

@@ -92,6 +92,14 @@ it('manages overnight shifts within scope and prints the operator’s Daily Summ
         });
       }
     }
+    for (const role of ['supervisor', 'hotel_manager']) {
+      const authorised = await add(role, a);
+      expect((await ctrl.board(p, authorised, { day })).rows[0]).toMatchObject({
+        id: s.id,
+        canManage: true,
+      });
+      expect((await ctrl.board(p, await add(role, b), { day })).count).toBe(0);
+    }
     const board = await ctrl.board(p, lead, { day });
     expect(board.stats).toMatchObject({ active: 1, upcoming: 1, all: 2 });
     expect(board.rows[0]).toMatchObject({

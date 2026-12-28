@@ -71,8 +71,13 @@ export function DirectorWorkspace({
       ['bf-register', 'Breakfast analytics', Coffee],
       ['bf-receipts', 'Breakfast receipts', Receipt],
     );
-  entries.push(['access', 'My access', BadgeCheck], ['security', 'Account security', ShieldCheck]);
+  entries.push(
+    ['greetings', 'Greetings & Celebrations', FileText],
+    ['access', 'My access', BadgeCheck],
+    ['security', 'Account security', ShieldCheck],
+  );
   const routes = {
+    greetings: '/greetings',
     home: '/god-view',
     comparison: '/outlet-comparison',
     targets: '/performance-targets',

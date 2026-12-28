@@ -1,5 +1,7 @@
+import { GREETING_TASKS, greetingOutletTask } from './greeting-access.js';
 /** Additive tasks. Each server handler must explicitly opt in. */
 export const STAFF_TASKS = {
+  ...GREETING_TASKS,
   'breakfast.supervise': [
     '/breakfast',
     'Supervise breakfast and correct guest records on any service date',
@@ -89,10 +91,12 @@ export type StaffTask = keyof typeof STAFF_TASKS;
 export type StaffGrant = { propertyId: string; outletId?: string | null; tasks: StaffTask[] };
 export const staffTaskKeys = Object.keys(STAFF_TASKS) as StaffTask[];
 export const propertyTask = (id: StaffTask) =>
-  !['stock.view', 'stock.count', 'stock.adjust'].includes(id) &&
-  /^(breakfast|rota|approvals|supplies|manager|finance|qr|reports|restaurant|catalogue|outlets|destinations|menus|information|sku|stock)\./.test(
-    id,
-  );
+  id.startsWith('greetings.')
+    ? !greetingOutletTask(id)
+    : !['stock.view', 'stock.count', 'stock.adjust'].includes(id) &&
+      /^(breakfast|rota|approvals|supplies|manager|finance|qr|reports|restaurant|catalogue|outlets|destinations|menus|information|sku|stock)\./.test(
+        id,
+      );
 export function tasksForPath(path: string) {
   const target = /^\/management\/catalogue\/(red|blue|other|services)$/.test(path)
     ? '/management/dishes'

@@ -260,6 +260,7 @@ function StaffWorkspace({
       '/support-reminders',
       '/transactions',
       '/sales-archive',
+      '/greetings',
       '/staff-shifts',
       '/my-balances',
       '/payment-verification',

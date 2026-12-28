@@ -4,6 +4,7 @@ import type { Prisma } from '@prisma/client';
 import type { StaffUserData } from '../common/decorators/request.decorators.js';
 
 const operatingRoles = [
+  'security',
   'stock_keeper',
   'waiter',
   'bar',
@@ -62,7 +63,8 @@ export function teamScope(
     ? []
     : [
         ...operatingRoles,
-        ...(admin ? ['accountant', 'manager'] : []),
+        ...(admin ? ['accountant', 'manager', 'supervisor'] : []),
+        ...(owner ? ['hotel_manager', 'ceo'] : []),
         ...(testing ? ['director'] : []),
       ];
   const subordinate = [...assignable, ...(owner ? ['property_admin', 'director'] : [])];

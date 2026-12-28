@@ -1,3 +1,4 @@
+import { greetingTasks } from '../packages/contracts/src/greeting-access.js';
 import { test, expect } from '@playwright/test';
 import { adminFixture, propertyId, staffId } from './administration-fixture.js';
 import christmas from '../apps/api/assets/greetings/christmas.json';
@@ -8,6 +9,7 @@ test('owner greetings calendar, review, permissions and draft only', async ({ pa
     mode: 'preview',
     sender: 'staff@example.test',
     reviewer: 'review@example.test',
+    rights: greetingTasks,
     tracking: false,
     zone: 'Africa/Lagos',
     today: '2026-12-28',
@@ -115,6 +117,7 @@ test('guest audience, consent, delivery filters and manual card exports', async 
   const data = {
     mode: 'preview',
     sender: 'staff@example.test',
+    rights: greetingTasks,
     tracking: false,
     zone: 'Africa/Lagos',
     today: '2026-12-01',

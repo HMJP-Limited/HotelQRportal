@@ -29,6 +29,10 @@ const roles = [
   'accountant',
   'stock_keeper',
   'director',
+  'hotel_manager',
+  'supervisor',
+  'security',
+  'ceo',
   'cashier',
   'waiter',
   'kitchen',
@@ -739,7 +743,10 @@ export function TeamPage({
                   {unassigned ? 'Intended role' : 'Initial role'}
                   <select name="role" defaultValue={inviteDraft?.role ?? 'front_desk'}>
                     {roles
-                      .filter((item) => item !== 'group_admin' || canGrantGroup)
+                      .filter(
+                        (item) =>
+                          !['group_admin', 'hotel_manager', 'ceo'].includes(item) || canGrantGroup,
+                      )
                       .map((item) => (
                         <option key={item} value={item}>
                           {roleLabel(item)}
@@ -1583,7 +1590,11 @@ export function TeamPage({
                             }}
                           >
                             {roles
-                              .filter((item) => item !== 'group_admin' || canGrantGroup)
+                              .filter(
+                                (item) =>
+                                  !['group_admin', 'hotel_manager', 'ceo'].includes(item) ||
+                                  canGrantGroup,
+                              )
                               .map((item) => (
                                 <option key={item} value={item}>
                                   {roleLabel(item)}
@@ -1812,7 +1823,10 @@ function initials(name: string) {
 }
 function roleLabel(value: string) {
   if (value === 'group_admin') return 'Hotel Super Admin';
-  if (value === 'director') return 'Director · Reporting';
+  if (value === 'ceo') return 'CEO';
+  if (value === 'hotel_manager') return 'General Manager (Hotel Manager)';
+  if (value === 'supervisor') return 'Shift Supervisor';
+  if (value === 'director') return 'Board of Directors';
   return value.replaceAll('_', ' ').replace(/\b\w/g, (letter) => letter.toUpperCase());
 }
 function formatDate(value: string) {

@@ -333,7 +333,9 @@ function EditTasks({
     [code, setCode] = useState(''),
     [busy, wait] = useState(false),
     [error, fail] = useState('');
-  const choices = tasksForPath(policyPath(path));
+  const choices = tasksForPath(policyPath(path)).filter(
+    (t) => !person.outletId || !propertyTask(t),
+  );
   const changed = choices.some((t) => checked.includes(t) !== person.tasks.includes(t));
   const apply = async () => {
     if (busy || !changed) return;

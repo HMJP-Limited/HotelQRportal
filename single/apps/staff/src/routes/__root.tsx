@@ -24,6 +24,7 @@ export const Route = createRootRouteWithContext<RouterContext>()({
     if (isReportingDirector(user)) {
       if (
         ![
+          '/greetings',
           '/breakfast',
           '/breakfast-receipts',
           '/payment-verification',

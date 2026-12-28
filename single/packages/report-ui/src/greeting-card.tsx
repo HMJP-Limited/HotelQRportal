@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { ownerApi } from '../api.js';
+import type { GreetingRequest } from './greetings.js';
 
 type Brand = { logo: string; name: string; website: string };
 const themes = {
@@ -155,7 +155,15 @@ async function render(brand: Brand, theme: Theme, headline: string, wish: string
   const [png, jpeg] = await Promise.all([encode(canvas, 'image/png'), encode(small, 'image/jpeg')]);
   return { png, jpeg };
 }
-export function GreetingCard({ base, occasions }: { base: string; occasions: string[] }) {
+export function GreetingCard({
+  request: ownerApi,
+  base,
+  occasions,
+}: {
+  request: GreetingRequest;
+  base: string;
+  occasions: string[];
+}) {
   const brand = useQuery({
     queryKey: ['greeting-card', base],
     queryFn: () => ownerApi<Brand>(base + '/card'),

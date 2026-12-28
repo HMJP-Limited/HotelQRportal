@@ -24,6 +24,16 @@ describe('Director access', () => {
     expect(() => checkDirectorRequest([director], 'POST', '/api/v1/auth/logout')).not.toThrow();
   });
 
+  it('allows only the director greeting routes and rejects mixed logins', () => {
+    const root = '/api/v1/greetings/:property';
+    for (const path of [root, root + '/card', root + '/export'])
+      expect(() => checkDirectorRequest([director], 'GET', path)).not.toThrow();
+    expect(() =>
+      checkDirectorRequest([director], 'POST', root + '/campaigns/:id/:action'),
+    ).not.toThrow();
+    expect(() => checkDirectorRequest([director], 'POST', root + '/contacts')).toThrow();
+    expect(() => checkDirectorRequest([director, cashier], 'GET', root)).toThrow();
+  });
   it('rejects operational reads, mutations and mixed sessions', () => {
     for (const method of ['POST', 'PUT', 'PATCH', 'DELETE'])
       expect(() => checkDirectorRequest([director], method, reports + 'snapshot')).toThrow(

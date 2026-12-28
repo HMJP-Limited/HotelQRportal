@@ -38,7 +38,10 @@ it('limits team pages to authorised roles and matching hotel grants', () => {
 });
 describe('staff navigation access policy', () => {
   it.each([
-    ['front_desk', ['/', '/assisted-orders', '/assisted-orders/table-checks', '/security']],
+    [
+      'front_desk',
+      ['/', '/assisted-orders', '/assisted-orders/table-checks', '/greetings', '/security'],
+    ],
     ['kitchen', ['/', '/kds', '/security']],
     ['bar', ['/', '/kds', '/security']],
     ['waiter', ['/', '/assisted-orders', '/assisted-orders/table-checks', '/runner', '/security']],
@@ -65,6 +68,7 @@ describe('staff navigation access policy', () => {
         '/manager',
         '/finance',
         '/restaurant',
+        '/greetings',
         '/reports',
         '/security',
       ],

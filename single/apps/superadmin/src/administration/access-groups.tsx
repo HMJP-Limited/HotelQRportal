@@ -12,6 +12,10 @@ import {
   X,
 } from 'lucide-react';
 import {
+  GROUP_CATEGORIES,
+  greetingRights,
+  greetingTasks,
+  STAFF_TASKS,
   STAFF_ACCESS_GROUPS,
   STAFF_PORTAL_PAGES,
   STAFF_ACTION_ACCESS,
@@ -48,6 +52,14 @@ const ownerColumn: Column = {
     'Staff management, hotel settings, payment settings, access controls and audit history. Requires owner access without an outlet restriction.',
 };
 const views = {
+  greetings: {
+    label: 'Greetings',
+    columns: greetingTasks.map((t): Column => ({
+      id: t,
+      label: STAFF_TASKS[t][1],
+      allowed: (role) => greetingRights(staffGroupIdentity(role), 'reference-property').includes(t),
+    })),
+  },
   operations: {
     label: 'Daily operations',
     columns: [
@@ -58,6 +70,15 @@ const views = {
       pageColumn('/kds'),
       pageColumn('/runner'),
       pageColumn('/manager'),
+      pageColumn('/greetings'),
+      {
+        id: 'staff-shifts',
+        label: 'Staff shifts',
+        allowed: (role: StaffAccessRole) =>
+          ['hotel_manager', 'supervisor', 'manager', 'group_admin', 'property_admin'].includes(
+            role,
+          ),
+      },
       pageColumn('/finance'),
       {
         id: 'accounts',
@@ -169,6 +190,16 @@ function downloadMatrix() {
         group.scope,
         'Page visibility; scoped API permissions still apply.',
       ]);
+    for (const item of views.greetings.columns)
+      rows.push([
+        group.name,
+        group.role,
+        'Greetings',
+        item.label,
+        item.allowed(group.role) ? 'Allowed' : 'Restricted',
+        group.scope,
+        group.category,
+      ]);
     for (const item of views.reporting.columns)
       rows.push([
         group.name,
@@ -221,7 +252,11 @@ export function AccessGroupsPage({
   const [search, setSearch] = useState('');
   const [selected, setSelected] = useState<Group | null>(null);
   const query = search.trim().toLocaleLowerCase();
-  const groups = STAFF_ACCESS_GROUPS.filter((group) =>
+  const groups = GROUP_CATEGORIES.flatMap((category) =>
+    STAFF_ACCESS_GROUPS.filter((g) => g.category === category).sort(
+      (a, b) => Number(b.role === 'hotel_manager') - Number(a.role === 'hotel_manager'),
+    ),
+  ).filter((group) =>
     `${group.name} ${group.role} ${group.description} ${group.category}`
       .toLocaleLowerCase()
       .includes(query),
@@ -234,15 +269,22 @@ export function AccessGroupsPage({
       section="access/groups"
       navigate={navigate}
     >
-      {property && <CustomGroups property={property} />}
+      {property && (
+        <CustomGroups
+          key={property}
+          property={property}
+          inspect={(role) => setSelected(STAFF_ACCESS_GROUPS.find((g) => g.role === role) ?? null)}
+        />
+      )}
       <div className="ag-intro">
         <div>
           <span className="ag-reference">
             <ShieldCheck aria-hidden="true" /> Built-in access reference
           </span>
           <p>
-            Use the comparison below, then open a group for its full page list, action permissions
-            and scope.
+            The General Manager reports to the board. Shift Supervisors and Stock Keepers share a
+            supervisory rank. Category and rank do not grant permissions. Open a group to review
+            each duty.
           </p>
         </div>
         <div className="ag-actions">
@@ -352,6 +394,7 @@ export function AccessGroupsPage({
                       onClick={() => setSelected(group)}
                       aria-label={`View ${group.name} access details`}
                     >
+                      <small>{group.category}</small>
                       <strong>{group.name}</strong>
                       <code>{group.role}</code>
                       <span>View details →</span>
@@ -460,7 +503,40 @@ function GroupDetails({ group, close }: { group: Group; close: () => void }) {
           </ul>
         </section>
         <section>
+          <h3>Greetings &amp; Celebrations</h3>
+          <p>
+            Outlet assignments are limited to overview and cards. Sensitive duties require hotel
+            scope.
+          </p>
+          <dl className="ag-action-list">
+            {views.greetings.columns.map((item) => (
+              <div key={item.id}>
+                <dt>{item.label}</dt>
+                <dd>
+                  <AccessValue allowed={item.allowed(group.role)} />
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+        <section>
           <h3>Workflow permissions</h3>
+          <dl className="ag-action-list">
+            <div>
+              <dt>Supervise shifts and decide extension requests</dt>
+              <dd>
+                <AccessValue
+                  allowed={[
+                    'hotel_manager',
+                    'supervisor',
+                    'manager',
+                    'group_admin',
+                    'property_admin',
+                  ].includes(group.role)}
+                />
+              </dd>
+            </div>
+          </dl>
           <p className="ag-muted">
             API permissions below remain subject to scope, ownership, status and any required
             approvals. Some API actions have no dedicated page for this group.

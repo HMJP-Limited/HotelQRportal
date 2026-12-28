@@ -66,6 +66,7 @@ export * from './pricing.js';
 export * from './schemas/print-management.js';
 export * from './barcode.js';
 export * from './staff-tasks.js';
+export * from './greeting-access.js';
 
 export * from './schemas/promotions.js';
 

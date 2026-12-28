@@ -1,3 +1,9 @@
+import { Reflector } from '@nestjs/core';
+import type { ExecutionContext } from '@nestjs/common';
+import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
+import { customGroups, groupEdit } from '../staff/custom-groups.js';
+import { saveTasks, taskEdit } from '../staff/tasks.js';
+import type { StaffUserData } from '../common/decorators/request.decorators.js';
 import { beforeAll, afterAll, expect, it, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { ConfigService } from '@nestjs/config';
@@ -107,6 +113,55 @@ it('denies unprivileged access and other properties', () =>
     await expect(svc.dashboard(owner, randomUUID())).rejects.toThrow();
     const data = await svc.dashboard(owner, p);
     expect(data.staff).toHaveLength(2);
+  }));
+it('limits delegated cards, directory, templates, revisions, approval and scheduling', () =>
+  scope(async () => {
+    const person = (...tasks: import('@hotelqr/contracts').GreetingTask[]) => ({
+      ...owner,
+      id: randomUUID(),
+      roles: [{ propertyId: p, role: 'security' }],
+      grants: [{ propertyId: p, tasks }],
+    });
+    const card = person('greetings.cards');
+    const data = await svc.dashboard(card, p);
+    expect(data).toMatchObject({
+      staff: [],
+      contacts: [],
+      results: [],
+      campaigns: [],
+      reviewer: '',
+    });
+    await expect(svc.dashboard({ ...card, lockedStation: 'bar' }, p)).rejects.toMatchObject({
+      status: 403,
+    });
+    await expect(svc.dashboard(card, randomUUID())).rejects.toMatchObject({ status: 403 });
+    await expect(svc.create(card, p, d)).rejects.toMatchObject({ status: 403 });
+    await expect(svc.exportResults(card, p)).rejects.toMatchObject({ status: 403 });
+    await expect(svc.sync(card, p)).rejects.toMatchObject({ status: 403 });
+    const template = (await svc.create(person('greetings.templates'), p, d, false, 'template')).id!;
+    expect(await get(template)).toMatchObject({ audience: [], status: 'template' });
+    await expect(svc.action(owner, p, template, 'test')).rejects.toThrow();
+    const author = person('greetings.create', 'greetings.approve');
+    const id = (await svc.create(author, p, d)).id!;
+    const editor = person('greetings.edit');
+    await expect(svc.create(editor, p, d)).rejects.toThrow();
+    const revised = (await svc.create(editor, p, d, false, id)).id!;
+    expect(revised).not.toBe(id);
+    await expect(svc.action(author, p, id, 'test')).rejects.toThrow();
+    await tested(id);
+    await expect(svc.action(author, p, id, 'approve')).rejects.toMatchObject({ status: 403 });
+    const reviewer = person('greetings.approve');
+    await svc.action(reviewer, p, id, 'approve');
+    expect((await get(id)).status).toBe('approved');
+    await expect(svc.action(reviewer, p, id, 'schedule')).rejects.toThrow();
+    await svc.action(person('greetings.schedule'), p, id, 'schedule');
+    expect(await get(id)).toMatchObject({ status: 'scheduled', approvedBy: reviewer.id });
+    const report = await svc.dashboard(person('greetings.reports'), p);
+    expect(report.staff).toHaveLength(0);
+    expect(report.results.every((r) => !r.userId)).toBe(true);
+    expect(report.campaigns.every((c) => !c.audience.length)).toBe(true);
+    await svc.action(person('greetings.control'), p, id, 'cancel');
+    sent.mockClear();
   }));
 it('requires explicit enablement, tracking and a delivered test', () =>
   scope(async () => {
@@ -354,4 +409,82 @@ it('excludes loyalty members who leave and guests who withdraw after approval', 
     expect(
       (await svc.history(p)).filter((r) => r.campaignId === id && r.status === 'skipped'),
     ).toHaveLength(2);
+  }));
+it('reloads group and individual grants for each authenticated Greetings request', () =>
+  scope(async () => {
+    const assignmentId = randomUUID(),
+      userId = randomUUID();
+    for (const [id, role] of [
+      [owner.id, 'group_admin'],
+      [userId, 'security'],
+    ] as const)
+      await db.user.create({
+        data: {
+          id,
+          propertyId: p,
+          name: role,
+          email: id + '@example.test',
+          roleAssignments: {
+            create: { id: id === userId ? assignmentId : randomUUID(), propertyId: p, role },
+          },
+        },
+      });
+    const guard = new JwtAuthGuard(db, new Reflector(), new ConfigService({ nodeEnv: 'test' }));
+    vi.spyOn(guard, 'verifyJwt').mockReturnValue({
+      sub: userId,
+      type: 'access',
+      av: 0,
+      iat: 1,
+      exp: 2,
+    });
+    async function read() {
+      const request = {
+        headers: { authorization: 'Bearer fixture' },
+        method: 'GET',
+        routeOptions: { url: '/api/v1/greetings/:property' },
+        user: undefined as StaffUserData | undefined,
+      };
+      await guard.canActivate({
+        getHandler: () => function handler() {},
+        getClass: () => class Test {},
+        switchToHttp: () => ({ getRequest: () => request }),
+      } as unknown as ExecutionContext);
+      return svc.dashboard(request.user!, p);
+    }
+    await expect(read()).rejects.toMatchObject({ status: 403 });
+    const config = groupEdit.parse({
+      id: null,
+      name: 'Card makers',
+      revision: 0,
+      enabled: true,
+      parent: null,
+      category: 'Others',
+      primaryRoles: ['security'],
+      permissions: ['greetings.cards'],
+      blocked: [],
+      members: [assignmentId],
+      reason: 'Holiday design',
+    });
+    const group = await db.$transaction((tx) => customGroups(tx, p, owner, config));
+    if (!('id' in group)) throw Error('Missing new group');
+    expect((await read()).rights).toEqual(['greetings.cards']);
+    const individual = taskEdit.parse({
+      path: '/greetings',
+      assignmentId,
+      userId,
+      role: 'security',
+      outletId: null,
+      revision: 0,
+      reason: 'Cover reporting',
+      tasks: ['greetings.reports'],
+      expiresAt: new Date(Date.now() + 60000).toISOString(),
+    });
+    await db.$transaction((tx) => saveTasks(tx, owner, p, individual));
+    expect((await read()).rights).toEqual(['greetings.cards', 'greetings.reports']);
+    await db.$executeRaw`UPDATE staff_page_grants SET task_expiry='{"greetings.reports":"2001-01-01T00:00:00Z"}'::jsonb WHERE assignment_id=${assignmentId}`;
+    expect((await read()).rights).toEqual(['greetings.cards']);
+    await db.$transaction((tx) =>
+      customGroups(tx, p, owner, { ...config, ...group, enabled: false }),
+    );
+    await expect(read()).rejects.toMatchObject({ status: 403 });
   }));

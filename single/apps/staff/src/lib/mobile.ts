@@ -26,6 +26,7 @@ export function mobileWorkspaces(user: StaffIdentity) {
     '/all-orders': 'All orders',
     '/manager': 'Manager',
     '/finance': 'Finance',
+    '/greetings': 'Greetings',
     '/reports': 'Reports',
   };
   return staffNavigation(user).flatMap((item) => {

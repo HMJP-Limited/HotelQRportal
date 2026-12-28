@@ -1,3 +1,4 @@
+import { greetingRights, greetingTasks, type GreetingTask } from '@hotelqr/contracts';
 import { contacts, enrollment, enroll, withdraw, publicOrigin } from './contacts.js';
 import { ConflictException, ForbiddenException, Injectable } from '@nestjs/common';
 import { Prisma, PrismaClient, type GreetingCampaign } from '@prisma/client';
@@ -69,9 +70,28 @@ export class GreetingsService {
     private mail: ReportMail,
     private crypto: ReportCrypto,
   ) {}
-  async access(actor: StaffUserData, p: string) {
-    await this.permissions.owner(actor, p);
+  async access(actor: StaffUserData, p: string, ...required: GreetingTask[]) {
+    if (actor.lockedStation || actor.mcpGrantId) throw new ForbiddenException();
+    const owner =
+      actor.roles.some((r) => r.role === 'group_admin' && !r.outletId) &&
+      !actor.roles.some((r) => r.role === 'director') &&
+      (await this.permissions.ownerProperties(actor)).includes(p);
+    const rights = owner ? greetingTasks : greetingRights(actor, p);
+    if (!rights.length || required.some((t) => !rights.includes(t))) throw new ForbiddenException();
     if (mode(p) === 'off') throw new ForbiddenException('Greetings are disabled for this hotel');
+    return { rights, owner };
+  }
+  async sync(actor: StaffUserData, p: string) {
+    await this.access(actor, p, 'greetings.settings');
+    const result = await this.tracking.sync(p);
+    check(result, 'Verify the tracking connection.');
+    await this.db.auditLog.create({ data: audit(p, actor.id, p, 'refresh') });
+    return { error: result.error };
+  }
+  async exportResults(actor: StaffUserData, p: string) {
+    await this.access(actor, p, 'greetings.export');
+    await this.db.auditLog.create({ data: audit(p, actor.id, p, 'export') });
+    return (await this.history(p)).map((r) => ({ ...r, userId: null }));
   }
   async context(propertyId: string) {
     const [hotel, ch] = await Promise.all([
@@ -110,11 +130,11 @@ export class GreetingsService {
     };
   }
   async enrollContact(actor: StaffUserData, p: string, input: z.infer<typeof enrollment>) {
-    await this.access(actor, p);
+    await this.access(actor, p, 'greetings.contacts', 'greetings.consent');
     return enroll(this.db, this.crypto, p, actor.id, input);
   }
   async removeContact(actor: StaffUserData, p: string, id: string) {
-    await this.access(actor, p);
+    await this.access(actor, p, 'greetings.consent');
     return withdraw(this.db, p, { actorId: actor.id, id });
   }
   async people(propertyId: string, onlyId?: string) {
@@ -165,7 +185,7 @@ export class GreetingsService {
     return contacts(this.db, this.crypto, propertyId, await this.blocked(propertyId), id);
   }
   async save(actor: StaffUserData, propertyId: string, userId: string, data: Details) {
-    await this.access(actor, propertyId);
+    await this.access(actor, propertyId, 'greetings.staff');
     check(
       await this.db.user.count({ where: { ...eligible(propertyId), id: userId } }),
       'Staff member unavailable',
@@ -191,23 +211,42 @@ export class GreetingsService {
     return { saved: true };
   }
   async dashboard(actor: StaffUserData, propertyId: string) {
-    await this.access(actor, propertyId);
+    const { rights, owner } = await this.access(actor, propertyId);
+    const can = (key: GreetingTask) => rights.includes(key);
+    const work = rights.some((t) =>
+      [
+        'greetings.create',
+        'greetings.edit',
+        'greetings.templates',
+        'greetings.test',
+        'greetings.approve',
+        'greetings.schedule',
+        'greetings.control',
+        'greetings.automation',
+      ].includes(t),
+    );
+    const reporting = can('greetings.reports') || can('greetings.export');
     const { zone, ch } = await this.context(propertyId);
     const today = Temporal.Now.plainDateISO(zone);
-    const people = await this.people(propertyId);
-    const guests = await this.external(propertyId);
+    const people = can('greetings.staff') ? await this.people(propertyId) : [];
+    const guests =
+      can('greetings.contacts') || can('greetings.consent') ? await this.external(propertyId) : [];
     const directory = [...people, ...guests];
-    const campaigns = await this.db.greetingCampaign.findMany({
-      where: { propertyId },
-      orderBy: { createdAt: 'desc' },
-    });
-    const results = await this.history(propertyId);
+    const campaigns =
+      work || reporting
+        ? await this.db.greetingCampaign.findMany({
+            where: { propertyId },
+            orderBy: { createdAt: 'desc' },
+          })
+        : [];
+    const results = work || can('greetings.reports') ? await this.history(propertyId) : [];
     return {
+      rights,
       mode: mode(propertyId),
-      reviewer: reviewer(),
+      reviewer: can('greetings.test') || can('greetings.settings') ? reviewer() : '',
       zone,
       today: String(today),
-      sender: ch?.fromEmail,
+      sender: can('greetings.settings') ? ch?.fromEmail : undefined,
       tracking: await this.tracking.ready(propertyId),
       calendar: [calendar(today.year), calendar(today.year + 1)],
       confirm,
@@ -219,11 +258,11 @@ export class GreetingsService {
         ({ id, name, email, status, unavailable, evidence, memberCode, grantedAt }) => ({
           id,
           name,
-          email,
+          email: can('greetings.contacts') ? email : maskNotificationRecipient(email),
           status,
           unavailable,
-          evidence,
-          memberCode,
+          evidence: can('greetings.consent') ? evidence : undefined,
+          memberCode: can('greetings.contacts') ? memberCode : undefined,
           grantedAt,
         }),
       ),
@@ -246,18 +285,34 @@ export class GreetingsService {
               )
             : [],
       })),
-      campaigns: campaigns.map((c) => ({
-        ...c,
-        audience: aud.parse(c.audience).map((a) => ({
-          id: a.id,
-          status: a.status,
-          changed: !directory.some(
-            (u) => u.id === a.id && a.hash === u.hash && !u.unavailable && u.status === a.status,
-          ),
-        })),
-        test: results.find((r) => r.id === c.testId)?.status,
-      })),
-      results,
+      campaigns: campaigns.map((c) => {
+        const content = draft.parse(c.content),
+          audience = aud.parse(c.audience);
+        const visible =
+          content.audienceType === 'staff' ? can('greetings.staff') : can('greetings.contacts');
+        return {
+          id: c.id,
+          status: c.status,
+          canApprove: owner || c.createdBy !== actor.id,
+          content: work
+            ? { ...content, exclude: visible ? content.exclude : [] }
+            : { occasion: c.occasion, audienceType: content.audienceType, subject: c.occasion },
+          count: audience.length,
+          audience:
+            !work || !visible
+              ? []
+              : audience.map((a) => ({
+                  id: a.id,
+                  status: a.status,
+                  changed: !directory.some(
+                    (u) =>
+                      u.id === a.id && a.hash === u.hash && !u.unavailable && u.status === a.status,
+                  ),
+                })),
+          test: results.find((r) => r.id === c.testId)?.status,
+        };
+      }),
+      results: can('greetings.reports') ? results.map((r) => ({ ...r, userId: null })) : [],
     };
   }
   async history(propertyId: string) {
@@ -286,8 +341,56 @@ export class GreetingsService {
       };
     });
   }
-  async create(actor: StaffUserData, propertyId: string, input: Draft, onlyPreview = false) {
-    await this.access(actor, propertyId);
+  async create(
+    actor: StaffUserData,
+    propertyId: string,
+    input: Draft,
+    onlyPreview = false,
+    source?: string,
+  ) {
+    const template = source === 'template';
+    const { rights } = await this.access(
+      actor,
+      propertyId,
+      ...(onlyPreview
+        ? []
+        : ([
+            template ? 'greetings.templates' : source ? 'greetings.edit' : 'greetings.create',
+          ] as GreetingTask[])),
+    );
+    if (
+      !rights.some((t) => ['greetings.create', 'greetings.edit', 'greetings.templates'].includes(t))
+    )
+      throw new ForbiddenException();
+    if (template) input = { ...input, exclude: [], includeInvited: false };
+    if (!onlyPreview && !template) {
+      if (recurring(input.occasion) && !rights.includes('greetings.automation'))
+        throw new ForbiddenException();
+      if (confirm.includes(input.occasion) && !rights.includes('greetings.calendar'))
+        throw new ForbiddenException();
+      if (
+        input.exclude.length &&
+        !rights.includes(input.audienceType === 'staff' ? 'greetings.staff' : 'greetings.contacts')
+      )
+        throw new ForbiddenException();
+      if (source) {
+        const prior = await this.db.greetingCampaign.findFirst({
+          where: { propertyId, id: source },
+        });
+        check(prior && prior.status !== 'template', 'Campaign unavailable');
+        const original = draft.parse(prior.content);
+        check(
+          original.audienceType === input.audienceType && original.occasion === input.occasion,
+          'Create a new campaign to change the audience type or occasion.',
+        );
+        if (
+          !rights.includes(
+            input.audienceType === 'staff' ? 'greetings.staff' : 'greetings.contacts',
+          )
+        )
+          input = { ...input, exclude: original.exclude };
+      }
+    }
     const { brand, zone, ch } = await this.context(propertyId);
     const scheduledAt = schedule(input, zone);
     const mail = compose(input, brand);
@@ -298,28 +401,34 @@ export class GreetingsService {
       !external || brand.preferences,
       'Configure the public guest website for unsubscribe links first.',
     );
-    const audience = (external ? await this.external(propertyId) : await this.people(propertyId))
-      .filter((u) => {
-        if (
-          u.unavailable ||
-          input.exclude.includes(u.id) ||
-          (external
-            ? input.audienceType === 'loyalty' && u.status !== 'loyalty'
-            : u.status !== 'active' && !input.includeInvited) ||
-          seen.has(u.hash)
-        )
-          return false;
-        seen.add(u.hash);
-        return true;
-      })
-      .map(({ id, hash, status }) => ({ id, hash, status }));
-    check(recurring(input.occasion) || audience.length, 'No eligible recipients selected');
+    const audience = template
+      ? []
+      : (external ? await this.external(propertyId) : await this.people(propertyId))
+          .filter((u) => {
+            if (
+              u.unavailable ||
+              input.exclude.includes(u.id) ||
+              (external
+                ? input.audienceType === 'loyalty' && u.status !== 'loyalty'
+                : u.status !== 'active' && !input.includeInvited) ||
+              seen.has(u.hash)
+            )
+              return false;
+            seen.add(u.hash);
+            return true;
+          })
+          .map(({ id, hash, status }) => ({ id, hash, status }));
+    check(
+      template || recurring(input.occasion) || audience.length,
+      'No eligible recipients selected',
+    );
     const id = randomUUID();
     await this.db.$transaction([
       this.db.greetingCampaign.create({
         data: {
           id,
           propertyId,
+          status: template ? 'template' : 'draft',
           createdBy: actor.id,
           zone,
           scheduledAt,
@@ -336,7 +445,14 @@ export class GreetingsService {
           ),
         },
       }),
-      this.db.auditLog.create({ data: audit(propertyId, actor.id, id, 'draft') }),
+      this.db.auditLog.create({
+        data: audit(
+          propertyId,
+          actor.id,
+          id,
+          template ? 'template' : source ? 'revision' : 'draft',
+        ),
+      }),
     ]);
     return { id };
   }
@@ -370,15 +486,48 @@ export class GreetingsService {
     actor: StaffUserData,
     propertyId: string,
     id: string,
-    action: 'test' | 'approve' | 'cancel' | 'pause' | 'resume' | 'view',
+    action: 'schedule' | 'test' | 'approve' | 'cancel' | 'pause' | 'resume' | 'view',
   ) {
-    await this.access(actor, propertyId);
+    const { rights, owner } = await this.access(actor, propertyId);
+    if (
+      action === 'view'
+        ? !rights.some((t) =>
+            [
+              'greetings.create',
+              'greetings.edit',
+              'greetings.templates',
+              'greetings.approve',
+              'greetings.test',
+              'greetings.schedule',
+              'greetings.control',
+              'greetings.automation',
+            ].includes(t),
+          )
+        : !rights.includes(
+            action === 'test'
+              ? 'greetings.test'
+              : action === 'approve'
+                ? 'greetings.approve'
+                : action === 'schedule'
+                  ? 'greetings.schedule'
+                  : 'greetings.control',
+          )
+    )
+      throw new ForbiddenException();
     const c = await this.db.greetingCampaign.findFirst({ where: { id, propertyId } });
     check(c, 'Campaign unavailable');
     if (action === 'view')
       return {
         html: preview(compose(draft.parse(c.content), (await this.context(propertyId)).brand)),
       };
+    if (
+      c.status === 'template' ||
+      (action === 'approve' && !owner && actor.id === c.createdBy) ||
+      (recurring(c.occasion) &&
+        ['approve', 'schedule', 'resume'].includes(action) &&
+        !rights.includes('greetings.automation'))
+    )
+      throw new ForbiddenException();
     const transition = async (data: Prisma.GreetingCampaignUpdateManyMutationInput) =>
       this.db.$transaction(async (tx) => {
         if (data.status === 'scheduled' && recurring(c.occasion)) {
@@ -431,7 +580,8 @@ export class GreetingsService {
       check(
         mode(propertyId) === 'live' &&
           c.testId &&
-          c.status === (action === 'approve' ? 'testing' : 'paused'),
+          c.status ===
+            (action === 'approve' ? 'testing' : action === 'schedule' ? 'approved' : 'paused'),
         'Test and review the email before approval',
       );
       check(
@@ -451,7 +601,11 @@ export class GreetingsService {
         recurring(c.occasion) || c.scheduledAt.getTime() + 3600000 > Date.now(),
         'Delivery window has expired',
       );
-      await transition({ status: 'scheduled', approvedBy: actor.id });
+      await transition({
+        status:
+          action === 'approve' && !rights.includes('greetings.schedule') ? 'approved' : 'scheduled',
+        ...(action === 'approve' ? { approvedBy: actor.id } : {}),
+      });
     }
     return { ok: true };
   }
