@@ -52,7 +52,13 @@ export type Report = {
     refunded: number;
     net: number;
   };
-  items: { name: string; qty: number; amount: number; executive?: boolean }[];
+  items: {
+    name: string;
+    qty: number;
+    amount: number;
+    executive?: boolean;
+    stock?: { sku: string; stockOutlet: string; before: number | null; after: number | null };
+  }[];
   till?: { name: string; opening: number; expected: number; counted: number | null };
   bills: {
     breakfast?: boolean;
@@ -198,8 +204,30 @@ export async function sheet(r: Report, extra: (string | number)[][] = []) {
     ['Cancelled or void', r.totals.cancelled],
     ...fields(r).map(([k, v]) => [k, v / 100]),
     [],
-    ['Item', 'Regular', 'Executive', 'Total units', 'Sales value', 'Executive value'],
-    ...lines.map((i) => [i.name, i.regular, i.executive, i.total, i.sales / 100, i.internal / 100]),
+    [
+      'Item',
+      'Regular',
+      'Executive',
+      'Total units',
+      'Sales value',
+      'Executive value',
+      'Stock outlet',
+      'SKU',
+      'Stock before',
+      'Stock after',
+    ],
+    ...lines.map((i) => [
+      i.name,
+      i.regular,
+      i.executive,
+      i.total,
+      i.sales / 100,
+      i.internal / 100,
+      i.stock?.stockOutlet ?? '',
+      i.stock?.sku ?? '',
+      i.stock?.before ?? '',
+      i.stock?.after ?? '',
+    ]),
     [
       'All items',
       totals.regular,
@@ -870,10 +898,24 @@ export async function documentPdf(
       const parts = wrap(item.name, roll ? width : first - 4, font, true);
       const amount = money(item.sales);
       const wide = measure(amount, font, true) > cell * 2 - 2;
-      const h = row * (parts.length + Number(roll) + Number(wide)) + 10;
+      const stockLines = item.stock
+        ? wrap(
+            item.stock.stockOutlet +
+              ' / ' +
+              item.stock.sku +
+              '  |  Stock before: ' +
+              (item.stock.before ?? 'N/A') +
+              '   After: ' +
+              (item.stock.after ?? 'N/A'),
+            width,
+            small,
+            true,
+          )
+        : [];
+      const h = row * (parts.length + Number(roll) + Number(wide) + stockLines.length) + 10;
       if (ensure(Math.min(h, bottom - pad - row - 10))) itemHeader();
       for (const [index, part] of parts.entries()) {
-        if (ensure(row * 3 + 10)) itemHeader();
+        if (ensure(row * (3 + stockLines.length) + 10)) itemHeader();
         text(part, 0, y, font, true);
         if (roll || index < parts.length - 1) y += row;
       }
@@ -894,7 +936,12 @@ export async function documentPdf(
       });
       if (wide) y += row + 2;
       text(amount, width, y, font, true, 'right');
-      y += row + 4;
+      y += row;
+      for (const s of stockLines) {
+        text(s, 0, y, small, true);
+        y += row;
+      }
+      y += 4;
       rule(y, 0.4);
       y += 4;
     }

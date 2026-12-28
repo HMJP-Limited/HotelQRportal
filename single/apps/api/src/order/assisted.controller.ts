@@ -809,6 +809,19 @@ export class AssistedOrderController {
     return assistedOrderChanges(this.db, actor, propertyId, orderId, 'till', page);
   }
 
+  @Get('stock-worksheet/:propertyId')
+  @ScopedTask('waiter', 'orders.take', 'orders.history')
+  @Roles(...ASSISTED_ORDER_ROLES)
+  @Header('Cache-Control', 'private, no-store')
+  async stockSheet(
+    @CurrentUser() actor: StaffUserData,
+    @Param('propertyId', ParseUUIDPipe) propertyId: string,
+    @Query(new ZodValidationPipe(z.strictObject({ outletId: z.uuid().optional() })))
+    query: { outletId?: string },
+  ) {
+    const { stockWorksheet } = await import('./stock-worksheet.js');
+    return stockWorksheet(this.db, actor, propertyId, query.outletId);
+  }
   @Get('stats/:propertyId')
   @ScopedTask('waiter', 'orders.take', 'orders.history')
   @Roles(...ASSISTED_ORDER_ROLES, 'kitchen', 'bar', 'runner')

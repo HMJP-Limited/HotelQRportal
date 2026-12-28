@@ -75,6 +75,14 @@ The print window validates the receipt in its sandbox. Thermal pages keep their 
 
 For a timestamped package set HQR_TIMESTAMP_URL to the approved HTTPS RFC 3161 service before running build.sh with signing enabled. Record the installer digest and verify the full certificate chain and timestamp on the target Windows image before stable release.
 
+### Stock taking and shift activity in RC48.113
+
+Open **My Orders → Print stock worksheet** and select the supplying bar. The worksheet uses yesterday’s calendar date in the hotel’s time zone. Enter units sold in **Sold** and the physical balance in **Count**. Record zero explicitly and leave unresolved entries blank for review. Inactive products remain listed so leftover stock can be counted. Printing a worksheet never posts a stock adjustment.
+
+**Summary → Items sold** shows each recorded product’s opening and closing quantities for the report window. Balances include everyone’s movements at the outlet, even when the sales filter covers just one person. An open period shows the balance so far. A dash or N/A means that a balance is unavailable. Previously sealed reports retain their original data.
+
+**Operations overview** opens on **My shift** using the same outlet windows as My Orders. An overnight shift includes activity after midnight. Use Daily, Weekly, Monthly or Yearly for calendar periods.
+
 ### Outlet print rules in RC48.112
 
 In QR Admin, a Super Admin can open **Print & Document Management → Outlet Print Rules**. Choose the outlet, document and event. Select **Do not print**, one to three copies or **Use hotel default** to remove an override. Save and complete identity verification. Changes are audited. Reload before editing if another administrator saved first.

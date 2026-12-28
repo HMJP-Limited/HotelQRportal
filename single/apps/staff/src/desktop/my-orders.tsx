@@ -1,3 +1,4 @@
+import { StockPrint } from './stock-print.js';
 import { cashierAccess } from '@hotelqr/contracts';
 import { ArrowLeftRight, WalletCards } from 'lucide-react';
 import { OrderSearchHints } from '../features/assisted-orders/order-label-search.js';
@@ -260,6 +261,7 @@ export function MyOrders({
           <small>Your assigned orders{data ? ' · ' + data.timeZone : ''}</small>
         </div>
         <SummaryButton />
+        <StockPrint {...{ propertyId, userId, outlet, notify }} />
         <PeriodPicker
           label="Order"
           value={dates}

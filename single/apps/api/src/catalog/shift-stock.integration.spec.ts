@@ -261,3 +261,57 @@ it('reconciles routed debits, flags a historic shortage, and only returns what w
   expect(route.issues).toContain('Counting disabled');
   expect(route.lines.flatMap((l) => l.issues)).not.toContain('Tracking off');
 });
+
+it('prints only assigned bar products and rewinds all movements across stock snapshots', async () => {
+  const { stockWorksheet } = await import('../order/stock-worksheet.js');
+  const { stockWindow } = await import('../finance/stock-window.js');
+  const { inner, pool, propertyId, current, stock, order, drink, other } = await fixture();
+  const actor = {
+    id: current.userId,
+    name: 'Server',
+    email: 'test@example.invalid',
+    propertyId,
+    roles: [{ propertyId, role: 'waiter', outletId: inner }],
+  } as Parameters<typeof stockWorksheet>[1];
+  expect(await stockWorksheet(db, actor, propertyId)).toEqual({
+    outlets: [{ id: inner, name: 'Inner' }],
+  });
+  await expect(stockWorksheet(db, actor, propertyId, pool)).rejects.toThrow();
+  await expect(stockWorksheet(db, actor, propertyId, other)).rejects.toThrow();
+  const list = await stockWorksheet(db, actor, propertyId, inner);
+  expect(list.items).toEqual([{ sku: drink.sku, name: drink.sku, active: true }]);
+  const balance = await stock(inner, 5);
+  await stock(pool, 18);
+  const start = new Date(Date.now() - 60000);
+  await db.stockMovement.create({
+    data: {
+      propertyId,
+      balanceId: balance.id,
+      quantity: 5,
+      kind: 'adjustment',
+      reason: 'opening',
+      eventKey: randomUUID(),
+      createdAt: new Date(+start - 1000),
+    },
+  });
+  const sale = await order(inner, 3);
+  const end = new Date(Date.now() + 1000);
+  await db.stockBalance.update({ where: { id: balance.id }, data: { onHand: { increment: 6 } } });
+  await db.stockMovement.create({
+    data: {
+      propertyId,
+      balanceId: balance.id,
+      quantity: 6,
+      kind: 'adjustment',
+      reason: 'restock',
+      eventKey: randomUUID(),
+      createdAt: end,
+    },
+  });
+  const point = async (from: Date, to: Date) =>
+    (await stockWindow(db, propertyId, [inner, pool], [sale.id], from, to)).get(sale.items[0]!.id);
+  expect(await point(start, end)).toMatchObject({ before: 5, after: 2, stockOutlet: 'Inner' });
+  expect(await point(start, new Date(+end + 1))).toMatchObject({ before: 5, after: 8 });
+  expect(await point(new Date(+start - 2000), end)).toMatchObject({ before: null, after: 2 });
+  expect((await stockWindow(db, propertyId, [pool], [sale.id], start, end)).size).toBe(0);
+});

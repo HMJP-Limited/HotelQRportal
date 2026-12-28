@@ -1,3 +1,4 @@
+import { stockWindow, type StockPoint } from './stock-window.js';
 import { financials } from './order-financials.js';
 import { reportingDuty } from '../manager/shift-duty.controller.js';
 import { dailyReporting, offset, startsOn } from '../manager/shift-plan.js';
@@ -177,9 +178,17 @@ export async function summary(tx: Tx, sites: Site[], w: Window) {
   });
   // Keep the legacy display prefix for previously installed tills. New clients
   // use the explicit flag to separate quantities without classifying by name.
+  const stock = await stockWindow(
+    tx,
+    propertyId,
+    base.outletId.in,
+    orders.map((o) => o.id),
+    w.start,
+    w.end,
+  );
   const items = new Map<
     string,
-    { name: string; qty: number; amount: number; executive: boolean }
+    { name: string; qty: number; amount: number; executive: boolean; stock?: StockPoint }
   >();
   const internalIds = orders.filter((o) => o.paymentMethod === 'owner_internal').map((o) => o.id);
   const links = internalIds.length
@@ -266,8 +275,15 @@ export async function summary(tx: Tx, sites: Site[], w: Window) {
         const name =
           (internal ? 'Internal · ' : '') +
           String((i.menuItemSnapshot as { name?: string })?.name || 'Item');
-        const key = (internal ? 'executive:' : 'sale:') + name;
-        const row = items.get(key) ?? { name, qty: 0, amount: 0, executive: internal };
+        const point = stock.get(i.id);
+        const key = JSON.stringify([internal, name, point?.stockOutlet, point?.sku]);
+        const row = items.get(key) ?? {
+          name,
+          qty: 0,
+          amount: 0,
+          executive: internal,
+          ...(point ? { stock: point } : {}),
+        };
         row.qty += i.quantity;
         row.amount += i.linePriceMinor;
         items.set(key, row);

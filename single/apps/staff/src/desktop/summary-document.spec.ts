@@ -360,3 +360,36 @@ it.each(['a4', '80mm'])(
     expect(printed.getPageCount()).toBe(saved.getPageCount() * 2);
   },
 );
+
+it.each(['58mm', '80mm', 'a4'])(
+  'keeps bar balances separate and shows zero versus unknown on %s',
+  async (paper) => {
+    const items = [
+      {
+        name: 'Water',
+        qty: 1,
+        amount: 10000,
+        stock: { stockOutlet: 'Inner', sku: 'W', before: 1, after: 0 },
+      },
+      {
+        name: 'Water',
+        qty: 2,
+        amount: 20000,
+        stock: { stockOutlet: 'Pool', sku: 'W', before: null, after: 18 },
+      },
+    ];
+    expect(itemCounts(items).lines).toHaveLength(2);
+    const draw = vi.spyOn(PDFPage.prototype, 'drawText');
+    try {
+      await documentPdf({ ...report, items }, 'items', paper);
+      const output = draw.mock.calls
+        .map(([s]) => s)
+        .join(' ')
+        .replace(/\s+/g, ' ');
+      expect(output).toContain('Stock before: 1 After: 0');
+      expect(output).toContain('Stock before: N/A After: 18');
+    } finally {
+      draw.mockRestore();
+    }
+  },
+);

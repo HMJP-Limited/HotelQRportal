@@ -8,6 +8,7 @@ export function itemCounts(items: Report['items']) {
     string,
     {
       name: string;
+      stock?: Report['items'][number]['stock'];
       regular: number;
       executive: number;
       total: number;
@@ -19,7 +20,9 @@ export function itemCounts(items: Report['items']) {
     // Reports sealed before the flag was introduced only have the prefix.
     const internal = item.executive ?? item.name.startsWith('Internal · ');
     const name = internal ? item.name.replace(/^Internal · /, '') : item.name;
-    const row = rows.get(name) ?? {
+    const key = JSON.stringify([name, item.stock?.stockOutlet, item.stock?.sku]);
+    const row = rows.get(key) ?? {
+      ...(item.stock ? { stock: item.stock } : {}),
       name,
       regular: 0,
       executive: 0,
@@ -30,7 +33,7 @@ export function itemCounts(items: Report['items']) {
     row[internal ? 'executive' : 'regular'] += item.qty;
     row[internal ? 'internal' : 'sales'] += item.amount;
     row.total += item.qty;
-    rows.set(name, row);
+    rows.set(key, row);
   }
   const lines = [...rows.values()].sort((a, b) => a.name.localeCompare(b.name));
   const totals = { regular: 0, executive: 0, total: 0, sales: 0, internal: 0 };
