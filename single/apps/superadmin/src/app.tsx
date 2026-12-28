@@ -816,6 +816,16 @@ function HotelCommandCenter({
     rememberOwnerProperty(identity.id, propertyId);
   }, [overview.data, propertyId, requestedPropertyId, identity.id]);
 
+  const lowStock = useQuery({
+    queryKey: ['stock-alerts', propertyId, identity.id],
+    enabled: !!propertyId && !!overview.data,
+    queryFn: () =>
+      ownerApi<
+        { id: string; product: string; location: string; available: number; minimum: number }[]
+      >('/api/v1/staff/sku/' + propertyId + '/stock-alerts'),
+    refetchInterval: 30000,
+    retry: false,
+  });
   const approvals = useQuery({
     queryKey: ['shift-approvals', propertyId, identity.id],
     enabled: !!propertyId && !!overview.data,
@@ -918,6 +928,26 @@ function HotelCommandCenter({
             onSignOut();
           }}
         />
+        {!!lowStock.data?.length && (
+          <details
+            style={{
+              maxHeight: '35vh',
+              overflow: 'auto',
+              padding: 10,
+              background: '#fff4d6',
+              color: '#532900',
+            }}
+          >
+            <summary style={{ cursor: 'pointer' }}>
+              <strong role="status">Low stock ({lowStock.data.length})</strong>
+            </summary>
+            {lowStock.data.map((row) => (
+              <div key={row.id}>
+                {row.location} · {row.product} — {row.available} left (minimum {row.minimum})
+              </div>
+            ))}
+          </details>
+        )}
         {!!approvals.data?.pending && (
           <div role="alert">
             <button className="apply" onClick={() => navigate('access/shifts')}>

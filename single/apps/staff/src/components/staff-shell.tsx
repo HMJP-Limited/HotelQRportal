@@ -133,6 +133,19 @@ export function StaffShell(props: ShellProps) {
     await revokeSession();
     if (!assistance) window.location.replace('/login');
   }
+  const alertRoles = props.user.roles.filter((r) =>
+    ['stock_keeper', 'group_admin', 'property_admin'].includes(r.role),
+  );
+  const alertHotel =
+    alertRoles.find((r) => r.propertyId === hotel)?.propertyId ?? alertRoles[0]?.propertyId;
+  const warning =
+    alertHotel && !pos?.practice && !assistance ? (
+      <StockWarning
+        key={props.user.id + alertHotel}
+        propertyId={alertHotel}
+        userId={props.user.id}
+      />
+    ) : null;
   if (signingOut) return <SignInSkeleton label="Signing out…" />;
   if (cashier && !pos?.practice && !props.user.roles.some((r) => r.role === 'group_admin')) {
     const propertyId =
@@ -146,7 +159,10 @@ export function StaffShell(props: ShellProps) {
         online={connected}
         signOut={signOut}
       >
-        <StaffWorkspace {...props} onSignOut={signOut} />
+        <>
+          {warning}
+          <StaffWorkspace {...props} onSignOut={signOut} />
+        </>
       </ShiftDuty>
     );
   }
@@ -159,14 +175,22 @@ export function StaffShell(props: ShellProps) {
     );
   if (!assistance && !pos?.practice && (pathname === '/accounts' || pathname === '/stores'))
     return (
-      <RoleWorkspace
-        key={pathname}
-        user={props.user}
-        finance={pathname === '/accounts'}
-        signOut={signOut}
-      />
+      <>
+        {warning}
+        <RoleWorkspace
+          key={pathname}
+          user={props.user}
+          finance={pathname === '/accounts'}
+          signOut={signOut}
+        />
+      </>
     );
-  return <StaffWorkspace {...props} onSignOut={signOut} />;
+  return (
+    <>
+      {warning}
+      <StaffWorkspace {...props} onSignOut={signOut} />
+    </>
+  );
 }
 
 function StaffWorkspace({
@@ -1677,5 +1701,45 @@ function PageSearch({
         <span>↑ ↓ to move · Enter to open · Esc to close</span>
       </footer>
     </dialog>
+  );
+}
+
+function StockWarning({ propertyId, userId }: { propertyId: string; userId: string }) {
+  const alerts = useQuery({
+    queryKey: ['stock-alerts', propertyId, userId],
+    queryFn: () =>
+      api<{ id: string; product: string; location: string; available: number; minimum: number }[]>(
+        '/api/v1/staff/sku/' + propertyId + '/stock-alerts',
+      ),
+    refetchInterval: 30000,
+    retry: false,
+  });
+  if (!alerts.data?.length) return null;
+  return (
+    <details
+      style={{
+        position: 'fixed',
+        right: 16,
+        bottom: 78,
+        zIndex: 50,
+        background: '#fff4d6',
+        color: '#532900',
+        border: '1px solid #a85b18',
+        borderRadius: 10,
+        padding: 10,
+        maxWidth: '90vw',
+        maxHeight: '45vh',
+        overflow: 'auto',
+      }}
+    >
+      <summary style={{ cursor: 'pointer' }}>
+        <strong role="status">Low stock ({alerts.data.length})</strong>
+      </summary>
+      {alerts.data.map((row) => (
+        <div key={row.id}>
+          {row.location} · {row.product} — {row.available} left (minimum {row.minimum})
+        </div>
+      ))}
+    </details>
   );
 }

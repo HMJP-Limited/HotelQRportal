@@ -1,3 +1,4 @@
+import { stockAlerts } from './stock-alerts.js';
 import { accountDashboard } from '../finance/account-dashboard.js';
 import { SupplierReplyController } from './supplier25.js';
 import { dispatch25 } from './stores.js';
@@ -1919,4 +1920,45 @@ it('reconciles a beer purchase through receipt, transfer, sale, COGS and bank ma
     ],
   });
   expect(current.stats[0]?.sales).toBe(1200);
+});
+
+it('limits low stock to assigned tracked balances and honours reservations, minimums and mute', async () => {
+  const { id: p } = await db.property.create({ data: { name: 'Stock alerts' } });
+  const { id: o } = await db.outlet.create({
+    data: { propertyId: p, nameI18n: { en: 'Bar' }, type: 'restaurant' },
+  });
+  const { id: item } = await db.menuItem.create({
+    data: {
+      propertyId: p,
+      sku: 'B',
+      baseNameI18n: { en: 'Bottle' },
+      baseDescI18n: {},
+      isActive: true,
+      stockTracked: true,
+      allergenTags: [],
+      dietaryTags: [],
+    },
+  });
+  for (const locationKey of [o, 'shared', 'transit:123'])
+    await db.stockBalance.create({
+      data: { propertyId: p, menuItemId: item, locationKey, onHand: 6, reserved: 1 },
+    });
+  const read = (role: string, outletId?: string) =>
+    stockAlerts(db, p, {
+      id: randomUUID(),
+      propertyId: p,
+      name: 'Test',
+      email: 'test@example.invalid',
+      roles: [{ role, propertyId: p, outletId }],
+    });
+  await expect(read('waiter')).rejects.toMatchObject({ status: 403 });
+  expect(await read('stock_keeper', randomUUID())).toEqual([]);
+  expect(await read('stock_keeper', o)).toMatchObject([
+    { available: 5, minimum: 5, location: 'Bar' },
+  ]);
+  expect(await read('property_admin')).toHaveLength(2);
+  await db.$executeRaw`insert into store_rules(property_id,item,location,minimum,target,pack,category,days) values(${p},${item},${o},4,12,1,'Drinks',1)`;
+  expect(await read('group_admin')).toHaveLength(1);
+  await db.$executeRaw`insert into hotel_view_options(property_id,settings) values(${p},'{"alertStock":false}'::jsonb)`;
+  expect(await read('property_admin')).toEqual([]);
 });
