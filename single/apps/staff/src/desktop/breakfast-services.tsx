@@ -513,7 +513,7 @@ function ServiceForm({
                 <label>
                   Reason for date
                   <ReasonField
-                    category="breakfast"
+                    category="breakfastDate"
                     required
                     minLength={3}
                     maxLength={160}
@@ -858,7 +858,7 @@ function BulkExtras({ data, propertyId, disabled, done, close }: Props & { close
                 <label>
                   Reason for date
                   <ReasonField
-                    category="breakfast"
+                    category="breakfastDate"
                     required
                     minLength={3}
                     maxLength={160}

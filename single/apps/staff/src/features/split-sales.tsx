@@ -569,7 +569,7 @@ export function SalesPanel({
                             <label>
                               Reason
                               <ReasonField
-                                category="order"
+                                category="split"
                                 name="reason"
                                 required
                                 minLength={5}
@@ -639,7 +639,7 @@ export function SalesPanel({
                     <label>
                       Reason
                       <ReasonField
-                        category="order"
+                        category="split"
                         name="reason"
                         required
                         minLength={6}
@@ -670,7 +670,7 @@ export function SalesPanel({
                       ))}
                     </select>
                     <ReasonField
-                      category="order"
+                      category="split"
                       required
                       name="reason"
                       minLength={5}

@@ -45,54 +45,33 @@ export type Ticket = {
   lines: { qty: number; options: string[]; notes: string; name: string; allergens: string[] }[];
 };
 const next: Record<string, string> = { waiting: 'accept', accepted: 'prepare', preparing: 'ready' };
-async function printTicket(t: Ticket, operator: string, repeat: boolean) {
-  const { PDFDocument, StandardFonts } = await import('pdf-lib');
-  const doc = await PDFDocument.create(),
-    font = await doc.embedFont(StandardFonts.HelveticaBold);
-  const rows: string[] = [];
-  function add(text: string) {
-    let line = '';
-    for (const ch of text.normalize('NFKD').replace(/[^ -~]/g, ' ')) {
-      if (font.widthOfTextAtSize(line + ch, 10) > 124) {
-        const split = line.lastIndexOf(' ');
-        const n = split > 6 ? split : line.length;
-        rows.push(line.slice(0, n));
-        line = line.slice(n).trimStart();
-      }
-      line += ch;
-    }
-    if (line.trim()) rows.push(line);
-  }
-  if (repeat) add('*** REPRINT ***');
-  add(t.section === 'food' ? 'KITCHEN TICKET' : 'BAR TICKET');
-  add(t.change + ' / v' + t.revision);
-  add(t.receiving);
-  add('From ' + t.origin);
-  add(t.location);
-  add(t.number);
-  if (t.dailyNumber) add('Record ID: ' + t.dailyNumber);
-  add(new Date(t.placedAt).toLocaleString('en-GB', { timeZone: 'Africa/Lagos' }));
-  if (t.delta?.length) {
-    add('CHANGES');
-    t.delta.forEach(add);
-    if (t.lines.length) add('CURRENT TOTAL ITEMS');
-  }
-  for (const l of t.lines) {
-    add('------------------------------');
-    add(l.qty + ' x ' + l.name);
-    l.options.forEach(add);
-    if (l.notes) add('Note: ' + l.notes);
-    if (l.allergens.length) add('Allergens: ' + l.allergens.join(', '));
-  }
-  for (let start = 0; start < rows.length; start += 50) {
-    const part = rows.slice(start, start + 50),
-      height = part.length * 13 + 28,
-      page = doc.addPage([144, height]);
-    part.forEach((text, i) =>
-      page.drawText(text, { x: 9, y: height - 17 - i * 13, font, size: 10 }),
-    );
-  }
-  const bytes = (await doc.save()).slice().buffer as ArrayBuffer;
+async function printTicket(t: Ticket, operator: string, repeat: boolean, auto: boolean) {
+  const { renderLocal, templateFor } = await import('../desktop/print-template.js');
+  const { api } = await import('../lib/api.js');
+  const template = await api<import('../desktop/print-template.js').Templates>(
+    '/api/v1/staff/mobile/printing/' + t.destination + '/templates',
+  );
+  const kind = t.section === 'food' ? 'kot' : 'bot';
+  const o = { id: t.destination, propertyId: template.propertyId, nameI18n: { en: t.receiving } };
+  const style = templateFor(template, o, kind);
+  const bytes = (
+    await renderLocal(template, o, currentUser()?.name ?? '', {
+      kind,
+      number: t.number,
+      dailyNumber: t.dailyNumber,
+      badge: t.change + ' / v' + t.revision,
+      copy: repeat,
+      at: t.placedAt,
+      destination: t.location,
+      notices: [
+        'From ' + t.origin,
+        ...(t.delta?.length ? ['CHANGES', ...t.delta, 'CURRENT TOTAL ITEMS'] : []),
+      ],
+      items: t.lines.map((l) => ({ ...l, qty: l.qty })),
+      lines: [],
+    })
+  ).slice().buffer as ArrayBuffer;
+  if (currentUser()?.id !== operator) throw Error('Sign in before printing.');
   if (!pos) throw Error('Open this queue on the receiving desktop to print.');
   const ref = t.number + '-' + (t.section === 'food' ? 'KOT' : 'BOT') + '-v' + t.revision;
   const result = await pos.print(
@@ -101,7 +80,8 @@ async function printTicket(t: Ticket, operator: string, repeat: boolean) {
     t.destination,
     operator,
     repeat ? undefined : 'ticket:' + t.id + ':' + t.revision,
-    'Africa/Lagos',
+    template.zone,
+    { kind, repeat, manual: !auto, embedded: repeat ? 1 : style.copies, rules: template.rules },
   );
   if (!result || /cancel|already sent|failed/i.test(result))
     throw Error('Print unconfirmed. Check the printer before reprinting.');
@@ -243,7 +223,7 @@ export function Preparation({
       if (reason) write((prev) => ({ ...prev, [t.id]: '' }));
       if (action === 'claim' || action === 'auto_claim' || action === 'reprint') {
         try {
-          await printTicket(t, user, action === 'reprint');
+          await printTicket(t, user, action === 'reprint', action === 'auto_claim');
         } catch (e) {
           await send('failed');
           throw e;
@@ -597,7 +577,7 @@ export function Preparation({
                         t.stage === 'issue' ||
                         (pos && t.print_state !== 'pending')) && (
                         <ReasonField
-                          category="order"
+                          category="preparation"
                           maxLength={200}
                           aria-label="Reason"
                           placeholder="Reason for issue, resolution or reprint"

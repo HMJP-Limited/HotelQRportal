@@ -233,7 +233,14 @@ export function BulkPayments({
         return;
       }
       setReceipt(result.receipt);
-      setPrinted(!!result.repeated);
+      if (!result.repeated) {
+        const status = await printMerged(result.receipt, false, true).catch(
+          () => 'Payment saved. Check the printer before reprinting. Do not collect again.',
+        );
+        if (status) notes.add(status);
+        if (status?.startsWith('Submitted')) setPrinted(true);
+      }
+      if (result.repeated) setPrinted(true);
       if (result.repeated)
         notes.add('This payment was previously recorded. No further payment was taken.');
     } else

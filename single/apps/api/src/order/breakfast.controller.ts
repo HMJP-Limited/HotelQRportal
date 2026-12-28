@@ -400,6 +400,8 @@ export class BreakfastController {
       zone: property.timeZone,
       paper: property.receiptPrintPaper,
       reportOutlet,
+      design: property.receiptPrintDesign,
+      ...(await summaryBranding(this.db, p)),
       events: events.flatMap((e) => {
         const a = e.after as {
           day: string;
@@ -584,6 +586,8 @@ export class BreakfastController {
           zone: property.timeZone,
           paper: property.receiptPrintPaper,
           reportOutlet,
+          design: property.receiptPrintDesign,
+          ...(await summaryBranding(tx, p)),
           financial: rights.financial,
           calendarDays: 1 + (Date.parse(through) - Date.parse(from)) / 86400000,
           totals,

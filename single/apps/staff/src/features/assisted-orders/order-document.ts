@@ -58,6 +58,8 @@ export async function submitDocument(
   eventId?: string,
   reprint = false,
   zone?: string,
+  embedded = 1,
+  source = kind,
 ) {
   if (!pos || currentUser()?.id !== operator) throw Error('Sign in before printing.');
   const log = (submitted: boolean, repeat: boolean) => {
@@ -69,7 +71,11 @@ export async function submitDocument(
   };
   try {
     const bytes = await blob.arrayBuffer();
-    let result = await pos.print(bytes, name, outletId, operator, eventId, zone);
+    let result = await pos.print(bytes, name, outletId, operator, eventId, zone, {
+      kind: source,
+      embedded,
+      repeat: reprint,
+    });
     if (result === null) {
       // Use the same authorized outlet clock as staff activity. An original never needs this lookup.
       const { zone } = await api<{ zone: string }>(
@@ -77,7 +83,11 @@ export async function submitDocument(
       );
       if (!zone) throw Error('Could not confirm the hotel time zone. Retry the reprint.');
       if (currentUser()?.id !== operator) throw Error('Sign in before printing.');
-      result = await pos.print(bytes, name, outletId, operator, eventId, zone);
+      result = await pos.print(bytes, name, outletId, operator, eventId, zone, {
+        kind: source,
+        embedded,
+        repeat: reprint,
+      });
       if (result === null) throw Error('Could not confirm the hotel time zone. Retry the reprint.');
     }
     if (result.startsWith('Submitted to Windows')) log(true, reprint || result.includes('reprint'));
@@ -113,10 +123,9 @@ export async function printPosOrder(outletId: string, reference: string, options
       undefined,
       repeat || params.get('reprint') === '1',
       zone,
+      copies,
     );
-    return copies === 2 && name?.startsWith('bill-') && message.startsWith('Submitted')
-      ? message + ' Two guest checks · guest and service unit.'
-      : message;
+    return message;
   } finally {
     window.dispatchEvent(new Event('hotelqr-document'));
   }

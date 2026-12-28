@@ -536,7 +536,8 @@ export function StaffSupport({
                   ? 'Who requested the order and why?'
                   : 'Why should this order be voided?'}
                 <ReasonField
-                  category="order"
+                  category="voidOrder"
+                  suggestions={draft.kind === 'executive' ? [] : undefined}
                   value={draft.reason}
                   minLength={6}
                   maxLength={500}

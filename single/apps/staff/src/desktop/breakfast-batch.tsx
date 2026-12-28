@@ -1,3 +1,4 @@
+import { serviceReasons } from './service-reasons.js';
 import { ReasonField } from '@hotelqr/report-ui';
 import { ExtraFields, serviceTotal } from './breakfast-services.js';
 import { useRef, useState } from 'react';
@@ -470,6 +471,7 @@ export function BreakfastBatch({
                   Reason for entry
                   <ReasonField
                     category="breakfast"
+                    suggestions={serviceReasons(picks.length ? picks : [{ outcome }])}
                     placeholder="e.g. Morning service log"
                     value={reason}
                     maxLength={160}

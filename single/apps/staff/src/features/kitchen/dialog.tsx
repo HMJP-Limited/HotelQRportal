@@ -70,7 +70,7 @@ export function KitchenActionDialog({
           <label>
             Reason
             <ReasonField
-              category="order"
+              category="preparation"
               autoFocus
               required
               maxLength={500}

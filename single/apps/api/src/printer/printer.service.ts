@@ -1,3 +1,5 @@
+import { outletRules } from './profiles.js';
+import { printRule } from '@hotelqr/contracts';
 import { internalOrderSignatures } from '../order/receipt-pdf.js';
 import { automatic, profiles, profile } from './profiles.js';
 import type { PrintStyle } from '@hotelqr/contracts';
@@ -147,11 +149,20 @@ export class PrinterService {
     }
     const settings = await profiles(this.prisma, order.propertyId);
     const enabled = automatic(settings);
+    const rules = outletRules(settings, order.outletId);
+    const kitchen = printRule(rules, 'kot', 'automatic'),
+      bar = printRule(rules, 'bot', 'automatic');
     const groups = splitTickets(
       order.items.filter(
         (i) =>
           serviceStation(i.menuItemSnapshot) ||
-          (i.outletMenuItem.kitchenStation === 'bar' ? enabled.bar : enabled.kitchen),
+          (i.outletMenuItem.kitchenStation === 'bar'
+            ? bar
+              ? bar.copies > 0
+              : enabled.bar
+            : kitchen
+              ? kitchen.copies > 0
+              : enabled.kitchen),
       ),
       readRoutes(order.outlet.printRoutes),
     );
@@ -177,56 +188,68 @@ export class PrinterService {
       }
       return { skipped: true } as const;
     }
-    const tickets = groups.map(({ printer, lines }) => ({
-      printer,
-      payload: renderEscPosTicket({
-        zone: order.property?.timeZone,
-        internal: order.paymentMethod === 'owner_internal',
-        paper: order.property?.receiptPrintPaper,
-        style: profile(settings, lines[0]!.outletMenuItem.kitchenStation === 'bar' ? 'bot' : 'kot'),
-        department: serviceStation(lines[0]!.menuItemSnapshot),
-        kind: lines[0]!.outletMenuItem.kitchenStation === 'bar' ? 'bot' : 'kot',
-        number: order.number,
-        dailyNumber: order.dailyNumber,
-        outletName: localized(order.outlet.nameI18n),
-        destination: order.room
-          ? `Room ${order.room.number}`
-          : order.table
-            ? `Table ${order.table.label}`
-            : 'Counter / guest pickup',
-        placedAt: order.placedAt,
-        notes: order.notes,
-        items: lines.map((item) => {
-          const snapshot = object(item.menuItemSnapshot);
-          const options = item.outletMenuItem.menuItem.modifierGroups.flatMap(
-            (group) => group.options,
-          );
-          return {
-            quantity: item.quantity,
-            name: text(snapshot.name) || text(snapshot.baseName) || 'Menu item',
-            modifiers: array(snapshot.modifierDescriptions).length
-              ? array(snapshot.modifierDescriptions).filter(
-                  (m): m is string => typeof m === 'string',
-                )
-              : array(snapshot.modifiers)
-                  .map((entry) => {
-                    if (typeof entry === 'string') return entry;
-                    const selected = object(entry);
-                    const option = options.find((candidate) => candidate.id === selected.optionId);
-                    return option ? localized(option.nameI18n) : '';
-                  })
-                  .filter(Boolean),
-            allergens:
-              order.property?.allergensEnabled === false
-                ? []
-                : array(snapshot.allergenTags).filter(
-                    (entry): entry is string => typeof entry === 'string',
-                  ),
-            notes: text(snapshot.notes) || null,
-          };
+    const tickets = groups.map(({ printer, lines }) => {
+      const first = lines[0]!;
+      const kind = first.outletMenuItem.kitchenStation === 'bar' ? 'bot' : 'kot';
+      const override = serviceStation(first.menuItemSnapshot)
+        ? undefined
+        : kind === 'bot'
+          ? bar
+          : kitchen;
+      const style = profile(settings, kind);
+      return {
+        printer: override?.gateway ?? printer,
+        payload: renderEscPosTicket({
+          zone: order.property?.timeZone,
+          internal: order.paymentMethod === 'owner_internal',
+          paper: order.property?.receiptPrintPaper,
+          style: { ...style, copies: override?.copies ?? style.copies },
+          department: serviceStation(lines[0]!.menuItemSnapshot),
+          kind: lines[0]!.outletMenuItem.kitchenStation === 'bar' ? 'bot' : 'kot',
+          number: order.number,
+          dailyNumber: order.dailyNumber,
+          outletName: localized(order.outlet.nameI18n),
+          destination: order.room
+            ? `Room ${order.room.number}`
+            : order.table
+              ? `Table ${order.table.label}`
+              : 'Counter / guest pickup',
+          placedAt: order.placedAt,
+          notes: order.notes,
+          items: lines.map((item) => {
+            const snapshot = object(item.menuItemSnapshot);
+            const options = item.outletMenuItem.menuItem.modifierGroups.flatMap(
+              (group) => group.options,
+            );
+            return {
+              quantity: item.quantity,
+              name: text(snapshot.name) || text(snapshot.baseName) || 'Menu item',
+              modifiers: array(snapshot.modifierDescriptions).length
+                ? array(snapshot.modifierDescriptions).filter(
+                    (m): m is string => typeof m === 'string',
+                  )
+                : array(snapshot.modifiers)
+                    .map((entry) => {
+                      if (typeof entry === 'string') return entry;
+                      const selected = object(entry);
+                      const option = options.find(
+                        (candidate) => candidate.id === selected.optionId,
+                      );
+                      return option ? localized(option.nameI18n) : '';
+                    })
+                    .filter(Boolean),
+              allergens:
+                order.property?.allergensEnabled === false
+                  ? []
+                  : array(snapshot.allergenTags).filter(
+                      (entry): entry is string => typeof entry === 'string',
+                    ),
+              notes: text(snapshot.notes) || null,
+            };
+          }),
         }),
-      }),
-    }));
+      };
+    });
     const payload = tickets[0]!.payload;
     const deliveries = tickets.map((t) => ({
       printer: t.printer,

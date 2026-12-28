@@ -2,7 +2,7 @@ import { available, staffSurface } from '../payment/collections-policy.js';
 import { ScopedTask } from '../staff/tasks.js';
 import { chargeSummary } from '../order/charge-report.js';
 import { issuePdf } from '../printer/snapshot.js';
-import { profiles, profile, recordDocument, copies } from '../printer/profiles.js';
+import { outletRules, profiles, profile, recordDocument, copies } from '../printer/profiles.js';
 import { letterhead } from '../printer/sheet.js';
 import { combined } from '../printer/bill.js';
 import { Res } from '@nestjs/common';
@@ -167,7 +167,8 @@ export class CheckController {
       include: { outlet: true },
     });
     const propertyId = t.outlet.propertyId;
-    const style = profile(await profiles(this.db, propertyId), 'combined'),
+    const settings = await profiles(this.db, propertyId),
+      style = profile(settings, 'combined'),
       head = await letterhead(this.db, propertyId);
     const bytes = await combined(
       head,
@@ -188,6 +189,13 @@ export class CheckController {
       id,
       c.rounds,
     );
+    const repeat = issued !== bytes;
+    const quantity =
+      outletRules(settings, outletId).find(
+        (r) => r.kind === 'combined' && r.event === (repeat ? 'reprint' : 'manual'),
+      )?.copies ?? style.copies;
+    if (!quantity)
+      throw new ConflictException('Printing is disabled for this document at this outlet.');
     await recordDocument(
       this.db,
       propertyId,
@@ -202,8 +210,10 @@ export class CheckController {
         'Content-Disposition',
         'inline; filename="combined-' + (style.paper ?? head.paper) + '.pdf"',
       )
+      .header('X-Order-Copy', repeat ? '1' : '0')
+      .header('X-Order-Copies', String(quantity))
       .type('application/pdf')
-      .send(Buffer.from(await copies(issued, style.copies)));
+      .send(Buffer.from(await copies(issued, quantity)));
   }
   @Post()
   @ScopedTask('waiter', 'tables.manage')

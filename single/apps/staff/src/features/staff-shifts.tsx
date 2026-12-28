@@ -348,7 +348,12 @@ function Reports({
       const excel = format === 'xlsx';
       const bytes = excel
         ? await sheet(report)
-        : await documentPdf(report, type, format === 'print' ? report.paper : 'a4');
+        : await documentPdf(
+            report,
+            type,
+            format === 'print' ? report.paper : 'a4',
+            format === 'print',
+          );
       const reference = 'Summary-' + r.id + '-' + r.updatedAt.replace(/\D/g, '');
       const file =
         'Shift-' +
@@ -367,6 +372,11 @@ function Reports({
                 user,
                 undefined,
                 report.zone,
+                {
+                  kind: ['main', 'full'].includes(type) ? 'summary' : type,
+                  repeat: report.marked,
+                  embedded: report.style?.copies,
+                },
               )) ?? 'Print status unavailable.')
             : await pos.saveSummary(bytes, format, user, file),
         );

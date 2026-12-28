@@ -336,6 +336,7 @@ export async function documentPdf(
   r: Report | BreakfastPrint | StationReport,
   detail: boolean | ReportType,
   paper = r.paper,
+  printing = true,
 ) {
   const variant = typeof detail === 'boolean' ? (detail ? 'full' : 'main') : detail;
   const main = variant === 'full' || variant === 'main';
@@ -394,7 +395,7 @@ export async function documentPdf(
   };
   let page = pdf.addPage([media, height]),
     y = pad;
-  const title = breakfast
+  let title = breakfast
     ? 'BREAKFAST DAILY SUMMARY'
     : variant === 'pending'
       ? 'NOT PAID'
@@ -488,7 +489,8 @@ export async function documentPdf(
       /* A damaged image must not prevent printing. */
     }
   }
-  if (!breakfast) center(r.property, roll ? font + 1 : 14, true);
+  if (!breakfast || !r.logo || r.style?.logo === false)
+    center(r.property, roll ? font + 1 : 14, true);
   y += 5;
   rule(y, 1);
   y += gap;
@@ -502,7 +504,11 @@ export async function documentPdf(
       if (design === 'heritage') rule(y + titleSize * 0.64 + 2.5, 0.45, start, start + len);
     }
   }
-  center(title, titleSize, true);
+  center(
+    title,
+    breakfast ? Math.min(titleSize, (width - 1) / measure(title, 1, true)) : titleSize,
+    true,
+  );
   y += 4;
   const ref = breakfast
     ? 'Breakfast'
@@ -619,6 +625,22 @@ export async function documentPdf(
       pair(label, value, false, small);
     pair('Time zone', r.zone, false, small);
     for (const group of r.breakfast) {
+      if (group.title === 'CONFIRMED ROOMS') {
+        used.push(y);
+        page = pdf.addPage([media, height]);
+        y = pad;
+        title = 'BREAKFAST DAILY SUMMARY II';
+        center(r.property, font, true);
+        center(
+          title,
+          breakfast ? Math.min(titleSize, (width - 1) / measure(title, 1, true)) : titleSize,
+          true,
+        );
+        y += gap;
+        if (r.reportId) pair('Report ID', r.reportId, true, small);
+        pair('Service date', r.day, false, small);
+        if (r.style?.staff !== false && r.operator) pair('Prepared by', r.operator, false, small);
+      }
       const headings = wrap(group.title, width, font + 1, true);
       const firstBlock = group.tiles
         ? tileSpace(group.tiles.length, group.columns)
@@ -986,10 +1008,26 @@ export async function documentPdf(
         page.setHeight(h);
       }
     });
-    if ((roll || station) && r.style && r.style.copies > 1) {
+    let quantity = printing ? (r.style?.copies ?? 1) : 1;
+    if (
+      printing &&
+      'outletId' in r &&
+      r.outletId &&
+      typeof window !== 'undefined' &&
+      !window.hotelPOS
+    ) {
+      const { route } = await import('./print-rules.js');
+      const plan = await route(r.outletId, undefined, {
+        kind: main ? 'summary' : variant,
+        repeat: r.marked,
+      });
+      quantity = plan.original?.copies ?? quantity;
+      if (!quantity) throw Error('Printing is disabled for this document at this outlet.');
+    }
+    if (quantity > 1) {
       const source = await PDFDocument.load(await pdf.save());
       const output = await PDFDocument.create();
-      for (let i = 0; i < r.style.copies; i++)
+      for (let i = 0; i < quantity; i++)
         for (const p of await output.copyPages(source, source.getPageIndices())) output.addPage(p);
       return (await output.save()).slice().buffer;
     }

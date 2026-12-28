@@ -1,3 +1,6 @@
+import { ForbiddenException } from '@nestjs/common';
+import { printRule } from '@hotelqr/contracts';
+import { outletRules } from '../printer/profiles.js';
 import { mergedReceipt } from '../finance/merged-payment.js';
 import { takesOrders } from '@hotelqr/contracts';
 import { available, staffSurface } from '../payment/collections-policy.js';
@@ -562,7 +565,9 @@ export class AssistedOrderController {
       select: { propertyId: true },
     });
     if (!o) throw new NotFoundException();
-    return { sales: automatic(await profiles(this.db, o.propertyId)).sales };
+    const rows = await profiles(this.db, o.propertyId);
+    const rule = printRule(outletRules(rows, outletId), 'sales', 'automatic');
+    return { sales: rule ? rule.copies > 0 : automatic(rows).sales };
   }
   @Post('outlets/:outletId/print-result')
   @ScopedTask('waiter', 'tables.manage', 'orders.take')
@@ -711,7 +716,17 @@ export class AssistedOrderController {
     const { kind, reprint: marked } = pdf;
     await recordDocument(this.db, order.propertyId, actor.id, kind, order.number, marked);
     // Two collated checks in ONE spool job. Never multiply other documents or downloaded PDFs.
-    const count = jobCopies(kind, !!output, !!query.print, marked, pdf.configuredCopies);
+    const rule =
+      query.print && output !== 'desktop'
+        ? printRule(
+            outletRules(await profiles(this.db, order.propertyId), outletId),
+            kind,
+            marked ? 'reprint' : 'manual',
+          )
+        : undefined;
+    if (rule?.copies === 0) throw new ForbiddenException('Printing disabled for this outlet.');
+    const count =
+      rule?.copies ?? jobCopies(kind, !!output, !!query.print, marked, pdf.configuredCopies);
     return reply
       .type('application/pdf')
       .header('X-Order-Reserved', output ? '1' : '0')

@@ -202,7 +202,7 @@ export function SummaryReport({
       const bytes =
         format === 'xlsx'
           ? await sheet(r)
-          : await documentPdf(r, variant, format === 'pdf' ? 'a4' : r.paper);
+          : await documentPdf(r, variant, format === 'pdf' ? 'a4' : r.paper, format === 'print');
       const filename = dates
         ? title.replaceAll(' ', '-') +
           '-' +
@@ -245,6 +245,11 @@ export function SummaryReport({
               operator,
               undefined,
               r.zone,
+              {
+                kind: ['main', 'full'].includes(variant) ? 'summary' : variant,
+                repeat: r.marked,
+                embedded: r.style?.copies,
+              },
             )) ?? 'Could not confirm the hotel time zone. Retry the reprint.')
           : await pos.saveSummary(bytes, format, operator, filename),
       );

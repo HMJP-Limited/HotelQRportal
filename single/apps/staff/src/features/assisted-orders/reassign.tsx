@@ -347,7 +347,7 @@ function Transfer({
               <label>
                 Reason
                 <ReasonField
-                  category="order"
+                  category="reassignment"
                   placeholder="For example, entered on behalf of a waiter"
                   value={reason}
                   onValueChange={(reasonText) => write(reasonText)}

@@ -411,7 +411,7 @@ function Review({ p }: { p: string }) {
               : 'I verified the receiving outlets. New portions will require staff review.'}
           </label>
           <ReasonField
-            category="order"
+            category="split"
             aria-label="Reason"
             required
             minLength={5}

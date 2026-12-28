@@ -1058,7 +1058,7 @@ function RestaurantForm({
           <label className="span-2">
             Reason for splitting
             <ReasonField
-              category="order"
+              category="split"
               value={reason}
               onValueChange={(reasonText) => setReason(reasonText)}
               minLength={3}

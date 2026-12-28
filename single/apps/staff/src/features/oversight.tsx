@@ -465,7 +465,7 @@ function Results({
                   ]
                 : [],
             )
-          : await documentPdf(r, 'full', format === 'pdf' ? 'a4' : r.paper);
+          : await documentPdf(r, 'full', format === 'pdf' ? 'a4' : r.paper, format === 'print');
       if (!pos)
         say(
           browserDocument(
@@ -506,6 +506,7 @@ function Results({
                 user,
                 undefined,
                 r.zone,
+                { kind: 'summary', repeat: r.marked, embedded: r.style?.copies },
               )) ?? 'Check printer')
             : await pos.saveSummary(bytes, format, user),
         );

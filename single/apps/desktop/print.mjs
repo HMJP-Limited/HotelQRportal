@@ -7,8 +7,18 @@ const warmed = parser.promise.then(() => parser, () => undefined);
 
 // Keep PDF parsing in the isolated print window. Embed the page content into
 // a clean document for export, without actions, attachments or links.
-window.renderReceipt = async (base64, reprint, save) => {
-  const bytes = Uint8Array.fromBase64(base64);
+window.renderReceipt = async (base64, reprint, save, rule={}) => {
+  let bytes = Uint8Array.fromBase64(base64);
+  if(rule.copies && rule.copies!==rule.embedded){
+    const {PDFDocument}=window.PDFLib;
+    const master=await PDFDocument.load(bytes);
+    const pages=master.getPageCount()/rule.embedded;
+    if(!Number.isInteger(pages)||pages<1||pages*rule.copies>30)throw Error('Invalid print page count');
+    const collated=await PDFDocument.create();
+    const ids=Array.from({length:pages},(_,i)=>i);
+    for(let n=0;n<rule.copies;n++)for(const p of await collated.copyPages(master,ids))collated.addPage(p);
+    bytes=await collated.save();
+  }
   const pdf = await getDocument({ worker: await warmed, data: bytes.slice(), isEvalSupported: false }).promise;
   if (pdf.numPages > 30) throw Error('Receipt too long');
   let pixels = 0,

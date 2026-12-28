@@ -569,7 +569,7 @@ export function Desk(p: Props) {
                       {!textMode && <MenuPhoto product={i} />}
                       <span className="pos-name">{i.name}</span>
                       <strong>
-                        {stockError(i, lines, 1) ||
+                        {(stockError(i, lines, 1) ? 'Out of stock' : '') ||
                           (i.serviceType && Number(i.priceMinor) === 0
                             ? 'Request service'
                             : money(i.priceMinor))}
@@ -578,10 +578,20 @@ export function Desk(p: Props) {
                         <Plus size={19} />
                       </span>
                     </button>
-                    {n > 0 && (
-                      <span className="pos-count">
-                        <Check size={13} />
-                        {n}
+                    {(i.stockLimit !== undefined || n > 0) && (
+                      <span
+                        className="pos-count"
+                        title={i.stockLimit === undefined ? 'In order' : 'Available to add'}
+                        data-empty={i.stockLimit !== undefined && n >= i.stockLimit}
+                      >
+                        {i.stockLimit !== undefined ? (
+                          Math.max(0, i.stockLimit - n)
+                        ) : (
+                          <>
+                            <Check size={13} />
+                            {n}
+                          </>
+                        )}
                       </span>
                     )}
                     <button

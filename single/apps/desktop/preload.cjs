@@ -30,8 +30,8 @@ if (process.isMainFrame && location.origin === 'https://staff.ternopildew.ltd.ng
     saveSummary: (bytes, format, operator, documentName) =>
       ipcRenderer.invoke('pos:saveSummary', bytes, format, operator, documentName),
     printers: () => ipcRenderer.invoke('pos:printers'),
-    print: (bytes, ref, outlet, operator, eventId, timeZone) =>
-      ipcRenderer.invoke('pos:print', bytes, ref, outlet, operator, eventId, timeZone),
+    print: (bytes, ref, outlet, operator, eventId, timeZone, plan) =>
+      ipcRenderer.invoke('pos:print', bytes, ref, outlet, operator, eventId, timeZone, plan),
     checkPrint: (operator, at) => ipcRenderer.invoke('pos:checkPrint', operator, at),
     jobs: (operator) => ipcRenderer.invoke('pos:jobs', operator),
     repairUpdater: () => ipcRenderer.invoke('pos:repairUpdater'),

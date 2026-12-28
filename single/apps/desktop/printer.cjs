@@ -46,3 +46,14 @@ function priorJobs(history) {
 }
 
 module.exports = { priorJobs, receiptQueue, receiptOptions, reprintStamp, validatePrintDocument };
+
+module.exports.printPlan = function printPlan(plan,previous){
+ const rule=previous?plan?.repeat:plan?.original;
+ if(!rule)return {};
+ if(rule.copies===0) throw Error('Printing is disabled for this document at this outlet.');
+ if(![1,2,3].includes(rule.copies)||![1,2,3].includes(plan.embedded))
+  throw Error('Invalid print quantity.');
+ const printer=rule.printer;
+ if(printer!==null&&(typeof printer!=='string'||!printer.trim()||printer.length>128||/[\\/\p{Cc}]|^fax$|onenote|print to pdf|xps document|portprompt|file:/iu.test(printer)))throw Error('Invalid printer destination.');
+ return {printer,copies:rule.copies,embedded:plan.embedded};
+};

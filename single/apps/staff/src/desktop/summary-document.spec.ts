@@ -349,3 +349,14 @@ it('keeps executive usage separate even for sealed reports and exports', async (
   expect(executive).toContain('<v>0</v>');
   expect(executive).toContain('<v>300</v>');
 });
+
+it.each(['a4', '80mm'])(
+  'collates %s report pages per print copy and keeps one set for download',
+  async (paper) => {
+    const { standardStyle } = await import('@hotelqr/contracts');
+    const r = { ...report, style: { ...standardStyle('summary'), copies: 2 } };
+    const printed = await PDFDocument.load(await documentPdf(r, true, paper));
+    const saved = await PDFDocument.load(await documentPdf(r, true, paper, false));
+    expect(printed.getPageCount()).toBe(saved.getPageCount() * 2);
+  },
+);

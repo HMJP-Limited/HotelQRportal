@@ -98,7 +98,7 @@ export function Handover({ outletId, property }: { outletId: string; property: s
                 <label>
                   Assignment reason
                   <ReasonField
-                    category="shift"
+                    category="reassignment"
                     required
                     minLength={3}
                     maxLength={200}

@@ -75,6 +75,15 @@ The print window validates the receipt in its sandbox. Thermal pages keep their 
 
 For a timestamped package set HQR_TIMESTAMP_URL to the approved HTTPS RFC 3161 service before running build.sh with signing enabled. Record the installer digest and verify the full certificate chain and timestamp on the target Windows image before stable release.
 
+### Outlet print rules in RC48.112
+
+In QR Admin, a Super Admin can open **Print & Document Management → Outlet Print Rules**. Choose the outlet, document and event. Select **Do not print**, one to three copies or **Use hotel default** to remove an override. Save and complete identity verification. Changes are audited. Reload before editing if another administrator saved first.
+
+- Configure manual prints, supported automatic events and reprints separately. Automatic preparation still requires an eligible station route. Automatic merged payment receipts require an explicit rule. A printing failure never calls for collecting payment again.
+- On Windows, enter the exact queue name installed on the affected terminals or leave the field empty for the terminal default. A missing named printer stops the job. Kitchen and bar gateways use their own configured printer IDs. Browser and mobile print dialogs select their own printers.
+- Merged checks and receipts use the combined bill template. The daily breakfast report uses the summary template and the configured rooms outlet. Each copy includes both sections in order. Long lists continue onto additional pages.
+- Verify routing with the intended outlet, terminal and paper size. Offline printing uses the last synced templates and rules. Let terminals reconnect after settings change.
+
 ### Check for updates
 
 Open POS terminal → Check for updates. QR Admin assigns releases. Leave POS open while the Windows service stages both signed packages. Finish print reviews, sync work and close tills. During the approved window, choose Close POS and install and confirm. Close all other POS sessions, then reopen after installation and check the version. An interactive RC24 or RC25 installation upgrades the service for immediate checks. Older service versions stage on their existing polling interval.

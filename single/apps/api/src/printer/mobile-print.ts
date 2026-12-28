@@ -1,3 +1,4 @@
+import { outletRules } from './profiles.js';
 import sharp from 'sharp';
 import { receiptHeader, storedBrand } from '../common/hotel-identity.js';
 import { thermalLogo } from '../order/receipt-platform.js';
@@ -27,6 +28,20 @@ import { RolesGuard } from '../auth/guards/roles.guard.js';
 import { CurrentUser, type StaffUserData } from '../common/decorators/request.decorators.js';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
 import { listRecords, renderRecord } from '../admin/print-management.js';
+import { printRule } from '@hotelqr/contracts';
+function outletAutomatic(rows: Awaited<ReturnType<typeof profiles>>, id: string) {
+  const defaults = automatic(rows);
+  const policy = outletRules(rows, id);
+  const enabled = (kind: string, base: boolean) => {
+    const rule = printRule(policy, kind, 'automatic');
+    return rule ? rule.copies > 0 : base;
+  };
+  return {
+    sales: enabled('sales', defaults.sales),
+    bar: enabled('bot', defaults.bar),
+    kitchen: enabled('kot', defaults.kitchen),
+  };
+}
 import { automatic, profiles, profile } from './profiles.js';
 
 const basket = z
@@ -337,7 +352,7 @@ export class MobilePrintController {
     });
     if (!device) throw new ForbiddenException();
     const setup = androidProfile(device, actor.roles, session.mobileVersion);
-    const rules = automatic(await profiles(this.db, propertyId));
+    const rules = outletAutomatic(await profiles(this.db, propertyId), outletId);
     const routes = setup?.routes.filter(
       (r) =>
         r.outletId === outletId &&
@@ -456,7 +471,7 @@ export class MobilePrintController {
     const { allowed, propertyId, property } = await this.authorize(actor, outletId);
     const rows = await profiles(this.db, propertyId);
     return {
-      automatic: automatic(rows),
+      automatic: outletAutomatic(rows, outletId),
       design: property.receiptPrintDesign,
       paper: property.receiptPrintPaper,
       margin: property.receiptPrintMarginMm,
@@ -465,6 +480,12 @@ export class MobilePrintController {
         return { kind, paper: style.paper ?? property.receiptPrintPaper, copies: style.copies };
       }),
     };
+  }
+  @Get('rules')
+  @Header('Cache-Control', 'private, no-store')
+  async rules(@CurrentUser() actor: StaffUserData, @site() outletId: string) {
+    const { propertyId } = await this.authorize(actor, outletId);
+    return outletRules(await profiles(this.db, propertyId), outletId);
   }
   @Get('templates')
   @Header('Cache-Control', 'private, no-store')
@@ -530,7 +551,8 @@ export class MobilePrintController {
       logo,
       monochrome,
       contact: receiptHeader(hotel.branding, identity),
-      automatic: automatic(rows),
+      automatic: outletAutomatic(rows, outletId),
+      rules: outletRules(rows, outletId),
       documents,
     };
   }

@@ -397,7 +397,7 @@ export function TableChecks({
                   say('');
                   try {
                     const op = currentUser()!.id;
-                    const { blob, name } = await fetchPrintPdf(
+                    const { blob, name, copies, repeat } = await fetchPrintPdf(
                       base + '/' + current.id + '/print.pdf',
                     );
                     if (!pos) {
@@ -413,6 +413,10 @@ export function TableChecks({
                         op,
                         ref,
                         'combined',
+                        undefined,
+                        repeat,
+                        undefined,
+                        copies,
                       ),
                     );
                   } catch {
