@@ -1,3 +1,4 @@
+import { io } from 'socket.io-client';
 import { GreetingsPage } from './administration/greetings.js';
 import { DirectorAccess } from './administration/director-access.js';
 import { StaffDirectory } from '@hotelqr/report-ui/staff-team';
@@ -795,6 +796,33 @@ function HotelCommandCenter({
     rememberOwnerProperty(identity.id, propertyId);
   }, [overview.data, propertyId, requestedPropertyId, identity.id]);
 
+  const approvals = useQuery({
+    queryKey: ['shift-approvals', propertyId, identity.id],
+    enabled: !!propertyId && !!overview.data,
+    queryFn: () =>
+      ownerApi<{ pending: number }>('/api/v1/staff/oversight/' + propertyId + '/shift-approvals'),
+    retry: false,
+    refetchInterval: 30000,
+  });
+  useEffect(() => {
+    if (!propertyId) return;
+    const socket = io('/realtime', { auth: (cb) => cb({ token: ownerAccessToken() }) });
+    const update = () => {
+      void queryClient.invalidateQueries({ queryKey: ['shift-approvals', propertyId] });
+      void queryClient.invalidateQueries({
+        queryKey: ['/api/v1/admin/properties/' + propertyId + '/shift-duty'],
+      });
+    };
+    socket.on('shift.changed', update);
+    socket.on('connect', update);
+    socket.on('auth.refresh', () => {
+      socket.disconnect();
+      socket.connect();
+    });
+    return () => {
+      socket.disconnect();
+    };
+  }, [propertyId, queryClient]);
   function navigate(next: Section, forProperty?: string) {
     if (!window.dispatchEvent(new Event('hotelqr:before-admin-navigation', { cancelable: true })))
       return;
@@ -870,6 +898,13 @@ function HotelCommandCenter({
             onSignOut();
           }}
         />
+        {!!approvals.data?.pending && (
+          <div role="alert">
+            <button className="apply" onClick={() => navigate('access/shifts')}>
+              Shift extensions awaiting approval ({approvals.data.pending})
+            </button>
+          </div>
+        )}
         {overview.data && propertyId && section !== 'software/resources' && (
           <ResourceAlert
             key={propertyId}

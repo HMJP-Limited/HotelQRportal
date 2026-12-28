@@ -131,7 +131,7 @@ describe('receipt printing', () => {
       const draw = vi.spyOn(PDFPage.prototype, 'drawText');
       const rectangle = vi.spyOn(PDFPage.prototype, 'drawRectangle');
       try {
-        const settings = { ...context, paper, kind: 'check' as const };
+        const settings = { ...context, paper, kind: 'check' as const, lookup: 'off' as const };
         const ordinary = await buildReceiptPdf(sample, 'Hotel', settings);
         expect(draw.mock.calls.map(([text]) => text)).not.toContain('Responsible person signature');
         const ordinaryBoxes = rectangle.mock.calls.length;
@@ -676,6 +676,38 @@ it.each(['barcode', 'qr'] as const)(
       expect(text()).not.toContain('9988776655');
     } finally {
       spy.mockRestore();
+    }
+  },
+);
+
+it.each(['check', 'sales'] as const)(
+  'prints exactly the selected lookup format on %s',
+  async (kind) => {
+    const text = vi.spyOn(PDFPage.prototype, 'drawText');
+    const images = vi.spyOn(PDFPage.prototype, 'drawImage');
+    const bars = vi.spyOn(PDFPage.prototype, 'drawRectangle');
+    try {
+      for (const lookup of [undefined, 'barcode', 'qr', 'off'] as const) {
+        text.mockClear();
+        images.mockClear();
+        bars.mockClear();
+        await buildReceiptPdf(sample, 'Test Hotel', { ...context, kind, lookup, paper: '58mm' });
+        const labels = text.mock.calls
+          .map(([label]) => label)
+          .filter((label) => label.includes('STAFF LOOKUP'));
+        expect(labels).toHaveLength(lookup === 'off' ? 0 : 1);
+        expect(images.mock.calls).toHaveLength(lookup === 'qr' ? 1 : 0);
+        const barcode = !lookup || lookup === 'barcode';
+        expect(bars.mock.calls.some(([rect]) => rect?.height === 36 && (rect.width ?? 0) < 2)).toBe(
+          barcode,
+        );
+        if (barcode) expect(labels[0]).toMatch(/\d{20}$/);
+        if (lookup === 'qr') expect(labels[0]).toContain('HQA5199E3C5A6E4F58');
+      }
+    } finally {
+      text.mockRestore();
+      images.mockRestore();
+      bars.mockRestore();
     }
   },
 );

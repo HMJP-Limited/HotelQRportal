@@ -321,6 +321,40 @@ export class AssistedOrderController {
     return { limit: availableStock(item.menuItem, item) };
   }
 
+  @Get('outlets/:id/favourites')
+  @ScopedTask('waiter', 'tables.manage', 'orders.take')
+  @Header('Cache-Control', 'private, no-store')
+  async favourites(@CurrentUser() actor: StaffUserData, @Param('id', ParseUUIDPipe) id: string) {
+    const outlet = await this.db.outlet.findFirst({
+      where: { ...assistedOutletScope(actor), id, status: 'active' },
+      select: { propertyId: true },
+    });
+    if (!outlet) throw new NotFoundException('Outlet unavailable');
+    const totals = await this.db.orderItem.groupBy({
+      by: ['outletMenuItemId'],
+      where: {
+        status: { notIn: ['cancelled', 'voided', 'refunded'] },
+        order: {
+          propertyId: outlet.propertyId,
+          outletId: id,
+          isSynthetic: false,
+          status: { notIn: ['cart_pending', 'cancelled', 'voided', 'expired', 'refunded'] },
+          paymentMethod: { not: 'owner_internal' },
+          ...creditedOrders(actor.id),
+        },
+      },
+      _sum: { quantity: true },
+    });
+    return totals
+      .filter((t) => (t._sum.quantity ?? 0) > 0)
+      .sort(
+        (a, b) =>
+          b._sum.quantity! - a._sum.quantity! ||
+          a.outletMenuItemId.localeCompare(b.outletMenuItemId),
+      )
+      .map((t) => t.outletMenuItemId);
+  }
+
   @Get('outlets/:id')
   @ScopedTask('waiter', 'tables.manage', 'orders.take')
   async context(

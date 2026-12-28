@@ -76,3 +76,15 @@ html[data-pos] .staff-shell:has(.pos-duty-notice) {
   clip-path: inset(50%);
   overflow: hidden;
 }
+
+.pos-duty-lock {
+  padding: 24px;
+  max-width: 640px;
+  margin: 10vh auto 20px;
+}
+.pos-duty-lock .ops-button {
+  margin-inline-end: 8px;
+}
+.pos-duty-notice {
+  flex-wrap: wrap;
+}

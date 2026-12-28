@@ -51,7 +51,7 @@ import {
   policySchema,
   attempt,
   staffSurface,
-  lookupCode,
+  slipOrderFilter,
   releaseAt,
   type Policy,
   type Attempt,
@@ -158,17 +158,14 @@ export class StaffCollections {
     @Query('code') code: string,
   ) {
     const { propertyId } = await this.outlet(outlet, actor);
-    if (typeof code !== 'string' || !/^HQ[A-F0-9]{16}$/.test(code))
-      throw new BadRequestException('Scan a Guest Check');
-    const v = code.slice(2).toLowerCase(),
-      start = v.slice(0, 8) + '-' + v.slice(8, 12) + '-' + v.slice(12) + '-';
+    const id = slipOrderFilter(code);
+    if (!id) throw new BadRequestException('Scan a Guest Check or Sales Receipt');
     const rows = await this.service.db.order.findMany({
-      where: { id: { startsWith: start }, outletId: outlet, propertyId, isSynthetic: false },
+      where: { id, outletId: outlet, propertyId, isSynthetic: false },
       include: billPayments,
       take: 2,
     });
-    if (rows.length !== 1 || lookupCode(rows[0].id) !== code)
-      throw new NotFoundException('Check not found in this outlet');
+    if (rows.length !== 1) throw new NotFoundException('Slip not found in this outlet');
     const o = rows[0];
     return {
       id: o.id,

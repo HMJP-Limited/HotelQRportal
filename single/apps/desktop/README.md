@@ -109,3 +109,7 @@ RC25 keeps the update dialog polling while other POS widgets refresh. Leave the 
 ### Windows updater repair
 
 From RC35, open **POS terminal → Repair updater** or choose **HotelQR Updater Repair** from Windows Start. Both paths use the signed copy installed on this PC. Follow the [repair and diagnostics instructions](updates/README.md) before changing the Windows service.
+
+## RC48.116
+
+Cashiers start a shift before trading and can request an extension when it ends. Scan a guest check or sales receipt in Till to review the order before taking payment. QR Admin controls barcode and QR printing. Food and drink favourites rank separately. Items Sold and breakfast worksheets use the compact layouts.

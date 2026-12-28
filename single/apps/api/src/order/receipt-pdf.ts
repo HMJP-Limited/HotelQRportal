@@ -1,5 +1,5 @@
 import JsBarcode from 'jsbarcode';
-import { lookupCode } from '../payment/collections-policy.js';
+import { lookupCode, slipBarcode } from '../payment/collections-policy.js';
 import type { PrintStyle } from '@hotelqr/contracts';
 import { receiptFont, thermalLogo, receiptCode, invoiceImage } from './receipt-platform.js';
 import { PDFDocument, rgb, type PDFFont, type PDFImage, type PDFPage } from 'pdf-lib';
@@ -985,40 +985,38 @@ async function renderReceipt(
       aligned('Valid until ' + stamp(transfer.expires, zone), 'center', false, 8);
       aligned('Use once for this order only', 'center', false, 8);
     }
-    if (context.lookup && context.lookup !== 'off') {
-      const code = lookupCode(receipt.order.id);
-      if (context.lookup === 'qr') {
-        const img = await document.embedPng(await receiptCode(code, 192));
-        ensure(94);
-        page!.drawImage(img, { x: (pageWidth - 72) / 2, y: y - 73, width: 72, height: 72 });
-        y -= 78;
-      } else {
-        const bars: { encodings?: { data: string }[] } = {};
-        JsBarcode(bars, code, { format: 'CODE128', displayValue: false });
-        const bits = bars.encodings!.map((e) => e.data).join('');
-        const step = Math.min(content / (bits.length + 24), 1.2);
-        ensure(60);
-        let x = (pageWidth - step * bits.length) / 2;
-        for (const bit of bits) {
-          if (bit === '1')
-            page!.drawRectangle({ x, y: y - 40, width: step, height: 36, color: ink });
-          x += step;
-        }
-        y -= 47;
-      }
-      aligned('STAFF LOOKUP  ' + code, 'center', false, 7, grey);
-    }
   }
-  // The lookup carries no payment or guest data. Staff must verify the live record.
-  if (!context.local && kind === 'sales' && /^[a-f0-9-]{36}$/i.test(receipt.order.id)) {
-    const lookup = await document.embedPng(
-      await receiptCode('hotelqr:receipt:' + receipt.order.id, 192),
-    );
-    ensure(91);
-    y -= 6;
-    page!.drawImage(lookup, { x: (pageWidth - 72) / 2, y: y - 72, width: 72, height: 72 });
-    y -= 74;
-    aligned('Staff receipt lookup', 'center', false, 7, grey);
+  const lookup = context.lookup ?? 'barcode';
+  if (
+    !context.local &&
+    !ownerMeal &&
+    (kind === 'check' || kind === 'sales') &&
+    lookup !== 'off' &&
+    /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(receipt.order.id)
+  ) {
+    const code = lookup === 'qr' ? lookupCode(receipt.order.id) : slipBarcode(receipt.order.id);
+    if (lookup === 'qr') {
+      const img = await document.embedPng(await receiptCode(code, 192));
+      ensure(94);
+      page!.drawImage(img, { x: (pageWidth - 72) / 2, y: y - 73, width: 72, height: 72 });
+      y -= 78;
+    } else {
+      const bars: { encodings?: { data: string }[] } = {};
+      JsBarcode(bars, code, { format: 'CODE128', displayValue: false });
+      const bits = bars.encodings!.map((e) => e.data).join('');
+      // Align modules to whole dots on common 203 dpi receipt printers.
+      const dot = 72 / 203;
+      const step = Math.min(Math.floor(content / (bits.length + 22) / dot), 3) * dot;
+      ensure(60);
+      let x = Math.round((pageWidth - step * bits.length) / (2 * dot)) * dot;
+      for (const bit of bits) {
+        if (bit === '1')
+          page!.drawRectangle({ x, y: y - 40, width: step, height: 36, color: rgb(0, 0, 0) });
+        x += step;
+      }
+      y -= 47;
+    }
+    aligned('STAFF LOOKUP  ' + code, 'center', false, 7, grey);
   }
   if (ownerMeal) {
     const gap = 17;

@@ -1,4 +1,7 @@
-import { AllowTask } from '../staff/tasks.js';
+import { cashierProperties, checkedIn } from '../auth/cashier-duty.js';
+import { RealtimeGateway } from '../realtime/realtime.gateway.js';
+import { pendingApprovals } from './staff-shifts.js';
+import { AllowTask, myTasks } from '../staff/tasks.js';
 import { boardQuery, boardShift, outputQuery, shiftBoard, shiftOutput } from './staff-shifts.js';
 import { preferences, configure, shiftHistory, detail } from '../reports/shift-reports.js';
 import {
@@ -11,6 +14,7 @@ import {
   Header,
   Headers,
   NotFoundException,
+  Optional,
   Param,
   ParseUUIDPipe,
   Post,
@@ -97,6 +101,8 @@ const snapshot = (shift: Pick<StaffShift, 'startsAt' | 'endsAt'>) => ({
   endsAt: shift.endsAt.toISOString(),
 });
 const dutySelect = {
+  status: true,
+  outletId: true,
   id: true,
   startsAt: true,
   endsAt: true,
@@ -173,6 +179,20 @@ async function plannedDuty(
   const roles = actor.roles
     .filter((r) => r.propertyId === propertyId && (!r.outletId || r.outletId === outlet.id))
     .map((r) => r.role);
+  const assigned = await latestDuty(db, propertyId, actor.id, now);
+  if (
+    assigned?.origin === 'roster' &&
+    assigned.status === 'scheduled' &&
+    assigned.endsAt > now &&
+    cashierProperties(actor).includes(propertyId)
+  ) {
+    if (
+      (assigned.outletId && assigned.outletId !== outlet.id) ||
+      clock(info.zone, assigned.startsAt).date !== input.day
+    )
+      throw new BadRequestException('Choose the assigned outlet and shift start date.');
+    return { ...assigned, zone: info.zone, name: 'Assigned shift', role: roles[0]! };
+  }
   const [edition] = await db.$queryRaw<Edition[]>`
     SELECT revision,effective::text,settings FROM shift_plans WHERE property_id=${propertyId}
     AND effective<=${input.day}::date ORDER BY revision DESC LIMIT 1`;
@@ -265,7 +285,56 @@ export class ShiftDutyController {
   constructor(
     private db: PrismaClient,
     private auth: AuthService,
+    @Optional() private gateway?: RealtimeGateway,
   ) {}
+
+  // Re-check current roles, outlet coverage and granular write grants. The
+  // socket carries only an invalidation. The approval queue is durable.
+  private async notify(p: string, staffId: string) {
+    if (!this.gateway) return;
+    try {
+      this.gateway.shiftChanged(p, [staffId]);
+      const ids = await this.db.$queryRaw<{ id: string }[]>`
+        SELECT DISTINCT a."userId" AS id FROM role_assignments a
+        LEFT JOIN staff_effective_grants g ON g.assignment_id=a.id AND g.user_id=a."userId"
+        WHERE a."propertyId"=${p} AND a."userId"<>${staffId}
+        AND (a.role IN ('group_admin','property_admin','hotel_manager','supervisor') OR 'shifts.manage'=ANY(g.tasks))`;
+      const users = await this.db.user.findMany({
+        where: { id: { in: ids.map((r) => r.id) }, status: 'active' },
+        select: {
+          id: true,
+          name: true,
+          email: true,
+          roleAssignments: { where: { propertyId: p } },
+        },
+      });
+      await Promise.allSettled(
+        users.map(async (u) => {
+          const roles = u.roleAssignments
+            .filter((r) => r.scope !== 'unassigned')
+            .map((r) => ({ propertyId: p, role: r.role, outletId: r.outletId ?? undefined }));
+          const actor: Actor = { id: u.id, name: u.name, email: u.email, propertyId: p, roles };
+          actor.grants = await myTasks(this.db, actor);
+          if (
+            (await pendingApprovals(this.db, p, actor)) ||
+            roles.some((r) => !r.outletId && ['group_admin', 'property_admin'].includes(r.role))
+          )
+            this.gateway!.shiftChanged(p, [actor.id]);
+        }),
+      );
+    } catch {
+      // A transport outage must not turn an already committed request into a failed submission.
+      console.warn('Shift notification unavailable. The approval queue will refresh on reconnect.');
+    }
+  }
+
+  @Get('staff/oversight/:propertyId/shift-approvals')
+  @AllowTask('shifts.manage')
+  @Header('Cache-Control', 'private, no-store')
+  async approvals(@Param('propertyId', ParseUUIDPipe) p: string, @CurrentUser() a: Actor) {
+    allow(a, p);
+    return { pending: await pendingApprovals(this.db, p, a) };
+  }
 
   private admin(actor: Actor, propertyId: string, token?: string, write = false) {
     allow(actor, propertyId, true);
@@ -310,7 +379,7 @@ export class ShiftDutyController {
     @Headers('x-step-up-token') token?: string,
   ) {
     allow(a, p);
-    await transaction(this.db, async (tx) => {
+    const recipient = await transaction(this.db, async (tx) => {
       const s = await boardShift(tx, p, a, id, input.updatedAt, true);
       if (!this.auth.verifyStepUp(token, a.id))
         throw new ForbiddenException({
@@ -364,7 +433,9 @@ export class ShiftDutyController {
         },
         input.reason,
       );
+      return s.userId;
     });
+    await this.notify(p, recipient);
     return { saved: true };
   }
 
@@ -421,7 +492,13 @@ export class ShiftDutyController {
       outlets,
       shift,
       extension,
-      state: shift ? (shift.endsAt > info.now ? 'active' : 'ended') : 'unstarted',
+      state: !shift
+        ? 'unstarted'
+        : shift.endsAt <= info.now || shift.status !== 'scheduled'
+          ? 'ended'
+          : cashierProperties(a).includes(p) && !(await checkedIn(this.db, p, a.id, shift))
+            ? 'unstarted'
+            : 'active',
     };
   }
 
@@ -450,8 +527,18 @@ export class ShiftDutyController {
         if (
           +latest.startsAt === Date.parse(input.startsAt) &&
           +latest.endsAt === Date.parse(input.endsAt)
-        )
+        ) {
+          if (latest.status !== 'scheduled') throw new ConflictException('This shift is closed.');
+          if (!(await checkedIn(tx, p, a.id, latest))) {
+            await plannedDuty(tx, p, a, input, now);
+            await audit(tx, a, p, latest.id, 'checked_in', undefined, {
+              ...snapshot(latest),
+              serviceDate: input.day,
+              ruleOutletId: input.outletId,
+            });
+          }
           return;
+        }
         throw new ConflictException('You already have an active shift.');
       }
       const planned = await plannedDuty(tx, p, a, input, now);
@@ -493,6 +580,11 @@ export class ShiftDutyController {
       const { now, zone } = await hotel(tx, p);
       const shift = await latestDuty(tx, p, a.id, now);
       if (!shift || shift.id !== id) throw new NotFoundException('This is not your latest shift.');
+      if (
+        shift.status !== 'scheduled' ||
+        (cashierProperties(a).includes(p) && !(await checkedIn(tx, p, a.id, shift)))
+      )
+        throw new ConflictException('Only a checked-in shift can be extended.');
       if (shift.endsAt > now) throw new ConflictException('Your current shift is still active.');
       const requestedEnd = localShiftTime(input.requestedEnd, zone);
       if (requestedEnd <= now)
@@ -529,6 +621,7 @@ export class ShiftDutyController {
         input.reason,
       );
     });
+    await this.notify(p, a.id);
     return this.status(p, a);
   }
 
@@ -603,7 +696,7 @@ export class ShiftDutyController {
     @Headers('x-step-up-token') token?: string,
   ) {
     this.admin(a, p, token, true);
-    await transaction(this.db, async (tx) => {
+    const recipient = await transaction(this.db, async (tx) => {
       const { zone, now } = await hotel(tx, p);
       const shift = await tx.staffShift.findFirst({
         where: { id, propertyId: p, status: { not: 'cancelled' } },
@@ -636,7 +729,9 @@ export class ShiftDutyController {
         snapshot({ startsAt, endsAt }),
         input.reason,
       );
+      return shift.userId;
     });
+    if (recipient) await this.notify(p, recipient);
     return { saved: true };
   }
 
@@ -649,7 +744,7 @@ export class ShiftDutyController {
     @Headers('x-step-up-token') token?: string,
   ) {
     this.admin(a, p, token, true);
-    await transaction(this.db, async (tx) => {
+    const recipient = await transaction(this.db, async (tx) => {
       const { zone, now } = await hotel(tx, p);
       const request = await tx.staffShiftExtension.findFirst({
         where: { propertyId: p, id, shift: { propertyId: p, status: { not: 'cancelled' } } },
@@ -694,7 +789,9 @@ export class ShiftDutyController {
         },
         input.reason,
       );
+      return shift.userId;
     });
+    await this.notify(p, recipient);
     return { saved: true };
   }
 }

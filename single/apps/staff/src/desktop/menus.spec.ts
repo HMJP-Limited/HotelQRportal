@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { menuView, sectionOf, serviceShortcuts } from './menus.js';
+import { favouriteMenu, menuView, sectionOf, serviceShortcuts } from './menus.js';
 import type { Context, Item } from '../features/assisted-orders/page.js';
 
 const food = { id: 'rice', menuSection: 'food' } as Item;
@@ -52,3 +52,23 @@ it('keeps the five complimentary requests distinct, with an uncropped photo for 
     expect(sectionOf(item)).toBe('services');
   }
 });
+
+it.each(['food', 'drinks'] as const)(
+  'ranks 16 %s items before manual favourites independently',
+  (section) => {
+    const list = ['drinks', 'food'].flatMap((menuSection) =>
+      Array.from({ length: 21 }, (_, i) => ({ id: menuSection + i, menuSection }) as Item),
+    );
+    const ranked = list.filter((i) => !i.id.endsWith('20')).map((i) => i.id);
+    const ids = [section + '20', section + '19', section + '0', section + '17', 'retired'];
+    const result = favouriteMenu(menuView({ ...menu, items: list }, section).items, ranked, ids);
+    expect(result.automatic.size).toBe(16);
+    expect(result.items.map((i) => i.id)).toEqual([
+      ...Array.from({ length: 16 }, (_, i) => section + i),
+      section + '17',
+      section + '19',
+      section + '20',
+    ]);
+    expect(favouriteMenu(result.items, [], ids).automatic.size).toBe(0);
+  },
+);

@@ -1,3 +1,4 @@
+import { CashierDuty } from './src/CashierDuty';
 import { StationReceiver } from './src/Workspaces31';
 import { Register } from './src/Register31';
 import { Workspaces } from './src/Workspaces31';
@@ -1165,7 +1166,9 @@ export default function App() {
             {(loaded || error) &&
               (client ? (
                 <KeyboardAvoidingView behavior="padding" style={s.fill}>
-                  {client.localOnly ? <OfflineStation c={client} /> : <Portal client={client} />}
+                  <CashierDuty c={client}>
+                    {client.localOnly ? <OfflineStation c={client} /> : <Portal client={client} />}
+                  </CashierDuty>
                 </KeyboardAvoidingView>
               ) : (
                 <SignIn

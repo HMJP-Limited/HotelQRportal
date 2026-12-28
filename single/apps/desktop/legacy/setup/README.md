@@ -48,3 +48,7 @@ the .msu extension. Extract Win7AndW2K8R2-KB3191566-x64.msu from the WMF ZIP as
 - https://download.microsoft.com/download/f/3/a/f3a6af84-da23-40a5-8d1c-49cc10c8e76f/NDP48-x86-x64-AllOS-ENU.exe
 - https://download.microsoft.com/download/6/f/5/6f5ff66c-6775-42b0-86c4-47d41f2da187/Win7AndW2K8R2-KB3191566-x64.zip
 - https://www.microsoft.com/pki/certs/MicRooCerAut2011_2011_03_22.crt
+
+## RC48.116
+
+Cashiers start a shift before trading and can request an extension when it ends. Scan a guest check or sales receipt in Till to review the order before taking payment. QR Admin controls barcode and QR printing. Food and drink favourites rank separately. Items Sold and breakfast worksheets use the compact layouts.

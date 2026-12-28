@@ -177,3 +177,32 @@ it('syncs only template data for the assigned outlet and respects contact prefer
     'kot',
   );
 });
+
+it('verifies old and new slips in the authorized outlet only and rejects ambiguous matches', async () => {
+  const record = { number: 'TEST' };
+  const findMany = vi.fn().mockResolvedValue([record]);
+  const controller = new MobilePrintController({
+    outlet: { findFirst: async () => ({ propertyId: 'hotel' }) },
+    order: { findMany },
+  } as never);
+  const id = '00000000-0000-4000-8000-000000000001';
+  for (const code of [id, 'HQ0000000000004000', '00000000000000016384']) {
+    expect(await controller.verify(actor('cashier'), 'pool', code)).toEqual(record);
+    expect(findMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        where: {
+          propertyId: 'hotel',
+          outletId: 'pool',
+          isSynthetic: false,
+          id: code === id ? id : { startsWith: '00000000-0000-4000-' },
+        },
+        take: 2,
+      }),
+    );
+  }
+  await expect(controller.verify(actor('cashier'), 'bar', id)).rejects.toThrow();
+  await expect(controller.verify(actor('cashier'), 'pool', '123')).rejects.toThrow();
+  expect(findMany).toHaveBeenCalledTimes(3);
+  findMany.mockResolvedValue([record, record]);
+  await expect(controller.verify(actor('cashier'), 'pool', 'HQ0000000000004000')).rejects.toThrow();
+});

@@ -1,3 +1,5 @@
+import { connectStaffRealtime } from '../lib/realtime.js';
+import type { ReactNode } from 'react';
 import { ReasonField } from '@hotelqr/report-ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CalendarClock, X } from 'lucide-react';
@@ -40,10 +42,14 @@ export function ShiftDuty({
   propertyId,
   userId,
   online,
+  children,
+  signOut,
 }: {
   propertyId: string;
   userId: string;
   online: boolean;
+  children?: ReactNode;
+  signOut?: () => void;
 }) {
   const path = '/api/v1/staff/properties/' + propertyId + '/shift-duty';
   const client = useQueryClient();
@@ -52,6 +58,8 @@ export function ShiftDuty({
     queryKey,
     queryFn: ({ signal }) => api<Duty>(path, { signal }),
     enabled: online,
+    refetchOnMount: 'always',
+    gcTime: 0,
     refetchInterval: (result) => {
       const state = result.state.data;
       if (state?.state !== 'active' || !state.shift) return 15000;
@@ -60,7 +68,36 @@ export function ShiftDuty({
     },
     retry: false,
   });
-  const duty = q.data;
+  const [tick, refresh] = useState(0);
+  const expiry =
+    q.data?.shift && q.data.state === 'active'
+      ? q.dataUpdatedAt + Date.parse(q.data.shift.endsAt) - Date.parse(q.data.now)
+      : 0;
+  useEffect(() => {
+    if (!expiry || expiry <= Date.now()) return;
+    const timer = setTimeout(
+      () => {
+        refresh((n) => n + 1);
+        void q.refetch();
+      },
+      expiry - Date.now() + 1,
+    );
+    return () => clearTimeout(timer);
+  }, [expiry, tick]);
+  useEffect(() => {
+    if (!online || !signOut) return;
+    const socket = connectStaffRealtime();
+    socket.on('shift.changed', ({ property }) => {
+      if (property === propertyId) void q.refetch();
+    });
+    return () => {
+      socket.disconnect();
+    };
+  }, [propertyId, online, !!signOut]);
+  const duty =
+    q.data?.state === 'active' && expiry && expiry <= Date.now()
+      ? { ...q.data, state: 'ended' as const }
+      : q.data;
   const first = useRef(true);
   const dialog = useRef<HTMLDialogElement>(null);
   const [panel, view] = useState<Panel>();
@@ -137,12 +174,42 @@ export function ShiftDuty({
     preview.reset();
     command.reset();
   }
-  if (!duty || !duty.outlets.length) return null;
+  if (
+    signOut &&
+    (!duty || q.isError || !duty.outlets?.length || (duty.state === 'active' && !expiry))
+  )
+    return (
+      <main className="pos-duty-lock">
+        <h1>Cashier shift</h1>
+        <p role="status">
+          {q.isFetching
+            ? 'Checking your shift…'
+            : 'An active shift could not be verified. Connect and try again.'}
+        </p>
+        <button className="ops-button" onClick={() => void q.refetch()}>
+          Retry
+        </button>
+        <button className="ops-button" onClick={signOut}>
+          Sign out
+        </button>
+      </main>
+    );
+  if (!duty || !duty.outlets?.length) return null;
+  if (signOut && duty.state === 'active') return <>{children}</>;
   const pending = duty.extension?.status === 'pending';
   const busy = command.isPending || preview.isPending;
   const end = duty.shift && stamp(duty.shift.endsAt, duty.zone);
   return (
     <>
+      {signOut && (
+        <header className="pos-duty-lock">
+          <h1>Cashier shift</h1>
+          <p>Start a shift or wait for an approved extension to use the till.</p>
+          <button className="ops-button" onClick={signOut}>
+            Sign out
+          </button>
+        </header>
+      )}
       {duty.state !== 'active' && (
         <section className="pos-duty-notice" aria-label="Shift notice">
           <CalendarClock size={18} aria-hidden />
@@ -168,7 +235,7 @@ export function ShiftDuty({
             disabled={!online}
             onClick={() => open('start')}
           >
-            {duty.state === 'ended' ? 'Start another shift' : 'Set shift start date'}
+            {duty.state === 'ended' ? 'Start another shift' : 'Start shift'}
           </button>
         </section>
       )}

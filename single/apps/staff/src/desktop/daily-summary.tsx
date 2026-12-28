@@ -505,7 +505,13 @@ export function SummaryReport({
                 </p>
               </>
             )}
-            {tab === 'items' && <ItemCountTable items={r.items} money={money} />}
+            {tab === 'items' && (
+              <ItemCountTable
+                key={JSON.stringify([r.id, r.outletId, r.from, r.to, r.operator, r.issued])}
+                items={r.items}
+                money={money}
+              />
+            )}
             {tab === 'transactions' && (
               <>
                 {!r.bills.length && !r.receipts.length ? (

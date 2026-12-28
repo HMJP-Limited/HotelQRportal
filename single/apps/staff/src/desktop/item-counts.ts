@@ -41,3 +41,13 @@ export function itemCounts(items: Report['items']) {
     for (const key of Object.keys(totals) as (keyof typeof totals)[]) totals[key] += row[key];
   return { lines, totals };
 }
+
+export const itemColumns = ['SOLD', 'EXEC', 'TOTAL', 'ST-B4', 'ST-A', 'VERIFIED CHECK'] as const;
+
+export function itemLabel(lines: ReturnType<typeof itemCounts>['lines'], index: number) {
+  const item = lines[index]!;
+  const duplicate = lines[index - 1]?.name === item.name || lines[index + 1]?.name === item.name;
+  return duplicate && item.stock
+    ? [item.name, item.stock.stockOutlet, item.stock.sku].filter(Boolean).join(' · ')
+    : item.name;
+}

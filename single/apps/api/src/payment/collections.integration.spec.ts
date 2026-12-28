@@ -5,7 +5,7 @@ import { TenantPrismaClient } from '../prisma/tenant-prisma-client.js';
 import { runWithTenantScope } from '../prisma/tenant-context.js';
 import { CollectionsService } from './collections.service.js';
 import { CollectionEvents, GuestCollections, StaffCollections } from './collections.controller.js';
-import { policyOf, lookupCode, available } from './collections-policy.js';
+import { policyOf, lookupCode, slipBarcode, available } from './collections-policy.js';
 import { checkSignature } from './collection-gateway.js';
 
 const db = new TenantPrismaClient();
@@ -214,9 +214,24 @@ it('allocates once, declines wrong amounts, verifies payment, survives retries a
     'No safe account',
   );
   const staff = new StaffCollections(service);
-  expect((await staff.lookup(outletId, { id: randomUUID() } as never, lookupCode(o.id))).due).toBe(
-    0,
+  const actor = { id: randomUUID() } as never;
+  const codes = [lookupCode(o.id).toLowerCase(), slipBarcode(o.id), 'hotelqr:receipt:' + o.id];
+  for (const code of codes) {
+    expect(await staff.lookup(outletId, actor, code)).toMatchObject({ id: o.id, due: 0 });
+  }
+  expect(await staff.lookup(outletId, actor, slipBarcode(other.id))).toMatchObject({
+    id: other.id,
+    due: other.totalMinor,
+  });
+  await expect(staff.lookup(outletId, actor, '99999999999999999999')).rejects.toThrow(
+    'Scan a Guest Check',
   );
+  await expect(
+    staff.lookup(outletId, actor, 'hotelqr:receipt:' + o.id.slice(0, -12) + '000000000000'),
+  ).rejects.toThrow('Slip not found');
+  await expect(
+    staff.lookup(outletId, { ...(actor as object), lockedStation: true } as never, codes[1]!),
+  ).rejects.toThrow();
 });
 it('simultaneous orders cannot acquire the same account, ambiguous credits are quarantined with dual review', async () => {
   await active();

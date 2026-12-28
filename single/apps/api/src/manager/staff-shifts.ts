@@ -132,6 +132,14 @@ async function roster(tx: Tx, p: string, a: Actor, where: Prisma.StaffShiftWhere
     ];
   });
 }
+export async function pendingApprovals(db: Tx, p: string, a: Actor) {
+  const scope = access(a, p, true);
+  if (!scope.all && !scope.ids.length) return 0;
+  const rows = await roster(db, p, a, {
+    extensions: { some: { propertyId: p, status: 'pending' } },
+  });
+  return rows.filter((r) => r.canManage && r.extension?.status === 'pending').length;
+}
 type Shift = Awaited<ReturnType<typeof roster>>[number];
 export async function boardShift(
   tx: Tx,
@@ -215,10 +223,14 @@ export async function shiftBoard(
         today = clock(zone, now).date,
         day = q.day ?? today;
       const range = dateWindow(day, day, zone);
-      const shifts = await roster(tx, p, a, {
-        startsAt: { lt: range.end },
-        endsAt: { gt: range.start },
-      });
+      const shifts = await roster(
+        tx,
+        p,
+        a,
+        q.filter === 'pending'
+          ? { extensions: { some: { propertyId: p, status: 'pending' } } }
+          : { startsAt: { lt: range.end }, endsAt: { gt: range.start } },
+      );
       const state = (s: Shift) =>
         s.startsAt > now ? 'upcoming' : s.endsAt <= now ? 'ended' : 'active';
       const pending = (s: Shift) => s.extension?.status === 'pending';

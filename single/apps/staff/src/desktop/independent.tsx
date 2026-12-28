@@ -80,6 +80,16 @@ export function IndependentPOS({ session }: { session: LocalShift }) {
     }, 1000);
     return () => clearInterval(timer);
   }, [session.until]);
+  if (
+    session.user.roles.some((r) => r.role === 'cashier') &&
+    !session.user.roles.some((r) => r.role === 'group_admin')
+  )
+    return (
+      <main className="pos-duty-lock">
+        Connect to verify your cashier shift.{' '}
+        <button onClick={() => void pos?.lock()}>Sign out</button>
+      </main>
+    );
   return (
     <div className="independent-pos">
       <header>

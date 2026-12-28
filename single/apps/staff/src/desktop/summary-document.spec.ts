@@ -361,7 +361,7 @@ it.each(['a4', '80mm'])(
   },
 );
 
-it.each(['58mm', '80mm', 'a4'])(
+it.each(['58mm', '76mm', '80mm', 'a4', 'a5', 'letter'])(
   'keeps bar balances separate and shows zero versus unknown on %s',
   async (paper) => {
     const items = [
@@ -386,8 +386,25 @@ it.each(['58mm', '80mm', 'a4'])(
         .map(([s]) => s)
         .join(' ')
         .replace(/\s+/g, ' ');
-      expect(output).toContain('Stock before: 1 After: 0');
-      expect(output).toContain('Stock before: N/A After: 18');
+      expect(output).not.toMatch(/Stock before:|After:|\bReg\b/);
+      expect(output).toContain('SOLD EXEC TOTAL ST-B4 ST-A VERIFIED CHECK');
+      expect(output).toContain('Water · Inner · W');
+      expect(output).toContain('Water · Pool · W');
+      for (const [amount, counts] of [
+        ['100.00', ['1', '0', '1', '1', '0']],
+        ['200.00', ['2', '0', '2', 'N/A', '18']],
+      ] as const) {
+        const start = draw.mock.calls.findIndex(
+          ([value]) => value === 'Water · ' + (amount === '100.00' ? 'Inner' : 'Pool') + ' · W',
+        );
+        const first = draw.mock.calls[start]![1]!;
+        const price = draw.mock.calls[start + 1]!;
+        expect(price[0]).toBe(amount);
+        expect(first.y).toBeCloseTo(price[1]!.y!);
+        const values = draw.mock.calls.slice(start + 2, start + 7);
+        expect(values.map(([v]) => v)).toEqual(counts);
+        expect(new Set(values.map(([, opts]) => opts!.y)).size).toBe(1);
+      }
     } finally {
       draw.mockRestore();
     }

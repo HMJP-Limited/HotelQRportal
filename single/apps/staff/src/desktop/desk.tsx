@@ -1,3 +1,5 @@
+import { useQuery } from '@tanstack/react-query';
+import { api } from '../lib/api.js';
 import { useStockCheck, stockError } from '../features/assisted-orders/stock-check.js';
 import { defaultDestination } from '../features/assisted-orders/default-destination.js';
 import { CategoryTab, categoryKey } from '../features/assisted-orders/category-tab.js';
@@ -5,7 +7,7 @@ import { useSalesScanner } from '../features/assisted-orders/scan.js';
 import { destinationPricing } from '../features/assisted-orders/destination-pricing.js';
 import { Handoff } from './handoff.js';
 import { ServiceForm } from './service-form.js';
-import { menuLabels, sectionOf, menuView, type Section } from './menus.js';
+import { favouriteMenu, menuLabels, sectionOf, menuView, type Section } from './menus.js';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import {
   ArrowRight,
@@ -234,10 +236,26 @@ export function Desk(p: Props) {
   items.forEach((i) => {
     if (i.category) categories.set(i.category.id, i.category.name);
   });
+  const ranking = useQuery({
+    queryKey: ['personal-favourites', p.user, p.outletId],
+    queryFn: ({ signal }) =>
+      api<string[]>('/api/v1/staff/assisted-orders/outlets/' + p.outletId + '/favourites', {
+        signal,
+      }),
+    enabled: !!p.outletId && !!p.connected && !pos?.practice && p.user !== 'practice',
+    staleTime: 30000,
+    refetchInterval: 60000,
+    retry: false,
+  });
+  const favourites = favouriteMenu(
+    items,
+    active !== 'services' && Array.isArray(ranking.data) ? ranking.data : [],
+    favs,
+  );
   const matches =
-    items.filter(
+    (category === 'fav' ? favourites.items : items).filter(
       (i) =>
-        (!category || (category === 'fav' ? favs.includes(i.id) : category === categoryKey(i))) &&
+        (!category || category === 'fav' || category === categoryKey(i)) &&
         [i.name, i.sku, i.category?.name].some((s) =>
           s?.toLowerCase().includes(query.trim().toLowerCase()),
         ),
@@ -468,6 +486,7 @@ export function Desk(p: Props) {
           <button
             aria-pressed={category === 'fav'}
             onClick={() => {
+              if (category !== 'fav' && ranking.isEnabled) void ranking.refetch();
               filter(category === 'fav' ? '' : 'fav');
               move(0);
             }}
@@ -597,7 +616,9 @@ export function Desk(p: Props) {
                     <button
                       className="pos-fav"
                       aria-label={'Favourite ' + i.name}
-                      aria-pressed={favs.includes(i.id)}
+                      title={favourites.automatic.has(i.id) ? 'Top 16 by units sold' : undefined}
+                      disabled={favourites.automatic.has(i.id)}
+                      aria-pressed={favourites.automatic.has(i.id) || favs.includes(i.id)}
                       onClick={() => {
                         const next = favs.includes(i.id)
                           ? favs.filter((id) => id !== i.id)
@@ -606,7 +627,14 @@ export function Desk(p: Props) {
                         save(next);
                       }}
                     >
-                      <Heart size={16} fill={favs.includes(i.id) ? 'currentColor' : 'none'} />
+                      <Heart
+                        size={16}
+                        fill={
+                          favourites.automatic.has(i.id) || favs.includes(i.id)
+                            ? 'currentColor'
+                            : 'none'
+                        }
+                      />
                     </button>
                   </article>
                 );

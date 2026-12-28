@@ -1,3 +1,4 @@
+import { CameraReader } from '../assisted-orders/scan.js';
 import { PaymentLab, remaining } from './payment-lab.js';
 import { connectStaffRealtime } from '../../lib/realtime.js';
 import { useState, useEffect, useRef } from 'react';
@@ -259,51 +260,118 @@ export function CollectionTools({
     </div>
   );
 }
-export function ScanCheck({ outlet }: { outlet: string }) {
-  const [found, set] = useState<{
-      number: string;
-      record: string;
-      total: number;
-      due: number;
-      status: string;
-    }>(),
-    [error, tell] = useState('');
+type ScannedBill = {
+  number: string;
+  record: string;
+  total: number;
+  due: number;
+  status: string;
+  method: string;
+};
+
+export function ScanCheck({
+  outlet,
+  review,
+}: {
+  outlet: string;
+  review: (number: string) => void;
+}) {
+  const [found, set] = useState<ScannedBill>(),
+    [error, tell] = useState(''),
+    [busy, wait] = useState(false),
+    [camera, showCamera] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
+  const request = useRef(0);
+  const counter =
+    found && ['cash_on_delivery', 'manual_pos', 'manual_transfer'].includes(found.method);
+  function clear() {
+    request.current++;
+    wait(false);
+    tell('');
+    set(undefined);
+  }
+  async function lookup(raw: string) {
+    clear();
+    showCamera(false);
+    const id = request.current;
+    if (input.current) input.current.value = '';
+    wait(true);
+    try {
+      const result = await api<ScannedBill>(
+        url(outlet) + '/lookup?code=' + encodeURIComponent(raw.trim()),
+      );
+      if (id === request.current) set(result);
+    } catch {
+      if (id === request.current)
+        tell('Unable to find this slip. Check the outlet and connection, then scan again.');
+    } finally {
+      if (id === request.current) wait(false);
+    }
+  }
   return (
-    <details>
+    <details
+      onToggle={(e) => {
+        if (e.currentTarget.open) input.current?.focus();
+        else {
+          clear();
+          showCamera(false);
+        }
+      }}
+    >
       <summary className="ops-button">
-        <ScanBarcode size={16} /> Scan Guest Check
+        <ScanBarcode size={16} /> Scan Guest Check or Sales Receipt
       </summary>
       <form
-        onSubmit={async (e) => {
+        onSubmit={(e) => {
           e.preventDefault();
-          const f = e.currentTarget;
-          const code = String(new FormData(f).get('code')).trim().toUpperCase();
-          set(undefined);
-          tell('');
-          try {
-            set(await api(url(outlet) + '/lookup?code=' + encodeURIComponent(code)));
-          } catch {
-            tell('Check not found. Confirm outlet or scan again.');
-          }
-          f.reset();
+          void lookup(input.current!.value);
         }}
       >
         <input
-          name="code"
-          aria-label="Guest Check scanner"
-          placeholder="Scan code and press Enter"
+          ref={input}
+          onChange={clear}
+          autoComplete="off"
+          aria-label="Slip barcode or QR code"
+          placeholder="Scan or type code and press Enter"
           required
         />
-        <button className="ops-button">Find</button>
+        <button className="ops-button" disabled={busy}>
+          {busy ? 'Checking…' : 'Find'}
+        </button>
+        <button
+          type="button"
+          className="ops-button"
+          onClick={() => {
+            clear();
+            showCamera(!camera);
+          }}
+        >
+          {camera ? 'Close camera' : 'Scan with camera'}
+        </button>
       </form>
+      {camera && <CameraReader slip read={lookup} />}
       {error && <span role="alert">{error}</span>}
       {found && (
-        <div>
+        <div aria-live="polite">
           <b>
             {found.number} · {found.record}
           </b>{' '}
           · {found.status} · Total {money(found.total)} · Balance {money(found.due)}
-          {found.due > 0 && <TillOrderDetailsButton outletId={outlet} number={found.number} />}
+          {counter && (
+            <TillOrderDetailsButton key={found.number} outletId={outlet} number={found.number} />
+          )}
+          {!found.due ? (
+            <strong> · No balance due</strong>
+          ) : counter &&
+            !['cart_pending', 'cancelled', 'expired', 'voided', 'refunded'].includes(
+              found.status,
+            ) ? (
+            <button type="button" className="ops-button" onClick={() => review(found.number)}>
+              Review payment
+            </button>
+          ) : (
+            <span> · No till payment available</span>
+          )}
         </div>
       )}
     </details>
@@ -326,7 +394,6 @@ type MonitorRow = {
 };
 export function PaymentMonitor({ outlet }: { outlet: string }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const [open, show] = useState(false);
   const [filter, set] = useState('');
   const q = useQuery({
     queryKey: ['paystack-monitor', currentUser()?.id, outlet],
@@ -398,7 +465,6 @@ export function PaymentMonitor({ outlet }: { outlet: string }) {
         type="button"
         className="ops-button"
         onClick={() => {
-          show(true);
           void q.refetch();
           dialog.current?.showModal();
         }}
@@ -412,12 +478,7 @@ export function PaymentMonitor({ outlet }: { outlet: string }) {
           <span role="status">{notice}</span> ×
         </button>
       )}
-      <dialog
-        className="pay-monitor"
-        ref={dialog}
-        onClose={() => show(false)}
-        aria-label="Paystack activity"
-      >
+      <dialog className="pay-monitor" ref={dialog} aria-label="Paystack activity">
         <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
           <h2 style={{ flex: 1 }}>Paystack activity</h2>
           <button className="ops-button" type="button" onClick={() => void q.refetch()}>

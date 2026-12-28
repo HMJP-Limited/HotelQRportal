@@ -1,4 +1,4 @@
-import { isExecutive, itemCounts } from './item-counts.js';
+import { isExecutive, itemCounts, itemColumns, itemLabel } from './item-counts.js';
 import {
   reportDay,
   reportPrintDates,
@@ -204,36 +204,29 @@ export async function sheet(r: Report, extra: (string | number)[][] = []) {
     ['Cancelled or void', r.totals.cancelled],
     ...fields(r).map(([k, v]) => [k, v / 100]),
     [],
-    [
-      'Item',
-      'Regular',
-      'Executive',
-      'Total units',
-      'Sales value',
-      'Executive value',
-      'Stock outlet',
-      'SKU',
-      'Stock before',
-      'Stock after',
-    ],
+    ['Item', 'Sales value', ...itemColumns, 'Executive value', 'Stock outlet', 'SKU'],
     ...lines.map((i) => [
       i.name,
+      i.sales / 100,
       i.regular,
       i.executive,
       i.total,
-      i.sales / 100,
+      i.stock?.before ?? '',
+      i.stock?.after ?? '',
+      '',
       i.internal / 100,
       i.stock?.stockOutlet ?? '',
       i.stock?.sku ?? '',
-      i.stock?.before ?? '',
-      i.stock?.after ?? '',
     ]),
     [
       'All items',
+      totals.sales / 100,
       totals.regular,
       totals.executive,
       totals.total,
-      totals.sales / 100,
+      '',
+      '',
+      '',
       totals.internal / 100,
     ],
     [],
@@ -874,74 +867,79 @@ export async function documentPdf(
     }
   }
   if (variant === 'full' || variant === 'items') {
-    // Keep all three counts together, even on 58 mm paper. The amount is
-    // exclusively the regular line value, never the executive valuation.
-    const cell = width / (roll ? 5 : 7);
-    const first = roll ? 0 : width - cell * 5;
-    const xs = [first + cell * 0.5, first + cell * 1.5, first + cell * 2.5];
+    // The last column is for a handwritten check. Leave it blank even on reprints.
+    const cell = width / 6.35;
+    const xs = itemColumns.map((_, i) => (i === 5 ? (width + 5 * cell) / 2 : (i + 0.5) * cell));
+    const headerSize = Math.min(
+      small,
+      (cell - 1) / measure('TOTAL', 1, true),
+      (width - 5 * cell - 1) / measure('VERIFIED', 1, true),
+    );
+    const headerHeight = headerSize * 2 + 6;
     function itemHeader() {
       section('ITEMS SOLD');
-      if (!roll) text('Item', 0, y, small, true);
-      ['Reg', 'Exec', 'Total'].forEach((v, i) => text(v, xs[i]!, y, small, true, 'center'));
-      text('Sales', width, y, small, true, 'right');
-      y += row;
+      itemColumns.forEach((label, i) => {
+        const parts = label.split(' ');
+        const top = y + (headerHeight - parts.length * (headerSize + 1)) / 2;
+        parts.forEach((part, n) =>
+          text(part, xs[i]!, top + n * (headerSize + 1), headerSize, true, 'center'),
+        );
+      });
+      y += headerHeight;
       rule(y);
       y += 4;
     }
-    ensure(gap + row * 6 + 20);
-    itemHeader();
     if (!items.length) {
+      ensure(gap + row * 2 + 10);
+      section('ITEMS SOLD');
       text('No items recorded', 0, y, small);
       y += row;
     }
-    for (const item of items) {
-      const parts = wrap(item.name, roll ? width : first - 4, font, true);
+    for (const [index, item] of items.entries()) {
       const amount = money(item.sales);
-      const wide = measure(amount, font, true) > cell * 2 - 2;
-      const stockLines = item.stock
-        ? wrap(
-            item.stock.stockOutlet +
-              ' / ' +
-              item.stock.sku +
-              '  |  Stock before: ' +
-              (item.stock.before ?? 'N/A') +
-              '   After: ' +
-              (item.stock.after ?? 'N/A'),
-            width,
-            small,
-            true,
-          )
-        : [];
-      const h = row * (parts.length + Number(roll) + Number(wide) + stockLines.length) + 10;
-      if (ensure(Math.min(h, bottom - pad - row - 10))) itemHeader();
-      for (const [index, part] of parts.entries()) {
-        if (ensure(row * (3 + stockLines.length) + 10)) itemHeader();
-        text(part, 0, y, font, true);
-        if (roll || index < parts.length - 1) y += row;
+      const amountSize = Math.min(font, (width * 0.52) / measure(amount, 1, true));
+      const nameWidth = width - measure(amount, amountSize, true) - 6;
+      const label = clean(itemLabel(items, index));
+      const nameSize = Math.min(
+        font,
+        Math.max(small, nameWidth / Math.max(1, measure(label, 1, true))),
+      );
+      const parts = wrap(label, nameWidth, nameSize, true);
+      if (!parts.length) parts.push('-');
+      const blockHeight = (parts.length + 1) * row + 9;
+      const needsHeader = index === 0;
+      const pageBreak = ensure(blockHeight + (needsHeader ? gap + row + headerHeight + 9 : 0));
+      if (needsHeader || pageBreak) itemHeader();
+      for (const [j, part] of parts.entries()) {
+        if (ensure((j === parts.length - 1 ? 2 : 1) * row + 9)) itemHeader();
+        text(part, 0, y + font - nameSize, nameSize, true);
+        if (j === 0) text(amount, width, y + font - amountSize, amountSize, true, 'right');
+        y += row;
       }
-      const radius = Math.min(cell * 0.46, row * 0.58);
-      const size = (str: string, space: number) =>
-        Math.min(font, (font * space) / Math.max(1, measure(str, font, true)));
+      const radius = Math.min(cell * 0.44, row * 0.47);
+      const mid = y + row / 2;
       page.drawCircle({
         x: pad + xs[1]!,
-        y: height - y - font * 0.65,
+        y: height - mid,
         size: radius,
         borderColor: ink,
         borderWidth: 0.85,
       });
-      [item.regular, item.executive, item.total].forEach((n, i) => {
-        const v = String(n),
-          pt = size(v, i === 1 ? radius * 1.65 : cell - 1);
-        text(v, xs[i]!, y + (font - pt) * 0.65, pt, true, 'center');
-      });
-      if (wide) y += row + 2;
-      text(amount, width, y, font, true, 'right');
-      y += row;
-      for (const s of stockLines) {
-        text(s, 0, y, small, true);
-        y += row;
-      }
-      y += 4;
+      const values = [
+        item.regular,
+        item.executive,
+        item.total,
+        item.stock?.before ?? 'N/A',
+        item.stock?.after ?? 'N/A',
+      ].map(String);
+      const pt = Math.min(
+        font,
+        ...values.map((v, i) => (i === 1 ? radius * 1.65 : cell - 2) / measure(v, 1, true)),
+      );
+      values.forEach((v, i) => text(v, xs[i]!, mid - pt * 0.65, pt, true, 'center'));
+      const checkSize = Math.min(12, row - 1);
+      box(xs[5]! - checkSize / 2, checkSize, checkSize, mid - checkSize / 2);
+      y += row + 4;
       rule(y, 0.4);
       y += 4;
     }

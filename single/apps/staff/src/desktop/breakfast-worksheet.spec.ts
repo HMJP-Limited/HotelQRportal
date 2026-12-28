@@ -16,12 +16,12 @@ const worksheet = {
   })),
 };
 
-it('fits 43 rooms on one A4 sheet with three cards across and three checkboxes in a row', async () => {
+it('fits 43 rooms on A4 sheets with three cards across and three checkboxes in a row', async () => {
   const shapes = vi.spyOn(PDFPage.prototype, 'drawRectangle');
   const text = vi.spyOn(PDFPage.prototype, 'drawText');
   try {
     const pdf = await PDFDocument.load(await breakfastWorksheetPdf(worksheet));
-    expect(pdf.getPageCount()).toBe(1);
+    expect(pdf.getPageCount()).toBe(2);
     for (const page of pdf.getPages()) {
       expect(page.getWidth()).toBeCloseTo((210 * 72) / 25.4);
       expect(page.getHeight()).toBeCloseTo((297 * 72) / 25.4);
@@ -64,7 +64,7 @@ it('fits 43 rooms on one A4 sheet with three cards across and three checkboxes i
       worksheet.rooms.flatMap(() => ['RD', 'ER', 'NR']),
     );
     expect(content).toContain('Floor Ground');
-    expect(content).toContain('Page 1 of 1  |  43 rooms');
+    expect(content).toContain('Page 1 of 2  |  43 rooms');
     expect(content).not.toContain('PRIVATE GUEST NAME');
   } finally {
     shapes.mockRestore();
@@ -97,13 +97,14 @@ it('repeats the key before the rooms on a continuation page', async () => {
 });
 
 it.each(['58mm', '76mm', '80mm'] as const)(
-  'fits three room boxes and all three marks across a %s roll within the print head',
+  'fits two room boxes and all three marks across a %s roll within the print head',
   async (paper) => {
     const shapes = vi.spyOn(PDFPage.prototype, 'drawRectangle');
     const text = vi.spyOn(PDFPage.prototype, 'drawText');
     try {
       const pdf = await PDFDocument.load(await breakfastWorksheetPdf(worksheet, paper));
-      expect(pdf.getPageCount()).toBe(1);
+      expect(pdf.getPageCount()).toBe(4);
+      for (const part of pdf.getPages()) expect(part.getHeight()).toBeLessThan((205 * 72) / 25.4);
       const page = pdf.getPage(0);
       expect(page.getWidth()).toBeCloseTo((Number.parseInt(paper) * 72) / 25.4);
       expect(page.getHeight()).toBeLessThan((297 * 72) / 25.4);
@@ -112,11 +113,25 @@ it.each(['58mm', '76mm', '80mm'] as const)(
       const cards = rectangles.filter(({ width }) => width! > 10);
       const boxes = rectangles.filter(({ width }) => width! < 10);
       expect(cards).toHaveLength(43);
-      expect(new Set(cards.map(({ x }) => x)).size).toBe(3);
-      expect(new Set(cards.slice(0, 3).map(({ y }) => y)).size).toBe(1);
+      expect(new Set(cards.map(({ x }) => x)).size).toBe(2);
+      expect(new Set(cards.slice(0, 2).map(({ y }) => y)).size).toBe(1);
       expect(boxes).toHaveLength(129);
 
       const content = text.mock.calls.map(([value]) => value);
+      expect(content.filter((v) => v.startsWith('Room '))).toEqual(
+        worksheet.rooms.map((r) => 'Room ' + r.number),
+      );
+      for (const service of ['Extra breakfast', 'Extra protein']) {
+        const labels = text.mock.calls.filter(([v]) => v === service);
+        expect(labels).toHaveLength(cards.length);
+        labels.forEach(([, opt], i) => {
+          expect(opt!.y).toBeLessThan(boxes[i * 3]!.y!);
+          expect(opt!.y).toBeGreaterThan(cards[i]!.y!);
+          expect(opt!.x! + opt!.font!.widthOfTextAtSize(service, opt!.size!) + 12).toBeLessThan(
+            cards[i]!.x! + cards[i]!.width!,
+          );
+        });
+      }
       const first = content.indexOf('Room 001');
       for (const legend of [
         'RD: Room Delivery',

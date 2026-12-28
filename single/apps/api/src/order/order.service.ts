@@ -685,6 +685,8 @@ export class OrderService {
       order.currency,
       order.status,
     );
+    if (kind === 'check' || kind === 'sales')
+      data.lookup = policyOf(order.property.collectionPolicy).code;
     if (['digital', 'sales', 'vat'].includes(kind))
       await receiptTransfers(
         this.prisma,
@@ -700,7 +702,6 @@ export class OrderService {
       order.property.collectionPolicy
     ) {
       const policy = policyOf(order.property.collectionPolicy);
-      data.lookup = policy.code;
       if (policy.print && settlement.showBalance) {
         const a = await this.prisma.collectionAllocation.findFirst({
           where: {

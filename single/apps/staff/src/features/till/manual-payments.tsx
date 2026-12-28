@@ -50,6 +50,12 @@ export function ManualPayments({
   view?: TillView;
 }) {
   const navigate = useNavigate();
+  function reviewPayment(bill: string) {
+    void navigate({
+      to: '/assisted-orders/cashier',
+      search: { outletId, bill, collection: 'manual' },
+    });
+  }
   const operator = currentUser();
   const assignment =
     operator?.roles.find((role) => role.outletId === outletId) ??
@@ -438,7 +444,7 @@ export function ManualPayments({
       ) : (
         <>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            <ScanCheck key={outletId} outlet={outletId} />
+            <ScanCheck key={outletId} outlet={outletId} review={reviewPayment} />
             <PaymentMonitor key={'payments-' + outletId} outlet={outletId} />
           </div>
           <div className="manual-tools">
@@ -509,12 +515,7 @@ export function ManualPayments({
                       className="ops-button order-action action-payment"
                       title={b.alternatives?.length ? 'Change payment method' : 'Pay'}
                       aria-label={b.alternatives?.length ? 'Change payment method' : 'Pay'}
-                      onClick={() => {
-                        void navigate({
-                          to: '/assisted-orders/cashier',
-                          search: { outletId, bill: b.number, collection: 'manual' },
-                        });
-                      }}
+                      onClick={() => reviewPayment(b.number)}
                     >
                       {b.alternatives?.length ? (
                         <ArrowLeftRight size={17} aria-hidden />

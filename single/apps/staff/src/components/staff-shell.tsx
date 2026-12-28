@@ -1,3 +1,4 @@
+import { connectStaffRealtime } from '../lib/realtime.js';
 import { balancePages, useBalanceRights } from '../features/shift-balances.js';
 import { KeyRound } from 'lucide-react';
 import { splitAccess } from '../lib/portal-policy.js';
@@ -97,6 +98,20 @@ type Panel = 'profile' | 'notifications';
 type ShellProps = { children: ReactNode; user: StaffIdentity };
 export function StaffShell(props: ShellProps) {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const [connected, network] = useState(navigator.onLine);
+  useEffect(() => {
+    const changed = () => network(navigator.onLine);
+    window.addEventListener('online', changed);
+    window.addEventListener('offline', changed);
+    return () => {
+      window.removeEventListener('online', changed);
+      window.removeEventListener('offline', changed);
+    };
+  }, []);
+  const cashier = props.user.roles.find((r) => r.role === 'cashier');
+  const hotel = useRouterState({
+    select: (s) => (s.location.search as { propertyId?: string }).propertyId,
+  });
   const [signingOut, setSigningOut] = useState(false);
   const client = useQueryClient();
   async function signOut() {
@@ -119,6 +134,22 @@ export function StaffShell(props: ShellProps) {
     if (!assistance) window.location.replace('/login');
   }
   if (signingOut) return <SignInSkeleton label="Signing out…" />;
+  if (cashier && !pos?.practice && !props.user.roles.some((r) => r.role === 'group_admin')) {
+    const propertyId =
+      props.user.roles.find((r) => r.role === 'cashier' && r.propertyId === hotel)?.propertyId ??
+      cashier.propertyId;
+    return (
+      <ShiftDuty
+        key={props.user.id + propertyId}
+        propertyId={propertyId}
+        userId={props.user.id}
+        online={connected}
+        signOut={signOut}
+      >
+        <StaffWorkspace {...props} onSignOut={signOut} />
+      </ShiftDuty>
+    );
+  }
   if (isReportingDirector(props.user))
     return (
       <>
@@ -620,6 +651,27 @@ function StaffWorkspace({
     refetchInterval: 60000,
     select: (d) => d.rows.filter((r) => r.alert).length + d.records.filter((r) => r.late).length,
   });
+  const canReview =
+    !!propertyId && online && !pos?.practice && canSee(user, '/staff-shifts', propertyId);
+  const pendingShifts = useQuery({
+    queryKey: ['shift-approvals', propertyId, user.id],
+    queryFn: () =>
+      api<{ pending: number }>('/api/v1/staff/oversight/' + propertyId + '/shift-approvals'),
+    enabled: canReview,
+    refetchInterval: 30000,
+    retry: false,
+  });
+  useEffect(() => {
+    if (!canReview) return;
+    const socket = connectStaffRealtime();
+    socket.on('shift.changed', ({ property }) => {
+      void client.invalidateQueries({ queryKey: ['shift-approvals', property] });
+      void client.invalidateQueries({ queryKey: ['staff-shifts', property] });
+    });
+    return () => {
+      socket.disconnect();
+    };
+  }, [canReview, client, user.id]);
   const alerts = useStaffAlerts(user, propertyId, propertyOutlets, outlets.data ?? []);
   const name = (user.isTestAccount ? 'LIVE TEST · ' : '') + (user.name || t('account.fallback'));
   const parts = name.trim().split(/\s+/);
@@ -1397,20 +1449,31 @@ function StaffWorkspace({
           )}
         </header>
         {posHeaderLayout !== 'compact' && terminalMenu}
-        {pos && !pos.practice && !assistance && propertyId && (
-          <ShiftDuty
-            key={user.id + propertyId}
-            propertyId={propertyId}
-            userId={user.id}
-            online={online}
-          />
-        )}
+        {pos &&
+          !pos.practice &&
+          !assistance &&
+          propertyId &&
+          !user.roles.some((r) => r.role === 'cashier') && (
+            <ShiftDuty
+              key={user.id + propertyId}
+              propertyId={propertyId}
+              userId={user.id}
+              online={online}
+            />
+          )}
         <div
           data-workspace={pathname}
           className="staff-route-content"
           id="staff-page-content"
           tabIndex={-1}
         >
+          {canReview && !!pendingShifts.data?.pending && (
+            <div className="pos-duty-notice" role="alert">
+              <a href={'/staff-shifts?propertyId=' + propertyId + '&requests=1'}>
+                Shift extensions awaiting approval ({pendingShifts.data.pending})
+              </a>
+            </div>
+          )}
           <StaffAppearanceSync override={portalTheme} />
           {children}
         </div>

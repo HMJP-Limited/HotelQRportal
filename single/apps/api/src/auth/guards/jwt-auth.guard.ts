@@ -1,3 +1,4 @@
+import { requireCashierDuty } from '../cashier-duty.js';
 import { requiresActionProof, verifyAdminAction } from '../super-admin-action.js';
 import { MFA_ROLES, requiresAuthenticator } from '../mfa-policy.js';
 import { checkDirectorRequest } from '../director-access.js';
@@ -82,6 +83,7 @@ export class JwtAuthGuard implements CanActivate {
       }
       checkDirectorRequest(delegated.roles, request.method, endpoint);
       activateTenantScope([delegated.propertyId]);
+      await requireCashierDuty(this.prisma, delegated, endpoint);
       request.user = delegated;
       return true;
     }
@@ -105,6 +107,7 @@ export class JwtAuthGuard implements CanActivate {
       );
       checkDirectorRequest(subject.roles, request.method, endpoint);
       activateTenantScope([subject.propertyId]);
+      await requireCashierDuty(this.prisma, subject, endpoint);
       request.user = subject;
       return true;
     }
@@ -195,6 +198,7 @@ export class JwtAuthGuard implements CanActivate {
           (value) => this.verifyJwt(value),
         );
       }
+      await requireCashierDuty(this.prisma, request.user, endpoint);
       // Load assignments only on handlers which explicitly support delegating a task.
       checkDirectorRequest(user.roleAssignments, request.method, endpoint);
       if (

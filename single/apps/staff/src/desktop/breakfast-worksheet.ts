@@ -32,17 +32,19 @@ export async function breakfastWorksheetPdf(data: Worksheet, paper: WorksheetPap
   const sheetHeight = (heightMm ?? 297) * mm;
   const margin = thermal ? 8 : 32;
   const gap = thermal ? 2 : 9;
-  const columns = 3;
-  const cardWidth = (printableWidth - 2 * margin - 2 * gap) / columns;
-  const cardHeight = 41;
+  const columns = thermal ? 2 : 3;
+  const cardWidth = (printableWidth - 2 * margin - (columns - 1) * gap) / columns;
+  const cardHeight = thermal ? 69 : 64;
   const rowGap = thermal ? 3 : 4;
-  const headingHeight = thermal ? 101 : 115;
+  const headingHeight = thermal ? 107 : 115;
   const footerHeight = thermal ? 26 : margin + 13;
-  const rows = Math.floor(
-    (sheetHeight - headingHeight - footerHeight + rowGap) / (cardHeight + rowGap),
-  );
-  const roomsPerPage = rows * columns;
-  const pages = Math.ceil(data.rooms.length / roomsPerPage);
+  const rows = thermal
+    ? 6
+    : Math.floor((sheetHeight - headingHeight - footerHeight + rowGap) / (cardHeight + rowGap));
+  const totalRows = Math.ceil(data.rooms.length / columns);
+  const pages = Math.ceil(totalRows / rows);
+  // Distribute complete rows so the last slip never carries a lone overflow row.
+  const boundary = (page: number) => Math.ceil((page * totalRows) / pages) * columns;
   const dates = reportPrintDates({ zone: data.zone, day: data.day });
   const printed = dates[0]![1];
   const date = dates[1]![1];
@@ -57,7 +59,7 @@ export async function breakfastWorksheetPdf(data: Worksheet, paper: WorksheetPap
 
   pdf.setTitle('Breakfast register worksheet');
   for (let index = 0; index < pages; index++) {
-    const rooms = data.rooms.slice(index * roomsPerPage, (index + 1) * roomsPerPage);
+    const rooms = data.rooms.slice(boundary(index), boundary(index + 1));
     const height = thermal
       ? headingHeight +
         Math.ceil(rooms.length / columns) * (cardHeight + rowGap) -
@@ -68,12 +70,12 @@ export async function breakfastWorksheetPdf(data: Worksheet, paper: WorksheetPap
     const time = data.policy.start + ' - ' + data.policy.end;
     if (thermal) {
       const lines = [
-        ['Breakfast worksheet', 15, true],
+        ['Breakfast worksheet', paper === '58mm' ? 13 : 15, true],
         ['Service date: ' + date, 9, true],
         ['Breakfast service: ' + time, 8, false],
         ['Staff: ______________________', 8, false],
         ...outcomes.map(({ key, label }) => [key + ': ' + label, 7.75, true] as const),
-        ['Tick one outcome per room.', 7.75, false],
+        ['Tick one outcome. Write extra quantities.', 7.25, false],
       ] as const;
       let y = height - 15;
       for (const [text, size, strong] of lines) {
@@ -95,13 +97,16 @@ export async function breakfastWorksheetPdf(data: Worksheet, paper: WorksheetPap
         end: { x: width - margin, y: height - 69 },
         thickness: 0.6,
       });
-      page.drawText('Breakfast service: ' + time + '    |    Tick one outcome per room.', {
-        x: margin,
-        y: height - 85,
-        size: 10,
-        font: regular,
-        color: secondary,
-      });
+      page.drawText(
+        'Breakfast service: ' + time + '    |    Tick one outcome. Write extra quantities.',
+        {
+          x: margin,
+          y: height - 85,
+          size: 10,
+          font: regular,
+          color: secondary,
+        },
+      );
       page.drawText(outcomeKey, { x: margin, y: height - 102, size: 10, font: bold });
     }
 
@@ -150,8 +155,8 @@ export async function breakfastWorksheetPdf(data: Worksheet, paper: WorksheetPap
       }
       const markY = top - 32;
       const markWidth = innerWidth / outcomes.length;
-      const boxSize = thermal ? (paper === '58mm' ? 5.5 : 7.5) : 11;
-      const keySize = thermal ? (paper === '58mm' ? 5.25 : 6.5) : 9;
+      const boxSize = thermal ? (paper === '58mm' ? 7 : 8) : 11;
+      const keySize = thermal ? (paper === '58mm' ? 6.5 : 8) : 9;
       for (const [position, { key }] of outcomes.entries()) {
         const markX = x + padding + position * markWidth;
         page.drawRectangle({
@@ -167,6 +172,17 @@ export async function breakfastWorksheetPdf(data: Worksheet, paper: WorksheetPap
           y: markY,
           size: keySize,
           font: bold,
+        });
+      }
+      for (const [i, service] of ['Extra breakfast', 'Extra protein'].entries()) {
+        const size = thermal ? (paper === '58mm' ? 6.6 : 8) : 9;
+        const y = top - (thermal ? 48 : 45) - i * (thermal ? 14 : 12);
+        page.drawText(service, { x: x + padding, y, size, font: bold });
+        page.drawLine({
+          start: { x: x + padding + bold.widthOfTextAtSize('Extra breakfast', size) + 3, y: y - 1 },
+          end: { x: x + cardWidth - padding - 1, y: y - 1 },
+          thickness: 0.7,
+          color: secondary,
         });
       }
     }

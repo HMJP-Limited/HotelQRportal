@@ -520,7 +520,9 @@ export function StaffShifts({ property }: { property: string }) {
     user = currentUser()!.id;
   const client = useQueryClient();
   const [day, date] = useState(''),
-    [filter, select] = useState<Filter>('all'),
+    [filter, select] = useState<Filter>(
+      new URLSearchParams(location.search).get('requests') === '1' ? 'pending' : 'all',
+    ),
     [input, type] = useState(''),
     [search, find] = useState(''),
     [page, turn] = useState(1);
@@ -551,7 +553,7 @@ export function StaffShifts({ property }: { property: string }) {
   function saved(message: string) {
     tell(message);
     open(undefined);
-    for (const key of ['staff-shifts', 'shift-reports', 'shift-report'])
+    for (const key of ['staff-shifts', 'shift-reports', 'shift-report', 'shift-approvals'])
       void client.invalidateQueries({ queryKey: [key, property] });
   }
   function change(value: string) {

@@ -1,3 +1,4 @@
+import { slipOrderFilter } from '../payment/collections-policy.js';
 import { outletRules } from './profiles.js';
 import sharp from 'sharp';
 import { receiptHeader, storedBrand } from '../common/hotel-identity.js';
@@ -583,10 +584,13 @@ export class MobilePrintController {
   async verify(
     @CurrentUser() actor: StaffUserData,
     @site() outletId: string,
-    @Param('id', ParseUUIDPipe) id: string,
+    @Param('id') code: string,
   ) {
     const { propertyId } = await this.authorize(actor, outletId, 'sales');
-    const order = await this.db.order.findFirst({
+    const id = slipOrderFilter(code) ?? slipOrderFilter('hotelqr:receipt:' + code);
+    if (!id) throw new ForbiddenException();
+    const rows = await this.db.order.findMany({
+      take: 2,
       where: { id, propertyId, outletId, isSynthetic: false },
       select: {
         number: true,
@@ -599,8 +603,8 @@ export class MobilePrintController {
         },
       },
     });
-    if (!order) throw new ForbiddenException();
-    return order;
+    if (rows.length !== 1) throw new ForbiddenException();
+    return rows[0];
   }
 
   // An original is reserved before transport, even if a phone dies before reporting the outcome.

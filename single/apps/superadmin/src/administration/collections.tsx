@@ -450,6 +450,26 @@ export function Collections({
             </p>
           </section>
           <section>
+            <PanelTitle icon={ReceiptText}>Guest Check and Sales Receipt</PanelTitle>
+            <div className="collection-fields">
+              <label>
+                Printed code
+                <select
+                  value={policy.code ?? 'barcode'}
+                  onChange={(e) => change({ code: e.target.value })}
+                >
+                  <option value="barcode">Barcode (Code 128) · Default</option>
+                  <option value="qr">QR code</option>
+                  <option value="off">Off</option>
+                </select>
+              </label>
+            </div>
+            <p>
+              Scan either slip at the till to view the order and review any balance due. Scanning
+              never records a payment.
+            </p>
+          </section>
+          <section>
             <PanelTitle icon={ArrowDownUp}>New transfer instructions</PanelTitle>
             <nav className="ps-modes" aria-label="Transfer mode">
               {(
@@ -486,14 +506,6 @@ export function Collections({
                 >
                   <option value="titan-paystack">Paystack-Titan</option>
                   <option value="wema-bank">Wema Bank</option>
-                </select>
-              </label>
-              <label>
-                Guest Check lookup
-                <select value={policy.code} onChange={(e) => change({ code: e.target.value })}>
-                  <option value="barcode">Code 128</option>
-                  <option value="qr">QR code</option>
-                  <option value="off">Off</option>
                 </select>
               </label>
               {numeric(['validity', 'largeExcessPercent'])}
