@@ -2,7 +2,8 @@ import { ForbiddenException } from '@nestjs/common';
 import type { PrismaClient } from '@prisma/client';
 import type { StaffUserData } from '../common/decorators/request.decorators.js';
 import { assistedOutletScope } from './assisted-scope.js';
-import { profile, profiles } from '../printer/profiles.js';
+import { storedBrand, receiptHeader } from '../common/hotel-identity.js';
+import { summaryBranding } from '../printer/profiles.js';
 import { Temporal } from '@js-temporal/polyfill';
 
 export async function stockWorksheet(
@@ -26,9 +27,18 @@ export async function stockWorksheet(
   if (!outlet) throw new ForbiddenException();
   const hotel = await db.property.findUniqueOrThrow({
     where: { id: propertyId },
-    select: { name: true, timeZone: true, receiptPrintPaper: true },
+    select: {
+      name: true,
+      branding: true,
+      receiptPrintMarginMm: true,
+      receiptPrintDesign: true,
+      timeZone: true,
+      receiptPrintPaper: true,
+    },
   });
-  const style = profile(await profiles(db, propertyId), 'summary');
+  const { style, logo } = await summaryBranding(db, propertyId, 'count');
+  const identity = storedBrand(hotel).identity;
+  const header = receiptHeader(hotel.branding, identity);
   const items = await db.$queryRaw<{ sku: string; name: string; active: boolean }[]>`
  select m.sku,coalesce(nullif(m."baseNameI18n"->>'en',''),m.sku) name,m."isActive" active
  from outlet_menu_items x join menu_items m on m.id=x."menuItemId" and m."propertyId"=${propertyId}
@@ -37,7 +47,15 @@ export async function stockWorksheet(
  order by lower(m."baseNameI18n"->>'en'),m.sku`;
   return {
     outlet,
-    hotel: hotel.name,
+    hotel: identity.displayName,
+    style,
+    logo,
+    margin: hotel.receiptPrintMarginMm,
+    design: hotel.receiptPrintDesign,
+    operator: style.staff ? actor.name : undefined,
+    contact: style.contact
+      ? [header.address, header.phone, header.email, header.website].filter(Boolean).join(' | ')
+      : undefined,
     zone: hotel.timeZone,
     day: Temporal.Now.plainDateISO(hotel.timeZone).subtract({ days: 1 }).toString(),
     paper: style.paper ?? hotel.receiptPrintPaper,

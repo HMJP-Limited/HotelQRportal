@@ -1,7 +1,12 @@
 import { it, expect, vi } from 'vitest';
 import { PDFDocument, PDFPage } from 'pdf-lib';
 import { stockWorksheetPdf } from './stock-worksheet.js';
-import { RECEIPT_PAPERS, receiptPrintWidthMm, type ReceiptPaper } from '@hotelqr/contracts';
+import {
+  standardStyle,
+  RECEIPT_PAPERS,
+  receiptPrintWidthMm,
+  type ReceiptPaper,
+} from '@hotelqr/contracts';
 
 it.each(Object.keys(RECEIPT_PAPERS) as ReceiptPaper[])(
   'prints a complete writable stock register on %s',
@@ -28,7 +33,12 @@ it.each(Object.keys(RECEIPT_PAPERS) as ReceiptPaper[])(
         'Outside Pool Bar',
         'SOLD',
         'COUNT',
-        'Sold on 27 Dec 2026',
+        'STOCK TAKING WORKSHEET',
+        'Stock count',
+        'Internal',
+        'Outlet',
+        'Sold on',
+        '27 Dec 2026',
         'Counted by',
       ])
         expect(printed.filter((s) => s === label)).toHaveLength(doc.getPageCount());
@@ -45,3 +55,65 @@ it.each(Object.keys(RECEIPT_PAPERS) as ReceiptPaper[])(
     }
   },
 );
+
+it('sizes rows to the count template and respects branding and staff visibility', async () => {
+  const draw = vi.spyOn(PDFPage.prototype, 'drawText');
+  try {
+    const sheet: Parameters<typeof stockWorksheetPdf>[0] = {
+      hotel: 'Hotel',
+      zone: 'Africa/Lagos',
+      outlet: { name: 'Inner Bar', id: 'inner' },
+      day: '2026-12-27',
+      operator: 'Operator',
+      contact: 'Reception',
+      paper: '76mm',
+      items: ['Water', 'Soda'].map((name) => ({ name, sku: name + '-01', active: true })),
+    };
+    async function render(spacing: 'tight' | 'relaxed') {
+      draw.mockClear();
+      await stockWorksheetPdf({
+        ...sheet,
+        style: {
+          ...standardStyle('count'),
+          spacing,
+          font: spacing === 'tight' ? 'standard' : 'large',
+          staff: false,
+          contact: true,
+          footer: 'Verify totals',
+        },
+      });
+      const labels = draw.mock.calls.map(([label]) => label);
+      expect(labels).toContain('Reception');
+      expect(labels).toContain('Verify totals');
+      expect(labels).not.toContain('Staff');
+      expect(labels).not.toContain('OPERATOR');
+      const row = (name: string) => draw.mock.calls[labels.indexOf(name)]![1]!;
+      expect(row('1. Water').size).toBe(spacing === 'tight' ? 8 : 9);
+      return row('1. Water').y! - row('2. Soda').y!;
+    }
+    const tight = await render('tight');
+    expect(tight).toBeLessThan(21);
+    expect(await render('relaxed')).toBeGreaterThan(tight);
+  } finally {
+    draw.mockRestore();
+  }
+});
+
+it('keeps the Ledger heading and 96 single-line products within three A4 pages', async () => {
+  const bytes = await stockWorksheetPdf({
+    hotel: 'Hotel',
+    operator: 'Staff member',
+    design: 'ledger',
+    zone: 'Africa/Lagos',
+    outlet: { name: 'Outside Pool Bar', id: 'pool' },
+    day: '2026-12-27',
+    paper: 'a4',
+    logo: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=',
+    items: Array.from({ length: 96 }, (_, i) => ({
+      name: 'Product ' + i,
+      sku: 'TDH-RED-' + i,
+      active: true,
+    })),
+  });
+  expect((await PDFDocument.load(bytes)).getPageCount()).toBe(3);
+});

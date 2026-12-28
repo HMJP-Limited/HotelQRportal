@@ -23,6 +23,7 @@ export function profile(rows: Awaited<ReturnType<typeof profiles>>, kind: PrintK
 export async function summaryBranding(
   db: Pick<PrismaClient, '$queryRaw' | 'brandAsset'>,
   propertyId: string,
+  kind: 'summary' | 'count' = 'summary',
 ) {
   // Keep artwork out of immutable accounting snapshots and MCP totals.
   const asset = await db.brandAsset.findFirst({
@@ -42,7 +43,7 @@ export async function summaryBranding(
       // Still issue a named statement when an uploaded logo cannot be decoded.
     }
   }
-  const style = profile(await profiles(db, propertyId), 'summary');
+  const style = profile(await profiles(db, propertyId), kind);
   return {
     style,
     ...(style.paper ? { paper: style.paper } : {}),
