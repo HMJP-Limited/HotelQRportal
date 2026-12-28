@@ -19,7 +19,12 @@ it('limits team pages to authorised roles and matching hotel grants', () => {
     staffNavigation(user(role))
       .filter((p) => p.group === 'Team & service')
       .map((p) => p.to);
-  expect(desk('manager')).toHaveLength(6);
+  expect(desk('supervisor')).toEqual([
+    '/my-shifts',
+    '/shift-handover',
+    '/notifications',
+    '/stock-requests',
+  ]);
   expect(desk('kitchen')).toEqual([
     '/my-shifts',
     '/shift-handover',

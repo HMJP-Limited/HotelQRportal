@@ -11,7 +11,6 @@ import {
   STAFF_ACTION_ACCESS,
   canPerformStaffAction,
   canOpenStaffPage,
-  staffGroupIdentity,
   ASSISTED_ORDER_ROLES,
   grantCovers,
   grantedPage,
@@ -390,8 +389,12 @@ export const notes: Record<string, string> = {
   '/split-orders': 'Routing must be enabled. Receiving outlet and station rules apply.',
   '/security': 'These controls only affect the signed-in account.',
 };
-export function groupActions(path: string, role: StaffAccessRole, live?: AccessGroup): string[] {
-  const who = staffGroupIdentity(role);
+export function groupActions(
+  path: string,
+  role: StaffAccessRole | 'manager',
+  live?: AccessGroup,
+): string[] {
+  const who = { roles: [{ role, propertyId: 'reference-property' }] };
   const owner = role === 'group_admin',
     admin = owner || role === 'property_admin',
     lead = admin || role === 'manager';
@@ -631,7 +634,7 @@ export function groupActions(path: string, role: StaffAccessRole, live?: AccessG
     case '/management/guest-information':
       return ['Preview and download the published guest card'];
     case '/sales-archive':
-      return ['View archived sales when enabled by the hotel owner'];
+      return ['View archived sales when enabled by the Super Admin'];
     case '/split-reports':
       return lead ? ['Review outlet response times and sales credit'] : [];
     case '/split-reconciliation':

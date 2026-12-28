@@ -57,7 +57,7 @@ export function McpInvitations({ base }: { base: string }) {
     <section className="staff-panel ops-plan" aria-labelledby="invitation-approval-title">
       <h2 id="invitation-approval-title">Staff invitation approvals</h2>
       <p>
-        Enable the staff invitations tool group for your MCP client and reconnect as Hotel owner
+        Enable the staff invitations tool group for your MCP client and reconnect as Super Admin
         with entire-property scope. Requests you prepare appear here for five minutes.
       </p>
       {id ? (

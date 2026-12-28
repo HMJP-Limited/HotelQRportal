@@ -133,39 +133,41 @@ export function DisplayPolicy({ propertyId, onDirty, onBusy }: Props) {
             staff dashboard default.
           </p>
           <div className="dp-grid">
-            {(Object.keys(typeSections) as Section[]).map((group) => {
-              const management = [
-                'accountant',
-                'manager',
-                'director',
-                'supervisor',
-                'stock_keeper',
-              ].includes(group);
-              const options = management
-                ? deskThemes.filter((t) => t.id === 'accounts' || t.id === 'stores')
-                : STAFF_PORTAL_THEMES;
-              return (
-                <label key={group}>
-                  {typeSections[group]} theme
-                  <select
-                    value={value.groupThemes[group] ?? ''}
-                    onChange={(e) => {
-                      const groupThemes = { ...value.groupThemes };
-                      if (e.target.value) groupThemes[group] = e.target.value as DeskTheme;
-                      else delete groupThemes[group];
-                      update({ groupThemes });
-                    }}
-                  >
-                    <option value="">Inherit default</option>
-                    {options.map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {t.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              );
-            })}
+            {(Object.keys(typeSections) as Section[])
+              .filter((group) => group !== 'manager')
+              .map((group) => {
+                const management = [
+                  'accountant',
+                  'manager',
+                  'director',
+                  'supervisor',
+                  'stock_keeper',
+                ].includes(group);
+                const options = management
+                  ? deskThemes.filter((t) => t.id === 'accounts' || t.id === 'stores')
+                  : STAFF_PORTAL_THEMES;
+                return (
+                  <label key={group}>
+                    {typeSections[group]} theme
+                    <select
+                      value={value.groupThemes[group] ?? ''}
+                      onChange={(e) => {
+                        const groupThemes = { ...value.groupThemes };
+                        if (e.target.value) groupThemes[group] = e.target.value as DeskTheme;
+                        else delete groupThemes[group];
+                        update({ groupThemes });
+                      }}
+                    >
+                      <option value="">Inherit default</option>
+                      {options.map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                );
+              })}
           </div>
         </div>
         <div className="dp-card">

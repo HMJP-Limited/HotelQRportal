@@ -93,7 +93,7 @@ test('header keeps page context and controls available from phones to desktops',
     await expect(header.getByRole('navigation', { name: 'Breadcrumb' })).toContainText('Settings');
     await expect(header.locator('[aria-current="page"]')).toHaveText('General Settings');
     await expect(
-      header.getByRole('button', { name: 'Account menu for Hotel Owner' }),
+      header.getByRole('button', { name: 'Account menu for Super Admin' }),
     ).toBeVisible();
     await expect(
       header.getByRole('button', { name: 'Recent activity', exact: true }),
@@ -125,7 +125,7 @@ test('account dropdown supports dismissal, small screens, account links and sign
 }) => {
   await fixture(page);
   await page.goto('/settings/general');
-  const trigger = page.getByRole('button', { name: 'Account menu for Hotel Owner' });
+  const trigger = page.getByRole('button', { name: 'Account menu for Super Admin' });
   for (const [width, height] of [
     [1440, 900],
     [320, 568],
@@ -133,7 +133,7 @@ test('account dropdown supports dismissal, small screens, account links and sign
   ]) {
     await page.setViewportSize({ width, height });
     await trigger.click();
-    const panel = page.getByRole('dialog', { name: 'Hotel Owner', exact: true });
+    const panel = page.getByRole('dialog', { name: 'Super Admin', exact: true });
     await expect(panel).toContainText('owner@example.test');
     await expect(panel.getByRole('link', { name: 'My account & security' })).toBeFocused();
     const box = await panel.boundingBox();
@@ -146,16 +146,16 @@ test('account dropdown supports dismissal, small screens, account links and sign
   }
   await trigger.click();
   await page
-    .getByRole('dialog', { name: 'Hotel Owner', exact: true })
+    .getByRole('dialog', { name: 'Super Admin', exact: true })
     .getByRole('link', { name: 'My account & security' })
     .click();
   await expect(page).toHaveURL(/\/access\/security$/);
   await trigger.click();
   await page.getByRole('heading', { level: 1 }).click();
-  await expect(page.getByRole('dialog', { name: 'Hotel Owner', exact: true })).toBeHidden();
+  await expect(page.getByRole('dialog', { name: 'Super Admin', exact: true })).toBeHidden();
   await trigger.click();
   await page
-    .getByRole('dialog', { name: 'Hotel Owner', exact: true })
+    .getByRole('dialog', { name: 'Super Admin', exact: true })
     .getByRole('button', { name: 'Sign out', exact: true })
     .click();
   await expect(page).toHaveURL(/\/login$/);
@@ -219,7 +219,7 @@ test('refresh has pending, failure and retry feedback and respects unsaved forms
 test('header controls and open panels meet accessibility checks', async ({ page }) => {
   await fixture(page);
   await page.goto('/settings/general');
-  for (const name of ['Account menu for Hotel Owner', 'Recent activity']) {
+  for (const name of ['Account menu for Super Admin', 'Recent activity']) {
     await page.getByRole('button', { name, exact: true }).click();
     expect(
       (await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze())

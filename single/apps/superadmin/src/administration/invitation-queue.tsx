@@ -101,7 +101,9 @@ export function InvitationQueue({
               <strong>{row.name}</strong>
               <small>{row.email}</small>
             </div>
-            <span>{row.role === 'manager' ? 'Shift manager' : row.role.replaceAll('_', ' ')}</span>
+            <span>
+              {row.role === 'supervisor' ? 'Shift Supervisor' : row.role.replaceAll('_', ' ')}
+            </span>
             <strong>
               {row.outletId === 'unassigned' ? 'Unassigned · no access' : 'Entire property'}
             </strong>

@@ -6,9 +6,9 @@ import { AiLoad, AiPage } from './ai-workspace.js';
 import './staff-support.css';
 
 const groups = {
-  group_admin: 'Hotel owner / super admin',
+  group_admin: 'Super Admin',
   property_admin: 'Hotel administrator',
-  manager: 'Manager / supervisor',
+  supervisor: 'Shift Supervisor',
   cashier: 'Cashier',
   accountant: 'Finance',
   front_desk: 'Front desk',

@@ -12,10 +12,11 @@ export const GROUP_CATEGORIES = [
 export const STAFF_ACCESS_GROUPS = [
   {
     role: 'group_admin',
-    name: 'Hotel owner',
-    label: 'Hotel administrator',
+    name: 'Super Admin',
+    label: 'Super Admin',
     category: 'Business Executives',
-    description: 'Hotel-wide oversight, configuration, staff access and approvals.',
+    description:
+      'All hotel settings and full operational access. MFA at sign-in and fresh verification for changes and sensitive actions.',
     scope:
       'Owned hotel / property group. Owner access requires an assignment without an outlet restriction.',
   },
@@ -26,14 +27,6 @@ export const STAFF_ACCESS_GROUPS = [
     category: 'Management Team',
     description: 'Property operations, catalogue, finance and management approvals.',
     scope: 'Assigned property and any outlet restrictions on the assignment.',
-  },
-  {
-    role: 'manager',
-    name: 'Shift manager',
-    label: 'Shift manager',
-    category: 'Supervising Staff',
-    description: 'Live service, kitchen, delivery, shifts and expense submissions.',
-    scope: 'Assigned properties / outlets; approval and step-up requirements still apply.',
   },
   {
     role: 'kitchen',
@@ -386,7 +379,6 @@ export const STAFF_PORTAL_PAGES = [
       'hotel_manager',
       'ceo',
       'director',
-      'manager',
       'supervisor',
       'front_desk',
     ],

@@ -127,7 +127,10 @@ export class StaffAccessConfigService {
       redirectUri: this.config.get<string>('sso.redirectUri') ?? '',
       allowedEmailDomains: this.config.get<string[]>('sso.allowedEmailDomains') ?? [],
       autoProvision: this.config.get<boolean>('sso.autoProvision') ?? false,
-      defaultRole: this.config.get<string>('sso.defaultRole') ?? 'front_desk',
+      defaultRole:
+        this.config.get<string>('sso.defaultRole') === 'manager'
+          ? 'supervisor'
+          : (this.config.get<string>('sso.defaultRole') ?? 'front_desk'),
       version: createHash('sha256')
         .update(
           JSON.stringify(

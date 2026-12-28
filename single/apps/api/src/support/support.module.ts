@@ -51,7 +51,7 @@ const roles = z
     z.enum([
       'group_admin',
       'property_admin',
-      'manager',
+      'supervisor',
       'cashier',
       'accountant',
       'front_desk',

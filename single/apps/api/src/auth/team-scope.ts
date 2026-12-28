@@ -63,7 +63,7 @@ export function teamScope(
     ? []
     : [
         ...operatingRoles,
-        ...(admin ? ['accountant', 'manager', 'supervisor'] : []),
+        ...(admin ? ['accountant', 'supervisor'] : []),
         ...(owner ? ['hotel_manager', 'ceo'] : []),
         ...(testing ? ['director'] : []),
       ];

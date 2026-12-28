@@ -57,7 +57,8 @@ describe('MCP permission boundaries', () => {
     }
   });
   it('provides the full property directory to an owner', () => {
-    expect(roleNames).toHaveLength(12);
+    expect(roleNames).toHaveLength(15);
+    expect(roleNames).not.toContain('manager');
     expect(names(access('group_admin'))).toEqual(
       toolDirectory()
         .map((t) => t.name)
@@ -103,7 +104,8 @@ describe('MCP permission boundaries', () => {
   it.each(staffTaskKeys)('maps %s without crossing hotel, outlet or consent boundaries', (k) => {
     const a = access('fixture', [k]);
     const assigned = names(a);
-    expect(assigned.length).toBeGreaterThan(0);
+    if (k.startsWith('greetings.')) expect(assigned).toEqual([]);
+    else expect(assigned.length).toBeGreaterThan(0);
     expect(names(access('fixture', [k], 'other'))).toEqual([]);
     const other = access('fixture', [k], 'p', 'other');
     other.grant.outletId = 'o';

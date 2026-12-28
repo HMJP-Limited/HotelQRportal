@@ -40,7 +40,7 @@ export class ReportPermissions {
   }
   async ownerProperties(actor: StaffUserData) {
     const owners = actor.roles.filter((r) => r.role === 'group_admin' && !r.outletId);
-    if (!owners.length) throw new ForbiddenException('Only hotel owners can manage reports');
+    if (!owners.length) throw new ForbiddenException('Only Super Admins can manage reports');
     return [...(await resolveStaffTenantScope(this.db, owners)).propertyIds];
   }
   async owner(actor: StaffUserData, propertyId: string) {

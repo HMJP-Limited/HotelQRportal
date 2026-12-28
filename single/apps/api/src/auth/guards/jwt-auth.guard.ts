@@ -1,3 +1,4 @@
+import { requiresActionProof, verifyAdminAction } from '../super-admin-action.js';
 import { MFA_ROLES, requiresAuthenticator } from '../mfa-policy.js';
 import { checkDirectorRequest } from '../director-access.js';
 import { myTasks, taskMetadata } from '../../staff/tasks.js';
@@ -58,6 +59,27 @@ export class JwtAuthGuard implements CanActivate {
     const endpoint = String(request.routeOptions?.url ?? '');
     const delegated = nativeActor(request);
     if (delegated && delegated.propertyId) {
+      // Internal MCP writes must be confirmed via the interactive staff action.
+      if (
+        delegated.roles.some((r) => r.role === 'group_admin') &&
+        requiresActionProof(request.method, endpoint, request.query)
+      ) {
+        const step = request.headers['x-step-up-token'];
+        if (typeof step !== 'string') throw new ForbiddenException();
+        let approval;
+        try {
+          approval = this.verifyJwt(step);
+        } catch {
+          throw new ForbiddenException();
+        }
+        if (
+          approval.sub !== delegated.id ||
+          approval.type !== 'step_up' ||
+          !approval.fid ||
+          !approval.jti
+        )
+          throw new ForbiddenException();
+      }
       checkDirectorRequest(delegated.roles, request.method, endpoint);
       activateTenantScope([delegated.propertyId]);
       request.user = delegated;
@@ -147,7 +169,11 @@ export class JwtAuthGuard implements CanActivate {
         propertyId: user.propertyId,
         ...(/\bsupervisor\b/i.test(user.jobTitle ?? '') && { supervisor: true }),
         roles: user.roleAssignments
-          .filter((r) => !endpoint.startsWith('/api/v1/greetings/') || r.scope !== 'unassigned')
+          .filter(
+            (r) =>
+              r.role !== 'manager' &&
+              (!endpoint.startsWith('/api/v1/greetings/') || r.scope !== 'unassigned'),
+          )
           .map((ra) => ({
             role: ra.role,
             propertyId: ra.propertyId,
@@ -157,6 +183,17 @@ export class JwtAuthGuard implements CanActivate {
         familyId: payload.fid,
       };
 
+      if (
+        user.roleAssignments.some((r) => r.role === 'group_admin') &&
+        requiresActionProof(request.method, endpoint, request.query)
+      ) {
+        await verifyAdminAction(
+          this.prisma,
+          request.user,
+          request.headers['x-step-up-token'],
+          (value) => this.verifyJwt(value),
+        );
+      }
       // Load assignments only on handlers which explicitly support delegating a task.
       checkDirectorRequest(user.roleAssignments, request.method, endpoint);
       if (
@@ -186,6 +223,7 @@ export class JwtAuthGuard implements CanActivate {
   /** Simple HMAC-SHA256 JWT implementation (header.payload.signature). */
   verifyJwt(token: string): {
     sub: string;
+    jti?: string;
     exp: number;
     iat: number;
     type?: string;

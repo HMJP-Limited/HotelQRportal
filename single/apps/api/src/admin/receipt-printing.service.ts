@@ -65,7 +65,7 @@ export class ReceiptPrintingService {
   private async authorize(propertyId: string, actor: StaffUserData) {
     const owners = actor.roles.filter((role) => role.role === 'group_admin' && !role.outletId);
     if (!owners.length)
-      throw new ForbiddenException('Only the hotel owner can manage receipt printing.');
+      throw new ForbiddenException('Only the Super Admin can manage receipt printing.');
     const scope = await resolveStaffTenantScope(this.prisma, owners);
     if (!scope.propertyIds.has(propertyId))
       throw new ForbiddenException('This hotel is outside your owner access.');

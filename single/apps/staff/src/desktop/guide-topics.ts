@@ -59,7 +59,7 @@ const signIn: Topic[] = [
     steps: [
       [
         'Start a sign-in',
-        'A new computer may need approval. If you see an approval message, note the computer name and contact the hotel owner.',
+        'A new computer may need approval. If you see an approval message, note the computer name and contact the Super Admin.',
       ],
       [
         'Confirm the computer',
@@ -312,7 +312,7 @@ export function guideTopics(pages?: readonly StaffPage[], incoming = false): Top
           'Confirm the outlet uses cashier tills before asking the cashier to open a shift.',
         ],
       ],
-      tip: 'If an earlier day is still open, check with the shift manager before closing it.',
+      tip: 'If an earlier day is still open, check with the shift supervisor before closing it.',
     });
   if (cashier)
     topics.push(

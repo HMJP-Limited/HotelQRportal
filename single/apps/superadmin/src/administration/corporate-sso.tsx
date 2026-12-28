@@ -381,7 +381,7 @@ function SsoForm({ propertyId, config }: { propertyId: string; config: AccessCon
                   ))}
                 </select>
                 <small>
-                  Manager and administrator access must be granted separately by the hotel owner.
+                  Manager and administrator access must be granted separately by the Super Admin.
                 </small>
               </label>
               <label className="admin-check">

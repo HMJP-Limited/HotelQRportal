@@ -38,7 +38,6 @@ const roles = [
   'kitchen',
   'bar',
   'runner',
-  'manager',
   'property_admin',
   'group_admin',
 ] as const;
@@ -1822,7 +1821,7 @@ function initials(name: string) {
     .join('');
 }
 function roleLabel(value: string) {
-  if (value === 'group_admin') return 'Hotel Super Admin';
+  if (value === 'group_admin') return 'Super Admin';
   if (value === 'ceo') return 'CEO';
   if (value === 'hotel_manager') return 'General Manager (Hotel Manager)';
   if (value === 'supervisor') return 'Shift Supervisor';

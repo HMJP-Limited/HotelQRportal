@@ -1,6 +1,6 @@
 let pending: Promise<string | null> | null = null;
 export function requestOwnerStepUp(): Promise<string | null> {
-  if (pending) return pending;
+  if (pending) return pending.then(() => requestOwnerStepUp());
   pending = new Promise<string | null>((resolve) => {
     const previous = document.activeElement as HTMLElement;
     const dialog = document.createElement('dialog');

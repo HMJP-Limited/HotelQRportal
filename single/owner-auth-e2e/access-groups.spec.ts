@@ -20,7 +20,7 @@ test('compares page and action access, opens group details, and downloads the fu
   await expect(table.getByRole('row')).toHaveCount(1 + STAFF_ACCESS_GROUPS.length);
   const owner = table
     .getByRole('row')
-    .filter({ has: page.getByRole('button', { name: 'View Hotel owner access details' }) });
+    .filter({ has: page.getByRole('button', { name: 'View Super Admin access details' }) });
   const front = table
     .getByRole('row')
     .filter({ has: page.getByRole('button', { name: 'View Front desk access details' }) });
@@ -76,7 +76,7 @@ test('compares page and action access, opens group details, and downloads the fu
   );
   expect(csv.split('\r\n')).toHaveLength(1 + STAFF_ACCESS_GROUPS.length * rowsPerGroup);
   expect(csv).toContain('"group_admin","Staff page","Place an order","Allowed"');
-  expect(csv).toContain('"manager","Staff page","Place an order","Restricted"');
+  expect(csv).toContain('"supervisor","Staff page","Place an order","Restricted"');
   expect(csv).toContain('"front_desk","Staff page","Place an order","Allowed"');
   expect(csv).toContain('"runner","Staff page","Place an order","Restricted"');
   expect(fixture.writes).toEqual([]);
@@ -96,13 +96,13 @@ test('table, group panel and navigation remain usable across screen sizes', asyn
     );
     const scroller = page.getByRole('region', { name: 'Staff access comparison table' });
     await page
-      .getByRole('button', { name: 'View Hotel owner access details' })
+      .getByRole('button', { name: 'View Super Admin access details' })
       .scrollIntoViewIfNeeded();
     await scroller.evaluate((el) => {
       el.scrollLeft = el.scrollWidth;
     });
     await expect(
-      page.getByRole('button', { name: 'View Hotel owner access details' }),
+      page.getByRole('button', { name: 'View Super Admin access details' }),
     ).toBeInViewport();
     await page.getByRole('button', { name: 'View Front desk access details' }).click();
     const drawer = page.getByRole('dialog', { name: 'Front desk access', exact: true });

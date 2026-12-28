@@ -26,7 +26,7 @@ export class StaffAuthThemeService {
       this.config.get<string>('staff.authPropertyId') ||
       this.config.get<string>('sso.defaultPropertyId');
     // An anonymous request in a shared deployment has no authenticated tenant.
-    // Only an explicitly bound property or the single-hotel owner can anchor it.
+    // Only an explicitly bound property or the single-Super Admin can anchor it.
     if (!propertyId && this.config.get<string>('deploymentMode') !== 'single')
       return this.fallback();
     const property = await this.prisma.property.findFirst({

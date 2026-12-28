@@ -107,7 +107,7 @@ export async function adminFixture(page: Page, role = 'group_admin') {
         'hotelqr.owner.user',
         JSON.stringify({
           id: 'fixture-owner',
-          name: 'Hotel Owner',
+          name: 'Super Admin',
           email: 'owner@example.test',
           roles: [{ role, propertyId }],
         }),

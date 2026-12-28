@@ -1,4 +1,4 @@
-import {GreetingsPage} from './administration/greetings.js';
+import { GreetingsPage } from './administration/greetings.js';
 import { DirectorAccess } from './administration/director-access.js';
 import { StaffDirectory } from '@hotelqr/report-ui/staff-team';
 import { Distribution } from './administration/distribution.js';
@@ -343,7 +343,7 @@ function FirstOwnerSetup({
   return (
     <AuthShell
       hotelName={hotelName}
-      kicker="One-time hotel ownership"
+      kicker="Initial Super Admin setup"
       title="Create the Hotel Super Admin"
       description="This first account owns the complete hotel system and creates every subsequent staff access. Setup closes permanently after creation."
     >
@@ -377,7 +377,7 @@ function FirstOwnerSetup({
           </p>
         ) : null}
         <button type="submit" disabled={busy}>
-          {busy ? 'Creating owner identity…' : 'Create Hotel Super Admin'}
+          {busy ? 'Creating owner identity…' : 'Create Super Admin'}
         </button>
       </form>
     </AuthShell>
@@ -530,7 +530,7 @@ function OwnerLogin({
     return (
       <AuthShell
         hotelName={hotelName}
-        kicker="Owner security · Step 3 of 3"
+        kicker="Super Admin security · Step 3 of 3"
         title="Save your recovery codes"
         description="Each code works once if your authenticator is unavailable. They will not be shown again."
       >
@@ -560,10 +560,10 @@ function OwnerLogin({
       hotelName={hotelName}
       kicker={
         enrollment
-          ? 'Owner security · Step 2 of 3'
+          ? 'Super Admin security · Step 2 of 3'
           : needsMfa
-            ? 'Owner security · Step 2 of 2'
-            : 'Hotel owner sign in · Step 1'
+            ? 'Super Admin security · Step 2 of 2'
+            : 'Super Admin sign in · Step 1'
       }
       title={
         enrollment
@@ -975,7 +975,9 @@ function HotelCommandCenter({
             {section === 'notifications/webhooks' ? (
               <WebhookSettingsPage key={propertyId} propertyId={propertyId} navigate={navigate} />
             ) : null}
-            {section === 'notifications/greetings' && propertyId ? <GreetingsPage key={propertyId} propertyId={propertyId} navigate={navigate}/> : null}
+            {section === 'notifications/greetings' && propertyId ? (
+              <GreetingsPage key={propertyId} propertyId={propertyId} navigate={navigate} />
+            ) : null}
             {section === 'notifications/email' ? (
               <EmailSettingsPage key={propertyId} propertyId={propertyId} navigate={navigate} />
             ) : null}

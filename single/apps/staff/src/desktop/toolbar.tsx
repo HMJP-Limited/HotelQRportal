@@ -268,7 +268,7 @@ type Release = {
 };
 const progress: Record<string, string> = {
   current: 'This terminal is up to date.',
-  approval: 'The hotel owner must approve this update in QR Admin → Software Updates.',
+  approval: 'The Super Admin must approve this update in QR Admin → Software Updates.',
   paused: 'Updates are paused in QR Admin.',
   sync: 'Waiting for the Windows service to report this installation.',
   failed: 'Windows could not prepare the update. Ask the owner to retry in QR Admin.',
@@ -320,7 +320,7 @@ function DesktopUpdates() {
       setCanStart(Boolean(next.target && waiting && !running));
       setStatus(
         next.requested
-          ? 'Request sent. Waiting for the hotel owner to approve in QR Admin.'
+          ? 'Request sent. Waiting for the Super Admin to approve in QR Admin.'
           : next.state === 'scheduled'
             ? 'Installation window · ' + next.window
             : progress[next.state] ||

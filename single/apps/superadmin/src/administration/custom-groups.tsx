@@ -116,9 +116,7 @@ export function CustomGroups({
                   primaryRoles: [g.role],
                   permissions: [
                     ...greetingRights(staffGroupIdentity(g.role), 'reference-property'),
-                    ...(['manager', 'property_admin', 'hotel_manager', 'supervisor'].includes(
-                      g.role,
-                    )
+                    ...(['property_admin', 'hotel_manager', 'supervisor'].includes(g.role)
                       ? ['shifts.manage' as const]
                       : []),
                   ],

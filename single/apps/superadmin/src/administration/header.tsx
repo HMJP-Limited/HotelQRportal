@@ -379,7 +379,7 @@ export function OwnerHeader({
             </span>
             <span className="owner-header__profile-name">
               <strong>{identity.name}</strong>
-              <small>Hotel owner</small>
+              <small>Super Admin</small>
             </span>
             <ChevronDown size={13} aria-hidden="true" />
           </button>
@@ -397,7 +397,7 @@ export function OwnerHeader({
                 <div>
                   <h2 id="owner-account-title">{identity.name}</h2>
                   <p>{identity.email}</p>
-                  <span>Hotel owner</span>
+                  <span>Super Admin</span>
                 </div>
               </div>
               <div className="owner-header__account-links">

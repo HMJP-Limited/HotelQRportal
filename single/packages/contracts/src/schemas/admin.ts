@@ -543,7 +543,6 @@ export type RotateQrBatch = z.infer<typeof RotateQrBatchSchema>;
 export const StaffRoleSchema = z.enum([
   'group_admin',
   'property_admin',
-  'manager',
   'kitchen',
   'runner',
   'front_desk',

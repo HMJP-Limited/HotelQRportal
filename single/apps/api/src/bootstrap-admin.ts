@@ -36,7 +36,7 @@ async function bootstrapHotelAdmin() {
   const configuredPassword = process.env.BOOTSTRAP_ADMIN_PASSWORD;
   if (!email && !configuredPassword) {
     console.log(
-      'Hotel owner setup is available: use SUPERADMIN_SETUP_TOKEN in the Super Admin Portal',
+      'Super Admin setup is available: use SUPERADMIN_SETUP_TOKEN in the Super Admin Portal',
     );
     return;
   }
@@ -76,7 +76,7 @@ async function bootstrapHotelAdmin() {
       where: { email },
       create: {
         email,
-        name: 'Hotel Super Admin',
+        name: 'Super Admin',
         propertyId: property.id,
         passwordHash,
         activatedAt: new Date(),

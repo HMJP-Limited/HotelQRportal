@@ -649,7 +649,18 @@ export class ManagerService {
         roleAssignments: {
           some: {
             propertyId,
-            role: { in: ['manager', 'kitchen', 'bar', 'waiter', 'runner', 'front_desk'] },
+            role: {
+              in: [
+                'supervisor',
+                'hotel_manager',
+                'security',
+                'kitchen',
+                'bar',
+                'waiter',
+                'runner',
+                'front_desk',
+              ],
+            },
           },
         },
       },
@@ -660,7 +671,18 @@ export class ManagerService {
         roleAssignments: {
           where: {
             propertyId,
-            role: { in: ['manager', 'kitchen', 'bar', 'waiter', 'runner', 'front_desk'] },
+            role: {
+              in: [
+                'supervisor',
+                'hotel_manager',
+                'security',
+                'kitchen',
+                'bar',
+                'waiter',
+                'runner',
+                'front_desk',
+              ],
+            },
           },
           select: { role: true, outletId: true },
         },

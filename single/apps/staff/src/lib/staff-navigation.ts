@@ -138,7 +138,7 @@ export function staffNavigation(
   return items;
 }
 export function staffRoleLabel(user: StaffIdentity) {
-  if (isHotelOwner(user)) return 'Hotel administrator';
+  if (isHotelOwner(user)) return 'Super Admin';
   // Keep the existing display precedence when a person holds several roles.
   for (const role of [
     'ceo',
@@ -147,7 +147,6 @@ export function staffRoleLabel(user: StaffIdentity) {
     'security',
     'stock_keeper',
     'property_admin',
-    'manager',
     'kitchen',
     'bar',
     'runner',

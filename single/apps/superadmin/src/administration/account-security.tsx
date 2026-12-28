@@ -59,7 +59,7 @@ export function OwnerAccountSecurity({ navigate }: { navigate?: AccessNavigation
         <AccessMetric
           icon={ShieldCheck}
           label="SIGNED-IN ACCOUNT"
-          value={identity?.name ?? 'Hotel owner'}
+          value={identity?.name ?? 'Super Admin'}
           detail={identity?.email ?? 'Your personal account'}
         />
         <AccessMetric

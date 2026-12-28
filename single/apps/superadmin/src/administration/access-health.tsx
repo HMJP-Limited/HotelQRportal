@@ -152,7 +152,7 @@ export function AccessHealth({
       <summary>Access review · MFA, duties and invitations</summary>
       {active &&
         (q.isError ? (
-          <p role="alert">Access review requires an active hotel owner session with MFA.</p>
+          <p role="alert">Access review requires an active Super Admin session with MFA.</p>
         ) : !q.data ? (
           <p>Checking this hotel…</p>
         ) : (

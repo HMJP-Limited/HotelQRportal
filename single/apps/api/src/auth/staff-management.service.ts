@@ -537,7 +537,7 @@ export class StaffManagementService {
     expected: { propertyId: string; invitedAt: string; email: string; newEmail?: string },
   ) {
     if (!actor.roles.some((role) => role.role === 'group_admin' && !role.outletId))
-      throw new ForbiddenException('Only a hotel owner can replace invitations.');
+      throw new ForbiddenException('Only a Super Admin can replace invitations.');
     const { propertyId } = expected;
     await this.assertPropertyScope(actor, propertyId);
     const target = await this.assertCanAdministerUser(actor, userId);
@@ -1395,7 +1395,7 @@ export class StaffManagementService {
 
   private assertRoleGrant(actor: StaffUserData, role: string) {
     if (['ceo', 'hotel_manager', 'group_admin'].includes(role) && !this.isGroupAdmin(actor)) {
-      throw new ForbiddenException('Only a hotel owner can grant this role');
+      throw new ForbiddenException('Only a Super Admin can grant this role');
     }
   }
 

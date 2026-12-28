@@ -35,7 +35,7 @@ export async function organisation(c: Ctx, k: string, v: Data, id: string) {
     return { employee: row.id, duty: v.duty, action: v.action };
   }
   if (k === 'Retention') {
-    requireThat(qualified(c, v.officer, 'Recovery'), 'Choose a hotel owner or delegated auditor');
+    requireThat(qualified(c, v.officer, 'Recovery'), 'Choose a Super Admin or delegated auditor');
     return save(c, k, k, v, id);
   }
   if (k === 'Policy') {

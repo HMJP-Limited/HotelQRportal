@@ -104,7 +104,7 @@ it('limits count and adjustment rights by outlet, duty and shift and preserves d
   );
   expect(await dutyRead(db, p, manager, o)).toMatchObject({ items: [{ onHand: 8 }] });
 });
-it('restricts the vault to active hotel owners, filters secrets and checks revisions', async () => {
+it('restricts the vault to active Super Admins, filters secrets and checks revisions', async () => {
   const { actor, p } = await setup();
   const user = await actor('group_admin');
   await expect(credentials(db, p, await actor('property_admin'))).rejects.toMatchObject({

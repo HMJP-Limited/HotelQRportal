@@ -305,7 +305,7 @@ export class AuthController {
     @CurrentUser() user: StaffUserData,
     @Body(new ZodValidationPipe(MfaStepUpSchema)) body: MfaStepUp,
   ) {
-    return this.authService.stepUp(user.id, body.code, user.mfaAt);
+    return this.authService.stepUp(user.id, body.code, user.mfaAt, user.familyId);
   }
 
   @Public()

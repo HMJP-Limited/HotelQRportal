@@ -1304,7 +1304,7 @@ export class AdminUserService {
       throw new ForbiddenException('The role property is outside your administration scope');
     }
     if (['ceo', 'hotel_manager', 'group_admin'].includes(data.role) && !this.isGroupAdmin(actor)) {
-      throw new ForbiddenException('Only a hotel owner can grant this role');
+      throw new ForbiddenException('Only a Super Admin can grant this role');
     }
     const [user, property, outlet] = await Promise.all([
       this.prisma.user.findUnique({ where: { id: userId } }),
@@ -1403,7 +1403,7 @@ export class AdminUserService {
     },
     actor: StaffUserData,
   ) {
-    if (!this.isGroupAdmin(actor)) throw new ForbiddenException('Hotel owner access required');
+    if (!this.isGroupAdmin(actor)) throw new ForbiddenException('Super Admin access required');
     await this.assertCanAdministerUser(actor, userId);
     const { propertyId, role, outletId, expected } = data;
     if (!(await this.visiblePropertyIds(actor)).includes(propertyId))

@@ -480,7 +480,7 @@ export class AuthService {
     return { ...(await this.issueSession(user.id, Date.now(), 'authenticator')), recoveryCodes };
   }
 
-  async stepUp(userId: string, code?: string, mfaAt?: number) {
+  async stepUp(userId: string, code?: string, mfaAt?: number, familyId?: string) {
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
     if (!user || user.status !== 'active') {
       throw new UnauthorizedException({
@@ -506,7 +506,16 @@ export class AuthService {
         },
       });
     }
-    return { stepUpToken: this.jwtGuard.signJwt({ sub: user.id, type: 'step_up' }, 300) };
+    return {
+      stepUpToken: this.jwtGuard.signJwt(
+        {
+          sub: user.id,
+          type: 'step_up',
+          ...(familyId && code && user.mfaSecret ? { fid: familyId, jti: randomUUID() } : {}),
+        },
+        300,
+      ),
+    };
   }
 
   verifyStepUp(token: string | undefined, userId: string) {

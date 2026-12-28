@@ -345,7 +345,7 @@ write(
         'Use a non-owner role and null outlet for an unassigned invitation.',
       );
     if (input.role === 'group_admin' && input.outletId)
-      throw new BadRequestException('Hotel owners require entire-property scope.');
+      throw new BadRequestException('Super Admins require entire-property scope.');
     const existing = await c.db.user.findUnique({
       where: { email: input.email },
       select: { id: true },

@@ -166,3 +166,18 @@ it('separates stock and accounting access for roles and scoped tasks', () => {
   }
   expect(canSee(runner, '/stores', 'A', 'bar')).toBe(false);
 });
+it('gives migrated supervisors their duty board without old operational authority', () => {
+  const who = { roles: [{ propertyId: 'A', role: 'supervisor' }] };
+  for (const path of ['/staff-shifts', '/greetings']) expect(canSee(who, path, 'A')).toBe(true);
+  for (const path of [
+    '/manager',
+    '/finance',
+    '/accounts',
+    '/kds',
+    '/runner',
+    '/team',
+    '/management/dishes',
+    '/assisted-orders/cashier',
+  ])
+    expect(canSee(who, path, 'A'), path).toBe(false);
+});

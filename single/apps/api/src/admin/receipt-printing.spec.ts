@@ -53,7 +53,7 @@ function fixture() {
 }
 
 describe('receipt printing owner boundary and settings', () => {
-  it('restricts every controller route to hotel owners', () => {
+  it('restricts every controller route to Super Admins', () => {
     expect(Reflect.getMetadata(ROLES_KEY, ReceiptPrintingController)).toEqual(['group_admin']);
     expect(
       Reflect.getMetadata('__guards__', ReceiptPrintingController).map(

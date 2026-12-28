@@ -18,6 +18,8 @@ it('exposes every duty independently on eligible hotel assignments', () => {
   }
 });
 it('keeps default duties scoped and separate from job rank', () => {
+  expect(StaffRoleSchema.safeParse('manager').success).toBe(false);
+  expect(STAFF_ACCESS_GROUPS.map((g) => g.role)).not.toContain('manager');
   const counts: Record<string, number> = {
     group_admin: 17,
     property_admin: 15,
@@ -25,7 +27,7 @@ it('keeps default duties scoped and separate from job rank', () => {
     ceo: 6,
     director: 6,
     supervisor: 9,
-    manager: 9,
+
     front_desk: 4,
   };
   for (const { role } of STAFF_ACCESS_GROUPS) {
