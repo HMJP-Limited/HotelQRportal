@@ -57,7 +57,13 @@ export type Report = {
     qty: number;
     amount: number;
     executive?: boolean;
-    stock?: { sku: string; stockOutlet: string; before: number | null; after: number | null };
+    stock?: {
+      sku: string;
+      stockOutlet: string;
+      before: number | null;
+      added?: number | null;
+      after: number | null;
+    };
   }[];
   till?: { name: string; opening: number; expected: number; counted: number | null };
   bills: {
@@ -212,6 +218,7 @@ export async function sheet(r: Report, extra: (string | number)[][] = []) {
       i.executive,
       i.total,
       i.stock?.before ?? '',
+      i.stock?.added ?? '',
       i.stock?.after ?? '',
       '',
       i.internal / 100,
@@ -224,6 +231,7 @@ export async function sheet(r: Report, extra: (string | number)[][] = []) {
       totals.regular,
       totals.executive,
       totals.total,
+      '',
       '',
       '',
       '',
@@ -868,12 +876,15 @@ export async function documentPdf(
   }
   if (variant === 'full' || variant === 'items') {
     // The last column is for a handwritten check. Leave it blank even on reprints.
-    const cell = width / 6.35;
-    const xs = itemColumns.map((_, i) => (i === 5 ? (width + 5 * cell) / 2 : (i + 0.5) * cell));
+    const checkIndex = itemColumns.length - 1;
+    const cell = width / (checkIndex + 1.35);
+    const xs = itemColumns.map((_, i) =>
+      i === checkIndex ? (width + checkIndex * cell) / 2 : (i + 0.5) * cell,
+    );
     const headerSize = Math.min(
       small,
-      (cell - 1) / measure('TOTAL', 1, true),
-      (width - 5 * cell - 1) / measure('VERIFIED', 1, true),
+      ...itemColumns.slice(0, checkIndex).map((label) => (cell - 1) / measure(label, 1, true)),
+      (width - checkIndex * cell - 1) / measure('VERIFIED', 1, true),
     );
     const headerHeight = headerSize * 2 + 6;
     function itemHeader() {
@@ -930,6 +941,7 @@ export async function documentPdf(
         item.executive,
         item.total,
         item.stock?.before ?? 'N/A',
+        item.stock?.added ?? 'N/A',
         item.stock?.after ?? 'N/A',
       ].map(String);
       const pt = Math.min(
@@ -938,7 +950,7 @@ export async function documentPdf(
       );
       values.forEach((v, i) => text(v, xs[i]!, mid - pt * 0.65, pt, true, 'center'));
       const checkSize = Math.min(12, row - 1);
-      box(xs[5]! - checkSize / 2, checkSize, checkSize, mid - checkSize / 2);
+      box(xs[checkIndex]! - checkSize / 2, checkSize, checkSize, mid - checkSize / 2);
       y += row + 4;
       rule(y, 0.4);
       y += 4;

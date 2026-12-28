@@ -2,6 +2,7 @@ import type { Prisma } from '@prisma/client';
 
 export type StockPoint = {
   before: number | null;
+  added: number | null;
   after: number | null;
   stockOutlet: string;
   sku: string;
@@ -28,6 +29,7 @@ export async function stockWindow(
  ), readings as (
  select p.*,m.sku,o."nameI18n"->>'en' as "stockOutlet",
  case when first_seen<=${start} then b."onHand"-opening_delta end::int as before,
+ case when first_seen<${end} then additions end::int as added,
  case when first_seen<${end} then b."onHand"-closing_delta end::int as after
  from points p join outlets o on o.id=p.site and o."propertyId"=${property}
  join menu_items m on m.id=p.item and m."propertyId"=${property}
@@ -36,14 +38,44 @@ export async function stockWindow(
  left join lateral (
  select coalesce(min(effective),b."updatedAt") first_seen,
  coalesce(sum(quantity) filter(where effective>=${start} and not baseline),0) opening_delta,
+ -- Stock received or counted up. Releasing a sale or undoing a duplicate
+ -- debit does not deliver any new units to the outlet.
+ coalesce(sum(quantity) filter(where effective>=${start} and effective<${end}
+   and not baseline and quantity>0 and kind in ('receive','transfer_in','adjustment','count')
+   and "eventKey" not like 'duty:shift/%' and "eventKey" not like 'shift-correction26dec/%'),0) additions,
  coalesce(sum(quantity) filter(where effective>=${end}),0) closing_delta
- from (select quantity,case when initial then site_config.first_shift else "createdAt" end effective,
+ from (select quantity,kind,"eventKey",case when initial then site_config.first_shift else "createdAt" end effective,
  initial and site_config.first_shift<=${start} baseline
- from (select quantity,"createdAt",site_config.first_shift is not null and "eventKey" like 'close26dec/%' and "eventKey" not like '%/paid' initial
+ from (select quantity,kind,"eventKey","createdAt",site_config.first_shift is not null and "eventKey" like 'close26dec/%' and "eventKey" not like '%/paid' initial
  from stock_movements where "balanceId"=b.id and "propertyId"=${property}) raw) events
  ) history on true
  where b.id is not null or (site_config.outlet_id is not null and shift_drink(m,(select code from menu_categories where id=m."categoryId")))
  )
- select line,sku,"stockOutlet",before,after from sold join readings using(site,item)`;
+ select line,sku,"stockOutlet",before,added,after from sold join readings using(site,item)`;
   return new Map(rows.map(({ line, ...point }) => [line, point]));
+}
+
+// Keep the original sales rows for financial totals. Both rows for the same
+// product share one opening, one receipt total and one expected closing count.
+export function withClosingStock<
+  T extends { name: string; executive: boolean; qty: number; stock?: StockPoint },
+>(rows: T[]): T[] {
+  const units = new Map<string, number>();
+  const key = (row: T) =>
+    JSON.stringify([
+      row.executive ? row.name.replace(/^Internal · /, '') : row.name,
+      row.stock?.stockOutlet,
+      row.stock?.sku,
+    ]);
+  for (const row of rows) {
+    if (!row.stock) continue;
+    const product = key(row);
+    units.set(product, (units.get(product) ?? 0) + row.qty);
+  }
+  return rows.map((row) => {
+    if (!row.stock) return row;
+    const { before, added } = row.stock;
+    const after = before === null || added === null ? null : before + added - units.get(key(row))!;
+    return { ...row, stock: { ...row.stock, after } };
+  });
 }

@@ -1,4 +1,4 @@
-import { stockWindow, type StockPoint } from './stock-window.js';
+import { withClosingStock, stockWindow, type StockPoint } from './stock-window.js';
 import { financials } from './order-financials.js';
 import { reportingDuty } from '../manager/shift-duty.controller.js';
 import { dailyReporting, offset, startsOn } from '../manager/shift-plan.js';
@@ -560,7 +560,7 @@ export async function summary(tx: Tx, sites: Site[], w: Window) {
     issued: new Date(),
     totals,
     till,
-    items: [...items.values()].sort((a, b) => a.name.localeCompare(b.name)),
+    items: withClosingStock([...items.values()]).sort((a, b) => a.name.localeCompare(b.name)),
     bills,
     receipts: receipts.sort((a, b) => +a.at - +b.at),
   };

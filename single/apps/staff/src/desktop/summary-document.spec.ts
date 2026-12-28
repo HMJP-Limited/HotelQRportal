@@ -369,7 +369,7 @@ it.each(['58mm', '76mm', '80mm', 'a4', 'a5', 'letter'])(
         name: 'Water',
         qty: 1,
         amount: 10000,
-        stock: { stockOutlet: 'Inner', sku: 'W', before: 1, after: 0 },
+        stock: { stockOutlet: 'Inner', sku: 'W', before: 1, added: 0, after: 0 },
       },
       {
         name: 'Water',
@@ -387,12 +387,12 @@ it.each(['58mm', '76mm', '80mm', 'a4', 'a5', 'letter'])(
         .join(' ')
         .replace(/\s+/g, ' ');
       expect(output).not.toMatch(/Stock before:|After:|\bReg\b/);
-      expect(output).toContain('SOLD EXEC TOTAL ST-B4 ST-A VERIFIED CHECK');
+      expect(output).toContain('SOLD EXEC TOTAL ST-B4 ADDED ST-A VERIFIED CHECK');
       expect(output).toContain('Water · Inner · W');
       expect(output).toContain('Water · Pool · W');
       for (const [amount, counts] of [
-        ['100.00', ['1', '0', '1', '1', '0']],
-        ['200.00', ['2', '0', '2', 'N/A', '18']],
+        ['100.00', ['1', '0', '1', '1', '0', '0']],
+        ['200.00', ['2', '0', '2', 'N/A', 'N/A', '18']],
       ] as const) {
         const start = draw.mock.calls.findIndex(
           ([value]) => value === 'Water · ' + (amount === '100.00' ? 'Inner' : 'Pool') + ' · W',
@@ -401,7 +401,7 @@ it.each(['58mm', '76mm', '80mm', 'a4', 'a5', 'letter'])(
         const price = draw.mock.calls[start + 1]!;
         expect(price[0]).toBe(amount);
         expect(first.y).toBeCloseTo(price[1]!.y!);
-        const values = draw.mock.calls.slice(start + 2, start + 7);
+        const values = draw.mock.calls.slice(start + 2, start + 8);
         expect(values.map(([v]) => v)).toEqual(counts);
         expect(new Set(values.map(([, opts]) => opts!.y)).size).toBe(1);
       }

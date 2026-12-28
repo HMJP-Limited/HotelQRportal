@@ -52,3 +52,7 @@ the .msu extension. Extract Win7AndW2K8R2-KB3191566-x64.msu from the WMF ZIP as
 ## RC48.116
 
 Cashiers start a shift before trading and can request an extension when it ends. Scan a guest check or sales receipt in Till to review the order before taking payment. QR Admin controls barcode and QR printing. Food and drink favourites rank separately. Items Sold and breakfast worksheets use the compact layouts.
+
+## RC48.117
+
+Items Sold shows ADDED alongside ST-B4. ST-A is expected stock after regular and executive sales. Earlier sealed reports retain their original balances.

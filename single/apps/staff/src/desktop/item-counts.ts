@@ -42,7 +42,15 @@ export function itemCounts(items: Report['items']) {
   return { lines, totals };
 }
 
-export const itemColumns = ['SOLD', 'EXEC', 'TOTAL', 'ST-B4', 'ST-A', 'VERIFIED CHECK'] as const;
+export const itemColumns = [
+  'SOLD',
+  'EXEC',
+  'TOTAL',
+  'ST-B4',
+  'ADDED',
+  'ST-A',
+  'VERIFIED CHECK',
+] as const;
 
 export function itemLabel(lines: ReturnType<typeof itemCounts>['lines'], index: number) {
   const item = lines[index]!;

@@ -310,8 +310,40 @@ it('prints only assigned bar products and rewinds all movements across stock sna
   });
   const point = async (from: Date, to: Date) =>
     (await stockWindow(db, propertyId, [inner, pool], [sale.id], from, to)).get(sale.items[0]!.id);
-  expect(await point(start, end)).toMatchObject({ before: 5, after: 2, stockOutlet: 'Inner' });
-  expect(await point(start, new Date(+end + 1))).toMatchObject({ before: 5, after: 8 });
+  expect(await point(start, end)).toMatchObject({
+    before: 5,
+    added: 0,
+    after: 2,
+    stockOutlet: 'Inner',
+  });
+  expect(await point(start, new Date(+end + 1))).toMatchObject({ before: 5, added: 6, after: 8 });
   expect(await point(new Date(+start - 2000), end)).toMatchObject({ before: null, after: 2 });
   expect((await stockWindow(db, propertyId, [pool], [sale.id], start, end)).size).toBe(0);
+  const changes = [
+    ['receive', 4, 'receipt/'],
+    ['transfer_in', 2, 'transfer/'],
+    ['adjustment', 1, 'duty:shift/'],
+    ['adjustment', 2, 'shift-correction26dec/'],
+    ['return', 1, 'receipt-return:'],
+    ['waste', -1, 'loss/'],
+  ] as const;
+  for (const [kind, quantity, prefix] of changes) {
+    await db.stockBalance.update({
+      where: { id: balance.id },
+      data: { onHand: { increment: quantity } },
+    });
+    await db.stockMovement.create({
+      data: {
+        propertyId,
+        balanceId: balance.id,
+        kind,
+        quantity,
+        eventKey: prefix + randomUUID(),
+        reason: 'Report classification',
+        createdAt: start,
+      },
+    });
+  }
+  expect(await point(start, end)).toMatchObject({ before: 5, added: 6, after: 11 });
+  expect(await point(new Date(+start + 1), end)).toMatchObject({ before: 14, added: 0 });
 });

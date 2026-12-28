@@ -14,8 +14,9 @@ export function ItemCountTable({
   return (
     <>
       <p>
-        Amounts exclude executive orders and are shown before bill credits. Stock includes all
-        outlet movements. A dash means the balance is unknown.
+        Amounts exclude executive orders and are shown before bill credits. ST-A = ST-B4 + ADDED −
+        (SOLD + EXEC). A dash means the count is unknown. Older reports without ADDED retain their
+        original closing balances.
       </p>
       <div className="item-count-table">
         <table aria-label="Items sold">
@@ -33,7 +34,7 @@ export function ItemCountTable({
             return (
               <tbody key={JSON.stringify([i.name, i.stock?.stockOutlet, i.stock?.sku])}>
                 <tr>
-                  <th colSpan={6} scope="rowgroup">
+                  <th colSpan={itemColumns.length} scope="rowgroup">
                     <div className="item-sale">
                       <span>{name}</span>
                       <span>{money(i.sales)}</span>
@@ -49,6 +50,7 @@ export function ItemCountTable({
                     <strong>{i.total}</strong>
                   </td>
                   <td>{i.stock?.before ?? '—'}</td>
+                  <td>{i.stock?.added ?? '—'}</td>
                   <td>{i.stock?.after ?? '—'}</td>
                   <td>
                     <input
@@ -63,7 +65,7 @@ export function ItemCountTable({
           })}
           <tfoot>
             <tr>
-              <th colSpan={6}>
+              <th colSpan={itemColumns.length}>
                 <div className="item-sale">
                   <span>All items</span>
                   <span>{money(totals.sales)}</span>
@@ -74,7 +76,7 @@ export function ItemCountTable({
               <td>{totals.regular}</td>
               <td>{totals.executive}</td>
               <td>{totals.total}</td>
-              <td colSpan={3}>Executive value {money(totals.internal)}</td>
+              <td colSpan={4}>Executive value {money(totals.internal)}</td>
             </tr>
           </tfoot>
         </table>
