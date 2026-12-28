@@ -1,3 +1,4 @@
+import { PaidReversals } from './paid-reversals.js';
 import { OrderSearchHints } from './assisted-orders/order-label-search.js';
 import { ModifiedOrderLabel, OrderChangeHistory } from './assisted-orders/order-change-history.js';
 import { OrderTransactionButton } from './transactions.js';
@@ -46,7 +47,9 @@ export function managedProperties(user: StaffIdentity | null | undefined) {
             (g) =>
               g.tasks.includes('orders.read') ||
               g.tasks.includes('orders.move_outlet') ||
-              g.tasks.includes('orders.move_shift'),
+              g.tasks.includes('orders.move_shift') ||
+              g.tasks.includes('orders.reverse_request') ||
+              g.tasks.includes('orders.reverse_approve'),
           )
           .map((g) => ({ role: 'manager', propertyId: g.propertyId, outletId: g.outletId })),
       ]
@@ -259,6 +262,7 @@ function Register({
         </div>
         <div className="register-header-actions">
           {propertyPicker}
+          <PaidReversals property={property} onSuccess={reportMove} />
           <button
             type="button"
             className="ops-button register-button register-refresh"
@@ -748,6 +752,12 @@ function OrderDetails({
           view="all"
         />
       )}
+      <PaidReversals
+        key={'reverse' + order.id}
+        property={property}
+        order={order}
+        onSuccess={onSuccess}
+      />
       <MoveOutlet
         key={order.id + (order.registerOutletId ?? order.outletId)}
         propertyId={property}

@@ -1,3 +1,5 @@
+import { reversalInput, reversalList, reversePaid } from './paid-reversal.js';
+import { AllowTask } from '../staff/tasks.js';
 import { itemOffer, itemVoidRequest, voidItems } from './item-void.js';
 import { mayInspectChanges } from '../order/order-change-history.js';
 import { splitCorrection, correctSplit } from './split-correction.js';
@@ -55,6 +57,25 @@ export class TransactionsController {
     private manager: ManagerService,
     private auth: AuthService,
   ) {}
+  @Get('paid-reversals/:propertyId')
+  @AllowTask('orders.reverse_request', 'orders.reverse_approve')
+  reversals(@Param('propertyId', ParseUUIDPipe) p: string, @CurrentUser() a: StaffUserData) {
+    return reversalList(this.db, a, p);
+  }
+  @Post('paid-reversals/:propertyId')
+  @AllowTask('orders.reverse_request', 'orders.reverse_approve')
+  async reversal(
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @CurrentUser() a: StaffUserData,
+    @Body(new ZodValidationPipe(reversalInput)) b: z.infer<typeof reversalInput>,
+    @Headers('x-step-up-token') token?: string,
+  ) {
+    if (!this.auth.verifyStepUp(token, a.id))
+      throw new ForbiddenException({
+        error: { code: 'STEP_UP_REQUIRED', message: 'Verify the paid reversal.' },
+      });
+    return reversePaid(this.db, a, p, b);
+  }
   @Post('item-void')
   async itemVoid(
     @Body(new ZodValidationPipe(itemVoidRequest)) body: z.infer<typeof itemVoidRequest>,

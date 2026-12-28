@@ -332,3 +332,4 @@ export { ReportLibrary, ReportPreferences } from './library.js';
 export { OwnerOrders, OwnerRequest } from './owner-orders.js';
 export { DistributionReport, type DistributionRow } from './distribution-report.js';
 export { ReasonField } from './reason-field.js';
+export { EndShift } from './end-shift.js';

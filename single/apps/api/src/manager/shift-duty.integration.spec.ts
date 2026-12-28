@@ -179,6 +179,44 @@ it('checks in once, follows the selected shift through expiry and applies author
     expect(await db.auditLog.count({ where: { propertyId: property, targetId: shift.id } })).toBe(
       4,
     );
+    const active = (await service.status(property, staff)).shift!;
+    const args = { updatedAt: active.updatedAt.toISOString() };
+    await expect(service.endNow(property, shift.id, lead, args)).rejects.toThrow();
+    const endPreview = await service.endNow(property, shift.id, owner, args);
+    const close = {
+      ...args,
+      confirm: {
+        reason: 'Emergency handover',
+        review: endPreview.review,
+        acknowledge: true as const,
+      },
+    };
+    await expect(service.endNow(property, shift.id, owner, close)).rejects.toMatchObject({
+      status: 403,
+    });
+    await expect(
+      service.endNow(
+        property,
+        shift.id,
+        owner,
+        { ...close, confirm: { ...close.confirm, review: 'x'.repeat(64) } },
+        'verified',
+      ),
+    ).rejects.toMatchObject({ status: 409 });
+    await expect(
+      service.endNow(property, shift.id, owner, close, 'verified'),
+    ).resolves.toMatchObject({ ended: true });
+    expect((await service.status(property, staff)).state).toBe('ended');
+    await expect(check()).rejects.toMatchObject({ status: 403 });
+    await expect(service.endNow(property, shift.id, owner, close, 'verified')).rejects.toThrow();
+    expect(
+      await db.auditLog.count({
+        where: { propertyId: property, targetId: shift.id, action: 'staff_shift.ended_now' },
+      }),
+    ).toBe(1);
+    expect(
+      await db.$queryRaw`select count(*)::int n from shift_report where shift_id=${shift.id}`,
+    ).toEqual([{ n: 1 }]);
   } finally {
     vi.useRealTimers();
     await db.$executeRaw`DELETE FROM shift_plans WHERE property_id=${property}`;

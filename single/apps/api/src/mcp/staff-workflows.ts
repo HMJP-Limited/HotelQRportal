@@ -13,7 +13,7 @@ import { registerDesks } from './desk-tools.js';
 const leads = ['property_admin', 'manager'];
 const recording: StaffTask[] = ['breakfast.supervise', 'breakfast.record'];
 const tasks: Record<string, StaffTask[]> = {
-  list_all_orders: ['orders.read'],
+  list_all_orders: ['orders.read', 'orders.reverse_request', 'orders.reverse_approve'],
   quote_order: ['orders.take'],
   place_assisted_order: ['orders.take'],
   search_menu: ['orders.take', 'tables.manage'],
@@ -57,8 +57,8 @@ const tasks: Record<string, StaffTask[]> = {
   submit_expense: ['finance.expenses'],
   get_team: ['team.read', 'team.export'],
   export_team: ['team.read', 'team.export'],
-  get_staff_shifts: ['shifts.review', 'shifts.manage'],
-  get_staff_shift_details: ['shifts.review', 'shifts.manage'],
+  get_staff_shifts: ['shifts.review', 'shifts.manage', 'shifts.end'],
+  get_staff_shift_details: ['shifts.review', 'shifts.manage', 'shifts.end'],
   manage_staff_shift: ['shifts.manage'],
   get_my_daily_summary: ['summary.read'],
   list_categories: ['restaurant.read', 'catalogue.read', 'catalogue.edit'],

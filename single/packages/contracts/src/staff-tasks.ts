@@ -33,6 +33,14 @@ export const STAFF_TASKS = {
   ],
   'tables.manage': ['/assisted-orders/table-checks', 'View, open, print and close settled checks'],
   'orders.move_outlet': ['/all-orders', 'Move eligible orders between outlets in scope'],
+  'orders.reverse_request': [
+    '/all-orders',
+    'Request a paid order reversal with settlement evidence',
+  ],
+  'orders.reverse_approve': [
+    '/all-orders',
+    'Review and decide paid order reversals requested by other staff',
+  ],
   'orders.move_shift': [
     '/all-orders',
     'Move orders to another staff shift and reconcile sales and stock',
@@ -61,6 +69,7 @@ export const STAFF_TASKS = {
     '/staff-shifts',
     'Review staff shifts, transactions and print Daily Summary reports',
   ],
+  'shifts.end': ['/staff-shifts', 'Review and end active staff shifts now'],
   'shifts.manage': ['/staff-shifts', 'Review shift reports, extend shifts and decide requests'],
   'summary.read': ['/summary', 'Review and print personal summaries'],
   'restaurant.read': ['/restaurant', 'Review menu categories, tables and table groups'],

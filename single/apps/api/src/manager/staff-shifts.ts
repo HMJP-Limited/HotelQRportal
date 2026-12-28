@@ -40,7 +40,8 @@ function access(actor: Actor, propertyId: string, write = false) {
   for (const g of actor.grants ?? []) {
     if (
       g.propertyId === propertyId &&
-      (g.tasks.includes('shifts.manage') || (!write && g.tasks.includes('shifts.review')))
+      (g.tasks.includes('shifts.manage') ||
+        (!write && (g.tasks.includes('shifts.review') || g.tasks.includes('shifts.end'))))
     )
       ids.push(g.outletId ?? undefined);
   }
@@ -105,8 +106,19 @@ async function roster(tx: Tx, p: string, a: Actor, where: Prisma.StaffShiftWhere
     const covers = (scope: ReturnType<typeof access>) =>
       scope.all || (targets.length > 0 && targets.every((id) => id && scope.ids.includes(id)));
     if (!covers(read)) return [];
-    const canManage =
-      covers(write) &&
+    const endScope = (a.grants ?? []).filter(
+      (g) => g.propertyId === p && g.tasks.includes('shifts.end'),
+    );
+    const endAllowed =
+      a.roles.some(
+        (r) =>
+          r.propertyId === p && !r.outletId && ['group_admin', 'property_admin'].includes(r.role),
+      ) ||
+      covers({
+        all: endScope.some((g) => !g.outletId),
+        ids: endScope.flatMap((g) => (g.outletId ? [g.outletId] : [])),
+      });
+    const eligible =
       s.userId !== a.id &&
       (!limitedManager(a, p) || assignments.every((r) => gmStaffRoles.includes(r.role))) &&
       s.user.status === 'active' &&
@@ -121,7 +133,8 @@ async function roster(tx: Tx, p: string, a: Actor, where: Prisma.StaffShiftWhere
       {
         ...shift,
         staff: user.name,
-        canManage,
+        canManage: eligible && covers(write),
+        canEnd: eligible && endAllowed,
         extension: extensions[0] ?? null,
         siteIds: s.outletId
           ? [s.outletId]

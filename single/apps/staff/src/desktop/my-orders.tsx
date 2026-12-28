@@ -159,7 +159,11 @@ export function MyOrders({
   const [dates, setDates] = useState<Selection>({ kind: 'shift' });
   const [today, updateToday] = useState('');
   const range = bounds(dates, today);
-  const fixed = dates.kind === 'shift' || dates.kind === 'today' || dates.kind === 'all';
+  const fixed =
+    dates.kind === 'shift' ||
+    dates.kind === 'last_shift' ||
+    dates.kind === 'today' ||
+    dates.kind === 'all';
   const day = fixed ? dates.kind : range.start;
   const invalid = !fixed && !!range.error;
   const [search, setSearch] = useState('');
@@ -266,7 +270,7 @@ export function MyOrders({
           label="Order"
           value={dates}
           today={today}
-          options={['shift', 'today', 'day', 'week', 'month', 'range', 'all']}
+          options={['shift', 'last_shift', 'today', 'day', 'week', 'month', 'range', 'all']}
           change={(v) => {
             setDates(v);
             reset();
@@ -283,7 +287,7 @@ export function MyOrders({
           <X size={20} />
         </button>
       </header>
-      {dates.kind === 'shift' && data?.shifts && (
+      {(dates.kind === 'shift' || dates.kind === 'last_shift') && data?.shifts && (
         <ShiftRanges ranges={data.shifts} zone={data.timeZone} />
       )}
       {notice &&
@@ -358,11 +362,17 @@ export function MyOrders({
         <div className="history-empty" role="status">
           <ReceiptText size={38} />
           <b>
-            {(day === 'today' || day === 'shift') && !query && !status && !method && !outlet
-              ? day === 'shift'
-                ? 'No sales credited to you in this shift range.'
-                : 'No sales credited to you today.'
-              : 'No matching orders'}
+            {day === 'last_shift' && !data?.shifts?.length
+              ? 'No previous shift recorded for this selection.'
+              : (day === 'today' || day === 'shift' || day === 'last_shift') &&
+                  !query &&
+                  !status &&
+                  !method &&
+                  !outlet
+                ? day === 'shift' || day === 'last_shift'
+                  ? 'No sales credited to you in this shift range.'
+                  : 'No sales credited to you today.'
+                : 'No matching orders'}
           </b>
           <button
             onClick={() => {

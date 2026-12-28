@@ -1,4 +1,4 @@
-import { ReasonField } from '@hotelqr/report-ui';
+import { EndShift, ReasonField } from '@hotelqr/report-ui';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -49,6 +49,7 @@ type Row = {
   outlet: string;
   state: 'active' | 'ended' | 'upcoming';
   canManage: boolean;
+  canEnd: boolean;
   extension: {
     id: string;
     status: string;
@@ -85,7 +86,7 @@ type Data = {
   stats: Record<Filter, number>;
   rows: Row[];
 };
-type Selection = { row: Row; mode: 'extend' | 'report'; data: Data };
+type Selection = { row: Row; mode: 'end' | 'extend' | 'report'; data: Data };
 const stamp = (at: string, zone: string) =>
   new Date(at).toLocaleString('en-GB', {
     timeZone: zone,
@@ -713,6 +714,11 @@ export function StaffShifts({ property }: { property: string }) {
                       <Printer size={16} />
                       Reports
                     </button>
+                    {r.canEnd && r.state === 'active' && (
+                      <button type="button" onClick={() => open({ row: r, data: d, mode: 'end' })}>
+                        End Shift Now
+                      </button>
+                    )}
                     {r.canManage && (
                       <button
                         className="ss-primary"
@@ -752,6 +758,17 @@ export function StaffShifts({ property }: { property: string }) {
           </>
         )}
       </section>
+      {selection?.mode === 'end' && (
+        <Panel title="End Shift Now" busy={true} close={() => open(undefined)}>
+          <EndShift
+            row={selection.row}
+            path={path}
+            send={api}
+            close={() => open(undefined)}
+            saved={() => saved(selection.row.staff + ' · Shift ended.')}
+          />
+        </Panel>
+      )}
       {selection?.mode === 'extend' && (
         <Extend selection={selection} path={path} close={() => open(undefined)} saved={saved} />
       )}

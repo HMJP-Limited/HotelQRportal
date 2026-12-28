@@ -1,3 +1,6 @@
+import { createHash } from 'node:crypto';
+import { reloadActor } from './transaction-policy.js';
+import { closingSnapshot } from '../reports/shift-reports.js';
 import { cashierProperties, checkedIn } from '../auth/cashier-duty.js';
 import { RealtimeGateway } from '../realtime/realtime.gateway.js';
 import { pendingApprovals } from './staff-shifts.js';
@@ -51,6 +54,16 @@ const localTime = z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/);
 const selection = z.strictObject({ day: z.iso.date(), outletId: z.uuid() });
 const startInput = selection.extend({ startsAt: z.iso.datetime(), endsAt: z.iso.datetime() });
 const requestInput = z.strictObject({ requestedEnd: localTime, reason });
+export const endInput = z.strictObject({
+  updatedAt: z.iso.datetime(),
+  confirm: z
+    .strictObject({
+      reason: z.string().trim().min(3).max(240),
+      review: z.string().length(64),
+      acknowledge: z.literal(true),
+    })
+    .optional(),
+});
 const change = z.strictObject({ updatedAt: z.iso.datetime(), reason });
 export const extendInput = z.discriminatedUnion('decision', [
   change.extend({ decision: z.literal('extend'), endsAt: localTime }),
@@ -345,7 +358,7 @@ export class ShiftDutyController {
   }
 
   @Get('staff/oversight/:propertyId/staff-shifts')
-  @AllowTask('shifts.review', 'shifts.manage')
+  @AllowTask('shifts.review', 'shifts.manage', 'shifts.end')
   @Header('Cache-Control', 'private, no-store')
   board(
     @Param('propertyId', ParseUUIDPipe) p: string,
@@ -357,7 +370,7 @@ export class ShiftDutyController {
   }
 
   @Get('staff/oversight/:propertyId/staff-shifts/:shiftId')
-  @AllowTask('shifts.review', 'shifts.manage')
+  @AllowTask('shifts.review', 'shifts.manage', 'shifts.end')
   @Header('Cache-Control', 'private, no-store')
   shiftSummary(
     @Param('propertyId', ParseUUIDPipe) p: string,
@@ -367,6 +380,84 @@ export class ShiftDutyController {
   ) {
     allow(a, p);
     return shiftOutput(this.db, p, a, id, q);
+  }
+
+  @Post([
+    'staff/oversight/:propertyId/staff-shifts/:shiftId/end',
+    'admin/properties/:propertyId/shift-duty/:shiftId/end',
+  ])
+  @AllowTask('shifts.end')
+  async endNow(
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @Param('shiftId', ParseUUIDPipe) id: string,
+    @CurrentUser() a: Actor,
+    @Body(new ZodValidationPipe(endInput)) input: z.infer<typeof endInput>,
+    @Headers('x-step-up-token') token?: string,
+  ) {
+    allow(a, p);
+    if (input.confirm && !this.auth.verifyStepUp(token, a.id))
+      throw new ForbiddenException({
+        error: { code: 'STEP_UP_REQUIRED', message: 'Verify the shift change.' },
+      });
+    const result = await transaction(this.db, async (tx) => {
+      const actor = await reloadActor(tx, a.id);
+      actor.grants = await myTasks(tx, actor);
+      if (input.confirm)
+        await tx.$queryRaw`select id from staff_shifts where id=${id} and "propertyId"=${p} for update`;
+      const row = await boardShift(tx, p, actor, id, input.updatedAt, false);
+      if (!row.canEnd)
+        throw new ForbiddenException('End Shift Now permission is required for this staff member.');
+      const s = await tx.staffShift.findUniqueOrThrow({ where: { id } });
+      const now = new Date();
+      if (s.status !== 'scheduled' || s.startsAt >= now || s.endsAt <= now)
+        throw new ConflictException('Only an active shift can be ended.');
+      const report = await closingSnapshot(tx, s, now);
+      const { bills, receipts, totals, currency } = report;
+      const review = createHash('sha256')
+        .update(JSON.stringify([id, s.updatedAt, bills, receipts, totals, row.extension]))
+        .digest('hex');
+      const unpaid = bills
+        .filter((b) => b.due > 0)
+        .map((b) => ({ number: b.dailyNumber ?? b.number, due: b.due }));
+      const details = {
+        review,
+        unpaid,
+        orders: totals.orders,
+        payments: receipts.length,
+        outstanding: totals.outstanding,
+        net: totals.net,
+        currency,
+      };
+      if (!input.confirm) return { ...details, ended: false };
+      if (input.confirm.review !== review)
+        throw new ConflictException(
+          'Shift activity changed. Close this review and check the totals again.',
+        );
+      await tx.staffShift.update({ where: { id }, data: { endsAt: now } });
+      await tx.staffShiftExtension.updateMany({
+        where: { propertyId: p, shiftId: id, status: 'pending' },
+        data: {
+          status: 'superseded',
+          decidedAt: now,
+          decidedBy: a.id,
+          decisionReason: input.confirm.reason,
+        },
+      });
+      await tx.$executeRaw`insert into shift_report(property_id,shift_id,staff_id,starts,ends,scope,detail) values(${p},${id},${s.userId},${s.startsAt},${now},${s.outletId ?? '*'},${JSON.stringify(report)}::jsonb)`;
+      await audit(
+        tx,
+        a,
+        p,
+        id,
+        'ended_now',
+        { ...snapshot(s), pending: row.extension?.id ?? null },
+        { ...snapshot({ ...s, endsAt: now }), staffId: s.userId, ...details },
+        input.confirm.reason,
+      );
+      return { ...details, ended: true, recipient: s.userId };
+    });
+    if ('recipient' in result && result.recipient) await this.notify(p, result.recipient);
+    return result;
   }
 
   @Post('staff/oversight/:propertyId/staff-shifts/:shiftId')

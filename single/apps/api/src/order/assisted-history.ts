@@ -32,6 +32,7 @@ export const historyFilters = z
         z.literal('today'),
         z.literal('all'),
         z.literal('shift'),
+        z.literal('last_shift'),
         z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
       ])
       .default('today'),
@@ -132,7 +133,10 @@ async function resolveHistoryScope(
     const readGrants = (await myTasks(db, actor)).filter(
       (grant) =>
         grant.propertyId === propertyId &&
-        (grant.tasks.includes('orders.read') || grant.tasks.includes('orders.move_shift')),
+        (grant.tasks.includes('orders.read') ||
+          grant.tasks.includes('orders.move_shift') ||
+          grant.tasks.includes('orders.reverse_request') ||
+          grant.tasks.includes('orders.reverse_approve')),
     );
     if (transfer.all) managementRoles.push({ role: 'manager', propertyId });
     else
@@ -151,7 +155,7 @@ async function resolveHistoryScope(
   const timeZone = property.timeZone;
   const today = localToday(timeZone, now);
   const day = query.day === 'today' ? today : query.day;
-  const byShift = day === 'shift';
+  const byShift = day === 'shift' || day === 'last_shift';
   if (byShift && (managed || query.through))
     throw new BadRequestException('Choose a valid order period.');
   if (
@@ -174,7 +178,38 @@ async function resolveHistoryScope(
   if (query.outletId && !outlets.some((o) => o.id === query.outletId))
     throw new ForbiddenException();
   const sites = query.outletId ? [query.outletId] : outlets.map((o) => o.id);
-  const shifts = byShift ? await orderShifts(db, actor, propertyId, sites, now) : undefined;
+  const previous =
+    day === 'last_shift'
+      ? await db.staffShift.findFirst({
+          where: {
+            propertyId,
+            userId: actor.id,
+            status: { not: 'cancelled' },
+            endsAt: { lte: now },
+            OR: [{ outletId: null }, { outletId: { in: outlets.map((o) => o.id) } }],
+          },
+          orderBy: [{ endsAt: 'desc' }, { id: 'desc' }],
+        })
+      : null;
+  const shifts =
+    day === 'last_shift'
+      ? previous
+        ? outlets
+            .filter(
+              (o) => sites.includes(o.id) && (!previous.outletId || o.id === previous.outletId),
+            )
+            .map((o) => ({
+              outletId: o.id,
+              outletName: o.name,
+              kind: 'previous' as const,
+              shiftId: previous.id,
+              start: previous.startsAt,
+              end: previous.endsAt,
+            }))
+        : []
+      : byShift
+        ? await orderShifts(db, actor, propertyId, sites, now)
+        : undefined;
   const sales =
     view === 'mine'
       ? await saleScope(db, propertyId, sites, actor.id, period?.start, period?.end, shifts)
@@ -236,6 +271,7 @@ async function resolveHistoryScope(
     ...(view === 'mine' ? creditedOrders(actor.id) : {}),
   };
   const where: Prisma.OrderWhereInput = {
+    ...(shifts?.length === 0 && { id: { in: [] } }),
     OR: [{ AND: [ordinary, { id: { notIn: [...moved.keys()] } }] }, moveScope],
     status: query.status,
     paymentMethod: query.paymentMethod,

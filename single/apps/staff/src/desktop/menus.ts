@@ -51,11 +51,11 @@ export const serviceShortcuts: Item[] = (
 }));
 
 // Rank eligible items before search and pagination. Manual picks are kept
-// separately so they survive dropping out of the automatic top sixteen.
+// separately so they survive dropping out of the automatic top 24.
 export function favouriteMenu(items: Item[], ranked: readonly string[], manual: readonly string[]) {
   const byId = new Map(items.map((item) => [item.id, item]));
   const ordered = [...new Set(ranked)].filter((id) => byId.has(id));
-  const automatic = new Set(ordered.slice(0, 16));
+  const automatic = new Set(ordered.slice(0, 24));
   const ids = new Set([...automatic, ...ordered.filter((id) => manual.includes(id)), ...manual]);
   return { automatic, items: [...ids].flatMap((id) => byId.get(id) ?? []) };
 }

@@ -2,6 +2,7 @@ import './report-period.css';
 
 export const titles = {
   shift: 'My shift',
+  last_shift: 'My Last Shift',
   today: 'Today',
   day: 'Daily',
   week: 'Weekly',
@@ -79,7 +80,9 @@ export function PeriodPicker({
         disabled={!today}
         onChange={(e) => {
           const next = e.target.value as Kind;
-          const anchor = ['shift', 'today', 'all'].includes(next) ? undefined : value.anchor;
+          const anchor = ['shift', 'last_shift', 'today', 'all'].includes(next)
+            ? undefined
+            : value.anchor;
           change({ kind: next, anchor });
         }}
       >
@@ -89,7 +92,7 @@ export function PeriodPicker({
           </option>
         ))}
       </select>
-      {!['shift', 'today', 'all'].includes(kind) && (
+      {!['shift', 'last_shift', 'today', 'all'].includes(kind) && (
         <>
           <input
             type="date"

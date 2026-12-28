@@ -397,8 +397,8 @@ export async function saleScope(
   const windowFor = windows
     ? Prisma.sql`and exists (
     select from unnest(${windows.map((w) => w.outletId)}::text[],
-                       ${windows.map((w) => w.start.toISOString())}::timestamptz[],
-                       ${windows.map((w) => w.end.toISOString())}::timestamptz[])
+                       ${windows.map((w) => w.start.toISOString())}::text[]::timestamptz[],
+                       ${windows.map((w) => w.end.toISOString())}::text[]::timestamptz[])
       as w(outlet, starts, ends)
     where w.outlet=s.destination and o."placedAt">=w.starts and o."placedAt"<w.ends
   )`

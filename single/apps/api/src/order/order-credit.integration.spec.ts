@@ -307,6 +307,14 @@ it('shows both sides of midnight, excludes the previous duty and respects outlet
         },
       });
     }
+    const last = (time: Date) =>
+      personalOrders(db, actor, propertyId, historyQuery.parse({ day: 'last_shift' }), time);
+    expect(await last(now)).toMatchObject({ total: 0, shifts: [] });
+    expect(await last(new Date('2026-12-28T10:00:00Z'))).toMatchObject({
+      total: 2,
+      shifts: [{ kind: 'previous', outletId }],
+    });
+    expect(await last(new Date('2027-01-15T10:00:00Z'))).toMatchObject({ total: 2 });
     expect(await personalStats(db, actor, propertyId, { period: 'shift' }, now)).toMatchObject({
       total: 2,
       fulfilled: 2,

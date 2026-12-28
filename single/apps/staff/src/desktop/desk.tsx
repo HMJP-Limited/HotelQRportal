@@ -616,7 +616,7 @@ export function Desk(p: Props) {
                     <button
                       className="pos-fav"
                       aria-label={'Favourite ' + i.name}
-                      title={favourites.automatic.has(i.id) ? 'Top 16 by units sold' : undefined}
+                      title={favourites.automatic.has(i.id) ? 'Top 24 by units sold' : undefined}
                       disabled={favourites.automatic.has(i.id)}
                       aria-pressed={favourites.automatic.has(i.id) || favs.includes(i.id)}
                       onClick={() => {

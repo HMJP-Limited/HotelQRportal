@@ -114,6 +114,12 @@ From RC35, open **POS terminal → Repair updater** or choose **HotelQR Updater 
 
 Cashiers start a shift before trading and can request an extension when it ends. Scan a guest check or sales receipt in Till to review the order before taking payment. QR Admin controls barcode and QR printing. Food and drink favourites rank separately. Items Sold and breakfast worksheets use the compact layouts.
 
+## RC48.120
+
+My Orders includes My Last Shift for the latest completed shift. Food and drinks each show up to 24 automatic favourites ranked by units sold, followed by other manually saved favourites.
+
+Staff Shifts supports End Shift Now with a verified review and a closing summary. All Orders supports separately granted reversal requests and decisions for manual POS and transfer recording errors. An independent reviewer must verify the evidence and any duplicate link. No bank refund is issued.
+
 ## RC48.119
 
 In All Orders, select one or more orders and choose Move to Shift. Select the staff member and shift, enter the correction reason and review before confirming. Super Admin can grant orders.move_shift per outlet. Sales and tracked stock follow the selected shift. Receipts and payment collectors retain their original timestamps and identity.
