@@ -10,7 +10,19 @@ import { TaxPanel, taxRows, type Entry } from './oversight-tax.js';
 import { PulsePanel } from './oversight-pulse.js';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
-import { ChartNoAxesCombined, RefreshCw, Printer, FileDown, FileSpreadsheet } from 'lucide-react';
+import {
+  ClipboardList,
+  Wallet,
+  Banknote,
+  Clock3,
+  BadgePercent,
+  ReceiptText,
+  ChartNoAxesCombined,
+  RefreshCw,
+  Printer,
+  FileDown,
+  FileSpreadsheet,
+} from 'lucide-react';
 import { api } from '../lib/api.js';
 import { currentUser } from '../lib/auth.js';
 import { pos } from '../desktop/bridge.js';
@@ -533,15 +545,28 @@ function Results({
     }
   }
   const t = r.totals;
+  const icons = [ClipboardList, Banknote, Wallet, Clock3, BadgePercent, ReceiptText];
   return (
     <>
       <div className="ov-row ov-summary">
-        <p>
-          {r.outlet} · {r.operator ?? 'All staff'} · {stamp(r.from)} – {stamp(r.to)} · {o.zone}
-          <br />
-          Updated {stamp(r.issued)} · Sales by order credit, collections by collector. Balances
-          reflect current settlements.
-        </p>
+        {area === 'god' ? (
+          <div className="god-context">
+            <strong>
+              {r.outlet} · {r.operator ?? 'All staff'}
+            </strong>
+            <span>
+              {stamp(r.from)} – {stamp(r.to)} · {o.zone}
+            </span>
+            <small>Updated {stamp(r.issued)}</small>
+          </div>
+        ) : (
+          <p>
+            {r.outlet} · {r.operator ?? 'All staff'} · {stamp(r.from)} – {stamp(r.to)} · {o.zone}
+            <br />
+            Updated {stamp(r.issued)} · Sales by order credit, collections by collector. Balances
+            reflect current settlements.
+          </p>
+        )}
         {o.rights.includes('export') && (
           <>
             <button onClick={() => void output('print')}>
@@ -560,22 +585,39 @@ function Results({
         )}
       </div>
       <div role="status">{note}</div>
-      <SplitTotals bills={r.bills} money={cash} />
-      <div className="ov-stats">
-        {[
-          ['Orders', t.orders, 'Orders'],
-          ['Sales', cash(t.sales), 'Summary'],
-          ['Net collected', cash(t.net), 'Payments'],
-          ['Outstanding', cash(t.outstanding), 'Outstanding'],
-          ['Credits', cash(t.credits), 'Discounts'],
-          ['VAT', cash(t.vat), 'Summary'],
-        ].map(([label, value, target]) => (
-          <button key={label} onClick={() => select(String(target))}>
-            {label}
-            <strong>{value}</strong>
-          </button>
-        ))}
+      <div className="ov-report-grid">
+        <SplitTotals bills={r.bills} money={cash} />
+        <div className="ov-kpis">
+          <h3>Combined totals</h3>
+          <div className="ov-stats">
+            {[
+              ['Orders', t.orders, 'Orders'],
+              ['Sales', cash(t.sales), 'Summary'],
+              ['Net collected', cash(t.net), 'Payments'],
+              ['Outstanding', cash(t.outstanding), 'Outstanding'],
+              ['Credits', cash(t.credits), 'Discounts'],
+              ['VAT', cash(t.vat), 'Summary'],
+            ].map(([label, value, target], i) => {
+              const Icon = icons[i]!;
+              return (
+                <button key={label} onClick={() => select(String(target))}>
+                  <span>
+                    <Icon size={16} aria-hidden="true" />
+                    {label}
+                  </span>
+                  <strong>{value}</strong>
+                </button>
+              );
+            })}
+          </div>
+        </div>
       </div>
+      {area === 'god' && (
+        <p className="god-key">
+          Sales follow order credit. Collections follow the collector. Outstanding amounts reflect
+          current settlements.
+        </p>
+      )}
       {!!r.collections?.length && (
         <section className="ov-card">
           <h3>Paystack collections · payment date</h3>

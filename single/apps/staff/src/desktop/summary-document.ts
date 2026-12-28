@@ -1,5 +1,6 @@
 import {
   splitSections,
+  splitBreakdown,
   stockDetails,
   isExecutive,
   itemCounts,
@@ -837,19 +838,61 @@ export async function documentPdf(
     y += 4;
   }
   if (variant !== 'items' && variant !== 'payments' && !station && !breakfast) {
-    for (const group of splitSections(r.bills)) {
-      if (variant === 'pending' && group.title !== 'OUTSTANDING') continue;
-      ensure(gap + row * 4);
-      section(group.title);
-      for (const [i, entry] of group.rows.entries()) {
-        const bold = i === group.rows.length - 1;
-        const labels = wrap(entry.label, width, small, bold);
-        ensure((labels.length + 1) * row);
-        for (const l of labels.slice(0, -1)) {
-          text(l, 0, y, small, bold);
+    const breakdown = splitBreakdown(r.bills);
+    const unpaidOnly = variant === 'pending';
+    if (breakdown && (!unpaidOnly || breakdown.balances)) {
+      const both = breakdown.balances && !unpaidOnly;
+      const startX = roll ? 0 : width * 0.42;
+      const cell = (width - startX) / (both ? 2 : 1);
+      const labelSize = Math.min(small, (cell - 3) / measure('OUTSTANDING', 1, true));
+      const heading = () => {
+        section('SPLIT BY ORIGIN');
+        if (!roll) text('ORDER ORIGIN', 0, y, small, true);
+        if (!unpaidOnly) text('ORDER SALES', startX, y, labelSize, true);
+        if (breakdown.balances) text('OUTSTANDING', width, y, labelSize, true, 'right');
+        y += row;
+        rule(y);
+        y += 4;
+      };
+      for (const [index, entry] of breakdown.rows.entries()) {
+        const subtotal = index === breakdown.rows.length - 1;
+        const label = entry.name + ' (' + (unpaidOnly ? entry.open : entry.orders) + ')';
+        const parts = wrap(label, roll ? width : startX - 6, small, true);
+        const sales = money(entry.sales),
+          due = money(entry.due);
+        const counts = both ? entry.open + ' unpaid' : '';
+        const inline =
+          roll && measure(counts, small) + measure(parts.at(-1)!, small, true) + 5 <= width;
+        const block = (parts.length + Number(roll) + Number(!!counts && !inline)) * row + 9;
+        const head = gap + 2 * row + 10;
+        if (index === 0) {
+          ensure(head + block);
+          heading();
+        } else if (ensure(block)) heading();
+        if (subtotal) rule(y - 4, 1.1);
+        const top = y;
+        for (const line of parts) {
+          text(line, 0, y, small, true);
           y += row;
         }
-        pair(labels.at(-1) ?? '', money(entry.value), bold, small);
+        if (counts) {
+          if (inline) text(counts, width, y - row, small, false, 'right');
+          else {
+            text(counts, 0, y, small);
+            y += row;
+          }
+        }
+        const valueY = roll ? y : top;
+        const pt = Math.min(
+          font,
+          (cell - 3) / Math.max(measure(sales, 1, true), measure(due, 1, true)),
+        );
+        if (!unpaidOnly) text(sales, startX, valueY, pt, subtotal);
+        if (breakdown.balances) text(due, width, valueY, pt, subtotal, 'right');
+        if (roll) y += row;
+        y += 2;
+        rule(y, subtotal ? 1 : 0.35);
+        y += 5;
       }
     }
   }

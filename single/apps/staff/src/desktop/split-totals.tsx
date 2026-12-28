@@ -1,5 +1,8 @@
-import { splitSections } from './item-counts.js';
+import { GitFork } from 'lucide-react';
+import { splitBreakdown } from './item-counts.js';
 import type { Report } from './summary-document.js';
+import './split-totals.css';
+
 export function SplitTotals({
   bills,
   money,
@@ -7,32 +10,53 @@ export function SplitTotals({
   bills: Report['bills'];
   money: (n: number) => string;
 }) {
-  const groups = splitSections(bills);
-  if (!groups.length) return null;
+  const report = splitBreakdown(bills);
+  if (!report) return null;
+  const { rows, balances, split } = report;
   return (
-    <section aria-label="Split orders by origin">
-      <h3>Split orders by origin</h3>
-      {groups.map((g) => (
-        <div key={g.title}>
-          <strong>{g.title}</strong>
-          {g.rows.map(({ label, value }, i) => (
-            <div
-              key={i}
-              style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                gap: 12,
-                paddingBlock: 4,
-                fontWeight: i === g.rows.length - 1 ? 700 : 400,
-              }}
-            >
-              <span>{label}</span>
-              <span>{money(value)}</span>
-            </div>
+    <section className="origin-panel" aria-label="Split orders by origin">
+      <div className="origin-title">
+        <GitFork size={18} aria-hidden="true" />
+        Split orders by origin
+        <span>
+          {split.orders} split {split.orders === 1 ? 'order' : 'orders'}
+        </span>
+      </div>
+      <table aria-label="Sales and balances by order origin">
+        <thead>
+          <tr>
+            <th scope="col">Order origin</th>
+            <th scope="col">Orders</th>
+            <th scope="col">Sales</th>
+            {balances && (
+              <>
+                <th scope="col">Unpaid</th>
+                <th scope="col">Outstanding</th>
+              </>
+            )}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r, i) => (
+            <tr key={i}>
+              <th scope="row">{r.name}</th>
+              <td data-title="Orders">{r.orders}</td>
+              <td data-title="Sales">{money(r.sales)}</td>
+              {balances && (
+                <>
+                  <td data-title="Unpaid">{r.open}</td>
+                  <td data-title="Outstanding" className={r.due ? 'origin-due' : ''}>
+                    {money(r.due)}
+                  </td>
+                </>
+              )}
+            </tr>
           ))}
-        </div>
-      ))}
-      <h3>Combined sales</h3>
+        </tbody>
+      </table>
+      {!balances && (
+        <small>Outstanding balances were unavailable when this report was saved.</small>
+      )}
     </section>
   );
 }

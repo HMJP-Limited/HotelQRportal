@@ -240,7 +240,7 @@ html[data-pos] .staff-shell .assisted-cashier-workspace .cashier-manual ul {
 }
 .daily-summary .ops-button.is-primary {
   background: var(--staff-brand);
-  color: var(--staff-on-brand);
+  color: var(--staff-on-brand, #fff);
 }
 .daily-summary .summary-preview {
   display: flex;
@@ -315,7 +315,7 @@ html[data-pos] .staff-shell .assisted-cashier-workspace .cashier-manual ul {
   padding: 6px 12px;
 }
 .daily-summary .report-view button[aria-pressed='true'] {
-  color: var(--staff-on-brand);
+  color: var(--staff-on-brand, #fff);
   background: var(--staff-brand);
 }
 .daily-summary .report-view label {
@@ -441,4 +441,46 @@ html[data-pos] .staff-shell .assisted-cashier-workspace .cashier-manual ul {
   .daily-summary .report-view label {
     margin-left: 0;
   }
+}
+
+.summary-groups {
+  display: grid;
+  gap: 12px;
+  margin: 12px 0;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+  align-items: start;
+}
+.daily-summary .summary-group h3 {
+  background: var(--staff-soft, #eff4f9);
+  padding: 12px 14px;
+  font-size: 14px;
+}
+.daily-summary .summary-group dl {
+  display: block;
+  margin: 0;
+}
+.daily-summary .summary-group dl div:nth-child(n) {
+  display: flex;
+  gap: 6px 12px;
+  align-items: baseline;
+  flex-wrap: wrap;
+  border: 0;
+  border-top: 1px solid var(--staff-line, #dee5ed);
+  border-radius: 0;
+  background: transparent;
+  padding: 9px 14px;
+}
+.daily-summary .summary-group dl div[data-total='true'] {
+  font-weight: 750;
+  color: var(--staff-brand);
+}
+.daily-summary .summary-group dl dt,
+.daily-summary .summary-group dl dd {
+  font-size: 14px;
+  margin: 0;
+}
+.daily-summary .summary-group dl dd {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+  font-weight: 650;
 }

@@ -215,7 +215,7 @@ export function SummaryReport({
   });
   const [detail, expand] = useState(true);
   const r = invalid ? undefined : q.data;
-  const units = itemCounts(r?.items ?? []).totals;
+
   const bills = new Map(r?.bills.map((b) => [b.number, b]));
   const [tab, view] = useState('overview');
   const money = (n: number) =>
@@ -540,21 +540,7 @@ export function SummaryReport({
             {tab === 'overview' && (
               <>
                 <SplitTotals bills={r.bills} money={money} />
-                <dl>
-                  {[
-                    ['Orders', String(r.totals.orders)],
-                    ['Regular units', String(units.regular)],
-                    ['Executive units', String(units.executive)],
-                    ['Total units', String(units.total)],
-                    ['Cancelled / void', String(r.totals.cancelled)],
-                    ...fields(r).map(([k, v]) => [k, money(v)]),
-                  ].map(([k, v]) => (
-                    <div key={k}>
-                      <dt>{k}</dt>
-                      <dd>{v}</dd>
-                    </div>
-                  ))}
-                </dl>
+                <SummaryGroups report={r} money={money} />
                 <p>
                   {r.operator
                     ? 'Your orders and the payments you recorded are counted separately. '
@@ -736,5 +722,52 @@ export function SummaryReport({
       {content}
     </dialog>,
     document.body,
+  );
+}
+
+function SummaryGroups({ report, money }: { report: Report; money: (n: number) => string }) {
+  const units = itemCounts(report.items).totals;
+  const groups = new Map<string, [string, string][]>();
+  let title = 'Combined sales';
+  for (const [label, value] of fields(report)) {
+    if (label.startsWith('Executive ')) title = 'Executive';
+    if (label === 'Cash collected') title = 'Collections';
+    if (label === 'Opening float') title = 'Till';
+    const rows = groups.get(title) ?? [];
+    rows.push([label, money(value)]);
+    groups.set(title, rows);
+  }
+  groups.set('Order activity', [
+    ['Orders', String(report.totals.orders)],
+    ['Regular units', String(units.regular)],
+    ['Executive units', String(units.executive)],
+    ['Total units', String(units.total)],
+    ['Cancelled / void', String(report.totals.cancelled)],
+  ]);
+  return (
+    <div className="summary-groups">
+      {[...groups].map(([name, rows]) => (
+        <section className="summary-group" key={name}>
+          <h3>{name}</h3>
+          <dl>
+            {rows.map(([label, value]) => (
+              <div
+                key={label}
+                data-total={[
+                  'Total sales',
+                  'Outstanding',
+                  'Net collected',
+                  'Total units',
+                  'Variance',
+                ].includes(label)}
+              >
+                <dt>{label}</dt>
+                <dd>{value}</dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+      ))}
+    </div>
   );
 }

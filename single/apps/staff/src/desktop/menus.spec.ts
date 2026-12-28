@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { favouriteMenu, menuView, sectionOf, serviceShortcuts } from './menus.js';
+import { menuCategory, favouriteMenu, menuView, sectionOf, serviceShortcuts } from './menus.js';
 import type { Context, Item } from '../features/assisted-orders/page.js';
 
 const food = { id: 'rice', menuSection: 'food' } as Item;
@@ -72,3 +72,18 @@ it.each(['food', 'drinks'] as const)(
     expect(favouriteMenu(result.items, [], ids).automatic.size).toBe(0);
   },
 );
+
+it.each(['food', 'drinks'] as const)(
+  'opens %s on favourites without hiding other products',
+  (section) => {
+    expect(menuCategory(section, undefined, '', 24)).toBe('fav');
+    expect(menuCategory(section, undefined, '', 1)).toBe('fav');
+    expect(menuCategory(section, undefined, '', 0)).toBe('');
+    expect(menuCategory(section, undefined, 'water', 24)).toBe('');
+    expect(menuCategory(section, '', '', 24)).toBe('');
+    expect(menuCategory(section, 'desserts', '', 24)).toBe('desserts');
+  },
+);
+it('keeps services on the full menu', () => {
+  expect(menuCategory('services', undefined, '', 2)).toBe('');
+});

@@ -450,3 +450,33 @@ it.each(['58mm', '80mm', 'a4'])(
     }
   },
 );
+
+it.each(['58mm', '80mm', 'a4'])(
+  'keeps split subtotals distinct from combined totals and repeats the header on %s',
+  async (paper) => {
+    const spy = vi.spyOn(PDFPage.prototype, 'drawText');
+    try {
+      const r = {
+        ...report,
+        bills: Array.from({ length: 52 }, (_, i) => ({
+          ...report.bills[0]!,
+          splitSource: 'Outside Pool Bar with an extended outlet name ' + i,
+          due: i ? 0 : 5000,
+        })),
+      };
+      await documentPdf(r, 'main', paper);
+      const lines = spy.mock.calls.map(([v]) => v);
+      expect(lines.filter((v) => v === 'SPLIT BY ORIGIN').length).toBeGreaterThan(1);
+      expect(lines).toContain('Split subtotal (52)');
+      expect(lines.indexOf('Split subtotal (52)')).toBeLessThan(lines.indexOf('SALES'));
+      expect(lines).toContain('1 unpaid');
+      spy.mockClear();
+      await documentPdf(r, 'pending', paper);
+      const pending = spy.mock.calls.map(([v]) => v);
+      expect(pending).toContain('Split subtotal (1)');
+      expect(pending).not.toContain('ORDER SALES');
+    } finally {
+      spy.mockRestore();
+    }
+  },
+);

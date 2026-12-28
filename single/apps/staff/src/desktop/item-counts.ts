@@ -75,7 +75,7 @@ export function stockDetails(s: Report['items'][number]['stock']) {
     .join(' · ');
 }
 
-export function splitSections(bills: Report['bills']) {
+export function splitBreakdown(bills: Report['bills']) {
   const empty = () => ({ orders: 0, sales: 0, due: 0, open: 0 });
   const origins = new Map<string, ReturnType<typeof empty> & { name: string }>();
   const direct = empty(),
@@ -99,7 +99,7 @@ export function splitSections(bills: Report['bills']) {
     add(split);
     origins.set(key, group);
   }
-  if (!origins.size) return [];
+  if (!origins.size) return null;
   const rows = [
     { ...direct, name: 'Direct orders' },
     ...[...origins.values()]
@@ -107,12 +107,18 @@ export function splitSections(bills: Report['bills']) {
       .map((r) => ({ ...r, name: 'From ' + r.name })),
     { ...split, name: 'Split subtotal' },
   ];
+  return { rows, balances: bills.every((b) => b.due !== undefined), split };
+}
+export function splitSections(bills: Report['bills']) {
+  const data = splitBreakdown(bills);
+  if (!data) return [];
+  const { rows, balances } = data;
   return [
     {
       title: 'ORDER SALES',
       rows: rows.map((r) => ({ label: r.name + ' (' + r.orders + ')', value: r.sales })),
     },
-    ...(bills.every((b) => b.due !== undefined)
+    ...(balances
       ? [
           {
             title: 'OUTSTANDING',

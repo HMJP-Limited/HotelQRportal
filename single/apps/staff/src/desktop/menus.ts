@@ -25,6 +25,19 @@ export function menuView(menu: Context | undefined, selected?: Section) {
   return { tabs, active, items: all.filter((i) => sectionOf(i) === active) };
 }
 
+// A blank explicit selection means the cashier chose the full menu.
+export function menuCategory(
+  section: Section | undefined,
+  selection: string | undefined,
+  query: string,
+  favouriteCount: number,
+) {
+  if (selection !== undefined) return selection;
+  return (section === 'food' || section === 'drinks') && favouriteCount > 0 && !query.trim()
+    ? 'fav'
+    : '';
+}
+
 // These requests have no catalogue product. Ship their photos with the till.
 // Maintenance and laundry still route via housekeeping, with distinct names.
 export const serviceShortcuts: Item[] = (

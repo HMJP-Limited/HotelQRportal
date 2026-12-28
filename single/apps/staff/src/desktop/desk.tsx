@@ -7,7 +7,14 @@ import { useSalesScanner } from '../features/assisted-orders/scan.js';
 import { destinationPricing } from '../features/assisted-orders/destination-pricing.js';
 import { Handoff } from './handoff.js';
 import { ServiceForm } from './service-form.js';
-import { favouriteMenu, menuLabels, sectionOf, menuView, type Section } from './menus.js';
+import {
+  menuCategory,
+  favouriteMenu,
+  menuLabels,
+  sectionOf,
+  menuView,
+  type Section,
+} from './menus.js';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import {
   ArrowRight,
@@ -116,7 +123,7 @@ export function Modal({
 }
 export function Desk(p: Props) {
   const [query, search] = useState(''),
-    [category, filter] = useState(''),
+    [selectedCategory, filter] = useState<string>(),
     [page, move] = useState(0);
   const [panel, show] = useState(''),
     [alert, warn] = useState('');
@@ -252,6 +259,7 @@ export function Desk(p: Props) {
     active !== 'services' && Array.isArray(ranking.data) ? ranking.data : [],
     favs,
   );
+  const category = menuCategory(active, selectedCategory, query, favourites.items.length);
   const matches =
     (category === 'fav' ? favourites.items : items).filter(
       (i) =>
@@ -267,7 +275,7 @@ export function Desk(p: Props) {
   function reset() {
     search('');
     move(0);
-    filter('');
+    filter(undefined);
     warn('');
   }
   function hold() {
