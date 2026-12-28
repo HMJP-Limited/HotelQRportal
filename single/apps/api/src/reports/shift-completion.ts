@@ -151,6 +151,9 @@ export async function finishBalanced(
                   method,
                   dailyNumber,
                   destination,
+                  split,
+                  splitSource,
+                  splitSourceId,
                 }) => ({
                   number,
                   at,
@@ -161,6 +164,9 @@ export async function finishBalanced(
                   method,
                   dailyNumber,
                   destination,
+                  split,
+                  splitSource,
+                  splitSourceId,
                 }),
               ),
               receipts: live.receipts.map(({ number, at, method, amount }) => ({
