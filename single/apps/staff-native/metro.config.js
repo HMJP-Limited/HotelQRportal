@@ -24,6 +24,15 @@ if (!fs.existsSync(fontFile) || fs.readFileSync(fontFile, 'utf8') !== bundle)
   fs.writeFileSync(fontFile, bundle);
 const fallback = config.resolver.resolveRequest;
 config.resolver.resolveRequest = (context, name, platform) => {
+  if (context.originModulePath === path.resolve(shared[1], 'print-rules.ts')) {
+    if (name === '../lib/api.js')
+      return { type: 'sourceFile', filePath: path.resolve(__dirname, 'src/print-api.ts') };
+    if (name === '@hotelqr/contracts')
+      return {
+        type: 'sourceFile',
+        filePath: path.resolve(shared[0], 'schemas/print-management.ts'),
+      };
+  }
   if (context.originModulePath === renderer) {
     if (name === '../payment/collections-policy.js')
       return {
