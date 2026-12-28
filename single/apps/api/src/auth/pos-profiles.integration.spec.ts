@@ -2,7 +2,7 @@ import { ConfigService } from '@nestjs/config';
 import { Reflector } from '@nestjs/core';
 import { PrismaClient } from '@prisma/client';
 import { randomUUID, randomBytes } from 'node:crypto';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { AdminUserService } from '../admin/admin.services.js';
 import { AuthService } from './auth.service.js';
 import { hashPassword } from './password.js';
@@ -19,8 +19,10 @@ it.each(['windows', 'android'] as const)(
       jwt: { secret: randomBytes(32).toString('hex') },
     });
     const guard = new JwtAuthGuard(db, new Reflector(), cfg),
-      auth = new AuthService(db, guard, new MfaService(cfg));
+      mfa = new MfaService(cfg),
+      auth = new AuthService(db, guard, mfa);
     const propertyId = randomUUID(),
+      targetId = randomUUID(),
       id = randomUUID(),
       key = randomBytes(32).toString('base64url'),
       version = platform === 'windows' ? '1.0.0-rc.38' : '3.0.0',
@@ -87,6 +89,60 @@ it.each(['windows', 'android'] as const)(
         status: 403,
       });
       await db.roleAssignment.delete({ where: { id: privileged.id } });
+      const targetProfile = randomUUID();
+      const target = await db.user.create({
+        data: {
+          id: targetId,
+          propertyId,
+          passwordHash: await hashPassword(randomUUID()),
+          email: targetId + '@example.invalid',
+          status: 'active',
+          name: 'Other cashier',
+          roleAssignments: { create: { role: 'cashier', propertyId } },
+        },
+      });
+      await db.$executeRaw`INSERT INTO pos_profiles (id,"deviceId","userId","pinHash","authVersion")
+        VALUES (${targetProfile},${device.id},${targetId},'unused',${target.authVersion})`;
+      const request = (code?: string, selected = targetProfile) =>
+        auth.profileLogin(cookie, profile!.id, pin, code, selected);
+      await expect(request()).rejects.toMatchObject({ status: 401 });
+      const elevated = await db.roleAssignment.create({
+        data: { userId: id, propertyId, role: 'group_admin' },
+      });
+      await expect(request()).rejects.toMatchObject({ status: platform === 'windows' ? 403 : 401 });
+      if (platform === 'windows') {
+        await db.user.update({
+          where: { id },
+          data: { mfaSecret: mfa.encrypt(mfa.generate('test@example.invalid').secret) },
+        });
+        await expect(request()).rejects.toMatchObject({
+          response: { error: { code: 'MFA_REQUIRED' } },
+        });
+        const verify = vi
+          .spyOn(mfa, 'verify')
+          .mockImplementation((_secret, code) => code === '402581');
+        await expect(request('000000')).rejects.toMatchObject({ status: 401 });
+        await expect(request('402581', randomUUID())).rejects.toMatchObject({ status: 401 });
+        const result = await request('402581');
+        expect(result.user.id).toBe(id);
+        expect(result.printTarget).toEqual({ propertyId, staffId: targetId });
+        expect(
+          await db.auditLog.count({
+            where: {
+              propertyId,
+              actorId: id,
+              targetId,
+              action: 'pos.profile.transactions_requested',
+            },
+          }),
+        ).toBe(1);
+        await db.user.update({ where: { id: targetId }, data: { authVersion: { increment: 1 } } });
+        await expect(request('402581')).rejects.toMatchObject({ status: 401 });
+        verify.mockRestore();
+        await db.user.update({ where: { id }, data: { mfaSecret: null } });
+      }
+      await db.roleAssignment.delete({ where: { id: elevated.id } });
+      await db.$executeRaw`DELETE FROM pos_profiles WHERE id=${targetProfile}`;
       await auth.saveProfile(cookie, actor, password);
       expect(await auth.profiles(cookie)).toEqual([]);
       await auth.saveProfile(cookie, actor, password, pin);
@@ -133,7 +189,7 @@ it.each(['windows', 'android'] as const)(
       await db.staffRefreshSession.deleteMany({ where: { userId: id } });
       await db.staffDevice.deleteMany({ where: { propertyId } });
       await db.roleAssignment.deleteMany({ where: { propertyId } });
-      await db.user.deleteMany({ where: { id } });
+      await db.user.deleteMany({ where: { id: { in: [id, targetId] } } });
       await db.property.deleteMany({ where: { id: propertyId } });
       await db.$disconnect();
     }

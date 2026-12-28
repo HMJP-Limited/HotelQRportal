@@ -1,3 +1,4 @@
+import { PrintOrder } from './assisted-orders/print-order.js';
 import { godPeriods } from './god-periods.js';
 import { Link } from '@tanstack/react-router';
 import { transactionLabel } from '@hotelqr/contracts';
@@ -43,6 +44,7 @@ export type Options = {
 };
 type Bill = Report['bills'][number] & {
   canViewChanges?: boolean;
+  printOutletId?: string | null;
   parts?: { outlet: string; staff: string; code: string; net: number; due: number }[];
   ref?: string;
   staff?: string;
@@ -85,7 +87,9 @@ export function Oversight({
   property,
   area,
   initialPeriod,
+  initialStaff,
 }: {
+  initialStaff?: string | undefined;
   property: string;
   area: Area;
   initialPeriod?: string;
@@ -108,7 +112,14 @@ export function Oversight({
       {options.isError ? (
         <p role="alert">{options.error.message}</p>
       ) : options.data ? (
-        <Workspace {...{ property, base, user, area, initialPeriod }} o={options.data} />
+        initialStaff && !options.data.staff.some((s) => s.id === initialStaff) ? (
+          <p role="alert">This profile is unavailable for transaction reporting.</p>
+        ) : (
+          <Workspace
+            {...{ property, base, user, area, initialPeriod, initialStaff }}
+            o={options.data}
+          />
+        )
       ) : (
         <p>Checking access…</p>
       )}
@@ -122,7 +133,9 @@ function Workspace({
   area,
   o,
   initialPeriod,
+  initialStaff,
 }: {
+  initialStaff?: string | undefined;
   initialPeriod?: string;
   property: string;
   base: string;
@@ -140,7 +153,7 @@ function Workspace({
   const [period, choose] = useState(initialPeriod ?? 'Today'),
     [custom, range] = useState(interval(today, 'Today')),
     [fiscal, month] = useState(1),
-    [staff, person] = useState(''),
+    [staff, person] = useState(initialStaff ?? ''),
     [outlet, location] = useState(''),
     [shift, duty] = useState('');
   const dates = period === 'Custom' ? custom : interval(today, period, fiscal);
@@ -742,7 +755,17 @@ function Results({
           {area === 'transactions' && detail.ref && (
             <>
               {new URLSearchParams(filter).get('archived') !== 'yes' && !o.readOnly && (
-                <button onClick={() => act(true)}>Manage order</button>
+                <>
+                  {pos && detail.printOutletId && (
+                    <PrintOrder
+                      key={detail.ref}
+                      outletId={detail.printOutletId}
+                      reference={detail.ref}
+                      label="Print transaction"
+                    />
+                  )}
+                  <button onClick={() => act(true)}>Manage order</button>
+                </>
               )}
             </>
           )}

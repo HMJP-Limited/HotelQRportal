@@ -25,6 +25,7 @@ export function ProfilePicker({
   const [list, setList] = useState<Profile[]>([]);
   const [selected, select] = useState<Profile>();
   const [error, tell] = useState('');
+  const [master, setMaster] = useState(false);
   const [mfa, requireMfa] = useState(false);
   const [pending, wait] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -103,6 +104,7 @@ export function ProfilePicker({
             onClick={() => {
               tell('');
               requireMfa(false);
+              setMaster(false);
               select(p);
               dialog.current?.showModal();
             }}
@@ -139,7 +141,8 @@ export function ProfilePicker({
                     method: 'POST',
                     headers: { 'content-type': 'application/json' },
                     body: JSON.stringify({
-                      id: selected.id,
+                      id: master ? fields.get('admin') : selected.id,
+                      printProfileId: master ? selected.id : undefined,
                       pin: fields.get('pin'),
                       mfaCode: fields.get('code') || undefined,
                     }),
@@ -169,8 +172,55 @@ export function ProfilePicker({
               }}
             >
               <h2>{selected.name}</h2>
-              <label>
-                Six-digit PIN
+              <button
+                type="button"
+                disabled={pending}
+                onClick={() => {
+                  setMaster(!master);
+                  requireMfa(false);
+                  tell('');
+                }}
+              >
+                {master ? 'Use staff PIN' : 'Master PIN · Print transactions'}
+              </button>
+              {master && (
+                <>
+                  <small>
+                    Sign in as yourself to view {selected.name}’s transactions. This opens a full
+                    Super Admin session. Sign out after printing.
+                  </small>
+                  <label>
+                    Your Super Admin profile
+                    <select
+                      name="admin"
+                      required
+                      defaultValue=""
+                      disabled={pending}
+                      onChange={(e) => {
+                        const form = e.currentTarget.form;
+                        if (form) (form.elements.namedItem('pin') as HTMLInputElement).value = '';
+                        requireMfa(false);
+                        tell('');
+                      }}
+                    >
+                      <option value="" disabled>
+                        Select your saved profile
+                      </option>
+                      {list.map((p) => (
+                        <option value={p.id} key={p.id}>
+                          {p.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <small>
+                    Missing your profile? Use full sign-in and set up My PIN &amp; profile on this
+                    PC.
+                  </small>
+                </>
+              )}
+              <label key={String(master)}>
+                {master ? 'Master PIN' : 'Six-digit PIN'}
                 <input autoFocus name="pin" {...digits} />
               </label>
               {mfa && (
@@ -181,7 +231,7 @@ export function ProfilePicker({
               )}
               {error && <small role="alert">{error}</small>}
               <button disabled={pending} type="submit">
-                {pending ? 'Checking…' : 'Sign in with PIN'}
+                {pending ? 'Checking…' : master ? 'Open transactions' : 'Sign in with PIN'}
               </button>
               <button disabled={pending} type="button" onClick={() => dialog.current?.close()}>
                 Back to sign-in

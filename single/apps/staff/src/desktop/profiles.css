@@ -26,6 +26,7 @@ dialog.pos-notes::backdrop {
   gap: 10px;
   min-width: 0;
 }
+.pos-pin select,
 .pos-pin input,
 .pos-notes input,
 .pos-notes textarea,

@@ -64,11 +64,20 @@ function LoginPage() {
 function LoginForm({ settings }: { settings?: SsoStatus }) {
   const { t } = useStaffI18n();
   const navigate = useNavigate();
-  const finishNavigation = async () => {
+  type PrintTarget = { propertyId: string; staffId: string };
+  const finishNavigation = async (printTarget?: PrintTarget) => {
     if (!(await activateTerminal())) {
       setError(
         'Could not verify this till. Check your connection and ask the owner to check POS terminals in QR Admin. Use Practice for local testing.',
       );
+      return;
+    }
+    if (printTarget) {
+      await navigate({
+        to: '/transactions',
+        search: { propertyId: printTarget.propertyId, staff: printTarget.staffId },
+        replace: true,
+      });
       return;
     }
     if (await returnToNative()) return;
@@ -249,6 +258,7 @@ function LoginForm({ settings }: { settings?: SsoStatus }) {
 
   const saveLoginResponse = async (response: Response) => {
     const body = (await response.json()) as {
+      printTarget?: PrintTarget;
       accessToken?: string;
       user?: StaffIdentity;
       error?: { code?: string; message?: string };
@@ -265,7 +275,7 @@ function LoginForm({ settings }: { settings?: SsoStatus }) {
       setRecoveryCodes(body.recoveryCodes);
       return;
     }
-    await finishNavigation();
+    await finishNavigation(body.printTarget);
   };
 
   const [waitingForBrowser, waitForBrowser] = useState(false);

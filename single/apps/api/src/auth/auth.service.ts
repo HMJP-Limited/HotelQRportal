@@ -149,7 +149,13 @@ export class AuthService {
     return { saved: !!hash };
   }
 
-  async profileLogin(cookie: ProfileDevice, id: string, pin: string, mfaCode?: string) {
+  async profileLogin(
+    cookie: ProfileDevice,
+    id: string,
+    pin: string,
+    mfaCode?: string,
+    printProfileId?: string,
+  ) {
     const devices = await this.profileDevices(cookie);
     if (!devices.length) return this.invalidCredentials();
     const [profile] = await this.prisma.$queryRaw<
@@ -162,6 +168,14 @@ export class AuthService {
       where: { id: profile.userId },
       include: { roleAssignments: true },
     });
+    if (
+      printProfileId &&
+      (typeof cookie !== 'string' ||
+        !user?.roleAssignments.some(
+          (r) => r.propertyId === device.propertyId && r.role === 'group_admin' && !r.outletId,
+        ))
+    )
+      return this.invalidCredentials();
     const key = 'pos-pin:' + profile.userId;
     if (
       !user?.passwordHash ||
@@ -196,12 +210,34 @@ export class AuthService {
         });
       }
     }
+    let printTarget;
+    if (printProfileId) {
+      const [target] = await this.prisma.$queryRaw<{ id: string }[]>`
+        SELECT u.id FROM pos_profiles p JOIN users u ON u.id=p."userId"
+        WHERE p.id=${printProfileId} AND p."deviceId"=${device.id}
+        AND u."propertyId"=${device.propertyId} AND u.status='active'
+        AND u."authVersion"=p."authVersion" AND u."passwordHash" IS NOT NULL`;
+      if (!target) return this.invalidCredentials();
+      printTarget = { propertyId: device.propertyId, staffId: target.id };
+      await this.prisma.auditLog.create({
+        data: {
+          actorId: user.id,
+          actorType: 'staff',
+          propertyId: device.propertyId,
+          action: 'pos.profile.transactions_requested',
+          targetType: 'user',
+          targetId: target.id,
+          after: { deviceId: device.id },
+        },
+      });
+    }
     await this.clearCredentialFailures(key);
-    return this.issueSession(
+    const session = await this.issueSession(
       user.id,
       user.mfaSecret ? Date.now() : undefined,
       user.mfaSecret ? 'authenticator' : undefined,
     );
+    return { ...session, ...(printTarget && { printTarget }) };
   }
 
   private async passwordAccount(value: string) {
