@@ -1,6 +1,6 @@
 # HotelQR combined greetings release guide
 
-Release base RC48.113 (d4c9e215). This change is staged in source only. No release or live email is authorized by this guide.
+Release base RC48.114 (29a0d16d). This change is staged in source only. No release or live email is authorized by this guide.
 
 ## Release sequence
 

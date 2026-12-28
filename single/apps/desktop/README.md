@@ -75,6 +75,10 @@ The print window validates the receipt in its sandbox. Thermal pages keep their 
 
 For a timestamped package set HQR_TIMESTAMP_URL to the approved HTTPS RFC 3161 service before running build.sh with signing enabled. Record the installer digest and verify the full certificate chain and timestamp on the target Windows image before stable release.
 
+### Compact worksheets in RC48.114
+
+The worksheet follows the summary heading with an Internal badge, outlet, sales date and print time. The Stock Count template controls paper, logo, contact, staff name, text size, spacing, footer and default copies. Outlet print rules can override the printer and copies. The A4 download has one copy. Product codes sit alongside the name when space allows on sheets and directly below it on rolls.
+
 ### Stock taking and shift activity in RC48.113
 
 Open **My Orders → Print stock worksheet** and select the supplying bar. The worksheet uses yesterday’s calendar date in the hotel’s time zone. Enter units sold in **Sold** and the physical balance in **Count**. Record zero explicitly and leave unresolved entries blank for review. Inactive products remain listed so leftover stock can be counted. Printing a worksheet never posts a stock adjustment.

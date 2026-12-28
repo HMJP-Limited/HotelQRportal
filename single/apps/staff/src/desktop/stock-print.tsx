@@ -39,7 +39,22 @@ export function StockPrint({
       const sheet = await api<StockSheet>(path + '?outletId=' + selected.id);
       const { stockWorksheetPdf } = await import('./stock-worksheet.js');
       const paper = a4 ? 'a4' : sheet.paper;
-      const pdf = await stockWorksheetPdf(sheet, paper);
+      let pdf = await stockWorksheetPdf(sheet, paper);
+      let copies = a4 ? 1 : (sheet.style?.copies ?? 1);
+      if (!pos && !a4) {
+        const { route } = await import('./print-rules.js');
+        const rule = (await route(selected.id, undefined, { kind: 'stockWorksheet' })).original;
+        copies = rule?.copies ?? copies;
+      }
+      if (!copies) throw Error('Printing disabled for this outlet.');
+      if (copies > 1) {
+        const { PDFDocument } = await import('pdf-lib');
+        const src = await PDFDocument.load(pdf),
+          doc = await PDFDocument.create();
+        for (let n = 0; n < copies; n++)
+          for (const p of await doc.copyPages(src, src.getPageIndices())) doc.addPage(p);
+        pdf = (await doc.save()).slice().buffer;
+      }
       if (currentUser()?.id !== userId || sheet.outlet.id !== selected.id)
         throw Error('Sign in again before printing.');
       const ref = 'Stock-taking-' + sheet.day + '-' + sheet.outlet.id + '-' + paper;
@@ -49,25 +64,10 @@ export function StockPrint({
           ? await pos.saveSummary(pdf, 'pdf', userId, ref)
           : await pos.print(pdf, ref, selected.id, userId, undefined, sheet.zone, {
               kind: 'stockWorksheet',
+              embedded: copies,
             });
       else {
-        const { route } = await import('./print-rules.js');
-        const rule = (await route(selected.id, undefined, { kind: 'stockWorksheet' })).original;
-        if (!rule?.copies && rule) throw Error('Printing disabled for this outlet.');
-        let bytes = pdf;
-        if (rule && rule.copies > 1) {
-          const { PDFDocument } = await import('pdf-lib');
-          const src = await PDFDocument.load(pdf),
-            doc = await PDFDocument.create();
-          for (let n = 0; n < rule.copies; n++)
-            for (const p of await doc.copyPages(src, src.getPageIndices())) doc.addPage(p);
-          bytes = (await doc.save()).slice().buffer;
-        }
-        result = browserDocument(
-          new Blob([bytes], { type: 'application/pdf' }),
-          ref + '.pdf',
-          true,
-        );
+        result = browserDocument(new Blob([pdf], { type: 'application/pdf' }), ref + '.pdf', true);
       }
       dialog.current?.close();
       notify(result ?? 'Check the printer.');
