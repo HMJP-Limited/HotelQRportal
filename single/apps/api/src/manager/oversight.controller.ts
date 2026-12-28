@@ -659,6 +659,7 @@ export class OversightController {
       end,
       scope: 'hotel',
       operator: b.staff,
+      staffShiftId: b.shift,
       timed: true,
       oversight: true,
       historyOutlets,

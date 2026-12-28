@@ -24,6 +24,7 @@ const orderActions = {
   'order.payment_method.corrected': 'Payment method changed',
   'order.outlet_transferred': 'Outlet moved',
   'order.table_transferred': 'Table moved',
+  'order.shift_moved': 'Order moved to shift',
   'order.reassigned': 'Order taker changed',
   'order.runner_assigned': 'Runner changed',
   'order.converted_to_owner': 'Converted to Executive Order',
@@ -215,6 +216,7 @@ export async function orderChanges(db: Prisma.TransactionClient, order: OrderRef
       );
       field('Payment outlet', undefined, named(after.paymentOutletId, sites, 'Outlet'));
       field('Table', text(before.table), text(after.table));
+      field('Shift', text(before.shift), text(after.shift));
       field(
         'Order taker',
         named(before.staffId, staff, 'Former staff'),

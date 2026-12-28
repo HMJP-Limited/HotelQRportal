@@ -1,3 +1,4 @@
+import { creditWindow } from '../order/shift-credit.js';
 import { withClosingStock, stockWindow, type StockPoint } from './stock-window.js';
 import { financials } from './order-financials.js';
 import { reportingDuty } from '../manager/shift-duty.controller.js';
@@ -103,6 +104,7 @@ type Window = {
   end: Date;
   operator?: string;
   shift?: TillShift;
+  staffShiftId?: string;
   day?: BusinessDay;
   scope: string;
   final?: boolean;
@@ -144,7 +146,7 @@ export async function summary(tx: Tx, sites: Site[], w: Window) {
       ...sales.where({ ...base, ...(who ? creditedOrders(who) : {}) }),
       ...(w.executiveOnly && { paymentMethod: 'owner_internal' }),
       currency,
-      placedAt: span,
+      AND: await creditWindow(tx, propertyId, w.start, w.end, w.staffShiftId),
     },
     orderBy: { placedAt: 'asc' },
     select: {
@@ -822,6 +824,7 @@ export class SummaryController {
             : [o],
           {
             ...span,
+            staffShiftId: duty?.id,
             operator: scope === 'mine' || scope === 'mine_all' ? a.id : undefined,
             scope,
           },

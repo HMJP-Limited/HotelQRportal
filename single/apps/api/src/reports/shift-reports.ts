@@ -175,6 +175,7 @@ async function compute(db: PrismaClient, s: StaffShift, end = s.endsAt) {
         start: s.startsAt,
         end,
         operator: s.userId,
+        staffShiftId: s.id,
         scope: 'mine_all',
         timed: true,
       }),

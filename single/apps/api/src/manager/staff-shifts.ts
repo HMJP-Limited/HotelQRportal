@@ -168,6 +168,7 @@ async function activity(tx: Tx, sites: Awaited<ReturnType<typeof outlets>>, s: S
   if (!selected.length) throw new BadRequestException('No outlets for this shift.');
   const data = await summary(tx, selected, {
     operator: s.userId,
+    staffShiftId: s.id,
     start: s.startsAt,
     end: s.endsAt,
     timed: true,

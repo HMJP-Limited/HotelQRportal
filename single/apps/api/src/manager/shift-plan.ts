@@ -376,6 +376,7 @@ export function validatePlan(
   }
 }
 type Manual = {
+  id?: string;
   startsAt: Date;
   endsAt: Date;
   role: string;
@@ -394,6 +395,7 @@ export function schedule(
   const stamp = (d: Date) => local(d).toPlainTime().toString({ smallestUnit: 'minute' });
   const iso = (d: Date) => local(d).toPlainDate().toString();
   const windows = manual.map((m) => ({
+    ...(m.id && { shiftId: m.id }),
     day: iso(m.startsAt),
     from: stamp(m.startsAt),
     to: stamp(m.endsAt),

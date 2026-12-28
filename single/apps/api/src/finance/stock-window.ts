@@ -46,8 +46,12 @@ export async function stockWindow(
  coalesce(sum(quantity) filter(where effective>=${end}),0) closing_delta
  from (select quantity,kind,"eventKey",case when initial then site_config.first_shift else "createdAt" end effective,
  initial and site_config.first_shift<=${start} baseline
- from (select quantity,kind,"eventKey","createdAt",site_config.first_shift is not null and "eventKey" like 'close26dec/%' and "eventKey" not like '%/paid' initial
- from stock_movements where "balanceId"=b.id and "propertyId"=${property}) raw) events
+ from (select m.quantity,m.kind,m."eventKey",
+ case when c.starts>=site_config.first_shift then c.effective else m."createdAt" end "createdAt",site_config.first_shift is not null and "eventKey" like 'close26dec/%' and "eventKey" not like '%/paid' initial
+ from stock_movements m
+ left join shift_stock_lines sl on sl.line_id=split_part(m."eventKey",'/',2) and m."eventKey" like 'duty:shift/%'
+ left join order_shift_credit c on c.order_id=sl.order_id and c.property_id=m."propertyId"
+ where m."balanceId"=b.id and m."propertyId"=${property}) raw) events
  ) history on true
  where b.id is not null or (site_config.outlet_id is not null and shift_drink(m,(select code from menu_categories where id=m."categoryId")))
  )

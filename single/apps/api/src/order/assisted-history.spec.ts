@@ -71,7 +71,7 @@ it('keeps order history within the chosen hotel dates and operator scope', async
       { AND: [{ propertyId: 'p', isSynthetic: false, OR: credited }, { id: { notIn: [] } }] },
       { propertyId: 'p', isSynthetic: false, OR: credited, id: { in: [] } },
     ],
-    placedAt: { gte: new Date('2025-12-27T23:00Z'), lt: new Date('2026-01-02T23:00Z') },
+    AND: { placedAt: { gte: new Date('2025-12-27T23:00Z'), lt: new Date('2026-01-02T23:00Z') } },
   });
   await expect(run('2026-01-02', '2026-01-01')).rejects.toThrow();
   await expect(run('all', '2026-01-01')).rejects.toThrow();

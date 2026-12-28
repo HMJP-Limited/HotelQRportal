@@ -2076,6 +2076,7 @@ export function requiresStepUp(tool: Tool) {
       'prepare_director_analysis',
       'review_director_exception',
       'prepare_outlet_move',
+      'prepare_shift_move',
       'prepare_split_collection',
       'manage_staff_shift',
       'adjust_stock',

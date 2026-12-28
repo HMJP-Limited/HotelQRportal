@@ -42,7 +42,12 @@ export function managedProperties(user: StaffIdentity | null | undefined) {
       [
         ...(user?.roles ?? []),
         ...(user?.grants ?? [])
-          .filter((g) => g.tasks.includes('orders.read') || g.tasks.includes('orders.move_outlet'))
+          .filter(
+            (g) =>
+              g.tasks.includes('orders.read') ||
+              g.tasks.includes('orders.move_outlet') ||
+              g.tasks.includes('orders.move_shift'),
+          )
           .map((g) => ({ role: 'manager', propertyId: g.propertyId, outletId: g.outletId })),
       ]
         .filter(

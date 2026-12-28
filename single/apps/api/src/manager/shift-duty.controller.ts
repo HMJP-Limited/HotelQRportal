@@ -157,7 +157,7 @@ export async function reportingDuty(
       startsAt: window ? { gte: window.start, lt: window.end, lte: now } : { lte: now },
     },
     orderBy: [{ startsAt: 'desc' }, { id: 'desc' }],
-    select: { startsAt: true, endsAt: true },
+    select: { id: true, startsAt: true, endsAt: true },
   });
 }
 

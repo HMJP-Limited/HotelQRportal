@@ -154,7 +154,7 @@ export async function changeQueue(
       ? await db.$queryRaw<{ at: Date; actor: string; event: string }[]>`
  SELECT e.at,coalesce(u.name,e.source) actor,e.event FROM (
  SELECT "createdAt" AS at,"actorId","actorType" AS source,"toStatus" AS event FROM order_events WHERE "orderId"=${order}
- UNION ALL SELECT "createdAt","actorId","actorType",action FROM audit_logs WHERE "propertyId"=${p.propertyId} AND ("targetId"=${order} OR ("targetId"=${selected.number} AND action LIKE 'document.%' AND after->>'outletId'=${outlet})) AND (action LIKE 'document.%' OR action LIKE 'change.%' OR action IN ('order.reassigned','order.unpaid_edited','order.service_charge_waived'))
+ UNION ALL SELECT "createdAt","actorId","actorType",action FROM audit_logs WHERE "propertyId"=${p.propertyId} AND ("targetId"=${order} OR ("targetId"=${selected.number} AND action LIKE 'document.%' AND after->>'outletId'=${outlet})) AND (action LIKE 'document.%' OR action LIKE 'change.%' OR action IN ('order.reassigned','order.shift_moved','order.unpaid_edited','order.service_charge_waived'))
  UNION ALL SELECT "collectedAt","collectorId",'cashier','Cash received' FROM cash_collections WHERE "orderId"=${order}
  UNION ALL SELECT coalesce("capturedAt","paidAt","updatedAt"),NULL,'payment',method||' · '||status FROM payments WHERE "orderId"=${order}
  ) e LEFT JOIN users u ON u.id=e."actorId" AND e.source IN ('staff','cashier')

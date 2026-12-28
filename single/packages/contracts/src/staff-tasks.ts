@@ -33,6 +33,10 @@ export const STAFF_TASKS = {
   ],
   'tables.manage': ['/assisted-orders/table-checks', 'View, open, print and close settled checks'],
   'orders.move_outlet': ['/all-orders', 'Move eligible orders between outlets in scope'],
+  'orders.move_shift': [
+    '/all-orders',
+    'Move orders to another staff shift and reconcile sales and stock',
+  ],
   'orders.read': ['/all-orders', 'Review all orders and bills in scope'],
   'kitchen.read': ['/kds', 'View kitchen tickets'],
   'kitchen.items': ['/kds', 'View tickets and update preparation items'],

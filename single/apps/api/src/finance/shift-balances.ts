@@ -1,3 +1,4 @@
+import { creditWindow } from '../order/shift-credit.js';
 import { takesOrders } from '@hotelqr/contracts';
 import { ConflictException, ForbiddenException } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
@@ -105,9 +106,12 @@ export async function assertCollectionWindow(tx: Tx, id: string) {
         .filter((s) => s.due > 0)
         .map((s) => ({ staff: s.staff_id, outlet: s.destination, due: s.due, net: s.net }))
     : [{ staff: original(order), outlet: order.outletId, due: 1, net: 0 }];
+  const [override] = await tx.$queryRaw<
+    { ends: Date }[]
+  >`select ends from order_shift_credit where order_id=${id} and property_id=${order.propertyId}`;
   const deadline = await deadlines(tx, order.propertyId, order.property.timeZone);
   for (const part of parts) {
-    const end = await deadline(shiftOwner(order, part), order.placedAt);
+    const end = override?.ends ?? (await deadline(shiftOwner(order, part), order.placedAt));
     if (end && +end <= Date.now())
       throw new ForbiddenException(
         'This order belongs to an ended shift. Ask Accounts or a manager to use Verify late payments.',
@@ -152,7 +156,7 @@ export async function balanceRows(
       paymentMethod: { not: 'owner_internal' },
       status: { notIn: ['cart_pending', 'voided', 'cancelled', 'expired', 'refunded'] },
       OR: [{ outletId: { in: ids } }, { id: { in: splitIds.map((s) => s.id) } }],
-      ...(window && { placedAt: { gte: window.start, lt: window.end } }),
+      ...(window && { AND: await creditWindow(tx, p, window.start, window.end) }),
     },
     select: {
       id: true,
@@ -184,6 +188,13 @@ export async function balanceRows(
     if (!s.voided) rows.push({ staff: s.staff_id, outlet: s.destination, due: s.due, net: s.net });
     parts.set(s.order_id, rows);
   }
+  const overrides = new Map(
+    (
+      await tx.$queryRaw<
+        { order_id: string; ends: Date }[]
+      >`select order_id,ends from order_shift_credit where property_id=${p}`
+    ).map((r) => [r.order_id, r.ends]),
+  );
   const deadline = await deadlines(tx, p, zone);
   const lines = [];
   const staffIds = new Set<string>();
@@ -212,7 +223,7 @@ export async function balanceRows(
     const timed = await Promise.all(
       portions.map(async (part) => ({
         ...part,
-        end: await deadline(shiftOwner(order, part), order.placedAt),
+        end: overrides.get(order.id) ?? (await deadline(shiftOwner(order, part), order.placedAt)),
       })),
     );
     const expired = timed.find((x) => x.due > 0 && x.end && x.end <= now);

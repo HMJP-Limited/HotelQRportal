@@ -1,3 +1,4 @@
+import { creditWindow } from '../order/shift-credit.js';
 import { financials, displayAmounts } from '../finance/order-financials.js';
 import { mayInspectChanges, modifiedOrders, orderChanges } from './order-change-history.js';
 import { orderShifts } from '../finance/order-shift.js';
@@ -129,7 +130,9 @@ async function resolveHistoryScope(
   if (managed) {
     const transfer = await outletMoveScope(db, actor, propertyId);
     const readGrants = (await myTasks(db, actor)).filter(
-      (grant) => grant.propertyId === propertyId && grant.tasks.includes('orders.read'),
+      (grant) =>
+        grant.propertyId === propertyId &&
+        (grant.tasks.includes('orders.read') || grant.tasks.includes('orders.move_shift')),
     );
     if (transfer.all) managementRoles.push({ role: 'manager', propertyId });
     else
@@ -180,26 +183,32 @@ async function resolveHistoryScope(
     { id: string; outletId: string; name: string; matched: boolean; placedAt: Date }[]
   >`
     SELECT o.id, m.outlet_id AS "outletId", d."nameI18n"->>'en' AS name,
-      m.outlet_id = ANY(${sites}::text[]) AS matched, o."placedAt"
+      m.outlet_id = ANY(${sites}::text[]) AS matched, coalesce(c.effective,o."placedAt") "placedAt"
     FROM paid_order_outlets m
     JOIN active_orders o ON o.id=m.order_id
+    LEFT JOIN order_shift_credit c ON c.order_id=o.id
     JOIN outlets d ON d.id=m.outlet_id
     WHERE o."propertyId"=${propertyId} AND d."propertyId"=${propertyId}
       AND (m.outlet_id=ANY(${sites}::text[]) OR o."outletId"=ANY(${sites}::text[]))
-      AND (${period?.start ?? null}::timestamp IS NULL OR o."placedAt">=${period?.start ?? null})
-      AND (${period?.end ?? null}::timestamp IS NULL OR o."placedAt"<${period?.end ?? null})
+      AND (${period?.start ?? null}::timestamp IS NULL OR coalesce(c.effective,o."placedAt")>=${period?.start ?? null})
+      AND (${period?.end ?? null}::timestamp IS NULL OR coalesce(c.effective,o."placedAt")<${period?.end ?? null})
   `;
   const moved = new Map(moves.map((move) => [move.id, move]));
+  const windows =
+    shifts &&
+    (await Promise.all(
+      shifts.map(async (w) => ({
+        outletId: w.outletId,
+        AND: await creditWindow(db, propertyId, w.start, w.end, w.shiftId),
+      })),
+    ));
   const ordinary = sales
     ? sales.where({
         ...myOrdersWhere(actor, propertyId, scope),
         outletId: query.outletId,
         ...(shifts && {
           AND: {
-            OR: shifts.map((w) => ({
-              outletId: w.outletId,
-              placedAt: { gte: w.start, lt: w.end },
-            })),
+            OR: windows,
           },
         }),
       })
@@ -230,10 +239,10 @@ async function resolveHistoryScope(
     OR: [{ AND: [ordinary, { id: { notIn: [...moved.keys()] } }] }, moveScope],
     status: query.status,
     paymentMethod: query.paymentMethod,
-    ...(period && { placedAt: { gte: period.start, lt: period.end } }),
+    ...(period && { AND: await creditWindow(db, propertyId, period.start, period.end) }),
   };
-  if (query.q)
-    where.AND = await orderSearch(
+  if (query.q) {
+    const search = await orderSearch(
       db,
       query.q,
       query.outletId ? [query.outletId] : outlets.map((o) => o.id),
@@ -241,6 +250,11 @@ async function resolveHistoryScope(
       sales ?? undefined,
       [...moved.keys()],
     );
+    where.AND = [
+      ...(where.AND ? [where.AND as Prisma.OrderWhereInput] : []),
+      ...(Array.isArray(search) ? search : [search]),
+    ];
+  }
   return { property, timeZone, today, outlets, sales, moved, where, shifts };
 }
 
@@ -627,7 +641,7 @@ export async function personalStats(
       ? { AND: [shiftScope.where] }
       : {
           ...sales.where({ ...myOrdersWhere(actor, propertyId, scope), outletId: query.outletId }),
-          placedAt: interval,
+          AND: [await creditWindow(db, propertyId, start, end)],
         }),
   };
   let total = 0,

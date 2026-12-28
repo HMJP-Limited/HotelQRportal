@@ -29,6 +29,7 @@ export async function orderShifts(
       : dateWindow(today, today, zone);
     return {
       outletId,
+      ...(shift?.shiftId && { shiftId: shift.shiftId }),
       outletName: outlet?.name ?? 'Outlet',
       kind: active ? ('current' as const) : shift ? ('previous' as const) : ('today' as const),
       ...range,

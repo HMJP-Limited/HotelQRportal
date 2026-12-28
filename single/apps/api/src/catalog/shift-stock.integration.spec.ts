@@ -65,11 +65,13 @@ async function fixture() {
     actorId: string | null = current.userId,
     product = drink,
     status = 'placed',
+    placedAt?: Date,
   ) =>
     db.order.create({
       data: {
         propertyId,
         outletId,
+        placedAt,
         number: randomUUID(),
         status,
         currency: 'NGN',
@@ -346,4 +348,155 @@ it('prints only assigned bar products and rewinds all movements across stock sna
   }
   expect(await point(start, end)).toMatchObject({ before: 5, added: 6, after: 11 });
   expect(await point(new Date(+start + 1), end)).toMatchObject({ before: 14, added: 0 });
+});
+
+import { orderAttribution } from '../order/order-attribution.js';
+import { outletSelect, summary } from '../finance/pos-summary.js';
+it('corrects shift credit in either direction, once per line, preserving financial and stock history', async () => {
+  const { propertyId, inner, pool, current, prior, stock, count, order } = await fixture();
+  const ownerId = randomUUID();
+  await db.user.create({
+    data: {
+      id: ownerId,
+      propertyId,
+      email: ownerId + '@example.invalid',
+      name: 'Owner',
+      status: 'active',
+    },
+  });
+  const roles = [{ propertyId, role: 'group_admin' }];
+  const owner = { id: ownerId, email: 'owner@example.invalid', name: 'Owner', roles, propertyId };
+  await db.roleAssignment.create({ data: { userId: ownerId, ...roles[0]!, scope: 'hotel' } });
+  for (const userId of [current.userId, prior.userId]) {
+    await db.user.update({ where: { id: userId }, data: { status: 'active' } });
+    await db.roleAssignment.create({
+      data: { userId, propertyId, role: 'cashier', scope: 'outlet', outletId: inner },
+    });
+  }
+  const earlier = await db.staffShift.create({
+    data: {
+      propertyId,
+      userId: current.userId,
+      role: 'cashier',
+      origin: 'staff_login',
+      createdBy: ownerId,
+      startsAt: new Date(+current.startsAt - 86400000),
+      endsAt: current.startsAt,
+    },
+  });
+  await stock(inner, 10);
+  const sale = await order(inner, 3);
+  const other = await order(inner, 1);
+  const move = (version: number, s: typeof current, ids = [sale.id], actor = owner) =>
+    orderAttribution(db, actor, propertyId, {
+      moveShift: true,
+      orders: ids.map((id) => ({ id, version, total: 1000 })),
+      change: {
+        staffId: s.userId,
+        shiftId: s.id,
+        updatedAt: s.updatedAt.toISOString(),
+        reason: 'Correct overnight handover',
+      },
+    });
+  const site = await db.outlet.findUniqueOrThrow({ where: { id: inner }, select: outletSelect });
+  const sales = async (s: typeof current) =>
+    (
+      await summary(db, [site], {
+        operator: s.userId,
+        staffShiftId: s.id,
+        scope: 'mine',
+        start: s.startsAt,
+        end: s.endsAt,
+      })
+    ).bills.map((b) => b.number);
+  expect(await count(inner)).toBe(6);
+  const limited = { ...owner, id: current.userId, roles: [{ role: 'cashier', propertyId }] };
+  await expect(move(0, earlier, [sale.id], limited)).rejects.toThrow(/permission/);
+  await expect(move(0, { ...earlier, updatedAt: new Date(0) })).rejects.toThrow(/changed/);
+  await expect(move(0, earlier, [sale.id, randomUUID()])).rejects.toThrow();
+  const concurrent = await Promise.allSettled([move(0, earlier), move(0, earlier)]);
+  expect(concurrent.map((r) => r.status).sort()).toEqual(['fulfilled', 'rejected']);
+  expect(await count(inner)).toBe(9);
+  expect(await sales(earlier)).toEqual([sale.number]);
+  expect(await sales(current)).toEqual([other.number]);
+  await expect(move(0, earlier)).rejects.toThrow(/changed/);
+  await expect(move(1, earlier)).resolves.toMatchObject({ count: 0 });
+  await move(1, current);
+  expect(await count(inner)).toBe(6);
+  await move(2, prior);
+  expect(await count(inner)).toBe(9);
+  expect(await sales(prior)).toEqual([sale.number]);
+  await move(3, current);
+  expect(await count(inner)).toBe(6);
+  expect(await db.order.findUnique({ where: { id: sale.id } })).toMatchObject({
+    placedAt: sale.placedAt,
+    revision: sale.revision,
+    financialRevision: sale.financialRevision,
+    totalMinor: 1000,
+  });
+  expect(
+    await db.auditLog.count({ where: { targetId: sale.id, action: 'order.shift_moved' } }),
+  ).toBe(4);
+  await db.order.update({ where: { id: sale.id }, data: { status: 'voided' } });
+  expect(await count(inner)).toBe(9);
+  await stock(pool, 5);
+  const wrong = await order(pool, 1);
+  await expect(move(0, current, [other.id, wrong.id])).rejects.toThrow();
+  expect(await count(pool)).toBe(4);
+  await db.$executeRaw`INSERT INTO staff_page_grants(assignment_id,user_id,property_id,outlet_id,role,tasks) SELECT id,"userId","propertyId","outletId",role,ARRAY['orders.move_shift'] FROM role_assignments WHERE "userId"=${limited.id}`;
+  await expect(move(0, current, [other.id, wrong.id], limited)).rejects.toThrow(/permission/);
+  const another = await order(inner, 2);
+  const next = await db.staffShift.create({
+    data: {
+      propertyId,
+      userId: current.userId,
+      role: 'cashier',
+      origin: 'staff_login',
+      createdBy: ownerId,
+      startsAt: new Date(+current.startsAt + 120000),
+      endsAt: current.endsAt,
+    },
+  });
+  const batch = [other.id, another.id];
+  const preview = await orderAttribution(db, limited, propertyId, {
+    moveShift: true,
+    orders: batch.map((id) => ({ id, version: 0, total: 1000 })),
+  });
+  expect(preview).toMatchObject({
+    shifts: expect.arrayContaining([expect.objectContaining({ id: next.id })]),
+  });
+  await expect(move(0, next, batch, limited)).resolves.toMatchObject({ count: 2 });
+  expect(await count(inner)).toBe(7);
+  expect(await sales(current)).not.toContain(another.number);
+  expect(await sales(next)).toEqual(expect.arrayContaining([another.number, other.number]));
+  await expect(move(1, next, batch, limited)).resolves.toMatchObject({ count: 0 });
+  expect(await count(inner)).toBe(7);
+  await db.$executeRaw`DELETE FROM staff_page_grants WHERE user_id=${limited.id}`;
+  await expect(move(1, current, batch, limited)).rejects.toThrow(/permission/);
+  const old = await order(
+    inner,
+    2,
+    current.userId,
+    undefined,
+    'placed',
+    new Date(+current.startsAt - 1000),
+  );
+  expect(await count(inner)).toBe(7);
+  await move(0, current, [old.id]);
+  expect(await count(inner)).toBe(5);
+  await move(1, earlier, [old.id]);
+  expect(await count(inner)).toBe(7);
+  const large = await order(
+    inner,
+    12,
+    current.userId,
+    undefined,
+    'placed',
+    new Date(+current.startsAt - 1000),
+  );
+  await expect(move(0, current, [large.id])).rejects.toThrow(/SHIFT_OUT_OF_STOCK/);
+  expect(await count(inner)).toBe(7);
+  expect(
+    await db.auditLog.count({ where: { targetId: large.id, action: 'order.shift_moved' } }),
+  ).toBe(0);
 });
