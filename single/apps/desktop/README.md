@@ -114,6 +114,10 @@ From RC35, open **POS terminal → Repair updater** or choose **HotelQR Updater 
 
 Cashiers start a shift before trading and can request an extension when it ends. Scan a guest check or sales receipt in Till to review the order before taking payment. QR Admin controls barcode and QR printing. Food and drink favourites rank separately. Items Sold and breakfast worksheets use the compact layouts.
 
+## RC48.121
+
+My Last Shift uses recorded shift boundaries for summaries, printouts and exports, including overnight shifts.
+
 ## RC48.120
 
 My Orders includes My Last Shift for the latest completed shift. Food and drinks each show up to 24 automatic favourites ranked by units sold, followed by other manually saved favourites.

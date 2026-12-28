@@ -53,6 +53,10 @@ the .msu extension. Extract Win7AndW2K8R2-KB3191566-x64.msu from the WMF ZIP as
 
 Cashiers start a shift before trading and can request an extension when it ends. Scan a guest check or sales receipt in Till to review the order before taking payment. QR Admin controls barcode and QR printing. Food and drink favourites rank separately. Items Sold and breakfast worksheets use the compact layouts.
 
+## RC48.121
+
+My Last Shift uses recorded shift boundaries for summaries, printouts and exports, including overnight shifts.
+
 ## RC48.120
 
 Staff Shifts supports End Shift Now with a verified review and a closing summary. All Orders supports separately granted reversal requests and decisions for manual POS and transfer recording errors. An independent reviewer must verify the evidence and any duplicate link. No bank refund is issued.
