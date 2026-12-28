@@ -117,3 +117,47 @@ it('keeps the Ledger heading and 96 single-line products within three A4 pages',
   });
   expect((await PDFDocument.load(bytes)).getPageCount()).toBe(3);
 });
+
+it.each(Object.keys(RECEIPT_PAPERS) as ReceiptPaper[])(
+  'prints yesterday’s opening count and additions on every Worksheet II page on %s',
+  async (paper) => {
+    const draw = vi.spyOn(PDFPage.prototype, 'drawText');
+    try {
+      const items = Array.from({ length: 96 }, (_, i) => ({
+        name: 'House lager',
+        sku: 'SKU-' + String(i).padStart(3, '0'),
+        active: i !== 0,
+      }));
+      const pdf = await PDFDocument.load(
+        await stockWorksheetPdf(
+          {
+            hotel: 'Hotel',
+            zone: 'Africa/Lagos',
+            outlet: { name: 'Inner Bar', id: 'bar' },
+            paper,
+            day: '2026-12-27',
+            items,
+          },
+          paper,
+          'receipts',
+        ),
+      );
+      expect(pdf.getTitle()).toContain('Stock Taking Worksheet II');
+      const labels = draw.mock.calls.map(([label]) => label);
+      for (const label of [
+        'STOCK TAKING WORKSHEET II',
+        'Stock date',
+        '27 Dec 2026',
+        'Inner Bar',
+        'OPENING',
+        'ADDED',
+      ]) {
+        expect(labels.filter((x) => x === label)).toHaveLength(pdf.getPageCount());
+      }
+      for (const label of ['SOLD', 'COUNT', 'Sold on']) expect(labels).not.toContain(label);
+      for (const item of items) expect(labels.filter((s) => s.includes(item.sku))).toHaveLength(1);
+    } finally {
+      draw.mockRestore();
+    }
+  },
+);

@@ -79,7 +79,11 @@ it.each(STAFF_ACCESS_GROUPS)(
         }
       } else await expect(team.list(actor, propertyId)).rejects.toMatchObject({ status: 403 });
       const board = shiftBoard(db, propertyId, actor, { page: 1 });
-      if (lead) await expect(board).resolves.toBeDefined();
+      if (lead || role === 'hotel_manager' || role === 'supervisor')
+        await expect(board).resolves.toMatchObject({
+          day: expect.any(String),
+          rows: expect.any(Array),
+        });
       else await expect(board).rejects.toMatchObject({ status: 403 });
       return { entries: data.properties[0]!.entries, access };
     }

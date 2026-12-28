@@ -21,7 +21,16 @@ export type StockSheet = {
   items: { name: string; sku: string; active: boolean }[];
 };
 
-export async function stockWorksheetPdf(data: StockSheet, paper: ReceiptPaper = data.paper) {
+export type WorksheetKind = 'sales' | 'receipts';
+
+export async function stockWorksheetPdf(
+  data: StockSheet,
+  paper: ReceiptPaper = data.paper,
+  kind: WorksheetKind = 'sales',
+) {
+  const receipts = kind === 'receipts';
+  const documentName = receipts ? 'Stock Taking Worksheet II' : 'Stock Taking Worksheet';
+  const columns = receipts ? ['PRODUCT', 'OPENING', 'ADDED'] : ['PRODUCT', 'SOLD', 'COUNT'];
   if (!data.items.length) throw Error('No drinks are listed at this bar.');
   const { PDFDocument, StandardFonts, grayscale } = await import('pdf-lib');
   const doc = await PDFDocument.create();
@@ -77,7 +86,7 @@ export async function stockWorksheetPdf(data: StockSheet, paper: ReceiptPaper = 
     dateStyle: 'short',
     timeStyle: 'short',
   });
-  doc.setTitle(data.outlet.name + ' | Stock Taking Worksheet | ' + date);
+  doc.setTitle(data.outlet.name + ' | ' + documentName + ' | ' + date);
   let page = doc.addPage([w, h]),
     y = m;
   const text = (value: string, x: number, top: number, pt = size, strong = false, white = false) =>
@@ -120,7 +129,7 @@ export async function stockWorksheetPdf(data: StockSheet, paper: ReceiptPaper = 
     y += 5;
     line(0, y, width, y, 1);
     y += 10;
-    const title = 'STOCK TAKING WORKSHEET';
+    const title = receipts ? 'STOCK TAKING WORKSHEET II' : 'STOCK TAKING WORKSHEET';
     const pt = Math.min(
       roll ? (paper === '58mm' ? 10 : 12) : paper === 'a5' ? 14 : 17,
       (width - 1) / bold.widthOfTextAtSize(title, 1),
@@ -139,7 +148,7 @@ export async function stockWorksheetPdf(data: StockSheet, paper: ReceiptPaper = 
     y += 4;
     const badge = 'Internal',
       bw = bold.widthOfTextAtSize(badge, small) + 13;
-    const ref = 'Stock count',
+    const ref = receipts ? 'Stock received' : 'Stock count',
       rw = bold.widthOfTextAtSize(ref, small);
     const grouped = design !== 'signature' && design !== 'ledger';
     const left = grouped ? (width - rw - bw - 9) / 2 : 0;
@@ -161,11 +170,11 @@ export async function stockWorksheetPdf(data: StockSheet, paper: ReceiptPaper = 
     }
     if (style.staff && data.operator) pair('Staff', data.operator.toUpperCase());
     pair('Outlet', data.outlet.name);
-    pair('Sold on', date);
+    pair(receipts ? 'Stock date' : 'Sold on', date);
     pair('Printed', printed);
     y += 7;
     page.drawRectangle({ x: m, y: h - y - 20, width, height: 20, color: grayscale(0.14) });
-    for (const [i, label] of ['PRODUCT', 'SOLD', 'COUNT'].entries()) {
+    for (const [i, label] of columns.entries()) {
       const pt = Math.min(small, (box - 3) / bold.widthOfTextAtSize(label, 1));
       text(
         label,

@@ -5,7 +5,7 @@ import { Printer } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { currentUser } from '../lib/auth.js';
 import { pos } from './bridge.js';
-import type { StockSheet } from './stock-worksheet.js';
+import type { StockSheet, WorksheetKind } from './stock-worksheet.js';
 import { browserDocument } from '../features/assisted-orders/order-document.js';
 import './stock-print.css';
 
@@ -23,6 +23,7 @@ export function StockPrint({
   const path = '/api/v1/staff/assisted-orders/stock-worksheet/' + propertyId;
   const dialog = useRef<HTMLDialogElement>(null);
   const [choice, pick] = useState(''),
+    [kind, setKind] = useState<WorksheetKind>('sales'),
     [busy, setBusy] = useState(false),
     [error, warn] = useState('');
   const { data } = useQuery({
@@ -39,7 +40,7 @@ export function StockPrint({
       const sheet = await api<StockSheet>(path + '?outletId=' + selected.id);
       const { stockWorksheetPdf } = await import('./stock-worksheet.js');
       const paper = a4 ? 'a4' : sheet.paper;
-      let pdf = await stockWorksheetPdf(sheet, paper);
+      let pdf = await stockWorksheetPdf(sheet, paper, kind);
       let copies = a4 ? 1 : (sheet.style?.copies ?? 1);
       if (!pos && !a4) {
         const { route } = await import('./print-rules.js');
@@ -57,7 +58,13 @@ export function StockPrint({
       }
       if (currentUser()?.id !== userId || sheet.outlet.id !== selected.id)
         throw Error('Sign in again before printing.');
-      const ref = 'Stock-taking-' + sheet.day + '-' + sheet.outlet.id + '-' + paper;
+      const ref =
+        (kind === 'receipts' ? 'Stock-taking-II-' : 'Stock-taking-') +
+        sheet.day +
+        '-' +
+        sheet.outlet.id +
+        '-' +
+        paper;
       let result;
       if (pos)
         result = a4
@@ -83,6 +90,7 @@ export function StockPrint({
       <button
         className="ops-button"
         onClick={() => {
+          setKind('sales');
           pick(outlet || (sites.length === 1 ? sites[0]!.id : ''));
           warn('');
           dialog.current?.showModal();
@@ -112,9 +120,22 @@ export function StockPrint({
               ))}
             </select>
           </label>
+          <label>
+            Worksheet
+            <select
+              disabled={busy}
+              value={kind}
+              onChange={(e) => setKind(e.target.value === 'receipts' ? 'receipts' : 'sales')}
+            >
+              <option value="sales">I — Sold and physical count</option>
+              <option value="receipts">II — Opening count and stock added</option>
+            </select>
+          </label>
           <p>
-            Write yesterday’s units sold and the physical count for each drink. Use 0 for none.
-            Printing leaves system stock unchanged.
+            {kind === 'receipts'
+              ? 'Write yesterday’s starting count under Opening. Under Added, enter only the extra units received that day.'
+              : 'Write yesterday’s units sold and the physical count for each drink.'}{' '}
+            Use 0 for none. Printing leaves system stock unchanged.
           </p>
           {error && <p role="alert">{error}</p>}
           <div>

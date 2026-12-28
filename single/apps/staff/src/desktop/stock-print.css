@@ -46,3 +46,11 @@
 .stock-print [role='alert'] {
   color: #b53124;
 }
+
+.stock-print label + label {
+  margin-top: 14px;
+}
+.stock-print select {
+  width: 100%;
+  min-width: 0;
+}
