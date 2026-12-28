@@ -2,7 +2,16 @@ import { connectStaffRealtime } from '../lib/realtime.js';
 import type { ReactNode } from 'react';
 import { ReasonField } from '@hotelqr/report-ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CalendarClock, X } from 'lucide-react';
+import {
+  CalendarClock,
+  X,
+  LockKeyhole,
+  LogOut,
+  RefreshCw,
+  ClockPlus,
+  ArrowRight,
+  Hourglass,
+} from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../lib/api.js';
 import { deskSetting } from './bridge.js';
@@ -44,12 +53,14 @@ export function ShiftDuty({
   online,
   children,
   signOut,
+  operator,
 }: {
   propertyId: string;
   userId: string;
   online: boolean;
   children?: ReactNode;
   signOut?: () => void;
+  operator?: string;
 }) {
   const path = '/api/v1/staff/properties/' + propertyId + '/shift-duty';
   const client = useQueryClient();
@@ -145,6 +156,7 @@ export function ShiftDuty({
   useEffect(() => {
     if (!first.current || !duty || !online || !duty.outlets.length) return;
     first.current = false;
+    if (signOut && duty.state === 'ended') return;
     if (duty.state !== 'active') open(duty.state === 'ended' ? 'ended' : 'start');
   }, [duty, online]);
   useEffect(() => {
@@ -174,43 +186,118 @@ export function ShiftDuty({
     preview.reset();
     command.reset();
   }
-  if (
-    signOut &&
-    (!duty || q.isError || !duty.outlets?.length || (duty.state === 'active' && !expiry))
-  )
-    return (
-      <main className="pos-duty-lock">
-        <h1>Cashier shift</h1>
-        <p role="status">
-          {q.isFetching
-            ? 'Checking your shift…'
-            : 'An active shift could not be verified. Connect and try again.'}
-        </p>
-        <button className="ops-button" onClick={() => void q.refetch()}>
-          Retry
-        </button>
-        <button className="ops-button" onClick={signOut}>
-          Sign out
-        </button>
-      </main>
-    );
-  if (!duty || !duty.outlets?.length) return null;
-  if (signOut && duty.state === 'active') return <>{children}</>;
-  const pending = duty.extension?.status === 'pending';
+  const unavailable =
+    !duty || q.isError || !duty.outlets?.length || (duty.state === 'active' && !expiry);
+  if (signOut && !unavailable && duty?.state === 'active') return <>{children}</>;
+  const pending = duty?.extension?.status === 'pending';
   const busy = command.isPending || preview.isPending;
-  const end = duty.shift && stamp(duty.shift.endsAt, duty.zone);
-  return (
-    <>
-      {signOut && (
-        <header className="pos-duty-lock">
-          <h1>Cashier shift</h1>
-          <p>Start a shift or wait for an approved extension to use the till.</p>
-          <button className="ops-button" onClick={signOut}>
+  const end = duty?.shift && stamp(duty.shift.endsAt, duty.zone);
+  const ended = duty?.state === 'ended';
+  const lock = signOut && (
+    <main className="shift-gate">
+      <article aria-labelledby="shift-lock-title">
+        <header>
+          <div className="shift-gate-meta">
+            <span>
+              <LockKeyhole size={16} aria-hidden />
+              Cashier till
+            </span>
+            <small data-online={online}>{online ? 'Online' : 'Offline'}</small>
+          </div>
+          <h1 id="shift-lock-title">
+            {unavailable ? 'Cashier shift' : ended ? 'Shift ended' : 'No active shift'}
+          </h1>
+          <p>
+            {[operator, duty?.outlets.length === 1 && duty.outlets[0]?.name]
+              .filter(Boolean)
+              .join(' · ')}
+          </p>
+        </header>
+        <div className="shift-gate-body">
+          {unavailable || !duty ? (
+            <p role="status">
+              {q.isFetching
+                ? 'Checking your shift…'
+                : 'Unable to verify your shift. Check your connection and try again.'}
+            </p>
+          ) : (
+            <>
+              {ended && duty.shift && (
+                <div className="shift-gate-time">
+                  <div>
+                    <span>Started</span>
+                    <strong>{stamp(duty.shift.startsAt, duty.zone)}</strong>
+                  </div>
+                  <ArrowRight size={18} aria-hidden />
+                  <div>
+                    <span>Ended</span>
+                    <strong>{end}</strong>
+                  </div>
+                  <small>{duty.zone}</small>
+                </div>
+              )}
+              <div role="status">
+                {pending && duty.extension ? (
+                  <div className="shift-gate-wait">
+                    <Hourglass size={20} aria-hidden />
+                    <div>
+                      <strong>Extension awaiting approval</strong>
+                      <p>
+                        Requested until {stamp(duty.extension.requestedEnd, duty.zone)}. The till
+                        will reopen automatically when your shift is active.
+                      </p>
+                    </div>
+                  </div>
+                ) : (
+                  <>
+                    {duty.extension?.status === 'declined' && (
+                      <p className="shift-gate-wait">
+                        Extension declined
+                        {duty.extension.decisionReason && ' · ' + duty.extension.decisionReason}
+                      </p>
+                    )}
+                    <p>
+                      {ended
+                        ? 'Request more time to finish this shift, or start your next shift.'
+                        : 'Start your assigned shift to use the till.'}
+                    </p>
+                  </>
+                )}
+                {!online && <p>Reconnect to manage your shift.</p>}
+              </div>
+              <div className="shift-gate-actions">
+                {ended && !pending && duty.shift && (
+                  <button type="button" disabled={!online || busy} onClick={() => open('request')}>
+                    <ClockPlus size={19} aria-hidden />
+                    Request extension
+                  </button>
+                )}
+                <button type="button" disabled={!online || busy} onClick={() => open('start')}>
+                  <CalendarClock size={19} aria-hidden />
+                  {ended ? 'Start another shift' : 'Start shift'}
+                </button>
+              </div>
+            </>
+          )}
+        </div>
+        <footer>
+          <button type="button" disabled={q.isFetching} onClick={() => void q.refetch()}>
+            <RefreshCw size={16} aria-hidden />
+            {unavailable ? 'Retry' : 'Check status'}
+          </button>
+          <button type="button" onClick={signOut}>
+            <LogOut size={16} aria-hidden />
             Sign out
           </button>
-        </header>
-      )}
-      {duty.state !== 'active' && (
+        </footer>
+      </article>
+    </main>
+  );
+  if (!duty || !duty.outlets?.length || (signOut && unavailable)) return lock || null;
+  return (
+    <>
+      {lock}
+      {!signOut && duty.state !== 'active' && (
         <section className="pos-duty-notice" aria-label="Shift notice">
           <CalendarClock size={18} aria-hidden />
           <p role="status">

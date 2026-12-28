@@ -158,6 +158,7 @@ export function StaffShell(props: ShellProps) {
         userId={props.user.id}
         online={connected}
         signOut={signOut}
+        operator={props.user.name}
       >
         <>
           {warning}

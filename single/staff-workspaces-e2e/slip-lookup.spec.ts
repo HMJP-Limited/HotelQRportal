@@ -5,9 +5,6 @@ test('scanning a slip is read-only and only an unpaid order opens payment review
   page,
 }) => {
   await fixture(page, 'cashier');
-  await page.addInitScript(() => {
-    localStorage.setItem('hotelqr.staff.user', sessionStorage.getItem('hotelqr.staff.user')!);
-  });
   await page.route('**/apps/api/**', (r) => r.continue());
   await page.route('**/api/v1/**/shift-duty*', (r) =>
     r.fulfill({
@@ -85,9 +82,6 @@ test('scanning a slip is read-only and only an unpaid order opens payment review
 
 test('a cashier cannot dismiss the shift lock or continue past expiry', async ({ page }) => {
   await fixture(page, 'cashier');
-  await page.addInitScript(() => {
-    localStorage.setItem('hotelqr.staff.user', sessionStorage.getItem('hotelqr.staff.user')!);
-  });
   await page.route('**/apps/api/**', (r) => r.continue());
   const start = Date.now(),
     base = {
@@ -124,4 +118,52 @@ test('a cashier cannot dismiss the shift lock or continue past expiry', async ({
   await expect(page.getByText('Shift ended', { exact: true })).toBeVisible();
   await expect(page.locator('#staff-page-content')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Request extension' })).toBeVisible();
+});
+
+test('shift lock shows pending and declined decisions until a verified extension', async ({
+  page,
+}) => {
+  await fixture(page, 'cashier');
+  await page.route('**/apps/api/**', (r) => r.continue());
+  await page.setViewportSize({ width: 360, height: 640 });
+  let status = 'pending';
+  await page.route('**/api/v1/staff/properties/*/shift-duty', (r) =>
+    r.fulfill({
+      json: {
+        today: '2026-12-28',
+        zone: 'Africa/Lagos',
+        outlets: [{ id: outletId, name: 'Inner Bar' }],
+        now: '2026-12-28T09:10:00Z',
+        state: status === 'approved' ? 'active' : 'ended',
+        shift: {
+          id: propertyId,
+          startsAt: '2026-12-27T07:00:00Z',
+          endsAt: status === 'approved' ? '2026-12-28T11:00:00Z' : '2026-12-28T09:00:00Z',
+        },
+        extension: {
+          status,
+          requestedEnd: '2026-12-28T11:00:00Z',
+          decisionReason: status === 'declined' ? 'Handover complete' : undefined,
+        },
+      },
+    }),
+  );
+  await page.goto('/');
+  await expect(page.getByText('Extension awaiting approval')).toBeVisible();
+  await expect(page.getByText(/27 Dec 2026, 08:00/)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Request extension' })).toHaveCount(0);
+  await expect(page.locator('#staff-page-content')).toHaveCount(0);
+  expect(await page.locator('.shift-gate').evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+    true,
+  );
+  status = 'declined';
+  await page.getByRole('button', { name: 'Check status' }).click();
+  await expect(page.getByText(/Handover complete/)).toBeVisible();
+  await page.getByRole('button', { name: 'Request extension' }).click();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#staff-page-content')).toHaveCount(0);
+  status = 'approved';
+  await page.getByRole('button', { name: 'Check status' }).click();
+  await expect(page.locator('#staff-page-content')).toHaveCount(1);
+  await expect(page.locator('.shift-gate')).toHaveCount(0);
 });
