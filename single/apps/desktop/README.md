@@ -1,5 +1,7 @@
 # HotelQR POS for Windows x64
 
+RC48.122 includes stock movements and reconciled closing balances in Items Sold, plus Daily Summary sales and outstanding balances by split order origin.
+
 See the [RC47 breakfast, reporting and category guide](RC47.md).
 
 See the [POS release roadmap](ROADMAP.md) for open and deferred releases, and the [RC46 barcode sales guide](RC46.md). The [RC45 pilot guide](RC45.md) covers reports, orders and SKU setup.

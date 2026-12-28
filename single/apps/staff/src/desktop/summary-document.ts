@@ -1,4 +1,11 @@
-import { isExecutive, itemCounts, itemColumns, itemLabel } from './item-counts.js';
+import {
+  splitSections,
+  stockDetails,
+  isExecutive,
+  itemCounts,
+  itemColumns,
+  itemLabel,
+} from './item-counts.js';
 import {
   reportDay,
   reportPrintDates,
@@ -59,6 +66,12 @@ export type Report = {
     amount: number;
     executive?: boolean;
     stock?: {
+      transferredIn?: number;
+      transferredOut?: number;
+      damages?: number;
+      returns?: number;
+      adjustments?: number;
+      other?: number;
       sku: string;
       stockOutlet: string;
       before: number | null;
@@ -69,6 +82,8 @@ export type Report = {
   till?: { name: string; opening: number; expected: number; counted: number | null };
   bills: {
     breakfast?: boolean;
+    splitSource?: string;
+    splitSourceId?: string;
     split?: boolean;
     due?: number;
     destination?: string;
@@ -113,7 +128,11 @@ export function billState(c: Report['bills'][number]) {
 }
 
 function billLabels(b: Report['bills'][number]) {
-  return [billState(b), b.split ? 'Split' : '', b.breakfast ? 'Breakfast' : '']
+  return [
+    billState(b),
+    b.split ? 'Split from ' + (b.splitSource || 'unknown origin') : '',
+    b.breakfast ? 'Breakfast' : '',
+  ]
     .filter(Boolean)
     .join(' · ')
     .toUpperCase();
@@ -209,9 +228,26 @@ export async function sheet(r: Report, extra: (string | number)[][] = []) {
     ['Issued', stamp(r.issued, r.zone), r.id ?? ''],
     ['Orders', r.totals.orders],
     ['Cancelled or void', r.totals.cancelled],
+    ...splitSections(r.bills).flatMap((g) => [
+      [g.title],
+      ...g.rows.map((row) => [row.label, row.value / 100]),
+    ]),
     ...fields(r).map(([k, v]) => [k, v / 100]),
     [],
-    ['Item', 'Sales value', ...itemColumns, 'Executive value', 'Stock outlet', 'SKU'],
+    [
+      'Item',
+      'Sales value',
+      ...itemColumns,
+      'Executive value',
+      'Stock outlet',
+      'SKU',
+      'Transfer in (included in ADDED)',
+      'Returns',
+      'Transfer out',
+      'Damage',
+      'Adjustments',
+      'Other outlet movement',
+    ],
     ...lines.map((i) => [
       i.name,
       i.sales / 100,
@@ -225,6 +261,12 @@ export async function sheet(r: Report, extra: (string | number)[][] = []) {
       i.internal / 100,
       i.stock?.stockOutlet ?? '',
       i.stock?.sku ?? '',
+      i.stock?.transferredIn ?? '',
+      i.stock?.returns ?? '',
+      i.stock?.transferredOut ?? '',
+      i.stock?.damages ?? '',
+      i.stock?.adjustments ?? '',
+      i.stock?.other ?? '',
     ]),
     [
       'All items',
@@ -239,7 +281,16 @@ export async function sheet(r: Report, extra: (string | number)[][] = []) {
       totals.internal / 100,
     ],
     [],
-    ['Order', 'Local time', 'Status', 'Net sale', 'Record ID', 'Labels', 'Executive value'],
+    [
+      'Order',
+      'Local time',
+      'Status',
+      'Net sale',
+      'Record ID',
+      'Labels',
+      'Executive value',
+      'Outstanding',
+    ],
     ...r.bills.map((b) => [
       b.number,
       stamp(b.at, r.zone),
@@ -248,6 +299,7 @@ export async function sheet(r: Report, extra: (string | number)[][] = []) {
       b.dailyNumber ?? '',
       billLabels(b),
       isExecutive(b) ? b.amount / 100 : 0,
+      b.due === undefined ? '' : b.due / 100,
     ]),
     [],
     ['Payment for', 'Local time', 'Method', 'Amount', 'Record ID'],
@@ -784,6 +836,23 @@ export async function documentPdf(
     rule(y, 1);
     y += 4;
   }
+  if (variant !== 'items' && variant !== 'payments' && !station && !breakfast) {
+    for (const group of splitSections(r.bills)) {
+      if (variant === 'pending' && group.title !== 'OUTSTANDING') continue;
+      ensure(gap + row * 4);
+      section(group.title);
+      for (const [i, entry] of group.rows.entries()) {
+        const bold = i === group.rows.length - 1;
+        const labels = wrap(entry.label, width, small, bold);
+        ensure((labels.length + 1) * row);
+        for (const l of labels.slice(0, -1)) {
+          text(l, 0, y, small, bold);
+          y += row;
+        }
+        pair(labels.at(-1) ?? '', money(entry.value), bold, small);
+      }
+    }
+  }
   const totals = fields(r);
   const collections = totals.findIndex(([name]) => name === 'Cash collected');
   const till = totals.findIndex(([name]) => name === 'Opening float');
@@ -918,7 +987,9 @@ export async function documentPdf(
       );
       const parts = wrap(label, nameWidth, nameSize, true);
       if (!parts.length) parts.push('-');
-      const blockHeight = (parts.length + 1) * row + 9;
+      const details = stockDetails(item.stock);
+      const notes = details ? wrap(details, width, small) : [];
+      const blockHeight = (parts.length + notes.length + 1) * row + 9;
       const needsHeader = index === 0;
       const pageBreak = ensure(blockHeight + (needsHeader ? gap + row + headerHeight + 9 : 0));
       if (needsHeader || pageBreak) itemHeader();
@@ -953,6 +1024,10 @@ export async function documentPdf(
       const checkSize = Math.min(12, row - 1);
       box(xs[checkIndex]! - checkSize / 2, checkSize, checkSize, mid - checkSize / 2);
       y += row + 4;
+      for (const note of notes) {
+        text(note, 0, y, small);
+        y += row;
+      }
       rule(y, 0.4);
       y += 4;
     }

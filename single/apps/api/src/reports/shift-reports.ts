@@ -197,7 +197,23 @@ export async function closingSnapshot(
     items,
     issued,
     bills: data.bills.map(
-      ({ number, at, status, due, amount, outlet, method, dailyNumber, destination }) => ({
+      ({
+        number,
+        at,
+        status,
+        due,
+        amount,
+        outlet,
+        method,
+        dailyNumber,
+        destination,
+        split,
+        splitSource,
+        splitSourceId,
+      }) => ({
+        split,
+        splitSource,
+        splitSourceId,
         dailyNumber,
         destination,
         number,

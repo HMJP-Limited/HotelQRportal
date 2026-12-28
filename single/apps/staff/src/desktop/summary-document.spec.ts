@@ -86,7 +86,7 @@ describe('Daily summary printing', () => {
       try {
         const pdf = await PDFDocument.load(await documentPdf(report, true, paper));
         expect(pdf.getPage(0).getWidth()).toBeCloseTo((parseInt(paper, 10) * 72) / 25.4);
-        expect(draw.mock.calls.filter(([value]) => value === '92,906.98')).toHaveLength(5);
+        expect(draw.mock.calls.filter(([value]) => value === '92,906.98')).toHaveLength(7);
         for (const [value, opts] of draw.mock.calls) {
           const end = opts!.x! + opts!.font!.widthOfTextAtSize(value, opts!.size!);
           expect(end).toBeLessThanOrEqual((72 * 72) / 25.4 - 12 + 0.1);
@@ -407,6 +407,46 @@ it.each(['58mm', '76mm', '80mm', 'a4', 'a5', 'letter'])(
       }
     } finally {
       draw.mockRestore();
+    }
+  },
+);
+
+it.each(['58mm', '80mm', 'a4'])(
+  'prints split origins before combined sales and unsold movements on %s',
+  async (paper) => {
+    const spy = vi.spyOn(PDFPage.prototype, 'drawText');
+    try {
+      const r = {
+        ...report,
+        bills: [{ ...report.bills[0]!, splitSource: 'Pool' }],
+        items: [
+          {
+            name: 'Exotic',
+            qty: 0,
+            amount: 0,
+            stock: {
+              sku: 'E',
+              stockOutlet: 'Pool',
+              before: 12,
+              added: 0,
+              transferredOut: 5,
+              after: 7,
+            },
+          },
+        ],
+      };
+      await documentPdf(r, 'main', paper);
+      const values = spy.mock.calls.map(([v]) => v);
+      expect(values).toContain('From Pool (1)');
+      expect(values.indexOf('ORDER SALES')).toBeLessThan(values.indexOf('OUTSTANDING'));
+      expect(values.indexOf('OUTSTANDING')).toBeLessThan(values.indexOf('SALES'));
+      spy.mockClear();
+      await documentPdf(r, 'items', paper);
+      expect(spy.mock.calls.map(([v]) => v)).toEqual(
+        expect.arrayContaining(['Exotic', '12', '7', 'Transfer out -5']),
+      );
+    } finally {
+      spy.mockRestore();
     }
   },
 );

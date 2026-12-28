@@ -1,3 +1,4 @@
+import { SplitTotals } from '../desktop/split-totals.js';
 import { PrintOrder } from './assisted-orders/print-order.js';
 import { godPeriods } from './god-periods.js';
 import { Link } from '@tanstack/react-router';
@@ -421,7 +422,7 @@ function Results({
   const labels = (b: Bill) =>
     [
       billState(b),
-      b.split && 'Split',
+      b.split && 'Split from ' + (b.splitSource || 'unknown origin'),
       b.breakfast && 'Breakfast',
       b.credit && 'Discount / credit',
       b.lines?.some((i) => i.promotion) && 'Promo',
@@ -559,6 +560,7 @@ function Results({
         )}
       </div>
       <div role="status">{note}</div>
+      <SplitTotals bills={r.bills} money={cash} />
       <div className="ov-stats">
         {[
           ['Orders', t.orders, 'Orders'],

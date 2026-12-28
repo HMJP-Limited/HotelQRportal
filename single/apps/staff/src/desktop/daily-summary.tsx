@@ -1,3 +1,4 @@
+import { SplitTotals } from '../desktop/split-totals.js';
 import { ItemCountTable } from './item-count-table.js';
 import { itemCounts } from './item-counts.js';
 import { useMyShifts, periodLabel } from './my-shifts.js';
@@ -519,6 +520,7 @@ export function SummaryReport({
             </p>
             {tab === 'overview' && (
               <>
+                <SplitTotals bills={r.bills} money={money} />
                 <dl>
                   {[
                     ['Orders', String(r.totals.orders)],
@@ -605,7 +607,11 @@ export function SummaryReport({
                               <div className="summary-labels">
                                 <span data-label={type}>{type}</span>
                                 {state && <span data-label={state}>{state}</span>}
-                                {bill?.split && <span data-label="Split">Split</span>}
+                                {bill?.split && (
+                                  <span data-label="Split">
+                                    Split from {bill.splitSource || 'unknown origin'}
+                                  </span>
+                                )}
                                 {bill?.breakfast && <span data-label="Breakfast">Breakfast</span>}
                               </div>
                               {'status' in c && !!c.due && <small>Due {money(c.due)}</small>}

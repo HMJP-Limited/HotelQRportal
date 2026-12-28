@@ -181,6 +181,8 @@ export async function summary(tx: Tx, sites: Site[], w: Window) {
   });
   // Keep the legacy display prefix for previously installed tills. New clients
   // use the explicit flag to separate quantities without classifying by name.
+  const represented = new Set<string>();
+  const movements: { name: string; stock: StockPoint }[] = [];
   const stock = await stockWindow(
     tx,
     propertyId,
@@ -188,6 +190,7 @@ export async function summary(tx: Tx, sites: Site[], w: Window) {
     orders.map((o) => o.id),
     w.start,
     w.end,
+    w.executiveOnly ? undefined : movements,
   );
   const items = new Map<
     string,
@@ -202,12 +205,14 @@ export async function summary(tx: Tx, sites: Site[], w: Window) {
   const byOrder = new Map(links.map((r) => [r.order_id, r]));
   const ids = orders.map((o) => o.id);
   const flags = ids.length
-    ? await tx.$queryRaw<{ id: string; split: boolean; breakfast: boolean }[]>`select o.id,
+    ? await tx.$queryRaw<
+        { id: string; source: string; split: boolean; breakfast: boolean }[]
+      >`select o.id,origin."nameI18n"->>'en' as source,
     exists(select 1 from breakfast_actions a where a."propertyId"=o."propertyId" and a."orderId"=o.id) as breakfast,
     exists(select 1 from prep_tickets t where t.order_id=o.id and t.destination<>o."outletId" and t.stage<>'cancelled') as split
-    from active_orders o where o."propertyId"=${propertyId} and o.id=any(${ids}::text[])`
+    from active_orders o join outlets origin on origin.id=o."outletId" and origin."propertyId"=o."propertyId" where o."propertyId"=${propertyId} and o.id=any(${ids}::text[])`
     : [];
-  const tags = new Map(flags.map((f) => [f.id, { split: f.split, breakfast: f.breakfast }]));
+  const tags = new Map(flags.map((f) => [f.id, f]));
   const totals = {
     covered: 0,
     review: 0,
@@ -279,6 +284,7 @@ export async function summary(tx: Tx, sites: Site[], w: Window) {
           (internal ? 'Internal · ' : '') +
           String((i.menuItemSnapshot as { name?: string })?.name || 'Item');
         const point = stock.get(i.id);
+        if (point) represented.add(JSON.stringify([point.stockOutlet, point.sku]));
         const key = JSON.stringify([internal, name, point?.stockOutlet, point?.sku]);
         const row = items.get(key) ?? {
           name,
@@ -293,7 +299,12 @@ export async function summary(tx: Tx, sites: Site[], w: Window) {
       }
     }
     return {
-      ...tags.get(o.id),
+      breakfast: tags.get(o.id)?.breakfast,
+      split: !!share || !!tags.get(o.id)?.split,
+      ...((share || tags.get(o.id)?.split) && {
+        splitSource: tags.get(o.id)?.source,
+        splitSourceId: o.outletId,
+      }),
       ...(w.oversight && {
         ...(w.historyOutlets && { canViewChanges: w.historyOutlets.includes(o.outletId) }),
         ref: base.outletId.in.includes(o.outletId) ? o.id : null,
@@ -337,6 +348,8 @@ export async function summary(tx: Tx, sites: Site[], w: Window) {
   for (const r of unplaced) {
     if (['requested', 'correction'].includes(r.state)) totals.review += r.amount;
     bills.push({
+      breakfast: false,
+      split: false,
       due: 0,
       destination: '',
       method: 'owner_internal',
@@ -564,7 +577,12 @@ export async function summary(tx: Tx, sites: Site[], w: Window) {
     issued: new Date(),
     totals,
     till,
-    items: withClosingStock([...items.values()]).sort((a, b) => a.name.localeCompare(b.name)),
+    items: withClosingStock([
+      ...items.values(),
+      ...movements
+        .filter(({ stock }) => !represented.has(JSON.stringify([stock.stockOutlet, stock.sku])))
+        .map((m) => ({ ...m, qty: 0, amount: 0, executive: false })),
+    ]).sort((a, b) => a.name.localeCompare(b.name)),
     bills,
     receipts: receipts.sort((a, b) => +a.at - +b.at),
   };

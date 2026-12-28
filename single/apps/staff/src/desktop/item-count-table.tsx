@@ -1,4 +1,4 @@
-import { itemCounts, itemColumns, itemLabel } from './item-counts.js';
+import { stockDetails, itemCounts, itemColumns, itemLabel } from './item-counts.js';
 import type { Report } from './summary-document.js';
 import './item-count-table.css';
 
@@ -14,9 +14,11 @@ export function ItemCountTable({
   return (
     <>
       <p>
-        Amounts exclude executive orders and are shown before bill credits. ST-A = ST-B4 + ADDED −
-        (SOLD + EXEC). A dash means the count is unknown. Older reports without ADDED retain their
-        original closing balances.
+        Amounts exclude executive orders and are shown before bill credits. ST-A = ST-B4 + ADDED +
+        returns − SOLD − EXEC − transfers out − damage, plus signed adjustments and other outlet
+        movements. ADDED includes transfers in. Other movements reconcile selected sales with outlet
+        stock. A dash means the count is unknown. Older reports without ADDED retain their original
+        closing balances.
       </p>
       <div className="item-count-table">
         <table aria-label="Items sold">
@@ -60,6 +62,16 @@ export function ItemCountTable({
                     />
                   </td>
                 </tr>
+                {stockDetails(i.stock) && (
+                  <tr>
+                    <td
+                      colSpan={itemColumns.length}
+                      style={{ whiteSpace: 'normal', textAlign: 'left' }}
+                    >
+                      {stockDetails(i.stock)}
+                    </td>
+                  </tr>
+                )}
               </tbody>
             );
           })}

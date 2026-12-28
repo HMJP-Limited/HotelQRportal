@@ -1,5 +1,7 @@
 # RC48.115 Legacy prerequisite bootstrap
 
+RC48.122 includes stock movements and reconciled closing balances in Items Sold, plus Daily Summary sales and outstanding balances by split order origin.
+
 Internal Windows 7 SP1 x64 pilot. See [the installation checklist](Install.txt).
 Distribute the single signed setup EXE separately from the service's much
 smaller Legacy installer. Never feed this interactive bootstrap to the updater.

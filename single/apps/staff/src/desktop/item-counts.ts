@@ -20,7 +20,7 @@ export function itemCounts(items: Report['items']) {
     // Reports sealed before the flag was introduced only have the prefix.
     const internal = item.executive ?? item.name.startsWith('Internal · ');
     const name = internal ? item.name.replace(/^Internal · /, '') : item.name;
-    const key = JSON.stringify([name, item.stock?.stockOutlet, item.stock?.sku]);
+    const key = JSON.stringify([item.stock?.sku || name, item.stock?.stockOutlet, item.stock?.sku]);
     const row = rows.get(key) ?? {
       ...(item.stock ? { stock: item.stock } : {}),
       name,
@@ -58,4 +58,67 @@ export function itemLabel(lines: ReturnType<typeof itemCounts>['lines'], index: 
   return duplicate && item.stock
     ? [item.name, item.stock.stockOutlet, item.stock.sku].filter(Boolean).join(' · ')
     : item.name;
+}
+
+export function stockDetails(s: Report['items'][number]['stock']) {
+  if (!s) return '';
+  const signed = (n: number) => (n > 0 ? '+' + n : String(n));
+  return [
+    s.transferredIn && 'In ADDED (transfer) +' + s.transferredIn,
+    s.returns && 'Returns +' + s.returns,
+    s.transferredOut && 'Transfer out -' + s.transferredOut,
+    s.damages && 'Damage -' + s.damages,
+    s.adjustments && 'Adjustment ' + signed(s.adjustments),
+    s.other && 'Other outlet movement ' + signed(s.other),
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
+
+export function splitSections(bills: Report['bills']) {
+  const empty = () => ({ orders: 0, sales: 0, due: 0, open: 0 });
+  const origins = new Map<string, ReturnType<typeof empty> & { name: string }>();
+  const direct = empty(),
+    split = empty();
+  for (const b of bills) {
+    if (isExecutive(b) || ['cancelled', 'voided', 'expired'].includes(b.status)) continue;
+    const add = (r: ReturnType<typeof empty>) => {
+      r.orders++;
+      r.sales += b.amount;
+      r.due += b.due ?? 0;
+      if (b.due) r.open++;
+    };
+    if (!b.split) {
+      add(direct);
+      continue;
+    }
+    const name = b.splitSource || 'Unknown origin',
+      key = b.splitSourceId || name;
+    const group = origins.get(key) ?? { ...empty(), name };
+    add(group);
+    add(split);
+    origins.set(key, group);
+  }
+  if (!origins.size) return [];
+  const rows = [
+    { ...direct, name: 'Direct orders' },
+    ...[...origins.values()]
+      .sort((a, b) => a.name.localeCompare(b.name))
+      .map((r) => ({ ...r, name: 'From ' + r.name })),
+    { ...split, name: 'Split subtotal' },
+  ];
+  return [
+    {
+      title: 'ORDER SALES',
+      rows: rows.map((r) => ({ label: r.name + ' (' + r.orders + ')', value: r.sales })),
+    },
+    ...(bills.every((b) => b.due !== undefined)
+      ? [
+          {
+            title: 'OUTSTANDING',
+            rows: rows.map((r) => ({ label: r.name + ' (' + r.open + ')', value: r.due })),
+          },
+        ]
+      : []),
+  ];
 }

@@ -273,7 +273,16 @@ it('routes mixed bills atomically and matches one payment with separate simulate
       const start = new Date(Date.parse(today) - (days - 1) * 86400000).toISOString().slice(0, 10);
       const q = { ...own, start, end: today, variant: 'pending' as const };
       expect(await register.read(cashier, q)).toMatchObject({
-        bills: [{ number, due: 35000, split: true, breakfast: false }],
+        bills: [
+          {
+            number,
+            due: 35000,
+            split: true,
+            splitSource: 'Restaurant',
+            splitSourceId: source,
+            breakfast: false,
+          },
+        ],
       });
       expect(await register.read(next, q)).toMatchObject({ bills: [], receipts: [] });
       expect(await register.read(next, { ...q, mode: 'mine_all' })).toMatchObject({ bills: [] });

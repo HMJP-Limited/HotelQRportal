@@ -1,3 +1,4 @@
+import { SplitTotals } from '../desktop/split-totals.js';
 import { EndShift, ReasonField } from '@hotelqr/report-ui';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -442,6 +443,7 @@ function Reports({
               <small role="status">{busy ? 'Preparing report…' : notice}</small>
             ) : null}
           </fieldset>
+          <SplitTotals bills={data.bills} money={cash} />
           <div className="ss-totals">
             {(
               [
@@ -471,7 +473,7 @@ function Reports({
                     {[
                       billState(b),
                       b.status,
-                      b.split ? 'Split' : '',
+                      b.split ? 'Split from ' + (b.splitSource || 'unknown origin') : '',
                       b.breakfast ? 'Breakfast' : '',
                     ]
                       .filter(Boolean)

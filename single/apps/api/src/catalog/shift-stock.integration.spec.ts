@@ -347,7 +347,59 @@ it('prints only assigned bar products and rewinds all movements across stock sna
     });
   }
   expect(await point(start, end)).toMatchObject({ before: 5, added: 6, after: 11 });
+  const movements: { name: string; stock: import('../finance/stock-window.js').StockPoint }[] = [];
+  await stockWindow(db, propertyId, [inner], [], start, end, movements);
+  expect(movements).toMatchObject([
+    {
+      stock: {
+        before: 5,
+        added: 6,
+        transferredIn: 2,
+        returns: 2,
+        adjustments: 2,
+        damages: 1,
+        after: 11,
+      },
+    },
+  ]);
   expect(await point(new Date(+start + 1), end)).toMatchObject({ before: 14, added: 0 });
+  // A debit and its edit cancel within the same window. Only the transfer leaves stock.
+  const line = randomUUID();
+  for (const [eventKey, kind, quantity] of [
+    ['duty:shift/' + line + '/1', 'adjustment', -3],
+    ['duty:shift/' + line + '/2', 'adjustment', 3],
+    ['transfer/' + randomUUID(), 'transfer', -5],
+  ] as const) {
+    await db.stockBalance.update({
+      where: { id: balance.id },
+      data: { onHand: { increment: quantity } },
+    });
+    await db.stockMovement.create({
+      data: {
+        propertyId,
+        balanceId: balance.id,
+        quantity,
+        kind,
+        eventKey,
+        reason: 'Edit and transfer',
+        createdAt: start,
+      },
+    });
+  }
+  expect(await point(start, end)).toMatchObject({
+    before: 5,
+    added: 6,
+    returns: 2,
+    transferredOut: 5,
+    after: 6,
+  });
+  expect(await point(end, new Date(+end + 1))).toMatchObject({
+    before: 6,
+    added: 6,
+    returns: 0,
+    transferredOut: 0,
+    after: 12,
+  });
 });
 
 import { orderAttribution } from '../order/order-attribution.js';
