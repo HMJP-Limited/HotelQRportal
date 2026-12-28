@@ -201,7 +201,7 @@ function ShiftActivity({
             <button
               type="button"
               className="ops-button"
-              disabled={disabled || operation === 'end'}
+              disabled={disabled}
               onClick={() => prepare('end')}
             >
               End Shift Now
@@ -323,16 +323,6 @@ function ShiftActivity({
                   )}
                 </div>
                 <div className="qr-duty-actions">
-                  {state === 'Active' && (
-                    <button
-                      type="button"
-                      className="ops-button"
-                      disabled={disabled || operation === 'end'}
-                      onClick={() => prepare('end')}
-                    >
-                      End Shift Now
-                    </button>
-                  )}
                   {review.suggestion && (
                     <button
                       type="button"
@@ -357,16 +347,6 @@ function ShiftActivity({
               </div>
             )}
             <footer className="qr-duty-actions">
-              {state === 'Active' && (
-                <button
-                  type="button"
-                  className="ops-button"
-                  disabled={disabled || operation === 'end'}
-                  onClick={() => prepare('end')}
-                >
-                  End Shift Now
-                </button>
-              )}
               <button
                 className="ops-button"
                 type="button"
