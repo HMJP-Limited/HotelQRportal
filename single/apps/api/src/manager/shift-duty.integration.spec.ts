@@ -23,6 +23,8 @@ it('checks in once, follows the selected shift through expiry and applies author
   const owner = actor('group_admin');
   const staff = actor('cashier', outlet);
   const other = actor('cashier', outlet);
+  const lead = actor('supervisor', outlet);
+  const gm = actor('hotel_manager');
   const shiftChanged = vi.fn();
   const service = new ShiftDutyController(
     db,
@@ -46,7 +48,7 @@ it('checks in once, follows the selected shift through expiry and applies author
         nameI18n: { en: 'Restaurant' },
       },
     });
-    for (const person of [staff, other, owner]) {
+    for (const person of [staff, other, owner, lead, gm]) {
       const { outletId, role } = person.roles[0]!;
       await db.user.create({
         data: {
@@ -112,6 +114,11 @@ it('checks in once, follows the selected shift through expiry and applies author
     await expect(check()).rejects.toMatchObject({ status: 403 });
     expect(shiftChanged).toHaveBeenCalledWith(property, [owner.id]);
     expect(shiftChanged).not.toHaveBeenCalledWith(property, [other.id]);
+    for (const reviewer of [lead, gm]) {
+      expect(shiftChanged).toHaveBeenCalledWith(property, [reviewer.id]);
+      expect(await service.approvals(property, reviewer)).toEqual({ pending: 1 });
+    }
+    expect(await service.approvals(property, other)).toEqual({ pending: 0 });
     expect(await service.approvals(property, owner)).toEqual({ pending: 1 });
     await expect(service.queue(property, staff, {})).rejects.toMatchObject({ status: 403 });
     const queue = await service.queue(property, owner, { day: '2026-12-26' });
