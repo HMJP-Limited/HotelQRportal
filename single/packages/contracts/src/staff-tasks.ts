@@ -89,6 +89,23 @@ export const STAFF_TASKS = {
 } as const;
 export type StaffTask = keyof typeof STAFF_TASKS;
 export type StaffGrant = { propertyId: string; outletId?: string | null; tasks: StaffTask[] };
+// Property-wide operational oversight. These tasks are scoped by the same
+// handlers as individual grants and never imply an administrator role.
+export const hotelManagerTasks: readonly StaffTask[] = [
+  'manager.review',
+  'orders.read',
+  'kitchen.read',
+  'runner.read',
+  'dispatch.manage',
+  'finance.read',
+  'reports.finance',
+  'reports.operations',
+  'stock.view',
+  'supplies.review',
+  'approvals.review',
+  'rota.review',
+  'handover.manage',
+];
 export const staffTaskKeys = Object.keys(STAFF_TASKS) as StaffTask[];
 export const propertyTask = (id: StaffTask) =>
   id.startsWith('greetings.')

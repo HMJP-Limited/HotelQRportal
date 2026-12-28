@@ -172,6 +172,7 @@ export class JwtAuthGuard implements CanActivate {
           .filter(
             (r) =>
               r.role !== 'manager' &&
+              (r.role !== 'hotel_manager' || r.scope !== 'unassigned') &&
               (!endpoint.startsWith('/api/v1/greetings/') || r.scope !== 'unassigned'),
           )
           .map((ra) => ({

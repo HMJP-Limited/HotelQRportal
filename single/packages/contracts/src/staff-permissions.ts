@@ -1,3 +1,4 @@
+import { hotelManagerTasks, STAFF_TASKS } from './staff-tasks.js';
 import { greetingRights } from './greeting-access.js';
 export const GROUP_CATEGORIES = [
   'Business Executives',
@@ -117,8 +118,10 @@ export const STAFF_ACCESS_GROUPS = [
     name: 'General Manager (Hotel Manager)',
     label: 'General Manager (Hotel Manager)',
     category: 'Management Team',
-    description: 'Hotel management and campaign coordination under the board.',
-    scope: 'Assigned property or outlet and explicitly granted duties.',
+    description:
+      'Supervise staff, service and guest complaints. Review revenue, transactions, stock and campaigns.',
+    scope:
+      'Full operational oversight requires an entire-property assignment. Financial releases and system settings stay restricted.',
   },
   {
     role: 'supervisor',
@@ -408,7 +411,10 @@ export const canOpenStaffPage = (user: StaffAccessIdentity, page: StaffPortalPag
       ? page.to === '/security'
       : page.to === '/assisted-orders'
         ? takesOrders(user)
-        : !page.roles.length || hasStaffAccessRole(user, ...page.roles);
+        : user.roles.some((r) => r.role === 'hotel_manager' && !r.outletId) &&
+            hotelManagerTasks.some((k) => STAFF_TASKS[k][0] === page.to)
+          ? true
+          : !page.roles.length || hasStaffAccessRole(user, ...page.roles);
 export function staffGroupIdentity(role: StaffAccessRole): StaffAccessIdentity {
   return { roles: [{ role, propertyId: 'reference-property', outletId: null }] };
 }

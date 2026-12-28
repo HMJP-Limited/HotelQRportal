@@ -70,7 +70,10 @@ test('compares page and action access, opens group details, and downloads the fu
   const csv = await readFile((await download.path())!, 'utf8');
   expect(csv).toContain('Approve / reject expenses');
   expect(csv).toContain('Front desk');
-  const rowsPerGroup = STAFF_PORTAL_PAGES.length + STAFF_ACTION_ACCESS.length + 17 + 4 + 1; // Reporting defaults and QR Admin
+  expect(csv).toContain('"hotel_manager","Operations","Manage operational staff","Allowed"');
+  expect(csv).toContain('"hotel_manager","Reporting defaults","God View","Allowed"');
+  expect(csv).toContain('"hotel_manager","Reporting defaults","Tax & Compliance","Restricted"');
+  const rowsPerGroup = STAFF_PORTAL_PAGES.length + STAFF_ACTION_ACCESS.length + 17 + 4 + 6 + 1; // Greetings, reports, operating duties and QR Admin
   expect(csv.split('\r\n').filter((row) => row.includes('"Reporting defaults"'))).toHaveLength(
     STAFF_ACCESS_GROUPS.length * 4,
   );

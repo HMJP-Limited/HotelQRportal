@@ -2,7 +2,7 @@ import { greetingRights } from '@hotelqr/contracts';
 import { takesOrders } from '@hotelqr/contracts';
 import { ForbiddenException } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
-import { STAFF_TASKS } from '@hotelqr/contracts';
+import { hotelManagerTasks, STAFF_TASKS } from '@hotelqr/contracts';
 import type { StaffUserData as Actor } from '../common/decorators/request.decorators.js';
 import { directorScope } from '../manager/director-policy.js';
 import { areas, permits, reportingRoles } from '../manager/oversight-access.js';
@@ -128,6 +128,13 @@ export async function personalAccess(db: DB, actor: Actor) {
     const fullTax = reportRoles.some((r) => !r.outletId && permits(r.role, config, 'tax'));
     for (const r of reportRoles) {
       if (r.outletId && !outlets.some((o) => o.id === r.outletId)) continue;
+      if (r.role === 'hotel_manager' && !r.outletId) {
+        add('Shifts & team', 'Manage operational staff and shift supervisors with MFA');
+        add(
+          'Guest service',
+          'Track guest complaints, assign follow-up and resolve or reopen cases',
+        );
+      }
       if (['director', 'accountant', 'property_admin', 'group_admin', 'manager'].includes(r.role)) {
         const read = r.role === 'director' || r.role === 'accountant';
         add(
@@ -185,11 +192,14 @@ export async function personalAccess(db: DB, actor: Actor) {
        WHERE m.user_id=${actor.id} AND g.property_id=${p}`;
     for (const g of memberships)
       add('Custom access groups', g.name, true, undefined, g.outlet ?? undefined);
+    const gm = roles.some((r) => r.role === 'hotel_manager' && !r.outletId);
     for (const g of grants.filter((g) => g.propertyId === p))
       for (const task of g.tasks.filter(
         (k) => k !== 'orders.take' || takesOrders({ ...actor, grants }, p),
       ))
-        add('Assigned tasks', STAFF_TASKS[task][1], true, undefined, g.outletId ?? undefined);
+        if (gm && !g.outletId && hotelManagerTasks.includes(task))
+          add('General Manager', STAFF_TASKS[task][1]);
+        else add('Assigned tasks', STAFF_TASKS[task][1], true, undefined, g.outletId ?? undefined);
     const owner = role(actor, p, ['group_admin']);
     if (owner) {
       add(
@@ -267,7 +277,9 @@ export async function personalAccess(db: DB, actor: Actor) {
         'Location duties and independent approval limits apply.',
         r.outletId ?? undefined,
       );
-    for (const g of grants.filter((g) => g.propertyId === p && g.tasks.includes('stock.view')))
+    for (const g of grants.filter(
+      (g) => g.propertyId === p && g.tasks.includes('stock.view') && (!gm || g.outletId),
+    ))
       add('Storekeeping', 'View inventory', true, 'Read only', g.outletId ?? undefined);
     const stock = sku?.grant === 'inventory' || tasks.includes('stock.manage');
     const manager = role(actor, p, supervisor);

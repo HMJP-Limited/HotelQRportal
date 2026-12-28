@@ -91,6 +91,7 @@ function Command({
             ...(action === 'handover'
               ? {
                   title: field('title'),
+                  complaint: form.has('complaint'),
                   urgent: form.has('urgent'),
                   assignee: assignee || undefined,
                 }
@@ -124,6 +125,13 @@ function Command({
         )}
         {action === 'handover' && (
           <>
+            <label>
+              <input name="complaint" type="checkbox" /> Guest complaint
+            </label>
+            <small>
+              Complaints are visible to the author, assigned staff member and handover managers. Use
+              a room or order reference and omit private guest details.
+            </small>
             <label>
               Subject
               <input name="title" required minLength={2} maxLength={100} />
