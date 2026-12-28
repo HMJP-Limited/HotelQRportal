@@ -395,6 +395,7 @@ function OwnerLogin({
 }) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
+  const [passkeyChallenge, setPasskeyChallenge] = useState<string | null>(null);
   const [needsMfa, setNeedsMfa] = useState(false);
   const [credentials, setCredentials] = useState<{ email: string; password: string } | null>(null);
   const [qrCode, setQrCode] = useState('');
@@ -427,6 +428,7 @@ function OwnerLogin({
   }, [enrollment]);
 
   function restartSignIn() {
+    setPasskeyChallenge(null);
     setCredentials(null);
     setNeedsMfa(false);
     setEnrollment(null);
@@ -448,15 +450,21 @@ function OwnerLogin({
     const password = credentials?.password ?? String(form.get('password') ?? '');
     const mfaCode = String(form.get('mfaCode') ?? '');
     try {
-      const endpoint = enrollment ? '/api/v1/auth/mfa/confirm' : '/api/v1/auth/login';
+      const endpoint = passkeyChallenge
+        ? '/api/v1/auth/passkeys/authentication/verify?portal=admin'
+        : enrollment
+          ? '/api/v1/auth/mfa/confirm'
+          : '/api/v1/auth/login';
       let response = await fetch(endpoint, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         credentials: 'same-origin',
         body: JSON.stringify(
-          enrollment
-            ? { email: email.trim().toLowerCase(), password, code: mfaCode.trim() }
-            : buildOwnerLoginPayload(email, password, mfaCode),
+          passkeyChallenge
+            ? { authenticatorChallenge: passkeyChallenge, mfaCode: mfaCode.trim().toUpperCase() }
+            : enrollment
+              ? { email: email.trim().toLowerCase(), password, code: mfaCode.trim() }
+              : buildOwnerLoginPayload(email, password, mfaCode),
         ),
       });
       const body = (await response.json()) as {
@@ -465,6 +473,10 @@ function OwnerLogin({
         recoveryCodes?: string[];
         error?: { code?: string; message?: string };
       };
+      if (passkeyChallenge && !response.ok) {
+        if (body.error?.code !== 'INVALID_MFA') restartSignIn();
+        throw new Error(body.error?.message ?? 'Passkey verification failed. Start sign-in again.');
+      }
       if (body.error?.code === 'MFA_ENROLLMENT_REQUIRED') {
         response = await fetch('/api/v1/auth/mfa/enroll', {
           method: 'POST',
@@ -672,6 +684,14 @@ function OwnerLogin({
               setMessage('');
               try {
                 const session = await passkeyLogin();
+                if ('authenticatorChallenge' in session) {
+                  if (!session.authenticatorChallenge)
+                    throw new Error('Please start sign-in again.');
+                  setPasskeyChallenge(session.authenticatorChallenge);
+                  setEnrollment(session.enrollment ?? null);
+                  setNeedsMfa(true);
+                  return;
+                }
                 if (!session.accessToken || !isHotelSuperAdmin(session.user))
                   throw new Error('This portal requires a Hotel Super Admin account.');
                 saveOwnerSession(session);

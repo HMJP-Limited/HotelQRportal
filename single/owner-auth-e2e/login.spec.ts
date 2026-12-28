@@ -153,3 +153,102 @@ for (const enrollment of [true, false]) {
     },
   );
 }
+
+for (const result of ['success', 'enroll', 'denied', 'expired']) {
+  test('Super Admin passkey and MFA ' + result, async ({ page }) => {
+    await page.addInitScript(() => {
+      const bytes = new Uint8Array([1, 2, 3]).buffer;
+      Object.defineProperty(navigator.credentials, 'get', {
+        value: async () => ({
+          id: 'AQID',
+          rawId: bytes,
+          type: 'public-key',
+          getClientExtensionResults: () => ({}),
+          response: {
+            authenticatorData: bytes,
+            clientDataJSON: bytes,
+            signature: bytes,
+            userHandle: bytes,
+          },
+        }),
+      });
+    });
+    const token = 'fixture-challenge';
+    let attempts = 0;
+    await page.route('**/api/**', async (route) => {
+      const url = new URL(route.request().url());
+      const path = url.pathname;
+      const reply = (json: unknown, status = 200) => route.fulfill({ json, status });
+      if (path.endsWith('/auth/branding'))
+        return reply({ hotelName: 'Fixture Hotel', revision: 0 });
+      if (path.endsWith('/setup/status'))
+        return reply({ setupAvailable: false, setupConfigured: true, hotelName: 'Fixture Hotel' });
+      if (path.endsWith('/authentication/options'))
+        return reply({ challengeId: 'fixture', options: { challenge: 'AQID' } });
+      if (path.endsWith('/authentication/verify')) {
+        expect(url.search).toBe('?portal=admin');
+        const data = route.request().postDataJSON();
+        if (data.response)
+          return reply({
+            authenticatorChallenge: token,
+            enrollment:
+              result === 'enroll'
+                ? { secret, provisioningUri: 'otpauth://totp/HotelQR:test?secret=' + secret }
+                : undefined,
+          });
+        expect(data).toEqual({
+          authenticatorChallenge: token,
+          mfaCode: attempts++ ? '123456' : '000000',
+        });
+        if (result === 'expired') return reply({ error: { message: 'Challenge expired' } }, 401);
+        if (attempts === 1)
+          return reply({ error: { code: 'INVALID_MFA', message: 'Invalid code' } }, 401);
+        return reply({
+          accessToken: 'fixture-token',
+          user: result === 'denied' ? { ...user, roles: [] } : user,
+          recoveryCodes: result === 'enroll' ? ['fixture-recovery'] : undefined,
+        });
+      }
+      if (path.endsWith('/auth/logout')) return reply({});
+      if (path.endsWith('/auth/session/clock'))
+        return reply({
+          familyId: 'test',
+          idleUntil: Date.now() + 900000,
+          expiresAt: Date.now() + 3600000,
+        });
+      if (path.endsWith('/reports/inbox')) return reply({ items: [], unread: 0, recipients: [] });
+      if (path.endsWith('/superadmin/overview'))
+        return reply({
+          generatedAt: new Date().toISOString(),
+          scope: { mode: 'single_hotel', properties: 0 },
+          navigation: { staffPortalOrigin: 'https://staff.example.test' },
+          metrics: { revenue24h: [] },
+          properties: [],
+          recentOrders: [],
+          recentAudit: [],
+        });
+      throw new Error(path);
+    });
+    await page.goto('/login');
+    await page.getByRole('button', { name: 'Sign in with a passkey' }).click();
+    const code = page.locator('[name=mfaCode]');
+    await code.fill('000000');
+    await page.locator('button[type=submit]').click();
+    if (result === 'expired') {
+      await expect(page.locator('[name=password]')).toBeVisible();
+      await expect(page.getByRole('alert')).toHaveText('Challenge expired');
+      return;
+    }
+    await expect(page.getByRole('alert')).toHaveText('Invalid code');
+    expect(
+      await page.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage })),
+    ).not.toContain(token);
+    await code.fill('123456');
+    await page.locator('button[type=submit]').click();
+    if (result === 'denied') {
+      await expect(page.getByRole('alert')).toContainText('requires the Hotel Super Admin account');
+      expect(await page.evaluate(() => sessionStorage.getItem('hotelqr.owner.access'))).toBeNull();
+    } else if (result === 'enroll') await expect(page.getByText('fixture-recovery')).toBeVisible();
+    else await expect(page.locator('.owner-shell')).toBeVisible();
+  });
+}
