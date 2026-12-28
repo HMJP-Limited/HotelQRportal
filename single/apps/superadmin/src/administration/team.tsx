@@ -606,7 +606,7 @@ export function TeamPage({
               LIVE TEST Accounts
             </button>
           )}
-          <p>Use the directory to select a person and manage a focused task.</p>
+          <p>Select a staff member in the directory, then choose a tab under their name.</p>
         </div>
         <button
           type="button"
@@ -622,6 +622,31 @@ export function TeamPage({
           Invite staff member
         </button>
       </div>
+
+      <details className="staff-action-guide">
+        <summary>How to change staff access and manage accounts</summary>
+        <ol>
+          <li>
+            <strong>Check the person and property.</strong> Use Profile to update staff details.
+            Changing a job title does not change permissions.
+          </li>
+          <li>
+            <strong>Change access.</strong> Open Roles &amp; scope and choose Edit beside the
+            current role. Select the role and outlet, or Entire property for all outlets. Choose
+            Save changes. Use Assign role only to keep the current role and add another.
+          </li>
+          <li>
+            <strong>Verify the change.</strong> Complete MFA when prompted. Review the saved role
+            and scope, then ask the staff member to sign in again.
+          </li>
+        </ol>
+        <p>
+          <strong>Other actions</strong> · Use Security to reset an authenticator, revoke sessions
+          or suspend access. Enter a reason of at least 8 characters and check the name before
+          confirming. Use ID cards to manage staff cards. To add a new person, choose Invite staff
+          member.
+        </p>
+      </details>
 
       {notice ? (
         <p className="form-success" role="status">
@@ -1113,6 +1138,11 @@ export function TeamPage({
               </section>
               <section hidden={detailTab !== 'roles'} className="access-person-panel">
                 <h3>Roles & scope</h3>
+                <p className="staff-role-hint">
+                  {canGrantGroup
+                    ? 'Choose Edit to replace a role or change its outlets. Assign role adds another role.'
+                    : 'A Super Admin can edit an existing role or change its outlets.'}
+                </p>
                 {canGrantGroup &&
                   detailTab === 'roles' &&
                   propertyId &&
