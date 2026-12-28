@@ -1,3 +1,4 @@
+import { SummaryController } from '../finance/pos-summary.js';
 import { ConfigService } from '@nestjs/config';
 import { PricingService } from '../cart/pricing.service.js';
 import { randomUUID } from 'node:crypto';
@@ -326,6 +327,56 @@ it('shows both sides of midnight, excludes the previous duty and respects outlet
     await expect(
       personalStats(db, actor, propertyId, { period: 'shift', outletId: randomUUID() }, now),
     ).rejects.toThrow();
+    const register = new SummaryController(db);
+    const request = {
+      mode: 'mine' as const,
+      site: outletId,
+      lastShift: 'latest',
+      print: '1' as const,
+    };
+    const ended = new Date('2027-01-15T10:00:00Z');
+    expect(
+      await personalStats(db, actor, propertyId, { period: 'last_shift' }, ended),
+    ).toMatchObject({ total: 2 });
+    const duty = await db.staffShift.findFirstOrThrow({ where: { userId: id } });
+    // Move the fixture into the past so server time cannot affect the report.
+    const end = new Date(Date.now() - 86400000);
+    const delta = end.getTime() - duty.endsAt.getTime();
+    const start = new Date(+duty.startsAt + delta);
+    await db.staffShift.update({ where: { id: duty.id }, data: { startsAt: start, endsAt: end } });
+    for (const row of await db.order.findMany({ where: { propertyId } }))
+      await db.order.update({
+        where: { id: row.id },
+        data: { placedAt: new Date(+row.placedAt + delta) },
+      });
+    const boundary = await db.order.findFirstOrThrow({
+      where: { propertyId },
+      orderBy: { placedAt: 'asc' },
+    });
+    await db.order.update({ where: { id: boundary.id }, data: { placedAt: end } });
+    const expected = {
+      lastShiftId: duty.id,
+      timed: true,
+      from: start,
+      to: end,
+      totals: { orders: 2 },
+    };
+    expect(await register.read(actor, request)).toMatchObject(expected);
+    for (const variant of ['full', 'main', 'orders', 'payments', 'items', 'pending'] as const) {
+      expect(
+        await register.read(actor, {
+          ...request,
+          mode: 'mine_all',
+          lastShift: duty.id,
+          issue: 'print',
+          variant,
+        }),
+      ).toMatchObject(expected);
+    }
+    await expect(register.read(actor, { ...request, lastShift: randomUUID() })).rejects.toThrow();
+    await expect(register.read(actor, { ...request, mode: 'hotel' })).rejects.toThrow();
+    await expect(register.read(actor, { ...request, start: '2026-12-28' })).rejects.toThrow();
+    await expect(register.read({ ...actor, id: randomUUID() }, request)).rejects.toThrow();
     const runner = { ...actor, roles: [{ propertyId, role: 'runner' }] };
     expect(await personalStats(db, runner, propertyId, { period: 'shift' }, now)).toMatchObject({
       kind: 'service',

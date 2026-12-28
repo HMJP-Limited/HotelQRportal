@@ -43,6 +43,7 @@ type Stats = {
 );
 const periods = {
   shift: 'My shift',
+  last_shift: 'My Last Shift',
   day: 'Daily',
   week: 'Weekly',
   month: 'Monthly',
@@ -55,10 +56,12 @@ export function MyStats({
   propertyId,
   user,
   refresh,
+  changePeriod,
 }: {
   propertyId: string;
   user: StaffIdentity;
   refresh: number;
+  changePeriod?: (value: string) => void;
 }) {
   const [period, choose] = useState('shift');
   const [anchor, go] = useState('');
@@ -211,7 +214,11 @@ export function MyStats({
           <h2>{orders ? 'My order activity' : 'My service activity'}</h2>
           <small>
             All assigned outlets ·{' '}
-            {period === 'shift' ? 'Full shift' : orders ? 'By date placed' : 'By action date'}
+            {period === 'shift' || period === 'last_shift'
+              ? 'Full shift'
+              : orders
+                ? 'By date placed'
+                : 'By action date'}
           </small>
         </div>
         <div className="pos-stats-tabs">
@@ -222,6 +229,7 @@ export function MyStats({
               aria-pressed={period === id}
               onClick={() => {
                 choose(id);
+                changePeriod?.(id);
                 go('');
               }}
             >
@@ -230,9 +238,11 @@ export function MyStats({
           ))}
         </div>
       </div>
-      {period === 'shift' ? (
+      {period === 'shift' || period === 'last_shift' ? (
         data?.shifts?.length ? (
           <ShiftRanges ranges={data.shifts} zone={data.timeZone} />
+        ) : period === 'last_shift' && data ? (
+          <p>No completed shift found.</p>
         ) : null
       ) : (
         <div className="pos-stats-period">

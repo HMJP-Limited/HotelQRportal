@@ -1,3 +1,4 @@
+import { lastStaffShift } from './order-shift.js';
 import { creditWindow } from '../order/shift-credit.js';
 import { withClosingStock, stockWindow, type StockPoint } from './stock-window.js';
 import { financials } from './order-financials.js';
@@ -595,6 +596,7 @@ const params = z
     issue: z.enum(['print', 'pdf', 'xlsx']).optional(),
     variant: z.enum(['full', 'main', 'orders', 'payments', 'items', 'pending']).optional(),
     mode: z.enum(['mine', 'mine_all', 'shift', 'outlet', 'hotel', 'archive']).default('mine'),
+    lastShift: z.union([z.literal('latest'), z.uuid()]).optional(),
     reporting: z.literal('1').optional(),
     startTime: localTime.optional(),
     endTime: localTime.optional(),
@@ -715,6 +717,18 @@ export class SummaryController {
         q.endTime)
     )
       throw new BadRequestException('Select one date for your Daily Summary period.');
+    if (
+      q.lastShift &&
+      (!['mine', 'mine_all'].includes(q.mode) ||
+        q.reporting ||
+        q.start ||
+        q.end ||
+        q.startTime ||
+        q.endTime ||
+        q.id ||
+        (q.issue && q.lastShift === 'latest'))
+    )
+      throw new BadRequestException('Preview My Last Shift before printing.');
     if (q.id && q.mode !== 'archive')
       throw new BadRequestException('Choose Final reports for a closeout.');
     const report = await this.authorizedReport(a, q, all, o);
@@ -734,6 +748,7 @@ export class SummaryController {
             q.id ??
               [
                 q.mode,
+                ...(q.lastShift ? [q.lastShift] : []),
                 q.start,
                 q.end,
                 ...(q.reporting ? ['reporting'] : []),
@@ -772,6 +787,34 @@ export class SummaryController {
       throw new ForbiddenException();
     return this.db.$transaction(
       async (tx) => {
+        if (q.lastShift) {
+          const sites =
+            scope === 'mine_all'
+              ? [o, ...all.filter((s) => s.propertyId === o.propertyId && s.id !== o.id)]
+              : [o];
+          const duty = await lastStaffShift(
+            tx,
+            o.propertyId,
+            a.id,
+            sites.map((s) => s.id),
+          );
+          if (!duty)
+            throw new BadRequestException('No completed shift was found for this selection.');
+          if (q.lastShift !== 'latest' && duty.id !== q.lastShift)
+            throw new BadRequestException(
+              'Your last shift has changed. Reopen the summary and check the period.',
+            );
+          const covered = duty.outletId ? sites.filter((s) => s.id === duty.outletId) : sites;
+          const report = await summary(tx, covered, {
+            start: duty.startsAt,
+            end: duty.endsAt,
+            timed: true,
+            staffShiftId: duty.id,
+            operator: a.id,
+            scope: covered.length === 1 ? 'mine' : scope,
+          });
+          return { ...report, outletId: o.id, lastShiftId: duty.id };
+        }
         if (scope === 'shift') {
           const shift = await tx.tillShift.findFirst({
             where: { cashierId: a.id, closedAt: null, businessDay: { outletId: o.id } },

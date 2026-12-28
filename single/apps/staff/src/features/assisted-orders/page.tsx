@@ -1450,7 +1450,13 @@ export function OrderWorkspace({
       {view === 'cash' && (
         <div className="till-controls">
           <div className="till-toolbar" role="group" aria-label="Till controls">
-            <SummaryButton outletId={toolOutlet?.id} />
+            <SummaryButton
+              outletId={toolOutlet?.id}
+              propertyId={(toolOutlet ?? allowedOutlets[0])?.propertyId}
+              lastShift={
+                !targetBill && !handover && tillPeriod === 'last_shift' ? 'latest' : undefined
+              }
+            />
             {!local && allowedOutlets[0] && (
               <SplitSales
                 property={(toolOutlet ?? allowedOutlets[0]).propertyId}

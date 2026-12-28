@@ -264,7 +264,11 @@ export function MyOrders({
           <h2 id="history-title">My orders</h2>
           <small>Your assigned orders{data ? ' · ' + data.timeZone : ''}</small>
         </div>
-        <SummaryButton />
+        <SummaryButton
+          propertyId={propertyId}
+          outletId={outlet || undefined}
+          lastShift={day === 'last_shift' ? (data?.shifts?.[0]?.shiftId ?? 'latest') : undefined}
+        />
         <StockPrint {...{ propertyId, userId, outlet, notify }} />
         <PeriodPicker
           label="Order"

@@ -4,6 +4,8 @@ import { SummaryReport, canViewSummary } from '../desktop/daily-summary.js';
 
 export const Route = createFileRoute('/summary')({
   validateSearch: (s: Record<string, unknown>) => ({
+    propertyId: typeof s.propertyId === 'string' ? s.propertyId : undefined,
+    lastShift: typeof s.lastShift === 'string' ? s.lastShift : undefined,
     outletId: typeof s.outletId === 'string' ? s.outletId : undefined,
   }),
   beforeLoad: () => {
@@ -13,12 +15,14 @@ export const Route = createFileRoute('/summary')({
   component: SummaryPage,
 });
 function SummaryPage() {
-  const { outletId } = Route.useSearch();
+  const { outletId, propertyId, lastShift } = Route.useSearch();
   const router = useRouter();
   const navigate = useNavigate();
   return (
     <SummaryReport
-      key={currentUser()!.id + ':' + (outletId ?? '')}
+      key={[currentUser()!.id, propertyId, outletId, lastShift].join(':')}
+      propertyId={propertyId}
+      lastShift={lastShift}
       site={outletId}
       close={() =>
         router.history.canGoBack() ? router.history.back() : void navigate({ to: '/' })

@@ -4,6 +4,7 @@ import './shift-range.css';
 export type OrderShiftRange = {
   outletId: string;
   outletName: string;
+  shiftId?: string;
   kind: 'current' | 'previous' | 'today';
   start: string | number;
   end: string | number;

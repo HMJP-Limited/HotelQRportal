@@ -1,3 +1,4 @@
+import { lastStaffShift } from '../finance/order-shift.js';
 import { teamAccess } from '../auth/team-scope.js';
 import { AllowTask } from '../staff/tasks.js';
 import { transactionLabel } from '@hotelqr/contracts';
@@ -255,7 +256,13 @@ export class OversightController {
       take: 300,
       select: { id: true, userId: true, startsAt: true, endsAt: true, outletId: true },
     });
+    const last =
+      key !== 'tax' && staff.some((s) => s.user.id === a.id)
+        ? await lastStaffShift(this.db, p, a.id, ids)
+        : null;
+    if (last && !shifts.some((s) => s.id === last.id)) shifts.push(last);
     return {
+      lastShiftId: last?.id,
       zone: sites[0]!.property.timeZone,
       staff: staff.map((s) => s.user),
       shifts: key === 'tax' ? [] : shifts,

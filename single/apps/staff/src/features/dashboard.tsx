@@ -249,6 +249,7 @@ export function DashboardPage() {
     setLimit(12);
   };
 
+  const [lastProperty, lastFor] = useState<string>();
   const [statsRefresh, refreshStats] = useState(0);
   const refresh = () => {
     refreshStats((n) => n + 1);
@@ -406,7 +407,10 @@ export function DashboardPage() {
                 .map((o) => ({ id: o.id, name: outletName(o) }))}
             />
           )}
-          <SummaryButton />
+          <SummaryButton
+            propertyId={propertyId}
+            lastShift={propertyId && lastProperty === propertyId ? 'latest' : undefined}
+          />
           {propertyId && user && (
             <Transactions
               key={user.id + propertyId}
@@ -468,6 +472,7 @@ export function DashboardPage() {
       </header>
       {!pos?.practice && user && propertyId && (
         <MyStats
+          changePeriod={(period) => lastFor(period === 'last_shift' ? propertyId : undefined)}
           key={propertyId + user.id}
           user={user}
           propertyId={propertyId}

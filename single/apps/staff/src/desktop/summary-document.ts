@@ -7,6 +7,7 @@ import {
 import { receiptPrintWidthMm, ReceiptPaperSchema, RECEIPT_PAPERS } from '@hotelqr/contracts';
 
 export type Report = {
+  lastShiftId?: string;
   title?: string;
   timed?: boolean;
   reportDate?: string;

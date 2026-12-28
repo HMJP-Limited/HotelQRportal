@@ -1,3 +1,4 @@
+import { lastStaffShift } from './order-shift.js';
 import { creditWindow } from '../order/shift-credit.js';
 import { takesOrders } from '@hotelqr/contracts';
 import { ConflictException, ForbiddenException } from '@nestjs/common';
@@ -125,7 +126,7 @@ export async function balanceRows(
   a: Actor,
   view: View,
   site?: string,
-  dates?: { from: string; to: string },
+  dates?: { from: string; to: string } | 'last_shift',
   id?: string,
 ) {
   const { sites, permits } = await balanceScope(tx, p, a);
@@ -139,8 +140,23 @@ export async function balanceRows(
   const scope = view === 'mine' ? 'self' : view === 'verify' ? 'verify' : 'team';
   const visible = sites.filter((s) => (!site || site === s.id) && permits(s.id, scope));
   if (!visible.length) throw new ForbiddenException();
-  const ids = visible.map((s) => s.id);
-  const window = dates && dateWindow(dates.from, dates.to, zone);
+  const duty =
+    dates === 'last_shift'
+      ? await lastStaffShift(
+          tx,
+          p,
+          a.id,
+          visible.map((s) => s.id),
+        )
+      : null;
+  if (dates === 'last_shift' && !duty)
+    throw new ConflictException('No completed shift was found for this selection.');
+  const ids = duty?.outletId ? [duty.outletId] : visible.map((s) => s.id);
+  const window = duty
+    ? { start: duty.startsAt, end: duty.endsAt }
+    : dates && dates !== 'last_shift'
+      ? dateWindow(dates.from, dates.to, zone)
+      : undefined;
   const splitIds = await tx.$queryRaw<
     { id: string }[]
   >`select distinct s.order_id id from split_sales s join active_orders o on o.id=s.order_id
@@ -156,7 +172,7 @@ export async function balanceRows(
       paymentMethod: { not: 'owner_internal' },
       status: { notIn: ['cart_pending', 'voided', 'cancelled', 'expired', 'refunded'] },
       OR: [{ outletId: { in: ids } }, { id: { in: splitIds.map((s) => s.id) } }],
-      ...(window && { AND: await creditWindow(tx, p, window.start, window.end) }),
+      ...(window && { AND: await creditWindow(tx, p, window.start, window.end, duty?.id) }),
     },
     select: {
       id: true,

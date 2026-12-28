@@ -97,7 +97,7 @@ export function ShiftBalances({
   const base = '/api/v1/staff/shift-balances/' + property;
   const query = new URLSearchParams({
     view,
-    ...(sales ? { from, to } : {}),
+    ...(period.kind === 'last_shift' ? { period: 'last_shift' } : sales ? { from, to } : {}),
     ...(outlet && { outlet }),
   });
   const client = useQueryClient();
@@ -217,12 +217,28 @@ export function ShiftBalances({
               : 'Your unpaid orders across shifts. Ask Accounts or a manager to verify any payment after shift end.'}
       </p>
       <div className="sb-filters">
+        {!sales && (
+          <label>
+            Order period
+            <select
+              value={period.kind === 'last_shift' ? 'last_shift' : 'all'}
+              onChange={(e) => {
+                setPeriod({ kind: e.target.value === 'last_shift' ? 'last_shift' : 'all' });
+                pick(null);
+                open(null);
+              }}
+            >
+              <option value="all">All shifts</option>
+              <option value="last_shift">My Last Shift</option>
+            </select>
+          </label>
+        )}
         {sales ? (
           <PeriodPicker
             label="Staff sales"
             value={period}
             today={today}
-            options={['today', 'day', 'week', 'month', 'quarter', 'year', 'range']}
+            options={['last_shift', 'today', 'day', 'week', 'month', 'quarter', 'year', 'range']}
             change={(v) => {
               setPeriod(v);
               pick(null);

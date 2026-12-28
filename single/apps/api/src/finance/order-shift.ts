@@ -3,13 +3,55 @@ import type { StaffUserData } from '../common/decorators/request.decorators.js';
 import { staffSchedule } from '../manager/shift-plan.controller.js';
 import { dateWindow } from '../reports/report-calendar.js';
 
+export function lastStaffShift(
+  db: Prisma.TransactionClient,
+  propertyId: string,
+  userId: string,
+  sites: string[],
+  now = new Date(),
+) {
+  return db.staffShift.findFirst({
+    where: {
+      propertyId,
+      userId,
+      status: { not: 'cancelled' },
+      endsAt: { lte: now },
+      OR: [{ outletId: null }, { outletId: { in: sites } }],
+    },
+    orderBy: [{ endsAt: 'desc' }, { id: 'desc' }],
+    select: { id: true, userId: true, outletId: true, startsAt: true, endsAt: true },
+  });
+}
+
 export async function orderShifts(
   db: Prisma.TransactionClient,
   actor: StaffUserData,
   propertyId: string,
   outletIds: string[],
   now = new Date(),
+  last = false,
 ) {
+  if (last) {
+    const previous = await lastStaffShift(db, propertyId, actor.id, outletIds, now);
+    if (!previous) return [];
+    const outlets = await db.outlet.findMany({
+      where: { propertyId, id: { in: outletIds } },
+      select: { id: true, nameI18n: true },
+    });
+    return outletIds
+      .filter((id) => !previous.outletId || id === previous.outletId)
+      .map((outletId) => ({
+        outletId,
+        outletName: String(
+          (outlets.find((o) => o.id === outletId)?.nameI18n as Record<string, string>)?.en ||
+            'Outlet',
+        ),
+        shiftId: previous.id,
+        kind: 'previous' as const,
+        start: previous.startsAt,
+        end: previous.endsAt,
+      }));
+  }
   const { today, zone, outlets } = await staffSchedule(db, propertyId, actor, now);
   return outletIds.map((outletId) => {
     const outlet = outlets.find((site) => site.id === outletId);
@@ -44,6 +86,10 @@ export async function tillOrderWindow(
   outletId: string,
   period: string | undefined,
 ) {
+  if (period === 'last_shift') {
+    const last = await lastStaffShift(db, propertyId, actor.id, [outletId]);
+    return last ? { start: last.startsAt, end: last.endsAt, shiftId: last.id } : null;
+  }
   if (period !== 'shift') return undefined;
   return (await orderShifts(db, actor, propertyId, [outletId]))[0];
 }

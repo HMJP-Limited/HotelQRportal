@@ -1,7 +1,7 @@
 import { creditWindow } from '../order/shift-credit.js';
 import { financials, displayAmounts } from '../finance/order-financials.js';
 import { mayInspectChanges, modifiedOrders, orderChanges } from './order-change-history.js';
-import { orderShifts } from '../finance/order-shift.js';
+import { lastStaffShift, orderShifts } from '../finance/order-shift.js';
 import { discountLabelCredits, orderDiscountLabels } from './discount-labels.js';
 import { outletMoveScope } from './outlet-transfer.js';
 import { myTasks } from '../staff/tasks.js';
@@ -179,18 +179,7 @@ async function resolveHistoryScope(
     throw new ForbiddenException();
   const sites = query.outletId ? [query.outletId] : outlets.map((o) => o.id);
   const previous =
-    day === 'last_shift'
-      ? await db.staffShift.findFirst({
-          where: {
-            propertyId,
-            userId: actor.id,
-            status: { not: 'cancelled' },
-            endsAt: { lte: now },
-            OR: [{ outletId: null }, { outletId: { in: outlets.map((o) => o.id) } }],
-          },
-          orderBy: [{ endsAt: 'desc' }, { id: 'desc' }],
-        })
-      : null;
+    day === 'last_shift' ? await lastStaffShift(db, propertyId, actor.id, sites, now) : null;
   const shifts =
     day === 'last_shift'
       ? previous
@@ -538,7 +527,7 @@ function myOrdersWhere(
 export const statsQuery = z
   .object({
     outletId: z.uuid().optional(),
-    period: z.enum(['shift', 'day', 'week', 'month', 'year']).default('day'),
+    period: z.enum(['shift', 'last_shift', 'day', 'week', 'month', 'year']).default('day'),
     anchor: z
       .string()
       .regex(/^\d{4}-\d{2}-\d{2}$/)
@@ -593,7 +582,7 @@ export async function personalStats(
     where: { id: propertyId },
     select: { timeZone: true, baseCurrency: true },
   });
-  const byShift = query.period === 'shift';
+  const byShift = query.period === 'shift' || query.period === 'last_shift';
   const { start, end, ...range } = calendarPeriod(
     byShift ? { period: 'day' } : query,
     timeZone,
@@ -620,12 +609,14 @@ export async function personalStats(
             })
           ).map((o) => o.id),
           now,
+          query.period === 'last_shift',
         )
       : undefined;
     const actions = await db.orderEvent.groupBy({
       by: ['toStatus'],
       where: {
         actorId: actor.id,
+        ...(shifts?.length === 0 && { orderId: { in: [] } }),
         ...(shifts
           ? {
               AND: {
@@ -665,7 +656,7 @@ export async function personalStats(
         db,
         actor,
         propertyId,
-        { day: 'shift', outletId: query.outletId },
+        { day: query.period, outletId: query.outletId },
         now,
         'mine',
       )

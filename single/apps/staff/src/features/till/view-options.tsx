@@ -3,7 +3,7 @@ import { useState } from 'react';
 import './order-views.css';
 
 export type TillView = 'list' | 'grid';
-export type TillPeriod = 'shift' | 'all';
+export type TillPeriod = 'shift' | 'last_shift' | 'all';
 
 export function useTillView(actor: string) {
   const key = 'hotelqr.till.view.' + actor;
@@ -47,6 +47,7 @@ export function TillViewOptions({
           onChange={(e) => setPeriod(e.target.value as TillPeriod)}
         >
           <option value="shift">My shift</option>
+          <option value="last_shift">My Last Shift</option>
           <option value="all">All dates</option>
         </select>
       </label>

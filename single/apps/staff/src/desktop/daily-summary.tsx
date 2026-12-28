@@ -66,7 +66,15 @@ export function canViewSummary() {
       ))
   );
 }
-export function SummaryButton({ outletId }: { outletId?: string }) {
+export function SummaryButton({
+  outletId,
+  propertyId,
+  lastShift,
+}: {
+  outletId?: string;
+  propertyId?: string;
+  lastShift?: string;
+}) {
   const navigate = useNavigate();
   if (!canViewSummary()) return null;
   return (
@@ -74,7 +82,7 @@ export function SummaryButton({ outletId }: { outletId?: string }) {
       type="button"
       className="ops-button pos-summary-button"
       title="Daily, weekly and monthly summaries"
-      onClick={() => void navigate({ to: '/summary', search: { outletId } })}
+      onClick={() => void navigate({ to: '/summary', search: { outletId, propertyId, lastShift } })}
     >
       <Printer size={16} /> Summary
     </button>
@@ -103,10 +111,14 @@ function methodName(method: string) {
 const path = '/api/v1/staff/pos-summary';
 export function SummaryReport({
   site,
+  propertyId,
+  lastShift,
   final,
   close,
 }: {
   site?: string;
+  propertyId?: string;
+  lastShift?: string;
   final?: string;
   close: () => void;
 }) {
@@ -115,8 +127,8 @@ export function SummaryReport({
     [customFrom, setFrom] = useState(''),
     [customUntil, setUntil] = useState('');
   const [selected, choose] = useState(site ?? ''),
-    [mode, scope] = useState(final ? 'archive' : 'mine'),
-    [selection, selectPeriod] = useState<Selection>({ kind: 'day' }),
+    [mode, scope] = useState(final ? 'archive' : lastShift && !site ? 'mine_all' : 'mine'),
+    [selection, selectPeriod] = useState<Selection>({ kind: lastShift ? 'last_shift' : 'day' }),
     [id, pick] = useState(final ?? ''),
     [busy, setBusy] = useState(false),
     [notice, note] = useState('');
@@ -129,23 +141,21 @@ export function SummaryReport({
     queryFn: () => api<Option[]>(path + '/options'),
     gcTime: 0,
   });
-  const o = opts.data?.find((x) => x.id === selected) ?? opts.data?.[0];
+  const [pinned, pin] = useState(lastShift);
+  const o = selected
+    ? opts.data?.find((x) => x.id === selected)
+    : opts.data?.find((x) => !propertyId || x.propertyId === propertyId);
+  const last = selection.kind === 'last_shift';
   const dates = !['shift', 'archive'].includes(mode);
   const personal = mode === 'mine' || mode === 'mine_all';
   const roster = useMyShifts(personal ? o?.propertyId : undefined, operator);
   const siteSchedule = roster.data?.outlets.find((x) => x.id === o?.id);
   const current = siteSchedule?.current;
-  const previous = siteSchedule?.previous;
+
   const options = personal && selection.kind === 'day';
   const reporting = options && !!o?.reportingDay && (choice === 'auto' || choice === 'reporting');
   const selectedShift =
-    options && !reporting && !roster.isError
-      ? choice === 'auto'
-        ? current
-        : choice === 'previous'
-          ? previous
-          : null
-      : null;
+    options && !reporting && !roster.isError ? (choice === 'auto' ? current : null) : null;
   const from = selectedShift?.from ?? customFrom,
     until = selectedShift?.to ?? customUntil;
   const timed = !!selectedShift || choice === 'times';
@@ -159,8 +169,7 @@ export function SummaryReport({
   const timeError = shift && (!from || !until || from === until);
   const invalid =
     (options && !reporting && choice === 'auto' && roster.isLoading) ||
-    (options && choice === 'previous' && !selectedShift) ||
-    (dates && !!o && !!error) ||
+    (!last && dates && !!o && !!error) ||
     timeError;
   const title = shift
     ? 'Shift summary'
@@ -171,7 +180,11 @@ export function SummaryReport({
     site: o?.id ?? '',
     print: '1',
     mode,
-    ...(dates ? { start: start || o?.today || '', end: end || start || o?.today || '' } : {}),
+    ...(last
+      ? { lastShift: pinned ?? 'latest' }
+      : dates
+        ? { start: start || o?.today || '', end: end || start || o?.today || '' }
+        : {}),
     ...(reporting ? { reporting: '1' } : {}),
     ...(shift ? { startTime: from, endTime: until } : {}),
     ...(mode === 'archive' ? { id: id || o?.archive[0]?.id || '' } : {}),
@@ -179,7 +192,12 @@ export function SummaryReport({
   const q = useQuery({
     queryKey: [path, operator, params.toString()],
     enabled: !!o && !invalid,
-    queryFn: () => api<Report>(path + '?' + params),
+    queryFn: async () => {
+      const report = await api<Report>(path + '?' + params);
+      if (last && (!report.lastShiftId || !report.timed))
+        throw new Error('The server could not confirm your last shift.');
+      return report;
+    },
     gcTime: 0,
     retry: false,
   });
@@ -192,10 +210,18 @@ export function SummaryReport({
     (n / 100).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   async function output(format: 'pdf' | 'xlsx' | 'print', variant: ReportType = 'full') {
     if (!r || busy) return;
+    const preview = r;
     setBusy(true);
     note('');
     try {
-      const r = await api<Report>(path + '?' + params + '&issue=' + format + '&variant=' + variant);
+      const issue = new URLSearchParams(params);
+      if (last) issue.set('lastShift', preview.lastShiftId!);
+      const r = await api<Report>(path + '?' + issue + '&issue=' + format + '&variant=' + variant);
+      if (
+        last &&
+        (r.lastShiftId !== preview.lastShiftId || r.from !== preview.from || r.to !== preview.to)
+      )
+        throw new Error('Shift changed. Refresh the preview before printing.');
       if ((shift || reporting) && !r.timed)
         throw new Error('Shift reporting requires the updated server.');
       if (dates) r.title = title;
@@ -203,13 +229,15 @@ export function SummaryReport({
         format === 'xlsx'
           ? await sheet(r)
           : await documentPdf(r, variant, format === 'pdf' ? 'a4' : r.paper, format === 'print');
-      const filename = dates
-        ? title.replaceAll(' ', '-') +
-          '-' +
-          start +
-          '-' +
-          (shift ? from.replace(':', '') + '-' + until.replace(':', '') : end)
-        : undefined;
+      const filename = last
+        ? 'My-Last-Shift-' + r.from.slice(0, 10)
+        : dates
+          ? title.replaceAll(' ', '-') +
+            '-' +
+            start +
+            '-' +
+            (shift ? from.replace(':', '') + '-' + until.replace(':', '') : end)
+          : undefined;
       const ref =
         r.id ??
         [
@@ -218,7 +246,7 @@ export function SummaryReport({
           r.from.slice(0, 10),
           r.to.slice(0, 10),
           ...(shift ? [from.replace(':', ''), until.replace(':', '')] : []),
-          ...(reporting ? [r.from, r.to] : []),
+          ...(last ? [r.lastShiftId] : reporting ? [r.from, r.to] : []),
           operator,
         ].join('-');
       if (!pos) {
@@ -297,6 +325,7 @@ export function SummaryReport({
               value={o.id}
               onChange={(e) => {
                 choose(e.target.value);
+                pin(undefined);
                 if (
                   mode !== 'mine_all' ||
                   opts.data?.find((x) => x.id === e.target.value)?.propertyId !== o.propertyId
@@ -304,7 +333,7 @@ export function SummaryReport({
                   scope('mine');
                 pick('');
                 setChoice('auto');
-                selectPeriod({ kind: 'day' });
+                if (!last) selectPeriod({ kind: 'day' });
               }}
             >
               {opts.data?.map((x) => (
@@ -320,12 +349,17 @@ export function SummaryReport({
               value={mode}
               onChange={(e) => {
                 scope(e.target.value);
+                if (last && !['mine', 'mine_all'].includes(e.target.value)) {
+                  pin(undefined);
+                  selectPeriod({ kind: 'day' });
+                }
                 setChoice('auto');
                 pick('');
               }}
             >
               <option value="mine">My activity</option>
-              {(opts.data?.filter((x) => x.propertyId === o.propertyId).length ?? 0) > 1 && (
+              {(mode === 'mine_all' ||
+                (opts.data?.filter((x) => x.propertyId === o.propertyId).length ?? 0) > 1) && (
                 <option value="mine_all">All my outlets</option>
               )}
               {o.shift && <option value="shift">My open till</option>}
@@ -340,8 +374,13 @@ export function SummaryReport({
               value={shown}
               today={roster.data?.today ?? o.today}
               limit={31}
-              options={['day', 'week', 'month', 'range']}
+              options={
+                personal
+                  ? ['last_shift', 'day', 'week', 'month', 'range']
+                  : ['day', 'week', 'month', 'range']
+              }
               change={(s) => {
+                pin(undefined);
                 selectPeriod(s);
                 setChoice(s.kind === 'day' && personal && o.reportingDay ? 'reporting' : 'day');
               }}
@@ -362,6 +401,12 @@ export function SummaryReport({
                           : 'day'
                   }
                   onChange={(e) => {
+                    if (e.target.value === 'last_shift') {
+                      pin(undefined);
+                      selectPeriod({ kind: 'last_shift' });
+                      setChoice('day');
+                      return;
+                    }
                     if (reporting) selectPeriod(shown);
                     if (selectedShift) {
                       selectPeriod(shown);
@@ -377,9 +422,7 @@ export function SummaryReport({
                   {options && !o.reportingDay && current && !roster.isError && (
                     <option value="auto">My current shift</option>
                   )}
-                  {options && previous && !roster.isError && (
-                    <option value="previous">Previous shift</option>
-                  )}
+                  {options && <option value="last_shift">My Last Shift</option>}
                   <option value="day">Full day</option>
                   <option value="times">Choose shift times</option>
                 </select>

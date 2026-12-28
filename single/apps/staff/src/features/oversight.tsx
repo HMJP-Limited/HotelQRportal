@@ -28,6 +28,7 @@ type Area = 'transactions' | 'god' | 'tax';
 const names = { transactions: 'Transaction Centre', god: 'God View', tax: 'Tax & Compliance' };
 type Person = { id: string; name: string };
 export type Options = {
+  lastShiftId?: string;
   readOnly?: boolean;
   zone: string;
   full: boolean;
@@ -301,8 +302,11 @@ function Workspace({
                 }}
               >
                 <option value="">Use period</option>
+                <option disabled={!o.lastShiftId} value={o.lastShiftId ?? 'missing'}>
+                  My Last Shift{o.lastShiftId ? '' : ' (none recorded)'}
+                </option>
                 {o.shifts
-                  .filter((s) => !staff || staff === s.userId)
+                  .filter((s) => s.id !== o.lastShiftId && (!staff || staff === s.userId))
                   .map((s) => (
                     <option key={s.id} value={s.id}>
                       {+new Date(s.endsAt) > Date.now()
