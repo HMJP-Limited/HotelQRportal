@@ -1,3 +1,6 @@
+import { GreetingsService } from '../greetings/greetings.service.js';
+import { GreetingsController } from '../greetings/greetings.controller.js';
+import { GreetingsJobs } from '../greetings/greetings.jobs.js';
 import { LoyaltyModule } from '../loyalty/loyalty.module.js';
 import { BrevoTracking } from './brevo-tracking.js';
 import { BrevoTrackingJobs } from './brevo-tracking.jobs.js';
@@ -25,15 +28,18 @@ import {
     AuthModule,
     AuditModule,
     BullModule.registerQueue(
+      { name: 'staff-greetings' },
       { name: 'reports-tick' },
       { name: 'brevo-tracking' },
       { name: 'report-generation' },
       { name: 'report-delivery' },
     ),
   ],
-  controllers: [ReportsController],
+  controllers: [ReportsController, GreetingsController],
   exports: [ReportsService],
   providers: [
+    GreetingsService,
+    GreetingsJobs,
     BrevoTracking,
     BrevoTrackingJobs,
     ReportsService,

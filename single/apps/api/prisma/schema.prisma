@@ -101,6 +101,9 @@ model Property {
   outlets              Outlet[]
   rooms                Room[]
   users                User[]
+  greetings GreetingCampaign[]
+  greetingDispatches GreetingDispatch[]
+  celebrations CelebrationProfile[]
   menuItems            MenuItem[]
   menuCategories       MenuCategory[]
   orders               Order[]
@@ -385,6 +388,7 @@ model StaffJobTitle {
 }
 
 model User {
+  celebrations CelebrationProfile[]
   isTestAccount Boolean @default(false)
   mobileAlertReads MobileAlertRead[]
   staffDirectoryPropertyId String?
@@ -2611,4 +2615,57 @@ model WalletPosting {
   createdAt DateTime @default(now())
   @@index([propertyId,memberId])
   @@map("wallet_postings")
+}
+
+model GreetingCampaign {
+  id String @id @default(uuid())
+  propertyId String
+  property Property @relation(fields:[propertyId],references:[id],onDelete:Cascade)
+  occasion String
+  localDate String
+  localTime String
+  zone String
+  content Json
+  audience Json
+  fingerprint String
+  status String @default("draft")
+  testId String?
+  scheduledAt DateTime
+  approvedBy String?
+  createdBy String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@index([propertyId,status,scheduledAt])
+  @@map("greeting_campaigns")
+}
+
+model CelebrationProfile {
+  id String @id @default(uuid())
+  propertyId String
+  userId String
+  property Property @relation(fields:[propertyId],references:[id],onDelete:Cascade)
+  user User @relation(fields:[userId],references:[id],onDelete:Cascade)
+  detailsEnc String
+  revision Int @default(1)
+  updatedAt DateTime @updatedAt
+  @@unique([propertyId,userId])
+  @@map("celebration_profiles")
+}
+
+model GreetingDispatch {
+  outcome String @default("sending")
+  detail String?
+  id String @id
+  propertyId String
+  property Property @relation(fields:[propertyId],references:[id],onDelete:Cascade)
+  key String
+  campaignId String
+  userId String?
+  addressHash String
+  test Boolean
+  createdAt DateTime @default(now())
+  @@unique([propertyId,key])
+  @@index([propertyId,campaignId])
+  @@index([propertyId,outcome])
+  @@map("greeting_dispatches")
 }

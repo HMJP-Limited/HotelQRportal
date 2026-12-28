@@ -1,3 +1,4 @@
+import {GreetingsPage} from './administration/greetings.js';
 import { DirectorAccess } from './administration/director-access.js';
 import { StaffDirectory } from '@hotelqr/report-ui/staff-team';
 import { Distribution } from './administration/distribution.js';
@@ -974,6 +975,7 @@ function HotelCommandCenter({
             {section === 'notifications/webhooks' ? (
               <WebhookSettingsPage key={propertyId} propertyId={propertyId} navigate={navigate} />
             ) : null}
+            {section === 'notifications/greetings' && propertyId ? <GreetingsPage key={propertyId} propertyId={propertyId} navigate={navigate}/> : null}
             {section === 'notifications/email' ? (
               <EmailSettingsPage key={propertyId} propertyId={propertyId} navigate={navigate} />
             ) : null}
