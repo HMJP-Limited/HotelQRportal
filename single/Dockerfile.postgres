@@ -4,12 +4,10 @@ ARG GO_VERSION=1.27.5
 ARG POSTGRES_VERSION=17
 ARG WALG_VERSION=3.0.9
 ARG WALG_COMMIT=3e493188db28335fb93a45bd680c6ff8fc3028c1
-ARG BUILDPLATFORM=linux/amd64
 
-FROM --platform=$BUILDPLATFORM golang:${GO_VERSION}-bookworm AS walg-builder
+# Both stages use the requested platform. Emulation can mask a mismatched WAL-G binary.
+FROM golang:${GO_VERSION}-bookworm AS walg-builder
 
-ARG TARGETOS=linux
-ARG TARGETARCH=amd64
 ARG WALG_VERSION
 ARG WALG_COMMIT
 
@@ -21,10 +19,11 @@ RUN git clone https://github.com/wal-g/wal-g.git . \
 ENV GOTOOLCHAIN=go1.27.5
 RUN go get google.golang.org/grpc@v1.83.2 github.com/go-jose/go-jose/v4@v4.1.6 github.com/klauspost/compress@v1.20.2 golang.org/x/net@v0.64.0
 RUN cd main/pg \
-    && CGO_ENABLED=0 GOOS="${TARGETOS}" GOARCH="${TARGETARCH}" \
+    && CGO_ENABLED=0 \
       go build -mod=mod -trimpath \
         -ldflags "-s -w -X github.com/wal-g/wal-g/cmd/pg.gitRevision=${WALG_COMMIT} -X github.com/wal-g/wal-g/cmd/pg.walgVersion=v${WALG_VERSION}" \
-        -o /out/wal-g .
+        -o /out/wal-g . \
+    && go version -m /out/wal-g | awk -F= '/GOARCH=/{print $2}' > /out/wal-g.arch
 
 FROM postgres:${POSTGRES_VERSION}-bookworm AS backup
 
@@ -34,7 +33,10 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=walg-builder /out/wal-g /usr/local/bin/wal-g
-RUN chmod 0755 /usr/local/bin/wal-g \
+COPY --from=walg-builder /out/wal-g.arch /tmp/wal-g.arch
+RUN test "$(cat /tmp/wal-g.arch)" = "$(dpkg --print-architecture)" \
+    && rm /tmp/wal-g.arch \
+    && chmod 0755 /usr/local/bin/wal-g \
     && wal-g --version \
     && rm -f /usr/local/bin/gosu
 
