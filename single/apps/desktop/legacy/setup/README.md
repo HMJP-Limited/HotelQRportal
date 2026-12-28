@@ -1,6 +1,6 @@
 # RC48.115 Legacy prerequisite bootstrap
 
-RC48.122 includes stock movements and reconciled closing balances in Items Sold, plus Daily Summary sales and outstanding balances by split order origin.
+RC48.122 includes stock movements and reconciled closing balances in Items Sold, Daily Summary sales and outstanding balances by split order origin, and optional hotel-local times for order and sales date ranges.
 
 Internal Windows 7 SP1 x64 pilot. See [the installation checklist](Install.txt).
 Distribute the single signed setup EXE separately from the service's much

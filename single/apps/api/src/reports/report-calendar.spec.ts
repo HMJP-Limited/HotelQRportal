@@ -89,3 +89,18 @@ describe('report calendar', () => {
     expect(() => nextOccurrences({ ...base, timeZone: 'invalid' })).toThrow();
   });
 });
+
+it('uses precise hotel-local range boundaries and rejects reversed or ambiguous clock times', () => {
+  const day = '2026-12-27',
+    zone = 'Africa/Lagos';
+  const w = dateWindow(day, '2026-12-28', zone, { fromTime: '22:15', untilTime: '08:00' });
+  expect(w.start.toISOString()).toBe('2026-12-27T21:15:00.000Z');
+  expect(w.end.toISOString()).toBe('2026-12-28T07:00:00.000Z');
+  expect(dateWindow(day, day, zone, { fromTime: '07:00' }).end.toISOString()).toBe(
+    '2026-12-27T23:00:00.000Z',
+  );
+  expect(() => dateWindow(day, day, zone, { fromTime: '08:00', untilTime: '07:00' })).toThrow();
+  expect(() =>
+    dateWindow('2026-11-01', '2026-11-01', 'America/New_York', { fromTime: '01:30' }),
+  ).toThrow();
+});

@@ -126,7 +126,7 @@ export async function balanceRows(
   a: Actor,
   view: View,
   site?: string,
-  dates?: { from: string; to: string } | 'last_shift',
+  dates?: { from: string; to: string; fromTime?: string; untilTime?: string } | 'last_shift',
   id?: string,
 ) {
   const { sites, permits } = await balanceScope(tx, p, a);
@@ -155,7 +155,7 @@ export async function balanceRows(
   const window = duty
     ? { start: duty.startsAt, end: duty.endsAt }
     : dates && dates !== 'last_shift'
-      ? dateWindow(dates.from, dates.to, zone)
+      ? dateWindow(dates.from, dates.to, zone, dates)
       : undefined;
   const splitIds = await tx.$queryRaw<
     { id: string }[]

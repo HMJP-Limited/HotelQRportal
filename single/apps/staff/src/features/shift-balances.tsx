@@ -5,7 +5,7 @@ import { api } from '../lib/api.js';
 import { currentUser } from '../lib/auth.js';
 import { pos } from '../desktop/bridge.js';
 import './shift-balances.css';
-import { bounds, PeriodPicker, type Selection } from '../desktop/report-period.js';
+import { bounds, PeriodPicker, rangeTimes, type Selection } from '../desktop/report-period.js';
 
 export const balancePages = [
   ['my-balances', 'My outstanding balances', Wallet, 'mine'],
@@ -97,7 +97,11 @@ export function ShiftBalances({
   const base = '/api/v1/staff/shift-balances/' + property;
   const query = new URLSearchParams({
     view,
-    ...(period.kind === 'last_shift' ? { period: 'last_shift' } : sales ? { from, to } : {}),
+    ...(period.kind === 'last_shift'
+      ? { period: 'last_shift' }
+      : sales
+        ? { from, to, ...rangeTimes(period) }
+        : {}),
     ...(outlet && { outlet }),
   });
   const client = useQueryClient();
@@ -235,6 +239,7 @@ export function ShiftBalances({
         )}
         {sales ? (
           <PeriodPicker
+            times
             label="Staff sales"
             value={period}
             today={today}
@@ -294,7 +299,7 @@ export function ShiftBalances({
           <small>
             {sales && (
               <>
-                {from} – {to}
+                {from} {period.fromTime} – {to} {period.untilTime}
                 <br />
               </>
             )}

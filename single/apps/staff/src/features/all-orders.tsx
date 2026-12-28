@@ -34,7 +34,7 @@ import { api, ApiError } from '../lib/api.js';
 import { currentUser, type StaffIdentity } from '../lib/auth.js';
 import { type Results, label, place, price } from '../desktop/my-orders.js';
 import { PaymentFilter, paymentLabels } from './payment-filter.js';
-import { PeriodPicker, bounds, type Selection } from '../desktop/report-period.js';
+import { PeriodPicker, rangeTimes, bounds, type Selection } from '../desktop/report-period.js';
 import './all-orders.css';
 
 export function managedProperties(user: StaffIdentity | null | undefined) {
@@ -166,6 +166,7 @@ function Register({
   if (outlet) params.set('outletId', outlet);
   if (status) params.set('status', status);
   if (['range', 'week', 'month'].includes(dates.kind)) params.set('through', range.end);
+  for (const [key, v] of Object.entries(rangeTimes(dates))) params.set(key, v);
   const key = params.toString();
   const transferFilters = Object.fromEntries(
     [...params].filter(([name]) => name !== 'page' && name !== 'pageSize'),
@@ -317,6 +318,7 @@ function Register({
           <div className="register-field" role="group" aria-label="Order date">
             <span>Order date</span>
             <PeriodPicker
+              times
               label="Order"
               value={dates}
               today={options?.today ?? ''}

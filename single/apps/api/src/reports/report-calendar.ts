@@ -11,14 +11,24 @@ export type CalendarInput = Pick<
   | 'deliveryDay'
   | 'graceHours'
 >;
-export function dateWindow(from: string, to: string, timeZone: string) {
+export type ClockBounds = { fromTime?: string; untilTime?: string };
+export function dateWindow(from: string, to: string, timeZone: string, times: ClockBounds = {}) {
   try {
     const first = Temporal.PlainDate.from(from),
       last = Temporal.PlainDate.from(to);
     const days = first.until(last).days;
     if (days < 0 || days > 369) throw Error('Range');
-    const start = first.toZonedDateTime({ timeZone, plainTime: '00:00' });
-    const end = last.add({ days: 1 }).toZonedDateTime({ timeZone, plainTime: '00:00' });
+    const clock = (day: Temporal.PlainDate, time: string) =>
+      day
+        .toPlainDateTime(Temporal.PlainTime.from(time))
+        .toZonedDateTime(timeZone, { disambiguation: 'reject' });
+    const start = times.fromTime
+      ? clock(first, times.fromTime)
+      : first.toZonedDateTime({ timeZone, plainTime: '00:00' });
+    const end = times.untilTime
+      ? clock(last, times.untilTime)
+      : last.add({ days: 1 }).toZonedDateTime({ timeZone, plainTime: '00:00' });
+    if (end.epochMilliseconds <= start.epochMilliseconds) throw Error('Range');
     return {
       start: new Date(start.epochMilliseconds),
       end: new Date(end.epochMilliseconds),
@@ -27,7 +37,7 @@ export function dateWindow(from: string, to: string, timeZone: string) {
     };
   } catch {
     throw new BadRequestException(
-      'Use a valid timezone and a date range of at most 370 calendar days',
+      'Choose valid hotel times in ascending order within 370 calendar days',
     );
   }
 }

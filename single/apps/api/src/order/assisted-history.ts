@@ -37,6 +37,8 @@ export const historyFilters = z
       ])
       .default('today'),
     through: z.iso.date().optional(),
+    fromTime: z.iso.time({ precision: -1 }).optional(),
+    untilTime: z.iso.time({ precision: -1 }).optional(),
     q: z.string().trim().max(80).optional(),
     outletId: z.string().uuid().optional(),
     status: OrderStatusSchema.optional(),
@@ -156,6 +158,8 @@ async function resolveHistoryScope(
   const today = localToday(timeZone, now);
   const day = query.day === 'today' ? today : query.day;
   const byShift = day === 'shift' || day === 'last_shift';
+  if ((query.fromTime || query.untilTime) && !query.through)
+    throw new BadRequestException('Select both range dates.');
   if (byShift && (managed || query.through))
     throw new BadRequestException('Choose a valid order period.');
   if (
@@ -163,7 +167,8 @@ async function resolveHistoryScope(
     (!byShift && day !== 'all' && (day > today || (query.through ?? day) > today))
   )
     throw new BadRequestException('Choose a date range ending today or earlier.');
-  const period = day === 'all' || byShift ? null : dateWindow(day, query.through ?? day, timeZone);
+  const period =
+    day === 'all' || byShift ? null : dateWindow(day, query.through ?? day, timeZone, query);
   const outlets = (
     await db.outlet.findMany({
       where: { propertyId, ...scope },

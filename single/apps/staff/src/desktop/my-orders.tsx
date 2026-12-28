@@ -19,7 +19,7 @@ import { BulkMove, AssignmentRow, type Assignment } from '../features/assisted-o
 import { OwnerRequest } from '@hotelqr/report-ui';
 import { CorrectRecordedPayment } from '../features/till/recorded-method.js';
 import { PaymentFilter, paymentLabels } from '../features/payment-filter.js';
-import { PeriodPicker, bounds, type Selection } from './report-period.js';
+import { PeriodPicker, rangeTimes, bounds, type Selection } from './report-period.js';
 import { OrderNotes } from '../features/assisted-orders/order-notes.js';
 import { EditUnpaid } from '../features/assisted-orders/edit-unpaid.js';
 import { SummaryButton } from './daily-summary.js';
@@ -188,6 +188,7 @@ export function MyOrders({
   }, [search, query]);
   const params = new URLSearchParams({ day, page: String(page) });
   if (['week', 'month', 'range'].includes(dates.kind)) params.set('through', range.end);
+  for (const [key, v] of Object.entries(rangeTimes(dates))) params.set(key, v);
   if (query) params.set('q', query);
   if (outlet) params.set('outletId', outlet);
   if (method) params.set('paymentMethod', method);
@@ -267,10 +268,16 @@ export function MyOrders({
         <SummaryButton
           propertyId={propertyId}
           outletId={outlet || undefined}
+          range={
+            dates.kind === 'range'
+              ? { ...dates, anchor: range.start, through: range.end }
+              : undefined
+          }
           lastShift={day === 'last_shift' ? (data?.shifts?.[0]?.shiftId ?? 'latest') : undefined}
         />
         <StockPrint {...{ propertyId, userId, outlet, notify }} />
         <PeriodPicker
+          times
           label="Order"
           value={dates}
           today={today}

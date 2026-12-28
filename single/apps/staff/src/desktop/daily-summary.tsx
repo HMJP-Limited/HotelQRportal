@@ -3,7 +3,7 @@ import { ItemCountTable } from './item-count-table.js';
 import { itemCounts } from './item-counts.js';
 import { useMyShifts, periodLabel } from './my-shifts.js';
 import { CorrectRecordedPayment } from '../features/till/recorded-method.js';
-import { PeriodPicker, bounds, titles, type Selection } from './report-period.js';
+import { PeriodPicker, rangeTimes, bounds, titles, type Selection } from './report-period.js';
 import { createPortal } from 'react-dom';
 import { useState, useRef, useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -71,10 +71,12 @@ export function SummaryButton({
   outletId,
   propertyId,
   lastShift,
+  range,
 }: {
   outletId?: string;
   propertyId?: string;
   lastShift?: string;
+  range?: Selection;
 }) {
   const navigate = useNavigate();
   if (!canViewSummary()) return null;
@@ -83,7 +85,9 @@ export function SummaryButton({
       type="button"
       className="ops-button pos-summary-button"
       title="Daily, weekly and monthly summaries"
-      onClick={() => void navigate({ to: '/summary', search: { outletId, propertyId, lastShift } })}
+      onClick={() =>
+        void navigate({ to: '/summary', search: { outletId, propertyId, lastShift, range } })
+      }
     >
       <Printer size={16} /> Summary
     </button>
@@ -114,12 +118,14 @@ export function SummaryReport({
   site,
   propertyId,
   lastShift,
+  range,
   final,
   close,
 }: {
   site?: string;
   propertyId?: string;
   lastShift?: string;
+  range?: Selection;
   final?: string;
   close: () => void;
 }) {
@@ -128,8 +134,12 @@ export function SummaryReport({
     [customFrom, setFrom] = useState(''),
     [customUntil, setUntil] = useState('');
   const [selected, choose] = useState(site ?? ''),
-    [mode, scope] = useState(final ? 'archive' : lastShift && !site ? 'mine_all' : 'mine'),
-    [selection, selectPeriod] = useState<Selection>({ kind: lastShift ? 'last_shift' : 'day' }),
+    [mode, scope] = useState(
+      final ? 'archive' : (lastShift || range) && !site ? 'mine_all' : 'mine',
+    ),
+    [selection, selectPeriod] = useState<Selection>(
+      !lastShift && range ? range : { kind: lastShift ? 'last_shift' : 'day' },
+    ),
     [id, pick] = useState(final ?? ''),
     [busy, setBusy] = useState(false),
     [notice, note] = useState('');
@@ -186,6 +196,7 @@ export function SummaryReport({
       : dates
         ? { start: start || o?.today || '', end: end || start || o?.today || '' }
         : {}),
+    ...(dates ? rangeTimes(selection) : {}),
     ...(reporting ? { reporting: '1' } : {}),
     ...(shift ? { startTime: from, endTime: until } : {}),
     ...(mode === 'archive' ? { id: id || o?.archive[0]?.id || '' } : {}),
@@ -237,7 +248,11 @@ export function SummaryReport({
             '-' +
             start +
             '-' +
-            (shift ? from.replace(':', '') + '-' + until.replace(':', '') : end)
+            (shift
+              ? from.replace(':', '') + '-' + until.replace(':', '')
+              : [end, ...Object.values(rangeTimes(selection)).map((t) => t.replace(':', ''))].join(
+                  '-',
+                ))
           : undefined;
       const ref =
         r.id ??
@@ -246,6 +261,9 @@ export function SummaryReport({
           r.scope,
           r.from.slice(0, 10),
           r.to.slice(0, 10),
+          ...(dates && selection.kind === 'range'
+            ? [selection.fromTime || 'start', selection.untilTime || 'end']
+            : []),
           ...(shift ? [from.replace(':', ''), until.replace(':', '')] : []),
           ...(last ? [r.lastShiftId] : reporting ? [r.from, r.to] : []),
           operator,
@@ -371,6 +389,7 @@ export function SummaryReport({
           </label>
           {dates && (
             <PeriodPicker
+              times
               label="Summary"
               value={shown}
               today={roster.data?.today ?? o.today}

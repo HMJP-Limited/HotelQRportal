@@ -308,6 +308,16 @@ it('shows both sides of midnight, excludes the previous duty and respects outlet
         },
       });
     }
+    const timed = historyQuery.parse({
+      day: '2026-12-27',
+      through: '2026-12-28',
+      fromTime: '08:00',
+      untilTime: '02:45',
+    });
+    expect(await personalOrders(db, actor, propertyId, timed, now)).toMatchObject({ total: 1 });
+    expect(
+      await personalOrders(db, actor, propertyId, { ...timed, untilTime: '02:46' }, now),
+    ).toMatchObject({ total: 2 });
     const last = (time: Date) =>
       personalOrders(db, actor, propertyId, historyQuery.parse({ day: 'last_shift' }), time);
     expect(await last(now)).toMatchObject({ total: 0, shifts: [] });
@@ -328,6 +338,24 @@ it('shows both sides of midnight, excludes the previous duty and respects outlet
       personalStats(db, actor, propertyId, { period: 'shift', outletId: randomUUID() }, now),
     ).rejects.toThrow();
     const register = new SummaryController(db);
+    const custom = {
+      mode: 'mine' as const,
+      site: outletId,
+      start: '2020-01-01',
+      end: '2020-01-02',
+      fromTime: '22:15',
+      untilTime: '08:00',
+      print: '1' as const,
+    };
+    for (const issue of [undefined, 'print', 'pdf', 'xlsx'] as const) {
+      expect(await register.read(actor, { ...custom, issue })).toMatchObject({
+        timed: true,
+        from: new Date('2020-01-01T21:15Z'),
+        to: new Date('2020-01-02T07:00Z'),
+      });
+    }
+    await expect(register.read(actor, { ...custom, end: custom.start })).rejects.toThrow();
+    await expect(register.read(actor, { ...custom, lastShift: 'latest' })).rejects.toThrow();
     const request = {
       mode: 'mine' as const,
       site: outletId,

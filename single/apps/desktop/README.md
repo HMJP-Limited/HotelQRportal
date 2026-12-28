@@ -1,6 +1,6 @@
 # HotelQR POS for Windows x64
 
-RC48.122 includes stock movements and reconciled closing balances in Items Sold, plus Daily Summary sales and outstanding balances by split order origin.
+RC48.122 includes stock movements and reconciled closing balances in Items Sold, Daily Summary sales and outstanding balances by split order origin, and optional hotel-local times for order and sales date ranges.
 
 See the [RC47 breakfast, reporting and category guide](RC47.md).
 

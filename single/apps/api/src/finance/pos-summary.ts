@@ -71,6 +71,7 @@ export function localMidnight(day: string, zone: string) {
   }
   return new Date(right);
 }
+import { dateWindow } from '../reports/report-calendar.js';
 const localTime = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
 
 // Resolve a hotel wall time independently of the till and server time zones.
@@ -616,6 +617,8 @@ const params = z
     mode: z.enum(['mine', 'mine_all', 'shift', 'outlet', 'hotel', 'archive']).default('mine'),
     lastShift: z.union([z.literal('latest'), z.uuid()]).optional(),
     reporting: z.literal('1').optional(),
+    fromTime: z.iso.time({ precision: -1 }).optional(),
+    untilTime: z.iso.time({ precision: -1 }).optional(),
     startTime: localTime.optional(),
     endTime: localTime.optional(),
     start: z.string().date().optional(),
@@ -718,6 +721,17 @@ export class SummaryController {
       o = all.find((s) => s.id === q.site);
     if (!o) throw new ForbiddenException();
     if (
+      (q.fromTime || q.untilTime) &&
+      (!q.start ||
+        !q.end ||
+        q.startTime ||
+        q.endTime ||
+        q.reporting ||
+        q.lastShift ||
+        ['shift', 'archive'].includes(q.mode))
+    )
+      throw new BadRequestException('Select both dates for a time range.');
+    if (
       (q.startTime || q.endTime) &&
       (!q.startTime ||
         !q.endTime ||
@@ -771,6 +785,7 @@ export class SummaryController {
                 q.end,
                 ...(q.reporting ? ['reporting'] : []),
                 ...(q.startTime ? [q.startTime, q.endTime] : []),
+                ...(q.fromTime || q.untilTime ? [q.fromTime ?? 'start', q.untilTime ?? 'end'] : []),
                 ['mine', 'mine_all', 'shift'].includes(q.mode) ? a.id : '',
               ].join('-'),
             {
@@ -875,7 +890,9 @@ export class SummaryController {
               }
             : q.startTime && q.endTime
               ? shiftPeriod(start, q.startTime, q.endTime, zone)
-              : { start: localMidnight(start, zone), end: localMidnight(tomorrow, zone) };
+              : q.fromTime || q.untilTime
+                ? { ...dateWindow(start, end, zone, q), timed: true }
+                : { start: localMidnight(start, zone), end: localMidnight(tomorrow, zone) };
         if ((reporting || q.startTime) && +span.start > Date.now())
           throw new BadRequestException('This shift has not started yet.');
         return summary(
