@@ -488,7 +488,7 @@ function myOrdersWhere(
 export const statsQuery = z
   .object({
     outletId: z.uuid().optional(),
-    period: z.enum(['day', 'week', 'month', 'year']).default('day'),
+    period: z.enum(['shift', 'day', 'week', 'month', 'year']).default('day'),
     anchor: z
       .string()
       .regex(/^\d{4}-\d{2}-\d{2}$/)
@@ -543,14 +543,49 @@ export async function personalStats(
     where: { id: propertyId },
     select: { timeZone: true, baseCurrency: true },
   });
-  const { start, end, ...range } = calendarPeriod(query, timeZone, localToday(timeZone, now));
+  const byShift = query.period === 'shift';
+  const { start, end, ...range } = calendarPeriod(
+    byShift ? { period: 'day' } : query,
+    timeZone,
+    localToday(timeZone, now),
+  );
   const interval = { gte: start, lt: end };
   if (!takesOrders) {
+    const shifts = byShift
+      ? await orderShifts(
+          db,
+          actor,
+          propertyId,
+          (
+            await db.outlet.findMany({
+              where: {
+                propertyId,
+                id:
+                  query.outletId ??
+                  (duties.some((r) => !r.outletId)
+                    ? undefined
+                    : { in: duties.map((r) => r.outletId!) }),
+              },
+              select: { id: true },
+            })
+          ).map((o) => o.id),
+          now,
+        )
+      : undefined;
     const actions = await db.orderEvent.groupBy({
       by: ['toStatus'],
       where: {
         actorId: actor.id,
-        createdAt: interval,
+        ...(shifts
+          ? {
+              AND: {
+                OR: shifts.map((w) => ({
+                  order: { outletId: w.outletId },
+                  createdAt: { gte: w.start, lt: w.end },
+                })),
+              },
+            }
+          : { createdAt: interval }),
         OR: duties.map((r) => ({
           actorType: r.role === 'runner' ? 'runner' : 'kitchen',
           order: {
@@ -565,6 +600,7 @@ export async function personalStats(
     return {
       ...range,
       timeZone,
+      shifts,
       kind: 'service' as const,
       actions: Object.fromEntries(actions.map((a) => [a.toStatus, a._count._all])),
     };
@@ -574,11 +610,25 @@ export async function personalStats(
     : (await db.outlet.findMany({ where: { propertyId, ...scope }, select: { id: true } })).map(
         (o) => o.id,
       );
-  const sales = await saleScope(db, propertyId, sites, actor.id, start, end);
+  const shiftScope = byShift
+    ? await resolveHistoryScope(
+        db,
+        actor,
+        propertyId,
+        { day: 'shift', outletId: query.outletId },
+        now,
+        'mine',
+      )
+    : undefined;
+  const sales = shiftScope?.sales ?? (await saleScope(db, propertyId, sites, actor.id, start, end));
   const where = {
     paymentMethod: { not: 'owner_internal' as const },
-    ...sales.where({ ...myOrdersWhere(actor, propertyId, scope), outletId: query.outletId }),
-    placedAt: interval,
+    ...(shiftScope
+      ? { AND: [shiftScope.where] }
+      : {
+          ...sales.where({ ...myOrdersWhere(actor, propertyId, scope), outletId: query.outletId }),
+          placedAt: interval,
+        }),
   };
   let total = 0,
     fulfilled = 0,
@@ -635,6 +685,7 @@ export async function personalStats(
   return {
     ...range,
     timeZone,
+    shifts: shiftScope?.shifts,
     kind: 'orders' as const,
     total,
     fulfilled,

@@ -100,6 +100,11 @@ it('moves only order credit, verifies eligible staff and preserves the creator, 
     await expect(send(lead, order.id, transfer)).rejects.toThrow(/changed/);
     expect((await history(admin)).total).toBe(0);
     expect((await history(waiter)).total).toBe(1);
+    const shiftHistory = await personalOrders(db, waiter, p, historyQuery.parse({ day: 'shift' }));
+    expect(await personalStats(db, waiter, p, { period: 'shift' })).toMatchObject({
+      total: shiftHistory.total,
+      shifts: shiftHistory.shifts,
+    });
     expect(await personalStats(db, waiter, p, { period: 'day' })).toMatchObject({
       total: 1,
       pending: 1,
@@ -245,3 +250,80 @@ it('moves only order credit, verifies eligible staff and preserves the creator, 
     await db.$disconnect();
   }
 }, 60000);
+
+it('shows both sides of midnight, excludes the previous duty and respects outlet access', async () => {
+  const db = new PrismaClient();
+  try {
+    const { id: propertyId } = await db.property.create({
+      data: { name: 'Overnight test', timeZone: 'Africa/Lagos' },
+    });
+    const { id: outletId } = await db.outlet.create({
+      data: { propertyId, type: 'bar', nameI18n: { en: 'Pool' } },
+    });
+    const { id } = await db.user.create({
+      data: {
+        propertyId,
+        email: randomUUID() + '@example.invalid',
+        name: 'Tester',
+        roleAssignments: { create: { propertyId, role: 'waiter', outletId } },
+      },
+    });
+    const actor = {
+      propertyId,
+      id,
+      name: 'Tester',
+      email: 'staff@example.invalid',
+      roles: [{ role: 'waiter', propertyId, outletId }],
+    };
+    const now = new Date('2026-12-28T03:00:00Z');
+    await db.staffShift.create({
+      data: {
+        propertyId,
+        outletId,
+        userId: id,
+        role: 'waiter',
+        origin: 'staff_login',
+        createdBy: id,
+        startsAt: new Date('2026-12-27T07:00:00Z'),
+        endsAt: new Date('2026-12-28T10:00:00Z'),
+      },
+    });
+    for (const stamp of ['2026-12-27T06:59:59Z', '2026-12-27T07:00:00Z', '2026-12-28T01:45:00Z']) {
+      await db.order.create({
+        data: {
+          propertyId,
+          outletId,
+          number: randomUUID(),
+          placedAt: new Date(stamp),
+          paymentMethod: 'manual_pos',
+          subtotalMinor: 100,
+          totalMinor: 100,
+          taxMinor: 0,
+          serviceChargeMinor: 0,
+          status: 'completed',
+          events: {
+            create: { actorType: 'staff', actorId: id, revision: 1, toStatus: 'completed' },
+          },
+        },
+      });
+    }
+    expect(await personalStats(db, actor, propertyId, { period: 'shift' }, now)).toMatchObject({
+      total: 2,
+      fulfilled: 2,
+      shifts: [{ kind: 'current', outletId }],
+    });
+    expect(await personalStats(db, actor, propertyId, { period: 'day' }, now)).toMatchObject({
+      total: 1,
+    });
+    await expect(
+      personalStats(db, actor, propertyId, { period: 'shift', outletId: randomUUID() }, now),
+    ).rejects.toThrow();
+    const runner = { ...actor, roles: [{ propertyId, role: 'runner' }] };
+    expect(await personalStats(db, runner, propertyId, { period: 'shift' }, now)).toMatchObject({
+      kind: 'service',
+      shifts: [{ outletId }],
+    });
+  } finally {
+    await db.$disconnect();
+  }
+});

@@ -89,6 +89,7 @@ export const OUTLET_DOCUMENTS = {
   mergedCheck: 'Merged guest check',
   breakfast: 'Breakfast daily summary I + II',
   breakfastPeriod: 'Breakfast period and exceptions',
+  stockWorksheet: 'Stock taking worksheet',
   worksheet: 'Breakfast worksheet',
   items: 'Items sold report',
   pending: 'Unpaid report',
