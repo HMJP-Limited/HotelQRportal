@@ -1,3 +1,4 @@
+import { limitedManager, gmStaffRoles } from '../auth/team-scope.js';
 import {
   BadRequestException,
   ConflictException,
@@ -107,6 +108,7 @@ async function roster(tx: Tx, p: string, a: Actor, where: Prisma.StaffShiftWhere
     const canManage =
       covers(write) &&
       s.userId !== a.id &&
+      (!limitedManager(a, p) || assignments.every((r) => gmStaffRoles.includes(r.role))) &&
       s.user.status === 'active' &&
       assignments.some((r) => !s.outletId || !r.outletId || r.outletId === s.outletId) &&
       (!assignments.some((r) => r.role === 'property_admin') ||

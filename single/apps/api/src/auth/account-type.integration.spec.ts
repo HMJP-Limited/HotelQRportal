@@ -60,7 +60,7 @@ it.each(STAFF_ACCESS_GROUPS)(
         const history = await shiftHistory(db, propertyId, id, { employee: id });
         expect(history.count).toBe(1);
       }
-      const lead = ['manager', 'property_admin', 'group_admin'].includes(role);
+      const lead = ['hotel_manager', 'manager', 'property_admin', 'group_admin'].includes(role);
       if (lead || role === 'director' || role === 'accountant') {
         expect((await team.list(actor, propertyId)).readOnly).toBe(!lead);
         if (
@@ -79,7 +79,7 @@ it.each(STAFF_ACCESS_GROUPS)(
         }
       } else await expect(team.list(actor, propertyId)).rejects.toMatchObject({ status: 403 });
       const board = shiftBoard(db, propertyId, actor, { page: 1 });
-      if (lead) await expect(board).resolves.toBeDefined();
+      if (lead || role === 'supervisor') await expect(board).resolves.toBeDefined();
       else await expect(board).rejects.toMatchObject({ status: 403 });
       return { entries: data.properties[0]!.entries, access };
     }

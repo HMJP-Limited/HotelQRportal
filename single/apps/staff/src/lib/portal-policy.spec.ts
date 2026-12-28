@@ -181,3 +181,39 @@ it('gives migrated supervisors their duty board without old operational authorit
   ])
     expect(canSee(who, path, 'A'), path).toBe(false);
 });
+it('General Manager has scoped oversight without checkout or administration', async () => {
+  const { hotelManagerTasks } = await import('@hotelqr/contracts');
+  const user = {
+    roles: [{ role: 'hotel_manager', propertyId: 'A' }],
+    grants: [{ propertyId: 'A', tasks: [...hotelManagerTasks] }],
+  };
+  for (const path of [
+    '/team',
+    '/staff-shifts',
+    '/manager',
+    '/finance',
+    '/reports',
+    '/transactions',
+    '/god-view',
+    '/stores',
+    '/service-dispatch',
+    '/kds',
+    '/runner',
+    '/all-orders',
+    '/shift-handover',
+    '/approvals',
+    '/outlet-comparison',
+  ]) {
+    expect(canSee(user, path, 'A'), path).toBe(true);
+    expect(canSee(user, path, 'B'), path).toBe(false);
+  }
+  for (const path of [
+    '/credentials',
+    '/management/hotel-controls',
+    '/assisted-orders',
+    '/tax-compliance',
+    '/assisted-orders/cashier',
+    '/sales-archive',
+  ])
+    expect(canSee(user, path, 'A'), path).toBe(false);
+});

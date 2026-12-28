@@ -1,4 +1,4 @@
-import { greetingRights, STAFF_TASKS } from '@hotelqr/contracts';
+import { hotelManagerTasks, greetingRights, STAFF_TASKS } from '@hotelqr/contracts';
 import { takesOrders } from '@hotelqr/contracts';
 import { cashierAccess } from '@hotelqr/contracts';
 import { splitPages } from './split-pages.js';
@@ -152,6 +152,13 @@ export function canSee(
   if (
     path === '/executive-orders' &&
     roles.some((r) => ['group_admin', 'property_admin', 'manager', 'accountant'].includes(r.role))
+  )
+    return true;
+  if (
+    roles.some((r) => r.role === 'hotel_manager' && !r.outletId) &&
+    ['/team', '/transactions', '/god-view', '/outlet-comparison', '/performance-targets'].includes(
+      path,
+    )
   )
     return true;
   if (path === '/credentials') return roles.some((r) => r.role === 'group_admin' && !r.outletId);
@@ -398,6 +405,14 @@ export function groupActions(
   const owner = role === 'group_admin',
     admin = owner || role === 'property_admin',
     lead = admin || role === 'manager';
+  if (role === 'hotel_manager') {
+    const tasks = hotelManagerTasks.filter((k) => STAFF_TASKS[k][0] === policyPath(path));
+    if (tasks.length) return tasks.map((k) => STAFF_TASKS[k][1]);
+    if (path === '/team') return ['Manage operational staff and shift supervisors with MFA'];
+    if (path === '/duty-stock') return ['Review stock balances and movements'];
+    if (['/transactions', '/god-view', '/outlet-comparison', '/performance-targets'].includes(path))
+      return ['Review transactions and performance within reporting access'];
+  }
   if (path === '/greetings')
     return greetingRights(who, 'reference-property').map((t) => STAFF_TASKS[t][1]);
   if (path === '/staff-shifts')
