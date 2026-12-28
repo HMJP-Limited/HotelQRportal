@@ -28,16 +28,19 @@ it('isolates the six desks by property, assignment and duties, with separate swa
       return { id: user.id, propertyId: p, name: role, email: user.email, roles: [assignment] };
     }
     const owner = await staff('group_admin'),
-      manager = await staff('manager'),
+      deskLead = await staff('property_admin'),
       a = await staff('runner', o),
       b = await staff('runner', o),
       otherUser = await staff('runner', other),
       cook = await staff('kitchen', o);
     const base = { request: randomUUID(), outlet: o, note: 'Prepare for the morning shift' };
     const cmd = (x: object) => deskCommand.parse({ ...base, ...x });
+    await expect(c.list(p, 'shift-handover', await staff('manager'))).rejects.toMatchObject({
+      status: 403,
+    });
     await expect(c.list(randomUUID(), 'approvals', owner)).rejects.toThrow();
     await expect(
-      c.list(p, 'notifications', { ...manager, lockedStation: 'hot' }),
+      c.list(p, 'notifications', { ...deskLead, lockedStation: 'hot' }),
     ).rejects.toThrow();
     await expect(c.list(p, 'approvals', a)).rejects.toThrow();
     const hand = cmd({
@@ -55,7 +58,7 @@ it('isolates the six desks by property, assignment and duties, with separate swa
     await c.write(p, 'shift-handover', b, act('acknowledge', 1));
     await expect(c.write(p, 'shift-handover', b, act('resolve', 1))).rejects.toThrow();
     await c.write(p, 'shift-handover', b, act('resolve', 2));
-    expect((await c.list(p, 'shift-handover', manager)).rows[0]).toMatchObject({
+    expect((await c.list(p, 'shift-handover', deskLead)).rows[0]).toMatchObject({
       status: 'resolved',
       revision: 3,
     });
@@ -73,7 +76,7 @@ it('isolates the six desks by property, assignment and duties, with separate swa
     );
     expect((await c.list(p, 'my-shifts', b)).rows).toHaveLength(0);
     await expect(c.write(p, 'my-shifts', a, act('approve', 1, request))).rejects.toThrow();
-    await c.write(p, 'my-shifts', manager, act('approve', 1, request));
+    await c.write(p, 'my-shifts', deskLead, act('approve', 1, request));
     const shift = await db.staffShift.create({
       data: {
         userId: a.id,
@@ -91,9 +94,9 @@ it('isolates the six desks by property, assignment and duties, with separate swa
       c.write(p, 'my-shifts', a, cmd({ ...offer, assignee: cook.id })),
     ).rejects.toThrow();
     await c.write(p, 'my-shifts', a, cmd(offer));
-    await expect(c.write(p, 'my-shifts', manager, act('approve', 1, swap))).rejects.toThrow();
+    await expect(c.write(p, 'my-shifts', deskLead, act('approve', 1, swap))).rejects.toThrow();
     await c.write(p, 'my-shifts', b, act('accept', 1, swap));
-    await c.write(p, 'my-shifts', manager, act('approve', 2, swap));
+    await c.write(p, 'my-shifts', deskLead, act('approve', 2, swap));
     expect((await db.staffShift.findFirstOrThrow({ where: { id: shift.id } })).userId).toBe(b.id);
     const guest = await db.guestSession.create({
       data: { outletId: o, qrToken: randomUUID(), signedTokenHash: randomUUID() },
@@ -120,7 +123,7 @@ it('isolates the six desks by property, assignment and duties, with separate swa
       grants: [{ propertyId: p, outletId: o, tasks: ['dispatch.manage' as const] }],
     };
     await c.write(p, 'service-dispatch', dispatch, assign);
-    await c.write(p, 'service-dispatch', manager, {
+    await c.write(p, 'service-dispatch', deskLead, {
       action: 'escalate',
       id: service.id,
       outlet: o,
