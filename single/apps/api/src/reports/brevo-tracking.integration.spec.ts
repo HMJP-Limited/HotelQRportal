@@ -211,6 +211,21 @@ describe.sequential('Brevo receipts for SMTP', () => {
       status: 'delivered',
     });
     expect(await db.reportWebhookReceipt.count({ where: { propertyId } })).toBe(5);
+    expect(await tracking.ready(propertyId)).toBe(true);
+    expect(await tracking.ready(propertyId, Date.now() + 1000000)).toBe(false);
+    const check = (id: string) => db.notificationDelivery.findUniqueOrThrow({ where: { id } });
+    expect((await check(deferred.id)).lastError).toContain('deferred');
+    const soft = await row('staff.greeting'),
+      blocked = await row('staff.greeting');
+    events = [
+      { ...soft, email, date, event: 'softBounces' },
+      { ...blocked, email, date, event: 'blocked' },
+      { ...deferred, email, date, event: 'delivered' },
+    ];
+    await runWithTenantScope([propertyId], () => tracking.sync(propertyId));
+    expect((await check(soft.id)).lastError).toContain('soft bounce');
+    expect((await check(blocked.id)).lastError).toContain('blocked');
+    expect(await check(deferred.id)).toMatchObject({ status: 'delivered', lastError: null });
   });
   it('resumes paging, survives errors, pauses on account change and can be disconnected', async () => {
     events = Array(500).fill({ event: 'opened' });

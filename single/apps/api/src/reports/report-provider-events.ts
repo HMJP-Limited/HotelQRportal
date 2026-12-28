@@ -4,6 +4,7 @@ export type NativeEmailEvent = {
   eventId: string;
   providerMessageId: string;
   deliveryId?: string;
+  smtpDetail?: 'deferred' | 'soft bounce' | 'blocked';
   status: 'delivered' | 'bounced' | 'complained' | 'failed';
   recipientAddressHash?: string;
 };

@@ -1512,6 +1512,7 @@ export class ReportsService {
             variants,
             event.status,
             event.recipientAddressHash,
+            event.smtpDetail,
           )
         : { received: true, ignored: true };
     if (delivery.providerMessageId && !variants.includes(delivery.providerMessageId))
@@ -1532,7 +1533,7 @@ export class ReportsService {
             providerMessageId: delivery.providerMessageId ?? reference,
             ...(event.status === 'delivered'
               ? { deliveredAt: new Date(), lastError: null }
-              : { lastError: `The email provider reported ${event.status}` }),
+              : { lastError: `The email provider reported ${event.smtpDetail ?? event.status}` }),
           },
         });
         if (

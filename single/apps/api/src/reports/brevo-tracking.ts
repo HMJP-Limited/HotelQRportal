@@ -74,7 +74,8 @@ function receipt(raw: unknown): NativeEmailEvent | null {
   const ref = messageId.trim().replace(/^<|>$/g, '');
   if (!ref || /[<>\s]/.test(ref) || !email || !Number.isFinite(Date.parse(date))) return null;
   let status: NativeEmailEvent['status'];
-  switch (event.toLowerCase().replace(/[ _-]/g, '')) {
+  const kind = event.toLowerCase().replace(/[ _-]/g, '');
+  switch (kind) {
     case 'delivered':
       status = 'delivered';
       break;
@@ -88,6 +89,7 @@ function receipt(raw: unknown): NativeEmailEvent | null {
     case 'complaint':
       status = 'complained';
       break;
+    case 'deferred':
     case 'blocked':
     case 'error':
     case 'softbounce':
@@ -95,10 +97,18 @@ function receipt(raw: unknown): NativeEmailEvent | null {
       status = 'failed';
       break;
     default:
-      return null; // requests, opens, clicks and deferred messages aren't receipts
+      return null; // opens and clicks are not delivery confirmations
   }
   return {
     eventId: 'brevo-smtp:' + tokenHash(JSON.stringify([ref, status, date])),
+    smtpDetail:
+      kind === 'deferred'
+        ? 'deferred'
+        : kind === 'blocked'
+          ? 'blocked'
+          : kind.startsWith('softbounce')
+            ? 'soft bounce'
+            : undefined,
     providerMessageId: ref,
     status,
     recipientAddressHash: tokenHash(email.trim().toLowerCase()),
@@ -128,6 +138,19 @@ export class BrevoTracking {
     return row?.provider === 'smtp' && row.host.toLowerCase() === 'smtp-relay.brevo.com'
       ? row.username.trim().toLowerCase()
       : '';
+  }
+  async ready(propertyId: string, now = Date.now()) {
+    const row = await this.db.integrationSecret.findUnique({ where: where(propertyId) });
+    if (!row) return false;
+    const state = this.decode(row);
+    const age = now - Date.parse(state.lastSync ?? '');
+    return (
+      !!state.login &&
+      !state.error &&
+      age >= 0 &&
+      age <= 900000 &&
+      state.login === (await this.login(propertyId))
+    );
   }
   async view(actor: StaffUserData, propertyId: string) {
     await this.reports.permissions.owner(actor, propertyId);
@@ -306,6 +329,23 @@ export class BrevoTracking {
         !(row.status === 'delivered' && ['bounced', 'complained'].includes(event.status))
       )
         continue;
+      if (event.smtpDetail === 'deferred') {
+        // The provider owns retries. Keep the row eligible for a final receipt.
+        const where = {
+          propertyId,
+          id: row.id,
+          status: { in: ['accepted', 'unknown'] },
+          provider: 'smtp',
+        };
+        const data = { lastError: 'Brevo deferred delivery' };
+        const match = {
+          ...where,
+          OR: [{ lastError: null }, { lastError: { not: data.lastError } }],
+        };
+        if ('messageId' in row) await this.db.reportDelivery.updateMany({ where: match, data });
+        else await this.db.notificationDelivery.updateMany({ where: match, data });
+        continue;
+      }
       await this.reports.applyEmailEvent(propertyId, 'smtp', { ...event, deliveryId: row.id });
       row.status = event.status;
     }
