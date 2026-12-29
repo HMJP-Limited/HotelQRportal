@@ -1,6 +1,6 @@
 # HotelQR POS for Windows x64
 
-RC48.133 adds Super Admin acceptance on behalf and audited bulk beneficiary moves for executive orders.
+RC48.134 adds People & Payroll Phase 2, private documents, attendance and payroll review tools.
 
 RC48.127 adds Supervisor and Stock Keeper dashboards with scoped duty queues and independent correction controls.
 
