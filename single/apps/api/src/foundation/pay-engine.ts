@@ -35,10 +35,28 @@ export function repayments(rows: Entry[]) {
       });
     });
 }
-export function annualTax(income: number) {
+export function parseTable(value: string) {
+  const lines = value.trim().split(/\r?\n/);
+  requireThat(lines.length >= 2 && lines.length <= 16, 'Enter 2 to 16 bands');
+  let previous = -1;
+  return lines.map((s, index) => {
+    const parts = s.split(',').map((v) => v.trim());
+    const [width, rate] = parts;
+    requireThat(
+      parts.length === 2 &&
+        (index === lines.length - 1 ? width === 'unlimited' : /^[1-9]\d{0,10}$/.test(width)) &&
+        /^\d{1,2}$/.test(rate) &&
+        +rate > previous,
+      'Check increasing rates and widths',
+    );
+    previous = +rate;
+    return [width === 'unlimited' ? Infinity : +width, +rate];
+  });
+}
+export function annualTax(income: number, bands?: number[][]) {
   let rest = Math.max(0, income),
     tax = 0;
-  for (const [width, rate] of [
+  for (const [width, rate] of bands ?? [
     [800000, 0],
     [2200000, 15],
     [9000000, 18],
@@ -212,7 +230,10 @@ export function payslip(rows: Entry[], employee: string, period: string) {
     0,
     (gross - employeePension - nhf - health) * 12 - rentRelief - amount(proof.otherRelief),
   );
-  const annual = annualTax(chargeable);
+  const table = rows
+    .filter((x) => x.kind === 'TaxTable' && x.fields.start <= start)
+    .sort((a, b) => b.fields.start.localeCompare(a.fields.start))[0];
+  const annual = annualTax(chargeable, table ? parseTable(table.fields.instructions) : undefined);
   const paye = scheme('PAYE', ratio(annual, 1, 12), '100');
   const net = gross - employeePension - nhf - health - paye - recovery;
   requireThat(net >= 0 && gross > 0, 'Check pay and deductions');

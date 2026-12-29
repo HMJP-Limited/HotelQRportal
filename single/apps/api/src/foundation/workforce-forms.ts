@@ -252,6 +252,14 @@ form(
 );
 forms.Policy.keys.push(...schemes, 'Group life', ...features);
 form(
+  'TaxTable',
+  'Annual PAYE bands',
+  'QR Admin',
+  'admin',
+  'start instructions reference',
+  'Use a verified law reference. Enter one band per line as width in whole NGN,percentage. Finish with unlimited,percentage. Use only for future tax years after independent legal verification.',
+);
+form(
   'Grade',
   'Salary grades',
   'QR Admin',

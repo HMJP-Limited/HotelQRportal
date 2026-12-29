@@ -438,7 +438,7 @@ export function People({
         }),
       });
       const [type, extension] =
-        kind === 'LetterPDF' || kind === 'Slip' || kind === 'CloseReport'
+        kind === 'TaxStatement' || kind === 'LetterPDF' || kind === 'Slip' || kind === 'CloseReport'
           ? ['application/pdf', 'pdf']
           : kind === 'Scan' || kind === 'GuideImage'
             ? ['image/jpeg', 'jpg']
@@ -878,6 +878,12 @@ export function People({
                   <button disabled={busy} onClick={() => download('Slip', { period: x.period })}>
                     Download preview PDF
                   </button>
+                  <button
+                    disabled={busy}
+                    onClick={() => download('TaxStatement', { period: x.period })}
+                  >
+                    Year-to-date tax statement
+                  </button>
                   <Facts fields={x} />
                 </details>
               ))}
@@ -1200,7 +1206,14 @@ export function People({
                           )}
                           {state.canExport && r.reconciled && (
                             <div className="pp-actions">
-                              {['Register', 'Journal', 'Liabilities'].map((k) => (
+                              {[
+                                'Register',
+                                'Journal',
+                                'Liabilities',
+                                'AnnualRegister',
+                                'PensionSchedule',
+                                'PAYESchedule',
+                              ].map((k) => (
                                 <button
                                   key={k}
                                   disabled={busy}

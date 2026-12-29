@@ -1,3 +1,4 @@
+import { annualStatement, register, schedule } from './annual.js';
 import { setup, type Sheet } from './workforce-board.js';
 import { balance, credentials, type Instruction } from './pay-gateways.js';
 import { posting } from './pay-dispatch.js';
@@ -24,7 +25,7 @@ import {
   type Input,
 } from './model.js';
 import { forms, descriptor, validate } from './workforce-forms.js';
-import { repayments, money, interval, payslip, type Entry } from './pay-engine.js';
+import { parseTable, repayments, money, interval, payslip, type Entry } from './pay-engine.js';
 import type { PhoneEncryptionService } from '../privacy/phone-encryption.service.js';
 import type { StaffUserData } from '../common/decorators/request.decorators.js';
 const digest = (file: Buffer) => createHash('sha256').update(file).digest('hex');
@@ -475,6 +476,24 @@ export async function workforce(
     await audit('Download settlement certificate ' + close.id);
     return { content: await closeReport(board, close, policy?.employer ?? '') };
   }
+  if (input?.kind === 'TaxStatement') {
+    permit(me && rights.self && policy?.statements === 'Enabled');
+    const period = input.fields.period;
+    requireThat(
+      reconciled.some(
+        (r) => r.fields.period === period && r.lines?.some((l) => l.employee === me.id),
+      ),
+      'Unknown period',
+    );
+    const monthly = reconciled.map((x) => ({
+      ...x,
+      lines: x.lines?.filter((l) => l.employee === me.id),
+    }));
+    await audit('Annual employee statement ' + period);
+    return {
+      content: await annualStatement(register(monthly, rows, period), period, policy.employer),
+    };
+  }
   if (input?.kind === 'Slip') {
     const slip = personal().find((x) => x.period === input!.fields.period);
     permit(slip && rights.self);
@@ -496,7 +515,17 @@ export async function workforce(
       ),
     };
   }
-  if (input && ['Journal', 'Register', 'Liabilities'].includes(input.kind)) {
+  if (
+    input &&
+    [
+      'Journal',
+      'Register',
+      'Liabilities',
+      'AnnualRegister',
+      'PensionSchedule',
+      'PAYESchedule',
+    ].includes(input.kind)
+  ) {
     permit((pay || review) && tools?.exports === 'Enabled');
     const run = rows.find((r) => r.id === input!.fields.id && r.kind === 'Run');
     requireThat(
@@ -504,6 +533,14 @@ export async function workforce(
       'Reconcile the preview first',
     );
     await audit('Export ' + input.kind + ' ' + run.id);
+    if (['AnnualRegister', 'PensionSchedule', 'PAYESchedule'].includes(input.kind))
+      return {
+        content: schedule(
+          input.kind,
+          register(reconciled, rows, run.fields.period),
+          run.fields.period,
+        ),
+      };
     return { content: payrollCsv(input.kind, run.fields.period, run.lines) };
   }
   if (input?.kind === 'GuideImage') {
@@ -798,6 +835,29 @@ export async function workforce(
           )?.fields;
           return { ...x, owner: c?.owner ?? 'Treasury lead', deadline: c?.deadline ?? 'Now' };
         }),
+      });
+    }
+    if (review || pay || admin) {
+      const due = rows
+        .filter((r) => r.kind === 'Calendar')
+        .map((x) => ({
+          scheme: x.fields.scheme,
+          authority: x.fields.authority,
+          deadline: x.fields.deadline,
+          owner: x.fields.owner,
+          status: rows.some((r) => r.kind === 'Filing' && r.fields.calendar === x.id)
+            ? 'Filed with evidence'
+            : x.fields.deadline < hotel.today
+              ? 'Overdue'
+              : x.fields.deadline <= dayOffset(hotel.today, 7)
+                ? 'Due within a week'
+                : 'Scheduled',
+        }))
+        .sort((a, b) => a.deadline.localeCompare(b.deadline));
+      sheets.push({
+        area: 'Overview',
+        title: 'Statutory deadlines and filing evidence',
+        rows: due,
       });
     }
     const records = all.filter(canSee).map((r) => ({
@@ -1577,6 +1637,17 @@ export async function workforce(
   if (k === 'Employee') {
     unique('number');
     if (v.login) unique('login');
+  }
+  if (k === 'TaxTable') {
+    requireThat(
+      admin &&
+        v.start.endsWith('-01-01') &&
+        v.start > hotel.today &&
+        !rows.some((r) => r.kind === 'Run' && r.fields.period >= v.start.slice(0, 7)),
+      'Select the first day of a future unprocessed year',
+    );
+    parseTable(v.instructions);
+    unique('start');
   }
   if (k === 'Grade') unique('code', 'start');
   if (k === 'Policy')
