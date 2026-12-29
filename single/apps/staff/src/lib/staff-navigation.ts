@@ -62,6 +62,7 @@ export type StaffPage =
   | '/management/brand'
   | '/management/catalogue/sku'
   | '/management/hotel-controls'
+  | '/people'
   | StorePage['to']
   | (typeof teamPages)[number]['to'];
 export interface StaffNavItem {

@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./people": "./src/people.tsx",
     "./greetings":"./src/greetings.tsx",
     "./operations": "./src/operations.tsx",
     "./oversight.css": "./src/oversight.css",

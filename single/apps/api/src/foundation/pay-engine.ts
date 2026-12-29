@@ -1,0 +1,198 @@
+import { amount, dayOffset, days, requireThat, type Data } from './model.js';
+
+export type Entry = { id: string; kind: string; fields: Data };
+export const money = (n: number) => (n / 100).toFixed(2);
+function ratio(n: number, numerator: number, denominator: number) {
+  requireThat(
+    [n, numerator, denominator].every(Number.isSafeInteger) && denominator > 0,
+    'Invalid amount or divisor',
+  );
+  return Number(
+    (BigInt(n) * BigInt(numerator) + BigInt(Math.floor(denominator / 2))) / BigInt(denominator),
+  );
+}
+export function annualTax(income: number) {
+  let rest = Math.max(0, income),
+    tax = 0;
+  for (const [width, rate] of [
+    [800000, 0],
+    [2200000, 15],
+    [9000000, 18],
+    [13000000, 21],
+    [25000000, 23],
+    [Infinity, 25],
+  ]) {
+    const part = Math.min(rest, width * 100);
+    tax += ratio(part, rate, 100);
+    rest -= part;
+  }
+  return tax;
+}
+export function interval(v: Data) {
+  const stamp = (s: string) => Date.parse(s + ':00Z') / 60000;
+  const start = stamp(v.arrival),
+    end = stamp(v.departure);
+  requireThat(
+    end > start && end - start <= 1440 && Number(v.breakMinutes) < end - start,
+    'Check clock times and unpaid breaks',
+  );
+  return { start, end, minutes: end - start - Number(v.breakMinutes) };
+}
+// Inputs are approved, latest approval first. All monetary arithmetic is in kobo.
+export function payslip(rows: Entry[], employee: string, period: string) {
+  const start = period + '-01';
+  const end = dayOffset(start, 32 - new Date(dayOffset(start, 32)).getUTCDate());
+  const count = days(start, end) + 1;
+  const person = rows.filter((x) => x.fields.employee === employee);
+  const latest = (source: Entry[], kind: string, day: string) =>
+    source
+      .filter(
+        (r) => r.kind === kind && r.fields.start <= day && (!r.fields.end || r.fields.end >= day),
+      )
+      .sort((a, b) => b.fields.start.localeCompare(a.fields.start))[0];
+  const config = latest(rows, 'Policy', end)?.fields;
+  requireThat(
+    config?.preview === 'Enabled',
+    'Enable the monthly preview for this period in QR Admin',
+  );
+  const terms = person.filter((x) => x.kind === 'Contract');
+  const exit = person.find((x) => x.kind === 'Exit')?.fields.day;
+  const components = ['basic', 'housing', 'transport', 'other'];
+  const sums = [0, 0, 0, 0];
+  let paidDays = 0;
+  const rates = new Set<string>();
+  for (let i = 0; i < count; i++) {
+    const day = dayOffset(start, i);
+    const job = (latest(person, 'Assignment', day) ?? latest(terms, 'Contract', day))?.fields;
+    if (!job || (exit && day > exit)) continue;
+    const grade = latest(
+      rows.filter((x) => x.fields.code === job.grade),
+      'Grade',
+      day,
+    )?.fields;
+    requireThat(grade, 'Missing approved grade for ' + day);
+    const rate = latest(person, 'Salary', day)?.fields ?? grade;
+    requireThat(
+      components.reduce((sum, k) => sum + amount(rate[k]), 0) >= amount(config.minimum),
+      'Monthly rate below configured floor',
+    );
+    rates.add(job.grade + (rate !== grade ? ' (override)' : ''));
+    components.forEach((k, j) => {
+      sums[j] += amount(rate[k]);
+    });
+    paidDays++;
+  }
+  requireThat(paidDays > 0, 'No active employment in this month');
+  const [basic, housing, transport, other] = sums.map((x) => ratio(x, 1, count));
+  const lines = person.filter((x) => x.kind === 'Adjustment' && x.fields.period === period);
+  const total = (category: string) =>
+    lines
+      .filter((x) => x.fields.category === category)
+      .reduce((sum, x) => sum + amount(x.fields.value), 0);
+  const overtime = person
+    .filter((x) => x.kind === 'Overtime' && x.fields.period === period)
+    .reduce((n, x) => n + ratio(amount(x.fields.hourlyRate), Number(x.fields.minutes), 60), 0);
+  // Cumulative rounding distributes every kobo once in stable employee order.
+  let serviceShare = 0;
+  for (const pool of rows.filter((x) => x.kind === 'Pool' && x.fields.period === period)) {
+    const assigned = rows.filter((x) => x.kind === 'Points' && x.fields.poolId === pool.id);
+    const points = assigned.find((x) => x.fields.employee === employee);
+    if (!points) continue;
+    const prior = assigned
+      .filter((x) => x.fields.employee < employee)
+      .reduce((n, x) => n + amount(x.fields.points), 0);
+    const part = (n: number) => ratio(amount(pool.fields.amount), n, amount(pool.fields.points));
+    serviceShare += part(prior + amount(points.fields.points)) - part(prior);
+  }
+  const variable = overtime + serviceShare + total('Bonus') + total('Arrears') + total('Acting');
+  const recovery = total('Loan') + total('Dues') + total('Advance');
+  const gross = basic + housing + transport + other + variable;
+  const proof = person.find(
+    (x) => x.kind === 'Declaration' && x.fields.year === period.slice(0, 4),
+  )?.fields;
+  requireThat(proof, 'Approve the tax year declaration first');
+  const notes: string[] = [];
+  if (paidDays !== count || variable) notes.push('Annualisation needs provider review');
+  const scheme = (key: string, base: number, defaultRate: string) => {
+    const option = latest(
+      person.filter((x) => x.fields.scheme === key),
+      'Exception',
+      end,
+    )?.fields;
+    const mode = option?.mode ?? config[key];
+    if (option?.mode === 'Enabled')
+      requireThat(amount(option.percent) >= amount(defaultRate), 'Pension override below policy');
+    if (mode === 'Exempt') return 0;
+    if (mode === 'External') {
+      const input = person.find(
+        (x) => x.kind === 'External' && x.fields.scheme === key && x.fields.period === period,
+      );
+      requireThat(input, 'Missing external evidence for ' + key);
+      return amount(input.fields.value);
+    }
+    requireThat(mode === 'Enabled', 'Resolve ' + key + ' applicability before calculation');
+    return ratio(base, amount(option?.percent || defaultRate), 10000);
+  };
+  const base = config.pensionBase === 'Gross' ? gross : basic + housing + transport;
+  const employeePension = scheme('Employee pension', base, config.employeeRate);
+  const employerPension = scheme('Employer pension', base, config.employerRate);
+  requireThat(
+    (employeePension === 0 && employerPension === 0) ||
+      (employeePension === 0
+        ? employerPension >= ratio(base, 20, 100)
+        : employeePension >= ratio(base, 8, 100) && employerPension >= ratio(base, 10, 100)),
+    'Check pension minimums and employer-only coverage',
+  );
+  const nhf = proof.housingElection === 'Yes' ? scheme('NHF', gross, config.housingRate) : 0;
+  const health = scheme('Employee health', gross, config.healthRate);
+  const employerHealth = scheme('Employer health', gross, config.coverRate);
+  const nsitf = scheme('NSITF', gross, config.compensationRate);
+  const itf = scheme('ITF', gross, config.trainingRate);
+  const rentRelief = Math.min(50000000, ratio(amount(proof.rent), 20, 100));
+  const chargeable = Math.max(
+    0,
+    (gross - employeePension - nhf - health) * 12 - rentRelief - amount(proof.otherRelief),
+  );
+  const annual = annualTax(chargeable);
+  const paye = scheme('PAYE', ratio(annual, 1, 12), '100');
+  const net = gross - employeePension - nhf - health - paye - recovery;
+  requireThat(net >= 0 && gross > 0, 'Check pay and deductions');
+  const time = person
+    .filter((x) => x.kind === 'Time' && x.fields.arrival.startsWith(period))
+    .reduce((sum, x) => sum + interval(x.fields).minutes, 0);
+  const deductions = gross - net,
+    employerCost = gross + employerPension + employerHealth + nsitf + itf;
+  const results = {
+    basic,
+    housing,
+    transport,
+    other,
+    variable,
+    overtime,
+    serviceShare,
+    gross,
+    employeePension,
+    employerPension,
+    nhf,
+    health,
+    employerHealth,
+    nsitf,
+    itf,
+    rentRelief,
+    chargeable,
+    annual,
+    paye,
+    recovery,
+    deductions,
+    net,
+    employerCost,
+  };
+  return {
+    ruleVersion: 'NG · 2026 / monthly estimate v1',
+    grades: [...rates].join(', '),
+    paidDays: String(paidDays),
+    approvedMinutes: String(time),
+    checks: notes.join(', ') || 'Confirm year-to-date and eligibility',
+    ...Object.fromEntries(Object.entries(results).map(([k, v]) => [k, money(v)])),
+  };
+}

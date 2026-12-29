@@ -268,6 +268,14 @@ function StaffWorkspace({
       group: 'Management',
       icon: ClipboardCheck,
     });
+  if (user.roles.some((r) => r.role !== 'director'))
+    items.push({
+      to: '/people',
+      label: 'People & Payroll',
+      description: 'My employment, leave and pay',
+      group: 'Shifts & team',
+      icon: ClipboardCheck,
+    });
   const sidebarPreference = `hotelqr.staff.sidebar-collapsed.${user.id}`;
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
     try {

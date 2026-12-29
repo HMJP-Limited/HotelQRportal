@@ -1,3 +1,4 @@
+import { People } from '@hotelqr/report-ui/people';
 import { DeskTable, Metrics } from './desk-table.js';
 import { ShiftBalances, balancePages, useBalanceRights } from '../features/shift-balances.js';
 import { Activity, type TradingDay } from './activity.js';
@@ -594,6 +595,7 @@ function Workspace({
     ...((f ? books : !!s?.forms.length)
       ? [['actions', f ? 'Accounting forms' : 'New document', Files] as Nav]
       : []),
+    ['people', 'People & Payroll', BookOpen] as Nav,
     ...tools.pages,
   ];
   const run = go;
@@ -733,6 +735,7 @@ function Workspace({
         <button onClick={() => go('home')}>Return to dashboard</button>
       </main>,
     );
+  if (page === 'people') return frame(<People key={p + user.id} property={p} api={api} />);
   if (page === 'daily-review')
     return frame(
       <>

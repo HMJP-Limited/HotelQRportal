@@ -1,0 +1,435 @@
+import { z } from 'zod';
+import { amount, requireThat, type Data } from './model.js';
+export const schemes = [
+  'PAYE',
+  'Employee pension',
+  'Employer pension',
+  'NHF',
+  'Employee health',
+  'Employer health',
+  'NSITF',
+  'ITF',
+];
+type Form = { title: string; area: string; duty: string; keys: string[]; description: string };
+export const forms: Record<string, Form> = {};
+const form = (
+  kind: string,
+  title: string,
+  area: string,
+  duty: string,
+  keys: string,
+  description: string,
+) => {
+  forms[kind] = { title, area, duty, keys: keys.split(' '), description };
+};
+const modes = ['Unresolved', 'Enabled', 'Exempt', 'External'];
+const features = [
+  'recruitment',
+  'training',
+  'timekeeping',
+  'leave',
+  'benefits',
+  'cases',
+  'servicePool',
+  'preview',
+  'statements',
+];
+form(
+  'Grant',
+  'Specialist access',
+  'QR Admin',
+  'admin',
+  'assignment duty action reference',
+  'Assign separate payroll review or treasury duties to a hotel-wide account. HR and payroll preparers use Hotel Controls duties.',
+);
+form(
+  'Policy',
+  'Employer & schemes',
+  'QR Admin',
+  'admin',
+  'employer start payDay minimum employeeRate employerRate pensionBase housingRate healthRate coverRate compensationRate trainingRate reference',
+  'Publish a dated policy for one legal employer. Use External for provider figures. For exemptions cite the legal decision. All previews are monthly in NGN.',
+);
+forms.Policy.keys.push(...schemes, 'Group life', ...features);
+form(
+  'Grade',
+  'Salary grades',
+  'QR Admin',
+  'admin',
+  'code title start floor basic housing transport other ceiling reference',
+  'Add a dated monthly scale. Use the grade code plus step as one stable code. Fixed components form the default salary.',
+);
+form(
+  'Calendar',
+  'Compliance calendar',
+  'QR Admin',
+  'admin',
+  'scheme authority deadline owner reference',
+  'Set the accountable person and filing or renewal deadline. Include the authority instruction reference.',
+);
+form(
+  'Applicant',
+  'Recruitment',
+  'People',
+  'hr',
+  'candidate position department stage day reference',
+  'Track budget approval, interview, offer and induction using a private candidate reference.',
+);
+form(
+  'Employee',
+  'Employee files',
+  'People',
+  'hr',
+  'number legalName login department position employment supervisor contact emergency residence verifiedThrough reference',
+  'One permanent staff number per person. Login is optional. Use a protected document reference for identity evidence.',
+);
+form(
+  'Profile',
+  'Profile reviews',
+  'People',
+  'hr',
+  'employee department position supervisor contact emergency residence verifiedThrough reference',
+  'Record a verified correction or recertification. The original file stays in history.',
+);
+form(
+  'Contract',
+  'Employment terms',
+  'People',
+  'hr',
+  'employee grade start end outlet allocation reference',
+  'Record signed terms and the primary cost allocation. A later start replaces the rate assignment from that day.',
+);
+form(
+  'Assignment',
+  'Transfers & promotions',
+  'People',
+  'hr',
+  'employee grade outlet allocation start end reference',
+  'Apply a new grade and cost assignment within a signed employment period. The most recent effective assignment takes precedence.',
+);
+form(
+  'Induction',
+  'Onboarding checklist',
+  'People',
+  'hr',
+  'employee day owner induction assets security clearance verifiedThrough reference',
+  'Confirm induction, equipment, safety and access using references. Store only fitness status here.',
+);
+form(
+  'Benefit',
+  'Welfare & benefits',
+  'People',
+  'hr',
+  'employee benefit start end provider reference',
+  'Record enrolment. Confirm the taxable value with payroll before reconciliation.',
+);
+form(
+  'Development',
+  'Skills & probation',
+  'People',
+  'hr',
+  'employee activity day verifiedThrough reference',
+  'Track training, probation, licences, appraisals and clearance expiry. Keep medical details outside this register.',
+);
+form(
+  'Incident',
+  'Confidential cases',
+  'People',
+  'hr',
+  'employee caseType day owner deadline reference',
+  'Track a restricted case reference, responsible officer and review deadline. Do not enter medical or investigation notes.',
+);
+form(
+  'Exit',
+  'Separation',
+  'People',
+  'hr',
+  'employee day reference',
+  'Last paid day. Confirm notice, assets, final pay, benefits and separate access revocation before approval.',
+);
+form(
+  'Time',
+  'Worked shifts',
+  'Attendance',
+  'time',
+  'employee arrival departure breakMinutes outlet reference',
+  'Use local dates and times including the next day for overnight work. Record individual intervals for split duties.',
+);
+form(
+  'Leave',
+  'Leave ledger',
+  'Attendance',
+  'time',
+  'employee leaveType start end units reference',
+  'Record approved working days against the contract. Keep unpaid adjustments separate.',
+);
+form(
+  'Balance',
+  'Leave credits',
+  'Attendance',
+  'hr',
+  'employee leaveType units reference',
+  'Credit an entitlement, carry-forward or reinstatement in working days.',
+);
+form(
+  'Pool',
+  'Service charge pool',
+  'Attendance',
+  'pay',
+  'period pool amount points reference',
+  'Enter the approved distributable amount and total points after refunds. Pool identity must be unique for the period.',
+);
+form(
+  'Points',
+  'Allocate service points',
+  'Attendance',
+  'pay',
+  'employee period poolId points reference',
+  'Assign each employee once per pool. The complete point total must reconcile before the preview.',
+);
+form(
+  'Overtime',
+  'Approved overtime',
+  'Attendance',
+  'pay',
+  'employee period work minutes hourlyRate reference',
+  'Select the verified work interval. Enter qualifying minutes and the approved overtime rate including premium.',
+);
+form(
+  'Loan',
+  'Loans and advances',
+  'Payroll',
+  'pay',
+  'employee category day value reference',
+  'Use Loan or Advance only. Cite the signed agreement. Collect through variable pay with a distinct reference.',
+);
+form(
+  'Salary',
+  'Salary overrides',
+  'Payroll',
+  'pay',
+  'employee start end basic housing transport other reference',
+  'Time-limited replacement of all four grade components. Cite the signed exception and independent budget review.',
+);
+form(
+  'Declaration',
+  'Tax & pension file',
+  'Payroll',
+  'pay',
+  'employee year authority taxId pfa rsa housingElection rent otherRelief reference',
+  'Declare evidenced annual rent and additional annual reliefs only. Do not repeat monthly contributions. Verify applicable minimum-wage exemptions separately.',
+);
+form(
+  'Bank',
+  'Verified payee',
+  'Payroll',
+  'treasury',
+  'employee bank lastFour verifiedThrough reference',
+  'Enter only the last four digits. Check payee changes independently with a previously verified contact. Store full bank data with the bank.',
+);
+form(
+  'Adjustment',
+  'Variable pay',
+  'Payroll',
+  'pay',
+  'employee period category value reference',
+  'Use one unique source reference per authorised item. Reconcile actual time, pool entitlements and loan balances before approval.',
+);
+form(
+  'Exception',
+  'Scheme exceptions',
+  'Payroll',
+  'pay',
+  'employee scheme start end mode percent reference',
+  'Record authority evidence for exemptions and external treatment. Only higher pension rates can be entered here for native processing.',
+);
+form(
+  'External',
+  'Provider amounts',
+  'Payroll',
+  'pay',
+  'employee period scheme value reference',
+  'One verified monthly amount per external scheme and employee. Use an independent provider reference.',
+);
+form(
+  'Run',
+  'Monthly preview',
+  'Payroll',
+  'pay',
+  'period reference',
+  'Freeze all active employees. Verify provider figures before accepting. Annualised estimates only. This cannot release funds or submit tax returns.',
+);
+form(
+  'Reconcile',
+  'Parallel reconciliation',
+  'Settlement',
+  'review',
+  'run providerLines reference',
+  'Paste independent NGN results without a header. One row per employee in the order staff number, gross, deductions, net, employer cost. Exact match required.',
+);
+form(
+  'Payment',
+  'Bank evidence',
+  'Settlement',
+  'treasury',
+  'run employee outcome value reference',
+  'Record a simulated bank response against a reconciled preview. Investigate unknown responses before a retry. No transfer is initiated.',
+);
+form(
+  'Filing',
+  'Filing evidence',
+  'Settlement',
+  'review',
+  'calendar day value reference',
+  'Attach an independent payment or filing receipt reference to the compliance calendar.',
+);
+form(
+  'Request',
+  'My requests',
+  'Self service',
+  'self',
+  'requestType start end reference',
+  'Send a private correction, leave request or pay query to HR. Use a case reference in place of sensitive details.',
+);
+const toggle: Record<string, string[]> = Object.fromEntries(
+  features.map((k) => [k, ['Disabled', 'Enabled']]),
+);
+const choices: Record<string, string[]> = {
+  action: ['Grant', 'Revoke'],
+  duty: ['review', 'treasury'],
+  ...toggle,
+  ...Object.fromEntries(schemes.map((k) => [k, modes])),
+  mode: ['External', 'Exempt', 'Enabled'],
+  'Group life': ['Unresolved', 'External', 'Exempt'],
+  pensionBase: ['Basic + housing + transport', 'Gross'],
+  housingElection: ['No', 'Yes'],
+  scheme: [...schemes, 'Group life'],
+  employment: ['Permanent', 'Part time', 'Fixed term', 'Casual', 'Trainee', 'Agency', 'Contractor'],
+  category: ['Acting', 'Bonus', 'Arrears', 'Loan', 'Advance', 'Dues'],
+  activity: [
+    'Probation',
+    'Induction',
+    'Training',
+    'Clearance',
+    'Appraisal',
+    'Promotion',
+    'Licence',
+  ],
+  benefit: [
+    'Health cover',
+    'Group life',
+    'Accommodation',
+    'Transport',
+    'Meals',
+    'Uniform',
+    'Other',
+  ],
+  caseType: ['Grievance', 'Investigation', 'Appeal', 'Resolution'],
+  stage: ['Vacancy', 'Interview', 'Offer', 'Accepted', 'Declined'],
+  leaveType: ['Annual', 'Sick', 'Maternity', 'Compassionate', 'Unpaid', 'Other'],
+  outcome: ['Rejected', 'Unknown', 'Cleared'],
+  requestType: [
+    'Profile correction',
+    'Leave',
+    'Hours correction',
+    'Pay dispute',
+    'Confirm details',
+  ],
+};
+const currency =
+  'minimum floor ceiling basic housing transport other rent otherRelief value amount'.split(' ');
+const defaults: Data = {
+  minimum: '70000',
+  employeeRate: '8',
+  employerRate: '10',
+  healthRate: '0',
+  coverRate: '0',
+  housingRate: '2.5',
+  trainingRate: '1',
+  compensationRate: '1',
+  payDay: '25',
+  breakMinutes: '0',
+  percent: '0',
+  otherRelief: '0',
+  rent: '0',
+};
+export function descriptor(k: string) {
+  const type = ['day', 'start', 'end', 'verifiedThrough', 'deadline'].includes(k)
+    ? 'date'
+    : ['arrival', 'departure'].includes(k)
+      ? 'datetime-local'
+      : k === 'period'
+        ? 'month'
+        : currency.includes(k) ||
+            k.endsWith('Rate') ||
+            ['minutes', 'payDay', 'points', 'units', 'percent', 'breakMinutes'].includes(k)
+          ? 'number'
+          : k === 'providerLines'
+            ? 'textarea'
+            : 'text';
+  return { key: k, type, options: choices[k], initial: defaults[k], optional: k === 'login' };
+}
+export function validate(kind: string, v: Data) {
+  const form = forms[kind];
+  requireThat(form && Object.keys(v).every((k) => form.keys.includes(k)), 'Unexpected fields');
+  for (const k of form.keys) {
+    const { type, options, optional } = descriptor(k),
+      val = v[k];
+    requireThat(
+      typeof val === 'string' &&
+        (optional || !!val) &&
+        val.length <= (type === 'textarea' ? 12000 : 180),
+      'Check ' + k,
+    );
+    if (options) requireThat(options.includes(val), 'Select ' + k);
+    if (type === 'date') requireThat(z.iso.date().safeParse(val).success, 'Check ' + k);
+    if (type === 'month')
+      requireThat(
+        /^20[2-9]\d-(0[1-9]|1[012])$/.test(val) && val >= '2026-01',
+        'Choose a month from 2026',
+      );
+    if (type === 'datetime-local')
+      requireThat(
+        z.iso.datetime({ local: true, precision: -1 }).safeParse(val).success && val.length === 16,
+        'Use local date and time',
+      );
+    if (type === 'number')
+      requireThat(
+        amount(val) <= 100000000000 &&
+          (!((k.endsWith('Rate') && k !== 'hourlyRate') || k === 'percent') || Number(val) <= 100),
+        'Check ' + k,
+      );
+  }
+  if (v.start && v.end) requireThat(v.start <= v.end, 'End precedes start');
+  if (v.number || v.code)
+    requireThat(/^[A-Z0-9][A-Z0-9_-]{0,23}$/.test(v.number || v.code), 'Use an uppercase code');
+  if (v.lastFour) requireThat(/^\d{4}$/.test(v.lastFour), 'Use only the final four digits');
+  if (v.year) requireThat(/^20\d\d$/.test(v.year), 'Check year');
+  if (kind === 'Loan')
+    requireThat(['Loan', 'Advance'].includes(v.category) && +v.value > 0, 'Check loan or advance');
+  if (kind === 'Policy') {
+    requireThat(
+      Number.isInteger(+v.payDay) &&
+        +v.payDay > 0 &&
+        +v.payDay <= 31 &&
+        +v.minimum >= 70000 &&
+        +v.employeeRate >= 8 &&
+        +v.employerRate >= 10,
+      'Check payday, wage floor and pension rates',
+    );
+  }
+  if (kind === 'Exception' && v.mode === 'Enabled')
+    requireThat(
+      v.scheme.endsWith('pension') &&
+        Number(v.percent) >= (v.scheme === 'Employee pension' ? 8 : 10),
+      'Only qualifying pension increases are supported',
+    );
+  if (kind === 'Grade' || kind === 'Salary') {
+    const gross = ['basic', 'housing', 'transport', 'other'].reduce((n, k) => n + amount(v[k]), 0);
+    requireThat(
+      gross >= 7000000 &&
+        (kind === 'Salary' || (amount(v.floor) <= gross && gross <= amount(v.ceiling))),
+      'Salary outside grade or below baseline',
+    );
+  }
+}

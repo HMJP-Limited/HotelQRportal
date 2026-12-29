@@ -22,6 +22,7 @@ export function checkDirectorRequest(assignments: Assignment[], method: string, 
       ].includes(route)) ||
     (method === 'POST' && route === '/api/v1/greetings/:property/campaigns/:id/:action');
   const read =
+    (method === 'GET' && route === '/api/v1/staff/hotel-controls/:propertyId/people') ||
     method === 'GET' &&
     ([
       '/api/v1/staff/hotel-controls/:propertyId/daily',

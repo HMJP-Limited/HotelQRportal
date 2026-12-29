@@ -1,3 +1,4 @@
+import { People } from '@hotelqr/report-ui/people';
 import { io } from 'socket.io-client';
 import { GreetingsPage } from './administration/greetings.js';
 import { DirectorAccess } from './administration/director-access.js';
@@ -1179,6 +1180,9 @@ function HotelCommandCenter({
                 navigate={navigate}
               />
             ) : null}
+            {section === 'access/people' && propertyId && (
+              <People key={propertyId} property={propertyId} api={ownerApi} admin />
+            )}
             {section === 'access/shifts' && (
               <ShiftManagement propertyId={propertyId} key={propertyId} navigate={navigate} />
             )}

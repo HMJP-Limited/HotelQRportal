@@ -29,6 +29,7 @@ export const accessPages = [
   ['access/security', 'Account Security', ShieldCheck],
   ['access/staff', 'Staff Management', Users],
   ['access/shifts', 'Shift Management', Clock3],
+  ['access/people', 'People & Payroll', BriefcaseBusiness],
   ['access/departments', 'Departments', Building2],
   ['access/job-titles', 'Job Titles', BriefcaseBusiness],
   ['access/cards', 'Badge & PIN · ID Cards', BadgeCheck],

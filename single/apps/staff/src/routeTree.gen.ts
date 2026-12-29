@@ -39,6 +39,7 @@ import { Route as NotificationsRouteImport } from './routes/notifications'
 import { Route as OrderDiscountsRouteImport } from './routes/order-discounts'
 import { Route as OutletComparisonRouteImport } from './routes/outlet-comparison'
 import { Route as PaymentVerificationRouteImport } from './routes/payment-verification'
+import { Route as PeopleRouteImport } from './routes/people'
 import { Route as PerformanceTargetsRouteImport } from './routes/performance-targets'
 import { Route as PrivacyRouteImport } from './routes/privacy'
 import { Route as PromotionsRouteImport } from './routes/promotions'
@@ -254,6 +255,11 @@ const OutletComparisonRoute = OutletComparisonRouteImport.update({
 const PaymentVerificationRoute = PaymentVerificationRouteImport.update({
   id: '/payment-verification',
   path: '/payment-verification',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PeopleRoute = PeopleRouteImport.update({
+  id: '/people',
+  path: '/people',
   getParentRoute: () => rootRouteImport,
 } as any)
 const PerformanceTargetsRoute = PerformanceTargetsRouteImport.update({
@@ -625,6 +631,7 @@ export interface FileRoutesByFullPath {
   '/order-discounts': typeof OrderDiscountsRoute
   '/outlet-comparison': typeof OutletComparisonRoute
   '/payment-verification': typeof PaymentVerificationRoute
+  '/people': typeof PeopleRoute
   '/performance-targets': typeof PerformanceTargetsRoute
   '/privacy': typeof PrivacyRoute
   '/promotions': typeof PromotionsRoute
@@ -723,6 +730,7 @@ export interface FileRoutesByTo {
   '/order-discounts': typeof OrderDiscountsRoute
   '/outlet-comparison': typeof OutletComparisonRoute
   '/payment-verification': typeof PaymentVerificationRoute
+  '/people': typeof PeopleRoute
   '/performance-targets': typeof PerformanceTargetsRoute
   '/privacy': typeof PrivacyRoute
   '/promotions': typeof PromotionsRoute
@@ -822,6 +830,7 @@ export interface FileRoutesById {
   '/order-discounts': typeof OrderDiscountsRoute
   '/outlet-comparison': typeof OutletComparisonRoute
   '/payment-verification': typeof PaymentVerificationRoute
+  '/people': typeof PeopleRoute
   '/performance-targets': typeof PerformanceTargetsRoute
   '/privacy': typeof PrivacyRoute
   '/promotions': typeof PromotionsRoute
@@ -922,6 +931,7 @@ export interface FileRouteTypes {
     | '/order-discounts'
     | '/outlet-comparison'
     | '/payment-verification'
+    | '/people'
     | '/performance-targets'
     | '/privacy'
     | '/promotions'
@@ -1020,6 +1030,7 @@ export interface FileRouteTypes {
     | '/order-discounts'
     | '/outlet-comparison'
     | '/payment-verification'
+    | '/people'
     | '/performance-targets'
     | '/privacy'
     | '/promotions'
@@ -1118,6 +1129,7 @@ export interface FileRouteTypes {
     | '/order-discounts'
     | '/outlet-comparison'
     | '/payment-verification'
+    | '/people'
     | '/performance-targets'
     | '/privacy'
     | '/promotions'
@@ -1217,6 +1229,7 @@ export interface RootRouteChildren {
   OrderDiscountsRoute: typeof OrderDiscountsRoute
   OutletComparisonRoute: typeof OutletComparisonRoute
   PaymentVerificationRoute: typeof PaymentVerificationRoute
+  PeopleRoute: typeof PeopleRoute
   PerformanceTargetsRoute: typeof PerformanceTargetsRoute
   PrivacyRoute: typeof PrivacyRoute
   PromotionsRoute: typeof PromotionsRoute
@@ -1493,6 +1506,13 @@ declare module '@tanstack/react-router' {
       path: '/payment-verification'
       fullPath: '/payment-verification'
       preLoaderRoute: typeof PaymentVerificationRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/people': {
+      id: '/people'
+      path: '/people'
+      fullPath: '/people'
+      preLoaderRoute: typeof PeopleRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/performance-targets': {
@@ -2005,6 +2025,7 @@ const rootRouteChildren: RootRouteChildren = {
   OrderDiscountsRoute: OrderDiscountsRoute,
   OutletComparisonRoute: OutletComparisonRoute,
   PaymentVerificationRoute: PaymentVerificationRoute,
+  PeopleRoute: PeopleRoute,
   PerformanceTargetsRoute: PerformanceTargetsRoute,
   PrivacyRoute: PrivacyRoute,
   PromotionsRoute: PromotionsRoute,

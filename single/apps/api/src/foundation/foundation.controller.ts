@@ -1,3 +1,4 @@
+import { workforce } from './workforce.js';
 import { PhoneEncryptionService } from '../privacy/phone-encryption.service.js';
 import { activation } from './activation.js';
 import { closeCommand, dailyReview, reviewRights } from './daily-review.js';
@@ -37,6 +38,50 @@ export class FoundationController {
     private auth: AuthService,
     private encryption: PhoneEncryptionService,
   ) {}
+  @Get(':propertyId/people')
+  @Header('Cache-Control', 'no-store')
+  people(@CurrentUser() actor: StaffUserData, @Param('propertyId', ParseUUIDPipe) p: string) {
+    return this.db.$transaction((tx) => workforce(tx, p, actor, this.encryption), {
+      isolationLevel: 'RepeatableRead',
+      timeout: 15000,
+    });
+  }
+  @Post(':propertyId/people')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  submitPeople(
+    @CurrentUser() actor: StaffUserData,
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @Body(
+      new ZodValidationPipe(
+        input.extend({
+          fields: z
+            .record(
+              z
+                .string()
+                .trim()
+                .regex(/^[A-Za-z ]{1,32}$/),
+              z.string().trim().max(12000),
+            )
+            .refine((d) => Object.keys(d).length <= 45),
+        }),
+      ),
+    )
+    body: Input,
+    @Headers('x-step-up-token') step?: string,
+  ) {
+    if (body.kind !== 'Request' && !this.auth.verifyStepUp(step, actor.id))
+      throw new ForbiddenException({
+        error: { code: 'STEP_UP_REQUIRED', message: 'Verify your identity before continuing.' },
+      });
+    return this.db.$transaction(
+      async (tx) => {
+        await lock(tx, p);
+        return workforce(tx, p, actor, this.encryption, body);
+      },
+      { timeout: 15000 },
+    );
+  }
   @Get()
   @Header('Cache-Control', 'no-store')
   async properties(@CurrentUser() actor: StaffUserData) {

@@ -182,6 +182,7 @@ export const adminPages = {
   'access/staff': 'Staff Management',
   'access/live-test': 'LIVE TEST Accounts',
   'access/shifts': 'Shift Management',
+  'access/people': 'People & Payroll',
   'access/departments': 'Departments',
   'access/job-titles': 'Job Titles',
   'access/cards': 'Badge & PIN · ID Cards',
@@ -384,6 +385,7 @@ const icons: Record<keyof typeof adminPages, LucideIcon> = {
   'access/staff': Users,
   'access/live-test': FlaskConical,
   'access/shifts': CalendarClock,
+  'access/people': CalendarClock,
   'access/departments': Building2,
   'access/job-titles': BriefcaseBusiness,
   'access/cards': BadgeCheck,
@@ -438,6 +440,7 @@ const keywords: Partial<Record<keyof typeof adminPages, string>> = {
     'staff login idle logout session duration invitation email expiry password reset MFA',
   'access/staff-mcp':
     'model context protocol integration tools specification roadmap operations approval',
+  'access/people': 'HR pay salary grade payroll statutory pension tax people',
   'access/shifts':
     'shift management rota staff roster times schedule templates outlets individual overrides',
   'access/departments': 'staff department directory profile invitation',
