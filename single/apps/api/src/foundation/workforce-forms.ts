@@ -73,6 +73,55 @@ form(
   'After the last paid day, request administrator approval to disable this linked operational login immediately. Multi-hotel and privileged accounts require separate security review.',
 );
 
+form(
+  'Duty',
+  'Plan a shift',
+  'Roster',
+  'time',
+  'employee outlet arrival departure breakMinutes reference',
+  'Schedule a future shift. Check staffing coverage and approved leave first.',
+);
+form(
+  'Cover',
+  'Swap or replace',
+  'Roster',
+  'hr',
+  'dutyRef employee reference',
+  'Select the duty and replacement. Obtain both consents first. Record each side of a swap separately.',
+);
+form(
+  'Staffing',
+  'Daily staffing target',
+  'Roster',
+  'hr',
+  'outlet day units reference',
+  'Plan distinct staff per day and outlet. The latest approval replaces an earlier target.',
+);
+form(
+  'PunchFile',
+  'Import attendance',
+  'Roster',
+  'hr',
+  'providerLines reference',
+  'Clock export without a header. One line per interval with staff number, local start and end (YYYY-MM-DDTHH:mm), unpaid minutes, outlet and device event ID. Never enter biometric templates.',
+);
+form(
+  'Premium',
+  'Shift premiums',
+  'QR Admin',
+  'admin',
+  'outlet start minutes extraRate nightRate holidayRate reference',
+  'Set regular minutes per interval and additional NGN per hour. Night is 22:00 to 06:00. Night and holiday pay stack, breaks are prorated and approved manual overtime overrides automatic overtime.',
+);
+form(
+  'Holiday',
+  'Holiday calendar',
+  'QR Admin',
+  'admin',
+  'day title reference',
+  'Approve a hotel holiday for additional pay. Overnight work is split at midnight for premiums.',
+);
+
 const modes = ['Unresolved', 'Enabled', 'Exempt', 'External'];
 const features = [
   'recruitment',
@@ -581,7 +630,12 @@ export function validate(kind: string, v: Data) {
     if (type === 'number')
       requireThat(
         amount(val) <= 100000000000 &&
-          (!((k.endsWith('Rate') && k !== 'hourlyRate') || k === 'percent') || Number(val) <= 100),
+          (!(
+            (k.endsWith('Rate') &&
+              !['hourlyRate', 'nightRate', 'extraRate', 'holidayRate'].includes(k)) ||
+            k === 'percent'
+          ) ||
+            Number(val) <= 100),
         'Check ' + k,
       );
   }

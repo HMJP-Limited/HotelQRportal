@@ -139,7 +139,19 @@ it('separates employee records, approvals, previews, provider totals and self-se
     outlet: 'Bar',
     reference,
   };
+  const duty = { ...time, arrival: '2090-01-01T22:00', departure: '2090-01-02T06:00' };
+  await submit(manager, a, 'Duty', duty);
+  await expect(create(a, 'Duty', { ...duty, reference: 'dup' })).rejects.toThrow();
+  expect(await call(worker)).toMatchObject({ roster: [{ attendance: 'Planned' }] });
+
   const work = await submit(manager, a, 'Time', time);
+  await expect(
+    create(a, 'PunchFile', {
+      providerLines: 'QA001,2026-01-01T22:00,2026-01-02T06:00,30,Bar,EV1',
+      reference,
+    }),
+  ).rejects.toThrow();
+
   const period = '2026-01';
   await submit(pay, peer, 'Overtime', {
     employee,

@@ -5,6 +5,7 @@ import {
   outcome,
   settlementKinds,
 } from './payroll-settlement.js';
+import { duties, rosterReport, rotaCheck, rosterKinds } from './rota.js';
 import { career, letterPDF, revokeAtExit } from './lifecycle.js';
 import { payrollCsv, accumulate, cleanScan, privateSlip } from './people-output.js';
 import {
@@ -33,6 +34,7 @@ type RecordRow = Entry & {
 };
 type Stored = Omit<RecordRow, 'fields' | 'reason'> & { sealed: string; reason: string | null };
 const gates: Data = {
+  ...Object.fromEntries(rosterKinds.map((k) => [k, 'timekeeping'])),
   Vacancy: 'recruitment',
   Selection: 'recruitment',
   Letter: 'recruitment',
@@ -203,7 +205,7 @@ export async function workforce(
     if (k === 'Tools') return admin;
     if (k === 'Document') return hr;
     if (k === 'Request') return hr || r.author === who;
-    if (k === 'Time' || k === 'Leave')
+    if (['Time', 'Leave', 'Duty', 'Cover'].includes(k))
       return teamScope(r.fields) || (!!me && me.id === r.fields.employee);
     if (k === 'Policy' || k === 'Grade' || k === 'Calendar') return admin || hr || pay || review;
     if (k === 'Run' || k === 'Supplement') return pay || review;
@@ -393,13 +395,17 @@ export async function workforce(
           .join(','),
     );
     const options = (k: string, key: string) => {
+      if (key === 'dutyRef')
+        return duties(rows)
+          .filter((d) => d.arrival > hotel.now)
+          .map((d) => [d.reference, d.reference + ' · ' + d.arrival + ' · ' + d.outlet]);
       if (key === 'vacancy')
         return rows
           .filter((x) => x.kind === 'Vacancy')
           .map((x) => [x.fields.code, x.fields.code + ' · ' + x.fields.position]);
       if (key === 'employee')
         return employees
-          .filter((x) => !['Time', 'Leave'].includes(k) || teamScope({ employee: x.id }))
+          .filter((x) => !['Time', 'Leave', 'Duty'].includes(k) || teamScope({ employee: x.id }))
           .map((e) => [e.id, e.fields.number + ' · ' + e.fields.legalName]);
       if (key === 'login' || key === 'supervisor')
         return Array.from(new Map(staff.map((x) => [x.id, x.name])));
@@ -522,6 +528,16 @@ export async function workforce(
     }));
     return {
       today: hotel.today,
+      roster:
+        policy?.timekeeping === 'Enabled'
+          ? rosterReport(rows, hotel.now)
+              .filter((d) => teamScope(d) || me?.id === d.employee)
+              .map((d) => ({
+                ...d,
+                employee: employees.find((e) => e.id === d.employee)?.fields.number ?? '',
+              }))
+              .sort((a, b) => b.arrival.localeCompare(a.arrival))
+          : undefined,
       settlements: desk
         ? reconciled.map((x) => position(x, rows)).sort((a, b) => b.period.localeCompare(a.period))
         : undefined,
@@ -729,6 +745,62 @@ export async function workforce(
     requireThat(page, 'Missing document page');
   }
   requireThat(!gates[k] || policy?.[gates[k]] === 'Enabled', 'Disabled by policy');
+  if (k === 'Duty') permit(teamScope(v));
+  if (rosterKinds.includes(k)) rotaCheck(k, v, rows, hotel.now);
+  if (k === 'PunchFile') {
+    permit(hr);
+    const times: Data[] = [];
+    for (const line of v.providerLines.split(/\r?\n/)) {
+      const parts = line.split(',').map((x) => x.trim());
+      const [number, arrival, departure, breakMinutes, outlet, reference] = parts;
+      const employee = employees.find((e) => e.fields.number === number);
+      requireThat(
+        parts.length === 6 &&
+          employee &&
+          employee.id !== me?.id &&
+          (!target || employee.fields.login !== target.author) &&
+          departure <= hotel.now,
+        'Check event, staff and local timestamps',
+      );
+      const t = { employee: employee.id, arrival, departure, breakMinutes, outlet, reference };
+      validate('Time', t);
+      interval(t);
+      const own = rows.filter((x) => x.fields.employee === employee.id);
+      requireThat(
+        own.some(
+          (x) =>
+            x.kind === 'Contract' &&
+            arrival >= x.fields.start &&
+            departure <= dayOffset(x.fields.end, 1) + 'T00:00',
+        ) && !own.some((x) => x.kind === 'Exit' && x.fields.day < departure.slice(0, 10)),
+        'Outside employment',
+      );
+      requireThat(
+        !rows.some((x) => x.kind === 'Run' && x.fields.period === arrival.slice(0, 7)) &&
+          !own.some(
+            (x) =>
+              x.kind === 'Leave' &&
+              arrival < dayOffset(x.fields.end, 1) &&
+              departure > x.fields.start + 'T00:00',
+          ) &&
+          ![...times, ...rows.filter((x) => x.kind === 'Time').map((x) => x.fields)].some(
+            (x) =>
+              x.reference === reference ||
+              (x.employee === t.employee && arrival < x.departure && departure > x.arrival),
+          ),
+        'Duplicate event, overlap or locked payroll',
+      );
+      times.push(t);
+    }
+    if (deciding)
+      for (const t of times) {
+        const sealed = crypto.encrypt(
+          JSON.stringify({ fields: t, reason: 'Attendance import ' + target!.id }),
+        );
+        await tx.$executeRaw`insert into workforce_records(property_id,id,author,kind,sealed,decision,reviewer,decided) values(${p},gen_random_uuid()::text,${target!.author},'Time',${sealed},'Approved',${who},clock_timestamp())`;
+      }
+  }
+
   career(k, v, rows, hotel.today);
   if (k === 'Departure') {
     requireThat(v.day === hotel.today || (deciding && v.day <= hotel.today), 'Use the hotel date');

@@ -1,3 +1,4 @@
+import { premiums } from './rota.js';
 import { amount, dayOffset, days, requireThat, type Data } from './model.js';
 
 export type Entry = { id: string; kind: string; fields: Data };
@@ -89,9 +90,12 @@ export function payslip(rows: Entry[], employee: string, period: string) {
     lines
       .filter((x) => x.fields.category === category)
       .reduce((sum, x) => sum + amount(x.fields.value), 0);
-  const overtime = person
-    .filter((x) => x.kind === 'Overtime' && x.fields.period === period)
-    .reduce((n, x) => n + ratio(amount(x.fields.hourlyRate), Number(x.fields.minutes), 60), 0);
+  const extra = premiums(rows, employee, period);
+  const overtime =
+    extra.overtime +
+    person
+      .filter((x) => x.kind === 'Overtime' && x.fields.period === period)
+      .reduce((n, x) => n + ratio(amount(x.fields.hourlyRate), Number(x.fields.minutes), 60), 0);
   // Cumulative rounding distributes every kobo once in stable employee order.
   let serviceShare = 0;
   for (const pool of rows.filter((x) => x.kind === 'Pool' && x.fields.period === period)) {
@@ -110,6 +114,8 @@ export function payslip(rows: Entry[], employee: string, period: string) {
       .filter((r) => r.fields.treatment === mode)
       .reduce((n, r) => n + amount(r.fields.value), 0);
   const variable =
+    extra.night +
+    extra.holiday +
     correction('Arrears') +
     overtime +
     serviceShare +
@@ -190,6 +196,8 @@ export function payslip(rows: Entry[], employee: string, period: string) {
     other,
     variable,
     overtime,
+    nightPremium: extra.night,
+    holidayPremium: extra.holiday,
     serviceShare,
     gross,
     employeePension,

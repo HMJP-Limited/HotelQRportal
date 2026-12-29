@@ -1,0 +1,139 @@
+import { amount, dayOffset, requireThat, type Data } from './model.js';
+import { interval, type Entry } from './pay-engine.js';
+export const rosterKinds = ['Duty', 'Cover', 'Staffing', 'PunchFile', 'Premium', 'Holiday'];
+export function duties(rows: Entry[]) {
+  return rows
+    .filter((x) => x.kind === 'Duty')
+    .map(
+      ({ fields: d }) =>
+        ({
+          ...d,
+          employee:
+            rows.find((r) => r.kind === 'Cover' && r.fields.dutyRef === d.reference)?.fields
+              .employee ?? d.employee,
+        }) as Data,
+    );
+}
+const overlap = (a: Data, b: Data) => a.arrival < b.departure && a.departure > b.arrival;
+export function rotaCheck(k: string, v: Data, rows: Entry[], now: string) {
+  const plan = duties(rows);
+  if (k === 'Cover' || k === 'Duty') {
+    const job = k === 'Duty' ? v : plan.find((d) => d.reference === v.dutyRef);
+    requireThat(
+      job && job.arrival > now && Number.isInteger(+job.breakMinutes),
+      'Choose a future duty',
+    );
+    interval(job);
+    requireThat(
+      k === 'Duty' ? !plan.some((d) => d.reference === v.reference) : job.employee !== v.employee,
+      'Duplicate roster or replacement',
+    );
+    const own = rows.filter((x) => x.fields.employee === v.employee);
+    requireThat(
+      own.some(
+        (x) =>
+          x.kind === 'Contract' &&
+          job.arrival >= x.fields.start &&
+          job.departure <= dayOffset(x.fields.end, 1) + 'T00:00',
+      ) && !own.some((x) => x.kind === 'Exit' && x.fields.day < job.departure.slice(0, 10)),
+      'Check contract coverage',
+    );
+    requireThat(
+      !plan.some((d) => d.employee === v.employee && overlap(job, d)) &&
+        !own.some(
+          (x) =>
+            x.kind === 'Leave' &&
+            job.arrival < dayOffset(x.fields.end, 1) &&
+            job.departure > x.fields.start + 'T00:00',
+        ),
+      'Duty or leave conflict',
+    );
+  }
+  if (k === 'Staffing')
+    requireThat(Number.isInteger(+v.units) && +v.units > 0, 'Check planned headcount');
+  if (k === 'Premium')
+    requireThat(
+      +v.minutes > 0 && +v.minutes <= 1440 && Number.isInteger(+v.minutes),
+      'Check regular minutes',
+    );
+}
+export function rosterReport(rows: Entry[], now: string) {
+  const plans = duties(rows);
+  return plans.map((d) => {
+    const worked = rows
+      .filter(
+        (x) =>
+          x.kind === 'Time' &&
+          x.fields.employee === d.employee &&
+          x.fields.outlet === d.outlet &&
+          overlap(d, x.fields),
+      )
+      .map((x) => x.fields)
+      .sort((a, b) => a.arrival.localeCompare(b.arrival));
+    const first = worked[0];
+    const late = first
+      ? Math.max(0, (Date.parse(first.arrival + 'Z') - Date.parse(d.arrival + 'Z')) / 60000)
+      : 0;
+    const day = d.arrival.slice(0, 10);
+    const need = rows.find(
+      (r) => r.kind === 'Staffing' && r.fields.day === day && r.fields.outlet === d.outlet,
+    )?.fields.units;
+    return {
+      employee: d.employee,
+      duty: d.reference,
+      outlet: d.outlet,
+      arrival: d.arrival,
+      departure: d.departure,
+      attendance: first
+        ? late
+          ? 'Late'
+          : 'Present'
+        : d.departure <= now
+          ? 'Absent'
+          : d.arrival <= now
+            ? 'Due'
+            : 'Planned',
+      lateMinutes: String(late),
+      coverage:
+        new Set(
+          plans
+            .filter((p) => p.outlet === d.outlet && p.arrival.startsWith(day))
+            .map((p) => p.employee),
+        ).size +
+        ' / ' +
+        (need ?? '—'),
+    };
+  });
+}
+export function premiums(rows: Entry[], employee: string, period: string) {
+  let overtime = 0,
+    night = 0,
+    holiday = 0;
+  for (const x of rows.filter(
+    (x) =>
+      x.kind === 'Time' && x.fields.employee === employee && x.fields.arrival.startsWith(period),
+  )) {
+    const d = x.fields;
+    const rule = rows
+      .filter(
+        (r) => r.kind === 'Premium' && r.fields.start <= d.arrival && r.fields.outlet === d.outlet,
+      )
+      .sort((a, b) => b.fields.start.localeCompare(a.fields.start))[0]?.fields;
+    if (!rule) continue;
+    const { start, end, minutes } = interval(d);
+    const holidays = new Set(rows.filter((r) => r.kind === 'Holiday').map((r) => r.fields.day));
+    let n = 0,
+      h = 0;
+    for (let i = start; i < end; i++) {
+      const t = new Date(i * 60000);
+      if (t.getUTCHours() >= 22 || t.getUTCHours() < 6) n++;
+      if (holidays.has(t.toISOString().slice(0, 10))) h++;
+    }
+    const pay = (rate: string, m: number) => Math.round((amount(rate) * m) / 60);
+    night += pay(rule.nightRate, Math.round((n * minutes) / (end - start)));
+    holiday += pay(rule.holidayRate, Math.round((h * minutes) / (end - start)));
+    if (!rows.some((r) => r.kind === 'Overtime' && r.fields.work === x.id))
+      overtime += pay(rule.extraRate, Math.max(0, minutes - Number(rule.minutes)));
+  }
+  return { night, holiday, overtime };
+}

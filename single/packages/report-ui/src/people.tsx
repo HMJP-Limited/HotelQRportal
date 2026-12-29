@@ -44,6 +44,7 @@ type Settlement = {
   liabilities: { creditor: string; due: string; applied: string; remaining: string }[];
 };
 type State = {
+  roster?: Fields[];
   settlements?: Settlement[];
   canCertify?: boolean;
   today: string;
@@ -502,7 +503,13 @@ export function People({
     forms = state?.forms ?? [];
   const pending = records.filter((r) => r.canReview);
   const areas = Array.from(
-    new Set(['Overview', 'Reviews', ...forms.map((x) => x.area), ...records.map((x) => x.area)]),
+    new Set([
+      'Overview',
+      'Reviews',
+      ...(state?.roster?.length ? ['Roster'] : []),
+      ...forms.map((x) => x.area),
+      ...records.map((x) => x.area),
+    ]),
   );
   const shown = (
     area === 'Reviews' ? pending : records.filter((r) => area === 'Overview' || area === r.area)
@@ -777,6 +784,28 @@ export function People({
                 {x.number} · {x.type} · {x.days} days remaining
               </p>
             ))}
+          {area === 'Roster' && !!state.roster?.length && (
+            <div className="pp-scroll">
+              <table>
+                <thead>
+                  <tr>
+                    {Object.keys(state.roster[0]).map((k) => (
+                      <th key={k}>{label(k)}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {state.roster.map((d) => (
+                    <tr key={d.duty}>
+                      {Object.entries(d).map(([k, v]) => (
+                        <td key={k}>{v}</td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
           {area === 'Settlement' && state.settlements && !form && (
             <SettlementDesk
               selected={selected}
