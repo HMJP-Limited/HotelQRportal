@@ -1,3 +1,4 @@
+import { manage, managementBook, monthEnds } from './management-accounts.js';
 import { closedPeriodChanges } from './closed-period-changes.js';
 import { closeBlocks } from './close-blocks.js';
 import { tradingCalendar } from './trading-calendar.js';
@@ -170,6 +171,7 @@ export async function overview(c: Scope, day: string) {
     verified: lookup(c, 'Balance', day + '/' + a.account)?.data.key === a.fingerprint,
   }));
   return {
+    management: await managementBook(c, day, names),
     days,
     names,
     ledger,
@@ -229,6 +231,52 @@ export async function periodGuard(tx: Tx, p: string, k: string, day: string, zon
 }
 export async function finance(c: Ctx, k: string, v: Data, id: string) {
   const { tx, p } = c;
+  if (
+    [
+      'OperatingBudget',
+      'TradeBill',
+      'ApplyBill',
+      'CashPlan',
+      'AccrualPlan',
+      'StopAccrual',
+    ].includes(k)
+  )
+    return manage(c, k, v, id, await ledgerNames(tx, p));
+  if (k === 'YearEnd') {
+    requireThat(v.day.endsWith('-12-31') && v.day < c.today, 'Choose a completed calendar year');
+    const closed = await periods(tx, p);
+    const certs = monthEnds(v.day.slice(0, 4)).map((day) => {
+      const cert = lookup(c, 'CertifyMonth', day);
+      requireThat(
+        cert &&
+          closed.some(
+            (x) =>
+              x.day === day && x.document === cert.data.document && x.fingerprint === cert.data.key,
+          ),
+        'Certify every month against the current closed ledger',
+      );
+      return cert.data.key;
+    });
+    const key = digest(certs);
+    requireThat(lookup(c, k, v.day)?.data.key !== key, 'Year already certified');
+    const [drift] = await tx.$queryRaw<
+      unknown[]
+    >`select from store_periods22 where property_id=${p} and through_day<=${v.day}::date and opened_by is not null and not exists(select from store_periods22 s where s.property_id=${p} and s.through_day=store_periods22.through_day and s.opened_by is null)`;
+    requireThat(!drift, 'Resolve reopened periods');
+    return save(
+      c,
+      k,
+      v.day,
+      {
+        ...v,
+        key,
+        rollForward: dayOffset(v.day, 1),
+        basis: 'Opening balances use the certified cumulative ledger',
+      },
+      id,
+    );
+  }
+
   if (k === 'BankIssue' || k === 'ClearBank') {
     const code = v.reference.trim().toLowerCase(),
       old = lookup(c, 'BankIssue', code);

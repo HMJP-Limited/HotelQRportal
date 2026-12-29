@@ -25,6 +25,7 @@ export const builtins: Record<string, string[]> = {
       'ITF',
       'Recoveries',
     ].map((x) => x + ' payable'),
+    'Accrued expenses',
     'Guest advances',
     'Trade payables',
     'Goods received',

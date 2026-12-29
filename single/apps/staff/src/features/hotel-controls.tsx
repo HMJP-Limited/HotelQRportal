@@ -72,6 +72,28 @@ function Accounts({
   return (
     <>
       <section>
+        {f.management && (
+          <>
+            <h2>Management accounts · {d.day}</h2>
+            {(
+              [
+                ['Month to date by department', f.management.profit],
+                ['Invoices and scheduled payments', f.management.bills],
+                ['Projected cash including overdue invoices', f.management.plan],
+              ] as [string, Data[]][]
+            ).map(([title, rows]) => (
+              <details key={title} open={title.startsWith('Month')}>
+                <summary>
+                  {title} · {rows.length}
+                </summary>
+                {table(
+                  Object.keys(rows[0] ?? {}).map(label),
+                  rows.map((x) => Object.values(x)),
+                )}
+              </details>
+            ))}
+          </>
+        )}
         <h2>Seven-day reconciliation</h2>
         <p>
           Through {d.day} · {f.days.filter((x) => x.signed).length} of 7 signed ·{' '}

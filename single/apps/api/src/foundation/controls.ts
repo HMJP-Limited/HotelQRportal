@@ -212,7 +212,15 @@ export async function command(c: Ctx, request: Input) {
         v.total ||
         (v.salary ? String((amount(v.salary) + amount(v.allowance)) / 100) : v.actual) ||
         '0';
-      const two = Number(policy.limit) > 0 && Math.abs(amount(size, true)) > amount(policy.limit);
+      const exposure =
+        k === 'AccrualPlan'
+          ? amount(size) *
+            (1 +
+              (Number(v.end.slice(0, 4)) - Number(v.start.slice(0, 4))) * 12 +
+              Number(v.end.slice(5, 7)) -
+              Number(v.start.slice(5, 7)))
+          : Math.abs(amount(size, true));
+      const two = Number(policy.limit) > 0 && exposure > amount(policy.limit);
       const eligible = new Set(
         c.staff
           .filter(

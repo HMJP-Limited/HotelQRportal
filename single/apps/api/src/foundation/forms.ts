@@ -262,6 +262,69 @@ form(
   true,
 );
 form(
+  'OperatingBudget',
+  'Monthly expense budget',
+  'Accounts',
+  'finance',
+  'location day total reference',
+  'Select any day in the budget month. Compare approved budgets with actual outlet expenses.',
+  true,
+);
+form(
+  'TradeBill',
+  'Supplier or customer invoice',
+  'Accounts',
+  'finance',
+  'code side party location ledger day total reference',
+  'Use only for invoices outside existing purchasing and sales. Select an income or expense ledger and scheduled settlement date.',
+  true,
+);
+form(
+  'ApplyBill',
+  'Apply invoice payment',
+  'Accounts',
+  'finance',
+  'invoice tender total reference',
+  'Match independent bank or cash evidence. Partial payments are supported. This records an existing payment.',
+  true,
+);
+form(
+  'CashPlan',
+  'Forecast cash movement',
+  'Accounts',
+  'finance',
+  'code side day total reference',
+  'Add future cash movements outside registered invoices. No ledger posting.',
+  true,
+);
+form(
+  'AccrualPlan',
+  'Monthly accrual',
+  'Accounts',
+  'finance',
+  'code location ledger start end total reference',
+  'Monthly expense provision starting on the first of the month. Review total exposure for the entire term. Posts to accrued expenses while active.',
+  true,
+);
+form(
+  'StopAccrual',
+  'Stop monthly accrual',
+  'Accounts',
+  'finance',
+  'code reference',
+  'Stop future postings for this schedule. Review previous accruals separately.',
+  true,
+);
+form(
+  'YearEnd',
+  'Verify annual close',
+  'Accounts',
+  'finance',
+  'day evidence',
+  'Verify twelve certified months and carry the closed balances into January. Use 31 December.',
+  true,
+);
+form(
   'CertifyMonth',
   'Certify monthly statements',
   'Accounts',
@@ -338,6 +401,8 @@ const choices: Record<string, string[]> = {
   checks: ['Pass', 'Fail'],
   condition: ['Maintenance', 'Available'],
   problem: ['Chargeback', 'Unresolved deposit'],
+  side: ['Payable', 'Receivable'],
+  tender: ['Bank', 'Cash'],
   operation: ['Approve', 'Void'],
   duty: ['HR', 'Payroll', 'Housekeeping', 'Inspector', 'Auditor'],
   action: ['Grant', 'Revoke'],

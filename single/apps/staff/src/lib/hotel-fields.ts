@@ -105,7 +105,9 @@ type State = {
     overdue: boolean;
     last: string;
   } | null;
+
   finance: null | {
+    management?: { bills: Data[]; profit: Data[]; plan: Data[] };
     checks: { missing: number; unposted: number; currency: number };
     ready: boolean;
     days: { day: string; clear: boolean; signed: boolean; outlets: Row[] }[];
@@ -215,6 +217,9 @@ function options(d: State) {
         x.event,
         x.reference + ' · ' + x.debit + ' → ' + x.credit + ' · ' + Number(x.amount) / 100,
       ]),
+    invoice: d.controls
+      .filter((x) => x.kind === 'TradeBill')
+      .map((x) => [x.code, x.code + ' · ' + x.data.party]),
     ledger: (d.finance?.names || []).map((x) => [x.account, x.account]),
   };
   return Object.fromEntries(Object.entries(opts).map(([k, v]) => [k, new Map(v)]));
