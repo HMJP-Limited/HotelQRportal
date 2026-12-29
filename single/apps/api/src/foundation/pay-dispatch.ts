@@ -14,6 +14,7 @@ export async function posting(
   debit: string,
   credit: string,
   n: number,
+  location = 'shared',
 ) {
   const blocks = await tx.$queryRaw<
     unknown[]
@@ -22,7 +23,7 @@ export async function posting(
     !blocks.length && Number.isSafeInteger(n) && n > 0,
     'Check posting period and amount',
   );
-  await tx.$executeRaw`insert into store_postings(property_id,location,event,reference,debit,credit,amount) values(${p},'shared',${'payroll/' + key},${ref},${debit},${credit},${n})`;
+  await tx.$executeRaw`insert into store_postings(property_id,location,event,reference,debit,credit,amount) values(${p},${location},${'payroll/' + key},${ref},${debit},${credit},${n})`;
 }
 type Lease = {
   property_id: string;

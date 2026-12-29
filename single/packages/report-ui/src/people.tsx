@@ -1210,6 +1210,12 @@ export function People({
                                 'Register',
                                 'Journal',
                                 'Liabilities',
+                                'NHFSchedule',
+                                'HealthSchedule',
+                                'NSITFSchedule',
+                                'ITFSchedule',
+                                'SupplementRegister',
+                                'RemittanceEvidence',
                                 'AnnualRegister',
                                 'PensionSchedule',
                                 'PAYESchedule',
@@ -1219,7 +1225,7 @@ export function People({
                                   disabled={busy}
                                   onClick={() => download(k, { id: r.id })}
                                 >
-                                  {k} CSV
+                                  {k.replace(/(Schedule|Evidence|Register)$/, ' $1')} CSV
                                 </button>
                               ))}
                             </div>

@@ -31,6 +31,21 @@ export function register(months: Month[], rows: Entry[], period: string) {
         period: month,
         staff: l.number,
         employee: e.fields.legalName,
+        ...Object.fromEntries(
+          ['NHF', 'Health', 'ITF', 'NSITF'].map((s) => [
+            s + 'Id',
+            rows
+              .filter(
+                (r) =>
+                  r.kind === 'SchemeId' &&
+                  r.fields.employee === l.employee &&
+                  r.fields.fund === s &&
+                  r.fields.start.slice(0, 7) <= month,
+              )
+              .sort((a, b) => b.fields.start.localeCompare(a.fields.start))[0]?.fields.memberId ||
+              'Check identifier',
+          ]),
+        ),
         authority: d.authority,
         taxId: d.taxId,
         pfa: d.pfa,
@@ -41,15 +56,56 @@ export function register(months: Month[], rows: Entry[], period: string) {
   }
   return result.sort((a, b) => a.period.localeCompare(b.period) || a.staff.localeCompare(b.staff));
 }
-export function schedule(kind: string, items: Data[], period: string) {
+export function schedule(kind: string, items: Data[], period: string, records: Entry[] = []) {
+  const scheme = kind.replace('Schedule', '');
+  const fields: Record<string, string[]> = {
+    NHF: ['nhf'],
+    Health: ['health', 'employerHealth'],
+    NSITF: ['nsitf'],
+    ITF: ['itf'],
+  };
+  if (kind === 'SupplementRegister' || kind === 'RemittanceEvidence') {
+    const evidence = kind === 'RemittanceEvidence';
+    const lines = records
+      .filter((x) => x.kind === (evidence ? 'Remittance' : 'Supplement'))
+      .map((x) => ({
+        ...x.fields,
+        period: evidence
+          ? records.find((r) => r.id === x.fields.run)?.fields.period || ''
+          : x.fields.period,
+        staff: records.find((r) => r.id === x.fields.employee)?.fields.number || '',
+      }))
+      .filter((x) => x.period.startsWith(period.slice(0, 4) + '-') && x.period <= period);
+    return csv(
+      evidence
+        ? ['period', 'creditor', 'value', 'reference']
+        : [
+            'period',
+            'staff',
+            'gross',
+            'paye',
+            'employeePension',
+            'otherDeductions',
+            'net',
+            'employerCost',
+            'reference',
+          ],
+      lines,
+    );
+  }
   const pension = kind === 'PensionSchedule';
-  const cols = pension
-    ? ['pfa', 'rsa', 'staff', 'employee', 'period', 'employeePension', 'employerPension']
-    : ['authority', 'taxId', 'staff', 'employee', 'period', ...annualKeys];
+  const cols = fields[scheme]
+    ? [scheme + 'Id', 'staff', 'employee', 'period', 'gross', ...fields[scheme]]
+    : pension
+      ? ['pfa', 'rsa', 'staff', 'employee', 'period', 'employeePension', 'employerPension']
+      : ['authority', 'taxId', 'staff', 'employee', 'period', ...annualKeys];
   const lines = items
-    .filter((r) => kind === 'AnnualRegister' || r.period === period)
+    .filter((r) => kind === 'AnnualRegister' || kind === 'ITFSchedule' || r.period === period)
     .sort((a, b) => a[cols[0]].localeCompare(b[cols[0]]));
   requireThat(lines.length, 'No reconciled payroll');
+  return csv(cols, lines);
+}
+function csv(cols: string[], lines: Data[]) {
   return Buffer.from(
     [cols, ...lines.map((l) => cols.map((k) => l[k]))]
       .map((row) =>

@@ -49,6 +49,46 @@ form(
   'Use approved wording and the signed terms reference. Download the approved letter from the record.',
 );
 form(
+  'Custody',
+  'Uniforms, equipment and staff housing',
+  'People',
+  'hr',
+  'employee assetType assetTag movement day reference',
+  'Use a permanent unit code for each item or bed. Record a signed handover and return before reissue.',
+);
+form(
+  'Succession',
+  'Succession planning',
+  'People',
+  'hr',
+  'employee nextRole development readiness verifiedThrough reference',
+  'Record an agreed development plan and next review date. This never changes access or pay.',
+);
+form(
+  'Fitness',
+  'Occupational clearance',
+  'People',
+  'hr',
+  'employee fitness day verifiedThrough reference',
+  'Only clearance status and restricted evidence reference. Never enter diagnoses, symptoms or treatment.',
+);
+form(
+  'Signature',
+  'Signed employment letter',
+  'Recruitment',
+  'hr',
+  'letterRef signer day reference',
+  'Match the approved letter reference and recipient exactly. Retain the original signed document in secure storage.',
+);
+form(
+  'SchemeId',
+  'Contribution identifiers',
+  'Payroll',
+  'pay',
+  'employee fund memberId start reference',
+  'Use the employer-verified scheme identifier. Changes apply from this date.',
+);
+form(
   'Milestone',
   'Performance & probation',
   'People',
@@ -747,6 +787,11 @@ const choices: Record<string, string[]> = {
   learning: ['Optional', 'Required'],
   finding: ['Investigating', 'Confirmed reversal', 'Confirmed paid'],
   disposition: ['Investigating', 'Excused', 'Correction required', 'Resolved'],
+  assetType: ['Bed', 'Uniform', 'Key', 'Device', 'Equipment'],
+  movement: ['Issue', 'Return'],
+  fitness: ['Cleared', 'Review due', 'Restricted'],
+  readiness: ['Ready', 'Developing', 'Long term'],
+  fund: ['NHF', 'Health', 'NSITF', 'ITF'],
   activation: ['Paused', 'Live'],
   gateway: ['Paystack', 'Monnify', 'Flutterwave', 'CoralPay'],
   exchange: ['Disabled', 'Enabled'],

@@ -59,6 +59,10 @@ const gates: Data = {
   Points: 'servicePool',
   Schedule: 'benefits',
   Loan: 'benefits',
+  Custody: 'benefits',
+  Fitness: 'benefits',
+  Succession: 'training',
+  Signature: 'recruitment',
   Benefit: 'benefits',
   Overtime: 'timekeeping',
 };
@@ -522,6 +526,12 @@ export async function workforce(
       'Journal',
       'Register',
       'Liabilities',
+      'NHFSchedule',
+      'HealthSchedule',
+      'NSITFSchedule',
+      'ITFSchedule',
+      'SupplementRegister',
+      'RemittanceEvidence',
       'AnnualRegister',
       'PensionSchedule',
       'PAYESchedule',
@@ -534,12 +544,25 @@ export async function workforce(
       'Reconcile the preview first',
     );
     await audit('Export ' + input.kind + ' ' + run.id);
-    if (['AnnualRegister', 'PensionSchedule', 'PAYESchedule'].includes(input.kind))
+    if (
+      [
+        'NHFSchedule',
+        'HealthSchedule',
+        'NSITFSchedule',
+        'ITFSchedule',
+        'SupplementRegister',
+        'RemittanceEvidence',
+        'AnnualRegister',
+        'PensionSchedule',
+        'PAYESchedule',
+      ].includes(input.kind)
+    )
       return {
         content: schedule(
           input.kind,
           register(reconciled, rows, run.fields.period),
           run.fields.period,
+          rows,
         ),
       };
     return { content: payrollCsv(input.kind, run.fields.period, run.lines) };
@@ -875,6 +898,79 @@ export async function workforce(
                 .disposition || 'Open',
           })),
       });
+    if (hr) {
+      const active = employees.filter(
+        (e) =>
+          !rows.some(
+            (r) => r.kind === 'Exit' && r.fields.employee === e.id && r.fields.day < hotel.today,
+          ),
+      );
+      const tree = active.map((e) => {
+        const x = profile(e.id)!.fields;
+        return {
+          staff: e.fields.number,
+          name: e.fields.legalName,
+          department: x.department,
+          position: x.position,
+          supervisor:
+            employees.find((t) => t.fields.login === x.supervisor)?.fields.legalName ||
+            x.supervisor ||
+            'Unassigned',
+        };
+      });
+      sheets.push(
+        { area: 'People', title: 'Reporting lines', rows: tree },
+        {
+          area: 'People',
+          title: 'Headcount',
+          rows: [...new Set(tree.map((x) => x.department))].map((department) => ({
+            department,
+            people: String(tree.filter((x) => x.department === department).length),
+          })),
+        },
+      );
+      const latest = rows.filter(
+        (x, i) =>
+          ['Custody', 'Milestone', 'Fitness', 'Succession'].includes(x.kind) &&
+          rows.findIndex(
+            (y) =>
+              y.kind === x.kind &&
+              (x.kind === 'Custody'
+                ? x.fields.assetTag.toLowerCase() === y.fields.assetTag.toLowerCase()
+                : x.fields.employee === y.fields.employee &&
+                  x.fields.goal === y.fields.goal &&
+                  x.fields.milestone === y.fields.milestone),
+          ) === i,
+      );
+      const name = (x: RecordRow) =>
+        employees.find((e) => e.id === x.fields.employee)?.fields.number || '';
+      sheets.push(
+        {
+          area: 'People',
+          title: 'Outstanding handovers',
+          rows: latest
+            .filter((x) => x.kind === 'Custody' && x.fields.movement === 'Issue')
+            .map((x) => ({
+              staff: name(x),
+              item: x.fields.assetType,
+              unit: x.fields.assetTag,
+              since: x.fields.day,
+            })),
+        },
+        {
+          area: 'People',
+          title: 'Reviews due within 30 days',
+          rows: latest
+            .filter((x) => x.fields.verifiedThrough <= dayOffset(hotel.today, 30))
+            .map((x) => ({
+              staff: name(x),
+              review: x.fields.milestone || x.kind,
+              due: x.fields.verifiedThrough,
+              status: x.fields.verifiedThrough < hotel.today ? 'Expired' : 'Due soon',
+            })),
+        },
+      );
+    }
     const records = all.filter(canSee).map((r) => ({
       ...r,
       reconciled:
@@ -1157,6 +1253,49 @@ export async function workforce(
     delete copy.merchant;
     validate(k, copy);
   } else validate(k, v);
+  if (k === 'Custody') {
+    const item = rows.find(
+      (r) => r.kind === k && r.fields.assetTag.toLowerCase() === v.assetTag.toLowerCase(),
+    )?.fields;
+    requireThat(
+      v.day <= hotel.today &&
+        (!item || (item.day <= v.day && item.assetType === v.assetType)) &&
+        (v.movement === 'Return'
+          ? item?.movement === 'Issue' && item.employee === v.employee
+          : item?.movement !== 'Issue'),
+      'Check owner, date and current custody',
+    );
+  }
+  if (k === 'Fitness' || k === 'Succession')
+    requireThat(
+      v.verifiedThrough >= hotel.today && (!v.day || v.day <= hotel.today),
+      'Check review dates',
+    );
+  if (k === 'Signature')
+    requireThat(
+      v.day <= hotel.today &&
+        rows.some(
+          (r) =>
+            r.kind === 'Letter' &&
+            r.fields.reference === v.letterRef &&
+            r.fields.recipient === v.signer,
+        ) &&
+        !rows.some((r) => r.kind === k && r.fields.letterRef === v.letterRef),
+      'Check existing signature, letter and signer',
+    );
+  if (k === 'SchemeId')
+    requireThat(
+      !rows.some(
+        (r) =>
+          r.kind === k &&
+          r.fields.fund === v.fund &&
+          (r.fields.employee === v.employee
+            ? r.fields.start === v.start
+            : r.fields.memberId === v.memberId),
+      ),
+      'Duplicate scheme ID or date',
+    );
+
   if (k === 'Guide') {
     requireThat(
       (v.audience === 'All' || staff.some((x) => x.role === v.audience)) &&
@@ -1401,17 +1540,43 @@ export async function workforce(
         liabilities.reduce((n, x) => n + amount(x.due), 0) === amount(board.cost),
         'Unbalanced payroll',
       );
-      for (const x of liabilities)
-        if (!old && amount(x.due))
-          await posting(
-            tx,
-            p,
-            target.id + '/' + x.creditor,
-            v.reference,
-            'Payroll expense',
-            x.creditor + ' payable',
-            amount(x.due),
-          );
+      if (!old) {
+        const outlets = await tx.outlet.findMany({
+          where: { propertyId: p },
+          select: { id: true, nameI18n: true },
+        });
+        for (const [index, line] of run.lines.entries()) {
+          const month = run.fields.period || extra?.fields.period || hotel.today.slice(0,7);
+          const contract = rows
+            .filter(
+              (r) =>
+                ['Contract', 'Assignment'].includes(r.kind) &&
+                r.fields.employee === line.employee &&
+                r.fields.start.slice(0, 7) <= month &&
+                r.fields.end.slice(0, 7) >= month,
+            )
+            .sort((a, b) => b.fields.start.localeCompare(a.fields.start))[0]?.fields;
+          const unit =
+            outlets.find(
+              (o) => o.id === contract?.outlet || (o.nameI18n as Data)?.en === contract?.outlet,
+            )?.id || 'shared';
+          const part = position({ ...run, lines: [line] }, rows);
+          for (const x of extra
+            ? liabilities
+            : [...part.liabilities, { creditor: 'Salary', due: part.net }])
+            if (amount(x.due))
+              await posting(
+                tx,
+                p,
+                target.id + '/' + index + '/' + x.creditor,
+                v.reference,
+                'Payroll expense',
+                x.creditor + ' payable',
+                amount(x.due),
+                unit,
+              );
+        }
+      }
     }
   }
 
