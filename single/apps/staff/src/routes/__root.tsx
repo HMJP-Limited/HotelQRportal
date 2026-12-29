@@ -87,8 +87,17 @@ export const Route = createRootRouteWithContext<RouterContext>()({
           search: { propertyId: gm.propertyId },
           replace: true,
         });
-      if (user.roles.every((r) => r.role === 'stock_keeper'))
-        throw redirect({ to: '/stores', replace: true });
+      if (user.roles.every((r) => ['stock_keeper', 'supervisor'].includes(r.role)))
+        throw redirect({
+          to: '/hotel-operations',
+          search: {
+            propertyId:
+              user.roles.find(
+                (r) => r.propertyId === (location.search as { propertyId?: string }).propertyId,
+              )?.propertyId ?? user.roles[0]!.propertyId,
+          },
+          replace: true,
+        });
       if (user.roles.every((r) => ['accountant', 'manager'].includes(r.role)))
         throw redirect({ to: '/accounts', replace: true });
       if (

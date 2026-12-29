@@ -178,6 +178,7 @@ const actions: Record<string, string[]> = {
   Resolve: ['note'],
   Deliver: ['qty', 'lot', 'expires', 'cost', 'note'],
   Invoice: ['invoice', 'total', 'due', 'expense'],
+  PostAdjustment: ['note'],
   Post: ['note'],
   Counted: ['count'],
   Recount: ['count'],
@@ -209,6 +210,7 @@ const commandNames: Record<string, string> = {
   RefundDeposit: 'Return containers',
   Issue: 'Department or minibar issue',
   Deposit: 'Returnable packaging',
+  PostAdjustment: 'Post approved stock correction',
   Post: 'Send to Finance',
   Deliver: 'Receive goods',
   ReturnCredit: 'Record credit',
@@ -582,9 +584,20 @@ async function context(tx: Tx, p: string, user: StaffUserData, grant: boolean) {
       Choice[]
     >`select s.id,concat('Room ',r.number,' · ',s."folioRef") name from room_stays s join rooms r on r.id=s."roomId" where r."propertyId"=${p} and s."folioGroupId" is null and s.source='local_ledger' order by s."checkedInAt" desc`;
   }
+  const correction = (key: 'request' | 'review' | 'post', loc?: string | null) =>
+    !blindOnly &&
+    stock &&
+    (admin ||
+      !!user.grants?.some(
+        (g) =>
+          g.propertyId === p &&
+          (!loc || !g.outletId || g.outletId === loc) &&
+          g.tasks.some((t) => t === 'correction.' + key),
+      ));
   const forms = Object.keys(requestForms).filter(
     (k) =>
       admin ||
+      (k === 'Adjustment' && correction('request')) ||
       (stock &&
         ['Count', 'Transfer', 'Shipment', 'Loss', 'Pour', 'Incident', 'Handover'].includes(k)) ||
       (accounts &&
@@ -619,6 +632,7 @@ async function context(tx: Tx, p: string, user: StaffUserData, grant: boolean) {
       (procurement && k === 'Order'),
   );
   return {
+    correction,
     staffId: user.id,
     admin,
     duties,
@@ -4198,6 +4212,22 @@ function highValue(c: Context, loc: string, item: string, delta: number) {
   return limit > 0 && delta !== 0 && (cost == null || Math.abs(delta) * cost >= limit * 100);
 }
 function allowed(c: Context, d: Doc, who: string) {
+  if (d.kind === 'Adjustment') {
+    if (d.state === 'Requested')
+      return d.author === who
+        ? ['Cancel']
+        : c.correction('review', d.source)
+          ? ['Approve', 'Reject']
+          : [];
+    if (
+      d.state === 'Approved' &&
+      who !== d.author &&
+      who !== d.data.approver &&
+      c.correction('post', d.source)
+    )
+      return ['PostAdjustment'];
+    return [];
+  }
   if (!c.stock && !c.accounts) return [];
   return (
     access27(c, d, who) ??
@@ -4267,7 +4297,7 @@ function visible(c: Context, d: Doc) {
     (d.kind === 'Order' &&
       canAt(c, d.source, 'Custodian', 'Procurement', 'Store manager') &&
       lineList(d).every((l) => c.products.some((i) => i.id === l.item))) ||
-    (['Transfer', 'Count', 'Loss'].includes(d.kind) &&
+    (['Transfer', 'Count', 'Loss', 'Adjustment'].includes(d.kind) &&
       (!c.scope ||
         (!!d.source && c.scope.has(d.source)) ||
         (!!d.destination && c.scope.has(d.destination))) &&
@@ -4583,7 +4613,11 @@ async function openDoc(tx: Tx, p: string, c: Context, d: Doc) {
       check(money(v.cost) * units(v.qty) <= 2147483647, 'Deposit exceeds limit.');
     if (kind === 'Purchase') await budgetCheck(tx, p, c, v, source!, '');
     if (kind === 'Transfer') check(source !== d.destination, 'Choose another destination.');
-    if (kind === 'Count') {
+    if (kind === 'Adjustment') {
+      if (!c.correction('request', source)) throw new ForbiddenException();
+      check(v.note.trim().length >= 8, 'Include a reason and recount reference.');
+    }
+    if (kind === 'Count' || kind === 'Adjustment') {
       const b = await balance(tx, p, item!, source!);
       v.startRevision = String(b.revision);
     }
@@ -4622,7 +4656,22 @@ async function progress(tx: Tx, p: string, c: Context, d: Doc, user: string, b: 
   }
   if (b.action === 'Approve' && (kind === 'Order' || kind === 'Purchase'))
     await authorizeCost(tx, p, loc, kind === 'Order' ? +v.amount : money(v.cost) * +v.qty);
-  if (b.action === 'Convert25') {
+  if (kind === 'Adjustment' && ['Approve', 'PostAdjustment'].includes(b.action)) {
+    const bal = await balance(tx, p, item, loc);
+    if (v.startRevision === undefined && b.action === 'Approve')
+      v.startRevision = String(bal.revision);
+    if (bal.revision !== Number(v.startRevision)) stale();
+    if (b.action === 'Approve') {
+      v.approver = user;
+      d.state = 'Approved';
+    } else {
+      check(x.note.trim().length >= 8, 'Record the independent check.');
+      await move((v.direction === 'Increase' ? 1 : -1) * units(v.qty), 'adjustment');
+      v.poster = user;
+      v.postNote = x.note;
+      d.state = 'Closed';
+    }
+  } else if (b.action === 'Convert25') {
     const original = v.lines,
       award = v.chosen;
     await request24(tx, p, c, d);
@@ -4768,7 +4817,7 @@ async function progress(tx: Tx, p: string, c: Context, d: Doc, user: string, b: 
     if (kind === 'Issue') {
       await move(-units(v.qty), 'department_issue');
     }
-    if (kind === 'Loss' || kind === 'Return' || kind === 'Adjustment') {
+    if (kind === 'Loss' || kind === 'Return') {
       await move(
         (v.direction === 'Increase' ? 1 : -1) * +v.qty,
         kind === 'Loss' ? 'waste' : kind.toLowerCase(),
@@ -5031,6 +5080,14 @@ export async function storeWrite(
             return { id: target.id, state: target.state };
           }
           if (!allowed(c, target, user.id).includes(b.action)) throw new ForbiddenException();
+          if (
+            target.kind === 'Adjustment' &&
+            ['Approve', 'Reject', 'PostAdjustment'].includes(b.action) &&
+            (!user.mfaAt || user.mfaAt > Date.now() + 30000 || Date.now() - user.mfaAt > 300000)
+          )
+            throw new ForbiddenException(
+              'Sign in with MFA within five minutes to review or post a correction.',
+            );
           d = target;
           validateFields(actions[b.action], b.values, c);
           await progress(tx, p, c, d, user.id, b);

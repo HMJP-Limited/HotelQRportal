@@ -119,7 +119,7 @@ export async function personalAccess(db: DB, actor: Actor) {
       )
         add(
           'Staff shifts',
-          STAFF_TASKS['shifts.manage'][1],
+          STAFF_TASKS[r.role === 'supervisor' ? 'shifts.review' : 'shifts.manage'][1],
           false,
           undefined,
           r.outletId ?? undefined,

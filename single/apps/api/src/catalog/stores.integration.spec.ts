@@ -21,6 +21,76 @@ import {
 const db = new PrismaClient();
 afterAll(() => db.$disconnect());
 
+it('requires independent MFA approval and posting and applies a correction only once', async () => {
+  const { id: p } = await db.property.create({ data: { name: 'Transfer integration' } });
+  await db.outlet.create({
+    data: { propertyId: p, nameI18n: { en: 'Bar' }, type: 'restaurant' },
+  });
+  async function staff() {
+    const user = await db.user.create({
+      data: { name: 'Store test', email: randomUUID() + '@example.invalid', propertyId: p },
+    });
+    return {
+      id: user.id,
+      name: user.name,
+      email: user.email,
+      propertyId: p,
+      roles: [{ role: 'property_admin', propertyId: p }],
+    };
+  }
+  const sender = await staff(),
+    receiver = await staff();
+  const { id: item } = await db.menuItem.create({
+    data: {
+      propertyId: p,
+      sku: 'STORE-1',
+      baseNameI18n: { en: 'Test bottle' },
+      baseDescI18n: {},
+      isActive: false,
+      stockTracked: true,
+      stockUnit: 'bottle',
+      dietaryTags: [],
+      allergenTags: [],
+    },
+  });
+  const post = (
+    actor: typeof sender,
+    action: string,
+    values: Record<string, string>,
+    id?: string,
+    revision?: number,
+    request = randomUUID(),
+  ) => storeWrite(db, p, actor, true, { action, values, id, revision, request });
+  const common = { item, source: 'shared', note: 'Integration' };
+  const o = await post(sender, 'Opening', { ...common, qty: '10', cost: '12', lot: '001' });
+  await expect(post(sender, 'Approve', {}, o.id, 1)).rejects.toMatchObject({ status: 403 });
+  await post(receiver, 'Approve', {}, o.id, 1);
+  const adjust = await post(sender, 'Adjustment', { ...common, qty: '1', direction: 'Increase' });
+  const verified = { ...receiver, mfaAt: Date.now() };
+  await expect(post(receiver, 'Approve', {}, adjust.id, 1)).rejects.toMatchObject({ status: 403 });
+  await post(verified, 'Approve', {}, adjust.id, 1);
+  const noteData = { note: 'Count verified' };
+  await expect(post(verified, 'PostAdjustment', noteData, adjust.id, 2)).rejects.toMatchObject({
+    status: 403,
+  });
+  await expect(
+    post(
+      { ...sender, mfaAt: Date.now() } as typeof sender,
+      'PostAdjustment',
+      noteData,
+      adjust.id,
+      2,
+    ),
+  ).rejects.toMatchObject({ status: 403 });
+  const third = { ...(await staff()), mfaAt: Date.now() };
+  const retryKey = randomUUID();
+  await post(third, 'PostAdjustment', noteData, adjust.id, 2, retryKey);
+  await post(third, 'PostAdjustment', noteData, adjust.id, 2, retryKey);
+  expect(
+    (await db.stockBalance.findFirstOrThrow({ where: { menuItemId: item, locationKey: 'shared' } }))
+      .onHand,
+  ).toBe(11);
+});
 it('keeps a shortage in transit until review and does not post a receipt twice', async () => {
   const { id: p } = await db.property.create({ data: { name: 'Transfer integration' } });
   const { id: outlet } = await db.outlet.create({

@@ -1,3 +1,4 @@
+import { DutyWork, type Duty } from './duty-work.js';
 import { useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Building2, ClipboardCheck, Printer, RefreshCw, Plus, ArrowUpRight } from 'lucide-react';
@@ -30,6 +31,7 @@ type Signal = {
 };
 type Editor = { action: string; job?: Case; signal?: Signal };
 type Board = {
+  duty?: Duty;
   owner: boolean;
   rights: string[];
   day: string;
@@ -419,7 +421,14 @@ export function HotelOperations({ property, user }: { property: string; user: st
             {d.hotel.name} · {zone}
           </small>
           <h1>
-            <Building2 /> {d.rights.length ? 'Hotel Operations Dashboard' : 'My follow-ups'}
+            <Building2 />{' '}
+            {d.duty?.supervisor
+              ? 'Supervisor duty dashboard'
+              : d.duty?.keeper
+                ? 'Stock Keeper dashboard'
+                : d.rights.length
+                  ? 'Hotel Operations Dashboard'
+                  : 'My follow-ups'}
           </h1>
           <span>
             {d.label} · {time(d.start)} – {time(d.end)} · Updated {time(d.now)}
@@ -451,7 +460,7 @@ export function HotelOperations({ property, user }: { property: string; user: st
       <nav>
         {tabs.map((t) => (
           <button key={t} aria-pressed={tab === t} onClick={() => jump(t)}>
-            {t}
+            {t === 'Brief' && d.duty ? 'Duty worklist' : t}
             {t === 'Follow-ups' ? ' · ' + cases.length : ''}
           </button>
         ))}
@@ -471,6 +480,54 @@ export function HotelOperations({ property, user }: { property: string; user: st
         )}
         {d.owner && <button onClick={() => open({ action: 'Limit' })}>Approval limits</button>}
       </div>
+      {tab === 'Brief' && d.duty && (
+        <DutyWork
+          key={property + user + day}
+          data={d.duty}
+          time={time}
+          search={search}
+          property={property}
+          assign={
+            can('coordinate')
+              ? (r) =>
+                  open({
+                    action: 'Open',
+                    signal: {
+                      category: [
+                        'Availability',
+                        'Deliveries',
+                        'Expiry',
+                        'Losses',
+                        'Variance',
+                        'Counts',
+                        'Deductions',
+                        'Locations',
+                      ].includes(r.area)
+                        ? 'Stock'
+                        : r.area === 'Settlement'
+                          ? 'Settlement'
+                          : r.area === 'Handover'
+                            ? 'Handover'
+                            : 'Service',
+                      subject: (r.area + ' · ' + r.ref + ' · ' + r.site).slice(0, 200),
+                      source: (
+                        'duty/' +
+                        r.area +
+                        '/' +
+                        r.site +
+                        '/' +
+                        r.ref +
+                        '/' +
+                        (r.at ?? '')
+                      ).slice(0, 180),
+                      detail: r.action + ' · ' + r.detail,
+                      urgent: r.urgent,
+                    },
+                  })
+              : undefined
+          }
+        />
+      )}
       {tab === 'Brief' && (
         <>
           <div className="ho-cards">

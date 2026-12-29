@@ -360,7 +360,13 @@ function StaffWorkspace({
       to: '/hotel-operations',
       propertyId,
       group: 'Team & service',
-      label: full ? 'Hotel operations' : 'My follow-ups',
+      label: user.roles.some((r) => r.propertyId === propertyId && r.role === 'supervisor')
+        ? 'Supervisor duty dashboard'
+        : user.roles.some((r) => r.propertyId === propertyId && r.role === 'stock_keeper')
+          ? 'Stock Keeper dashboard'
+          : full
+            ? 'Hotel operations'
+            : 'My follow-ups',
       icon: ClipboardCheck,
       description: 'Duty brief, exceptions and assigned follow-ups',
     });

@@ -1,3 +1,4 @@
+import { dutyBoard } from './duty-board.js';
 import { randomUUID } from 'node:crypto';
 import { it, expect } from 'vitest';
 import { PrismaClient } from '@prisma/client';
@@ -39,6 +40,43 @@ it('separates general manager reads, assigned tasks, financial approval and veri
     other = await person('hotel_manager', o),
     lead = await person('supervisor');
   const x = await api.read(p, gm);
+  const keeper = await person('stock_keeper', o);
+  expect((await api.read(p, keeper)).duty?.areas).toEqual(['Locations', 'Availability']);
+  expect((await api.read(p, lead)).duty?.areas).toContain('Coverage');
+  expect((await api.read(p, worker)).duty).toBeUndefined();
+  const sample = await dutyBoard(
+    db,
+    p,
+    keeper.roles,
+    [
+      {
+        propertyId: p,
+        outletId: o,
+        tasks: ['duty.lots', 'duty.counts', 'duty.transfers', 'duty.bills'],
+      },
+    ],
+    false,
+    new Date(0),
+    new Date(),
+    new Date(),
+    '2026-01-01',
+  );
+  expect(sample?.areas).toContain('Variance');
+  expect(
+    (
+      await dutyBoard(
+        db,
+        p,
+        keeper.roles,
+        [],
+        true,
+        new Date(0),
+        new Date(),
+        new Date(),
+        '2026-01-01',
+      )
+    )?.rows,
+  ).toEqual([]);
   expect(x.sales?.totals.sales).toBe(0);
   expect(x.rooms).toEqual([]);
   expect(x.rights).not.toContain('decide');
@@ -125,5 +163,36 @@ it('separates general manager reads, assigned tasks, financial approval and veri
   expect((await db.menuItem.findUniqueOrThrow({ where: { id: item.id } })).stockTracked).toBe(
     false,
   );
+  const outside = await db.outlet.create({
+    data: { propertyId: p, type: 'bar', nameI18n: { en: 'Not in scope' } },
+  });
+  await db.stockBalance.create({
+    data: { propertyId: p, menuItemId: item.id, locationKey: outside.id, onHand: 9999 },
+  });
+  const visible = await api.read(p, keeper);
+  expect(
+    visible.duty?.rows.some((r) => r.area === 'Availability' && r.detail.includes('11 ')),
+  ).toBe(true);
+  expect(JSON.stringify(visible)).not.toContain('Not in scope');
+  await db.$executeRaw`insert into staff_page_grants (assignment_id,user_id,property_id,outlet_id,role,tasks) values (${keeper.assignment},${keeper.id},${p},${o},'stock_keeper',array['duty.counts','duty.transfers'])`;
+  await db.staffShift.create({
+    data: {
+      userId: keeper.id,
+      propertyId: p,
+      outletId: o,
+      role: 'stock_keeper',
+      origin: 'staff_login',
+      createdBy: owner.id,
+      startsAt: new Date(Date.now() - 300000),
+      endsAt: new Date(Date.now() + 300000),
+    },
+  });
+  const counts = await api.read(p, keeper);
+  expect(counts.duty?.rows).toContainEqual(
+    expect.objectContaining({ area: 'Counts', ref: 'opening', urgent: true }),
+  );
+  expect(counts.duty?.areas).toContain('Deliveries');
+  await db.$executeRaw`delete from staff_page_grants where assignment_id=${keeper.assignment}`;
+  expect((await api.read(p, keeper)).duty?.areas).not.toContain('Counts');
   await db.$disconnect();
 });

@@ -729,7 +729,21 @@ export class DeskController {
           let start: Date | null = null,
             end: Date | null = null,
             shift: string | null = null;
-          if (b.action === 'swap') {
+          if (hand) {
+            const duty = await tx.staffShift.findFirst({
+              where: {
+                propertyId: p,
+                userId: a.id,
+                status: { not: 'cancelled' },
+                startsAt: { lte: new Date() },
+                endsAt: { gt: new Date() },
+                OR: [{ outletId: oid }, { outletId: null }],
+              },
+              orderBy: { startsAt: 'desc' },
+              select: { id: true },
+            });
+            shift = duty?.id ?? null;
+          } else if (b.action === 'swap') {
             const sh = await shiftCheck(tx, p, oid, b.shift, a.id, b.assignee);
             start = sh.startsAt;
             end = sh.endsAt;

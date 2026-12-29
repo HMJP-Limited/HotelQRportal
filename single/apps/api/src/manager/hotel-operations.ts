@@ -1,3 +1,5 @@
+import { dutyBoard } from './duty-board.js';
+
 import {
   BadRequestException,
   Body,
@@ -110,12 +112,18 @@ async function access(tx: Tx, p: string, a: Actor) {
   allow(roles.length);
   const owner = roles.some((r) => !r.outletId && r.role === 'group_admin');
   const tasks = await myTasks(tx, { ...a, roles });
+  const blind = !!(
+    await tx.$queryRaw<
+      { blocked: boolean }[]
+    >`select exists(select from store_delegations where property_id=${p} and staff=${a.id} and duty='Counter') blocked`
+  )[0]?.blocked;
   const rights = areas.filter(
     (k) =>
       owner ||
       tasks.some((g) => g.propertyId === p && !g.outletId && g.tasks.some((t) => t === 'ops.' + k)),
   );
-  return { owner, rights, can: (k: string) => rights.includes(k) };
+  if (blind && rights.includes('stock')) rights.splice(rights.indexOf('stock'), 1);
+  return { roles, tasks, blind, owner, rights, can: (k: string) => rights.includes(k) };
 }
 async function people(tx: Tx, p: string) {
   return tx.$queryRaw<
@@ -276,7 +284,7 @@ export class HotelOperations {
     return salesLedger(false, () =>
       this.db.$transaction(
         async (tx) => {
-          const { owner, can, rights } = await access(tx, p, a);
+          const { roles, tasks, blind, owner, can, rights } = await access(tx, p, a);
           const hotel = await tx.property.findUniqueOrThrow({
             where: { id: p },
             select: { name: true, timeZone: true, baseCurrency: true },
@@ -301,6 +309,7 @@ export class HotelOperations {
  and (c.state not in ('Verified','Rejected') or c.updated>=${start} and c.updated<${end}) order by c.due`;
           return {
             hotel,
+            duty: await dutyBoard(tx, p, roles, tasks, blind, start, end, now, today),
             owner,
             rights,
             now,

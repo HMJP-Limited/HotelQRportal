@@ -124,7 +124,9 @@ it('checks in once, follows the selected shift through expiry and applies author
     await expect(check()).rejects.toMatchObject({ status: 403 });
     expect(shiftChanged).toHaveBeenCalledWith(property, [owner.id]);
     expect(shiftChanged).not.toHaveBeenCalledWith(property, [other.id]);
-    for (const reviewer of [lead, gm]) {
+    expect(shiftChanged).not.toHaveBeenCalledWith(property, [lead.id]);
+    expect(await service.approvals(property, lead)).toEqual({ pending: 0 });
+    for (const reviewer of [gm]) {
       expect(shiftChanged).toHaveBeenCalledWith(property, [reviewer.id]);
       expect(await service.approvals(property, reviewer)).toEqual({ pending: 1 });
     }

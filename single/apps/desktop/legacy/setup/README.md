@@ -1,5 +1,7 @@
 # RC48.115 Legacy prerequisite bootstrap
 
+RC48.127 adds Supervisor and Stock Keeper dashboards with scoped duty queues and independent correction controls.
+
 RC48.126 updates staff workspace tables, adds the My shift menu and groups notifications by conversation, outlet, type or day.
 
 RC48.125 adds the Hotel Operations Dashboard, scoped follow-ups, staff support tickets and updated stock, split sales and preparation queues. Existing terminal assignments are preserved.

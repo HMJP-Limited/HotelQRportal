@@ -34,7 +34,7 @@ function access(actor: Actor, propertyId: string, write = false) {
     .filter(
       (r) =>
         r.propertyId === propertyId &&
-        [...supervisor, 'hotel_manager', 'supervisor'].includes(r.role),
+        [...supervisor, 'hotel_manager', ...(write ? [] : ['supervisor'])].includes(r.role),
     )
     .map((r) => r.outletId);
   for (const g of actor.grants ?? []) {

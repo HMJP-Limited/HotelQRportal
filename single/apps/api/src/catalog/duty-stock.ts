@@ -53,6 +53,14 @@ export const command = z.discriminatedUnion('action', [
 type Tx = Prisma.TransactionClient;
 async function scope(db: Tx, p: string, u: User, overview = false) {
   if (
+    (
+      await db.$queryRaw<
+        { blocked: boolean }[]
+      >`select exists(select from store_delegations where property_id=${p} and staff=${u.id} and duty='Counter') blocked`
+    )[0]?.blocked
+  )
+    throw new ForbiddenException();
+  if (
     u.lockedStation ||
     (u.roles.some((r) => r.role === 'director') &&
       !u.roles.some(
@@ -272,10 +280,6 @@ async function onDuty(db: Tx, p: string, o: string, u: User) {
 // Cross-outlet visibility is limited to quantities. Never reuse this list for writes.
 export async function stockOverview(db: Tx, p: string, u: User) {
   const permitted = await scope(db, p, u, true);
-  const blind = await db.$queryRaw<
-    { location: string }[]
-  >`select location from store_delegations where property_id=${p} and staff=${u.id} and duty='Counter'`;
-  if (blind.length) throw new ForbiddenException();
   const across = u.roles.some(
     (r) =>
       r.propertyId === p &&

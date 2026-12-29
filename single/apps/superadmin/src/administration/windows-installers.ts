@@ -4,22 +4,28 @@ type Release = { version: string; sha256: string; size: number; expires: number 
 // bootstrap to the update service or associate it with a different payload.
 const autoSetups = [
   {
-    "version": "1.0.0-rc.48.126-legacy",
-    "payload": "2a04423c02cd6810c7589b53e3978fc111cfca544de3e3afc0fdac390534c931",
-    "sha256": "84d4990331654fc65b06d3dd959a486efc5fbe02638208ad6c92ccca71dfddc7",
-    "size": 378243600
+    version: '1.0.0-rc.48.127-legacy',
+    payload: 'b612ce485fd8613facbc733e2f196fc6ca2fb4eabd01779199a3ce59d75240cc',
+    sha256: '7aaa3c6643310a16ec1a11aef6b8782191244a51eee0e222b29c6fa1b2dd0fdd',
+    size: 378245648,
   },
   {
-    "version": "1.0.0-rc.48.125-legacy",
-    "payload": "15026bac85bf47f1994d8b2cc73d6a352037d3dd376e17de5c71eed17e750ec8",
-    "sha256": "6a156bae4755dec96f9b3ed60a5e0eb3f71e9a0985734855d4823f3a6817962c",
-    "size": 378241040
+    version: '1.0.0-rc.48.126-legacy',
+    payload: '2a04423c02cd6810c7589b53e3978fc111cfca544de3e3afc0fdac390534c931',
+    sha256: '84d4990331654fc65b06d3dd959a486efc5fbe02638208ad6c92ccca71dfddc7',
+    size: 378243600,
   },
   {
-    "version": "1.0.0-rc.48.124-legacy",
-    "payload": "daba2c02b79b25bea170fbf9c3ddc8fd2f78baf39e6ac929ddfb0cb1c26f2a93",
-    "sha256": "804afce831f9aa6fb4226538e45fe242b265d4db07643e5ea4db70d52779da33",
-    "size": 378222608
+    version: '1.0.0-rc.48.125-legacy',
+    payload: '15026bac85bf47f1994d8b2cc73d6a352037d3dd376e17de5c71eed17e750ec8',
+    sha256: '6a156bae4755dec96f9b3ed60a5e0eb3f71e9a0985734855d4823f3a6817962c',
+    size: 378241040,
+  },
+  {
+    version: '1.0.0-rc.48.124-legacy',
+    payload: 'daba2c02b79b25bea170fbf9c3ddc8fd2f78baf39e6ac929ddfb0cb1c26f2a93',
+    sha256: '804afce831f9aa6fb4226538e45fe242b265d4db07643e5ea4db70d52779da33',
+    size: 378222608,
   },
   {
     version: '1.0.0-rc.48.123-legacy',

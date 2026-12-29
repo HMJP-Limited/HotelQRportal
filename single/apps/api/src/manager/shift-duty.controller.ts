@@ -311,7 +311,7 @@ export class ShiftDutyController {
         SELECT DISTINCT a."userId" AS id FROM role_assignments a
         LEFT JOIN staff_effective_grants g ON g.assignment_id=a.id AND g.user_id=a."userId"
         WHERE a."propertyId"=${p} AND a."userId"<>${staffId}
-        AND (a.role IN ('group_admin','property_admin','hotel_manager','supervisor') OR 'shifts.manage'=ANY(g.tasks))`;
+        AND (a.role IN ('group_admin','property_admin','hotel_manager') OR 'shifts.manage'=ANY(g.tasks))`;
       const users = await this.db.user.findMany({
         where: { id: { in: ids.map((r) => r.id) }, status: 'active' },
         select: {

@@ -96,7 +96,7 @@ it('manages overnight shifts within scope and prints the operator’s Daily Summ
       const authorised = await add(role, a);
       expect((await ctrl.board(p, authorised, { day })).rows[0]).toMatchObject({
         id: s.id,
-        canManage: true,
+        canManage: role === 'hotel_manager',
       });
       expect((await ctrl.board(p, await add(role, b), { day })).count).toBe(0);
     }

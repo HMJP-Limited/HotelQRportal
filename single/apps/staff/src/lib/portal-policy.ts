@@ -169,6 +169,7 @@ export function canSee(
       roles.some((r) =>
         [
           'group_admin',
+          'supervisor',
           'property_admin',
           'accountant',
           'manager',
@@ -422,7 +423,7 @@ export function groupActions(
       ? [
           'Review shifts and transactions',
           'Print staff summaries',
-          'Extend shifts and decide requests',
+          ...(role === 'supervisor' ? [] : ['Extend shifts and decide requests']),
         ]
       : [];
   if (path === '/shift-reports')
@@ -530,7 +531,7 @@ export function groupActions(
   if (path === '/credentials')
     return owner ? ['Manage encrypted credentials with additional verification'] : [];
   if (path === '/duty-stock')
-    return lead || role === 'accountant'
+    return lead || role === 'supervisor' || role === 'accountant'
       ? ['Review outlet stock and authorised changes']
       : role === 'cashier' || role === 'stock_keeper'
         ? ['Count stock at the start and end of your shift']

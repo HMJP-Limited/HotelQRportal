@@ -38,7 +38,9 @@ describe('page permission coverage', () => {
       const lead = { roles: [{ role, propertyId: 'A' }] };
       expect(canSee(lead, path, 'A')).toBe(true);
       expect(canSee(lead, path, 'B')).toBe(false);
-      expect(groupActions(path, role)).toContain('Extend shifts and decide requests');
+      expect(groupActions(path, role).includes('Extend shifts and decide requests')).toBe(
+        role !== 'supervisor',
+      );
     }
     expect(canSee(runner, path, 'A')).toBe(false);
     const granted = {
@@ -100,7 +102,11 @@ describe('page permission coverage', () => {
       };
       const page = STAFF_TASKS[k][0];
       expect(accessPages[page]).toBeTruthy();
-      expect(canSee(user, page, 'A')).toBe(true);
+      expect(canSee(user, page, 'A')).toBe(!k.startsWith('correction.'));
+      if (k.startsWith('correction.'))
+        expect(
+          canSee({ ...user, roles: [{ role: 'stock_keeper', propertyId: 'A' }] }, page, 'A'),
+        ).toBe(true);
       expect(canSee(user, page, 'B')).toBe(false);
       expect(canSee(user, '/assisted-orders/cashier', 'A')).toBe(false);
       expect(ownerAt(user, 'A')).toBe(false);

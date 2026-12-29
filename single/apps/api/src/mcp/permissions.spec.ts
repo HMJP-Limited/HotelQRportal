@@ -105,7 +105,13 @@ describe('MCP permission boundaries', () => {
     const a = access('fixture', [k]);
     const assigned = names(a);
     // Interactive operational reviews and decisions are excluded from delegated MCP access.
-    if (k.startsWith('greetings.') || k.startsWith('ops.')) expect(assigned).toEqual([]);
+    if (
+      k.startsWith('greetings.') ||
+      k.startsWith('ops.') ||
+      k.startsWith('duty.') ||
+      k.startsWith('correction.')
+    )
+      expect(assigned).toEqual([]);
     else expect(assigned.length).toBeGreaterThan(0);
     expect(names(access('fixture', [k], 'other'))).toEqual([]);
     const other = access('fixture', [k], 'p', 'other');

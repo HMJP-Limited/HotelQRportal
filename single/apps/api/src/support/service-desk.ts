@@ -92,11 +92,19 @@ async function agents(
   p: string,
   t: Pick<Ticket, 'outlet' | 'requester' | 'category' | 'state'>,
 ) {
-  const rows = await tx.$queryRaw<{ id: string; name: string; role: string; preferred: boolean }[]>`
- select distinct u.id,u.name,r.role,(s.supervisor is not null) preferred from role_assignments r join users u on u.id=r."userId"
+  const rows = await tx.$queryRaw<
+    { id: string; name: string; role: string; preferred: boolean; present: boolean }[]
+  >`
+ select distinct u.id,u.name,r.role,(s.supervisor is not null) preferred,exists(select from staff_shifts h where h."propertyId"=r."propertyId" and h."userId"=u.id and (h."outletId" is null or h."outletId"=${t.outlet}) and h.status<>'cancelled' and now()>=h."startsAt" and now()<h."endsAt") as present from role_assignments r join users u on u.id=r."userId"
  left join service_routes s on s.property=r."propertyId" and s.staff=${t.requester} and s.supervisor=u.id
  where r."propertyId"=${p} and u.status='active' and coalesce(r.scope,'')<>'unassigned'
- and (r."outletId" is null or r."outletId"=${t.outlet}) and u.id<>${t.requester} and r.role in (${Prisma.join(eligible(t.category, t.state === 'escalated'))}) order by preferred desc,u.name,u.id`;
+ and (r."outletId" is null or r."outletId"=${t.outlet}) and u.id<>${t.requester} and r.role in (${Prisma.join(eligible(t.category, t.state === 'escalated'))}) order by present desc,preferred desc,u.name,u.id`;
+  const relief =
+    rows.find((r) => r.present && r.preferred) ??
+    rows.find(
+      (r) => r.present && r.role === (t.category === 'Stock' ? 'stock_keeper' : 'supervisor'),
+    );
+  if (relief) for (const r of rows) r.preferred = r.id === relief.id;
   return rows.filter((r, i) => rows.findIndex((a) => a.id === r.id) === i);
 }
 @Injectable()

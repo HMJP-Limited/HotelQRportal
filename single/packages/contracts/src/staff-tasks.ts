@@ -2,6 +2,15 @@ import { GREETING_TASKS, greetingOutletTask } from './greeting-access.js';
 /** Additive tasks. Each server handler must explicitly opt in. */
 export const STAFF_TASKS = {
   ...GREETING_TASKS,
+  'correction.request': ['/stores', 'Request an evidenced stock correction as a keeper'],
+  'correction.review': ['/stores', 'Independently review stock corrections with MFA'],
+  'correction.post': ['/stores', 'Post independently approved stock corrections with MFA'],
+  'duty.service': ['/hotel-operations', 'Review duty coverage, service and preparation delays'],
+  'duty.bills': ['/hotel-operations', 'Review unsettled orders and payment exceptions'],
+  'duty.stock': ['/hotel-operations', 'Review availability and replenishment needs'],
+  'duty.lots': ['/hotel-operations', 'Review expiring lots and loss history'],
+  'duty.counts': ['/hotel-operations', 'Review shift counts and accuracy'],
+  'duty.transfers': ['/hotel-operations', 'Review deliveries and transfer discrepancies'],
   'ops.rooms': ['/hotel-operations', 'Review room readiness, arrivals and maintenance'],
   'ops.breakfast': ['/hotel-operations', 'Review and reprint daily breakfast counts'],
   'ops.sales': [
