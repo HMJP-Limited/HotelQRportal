@@ -155,7 +155,17 @@ export class WebhookService {
       include: { subscription: true, event: true },
     });
     if (!delivery || delivery.status === 'delivered') return;
-    if (delivery.subscription.status !== 'active') return;
+    if (delivery.status === 'cancelled') return;
+    if (
+      delivery.subscription.status !== 'active' ||
+      !delivery.subscription.events.includes(delivery.event.type)
+    ) {
+      await this.prisma.webhookDelivery.updateMany({
+        where: { id: deliveryId, status: 'pending' },
+        data: { status: 'cancelled' },
+      });
+      return;
+    }
     try {
       const body = JSON.stringify({
         version: '2026-09-01',

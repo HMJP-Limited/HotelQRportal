@@ -131,7 +131,7 @@ export function WebhookSettingsPage({
       {notice && <NotificationNotice>{notice}</NotificationNotice>}
       <NotificationPanel
         title="Outbound webhooks"
-        description="Manage destinations for order, payment and PMS events."
+        description="Choose events independently for each signed HTTPS destination, including payroll, transfers and ledger entries."
         icon={Webhook}
         aside={
           <button

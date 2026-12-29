@@ -45,7 +45,7 @@ export function accumulate(statements: Data[]) {
     })
     .reverse();
 }
-export async function privateSlip(x: Data, closed = false) {
+export async function privateSlip(x: Data, closed = false, live = false) {
   const pdf = await PDFDocument.create();
   const page = pdf.addPage([595, 842]);
   const normal = await pdf.embedFont(StandardFonts.Helvetica),
@@ -62,7 +62,11 @@ export async function privateSlip(x: Data, closed = false) {
     });
   };
   text(
-    closed ? 'LadyLynx POS   /   FINAL PILOT PAYSLIP' : 'PRIVATE   /   PAYROLL PREVIEW',
+    closed && live
+      ? 'LadyLynx POS   /   FINAL PAYSLIP'
+      : closed
+        ? 'LadyLynx POS   /   FINAL PILOT PAYSLIP'
+        : 'PRIVATE   /   PAYROLL PREVIEW',
     40,
     790,
     12,
@@ -112,7 +116,9 @@ export async function privateSlip(x: Data, closed = false) {
       );
   }
   text(
-    'Parallel calculation only. This document does not certify payment or filing.',
+    live
+      ? 'Check transfer status separately. This document does not certify filing.'
+      : 'Parallel calculation only. This document does not certify payment or filing.',
     40,
     110,
     10,

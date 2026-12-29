@@ -85,6 +85,7 @@ export function position(run: Row, rows: Row[]) {
       : undefined,
     matched,
     ready: balanced && matched && net === cleared && unsettled === 0,
+    live: entries.some((r) => r.kind === 'Disburse'),
     closed: !!close,
   };
 }
@@ -192,7 +193,15 @@ export async function closeReport(board: Position, close: Row, employer: string)
       color: rgb(0.06, 0.22, 0.26),
     });
   };
-  put('LadyLynx POS     /     PRIVATE     /     PARALLEL PAYROLL', 36, 795, 11, true);
+  put(
+    board.live
+      ? 'LadyLynx POS     /     PRIVATE     /     LIVE PAYROLL'
+      : 'LadyLynx POS     /     PRIVATE     /     PARALLEL PAYROLL',
+    36,
+    795,
+    11,
+    true,
+  );
   put('Monthly settlement check', 36, 751, 23, true);
   put(board.period, 558, 751, 16, true, true);
   put(employer.slice(0, 64), 36, 724);
@@ -228,7 +237,9 @@ export async function closeReport(board: Position, close: Row, employer: string)
   put('I checked the monthly preview against the supporting settlement evidence.', 36, 188);
   put('Name and signature ___________________________________   Date _______________', 36, 144);
   put(
-    'Simulation only. Excludes off-cycle reviews. No bank transfer, ledger posting or filing is certified.',
+    board.live
+      ? 'Monthly payroll only. Check the bank statement and filing evidence separately.'
+      : 'Simulation only. Excludes off-cycle reviews. No bank transfer, ledger posting or filing is certified.',
     36,
     70,
     10,

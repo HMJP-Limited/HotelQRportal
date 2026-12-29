@@ -1,3 +1,4 @@
+import { PayrollDispatcher } from '../foundation/pay-dispatch.js';
 import { InjectQueue } from '@nestjs/bullmq';
 import { Injectable, OnModuleInit } from '@nestjs/common';
 import type { Queue } from 'bullmq';
@@ -9,6 +10,7 @@ export class WebhookScheduler implements OnModuleInit {
   constructor(
     @InjectQueue('webhook') private readonly queue: Queue,
     private readonly webhooks: WebhookService,
+    private readonly payroll: PayrollDispatcher,
   ) {}
 
   async onModuleInit() {
@@ -37,6 +39,7 @@ export class WebhookScheduler implements OnModuleInit {
         }),
       ),
     );
+    await this.payroll.tick();
     return { queued: pending.length };
   }
 }

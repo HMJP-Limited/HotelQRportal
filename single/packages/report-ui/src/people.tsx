@@ -47,6 +47,7 @@ type Settlement = {
 type State = {
   training?: Fields[];
   alerts?: Fields[];
+  transfers?: Fields[];
   plans?: Fields[];
   productivity?: Fields[];
   roster?: Fields[];
@@ -585,7 +586,7 @@ export function People({
         )}
       </details>
       <p className="pp-preview">
-        Parallel testing only · Annualised estimates. No bank transfers or statutory filings. Use
+        Only approved live batches send funds. Tax estimates require review. File separately. Use
         secure references for supporting documents.
       </p>
       {error && <p role="alert">{error}</p>}
@@ -825,6 +826,29 @@ export function People({
                 </thead>
                 <tbody>
                   {state.training.map((d, i) => (
+                    <tr key={i}>
+                      {Object.entries(d).map(([k, v]) => (
+                        <td key={k}>{v}</td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          {area === 'Settlement' && !!state.transfers?.length && (
+            <div className="pp-scroll">
+              <table>
+                <caption>Bank transfers · Refresh to check progress</caption>
+                <thead>
+                  <tr>
+                    {Object.keys(state.transfers[0]).map((k) => (
+                      <th key={k}>{label(k)}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {state.transfers.map((d, i) => (
                     <tr key={i}>
                       {Object.entries(d).map(([k, v]) => (
                         <td key={k}>{v}</td>

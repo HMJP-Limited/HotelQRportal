@@ -1,3 +1,5 @@
+import { vi } from 'vitest';
+import { PayrollDispatcher } from './pay-dispatch.js';
 import { guides } from './guides.js';
 import sharp from 'sharp';
 import { PDFDocument } from 'pdf-lib';
@@ -635,6 +637,124 @@ it('separates employee records, approvals, previews, provider totals and self-se
   await expect(
     create(worker, 'ClockOut', { reference: timer.clock.reference, breakMinutes: '5' }),
   ).rejects.toThrow();
+  await approve(reviewer, next);
+  const netLine = check.records.find((x) => x.id === next)!.lines![0].details;
+  await submit(reviewer, other, 'Reconcile', {
+    run: next,
+    reference: 'internal',
+    providerLines: [
+      'CONTROL',
+      netLine.gross,
+      netLine.deductions,
+      netLine.net,
+      netLine.employerCost,
+    ].join(','),
+  });
+  // Supply a second closed pilot month by copying the independently settled fixture.
+  const pilot = uuid();
+  const prior = await db.$queryRaw<
+    { kind: string; sealed: string }[]
+  >`select kind,sealed from workforce_records where property_id=${propertyId} and decision='Approved'`;
+  for (const row of prior) {
+    const x = JSON.parse(cipher.decrypt(row.sealed));
+    if (row.kind === 'Payment' && x.fields.outcome !== 'Cleared') continue;
+    const root = row.kind === 'Run' && x.fields.period === period;
+    if (!root && x.fields.run !== run) continue;
+    if (root) x.fields.period = '2025-12';
+    else x.fields.run = pilot;
+    await db.$executeRaw`insert into workforce_records(property_id,id,kind,author,reviewer,decision,decided,sealed)values(${propertyId},${root ? pilot : uuid()},${row.kind},${pay.id},${other.id},'Approved',now(),${cipher.encrypt(JSON.stringify(x))})`;
+  }
+  const gateway = 'Paystack',
+    verifiedThrough = '2099-12-31';
+  for (const control of descriptor('control').options!)
+    await submit(admin, manager, 'Assurance', { control, owner: 'QA', verifiedThrough, reference });
+  const [date] = await db.$queryRaw<
+    { day: string }[]
+  >`select (now() at time zone 'Africa/Lagos')::date::text as "day"`;
+  await submit(reviewer, other, 'Readiness', { day: date.day, reference });
+  const accountNo = '1234561111',
+    bankCode = '044',
+    holder = 'QA Example';
+  await submit(clerk, reviewer, 'Destination', {
+    gateway,
+    employee,
+    bankCode,
+    accountNo,
+    holder,
+    verifiedThrough,
+    reference,
+  });
+  const order = { gateway, run: next, net: netLine.net, reference: 'batch' };
+  await expect(create(clerk, 'Disburse', order)).rejects.toThrow();
+  vi.stubEnv(
+    'LADYLYNX_PAYOUTS',
+    JSON.stringify({
+      [propertyId]: { Paystack: { live: true, secret: 'fake-secret-qa', limitMinor: 100000000 } },
+    }),
+  );
+  try {
+    await submit(admin, manager, 'PayoutPolicy', {
+      gateway,
+      activation: 'Live',
+      value: '900000',
+      verifiedThrough,
+      reference,
+    });
+    await db.webhookSubscription.create({
+      data: {
+        propertyId,
+        name: 'QA',
+        url: 'https://example.invalid',
+        events: ['transfer.cleared', 'ledger.posted'],
+        secretEncrypted: 'fixture',
+      },
+    });
+    await submit(clerk, reviewer, 'Disburse', order);
+    await expect(create(clerk, 'Disburse', order)).rejects.toThrow();
+    await expect(
+      create(clerk, 'Payment', { ...payment, run: next, value: order.net }),
+    ).rejects.toThrow();
+    const service = new PayrollDispatcher(db, cipher);
+    let sends = 0;
+    const details = { account_number: accountNo, bank_code: bankCode };
+    const mock: typeof fetch = async (url, init) => {
+      const path = new URL(String(url)).pathname;
+      if (path === '/transfer') {
+        sends++;
+        throw Error('lost response');
+      }
+      expect(init?.redirect).toBe('error');
+      return Response.json({
+        status: true,
+        data: {
+          ...details,
+          account_name: holder,
+          details,
+          recipient_code: 'RCP_qa',
+          active: true,
+          recipient: { details },
+          reference: path.split('/').pop(),
+          currency: 'NGN',
+          status: 'success',
+          amount: Math.round(Number(order.net) * 100),
+        },
+      });
+    };
+    await service.tick(mock);
+    await db.$executeRaw`update payroll_dispatch set due=now() where property_id=${propertyId}`;
+    await Promise.all([service.tick(mock), service.tick(mock)]);
+    expect(sends).toBe(1);
+    const state = await call(reviewer);
+    expect(state).toMatchObject({ transfers: [{ status: 'cleared' }] });
+    expect(JSON.stringify(state)).not.toContain(accountNo);
+    const events = await db.webhookEvent.findMany({ where: { propertyId } });
+    expect(events.filter((x) => x.type === 'transfer.cleared')).toHaveLength(1);
+    expect(events.some((x) => x.type === 'ledger.posted')).toBe(true);
+    expect(events.some((x) => x.type === 'transfer.queued')).toBe(false);
+    expect(JSON.stringify(events)).not.toContain(accountNo);
+  } finally {
+    vi.unstubAllEnvs();
+  }
   const raw =
     await db.$queryRaw`select sealed from workforce_records where property_id=${propertyId}`;
   expect(JSON.stringify(raw)).not.toContain('PRIVATEQA');

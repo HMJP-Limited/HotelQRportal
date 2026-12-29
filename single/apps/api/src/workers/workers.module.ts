@@ -1,3 +1,4 @@
+import { PayrollDispatcher } from '../foundation/pay-dispatch.js';
 import { MobileAlerts } from './mobile-alerts.processor.js';
 import { Module } from '@nestjs/common';
 import { BullModule } from '@nestjs/bullmq';
@@ -83,6 +84,7 @@ import { PrinterScheduler } from './printer.scheduler.js';
     FirsScheduler,
     WebhookProcessor,
     WebhookScheduler,
+    PayrollDispatcher,
     PrinterProcessor,
     PrinterScheduler,
   ],

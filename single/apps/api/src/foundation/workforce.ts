@@ -1,3 +1,5 @@
+import { credentials, type Instruction } from './pay-gateways.js';
+import { posting } from './pay-dispatch.js';
 import { trainingStatus } from './guides.js';
 import { createHash } from 'node:crypto';
 import {
@@ -89,6 +91,19 @@ function preview(rows: RecordRow[], period: string) {
   return lines.sort((a, b) => a.number.localeCompare(b.number));
 }
 export function reconcile(lines: Snapshot[], csv: string) {
+  if (csv.startsWith('CONTROL,')) {
+    const totals = ['gross', 'deductions', 'net', 'employerCost'].map((k) =>
+      lines.reduce((n, l) => n + amount(l.details[k]), 0),
+    );
+    const v = csv.trim().split(',').slice(1);
+    requireThat(
+      lines.length &&
+        v.length === 4 &&
+        totals.every((n, j) => Number.isSafeInteger(n) && n === amount(v[j].trim())),
+      'Independent totals differ',
+    );
+    return;
+  }
   const expected = new Map(lines.map((x) => [x.number, x.details]));
   for (const row of csv.trim().split(/\r?\n/)) {
     const [number, ...values] = row.split(',').map((x) => x.trim());
@@ -219,7 +234,7 @@ export async function workforce(
     if (k === 'Run' || k === 'Supplement') return pay || review;
     if (k === 'Reconcile') return review;
     if (k === 'Payment') return review || treasury;
-    if (k === 'Bank') return review || treasury;
+    if (['Destination', 'Disburse', 'Bank'].includes(k)) return review || treasury;
     if (
       k === 'Employee' ||
       k === 'Profile' ||
@@ -246,7 +261,7 @@ export async function workforce(
     if (r.kind === 'Grant') return admin;
     if (r.kind === 'Run' || r.kind === 'Supplement') return review && !pay;
     if (r.kind === 'Reconcile') return review && rows.find((x) => x.id === v.run)?.author !== who;
-    if (r.kind === 'Payment' || r.kind === 'Bank') return review && !treasury;
+    if (['Destination', 'Disburse', 'Payment', 'Bank'].includes(r.kind)) return review && !treasury;
     if (r.kind === 'Time' || r.kind === 'Leave') return teamScope(v);
     return rights[forms[r.kind].duty];
   };
@@ -443,7 +458,17 @@ export async function workforce(
         r.fields.period === slip.period &&
         rows.some((c) => c.kind === 'PayrollClose' && c.fields.run === r.id),
     );
-    return { content: await privateSlip(slip, closed) };
+    return {
+      content: await privateSlip(
+        slip,
+        closed,
+        reconciled.some(
+          (r) =>
+            r.fields.period === slip.period &&
+            rows.some((c) => c.kind === 'Disburse' && c.fields.run === r.id),
+        ),
+      ),
+    };
   }
   if (input && ['Journal', 'Register', 'Liabilities'].includes(input.kind)) {
     permit((pay || review) && tools?.exports === 'Enabled');
@@ -627,7 +652,7 @@ export async function workforce(
               ' · ' +
               employees.find((e) => e.id === x.fields.employee)?.fields.number,
           ]);
-      if (key === 'run' && (settlementKinds.includes(k) || k === 'Payment'))
+      if (key === 'run' && (k === 'Disburse' || settlementKinds.includes(k) || k === 'Payment'))
         return reconciled
           .filter((x) => !rows.some((t) => t.kind === 'PayrollClose' && t.fields.run === x.id))
           .map((x) => [x.id, x.fields.period + ' · ' + x.fields.reference]);
@@ -687,6 +712,7 @@ export async function workforce(
       area: forms[r.kind].area,
       fields: {
         ...r.fields,
+        ...(r.kind === 'Destination' ? { accountNo: '******' + r.fields.accountNo.slice(-4) } : {}),
         ...(r.fields.assignment
           ? {
               assignment:
@@ -760,6 +786,17 @@ export async function workforce(
               }))
               .sort((a, b) => b.arrival.localeCompare(a.arrival))
           : undefined,
+      transfers: desk
+        ? (
+            await tx.$queryRaw<
+              (Data & { sealed: string })[]
+            >`select employee,gateway,status,reference,checks::text,to_char(updated at time zone 'UTC','YYYY-MM-DD HH24:MI') as "updatedUTC", sealed from payroll_dispatch where property_id=${p} order by updated desc limit 500`
+          ).map(({ sealed, employee, ...t }) => ({
+            employee: employees.find((e) => e.id === employee)?.fields.number ?? employee,
+            amount: money((JSON.parse(crypto.decrypt(sealed)) as Instruction).minor),
+            ...t,
+          }))
+        : [],
       settlements: desk
         ? reconciled.map((x) => position(x, rows)).sort((a, b) => b.period.localeCompare(a.period))
         : undefined,
@@ -930,7 +967,7 @@ export async function workforce(
   // Legacy requests are correspondence only. Only a Leave ledger approval debits credits.
   if (deciding && k === 'Request' && v.requestType === 'Leave') {
     requireThat(policy?.leave === 'Enabled', 'Leave requests are disabled');
-  } else if ((k === 'Exchange' || k === 'Swap') && deciding) {
+  } else if ((k === 'Exchange' || k === 'Swap' || k === 'Disburse') && deciding) {
     const copy = { ...v };
     delete copy.digest;
     delete copy.pair;
@@ -964,6 +1001,124 @@ export async function workforce(
         'Guide',
       'Select a published code',
     );
+
+  if (k === 'PayoutPolicy' && v.activation === 'Live') {
+    requireThat(
+      admin && amount(v.value) > 0 && v.verifiedThrough >= hotel.today,
+      'Verify the payout limit and expiry',
+    );
+    credentials(p, v.gateway);
+  }
+  if (k === 'Destination') {
+    const bank = rows.find((r) => r.kind === 'Bank' && r.fields.employee === v.employee);
+    requireThat(
+      desk &&
+        bank &&
+        /^\d{10}$/.test(v.accountNo) &&
+        /^\d{3,12}$/.test(v.bankCode) &&
+        v.accountNo.endsWith(bank.fields.lastFour) &&
+        bank.fields.verifiedThrough >= hotel.today &&
+        v.verifiedThrough >= hotel.today,
+      'Verify bank record, digits and expiry',
+    );
+  }
+  const liveRun = rows.some((r) => r.kind === 'Disburse' && r.fields.run === v.run);
+  if (k === 'Payment' || (k === 'Exchange' && v.channel === 'Bank'))
+    requireThat(!liveRun, 'Live transfers already authorised');
+  if (k === 'Remittance' && liveRun && deciding)
+    await posting(tx, p, target!.id, v.reference, v.creditor + ' payable', 'Bank', amount(v.value));
+  if (k === 'Disburse') {
+    const run = reconciled.find((r) => r.id === v.run);
+    const policy = rows.find((r) => r.kind === 'PayoutPolicy' && r.fields.gateway === v.gateway);
+    const ready = rows.find((r) => r.kind === 'Readiness');
+    requireThat(
+      desk &&
+        run?.lines &&
+        hotel.currency === 'NGN' &&
+        policy?.fields.activation === 'Live' &&
+        policy.fields.verifiedThrough >= hotel.today &&
+        ready &&
+        ready.fields.day === hotel.today &&
+        !controlGaps.length &&
+        closedMonths.length >= 2,
+      'Live approval, current independent readiness review and reconciled NGN payroll required',
+    );
+    requireThat(
+      !all.some(
+        (r) =>
+          r.id !== target?.id &&
+          r.decision !== 'Declined' &&
+          r.fields.run === v.run &&
+          (['Disburse', 'Payment', 'PayrollClose', 'Remittance'].includes(r.kind) ||
+            (r.kind === 'Exchange' && r.fields.channel === 'Bank')),
+      ),
+      'Run already in settlement',
+    );
+    const c = credentials(p, v.gateway);
+    const board = position(run, rows);
+    requireThat(
+      amount(v.net) > 0 &&
+        amount(v.net) === amount(board.net) &&
+        amount(v.net) <= amount(policy.fields.value),
+      'Verify net and batch limit',
+    );
+    const instructions = run.lines
+      .filter((l) => amount(l.details.net) > 0)
+      .map((l) => {
+        const bank = rows.find((r) => r.kind === 'Bank' && r.fields.employee === l.employee);
+        const d = rows.find(
+          (r) =>
+            r.kind === 'Destination' &&
+            r.fields.employee === l.employee &&
+            r.fields.gateway === v.gateway,
+        );
+        requireThat(
+          bank &&
+            d &&
+            bank.fields.verifiedThrough >= hotel.today &&
+            d.fields.verifiedThrough >= hotel.today &&
+            d.fields.accountNo.endsWith(bank.fields.lastFour) &&
+            amount(l.details.net) <= c.limitMinor,
+          'Review payout destination and per-transfer limit for ' + l.number,
+        );
+        const i = {
+          bank: d.fields.bankCode,
+          number: d.fields.accountNo,
+          holder: d.fields.holder,
+          minor: amount(l.details.net),
+          gateway: v.gateway,
+          reference:
+            'pay-' + digest(Buffer.from(JSON.stringify([p, v.run, l.employee]))).slice(0, 32),
+          policy: policy.id,
+          destination: d.id,
+          verification: bank.id,
+        };
+        return { employee: l.employee, i };
+      });
+    const hash = digest(Buffer.from(JSON.stringify(instructions)));
+    if (!target) v.digest = hash;
+    else {
+      requireThat(v.digest === hash, 'Payout instructions changed');
+      for (const { employee, i } of instructions)
+        await tx.$executeRaw`insert into payroll_dispatch(property_id,employee,run,batch,reference,gateway,sealed) values(${p},${employee},${v.run},${target.id},${i.reference},${v.gateway},${crypto.encrypt(JSON.stringify(i))})`;
+      const liabilities = [...board.liabilities, { creditor: 'Salary', due: board.net }];
+      requireThat(
+        liabilities.reduce((n, x) => n + amount(x.due), 0) === amount(board.cost),
+        'Unbalanced payroll',
+      );
+      for (const x of liabilities)
+        if (amount(x.due))
+          await posting(
+            tx,
+            p,
+            target.id + '/' + x.creditor,
+            v.reference,
+            'Payroll expense',
+            x.creditor + ' payable',
+            amount(x.due),
+          );
+    }
+  }
 
   if (k === 'Assurance') requireThat(v.verifiedThrough >= hotel.today, 'Expired evidence');
   if (k === 'Readiness')

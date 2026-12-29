@@ -14,6 +14,9 @@ export const builtins: Record<string, string[]> = {
     'Accumulated depreciation',
   ],
   Liability: [
+    ...['Salary', 'PAYE', 'Pension', 'NHF', 'Health', 'NSITF', 'ITF', 'Recoveries'].map(
+      (x) => x + ' payable',
+    ),
     'Guest advances',
     'Trade payables',
     'Goods received',
@@ -24,6 +27,7 @@ export const builtins: Record<string, string[]> = {
   Income: ['Sales', 'Sales adjustments', 'Accommodation', 'Stay extras'],
   Equity: ['Opening balances'],
   Expense: [
+    'Payroll expense',
     'Purchase variance',
     'Stock loss',
     'Internal consumption',

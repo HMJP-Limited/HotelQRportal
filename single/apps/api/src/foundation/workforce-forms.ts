@@ -420,6 +420,30 @@ form(
   'Declare evidenced annual rent and additional annual reliefs only. Do not repeat monthly contributions. Verify applicable minimum-wage exemptions separately.',
 );
 form(
+  'PayoutPolicy',
+  'Live bank transfers',
+  'QR Admin',
+  'admin',
+  'gateway activation value verifiedThrough reference',
+  'Set the maximum total per payroll run in NGN. Live requires separately provisioned merchant credentials and independent approval. Pause stops new instructions.',
+);
+form(
+  'Destination',
+  'Payout destination',
+  'Settlement',
+  'treasury',
+  'employee gateway bankCode accountNo holder verifiedThrough reference',
+  'Use the provider bank code and exact registered holder name. Verify against independent bank evidence before submission.',
+);
+form(
+  'Disburse',
+  'Queue LIVE payroll',
+  'Settlement',
+  'treasury',
+  'run gateway net reference',
+  'Approval authorises real NGN transfers for every positive net salary. Compare the complete run and independently verified destinations. Never also upload a bank file.',
+);
+form(
   'Bank',
   'Verified payee',
   'Payroll',
@@ -461,11 +485,11 @@ form(
 );
 form(
   'Reconcile',
-  'Parallel reconciliation',
+  'Payroll reconciliation',
   'Settlement',
   'review',
   'run providerLines reference',
-  'Paste independent NGN results without a header. One row per employee in the order staff number, gross, deductions, net, employer cost. Exact match required.',
+  'For independent internal totals enter CONTROL,gross,deductions,net,employer cost using NGN amounts. Or paste independent NGN results without a header. One row per employee in the order staff number, gross, deductions, net, employer cost. Exact match required.',
 );
 form(
   'Payment',
@@ -641,6 +665,8 @@ const choices: Record<string, string[]> = {
   ],
   hold: ['Hold', 'Released'],
   learning: ['Optional', 'Required'],
+  activation: ['Paused', 'Live'],
+  gateway: ['Paystack', 'Monnify', 'Flutterwave', 'CoralPay'],
   exchange: ['Disabled', 'Enabled'],
   channel: ['Bank', 'Ledger', 'Statutory'],
   processorResult: ['Accepted', 'Rejected'],
