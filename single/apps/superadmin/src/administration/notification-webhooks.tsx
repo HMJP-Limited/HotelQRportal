@@ -511,6 +511,14 @@ function WebhookLogs({ row, url, close }: { row: Subscription; url: string; clos
         signal,
       }),
   });
+  const test = useMutation({
+    mutationFn: () => api(`${url}/${row.id}/test`, { method: 'POST' }),
+    onSuccess: () => {
+      setNotice('Signed test queued. Refresh deliveries to check the response.');
+      setStatus('');
+      void query.refetch();
+    },
+  });
   const replay = useMutation({
     mutationFn: (id: string) => api(`${url}/deliveries/${id}/replay`, { method: 'POST' }),
     onSuccess: () => {
@@ -526,6 +534,22 @@ function WebhookLogs({ row, url, close }: { row: Subscription; url: string; clos
           <span>{row.url}</span>
         </div>
         <NotificationError error={query.error} />
+        <button
+          type="button"
+          disabled={test.isPending || row.status !== 'active'}
+          onClick={() => test.mutate()}
+        >
+          Send signed test
+        </button>
+        <NotificationError error={test.error} />
+        <div aria-live="polite">
+          Latest results ·{' '}
+          {['pending', 'delivered', 'dead_letter', 'cancelled']
+            .map(
+              (s) => statusLabel(s) + ' ' + (query.data ?? []).filter((d) => d.status === s).length,
+            )
+            .join(' · ')}
+        </div>
         <NotificationError error={replay.error} />
         {notice && <NotificationNotice>{notice}</NotificationNotice>}
         <div className="ntf-toolbar">

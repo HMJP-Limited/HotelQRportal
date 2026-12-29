@@ -52,6 +52,13 @@ export class WebhookController {
   ) {
     return this.webhooks.remove(propertyId, subscriptionId, user);
   }
+  @Post(':subscriptionId/test') test(
+    @Param('id') p: string,
+    @Param('subscriptionId') id: string,
+    @CurrentUser() actor: StaffUserData,
+  ) {
+    return this.webhooks.test(p, id, actor);
+  }
   @Post(':subscriptionId/rotate-secret') rotate(
     @Param('id') propertyId: string,
     @Param('subscriptionId') subscriptionId: string,

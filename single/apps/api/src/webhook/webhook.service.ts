@@ -1,7 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma, PrismaClient } from '@prisma/client';
 import type { CreateWebhookSubscription, UpdateWebhookSubscription } from '@hotelqr/contracts';
-import { createHmac } from 'node:crypto';
+import { createHmac, randomUUID } from 'node:crypto';
 import { AuditService } from '../audit/audit.service.js';
 import type { StaffUserData } from '../common/decorators/request.decorators.js';
 import { WebhookSecretService } from './webhook-secret.service.js';
@@ -117,6 +117,25 @@ export class WebhookService {
     });
   }
 
+  async test(propertyId: string, id: string, actor: StaffUserData) {
+    const sub = await this.requireSubscription(propertyId, id);
+    if (sub.status !== 'active') throw new BadRequestException('Enable this endpoint first');
+    await this.validateUrl(sub.url);
+    const event = await this.prisma.webhookEvent.create({
+      data: {
+        propertyId,
+        type: 'webhook.test',
+        aggregateType: 'subscription',
+        aggregateId: id,
+        sourceKey: 'test:' + randomUUID(),
+        occurredAt: new Date(),
+        payload: { test: true },
+        deliveries: { create: { subscriptionId: id, status: 'pending' } },
+      },
+    });
+    await this.log(actor, propertyId, 'webhook.test_queued', id, null, { eventId: event.id });
+    return { eventId: event.id };
+  }
   async replay(propertyId: string, deliveryId: string, actor: StaffUserData) {
     const delivery = await this.prisma.webhookDelivery.findFirst({
       where: { id: deliveryId, subscription: { propertyId } },
@@ -158,7 +177,9 @@ export class WebhookService {
     if (delivery.status === 'cancelled') return;
     if (
       delivery.subscription.status !== 'active' ||
-      !delivery.subscription.events.includes(delivery.event.type)
+      (delivery.event.type === 'webhook.test'
+        ? delivery.event.aggregateId !== delivery.subscriptionId
+        : !delivery.subscription.events.includes(delivery.event.type))
     ) {
       await this.prisma.webhookDelivery.updateMany({
         where: { id: deliveryId, status: 'pending' },
