@@ -1,3 +1,4 @@
+import {directory,personnelPDF} from './personnel.js'
 import { comparison, mapping, providerFile, obligations } from './compliance.js';
 import { csv } from './annual.js';
 import { pensionDraft, filingPack, annualStatement, register, schedule } from './annual.js';
@@ -321,6 +322,15 @@ export async function workforce(
   };
   const audit = async (action: string) =>
     tx.$executeRaw`insert into workforce_access(property_id,actor,action) values(${p},${who},${action})`;
+  if(input && ['PersonnelPDF','StaffCard'].includes(input.kind)){
+    const employee=employees.find(x=>x.id===input!.fields.id)
+    permit(hr&&employee&&tools?.documents==='Enabled')
+    const history=rows.filter(x=>x.fields.employee===employee.id&&['Profile','Personnel','QualificationRecord','ProbationReview','Contract','Assignment','Induction','Development','Document','Exit'].includes(x.kind))
+    const photo=history.find(x=>x.kind==='Document'&&x.fields.documentType==='Staff photograph')
+    const [image]=photo&&input.kind==='StaffCard'?await tx.$queryRaw<{sealed:string}[]>`select sealed from workforce_scans where property_id=${p} and record_id=${photo.id}`:[]
+    await audit(input.kind+' '+employee.id)
+    return {content:await personnelPDF(employee,history,input.kind==='StaffCard',image?crypto.decrypt(image.sealed):undefined)}
+  }
   const personal = () =>
     accumulate(
       me && policy?.statements === 'Enabled'
@@ -888,6 +898,7 @@ export async function workforce(
           }
         : undefined;
     const sheets: Sheet[] = [];
+    if(hr)sheets.push(...directory(rows,hotel.today))
     if (admin || desk) {
       const queued = await tx.$queryRaw<
         { gateway: string; sealed: string; status: string }[]

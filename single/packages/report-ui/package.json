@@ -15,6 +15,7 @@
     "./report-link": "./src/report-link.ts"
   },
   "dependencies": {
+    "fflate": "0.8.3",
     "@hotelqr/auth-ui": "workspace:^",
     "@hotelqr/contracts": "workspace:*",
     "lucide-react": "^1.50.0"

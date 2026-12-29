@@ -1,3 +1,4 @@
+import {Batch} from './batch'
 import { GuideLibrary } from './guides';
 import { useState, useEffect, Fragment, type FormEvent } from 'react';
 import { Users, RefreshCw, ChevronRight, ClipboardCheck, Search, LockKeyhole } from 'lucide-react';
@@ -441,7 +442,7 @@ export function People({
       const [type, extension] =
         kind === 'PensionDraft'
           ? ['application/json', 'json']
-          : kind === 'FilingPack' ||
+          : kind === 'PersonnelPDF'||kind==='StaffCard'||kind === 'FilingPack' ||
               kind === 'TaxStatement' ||
               kind === 'LetterPDF' ||
               kind === 'Slip' ||
@@ -686,6 +687,10 @@ export function People({
               </p>
             </section>
           )}
+          {forms.filter(f=>f.area===area&&['Employee','Salary','Adjustment','Duty'].includes(f.kind)).map(f=><Batch key={f.kind} form={f} post={async rows=>{
+ await api(url,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({kind:'BulkEntry',id:crypto.randomUUID(),fields:{batchType:f.kind,providerLines:JSON.stringify(rows)},reason:'Reviewed spreadsheet import'})})
+ reset();notify('Batch submitted for independent review.')
+ }}/>)}
           {state.sheets
             ?.filter((s) => s.area === area && s.rows.length)
             .map((s) => (
@@ -1200,6 +1205,7 @@ export function People({
                               Employment letter PDF
                             </button>
                           )}
+                          {state.canReadScan&&r.kind==='Employee'&&r.decision==='Approved'&&<><button disabled={busy} onClick={()=>download('PersonnelPDF',{id:r.id})}>Personnel file PDF</button><button disabled={busy} onClick={()=>download('StaffCard',{id:r.id})}>Staff ID card</button></>}
                           <Breakdown item={r} />
                           {r.kind === 'Guide' && r.decision !== 'Declined' && (
                             <button

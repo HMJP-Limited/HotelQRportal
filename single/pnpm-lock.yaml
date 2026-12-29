@@ -935,6 +935,9 @@ importers:
 
   packages/report-ui:
     dependencies:
+      fflate:
+        specifier: 0.8.3
+        version: 0.8.3
       '@hotelqr/auth-ui':
         specifier: workspace:^
         version: link:../auth-ui

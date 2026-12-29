@@ -834,6 +834,7 @@ const choices: Record<string, string[]> = {
   ),
   purpose: ['Final pay', 'Irregular bonus', 'Back pay', 'Supplemental pay'],
   documentType: [
+    'Staff photograph',
     'Contract',
     'Training certificate',
     'Policy acknowledgement',
@@ -1013,3 +1014,6 @@ export function validate(kind: string, v: Data) {
     );
   }
 }
+form('Personnel','Family and employment history','People','hr','employee nextOfKin relationship kinContact guarantor guarantorContact previousEmployer previousRole reference','Record verified contacts and previous employment. Use None where inapplicable.')
+form('QualificationRecord','Professional qualifications','People','hr','employee qualification institution day verifiedThrough reference','Record the qualification and certificate review date.')
+form('ProbationReview','Probation and confirmation','People','hr','employee day deadline outcomeNote owner reference','Record the decision and follow-up deadline. Issue a confirmation letter separately.')

@@ -1,3 +1,4 @@
+import {randomUUID} from 'node:crypto'
 import { guides } from './guides.js';
 import { workforce } from './workforce.js';
 import { PhoneEncryptionService } from '../privacy/phone-encryption.service.js';
@@ -109,6 +110,22 @@ export class FoundationController {
     return this.db.$transaction(
       async (tx) => {
         await lock(tx, p);
+        if(body.kind==='BulkEntry'){
+ const kind=body.fields.batchType
+ if(!['Employee','Salary','Adjustment','Duty'].includes(kind)) throw new ForbiddenException()
+ let raw:unknown
+ try{raw=JSON.parse(body.fields.providerLines)}catch{raw=null}
+ const entries=z.array(input.shape.fields).min(1).max(25).safeParse(raw)
+ if(!entries.success)throw new BadRequestException('Check batch size and values')
+ const seen=new Set<string>()
+ for(const [i,fields] of entries.data.entries()){
+ const key=kind==='Employee'?fields.number:kind==='Salary'?fields.employee+fields.start:fields.reference
+ if(!key||seen.has(key))throw new BadRequestException('Duplicate or missing batch identifier')
+ seen.add(key)
+ await workforce(tx,p,actor,this.encryption,{id:i===0?body.id:randomUUID(),kind,fields,reason:'Batch '+body.id})
+ }
+ return {ok:true}
+ }
         return workforce(tx, p, actor, this.encryption, body);
       },
       { timeout: 15000 },
