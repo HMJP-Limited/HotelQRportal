@@ -378,7 +378,7 @@ export function guideTopics(pages?: readonly StaffPage[], incoming = false): Top
         ],
         [
           'Print or save',
-          'Choose Full report for totals, items and transactions. Without transactions prints totals. Items sold only prints the sales item breakdown. Orders only, Payments only and Not Paid print their respective lists. Not Paid lists the current balance for your orders in the selected period. Use the checkbox to choose the full or totals-only PDF. Excel includes all rows.',
+          'Choose Full report for totals, items and transactions. Without transactions prints totals. Items sold only prints the sales item breakdown. Items not sold prints the stock checklist for products with no regular or executive units in the selected report. Orders only, Payments only and Not Paid print their respective lists. Not Paid lists the current balance for your orders in the selected period. Use the checkbox to choose the full or totals-only PDF. Excel includes all rows.',
         ],
         [
           'Finish',

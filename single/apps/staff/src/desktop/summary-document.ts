@@ -2,6 +2,8 @@ import {
   splitSections,
   splitBreakdown,
   stockDetails,
+  stockMovements,
+  verificationStatement,
   isExecutive,
   itemCounts,
   itemColumns,
@@ -15,6 +17,14 @@ import {
 import { receiptPrintWidthMm, ReceiptPaperSchema, RECEIPT_PAPERS } from '@hotelqr/contracts';
 
 export type Report = {
+  splitFlows?: {
+    incoming: boolean;
+    outlet: string;
+    orders: number;
+    sales: number;
+    executive: number;
+    due: number;
+  }[];
   lastShiftId?: string;
   title?: string;
   timed?: boolean;
@@ -61,6 +71,7 @@ export type Report = {
     refunded: number;
     net: number;
   };
+  unsoldItems?: Report['items'];
   items: {
     name: string;
     qty: number;
@@ -73,6 +84,7 @@ export type Report = {
       returns?: number;
       adjustments?: number;
       other?: number;
+      netMovement?: number;
       sku: string;
       stockOutlet: string;
       before: number | null;
@@ -387,9 +399,13 @@ export const reportTypes = {
   orders: 'Orders only',
   payments: 'Payments only',
   items: 'Items sold only',
+  unsold: 'Items not sold',
   pending: 'Not Paid',
 } as const;
 export type ReportType = keyof typeof reportTypes;
+export function summaryPrintKind(type: ReportType) {
+  return type === 'main' || type === 'full' ? 'summary' : type === 'unsold' ? 'items' : type;
+}
 type BreakfastPrint = Pick<
   Report,
   'property' | 'logo' | 'design' | 'style' | 'operator' | 'paper' | 'zone' | 'issued'
@@ -424,7 +440,18 @@ export async function documentPdf(
   paper = r.paper,
   printing = true,
 ) {
-  const variant = typeof detail === 'boolean' ? (detail ? 'full' : 'main') : detail;
+  const unsold = detail === 'unsold';
+  if (unsold && (!('unsoldItems' in r) || !r.unsoldItems))
+    throw new Error('This report has no saved stock verification data.');
+  const itemTitle = unsold ? 'ITEMS NOT SOLD' : 'ITEMS SOLD';
+  const variant =
+    typeof detail === 'boolean'
+      ? detail
+        ? 'full'
+        : 'main'
+      : detail === 'unsold'
+        ? 'items'
+        : detail;
   const main = variant === 'full' || variant === 'main';
   const { PDFDocument, StandardFonts, grayscale } = await import('pdf-lib');
   const pdf = await PDFDocument.create();
@@ -490,7 +517,7 @@ export async function documentPdf(
         : variant === 'payments'
           ? 'PAYMENT REPORT'
           : variant === 'items'
-            ? 'ITEMS SOLD REPORT'
+            ? itemTitle + ' REPORT'
             : (r.title ?? 'Daily summary').toUpperCase();
   pdf.setTitle(clean(r.property) + ' | ' + title);
   function text(
@@ -546,7 +573,7 @@ export async function documentPdf(
     used.push(y);
     page = pdf.addPage([media, height]);
     y = pad;
-    text(title, 0, y, small, true);
+    text(unsold && narrow ? itemTitle : title, 0, y, small, true);
     text(
       breakfast ? 'Breakfast' : r.kind === 'Z' ? 'Z · Final' : 'X · Interim',
       width,
@@ -592,7 +619,7 @@ export async function documentPdf(
   }
   center(
     title,
-    breakfast ? Math.min(titleSize, (width - 1) / measure(title, 1, true)) : titleSize,
+    breakfast || unsold ? Math.min(titleSize, (width - 1) / measure(title, 1, true)) : titleSize,
     true,
   );
   y += 4;
@@ -719,7 +746,9 @@ export async function documentPdf(
         center(r.property, font, true);
         center(
           title,
-          breakfast ? Math.min(titleSize, (width - 1) / measure(title, 1, true)) : titleSize,
+          breakfast || unsold
+            ? Math.min(titleSize, (width - 1) / measure(title, 1, true))
+            : titleSize,
           true,
         );
         y += gap;
@@ -810,7 +839,7 @@ export async function documentPdf(
   if (r.timed) center('End time excluded', small);
   pair('Time zone', r.zone, false, small);
   if (r.id) pair('Report', r.id, false, small);
-  const { lines: items, totals: quantities } = itemCounts(r.items);
+  const { lines: items, totals: quantities } = itemCounts(unsold ? r.unsoldItems! : r.items);
   const units = quantities.regular;
   if (main) {
     const payments = r.receipts.filter((c) => c.amount > 0 && c.method !== 'Room').length;
@@ -826,22 +855,31 @@ export async function documentPdf(
       pair('Total units', String(quantities.total), true);
     }
   } else if (variant === 'items') {
-    pair('Units sold', String(units), true);
-    pair('Executive units', String(quantities.executive), true);
-    pair('Total units', String(quantities.total), true);
-    pair('Sales value', money(quantities.sales), true);
-    pair('Executive value', money(quantities.internal), true);
+    if (unsold) pair('Products to check', String(items.length), true);
+    else {
+      pair('Units sold', String(units), true);
+      pair('Executive units', String(quantities.executive), true);
+      pair('Total units', String(quantities.total), true);
+      pair('Sales value', money(quantities.sales), true);
+      pair('Executive value', money(quantities.internal), true);
+    }
   }
-  function section(label: string) {
+  function section(label: string, currency = true) {
     y += gap;
-    text(label, 0, y, font + 1, true);
-    if (!breakfast && !station) text(r.currency, width, y, font, true, 'right');
+    text(
+      label,
+      0,
+      y,
+      currency ? font + 1 : Math.min(font + 1, width / measure(label, 1, true)),
+      true,
+    );
+    if (currency && !breakfast && !station) text(r.currency, width, y, font, true, 'right');
     y += row + 1;
     rule(y, 1);
     y += 4;
   }
   if (variant !== 'items' && variant !== 'payments' && !station && !breakfast) {
-    const breakdown = splitBreakdown(r.bills);
+    const breakdown = variant === 'main' && r.splitFlows ? null : splitBreakdown(r.bills);
     const unpaidOnly = variant === 'pending';
     if (breakdown && (!unpaidOnly || breakdown.balances)) {
       const both = breakdown.balances && !unpaidOnly;
@@ -897,6 +935,51 @@ export async function documentPdf(
         rule(y, subtotal ? 1 : 0.35);
         y += 5;
       }
+    }
+  }
+  if (variant === 'main' && !station && !breakfast) {
+    const t = r.totals;
+    const executive = (t.covered ?? 0) + (t.review ?? 0) + (t.disputed ?? 0) + (t.waste ?? 0);
+    ensure(gap + row * 8 + 10);
+    section('SALES + EXECUTIVE ORDERS', false);
+    pair('Sales', money(t.sales));
+    pair('Executive orders', money(executive));
+    pair('Combined value', money(t.sales + executive), true);
+    for (const incoming of [true, false]) {
+      const groups = r.splitFlows?.filter((g) => g.incoming === incoming);
+      const header = () =>
+        section(incoming ? 'INCOMING SPLIT ORDERS' : 'OUTGOING SPLIT ORDERS', false);
+      ensure(gap + row * 8 + 10);
+      header();
+      if (!groups) {
+        center('Split data unavailable', small);
+        continue;
+      }
+      if (!groups.length) {
+        center('No orders', small);
+        continue;
+      }
+      let value = 0;
+      for (const g of groups) {
+        const lines = wrap(
+          (incoming ? 'From ' : 'To ') + g.outlet + ' (' + g.orders + ')',
+          width,
+          small,
+          true,
+        );
+        if (ensure(row * (lines.length + 5))) header();
+        for (const line of lines) {
+          text(line, 0, y, small, true);
+          y += row;
+        }
+        pair('Sales', money(g.sales), false, small);
+        pair('Executive orders', money(g.executive), false, small);
+        pair('Sales outstanding', money(g.due), false, small);
+        value += g.sales + g.executive;
+      }
+      if (ensure(row * 4)) header();
+      pair(incoming ? 'Incoming value' : 'Outgoing value', money(value), true);
+      center('Reference only - do not add', small);
     }
   }
   const totals = fields(r);
@@ -993,18 +1076,20 @@ export async function documentPdf(
   if (variant === 'full' || variant === 'items') {
     // The last column is for a handwritten check. Leave it blank even on reprints.
     const checkIndex = itemColumns.length - 1;
-    const cell = width / (checkIndex + 1.35);
+    // On narrow rolls the handwriting columns get their own row under each product.
+    const gridWidth = unsold && !roll ? width * 0.68 : width;
+    const cell = gridWidth / (checkIndex + 1.35);
     const xs = itemColumns.map((_, i) =>
-      i === checkIndex ? (width + checkIndex * cell) / 2 : (i + 0.5) * cell,
+      i === checkIndex ? (gridWidth + checkIndex * cell) / 2 : (i + 0.5) * cell,
     );
     const headerSize = Math.min(
       small,
       ...itemColumns.slice(0, checkIndex).map((label) => (cell - 1) / measure(label, 1, true)),
-      (width - checkIndex * cell - 1) / measure('VERIFIED', 1, true),
+      (gridWidth - checkIndex * cell - 1) / measure('VERIFIED', 1, true),
     );
     const headerHeight = headerSize * 2 + 6;
     function itemHeader() {
-      section('ITEMS SOLD');
+      section(itemTitle);
       itemColumns.forEach((label, i) => {
         const parts = label.split(' ');
         const top = y + (headerHeight - parts.length * (headerSize + 1)) / 2;
@@ -1012,14 +1097,25 @@ export async function documentPdf(
           text(part, xs[i]!, top + n * (headerSize + 1), headerSize, true, 'center'),
         );
       });
+      if (unsold && !roll) {
+        text('COUNT', width * 0.73, y + 3, headerSize, true, 'center');
+        text(
+          'SUPERVISOR SIGNATURE',
+          width * 0.89,
+          y + 3,
+          Math.min(headerSize, (width * 0.21) / measure('SUPERVISOR SIGNATURE', 1, true)),
+          true,
+          'center',
+        );
+      }
       y += headerHeight;
       rule(y);
       y += 4;
     }
     if (!items.length) {
       ensure(gap + row * 2 + 10);
-      section('ITEMS SOLD');
-      text('No items recorded', 0, y, small);
+      section(itemTitle);
+      text(unsold ? 'No unsold stock recorded' : 'No items recorded', 0, y, small);
       y += row;
     }
     for (const [index, item] of items.entries()) {
@@ -1033,9 +1129,10 @@ export async function documentPdf(
       );
       const parts = wrap(label, nameWidth, nameSize, true);
       if (!parts.length) parts.push('-');
-      const details = stockDetails(item.stock);
+      const details = unsold ? undefined : stockDetails(item.stock);
       const notes = details ? wrap(details, width, small) : [];
-      const blockHeight = (parts.length + notes.length + 1) * row + 9;
+      const blockHeight =
+        (parts.length + notes.length + 1) * row + 12 + (unsold ? (roll ? 31 : 10) : 0);
       const needsHeader = index === 0;
       const pageBreak = ensure(blockHeight + (needsHeader ? gap + row + headerHeight + 9 : 0));
       if (needsHeader || pageBreak) itemHeader();
@@ -1070,12 +1167,78 @@ export async function documentPdf(
       const checkSize = Math.min(12, row - 1);
       box(xs[checkIndex]! - checkSize / 2, checkSize, checkSize, mid - checkSize / 2);
       y += row + 4;
+      if (unsold) {
+        if (roll) {
+          text('Count', 0, y, small, true);
+          text(
+            'Supervisor signature',
+            width * 0.32,
+            y,
+            Math.min(small, (width * 0.68) / measure('Supervisor signature', 1, true)),
+            true,
+          );
+          y += 26;
+          rule(y, 0.6, 0, width * 0.26);
+          rule(y, 0.6, width * 0.32, width);
+        } else {
+          y += 5;
+          rule(y, 0.6, width * 0.69, width * 0.77);
+          rule(y, 0.6, width * 0.79, width);
+        }
+        y += 5;
+      }
       for (const note of notes) {
         text(note, 0, y, small);
         y += row;
       }
       rule(y, 0.4);
       y += 4;
+    }
+  }
+  if (unsold && items.length) {
+    const moves = stockMovements(items);
+    const headingSpace = gap + row + 8;
+    let first = true;
+    if (!moves.length) {
+      ensure(headingSpace + row);
+      section('STOCK MOVEMENTS', false);
+      text('No movements recorded', 0, y, small);
+      y += row;
+    }
+    for (const move of moves) {
+      const names = wrap(move.name, width, font, true);
+      const details = wrap([...move.changes, 'Net ' + move.net].join(' · '), width, small);
+      const next = ensure((names.length + details.length) * row + 8 + (first ? headingSpace : 0));
+      if (first || next) section('STOCK MOVEMENTS', false);
+      first = false;
+      for (const name of names) {
+        text(name, 0, y, font, true);
+        y += row;
+      }
+      for (const detail of details) {
+        text(detail, 0, y, small);
+        y += row;
+      }
+      rule(y, 0.4);
+      y += 6;
+    }
+    const statement = wrap(verificationStatement, width, small);
+    ensure(headingSpace + statement.length * row + 4 * 36 + 12);
+    section('SUPERVISOR CERTIFICATION', false);
+    for (const line of statement) {
+      text(line, 0, y, small);
+      y += row;
+    }
+    for (const label of [
+      'Differences / action taken',
+      'Supervisor name',
+      'Signature',
+      'Date and time',
+    ]) {
+      y += 4;
+      text(label, 0, y, small, true);
+      y += 30;
+      rule(y, 0.6);
     }
   }
   if (variant === 'pending') {

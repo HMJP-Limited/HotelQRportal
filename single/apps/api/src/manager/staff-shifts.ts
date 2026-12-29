@@ -26,7 +26,7 @@ export const boardQuery = z.strictObject({
 export const outputQuery = z.strictObject({
   updatedAt: z.iso.datetime(),
   issue: z.enum(['print', 'pdf', 'xlsx']).optional(),
-  variant: z.enum(['full', 'main', 'orders', 'payments', 'items', 'pending']).optional(),
+  variant: z.enum(['full', 'main', 'orders', 'payments', 'items', 'unsold', 'pending']).optional(),
 });
 
 function access(actor: Actor, propertyId: string, write = false) {

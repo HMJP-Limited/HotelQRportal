@@ -27,6 +27,7 @@ import {
   sheet,
   reportTypes,
   summaryPrintReference,
+  summaryPrintKind,
   type Report,
   type ReportType,
 } from '../desktop/summary-document.js';
@@ -375,7 +376,7 @@ function Reports({
                 undefined,
                 report.zone,
                 {
-                  kind: ['main', 'full'].includes(type) ? 'summary' : type,
+                  kind: summaryPrintKind(type),
                   repeat: report.marked,
                   embedded: report.style?.copies,
                 },
@@ -419,7 +420,7 @@ function Reports({
               Print report
               <select value={variant} onChange={(e) => choose(e.target.value as ReportType)}>
                 {Object.entries(reportTypes).map(([k, v]) => (
-                  <option key={k} value={k}>
+                  <option key={k} value={k} disabled={k === 'unsold' && !data.unsoldItems}>
                     {v}
                   </option>
                 ))}

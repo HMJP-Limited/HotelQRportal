@@ -14,6 +14,7 @@ import {
   LockKeyhole,
   ClipboardList,
   ShoppingBasket,
+  PackageSearch,
   FileText,
   CreditCard,
   Hourglass,
@@ -27,6 +28,7 @@ import { pos } from './bridge.js';
 import {
   billState,
   summaryPrintReference,
+  summaryPrintKind,
   documentPdf,
   sheet,
   stamp,
@@ -99,6 +101,7 @@ const icons = {
   orders: ClipboardList,
   payments: CreditCard,
   items: ShoppingBasket,
+  unsold: PackageSearch,
   pending: Hourglass,
 };
 function methodName(method: string) {
@@ -293,7 +296,7 @@ export function SummaryReport({
               undefined,
               r.zone,
               {
-                kind: ['main', 'full'].includes(variant) ? 'summary' : variant,
+                kind: summaryPrintKind(variant),
                 repeat: r.marked,
                 embedded: r.style?.copies,
               },
@@ -506,6 +509,7 @@ export function SummaryReport({
         {Object.entries({
           overview: 'Overview',
           items: 'Items sold',
+          unsold: 'Items not sold',
           transactions: 'Orders & payments',
         }).map(([key, label]) => (
           <button key={key} type="button" aria-pressed={tab === key} onClick={() => view(key)}>
@@ -562,6 +566,19 @@ export function SummaryReport({
                 money={money}
               />
             )}
+            {tab === 'unsold' &&
+              (!r.unsoldItems ? (
+                <p>Stock verification is unavailable for this saved report.</p>
+              ) : !r.unsoldItems.length ? (
+                <p>No unsold stock recorded for this selection.</p>
+              ) : (
+                <ItemCountTable
+                  key={JSON.stringify([r.id, r.outletId, r.from, r.to, r.operator, r.issued])}
+                  unsold
+                  items={r.unsoldItems}
+                  money={money}
+                />
+              ))}
             {tab === 'transactions' && (
               <>
                 {!r.bills.length && !r.receipts.length ? (
@@ -669,6 +686,7 @@ export function SummaryReport({
                 !r ||
                 q.isError ||
                 q.isFetching ||
+                (variant === 'unsold' && !r.unsoldItems) ||
                 (variant === 'pending' && r.bills.some((b) => b.due === undefined))
               }
               onClick={() => void output('print', variant)}

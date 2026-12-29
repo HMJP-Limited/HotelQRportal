@@ -143,12 +143,13 @@ export async function summary(tx: Tx, sites: Site[], w: Window) {
     ? (await tx.user.findUnique({ where: { id: who }, select: { name: true } }))?.name
     : null;
   const sales = await saleScope(tx, propertyId, base.outletId.in, who, w.start, w.end);
+  const period = await creditWindow(tx, propertyId, w.start, w.end, w.staffShiftId);
   const orders = await tx.order.findMany({
     where: {
       ...sales.where({ ...base, ...(who ? creditedOrders(who) : {}) }),
       ...(w.executiveOnly && { paymentMethod: 'owner_internal' }),
       currency,
-      AND: await creditWindow(tx, propertyId, w.start, w.end, w.staffShiftId),
+      AND: period,
     },
     orderBy: { placedAt: 'asc' },
     select: {
@@ -184,6 +185,7 @@ export async function summary(tx: Tx, sites: Site[], w: Window) {
   // use the explicit flag to separate quantities without classifying by name.
   const represented = new Set<string>();
   const movements: { name: string; stock: StockPoint }[] = [];
+  const inventory = w.executiveOnly ? undefined : ([] as typeof movements);
   const stock = await stockWindow(
     tx,
     propertyId,
@@ -192,6 +194,7 @@ export async function summary(tx: Tx, sites: Site[], w: Window) {
     w.start,
     w.end,
     w.executiveOnly ? undefined : movements,
+    inventory,
   );
   const items = new Map<
     string,
@@ -238,7 +241,51 @@ export async function summary(tx: Tx, sites: Site[], w: Window) {
   // The register also prorates legacy amount-only voids pending item assignment.
   // Split projections already contain each outlet's share of the net amounts.
   const adjusted = await financials(tx, orders);
-  const project = await sales.load(ids);
+  // Sent portions can be completely absent from the sender's credited bills.
+  const sent = sales.splitIds.length
+    ? await tx.order.findMany({
+        where: {
+          ...base,
+          ...(who ? creditedOrders(who) : {}),
+          AND: period,
+          id: { in: sales.splitIds },
+          ...(w.executiveOnly && { paymentMethod: 'owner_internal' }),
+        },
+        select: { id: true },
+      })
+    : [];
+  const flows = new Map<
+    string,
+    {
+      incoming: boolean;
+      outlet: string;
+      orders: Set<string>;
+      sales: number;
+      executive: number;
+      due: number;
+    }
+  >();
+  const project = await sales.load(ids, {
+    sent: new Set(sent.map((o) => o.id)),
+    record(part, incoming) {
+      const key = incoming ? 'from:' + part.source : 'to:' + part.destination;
+      const group = flows.get(key) ?? {
+        incoming,
+        outlet: (incoming ? part.sourceName : part.outlet) || 'Unknown outlet',
+        orders: new Set<string>(),
+        sales: 0,
+        executive: 0,
+        due: 0,
+      };
+      group.orders.add(part.order_id);
+      if (part.method === 'owner_internal') group.executive += part.net;
+      else {
+        group.sales += part.net;
+        group.due += part.due;
+      }
+      flows.set(key, group);
+    },
+  });
   const bills = orders.map((o) => {
     const share = project(o.id);
     const due = share?.dueMinor ?? dueOnBill(o);
@@ -582,6 +629,18 @@ export async function summary(tx: Tx, sites: Site[], w: Window) {
     issued: new Date(),
     totals,
     till,
+    splitFlows: [...flows.values()].map((g) => ({ ...g, orders: g.orders.size })),
+    // Keep verification stock separate from item sales, totals and existing exports.
+    unsoldItems:
+      inventory &&
+      withClosingStock(
+        inventory
+          .filter(({ stock }) => !represented.has(JSON.stringify([stock.stockOutlet, stock.sku])))
+          .map((m) => ({ ...m, qty: 0, amount: 0, executive: false })),
+      ).sort(
+        (a, b) =>
+          a.name.localeCompare(b.name) || a.stock.stockOutlet.localeCompare(b.stock.stockOutlet),
+      ),
     items: withClosingStock([
       ...items.values(),
       ...movements
@@ -617,7 +676,9 @@ const params = z
     site: z.string().uuid(),
     print: z.literal('1').optional(),
     issue: z.enum(['print', 'pdf', 'xlsx']).optional(),
-    variant: z.enum(['full', 'main', 'orders', 'payments', 'items', 'pending']).optional(),
+    variant: z
+      .enum(['full', 'main', 'orders', 'payments', 'items', 'unsold', 'pending'])
+      .optional(),
     mode: z.enum(['mine', 'mine_all', 'shift', 'outlet', 'hotel', 'archive']).default('mine'),
     lastShift: z.union([z.literal('latest'), z.uuid()]).optional(),
     reporting: z.literal('1').optional(),

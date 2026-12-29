@@ -265,6 +265,11 @@ it('routes mixed bills atomically and matches one payment with separate simulate
       bill: { total: 70000 },
     });
     expect(await stats(cashier)).toMatchObject({ total: 0 });
+    expect(await register.read(cashier, own)).toMatchObject({
+      bills: [],
+      totals: { sales: 0 },
+      splitFlows: [{ incoming: false, orders: 1, sales: 35000, due: 35000 }],
+    });
     await db.$executeRaw`update split_sales set staff_id=${cashier.id} where order_id=${id} and destination=${source}`;
     const reader = new ManualPaymentsController(db);
     expect(await reader.paymentMethod(source, next, number)).toMatchObject({
@@ -283,6 +288,7 @@ it('routes mixed bills atomically and matches one payment with separate simulate
       const start = new Date(Date.parse(today) - (days - 1) * 86400000).toISOString().slice(0, 10);
       const q = { ...own, start, end: today, variant: 'pending' as const };
       expect(await register.read(cashier, q)).toMatchObject({
+        splitFlows: [{ incoming: false, orders: 1, sales: 35000, executive: 0, due: 35000 }],
         bills: [
           {
             number,
@@ -332,6 +338,9 @@ it('routes mixed bills atomically and matches one payment with separate simulate
       db.$transaction((tx) => assign(tx, propertyId, barCash, drinkPart.id, { version: 1 }));
     const race = await Promise.allSettled([claim(), claim()]);
     expect(race.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+    expect(await register.read(barCash, { ...own, site: bar })).toMatchObject({
+      splitFlows: [{ incoming: true, outlet: 'Restaurant', orders: 1, sales: 35000, due: 35000 }],
+    });
     expect((await personalOrders(db, barCash, propertyId, history)).orders[0]).toMatchObject({
       totalMinor: 35000,
       outletId: bar,
@@ -419,11 +428,13 @@ it('routes mixed bills atomically and matches one payment with separate simulate
     expect(await stats(next)).toMatchObject({ total: 0, paid: 0 });
     expect(await register.read(cashier, own)).toMatchObject({
       bills: [{ number, due: 0 }],
+      splitFlows: [{ incoming: false, orders: 1, sales: 35000, due: 0 }],
       receipts: [],
     });
     expect(await register.read(next, own)).toMatchObject({
       bills: [],
       receipts: [{ number, amount: 70000 }],
+      splitFlows: [],
     });
     expect(await pay()).toEqual(paid);
     expect(await db.payment.count({ where: { orderId: id } })).toBe(1);

@@ -12,6 +12,7 @@ export type StockPoint = {
   damages?: number;
   adjustments?: number;
   other?: number;
+  netMovement?: number;
 };
 // Rewind on-hand (not available-to-promise). Half-open dates match the register.
 // Backfilled opening counts take effect at the first counted shift, not import time.
@@ -23,10 +24,11 @@ export async function stockWindow(
   start: Date,
   end: Date,
   movements?: { name: string; stock: StockPoint }[],
+  inventory?: { name: string; stock: StockPoint }[],
 ) {
   if (!locations.length) return new Map<string, StockPoint>();
   const rows = await db.$queryRaw<
-    (StockPoint & { moved: boolean; name: string; line: string | null })[]
+    (StockPoint & { net: number; moved: boolean; name: string; line: string | null })[]
   >`
  with sold as (
  select i.id line,coalesce(s.outlet_id,x."outletId") site,x."menuItemId" item
@@ -38,11 +40,11 @@ export async function stockWindow(
  union
  select b."locationKey",b."menuItemId" from stock_balances b
  join shift_stock_sites cfg on cfg.outlet_id=b."locationKey"
- where ${!!movements} and b."propertyId"=${property} and b."locationKey"=any(${locations}::text[])
+ where ${!!movements || !!inventory} and b."propertyId"=${property} and b."locationKey"=any(${locations}::text[])
  ), readings as (
  select p.*,m.sku,coalesce(m."baseNameI18n"->>'en',m.sku) as name,
  incoming::int as "transferredIn", outgoing::int as "transferredOut", returns_qty::int as returns,
- damage::int as damages, adjustments::int as adjustments, moved,o."nameI18n"->>'en' as "stockOutlet",
+ damage::int as damages, adjustments::int as adjustments, net, moved,o."nameI18n"->>'en' as "stockOutlet",
  case when first_seen<=${start} then b."onHand"-opening_delta end::int as before,
  case when first_seen<${end} then additions end::int as added,
  case when first_seen<${end} then b."onHand"-closing_delta end::int as after
@@ -59,6 +61,7 @@ export async function stockWindow(
  coalesce(-sum(quantity) filter(where active and kind in ('waste','damage') and quantity<0),0) damage,
  coalesce(sum(quantity) filter(where active and (kind='return' or (duty and quantity>0))),0) returns_qty,
  coalesce(sum(quantity) filter(where active and not receipt and not duty and kind in ('count','adjustment')),0) adjustments,
+ coalesce(sum(quantity) filter(where active),0)::int net,
  bool_or(active and quantity<>0) moved,
  coalesce(sum(quantity) filter(where effective>=${end}),0) closing_delta
  -- Net edits and reversals per shift line within each reporting interval.
@@ -80,14 +83,17 @@ export async function stockWindow(
  ) history on true
  where b.id is not null or (site_config.outlet_id is not null and shift_drink(m,(select code from menu_categories where id=m."categoryId")))
  )
- select moved,line,name,sku,"stockOutlet",before,added,after,"transferredIn","transferredOut",returns,damages,adjustments
- from readings left join sold using(site,item) where line is not null or moved`;
+ select net,moved,line,name,sku,"stockOutlet",before,added,after,"transferredIn","transferredOut",returns,damages,adjustments
+ from readings left join sold using(site,item) where line is not null or moved or (${!!inventory} and after is not null)`;
   const points = new Map<string, StockPoint>();
   const seen = new Set<string>();
-  for (const { moved, line, name, ...stock } of rows) {
+  for (const { net, moved, line, name, ...stock } of rows) {
     if (line) points.set(line, stock);
     const key = JSON.stringify([stock.stockOutlet, stock.sku]);
-    if (moved && !seen.has(key)) movements?.push({ name, stock });
+    if (seen.has(key)) continue;
+    if (moved) movements?.push({ name, stock });
+    // Include untouched and zero balances only if a ledger existed during the period.
+    if (stock.after !== null) inventory?.push({ name, stock: { ...stock, netMovement: net } });
     seen.add(key);
   }
   return points;

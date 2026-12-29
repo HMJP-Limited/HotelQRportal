@@ -390,7 +390,15 @@ it('shows both sides of midnight, excludes the previous duty and respects outlet
       totals: { orders: 2 },
     };
     expect(await register.read(actor, request)).toMatchObject(expected);
-    for (const variant of ['full', 'main', 'orders', 'payments', 'items', 'pending'] as const) {
+    for (const variant of [
+      'full',
+      'main',
+      'orders',
+      'payments',
+      'items',
+      'unsold',
+      'pending',
+    ] as const) {
       expect(
         await register.read(actor, {
           ...request,

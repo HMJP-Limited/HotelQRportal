@@ -128,3 +128,39 @@ export function splitSections(bills: Report['bills']) {
       : []),
   ];
 }
+
+export const verificationStatement =
+  'I certify that I independently counted the stock on hand and compared it with this report. I recorded all differences below.';
+
+export function stockMovements(lines: ReturnType<typeof itemCounts>['lines']) {
+  const signed = (n: number) => (n > 0 ? '+' + n : String(n));
+  return lines.flatMap((line, index) => {
+    const s = line.stock;
+    if (!s) return [];
+    const {
+      added,
+      transferredIn = 0,
+      transferredOut = 0,
+      damages = 0,
+      returns = 0,
+      adjustments = 0,
+    } = s;
+    // Transfers in are part of ADDED. Include each movement only once.
+    const received = (added ?? 0) - transferredIn;
+    const classified = received + transferredIn + returns - transferredOut - damages + adjustments;
+    const net =
+      s.netMovement ??
+      (s.after !== null && s.before !== null ? s.after - s.before : classified + (s.other ?? 0));
+    const entries: [string, number][] = [
+      ['Added', received],
+      ['Transfer in', transferredIn],
+      ['Returns', returns],
+      ['Transfer out', -transferredOut],
+      ['Damage / waste', -damages],
+      ['Adjustment', adjustments],
+      ['Other movement', net - classified],
+    ];
+    const changes = entries.filter(([, n]) => n !== 0).map(([label, n]) => label + ' ' + signed(n));
+    return changes.length ? [{ name: itemLabel(lines, index), changes, net: signed(net) }] : [];
+  });
+}

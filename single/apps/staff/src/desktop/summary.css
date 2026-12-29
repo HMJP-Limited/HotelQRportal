@@ -376,7 +376,7 @@ html[data-pos] .staff-shell .assisted-cashier-workspace .cashier-manual ul {
 }
 .daily-summary footer {
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr)) repeat(2, minmax(60px, 0.67fr));
+  grid-template-columns: repeat(7, minmax(0, 1fr)) repeat(2, minmax(60px, 0.67fr));
   gap: 7px;
   padding: 10px 14px;
 }
@@ -417,6 +417,9 @@ html[data-pos] .staff-shell .assisted-cashier-workspace .cashier-manual ul {
 }
 .daily-summary [data-action='items'] {
   --action: #825122;
+}
+.daily-summary [data-action='unsold'] {
+  --action: #17625d;
 }
 .daily-summary [data-action='pending'] {
   --action: #944505;

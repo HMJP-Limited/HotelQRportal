@@ -442,6 +442,7 @@ export async function saleScope(
   const mine = new Set(rows.filter((r) => r.mine).map((r) => r.order_id));
   const portions = new Set(rows.filter((r) => r.mine).map((r) => r.order_id + ':' + r.destination));
   return {
+    splitIds: [...new Set(rows.map((r) => r.order_id))],
     includes: (id: string) => mine.has(id),
     where: (original: Prisma.OrderWhereInput, includeOrigin = false): Prisma.OrderWhereInput =>
       rows.length
@@ -471,15 +472,23 @@ export async function saleScope(
         return share && { ...share, originOnly: !assigned.length, bill: context(id) };
       };
     },
-    load: async (ids: string[]) => {
-      const parts = (
-        await balances(
-          tx,
-          ids.filter((id) => mine.has(id)),
-        )
-      ).filter(
-        (s) => portions.has(s.order_id + ':' + s.destination) && (!staff || s.staff_id === staff),
-      );
+    load: async (
+      ids: string[],
+      flow?: { sent: Set<string>; record: (part: Share, incoming: boolean) => void },
+    ) => {
+      const selected = new Set(ids.filter((id) => mine.has(id)));
+      const all = await balances(tx, [...new Set([...selected, ...(flow?.sent ?? [])])]);
+      const parts = all.filter((s) => {
+        const included =
+          selected.has(s.order_id) &&
+          portions.has(s.order_id + ':' + s.destination) &&
+          (!staff || s.staff_id === staff);
+        if (flow && s.source !== s.destination && s.line_ids.length && !s.voided) {
+          if (included) flow.record(s, true);
+          if (flow.sent.has(s.order_id)) flow.record(s, false);
+        }
+        return included;
+      });
       return (id: string) => projection(parts.filter((s) => s.order_id === id));
     },
   };

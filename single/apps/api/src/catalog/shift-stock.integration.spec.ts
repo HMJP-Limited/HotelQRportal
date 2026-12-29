@@ -552,3 +552,33 @@ it('corrects shift credit in either direction, once per line, preserving financi
     await db.auditLog.count({ where: { targetId: large.id, action: 'order.shift_moved' } }),
   ).toBe(0);
 });
+
+it('lists untouched and movement-only balances until sold within the selected outlet and period', async () => {
+  const { inner, pool, stock, order, drink, propertyId } = await fixture();
+  const local = await stock(inner, 6);
+  await stock(pool, 30);
+  const site = await db.outlet.findUniqueOrThrow({ where: { id: inner }, select: outletSelect });
+  const start = new Date(Date.now() - 60000);
+  const end = new Date(Date.now() + 60000);
+  const load = () => summary(db, [site], { scope: 'outlet', start, end });
+  const before = await load();
+  expect(before.items).toHaveLength(0);
+  expect(before.unsoldItems).toMatchObject([
+    { name: drink.sku, qty: 0, stock: { stockOutlet: 'Inner', after: 6 } },
+  ]);
+  await db.stockMovement.create({
+    data: {
+      propertyId,
+      balanceId: local.id,
+      quantity: 6,
+      kind: 'receive',
+      reason: 'Opening receipt',
+      eventKey: randomUUID(),
+    },
+  });
+  expect((await load()).unsoldItems).toMatchObject([
+    { qty: 0, stock: { added: 6, after: 6, netMovement: 6 } },
+  ]);
+  await order(inner, 1);
+  expect((await load()).unsoldItems).toEqual([]);
+});

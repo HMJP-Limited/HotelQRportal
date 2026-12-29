@@ -1,6 +1,6 @@
 import { PDFDocument, PDFPage } from 'pdf-lib';
 import { describe, expect, it, vi } from 'vitest';
-import { itemCounts } from './item-counts.js';
+import { itemCounts, stockMovements } from './item-counts.js';
 import {
   billState,
   sheet,
@@ -475,6 +475,144 @@ it.each(['58mm', '80mm', 'a4'])(
       const pending = spy.mock.calls.map(([v]) => v);
       expect(pending).toContain('Split subtotal (1)');
       expect(pending).not.toContain('ORDER SALES');
+    } finally {
+      spy.mockRestore();
+    }
+  },
+);
+
+it.each(['58mm', '76mm', '80mm', 'a5', 'a4', 'letter'])(
+  'prints only unsold balances with the same stock columns on %s',
+  async (paper) => {
+    const draw = vi.spyOn(PDFPage.prototype, 'drawText');
+    try {
+      const unsoldItems = Array.from({ length: 42 }, (_, i) => ({
+        name: 'Idle ' + i,
+        qty: 0,
+        amount: 0,
+        stock: { sku: 'stock-' + i, stockOutlet: 'Inner Bar', before: i, added: 0, after: i },
+      }));
+      const pdf = await PDFDocument.load(
+        await documentPdf(
+          { ...report, items: [{ name: 'Sold product', qty: 1, amount: 1000 }], unsoldItems },
+          'unsold',
+          paper,
+        ),
+      );
+      expect(pdf.getTitle()).toContain('ITEMS NOT SOLD REPORT');
+      const text = draw.mock.calls.map(([line]) => line);
+      expect(text).toEqual(
+        expect.arrayContaining([
+          'Idle 0',
+          'Idle 41',
+          'STOCK MOVEMENTS',
+          'SUPERVISOR CERTIFICATION',
+          'Supervisor name',
+          'Signature',
+          'Date and time',
+          'Differences / action taken',
+          paper.endsWith('mm') ? 'Supervisor signature' : 'SUPERVISOR SIGNATURE',
+          'SOLD',
+          'EXEC',
+          'TOTAL',
+          'ST-B4',
+          'ADDED',
+          'ST-A',
+          'VERIFIED',
+          'CHECK',
+        ]),
+      );
+      expect(text).not.toContain('Sold product');
+      expect(text).not.toContain('PAYMENTS');
+      expect(text.filter((s) => s === 'ITEMS NOT SOLD').length).toBeGreaterThan(1);
+    } finally {
+      draw.mockRestore();
+    }
+  },
+);
+it('does not substitute sales for a missing stock snapshot', async () => {
+  await expect(documentPdf(report, 'unsold', '80mm')).rejects.toThrow('no saved stock');
+});
+
+it('reports transfers once and preserves net movements when opening stock is unknown', () => {
+  const { lines } = itemCounts([
+    {
+      name: 'Juice',
+      qty: 0,
+      amount: 0,
+      stock: {
+        sku: 'J',
+        stockOutlet: 'Bar',
+        before: null,
+        added: 8,
+        transferredIn: 5,
+        transferredOut: 2,
+        returns: 1,
+        adjustments: -1,
+        damages: 1,
+        netMovement: 4,
+        after: 4,
+      },
+    },
+  ]);
+  expect(stockMovements(lines)).toEqual([
+    {
+      name: 'Juice',
+      changes: [
+        'Added +3',
+        'Transfer in +5',
+        'Returns +1',
+        'Transfer out -2',
+        'Damage / waste -1',
+        'Adjustment -1',
+        'Other movement -1',
+      ],
+      net: '+4',
+    },
+  ]);
+});
+
+it.each(['58mm', '76mm', '80mm', 'a4'])(
+  'separates incoming and outgoing value from collections on %s',
+  async (paper) => {
+    const spy = vi.spyOn(PDFPage.prototype, 'drawText');
+    try {
+      const r = {
+        ...report,
+        totals: { ...report.totals, sales: 20200000, review: 5290000, net: 25450000 },
+        splitFlows: [
+          {
+            incoming: true,
+            outlet: 'Pool Bar',
+            orders: 4,
+            sales: 700000,
+            executive: 2550000,
+            due: 0,
+          },
+          {
+            incoming: false,
+            outlet: 'Kitchen',
+            orders: 1,
+            sales: 500000,
+            executive: 0,
+            due: 100000,
+          },
+        ],
+      };
+      await documentPdf(r, 'main', paper);
+      expect(spy.mock.calls.map(([s]) => s)).toEqual(
+        expect.arrayContaining([
+          'SALES + EXECUTIVE ORDERS',
+          '254,900.00',
+          'INCOMING SPLIT ORDERS',
+          'From Pool Bar (4)',
+          '32,500.00',
+          'OUTGOING SPLIT ORDERS',
+          'To Kitchen (1)',
+          '5,000.00',
+          '254,500.00',
+        ]),
+      );
     } finally {
       spy.mockRestore();
     }
