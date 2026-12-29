@@ -1,3 +1,4 @@
+import { GuideLibrary } from '@hotelqr/report-ui/guides';
 import { People } from '@hotelqr/report-ui/people';
 import { io } from 'socket.io-client';
 import { GreetingsPage } from './administration/greetings.js';
@@ -1180,6 +1181,7 @@ function HotelCommandCenter({
                 navigate={navigate}
               />
             ) : null}
+            {section === 'access/guides' && propertyId && <GuideLibrary key={propertyId} property={propertyId} api={ownerApi} />}
             {section === 'access/people' && propertyId && (
               <People key={propertyId} property={propertyId} api={ownerApi} admin />
             )}

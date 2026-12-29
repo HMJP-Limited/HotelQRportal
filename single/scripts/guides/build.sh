@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Render fictional examples in the real UI. Do not connect to production.
+set -euo pipefail
+src=$(cd "$(dirname "$0")" && pwd)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+ln -s "$(realpath "$src/../../..")" "$work/repo"
+cp "$src"/{screens.cjs,pdf.cjs} "$work/"
+cd "$work"
+export NODE_PATH="$work/repo/single/node_modules/.pnpm/node_modules"
+builder="$NODE_PATH/.bin/esbuild"
+"$builder" "$src/ui.tsx" --bundle --jsx=automatic --outfile=ui.js
+"$builder" repo/single/apps/api/src/foundation/workforce-forms.ts --bundle --packages=external --platform=node --outfile=forms.cjs
+node screens.cjs
+node pdf.cjs

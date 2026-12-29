@@ -1,3 +1,4 @@
+import { guides } from './guides.js';
 import { workforce } from './workforce.js';
 import { PhoneEncryptionService } from '../privacy/phone-encryption.service.js';
 import { activation } from './activation.js';
@@ -38,6 +39,17 @@ export class FoundationController {
     private auth: AuthService,
     private encryption: PhoneEncryptionService,
   ) {}
+  @Get([':propertyId/guides', ':propertyId/guides/:guide'])
+  @Header('Cache-Control', 'private, no-store')
+  library(
+    @CurrentUser() actor: StaffUserData,
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @Param('guide') guide?: string,
+  ) {
+    return this.db.$transaction((tx) => guides(tx, p, actor, this.encryption, guide), {
+      isolationLevel: 'RepeatableRead',
+    });
+  }
   @Get(':propertyId/people')
   @Header('Cache-Control', 'no-store')
   people(@CurrentUser() actor: StaffUserData, @Param('propertyId', ParseUUIDPipe) p: string) {

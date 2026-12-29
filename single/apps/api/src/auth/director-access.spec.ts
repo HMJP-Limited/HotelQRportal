@@ -8,6 +8,17 @@ const cashier = { role: 'cashier' };
 const reports = '/api/v1/staff/oversight/:propertyId/';
 
 describe('Director access', () => {
+  it('limits guide library access to reads on dedicated routes', () => {
+    for (const suffix of ['guides', 'guides/:guide']) {
+      const path = '/api/v1/staff/hotel-controls/:propertyId/' + suffix;
+      expect(() => checkDirectorRequest([director], 'GET', path)).not.toThrow();
+      expect(() => checkDirectorRequest([director], 'POST', path)).toThrow(ForbiddenException);
+      expect(() => checkDirectorRequest([director, cashier], 'GET', path)).toThrow(
+        ForbiddenException,
+      );
+    }
+  });
+
   it('permits multiple assignments without mixing operational and reporting-only duties', () => {
     expect(() => checkDirectorCombination('director', [director])).not.toThrow();
     expect(() => checkDirectorCombination('director', [cashier])).toThrow(ForbiddenException);

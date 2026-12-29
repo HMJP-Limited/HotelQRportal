@@ -27,6 +27,7 @@ import { Route as ExecutiveOrdersRouteImport } from './routes/executive-orders'
 import { Route as FinanceRouteImport } from './routes/finance'
 import { Route as GodViewRouteImport } from './routes/god-view'
 import { Route as GreetingsRouteImport } from './routes/greetings'
+import { Route as GuidesRouteImport } from './routes/guides'
 import { Route as HotelOperationsRouteImport } from './routes/hotel-operations'
 import { Route as KdsRouteImport } from './routes/kds'
 import { Route as LoginRouteImport } from './routes/login'
@@ -195,6 +196,11 @@ const GodViewRoute = GodViewRouteImport.update({
 const GreetingsRoute = GreetingsRouteImport.update({
   id: '/greetings',
   path: '/greetings',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const GuidesRoute = GuidesRouteImport.update({
+  id: '/guides',
+  path: '/guides',
   getParentRoute: () => rootRouteImport,
 } as any)
 const HotelOperationsRoute = HotelOperationsRouteImport.update({
@@ -619,6 +625,7 @@ export interface FileRoutesByFullPath {
   '/finance': typeof FinanceRoute
   '/god-view': typeof GodViewRoute
   '/greetings': typeof GreetingsRoute
+  '/guides': typeof GuidesRoute
   '/hotel-operations': typeof HotelOperationsRoute
   '/kds': typeof KdsRoute
   '/login': typeof LoginRoute
@@ -718,6 +725,7 @@ export interface FileRoutesByTo {
   '/finance': typeof FinanceRoute
   '/god-view': typeof GodViewRoute
   '/greetings': typeof GreetingsRoute
+  '/guides': typeof GuidesRoute
   '/hotel-operations': typeof HotelOperationsRoute
   '/kds': typeof KdsRoute
   '/login': typeof LoginRoute
@@ -818,6 +826,7 @@ export interface FileRoutesById {
   '/finance': typeof FinanceRoute
   '/god-view': typeof GodViewRoute
   '/greetings': typeof GreetingsRoute
+  '/guides': typeof GuidesRoute
   '/hotel-operations': typeof HotelOperationsRoute
   '/kds': typeof KdsRoute
   '/login': typeof LoginRoute
@@ -919,6 +928,7 @@ export interface FileRouteTypes {
     | '/finance'
     | '/god-view'
     | '/greetings'
+    | '/guides'
     | '/hotel-operations'
     | '/kds'
     | '/login'
@@ -1018,6 +1028,7 @@ export interface FileRouteTypes {
     | '/finance'
     | '/god-view'
     | '/greetings'
+    | '/guides'
     | '/hotel-operations'
     | '/kds'
     | '/login'
@@ -1117,6 +1128,7 @@ export interface FileRouteTypes {
     | '/finance'
     | '/god-view'
     | '/greetings'
+    | '/guides'
     | '/hotel-operations'
     | '/kds'
     | '/login'
@@ -1217,6 +1229,7 @@ export interface RootRouteChildren {
   FinanceRoute: typeof FinanceRoute
   GodViewRoute: typeof GodViewRoute
   GreetingsRoute: typeof GreetingsRoute
+  GuidesRoute: typeof GuidesRoute
   HotelOperationsRoute: typeof HotelOperationsRoute
   KdsRoute: typeof KdsRoute
   LoginRoute: typeof LoginRoute
@@ -1422,6 +1435,13 @@ declare module '@tanstack/react-router' {
       path: '/greetings'
       fullPath: '/greetings'
       preLoaderRoute: typeof GreetingsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/guides': {
+      id: '/guides'
+      path: '/guides'
+      fullPath: '/guides'
+      preLoaderRoute: typeof GuidesRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/hotel-operations': {
@@ -2013,6 +2033,7 @@ const rootRouteChildren: RootRouteChildren = {
   FinanceRoute: FinanceRoute,
   GodViewRoute: GodViewRoute,
   GreetingsRoute: GreetingsRoute,
+  GuidesRoute: GuidesRoute,
   HotelOperationsRoute: HotelOperationsRoute,
   KdsRoute: KdsRoute,
   LoginRoute: LoginRoute,

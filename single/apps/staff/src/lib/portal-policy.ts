@@ -55,6 +55,7 @@ export const secondary: Record<string, string> = {
   '/tax-compliance': 'Tax workspace',
   '/transactions': 'Transaction Centre',
   '/management/hotel-controls': 'Hotel controls',
+  '/guides': 'Guide library',
   '/people': 'People & Payroll',
   '/my-orders': 'My orders',
   '/summary': 'Sales summaries',
@@ -134,6 +135,7 @@ export function canSee(
         '/tax-compliance',
         '/security',
         '/my-access',
+        '/guides',
         '/executive-orders',
         '/executive-analytics',
         '/outlet-comparison',
@@ -276,7 +278,7 @@ export function canSee(
   if (path === '/order-discounts')
     return roles.some((r) => ['group_admin', 'property_admin', 'manager'].includes(r.role));
   if (path === '/people') return roles.some((r) => r.role !== 'director');
-  if (['/support', '/support-requests', '/support-reminders'].includes(path))
+  if (['/guides', '/support', '/support-requests', '/support-reminders'].includes(path))
     return roles.length > 0;
   if (
     user.grants?.some(

@@ -1,3 +1,4 @@
+import { guides } from './guides.js';
 import sharp from 'sharp';
 import { PDFDocument } from 'pdf-lib';
 import { randomUUID as uuid } from 'node:crypto';
@@ -245,6 +246,30 @@ it('separates employee records, approvals, previews, provider totals and self-se
     assignment: clerk.assignment,
     reference,
   });
+  const library = (actor: User, id?: string, hotel = propertyId) =>
+    db.$transaction((tx) => guides(tx, hotel, actor, cipher, id));
+  const handbook = 'payroll-settlement';
+  expect(await library(worker)).toMatchObject([
+    { id: 'staff-self-service' },
+    { id: 'guide-library' },
+  ]);
+  await expect(library(worker, handbook)).rejects.toThrow();
+  await expect(library(admin, '../payroll-settlement')).rejects.toThrow();
+  await expect(library(admin, handbook, uuid())).rejects.toThrow();
+  for (const account of [clerk, reviewer, pay, admin, manager]) {
+    expect(await library(account)).toContainEqual(expect.objectContaining({ id: handbook }));
+  }
+  for (const [id, pages] of [
+    [handbook, 13],
+    ['staff-self-service', 3],
+    ['guide-library', 2],
+  ] as const) {
+    const pdf = await library(admin, id);
+    if (!('content' in pdf)) throw Error('Missing guide');
+    const file = await PDFDocument.load(Buffer.from(pdf.content, 'base64'));
+    expect(file.getPageCount()).toBe(pages);
+    expect(file.getAuthor()).toBe('LadyLynx POS');
+  }
   await submit(clerk, reviewer, 'Bank', {
     employee,
     bank: 'Sample bank',

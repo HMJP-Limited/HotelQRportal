@@ -26,6 +26,8 @@ export function checkDirectorRequest(assignments: Assignment[], method: string, 
     method === 'GET' &&
     ([
       '/api/v1/staff/hotel-controls/:propertyId/daily',
+      '/api/v1/staff/hotel-controls/:propertyId/guides',
+      '/api/v1/staff/hotel-controls/:propertyId/guides/:guide',
       '/api/v1/staff/hotel-controls/:propertyId/daily/access',
     ].includes(route) ||
       route.startsWith('/api/v1/staff/oversight/') ||

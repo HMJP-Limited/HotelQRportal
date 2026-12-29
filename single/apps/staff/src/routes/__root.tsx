@@ -36,6 +36,7 @@ export const Route = createRootRouteWithContext<RouterContext>()({
           '/tax-compliance',
           '/security',
           '/my-access',
+          '/guides',
           '/executive-orders',
           '/executive-analytics',
           '/outlet-comparison',

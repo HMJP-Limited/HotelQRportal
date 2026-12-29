@@ -192,7 +192,7 @@ export async function closeReport(board: Position, close: Row, employer: string)
       color: rgb(0.06, 0.22, 0.26),
     });
   };
-  put('HOTELQR     /     PRIVATE     /     PARALLEL PAYROLL', 36, 795, 11, true);
+  put('LadyLynx POS     /     PRIVATE     /     PARALLEL PAYROLL', 36, 795, 11, true);
   put('Monthly settlement check', 36, 751, 23, true);
   put(board.period, 558, 751, 16, true, true);
   put(employer.slice(0, 64), 36, 724);

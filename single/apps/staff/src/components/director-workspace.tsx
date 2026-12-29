@@ -73,6 +73,7 @@ export function DirectorWorkspace({
     );
   entries.push(
     ['greetings', 'Greetings & Celebrations', FileText],
+    ['guides', 'Guide library', BadgeCheck],
     ['access', 'My access', BadgeCheck],
     ['security', 'Account security', ShieldCheck],
   );
@@ -92,6 +93,7 @@ export function DirectorWorkspace({
     'director-staff': '/team',
     'bf-register': '/breakfast',
     'bf-receipts': '/breakfast-receipts',
+    guides: '/guides',
     access: '/my-access',
     security: '/security',
   } as const;

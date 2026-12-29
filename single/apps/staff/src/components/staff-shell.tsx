@@ -276,6 +276,7 @@ function StaffWorkspace({
       group: 'Shifts & team',
       icon: ClipboardCheck,
     });
+  items.push({to:'/guides',label:'Guide library',description:'Illustrated guides for your role',group:'Shifts & team',icon:ClipboardCheck});
   const sidebarPreference = `hotelqr.staff.sidebar-collapsed.${user.id}`;
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
     try {

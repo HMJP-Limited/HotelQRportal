@@ -11,6 +11,13 @@ const runner: StaffIdentity = {
   grants: [{ propertyId: 'A', outletId: 'bar', tasks: ['kitchen.items'] }],
 };
 describe('page permission coverage', () => {
+  it('keeps guide access in the selected hotel', () => {
+    for (const role of ['director', 'waiter', 'accountant', 'supervisor', 'hotel_manager']) {
+      const user = { roles: [{ role, propertyId: 'A' }] };
+      expect(canSee(user, '/guides', 'A')).toBe(true);
+      expect(canSee(user, '/guides', 'B')).toBe(false);
+    }
+  });
   it('shows the staff directory only for eligible roles or a scoped directory task', () => {
     for (const role of ['accountant', 'manager', 'director', 'group_admin', 'property_admin']) {
       const user = { roles: [{ propertyId: 'A', role, outletId: 'bar' }] };

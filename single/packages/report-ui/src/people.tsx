@@ -435,7 +435,7 @@ export function People({
       const bytes = Uint8Array.from(atob(content), (c) => c.charCodeAt(0));
       const link = document.createElement('a');
       link.href = URL.createObjectURL(new Blob([bytes], { type }));
-      link.download = 'HotelQR-' + kind + '-' + (fields.period || fields.id) + '.' + extension;
+      link.download = (kind === 'CloseReport' ? 'LadyLynx-POS-' : 'HotelQR-') + kind + '-' + (fields.period || fields.id) + '.' + extension;
       link.click();
       setTimeout(() => URL.revokeObjectURL(link.href), 30000);
     } catch (ex) {

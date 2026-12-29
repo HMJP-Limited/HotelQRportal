@@ -42,6 +42,7 @@ const groups: Record<string, string> = {
   documents: 'Procurement',
   'stock-requests': 'Procurement',
   controls: 'Administration',
+  guides: 'My account',
   people: 'My account',
   setup: 'Administration',
   sku: 'Catalogue',

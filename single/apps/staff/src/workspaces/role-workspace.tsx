@@ -1,3 +1,4 @@
+import { GuideLibrary } from '@hotelqr/report-ui/guides';
 import { People } from '@hotelqr/report-ui/people';
 import { DeskTable, Metrics } from './desk-table.js';
 import { ShiftBalances, balancePages, useBalanceRights } from '../features/shift-balances.js';
@@ -595,6 +596,7 @@ function Workspace({
     ...((f ? books : !!s?.forms.length)
       ? [['actions', f ? 'Accounting forms' : 'New document', Files] as Nav]
       : []),
+    ['guides', 'Guide library', BookOpen] as Nav,
     ['people', 'People & Payroll', BookOpen] as Nav,
     ...tools.pages,
   ];
@@ -735,6 +737,7 @@ function Workspace({
         <button onClick={() => go('home')}>Return to dashboard</button>
       </main>,
     );
+  if (page === 'guides') return frame(<GuideLibrary key={p + user.id} property={p} api={api} />);
   if (page === 'people') return frame(<People key={p + user.id} property={p} api={api} />);
   if (page === 'daily-review')
     return frame(
