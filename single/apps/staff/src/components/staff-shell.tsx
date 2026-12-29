@@ -54,7 +54,10 @@ import { LoadingSkeleton, SignInSkeleton } from '@hotelqr/auth-ui/loading-skelet
 import { McpDialog } from './mcp-dialog.js';
 import { SessionClock } from '@hotelqr/auth-ui/session-clock';
 import { ReportInbox } from '@hotelqr/report-ui';
-import { Link, useRouterState } from '@tanstack/react-router';
+import { RoleFrame } from '../workspaces/role-frame.js';
+import { sharedPortal, type Nav } from '../workspaces/navigation.js';
+import { BellRing } from 'lucide-react';
+import { Link, useNavigate, useRouterState } from '@tanstack/react-router';
 import { HotelLogo, useHotelBrand } from '@hotelqr/auth-ui/brand';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
@@ -206,6 +209,7 @@ function StaffWorkspace({
   const posHeaderLayout = usePosHeaderLayout();
   const brand = useHotelBrand();
   const appearance = useStaffAppearance();
+  const navigatePortal = useNavigate();
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   const client = useQueryClient();
   const sku = useSkuProperties(user.id);
@@ -730,6 +734,7 @@ function StaffWorkspace({
   }, [pathname]);
   useEffect(() => {
     const open = (event: KeyboardEvent) => {
+      if (document.querySelector('.staff-role-scope')) return;
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault();
         if (document.querySelector('dialog[open]:not(.staff-page-search)')) return;
@@ -966,6 +971,78 @@ function StaffWorkspace({
       {pos && <span>Refresh workspace</span>}
     </button>
   );
+  const portal = !assistance && !pos?.practice && sharedPortal(user.roles, propertyId);
+  if (portal && propertyId) {
+    const sections = new Map<string, string>();
+    const idFor = (path: string) =>
+      path === '/' ? 'home' : path === '/my-access' ? 'access' : path.slice(1);
+    const nav: Nav[] = items.map((item) => {
+      const id = idFor(item.to);
+      sections.set(id, sidebarGroup(item));
+      return [
+        id,
+        item.label,
+        item.icon,
+        id === 'staff-shifts' ? pendingShifts.data?.pending : undefined,
+      ];
+    });
+    const personal: Nav[] = [
+      ['access', 'My access', ShieldCheck],
+      ['security', 'My account security', KeyRound],
+      ['notifications', 'Notifications', BellRing],
+    ];
+    for (const entry of personal)
+      if (!sections.has(entry[0])) {
+        nav.push(entry);
+        sections.set(entry[0], 'My account');
+      }
+    const go = (id: string) => {
+      const item = items.find((i) => idFor(i.to) === id);
+      const to = item?.to ?? (id === 'access' ? '/my-access' : id === 'home' ? '/' : '/' + id);
+      void navigatePortal({
+        to,
+        search: {
+          propertyId: item?.propertyId ?? propertyId,
+          ...(to === '/' ? { operations: 1 } : {}),
+        } as never,
+      });
+    };
+    return (
+      <RoleFrame
+        portal={portal}
+        sections={sections}
+        property={propertyId}
+        hotel={propertyName}
+        user={user}
+        finance={portal.role !== 'stock_keeper'}
+        page={idFor(pathname)}
+        go={go}
+        nav={nav}
+        signOut={onSignOut}
+        other={false}
+        unread={alerts.unread}
+        title={currentPage}
+        tools={
+          <div className="director-scope staff-role-scope">
+            <ShieldCheck size={16} />
+            <strong>
+              {user.isTestAccount && 'LIVE TEST · '}
+              {portal.label}
+            </strong>
+            <span>{visibleScope?.outletName || propertyName}</span>
+            {canReview && !!pendingShifts.data?.pending && (
+              <button onClick={() => go('staff-shifts')}>
+                Shift extensions awaiting approval ({pendingShifts.data.pending})
+              </button>
+            )}
+          </div>
+        }
+      >
+        <McpDialog />
+        <div className="director-content">{children}</div>
+      </RoleFrame>
+    );
+  }
   return (
     <div
       className="staff-shell staff-shell--fixed"

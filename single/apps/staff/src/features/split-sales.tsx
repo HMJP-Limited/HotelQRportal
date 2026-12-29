@@ -1,3 +1,4 @@
+import { BillDetails } from './shared-bill.js';
 import { ReasonField } from '@hotelqr/report-ui';
 import { OrderNotes } from './assisted-orders/order-notes.js';
 import { EditUnpaid } from './assisted-orders/edit-unpaid.js';
@@ -14,6 +15,7 @@ import { automaticReceipt, PrintOrder } from './assisted-orders/print-order.js';
 import './split-sales.css';
 
 export type Sale = {
+  bill?: import('./shared-bill.js').SharedBill;
   canCorrect: boolean;
   itemCredit?: number;
   voided: boolean;
@@ -183,11 +185,18 @@ export function SalesPanel({
           s.name,
           s.section,
           ...s.items.map((i) => i.name),
+          ...(s.bill?.portions.flatMap((p) => [p.code, p.outlet, ...p.items.map((i) => i.name)]) ??
+            []),
         ]
           .join(' ')
           .toLowerCase()
           .includes(search.trim().toLowerCase())),
   );
+  const billCount = new Set(rows.map((r) => r.order_id)).size;
+  const dueByCurrency = new Map<string, number>();
+  for (const row of rows)
+    if (row.active)
+      dueByCurrency.set(row.currency, (dueByCurrency.get(row.currency) ?? 0) + row.due);
   const send = async (s: Sale, fields: FormData) => {
     if (busy) return;
     wait(true);
@@ -305,7 +314,24 @@ export function SalesPanel({
       }}
     >
       <header>
-        <h2>{inline || 'Split sales'}</h2>
+        <div>
+          <small>Split orders</small>
+          <h2>{inline || 'Split sales'}</h2>
+        </div>
+        {!q.isError && !!rows.length && (
+          <div className="sales-rollup">
+            <span>
+              {billCount} {billCount === 1 ? 'bill' : 'bills'}
+            </span>
+            <span>{rows.filter((r) => r.active && !r.name).length} unassigned</span>
+            {[...dueByCurrency].map(([currency, n]) => (
+              <strong key={currency}>
+                {new Intl.NumberFormat('en-NG', { style: 'currency', currency }).format(n / 100)}{' '}
+                due on shown portions
+              </strong>
+            ))}
+          </div>
+        )}
         <button aria-label="Refresh split sales" disabled={busy} onClick={() => void q.refetch()}>
           <RefreshCw size={17} />
         </button>
@@ -374,7 +400,7 @@ export function SalesPanel({
               );
             const key = [s.id, s.revision, s.version, s.method, s.remaining, s.due].join('-');
             return (
-              <article key={key}>
+              <article key={key} data-open={s.active && s.due > 0}>
                 <div className="sale-line">
                   <div>
                     <strong>
@@ -402,16 +428,21 @@ export function SalesPanel({
                     </small>
                   </div>
                 </div>
-                <p>
-                  {!!s.itemCredit && <b>Voided · {money(s.itemCredit)} </b>}
-                  {s.items.map((i) => i.qty + ' × ' + i.name).join(' · ')}
-                  {s.service ? ' · Service ' + money(s.service) : ''}
-                </p>
+                {s.bill ? (
+                  <BillDetails bill={s.bill} money={money} />
+                ) : (
+                  <p>
+                    {!!s.itemCredit && <b>Voided · {money(s.itemCredit)} </b>}
+                    {s.items.map((i) => i.qty + ' × ' + i.name).join(' · ')}
+                    {s.service ? ' · Service ' + money(s.service) : ''}
+                  </p>
+                )}
                 <small>
                   {s.collected
                     .map((c) => 'Settled via ' + c.name + ' ' + money(c.amount))
                     .join(' · ')}{' '}
-                  {s.active &&
+                  {!s.bill &&
+                    s.active &&
                     (s.collected.length ? ' · Bill balance ' : 'Bill balance ') +
                       money(s.remaining) +
                       ' of ' +
@@ -438,7 +469,7 @@ export function SalesPanel({
                     s.remaining > 0 &&
                     ['manual_pos', 'manual_transfer'].includes(s.method) && (
                       <button disabled={busy} onClick={() => pick(selected === key ? '' : key)}>
-                        <WalletCards size={16} /> Pay
+                        <WalletCards size={16} /> Mark paid
                       </button>
                     )}
                   {s.operator && (
@@ -486,7 +517,7 @@ export function SalesPanel({
                         title="Request void"
                         onClick={() => pick(key + 'void')}
                       >
-                        <ReceiptText size={17} />
+                        <ReceiptText size={17} /> Request void
                       </button>
                     </>
                   )}

@@ -15,7 +15,8 @@ import { currentUser } from '../lib/auth.js';
 import { api } from '../lib/api.js';
 import { splitPages, type SplitPagePath } from '../lib/split-pages.js';
 import { Preparation, type Ticket } from './preparation.js';
-import { SalesPanel, type Sale } from './split-sales.js';
+import { elapsed } from './shared-bill.js';
+import { SplitSales, SalesPanel, type Sale } from './split-sales.js';
 import './split-hub.css';
 
 const base = (p: string) => '/api/v1/staff/pos-operations/' + p;
@@ -144,6 +145,9 @@ function Overview({ p, report }: { p: string; report: boolean }) {
       items[0]?.currency,
     );
   const finance = splitAccess(u, p, '/split-sales');
+  const attention = open
+    .filter((t) => t.level >= 2)
+    .sort((a, b) => b.level - a.level || b.seconds - a.seconds);
   const metrics = [
     { label: 'Unfinished tickets', value: open.length, icon: ChefHat, to: '/split-orders' },
     {
@@ -211,19 +215,35 @@ function Overview({ p, report }: { p: string; report: boolean }) {
                 ))}
             </nav>
           )}
-          {open.some((t) => t.level >= 2) && (
-            <section>
-              <h2>Attention required</h2>
-              {open
-                .filter((t) => t.level >= 2)
-                .map((t) => (
-                  <p key={t.id}>
-                    {t.number} · {t.receiving} · {t.section} · {Math.floor(t.seconds / 60)} min ·{' '}
-                    {['', '', 'Supervisor', 'Manager', 'Management'][t.level]}
-                  </p>
-                ))}
-            </section>
-          )}
+          <section className="urgent-board">
+            <header>
+              <h2>Attention required · {attention.length}</h2>
+              <span>Highest escalation first</span>
+            </header>
+            {!attention.length && <p>No escalated tickets.</p>}
+            {attention.map((t) => (
+              <div key={t.id} data-priority={t.level}>
+                <strong>
+                  <AlarmClock size={16} />
+                  {elapsed(t.seconds)}
+                </strong>
+                <div>
+                  <b>
+                    {t.location} · {t.section}
+                  </b>
+                  <small>#{t.number}</small>
+                </div>
+                <div>
+                  {t.origin} → <b>{t.receiving}</b>
+                  <small>{t.stage}</small>
+                </div>
+                <span>{['', '', 'Supervisor', 'Manager', 'Management'][t.level]}</span>
+                {finance && t.order_id && (
+                  <SplitSales property={p} order={t.order_id} label="Review" />
+                )}
+              </div>
+            ))}
+          </section>
           <section>
             <h2>Outlet performance</h2>
             <p>

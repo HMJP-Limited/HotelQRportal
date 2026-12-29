@@ -118,6 +118,7 @@ async function resolveHistoryScope(
   query: z.infer<typeof historyFilters>,
   now: Date,
   view: HistoryView,
+  includeOrigin = false,
 ) {
   const managed = view === 'management';
   const till = view === 'till';
@@ -232,15 +233,18 @@ async function resolveHistoryScope(
       })),
     ));
   const ordinary = sales
-    ? sales.where({
-        ...myOrdersWhere(actor, propertyId, scope),
-        outletId: query.outletId,
-        ...(shifts && {
-          AND: {
-            OR: windows,
-          },
-        }),
-      })
+    ? sales.where(
+        {
+          ...myOrdersWhere(actor, propertyId, scope),
+          outletId: query.outletId,
+          ...(shifts && {
+            AND: {
+              OR: windows,
+            },
+          }),
+        },
+        includeOrigin,
+      )
     : {
         propertyId,
         outlet: { propertyId, ...scope },
@@ -346,7 +350,7 @@ async function readOrders(
 ) {
   const managed = view === 'management';
   const { property, timeZone, today, outlets, sales, moved, where, shifts } =
-    await resolveHistoryScope(db, actor, propertyId, query, now, view);
+    await resolveHistoryScope(db, actor, propertyId, query, now, view, true);
   const pageSize = query.pageSize ?? 20;
   const [total, rows] = await db.$transaction(
     [
@@ -396,7 +400,7 @@ async function readOrders(
   const ids = rows.map((r) => r.id);
   const [figures, project, modified] = await Promise.all([
     financials(db, rows),
-    sales?.load(ids),
+    sales?.history(ids),
     modifiedOrders(db, propertyId, ids),
   ]);
   const tags = ids.length
@@ -480,6 +484,8 @@ async function readOrders(
         ...(share
           ? {
               portion: share.codes,
+              originOnly: share.originOnly,
+              bill: share.bill,
               ...(share.itemCredit > 0 && {
                 originalTotalMinor: share.totalMinor,
                 voidMinor: share.itemCredit,
@@ -495,7 +501,7 @@ async function readOrders(
               serviceChargeMinor: share.serviceChargeMinor,
               tipMinor: share.tipMinor,
               taxMinor: share.taxMinor,
-              outletId: share.outletId,
+              outletId: share.originOnly ? row.outletId : share.outletId,
             }
           : {}),
         canViewChanges: mayInspectChanges(actor.roles, propertyId, row.outletId),

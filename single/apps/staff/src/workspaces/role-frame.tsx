@@ -66,6 +66,8 @@ export function RoleFrame({
   children,
   finance,
   director = false,
+  portal,
+  sections,
   property,
   hotel,
   user,
@@ -81,6 +83,8 @@ export function RoleFrame({
   children: ReactNode;
   finance: boolean;
   director?: boolean;
+  portal?: { role: string; label: string };
+  sections?: Map<string, string>;
   property: string;
   hotel: string;
   user: StaffIdentity;
@@ -96,19 +100,23 @@ export function RoleFrame({
   const client = useQueryClient();
   const layout = usePosHeaderLayout();
   const settings = useDeskPolicy(user.id, property);
-  const label = workspaceLabel(user.roles, property, finance, director);
-  const group = director
-    ? 'director'
-    : settings.supervisor
-      ? 'supervisor'
-      : !finance
-        ? 'stock_keeper'
-        : label === 'Management'
-          ? 'manager'
-          : 'accountant';
+  const label = portal?.label ?? workspaceLabel(user.roles, property, finance, director);
+  const group =
+    portal?.role === 'hotel_manager'
+      ? 'manager'
+      : portal?.role === 'supervisor'
+        ? 'supervisor'
+        : director
+          ? 'director'
+          : settings.supervisor
+            ? 'supervisor'
+            : !finance
+              ? 'stock_keeper'
+              : label === 'Hotel Manager'
+                ? 'manager'
+                : 'accountant';
   const selected = settings.policy.groupThemes[group] ?? settings.policy.workspace;
-  const theme =
-    selected === 'accounts' || selected === 'stores' ? selected : finance ? 'accounts' : 'stores';
+  const theme = selected === 'accounts' || selected === 'stores' ? selected : 'accounts';
   useEffect(() => {
     const html = document.documentElement;
     html.dataset.workPalette = theme;
@@ -129,11 +137,11 @@ export function RoleFrame({
     account = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const matches = nav.filter(([id, text]) =>
-    (text + ' ' + section(id, finance, director))
+    (text + ' ' + (sections?.get(id) ?? section(id, finance, director)))
       .toLowerCase()
       .includes(query.trim().toLowerCase()),
   );
-  const groups = groupPages(nav, finance, director);
+  const groups = groupPages(nav, finance, director, sections);
   const navigate = useNavigate();
   const jump = (id: string) => {
     drawer.current?.close();

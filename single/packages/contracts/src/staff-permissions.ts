@@ -574,3 +574,8 @@ export const canPerformStaffAction = (
   user: StaffAccessIdentity,
   action: (typeof STAFF_ACTION_ACCESS)[number],
 ) => hasStaffAccessRole(user, ...action.roles);
+
+// Normalise stored identities only. Task-scoped service roles are request-local.
+export function staffAssignment<T extends { role: string }>(assignment: T) {
+  return assignment.role === 'manager' ? { ...assignment, role: 'hotel_manager' } : assignment;
+}

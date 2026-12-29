@@ -1,3 +1,4 @@
+import { elapsed } from './shared-bill.js';
 import { canSee } from '../lib/portal-policy.js';
 import { currentUser } from '../lib/auth.js';
 import { ReasonField } from '@hotelqr/report-ui';
@@ -200,7 +201,13 @@ export function Preparation({
     )
     .reverse();
   const stages = ['all', 'waiting', 'accepted', 'preparing', 'ready', 'issue', 'cancelled'];
-  const shown = matches.filter((t) => stage === 'all' || t.stage === stage);
+  const escalated = (t: Ticket) =>
+    t.level >= 2 && !t.archived_at && !['ready', 'cancelled'].includes(t.stage);
+  const priority = matches
+    .filter(escalated)
+    .sort((a, b) => b.level - a.level || b.seconds - a.seconds);
+  const shown =
+    stage === 'priority' ? priority : matches.filter((t) => stage === 'all' || t.stage === stage);
   async function act(t: Ticket, action: string, reason?: string) {
     if (working.current) return;
     if (['reprint', 'reset', 'issue'].includes(action)) {
@@ -309,7 +316,7 @@ export function Preparation({
             ? 'Incoming orders'
             : mode === 'outgoing'
               ? 'Outgoing orders'
-              : 'Split orders'}
+              : 'Preparation queue'}
         </h2>
         {showSales && <SplitSales property={property} initialDay={day} />}
         <span className="split-tag">{day ? 'History · Read only' : 'Live queue'}</span>
@@ -429,6 +436,15 @@ export function Preparation({
             </p>
           )}
           <nav className="ticket-stages" aria-label="Filter by ticket status">
+            {(priority.length > 0 || stage === 'priority') && (
+              <button
+                className="ticket-priority"
+                aria-pressed={stage === 'priority'}
+                onClick={() => setStage(stage === 'priority' ? 'all' : 'priority')}
+              >
+                Attention required <strong>{priority.length}</strong>
+              </button>
+            )}
             {stages.map((key) => (
               <button key={key} aria-pressed={stage === key} onClick={() => setStage(key)}>
                 {key === 'issue' ? 'Issues' : key}{' '}
@@ -470,7 +486,7 @@ export function Preparation({
           )}
           <div className="split-tickets" data-layout={layout}>
             {shown.map((t) => (
-              <article key={t.id} data-stage={t.stage}>
+              <article key={t.id} data-stage={t.stage} data-urgent={escalated(t)}>
                 <div className="ticket-summary">
                   <div className="ticket-heading">
                     <strong>{t.location}</strong>
@@ -511,7 +527,7 @@ export function Preparation({
                   {t.issue && <p className="ticket-alert">{t.issue}</p>}
                   {!day && t.late && (
                     <p className="ticket-alert" role="alert">
-                      {levelText[t.level]} · waiting {Math.floor(t.seconds / 60)} minutes
+                      {levelText[t.level]} · waiting {elapsed(t.seconds)}
                     </p>
                   )}
                   {!!t.delta?.length && (

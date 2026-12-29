@@ -356,6 +356,39 @@ export async function balances(
   });
 }
 export type Share = Awaited<ReturnType<typeof balances>>[number];
+// A participant can inspect the guest bill without receiving the other outlet's
+// staff IDs, tender references, credit, or authority to operate its portion.
+export function billContext(parts: Share[]) {
+  const groups = new Map<string, Share[]>();
+  for (const part of parts) {
+    const list = groups.get(part.order_id) ?? [];
+    list.push(part);
+    groups.set(part.order_id, list);
+  }
+  return (id: string) => {
+    const group = groups.get(id);
+    if (!group?.length) return;
+    const first = group[0]!;
+    return {
+      origin: first.sourceName,
+      remaining: first.remaining,
+      total: first.total,
+      portions: group.map(
+        ({ outlet, section, code, items, net, due, voided, service, itemCredit }) => ({
+          service,
+          itemCredit,
+          outlet,
+          section,
+          code,
+          items,
+          net,
+          due,
+          voided,
+        }),
+      ),
+    };
+  };
+}
 export function projection(parts: Share[]) {
   if (!parts.length) return;
   const total = (key: 'gross' | 'due' | 'service' | 'tax' | 'sub' | 'tip' | 'credit') =>
@@ -410,15 +443,34 @@ export async function saleScope(
   const portions = new Set(rows.filter((r) => r.mine).map((r) => r.order_id + ':' + r.destination));
   return {
     includes: (id: string) => mine.has(id),
-    where: (original: Prisma.OrderWhereInput): Prisma.OrderWhereInput =>
+    where: (original: Prisma.OrderWhereInput, includeOrigin = false): Prisma.OrderWhereInput =>
       rows.length
         ? {
             OR: [
-              { ...original, id: { notIn: rows.map((r) => r.order_id) } },
+              includeOrigin
+                ? original
+                : { ...original, id: { notIn: rows.map((r) => r.order_id) } },
               { id: { in: [...mine] }, propertyId: p, isSynthetic: false },
             ],
           }
         : original,
+    history: async (ids: string[]) => {
+      // Only called with already-authorised My Orders page IDs.
+      const splitIds = new Set(rows.map((r) => r.order_id));
+      const all = await balances(
+        tx,
+        ids.filter((id) => splitIds.has(id)),
+      );
+      const context = billContext(all);
+      return (id: string) => {
+        const parts = all.filter((s) => s.order_id === id);
+        const assigned = parts.filter(
+          (s) => portions.has(id + ':' + s.destination) && s.staff_id === staff,
+        );
+        const share = projection(assigned.length ? assigned : parts);
+        return share && { ...share, originOnly: !assigned.length, bill: context(id) };
+      };
+    },
     load: async (ids: string[]) => {
       const parts = (
         await balances(
@@ -592,6 +644,7 @@ export async function ledger(
    from audit_logs a join users u on u.id=a."actorId" where a."propertyId"=${p} and a."targetType"='order' and a."targetId"=any(${ids.map((x) => x.id)}::text[]) and a.action in ('split.payment.voided','split.portion.voided','order.full_void','order.items_voided','order.void_assigned') order by a."createdAt" desc`
       : [];
   const operators: Record<string, { id: string; name: string }[]> = {};
+  const context = billContext(parts);
   const rows = [];
   for (const s of parts) {
     if (!day && !id && (!s.active || (!s.remaining && s.staff_id))) continue;
@@ -630,6 +683,7 @@ export async function ledger(
       operators[s.destination] = await recipients(tx, p, [s.destination], []);
     rows.push({
       ...s,
+      bill: context(s.order_id),
       canCorrect,
       corrections: history.filter((h) => h.orderId === s.order_id),
       tenders: payments

@@ -117,3 +117,60 @@
     display: none !important;
   }
 }
+.hq-work .stock-availability {
+  margin: 16px 0 24px;
+  padding: clamp(12px, 2vw, 22px);
+  background: var(--staff-paper, #fff);
+  border: 1px solid var(--staff-line, #ccd9d6);
+  border-radius: 10px;
+}
+.stock-availability header h2 {
+  margin: 0;
+  font-size: 21px;
+}
+.stock-availability header input {
+  max-width: 100%;
+}
+.stock-availability h3 {
+  font-size: 14px;
+  margin: 18px 0 6px;
+}
+.stock-availability details {
+  margin: 5px 0;
+  border: 1px solid var(--staff-line, #ccd9d6);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.stock-availability summary {
+  cursor: pointer;
+  padding: 12px 16px;
+  font-weight: 700;
+  background: var(--staff-soft, #eff6f4);
+}
+.stock-availability > div:first-of-type summary {
+  background: #16493d;
+  color: white;
+}
+.stock-availability details > div {
+  overflow: auto;
+  max-height: 290px;
+}
+.stock-availability details p {
+  padding: 0 16px;
+}
+.stock-availability table {
+  min-width: 480px;
+  width: 100%;
+  font-variant-numeric: tabular-nums;
+}
+.stock-availability th {
+  position: sticky;
+  top: 0;
+  background: var(--staff-paper, #fff);
+}
+.stock-availability :is(th, td):not(:first-child) {
+  text-align: right;
+}
+.stock-availability b[data-empty='true'] {
+  color: #bb531d;
+}

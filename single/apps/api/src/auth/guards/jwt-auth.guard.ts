@@ -1,3 +1,4 @@
+import { staffAssignment } from '@hotelqr/contracts';
 import { requireCashierDuty } from '../cashier-duty.js';
 import { requiresActionProof, verifyAdminAction } from '../super-admin-action.js';
 import { MFA_ROLES, requiresAuthenticator } from '../mfa-policy.js';
@@ -172,9 +173,9 @@ export class JwtAuthGuard implements CanActivate {
         propertyId: user.propertyId,
         ...(/\bsupervisor\b/i.test(user.jobTitle ?? '') && { supervisor: true }),
         roles: user.roleAssignments
+          .map(staffAssignment)
           .filter(
             (r) =>
-              r.role !== 'manager' &&
               (r.role !== 'hotel_manager' || r.scope !== 'unassigned') &&
               (!endpoint.startsWith('/api/v1/greetings/') || r.scope !== 'unassigned'),
           )

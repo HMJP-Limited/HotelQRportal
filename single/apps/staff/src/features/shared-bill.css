@@ -1,0 +1,39 @@
+.guest-portions {
+  border: 1px solid #779c963f;
+  border-radius: 12px;
+  background: #548e8409;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+  margin: 10px 0;
+  font-variant-numeric: tabular-nums;
+}
+.guest-portions > .bill-outlets {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(224px, 100%), 1fr));
+  gap: 12px;
+  padding: 12px;
+}
+.guest-portions > .bill-outlets > div {
+  display: grid;
+  gap: 5px;
+  align-content: start;
+  min-width: 0;
+}
+.guest-portions > .bill-outlets > div > strong {
+  text-transform: capitalize;
+}
+.guest-portions > .bill-outlets > div > div,
+.guest-portions > .bill-band {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.guest-portions > .bill-band {
+  padding: 9px 12px;
+  background: #458e8012;
+}
+.guest-portions > .bill-outlets > div > div:last-child {
+  border-top: 1px dashed #789a914f;
+  padding-top: 6px;
+}

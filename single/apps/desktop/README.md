@@ -1,5 +1,7 @@
 # HotelQR POS for Windows x64
 
+RC48.124 unifies the five management workspaces, consolidates legacy Manager identities under Hotel Manager and updates split bills, outlet stock and sales reporting.
+
 RC48.123 opens food and drink menus on personal favourites and redesigns God View, Daily Summary and split order printouts.
 
 RC48.122 includes stock movements and reconciled closing balances in Items Sold, Daily Summary sales and outstanding balances by split order origin, and optional hotel-local times for order and sales date ranges.

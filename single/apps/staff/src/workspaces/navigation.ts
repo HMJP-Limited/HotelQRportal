@@ -70,10 +70,15 @@ export const section = (id: string, finance: boolean, director = false) =>
     ? 'God View'
     : ((id === 'setup' && finance ? 'Administration' : groups[id]) ??
       (finance ? 'Ledger & reports' : 'Stock operations'));
-export function groupPages(nav: Nav[], finance: boolean, director = false) {
+export function groupPages(
+  nav: Nav[],
+  finance: boolean,
+  director = false,
+  sections?: Map<string, string>,
+) {
   const result = new Map<string, Nav[]>();
   for (const item of nav) {
-    const key = section(item[0], finance, director);
+    const key = sections?.get(item[0]) ?? section(item[0], finance, director);
     result.set(key, [...(result.get(key) ?? []), item]);
   }
   return result;
@@ -89,5 +94,22 @@ export function workspaceLabel(
   if (director) return 'Director oversight';
   if (!finance) return 'Storekeeping';
   const has = (role: string) => roles.some((r) => r.propertyId === propertyId && r.role === role);
-  return has('manager') && !has('accountant') ? 'Management' : 'Accounting';
+  return (has('manager') || has('hotel_manager')) && !has('accountant')
+    ? 'Hotel Manager'
+    : 'Accounting';
+}
+
+// Keep mixed operational and administrative identities in their existing workspace.
+export function sharedPortal(roles: StaffIdentity['roles'], property: string) {
+  const local = roles.filter((r) => r.propertyId === property);
+  const labels = {
+    hotel_manager: 'Hotel Manager',
+    supervisor: 'Shift Supervisor',
+    stock_keeper: 'Storekeeping',
+    accountant: 'Accounting',
+  } as const;
+  if (!local.length || local.some((r) => !Object.hasOwn(labels, r.role))) return;
+  for (const role of Object.keys(labels) as (keyof typeof labels)[]) {
+    if (local.some((r) => r.role === role)) return { role, label: labels[role] };
+  }
 }

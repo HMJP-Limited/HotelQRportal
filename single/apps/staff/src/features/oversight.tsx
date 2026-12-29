@@ -1,3 +1,4 @@
+import { OrderOrigins } from './order-origins.js';
 import { SplitTotals } from '../desktop/split-totals.js';
 import { PrintOrder } from './assisted-orders/print-order.js';
 import { godPeriods } from './god-periods.js';
@@ -586,9 +587,13 @@ function Results({
       </div>
       <div role="status">{note}</div>
       <div className="ov-report-grid">
-        <SplitTotals bills={r.bills} money={cash} />
+        {area === 'god' ? (
+          <OrderOrigins bills={r.bills} money={cash} />
+        ) : (
+          <SplitTotals bills={r.bills} money={cash} />
+        )}
         <div className="ov-kpis">
-          <h3>Combined totals</h3>
+          <h3>Combined sales</h3>
           <div className="ov-stats">
             {[
               ['Orders', t.orders, 'Orders'],
@@ -613,10 +618,14 @@ function Results({
         </div>
       </div>
       {area === 'god' && (
-        <p className="god-key">
-          Sales follow order credit. Collections follow the collector. Outstanding amounts reflect
-          current settlements.
-        </p>
+        <>
+          {' '}
+          <SplitTotals bills={r.bills} money={cash} />
+          <p className="god-key">
+            Sales follow order credit. Collections follow the collector. Outstanding amounts reflect
+            current settlements.
+          </p>
+        </>
       )}
       {!!r.collections?.length && (
         <section className="ov-card">

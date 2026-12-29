@@ -85,6 +85,9 @@ export type Report = {
     breakfast?: boolean;
     splitSource?: string;
     splitSourceId?: string;
+    counted?: boolean;
+    originId?: string;
+    originName?: string;
     split?: boolean;
     due?: number;
     destination?: string;

@@ -225,3 +225,99 @@
     white-space: nowrap;
   }
 }
+.ov .order-origins {
+  background: var(--staff-paper, #fff);
+  border: 1px solid var(--staff-line);
+  border-radius: 14px;
+  overflow: auto;
+  max-height: 305px;
+  font-variant-numeric: tabular-nums;
+}
+.ov .order-origins h3,
+.ov .order-origins > div > div:first-child {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.ov .order-origins h3,
+.ov .order-origins > div,
+.ov .order-origins p {
+  padding: 12px 16px;
+  margin: 0;
+  font-size: 14px;
+}
+.ov .order-origins h3 {
+  position: sticky;
+  top: 0;
+  background: var(--staff-paper, #fff);
+  font-size: 16px;
+}
+.ov .order-origins > div {
+  border-top: 1px solid var(--staff-line);
+}
+.ov .order-origins small {
+  font-size: 12px;
+  color: var(--staff-muted);
+}
+.origin-track {
+  height: 6px;
+  border-radius: 5px;
+  background: var(--staff-soft);
+  margin: 8px 0;
+}
+.origin-track span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--staff-brand);
+}
+.ov-god .ov-report-grid {
+  margin-bottom: 14px;
+}
+.ov-god .ov-report-grid .ov-kpis {
+  padding: 0 12px 12px;
+}
+.ov-god .ov-report-grid .ov-stats {
+  gap: 8px;
+  background: transparent;
+  border: none;
+}
+.ov-god .ov-report-grid .ov-stats button {
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--staff-soft) 55%, var(--staff-paper));
+  box-shadow: none;
+  padding: 14px;
+  overflow-wrap: anywhere;
+}
+.ov-god .ov-report-grid .ov-stats button:nth-child(2) {
+  background: #172f56;
+  color: white;
+}
+.ov-god .ov-report-grid .ov-stats button:nth-child(2) :is(span, svg, strong) {
+  color: white;
+}
+.ov-god .ov-report-grid .ov-stats button:nth-child(4) {
+  background: #dd8b161a;
+}
+.ov-god .ov-report-grid .ov-stats button:hover {
+  outline: 2px solid var(--staff-brand);
+  outline-offset: -2px;
+}
+@container (min-width:1060px) {
+  .ov-god .ov-report-grid:has(.order-origins) {
+    grid-template-columns: minmax(320px, 0.78fr) minmax(0, 1.22fr);
+    align-items: stretch;
+  }
+  .ov-god .ov-report-grid:has(.order-origins) .ov-stats {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+.ov-god .ov-report-grid .order-origins {
+  margin: 0;
+}
+.ov-god .ov-report-grid .ov-stats button:first-child,
+.ov-god .ov-report-grid .ov-stats button:nth-child(n + 3):not(:nth-child(4)) {
+  background: color-mix(in srgb, var(--staff-brand) 5%, var(--staff-paper));
+}

@@ -34,11 +34,11 @@ export const ScopedTask = (
 export async function myTasks(db: DB, user: StaffUserData): Promise<StaffGrant[]> {
   if (user.lockedStation || !user.roles.length) return [];
   const rows = await db.$queryRaw<(StaffGrant & { role: string })[]>`
-    SELECT a."propertyId",a."outletId",a.role,coalesce(g.tasks,ARRAY[]::text[]) AS tasks FROM role_assignments a
+    SELECT a."propertyId",a."outletId",CASE WHEN a.role='manager' THEN 'hotel_manager' ELSE a.role END AS role,coalesce(g.tasks,ARRAY[]::text[]) AS tasks FROM role_assignments a
     LEFT JOIN staff_effective_grants g ON a.id=g.assignment_id AND a.role=g.role AND a."userId"=g.user_id
      AND a."propertyId"=g.property_id AND a."outletId" IS NOT DISTINCT FROM g.outlet_id
     WHERE a."userId"=${user.id} AND coalesce(a.scope,'')<>'unassigned'
-    AND (cardinality(g.tasks)>0 OR (a.role='hotel_manager' AND a."outletId" IS NULL))
+    AND (cardinality(g.tasks)>0 OR (a.role IN ('hotel_manager','manager') AND a."outletId" IS NULL))
     AND (a."outletId" IS NULL OR EXISTS(SELECT 1 FROM outlets o WHERE o.id=a."outletId" AND o."propertyId"=a."propertyId" AND o.status='active'))`;
   return rows.flatMap(({ propertyId, outletId, role, tasks }) =>
     user.roles.some(

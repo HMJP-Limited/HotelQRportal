@@ -1,3 +1,4 @@
+import { staffAssignment } from '@hotelqr/contracts';
 import { beginAssistance, claimAssistance, endAssistance } from './staff-assistance.js';
 import type { StaffUserData } from '../common/decorators/request.decorators.js';
 import { PhoneEncryptionService } from '../privacy/phone-encryption.service.js';
@@ -407,11 +408,14 @@ export class AuthService {
         name: user.name,
         ...(user.isTestAccount && { isTestAccount: true }),
         ...(/\bsupervisor\b/i.test(user.jobTitle ?? '') && { supervisor: true }),
-        roles: user.roleAssignments.map((ra) => ({
-          role: ra.role,
-          propertyId: ra.propertyId,
-          outletId: ra.outletId,
-        })),
+        roles: user.roleAssignments
+          .map(staffAssignment)
+          .filter((r) => r.role !== 'hotel_manager' || r.scope !== 'unassigned')
+          .map((ra) => ({
+            role: ra.role,
+            propertyId: ra.propertyId,
+            outletId: ra.outletId,
+          })),
       },
     };
   }
@@ -715,11 +719,14 @@ export class AuthService {
             name: session.user.name,
             ...(session.user.isTestAccount && { isTestAccount: true }),
             ...(/\bsupervisor\b/i.test(session.user.jobTitle ?? '') && { supervisor: true }),
-            roles: session.user.roleAssignments.map((assignment) => ({
-              role: assignment.role,
-              propertyId: assignment.propertyId,
-              outletId: assignment.outletId,
-            })),
+            roles: session.user.roleAssignments
+              .map(staffAssignment)
+              .filter((r) => r.role !== 'hotel_manager' || r.scope !== 'unassigned')
+              .map((assignment) => ({
+                role: assignment.role,
+                propertyId: assignment.propertyId,
+                outletId: assignment.outletId,
+              })),
           },
         };
       });

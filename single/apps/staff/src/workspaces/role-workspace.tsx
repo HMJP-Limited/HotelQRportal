@@ -533,7 +533,7 @@ function Workspace({
     : !!d && !d.blind;
   const tools = useDeskTools(p, user, f, outlet, page, go, !f && (!d || !!d.blind), a?.day || '');
   const label = workspaceLabel(user.roles, p, f);
-  const management = label === 'Management';
+  const management = label === 'Hotel Manager';
   const nav: Nav[] = [
     [
       'home',

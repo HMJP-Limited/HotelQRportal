@@ -361,13 +361,135 @@ type Sheet = {
     balance: { menuItem: { sku: string } };
   }[];
 };
+type StockLocation = {
+  id: string;
+  name: string;
+  assigned: boolean;
+  suppliers: string[];
+  items: { sku: string; name: string; onHand: number; reserved: number; unit: string }[];
+};
+function Availability({
+  sites,
+  selected,
+  choose,
+}: {
+  sites: StockLocation[];
+  selected: string;
+  choose: (id: string) => void;
+}) {
+  const [search, set] = useState('');
+  const current =
+    sites.find((s) => s.id === selected && s.assigned) ?? sites.find((s) => s.assigned);
+  if (!current) return null;
+  const others = sites.filter((s) => s !== current).sort((a, b) => a.name.localeCompare(b.name));
+  const supplies = others.filter((s) => current.suppliers.includes(s.id));
+  const remaining = others.filter((s) => !supplies.includes(s));
+  return (
+    <section className="stock-availability">
+      <header>
+        <div>
+          <small>STOCK AVAILABILITY</small>
+          <h2>{current.name}</h2>
+        </div>
+        {sites.filter((s) => s.assigned).length > 1 && (
+          <label>
+            Current outlet
+            <select value={current.id} onChange={(e) => choose(e.target.value)}>
+              {sites
+                .filter((s) => s.assigned)
+                .map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name}
+                  </option>
+                ))}
+            </select>
+          </label>
+        )}
+        <input
+          aria-label="Search all outlet balances"
+          type="search"
+          placeholder="Find product or SKU"
+          value={search}
+          onChange={(e) => set(e.target.value)}
+        />
+      </header>
+      {[[current], supplies, remaining].map(
+        (group, index) =>
+          group.length > 0 && (
+            <div key={index}>
+              <h3>{['Current outlet', 'Supplying outlets', 'Other outlets'][index]}</h3>
+              {group.map((s) => {
+                const list = s.items.filter((i) =>
+                  (i.name + ' ' + i.sku).toLowerCase().includes(search.trim().toLowerCase()),
+                );
+                return (
+                  <details key={s.id + index + !!search} open={index < 2 || !!search}>
+                    <summary>
+                      {s.name} · {list.length} recorded products
+                    </summary>
+                    {list.length ? (
+                      <div>
+                        <table>
+                          <thead>
+                            <tr>
+                              <th>Product</th>
+                              <th>On hand</th>
+                              <th>Reserved</th>
+                              <th>Available</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {list.map((i) => (
+                              <tr key={i.sku}>
+                                <td>
+                                  {i.name}
+                                  <small>
+                                    {i.sku} · {i.unit}
+                                  </small>
+                                </td>
+                                <td>{i.onHand}</td>
+                                <td>{i.reserved}</td>
+                                <td>
+                                  <b data-empty={i.onHand <= i.reserved}>
+                                    {Math.max(0, i.onHand - i.reserved)}
+                                  </b>
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    ) : (
+                      <p>
+                        {s.items.length ? 'No matching products.' : 'No local balances recorded.'}
+                      </p>
+                    )}
+                  </details>
+                );
+              })}
+            </div>
+          ),
+      )}
+    </section>
+  );
+}
 export function OutletStock({
+  preferred = '',
   property,
   user,
   api,
   outlet = '',
   settings = false,
-}: Props & { outlet?: string; settings?: boolean }) {
+}: Props & { preferred?: string; outlet?: string; settings?: boolean }) {
+  const overview = useQuery({
+    queryKey: ['stock-availability', property, user],
+    queryFn: () => api<StockLocation[]>('/api/v1/staff/sku/' + property + '/stock-overview'),
+    enabled: !settings,
+    retry: false,
+    gcTime: 0,
+    refetchInterval: 30000,
+  });
+
   const path = '/api/v1/staff/sku/' + property + '/duty-stock';
   const sites = useQuery({
     queryKey: ['stock-duty', property, user],
@@ -375,9 +497,16 @@ export function OutletStock({
     retry: false,
     gcTime: 0,
   });
-  const [choice, pick] = useState('');
+  const [choice, pick] = useState(outlet || preferred);
   const options = sites.data?.outlets.filter((s) => !outlet || s.id === outlet);
-  const o = options?.find((s) => s.id === choice)?.id || options?.[0]?.id || '';
+  const selected =
+    overview.data?.find((s) => s.assigned && s.id === choice)?.id ??
+    overview.data?.find((s) => s.assigned)?.id ??
+    choice;
+  const o =
+    options?.find((s) => s.id === (settings ? choice : selected))?.id ||
+    (settings || overview.isError ? options?.[0]?.id : '') ||
+    '';
   const sheet = useQuery({
     queryKey: ['stock-duty', property, user, o],
     queryFn: () => api<Sheet>(path + '?outlet=' + o),
@@ -397,19 +526,22 @@ export function OutletStock({
             Outlet stock
           </h1>
         </div>
-        <label>
-          Service outlet
-          <select value={o} onChange={(e) => pick(e.target.value)}>
-            {options?.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name}
-                {!s.enabled ? ' · Off' : ''}
-              </option>
-            ))}
-          </select>
-        </label>
+        {(settings || overview.isError) && (
+          <label>
+            Service outlet
+            <select value={o} onChange={(e) => pick(e.target.value)}>
+              {options?.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name}
+                  {!s.enabled ? ' · Off' : ''}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         <button
           onClick={() => {
+            if (!settings) void overview.refetch();
             void sites.refetch();
             if (o) void sheet.refetch();
           }}
@@ -418,10 +550,20 @@ export function OutletStock({
           Refresh
         </button>
       </header>
+      {!settings &&
+        (overview.isError ? (
+          <p role="alert">Stock availability unavailable. Refresh to retry.</p>
+        ) : overview.data ? (
+          <Availability sites={overview.data} selected={selected} choose={pick} />
+        ) : (
+          <p>Loading availability…</p>
+        ))}
       {sites.isError || sheet.isError ? (
         <p role="alert">Unable to load stock for this outlet.</p>
       ) : !o && !sites.isPending ? (
-        <p>No assigned outlet requires stocktaking.</p>
+        settings ? (
+          <p>No assigned outlet requires stocktaking.</p>
+        ) : null
       ) : sheet.data ? (
         <StockSheet
           key={o + sheet.dataUpdatedAt}
@@ -429,7 +571,7 @@ export function OutletStock({
           settings={settings}
           save={async (body) => {
             await api(path + '/' + o, { method: 'POST', body: JSON.stringify(body) });
-            await Promise.all([sheet.refetch(), sites.refetch()]);
+            await Promise.all([sheet.refetch(), sites.refetch(), !settings && overview.refetch()]);
           }}
         />
       ) : (

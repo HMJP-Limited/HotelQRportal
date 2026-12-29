@@ -51,7 +51,7 @@ export const command = z.discriminatedUnion('action', [
   }),
 ]);
 type Tx = Prisma.TransactionClient;
-async function scope(db: Tx, p: string, u: User) {
+async function scope(db: Tx, p: string, u: User, overview = false) {
   if (
     u.lockedStation ||
     (u.roles.some((r) => r.role === 'director') &&
@@ -109,9 +109,22 @@ async function scope(db: Tx, p: string, u: User) {
       };
     };
     const review = adjust || has('manager', 'supervisor', 'stock_keeper') || task('stock.view');
-    if (!configure && (!enabled || (!count && !review))) return [];
+    if (!overview && !configure && (!enabled || (!count && !review))) return [];
     return [
       {
+        assigned:
+          has(
+            'group_admin',
+            'property_admin',
+            'accountant',
+            'manager',
+            'cashier',
+            'stock_keeper',
+          ) ||
+          task('stock.view') ||
+          task('stock.manage') ||
+          task('stock.count') ||
+          task('stock.adjust'),
         id: o.id,
         name: (o.nameI18n as Record<string, string>).en || o.id,
         configure,
@@ -256,6 +269,65 @@ async function onDuty(db: Tx, p: string, o: string, u: User) {
   });
 }
 
+// Cross-outlet visibility is limited to quantities. Never reuse this list for writes.
+export async function stockOverview(db: Tx, p: string, u: User) {
+  const permitted = await scope(db, p, u, true);
+  const blind = await db.$queryRaw<
+    { location: string }[]
+  >`select location from store_delegations where property_id=${p} and staff=${u.id} and duty='Counter'`;
+  if (blind.length) throw new ForbiddenException();
+  const across = u.roles.some(
+    (r) =>
+      r.propertyId === p &&
+      ['cashier', 'group_admin', 'property_admin', 'accountant', 'manager'].includes(r.role),
+  );
+  const sites = permitted.filter((s) => across || s.assigned);
+  if (!sites.some((s) => s.assigned)) throw new ForbiddenException();
+  const balances = await db.stockBalance.findMany({
+    where: {
+      propertyId: p,
+      locationKey: { in: sites.map((s) => s.id) },
+      menuItem: { propertyId: p },
+    },
+    select: {
+      locationKey: true,
+      onHand: true,
+      reserved: true,
+      menuItem: { select: { sku: true, baseNameI18n: true, stockUnit: true } },
+    },
+  });
+  const bindings = await db.outletMenuItem.findMany({
+    where: {
+      outletId: { in: sites.map((s) => s.id) },
+      menuItem: { propertyId: p },
+      supplyLocation: { not: null },
+    },
+    select: { outletId: true, supplyLocation: true },
+  });
+  return sites.map((s) => ({
+    id: s.id,
+    name: s.name,
+    assigned: s.assigned,
+    suppliers: sites
+      .filter(
+        (t) =>
+          t.id !== s.id &&
+          ([s.routes.food.id, s.routes.drinks.id].includes(t.id) ||
+            bindings.some((b) => b.outletId === s.id && b.supplyLocation === t.id)),
+      )
+      .map((t) => t.id),
+    items: balances
+      .filter((b) => b.locationKey === s.id)
+      .map((b) => ({
+        sku: b.menuItem.sku,
+        name: (b.menuItem.baseNameI18n as Record<string, string>).en || b.menuItem.sku,
+        unit: b.menuItem.stockUnit,
+        onHand: b.onHand,
+        reserved: b.reserved,
+      }))
+      .sort((a, b) => a.name.localeCompare(b.name)),
+  }));
+}
 export async function dutyRead(db: PrismaClient, p: string, u: User, outlet?: string) {
   const outlets = await scope(db, p, u);
   if (!outlet) return { outlets };

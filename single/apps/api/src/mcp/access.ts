@@ -1,3 +1,4 @@
+import { staffAssignment } from '@hotelqr/contracts';
 import { teamAccess, teamPermissions } from '../auth/team-scope.js';
 import { directorScope } from '../manager/director-policy.js';
 import { areas, permits, profile } from '../manager/oversight-access.js';
@@ -457,6 +458,7 @@ export class McpAccessService {
         u.roleAssignments.every((r) => r.role === 'director'),
     );
     const roles: StaffUserData['roles'] = u.roleAssignments
+      .map(staffAssignment)
       .filter(
         (r) =>
           r.scope !== 'unassigned' &&
@@ -469,6 +471,7 @@ export class McpAccessService {
     await this.includeOwner(
       roles,
       u.roleAssignments
+        .map(staffAssignment)
         .filter((r) => r.scope !== 'unassigned')
         .map((r) => ({ ...r, outletId: r.outletId ?? undefined })),
       c,
@@ -497,11 +500,7 @@ export class McpAccessService {
     const config = currentGroups.some((g) => g === 'reports' || g === 'management')
       ? await profile(this.db, g.propertyId, u.id)
       : undefined;
-    const reporting = roles.map((r) =>
-      r.role === 'manager' && /\bsupervisor\b/i.test(u.jobTitle ?? '')
-        ? { ...r, role: 'supervisor' }
-        : r,
-    );
+    const reporting = roles;
     const oversight =
       config && currentGroups.includes('reports')
         ? areas.filter((area) => reporting.some((r) => permits(r.role, config, area)))

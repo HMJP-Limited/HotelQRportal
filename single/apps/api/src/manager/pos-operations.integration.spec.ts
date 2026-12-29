@@ -242,6 +242,7 @@ it('routes mixed bills atomically and matches one payment with separate simulate
     const history = historyQuery.parse({});
     expect((await personalOrders(db, cashier, propertyId, history)).orders[0]).toMatchObject({
       split: true,
+      bill: { total: 70000, portions: expect.any(Array) },
       breakfast: false,
     });
     expect((await personalOrders(db, next, propertyId, history)).orders).toHaveLength(0);
@@ -256,6 +257,15 @@ it('routes mixed bills atomically and matches one payment with separate simulate
       });
       expect(await stats(next, period)).toMatchObject({ total: 0, pending: 0, paid: 0 });
     }
+    // A fully handed-off bill remains visible to its originator but earns no sales credit.
+    await db.$executeRaw`update split_sales set staff_id=${next.id} where order_id=${id} and destination=${source}`;
+    expect((await personalOrders(db, cashier, propertyId, history)).orders[0]).toMatchObject({
+      originOnly: true,
+      outletId: source,
+      bill: { total: 70000 },
+    });
+    expect(await stats(cashier)).toMatchObject({ total: 0 });
+    await db.$executeRaw`update split_sales set staff_id=${cashier.id} where order_id=${id} and destination=${source}`;
     const reader = new ManualPaymentsController(db);
     expect(await reader.paymentMethod(source, next, number)).toMatchObject({
       split: true,
@@ -341,6 +351,13 @@ it('routes mixed bills atomically and matches one payment with separate simulate
         (s) => s.id === drinkPart.id,
       );
       expect(entry).toMatchObject({
+        bill: {
+          remaining: 70000,
+          portions: [
+            expect.objectContaining({ items: [expect.anything()] }),
+            expect.objectContaining({ items: [expect.anything()] }),
+          ],
+        },
         staff_id: other.id,
         canRequest: true,
         operator: site,
@@ -675,7 +692,7 @@ it('routes mixed bills atomically and matches one payment with separate simulate
       status: 'voided',
     });
     expect((await balances(db, [ticket])).map((x) => x.due)).toEqual([1500000, 900000]);
-    const { paymentId, ...voidBody } = body;
+    const { paymentId: _paymentId, ...voidBody } = body;
     expect(
       await correctSplit(
         db,

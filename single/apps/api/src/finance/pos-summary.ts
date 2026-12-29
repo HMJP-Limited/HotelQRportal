@@ -307,6 +307,9 @@ export async function summary(tx: Tx, sites: Site[], w: Window) {
         splitSourceId: o.outletId,
       }),
       ...(w.oversight && {
+        counted: !cancelled,
+        originId: o.outletId,
+        originName: tags.get(o.id)?.source,
         ...(w.historyOutlets && { canViewChanges: w.historyOutlets.includes(o.outletId) }),
         ref: base.outletId.in.includes(o.outletId) ? o.id : null,
         printOutletId: base.outletId.in.includes(o.outletId) ? o.outletId : null,

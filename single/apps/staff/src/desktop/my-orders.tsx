@@ -12,6 +12,7 @@ import { SupportOrderActions } from '../features/staff-support.js';
 import { OrderTransactionButton } from '../features/transactions.js';
 import { BulkOutletMove } from '../features/assisted-orders/bulk-outlet-move.js';
 import { MoveOutlet } from '../features/assisted-orders/move-outlet.js';
+import { BillDetails, type SharedBill } from '../features/shared-bill.js';
 import { SplitSales } from '../features/split-sales.js';
 import { OrderBatch } from '../features/till/order-batch.js';
 import { createPortal } from 'react-dom';
@@ -45,6 +46,8 @@ import './my-orders.css';
 type Order = Assignment &
   OrderSavings & {
     portion?: string;
+    originOnly?: boolean;
+    bill?: SharedBill;
     masterTotal?: number;
     sourceOutlet?: string;
     breakfast?: boolean;
@@ -527,17 +530,21 @@ export function MyOrders({
                 disabled={search.trim() !== query || result.isFetching}
                 onSuccess={notify}
               />
-              <ul>
-                {order.items.map((item, i) => (
-                  <li key={i}>
-                    <span>
-                      {item.quantity} × {item.name}
-                      {item.status === 'voided' ? ' (voided)' : ''}
-                    </span>
-                    <b>{price(order, item.linePriceMinor)}</b>
-                  </li>
-                ))}
-              </ul>
+              {order.bill ? (
+                <BillDetails bill={order.bill} money={(v) => price(order, v)} />
+              ) : (
+                <ul>
+                  {order.items.map((item, i) => (
+                    <li key={i}>
+                      <span>
+                        {item.quantity} × {item.name}
+                        {item.status === 'voided' ? ' (voided)' : ''}
+                      </span>
+                      <b>{price(order, item.linePriceMinor)}</b>
+                    </li>
+                  ))}
+                </ul>
+              )}
               <dl>
                 {!!order.voidMinor && (
                   <>
@@ -583,7 +590,9 @@ export function MyOrders({
                 )}
                 <dt>
                   {order.portion
-                    ? 'My portion'
+                    ? order.originOnly
+                      ? 'Routed bill'
+                      : 'My portion'
                     : order.voidMinor
                       ? 'Adjusted order total'
                       : 'Order total'}
@@ -688,7 +697,11 @@ export function MyOrders({
                 <SplitSales
                   key={order.id}
                   property={propertyId}
-                  label={cashier && order.dueMinor > 0 ? 'Split sales · Pay' : 'Split sales'}
+                  label={
+                    cashier && (order.bill?.remaining ?? order.dueMinor) > 0
+                      ? 'Pay / Request void'
+                      : 'Split order actions'
+                  }
                   order={order.id}
                   site={order.outletId}
                 />

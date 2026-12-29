@@ -53,11 +53,40 @@ it('keeps dashboard labels scoped to this hotel, workspace and role', () => {
     { propertyId: 'a', role: 'manager' },
     { propertyId: 'b', role: 'accountant' },
   ];
-  expect(workspaceLabel(roles, 'a', true)).toBe('Management');
+  expect(workspaceLabel(roles, 'a', true)).toBe('Hotel Manager');
   expect(workspaceLabel(roles, 'a', false)).toBe('Storekeeping');
   expect(workspaceLabel(roles, 'b', true)).toBe('Accounting');
   expect(workspaceLabel(roles, 'b', true, true)).toBe('Director oversight');
   expect(workspaceLabel([...roles, { propertyId: 'a', role: 'accountant' }], 'a', true)).toBe(
     'Accounting',
   );
+});
+
+import { sharedPortal } from './navigation.js';
+import { staffAssignment, canOpenStaffPage, STAFF_PORTAL_PAGES } from '@hotelqr/contracts';
+it.each(['supervisor', 'accountant', 'stock_keeper', 'hotel_manager'])(
+  'frames %s without borrowing another property’s role',
+  (role) => {
+    const roles = [
+      { role, propertyId: 'a' },
+      { role: 'cashier', propertyId: 'b' },
+    ];
+    expect(sharedPortal(roles, 'a')?.role).toBe(role);
+    expect(sharedPortal(roles, 'b')).toBeUndefined();
+    expect(sharedPortal([...roles, { role: 'cashier', propertyId: 'a' }], 'a')).toBeUndefined();
+  },
+);
+it('normalises legacy assignments while preserving scope and hotel manager page checks', () => {
+  for (const outletId of [null, 'bar']) {
+    const original = { propertyId: 'a', outletId, role: 'manager' };
+    const mapped = staffAssignment(original);
+    expect(mapped).toEqual({ ...original, role: 'hotel_manager' });
+    const pages = (role: string) =>
+      STAFF_PORTAL_PAGES.filter((p) => canOpenStaffPage({ roles: [{ ...original, role }] }, p)).map(
+        (p) => p.to,
+      );
+    expect(pages(mapped.role)).toEqual(pages('hotel_manager'));
+    expect(pages(mapped.role)).not.toContain('/accounts');
+  }
+  expect(staffAssignment({ role: 'supervisor' }).role).toBe('supervisor');
 });
