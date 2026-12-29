@@ -104,8 +104,19 @@ export function payslip(rows: Entry[], employee: string, period: string) {
     const part = (n: number) => ratio(amount(pool.fields.amount), n, amount(pool.fields.points));
     serviceShare += part(prior + amount(points.fields.points)) - part(prior);
   }
-  const variable = overtime + serviceShare + total('Bonus') + total('Arrears') + total('Acting');
-  const recovery = total('Loan') + total('Dues') + total('Advance');
+  const corrections = person.filter((r) => r.kind === 'Correction' && r.fields.period === period);
+  const correction = (mode: string) =>
+    corrections
+      .filter((r) => r.fields.treatment === mode)
+      .reduce((n, r) => n + amount(r.fields.value), 0);
+  const variable =
+    correction('Arrears') +
+    overtime +
+    serviceShare +
+    total('Bonus') +
+    total('Arrears') +
+    total('Acting');
+  const recovery = correction('Recovery') + total('Loan') + total('Dues') + total('Advance');
   const gross = basic + housing + transport + other + variable;
   const proof = person.find(
     (x) => x.kind === 'Declaration' && x.fields.year === period.slice(0, 4),
@@ -122,6 +133,16 @@ export function payslip(rows: Entry[], employee: string, period: string) {
     const mode = option?.mode ?? config[key];
     if (option?.mode === 'Enabled')
       requireThat(amount(option.percent) >= amount(defaultRate), 'Pension override below policy');
+    if (key === 'PAYE') {
+      const evidence = person.find((x) => x.kind === 'Cumulative' && x.fields.period === period);
+      if (evidence) {
+        requireThat(mode === 'External', 'Set PAYE to External for cumulative evidence');
+        const due = amount(evidence.fields.liability) - amount(evidence.fields.withheld);
+        requireThat(due >= 0, 'Resolve credits with your provider');
+        notes.push('PAYE from verified cumulative figures');
+        return due;
+      }
+    }
     if (mode === 'Exempt') return 0;
     if (mode === 'External') {
       const input = person.find(

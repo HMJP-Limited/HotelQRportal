@@ -284,12 +284,68 @@ form(
   'Attach an independent payment or filing receipt reference to the compliance calendar.',
 );
 form(
+  'ApplyLeave',
+  'Request leave',
+  'Self service',
+  'self',
+  'leaveType start end units reference',
+  'Choose the full absence interval and the working days to deduct. Your supervisor or HR must approve it. Use a reference without medical details.',
+);
+form(
   'Request',
   'My requests',
   'Self service',
   'self',
   'requestType start end reference',
   'Send a private correction, leave request or pay query to HR. Use a case reference in place of sensitive details.',
+);
+form(
+  'Tools',
+  'Workforce tools',
+  'QR Admin',
+  'admin',
+  'documents clock corrections exports offCycle reference',
+  'Activate only after privacy and payroll sign-off. Changes take effect on approval. Clock entries require timekeeping. Turning off a tool preserves historical evidence.',
+);
+form(
+  'Document',
+  'Personnel documents',
+  'People',
+  'hr',
+  'employee documentType verifiedThrough reference',
+  'Attach one JPEG or PNG page up to 585 KiB. HR only. Exclude medical files, financial credentials and identity numbers. Use a new reference for every revision.',
+);
+form(
+  'Correction',
+  'Prior period corrections',
+  'Payroll',
+  'pay',
+  'employee run period treatment value reference',
+  'Select a reconciled preview and a later open payroll month. Use an approved arrears amount or an independently authorised recovery. The original statement stays unchanged.',
+);
+form(
+  'Clearance',
+  'Exit clearance',
+  'People',
+  'hr',
+  'employee returned accessClosed finalPay day reference',
+  'Record independent confirmation of returned property, disabled access and final pay after separation. This does not change sign-in rights.',
+);
+form(
+  'Cumulative',
+  'Year-to-date PAYE',
+  'Payroll',
+  'pay',
+  'employee period liability withheld reference',
+  'For External PAYE only. Enter verified tax due through this month and amounts already withheld this tax year, including other pay runs. Resolve credits with the provider first. Replaces the monthly provider input.',
+);
+form(
+  'Supplement',
+  'Off-cycle review',
+  'Payroll',
+  'pay',
+  'employee period purpose gross paye employeePension otherDeductions net employerCost reference',
+  'Enter independently calculated provider figures. Keep this payment outside the monthly run. This review records evidence only and does not send funds.',
 );
 const toggle: Record<string, string[]> = Object.fromEntries(
   features.map((k) => [k, ['Disabled', 'Enabled']]),
@@ -298,6 +354,24 @@ const choices: Record<string, string[]> = {
   action: ['Grant', 'Revoke'],
   duty: ['review', 'treasury'],
   ...toggle,
+  ...Object.fromEntries(
+    ['documents', 'clock', 'corrections', 'exports', 'offCycle'].map((x) => [
+      x,
+      ['Disabled', 'Enabled'],
+    ]),
+  ),
+  purpose: ['Final pay', 'Irregular bonus', 'Back pay', 'Supplemental pay'],
+  documentType: [
+    'Contract',
+    'Training certificate',
+    'Policy acknowledgement',
+    'Qualification',
+    'Reference',
+  ],
+  treatment: ['Arrears', 'Recovery'],
+  returned: ['Returned', 'None issued'],
+  accessClosed: ['Confirmed', 'No account'],
+  finalPay: ['Checked', 'No outstanding pay'],
   ...Object.fromEntries(schemes.map((k) => [k, modes])),
   mode: ['External', 'Exempt', 'Enabled'],
   'Group life': ['Unresolved', 'External', 'Exempt'],
@@ -328,16 +402,12 @@ const choices: Record<string, string[]> = {
   stage: ['Vacancy', 'Interview', 'Offer', 'Accepted', 'Declined'],
   leaveType: ['Annual', 'Sick', 'Maternity', 'Compassionate', 'Unpaid', 'Other'],
   outcome: ['Rejected', 'Unknown', 'Cleared'],
-  requestType: [
-    'Profile correction',
-    'Leave',
-    'Hours correction',
-    'Pay dispute',
-    'Confirm details',
-  ],
+  requestType: ['Profile correction', 'Hours correction', 'Pay dispute', 'Confirm details'],
 };
 const currency =
-  'minimum floor ceiling basic housing transport other rent otherRelief value amount'.split(' ');
+  'minimum floor ceiling basic housing transport other rent otherRelief value amount gross paye employeePension otherDeductions net employerCost liability withheld'.split(
+    ' ',
+  );
 const defaults: Data = {
   minimum: '70000',
   employeeRate: '8',

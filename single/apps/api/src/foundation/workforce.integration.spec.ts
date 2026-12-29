@@ -1,3 +1,5 @@
+import sharp from 'sharp';
+import { PDFDocument } from 'pdf-lib';
 import { randomUUID as uuid } from 'node:crypto';
 import { ConfigService } from '@nestjs/config';
 import { PrismaClient } from '@prisma/client';
@@ -51,7 +53,7 @@ it('separates employee records, approvals, previews, provider totals and self-se
     worker = await member('waiter'),
     outsider = await member('waiter');
   type User = typeof a;
-  const call = (u: User, input?: Input) =>
+  const call = (u: User, input?: Input & { scan?: string }) =>
     db.$transaction(async (tx) => {
       await lock(tx, propertyId);
       return workforce(tx, propertyId, u, cipher, input);
@@ -122,7 +124,7 @@ it('separates employee records, approvals, previews, provider totals and self-se
   await submit(a, b, 'Contract', {
     employee,
     start,
-    end: '2027-01-01',
+    end: '2099-12-31',
     grade: 'G1',
     allocation: '100% bar',
     outlet: 'Bar',
@@ -177,7 +179,20 @@ it('separates employee records, approvals, previews, provider totals and self-se
   };
   await expect(create(manager, 'Leave', leave)).rejects.toThrow();
   await submit(a, b, 'Balance', { employee, units: '1', leaveType: 'Annual', reference });
-  await submit(manager, b, 'Leave', leave);
+  const ownLeave = {
+    start: leave.start,
+    end: leave.end,
+    leaveType: 'Annual',
+    units: '1',
+    reference,
+  };
+  await expect(create(outsider, 'ApplyLeave', ownLeave)).rejects.toThrow();
+  await expect(create(worker, 'ApplyLeave', leave)).rejects.toThrow();
+  const leaveId = await create(worker, 'ApplyLeave', ownLeave);
+  await expect(approve(worker, leaveId)).rejects.toThrow();
+  await approve(manager, leaveId);
+  expect(await call(worker)).toMatchObject({ balances: [{ type: 'Annual', days: 0 }] });
+  await expect(create(worker, 'ApplyLeave', ownLeave)).rejects.toThrow();
   await submit(pay, peer, 'Loan', {
     employee,
     day: '2026-01-01',
@@ -234,7 +249,7 @@ it('separates employee records, approvals, previews, provider totals and self-se
     employee,
     bank: 'Sample bank',
     lastFour: '1111',
-    verifiedThrough: '2030-01-01',
+    verifiedThrough: '2099-12-31',
     reference,
   });
   const payment = { employee, run, value: data.net, outcome: 'Cleared', reference };
@@ -253,6 +268,109 @@ it('separates employee records, approvals, previews, provider totals and self-se
   expect(JSON.stringify(await call(admin))).not.toContain('PRIVATEQA');
   expect(JSON.stringify(await call(outsider))).not.toContain('Sample employee');
   await expect(call({ ...worker, roles: [] })).rejects.toThrow();
+
+  const fetchFile = async (u: User, kind: string, fields: Data) => {
+    const res = await call(u, { id: uuid(), kind, fields, reason: reference });
+    if (!('content' in res) || !res.content) throw Error('File unavailable');
+    return Buffer.from(res.content, 'base64');
+  };
+  expect(self.personal[0].ytdGross).toBe(data.gross);
+  expect((await PDFDocument.load(await fetchFile(worker, 'Slip', { period }))).getPageCount()).toBe(
+    1,
+  );
+  await expect(fetchFile(outsider, 'Slip', { period })).rejects.toThrow();
+  await expect(fetchFile(pay, 'Journal', { id: run })).rejects.toThrow();
+  await submit(admin, manager, 'Tools', {
+    documents: 'Enabled',
+    clock: 'Enabled',
+    offCycle: 'Enabled',
+    corrections: 'Enabled',
+    exports: 'Enabled',
+    reference,
+  });
+  await expect(fetchFile(worker, 'Journal', { id: run })).rejects.toThrow();
+  expect((await fetchFile(pay, 'Journal', { id: run })).toString()).toContain('Net payable');
+  expect((await fetchFile(reviewer, 'Liabilities', { id: run })).toString()).toContain(
+    'employeePension',
+  );
+  const id = uuid();
+  const fields = { employee, documentType: 'Contract', verifiedThrough: '2028-01-01', reference };
+  const doc = { id, kind: 'Document', fields, reason: reference };
+  await expect(call(a, { ...doc, scan: 'YWJj' })).rejects.toThrow('Invalid JPEG');
+  const scan = (
+    await sharp({ create: { width: 10, height: 10, channels: 3, background: 'red' } })
+      .png()
+      .toBuffer()
+  ).toString('base64');
+  await call(a, { ...doc, scan });
+  await expect(fetchFile(manager, 'Scan', { id })).rejects.toThrow();
+  await expect(fetchFile(worker, 'Scan', { id })).rejects.toThrow();
+  expect((await sharp(await fetchFile(b, 'Scan', { id })).metadata()).format).toBe('jpeg');
+  await approve(b, id);
+  expect(JSON.stringify(await call(a))).not.toContain(scan);
+  const extra = {
+    employee,
+    period,
+    purpose: 'Back pay',
+    gross: '2000',
+    net: '1500',
+    employeePension: '200',
+    paye: '300',
+    otherDeductions: '0',
+    employerCost: '2500',
+    reference: 'extra pay',
+  };
+  await expect(create(pay, 'Supplement', { ...extra, net: '1499' })).rejects.toThrow();
+  const extraId = await create(pay, 'Supplement', extra);
+  await expect(approve(peer, extraId)).rejects.toThrow();
+  await approve(reviewer, extraId);
+  expect(await call(worker)).toMatchObject({ supplements: [{ net: '1500' }] });
+  expect(await call(admin)).toMatchObject({ trends: [{ payees: 1 }], supplements: [] });
+  expect(JSON.stringify(await call(admin))).not.toContain(data.employerCost);
+  const correction = {
+    employee,
+    run,
+    treatment: 'Arrears',
+    period: '2026-02',
+    value: '1000',
+    reference: 'prior pay',
+  };
+  await expect(
+    create(pay, 'Correction', { ...correction, reference: 'extra pay' }),
+  ).rejects.toThrow();
+  await expect(create(pay, 'Correction', { ...correction, period })).rejects.toThrow();
+  await submit(pay, peer, 'Correction', correction);
+  await expect(create(pay, 'Correction', correction)).rejects.toThrow();
+  const next = await create(pay, 'Run', { period: correction.period, reference });
+  const check = await call(reviewer);
+  if (!('records' in check)) throw Error('Missing preview');
+  expect(check.records.find((x) => x.id === next)?.lines?.[0].details.gross).toBe('121000.00');
+  await expect(create(outsider, 'ClockIn', {})).rejects.toThrow();
+  await create(worker, 'ClockIn', {});
+  await expect(create(worker, 'ClockIn', {})).rejects.toThrow();
+  const active = await call(worker);
+  if (!('clock' in active) || !active.clock?.reference) throw Error('Missing punch');
+  const punch = { reference: active.clock.reference, breakMinutes: '0' };
+  await expect(create(worker, 'ClockOut', { ...punch, reference: 'stale' })).rejects.toThrow();
+  await create(worker, 'MissedPunch', punch);
+  await expect(create(worker, 'MissedPunch', punch)).rejects.toThrow();
+  await create(worker, 'ClockIn', {});
+  const timer = await call(worker);
+  if (!('clock' in timer) || !timer.clock?.reference) throw Error('Missing second punch');
+  const [stamp] = await db.$queryRaw<
+    { arrival: string }[]
+  >`select to_char(now() at time zone 'Africa/Lagos'-interval '1 hour','YYYY-MM-DD"T"HH24:MI') arrival`;
+  const updated = cipher.encrypt(JSON.stringify({ ...timer.clock, ...stamp }));
+  await db.$executeRaw`update workforce_clock set sealed=${updated} where employee=${employee}`;
+  const task = await create(worker, 'ClockOut', {
+    reference: timer.clock.reference,
+    breakMinutes: '5',
+  });
+  await expect(approve(worker, task)).rejects.toThrow();
+  await approve(manager, task);
+  await expect(
+    create(worker, 'ClockOut', { reference: timer.clock.reference, breakMinutes: '5' }),
+  ).rejects.toThrow();
   const raw =
     await db.$queryRaw`select sealed from workforce_records where property_id=${propertyId}`;
   expect(JSON.stringify(raw)).not.toContain('PRIVATEQA');

@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { annualTax, interval, payslip, type Entry } from './pay-engine.js';
+import { accumulate, payrollCsv } from './people-output.js';
 import { reconcile } from './workforce.js';
 import { validate } from './workforce-forms.js';
 import type { Data } from './model.js';
@@ -109,4 +110,44 @@ describe('Nigeria monthly parallel payroll', () => {
     ])
       expect(() => reconcile(lines, incorrect)).toThrow();
   });
+});
+
+it('uses external cumulative figures only with provider mode and checks credits', () => {
+  const evidence = entry('Cumulative', {
+    employee,
+    period: '2026-04',
+    liability: '14500.02',
+    withheld: '12000.01',
+  });
+  const config = entry('Policy', { ...policy, PAYE: 'External' });
+  expect(preview([config, evidence]).paye).toBe('2500.01');
+  expect(() => preview([evidence])).toThrow('External');
+  expect(() =>
+    preview([config, entry('Cumulative', { ...evidence.fields, withheld: '16000' })]),
+  ).toThrow('credits');
+});
+it('keeps kobo exact, resets totals by tax year and never mutates snapshots', () => {
+  const line = {
+    gross: '1.05',
+    net: '0.95',
+    paye: '0.01',
+    employeePension: '0.09',
+    deductions: '0.10',
+  };
+  const entries = ['2026-12', '2027-01', '2026-11'].map((period) => ({ ...line, period }));
+  expect(accumulate(entries).map((x) => x.ytdNet)).toEqual(['0.95', '1.90', '0.95']);
+  expect(entries[0]).not.toHaveProperty('ytdNet');
+});
+it('stops a journal with unmatched net pay', () => {
+  const details = { ...preview(), net: '0.01' };
+  expect(() => payrollCsv('Journal', '2026-04', [{ number: 'X', details }])).toThrow('balance');
+});
+it('handles prior arrears and recoveries in the target month only', () => {
+  const fields = { period: '2026-04', employee, value: '1000' };
+  const revisions = [
+    entry('Correction', { ...fields, treatment: 'Arrears' }),
+    entry('Correction', { ...fields, treatment: 'Recovery' }),
+  ];
+  expect(preview(revisions)).toMatchObject({ gross: '301000.00', recovery: '1000.00' });
+  expect(payslip([...revisions, ...inputs], employee, '2026-05').gross).toBe('300000.00');
 });

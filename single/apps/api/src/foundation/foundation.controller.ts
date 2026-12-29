@@ -55,6 +55,7 @@ export class FoundationController {
     @Body(
       new ZodValidationPipe(
         input.extend({
+          scan: z.string().max(800000).optional(),
           fields: z
             .record(
               z
@@ -67,10 +68,13 @@ export class FoundationController {
         }),
       ),
     )
-    body: Input,
+    body: Input & { scan?: string },
     @Headers('x-step-up-token') step?: string,
   ) {
-    if (body.kind !== 'Request' && !this.auth.verifyStepUp(step, actor.id))
+    if (
+      !['Request', 'ApplyLeave', 'ClockIn', 'ClockOut', 'MissedPunch'].includes(body.kind) &&
+      !this.auth.verifyStepUp(step, actor.id)
+    )
       throw new ForbiddenException({
         error: { code: 'STEP_UP_REQUIRED', message: 'Verify your identity before continuing.' },
       });

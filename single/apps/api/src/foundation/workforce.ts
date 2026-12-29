@@ -1,3 +1,4 @@
+import { payrollCsv, accumulate, cleanScan, privateSlip } from './people-output.js';
 import {
   members,
   permit,
@@ -9,7 +10,7 @@ import {
   type Input,
 } from './model.js';
 import { forms, descriptor, validate } from './workforce-forms.js';
-import { interval, payslip, type Entry } from './pay-engine.js';
+import { money, interval, payslip, type Entry } from './pay-engine.js';
 import type { PhoneEncryptionService } from '../privacy/phone-encryption.service.js';
 import type { StaffUserData } from '../common/decorators/request.decorators.js';
 type Snapshot = { employee: string; number: string; details: Data };
@@ -90,7 +91,7 @@ export async function workforce(
   p: string,
   user: StaffUserData,
   crypto: PhoneEncryptionService,
-  input?: Input,
+  input?: Input & { scan?: string },
 ) {
   const who = user.id;
   permit(
@@ -152,19 +153,34 @@ export async function workforce(
   const policy = rows
     .filter((x) => x.kind === 'Policy' && x.fields.start <= hotel.today)
     .sort((a, b) => b.fields.start.localeCompare(a.fields.start))[0]?.fields;
+  const tools = rows.find((r) => r.kind === 'Tools')?.fields;
+  const clockAllowed =
+    !!me && rights.self && tools?.clock === 'Enabled' && policy?.timekeeping === 'Enabled';
+  const [punch] = me
+    ? await tx.$queryRaw<
+        { sealed: string }[]
+      >`select sealed from workforce_clock where property_id=${p} and employee=${me.id}`
+    : [];
+  const current: Data | undefined = punch ? JSON.parse(crypto.decrypt(punch.sealed)) : undefined;
   const allowed = (k: string) =>
     Object.hasOwn(forms, k) &&
     rights[forms[k].duty] &&
+    (k !== 'ApplyLeave' || (!!me && policy?.leave === 'Enabled')) &&
+    (k !== 'Supplement' || (tools?.offCycle === 'Enabled' && policy?.preview === 'Enabled')) &&
+    (k !== 'Document' || tools?.documents === 'Enabled') &&
+    (k !== 'Correction' || tools?.corrections === 'Enabled') &&
     (!gates[k] || policy?.[gates[k]] === 'Enabled') &&
     (k !== 'Grant' || owner);
   const teamScope = (v: Data) => hr || team.some((x) => x.id === v.employee);
   const canSee = (r: RecordRow) => {
     const k = r.kind;
+    if (k === 'Tools') return admin;
+    if (k === 'Document') return hr;
     if (k === 'Request') return hr || r.author === who;
     if (k === 'Time' || k === 'Leave')
       return teamScope(r.fields) || (!!me && me.id === r.fields.employee);
     if (k === 'Policy' || k === 'Grade' || k === 'Calendar') return admin || hr || pay || review;
-    if (k === 'Run') return pay || review;
+    if (k === 'Run' || k === 'Supplement') return pay || review;
     if (k === 'Reconcile') return review;
     if (k === 'Payment') return review || treasury;
     if (k === 'Bank') return review || treasury;
@@ -189,7 +205,7 @@ export async function workforce(
       return false;
     if (r.kind === 'Request') return hr;
     if (r.kind === 'Grant') return admin;
-    if (r.kind === 'Run') return review && !pay;
+    if (r.kind === 'Run' || r.kind === 'Supplement') return review && !pay;
     if (r.kind === 'Reconcile') return review && rows.find((x) => x.id === v.run)?.author !== who;
     if (r.kind === 'Payment' || r.kind === 'Bank') return review && !treasury;
     if (r.kind === 'Time' || r.kind === 'Leave') return teamScope(v);
@@ -197,6 +213,131 @@ export async function workforce(
   };
   const audit = async (action: string) =>
     tx.$executeRaw`insert into workforce_access(property_id,actor,action) values(${p},${who},${action})`;
+  const personal = () =>
+    accumulate(
+      me && policy?.statements === 'Enabled'
+        ? rows
+            .filter(
+              (r) =>
+                r.kind === 'Run' &&
+                rows.some((t) => t.kind === 'Reconcile' && t.fields.run === r.id),
+            )
+            .flatMap(
+              (r) =>
+                r.lines
+                  ?.filter((x) => x.employee === me.id)
+                  .map((x) => ({ period: r.fields.period, number: x.number, ...x.details })) ?? [],
+            )
+        : [],
+    );
+
+  if (input?.kind === 'Slip') {
+    const slip = personal().find((x) => x.period === input!.fields.period);
+    permit(slip && rights.self);
+    await audit('Private statement ' + slip.period);
+    return { content: await privateSlip(slip) };
+  }
+  if (input && ['Journal', 'Register', 'Liabilities'].includes(input.kind)) {
+    permit((pay || review) && tools?.exports === 'Enabled');
+    const run = rows.find((r) => r.id === input!.fields.id && r.kind === 'Run');
+    requireThat(
+      run?.lines && rows.some((x) => x.kind === 'Reconcile' && x.fields.run === run.id),
+      'Reconcile the preview first',
+    );
+    await audit('Export ' + input.kind + ' ' + run.id);
+    return { content: payrollCsv(input.kind, run.fields.period, run.lines) };
+  }
+  if (input?.kind === 'Scan') {
+    const doc = all.find(
+      (x) => x.id === input!.fields.id && x.kind === 'Document' && x.decision !== 'Declined',
+    );
+    permit(hr && tools?.documents === 'Enabled' && doc);
+    const [page] = await tx.$queryRaw<
+      { sealed: string }[]
+    >`select sealed from workforce_scans where property_id=${p} and record_id=${doc.id}`;
+    requireThat(page, 'Missing attachment');
+    await audit('Read scan ' + doc.id);
+    return { content: crypto.decrypt(page.sealed) };
+  }
+  if (input?.kind === 'MissedPunch') {
+    permit(me && current && current.reference === input.fields.reference);
+    await tx.$executeRaw`delete from workforce_clock where property_id=${p} and employee=${me.id}`;
+    input = {
+      ...input,
+      kind: 'Request',
+      fields: {
+        requestType: 'Hours correction',
+        start: current.arrival.slice(0, 10),
+        end: hotel.today,
+        reference:
+          current.reference + ' · ' + current.arrival + ' · ' + current.outlet.slice(0, 80),
+      },
+    };
+  }
+  const fromSelf = input?.kind === 'ApplyLeave';
+  if (input && fromSelf) {
+    permit(me && allowed('ApplyLeave'));
+    validate('ApplyLeave', input.fields);
+    input = { ...input, kind: 'Leave', fields: { ...input.fields, employee: me.id } };
+  }
+  const fromClock = input?.kind === 'ClockOut';
+  if (input && (input.kind === 'ClockIn' || fromClock)) {
+    permit(me && rights.self);
+    if (!fromClock) {
+      permit(clockAllowed);
+      const work = rows
+        .filter(
+          (x) =>
+            ['Contract', 'Assignment'].includes(x.kind) &&
+            x.fields.employee === me.id &&
+            x.fields.start <= hotel.today &&
+            x.fields.end >= hotel.today,
+        )
+        .sort(
+          (a, b) =>
+            b.fields.start.localeCompare(a.fields.start) ||
+            Number(b.kind === 'Assignment') - Number(a.kind === 'Assignment'),
+        )[0];
+      requireThat(
+        !current &&
+          work &&
+          !rows.some(
+            (x) =>
+              x.fields.employee === me.id &&
+              ((x.kind === 'Exit' && x.fields.day < hotel.today) ||
+                (x.kind === 'Leave' &&
+                  x.fields.start <= hotel.today &&
+                  x.fields.end >= hotel.today)),
+          ),
+        'Check current shift, leave and employment dates',
+      );
+      const sealed = crypto.encrypt(
+        JSON.stringify({
+          arrival: hotel.now,
+          outlet: work.fields.outlet,
+          reference: 'Clock ' + input.id,
+        }),
+      );
+      await tx.$executeRaw`insert into workforce_clock(property_id,employee,sealed) values(${p},${me.id},${sealed})`;
+      await audit('Clock in ' + input.id);
+      return { ok: true };
+    }
+    requireThat(
+      current && current.reference === input.fields.reference,
+      'Refresh your active shift',
+    );
+    await tx.$executeRaw`delete from workforce_clock where property_id=${p} and employee=${me.id}`;
+    input = {
+      ...input,
+      kind: 'Time',
+      fields: {
+        ...current,
+        employee: me.id,
+        departure: hotel.now,
+        breakMinutes: input.fields.breakMinutes,
+      },
+    };
+  }
   if (!input) {
     await audit(
       'Read ' +
@@ -276,23 +417,10 @@ export async function workforce(
               : {}),
           }
         : undefined;
-    const personal =
-      me && policy?.statements === 'Enabled'
-        ? rows
-            .filter(
-              (r) =>
-                r.kind === 'Run' &&
-                rows.some((t) => t.kind === 'Reconcile' && t.fields.run === r.id),
-            )
-            .flatMap(
-              (r) =>
-                r.lines
-                  ?.filter((x) => x.employee === me.id)
-                  .map((x) => ({ period: r.fields.period, number: x.number, ...x.details })) ?? [],
-            )
-        : [];
     const records = all.filter(canSee).map((r) => ({
       ...r,
+      reconciled:
+        r.kind === 'Run' && rows.some((x) => x.kind === 'Reconcile' && x.fields.run === r.id),
       canReview: canReview(r),
       submittedBy: name(r.author),
       reviewedBy: name(r.reviewer),
@@ -326,8 +454,104 @@ export async function workforce(
       today: hotel.today,
       records,
       summary,
+      trends: summary
+        ? rows
+            .filter(
+              (x) =>
+                x.kind === 'Run' &&
+                x.lines &&
+                rows.some((r) => r.kind === 'Reconcile' && r.fields.run === x.id),
+            )
+            .sort((a, b) => b.fields.period.localeCompare(a.fields.period))
+            .slice(0, 12)
+            .map((x) => {
+              const lines = x.lines!;
+              const total = (key: string) =>
+                money(lines.reduce((n, line) => n + amount(line.details[key]), 0));
+              const period = x.fields.period;
+              const count = (kind: string, key: string) =>
+                rows.filter((r) => r.kind === kind && r.fields[key].startsWith(period)).length;
+              return {
+                period,
+                payees: lines.length,
+                contracts: count('Contract', 'start'),
+                exits: count('Exit', 'day'),
+                ...(lines.length >= 5 || pay || review
+                  ? {
+                      cost: total('employerCost'),
+                      overtime: total('overtime'),
+                      serviceShare: total('serviceShare'),
+                      hours: (
+                        lines.reduce((n, l) => n + Number(l.details.approvedMinutes), 0) / 60
+                      ).toFixed(1),
+                    }
+                  : {}),
+              };
+            })
+        : undefined,
+      supplements:
+        me && rights.self && policy?.statements === 'Enabled' && tools?.offCycle === 'Enabled'
+          ? rows
+              .filter((r) => r.kind === 'Supplement' && r.fields.employee === me.id)
+              .map(({ fields: f }) => ({
+                period: f.period,
+                purpose: f.purpose,
+                gross: f.gross,
+                paye: f.paye,
+                employeePension: f.employeePension,
+                otherDeductions: f.otherDeductions,
+                net: f.net,
+              }))
+          : [],
       audit: auditLog?.map((x) => ({ ...x, actor: name(x.actor) })),
-      personal,
+      personal: rights.self ? personal() : [],
+      clock:
+        clockAllowed || current
+          ? { arrival: current?.arrival, outlet: current?.outlet, reference: current?.reference }
+          : undefined,
+      canReadScan: hr && tools?.documents === 'Enabled',
+      canExport: (pay || review) && tools?.exports === 'Enabled',
+      reminders: hr
+        ? employees
+            .flatMap((e) => {
+              const file = profile(e.id)!.fields;
+              const ref = rows.filter((x) => x.fields.employee === e.id);
+              const exit = ref.find((x) => x.kind === 'Exit');
+              const due = dayOffset(hotel.today, 30);
+              const tasks: { number: string; department: string; task: string; date: string }[] =
+                [];
+              const add = (task: string, date: string) => {
+                if (date <= due)
+                  tasks.push({ number: e.fields.number, department: file.department, task, date });
+              };
+              if (exit && !ref.some((x) => x.kind === 'Clearance'))
+                add('Complete exit clearance', exit.fields.day);
+              if (exit && exit.fields.day < hotel.today) return tasks;
+              if (
+                !ref.some(
+                  (x) =>
+                    x.kind === 'Contract' &&
+                    x.fields.start <= hotel.today &&
+                    x.fields.end >= hotel.today,
+                )
+              )
+                add('Check employment terms', hotel.today);
+              if (!ref.some((x) => x.kind === 'Induction')) add('Complete induction', hotel.today);
+              add('Verify profile', file.verifiedThrough);
+              const last = new Set<string>();
+              for (const { kind, fields: f } of ref) {
+                if (kind === 'Contract' && f.start <= hotel.today && f.end >= hotel.today)
+                  add('Renew contract', f.end);
+                if (['Document', 'Development', 'Induction', 'Benefit'].includes(kind)) {
+                  const key = f.documentType || f.activity || f.benefit || kind;
+                  if (!last.has(key)) add('Review ' + key, f.verifiedThrough || f.end);
+                  last.add(key);
+                }
+              }
+              return tasks;
+            })
+            .sort((a, b) => a.date.localeCompare(b.date))
+        : undefined,
       forms: Object.keys(forms)
         .filter(allowed)
         .map((k) => ({
@@ -366,17 +590,34 @@ export async function workforce(
   if (deciding) {
     permit(target && canReview(target));
     if (input.kind === 'Decline') {
+      if (target.kind === 'Document')
+        await tx.$executeRaw`delete from workforce_scans where property_id=${p} and record_id=${target.id}`;
       await tx.$executeRaw`update workforce_records set decision='Declined',reason=${crypto.encrypt(input.reason)},reviewer=${who},decided=clock_timestamp() where property_id=${p} and id=${target.id}`;
       await audit('Decline ' + target.id);
       return { ok: true };
     }
   } else {
-    permit(allowed(input.kind));
+    permit(fromSelf || fromClock || allowed(input.kind));
     requireThat(!all.some((x) => x.id === input.id), 'Already submitted');
   }
   const k = deciding ? target!.kind : input.kind,
     v = deciding ? target!.fields : input.fields;
-  validate(k, v);
+  // Legacy requests are correspondence only. Only a Leave ledger approval debits credits.
+  if (deciding && k === 'Request' && v.requestType === 'Leave') {
+    requireThat(policy?.leave === 'Enabled', 'Leave requests are disabled');
+  } else validate(k, v);
+  if (k === 'Document' || k === 'Correction')
+    requireThat(
+      tools?.[k === 'Document' ? 'documents' : 'corrections'] === 'Enabled',
+      'Disabled by QR Admin',
+    );
+  if (k === 'Document' && !deciding) requireThat(input.scan, 'Attach the document page');
+  if (k === 'Document' && deciding) {
+    const [page] = await tx.$queryRaw<
+      { record_id: string }[]
+    >`select record_id from workforce_scans where property_id=${p} and record_id=${target!.id}`;
+    requireThat(page, 'Missing document page');
+  }
   requireThat(!gates[k] || policy?.[gates[k]] === 'Enabled', 'Disabled by policy');
   if (k === 'Employee' || k === 'Profile') {
     let supervisor: string | undefined = v.supervisor;
@@ -403,8 +644,6 @@ export async function workforce(
   if (v.login || v.supervisor)
     for (const id of [v.login, v.supervisor].filter(Boolean))
       permit(staff.some((x) => x.id === id));
-  if (k === 'Request' && v.requestType === 'Leave')
-    requireThat(policy?.leave === 'Enabled', 'Leave requests are disabled');
   if (k === 'Grant') {
     const a = staff.find((x) => x.assignment === v.assignment && !x.outlet);
     permit(a && a.id !== who && a.id !== (target?.author ?? who));
@@ -451,7 +690,86 @@ export async function workforce(
       'Overlapping employment terms',
     );
   }
+  if (k === 'Supplement') {
+    requireThat(
+      policy?.preview === 'Enabled' && tools?.offCycle === 'Enabled' && hotel.currency === 'NGN',
+      'Enable off-cycle reviews and payroll previews',
+    );
+    requireThat(
+      amount(v.gross) > 0 &&
+        amount(v.employerCost) >= amount(v.gross) &&
+        amount(v.gross) ===
+          amount(v.net) + amount(v.paye) + amount(v.employeePension) + amount(v.otherDeductions),
+      'Check provider gross, deductions, net and employer cost',
+    );
+    requireThat(
+      rows.some(
+        (x) =>
+          x.kind === 'Contract' &&
+          x.fields.employee === v.employee &&
+          x.fields.start.slice(0, 7) <= v.period,
+      ),
+      'Missing employment terms',
+    );
+    if (v.purpose === 'Final pay')
+      requireThat(
+        rows.some(
+          (x) =>
+            x.kind === 'Exit' &&
+            x.fields.employee === v.employee &&
+            x.fields.day.slice(0, 7) <= v.period,
+        ),
+        'Confirm separation before final pay',
+      );
+  }
+  if (['Supplement', 'Correction', 'Adjustment'].includes(k)) {
+    requireThat(
+      !rows.some(
+        (r) =>
+          ['Supplement', 'Correction', 'Adjustment'].includes(r.kind) &&
+          r.fields.reference === v.reference,
+      ),
+      'Payroll source already applied',
+    );
+  }
   if (k === 'Exit') unique('employee');
+  if (k === 'Clearance') {
+    unique('employee');
+    requireThat(
+      rows.some(
+        (x) => x.kind === 'Exit' && x.fields.employee === v.employee && x.fields.day <= v.day,
+      ) && v.day <= hotel.today,
+      'Verify the separation first',
+    );
+  }
+  if (k === 'Correction') {
+    unique('reference');
+    const run = rows.find((x) => x.kind === 'Run' && x.id === v.run);
+    requireThat(
+      run?.lines?.some((l) => l.employee === v.employee) &&
+        run.fields.period < v.period &&
+        rows.some((x) => x.kind === 'Reconcile' && x.fields.run === run.id) &&
+        amount(v.value) > 0,
+      'Select a previously reconciled employee and a later period',
+    );
+    requireThat(
+      rows.some(
+        (x) =>
+          x.kind === 'Contract' &&
+          x.fields.employee === v.employee &&
+          x.fields.start.slice(0, 7) <= v.period &&
+          x.fields.end.slice(0, 7) >= v.period,
+      ) &&
+        !rows.some(
+          (x) =>
+            x.kind === 'Exit' &&
+            x.fields.employee === v.employee &&
+            x.fields.day.slice(0, 7) < v.period,
+        ),
+      'Correction requires an active payroll period',
+    );
+  }
+  if (k === 'Document') unique('employee', 'reference');
   if (k === 'Bank') requireThat(v.verifiedThrough >= hotel.today, 'Expired verification');
   if (k === 'Payment')
     requireThat(
@@ -486,7 +804,7 @@ export async function workforce(
     }
   }
   if (k === 'Time' || k === 'Leave') {
-    permit(teamScope(v));
+    permit(fromSelf || fromClock || teamScope(v));
     const a = v.arrival || v.start + 'T00:00',
       b = v.departure || dayOffset(v.end, 1) + 'T00:00';
     requireThat(
@@ -499,6 +817,16 @@ export async function workforce(
       ),
       'Employment terms must cover the interval',
     );
+    if (k === 'Leave') {
+      const [active] = await tx.$queryRaw<
+        { sealed: string }[]
+      >`select sealed from workforce_clock where property_id=${p} and employee=${v.employee}`;
+      if (active)
+        requireThat(
+          JSON.parse(crypto.decrypt(active.sealed)).arrival >= b || hotel.now < a,
+          'Resolve the active shift before recording leave',
+        );
+    }
     if (k === 'Time') {
       interval(v);
       requireThat(b <= hotel.now && Number.isInteger(+v.breakMinutes), 'Check departure or break');
@@ -583,7 +911,9 @@ export async function workforce(
       ),
       'Keep agency and contractor invoices outside direct payroll',
     );
-  if (['Adjustment', 'Points', 'Pool', 'Overtime', 'External'].includes(k))
+  if (
+    ['Cumulative', 'Correction', 'Adjustment', 'Points', 'Pool', 'Overtime', 'External'].includes(k)
+  )
     requireThat(
       !rows.some(
         (x) =>
@@ -593,6 +923,21 @@ export async function workforce(
       'Use a later adjustment for a reconciled period',
     );
   if (k === 'Declaration') unique('employee', 'year', 'reference');
+  if (k === 'Cumulative' || (k === 'External' && v.scheme === 'PAYE')) {
+    requireThat(
+      !rows.some(
+        (x) =>
+          x.fields.employee === v.employee &&
+          x.fields.period === v.period &&
+          (x.kind === 'Cumulative' || (x.kind === 'External' && x.fields.scheme === 'PAYE')),
+      ),
+      'PAYE input already recorded for this month',
+    );
+    if (k === 'Cumulative') {
+      unique('reference');
+      requireThat(amount(v.liability) >= amount(v.withheld), 'Resolve credits with your provider');
+    }
+  }
   if (k === 'External') unique('employee', 'scheme', 'period');
   if (k === 'Salary' || k === 'Exception')
     requireThat(
@@ -670,6 +1015,10 @@ export async function workforce(
   } else {
     const sealed = crypto.encrypt(JSON.stringify({ fields: v, reason: input.reason, lines }));
     await tx.$executeRaw`insert into workforce_records(property_id,id,author,kind,sealed) values(${p},${input.id},${who},${k},${sealed})`;
+    if (k === 'Document') {
+      const page = crypto.encrypt(await cleanScan(input.scan!));
+      await tx.$executeRaw`insert into workforce_scans(property_id,record_id,sealed) values(${p},${input.id},${page})`;
+    }
   }
   await audit(input.kind + ' ' + (deciding ? target!.id : input.id));
   return { ok: true };

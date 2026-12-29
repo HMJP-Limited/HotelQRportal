@@ -21,6 +21,7 @@ type Item = {
   created: string;
   decision: string | null;
   canReview: boolean;
+  reconciled?: boolean;
   submittedBy: string;
   reviewedBy: string;
   reason: string;
@@ -29,8 +30,23 @@ type Item = {
 };
 type State = {
   today: string;
-  personal: Fields[];
+  personal: (Fields & { period: string; net: string })[];
   summary?: Fields;
+  trends?: {
+    period: string;
+    contracts: number;
+    exits: number;
+    payees: number;
+    hours?: string;
+    cost?: string;
+    overtime?: string;
+    serviceShare?: string;
+  }[];
+  supplements?: Fields[];
+  reminders?: { date: string; department: string; number: string; task: string }[];
+  clock?: Fields;
+  canReadScan?: boolean;
+  canExport?: boolean;
   audit?: Fields[];
   balances: { number: string; type: string; days: number }[];
   records: Item[];
@@ -173,7 +189,7 @@ function Breakdown({ item }: { item: Item }) {
             <tr key={x.number}>
               <td>{x.number}</td>
               {keys.map((k) => (
-                <td key={k}>{display(x.details[k])}</td>
+                <td key={k}>{display(x.details[k] ?? '')}</td>
               ))}
             </tr>
           ))}
@@ -242,28 +258,82 @@ export function People({
     view('');
     search('');
   }
+  async function download(kind: string, fields: Fields) {
+    if (busy) return;
+    wait(true);
+    fail('');
+    try {
+      const { content } = await api<{ content: string }>(url, {
+        method: 'POST',
+        cache: 'no-store',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          id: crypto.randomUUID(),
+          kind,
+          fields,
+          reason: 'Private file download',
+        }),
+      });
+      const [type, extension] =
+        kind === 'Slip'
+          ? ['application/pdf', 'pdf']
+          : kind === 'Scan'
+            ? ['image/jpeg', 'jpg']
+            : ['text/csv', 'csv'];
+      const bytes = Uint8Array.from(atob(content), (c) => c.charCodeAt(0));
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(new Blob([bytes], { type }));
+      link.download = 'HotelQR-' + kind + '-' + (fields.period || fields.id) + '.' + extension;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+    } catch (ex) {
+      fail((ex as Error).message);
+    } finally {
+      wait(false);
+    }
+  }
   async function submit(e: FormEvent<HTMLFormElement>, kind: string, id?: string) {
     e.preventDefault();
     if (busy) return;
-    const fields = Object.fromEntries(new FormData(e.currentTarget)) as Fields;
+    const data = new FormData(e.currentTarget);
+    const file = data.get('scan');
+    data.delete('scan');
+    const fields = Object.fromEntries(data) as Fields;
     const reason = fields.reason;
     delete fields.reason;
     wait(true);
     fail('');
     notify('');
     try {
+      let scan: string | undefined;
+      if (file instanceof File) {
+        if (!file.size || file.size > 585 * 1024) throw Error('Choose a scan up to 585 KiB.');
+        scan = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result).split(',')[1] ?? '');
+          reader.onerror = () => reject(Error('Unable to read this file.'));
+          reader.readAsDataURL(file);
+        });
+      }
       await api(url, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
           id: crypto.randomUUID(),
           kind,
+          scan,
           reason,
           fields: id ? { id } : fields,
         }),
       });
       reset();
-      notify(id ? 'Review recorded.' : 'Submitted for independent review.');
+      notify(
+        kind === 'ClockIn'
+          ? 'Clocked in.'
+          : id
+            ? 'Review recorded.'
+            : 'Submitted for independent review.',
+      );
     } catch (ex) {
       fail((ex as Error).message);
     } finally {
@@ -303,7 +373,7 @@ export function People({
             ['Employee', 'Profile'].includes(r.kind),
         ) &&
       r.decision === 'Approved' &&
-      (r.fields.verifiedThrough || r.fields.deadline) < (state?.today ?? '') &&
+      (r.fields.verifiedThrough || r.fields.deadline || '9999-12-31') < (state?.today ?? '') &&
       !records.some(
         (x) => x.kind === 'Filing' && x.fields.calendar === r.id && x.decision === 'Approved',
       ),
@@ -366,10 +436,131 @@ export function People({
               </div>
             </div>
           )}
+          {(area === 'Overview' || area === 'Self service') && state.clock && (
+            <section className="pp-clock">
+              <h2>{state.clock.arrival ? 'On shift · ' + state.clock.outlet : 'My attendance'}</h2>
+              {state.clock.arrival ? (
+                <>
+                  <p>Started {state.clock.arrival.replace('T', ' ')} · Hotel time</p>
+                  <form onSubmit={(e) => submit(e, 'ClockOut')}>
+                    <input type="hidden" name="reference" value={state.clock.reference} />
+                    <input type="hidden" name="reason" value="Employee clock-out" />
+                    <label>
+                      Unpaid break in minutes
+                      <input
+                        required
+                        name="breakMinutes"
+                        type="number"
+                        min="0"
+                        max="1439"
+                        defaultValue="0"
+                      />
+                    </label>
+                    <button disabled={busy} className="pp-primary">
+                      Clock out for review
+                    </button>
+                  </form>
+                  <details>
+                    <summary>Missed a punch or started in error?</summary>
+                    <form onSubmit={(e) => submit(e, 'MissedPunch')}>
+                      <p>This will close the timer and ask HR to verify your hours.</p>
+                      <input type="hidden" name="reference" value={state.clock.reference} />
+                      {reason}
+                      <button disabled={busy}>Send to HR</button>
+                    </form>
+                  </details>
+                </>
+              ) : (
+                <form onSubmit={(e) => submit(e, 'ClockIn')}>
+                  <input type="hidden" name="reason" value="Employee clock-in" />
+                  <button disabled={busy} className="pp-primary">
+                    Clock in
+                  </button>
+                </form>
+              )}
+            </section>
+          )}
+          {area === 'Overview' && state.reminders && (
+            <details open>
+              <summary>HR follow-up · overdue and next 30 days ({state.reminders.length})</summary>
+              {state.reminders.length ? (
+                <div className="pp-scroll">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Due</th>
+                        <th>Staff number</th>
+                        <th>Department</th>
+                        <th>Action</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {state.reminders.map((r, i) => (
+                        <tr key={i}>
+                          <td>
+                            {r.date}
+                            {r.date < state.today ? ' · Overdue' : ''}
+                          </td>
+                          <td>{r.number}</td>
+                          <td>{r.department}</td>
+                          <td>{r.task}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <p>No follow-ups due.</p>
+              )}
+            </details>
+          )}
           {area === 'Overview' && state.summary && (
             <details open>
               <summary>Staffing and labour costs · latest reconciled preview</summary>
               <Facts fields={state.summary} />
+            </details>
+          )}
+          {area === 'Overview' && !!state.trends?.length && (
+            <details open>
+              <summary>Reconciled monthly previews · last 12 available periods</summary>
+              <div className="pp-scroll">
+                <table>
+                  <thead>
+                    <tr>
+                      {[
+                        'Month',
+                        'Contracts started',
+                        'Exits',
+                        'Payees',
+                        'Hours',
+                        'Overtime (NGN)',
+                        'Service share (NGN)',
+                        'Employer cost (NGN)',
+                      ].map((x) => (
+                        <th key={x}>{x}</th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {state.trends.map((x) => (
+                      <tr key={x.period}>
+                        <td>{x.period}</td>
+                        <td>{x.contracts}</td>
+                        <td>{x.exits}</td>
+                        <td>{x.payees}</td>
+                        <td>{x.hours ?? '—'}</td>
+                        {[x.overtime, x.serviceShare, x.cost].map((v, i) => (
+                          <td key={i}>{v ? display(v) : '—'}</td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <p>
+                Contract and exit counts reflect current records. Pay and hours reflect frozen
+                previews. Small groups have restricted totals. Off-cycle reviews are separate.
+              </p>
             </details>
           )}
           {area === 'Overview' && overdue.length > 0 && (
@@ -395,6 +586,14 @@ export function People({
           )}
           {area === 'Self service' && (
             <>
+              {!!state.supplements?.length && (
+                <details>
+                  <summary>Off-cycle previews · excluded from monthly totals</summary>
+                  {state.supplements.map((x, i) => (
+                    <Facts key={i} fields={x} />
+                  ))}
+                </details>
+              )}
               <h2>My payroll previews</h2>
               {!state.personal.length && <p>No reconciled previews available.</p>}
               {state.personal.map((x) => (
@@ -402,6 +601,13 @@ export function People({
                   <summary>
                     {x.period} · Estimated net NGN {display(x.net)}
                   </summary>
+                  <p>
+                    Year totals cover reconciled monthly previews only. Save private files on a
+                    trusted device.
+                  </p>
+                  <button disabled={busy} onClick={() => download('Slip', { period: x.period })}>
+                    Download preview PDF
+                  </button>
                   <Facts fields={x} />
                 </details>
               ))}
@@ -437,6 +643,12 @@ export function People({
                 {form.fields.map((f) => (
                   <Input key={f.key} f={f} />
                 ))}
+                {edit === 'Document' && (
+                  <label>
+                    Scan
+                    <input required type="file" name="scan" accept="image/jpeg,image/png" />
+                  </label>
+                )}
                 {reason}
               </div>
               <div className="pp-actions">
@@ -515,6 +727,29 @@ export function People({
                             }}
                           />
                           <Breakdown item={r} />
+                          {r.kind === 'Document' &&
+                            r.decision !== 'Declined' &&
+                            state.canReadScan && (
+                              <button
+                                disabled={busy}
+                                onClick={() => download('Scan', { id: r.id })}
+                              >
+                                Download confidential scan
+                              </button>
+                            )}
+                          {state.canExport && r.reconciled && (
+                            <div className="pp-actions">
+                              {['Register', 'Journal', 'Liabilities'].map((k) => (
+                                <button
+                                  key={k}
+                                  disabled={busy}
+                                  onClick={() => download(k, { id: r.id })}
+                                >
+                                  {k} CSV
+                                </button>
+                              ))}
+                            </div>
+                          )}
                           {r.canReview && (
                             <form
                               onSubmit={(e) =>
