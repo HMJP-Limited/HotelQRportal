@@ -31,6 +31,7 @@ import {
 
 export type StaffPage =
   | StaffPortalPage['to']
+  | '/hotel-operations'
   | '/stores'
   | '/accounts'
   | '/duty-stock'

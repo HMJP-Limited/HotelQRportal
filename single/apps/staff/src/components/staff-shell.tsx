@@ -315,6 +315,7 @@ function StaffWorkspace({
   });
   const pagePropertyId =
     [
+      '/hotel-operations',
       '/support',
       '/support-requests',
       '/support-reminders',
@@ -339,6 +340,31 @@ function StaffWorkspace({
       ? requestedHotel
       : '';
   const propertyId = pagePropertyId || visibleScope?.propertyId || defaultPropertyId;
+  if (
+    propertyId &&
+    !assistance &&
+    !pos?.practice &&
+    !user.roles.some((r) => r.role === 'director')
+  ) {
+    const full =
+      user.roles.some(
+        (r) =>
+          r.propertyId === propertyId &&
+          !r.outletId &&
+          ['hotel_manager', 'group_admin'].includes(r.role),
+      ) ||
+      user.grants?.some(
+        (g) => g.propertyId === propertyId && g.tasks.some((t) => t.startsWith('ops.')),
+      );
+    items.unshift({
+      to: '/hotel-operations',
+      propertyId,
+      group: 'Team & service',
+      label: full ? 'Hotel operations' : 'My follow-ups',
+      icon: ClipboardCheck,
+      description: 'Duty brief, exceptions and assigned follow-ups',
+    });
+  }
   const deskPolicy = useDeskPolicy(user.id, propertyId);
   const group = deskPolicy.supervisor
     ? 'supervisor'
@@ -492,14 +518,19 @@ function StaffWorkspace({
     });
   const support = useSupportConfig(propertyId, user.id, online && !assistance);
   const supportEnabled = online && !!support.data && Object.values(support.data).some(Boolean);
-  const supportAttention = useSupportAttention(propertyId, user.id, supportEnabled);
+  const supportAttention = useSupportAttention(
+    propertyId,
+    user.id,
+    supportEnabled,
+    !!support.data?.chat,
+  );
   const supportItems: StaffNavItem[] = [];
   if (!pos && !assistance && support.data && propertyId) {
     if (support.data.chat)
       supportItems.push({
         to: '/support',
-        label: 'Help chat',
-        description: 'Find guidance for staff workflows',
+        label: 'Live chat & tickets',
+        description: 'Get help and track support tickets',
         group: 'Support & AI',
         icon: MessageSquareText,
         propertyId,
@@ -1155,13 +1186,15 @@ function StaffWorkspace({
                 }
                 title="Staff support"
                 to={
-                  supportAttention.reviews
-                    ? '/support-requests'
-                    : supportAttention.balances
-                      ? '/support-reminders'
-                      : support.data?.chat
-                        ? '/support'
-                        : '/support-requests'
+                  supportAttention.waiting
+                    ? '/support'
+                    : supportAttention.reviews
+                      ? '/support-requests'
+                      : supportAttention.balances
+                        ? '/support-reminders'
+                        : support.data?.chat
+                          ? '/support'
+                          : '/support-requests'
                 }
                 search={{ propertyId }}
               >

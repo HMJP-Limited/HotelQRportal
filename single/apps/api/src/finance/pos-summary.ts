@@ -374,6 +374,7 @@ export async function summary(tx: Tx, sites: Site[], w: Window) {
       : null;
   const order = { select: { number: true, dailyNumber: true, outletId: true, id: true } };
   const receipts: {
+    collector?: string;
     correctionOutlet?: string;
     number: string;
     dailyNumber: string | null;

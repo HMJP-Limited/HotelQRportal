@@ -1,3 +1,4 @@
+import { ServiceDesk, ticketInput, ticketAction, routingInput } from './service-desk.js';
 import { cashierAccess } from '@hotelqr/contracts';
 import {
   BadRequestException,
@@ -611,8 +612,63 @@ class StaffSupportController {
   constructor(
     private readonly support: SupportService,
     private readonly ai: StaffAiService,
+    private readonly desk: ServiceDesk,
   ) {}
 
+  private async chatEnabled(p: string, actor: Actor) {
+    await this.support.access(p, actor);
+    if (!(await this.support.config(p)).settings.chat) throw new ForbiddenException();
+  }
+  @Get('tickets')
+  @Header('Cache-Control', 'private, no-store')
+  async tickets(@Param('propertyId', ParseUUIDPipe) p: string, @CurrentUser() actor: Actor) {
+    await this.chatEnabled(p, actor);
+    return this.desk.inbox(p, actor);
+  }
+  @Get('tickets/:id')
+  @Header('Cache-Control', 'private, no-store')
+  async ticket(
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @CurrentUser() actor: Actor,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    await this.chatEnabled(p, actor);
+    return this.desk.detail(p, actor, id);
+  }
+  @Post('tickets')
+  async start(
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @CurrentUser() actor: Actor,
+    @Body(new ZodValidationPipe(ticketInput)) input: z.infer<typeof ticketInput>,
+  ) {
+    await this.chatEnabled(p, actor);
+    return this.desk.create(p, actor, input);
+  }
+  @Post('tickets/:id')
+  async respond(
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @CurrentUser() actor: Actor,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(ticketAction)) input: z.infer<typeof ticketAction>,
+  ) {
+    await this.chatEnabled(p, actor);
+    return this.desk.change(p, actor, id, input);
+  }
+  @Get('routing')
+  @Header('Cache-Control', 'private, no-store')
+  async routes(@Param('propertyId', ParseUUIDPipe) p: string, @CurrentUser() actor: Actor) {
+    await this.chatEnabled(p, actor);
+    return this.desk.routes(p, actor);
+  }
+  @Put('routing')
+  async route(
+    @Param('propertyId', ParseUUIDPipe) p: string,
+    @CurrentUser() actor: Actor,
+    @Body(new ZodValidationPipe(routingInput)) input: z.infer<typeof routingInput>,
+  ) {
+    await this.chatEnabled(p, actor);
+    return this.desk.routes(p, actor, input);
+  }
   @Get()
   @Header('Cache-Control', 'private, no-store')
   async status(@Param('propertyId', ParseUUIDPipe) p: string, @CurrentUser() actor: Actor) {
@@ -877,7 +933,7 @@ class StaffAiController {
 
 @Module({
   imports: [AuthModule],
-  providers: [SupportService, StaffAiService, ReportCrypto],
+  providers: [SupportService, StaffAiService, ReportCrypto, ServiceDesk],
   controllers: [StaffSupportController, SupportSettingsController, StaffAiController],
 })
 export class StaffSupportModule {}

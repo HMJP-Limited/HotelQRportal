@@ -104,7 +104,8 @@ describe('MCP permission boundaries', () => {
   it.each(staffTaskKeys)('maps %s without crossing hotel, outlet or consent boundaries', (k) => {
     const a = access('fixture', [k]);
     const assigned = names(a);
-    if (k.startsWith('greetings.')) expect(assigned).toEqual([]);
+    // Interactive operational reviews and decisions are excluded from delegated MCP access.
+    if (k.startsWith('greetings.') || k.startsWith('ops.')) expect(assigned).toEqual([]);
     else expect(assigned.length).toBeGreaterThan(0);
     expect(names(access('fixture', [k], 'other'))).toEqual([]);
     const other = access('fixture', [k], 'p', 'other');

@@ -1,5 +1,5 @@
 import { printMerged, type MergedDocument } from './merged-document.js';
-import { Banknote } from 'lucide-react';
+import { Banknote, Merge } from 'lucide-react';
 import { SplitLabel } from './split-label.js';
 import { useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -270,11 +270,11 @@ export function BulkPayments({
       {!breakfast && (
         <button
           type="button"
-          className="ops-button bulk-order-action"
+          className="ops-button bulk-order-action bulk-order-merge"
           disabled={disabled}
           onClick={() => open(true)}
         >
-          Merge &amp; pay
+          <Merge size={16} aria-hidden /> Merge &amp; pay
         </button>
       )}
       {createPortal(

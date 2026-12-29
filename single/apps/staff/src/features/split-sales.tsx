@@ -160,6 +160,7 @@ export function SalesPanel({
     retry: false,
     refetchInterval: selected || busy ? false : 15000,
   });
+  const [focused, focus] = useState('');
   const rows = (q.data?.rows ?? []).filter(
     (s) =>
       (direction === 'all' ||
@@ -192,6 +193,7 @@ export function SalesPanel({
           .toLowerCase()
           .includes(search.trim().toLowerCase())),
   );
+  const chosen = rows.find((r) => r.id === focused) ?? rows[0];
   const billCount = new Set(rows.map((r) => r.order_id)).size;
   const dueByCurrency = new Map<string, number>();
   for (const row of rows)
@@ -332,7 +334,11 @@ export function SalesPanel({
             ))}
           </div>
         )}
-        <button aria-label="Refresh split sales" disabled={busy} onClick={() => void q.refetch()}>
+        <button
+          aria-label="Refresh split sales"
+          disabled={busy || !!selected}
+          onClick={() => void q.refetch()}
+        >
           <RefreshCw size={17} />
         </button>
         {!inline && (
@@ -341,7 +347,11 @@ export function SalesPanel({
           </button>
         )}
       </header>
-      <div className="sales-filter">
+      <fieldset
+        disabled={busy || !!selected}
+        className="sales-filter"
+        style={{ margin: 0, minWidth: 0, border: 0 }}
+      >
         <input
           type="search"
           placeholder="Room, ID, outlet, staff or item"
@@ -378,8 +388,13 @@ export function SalesPanel({
           <option value="due">Not Paid</option>
           <option value="paid">Paid</option>
         </select>
-      </div>
+      </fieldset>
       <p role="status">
+        {selected && !busy && (
+          <button type="button" onClick={() => pick('')}>
+            Close action
+          </button>
+        )}{' '}
         {notice ||
           (q.isError
             ? 'Unable to load sales. Refresh before continuing.'
@@ -389,11 +404,49 @@ export function SalesPanel({
                 ? 'No matching portions. Select a date to see settled bills.'
                 : rows.length +
                   (rows.length === 1 ? ' portion' : ' portions') +
-                  ' · Sales credit follows the assigned staff. Collections stay with the cashier.')}
+                  ' · Select a portion to review the full guest bill.')}
       </p>
-      <section>
+      <section className="sale-browser">
+        {!q.isError && chosen && (
+          <nav aria-label="Choose a portion">
+            {rows.map((r) => (
+              <button
+                type="button"
+                key={r.id}
+                disabled={busy || !!selected}
+                aria-pressed={chosen.id === r.id}
+                onClick={() => {
+                  focus(r.id);
+                  pick('');
+                  say('');
+                }}
+              >
+                <span>
+                  <strong>
+                    {r.location} · {r.code}
+                  </strong>
+                  <small>
+                    {r.sourceName} → {r.outlet}
+                  </small>
+                </span>
+                <span>
+                  <strong>
+                    {new Intl.NumberFormat('en-NG', {
+                      style: 'currency',
+                      currency: r.currency,
+                    }).format((r.active && r.due ? r.due : r.net) / 100)}
+                  </strong>
+                  <small>
+                    {!r.active ? r.status : r.due ? 'Due' : r.net ? 'Paid' : 'No charge'}
+                  </small>
+                </span>
+              </button>
+            ))}
+          </nav>
+        )}
         {!q.isError &&
-          rows.map((s) => {
+          chosen &&
+          [chosen].map((s) => {
             const money = (n: number) =>
               new Intl.NumberFormat('en-NG', { style: 'currency', currency: s.currency }).format(
                 n / 100,
@@ -449,7 +502,7 @@ export function SalesPanel({
                       money(s.total)}
                 </small>
                 <div className="sale-line">
-                  <strong>{s.name || 'Unassigned'}</strong>
+                  <strong>Sales credit · {s.name || 'Unassigned'}</strong>
                   {s.claim && s.active && (
                     <button disabled={busy} onClick={() => void send(s, new FormData())}>
                       Take sale

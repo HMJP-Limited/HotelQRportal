@@ -28,8 +28,8 @@ export type Reminder = {
 const sections = {
   chat: {
     path: '/support',
-    label: 'Help chat',
-    description: 'Find the right steps and tools for your staff role.',
+    label: 'Live chat & tickets',
+    description: 'Ask the assistant, reach a supervisor or follow up on a ticket.',
     icon: MessageSquareText,
   },
   requests: {

@@ -2,6 +2,17 @@ import { GREETING_TASKS, greetingOutletTask } from './greeting-access.js';
 /** Additive tasks. Each server handler must explicitly opt in. */
 export const STAFF_TASKS = {
   ...GREETING_TASKS,
+  'ops.rooms': ['/hotel-operations', 'Review room readiness, arrivals and maintenance'],
+  'ops.breakfast': ['/hotel-operations', 'Review and reprint daily breakfast counts'],
+  'ops.sales': [
+    '/hotel-operations',
+    'Review split bills, outlet credit, collections and till differences',
+  ],
+  'ops.stock': ['/hotel-operations', 'Review replenishment warnings and terminals'],
+  'ops.service': ['/hotel-operations', 'Review guest requests, staffing and preparation queues'],
+  'ops.coordinate': ['/hotel-operations', 'Assign, escalate and verify hotel follow-up'],
+  'ops.decide': ['/hotel-operations', 'Decide independent routine requests within owner limits'],
+
   'breakfast.supervise': [
     '/breakfast',
     'Supervise breakfast and correct guest records on any service date',
@@ -105,6 +116,12 @@ export type StaffGrant = { propertyId: string; outletId?: string | null; tasks: 
 // Property-wide operational oversight. These tasks are scoped by the same
 // handlers as individual grants and never imply an administrator role.
 export const hotelManagerTasks: readonly StaffTask[] = [
+  'ops.rooms',
+  'ops.breakfast',
+  'ops.sales',
+  'ops.stock',
+  'ops.service',
+  'ops.coordinate',
   'manager.review',
   'orders.read',
   'kitchen.read',
@@ -124,7 +141,7 @@ export const propertyTask = (id: StaffTask) =>
   id.startsWith('greetings.')
     ? !greetingOutletTask(id)
     : !['stock.view', 'stock.count', 'stock.adjust'].includes(id) &&
-      /^(breakfast|rota|approvals|supplies|manager|finance|qr|reports|restaurant|catalogue|outlets|destinations|menus|information|sku|stock)\./.test(
+      /^(ops|breakfast|rota|approvals|supplies|manager|finance|qr|reports|restaurant|catalogue|outlets|destinations|menus|information|sku|stock)\./.test(
         id,
       );
 export function tasksForPath(path: string) {

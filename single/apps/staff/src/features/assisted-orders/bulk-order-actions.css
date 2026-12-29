@@ -124,3 +124,24 @@ dialog.bulk-outlet-dialog {
     gap: 0;
   }
 }
+button.ops-button.bulk-order-pay {
+  --batch-color: #11634e;
+}
+button.ops-button.bulk-order-merge {
+  --batch-color: #674291;
+}
+button.ops-button.bulk-order-print {
+  --batch-color: #225c9d;
+}
+:is(.pos-history .history-results footer, .bulk-order-actions, .staff-shell)
+  button.ops-button.bulk-order-action:is(.bulk-order-pay, .bulk-order-merge, .bulk-order-print) {
+  background: var(--batch-color);
+  border-color: var(--batch-color);
+  color: white;
+  gap: 6px;
+  display: inline-flex;
+  align-items: center;
+}
+button.ops-button.bulk-order-action:not(:disabled):hover {
+  filter: brightness(1.13);
+}

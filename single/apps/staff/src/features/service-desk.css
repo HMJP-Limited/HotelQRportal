@@ -1,0 +1,124 @@
+dialog.staff-support:has(.service-desk) {
+  width: min(1000px, 96vw);
+}
+.service-desk {
+  display: grid;
+  grid-template-columns: minmax(205px, 28%) minmax(0, 1fr);
+  background: white;
+  color: #172c41;
+  border: 1px solid #d5e2df;
+  border-radius: 14px;
+  overflow: hidden;
+  text-align: left;
+}
+.service-desk :is(aside, section, form, label, .desk-threads) {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+.service-desk aside {
+  padding: 14px;
+  background: #f3f7f7;
+}
+.service-desk section {
+  padding: clamp(12px, 2vw, 26px);
+  gap: 16px;
+  overflow-wrap: anywhere;
+}
+.staff-support .service-desk :is(input, textarea, select, button) {
+  border: 1px solid #c9d8dd;
+  border-radius: 8px;
+  background: white;
+  color: inherit;
+  padding: 10px;
+  min-width: 0;
+  max-width: 100%;
+  font: inherit;
+  min-height: 40px;
+}
+.service-desk label {
+  font-size: 14px;
+  gap: 5px;
+}
+.staff-support .service-desk button,
+.service-desk h3 {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  justify-content: center;
+  font-weight: 650;
+}
+.service-desk h3 {
+  justify-content: flex-start;
+  font-size: 19px;
+}
+.staff-support .service-desk button:is(.desk-primary, [aria-pressed='true']) {
+  background: #125b4c;
+  color: white;
+  border-color: #125b4c;
+}
+.service-desk button:enabled:hover {
+  box-shadow: inset 0 0 0 2px #679c91;
+}
+.service-desk button:disabled {
+  opacity: 0.6;
+}
+.service-desk .desk-threads {
+  overflow: auto;
+  max-height: 42vh;
+}
+.staff-support .desk-threads button {
+  display: grid;
+  justify-content: stretch;
+  text-align: left;
+  flex: none;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.desk-threads b,
+.service-desk [role='alert'] {
+  color: #ac401e;
+  background: #fff1dd;
+  padding: 4px 7px;
+}
+.desk-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.desk-fields > * {
+  flex: 1 1 130px;
+}
+.desk-log {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow: auto;
+  max-height: 35vh;
+  min-height: 120px;
+  padding-right: 5px;
+}
+.desk-log article {
+  background: #f0f4fa;
+  align-self: flex-start;
+  padding: 10px 14px;
+  border-radius: 10px;
+  max-width: 88%;
+  white-space: pre-wrap;
+}
+.desk-log article[data-own='true'] {
+  background: #ddf5ea;
+  align-self: flex-end;
+}
+.staff-support .desk-log article p {
+  margin-top: 5px;
+}
+@media (max-width: 680px) {
+  .service-desk {
+    grid-template-columns: 1fr;
+  }
+  .service-desk .desk-threads {
+    max-height: 140px;
+  }
+}

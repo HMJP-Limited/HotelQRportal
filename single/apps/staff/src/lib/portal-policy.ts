@@ -40,6 +40,7 @@ export const secondary: Record<string, string> = {
   '/credentials': 'Credential vault',
   '/team': 'Staff management',
   '/my-access': 'My access',
+  '/hotel-operations': 'Hotel operations and follow-ups',
   '/executive-orders': 'Executive Order register',
   '/executive-analytics': 'Executive analytics',
   '/staff-shifts': 'Staff shifts',
@@ -149,6 +150,7 @@ export function canSee(
     (r) =>
       (!property || r.propertyId === property) && (!outlet || !r.outletId || r.outletId === outlet),
   );
+  if (path === '/hotel-operations') return roles.length > 0;
   if (
     path === '/executive-orders' &&
     roles.some((r) => ['group_admin', 'property_admin', 'manager', 'accountant'].includes(r.role))

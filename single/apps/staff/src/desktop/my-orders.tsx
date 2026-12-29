@@ -672,18 +672,18 @@ export function MyOrders({
                       <ArrowLeftRight size={18} aria-hidden />
                     </button>
                   )}
+                {!order.portion &&
+                  order.dueMinor === 0 &&
+                  ['manual_pos', 'manual_transfer'].includes(order.paymentMethod) &&
+                  !['cancelled', 'voided', 'expired'].includes(order.status) && (
+                    <CorrectRecordedPayment
+                      key={order.id}
+                      outletId={order.outletId}
+                      propertyId={propertyId}
+                      number={order.number}
+                    />
+                  )}
               </div>
-              {!order.portion &&
-                order.dueMinor === 0 &&
-                ['manual_pos', 'manual_transfer'].includes(order.paymentMethod) &&
-                !['cancelled', 'voided', 'expired'].includes(order.status) && (
-                  <CorrectRecordedPayment
-                    key={order.id}
-                    outletId={order.outletId}
-                    propertyId={propertyId}
-                    number={order.number}
-                  />
-                )}
               <div className="history-due">
                 <span>Balance due</span>
                 <strong>{price(order, order.dueMinor)}</strong>

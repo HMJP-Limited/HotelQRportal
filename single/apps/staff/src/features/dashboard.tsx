@@ -129,7 +129,7 @@ export function DashboardPage() {
   const admin = owner || roles.some((r) => r.role === 'property_admin');
   const operationalPropertyIds = new Set(
     roles
-      .filter((r) => ['property_admin', 'manager'].includes(r.role) && !r.outletId)
+      .filter((r) => ['property_admin', 'manager', 'hotel_manager'].includes(r.role) && !r.outletId)
       .map((r) => r.propertyId),
   );
 

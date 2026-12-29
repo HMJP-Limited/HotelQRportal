@@ -1,3 +1,4 @@
+import { deskAttention, ServiceDesk, useDeskInbox } from './service-desk.js';
 import { ReasonField } from '@hotelqr/report-ui';
 import { FileX2 } from 'lucide-react';
 import {
@@ -99,11 +100,18 @@ export function useSupportInbox(p: string, user: string, available: boolean) {
   });
 }
 
-export function useSupportAttention(property: string, user: string, available: boolean) {
+export function useSupportAttention(
+  property: string,
+  user: string,
+  available: boolean,
+  chat = false,
+) {
+  const desk = useDeskInbox(property, user, available && chat);
+  const waiting = chat ? deskAttention(desk.data, user) : 0;
   const { data } = useSupportInbox(property, user, available);
   const reviews = data?.requests.filter((row) => row.review && row.state === 'open').length ?? 0;
   const balances = data?.reminders.length ?? 0;
-  return { reviews, balances, total: reviews + balances };
+  return { reviews, balances, waiting, total: reviews + balances + waiting };
 }
 
 export function SupportOrderActions({
@@ -188,6 +196,9 @@ export function StaffSupport({
     (page === 'requests' || Object.values(config).some(Boolean)) &&
     !pos?.practice &&
     !assistance;
+  const [guideMode, setGuideMode] = useState(false);
+  const tickets = useDeskInbox(p, user, available && !!config?.chat, open || page === 'chat');
+  const waiting = config?.chat ? deskAttention(tickets.data, user) : 0;
   const inbox = useSupportInbox(p, user, available && (!!page || open || !!pos));
   const transcript = useRef<HTMLDivElement>(null);
   const [chat, setChat] = useState<{ question: string; reply: Answer }[]>([]);
@@ -210,7 +221,7 @@ export function StaffSupport({
   const openRequests = queue.filter((row) => row.state === 'open').length;
   const hasReviewHistory = queue.some((row) => row.review || row.reviewedByMe);
   const hasRequests = !!(config?.voidRequests || config?.executiveRequests || queue.length);
-  const attention = pendingReviews + reminders.length;
+  const attention = pendingReviews + reminders.length + waiting;
   const defaultMode: SupportMode = config?.chat
     ? 'chat'
     : config?.voidRequests || config?.executiveRequests
@@ -218,6 +229,7 @@ export function StaffSupport({
       : 'reminders';
 
   function launch(detail: Launch) {
+    setGuideMode(false);
     setSite(detail.property ?? '');
     setDraft(detail.draft);
     setReview(undefined);
@@ -229,11 +241,13 @@ export function StaffSupport({
     setMode(
       detail.draft
         ? 'requests'
-        : attention
-          ? queue.some((row) => row.review)
-            ? 'requests'
-            : 'reminders'
-          : defaultMode,
+        : waiting
+          ? 'chat'
+          : attention
+            ? queue.some((row) => row.review)
+              ? 'requests'
+              : 'reminders'
+            : defaultMode,
     );
     setOpen(true);
   }
@@ -411,8 +425,27 @@ export function StaffSupport({
   const body = available && (
     <div className="staff-support-body">
       {notice}
+      {mode === 'chat' && config.chat && (
+        <>
+          <div className="support-order-actions">
+            {['Live chat & tickets', 'Quick guide'].map((title, i) => (
+              <button
+                key={title}
+                className="ops-button"
+                aria-pressed={guideMode === !!i}
+                onClick={() => setGuideMode(!!i)}
+              >
+                {title}
+                {!i && waiting ? ' (' + waiting + ')' : ''}
+              </button>
+            ))}
+          </div>
+          {!guideMode && <ServiceDesk key={user + p} p={p} user={user} />}
+        </>
+      )}
       {mode === 'chat' &&
         config.chat &&
+        guideMode &&
         (page ? (
           <div className="support-chat-workspace">
             <section className="support-chat-panel" aria-label="Help conversation">
@@ -870,7 +903,7 @@ export function StaffSupport({
                           aria-pressed={mode === 'chat'}
                           onClick={() => setMode('chat')}
                         >
-                          Chat
+                          Chat &amp; tickets
                         </button>
                       )}
                       <button

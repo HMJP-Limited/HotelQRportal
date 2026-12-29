@@ -378,23 +378,56 @@ function Availability({
   choose: (id: string) => void;
 }) {
   const [search, set] = useState('');
+  const [focus, view] = useState('');
+  const [filter, show] = useState('All products');
   const current =
     sites.find((s) => s.id === selected && s.assigned) ?? sites.find((s) => s.assigned);
   if (!current) return null;
   const others = sites.filter((s) => s !== current).sort((a, b) => a.name.localeCompare(b.name));
   const supplies = others.filter((s) => current.suppliers.includes(s.id));
   const remaining = others.filter((s) => !supplies.includes(s));
+  const ordered = [current, ...supplies, ...remaining];
+  const selectedSite =
+    ordered.find((o) => o.id === focus) ?? ordered.find((o) => o.items.length) ?? current;
+  const query = search.trim().toLowerCase();
+  const results = (site: StockLocation) =>
+    site.items.filter((i) => (i.name + ' ' + i.sku).toLowerCase().includes(query));
+  const active =
+    query && !results(selectedSite).length
+      ? (ordered.find((o) => results(o).length) ?? selectedSite)
+      : selectedSite;
+  const items = results(active);
+  const groups = {
+    'All products': items,
+    'In stock': items.filter((i) => i.onHand > i.reserved),
+    'Out of stock': items.filter((i) => i.onHand <= i.reserved),
+    Reserved: items.filter((i) => i.reserved > 0),
+  };
+  const list = groups[filter as keyof typeof groups];
   return (
-    <section className="stock-availability">
+    <section className="stock-explorer">
       <header>
         <div>
-          <small>STOCK AVAILABILITY</small>
+          <small>Serving from</small>
           <h2>{current.name}</h2>
+          {!current.items.length && (
+            <span>
+              No local balances recorded.{' '}
+              {supplies.length > 0 && 'Check the supplying outlets below.'}
+            </span>
+          )}
         </div>
         {sites.filter((s) => s.assigned).length > 1 && (
           <label>
             Current outlet
-            <select value={current.id} onChange={(e) => choose(e.target.value)}>
+            <select
+              value={current.id}
+              onChange={(e) => {
+                choose(e.target.value);
+                view('');
+                show('All products');
+              }}
+            >
               {sites
                 .filter((s) => s.assigned)
                 .map((s) => (
@@ -406,70 +439,93 @@ function Availability({
           </label>
         )}
         <input
-          aria-label="Search all outlet balances"
           type="search"
-          placeholder="Find product or SKU"
+          aria-label="Search all outlet balances"
+          placeholder="Search all outlets by product or SKU"
           value={search}
-          onChange={(e) => set(e.target.value)}
+          onChange={(e) => {
+            set(e.target.value);
+            show('All products');
+          }}
         />
       </header>
-      {[[current], supplies, remaining].map(
-        (group, index) =>
-          group.length > 0 && (
-            <div key={index}>
-              <h3>{['Current outlet', 'Supplying outlets', 'Other outlets'][index]}</h3>
-              {group.map((s) => {
-                const list = s.items.filter((i) =>
-                  (i.name + ' ' + i.sku).toLowerCase().includes(search.trim().toLowerCase()),
-                );
-                return (
-                  <details key={s.id + index + !!search} open={index < 2 || !!search}>
-                    <summary>
-                      {s.name} · {list.length} recorded products
-                    </summary>
-                    {list.length ? (
-                      <div>
-                        <table>
-                          <thead>
-                            <tr>
-                              <th>Product</th>
-                              <th>On hand</th>
-                              <th>Reserved</th>
-                              <th>Available</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {list.map((i) => (
-                              <tr key={i.sku}>
-                                <td>
-                                  {i.name}
-                                  <small>
-                                    {i.sku} · {i.unit}
-                                  </small>
-                                </td>
-                                <td>{i.onHand}</td>
-                                <td>{i.reserved}</td>
-                                <td>
-                                  <b data-empty={i.onHand <= i.reserved}>
-                                    {Math.max(0, i.onHand - i.reserved)}
-                                  </b>
-                                </td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                    ) : (
-                      <p>
-                        {s.items.length ? 'No matching products.' : 'No local balances recorded.'}
-                      </p>
-                    )}
-                  </details>
-                );
-              })}
+      <div className="stock-layout">
+        <aside>
+          {[[current], supplies, remaining].map(
+            (group, index) =>
+              group.length > 0 && (
+                <div key={index}>
+                  <h3>{['Current outlet', 'Supplying outlets', 'Other outlets'][index]}</h3>
+                  {group.map((o) => (
+                    <button
+                      type="button"
+                      key={o.id}
+                      aria-pressed={active === o}
+                      onClick={() => {
+                        view(o.id);
+                        show('All products');
+                        if (!results(o).length) set('');
+                      }}
+                    >
+                      {o.name}
+                      <span>{results(o).length}</span>
+                    </button>
+                  ))}
+                </div>
+              ),
+          )}
+        </aside>
+        <div>
+          <h2>{active.name}</h2>
+          <nav aria-label="Availability">
+            {Object.entries(groups).map(([title, rows]) => (
+              <button key={title} aria-pressed={filter === title} onClick={() => show(title)}>
+                {title}
+                <strong>{rows.length}</strong>
+              </button>
+            ))}
+          </nav>
+          {!list.length ? (
+            <p role="status">
+              {active.items.length
+                ? 'No products match these filters.'
+                : 'No stock counts recorded here.'}
+            </p>
+          ) : (
+            <div className="stock-results">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Product</th>
+                    <th>On hand</th>
+                    <th>Reserved</th>
+                    <th>Available</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {list.map((i) => (
+                    <tr key={i.sku}>
+                      <td>
+                        <strong>{i.name}</strong>
+                        <small>
+                          {i.sku} · {i.unit}
+                        </small>
+                      </td>
+                      <td>{i.onHand}</td>
+                      <td>{i.reserved}</td>
+                      <td>
+                        <b data-empty={i.onHand <= i.reserved}>
+                          {Math.max(0, i.onHand - i.reserved)}
+                        </b>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
-          ),
-      )}
+          )}
+        </div>
+      </div>
     </section>
   );
 }

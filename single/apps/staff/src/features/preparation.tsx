@@ -109,9 +109,9 @@ export function Preparation({
   const viewKey = 'hotelqr.split.view.' + property + '.' + user;
   const [layout, setLayout] = useState(() => {
     try {
-      return localStorage.getItem(viewKey) === 'list' ? 'list' : 'grid';
+      return localStorage.getItem(viewKey) === 'grid' ? 'grid' : 'list';
     } catch {
-      return 'grid';
+      return 'list';
     }
   });
   const [mode, changeMode] = useState(initialMode),
@@ -177,6 +177,7 @@ export function Preparation({
     void navigate({ to: '/split-orders', search: { propertyId: property } });
   };
   const [stage, setStage] = useState('all');
+  const [oldest, sortOldest] = useState(true);
   const matches = tickets
     .filter((t) => {
       if (mode === 'local') return t.source === t.destination;
@@ -199,7 +200,7 @@ export function Preparation({
         .toLowerCase()
         .includes(search.trim().toLowerCase()),
     )
-    .reverse();
+    .sort((a, b) => (oldest ? 1 : -1) * (Date.parse(a.placedAt) - Date.parse(b.placedAt)));
   const stages = ['all', 'waiting', 'accepted', 'preparing', 'ready', 'issue', 'cancelled'];
   const escalated = (t: Ticket) =>
     t.level >= 2 && !t.archived_at && !['ready', 'cancelled'].includes(t.stage);
@@ -351,9 +352,30 @@ export function Preparation({
           <ArrowLeft size={15} /> Back
         </button>
       </header>
+      <div className="queue-guide">
+        <strong>
+          {day
+            ? 'Viewing history'
+            : mode === 'outgoing'
+              ? 'Track orders sent to another outlet'
+              : mode === 'incoming'
+                ? 'Orders to prepare here'
+                : 'Preparation tickets'}
+        </strong>
+        <span>
+          {day
+            ? 'Clear the date to return to live orders.'
+            : mode === 'outgoing'
+              ? 'Check the receiving outlet and preparation status.'
+              : 'Check the items and notes. Use the next action on each ticket when available.'}
+        </span>
+        <button onClick={() => sortOldest(!oldest)}>
+          {oldest ? 'Oldest first' : 'Newest first'}
+        </button>
+      </div>
       <div className="split-controls">
         <label>
-          Receive alerts here
+          Alert outlet
           <select
             disabled={!!bound || !!fixed || sites.length < 2}
             value={configured ? target : ''}
@@ -374,7 +396,7 @@ export function Preparation({
           </select>
         </label>
         <label>
-          Show
+          Order route
           <select
             value={mode}
             onChange={(e) => {
@@ -402,7 +424,7 @@ export function Preparation({
           />
         </label>
         <label>
-          Order date
+          History date
           <input
             type="date"
             value={day}
@@ -447,7 +469,17 @@ export function Preparation({
             )}
             {stages.map((key) => (
               <button key={key} aria-pressed={stage === key} onClick={() => setStage(key)}>
-                {key === 'issue' ? 'Issues' : key}{' '}
+                {
+                  {
+                    all: 'All orders',
+                    waiting: 'New',
+                    accepted: 'Accepted',
+                    preparing: 'In progress',
+                    ready: 'Ready',
+                    issue: 'Issues',
+                    cancelled: 'Cancelled',
+                  }[key]
+                }{' '}
                 <strong>
                   {key === 'all' ? matches.length : matches.filter((t) => t.stage === key).length}
                 </strong>
@@ -490,7 +522,9 @@ export function Preparation({
                 <div className="ticket-summary">
                   <div className="ticket-heading">
                     <strong>{t.location}</strong>
-                    <span className="split-tag">{t.archived_at ? 'Archived' : t.stage}</span>
+                    <span className="split-tag">
+                      {t.archived_at ? 'Archived' : t.stage === 'waiting' ? 'New order' : t.stage}
+                    </span>
                   </div>
                   <div className="ticket-route">
                     {t.section === 'food' ? (
@@ -505,9 +539,6 @@ export function Preparation({
                   <div className="ticket-identifiers">
                     <span>
                       #{t.number}
-                      {showSales && !t.archived_at && t.order_id && (
-                        <SplitSales property={property} order={t.order_id} label="Order actions" />
-                      )}
                       {t.dailyNumber && (
                         <b>
                           <span className="record-label">Record ID:</span> {t.dailyNumber}
@@ -527,7 +558,7 @@ export function Preparation({
                   {t.issue && <p className="ticket-alert">{t.issue}</p>}
                   {!day && t.late && (
                     <p className="ticket-alert" role="alert">
-                      {levelText[t.level]} · waiting {elapsed(t.seconds)}
+                      Waiting {elapsed(t.seconds)} · {levelText[t.level]}
                     </p>
                   )}
                   {!!t.delta?.length && (
@@ -557,12 +588,22 @@ export function Preparation({
                   ))}
                 </ul>
                 <div className="ticket-actions">
+                  {showSales && !t.archived_at && t.order_id && (
+                    <SplitSales
+                      property={property}
+                      order={t.order_id}
+                      label="View bill & actions"
+                    />
+                  )}
                   <div className="ticket-meta">
                     <span>
                       {t.section === 'food' ? 'Kitchen' : 'Bar'} · {t.change} · v{t.revision}
                     </span>
                     <span>Print · {t.print_state}</span>
                   </div>
+                  {!day && !t.work && (
+                    <small>Tracking only · {t.receiving} handles preparation</small>
+                  )}
                   {!day && t.work && (
                     <fieldset disabled={busy || board.isError}>
                       {next[t.stage] && (

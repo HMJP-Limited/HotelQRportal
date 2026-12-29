@@ -1,3 +1,4 @@
+import { HotelOperations } from './hotel-operations.js';
 import { SalesRetirementController } from './sales-retirement.controller.js';
 import { DirectorController } from './director.controller.js';
 import { StaffAiService } from '../support/staff-ai.service.js';
@@ -29,6 +30,7 @@ import { LoyaltyModule } from '../loyalty/loyalty.module.js';
     LoyaltyModule,
   ],
   controllers: [
+    HotelOperations,
     SalesRetirementController,
     DirectorController,
     OversightController,

@@ -1,5 +1,7 @@
 # HotelQR POS for Windows x64
 
+RC48.125 adds the Hotel Operations Dashboard, scoped follow-ups, staff support tickets and updated stock, split sales and preparation queues. Existing terminal assignments are preserved.
+
 RC48.124 unifies the five management workspaces, consolidates legacy Manager identities under Hotel Manager and updates split bills, outlet stock and sales reporting.
 
 RC48.123 opens food and drink menus on personal favourites and redesigns God View, Daily Summary and split order printouts.
