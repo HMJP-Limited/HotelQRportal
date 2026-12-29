@@ -5,6 +5,7 @@ import {
   outcome,
   settlementKinds,
 } from './payroll-settlement.js';
+import { career, letterPDF, revokeAtExit } from './lifecycle.js';
 import { payrollCsv, accumulate, cleanScan, privateSlip } from './people-output.js';
 import {
   members,
@@ -32,6 +33,11 @@ type RecordRow = Entry & {
 };
 type Stored = Omit<RecordRow, 'fields' | 'reason'> & { sealed: string; reason: string | null };
 const gates: Data = {
+  Vacancy: 'recruitment',
+  Selection: 'recruitment',
+  Letter: 'recruitment',
+  CaseAction: 'cases',
+  Milestone: 'training',
   Applicant: 'recruitment',
   Development: 'training',
   Incident: 'cases',
@@ -193,6 +199,7 @@ export async function workforce(
   const canSee = (r: RecordRow) => {
     const k = r.kind;
     if (settlementKinds.includes(k)) return review || (treasury && k !== 'PayrollClose');
+    if (k === 'Departure') return hr || admin;
     if (k === 'Tools') return admin;
     if (k === 'Document') return hr;
     if (k === 'Request') return hr || r.author === who;
@@ -223,6 +230,7 @@ export async function workforce(
     )
       return false;
     if (settlementKinds.includes(r.kind)) return review && !treasury;
+    if (r.kind === 'Departure') return admin;
     if (r.kind === 'Request') return hr;
     if (r.kind === 'Grant') return admin;
     if (r.kind === 'Run' || r.kind === 'Supplement') return review && !pay;
@@ -251,6 +259,15 @@ export async function workforce(
         : [],
     );
 
+  if (input?.kind === 'LetterPDF') {
+    permit(hr);
+    const letter = rows.find((x) => x.kind === 'Letter' && x.id === input!.fields.id);
+    permit(letter);
+    const job = rows.find((x) => x.kind === 'Vacancy' && x.fields.code === letter.fields.vacancy);
+    permit(job && policy);
+    await audit('Employment letter ' + letter.id);
+    return { content: await letterPDF(letter.fields, job.fields, policy.employer) };
+  }
   if (input?.kind === 'CloseReport') {
     permit(certificate);
     const run = reconciled.find((x) => x.id === input!.fields.id);
@@ -376,6 +393,10 @@ export async function workforce(
           .join(','),
     );
     const options = (k: string, key: string) => {
+      if (key === 'vacancy')
+        return rows
+          .filter((x) => x.kind === 'Vacancy')
+          .map((x) => [x.fields.code, x.fields.code + ' · ' + x.fields.position]);
       if (key === 'employee')
         return employees
           .filter((x) => !['Time', 'Leave'].includes(k) || teamScope({ employee: x.id }))
@@ -593,6 +614,19 @@ export async function workforce(
               add('Verify profile', file.verifiedThrough);
               const last = new Set<string>();
               for (const { kind, fields: f } of ref) {
+                if (
+                  kind === 'Incident' &&
+                  !ref.some((x) => x.kind === 'CaseAction' && x.fields.caseRef === f.reference)
+                )
+                  add('Review case ' + f.reference, f.deadline);
+                if (kind === 'CaseAction' && !last.has(f.caseRef)) {
+                  last.add(f.caseRef);
+                  if (f.state !== 'Closed') add('Follow up ' + f.caseRef, f.deadline);
+                }
+                if (kind === 'Milestone' && !last.has(f.milestone)) {
+                  last.add(f.milestone);
+                  add(f.milestone, f.verifiedThrough);
+                }
                 if (kind === 'Contract' && f.start <= hotel.today && f.end >= hotel.today)
                   add('Renew contract', f.end);
                 if (['Document', 'Development', 'Induction', 'Benefit'].includes(kind)) {
@@ -695,6 +729,11 @@ export async function workforce(
     requireThat(page, 'Missing document page');
   }
   requireThat(!gates[k] || policy?.[gates[k]] === 'Enabled', 'Disabled by policy');
+  career(k, v, rows, hotel.today);
+  if (k === 'Departure') {
+    requireThat(v.day === hotel.today || (deciding && v.day <= hotel.today), 'Use the hotel date');
+    await revokeAtExit(tx, p, v.employee, rows, hotel.today, who, target?.author ?? who, deciding);
+  }
   if (k === 'Employee' || k === 'Profile') {
     let supervisor: string | undefined = v.supervisor;
     const seen = new Set([v.login || employees.find((x) => x.id === v.employee)?.fields.login]);

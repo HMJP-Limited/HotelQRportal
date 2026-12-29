@@ -239,6 +239,37 @@ it('separates employee records, approvals, previews, provider totals and self-se
     ',',
   );
   await submit(reviewer, other, 'Reconcile', { run, providerLines, reference });
+  await submit(a, b, 'Vacancy', {
+    code: 'REC',
+    position: 'Receptionist',
+    department: 'Front desk',
+    budget: '300000',
+    units: '1',
+    day: start,
+    owner: 'HR',
+    reference,
+  });
+  const event = { vacancy: 'REC', candidate: 'Candidate A', percent: '80', day: start, reference };
+  await expect(create(a, 'Selection', { ...event, step: 'Accepted' })).rejects.toThrow();
+  for (const step of ['Applied', 'Interviewed', 'References checked', 'Offered'])
+    await submit(a, b, 'Selection', { ...event, step });
+  const letter = await submit(a, b, 'Letter', {
+    vacancy: 'REC',
+    candidate: 'Candidate A',
+    recipient: 'Example',
+    start,
+    terms: 'See attached agreement',
+    contractRef: 'T1',
+    reference,
+    letter: 'Offer',
+  });
+  const letterReq = { id: uuid(), kind: 'LetterPDF', fields: { id: letter }, reason: reference };
+  await expect(call(worker, letterReq)).rejects.toThrow();
+  expect(await call(a, letterReq)).toHaveProperty('content');
+  await expect(
+    create(a, 'Departure', { employee, day: start, exitType: 'Resignation', reference }),
+  ).rejects.toThrow();
+
   const clerk = await member('accountant');
   await submit(admin, manager, 'Grant', {
     action: 'Grant',

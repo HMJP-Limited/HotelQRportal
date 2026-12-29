@@ -23,6 +23,56 @@ const form = (
 ) => {
   forms[kind] = { title, area, duty, keys: keys.split(' '), description };
 };
+
+form(
+  'Vacancy',
+  'Vacancy approval',
+  'Recruitment',
+  'hr',
+  'code position department units budget day owner reference',
+  'Approve funded posts and assign a hiring manager. Use a distinct vacancy code.',
+);
+form(
+  'Selection',
+  'Candidate pipeline',
+  'Recruitment',
+  'hr',
+  'vacancy candidate step percent day reference',
+  'Use the same private candidate ID at each stage. Enter the interview score and evidence reference. Use zero before assessment.',
+);
+form(
+  'Letter',
+  'Employment letters',
+  'Recruitment',
+  'hr',
+  'vacancy candidate recipient letter start terms contractRef reference',
+  'Use approved wording and the signed terms reference. Download the approved letter from the record.',
+);
+form(
+  'Milestone',
+  'Performance & probation',
+  'People',
+  'hr',
+  'employee milestone goal percent day verifiedThrough owner reference',
+  'Set KPI achievement or course score and next review date. Use the transfer form to apply a grade step.',
+);
+form(
+  'CaseAction',
+  'Disciplinary follow-up',
+  'People',
+  'hr',
+  'employee caseRef state owner day deadline reference',
+  'Link the confidential case reference. Retain evidence separately. Only appeals reopen closed matters.',
+);
+form(
+  'Departure',
+  'Exit & revoke access',
+  'People',
+  'hr',
+  'employee day exitType reference',
+  'After the last paid day, request administrator approval to disable this linked operational login immediately. Multi-hotel and privileged accounts require separate security review.',
+);
+
 const modes = ['Unresolved', 'Enabled', 'Exempt', 'External'];
 const features = [
   'recruitment',
@@ -392,6 +442,26 @@ const toggle: Record<string, string[]> = Object.fromEntries(
   features.map((k) => [k, ['Disabled', 'Enabled']]),
 );
 const choices: Record<string, string[]> = {
+  step: [
+    'Applied',
+    'Interviewed',
+    'References checked',
+    'Offered',
+    'Accepted',
+    'Appointed',
+    'Declined',
+  ],
+  letter: ['Offer', 'Appointment'],
+  milestone: [
+    'Probation confirmed',
+    'Probation extended',
+    'KPI review',
+    'Training',
+    'Certification',
+    'Increment recommendation',
+  ],
+  state: ['Investigating', 'Hearing', 'Decision', 'Appeal', 'Closed'],
+  exitType: ['Resignation', 'Termination', 'Contract ended'],
   creditor: Object.keys(creditors),
   result: ['Cleared', 'Rejected'],
   settlementDesk: ['Disabled', 'Enabled'],
@@ -450,7 +520,7 @@ const choices: Record<string, string[]> = {
   requestType: ['Profile correction', 'Hours correction', 'Pay dispute', 'Confirm details'],
 };
 const currency =
-  'minimum floor ceiling basic housing transport other rent otherRelief value amount gross paye employeePension otherDeductions net employerCost liability withheld'.split(
+  'budget minimum floor ceiling basic housing transport other rent otherRelief value amount gross paye employeePension otherDeductions net employerCost liability withheld'.split(
     ' ',
   );
 const defaults: Data = {

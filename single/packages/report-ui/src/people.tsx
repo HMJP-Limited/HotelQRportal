@@ -427,7 +427,7 @@ export function People({
         }),
       });
       const [type, extension] =
-        kind === 'Slip' || kind === 'CloseReport'
+        kind === 'LetterPDF' || kind === 'Slip' || kind === 'CloseReport'
           ? ['application/pdf', 'pdf']
           : kind === 'Scan'
             ? ['image/jpeg', 'jpg']
@@ -435,7 +435,13 @@ export function People({
       const bytes = Uint8Array.from(atob(content), (c) => c.charCodeAt(0));
       const link = document.createElement('a');
       link.href = URL.createObjectURL(new Blob([bytes], { type }));
-      link.download = (kind === 'CloseReport' ? 'LadyLynx-POS-' : 'HotelQR-') + kind + '-' + (fields.period || fields.id) + '.' + extension;
+      link.download =
+        (kind === 'CloseReport' || kind === 'LetterPDF' ? 'LadyLynx-POS-' : 'HotelQR-') +
+        kind +
+        '-' +
+        (fields.period || fields.id) +
+        '.' +
+        extension;
       link.click();
       setTimeout(() => URL.revokeObjectURL(link.href), 30000);
     } catch (ex) {
@@ -901,6 +907,14 @@ export function People({
                               review: r.comment ?? '',
                             }}
                           />
+                          {r.kind === 'Letter' && r.decision === 'Approved' && (
+                            <button
+                              disabled={busy}
+                              onClick={() => download('LetterPDF', { id: r.id })}
+                            >
+                              Employment letter PDF
+                            </button>
+                          )}
                           <Breakdown item={r} />
                           {r.kind === 'Document' &&
                             r.decision !== 'Declined' &&
