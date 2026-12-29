@@ -420,6 +420,30 @@ form(
   'Declare evidenced annual rent and additional annual reliefs only. Do not repeat monthly contributions. Verify applicable minimum-wage exemptions separately.',
 );
 form(
+  'Merchant',
+  'Merchant credentials',
+  'QR Admin',
+  'admin',
+  'gateway vault reference',
+  'Select a provisioned credential profile for this hotel. Use primary for the original profile. Pause the gateway before rotation. Never enter a key or password.',
+);
+form(
+  'Liquidity',
+  'Refresh wallet',
+  'Settlement',
+  'treasury',
+  'gateway reference',
+  'Retrieve NGN availability from the merchant API. Results are timestamped. Use authorisation evidence for CoralPay.',
+);
+form(
+  'WalletProof',
+  'Confirmed bank balance',
+  'Settlement',
+  'treasury',
+  'gateway day value reference',
+  'Record NGN balance from a verified merchant statement when the API cannot return it. Requires independent review.',
+);
+form(
   'PayoutPolicy',
   'Live bank transfers',
   'QR Admin',

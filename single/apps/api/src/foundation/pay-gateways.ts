@@ -4,6 +4,7 @@ import { requireThat } from './model.js';
 
 export type Instruction = {
   gateway: string;
+  vault?: string;
   number: string;
   bank: string;
   holder: string;
@@ -19,10 +20,11 @@ const config = z.object({
   limitMinor: z.number().int().positive().safe(),
   live: z.boolean(),
 });
-export function credentials(property: string, gateway: string) {
+export function credentials(property: string, gateway: string, vault = 'primary') {
   const value: unknown = JSON.parse(process.env.LADYLYNX_PAYOUTS ?? '{}');
   const all = z.record(z.string(), z.record(z.string(), config)).parse(value);
-  const c = all[property]?.[gateway];
+  requireThat(/^[a-zA-Z0-9_-]{1,40}$/.test(vault), 'Unknown credential profile');
+  const c = all[property]?.[vault === 'primary' ? gateway : gateway + '@' + vault];
   requireThat(
     gateway !== 'CoralPay' ||
       (c?.source &&
@@ -74,7 +76,7 @@ export async function transact(
   initiate: boolean,
   request = fetch,
 ): Promise<Result> {
-  const c = credentials(property, i.gateway);
+  const c = credentials(property, i.gateway, i.vault);
   requireThat(
     /^[0-9]{10}$/.test(i.number) &&
       /^\d{3,12}$/.test(i.bank) &&
@@ -311,4 +313,58 @@ async function fastChannel(
       : a.responseCode === '01'
         ? 'rejected'
         : 'attention';
+}
+
+export async function balance(p: string, g: string, key: string, request = fetch) {
+  const c = credentials(p, g, key);
+  requireThat(
+    g !== 'CoralPay',
+    'Fast Channel does not specify a wallet endpoint. Use verified merchant evidence.',
+  );
+  async function query(url: string, auth: string, login = false) {
+    const r = await request(url, {
+      method: login ? 'POST' : 'GET',
+      redirect: 'error',
+      headers: { Authorization: auth },
+      signal: AbortSignal.timeout(1600),
+    });
+    requireThat(r.ok, 'Wallet unavailable');
+    return obj.parse(await r.json());
+  }
+  let v: unknown;
+  if (g === 'Monnify') {
+    const a = await query(
+      'https://api.monnify.com/api/v1/auth/login',
+      'Basic ' + Buffer.from(c.apiKey + ':' + c.secret).toString('base64'),
+      true,
+    );
+    const b = await query(
+      'https://api.monnify.com/api/v2/disbursements/wallet-balance?accountNumber=' + c.source,
+      'Bearer ' + z.string().min(1).parse(obj.parse(a.responseBody).accessToken),
+    );
+    const d = obj.parse(b.responseBody);
+    requireThat(b.requestSuccessful === true && d.accountNumber === c.source, 'Unconfirmed wallet');
+    v = d.availableBalance;
+  } else if (g === 'Paystack') {
+    const b = await query('https://api.paystack.co/balance', 'Bearer ' + c.secret);
+    requireThat(b.status === true, 'Unconfirmed wallet');
+    v =
+      Number(
+        z
+          .array(obj)
+          .parse(b.data)
+          .find((x) => x.currency === 'NGN')?.balance,
+      ) / 100;
+  } else {
+    const b = await query('https://api.flutterwave.com/v3/balances/NGN', 'Bearer ' + c.secret);
+    const d = obj.parse(b.data);
+    requireThat(b.status === 'success' && d.currency === 'NGN', 'Unconfirmed wallet');
+    v = d.available_balance;
+  }
+  const minor = Math.round(Number(v) * 100);
+  requireThat(
+    typeof v === 'number' && Number.isSafeInteger(minor) && minor >= 0,
+    'Unconfirmed balance',
+  );
+  return minor;
 }

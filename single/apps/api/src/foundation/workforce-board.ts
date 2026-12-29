@@ -51,7 +51,7 @@ export function setup(rows: Entry[], today: string, rights: Record<string, boole
     steps.push({ kind: 'Employee', task: 'Create first employee file', status: 'Needs review' });
   for (const e of employees) {
     const related = rows.filter((x) => x.fields.employee === e.id);
-    if (related.some((x) => x.kind === 'Separation' && x.fields.day <= today)) continue;
+    if (related.some((x) => x.kind === 'Exit' && x.fields.day <= today)) continue;
     for (const [kind, title] of Object.entries(checks)) {
       const f =
         related.find(

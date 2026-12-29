@@ -1,5 +1,5 @@
 import { setup, type Sheet } from './workforce-board.js';
-import { credentials, type Instruction } from './pay-gateways.js';
+import { balance, credentials, type Instruction } from './pay-gateways.js';
 import { posting } from './pay-dispatch.js';
 import { trainingStatus } from './guides.js';
 import { createHash } from 'node:crypto';
@@ -169,6 +169,9 @@ export async function workforce(
     )?.fields.action === 'Grant';
   const review = grant('review') && !pay,
     treasury = grant('treasury') && !pay && !review;
+  const profileKey = (gateway: string) =>
+    rows.find((x) => x.kind === 'Merchant' && x.fields.gateway === gateway)?.fields.vault ??
+    'primary';
   const employees = rows.filter((x) => x.kind === 'Employee');
   const profile = (id: string) =>
     rows.find((x) => x.kind === 'Profile' && x.fields.employee === id) ??
@@ -219,7 +222,7 @@ export async function workforce(
     (!gates[k] || policy?.[gates[k]] === 'Enabled') &&
     (!['Exchange', 'Receipt'].includes(k) ||
       (desk && exchange?.exchange === 'Enabled' && tools?.exports === 'Enabled')) &&
-    (k !== 'Grant' || owner);
+    (!['Merchant', 'Grant'].includes(k) || owner);
   const teamScope = (v: Data) => hr || team.some((x) => x.id === v.employee);
   const canSee = (r: RecordRow) => {
     const k = r.kind;
@@ -233,6 +236,7 @@ export async function workforce(
       return teamScope(r.fields) || (!!me && me.id === r.fields.employee);
     if (k === 'Policy' || k === 'Grade' || k === 'Calendar') return admin || hr || pay || review;
     if (k === 'Run' || k === 'Supplement') return pay || review;
+    if (['Liquidity', 'WalletProof'].includes(k)) return treasury || review;
     if (k === 'Reconcile') return review;
     if (k === 'Payment') return review || treasury;
     if (['Destination', 'Disburse', 'Bank'].includes(k)) return review || treasury;
@@ -259,6 +263,7 @@ export async function workforce(
     if (['Exchange', 'Receipt'].includes(r.kind)) return review && !treasury;
     if (r.kind === 'Departure') return admin;
     if (r.kind === 'Request') return hr;
+    if (['Liquidity', 'WalletProof'].includes(r.kind)) return review;
     if (r.kind === 'Grant') return admin;
     if (r.kind === 'Run' || r.kind === 'Supplement') return review && !pay;
     if (r.kind === 'Reconcile') return review && rows.find((x) => x.id === v.run)?.author !== who;
@@ -702,6 +707,54 @@ export async function workforce(
               : {}),
           }
         : undefined;
+    const sheets: Sheet[] = [];
+    if (admin || desk) {
+      const queued = await tx.$queryRaw<
+        { gateway: string; sealed: string; status: string }[]
+      >`select gateway,sealed,status from payroll_dispatch where property_id=${p} and status not in ('cleared','rejected')`;
+      sheets.push({
+        title: 'Treasury · NGN funding and exceptions',
+        area: desk ? 'Settlement' : 'QR Admin',
+        rows: descriptor('gateway').options!.map((gateway) => {
+          const key = profileKey(gateway);
+          const sample = all.find(
+            (x) =>
+              x.fields.gateway === gateway &&
+              ((x.kind === 'Liquidity' && x.decision !== 'Declined' && x.fields.merchant === key) ||
+                (x.kind === 'WalletProof' && x.decision === 'Approved')),
+          )?.fields;
+          const rule = rows.find(
+            (x) => x.kind === 'PayoutPolicy' && x.fields.gateway === gateway,
+          )?.fields;
+          const pending = queued.filter((t) => t.gateway === gateway);
+          const due = pending.reduce(
+            (sum, x) => sum + (JSON.parse(crypto.decrypt(x.sealed)) as Instruction).minor,
+            0,
+          );
+          const available = sample?.available ?? sample?.value;
+          let status = 'Unconfigured';
+          try {
+            credentials(p, gateway, key);
+            status =
+              rule?.activation === 'Live' && rule.verifiedThrough >= hotel.today
+                ? 'Enabled'
+                : 'Paused';
+          } catch {
+            /* No valid profile */
+          }
+          return {
+            gateway,
+            profile: key,
+            status,
+            available: available ?? 'Unknown',
+            asOf: sample?.sampled ?? sample?.day ?? '—',
+            pending: money(due),
+            shortfall: available ? money(Math.max(0, due - amount(available))) : 'Unknown',
+            attention: String(pending.filter((x) => x.status === 'attention').length),
+          };
+        }),
+      });
+    }
     const records = all.filter(canSee).map((r) => ({
       ...r,
       reconciled:
@@ -775,7 +828,7 @@ export async function workforce(
             })
           : undefined,
       setup: setup(rows, hotel.today, rights),
-      sheets: [] as Sheet[],
+      sheets,
       alerts,
       training: admin ? await trainingStatus(tx, p, rows, staff) : undefined,
       today: hotel.today,
@@ -970,10 +1023,16 @@ export async function workforce(
   // Legacy requests are correspondence only. Only a Leave ledger approval debits credits.
   if (deciding && k === 'Request' && v.requestType === 'Leave') {
     requireThat(policy?.leave === 'Enabled', 'Leave requests are disabled');
-  } else if ((k === 'Exchange' || k === 'Swap' || k === 'Disburse') && deciding) {
+  } else if (
+    (k === 'Exchange' || k === 'Swap' || k === 'Disburse' || k === 'Liquidity') &&
+    deciding
+  ) {
     const copy = { ...v };
     delete copy.digest;
     delete copy.pair;
+    delete copy.available;
+    delete copy.sampled;
+    delete copy.merchant;
     validate(k, copy);
   } else validate(k, v);
   if (k === 'Guide') {
@@ -1005,12 +1064,30 @@ export async function workforce(
       'Select a published code',
     );
 
+  if (k === 'Merchant') {
+    requireThat(
+      rows.find((r) => r.kind === 'PayoutPolicy' && r.fields.gateway === v.gateway)?.fields
+        .activation !== 'Live',
+      'Pause before rotating credentials',
+    );
+    credentials(p, v.gateway, v.vault);
+  }
+  if (k === 'WalletProof')
+    requireThat(desk && v.day === hotel.today && amount(v.value) >= 0, 'Verify current balance');
+  if (k === 'Liquidity') {
+    permit(desk);
+    if (!deciding) {
+      v.merchant = profileKey(v.gateway);
+      v.available = money(await balance(p, v.gateway, v.merchant));
+      v.sampled = new Date().toISOString();
+    }
+  }
   if (k === 'PayoutPolicy' && v.activation === 'Live') {
     requireThat(
       admin && amount(v.value) > 0 && v.verifiedThrough >= hotel.today,
       'Verify the payout limit and expiry',
     );
-    credentials(p, v.gateway);
+    credentials(p, v.gateway, profileKey(v.gateway));
   }
   if (k === 'Destination') {
     const bank = rows.find((r) => r.kind === 'Bank' && r.fields.employee === v.employee);
@@ -1057,7 +1134,7 @@ export async function workforce(
       ),
       'Run already in settlement',
     );
-    const c = credentials(p, v.gateway);
+    const c = credentials(p, v.gateway, profileKey(v.gateway));
     const board = position(run, rows);
     requireThat(
       amount(v.net) > 0 &&
@@ -1093,6 +1170,7 @@ export async function workforce(
           reference:
             'pay-' + digest(Buffer.from(JSON.stringify([p, v.run, l.employee]))).slice(0, 32),
           policy: policy.id,
+          vault: profileKey(v.gateway),
           destination: d.id,
           verification: bank.id,
         };
