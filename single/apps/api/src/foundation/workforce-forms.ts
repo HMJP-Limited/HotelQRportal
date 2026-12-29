@@ -164,6 +164,39 @@ form(
   'Cite the original batch reference and provider response evidence. Rejections permit a replacement batch. Record individual outcomes separately before close.',
 );
 
+form(
+  'Assurance',
+  'Control evidence',
+  'QR Admin',
+  'admin',
+  'control owner verifiedThrough reference',
+  'Record independent evidence and expiry. Review access, privacy, provider security, restore exercises and statutory configuration before readiness review.',
+);
+form(
+  'Readiness',
+  'Parallel run review',
+  'Settlement',
+  'review',
+  'day reference',
+  'Requires two independently closed months and current control evidence. No live transfer or statutory submission is enabled.',
+);
+form(
+  'Retention',
+  'Personnel scan retention',
+  'QR Admin',
+  'admin',
+  'units hold reference',
+  'Set the minimum days after both upload and verification expiry. A legal hold suspends scan disposal across the property.',
+);
+form(
+  'Dispose',
+  'Dispose expired scan',
+  'People',
+  'hr',
+  'scanId reference',
+  'Permanently delete the encrypted document image after independent HR approval. The audit record remains. Check legal holds before submission.',
+);
+
 const modes = ['Unresolved', 'Enabled', 'Exempt', 'External'];
 const features = [
   'recruitment',
@@ -574,6 +607,14 @@ const choices: Record<string, string[]> = {
     'Qualification',
     'Reference',
   ],
+  control: [
+    'Access review',
+    'Privacy assessment',
+    'Processor security',
+    'Restore test',
+    'Statutory review',
+  ],
+  hold: ['Hold', 'Released'],
   exchange: ['Disabled', 'Enabled'],
   channel: ['Bank', 'Ledger', 'Statutory'],
   processorResult: ['Accepted', 'Rejected'],

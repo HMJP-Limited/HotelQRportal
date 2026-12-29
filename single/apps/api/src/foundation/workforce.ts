@@ -269,6 +269,74 @@ export async function workforce(
         : [],
     );
 
+  const controlNames = descriptor('control').options!;
+  const controlGaps = controlNames.filter(
+    (c) =>
+      (rows.find((x) => x.kind === 'Assurance' && x.fields.control === c)?.fields.verifiedThrough ??
+        '') < hotel.today,
+  );
+  const closedMonths = reconciled.filter(
+    (r) =>
+      rows.some((x) => x.kind === 'PayrollClose' && x.fields.run === r.id) &&
+      position(r, rows).ready,
+  );
+  const alerts: Data[] = [];
+  if (admin || review) {
+    for (const c of controlGaps) alerts.push({ check: c, status: 'Missing or expired' });
+    alerts.push({
+      check: 'Independently closed months',
+      status: String(closedMonths.length) + ' of 2 required for review',
+    });
+    for (const r of rows) {
+      const v = r.fields;
+      if (
+        r.kind === 'Calendar' &&
+        v.deadline <= dayOffset(hotel.today, 30) &&
+        !rows.some((x) => x.kind === 'Filing' && x.fields.calendar === r.id)
+      )
+        alerts.push({ check: v.scheme + ' · ' + v.owner, status: 'Evidence due ' + v.deadline });
+      if (r.kind === 'Payment' && outcome(r, rows) === 'Unknown')
+        alerts.push({
+          check: 'Payment under investigation',
+          status: 'Do not retry · ' + r.created.toISOString().slice(0, 10),
+        });
+      if (
+        r.kind === 'Bank' &&
+        rows.find((x) => x.kind === 'Bank' && x.fields.employee === v.employee) === r
+      ) {
+        if (v.verifiedThrough < hotel.today)
+          alerts.push({ check: 'Bank verification', status: 'Expired ' + v.verifiedThrough });
+        if (
+          rows.some(
+            (x) =>
+              x.kind === 'Bank' &&
+              x.fields.employee !== v.employee &&
+              x.fields.bank === v.bank &&
+              x.fields.lastFour === v.lastFour &&
+              rows.find((y) => y.kind === 'Bank' && y.fields.employee === x.fields.employee) === x,
+          )
+        )
+          alerts.push({
+            check: 'Shared bank suffix',
+            status: 'Verify account ownership independently',
+          });
+      }
+    }
+    const ordered = [...reconciled].sort((a, b) => a.fields.period.localeCompare(b.fields.period));
+    ordered.forEach((r, i) => {
+      const previous = ordered[i - 1];
+      if (!previous) return;
+      for (const l of r.lines!) {
+        const prior = previous.lines!.find((x) => x.employee === l.employee);
+        if (prior && Math.abs(+l.details.net - +prior.details.net) > +prior.details.net * 0.25)
+          alerts.push({
+            check: 'Net change over 25% · ' + r.fields.period,
+            status: review ? l.number : 'Review with payroll',
+          });
+      }
+    });
+  }
+
   const fileFor = (v: Data) => {
     const run = reconciled.find((x) => x.id === v.run);
     requireThat(
@@ -490,6 +558,17 @@ export async function workforce(
         return rows
           .filter((x) => x.kind === 'Vacancy')
           .map((x) => [x.fields.code, x.fields.code + ' · ' + x.fields.position]);
+      if (key === 'scanId')
+        return rows
+          .filter(
+            (x) =>
+              x.kind === 'Document' &&
+              !rows.some((t) => t.kind === 'Dispose' && t.fields.scanId === x.id),
+          )
+          .map((x) => [
+            x.id,
+            x.fields.documentType + ' · ' + x.fields.reference + ' · ' + x.fields.verifiedThrough,
+          ]);
       if (key === 'employee')
         return employees
           .filter((x) => !['Time', 'Leave', 'Duty'].includes(k) || teamScope({ employee: x.id }))
@@ -645,6 +724,7 @@ export async function workforce(
               ];
             })
           : undefined,
+      alerts,
       today: hotel.today,
       roster:
         policy?.timekeeping === 'Enabled'
@@ -831,6 +911,46 @@ export async function workforce(
     delete copy.digest;
     validate(k, copy);
   } else validate(k, v);
+  if (k === 'Assurance') requireThat(v.verifiedThrough >= hotel.today, 'Expired evidence');
+  if (k === 'Readiness')
+    requireThat(
+      desk &&
+        v.day === hotel.today &&
+        closedMonths.length >= 2 &&
+        !controlGaps.length &&
+        !alerts.some(
+          (x) =>
+            x.status.startsWith('Do not retry') ||
+            x.status.startsWith('Expired') ||
+            (x.status.startsWith('Evidence due ') && x.status.slice(-10) < hotel.today),
+        ),
+      'Resolve overdue controls and complete two independently closed cycles',
+    );
+  if (k === 'Retention')
+    requireThat(
+      Number.isInteger(+v.units) && +v.units > 0 && +v.units <= 36500,
+      'Check retention days',
+    );
+  if (k === 'Dispose') {
+    const rule = rows.find((x) => x.kind === 'Retention')?.fields;
+    const doc = rows.find((x) => x.kind === 'Document' && x.id === v.scanId);
+    requireThat(
+      rule?.hold === 'Released' &&
+        !all.some((x) => x.kind === 'Retention' && !x.decision && x.fields.hold === 'Hold') &&
+        doc &&
+        dayOffset(doc.fields.verifiedThrough, +rule.units) < hotel.today &&
+        dayOffset(doc.created.toISOString().slice(0, 10), +rule.units) < hotel.today &&
+        !rows.some((x) => x.kind === 'Dispose' && x.fields.scanId === v.scanId),
+      'Check retention policy, age and holds',
+    );
+    if (deciding)
+      requireThat(
+        (await tx.$executeRaw`delete from workforce_scans where property_id=${p} and record_id=${doc.id}`) ===
+          1,
+        'Missing scan',
+      );
+  }
+
   if (k === 'ExchangePolicy')
     requireThat(
       [v.bankPartner, v.ledgerPartner, v.authorityPartner, ...v.accounts.split(',')].every((s) =>

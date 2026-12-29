@@ -492,6 +492,16 @@ it('separates employee records, approvals, previews, provider totals and self-se
       .toBuffer()
   ).toString('base64');
   await call(a, { ...doc, scan });
+  await submit(admin, manager, 'Retention', { units: '365', hold: 'Released', reference });
+  await expect(create(b, 'Dispose', { scanId: id, reference })).rejects.toThrow();
+  await submit(admin, manager, 'Assurance', {
+    control: 'Privacy assessment',
+    owner: 'Privacy lead',
+    verifiedThrough: '2099-12-31',
+    reference,
+  });
+  await expect(create(reviewer, 'Readiness', { day: '2026-01-01', reference })).rejects.toThrow();
+
   await expect(fetchFile(manager, 'Scan', { id })).rejects.toThrow();
   await expect(fetchFile(worker, 'Scan', { id })).rejects.toThrow();
   expect((await sharp(await fetchFile(b, 'Scan', { id })).metadata()).format).toBe('jpeg');

@@ -44,6 +44,7 @@ type Settlement = {
   liabilities: { creditor: string; due: string; applied: string; remaining: string }[];
 };
 type State = {
+  alerts?: Fields[];
   plans?: Fields[];
   productivity?: Fields[];
   roster?: Fields[];
@@ -786,6 +787,29 @@ export function People({
                 {x.number} · {x.type} · {x.days} days remaining
               </p>
             ))}
+          {area === 'Overview' && !!state.alerts?.length && (
+            <div className="pp-scroll">
+              <table>
+                <caption>Review and readiness</caption>
+                <thead>
+                  <tr>
+                    {Object.keys(state.alerts[0]).map((k) => (
+                      <th key={k}>{label(k)}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {state.alerts.map((d, i) => (
+                    <tr key={i}>
+                      {Object.entries(d).map(([k, v]) => (
+                        <td key={k}>{v}</td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
           {area === 'Overview' && !!state.plans?.length && (
             <div className="pp-scroll">
               <table>
