@@ -55,6 +55,8 @@ it.each(Object.keys(RECEIPT_PAPERS) as ReceiptPaper[])(
       const printed = draw.mock.calls.map(([text]) => text).join(' ');
       expect(printed).toContain('BREAKFAST DAILY SUMMARY');
       expect(printed).toContain('Report ID');
+      expect(printed).toContain('I certify that I independently checked the rooms, meals served');
+      expect(printed).toContain('Supervisor name Supervisor signature Date and time');
       expect(printed).toContain('BF-20240201-ABCDEF98');
       expect(printed).toContain('CONFIRMED ROOMS 003, 105, 211, 314');
       expect(printed).toContain('ROOMS DELIVERED TO 314');
@@ -67,6 +69,8 @@ it.each(Object.keys(RECEIPT_PAPERS) as ReceiptPaper[])(
       const pageOf = (name: string) =>
         draw.mock.contexts[draw.mock.calls.findIndex(([s]) => s === name)];
       expect(pageOf('BREAKFAST DAILY SUMMARY II')).toBeTruthy();
+      expect(pageOf('SUPERVISOR CERTIFICATION')).toBe(pageOf('Supervisor signature'));
+      expect(pageOf('Supervisor signature')).toBe(pageOf('BREAKFAST DAILY SUMMARY II'));
       expect(pageOf('CONFIRMED ROOMS')).toBe(pageOf('BREAKFAST DAILY SUMMARY II'));
       expect(pageOf('CONFIRMED ROOMS')).not.toBe(pageOf('BREAKFAST DAILY SUMMARY'));
       draw.mockClear();

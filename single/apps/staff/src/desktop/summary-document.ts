@@ -403,6 +403,21 @@ export const reportTypes = {
   pending: 'Not Paid',
 } as const;
 export type ReportType = keyof typeof reportTypes;
+const certifications: Record<ReportType | 'breakfast', string> = {
+  full: 'I certify that I independently checked the orders, items sold, payments and balances against the shift records.',
+  main: 'I certify that I independently checked the sales, executive orders, split orders and collections against the shift records.',
+  orders:
+    'I certify that I independently checked the listed orders and their amounts against the order register.',
+  payments:
+    'I certify that I independently checked the payments and collection totals against receipts and payment records.',
+  items:
+    'I certify that I independently checked the quantities sold and issued for executive orders against order and stock records.',
+  unsold: verificationStatement,
+  pending:
+    'I certify that I independently checked the unpaid orders and outstanding amounts against bills and payment records.',
+  breakfast:
+    'I certify that I independently checked the rooms, meals served and reported charges against the breakfast register and service records.',
+};
 export function summaryPrintKind(type: ReportType) {
   return type === 'main' || type === 'full' ? 'summary' : type === 'unsold' ? 'items' : type;
 }
@@ -573,15 +588,11 @@ export async function documentPdf(
     used.push(y);
     page = pdf.addPage([media, height]);
     y = pad;
-    text(unsold && narrow ? itemTitle : title, 0, y, small, true);
-    text(
-      breakfast ? 'Breakfast' : r.kind === 'Z' ? 'Z · Final' : 'X · Interim',
-      width,
-      y,
-      small,
-      true,
-      'right',
-    );
+    const heading = unsold && narrow ? itemTitle : title;
+    const status = breakfast ? 'Breakfast' : r.kind === 'Z' ? 'Z · Final' : 'X · Interim';
+    const available = width - measure(status, small, true) - 5;
+    text(heading, 0, y, Math.min(small, available / measure(clean(heading), 1, true)), true);
+    text(status, width, y, small, true, 'right');
     y += row;
     rule(y);
     y += 6;
@@ -1222,24 +1233,6 @@ export async function documentPdf(
       rule(y, 0.4);
       y += 6;
     }
-    const statement = wrap(verificationStatement, width, small);
-    ensure(headingSpace + statement.length * row + 4 * 36 + 12);
-    section('SUPERVISOR CERTIFICATION', false);
-    for (const line of statement) {
-      text(line, 0, y, small);
-      y += row;
-    }
-    for (const label of [
-      'Differences / action taken',
-      'Supervisor name',
-      'Signature',
-      'Date and time',
-    ]) {
-      y += 4;
-      text(label, 0, y, small, true);
-      y += 30;
-      rule(y, 0.6);
-    }
   }
   if (variant === 'pending') {
     if (r.bills.some((b) => b.due === undefined))
@@ -1324,6 +1317,47 @@ export async function documentPdf(
       ensure(gap + row * 6);
       y += gap;
       center(r.style.footer, small);
+    }
+    if (!station) {
+      const key = breakfast ? 'breakfast' : unsold ? 'unsold' : variant;
+      const statement = wrap(
+        key === 'unsold' && !('unsoldItems' in r && r.unsoldItems?.length)
+          ? 'I certify that I independently checked the stock records for this period and found no unsold items to list.'
+          : certifications[key],
+        width,
+        small,
+      );
+      const labels = [
+        'Differences / action taken',
+        'Supervisor name',
+        'Supervisor signature',
+        'Date and time',
+      ];
+      // Keep the statement and handwriting space together on the last page of each copy.
+      const next = ensure(gap + row + 5 + statement.length * row + labels.length * 34 + 6);
+      if (next) {
+        if (breakfast) {
+          if (r.reportId) pair('Report ID', r.reportId, true, small);
+          pair('Service date', r.day, false, small);
+        } else {
+          pair('Outlet', r.outlet, true, small);
+          pair('From', stamp(r.from, r.zone), false, small);
+          pair('To', stamp(r.to, r.zone), false, small);
+          if (r.style?.staff !== false && r.operator) pair('Staff', r.operator, false, small);
+        }
+      }
+      section('SUPERVISOR CERTIFICATION', false);
+      for (const line of statement) {
+        text(line, 0, y, small);
+        y += row;
+      }
+      for (const label of labels) {
+        y += 4;
+        text(label, 0, y, small, true);
+        y += 30;
+        rule(y, 0.6);
+      }
+      y += 5;
     }
     used.push(y);
     pdf.getPages().forEach((p, i) => {

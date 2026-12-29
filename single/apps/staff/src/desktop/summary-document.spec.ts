@@ -508,7 +508,7 @@ it.each(['58mm', '76mm', '80mm', 'a5', 'a4', 'letter'])(
           'STOCK MOVEMENTS',
           'SUPERVISOR CERTIFICATION',
           'Supervisor name',
-          'Signature',
+          'Supervisor signature',
           'Date and time',
           'Differences / action taken',
           paper.endsWith('mm') ? 'Supervisor signature' : 'SUPERVISOR SIGNATURE',
@@ -615,6 +615,43 @@ it.each(['58mm', '76mm', '80mm', 'a4'])(
       );
     } finally {
       spy.mockRestore();
+    }
+  },
+);
+
+it.each([
+  ['full', 'orders, items sold'],
+  ['main', 'sales, executive orders'],
+  ['orders', 'listed orders'],
+  ['payments', 'receipts and payment records'],
+  ['items', 'quantities sold'],
+  ['unsold', 'no unsold items to list'],
+  ['pending', 'unpaid orders'],
+] as const)(
+  'keeps the %s certification and signature together on the last page',
+  async (variant, wording) => {
+    const draw = vi.spyOn(PDFPage.prototype, 'drawText');
+    try {
+      for (const paper of ['58mm', '76mm', '80mm', 'a5', 'a4', 'letter']) {
+        draw.mockClear();
+        await documentPdf({ ...report, unsoldItems: [], marked: true }, variant, paper);
+        const lines = draw.mock.calls.map(([s]) => s);
+        const start = lines.indexOf('SUPERVISOR CERTIFICATION');
+        expect(start).toBeGreaterThan(0);
+        expect(lines.lastIndexOf('SUPERVISOR CERTIFICATION')).toBe(start);
+        const end = lines.indexOf('Date and time', start);
+        expect(end).toBeGreaterThan(start);
+        const block = lines.slice(start, end + 1).join(' ');
+        expect(block).toContain('I certify that I independently checked');
+        expect(block).toContain(wording);
+        expect(block).toContain(
+          'Differences / action taken Supervisor name Supervisor signature Date and time',
+        );
+        expect(new Set(draw.mock.contexts.slice(start, end + 1)).size).toBe(1);
+        expect(draw.mock.contexts[end]).toBe(draw.mock.contexts.at(-1));
+      }
+    } finally {
+      draw.mockRestore();
     }
   },
 );
