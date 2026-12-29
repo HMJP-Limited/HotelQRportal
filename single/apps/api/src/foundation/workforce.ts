@@ -344,7 +344,7 @@ export async function workforce(
       'Check approved processor, exports, access and reconciliation',
     );
     const period = run.fields.period;
-    const partner = exchange[v.channel.toLowerCase() + 'Partner'];
+    const partner = exchange[v.channel === 'Statutory' ? 'authorityPartner' : v.channel.toLowerCase() + 'Partner'];
     const lines = [...run.lines].sort((a, b) => a.number.localeCompare(b.number));
     let data: string;
     if (v.channel === 'Bank') {
