@@ -44,7 +44,112 @@ const topics = [
     'admin',
   ],
 ] as const;
+const manuals = [
+  [
+    'role-director',
+    'director ceo',
+    'Director',
+    'Hotel performance review',
+    'Open Reports and analytics and set the hotel and reporting dates.',
+  ],
+  [
+    'role-manager',
+    'hotel_manager',
+    'Hotel Manager',
+    'Daily operations review',
+    'Open Hotel Operations and check the property, outlet scope and business day.',
+  ],
+  [
+    'role-supervisor',
+    'supervisor',
+    'Supervisor',
+    'Independent shift checks',
+    'Open Staff shifts. Set the outlet and dates and select the outgoing employee.',
+  ],
+  [
+    'role-accounts',
+    'accountant',
+    'Accountant',
+    'Reconcile the daily takings',
+    'Open Banking and select the collection outlet and capture date. Open the unmatched receipt.',
+  ],
+  [
+    'role-inventory',
+    'stock_keeper',
+    'Stock Keeper',
+    'Receive and count stock',
+    'Open Storekeeping and select the receiving location. Check the delivery note and count accepted units.',
+  ],
+  [
+    'role-cash',
+    'cashier',
+    'Cashier',
+    'Check and settle bills',
+    'Open Till. Select the correct outlet and shift, then search by order number or room.',
+  ],
+  [
+    'role-service',
+    'waiter bar front_desk',
+    'Service team',
+    'Order to handover',
+    'Open Order and confirm the guest destination, outlet and exact product variant before sending.',
+  ],
+  [
+    'role-kitchen',
+    'kitchen',
+    'Kitchen',
+    'Receive and prepare',
+    'Open Incoming orders and confirm the receiving outlet and Waiting count.',
+  ],
+  [
+    'role-delivery',
+    'runner',
+    'Delivery team',
+    'Delivery and guest requests',
+    'Open Delivery queue and select the serving outlet. Review available ready tickets.',
+  ],
+  [
+    'role-executive',
+    '*',
+    'Executive beneficiaries',
+    'Review a beneficiary request',
+    'If eligible, open Executive Orders and select Review queue. Check the beneficiary, date, purpose and amount.',
+  ],
+  [
+    'role-qr',
+    'property_admin',
+    'QR Admin',
+    'Configure People and Payroll',
+    'Open People and Payroll, then QR Admin. Review employer policy, evidence dates and specialist access.',
+  ],
+  [
+    'role-admin',
+    'group_admin',
+    'Super Admin',
+    'Govern access and integrations',
+    'Select the hotel. Review existing specialist grants and check separation of payroll, treasury and independent review.',
+  ],
+  [
+    'role-filing',
+    'pay',
+    'Payroll and review',
+    'Manual statutory filing',
+    'In Payroll, open a reconciled run. Download PAYE by authority, pension by PFA and the applicable NHF, NSITF, health and ITF schedules.',
+  ],
+];
 const catalogue = [
+  ...manuals.map(([id, roles, audience, title, description]) => ({
+    id,
+    audience,
+    title,
+    description,
+    category: 'Role practice',
+    visible: (a: Audience) =>
+      a.admin ||
+      roles === '*' ||
+      (roles === 'pay' && a.settlement) ||
+      roles.split(' ').some((r) => a.roles.includes(r)),
+  })),
   ...topics.map(([id, title, description, group]) => ({
     id,
     title,
@@ -139,7 +244,7 @@ export async function guides(
       category,
       audience,
       description,
-      edition: 'RC48.141',
+      edition: id.startsWith('role-') ? 'RC48.150' : 'RC48.141',
     }));
   const records = await tx.$queryRaw<
     { id: string; kind: string; sealed: string }[]

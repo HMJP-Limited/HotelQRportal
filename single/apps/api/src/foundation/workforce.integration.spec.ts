@@ -310,6 +310,8 @@ it('separates employee records, approvals, previews, provider totals and self-se
     db.$transaction((tx) => guides(tx, hotel, actor, cipher, id));
   const handbook = 'payroll-settlement';
   expect(await library(worker)).toMatchObject([
+    { id: 'role-service' },
+    { id: 'role-executive' },
     { id: 'staff-self-service' },
     { id: 'guide-library' },
   ]);

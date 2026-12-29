@@ -3,6 +3,7 @@ import './people.css';
 import './guides.css';
 
 type Section = {
+  drill?: { question: string; answers: string[]; correct: number };
   tag?: string;
   title: string;
   lead: string;
@@ -25,6 +26,38 @@ type Guide = {
   acknowledged?: boolean;
   video?: string;
 };
+function Practice({ drill }: { drill: NonNullable<Section['drill']> }) {
+  const [choice, set] = useState<number>();
+  return (
+    <div style={{ background: '#edf6fa', padding: 22, borderRadius: 12, color: '#143449' }}>
+      <small>KNOWLEDGE CHECK / PRACTICE ONLY</small>
+      <h3>{drill.question}</h3>
+      {drill.answers.map((s, i) => (
+        <button
+          style={{
+            display: 'block',
+            margin: '8px 0',
+            width: '100%',
+            textAlign: 'left',
+            background: i === choice ? '#184769' : 'white',
+            color: i === choice ? 'white' : '#143449',
+          }}
+          key={s}
+          onClick={() => set(i)}
+        >
+          {s}
+        </button>
+      ))}
+      <p role="status">
+        {choice === undefined
+          ? 'Select one answer.'
+          : choice === drill.correct
+            ? 'Correct. Discuss this check with your supervisor.'
+            : 'Review the steps above and try again.'}
+      </p>
+    </div>
+  );
+}
 export function GuideLibrary({
   property,
   topic,
@@ -157,6 +190,7 @@ export function GuideLibrary({
               </ol>
               {s.example && <pre style={{ whiteSpace: 'pre-wrap' }}>{s.example}</pre>}
               <p>{s.note}</p>
+              {s.drill && <Practice key={viewer.id + i} drill={s.drill} />}
             </section>
           ))}
         </dialog>
