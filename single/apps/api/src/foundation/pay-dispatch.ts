@@ -46,7 +46,20 @@ export class PayrollDispatcher {
       Lease[]
     >`with picked as (select reference,status prior from payroll_dispatch where due<=now() and status in ('queued','checking','attention') order by due for update skip locked limit 1)
  update payroll_dispatch t set status='checking',checks=checks+1,due=now()+interval '2 minutes',updated=now() from picked where picked.reference=t.reference returning t.*,picked.prior`;
-    if (!r) return;
+    if (!r) {
+      const [prior] = await this.db.$queryRaw<
+        Lease[]
+      >`with picked as (select reference from payroll_dispatch where status='cleared' and monitor='normal' and cleared_at>now()-interval '7 days' and due<=now() order by due for update skip locked limit 1) update payroll_dispatch t set due=now()+interval '6 hours' from picked where t.reference=picked.reference returning t.*`;
+      if (!prior) return;
+      const original = JSON.parse(this.vault.decrypt(prior.sealed)) as Instruction;
+      const status = await transact(prior.property_id, original, false, request).catch(
+        () => 'attention',
+      );
+      if (status !== 'cleared')
+        await this.db
+          .$executeRaw`update payroll_dispatch set monitor='disputed',updated=now() where reference=${prior.reference} and monitor='normal'`;
+      return;
+    }
     const p = r.property_id,
       ref = r.reference;
     const i = JSON.parse(this.vault.decrypt(r.sealed)) as Instruction & {
@@ -88,7 +101,7 @@ export class PayrollDispatcher {
     await this.db.$transaction(async (tx) => {
       await lock(tx, p);
       const changed =
-        await tx.$executeRaw`update payroll_dispatch set status=${result},updated=now(),due=now()+case when checks>100 then interval '6 hours' when checks>8 then interval '15 minutes' else interval '1 minute' end where reference=${ref} and checks=${r.checks} and status='checking'`;
+        await tx.$executeRaw`update payroll_dispatch set status=${result},cleared_at=case when ${result}='cleared' then now() else null end,updated=now(),due=now()+case when checks>100 then interval '6 hours' when checks>8 then interval '15 minutes' else interval '1 minute' end where reference=${ref} and checks=${r.checks} and status='checking'`;
       if (!changed || result !== 'cleared') return;
       const sealed = this.vault.encrypt(
         JSON.stringify({
@@ -103,7 +116,7 @@ export class PayrollDispatcher {
         }),
       );
       const inserted =
-        await tx.$executeRaw`insert into workforce_records(property_id,id,author,reviewer,kind,decision,decided,sealed) select property_id,${ref},author,reviewer,'Payment','Approved',now(),${sealed} from workforce_records where property_id=${p} and id=${r.batch} and kind='Disburse' and decision='Approved'`;
+        await tx.$executeRaw`insert into workforce_records(property_id,id,author,reviewer,kind,decision,decided,sealed) select property_id,${ref},author,reviewer,'Payment','Approved',now(),${sealed} from workforce_records where property_id=${p} and id=${r.batch} and kind in ('Disburse','ReplaceTransfer','ExtraTransfer') and decision='Approved'`;
       requireThat(inserted === 1, 'Batch not approved');
       await posting(tx, p, ref, ref, 'Salary payable', 'Bank', i.minor);
     });

@@ -236,7 +236,17 @@ export async function workforce(
       return teamScope(r.fields) || (!!me && me.id === r.fields.employee);
     if (k === 'Policy' || k === 'Grade' || k === 'Calendar') return admin || hr || pay || review;
     if (k === 'Run' || k === 'Supplement') return pay || review;
-    if (['Liquidity', 'WalletProof'].includes(k)) return treasury || review;
+    if (
+      [
+        'Liquidity',
+        'WalletProof',
+        'ExtraTransfer',
+        'ReplaceTransfer',
+        'TransferFees',
+        'TransferCase',
+      ].includes(k)
+    )
+      return treasury || review;
     if (k === 'Reconcile') return review;
     if (k === 'Payment') return review || treasury;
     if (['Destination', 'Disburse', 'Bank'].includes(k)) return review || treasury;
@@ -263,7 +273,17 @@ export async function workforce(
     if (['Exchange', 'Receipt'].includes(r.kind)) return review && !treasury;
     if (r.kind === 'Departure') return admin;
     if (r.kind === 'Request') return hr;
-    if (['Liquidity', 'WalletProof'].includes(r.kind)) return review;
+    if (
+      [
+        'Liquidity',
+        'WalletProof',
+        'ExtraTransfer',
+        'ReplaceTransfer',
+        'TransferFees',
+        'TransferCase',
+      ].includes(r.kind)
+    )
+      return review;
     if (r.kind === 'Grant') return admin;
     if (r.kind === 'Run' || r.kind === 'Supplement') return review && !pay;
     if (r.kind === 'Reconcile') return review && rows.find((x) => x.id === v.run)?.author !== who;
@@ -658,6 +678,10 @@ export async function workforce(
               ' · ' +
               employees.find((e) => e.id === x.fields.employee)?.fields.number,
           ]);
+      if (key === 'supplement')
+        return rows
+          .filter((x) => x.kind === 'Supplement')
+          .map((x) => [x.id, x.fields.period + ' · ' + x.fields.reference + ' · ' + x.fields.net]);
       if (key === 'run' && (k === 'Disburse' || settlementKinds.includes(k) || k === 'Payment'))
         return reconciled
           .filter((x) => !rows.some((t) => t.kind === 'PayrollClose' && t.fields.run === x.id))
@@ -755,6 +779,27 @@ export async function workforce(
         }),
       });
     }
+    if (me && rights.self) {
+      const payments = await tx.$queryRaw<
+        Data[]
+      >`select reference,case when monitor in ('reversed','disputed') then 'Contact payroll' else status end as status,to_char(updated at time zone 'UTC','YYYY-MM-DD HH24:MI') as "updatedUTC" from payroll_dispatch where property_id=${p} and employee=${me.id} order by updated desc limit 20`;
+      sheets.push({ area: 'Overview', title: 'My salary payment updates', rows: payments });
+    }
+    if (desk) {
+      const cases = await tx.$queryRaw<
+        Data[]
+      >`select reference,gateway,status,monitor,checks::text from payroll_dispatch where property_id=${p} and (monitor in ('reversed','disputed') or status='attention' or (status='checking' and checks>=8)) order by updated`;
+      sheets.push({
+        area: 'Settlement',
+        title: 'Investigate with provider',
+        rows: cases.map((x) => {
+          const c = rows.find(
+            (t) => t.kind === 'TransferCase' && t.fields.original === x.reference,
+          )?.fields;
+          return { ...x, owner: c?.owner ?? 'Treasury lead', deadline: c?.deadline ?? 'Now' };
+        }),
+      });
+    }
     const records = all.filter(canSee).map((r) => ({
       ...r,
       reconciled:
@@ -846,7 +891,7 @@ export async function workforce(
         ? (
             await tx.$queryRaw<
               (Data & { sealed: string })[]
-            >`select employee,gateway,status,reference,checks::text,to_char(updated at time zone 'UTC','YYYY-MM-DD HH24:MI') as "updatedUTC", sealed from payroll_dispatch where property_id=${p} order by updated desc limit 500`
+            >`select employee,gateway,status,monitor,reference,checks::text,to_char(updated at time zone 'UTC','YYYY-MM-DD HH24:MI') as "updatedUTC", sealed from payroll_dispatch where property_id=${p} order by updated desc limit 500`
           ).map(({ sealed, employee, ...t }) => ({
             employee: employees.find((e) => e.id === employee)?.fields.number ?? employee,
             amount: money((JSON.parse(crypto.decrypt(sealed)) as Instruction).minor),
@@ -1024,7 +1069,9 @@ export async function workforce(
   if (deciding && k === 'Request' && v.requestType === 'Leave') {
     requireThat(policy?.leave === 'Enabled', 'Leave requests are disabled');
   } else if (
-    (k === 'Exchange' || k === 'Swap' || k === 'Disburse' || k === 'Liquidity') &&
+    (k === 'Exchange' ||
+      k === 'Swap' ||
+      ['Disburse', 'Liquidity', 'ExtraTransfer', 'ReplaceTransfer'].includes(k)) &&
     deciding
   ) {
     const copy = { ...v };
@@ -1107,8 +1154,82 @@ export async function workforce(
     requireThat(!liveRun, 'Live transfers already authorised');
   if (k === 'Remittance' && liveRun && deciding)
     await posting(tx, p, target!.id, v.reference, v.creditor + ' payable', 'Bank', amount(v.value));
-  if (k === 'Disburse') {
-    const run = reconciled.find((r) => r.id === v.run);
+  if (['TransferFees', 'TransferCase'].includes(k)) {
+    permit(desk);
+    const [x] = await tx.$queryRaw<
+      { status: string; monitor: string; sealed: string }[]
+    >`select status,monitor,sealed from payroll_dispatch where property_id=${p} and reference=${v.original}`;
+    requireThat(x, 'Unknown transfer');
+    if (k === 'TransferFees') {
+      const fees = amount(v.fee) + amount(v.taxAmount);
+      requireThat(
+        x.status === 'cleared' &&
+          amount(v.value) === (JSON.parse(crypto.decrypt(x.sealed)) as Instruction).minor + fees &&
+          !rows.some((r) => r.kind === k && r.fields.original === v.original),
+        'Verify total debit and prior fees',
+      );
+      if (target && fees) await posting(tx, p, target.id, v.reference, 'Bank fees', 'Bank', fees);
+    } else if (v.finding !== 'Investigating') {
+      requireThat(
+        x.monitor === 'disputed' && x.status === 'cleared',
+        'Only independently checked disputes can be resolved',
+      );
+      if (target) {
+        if (v.finding === 'Confirmed reversal')
+          await posting(
+            tx,
+            p,
+            target.id,
+            v.reference,
+            'Bank',
+            'Salary payable',
+            (JSON.parse(crypto.decrypt(x.sealed)) as Instruction).minor,
+          );
+        await tx.$executeRaw`update payroll_dispatch set monitor=${v.finding === 'Confirmed reversal' ? 'reversed' : 'verified'} where property_id=${p} and reference=${v.original}`;
+      }
+    } else requireThat(v.deadline >= hotel.today, 'Select a current investigation deadline');
+  }
+  if (k === 'PayrollClose' || k === 'Statement') {
+    const held = await tx.$queryRaw<
+      unknown[]
+    >`select from payroll_dispatch where property_id=${p} and run=${v.run} and monitor in ('reversed','disputed')`;
+    requireThat(!held.length, 'Resolve the transfer dispute before settlement');
+  }
+  if (['Disburse', 'ReplaceTransfer', 'ExtraTransfer'].includes(k)) {
+    const [old] =
+      k === 'ReplaceTransfer'
+        ? await tx.$queryRaw<
+            { employee: string; run: string; sealed: string }[]
+          >`select employee,run,sealed from payroll_dispatch d where property_id=${p} and reference=${v.original} and status='rejected' and not exists(select from payroll_dispatch where replaces=d.reference)`
+        : [];
+    if (k === 'ReplaceTransfer')
+      requireThat(old, 'Only a final rejection without a successor can be replaced');
+    const id = old?.run ?? v.supplement ?? v.run;
+    const extra = rows.find((r) => r.id === id && r.kind === 'Supplement');
+    if (k === 'ExtraTransfer')
+      requireThat(extra && tools?.offCycle === 'Enabled', 'Select approved off-cycle review');
+    const run = extra
+      ? {
+          ...extra,
+          lines: [
+            {
+              employee: extra.fields.employee,
+              number: extra.fields.reference,
+              details: {
+                ...extra.fields,
+                nhf: '0',
+                health: '0',
+                employerHealth: '0',
+                nsitf: '0',
+                itf: '0',
+                employerPension: '0',
+                recovery: '0',
+              },
+            },
+          ],
+        }
+      : reconciled.find((r) => r.id === id);
+
     const policy = rows.find((r) => r.kind === 'PayoutPolicy' && r.fields.gateway === v.gateway);
     const ready = rows.find((r) => r.kind === 'Readiness');
     requireThat(
@@ -1128,8 +1249,11 @@ export async function workforce(
         (r) =>
           r.id !== target?.id &&
           r.decision !== 'Declined' &&
-          r.fields.run === v.run &&
-          (['Disburse', 'Payment', 'PayrollClose', 'Remittance'].includes(r.kind) ||
+          !old &&
+          (r.fields.run === id || r.fields.supplement === id) &&
+          (['ExtraTransfer', 'Disburse', 'Payment', 'PayrollClose', 'Remittance'].includes(
+            r.kind,
+          ) ||
             (r.kind === 'Exchange' && r.fields.channel === 'Bank')),
       ),
       'Run already in settlement',
@@ -1138,12 +1262,15 @@ export async function workforce(
     const board = position(run, rows);
     requireThat(
       amount(v.net) > 0 &&
-        amount(v.net) === amount(board.net) &&
+        amount(v.net) ===
+          (old
+            ? (JSON.parse(crypto.decrypt(old.sealed)) as Instruction).minor
+            : amount(board.net)) &&
         amount(v.net) <= amount(policy.fields.value),
       'Verify net and batch limit',
     );
     const instructions = run.lines
-      .filter((l) => amount(l.details.net) > 0)
+      .filter((l) => amount(l.details.net) > 0 && (!old || old.employee === l.employee))
       .map((l) => {
         const bank = rows.find((r) => r.kind === 'Bank' && r.fields.employee === l.employee);
         const d = rows.find(
@@ -1168,7 +1295,8 @@ export async function workforce(
           minor: amount(l.details.net),
           gateway: v.gateway,
           reference:
-            'pay-' + digest(Buffer.from(JSON.stringify([p, v.run, l.employee]))).slice(0, 32),
+            'pay-' +
+            digest(Buffer.from(JSON.stringify([p, id, l.employee, v.original]))).slice(0, 32),
           policy: policy.id,
           vault: profileKey(v.gateway),
           destination: d.id,
@@ -1176,19 +1304,30 @@ export async function workforce(
         };
         return { employee: l.employee, i };
       });
+    requireThat(
+      instructions.length && instructions.reduce((n, x) => n + x.i.minor, 0) === amount(v.net),
+      'Payment instructions differ',
+    );
     const hash = digest(Buffer.from(JSON.stringify(instructions)));
     if (!target) v.digest = hash;
     else {
       requireThat(v.digest === hash, 'Payout instructions changed');
       for (const { employee, i } of instructions)
-        await tx.$executeRaw`insert into payroll_dispatch(property_id,employee,run,batch,reference,gateway,sealed) values(${p},${employee},${v.run},${target.id},${i.reference},${v.gateway},${crypto.encrypt(JSON.stringify(i))})`;
+        await tx.$executeRaw`insert into payroll_dispatch(property_id,employee,run,batch,reference,gateway,sealed,replaces) values(${p},${employee},${id},${target.id},${i.reference},${v.gateway},${crypto.encrypt(JSON.stringify(i))},${v.original ?? null})`;
       const liabilities = [...board.liabilities, { creditor: 'Salary', due: board.net }];
+      if (extra)
+        liabilities.push({
+          creditor: 'Other payroll',
+          due: money(
+            amount(board.cost) - amount(extra.fields.gross) + amount(extra.fields.otherDeductions),
+          ),
+        });
       requireThat(
         liabilities.reduce((n, x) => n + amount(x.due), 0) === amount(board.cost),
         'Unbalanced payroll',
       );
       for (const x of liabilities)
-        if (amount(x.due))
+        if (!old && amount(x.due))
           await posting(
             tx,
             p,

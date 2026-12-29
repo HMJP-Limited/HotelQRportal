@@ -460,6 +460,38 @@ form(
   'Use the provider bank code and exact registered holder name. Verify against independent bank evidence before submission.',
 );
 form(
+  'ReplaceTransfer',
+  'Replace rejected payment',
+  'Settlement',
+  'treasury',
+  'original gateway net reference',
+  'Confirm final rejection and absence of a debit with the bank. Enter original transfer reference and choose the approved gateway. Never replace an uncertain or reversed payment.',
+);
+form(
+  'ExtraTransfer',
+  'Pay approved off-cycle item',
+  'Settlement',
+  'treasury',
+  'supplement gateway net reference',
+  'Confirm that the off-cycle review has never been paid. Independent approval sends a real transfer.',
+);
+form(
+  'TransferFees',
+  'Reconcile fees and VAT',
+  'Settlement',
+  'treasury',
+  'original fee taxAmount value reference',
+  'Enter a cleared transfer reference, fees, VAT and total bank debit. Confirm against the bank statement before approval.',
+);
+form(
+  'TransferCase',
+  'Investigate bank exception',
+  'Settlement',
+  'treasury',
+  'original owner deadline finding reference',
+  'Assign an exception with evidence. A reversal requires an independent bank credit reference. It never creates a new payment automatically.',
+);
+form(
   'Disburse',
   'Queue LIVE payroll',
   'Settlement',
@@ -689,6 +721,7 @@ const choices: Record<string, string[]> = {
   ],
   hold: ['Hold', 'Released'],
   learning: ['Optional', 'Required'],
+  finding: ['Investigating', 'Confirmed reversal', 'Confirmed paid'],
   activation: ['Paused', 'Live'],
   gateway: ['Paystack', 'Monnify', 'Flutterwave', 'CoralPay'],
   exchange: ['Disabled', 'Enabled'],
@@ -743,7 +776,7 @@ const choices: Record<string, string[]> = {
   requestType: ['Profile correction', 'Hours correction', 'Pay dispute', 'Confirm details'],
 };
 const currency =
-  'budget minimum floor ceiling basic housing transport other rent otherRelief value amount gross paye employeePension otherDeductions net employerCost liability withheld'.split(
+  'fee taxAmount budget minimum floor ceiling basic housing transport other rent otherRelief value amount gross paye employeePension otherDeductions net employerCost liability withheld'.split(
     ' ',
   );
 const defaults: Data = {
