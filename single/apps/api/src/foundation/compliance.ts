@@ -1,0 +1,132 @@
+import { amount, type Data, requireThat, dayOffset } from './model.js';
+import { type Entry, money } from './pay-engine.js';
+import { csv } from './annual.js';
+
+export const providers = [
+  'PayPen',
+  'PenCentral',
+  'PenSphere',
+  'NIBSS EPCCOS',
+  'Awabah',
+  'Pensol',
+  'PenRemit',
+  'Pencco',
+  'eTranzact',
+];
+export const columns = [
+  'employer',
+  'period',
+  'staff',
+  'employee',
+  'rsa',
+  'pfa',
+  'employeePension',
+  'employerPension',
+  'total',
+];
+export function mapping(text: string) {
+  const entries = text.split(/\r?\n/).map((line) => line.split('=').map((s) => s.trim()));
+  requireThat(
+    entries.length === columns.length &&
+      entries.every(
+        ([key, heading, ...extra]) =>
+          !extra.length && columns.includes(key) && /^[A-Za-z0-9][\w .()/&-]{0,70}$/.test(heading),
+      ) &&
+      new Set(entries.map((x) => x[0])).size === entries.length &&
+      new Set(entries.map((x) => x[1].toLowerCase())).size === entries.length,
+    'Provide each required pension column once with a unique header',
+  );
+  return entries;
+}
+export function providerFile(items: Data[], period: string, route?: Data) {
+  requireThat(
+    route?.activation === 'Live' && providers.includes(route.provider),
+    'Approve a pension file provider first',
+  );
+  const labels = mapping(route.instructions);
+  const pins = new Set<string>();
+  const lines = items
+    .filter((x) => x.period === period && amount(x.employeePension) + amount(x.employerPension) > 0)
+    .map((x) => {
+      const rsa = x.rsa.toUpperCase();
+      requireThat(
+        /^[A-Z0-9]{15}$/.test(rsa) && !pins.has(rsa) && x.pfa && x.pfa !== 'Check identifier',
+        'Check RSA PINs and pension administrators',
+      );
+      pins.add(rsa);
+      const row: Data = {
+        ...x,
+        rsa,
+        employer: route.employerCode,
+        total: money(amount(x.employeePension) + amount(x.employerPension)),
+      };
+      return Object.fromEntries(labels.map(([key, heading]) => [heading, row[key]]));
+    });
+  requireThat(lines.length, 'No mandatory contributions this month');
+  return csv(
+    labels.map((x) => x[1]),
+    lines,
+  );
+}
+export function obligations(rows: Entry[], today: string) {
+  return rows
+    .filter((r) => r.kind === 'Calendar')
+    .map((r) => {
+      const evidence = rows.find((x) => x.kind === 'Filing' && x.fields.calendar === r.id)?.fields;
+      const reply = rows.find(
+        (x) => x.kind === 'PortalReceipt' && x.fields.calendar === r.id,
+      )?.fields;
+      const { scheme, authority, deadline, owner } = r.fields;
+      const status = evidence
+        ? 'Filed with evidence'
+        : reply?.response === 'Rejected'
+          ? 'Rejected · correct and resubmit'
+          : deadline < today
+            ? 'Overdue'
+            : deadline <= dayOffset(today, 7)
+              ? 'Due within a week'
+              : 'Scheduled';
+      return {
+        scheme,
+        authority,
+        owner,
+        deadline,
+        status,
+        route: reply?.channelName || '—',
+        response: reply?.response || 'Awaiting submission',
+        receipt: reply?.reference || '—',
+        verified: evidence?.reference || '—',
+        amount: evidence?.value || '—',
+      };
+    })
+    .sort((a, b) => a.deadline.localeCompare(b.deadline));
+}
+export function comparison(lines: { number: string; details: Data }[], file: string) {
+  const records = new Map<string, number[]>();
+  for (const row of file.split(/\r?\n/)) {
+    const [number, ...values] = row.split(',').map((x) => x.trim());
+    requireThat(
+      number && values.length === 4 && !records.has(number),
+      'Use one staff number and four amounts per row',
+    );
+    records.set(
+      number,
+      values.map((x) => amount(x)),
+    );
+  }
+  requireThat(records.size === lines.length, 'Reconcile all employees');
+  return lines.map(({ number, details }) => {
+    const expected = records.get(number);
+    requireThat(expected, 'Unknown or missing employee');
+    const row: Data = { staff: number };
+    let ok = true;
+    for (const [i, key] of ['gross', 'paye', 'employeePension', 'net'].entries()) {
+      const delta = amount(details[key]) - expected[i];
+      row[key] = details[key];
+      row[key + 'Expected'] = money(expected[i]);
+      row[key + 'Variance'] = (delta < 0 ? '-' : '') + money(Math.abs(delta));
+      if (delta) ok = false;
+    }
+    return { ...row, result: ok ? 'Matched' : 'Review' };
+  });
+}

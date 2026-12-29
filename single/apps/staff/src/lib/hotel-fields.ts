@@ -107,7 +107,15 @@ type State = {
   } | null;
 
   finance: null | {
-    management?: { bills: Data[]; profit: Data[]; plan: Data[] };
+    management?: {
+      aging?: Data[];
+      counterparties?: Data[];
+      controls?: Data[];
+      activity?: Data[];
+      bills: Data[];
+      profit: Data[];
+      plan: Data[];
+    };
     checks: { missing: number; unposted: number; currency: number };
     ready: boolean;
     days: { day: string; clear: boolean; signed: boolean; outlets: Row[] }[];

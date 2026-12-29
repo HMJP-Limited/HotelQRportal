@@ -1,3 +1,4 @@
+import { verifyPunch, recordPunch } from './clock-punch.js';
 import { Body, Controller, Post, HttpCode } from '@nestjs/common';
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { PrismaClient } from '@prisma/client';
@@ -84,6 +85,12 @@ export class ClockBridge {
     private db: PrismaClient,
     private vault: PhoneEncryptionService,
   ) {}
+  @Post('punch')
+  @HttpCode(200)
+  async punch(@Body() body: unknown) {
+    const event = verifyPunch(body);
+    return this.db.$transaction((tx) => recordPunch(tx, this.vault, event));
+  }
   @Post('interval')
   @HttpCode(200)
   async receive(@Body() body: unknown) {

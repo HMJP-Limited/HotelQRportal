@@ -25,7 +25,10 @@ export function invoices(controls: Control[], day: string) {
       const paid = controls
         .filter((t) => t.kind === 'ApplyBill' && t.data.invoice === code && t.data.applied <= day)
         .reduce((s, t) => s + amount(t.data.total), 0);
-      const outstanding = amount(v.total) - paid;
+      const credited = controls
+        .filter((t) => t.kind === 'CreditBill' && t.data.invoice === code && t.data.applied <= day)
+        .reduce((s, t) => s + amount(t.data.total), 0);
+      const outstanding = amount(v.total) - paid - credited;
       return {
         code,
         party: v.party,
@@ -33,6 +36,7 @@ export function invoices(controls: Control[], day: string) {
         due: v.day,
         face: v.total,
         paid: money(paid),
+        credited: money(credited),
         outstanding: money(outstanding),
         status: !outstanding ? 'Settled' : v.day < day ? 'Overdue' : 'Scheduled',
       };
@@ -95,7 +99,60 @@ export async function managementBook(c: Book, day: string, names: Account[]) {
       remaining: budget ? normal(amount(budget) - cost) : '—',
     };
   });
-  return { bills, plan, profit };
+  const activity = c.controls
+    .filter((t) => ['CreditBill', 'ApplyBill'].includes(t.kind) && t.data.applied <= day)
+    .map(({ kind, data: d }) => ({
+      day: d.applied,
+      invoice: d.invoice,
+      method: kind === 'CreditBill' ? 'Credit note' : d.tender,
+      reference: d.reference,
+      total: d.total,
+    }));
+  const sum = (rows: typeof bills) => rows.reduce((s, b) => s + amount(b.outstanding), 0);
+  const sides = ['Payable', 'Receivable'];
+  const aging = sides.map((side) => {
+    const list = bills.filter((b) => b.side === side);
+    const bucket = (min: number, max: number) =>
+      money(
+        sum(list.filter((b) => b.due <= dayOffset(day, -min) && b.due > dayOffset(day, -max - 1))),
+      );
+    return {
+      side,
+      current: money(sum(list.filter((b) => b.due >= day))),
+      '1–30': bucket(1, 30),
+      '31–60': bucket(31, 60),
+      '61–90': bucket(61, 90),
+      '91+': money(sum(list.filter((b) => b.due < dayOffset(day, -90)))),
+      total: money(sum(list)),
+    };
+  });
+  const counterparties = sides.flatMap((side) =>
+    [...new Set(bills.filter((b) => b.side === side).map((b) => b.party))].map((party) => {
+      const list = bills.filter((b) => b.side === side && b.party === party);
+      return {
+        side,
+        party,
+        invoices: String(list.length),
+        overdue: money(sum(list.filter((b) => b.due < day))),
+        outstanding: money(sum(list)),
+      };
+    }),
+  );
+  const balances = await tx.$queryRaw<
+    { account: string; n: string }[]
+  >`select account,coalesce(sum(case when debit=account then amount else 0 end - case when credit=account then amount else 0 end),0)::text n from (values ('Trade payables'),('Company receivables')) a(account) left join store_effective24 on property_id=${p} and (created at time zone ${zone})::date<=${day}::date and account in (debit,credit) group by account`;
+  const controls = balances.map(({ account, n }) => {
+    const payable = account === 'Trade payables',
+      ledger = payable ? -Number(n) : Number(n),
+      sub = sum(bills.filter((b) => b.side === (payable ? 'Payable' : 'Receivable')));
+    return {
+      account,
+      ledger: normal(ledger),
+      invoices: money(sub),
+      difference: normal(ledger - sub),
+    };
+  });
+  return { bills, plan, profit, activity, aging, counterparties, controls };
 }
 
 export async function manage(c: Ctx, k: string, v: Data, id: string, names: Account[]) {
@@ -138,7 +195,8 @@ export async function manage(c: Ctx, k: string, v: Data, id: string, names: Acco
     );
     return save(c, k, v.code, { ...v, issued: today }, id);
   }
-  if (k === 'ApplyBill') {
+  if (k === 'ApplyBill' || k === 'CreditBill') {
+    const offset = k === 'CreditBill' ? lookup(c, 'TradeBill', v.invoice)?.data.ledger : v.tender;
     const bill = invoices(c.controls, today).find((b) => b.code === v.invoice);
     requireThat(
       bill &&
@@ -153,8 +211,8 @@ export async function manage(c: Ctx, k: string, v: Data, id: string, names: Acco
       id,
       lookup(c, 'TradeBill', v.invoice)!.data.location,
       v.reference,
-      payable ? 'Trade payables' : v.tender,
-      payable ? v.tender : 'Company receivables',
+      payable ? 'Trade payables' : offset!,
+      payable ? offset! : 'Company receivables',
       amount(v.total),
     );
     return save(c, k, id, { ...v, applied: today }, id);

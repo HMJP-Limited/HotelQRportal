@@ -527,6 +527,39 @@ it('separates employee records, approvals, previews, provider totals and self-se
     exports: 'Enabled',
     reference,
   });
+  await submit(admin, manager, 'ClockModel', {
+    deviceCode: 'East',
+    activation: 'Live',
+    terminalModel: 'UA760',
+    reference,
+  });
+  vi.stubEnv('LADYLYNX_CLOCKS', JSON.stringify({ [propertyId]: { East: key } }));
+  for (const direction of ['IN', 'OUT']) {
+    const event = {
+      hotel: propertyId,
+      device: 'East',
+      timestamp: Date.now(),
+      eventId: 'sample' + direction,
+      model: 'UA760',
+      number: 'QA001',
+      at: '2026-03-01T' + (direction === 'IN' ? '08' : '17') + ':00',
+      direction,
+      breakMinutes: 0,
+      outlet: 'Bar',
+    };
+    const punch = {
+      ...event,
+      signature: createHmac('sha256', key)
+        .update(JSON.stringify(['punch-v1', ...Object.values(event)]))
+        .digest('hex'),
+    };
+    await expect(device.punch({ ...punch, outlet: 'other' })).rejects.toThrow();
+    const result = await device.punch(punch);
+    expect(result.duplicate).toBe(false);
+    if (direction === 'OUT') await approve(b, result.id.slice(0, 36));
+    expect((await device.punch(punch)).duplicate).toBe(true);
+  }
+  vi.unstubAllEnvs();
   expect((await fetchFile(pay, 'PAYESchedule', { id: run, group: 'Test' })).toString()).toContain(
     'QA001',
   );
@@ -535,6 +568,31 @@ it('separates employee records, approvals, previews, provider totals and self-se
   await expect(fetchFile(pay, 'PensionDraft', { id: run })).rejects.toThrow();
   const route = { employerCode: 'DEMO', activation: 'Live', reference };
   const mapping = { pfa: 'Sample', pfaCode: '001', reference };
+  const calendar = await submit(admin, manager, 'Calendar', {
+    scheme: 'Employee pension',
+    authority: 'Test',
+    deadline: '2026-02-01',
+    owner: 'Payroll',
+    reference,
+  });
+  const receipt = { calendar, channelName: 'PenCentral', day: '2026-01-31', reference };
+  await expect(
+    create(pay, 'PortalReceipt', { ...receipt, response: 'Accepted' }),
+  ).rejects.toThrow();
+  for (const response of ['Submitted', 'Rejected', 'Submitted', 'Accepted'])
+    await submit(pay, reviewer, 'PortalReceipt', { ...receipt, response });
+  expect((await fetchFile(pay, 'ComplianceRegister', { id: run })).toString()).toContain(
+    'Accepted',
+  );
+  await expect(fetchFile(worker, 'ComplianceRegister', { id: run })).rejects.toThrow();
+  await submit(admin, manager, 'FileProvider', {
+    ...route,
+    provider: 'PenCentral',
+    instructions: 'employer period staff employee rsa pfa employeePension employerPension total'
+      .split(' ')
+      .map((x) => x + '=' + x)
+      .join('\n'),
+  });
   await submit(admin, manager, 'PensionRoute', route);
   await submit(admin, manager, 'PensionCode', mapping);
   await expect(fetchFile(worker, 'PensionDraft', { id: run })).rejects.toThrow();
@@ -787,6 +845,10 @@ it('separates employee records, approvals, previews, provider totals and self-se
   const [date] = await db.$queryRaw<
     { day: string }[]
   >`select (now() at time zone 'Africa/Lagos')::date::text as "day"`;
+  await expect(create(reviewer, 'Readiness', { day: date.day, reference })).rejects.toThrow(
+    'Resolve overdue',
+  );
+  await submit(reviewer, other, 'Filing', { calendar, day: receipt.day, value: '200', reference });
   await submit(reviewer, other, 'Readiness', { day: date.day, reference });
   const accountNo = '1234561111',
     bankCode = '044',
@@ -800,6 +862,21 @@ it('separates employee records, approvals, previews, provider totals and self-se
     verifiedThrough,
     reference,
   });
+  const parallel = {
+    run: next,
+    providerLines: [
+      'QA001',
+      netLine.gross,
+      netLine.paye,
+      netLine.employeePension,
+      netLine.net,
+    ].join(','),
+    reference,
+  };
+  await expect(
+    create(pay, 'ParallelCheck', { ...parallel, providerLines: 'wrong,1,1,1,1' }),
+  ).rejects.toThrow();
+  await submit(pay, reviewer, 'ParallelCheck', parallel);
   const order = { gateway, run: next, net: netLine.net, reference: 'batch' };
   await expect(create(clerk, 'Disburse', order)).rejects.toThrow();
   vi.stubEnv(
@@ -809,6 +886,13 @@ it('separates employee records, approvals, previews, provider totals and self-se
     }),
   );
   try {
+    await submit(admin, manager, 'GatewayTest', {
+      gateway,
+      vault: 'primary',
+      verifiedThrough,
+      reference,
+      instructions: 'acct1\nsend2\ntime3\nrej04\nrev05',
+    });
     await submit(admin, manager, 'PayoutPolicy', {
       gateway,
       activation: 'Live',

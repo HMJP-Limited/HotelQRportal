@@ -79,6 +79,10 @@ function Accounts({
               [
                 ['Month to date by department', f.management.profit],
                 ['Invoices and scheduled payments', f.management.bills],
+                ['Receivables and payables ageing', f.management.aging ?? []],
+                ['Counterparty balances', f.management.counterparties ?? []],
+                ['Trade ledger reconciliation', f.management.controls ?? []],
+                ['Invoice payment and credit history', f.management.activity ?? []],
                 ['Projected cash including overdue invoices', f.management.plan],
               ] as [string, Data[]][]
             ).map(([title, rows]) => (

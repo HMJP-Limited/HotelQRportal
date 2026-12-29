@@ -280,6 +280,15 @@ form(
   true,
 );
 form(
+  'CreditBill',
+  'Record a credit note',
+  'Accounts',
+  'finance',
+  'invoice total reference',
+  'Reverse part or all of an unpaid invoice against its original account. Enter the credit note reference.',
+  true,
+);
+form(
   'ApplyBill',
   'Apply invoice payment',
   'Accounts',

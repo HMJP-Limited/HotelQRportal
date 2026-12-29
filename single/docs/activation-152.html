@@ -1,0 +1,48 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>LadyLynx POS | Integration sourcing &amp; acceptance</title>
+<style>
+@page{size:A4;margin:0}*{box-sizing:border-box}body{margin:0;background:#edf2f3;color:#152b45;font:15px/1.48 Arial,sans-serif}section{background:white;margin:auto;width:210mm;min-height:297mm;padding:17mm;position:relative;break-after:page}section:last-child{break-after:auto}header,footer{display:flex;justify-content:space-between;align-items:center;color:#065c52;font-size:13px;font-weight:bold;letter-spacing:1px}header{border-top:5px solid #096c63;padding-top:14px}footer{position:absolute;bottom:14mm;left:17mm;right:17mm;border-top:1px solid #cadad9;padding-top:10px}h1{font-size:34px;line-height:1.15;margin:26px 0 14px}h2{font-size:20px;margin:22px 0 7px}p{margin:7px 0 12px}aside{padding:14px 18px;background:#e6f5f0;border-left:4px solid #087468;margin:17px 0}table{border-collapse:collapse;width:100%;font-size:14px}th{background:#173650;color:white;text-align:left}td,th{padding:10px;vertical-align:top;border-bottom:1px solid #cbdcdc}td:first-child{font-weight:bold;width:25%}a{color:#075f83}code,pre{font-size:13px}pre{background:#eef3f7;padding:12px}li{margin-bottom:7px}
+section:last-child{font-size:14px;line-height:1.38}section:last-child h2{margin-top:14px}</style>
+<section><header>LadyLynx POS <span>RC48.152 &nbsp; / &nbsp; PEOPLE &amp; PAYROLL</span></header>
+<h1>Attendance device sourcing</h1>
+<p>Start with one pilot terminal. Ask for an anonymised IN and OUT export before purchasing a licence. Verify that event IDs survive a reboot, a network outage and a second export.</p>
+<aside><b>What works now</b> &nbsp; Seven configurable file profiles accept verified attendance events. Testing used synthetic data. Each supplier still needs to confirm the precise export format, model and firmware. Direct reader communication remains unverified.</aside>
+<table><tr><th>Device</th><th>Public starting point</th><th>Request from the supplier</th></tr>
+<tr><td>ZKTeco UA760</td><td><a href="https://zkteco.com/en/UAseries/UA760">Terminal specifications</a> and <a href="https://www.zkteco.com/en/ZKBioTime_API">ZKBio Time API</a></td><td>USB log sample, firmware, ADMS option and API licence if using a server.</td></tr>
+<tr><td>SpeedFace-V5L</td><td><a href="https://www.zkteco.com/en/SpeedFaceSeries/SpeedFace-V5L-Series">Series variants</a></td><td>Exact suffix, attendance status codes and successful verification indicator.</td></tr>
+<tr><td>Hikvision DS-K1T673</td><td><a href="https://tpp.hikvision.com/solutions/TimeAttendance-Integration">Attendance integration</a></td><td>Regional suffix and event sample with serial number, local time, employee ID and direction. Confirm ISAPI access.</td></tr>
+<tr><td>Suprema BioStation 2, 2a and 3</td><td><a href="https://supremainc.github.io/g-sdk/python/quick/">G-SDK quickstart</a></td><td>Confirm each model and firmware combination, gateway access, T&amp;A key mapping and an event log per model.</td></tr>
+<tr><td>SecuGen Hamster Pro 20</td><td><a href="https://secugen.com/products/sdk/">Windows SDK</a></td><td>Compatible driver, staffed Windows kiosk and a trusted application that verifies locally and exports the result. This USB reader needs a host.</td></tr></table>
+<h2>What to send for validation</h2><p>Provide made-up employee numbers, unique event IDs, local dates, directions, unpaid break minutes and success or failure codes. Include an overnight shift, a repeated record and an unsuccessful scan. Keep fingerprint templates, photographs, real staff details and keys out of samples.</p>
+<footer>Acquisition checklist <span>01 / 03</span></footer></section>
+<section><header>LadyLynx POS <span>RC48.152 &nbsp; / &nbsp; FINANCE</span></header>
+<h1>Pensions, filings and transfers</h1>
+<p>The <a href="https://www.pencom.gov.ng/wp-content/uploads/2025/11/Listed-PPSSP-Links-1-2.pdf">PenCom provider list</a> identifies nine options. Start with PayPen or PenCentral for an API discussion. Confirm current approval, fees and onboarding directly before selection.</p>
+<table><tr><th>Route</th><th>Public information</th><th>What Finance needs to obtain</th></tr>
+<tr><td><a href="https://paypen.ng/docs/employer/schedule-creation">PayPen</a></td><td>Employer schedule examples</td><td>Approved HTTPS sandbox, credentials via a vault, PFA code list, status and duplicate handling.</td></tr>
+<tr><td><a href="https://www.pencentral.ng/developer">PenCentral</a></td><td>Developer information</td><td>Employer onboarding, current schema, sandbox, test PINs and acknowledgement sample.</td></tr>
+<tr><td><a href="https://pensphere.ng/">PenSphere</a></td><td>Schedule upload workflow</td><td>Current workbook and validation rules. Use the official workbook if CSV is unsupported.</td></tr>
+<tr><td>Other routes</td><td><a href="https://penpay.com.ng/">Awabah</a>, <a href="https://payyourpensions.com/">Pensol</a>, <a href="https://penremit.ng/">PenRemit</a>, <a href="https://epccos.nibss-plc.com.ng/EPCCOS">NIBSS EPCCOS</a>, <a href="https://pencco.ng/">Pencco</a>, <a href="https://pensiongateway.com/">eTranzact</a></td><td>Ask each shortlisted provider for a blank upload template, field formats, employer code requirements, test portal and rejected-file example.</td></tr></table>
+<aside>QR Admin selects one active mandatory pension CSV layout. Map each of the nine fields shown in the form once. Confirm staff IDs, RSA PINs, PFAs and both contribution totals before manual upload. Provider acceptance and independent filing evidence are separate steps.</aside>
+<h2>Filing evidence</h2><p>For PAYE, pension, NHF, health, NSITF and ITF, source current templates, employer identifiers, deadlines and receipt requirements from each applicable authority. Assign an owner, download the reviewed worksheets, file through the authorised channel and record the response. Correct rejected filings before submitting evidence for independent review.</p>
+<h2>Bank transfer testing</h2><p>Use <a href="https://paystack.com/docs/api/transfer/">Paystack</a>, <a href="https://developers.monnify.com/">Monnify</a>, <a href="https://developer.flutterwave.com/v3.0/reference/create-a-transfer">Flutterwave</a> and <a href="https://www.coralpay.com/products-and-services/fast-channel">CoralPay Fast Channel</a> merchant test accounts. Request test bank details, host and IP rules, signed callbacks and status enquiries. For CoralPay, confirm the supplied Fast Channel v1.1.2 document is current. Bank Link covers collections.</p>
+<footer>Finance onboarding <span>02 / 03</span></footer></section>
+<section><header>LadyLynx POS <span>RC48.152 &nbsp; / &nbsp; PILOT</span></header>
+<h1>Run a controlled pilot</h1>
+<h2>1 &nbsp; Validate the terminal file offline</h2>
+<p>Use Python 3.10 or newer in a private, encrypted working directory. Use one device and outlet per file. These headings illustrate the UA760 profile. Replace with the verified supplier mapping. JSON Lines also accepts the same fields.</p>
+<pre>ID,User ID,Time,State,Verified,Break
+A1,001,2026-01-01 08:00,IN,1,0
+A2,001,2026-01-01 17:00,OUT,1,30
+
+python3 attendance_bridge.py UA760 HOTEL East Bar sample.csv</pre>
+<p>For custom headings pass <code>--columns "id,staff,time,direction,success,break"</code> in that order. Use local hotel time, explicit IN or OUT and verified success. The server works at minute precision. Reject ambiguous directions and resolve clock drift before importing.</p>
+<h2>2 &nbsp; Test replay with no live payroll</h2>
+<p>Add <code>--queue east.sqlite</code> for durable staging. Protect this file with restricted OS permissions. Approve the terminal and exact model, enable timekeeping and clock tools, then provision a unique random signing key in the server and relay secret stores. Set <code>LADYLYNX_CLOCK_KEY</code> only on the relay. The server uses <code>LADYLYNX_CLOCKS</code> indexed by hotel and device.</p>
+<p>Only in an approved environment, add <code>--submit</code> followed by the HTTPS API origin. Retry the same file and queue after a timeout. Investigate rejected events before resuming. Check paired intervals in HR review and compare hours against the rota. Avoid importing the same punches through the completed interval tool.</p>
+<h2>3 &nbsp; Compare payroll independently</h2>
+<p>Complete two independently closed pilot periods. Compare a reconciled run with a separately calculated register using one row per employee in NGN.</p>
+<pre>Staff number, gross, PAYE, employee pension, net   (omit header)
+001,150000.00,8000.00,9000.00,133000.00</pre>
+<p>Resolve even a one-kobo difference. Record distinct merchant test references for account verification, transfer, timeout, rejection and reversal. Check expiry, beneficiary approvals and limits. Review credit notes, ageing and ledger variances with Finance.</p>
+<aside><b>Release decision</b> &nbsp; Keep real payments and automated filings disabled until the relevant external tests and independent approvals are complete. Never send secrets in chat.</aside>
+<footer>Technical acceptance <span>03 / 03</span></footer></section></html>

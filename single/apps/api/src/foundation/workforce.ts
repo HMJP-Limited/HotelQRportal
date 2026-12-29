@@ -1,3 +1,5 @@
+import { comparison, mapping, providerFile, obligations } from './compliance.js';
+import { csv } from './annual.js';
 import { pensionDraft, filingPack, annualStatement, register, schedule } from './annual.js';
 import { setup, type Sheet } from './workforce-board.js';
 import { balance, credentials, type Instruction } from './pay-gateways.js';
@@ -188,6 +190,14 @@ export async function workforce(
   const profileKey = (gateway: string) =>
     rows.find((x) => x.kind === 'Merchant' && x.fields.gateway === gateway)?.fields.vault ??
     'primary';
+  const certified = (gateway: string) =>
+    (rows.find(
+      (x) =>
+        x.kind === 'GatewayTest' &&
+        x.fields.gateway === gateway &&
+        x.fields.vault === profileKey(gateway),
+    )?.fields.verifiedThrough ?? '') >= hotel.today;
+  const provider = rows.find((r) => r.kind === 'FileProvider')?.fields;
   const employees = rows.filter((x) => x.kind === 'Employee');
   const profile = (id: string) =>
     rows.find((x) => x.kind === 'Profile' && x.fields.employee === id) ??
@@ -263,6 +273,7 @@ export async function workforce(
       ].includes(k)
     )
       return treasury || review;
+    if (['PortalReceipt', 'ParallelCheck'].includes(k)) return pay || review;
     if (k === 'Reconcile') return review;
     if (k === 'Payment') return review || treasury;
     if (['Destination', 'Disburse', 'Bank'].includes(k)) return review || treasury;
@@ -300,6 +311,7 @@ export async function workforce(
       ].includes(r.kind)
     )
       return review;
+    if (['PortalReceipt', 'ParallelCheck'].includes(r.kind)) return review && !pay;
     if (r.kind === 'Grant') return admin;
     if (r.kind === 'Run' || r.kind === 'Supplement') return review && !pay;
     if (r.kind === 'Reconcile') return review && rows.find((x) => x.id === v.run)?.author !== who;
@@ -551,6 +563,9 @@ export async function workforce(
   if (
     input &&
     [
+      'ComplianceRegister',
+      'PensionExchange',
+      'PayrollVariance',
       'Journal',
       'Register',
       'Liabilities',
@@ -573,6 +588,36 @@ export async function workforce(
       run?.lines && rows.some((x) => x.kind === 'Reconcile' && x.fields.run === run.id),
       'Reconcile the preview first',
     );
+    if (input.kind === 'ComplianceRegister') {
+      const tracker = obligations(rows, hotel.today);
+      requireThat(tracker.length, 'Set up the compliance calendar first');
+      await audit('Download obligations register ' + run.id);
+      return { content: csv(Object.keys(tracker[0]), tracker) };
+    }
+    if (input.kind === 'PayrollVariance') {
+      const baseline = rows.find((x) => x.kind === 'ParallelCheck' && x.fields.run === run.id);
+      requireThat(baseline, 'Approve a parallel payroll check first');
+      const delta = comparison(run.lines, baseline.fields.providerLines);
+      await audit('Parallel check ' + baseline.id);
+      return { content: csv(Object.keys(delta[0]), delta) };
+    }
+    if (input.kind === 'PensionExchange') {
+      requireThat(provider, 'Choose a pension file route first');
+      const content = providerFile(
+        register(reconciled, rows, run.fields.period),
+        run.fields.period,
+        provider,
+      );
+      await audit(
+        'Mandatory pension CSV ' +
+          provider.provider +
+          ' ' +
+          run.id +
+          ' ' +
+          digest(Buffer.from(content, 'base64')),
+      );
+      return { content };
+    }
     if (input.kind === 'PensionDraft') {
       const content = pensionDraft(
         register(reconciled, rows, run.fields.period),
@@ -707,7 +752,7 @@ export async function workforce(
       return { ok: true };
     }
     requireThat(
-      current && current.reference === input.fields.reference,
+      current && !current.device && current.reference === input.fields.reference,
       'Refresh your active shift',
     );
     await tx.$executeRaw`delete from workforce_clock where property_id=${p} and employee=${me.id}`;
@@ -880,6 +925,7 @@ export async function workforce(
           return {
             gateway,
             profile: key,
+            certification: certified(gateway) ? 'Current' : 'Test evidence required',
             status,
             available: available ?? 'Unknown',
             asOf: sample?.sampled ?? sample?.day ?? '—',
@@ -912,22 +958,46 @@ export async function workforce(
       });
     }
     if (review || pay || admin) {
-      const due = rows
-        .filter((r) => r.kind === 'Calendar')
-        .map((x) => ({
-          scheme: x.fields.scheme,
-          authority: x.fields.authority,
-          deadline: x.fields.deadline,
-          owner: x.fields.owner,
-          status: rows.some((r) => r.kind === 'Filing' && r.fields.calendar === x.id)
-            ? 'Filed with evidence'
-            : x.fields.deadline < hotel.today
-              ? 'Overdue'
-              : x.fields.deadline <= dayOffset(hotel.today, 7)
-                ? 'Due within a week'
-                : 'Scheduled',
-        }))
-        .sort((a, b) => a.deadline.localeCompare(b.deadline));
+      const due = obligations(rows, hotel.today);
+      sheets.push({
+        area: 'Compliance',
+        title: 'Filing calendar and provider responses',
+        rows: due,
+      });
+      sheets.push({
+        area: 'Compliance',
+        title: 'Pension file route',
+        rows: [
+          {
+            provider: provider?.provider ?? 'Choose a provider in QR Admin',
+            export: provider?.activation === 'Live' ? 'Mandatory contributions CSV' : 'Disabled',
+            submission: 'Manual portal upload',
+          },
+        ],
+      });
+      if (pay || review)
+        sheets.push({
+          area: 'Compliance',
+          title: 'Parallel payroll checks',
+          rows: reconciled.flatMap((run) => {
+            const baseline = rows.find(
+              (t) => t.kind === 'ParallelCheck' && t.fields.run === run.id,
+            );
+            return [
+              {
+                period: run.fields.period,
+                reference: run.fields.reference,
+                status: baseline
+                  ? comparison(run.lines!, baseline.fields.providerLines).some(
+                      (r) => r.result === 'Review',
+                    )
+                    ? 'Resolve differences'
+                    : 'Matched'
+                  : 'Awaiting comparison',
+              },
+            ];
+          }),
+        });
       sheets.push({
         area: 'Overview',
         title: 'Statutory deadlines and filing evidence',
@@ -1330,6 +1400,52 @@ export async function workforce(
     delete copy.merchant;
     validate(k, copy);
   } else validate(k, v);
+  if (k === 'ClockModel') {
+    requireThat(
+      rows.some((x) => x.kind === 'ClockDevice' && x.fields.deviceCode === v.deviceCode),
+      'Register this terminal first',
+    );
+  }
+  if (k === 'FileProvider') {
+    mapping(v.instructions);
+    requireThat(/^[a-zA-Z0-9_-]{1,40}$/.test(v.employerCode), 'Verify employer code');
+  }
+  if (k === 'GatewayTest') {
+    const tests = v.instructions.split(/\r?\n/).map((x) => x.trim());
+    requireThat(
+      v.vault === profileKey(v.gateway) &&
+        v.verifiedThrough >= hotel.today &&
+        tests.length === 5 &&
+        new Set(tests).size === 5 &&
+        tests.every((x) => x.length >= 4),
+      'Check merchant, expiry and five different provider test references',
+    );
+  }
+  if (k === 'ParallelCheck') {
+    const run = reconciled.find((x) => x.id === v.run);
+    requireThat(run?.lines, 'Choose a reconciled run');
+    comparison(run.lines, v.providerLines);
+  }
+  if (k === 'PortalReceipt') {
+    const previous = rows.find((x) => x.kind === k && x.fields.calendar === v.calendar);
+    requireThat(
+      v.day <= hotel.today &&
+        rows.some((x) => x.kind === 'Calendar' && x.id === v.calendar) &&
+        !rows.some((x) => x.kind === 'Filing' && x.fields.calendar === v.calendar) &&
+        (!previous ||
+          (previous.fields.day <= v.day &&
+            previous.fields.response !== 'Accepted' &&
+            (previous.fields.response === 'Submitted'
+              ? v.response !== 'Submitted'
+              : v.response === 'Submitted'))) &&
+        (previous || v.response === 'Submitted') &&
+        !rows.some(
+          (x) =>
+            x.kind === k && x.fields.reference === v.reference && x.fields.calendar !== v.calendar,
+        ),
+      'Check obligation, receipt, date and submission sequence',
+    );
+  }
   if (k === 'Custody') {
     const item = rows.find(
       (r) => r.kind === k && r.fields.assetTag.toLowerCase() === v.assetTag.toLowerCase(),
@@ -1426,6 +1542,7 @@ export async function workforce(
     }
   }
   if (k === 'PayoutPolicy' && v.activation === 'Live') {
+    requireThat(certified(v.gateway), 'Approve gateway test evidence first');
     requireThat(
       admin && amount(v.value) > 0 && v.verifiedThrough >= hotel.today,
       'Verify the payout limit and expiry',
@@ -1527,6 +1644,19 @@ export async function workforce(
       : reconciled.find((r) => r.id === id);
 
     const policy = rows.find((r) => r.kind === 'PayoutPolicy' && r.fields.gateway === v.gateway);
+    requireThat(certified(v.gateway), 'Renew the merchant test evidence');
+    if (k === 'Disburse') {
+      const baseline = rows.find((x) => x.kind === 'ParallelCheck' && x.fields.run === id);
+      requireThat(
+        run?.lines &&
+          baseline &&
+          comparison(run.lines, baseline.fields.providerLines).every(
+            (x) => x.result === 'Matched',
+          ) &&
+          !all.some((x) => x.kind === 'ParallelCheck' && x.fields.run === id && !x.decision),
+        'Resolve all parallel payroll differences before release',
+      );
+    }
     const ready = rows.find((r) => r.kind === 'Readiness');
     requireThat(
       desk &&
@@ -2282,6 +2412,17 @@ export async function workforce(
     );
   if (k === 'Filing') {
     unique('calendar');
+    const response = rows.find(
+      (x) => x.kind === 'PortalReceipt' && x.fields.calendar === v.calendar,
+    );
+    requireThat(
+      v.day <= hotel.today &&
+        (!response || (response.fields.response === 'Accepted' && response.fields.day <= v.day)) &&
+        !all.some(
+          (x) => x.kind === 'PortalReceipt' && !x.decision && x.fields.calendar === v.calendar,
+        ),
+      'Confirm acceptance and filing date first',
+    );
     requireThat(
       rows.some((x) => x.id === v.calendar && x.kind === 'Calendar'),
       'Unknown obligation',

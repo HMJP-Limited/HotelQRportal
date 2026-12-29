@@ -1,4 +1,4 @@
-import { manage, invoices, accrue, monthEnds } from './management-accounts.js';
+import { managementBook, manage, invoices, accrue, monthEnds } from './management-accounts.js';
 import { activation } from './activation.js';
 import { inventoryPlan as reviewPlan } from './inventory-onboarding.js';
 import { randomUUID as uuid } from 'node:crypto';
@@ -1485,6 +1485,26 @@ it('allocates trade balances, rejects excess payments and accrues once per calen
     invoices((await context(tx, p, owner)).controls, today),
   );
   expect(state[0].outstanding).toBe('100.00');
+  const credit = { invoice: invoice.code, total: '20', reference: 'CN1' };
+  await entry('CreditBill', credit);
+  await expect(entry('CreditBill', credit)).rejects.toThrow();
+  await expect(entry('CreditBill', { ...credit, total: '81', reference: 'CN2' })).rejects.toThrow();
+  expect(
+    (
+      await db.$transaction(async (tx) => invoices((await context(tx, p, owner)).controls, today))
+    )[0].outstanding,
+  ).toBe('80.00');
+  const book = await db.$transaction(async (tx) =>
+    managementBook(await context(tx, p, owner), today, []),
+  );
+  expect(book.controls.find((c) => c.account === 'Trade payables')).toMatchObject({
+    ledger: '80.00',
+    invoices: '80.00',
+    difference: '0.00',
+  });
+  expect(book.aging[0].current).toBe('80.00');
+  expect(book.activity).toHaveLength(2);
+  expect(book.counterparties[0].outstanding).toBe('80.00');
   expect(monthEnds('2028')[1]).toBe('2028-02-29');
   const future = dayOffset(today, 32).slice(0, 7) + '-01';
   await entry('AccrualPlan', {

@@ -236,6 +236,7 @@ export async function finance(c: Ctx, k: string, v: Data, id: string) {
       'OperatingBudget',
       'TradeBill',
       'ApplyBill',
+      'CreditBill',
       'CashPlan',
       'AccrualPlan',
       'StopAccrual',

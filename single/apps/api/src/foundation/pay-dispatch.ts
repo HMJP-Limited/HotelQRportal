@@ -74,11 +74,17 @@ export class PayrollDispatcher {
       if (r.prior === 'queued') {
         const settings = await this.db.$queryRaw<
           { id: string; kind: string; sealed: string; today: string }[]
-        >`select w.id,w.kind,w.sealed,(now() at time zone p."timeZone")::date::text today from workforce_records w join properties p on p.id=w.property_id where p.id=${p} and p.status='active' and w.kind in ('PayoutPolicy','Destination','Bank','SettlementPolicy') and w.decision='Approved' order by decided desc`;
+        >`select w.id,w.kind,w.sealed,(now() at time zone p."timeZone")::date::text today from workforce_records w join properties p on p.id=w.property_id where p.id=${p} and p.status='active' and w.kind in ('PayoutPolicy','Destination','Bank','SettlementPolicy','GatewayTest') and w.decision='Approved' order by decided desc`;
         const rows = settings.map((x) => ({
           ...x,
           f: (JSON.parse(this.vault.decrypt(x.sealed)) as { fields: Data }).fields,
         }));
+        const test = rows.find(
+          (x) =>
+            x.kind === 'GatewayTest' &&
+            x.f.gateway === i.gateway &&
+            x.f.vault === (i.vault ?? 'primary'),
+        );
         const policy = rows.find((x) => x.kind === 'PayoutPolicy' && x.f.gateway === i.gateway);
         const bank = rows.find((x) => x.kind === 'Bank' && x.f.employee === r.employee);
         const d = rows.find(
@@ -87,6 +93,8 @@ export class PayrollDispatcher {
         );
         requireThat(
           rows.find((x) => x.kind === 'SettlementPolicy')?.f.settlementDesk === 'Enabled' &&
+            test &&
+            test.f.verifiedThrough >= test.today &&
             policy?.id === i.policy &&
             policy.f.activation === 'Live' &&
             bank?.id === i.verification &&

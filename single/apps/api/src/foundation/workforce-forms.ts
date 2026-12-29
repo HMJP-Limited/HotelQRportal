@@ -1,3 +1,5 @@
+import { devices } from './clock-punch.js';
+import { providers, columns } from './compliance.js';
 import { creditors } from './payroll-settlement.js';
 import { z } from 'zod';
 import { amount, requireThat, type Data } from './model.js';
@@ -24,6 +26,48 @@ const form = (
   forms[kind] = { title, area, duty, keys: keys.split(' '), description };
 };
 
+form(
+  'ClockModel',
+  'Attendance device adapter',
+  'QR Admin',
+  'admin',
+  'deviceCode terminalModel activation reference',
+  'Register the terminal first. Approve the exact model and outlet before sending verified IN and OUT events. Pausing disables single punches.',
+);
+form(
+  'FileProvider',
+  'Pension schedule provider',
+  'QR Admin',
+  'admin',
+  'provider employerCode activation instructions reference',
+  'Choose one active CSV destination. Enter one field=header per line in template order. Include ' +
+    columns.join(', ') +
+    '. Live enables reviewed files only. No money or filings are sent.',
+);
+form(
+  'PortalReceipt',
+  'Track portal submission',
+  'Compliance',
+  'pay',
+  'calendar channelName response day reference',
+  'Record the provider or authority and its external acknowledgement. Follow up rejected submissions before independent verification.',
+);
+form(
+  'ParallelCheck',
+  'Parallel payroll check',
+  'Settlement',
+  'pay',
+  'run providerLines reference',
+  'Compare reconciled employee amounts. Enter one headerless row per employee with staff number, gross, PAYE, employee pension and net in NGN. Submit a corrected check after resolving differences.',
+);
+form(
+  'GatewayTest',
+  'Gateway acceptance evidence',
+  'QR Admin',
+  'admin',
+  'gateway vault verifiedThrough reference instructions',
+  'Record an independent provider test report and its expiry. Enter the test references for account verification, payment, timeout, rejection and reversal on separate lines. Use primary for the default profile.',
+);
 form(
   'Vacancy',
   'Vacancy approval',
@@ -751,6 +795,10 @@ const toggle: Record<string, string[]> = Object.fromEntries(
   features.map((k) => [k, ['Disabled', 'Enabled']]),
 );
 const choices: Record<string, string[]> = {
+  provider: providers,
+  terminalModel: [...devices],
+  response: ['Submitted', 'Accepted', 'Rejected'],
+
   step: [
     'Applied',
     'Interviewed',

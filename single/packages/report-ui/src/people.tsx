@@ -529,6 +529,7 @@ export function People({
     new Set([
       'Overview',
       'Reviews',
+      ...(state?.sheets?.filter((s) => s.rows.length).map((s) => s.area) ?? []),
       ...(state?.roster?.length ? ['Roster'] : []),
       ...forms.map((x) => x.area),
       ...records.map((x) => x.area),
@@ -675,6 +676,15 @@ export function People({
                 </table>
               </div>
             </details>
+          )}
+          {area === 'Compliance' && (
+            <section className="pp-scroll">
+              <h2>Statutory Compliance Centre</h2>
+              <p>
+                Review due dates, confirm amounts and retain separate payment and filing receipts.
+                Download schedules from a reconciled payroll run.
+              </p>
+            </section>
           )}
           {state.sheets
             ?.filter((s) => s.area === area && s.rows.length)
@@ -1231,6 +1241,36 @@ export function People({
                                     {kind === 'PAYESchedule' ? 'PAYE' : 'Pension'} · {group} CSV
                                   </button>
                                 ))}
+                              </div>
+                            </details>
+                          )}
+                          {state.canExport && r.reconciled && (
+                            <details>
+                              <summary>Pension provider and statutory returns</summary>
+                              <p>
+                                Download the reconciled schedule for the approved provider. Check
+                                its current template before upload. Record the receipt in
+                                Compliance.
+                              </p>
+                              <div className="pp-actions">
+                                {['PensionExchange', 'ComplianceRegister', 'PayrollVariance'].map(
+                                  (kind, i) => (
+                                    <button
+                                      key={kind}
+                                      type="button"
+                                      disabled={busy}
+                                      onClick={() => download(kind, { id: r.id })}
+                                    >
+                                      {
+                                        [
+                                          'Provider schedule CSV',
+                                          'Filing tracker CSV',
+                                          'Parallel payroll comparison CSV',
+                                        ][i]
+                                      }
+                                    </button>
+                                  ),
+                                )}
                               </div>
                             </details>
                           )}

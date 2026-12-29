@@ -117,7 +117,7 @@ export function schedule(
   requireThat(lines.length, 'No reconciled payroll');
   return csv(cols, lines);
 }
-function csv(cols: string[], lines: Data[]) {
+export function csv(cols: string[], lines: Data[]) {
   return Buffer.from(
     [cols, ...lines.map((l) => cols.map((k) => l[k]))]
       .map((row) =>
