@@ -518,6 +518,10 @@ export class OwnerOrdersController {
       methods: hotel.checkoutMethods.filter((m) =>
         ['manual_pos', 'manual_transfer', 'cash_on_delivery'].includes(m),
       ),
+      canSubmit: creator,
+      canBenefit:
+        people.some((u) => u.id === a.id) &&
+        (!reporting || reporting.config.grants.includes('statement')),
       canConvert: a.roles.some(
         (r) => r.propertyId === p && role(a, p, supervisor, r.outletId ?? undefined),
       ),
@@ -655,6 +659,7 @@ export class OwnerOrdersController {
       return {
         ...details,
         beneficiaryId: r.beneficiary,
+        inReportScope: full || outlets.includes(r.outlet_id),
         opening,
         closing,
         addition,

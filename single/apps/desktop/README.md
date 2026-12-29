@@ -1,6 +1,6 @@
 # HotelQR POS for Windows x64
 
-RC48.128 adds Super Admin acceptance on behalf and audited bulk beneficiary moves for executive orders.
+RC48.129 adds Super Admin acceptance on behalf and audited bulk beneficiary moves for executive orders.
 
 RC48.127 adds Supervisor and Stock Keeper dashboards with scoped duty queues and independent correction controls.
 

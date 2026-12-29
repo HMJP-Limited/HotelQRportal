@@ -998,6 +998,18 @@ function HotelCommandCenter({
             {section === 'team' ? (
               <TeamPage key={propertyId} initialPropertyId={propertyId} navigate={navigate} />
             ) : null}
+            {section.startsWith('executive/') && propertyId && (
+              <OwnerOrders
+                key={identity.id + propertyId + section}
+                admin
+                registerPage
+                page={section.slice('executive/'.length)}
+                navigatePage={(page) => navigate(('executive/' + page) as Section, propertyId)}
+                request={ownerApi}
+                operator={identity.id}
+                propertyId={propertyId}
+              />
+            )}
             {section === 'finance' ? (
               <>
                 <OwnerOrders

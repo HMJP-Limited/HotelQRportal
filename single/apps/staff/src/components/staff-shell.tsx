@@ -1,3 +1,4 @@
+import { ExecutiveLinks, useExecutiveMenu } from '../lib/executive-menu.js';
 import { connectStaffRealtime } from '../lib/realtime.js';
 import { balancePages, useBalanceRights } from '../features/shift-balances.js';
 import { KeyRound } from 'lucide-react';
@@ -530,6 +531,7 @@ function StaffWorkspace({
     supportEnabled,
     !!support.data?.chat,
   );
+  const executiveMenu = useExecutiveMenu(propertyId, user.id, online);
   const supportItems: StaffNavItem[] = [];
   if (!pos && !assistance && support.data && propertyId) {
     if (support.data.chat)
@@ -903,6 +905,7 @@ function StaffWorkspace({
           if ((event.target as HTMLElement).closest('a')) setDrawerOpen(false);
         }}
       >
+        <ExecutiveLinks menu={executiveMenu} />
         {!!pinned.length && <NavGroup title="Pinned" items={pinned} />}
         {[
           'Operations',
@@ -994,7 +997,7 @@ function StaffWorkspace({
       }}
       support={supportEnabled}
       attention={supportAttention.total}
-      executive={!!propertyId && online && !pos.practice}
+      executive={executiveMenu}
     />
   );
   const refreshWorkspace = (

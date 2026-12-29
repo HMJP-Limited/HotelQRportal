@@ -1,3 +1,4 @@
+import { ExecutiveLinks, useExecutiveMenu } from '../lib/executive-menu.js';
 import { OwnerOrders } from '@hotelqr/report-ui';
 import { saveOwnerStatement } from '../desktop/owner-statement.js';
 import { DesktopActions, LockTerminal, TerminalSettings } from '../desktop/toolbar.js';
@@ -136,6 +137,7 @@ export function RoleFrame({
     drawer = useRef<HTMLDialogElement>(null),
     account = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
+  const executiveMenu = useExecutiveMenu(property, user.id, online);
   const matches = nav.filter(([id, text]) =>
     (text + ' ' + (sections?.get(id) ?? section(id, finance, director)))
       .toLowerCase()
@@ -256,7 +258,7 @@ export function RoleFrame({
         guide={lookup}
         support={false}
         attention={0}
-        executive={false}
+        executive={executiveMenu}
       />
     );
   };
@@ -309,6 +311,7 @@ export function RoleFrame({
             {rows(nav.filter(([id]) => pinned.includes(id)))}
           </section>
         )}
+        <ExecutiveLinks menu={executiveMenu} role />
         {[...groups].map(([name, links]) => (
           <section key={name}>
             <h3>{name}</h3>

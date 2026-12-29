@@ -5,17 +5,22 @@ import { createPortal } from 'react-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { BookUser, X } from 'lucide-react';
 import './owner-orders.css';
+import { ExecutiveReport, executivePages, type ExecutivePage } from './executive-report.js';
 type Props = {
   propertyId: string;
   operator: string;
   admin?: boolean;
   reporting?: boolean;
   registerPage?: boolean;
+  page?: string;
+  startOrder?: ReactNode;
+  navigatePage?: (page: ExecutivePage) => void;
   request: <T>(url: string, options?: RequestInit) => Promise<T>;
   save?: (lines: string[]) => Promise<string>;
 };
 type Person = { id: string; name: string; employeeNumber?: string };
-type Entry = {
+export type Entry = {
+  inReportScope?: boolean;
   beneficiaryId: string;
   name: string;
   creatorName: string;
@@ -43,6 +48,7 @@ type Entry = {
     name: string;
     action: string;
     authority?: string;
+    batchId?: string;
     reason?: string;
     fromName?: string;
     toName?: string;
@@ -55,6 +61,8 @@ type Entry = {
 };
 type Data = {
   canReport?: boolean;
+  canSubmit?: boolean;
+  canBenefit?: boolean;
   canOpen?: boolean;
   today: string;
   zone: string;
@@ -897,10 +905,16 @@ function period(today: string, n: string) {
   return [start, end].map((d) => d.toISOString().slice(0, 10)) as [string, string];
 }
 export function OwnerOrders(p: Props) {
-  const [allDates, setAllDates] = useState(false);
+  const workspace = !!p.page;
+  const [allDates, setAllDates] = useState(workspace);
+  const [filtersOpen, setFiltersOpen] = useState(
+    () => typeof window === 'undefined' || window.innerWidth >= 760,
+  );
+  const [query, search] = useState('');
+  const [dimension, setDimension] = useState('Beneficiary');
   const Panel = p.registerPage ? RegisterPage : WindowBox;
   const [open, toggle] = useState(!!p.registerPage),
-    [view, change] = useState(p.registerPage ? 'all' : 'inbox'),
+    [localView, change] = useState(p.registerPage ? 'all' : 'inbox'),
     [range, set] = useState(['', '']),
     [filters, filter] = useState<string[]>([]),
     [msg, say] = useState('');
@@ -926,20 +940,24 @@ export function OwnerOrders(p: Props) {
     window.addEventListener('executive-order:review', review);
     return () => window.removeEventListener('executive-order:review', review);
   }, [p.propertyId, p.admin]);
+  const tabs = executivePages(inbox.data);
+  const view = p.page ?? localView;
+  const permitted = workspace ? tabs.some((t) => t.id === view) : true;
+  const dated = !['inbox', 'accounts', 'policy'].includes(view);
+  const summary = workspace && ['overview', 'reports', 'audit'].includes(view);
+  const apiView =
+    dated && (workspace || view === 'all') && allDates
+      ? 'history'
+      : ['overview', 'reports', 'requests', 'audit'].includes(view)
+        ? 'all'
+        : view;
   const report = useQuery({
     queryKey: [...key, view, allDates, ...range],
-    enabled: open && view !== 'inbox',
+    enabled: open && permitted && view !== 'inbox',
+    refetchInterval: workspace && dated ? 60000 : false,
     queryFn: () =>
       p
-        .request<Data>(
-          url(p) +
-            '?view=' +
-            (view === 'all' && allDates ? 'history' : view) +
-            '&from=' +
-            range[0] +
-            '&to=' +
-            range[1],
-        )
+        .request<Data>(url(p) + '?view=' + apiView + '&from=' + range[0] + '&to=' + range[1])
         .then(orderReport),
     retry: false,
     gcTime: 0,
@@ -950,8 +968,34 @@ export function OwnerOrders(p: Props) {
       ? inbox.data.entries.filter((r) => r.attention).length
       : 0;
   const keys = ['beneficiaryId', 'outlet', 'purpose', 'state'] as const;
-  const pool = d?.entries?.filter((r) => view !== 'mine' || r.mine) ?? [],
-    rows = pool.filter((r) => keys.every((k, i) => !filters[i] || filters[i] === r[k]));
+  const pool =
+      d?.entries?.filter((r) => {
+        if (view === 'mine') return r.mine;
+        if (view === 'requests') return r.own;
+        if (workspace && (summary || view === 'all'))
+          return inbox.data?.canReport ? r.inReportScope === true : r.mine || r.own;
+        return true;
+      }) ?? [],
+    rows = pool.filter(
+      (r) =>
+        keys.every((k, i) => !filters[i] || filters[i] === r[k]) &&
+        (!query.trim() ||
+          [
+            r.number,
+            r.dailyNumber,
+            r.id,
+            r.name,
+            r.creatorName,
+            r.destination,
+            r.outlet,
+            r.purpose,
+            ...r.lines.map((l) => l.name),
+            ...r.history.flatMap((h) => [h.name, h.reason, h.batchId]),
+          ]
+            .join(' ')
+            .toLowerCase()
+            .includes(query.trim().toLowerCase())),
+    );
   const stamp = (s: string) =>
     new Date(s).toLocaleString('en-GB', {
       timeZone: d?.zone,
@@ -974,9 +1018,9 @@ export function OwnerOrders(p: Props) {
   ];
   const age = (r: Entry) =>
     Math.max(0, Math.floor((Date.now() - Date.parse(r.created)) / 60000)) + ' min';
-  const oldest = pool.at(-1);
+  const oldest = rows.at(-1);
   const beginning =
-    view === 'all' && allDates
+    dated && (workspace || view === 'all') && allDates
       ? oldest
         ? new Intl.DateTimeFormat('sv-SE', { timeZone: d?.zone }).format(new Date(oldest.created))
         : d?.today
@@ -1031,14 +1075,14 @@ export function OwnerOrders(p: Props) {
       ),
     ]),
   ];
-  if (p.registerPage && !inbox.data?.canReport)
+  if (p.registerPage && (workspace ? !permitted : !inbox.data?.canReport))
     return (
       <p role="status">
         {inbox.isPending
           ? 'Checking report access…'
           : inbox.isError
             ? 'Unable to load the report.'
-            : 'Executive Order reporting permission is required.'}
+            : 'You do not have access to this Executive Orders page.'}
       </p>
     );
   return (
@@ -1066,27 +1110,71 @@ export function OwnerOrders(p: Props) {
       )}
       {open && (
         <Panel title="Executive orders" close={() => toggle(false)}>
-          <div className="oo-row">
-            {Object.entries({
-              ...(!p.reporting ? { inbox: 'To review', mine: 'My statement' } : {}),
-              ...(inbox.data?.admin ? { accounts: 'Executive accounts' } : {}),
-              ...(inbox.data?.canReport ? { all: 'Register' } : {}),
-              ...(p.admin && inbox.data?.admin ? { policy: 'Settings' } : {}),
-            }).map(([v, n]) => (
-              <button
-                key={v}
-                aria-pressed={view === v}
-                onClick={() => {
-                  change(v);
-                  filter([]);
-                  say('');
-                }}
-              >
-                {n}
-              </button>
-            ))}
-            <button onClick={() => void current.refetch()}>Refresh</button>
-          </div>
+          {workspace ? (
+            <div className="eo-head">
+              <div>
+                <small>
+                  {inbox.data?.hotel} ·{' '}
+                  {inbox.data?.canReport && (summary || view === 'all')
+                    ? 'Authorised outlets'
+                    : 'Executive orders'}
+                </small>
+                <h1>
+                  {view === 'overview'
+                    ? 'Executive orders'
+                    : tabs.find((t) => t.id === view)?.label}
+                </h1>
+              </div>
+              <div className="eo-tools">
+                {p.startOrder}
+                {dated && (
+                  <button aria-expanded={filtersOpen} onClick={() => setFiltersOpen(!filtersOpen)}>
+                    Filters
+                  </button>
+                )}
+                <button disabled={current.isFetching} onClick={() => void current.refetch()}>
+                  {current.isFetching ? 'Refreshing…' : 'Refresh'}
+                </button>
+              </div>
+            </div>
+          ) : null}
+          {workspace ? (
+            <nav className="eo-nav" aria-label="Executive orders pages">
+              {tabs.map((t) => (
+                <button
+                  key={t.id}
+                  aria-pressed={view === t.id}
+                  onClick={() => p.navigatePage?.(t.id)}
+                >
+                  {t.label}
+                  {t.id === 'inbox' && count > 0 ? ' (' + count + ')' : ''}
+                </button>
+              ))}
+            </nav>
+          ) : (
+            <div className="oo-row">
+              {Object.entries({
+                ...(!p.reporting ? { inbox: 'To review', mine: 'My statement' } : {}),
+                ...(inbox.data?.admin ? { accounts: 'Executive accounts' } : {}),
+                ...(inbox.data?.canReport ? { all: 'Register' } : {}),
+                ...(p.admin && inbox.data?.admin ? { policy: 'Settings' } : {}),
+              }).map(([v, n]) => (
+                <button
+                  key={v}
+                  aria-pressed={view === v}
+                  onClick={() => {
+                    change(v);
+                    setAllDates(false);
+                    filter([]);
+                    say('');
+                  }}
+                >
+                  {n}
+                </button>
+              ))}
+              <button onClick={() => void current.refetch()}>Refresh</button>
+            </div>
+          )}
           {view === 'inbox' && inbox.data?.canConvert && (
             <ConversionLookup
               key={conversionNumber}
@@ -1099,9 +1187,9 @@ export function OwnerOrders(p: Props) {
             />
           )}
           {msg && <div role="status">{msg}</div>}
-          {['all', 'mine'].includes(view) && (
+          {dated && (!workspace || filtersOpen) && (
             <div className="oo-row">
-              {view === 'all' && (
+              {(workspace || view === 'all') && (
                 <button
                   aria-pressed={allDates}
                   onClick={() => {
@@ -1129,10 +1217,14 @@ export function OwnerOrders(p: Props) {
                   key={i}
                   aria-label={i ? 'To' : 'From'}
                   type="date"
-                  value={view === 'all' && allDates ? '' : range[i] || inbox.data?.today || ''}
+                  value={dated && allDates ? '' : range[i] || inbox.data?.today || ''}
                   onChange={(e) => {
                     setAllDates(false);
-                    set(range.map((v, j) => (j === i ? e.target.value : v)));
+                    set(
+                      range.map(
+                        (v, j) => (j === i ? e.target.value : v) || inbox.data?.today || '',
+                      ),
+                    );
                   }}
                 />
               ))}
@@ -1148,115 +1240,165 @@ export function OwnerOrders(p: Props) {
             d.config && <Settings data={d} p={p} done={done} key={d.config.revision} />
           ) : (
             <>
-              <div className="oo-row">
-                {keys.map((k, i) => (
-                  <select
-                    aria-label={k}
-                    key={k}
-                    value={filters[i] || ''}
-                    onChange={(e) =>
-                      filter(keys.map((_, j) => (j === i ? e.target.value : filters[j] || '')))
-                    }
-                  >
-                    <option value="">
-                      {['All people', 'All outlets', 'All purposes', 'All decisions'][i]}
-                    </option>
-                    {Array.from(new Set(pool.map((r) => r[k]))).map((n) => (
-                      <option key={n} value={n}>
-                        {i === 0
-                          ? pool.find((x) => x.beneficiaryId === n)?.name + ' · ' + n.slice(-6)
-                          : n}
-                      </option>
-                    ))}
-                  </select>
-                ))}
-              </div>
-              <BulkMove
-                key={JSON.stringify([p.propertyId, view, filters, range, allDates])}
-                rows={rows}
-                data={d}
-                p={p}
-                done={done}
-              />
-              {view === 'all' && <Statistics rows={rows} />}
-              {view !== 'inbox' && (
-                <>
-                  <div className="oo-row">
-                    {totals.map((t) => (
-                      <strong key={t}>{t}</strong>
-                    ))}
-                  </div>
-                  <button
-                    onClick={async () => {
-                      try {
-                        const lines = statementLines();
-                        if (p.save) say(await p.save(lines));
-                        else {
-                          const a = document.createElement('a');
-                          a.href = URL.createObjectURL(
-                            new Blob([lines.join('\n')], { type: 'text/plain;charset=utf-8' }),
-                          );
-                          a.download = 'Owner-statement-' + d.today + '.txt';
-                          a.click();
-                          setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-                        }
-                      } catch (e) {
-                        say(note(e));
+              {(!workspace || !dated || filtersOpen) && (
+                <div className="oo-row eo-filters">
+                  {workspace && (
+                    <input
+                      type="search"
+                      aria-label="Find an executive order"
+                      placeholder="Order, item, staff or batch"
+                      value={query}
+                      onChange={(e) => search(e.target.value)}
+                    />
+                  )}
+                  {keys.map((k, i) => (
+                    <select
+                      aria-label={k}
+                      key={k}
+                      value={filters[i] || ''}
+                      onChange={(e) =>
+                        filter(keys.map((_, j) => (j === i ? e.target.value : filters[j] || '')))
                       }
-                    }}
-                  >
-                    Download statement
-                  </button>
-                </>
+                    >
+                      <option value="">
+                        {['All people', 'All outlets', 'All purposes', 'All decisions'][i]}
+                      </option>
+                      {Array.from(new Set(pool.map((r) => r[k]))).map((n) => (
+                        <option key={n} value={n}>
+                          {i === 0
+                            ? pool.find((x) => x.beneficiaryId === n)?.name + ' · ' + n.slice(-6)
+                            : n}
+                        </option>
+                      ))}
+                    </select>
+                  ))}
+                  {workspace && (!!query || filters.some(Boolean)) && (
+                    <button
+                      onClick={() => {
+                        search('');
+                        filter([]);
+                      }}
+                    >
+                      Clear filters
+                    </button>
+                  )}
+                </div>
               )}
-              {!rows.length && <p className="oo-empty">No matching requests.</p>}
-              {rows.map((r) => (
-                <details key={r.id}>
-                  <summary>
-                    {r.name} · {r.outlet} · <span className="desk-id">{ref(r)}</span> ·{' '}
-                    {money(r.amount)} <b>{r.state}</b> {r.reminder}
-                  </summary>
-                  <p>
-                    {stamp(r.created)} · {r.destination} · Entered by {r.creatorName}{' '}
-                    {r.closing && ' · Open ' + age(r)} · {r.status || 'Not sent to kitchen'}
-                  </p>
-                  <strong>
-                    {r.purpose} {r.occasion} · {r.guests} {r.guests === 1 ? 'guest' : 'guests'}
-                  </strong>
-                  {r.lines.map((l, i) => (
-                    <div key={i} className="oo-item">
-                      <span>
-                        {l.qty} × {l.name} {l.options?.join(', ')}
-                      </span>
-                      <b>{money(l.amount)}</b>
-                    </div>
-                  ))}
-                  <p>
-                    VAT {money(r.charges.vat)} · Service {money(r.charges.service)} · Total{' '}
-                    {money(r.amount)}
-                  </p>
-                  <strong>Order history</strong>
-                  {r.history.map((h, i) => (
-                    <small key={i}>
-                      {stamp(h.at)} · {h.name}
-                      {h.authority === 'group_admin' && ' (super admin)'} · {h.action}{' '}
-                      {h.fromName && (
-                        <b>
-                          {h.fromName} → {h.toName}
-                        </b>
-                      )}{' '}
-                      {h.reason}
-                    </small>
-                  ))}
-                  {r.state === 'correction' && r.own && (
+              {summary ? (
+                <ExecutiveReport
+                  rows={rows}
+                  view={view}
+                  hotel={d.hotel}
+                  zone={d.zone}
+                  start={allDates ? '' : range[0] || d.today}
+                  end={allDates ? '' : range[1] || d.today}
+                  dimension={dimension}
+                  setDimension={setDimension}
+                  save={p.save}
+                  notify={say}
+                />
+              ) : (
+                <>
+                  <BulkMove
+                    key={JSON.stringify([p.propertyId, view, filters, range, allDates, query])}
+                    rows={rows}
+                    data={d}
+                    p={p}
+                    done={done}
+                  />
+                  {workspace && view === 'inbox' && (
                     <p>
-                      Review the corrected basket and choose this request under Replace a returned
-                      request.
+                      {rows.length} open requests · All dates · Expand an order to review its
+                      details and available decisions.
                     </p>
                   )}
-                  <Decision p={p} r={r} data={d} done={done} key={r.revision} />
-                </details>
-              ))}
+                  {view === 'all' && <Statistics rows={rows} />}
+                  {view !== 'inbox' && (
+                    <>
+                      <div className="oo-row">
+                        {totals.map((t) => (
+                          <strong key={t}>{t}</strong>
+                        ))}
+                      </div>
+                      <button
+                        onClick={async () => {
+                          try {
+                            const lines = statementLines();
+                            if (p.save) say(await p.save(lines));
+                            else {
+                              const a = document.createElement('a');
+                              a.href = URL.createObjectURL(
+                                new Blob([lines.join('\n')], { type: 'text/plain;charset=utf-8' }),
+                              );
+                              a.download = 'Owner-statement-' + d.today + '.txt';
+                              a.click();
+                              setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+                            }
+                          } catch (e) {
+                            say(note(e));
+                          }
+                        }}
+                      >
+                        {p.save ? 'Save statement PDF' : 'Download statement'}
+                      </button>
+                      {workspace && !p.save && (
+                        <>
+                          <button onClick={() => window.print()}>Print statement</button>
+                          <pre className="eo-statement">{statementLines().join('\n')}</pre>
+                        </>
+                      )}
+                    </>
+                  )}
+                  {!rows.length && <p className="oo-empty">No matching requests.</p>}
+                  {rows.map((r) => (
+                    <details key={r.id} className="eo-entry">
+                      <summary>
+                        {r.name} · {r.outlet} · <span className="desk-id">{ref(r)}</span> ·{' '}
+                        {money(r.amount)} <b>{r.state}</b> {r.reminder}
+                      </summary>
+                      <p>
+                        {stamp(r.created)} · {r.destination} · Entered by {r.creatorName}{' '}
+                        {r.closing && ' · Open ' + age(r)} · {r.status || 'Not sent to kitchen'}
+                      </p>
+                      <strong>
+                        {r.purpose} {r.occasion} · {r.guests} {r.guests === 1 ? 'guest' : 'guests'}
+                      </strong>
+                      {r.lines.map((l, i) => (
+                        <div key={i} className="oo-item">
+                          <span>
+                            {l.qty} × {l.name} {l.options?.join(', ')}
+                          </span>
+                          <b>{money(l.amount)}</b>
+                        </div>
+                      ))}
+                      <p>
+                        VAT {money(r.charges.vat)} · Service {money(r.charges.service)} · Total{' '}
+                        {money(r.amount)}
+                      </p>
+                      <strong>Order history</strong>
+                      {r.history.map((h, i) => (
+                        <small key={i}>
+                          {stamp(h.at)} · {h.name}
+                          {h.authority === 'group_admin' && ' (super admin)'} · {h.action}{' '}
+                          {h.fromName && (
+                            <b>
+                              {h.fromName} → {h.toName}
+                            </b>
+                          )}{' '}
+                          {h.reason} {h.batchId && <span> · Batch {h.batchId}</span>}
+                        </small>
+                      ))}
+                      {r.state === 'correction' && r.own && (
+                        <p>
+                          Review the corrected basket and choose this request under Replace a
+                          returned request.
+                        </p>
+                      )}
+                      <Decision p={p} r={r} data={d} done={done} key={r.revision} />
+                    </details>
+                  ))}
+                </>
+              )}
             </>
           )}
         </Panel>

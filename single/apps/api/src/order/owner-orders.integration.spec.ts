@@ -132,6 +132,11 @@ it.each([
         await service.change(p, owner, convert);
         await service.change(p, owner, convert);
         const inbox = (await service.list(p, owner, undefined, undefined, 'inbox')).entries;
+        expect(await service.list(p, owner, undefined, undefined, 'history')).toMatchObject({
+          canReport: true,
+          canBenefit: true,
+          entries: [expect.objectContaining({ inReportScope: true })],
+        });
         expect(inbox).toHaveLength(1);
         expect(inbox[0]).toMatchObject({
           mine: true,
@@ -291,6 +296,13 @@ it.each([
       await service.change(p, manager, linked);
       expect((await service.list(p, other)).entries).toHaveLength(0);
       const rows = (await service.list(p, director, undefined, undefined, 'inbox')).entries;
+      expect(await service.list(p, director, undefined, undefined, 'history')).toMatchObject({
+        canReport: false,
+        canBenefit: true,
+        entries: expect.arrayContaining([
+          expect.objectContaining({ inReportScope: false, mine: true }),
+        ]),
+      });
       expect(rows).toHaveLength(1);
       expect(rows[0]).toMatchObject({ order: order.id, state: 'released', amount: 50000 });
       const decision = {

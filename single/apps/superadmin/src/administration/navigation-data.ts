@@ -55,6 +55,15 @@ import {
 } from 'lucide-react';
 
 export const adminPages = {
+  'executive/overview': 'Overview',
+  'executive/inbox': 'Review queue',
+  'executive/mine': 'My statement',
+  'executive/requests': 'My submissions',
+  'executive/all': 'Order register',
+  'executive/reports': 'Reports',
+  'executive/audit': 'Audit history',
+  'executive/accounts': 'Beneficiaries',
+  'executive/policy': 'Release limits',
   'software/signing': 'Certificates & Signing',
   'software/backups': 'Backup Settings',
   'software/resources': 'Server Resources',
@@ -248,6 +257,15 @@ export const workspaceItems: OwnerNavItem[] = [
   },
 ];
 const icons: Record<keyof typeof adminPages, LucideIcon> = {
+  'executive/overview': Activity,
+  'executive/inbox': Clock3,
+  'executive/mine': Receipt,
+  'executive/requests': FileText,
+  'executive/all': Receipt,
+  'executive/reports': FileText,
+  'executive/audit': History,
+  'executive/accounts': Users,
+  'executive/policy': Settings2,
   'reports/library': FileText,
   'reports/schedules': FileClock,
   'reports/deliveries': Archive,
@@ -378,7 +396,8 @@ const keywords: Partial<Record<keyof typeof adminPages, string>> = {
   'notifications/rules': 'event channel routing recipients consent alerts',
   'notifications/history': 'unified message delivery attempts retry provider email SMS push',
   'notifications/email': 'SMTP Resend Brevo mail sender provider notification delivery channel',
-  'notifications/greetings': 'birthday anniversary seasonal greeting staff guests loyalty WhatsApp card Christmas Eid holiday calendar',
+  'notifications/greetings':
+    'birthday anniversary seasonal greeting staff guests loyalty WhatsApp card Christmas Eid holiday calendar',
   'reports/recipients': 'report access grants verification recipients storage',
   'data/archive': 'Sales Archive retirement archived sales',
   'access/live-test': 'testing transactions convert staff account history',
@@ -434,6 +453,7 @@ const keywords: Partial<Record<keyof typeof adminPages, string>> = {
   'access/privacy': 'data requests GDPR',
 };
 export const navigationGroups = [
+  { id: 'executive', label: 'Executive Orders', icon: Receipt },
   { id: 'data', label: 'Data Management', icon: RetirementArchive },
   { id: 'ai', label: 'AI & Staff Support', icon: BrainCircuit },
   { id: 'promotions', label: 'Promotion & Discount', icon: CreditCard },
