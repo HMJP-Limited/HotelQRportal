@@ -74,8 +74,14 @@ export async function stockWindow(
  from (select quantity,kind,"eventKey",case when initial then site_config.first_shift else "createdAt" end effective,
  initial and site_config.first_shift<=${start} baseline
  from (select m.quantity,m.kind,m."eventKey",
- case when c.starts>=site_config.first_shift then c.effective else m."createdAt" end "createdAt",site_config.first_shift is not null and "eventKey" like 'close26dec/%' and "eventKey" not like '%/paid' initial
+ case when c.starts>=site_config.first_shift then c.effective
+      else coalesce((allocation.after->>'effectiveUtc')::timestamp,m."createdAt") end "createdAt",site_config.first_shift is not null and "eventKey" like 'close26dec/%' and "eventKey" not like '%/paid' initial
  from stock_movements m
+ -- A receipt may belong to the incoming shift during a handover overlap.
+ -- Use one audited cutover for opening, additions and closing, keeping the ledger immutable.
+ left join audit_logs allocation on m.kind='receive' and allocation.id='stock.receipt_shift/'||m.id
+   and allocation."propertyId"=m."propertyId" and allocation."targetId"=m.id
+   and allocation."targetType"='stock_movement' and allocation.action='stock.receipt_shift'
  left join shift_stock_lines sl on sl.line_id=split_part(m."eventKey",'/',2) and m."eventKey" like 'duty:shift/%'
  left join order_shift_credit c on c.order_id=sl.order_id and c.property_id=m."propertyId"
  where m."balanceId"=b.id and m."propertyId"=${property}) raw) events) keyed

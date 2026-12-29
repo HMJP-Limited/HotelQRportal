@@ -582,3 +582,56 @@ it('lists untouched and movement-only balances until sold within the selected ou
   await order(inner, 1);
   expect((await load()).unsoldItems).toEqual([]);
 });
+
+it('assigns a receipt in overlapping shifts once without changing the receipt or physical balance', async () => {
+  const { inner, stock, propertyId } = await fixture();
+  const balance = await stock(inner, 17);
+  const site = await db.outlet.findUniqueOrThrow({ where: { id: inner }, select: outletSelect });
+  const boundary = Date.now() - 60000;
+  const received = new Date(boundary - 10000);
+  for (const [quantity, at] of [
+    [5, boundary - 150000],
+    [12, +received],
+  ] as const) {
+    const movement = await db.stockMovement.create({
+      data: {
+        propertyId,
+        balanceId: balance.id,
+        quantity,
+        kind: 'receive',
+        reason: 'Shift receipt',
+        eventKey: randomUUID(),
+        createdAt: new Date(at),
+      },
+    });
+    if (quantity === 12)
+      await db.auditLog.create({
+        data: {
+          id: 'stock.receipt_shift/' + movement.id,
+          propertyId,
+          actorType: 'automation',
+          action: 'stock.receipt_shift',
+          targetType: 'stock_movement',
+          targetId: movement.id,
+          after: { effectiveUtc: new Date(boundary).toISOString() },
+        },
+      });
+  }
+  for (const [from, to, before, added, after] of [
+    [-150000, 0, 0, 5, 5],
+    [-30000, 30000, 5, 12, 17],
+    [-150000, 30000, 0, 17, 17],
+  ] as const) {
+    const r = await summary(db, [site], {
+      scope: 'outlet',
+      start: new Date(boundary + from),
+      end: new Date(boundary + to),
+    });
+    for (const lines of [r.items, r.unsoldItems])
+      expect(lines).toMatchObject([{ stock: { before, added, after } }]);
+  }
+  expect(await db.stockMovement.count({ where: { balanceId: balance.id } })).toBe(2);
+  expect(
+    await db.stockMovement.count({ where: { balanceId: balance.id, createdAt: received } }),
+  ).toBe(1);
+});
