@@ -133,7 +133,7 @@ export function payslip(rows: Entry[], employee: string, period: string) {
     });
     paidDays++;
   }
-  requireThat(paidDays > 0, 'No active employment in this month');
+  requireThat(paidDays > 0, unpaidDays ? 'Entire period unpaid. Review separately before approving payroll.' : 'No active employment in this month');
   const [basic, housing, transport, other] = sums.map((x) => ratio(x, 1, count));
   const lines = person.filter((x) => x.kind === 'Adjustment' && x.fields.period === period);
   const total = (category: string) =>

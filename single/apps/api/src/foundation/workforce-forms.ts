@@ -1031,3 +1031,4 @@ form('ServiceLog','Meals, laundry and recognition','Hospitality','hr','employee 
 form('LossCase','Investigate a variance','Hospitality','hr','employee outlet day lossType caseRef value owner deadline investigation reference','Use a stable case reference from opening through closure. No financial recovery or disciplinary action is automatic.')
 form('SharePage','Release employee document','People','hr','employee scanId verifiedThrough reference','Share an approved staff document with its owner until the review date. Verify the recipient before approving.')
 form('ModuleSwitch','People workspace controls','QR Admin','admin','featureName activation reference','Pause new activity for a feature. Retain the approval history. Existing payroll policies continue until superseded.')
+form('LabourLimit','Labour cost alert','QR Admin','admin','percent reference','Flag reconciled employer costs above this share of revenue in Insights.')

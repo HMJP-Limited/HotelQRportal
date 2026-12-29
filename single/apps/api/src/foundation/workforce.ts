@@ -1,3 +1,4 @@
+import {insights} from './insights.js'
 import {operations} from './hospitality.js'
 import {rehearsal} from './treasury-rehearsal.js'
 import {changes,estimate} from './payroll-lab.js'
@@ -244,7 +245,7 @@ export async function workforce(
       >`select sealed from workforce_clock where property_id=${p} and employee=${me.id}`
     : [];
   const current: Data | undefined = punch ? JSON.parse(crypto.decrypt(punch.sealed)) : undefined;
-  const enabled=(feature:string)=>rows.find(r=>r.kind==='ModuleSwitch'&&r.fields.featureName===feature)?.fields.activation!=='Paused'
+  const enabled=(feature:string)=>!feature||rows.find(r=>r.kind==='ModuleSwitch'&&r.fields.featureName===feature)?.fields.activation!=='Paused'
   const modules:Data={Personnel:'Personnel files',QualificationRecord:'Personnel files',ProbationReview:'Personnel files',SharePage:'My workspace',Rehearsal:'Treasury rehearsal',HotelOutput:'Hospitality',LossCase:'Hospitality',ServiceLog:'Hospitality'}
   const allowed = (k: string) => enabled(modules[k])&&
     Object.hasOwn(forms, k) &&
@@ -950,6 +951,7 @@ export async function workforce(
           }
         : undefined;
     const sheets: Sheet[] = [];
+    if(enabled('Executive intelligence'))sheets.push(...insights(rows,reconciled,hotel.today,admin||has('director')||has('accountant')||pay||review,team.map(x=>x.id),has('stock_keeper')))
     if(me&&rights.self&&enabled('My workspace')){
     const own=rows.filter(x=>x.fields.employee===me.id)
     const expose=(title:string,kinds:string[],keys:string[])=>sheets.push({area:'Self service',title,rows:own.filter(x=>kinds.includes(x.kind)).map(x=>Object.fromEntries(keys.map(k=>[k,x.fields[k]??'—'])))})
