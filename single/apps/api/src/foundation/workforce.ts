@@ -19,7 +19,7 @@ import {
   type Input,
 } from './model.js';
 import { forms, descriptor, validate } from './workforce-forms.js';
-import { money, interval, payslip, type Entry } from './pay-engine.js';
+import { repayments, money, interval, payslip, type Entry } from './pay-engine.js';
 import type { PhoneEncryptionService } from '../privacy/phone-encryption.service.js';
 import type { StaffUserData } from '../common/decorators/request.decorators.js';
 type Snapshot = { employee: string; number: string; details: Data };
@@ -49,6 +49,7 @@ const gates: Data = {
   Adjustment: 'benefits',
   Pool: 'servicePool',
   Points: 'servicePool',
+  Schedule: 'benefits',
   Loan: 'benefits',
   Benefit: 'benefits',
   Overtime: 'timekeeping',
@@ -527,6 +528,37 @@ export async function workforce(
       },
     }));
     return {
+      plans: pay
+        ? repayments(rows).map((x) => ({
+            ...x,
+            employee: employees.find((e) => e.id === x.employee)?.fields.number,
+          }))
+        : undefined,
+      productivity:
+        pay || review
+          ? reconciled.flatMap((run) => {
+              const period = run.fields.period;
+              const base = rows.find(
+                (x) => x.kind === 'CostBase' && x.fields.period === period,
+              )?.fields;
+              if (!base) return [];
+              const cost =
+                run.lines!.reduce((n, x) => n + amount(x.details.employerCost), 0) +
+                rows
+                  .filter((x) => x.kind === 'Supplement' && x.fields.period === period)
+                  .reduce((n, x) => n + amount(x.fields.employerCost), 0);
+              return [
+                {
+                  period,
+                  revenue: base.value,
+                  output: base.units,
+                  cost: money(cost),
+                  costPerUnit: money(Math.round(cost / +base.units)),
+                  labourShare: ((100 * cost) / amount(base.value)).toFixed(2) + '%',
+                },
+              ];
+            })
+          : undefined,
       today: hotel.today,
       roster:
         policy?.timekeeping === 'Enabled'
@@ -1059,8 +1091,64 @@ export async function workforce(
       'Check approved shift, period, minutes and hourly rate',
     );
   }
+  if (k === 'CostBase') {
+    unique('period');
+    requireThat(+v.value > 0 && +v.units > 0, 'Enter revenue and output');
+  }
+  if (k === 'Schedule') {
+    unique('loanRef');
+    const loan = rows.find(
+      (x) =>
+        x.kind === 'Loan' && x.fields.reference === v.loanRef && x.fields.employee === v.employee,
+    )?.fields;
+    requireThat(
+      loan &&
+        loan.day.slice(0, 7) <= v.period &&
+        Number.isInteger(+v.units) &&
+        +v.units > 0 &&
+        +v.units <= 120 &&
+        amount(loan.value) >= +v.units &&
+        !rows.some(
+          (x) =>
+            x.kind === 'Adjustment' &&
+            x.fields.employee === v.employee &&
+            x.fields.category === loan.category,
+        ),
+      'Check loan, repayment months and prior manual recoveries',
+    );
+    requireThat(
+      !reconciled.some((x) => x.fields.period >= v.period),
+      'Start after the last reconciled month',
+    );
+  }
+  if (k === 'Adjustment' && ['Notice pay', 'Leave payout', 'Severance'].includes(v.category)) {
+    unique('employee', 'period', 'category');
+    requireThat(
+      rows.some(
+        (x) =>
+          x.kind === 'Exit' &&
+          x.fields.employee === v.employee &&
+          x.fields.day.slice(0, 7) === v.period,
+      ),
+      'Approve exit in this payroll period first',
+    );
+  }
   if (k === 'Loan') unique('reference');
   if (k === 'Adjustment' && ['Loan', 'Advance'].includes(v.category)) {
+    requireThat(
+      !rows.some(
+        (x) =>
+          x.kind === 'Schedule' &&
+          x.fields.employee === v.employee &&
+          rows.some(
+            (l) =>
+              l.kind === 'Loan' &&
+              l.fields.reference === x.fields.loanRef &&
+              l.fields.category === v.category,
+          ),
+      ),
+      'Already on scheduled recovery',
+    );
     const principal = rows
       .filter(
         (x) =>

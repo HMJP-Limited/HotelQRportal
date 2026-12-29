@@ -44,6 +44,8 @@ type Settlement = {
   liabilities: { creditor: string; due: string; applied: string; remaining: string }[];
 };
 type State = {
+  plans?: Fields[];
+  productivity?: Fields[];
   roster?: Fields[];
   settlements?: Settlement[];
   canCertify?: boolean;
@@ -784,6 +786,54 @@ export function People({
                 {x.number} · {x.type} · {x.days} days remaining
               </p>
             ))}
+          {area === 'Overview' && !!state.plans?.length && (
+            <div className="pp-scroll">
+              <table>
+                <caption>Scheduled recoveries</caption>
+                <thead>
+                  <tr>
+                    {Object.keys(state.plans[0]).map((k) => (
+                      <th key={k}>{label(k)}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {state.plans.map((d) => (
+                    <tr key={JSON.stringify(d)}>
+                      {Object.entries(d).map(([k, v]) => (
+                        <td key={k}>{v}</td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {area === 'Overview' && !!state.productivity?.length && (
+            <div className="pp-scroll">
+              <table>
+                <caption>Labour productivity</caption>
+                <thead>
+                  <tr>
+                    {Object.keys(state.productivity[0]).map((k) => (
+                      <th key={k}>{label(k)}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {state.productivity.map((d) => (
+                    <tr key={JSON.stringify(d)}>
+                      {Object.entries(d).map(([k, v]) => (
+                        <td key={k}>{v}</td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
           {area === 'Roster' && !!state.roster?.length && (
             <div className="pp-scroll">
               <table>

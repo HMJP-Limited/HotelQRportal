@@ -12,6 +12,29 @@ function ratio(n: number, numerator: number, denominator: number) {
     (BigInt(n) * BigInt(numerator) + BigInt(Math.floor(denominator / 2))) / BigInt(denominator),
   );
 }
+export function repayments(rows: Entry[]) {
+  return rows
+    .filter((x) => x.kind === 'Schedule')
+    .flatMap(({ fields: v }) => {
+      const loan = rows.find(
+        (x) =>
+          x.kind === 'Loan' && x.fields.employee === v.employee && x.fields.reference === v.loanRef,
+      )!;
+      const total = amount(loan.fields.value);
+      const paid = (i: number) => ratio(total, i, +v.units);
+      return Array.from({ length: +v.units }, (_, i) => {
+        const date = new Date(v.period + '-01T00:00:00Z');
+        date.setUTCMonth(date.getUTCMonth() + i);
+        return {
+          employee: v.employee,
+          loan: v.loanRef,
+          period: date.toISOString().slice(0, 7),
+          instalment: money(paid(i + 1) - paid(i)),
+          scheduledBalance: money(total - paid(i + 1)),
+        };
+      });
+    });
+}
 export function annualTax(income: number) {
   let rest = Math.max(0, income),
     tax = 0;
@@ -121,8 +144,17 @@ export function payslip(rows: Entry[], employee: string, period: string) {
     serviceShare +
     total('Bonus') +
     total('Arrears') +
+    total('Meal allowance') +
+    total('Accommodation allowance') +
+    total('Notice pay') +
+    total('Leave payout') +
+    total('Severance') +
     total('Acting');
-  const recovery = correction('Recovery') + total('Loan') + total('Dues') + total('Advance');
+  const scheduled = repayments(person)
+    .filter((x) => x.period === period)
+    .reduce((n, x) => n + amount(x.instalment), 0);
+  const recovery =
+    scheduled + correction('Recovery') + total('Loan') + total('Dues') + total('Advance');
   const gross = basic + housing + transport + other + variable;
   const proof = person.find(
     (x) => x.kind === 'Declaration' && x.fields.year === period.slice(0, 4),
@@ -211,6 +243,7 @@ export function payslip(rows: Entry[], employee: string, period: string) {
     chargeable,
     annual,
     paye,
+    scheduled,
     recovery,
     deductions,
     net,

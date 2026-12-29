@@ -229,6 +229,21 @@ it('separates employee records, approvals, previews, provider totals and self-se
     otherRelief: '0',
     reference,
   });
+  await submit(pay, peer, 'Loan', {
+    employee,
+    day: '2026-01-01',
+    category: 'Advance',
+    value: '1000',
+    reference: 'advance plan',
+  });
+  const plan = { employee, loanRef: 'advance plan', period: '2026-02', units: '3', reference };
+  await submit(pay, peer, 'Schedule', plan);
+  await expect(create(pay, 'Schedule', plan)).rejects.toThrow();
+  await expect(
+    create(pay, 'Adjustment', { employee, period, category: 'Advance', value: '1', reference }),
+  ).rejects.toThrow();
+  await submit(pay, peer, 'CostBase', { period, value: '1000000', units: '100', reference });
+
   const stale = await create(pay, 'Run', { period, reference: 'first draft' });
   await submit(pay, peer, 'Adjustment', {
     employee,

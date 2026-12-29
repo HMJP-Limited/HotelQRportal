@@ -122,6 +122,23 @@ form(
   'Approve a hotel holiday for additional pay. Overnight work is split at midnight for premiums.',
 );
 
+form(
+  'Schedule',
+  'Repayment plan',
+  'Payroll',
+  'pay',
+  'employee loanRef period units reference',
+  'Enter the approved loan reference, first payroll month and instalment count (1–120). Do not mix scheduled and manual recoveries for the same employee and category.',
+);
+form(
+  'CostBase',
+  'Labour productivity',
+  'Payroll',
+  'pay',
+  'period value units reference',
+  'Hotel revenue in NGN and output units such as occupied room nights for the month. Compare with reconciled employer costs including supplements.',
+);
+
 const modes = ['Unresolved', 'Enabled', 'Exempt', 'External'];
 const features = [
   'recruitment',
@@ -543,7 +560,19 @@ const choices: Record<string, string[]> = {
   housingElection: ['No', 'Yes'],
   scheme: [...schemes, 'Group life'],
   employment: ['Permanent', 'Part time', 'Fixed term', 'Casual', 'Trainee', 'Agency', 'Contractor'],
-  category: ['Acting', 'Bonus', 'Arrears', 'Loan', 'Advance', 'Dues'],
+  category: [
+    'Acting',
+    'Meal allowance',
+    'Accommodation allowance',
+    'Notice pay',
+    'Leave payout',
+    'Severance',
+    'Bonus',
+    'Arrears',
+    'Loan',
+    'Advance',
+    'Dues',
+  ],
   activity: [
     'Probation',
     'Induction',
