@@ -1,43 +1,103 @@
-import {PDFDocument,StandardFonts,rgb} from 'pdf-lib'
-import {type Data,dayOffset} from './model.js'
-import type {Entry} from './pay-engine.js'
-import type {Sheet} from './workforce-board.js'
-export function directory(rows:Entry[],today:string):Sheet[]{
- const people=rows.filter(x=>x.kind==='Employee')
- const staff=people.map(e=>{
- const history=rows.filter(r=>r.fields.employee===e.id)
- const profile=history.find(x=>x.kind==='Profile')?.fields??e.fields
- const contract=history.filter(x=>x.kind==='Contract'&&x.fields.start<=today&&x.fields.end>=today).sort((a,b)=>b.fields.start.localeCompare(a.fields.start))[0]?.fields
- const missing=['Personnel','Induction','QualificationRecord','ProbationReview'].filter(k=>!history.some(x=>x.kind===k))
- if(!contract)missing.push('Contract')
- if(profile.verifiedThrough<today)missing.push('Recertification')
- return {number:e.fields.number,name:e.fields.legalName,department:profile.department,position:profile.position,supervisor:people.find(x=>x.fields.login===profile.supervisor)?.fields.legalName??profile.supervisor,contract:contract?.end??'No active terms',attention:missing.join(', ')||'Complete'}
- })
- const expiry=rows.flatMap(x=>{
- const due=x.kind==='Contract'?x.fields.end:x.kind==='ProbationReview'?x.fields.deadline:x.fields.verifiedThrough
- const e=people.find(p=>p.id===x.fields.employee)
- if(!e||!due||due>dayOffset(today,30)||!['Document','Contract','QualificationRecord','ProbationReview'].includes(x.kind))return []
- return [{staff:e.fields.number,item:x.fields.documentType||x.kind,due,status:due<today?'Past date':'Due soon',reference:x.fields.reference}]
- })
- return [{area:'People',title:'Reporting lines and onboarding gaps',rows:staff},{area:'People',title:'Review dates within 30 days and historical expiries',rows:expiry}]
+import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
+import { dayOffset } from './model.js';
+import type { Entry } from './pay-engine.js';
+import type { Sheet } from './workforce-board.js';
+export function directory(rows: Entry[], today: string): Sheet[] {
+  const people = rows.filter((x) => x.kind === 'Employee');
+  const staff = people.map((e) => {
+    const history = rows.filter((r) => r.fields.employee === e.id);
+    const profile = history.find((x) => x.kind === 'Profile')?.fields ?? e.fields;
+    const contract = history
+      .filter((x) => x.kind === 'Contract' && x.fields.start <= today && x.fields.end >= today)
+      .sort((a, b) => b.fields.start.localeCompare(a.fields.start))[0]?.fields;
+    const missing = ['Personnel', 'Induction', 'QualificationRecord', 'ProbationReview'].filter(
+      (k) => !history.some((x) => x.kind === k),
+    );
+    if (!contract) missing.push('Contract');
+    if (profile.verifiedThrough < today) missing.push('Recertification');
+    return {
+      number: e.fields.number,
+      name: e.fields.legalName,
+      department: profile.department,
+      position: profile.position,
+      supervisor:
+        people.find((x) => x.fields.login === profile.supervisor)?.fields.legalName ??
+        profile.supervisor,
+      contract: contract?.end ?? 'No active terms',
+      attention: missing.join(', ') || 'Complete',
+    };
+  });
+  const expiry = rows.flatMap((x) => {
+    const due =
+      x.kind === 'Contract'
+        ? x.fields.end
+        : x.kind === 'ProbationReview'
+          ? x.fields.deadline
+          : x.fields.verifiedThrough;
+    const e = people.find((p) => p.id === x.fields.employee);
+    if (
+      !e ||
+      !due ||
+      due > dayOffset(today, 30) ||
+      !['Document', 'Contract', 'QualificationRecord', 'ProbationReview'].includes(x.kind)
+    )
+      return [];
+    return [
+      {
+        staff: e.fields.number,
+        item: x.fields.documentType || x.kind,
+        due,
+        status: due < today ? 'Past date' : 'Due soon',
+        reference: x.fields.reference,
+      },
+    ];
+  });
+  return [
+    { area: 'People', title: 'Reporting lines and onboarding gaps', rows: staff },
+    { area: 'People', title: 'Review dates within 30 days and historical expiries', rows: expiry },
+  ];
 }
-export async function personnelPDF(e:Entry,rows:Entry[],card:boolean,photo?:string){
- const pdf=await PDFDocument.create(),font=await pdf.embedFont(StandardFonts.Helvetica)
- const profile=rows.find(x=>x.kind==='Profile')?.fields??e.fields
- let page=pdf.addPage(card?[340,210]:[595,842]), y=page.getHeight()-32
- function line(text:string,size=11){
- if(y<36){page=pdf.addPage([595,842]);y=806}
- page.drawText(text.replace(/[^ -~]/g,'?'),{font,size,x:22,y,color:rgb(.05,.22,.3)})
- y-=size+7
- }
- line('LadyLynx POS   /   '+(card?'Staff identification':'Confidential personnel file'),13)
- if(card){
- if(photo){const img=await pdf.embedJpg(photo);page.drawImage(img,{x:235,y:52,...img.scaleToFit(86,108)})}
- for(const val of [e.fields.legalName,e.fields.number,profile.position,profile.department,'Review by '+profile.verifiedThrough])line(val.slice(0,30),11)
- }else for(const item of [e,...rows]){
- line(item.kind,14)
- for(const [k,v] of Object.entries(item.fields))if(!['employee','login'].includes(k))for(const part of (k+'  '+v).match(/.{1,78}/g)??[])line(part)
- y-=8
- }
- return Buffer.from(await pdf.save()).toString('base64')
+export async function personnelPDF(e: Entry, rows: Entry[], card: boolean, photo?: string) {
+  const pdf = await PDFDocument.create(),
+    font = await pdf.embedFont(StandardFonts.Helvetica);
+  const profile = rows.find((x) => x.kind === 'Profile')?.fields ?? e.fields;
+  let page = pdf.addPage(card ? [340, 210] : [595, 842]),
+    y = page.getHeight() - 32;
+  function line(text: string, size = 11) {
+    if (y < 36) {
+      page = pdf.addPage([595, 842]);
+      y = 806;
+    }
+    page.drawText(text.replace(/[^ -~]/g, '?'), {
+      font,
+      size,
+      x: 22,
+      y,
+      color: rgb(0.05, 0.22, 0.3),
+    });
+    y -= size + 7;
+  }
+  line('LadyLynx POS   /   ' + (card ? 'Staff identification' : 'Confidential personnel file'), 13);
+  if (card) {
+    if (photo) {
+      const img = await pdf.embedJpg(photo);
+      page.drawImage(img, { x: 235, y: 52, ...img.scaleToFit(86, 108) });
+    }
+    for (const val of [
+      e.fields.legalName,
+      e.fields.number,
+      profile.position,
+      profile.department,
+      'Review by ' + profile.verifiedThrough,
+    ])
+      line(val.slice(0, 30), 11);
+  } else
+    for (const item of [e, ...rows]) {
+      line(item.kind, 14);
+      for (const [k, v] of Object.entries(item.fields))
+        if (!['employee', 'login'].includes(k))
+          for (const part of (k + '  ' + v).match(/.{1,78}/g) ?? []) line(part);
+      y -= 8;
+    }
+  return Buffer.from(await pdf.save()).toString('base64');
 }

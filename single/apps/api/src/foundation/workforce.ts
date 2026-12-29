@@ -1,11 +1,11 @@
-import {insights} from './insights.js'
-import {operations} from './hospitality.js'
-import {rehearsal} from './treasury-rehearsal.js'
-import {changes,estimate} from './payroll-lab.js'
-import {randomInt} from 'node:crypto'
-import QRCode from 'qrcode'
-import {propose} from './rota.js'
-import {directory,personnelPDF} from './personnel.js'
+import { insights } from './insights.js';
+import { operations } from './hospitality.js';
+import { rehearsal } from './treasury-rehearsal.js';
+import { changes, estimate } from './payroll-lab.js';
+import { randomInt } from 'node:crypto';
+import QRCode from 'qrcode';
+import { propose } from './rota.js';
+import { directory, personnelPDF } from './personnel.js';
 import { comparison, mapping, providerFile, obligations } from './compliance.js';
 import { csv } from './annual.js';
 import { pensionDraft, filingPack, annualStatement, register, schedule } from './annual.js';
@@ -245,15 +245,29 @@ export async function workforce(
       >`select sealed from workforce_clock where property_id=${p} and employee=${me.id}`
     : [];
   const current: Data | undefined = punch ? JSON.parse(crypto.decrypt(punch.sealed)) : undefined;
-  const enabled=(feature:string)=>!feature||rows.find(r=>r.kind==='ModuleSwitch'&&r.fields.featureName===feature)?.fields.activation!=='Paused'
-  const modules:Data={Personnel:'Personnel files',QualificationRecord:'Personnel files',ProbationReview:'Personnel files',SharePage:'My workspace',Rehearsal:'Treasury rehearsal',HotelOutput:'Hospitality',LossCase:'Hospitality',ServiceLog:'Hospitality'}
-  const allowed = (k: string) => enabled(modules[k])&&
+  const enabled = (feature: string) =>
+    !feature ||
+    rows.find((r) => r.kind === 'ModuleSwitch' && r.fields.featureName === feature)?.fields
+      .activation !== 'Paused';
+  const modules: Data = {
+    Personnel: 'Personnel files',
+    QualificationRecord: 'Personnel files',
+    ProbationReview: 'Personnel files',
+    SharePage: 'My workspace',
+    Rehearsal: 'Treasury rehearsal',
+    HotelOutput: 'Hospitality',
+    LossCase: 'Hospitality',
+    ServiceLog: 'Hospitality',
+  };
+  const allowed = (k: string) =>
+    enabled(modules[k]) &&
     Object.hasOwn(forms, k) &&
     rights[forms[k].duty] &&
-    (!settlementKinds.includes(k) || desk) && (k!=='Rehearsal'||desk) &&
+    (!settlementKinds.includes(k) || desk) &&
+    (k !== 'Rehearsal' || desk) &&
     (k !== 'ApplyLeave' || (!!me && policy?.leave === 'Enabled')) &&
     (k !== 'Supplement' || (tools?.offCycle === 'Enabled' && policy?.preview === 'Enabled')) &&
-    (!['Document','FilingImage'].includes(k) || tools?.documents === 'Enabled') &&
+    (!['Document', 'FilingImage'].includes(k) || tools?.documents === 'Enabled') &&
     (k !== 'Correction' || tools?.corrections === 'Enabled') &&
     (!gates[k] || policy?.[gates[k]] === 'Enabled') &&
     (!['Exchange', 'Receipt'].includes(k) ||
@@ -262,7 +276,8 @@ export async function workforce(
   const teamScope = (v: Data) => hr || team.some((x) => x.id === v.employee);
   const canSee = (r: RecordRow) => {
     const k = r.kind;
-    if(k==='Rehearsal')return review||treasury; if (settlementKinds.includes(k)) return review || (treasury && k !== 'PayrollClose');
+    if (k === 'Rehearsal') return review || treasury;
+    if (settlementKinds.includes(k)) return review || (treasury && k !== 'PayrollClose');
     if (['Exchange', 'Receipt'].includes(k)) return review || treasury;
     if (k === 'Departure') return hr || admin;
     if (k === 'Tools') return admin;
@@ -306,7 +321,8 @@ export async function workforce(
       mine.some((a) => a.assignment === v.assignment)
     )
       return false;
-    if(r.kind==='Rehearsal')return review; if (settlementKinds.includes(r.kind)) return review && !treasury;
+    if (r.kind === 'Rehearsal') return review;
+    if (settlementKinds.includes(r.kind)) return review && !treasury;
     if (['Exchange', 'Receipt'].includes(r.kind)) return review && !treasury;
     if (r.kind === 'Departure') return admin;
     if (r.kind === 'Request') return hr;
@@ -331,14 +347,43 @@ export async function workforce(
   };
   const audit = async (action: string) =>
     tx.$executeRaw`insert into workforce_access(property_id,actor,action) values(${p},${who},${action})`;
-  if(input && ['PersonnelPDF','StaffCard'].includes(input.kind)){
-    const employee=employees.find(x=>x.id===input!.fields.id)
-    permit(enabled('Personnel files')&&hr&&employee&&tools?.documents==='Enabled')
-    const history=rows.filter(x=>x.fields.employee===employee.id&&['Profile','Personnel','QualificationRecord','ProbationReview','Contract','Assignment','Induction','Development','Document','Exit'].includes(x.kind))
-    const photo=history.find(x=>x.kind==='Document'&&x.fields.documentType==='Staff photograph')
-    const [image]=photo&&input.kind==='StaffCard'?await tx.$queryRaw<{sealed:string}[]>`select sealed from workforce_scans where property_id=${p} and record_id=${photo.id}`:[]
-    await audit(input.kind+' '+employee.id)
-    return {content:await personnelPDF(employee,history,input.kind==='StaffCard',image?crypto.decrypt(image.sealed):undefined)}
+  if (input && ['PersonnelPDF', 'StaffCard'].includes(input.kind)) {
+    const employee = employees.find((x) => x.id === input!.fields.id);
+    permit(enabled('Personnel files') && hr && employee && tools?.documents === 'Enabled');
+    const history = rows.filter(
+      (x) =>
+        x.fields.employee === employee.id &&
+        [
+          'Profile',
+          'Personnel',
+          'QualificationRecord',
+          'ProbationReview',
+          'Contract',
+          'Assignment',
+          'Induction',
+          'Development',
+          'Document',
+          'Exit',
+        ].includes(x.kind),
+    );
+    const photo = history.find(
+      (x) => x.kind === 'Document' && x.fields.documentType === 'Staff photograph',
+    );
+    const [image] =
+      photo && input.kind === 'StaffCard'
+        ? await tx.$queryRaw<
+            { sealed: string }[]
+          >`select sealed from workforce_scans where property_id=${p} and record_id=${photo.id}`
+        : [];
+    await audit(input.kind + ' ' + employee.id);
+    return {
+      content: await personnelPDF(
+        employee,
+        history,
+        input.kind === 'StaffCard',
+        image ? crypto.decrypt(image.sealed) : undefined,
+      ),
+    };
   }
   const personal = () =>
     accumulate(
@@ -723,44 +768,81 @@ export async function workforce(
     };
   }
   const fromSelf = input?.kind === 'ApplyLeave';
-  const dryRun=(v:Data)=>{
-   const run=reconciled.find(x=>x.id===v.run)
-   requireThat(run?.lines,'Reconcile payroll before testing')
-   const ready=new Set(run.lines.filter(l=>['Bank','Destination'].every(kind=>{
-     const proof=rows.find(x=>x.kind===kind&&x.fields.employee===l.employee&&(kind==='Bank'||x.fields.gateway===v.gateway))
-     return proof&&proof.fields.verifiedThrough>=hotel.today
-   })).map(l=>l.employee))
-   return rehearsal(v,run.lines,ready)
+  const dryRun = (v: Data) => {
+    const run = reconciled.find((x) => x.id === v.run);
+    requireThat(run?.lines, 'Reconcile payroll before testing');
+    const ready = new Set(
+      run.lines
+        .filter((l) =>
+          ['Bank', 'Destination'].every((kind) => {
+            const proof = rows.find(
+              (x) =>
+                x.kind === kind &&
+                x.fields.employee === l.employee &&
+                (kind === 'Bank' || x.fields.gateway === v.gateway),
+            );
+            return proof && proof.fields.verifiedThrough >= hotel.today;
+          }),
+        )
+        .map((l) => l.employee),
+    );
+    return rehearsal(v, run.lines, ready);
+  };
+  if (input?.kind === 'MyPage') {
+    const link = rows.find((x) => x.kind === 'SharePage' && x.id === input!.fields.id);
+    permit(
+      enabled('My workspace') &&
+        tools?.documents === 'Enabled' &&
+        me &&
+        rights.self &&
+        link &&
+        link.fields.employee === me.id &&
+        link.fields.verifiedThrough >= hotel.today,
+    );
+    const [file] = await tx.$queryRaw<
+      { sealed: string }[]
+    >`select sealed from workforce_scans where property_id=${p} and record_id=${link.fields.scanId}`;
+    requireThat(file, 'Document no longer available');
+    await audit('Read my document ' + link.id);
+    return { content: crypto.decrypt(file.sealed) };
   }
-  if(input?.kind==='MyPage'){
-    const link=rows.find(x=>x.kind==='SharePage'&&x.id===input!.fields.id)
-    permit(enabled('My workspace')&&tools?.documents==='Enabled'&&me&&rights.self&&link&&link.fields.employee===me.id&&link.fields.verifiedThrough>=hotel.today)
-    const [file]=await tx.$queryRaw<{sealed:string}[]>`select sealed from workforce_scans where property_id=${p} and record_id=${link.fields.scanId}`
-    requireThat(file,'Document no longer available')
-    await audit('Read my document '+link.id)
-    return {content:crypto.decrypt(file.sealed)}
+  if (input?.kind === 'FilingImageRead') {
+    const doc = all.find(
+      (x) => x.id === input!.fields.id && x.kind === 'FilingImage' && x.decision !== 'Declined',
+    );
+    permit(review && doc && tools?.documents === 'Enabled');
+    const [file] = await tx.$queryRaw<
+      { sealed: string }[]
+    >`select sealed from workforce_scans where property_id=${p} and record_id=${doc.id}`;
+    requireThat(file, 'Missing receipt');
+    await audit('Read receipt ' + doc.id);
+    return { content: crypto.decrypt(file.sealed) };
   }
-  if(input?.kind==='FilingImageRead'){
-    const doc=all.find(x=>x.id===input!.fields.id&&x.kind==='FilingImage'&&x.decision!=='Declined')
-    permit(review&&doc&&tools?.documents==='Enabled')
-    const [file]=await tx.$queryRaw<{sealed:string}[]>`select sealed from workforce_scans where property_id=${p} and record_id=${doc.id}`
-    requireThat(file,'Missing receipt')
-    await audit('Read receipt '+doc.id)
-    return {content:crypto.decrypt(file.sealed)}
+  if (input?.kind === 'Estimate') {
+    permit(enabled('Pay estimates') && pay && allowed('Run'));
+    await audit('Payroll simulation');
+    return { estimate: estimate(rows, input.fields) };
   }
-  if(input?.kind==='Estimate'){permit(enabled('Pay estimates')&&pay&&allowed('Run'));await audit('Payroll simulation');return {estimate:estimate(rows,input.fields)}}
-  if(input?.kind==='Station'){
-    const outlet=input.fields.outlet
-    permit(enabled('Station')&&hr&&tools?.clock==='Enabled'&&policy?.timekeeping==='Enabled'&&rows.some(x=>x.kind==='Contract'&&x.fields.outlet===outlet))
-    const pin=String(randomInt(10000000,100000000))
-    await tx.$executeRaw`insert into workforce_station(property_id,issuer,outlet,digest,expires) values(${p},${who},${outlet},${digest(Buffer.from(pin))},now()+interval '2 minutes') on conflict(property_id,issuer) do update set outlet=excluded.outlet,digest=excluded.digest,expires=excluded.expires`
-    await audit('Create attendance station '+outlet)
-    return {pin,qr:await QRCode.toDataURL(pin)}
+  if (input?.kind === 'Station') {
+    const outlet = input.fields.outlet;
+    permit(
+      enabled('Station') &&
+        hr &&
+        tools?.clock === 'Enabled' &&
+        policy?.timekeeping === 'Enabled' &&
+        rows.some((x) => x.kind === 'Contract' && x.fields.outlet === outlet),
+    );
+    const pin = String(randomInt(10000000, 100000000));
+    await tx.$executeRaw`insert into workforce_station(property_id,issuer,outlet,digest,expires) values(${p},${who},${outlet},${digest(Buffer.from(pin))},now()+interval '2 minutes') on conflict(property_id,issuer) do update set outlet=excluded.outlet,digest=excluded.digest,expires=excluded.expires`;
+    await audit('Create attendance station ' + outlet);
+    return { pin, qr: await QRCode.toDataURL(pin) };
   }
-  if(input?.kind==='GenerateRoster'){
-    permit(enabled('Roster planner')&&hr&&allowed('Duty'))
-    const f=input.fields
-    return {draft:propose(rows,f.start,f.end,f.outlet,f.open,f.close,f.breakMinutes,hotel.now)}
+  if (input?.kind === 'GenerateRoster') {
+    permit(enabled('Roster planner') && hr && allowed('Duty'));
+    const f = input.fields;
+    return {
+      draft: propose(rows, f.start, f.end, f.outlet, f.open, f.close, f.breakMinutes, hotel.now),
+    };
   }
   if (input && fromSelf) {
     permit(me && allowed('ApplyLeave'));
@@ -770,10 +852,14 @@ export async function workforce(
   const fromClock = input?.kind === 'ClockOut';
   if (input && (input.kind === 'ClockIn' || fromClock)) {
     permit(me && rights.self);
-    const pin=input.fields.station
-    delete input.fields.station
-    const [station]=pin?await tx.$queryRaw<{outlet:string}[]>`select outlet from workforce_station where property_id=${p} and digest=${digest(Buffer.from(pin))} and expires>now()`:[]
-    if(pin)permit(station&&enabled('Station'))
+    const pin = input.fields.station;
+    delete input.fields.station;
+    const [station] = pin
+      ? await tx.$queryRaw<
+          { outlet: string }[]
+        >`select outlet from workforce_station where property_id=${p} and digest=${digest(Buffer.from(pin))} and expires>now()`
+      : [];
+    if (pin) permit(station && enabled('Station'));
     if (!fromClock) {
       permit(clockAllowed);
       const work = rows
@@ -810,12 +896,15 @@ export async function workforce(
         }),
       );
       await tx.$executeRaw`insert into workforce_clock(property_id,employee,sealed) values(${p},${me.id},${sealed})`;
-      if(station)permit(work.fields.outlet===station.outlet)
-      await audit((station?'Kiosk check in ':'Clock in ')+input.id);
+      if (station) permit(work.fields.outlet === station.outlet);
+      await audit((station ? 'Kiosk check in ' : 'Clock in ') + input.id);
       return { ok: true };
     }
     requireThat(
-      current && (!station||station.outlet===current.outlet)&& !current.device && current.reference === input.fields.reference,
+      current &&
+        (!station || station.outlet === current.outlet) &&
+        !current.device &&
+        current.reference === input.fields.reference,
       'Refresh your active shift',
     );
     await tx.$executeRaw`delete from workforce_clock where property_id=${p} and employee=${me.id}`;
@@ -951,55 +1040,203 @@ export async function workforce(
           }
         : undefined;
     const sheets: Sheet[] = [];
-    if(enabled('Executive intelligence'))sheets.push(...insights(rows,reconciled,hotel.today,admin||has('director')||has('accountant')||pay||review,team.map(x=>x.id),has('stock_keeper')))
-    if(me&&rights.self&&enabled('My workspace')){
-    const own=rows.filter(x=>x.fields.employee===me.id)
-    const expose=(title:string,kinds:string[],keys:string[])=>sheets.push({area:'Self service',title,rows:own.filter(x=>kinds.includes(x.kind)).map(x=>Object.fromEntries(keys.map(k=>[k,x.fields[k]??'—'])))})
-    expose('My employment and transfers',['Contract','Assignment'],['start','end','grade','outlet'])
-    expose('My performance and training',['Milestone'],['milestone','day','goal','percent','verifiedThrough'])
-    expose('My benefits',['Benefit'],['benefit','provider','start','end'])
-    expose('My equipment and accommodation',['Custody'],['day','assetType','assetTag','movement'])
-    if(policy?.timekeeping==='Enabled')expose('My approved hours',['Time'],['arrival','departure','outlet','breakMinutes'])
-    if(policy?.statements==='Enabled'){
-    const schedule=repayments(own)
-    sheets.push({area:'Self service',title:'My loan schedule · projected balances',rows:schedule.map(({loan,period,instalment,scheduledBalance})=>({loan,period,instalment,scheduledBalance}))})
-    sheets.push({area:'Self service',title:'My tax and pension · employer remittance status',rows:reconciled.flatMap(run=>{
-    const line=run.lines?.find(l=>l.employee===me.id)
-    if(!line)return []
-    const status=(key:string)=>{
-      const liability=position(run,rows).liabilities.find(l=>l.creditor===key)
-      return !liability?'None due':+liability.remaining===0?'Employer recorded settlement':'Outstanding'
-    }
-    return [{period:run.fields.period,paye:line.details.paye,taxBatch:status('PAYE'),employeePension:line.details.employeePension,employerPension:line.details.employerPension,pensionBatch:status('Pension')}]
-    })})
-    }
-    }
-
-    if(hr&&enabled('Hospitality'))sheets.push(...operations(rows,hotel.today))
-    if(desk)sheets.push({area:'Settlement',title:'Rehearsals · current beneficiary checks · no funds sent',rows:rows.filter(r=>r.kind==='Rehearsal').slice(0,10).flatMap(r=>dryRun(r.fields))})
-    if((pay||review)&&tools?.exports==='Enabled'){
-      const monthly=reconciled.flatMap(run=>position(run,rows).liabilities.map(l=>({period:run.fields.period,...l})))
-      for(const scheme of ['PAYE','Pension','NHF','Health','NSITF','ITF','Group life']){
-       const register=monthly.filter(x=>x.creditor===scheme)
-       const calendar=obligations(rows,hotel.today).filter(x=>x.scheme.toLowerCase().includes(scheme.toLowerCase()))
-       const annual=[...new Set(register.map(x=>x.period.slice(0,4)))].sort().map(year=>{
-       const list=register.filter(x=>x.period.startsWith(year))
-       const sum=(k:'remaining'|'applied'|'due')=>money(list.reduce((s,x)=>s+amount(x[k]),0))
-       return {year,assessed:sum('due'),paid:sum('applied'),outstanding:sum('remaining')}
-       })
-       sheets.push({area:scheme,title:'Filing checklist · '+scheme,rows:calendar.length?calendar:[{scheme,authority:'Add an obligation in QR Admin',owner:'Unassigned',deadline:'—',status:'Setup required',route:'—',response:'—',receipt:'—',verified:'—',amount:'—'}]},{area:scheme,title:'Annual reconciliation · '+scheme,rows:annual},{area:scheme,title:'Monthly payment advice · '+scheme,rows:register.map(x=>({...x,ageMonths:+x.remaining?String((+hotel.today.slice(0,4)- +x.period.slice(0,4))*12+ +hotel.today.slice(5,7)- +x.period.slice(5,7)):'—'}))})
+    if (enabled('Executive intelligence'))
+      sheets.push(
+        ...insights(
+          rows,
+          reconciled,
+          hotel.today,
+          admin || has('director') || has('accountant') || pay || review,
+          team.map((x) => x.id),
+          has('stock_keeper'),
+        ),
+      );
+    if (me && rights.self && enabled('My workspace')) {
+      const own = rows.filter((x) => x.fields.employee === me.id);
+      const expose = (title: string, kinds: string[], keys: string[]) =>
+        sheets.push({
+          area: 'Self service',
+          title,
+          rows: own
+            .filter((x) => kinds.includes(x.kind))
+            .map((x) => Object.fromEntries(keys.map((k) => [k, x.fields[k] ?? '—']))),
+        });
+      expose(
+        'My employment and transfers',
+        ['Contract', 'Assignment'],
+        ['start', 'end', 'grade', 'outlet'],
+      );
+      expose(
+        'My performance and training',
+        ['Milestone'],
+        ['milestone', 'day', 'goal', 'percent', 'verifiedThrough'],
+      );
+      expose('My benefits', ['Benefit'], ['benefit', 'provider', 'start', 'end']);
+      expose(
+        'My equipment and accommodation',
+        ['Custody'],
+        ['day', 'assetType', 'assetTag', 'movement'],
+      );
+      if (policy?.timekeeping === 'Enabled')
+        expose('My approved hours', ['Time'], ['arrival', 'departure', 'outlet', 'breakMinutes']);
+      if (policy?.statements === 'Enabled') {
+        const schedule = repayments(own);
+        sheets.push({
+          area: 'Self service',
+          title: 'My loan schedule · projected balances',
+          rows: schedule.map(({ loan, period, instalment, scheduledBalance }) => ({
+            loan,
+            period,
+            instalment,
+            scheduledBalance,
+          })),
+        });
+        sheets.push({
+          area: 'Self service',
+          title: 'My tax and pension · employer remittance status',
+          rows: reconciled.flatMap((run) => {
+            const line = run.lines?.find((l) => l.employee === me.id);
+            if (!line) return [];
+            const status = (key: string) => {
+              const liability = position(run, rows).liabilities.find((l) => l.creditor === key);
+              return !liability
+                ? 'None due'
+                : +liability.remaining === 0
+                  ? 'Employer recorded settlement'
+                  : 'Outstanding';
+            };
+            return [
+              {
+                period: run.fields.period,
+                paye: line.details.paye,
+                taxBatch: status('PAYE'),
+                employeePension: line.details.employeePension,
+                employerPension: line.details.employerPension,
+                pensionBatch: status('Pension'),
+              },
+            ];
+          }),
+        });
       }
     }
-    if(pay||review)sheets.push({area:'Payroll',title:'Net pay changes and exceptions',rows:changes(reconciled)})
-    if(hr){
-    sheets.push({area:'Attendance',title:'Approved daily register',rows:rows.filter(x=>x.kind==='Time').map(x=>({staff:employees.find(e=>e.id===x.fields.employee)?.fields.number??'',arrival:x.fields.arrival,departure:x.fields.departure,outlet:x.fields.outlet,minutes:String(interval(x.fields).minutes),source:x.author.startsWith('clock/')?'Terminal':'Staff'})).sort((a,b)=>b.arrival.localeCompare(a.arrival))})
-    sheets.push({area:'Attendance',title:'Terminal synchronisation',rows:[...new Set(rows.filter(x=>x.kind==='ClockDevice').map(x=>x.fields.deviceCode))].map(device=>{
-    const events=all.filter(x=>x.author==='clock/'+device&&x.kind==='PunchFile').sort((a,b)=>+b.created-+a.created)
-    const binding=rows.find(x=>x.kind==='ClockModel'&&x.fields.deviceCode===device)?.fields
-    return {device,model:binding?.terminalModel??'Unbound',binding:binding?.activation??'—',lastIntervalUTC:events[0]?.created.toISOString()??'None',pending:String(events.filter(x=>!x.decision).length),declined:String(events.filter(x=>x.decision==='Declined').length)}
-    })})
+
+    if (hr && enabled('Hospitality')) sheets.push(...operations(rows, hotel.today));
+    if (desk)
+      sheets.push({
+        area: 'Settlement',
+        title: 'Rehearsals · current beneficiary checks · no funds sent',
+        rows: rows
+          .filter((r) => r.kind === 'Rehearsal')
+          .slice(0, 10)
+          .flatMap((r) => dryRun(r.fields)),
+      });
+    if ((pay || review) && tools?.exports === 'Enabled') {
+      const monthly = reconciled.flatMap((run) =>
+        position(run, rows).liabilities.map((l) => ({ period: run.fields.period, ...l })),
+      );
+      for (const scheme of ['PAYE', 'Pension', 'NHF', 'Health', 'NSITF', 'ITF', 'Group life']) {
+        const register = monthly.filter((x) => x.creditor === scheme);
+        const calendar = obligations(rows, hotel.today).filter((x) =>
+          x.scheme.toLowerCase().includes(scheme.toLowerCase()),
+        );
+        const annual = [...new Set(register.map((x) => x.period.slice(0, 4)))]
+          .sort()
+          .map((year) => {
+            const list = register.filter((x) => x.period.startsWith(year));
+            const sum = (k: 'remaining' | 'applied' | 'due') =>
+              money(list.reduce((s, x) => s + amount(x[k]), 0));
+            return {
+              year,
+              assessed: sum('due'),
+              paid: sum('applied'),
+              outstanding: sum('remaining'),
+            };
+          });
+        sheets.push(
+          {
+            area: scheme,
+            title: 'Filing checklist · ' + scheme,
+            rows: calendar.length
+              ? calendar
+              : [
+                  {
+                    scheme,
+                    authority: 'Add an obligation in QR Admin',
+                    owner: 'Unassigned',
+                    deadline: '—',
+                    status: 'Setup required',
+                    route: '—',
+                    response: '—',
+                    receipt: '—',
+                    verified: '—',
+                    amount: '—',
+                  },
+                ],
+          },
+          { area: scheme, title: 'Annual reconciliation · ' + scheme, rows: annual },
+          {
+            area: scheme,
+            title: 'Monthly payment advice · ' + scheme,
+            rows: register.map((x) => ({
+              ...x,
+              ageMonths: +x.remaining
+                ? String(
+                    (+hotel.today.slice(0, 4) - +x.period.slice(0, 4)) * 12 +
+                      +hotel.today.slice(5, 7) -
+                      +x.period.slice(5, 7),
+                  )
+                : '—',
+            })),
+          },
+        );
+      }
     }
-    if(hr&&enabled('Personnel files'))sheets.push(...directory(rows,hotel.today))
+    if (pay || review)
+      sheets.push({
+        area: 'Payroll',
+        title: 'Net pay changes and exceptions',
+        rows: changes(reconciled),
+      });
+    if (hr) {
+      sheets.push({
+        area: 'Attendance',
+        title: 'Approved daily register',
+        rows: rows
+          .filter((x) => x.kind === 'Time')
+          .map((x) => ({
+            staff: employees.find((e) => e.id === x.fields.employee)?.fields.number ?? '',
+            arrival: x.fields.arrival,
+            departure: x.fields.departure,
+            outlet: x.fields.outlet,
+            minutes: String(interval(x.fields).minutes),
+            source: x.author.startsWith('clock/') ? 'Terminal' : 'Staff',
+          }))
+          .sort((a, b) => b.arrival.localeCompare(a.arrival)),
+      });
+      sheets.push({
+        area: 'Attendance',
+        title: 'Terminal synchronisation',
+        rows: [
+          ...new Set(rows.filter((x) => x.kind === 'ClockDevice').map((x) => x.fields.deviceCode)),
+        ].map((device) => {
+          const events = all
+            .filter((x) => x.author === 'clock/' + device && x.kind === 'PunchFile')
+            .sort((a, b) => +b.created - +a.created);
+          const binding = rows.find(
+            (x) => x.kind === 'ClockModel' && x.fields.deviceCode === device,
+          )?.fields;
+          return {
+            device,
+            model: binding?.terminalModel ?? 'Unbound',
+            binding: binding?.activation ?? '—',
+            lastIntervalUTC: events[0]?.created.toISOString() ?? 'None',
+            pending: String(events.filter((x) => !x.decision).length),
+            declined: String(events.filter((x) => x.decision === 'Declined').length),
+          };
+        }),
+      });
+    }
+    if (hr && enabled('Personnel files')) sheets.push(...directory(rows, hotel.today));
     if (admin || desk) {
       const queued = await tx.$queryRaw<
         { gateway: string; sealed: string; status: string }[]
@@ -1121,7 +1358,7 @@ export async function workforce(
         area: 'Roster',
         title: 'Attendance follow-up',
         rows: rosterReport(rows, hotel.now)
-          .filter((d) => +d.earlyMinutes>0||['Late', 'Absent', 'Due'].includes(d.attendance))
+          .filter((d) => +d.earlyMinutes > 0 || ['Late', 'Absent', 'Due'].includes(d.attendance))
           .map((d) => ({
             ...d,
             employee: employees.find((e) => e.id === d.employee)?.fields.number || '',
@@ -1389,7 +1626,23 @@ export async function workforce(
         clockAllowed || current
           ? { arrival: current?.arrival, outlet: current?.outlet, reference: current?.reference }
           : undefined,
-      documents:me&&rights.self&&tools?.documents==='Enabled'&&enabled('My workspace')?rows.filter(x=>x.kind==='SharePage'&&x.fields.employee===me.id&&x.fields.verifiedThrough>=hotel.today&&!rows.some(r=>r.kind==='Dispose'&&r.fields.scanId===x.fields.scanId)).map(x=>({id:x.id,title:rows.find(d=>d.id===x.fields.scanId)?.fields.documentType??'Document',expires:x.fields.verifiedThrough})):[],
+      documents:
+        me && rights.self && tools?.documents === 'Enabled' && enabled('My workspace')
+          ? rows
+              .filter(
+                (x) =>
+                  x.kind === 'SharePage' &&
+                  x.fields.employee === me.id &&
+                  x.fields.verifiedThrough >= hotel.today &&
+                  !rows.some((r) => r.kind === 'Dispose' && r.fields.scanId === x.fields.scanId),
+              )
+              .map((x) => ({
+                id: x.id,
+                title:
+                  rows.find((d) => d.id === x.fields.scanId)?.fields.documentType ?? 'Document',
+                expires: x.fields.verifiedThrough,
+              }))
+          : [],
       canReadScan: hr && tools?.documents === 'Enabled',
       canExport: (pay || review) && tools?.exports === 'Enabled',
       reminders: hr
@@ -1484,7 +1737,7 @@ export async function workforce(
   if (deciding) {
     permit(target && canReview(target));
     if (input.kind === 'Decline') {
-      if (target.kind==='FilingImage'||target.kind === 'Document' || target.kind === 'Guide')
+      if (target.kind === 'FilingImage' || target.kind === 'Document' || target.kind === 'Guide')
         await tx.$executeRaw`delete from workforce_scans where property_id=${p} and record_id=${target.id}`;
       await tx.$executeRaw`update workforce_records set decision='Declined',reason=${crypto.encrypt(input.reason)},reviewer=${who},decided=clock_timestamp() where property_id=${p} and id=${target.id}`;
       await audit('Decline ' + target.id);
@@ -1496,7 +1749,7 @@ export async function workforce(
   }
   const k = deciding ? target!.kind : input.kind,
     v = deciding ? target!.fields : input.fields;
-  permit(enabled(modules[k]))
+  permit(enabled(modules[k]));
   // Legacy requests are correspondence only. Only a Leave ledger approval debits credits.
   if (deciding && k === 'Request' && v.requestType === 'Leave') {
     requireThat(policy?.leave === 'Enabled', 'Leave requests are disabled');
@@ -1514,7 +1767,10 @@ export async function workforce(
     delete copy.merchant;
     validate(k, copy);
   } else validate(k, v);
-  if(k==='Rehearsal'){permit(desk);dryRun(v)}
+  if (k === 'Rehearsal') {
+    permit(desk);
+    dryRun(v);
+  }
   if (k === 'ClockModel') {
     requireThat(
       rows.some((x) => x.kind === 'ClockDevice' && x.fields.deviceCode === v.deviceCode),
@@ -2175,20 +2431,64 @@ export async function workforce(
     parseTable(v.instructions);
     unique('start');
   }
-  if(k==='StepPolicy')requireThat(v.start>hotel.today&&v.end>=v.start&&amount(v.percent)<=10000&&rows.some(x=>x.kind==='Grade'&&x.fields.code===v.grade)&&!same.some(x=>x.grade===v.grade&&x.start<=v.end&&x.end>=v.start),'Use a future non-overlapping grade period and 0 to 100 percent')
-  if(k==='SharePage')requireThat(tools?.documents==='Enabled'&&v.verifiedThrough>=hotel.today&&rows.some(x=>x.kind==='Document'&&x.id===v.scanId&&x.fields.employee===v.employee)&&!rows.some(x=>x.kind==='Dispose'&&x.fields.scanId===v.scanId),'Check owner, document and expiry')
-  if(k==='HotelOutput'){
-    requireThat(/^\d{1,8}$/.test(v.goalUnits)&&+v.goalUnits>0&&amount(v.percent)<=10000,'Check target and commission percentage')
-    unique('employee','period','outlet','measure')
+  if (k === 'StepPolicy')
+    requireThat(
+      v.start > hotel.today &&
+        v.end >= v.start &&
+        amount(v.percent) <= 10000 &&
+        rows.some((x) => x.kind === 'Grade' && x.fields.code === v.grade) &&
+        !same.some((x) => x.grade === v.grade && x.start <= v.end && x.end >= v.start),
+      'Use a future non-overlapping grade period and 0 to 100 percent',
+    );
+  if (k === 'SharePage')
+    requireThat(
+      tools?.documents === 'Enabled' &&
+        v.verifiedThrough >= hotel.today &&
+        rows.some(
+          (x) => x.kind === 'Document' && x.id === v.scanId && x.fields.employee === v.employee,
+        ) &&
+        !rows.some((x) => x.kind === 'Dispose' && x.fields.scanId === v.scanId),
+      'Check owner, document and expiry',
+    );
+  if (k === 'HotelOutput') {
+    requireThat(
+      /^\d{1,8}$/.test(v.goalUnits) && +v.goalUnits > 0 && amount(v.percent) <= 10000,
+      'Check target and commission percentage',
+    );
+    unique('employee', 'period', 'outlet', 'measure');
   }
-  if(k==='ServiceLog'){
-    unique('reference')
-    requireThat(+v.units>0,'Enter a positive quantity')
-    if(v.serviceAction==='Laundry returned')requireThat(same.filter(x=>x.employee===v.employee&&x.day<=v.day).reduce((s,x)=>s+(x.serviceAction==='Laundry sent'?+x.units:x.serviceAction==='Laundry returned'?-Number(x.units):0),0)>=+v.units,'Return only items held')
+  if (k === 'ServiceLog') {
+    unique('reference');
+    requireThat(+v.units > 0, 'Enter a positive quantity');
+    if (v.serviceAction === 'Laundry returned')
+      requireThat(
+        same
+          .filter((x) => x.employee === v.employee && x.day <= v.day)
+          .reduce(
+            (s, x) =>
+              s +
+              (x.serviceAction === 'Laundry sent'
+                ? +x.units
+                : x.serviceAction === 'Laundry returned'
+                  ? -Number(x.units)
+                  : 0),
+            0,
+          ) >= +v.units,
+        'Return only items held',
+      );
   }
-  if(k==='LossCase'){
-    const prev=same.find(x=>x.caseRef===v.caseRef)
-    requireThat(v.deadline>=v.day&&v.day<=hotel.today&&(prev?['Open','Investigating'].includes(prev.investigation)&&v.investigation!=='Open'&&['employee','lossType','outlet','value','day'].every(key=>prev[key]===v[key]):v.investigation==='Open'),'Check case history, outcome and dates')
+  if (k === 'LossCase') {
+    const prev = same.find((x) => x.caseRef === v.caseRef);
+    requireThat(
+      v.deadline >= v.day &&
+        v.day <= hotel.today &&
+        (prev
+          ? ['Open', 'Investigating'].includes(prev.investigation) &&
+            v.investigation !== 'Open' &&
+            ['employee', 'lossType', 'outlet', 'value', 'day'].every((key) => prev[key] === v[key])
+          : v.investigation === 'Open'),
+      'Check case history, outcome and dates',
+    );
   }
   if (k === 'Grade') unique('code', 'start');
   if (k === 'Policy')
@@ -2439,7 +2739,10 @@ export async function workforce(
       'Start after the last reconciled month',
     );
   }
-  if (k === 'Adjustment' && ['Notice pay', 'Leave payout', 'Severance','Gratuity'].includes(v.category)) {
+  if (
+    k === 'Adjustment' &&
+    ['Notice pay', 'Leave payout', 'Severance', 'Gratuity'].includes(v.category)
+  ) {
     unique('employee', 'period', 'category');
     requireThat(
       rows.some(
@@ -2540,7 +2843,14 @@ export async function workforce(
       ),
       'Overlapping exception',
     );
-  if(k==='FilingImage')requireThat(tools?.documents==='Enabled'&&(deciding||input.scan)&&v.day<=hotel.today&&rows.some(x=>x.kind==='Calendar'&&x.id===v.calendar),'Check date, obligation and receipt page')
+  if (k === 'FilingImage')
+    requireThat(
+      tools?.documents === 'Enabled' &&
+        (deciding || input.scan) &&
+        v.day <= hotel.today &&
+        rows.some((x) => x.kind === 'Calendar' && x.id === v.calendar),
+      'Check date, obligation and receipt page',
+    );
   if (k === 'Filing') {
     unique('calendar');
     const response = rows.find(
@@ -2623,7 +2933,7 @@ export async function workforce(
   } else {
     const sealed = crypto.encrypt(JSON.stringify({ fields: v, reason: input.reason, lines }));
     await tx.$executeRaw`insert into workforce_records(property_id,id,author,kind,sealed) values(${p},${input.id},${who},${k},${sealed})`;
-    if (k==='FilingImage'||k === 'Document' || k === 'Guide') {
+    if (k === 'FilingImage' || k === 'Document' || k === 'Guide') {
       const page = crypto.encrypt(await cleanScan(input.scan!));
       await tx.$executeRaw`insert into workforce_scans(property_id,record_id,sealed) values(${p},${input.id},${page})`;
     }

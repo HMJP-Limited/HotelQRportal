@@ -1,4 +1,4 @@
-import {outcomes} from './treasury-rehearsal.js'
+import { outcomes } from './treasury-rehearsal.js';
 import { devices } from './clock-punch.js';
 import { providers, columns } from './compliance.js';
 import { creditors } from './payroll-settlement.js';
@@ -796,10 +796,36 @@ const toggle: Record<string, string[]> = Object.fromEntries(
   features.map((k) => [k, ['Disabled', 'Enabled']]),
 );
 const choices: Record<string, string[]> = {
-  featureName:['Personnel files','Roster planner','Station','Pay estimates','Treasury rehearsal','Hospitality','My workspace','Executive intelligence','Bulk import'],
-  measure:['Rooms serviced','Occupied room nights','Kitchen covers','Restaurant covers','Sales orders'],serviceAction:['Staff meal','Laundry sent','Laundry returned','Uniform cleaning','Recognition','Staff consumption'],lossType:['Stock shortage','Till shortage','Till overage','Breakage','Damage'],investigation:['Open','Investigating','Cleared','Referred'],
-  scenario:outcomes,
-  unpaidRule:['Review only','Prorate'],
+  featureName: [
+    'Personnel files',
+    'Roster planner',
+    'Station',
+    'Pay estimates',
+    'Treasury rehearsal',
+    'Hospitality',
+    'My workspace',
+    'Executive intelligence',
+    'Bulk import',
+  ],
+  measure: [
+    'Rooms serviced',
+    'Occupied room nights',
+    'Kitchen covers',
+    'Restaurant covers',
+    'Sales orders',
+  ],
+  serviceAction: [
+    'Staff meal',
+    'Laundry sent',
+    'Laundry returned',
+    'Uniform cleaning',
+    'Recognition',
+    'Staff consumption',
+  ],
+  lossType: ['Stock shortage', 'Till shortage', 'Till overage', 'Breakage', 'Damage'],
+  investigation: ['Open', 'Investigating', 'Cleared', 'Referred'],
+  scenario: outcomes,
+  unpaidRule: ['Review only', 'Prorate'],
   provider: providers,
   terminalModel: [...devices],
   response: ['Submitted', 'Accepted', 'Rejected'],
@@ -880,7 +906,9 @@ const choices: Record<string, string[]> = {
   employment: ['Permanent', 'Part time', 'Fixed term', 'Casual', 'Trainee', 'Agency', 'Contractor'],
   category: [
     'Acting',
-    'Gratuity','Commission','Welfare',
+    'Gratuity',
+    'Commission',
+    'Welfare',
     'Meal allowance',
     'Accommodation allowance',
     'Notice pay',
@@ -914,7 +942,18 @@ const choices: Record<string, string[]> = {
   stage: ['Vacancy', 'Interview', 'Offer', 'Accepted', 'Declined'],
   leaveType: ['Annual', 'Sick', 'Maternity', 'Compassionate', 'Unpaid', 'Other'],
   outcome: ['Rejected', 'Unknown', 'Cleared'],
-  requestType: ['Profile correction', 'Hours correction', 'Pay dispute', 'Confirm details','Salary advance','Shift swap','Confidential complaint','Training request','Employment letter','Support request'],
+  requestType: [
+    'Profile correction',
+    'Hours correction',
+    'Pay dispute',
+    'Confirm details',
+    'Salary advance',
+    'Shift swap',
+    'Confidential complaint',
+    'Training request',
+    'Employment letter',
+    'Support request',
+  ],
 };
 const currency =
   'fee taxAmount budget minimum floor ceiling basic housing transport other rent otherRelief value amount gross paye employeePension otherDeductions net employerCost liability withheld'.split(
@@ -1020,15 +1059,99 @@ export function validate(kind: string, v: Data) {
     );
   }
 }
-form('Personnel','Family and employment history','People','hr','employee nextOfKin relationship kinContact guarantor guarantorContact previousEmployer previousRole reference','Record verified contacts and previous employment. Use None where inapplicable.')
-form('QualificationRecord','Professional qualifications','People','hr','employee qualification institution day verifiedThrough reference','Record the qualification and certificate review date.')
-form('ProbationReview','Probation and confirmation','People','hr','employee day deadline outcomeNote owner reference','Record the decision and follow-up deadline. Issue a confirmation letter separately.')
-form('StepPolicy','Annual grade progression','QR Admin','admin','grade start end percent unpaidRule reference','Apply a simple annual increase to grade components on the anniversary of the contract. Overrides remain fixed. Prorate excludes approved unpaid leave days. Schedule future terms only.')
-form('FilingImage','Upload authority acknowledgement','Compliance','review','calendar day reference','Attach a redacted receipt or certificate page. Record the filing evidence separately after independent verification.')
-form('Rehearsal','Simulate a transfer batch','Settlement','treasury','run gateway scenario value budget reference','Rehearsal only. Enter simulated wallet balance as Value and batch limit as Budget. No instructions, credentials, webhook calls or ledger postings are created.')
-form('HotelOutput','Outlet output and targets','Hospitality','hr','employee outlet period measure units goalUnits value budget percent reference','Enter actual units, target units, revenue, sales target and commission percentage on sales above target. This calculates a proposal only.')
-form('ServiceLog','Meals, laundry and recognition','Hospitality','hr','employee outlet day serviceAction units value reference','Record quantity, internal value and evidence. This does not deduct pay or issue stock.')
-form('LossCase','Investigate a variance','Hospitality','hr','employee outlet day lossType caseRef value owner deadline investigation reference','Use a stable case reference from opening through closure. No financial recovery or disciplinary action is automatic.')
-form('SharePage','Release employee document','People','hr','employee scanId verifiedThrough reference','Share an approved staff document with its owner until the review date. Verify the recipient before approving.')
-form('ModuleSwitch','People workspace controls','QR Admin','admin','featureName activation reference','Pause new activity for a feature. Retain the approval history. Existing payroll policies continue until superseded.')
-form('LabourLimit','Labour cost alert','QR Admin','admin','percent reference','Flag reconciled employer costs above this share of revenue in Insights.')
+form(
+  'Personnel',
+  'Family and employment history',
+  'People',
+  'hr',
+  'employee nextOfKin relationship kinContact guarantor guarantorContact previousEmployer previousRole reference',
+  'Record verified contacts and previous employment. Use None where inapplicable.',
+);
+form(
+  'QualificationRecord',
+  'Professional qualifications',
+  'People',
+  'hr',
+  'employee qualification institution day verifiedThrough reference',
+  'Record the qualification and certificate review date.',
+);
+form(
+  'ProbationReview',
+  'Probation and confirmation',
+  'People',
+  'hr',
+  'employee day deadline outcomeNote owner reference',
+  'Record the decision and follow-up deadline. Issue a confirmation letter separately.',
+);
+form(
+  'StepPolicy',
+  'Annual grade progression',
+  'QR Admin',
+  'admin',
+  'grade start end percent unpaidRule reference',
+  'Apply a simple annual increase to grade components on the anniversary of the contract. Overrides remain fixed. Prorate excludes approved unpaid leave days. Schedule future terms only.',
+);
+form(
+  'FilingImage',
+  'Upload authority acknowledgement',
+  'Compliance',
+  'review',
+  'calendar day reference',
+  'Attach a redacted receipt or certificate page. Record the filing evidence separately after independent verification.',
+);
+form(
+  'Rehearsal',
+  'Simulate a transfer batch',
+  'Settlement',
+  'treasury',
+  'run gateway scenario value budget reference',
+  'Rehearsal only. Enter simulated wallet balance as Value and batch limit as Budget. No instructions, credentials, webhook calls or ledger postings are created.',
+);
+form(
+  'HotelOutput',
+  'Outlet output and targets',
+  'Hospitality',
+  'hr',
+  'employee outlet period measure units goalUnits value budget percent reference',
+  'Enter actual units, target units, revenue, sales target and commission percentage on sales above target. This calculates a proposal only.',
+);
+form(
+  'ServiceLog',
+  'Meals, laundry and recognition',
+  'Hospitality',
+  'hr',
+  'employee outlet day serviceAction units value reference',
+  'Record quantity, internal value and evidence. This does not deduct pay or issue stock.',
+);
+form(
+  'LossCase',
+  'Investigate a variance',
+  'Hospitality',
+  'hr',
+  'employee outlet day lossType caseRef value owner deadline investigation reference',
+  'Use a stable case reference from opening through closure. No financial recovery or disciplinary action is automatic.',
+);
+form(
+  'SharePage',
+  'Release employee document',
+  'People',
+  'hr',
+  'employee scanId verifiedThrough reference',
+  'Share an approved staff document with its owner until the review date. Verify the recipient before approving.',
+);
+form(
+  'ModuleSwitch',
+  'People workspace controls',
+  'QR Admin',
+  'admin',
+  'featureName activation reference',
+  'Pause new activity for a feature. Retain the approval history. Existing payroll policies continue until superseded.',
+);
+form(
+  'LabourLimit',
+  'Labour cost alert',
+  'QR Admin',
+  'admin',
+  'percent reference',
+  'Flag reconciled employer costs above this share of revenue in Insights.',
+);

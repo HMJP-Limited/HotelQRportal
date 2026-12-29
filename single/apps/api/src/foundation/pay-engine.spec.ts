@@ -1,4 +1,4 @@
-import {estimate} from './payroll-lab.js'
+import { estimate } from './payroll-lab.js';
 import { describe, it, expect } from 'vitest';
 import { annualTax, interval, payslip, type Entry } from './pay-engine.js';
 import { accumulate, payrollCsv } from './people-output.js';
@@ -222,14 +222,29 @@ it('stacks holiday and overnight premiums, suppressing only manual overtime', ()
     premiums([...rows, entry('Overtime', { work: 'Time' })], employee, '2026-04').overtime,
   ).toBe(0);
 });
-it('projects gross and net targets without changing the ledger',()=>{
- const gross=estimate(inputs,{period:'2026-04',employee,target:'Gross',value:'320000'})
- expect(gross.additionalBonus).toBe('20000.00')
- expect(estimate(inputs,{period:'2026-04',employee,target:'Net',value:gross.net}).net).toBe(gross.net)
- expect(inputs).toHaveLength(4)
-})
-it('applies anniversary steps and excludes unpaid days only under a policy',()=>{
- const rows=[entry('StepPolicy',{grade:'G5',percent:'10',start,unpaidRule:'Prorate'}),entry('Declaration',{...inputs[3].fields,year:'2027'}),...inputs]
- expect(payslip(rows,employee,'2027-04')).toMatchObject({gross:'330000.00'})
- expect(payslip([entry('Leave',{employee,start:'2027-04-02',end:'2027-04-02',leaveType:'Unpaid'}),...rows],employee,'2027-04')).toMatchObject({gross:'319000.00',paidDays:'29'})
-})
+it('projects gross and net targets without changing the ledger', () => {
+  const gross = estimate(inputs, { period: '2026-04', employee, target: 'Gross', value: '320000' });
+  expect(gross.additionalBonus).toBe('20000.00');
+  expect(
+    estimate(inputs, { period: '2026-04', employee, target: 'Net', value: gross.net }).net,
+  ).toBe(gross.net);
+  expect(inputs).toHaveLength(4);
+});
+it('applies anniversary steps and excludes unpaid days only under a policy', () => {
+  const rows = [
+    entry('StepPolicy', { grade: 'G5', percent: '10', start, unpaidRule: 'Prorate' }),
+    entry('Declaration', { ...inputs[3].fields, year: '2027' }),
+    ...inputs,
+  ];
+  expect(payslip(rows, employee, '2027-04')).toMatchObject({ gross: '330000.00' });
+  expect(
+    payslip(
+      [
+        entry('Leave', { employee, start: '2027-04-02', end: '2027-04-02', leaveType: 'Unpaid' }),
+        ...rows,
+      ],
+      employee,
+      '2027-04',
+    ),
+  ).toMatchObject({ gross: '319000.00', paidDays: '29' });
+});

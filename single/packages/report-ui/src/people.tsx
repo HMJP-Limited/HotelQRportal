@@ -1,5 +1,5 @@
-import {sheetDownload} from './spreadsheet'
-import {Batch,Planner,Estimate} from './batch'
+import { sheetDownload } from './spreadsheet';
+import { Batch, Planner, Estimate } from './batch';
 import { GuideLibrary } from './guides';
 import { useState, useEffect, Fragment, type FormEvent } from 'react';
 import { Users, RefreshCw, ChevronRight, ClipboardCheck, Search, LockKeyhole } from 'lucide-react';
@@ -48,7 +48,7 @@ type Settlement = {
   liabilities: { creditor: string; due: string; applied: string; remaining: string }[];
 };
 type State = {
-  documents?:{id:string;title:string;expires:string}[];
+  documents?: { id: string; title: string; expires: string }[];
   training?: Fields[];
   setup?: { kind: string; task: string; status: string; employee?: string }[];
   sheets?: { area: string; title: string; rows: Fields[] }[];
@@ -444,13 +444,18 @@ export function People({
       const [type, extension] =
         kind === 'PensionDraft'
           ? ['application/json', 'json']
-          : kind === 'PersonnelPDF'||kind==='StaffCard'||kind === 'FilingPack' ||
+          : kind === 'PersonnelPDF' ||
+              kind === 'StaffCard' ||
+              kind === 'FilingPack' ||
               kind === 'TaxStatement' ||
               kind === 'LetterPDF' ||
               kind === 'Slip' ||
               kind === 'CloseReport'
             ? ['application/pdf', 'pdf']
-            : kind==='MyPage'||kind==='FilingImageRead'||kind === 'Scan' || kind === 'GuideImage'
+            : kind === 'MyPage' ||
+                kind === 'FilingImageRead' ||
+                kind === 'Scan' ||
+                kind === 'GuideImage'
               ? ['image/jpeg', 'jpg']
               : ['text/csv', 'csv'];
       const bytes = Uint8Array.from(atob(content), (c) => c.charCodeAt(0));
@@ -689,19 +694,120 @@ export function People({
               </p>
             </section>
           )}
-          {forms.filter(f=>f.area===area&&['Employee','Salary','Adjustment','Duty'].includes(f.kind)).map(f=><Batch key={f.kind} form={f} post={async rows=>{
- await api(url,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({kind:'BulkEntry',id:crypto.randomUUID(),fields:{batchType:f.kind,providerLines:JSON.stringify(rows)},reason:'Reviewed spreadsheet import'})})
- reset();notify('Batch submitted for independent review.')
- }}/>)}
-          {area==='Roster'&&forms.some(f=>f.kind==='Staffing')&&<Planner call={(kind,fields)=>api(url,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({id:crypto.randomUUID(),kind,fields,reason:'Staff scheduling'})})} post={async rows=>{await api(url,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({id:crypto.randomUUID(),kind:'BulkEntry',fields:{batchType:'Duty',providerLines:JSON.stringify(rows)},reason:'Proposed roster'})});reset();notify('Duties submitted for review.')}}/>}
-          {area==='Payroll'&&forms.some(f=>f.kind==='Run')&&<Estimate staff={forms.find(f=>f.kind==='Salary')?.fields.find(x=>x.key==='employee')?.choices??[]} run={fields=>api(url,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({id:crypto.randomUUID(),kind:'Estimate',fields,reason:'Payroll simulation'})})}/>}
-          {area==='Self service'&&!!state.documents?.length&&<div className="pp-batch"><h3>My documents</h3>{state.documents.map(d=><button key={d.id} disabled={busy} onClick={()=>download('MyPage',{id:d.id})}>{d.title} · until {d.expires}</button>)}</div>}
+          {forms
+            .filter(
+              (f) =>
+                f.area === area && ['Employee', 'Salary', 'Adjustment', 'Duty'].includes(f.kind),
+            )
+            .map((f) => (
+              <Batch
+                key={f.kind}
+                form={f}
+                post={async (rows) => {
+                  await api(url, {
+                    method: 'POST',
+                    headers: { 'content-type': 'application/json' },
+                    body: JSON.stringify({
+                      kind: 'BulkEntry',
+                      id: crypto.randomUUID(),
+                      fields: { batchType: f.kind, providerLines: JSON.stringify(rows) },
+                      reason: 'Reviewed spreadsheet import',
+                    }),
+                  });
+                  reset();
+                  notify('Batch submitted for independent review.');
+                }}
+              />
+            ))}
+          {area === 'Roster' && forms.some((f) => f.kind === 'Staffing') && (
+            <Planner
+              call={(kind, fields) =>
+                api(url, {
+                  method: 'POST',
+                  headers: { 'content-type': 'application/json' },
+                  body: JSON.stringify({
+                    id: crypto.randomUUID(),
+                    kind,
+                    fields,
+                    reason: 'Staff scheduling',
+                  }),
+                })
+              }
+              post={async (rows) => {
+                await api(url, {
+                  method: 'POST',
+                  headers: { 'content-type': 'application/json' },
+                  body: JSON.stringify({
+                    id: crypto.randomUUID(),
+                    kind: 'BulkEntry',
+                    fields: { batchType: 'Duty', providerLines: JSON.stringify(rows) },
+                    reason: 'Proposed roster',
+                  }),
+                });
+                reset();
+                notify('Duties submitted for review.');
+              }}
+            />
+          )}
+          {area === 'Payroll' && forms.some((f) => f.kind === 'Run') && (
+            <Estimate
+              staff={
+                forms.find((f) => f.kind === 'Salary')?.fields.find((x) => x.key === 'employee')
+                  ?.choices ?? []
+              }
+              run={(fields) =>
+                api(url, {
+                  method: 'POST',
+                  headers: { 'content-type': 'application/json' },
+                  body: JSON.stringify({
+                    id: crypto.randomUUID(),
+                    kind: 'Estimate',
+                    fields,
+                    reason: 'Payroll simulation',
+                  }),
+                })
+              }
+            />
+          )}
+          {area === 'Self service' && !!state.documents?.length && (
+            <div className="pp-batch">
+              <h3>My documents</h3>
+              {state.documents.map((d) => (
+                <button key={d.id} disabled={busy} onClick={() => download('MyPage', { id: d.id })}>
+                  {d.title} · until {d.expires}
+                </button>
+              ))}
+            </div>
+          )}
           {state.sheets
             ?.filter((s) => s.area === area && s.rows.length)
             .map((s) => (
               <div key={s.title} className="pp-scroll">
                 <table>
-                  <caption>{s.title} {state.canExport&&['PAYE','Pension','NHF','Health','NSITF','ITF','Group life','Compliance','Payroll'].includes(area)&&(['xlsx','csv'] as const).map(format=><button key={format} type="button" onClick={()=>sheetDownload(s.title,s.rows,format)}>{format.toUpperCase()}</button>)}</caption>
+                  <caption>
+                    {s.title}{' '}
+                    {state.canExport &&
+                      [
+                        'PAYE',
+                        'Pension',
+                        'NHF',
+                        'Health',
+                        'NSITF',
+                        'ITF',
+                        'Group life',
+                        'Compliance',
+                        'Payroll',
+                      ].includes(area) &&
+                      (['xlsx', 'csv'] as const).map((format) => (
+                        <button
+                          key={format}
+                          type="button"
+                          onClick={() => sheetDownload(s.title, s.rows, format)}
+                        >
+                          {format.toUpperCase()}
+                        </button>
+                      ))}
+                  </caption>
                   <thead>
                     <tr>
                       {Object.keys(s.rows[0]!).map((k) => (
@@ -748,7 +854,10 @@ export function People({
                   <form onSubmit={(e) => submit(e, 'ClockOut')}>
                     <input type="hidden" name="reference" value={state.clock.reference} />
                     <input type="hidden" name="reason" value="Employee clock-out" />
-                    <label>Station PIN (optional)<input name="station" inputMode="numeric" pattern="[0-9]{8}" /></label>
+                    <label>
+                      Station PIN (optional)
+                      <input name="station" inputMode="numeric" pattern="[0-9]{8}" />
+                    </label>
                     <label>
                       Unpaid break in minutes
                       <input
@@ -777,7 +886,10 @@ export function People({
               ) : (
                 <form onSubmit={(e) => submit(e, 'ClockIn')}>
                   <input type="hidden" name="reason" value="Employee clock-in" />
-                    <label>Station PIN (optional)<input name="station" inputMode="numeric" pattern="[0-9]{8}" /></label>
+                  <label>
+                    Station PIN (optional)
+                    <input name="station" inputMode="numeric" pattern="[0-9]{8}" />
+                  </label>
                   <button disabled={busy} className="pp-primary">
                     Clock in
                   </button>
@@ -1121,7 +1233,7 @@ export function People({
                     }
                   />
                 ))}
-                {(edit==='FilingImage'||edit === 'Document' || edit === 'Guide') && (
+                {(edit === 'FilingImage' || edit === 'Document' || edit === 'Guide') && (
                   <label>
                     Scan
                     <input required type="file" name="scan" accept="image/jpeg,image/png" />
@@ -1212,8 +1324,32 @@ export function People({
                               Employment letter PDF
                             </button>
                           )}
-                          {state.canReadScan&&r.kind==='Employee'&&r.decision==='Approved'&&<><button disabled={busy} onClick={()=>download('PersonnelPDF',{id:r.id})}>Personnel file PDF</button><button disabled={busy} onClick={()=>download('StaffCard',{id:r.id})}>Staff ID card</button></>}
-                          {r.kind==='FilingImage'&&r.decision!=='Declined'&&<button disabled={busy} onClick={()=>download('FilingImageRead',{id:r.id})}>View receipt page</button>}
+                          {state.canReadScan &&
+                            r.kind === 'Employee' &&
+                            r.decision === 'Approved' && (
+                              <>
+                                <button
+                                  disabled={busy}
+                                  onClick={() => download('PersonnelPDF', { id: r.id })}
+                                >
+                                  Personnel file PDF
+                                </button>
+                                <button
+                                  disabled={busy}
+                                  onClick={() => download('StaffCard', { id: r.id })}
+                                >
+                                  Staff ID card
+                                </button>
+                              </>
+                            )}
+                          {r.kind === 'FilingImage' && r.decision !== 'Declined' && (
+                            <button
+                              disabled={busy}
+                              onClick={() => download('FilingImageRead', { id: r.id })}
+                            >
+                              View receipt page
+                            </button>
+                          )}
                           <Breakdown item={r} />
                           {r.kind === 'Guide' && r.decision !== 'Declined' && (
                             <button

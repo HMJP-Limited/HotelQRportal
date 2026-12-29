@@ -1,75 +1,291 @@
-import {useState} from 'react'
-import {unzipSync,strFromU8} from 'fflate'
-type Fields=Record<string,string>
-type Form={kind:string;title:string;fields:{key:string;choices?:[string,string][];options?:string[];optional:boolean}[]}
-export async function workbook(file:File){
- if(file.size>2000000)throw Error('Select a workbook under 2 MB')
- let size=0
- const files=unzipSync(new Uint8Array(await file.arrayBuffer()),{filter:e=>{
- if(!['xl/sharedStrings.xml','xl/worksheets/sheet1.xml'].includes(e.name))return false
- size+=e.originalSize
- if(size>8000000)throw Error('Workbook too large')
- return true}})
- const xml=(key:string)=>new DOMParser().parseFromString(strFromU8(files[key]!),'application/xml')
- const strings=files['xl/sharedStrings.xml']?[...xml('xl/sharedStrings.xml').querySelectorAll('si')].map(s=>s.textContent):[]
- return [...xml('xl/worksheets/sheet1.xml').querySelectorAll('row')].map(r=>{
- const cells:string[]=[]
- for(const c of r.querySelectorAll('c')){
- const code=c.getAttribute('r')?.match(/^([A-Z])\d+$/)
- if(!code||c.querySelector('f')||c.getAttribute('t')==='e')throw Error('Use plain values in columns A to Z')
- const v=c.querySelector('v')?.textContent??''
- const text=c.getAttribute('t')==='s'?strings[+v]:c.querySelector('is')?.textContent??v
- if(text&&/[\t\r\n]/.test(text))throw Error('Use one line per cell')
- cells[code[1]!.charCodeAt(0)-65]=text??''
- }
- return cells.join('\t')
- }).join('\n')
+import { useState } from 'react';
+import { unzipSync, strFromU8 } from 'fflate';
+type Fields = Record<string, string>;
+type Form = {
+  kind: string;
+  title: string;
+  fields: { key: string; choices?: [string, string][]; options?: string[]; optional: boolean }[];
+};
+export async function workbook(file: File) {
+  if (file.size > 2000000) throw Error('Select a workbook under 2 MB');
+  let size = 0;
+  const files = unzipSync(new Uint8Array(await file.arrayBuffer()), {
+    filter: (e) => {
+      if (!['xl/sharedStrings.xml', 'xl/worksheets/sheet1.xml'].includes(e.name)) return false;
+      size += e.originalSize;
+      if (size > 8000000) throw Error('Workbook too large');
+      return true;
+    },
+  });
+  const xml = (key: string) =>
+    new DOMParser().parseFromString(strFromU8(files[key]!), 'application/xml');
+  const strings = files['xl/sharedStrings.xml']
+    ? [...xml('xl/sharedStrings.xml').querySelectorAll('si')].map((s) => s.textContent)
+    : [];
+  return [...xml('xl/worksheets/sheet1.xml').querySelectorAll('row')]
+    .map((r) => {
+      const cells: string[] = [];
+      for (const c of r.querySelectorAll('c')) {
+        const code = c.getAttribute('r')?.match(/^([A-Z])\d+$/);
+        if (!code || c.querySelector('f') || c.getAttribute('t') === 'e')
+          throw Error('Use plain values in columns A to Z');
+        const v = c.querySelector('v')?.textContent ?? '';
+        const text =
+          c.getAttribute('t') === 's' ? strings[+v] : (c.querySelector('is')?.textContent ?? v);
+        if (text && /[\t\r\n]/.test(text)) throw Error('Use one line per cell');
+        cells[code[1]!.charCodeAt(0) - 65] = text ?? '';
+      }
+      return cells.join('\t');
+    })
+    .join('\n');
 }
-export function Batch({form,post}:{form:Form;post:(rows:Fields[])=>Promise<void>}){
- const [value,set]=useState(''),[error,fail]=useState(''),[busy,wait]=useState(false)
- const keys=form.fields.map(f=>f.key)
- const lines=value.split(/\r?\n/).filter(s=>s.trim())
- if(lines[0]===keys.join('\t'))lines.shift()
- async function submit(){
- wait(true);fail('')
- try{
- if(!lines.length||lines.length>25)throw Error('Select 1 to 25 rows')
- const rows=lines.map((line,i)=>{
- const values=line.split('\t').map(v=>v.trim())
- if(values.length!==keys.length)throw Error('Check column count on row '+(i+1))
- return Object.fromEntries(form.fields.map((f,j)=>{
- const v=values[j]!,choices=f.choices?.filter(([id,label])=>id===v||label===v||(f.key==='employee'&&label.startsWith(v+' · ')))
- if((!v&&!f.optional)||(v&&f.options&&!f.options.includes(v))||(v&&choices&&choices.length!==1))throw Error('Check '+f.key+' on row '+(i+1))
- return [f.key,choices?.[0]?.[0]??v]
- }))
- })
- await post(rows);set('')
- }catch(e){fail((e as Error).message)}finally{wait(false)}
- }
- return <details className="pp-batch"><summary>Import {form.title.toLowerCase()} from Excel</summary>
- <p>Use the first sheet or paste tab-separated rows. Format dates as text (YYYY-MM-DD). Enter the staff number for employee and exact names for supervisors. Limit 25 rows.</p>
- <pre>{keys.join('\t')}</pre>
- <input type="file" accept=".xlsx" disabled={busy} onChange={async e=>{const f=e.target.files?.[0];if(f){set('');try{set(await workbook(f));fail('')}catch{fail('Check the workbook. Use plain values on sheet 1.')}}}}/>
- <textarea aria-label="Batch preview" disabled={busy} value={value} onChange={e=>set(e.target.value)}/>
- {error&&<p role="alert">{error}</p>}
- <button type="button" disabled={!lines.length||busy} onClick={submit}>Send {lines.length} for review</button></details>
+export function Batch({ form, post }: { form: Form; post: (rows: Fields[]) => Promise<void> }) {
+  const [value, set] = useState(''),
+    [error, fail] = useState(''),
+    [busy, wait] = useState(false);
+  const keys = form.fields.map((f) => f.key);
+  const lines = value.split(/\r?\n/).filter((s) => s.trim());
+  if (lines[0] === keys.join('\t')) lines.shift();
+  async function submit() {
+    wait(true);
+    fail('');
+    try {
+      if (!lines.length || lines.length > 25) throw Error('Select 1 to 25 rows');
+      const rows = lines.map((line, i) => {
+        const values = line.split('\t').map((v) => v.trim());
+        if (values.length !== keys.length) throw Error('Check column count on row ' + (i + 1));
+        return Object.fromEntries(
+          form.fields.map((f, j) => {
+            const v = values[j]!,
+              choices = f.choices?.filter(
+                ([id, label]) =>
+                  id === v || label === v || (f.key === 'employee' && label.startsWith(v + ' · ')),
+              );
+            if (
+              (!v && !f.optional) ||
+              (v && f.options && !f.options.includes(v)) ||
+              (v && choices && choices.length !== 1)
+            )
+              throw Error('Check ' + f.key + ' on row ' + (i + 1));
+            return [f.key, choices?.[0]?.[0] ?? v];
+          }),
+        );
+      });
+      await post(rows);
+      set('');
+    } catch (e) {
+      fail((e as Error).message);
+    } finally {
+      wait(false);
+    }
+  }
+  return (
+    <details className="pp-batch">
+      <summary>Import {form.title.toLowerCase()} from Excel</summary>
+      <p>
+        Use the first sheet or paste tab-separated rows. Format dates as text (YYYY-MM-DD). Enter
+        the staff number for employee and exact names for supervisors. Limit 25 rows.
+      </p>
+      <pre>{keys.join('\t')}</pre>
+      <input
+        type="file"
+        accept=".xlsx"
+        disabled={busy}
+        onChange={async (e) => {
+          const f = e.target.files?.[0];
+          if (f) {
+            set('');
+            try {
+              set(await workbook(f));
+              fail('');
+            } catch {
+              fail('Check the workbook. Use plain values on sheet 1.');
+            }
+          }
+        }}
+      />
+      <textarea
+        aria-label="Batch preview"
+        disabled={busy}
+        value={value}
+        onChange={(e) => set(e.target.value)}
+      />
+      {error && <p role="alert">{error}</p>}
+      <button type="button" disabled={!lines.length || busy} onClick={submit}>
+        Send {lines.length} for review
+      </button>
+    </details>
+  );
 }
-export function Planner({call,post}:{call:(kind:string,fields:Fields)=>Promise<{pin:string;qr:string;draft:Fields[]}>;post:(rows:Fields[])=>Promise<void>}){
- const [state,set]=useState<{pin:string;qr:string;draft:Fields[]}>(),[error,fail]=useState(''),[busy,wait]=useState(false)
- return <details className="pp-batch"><summary>Generate a roster or display an attendance code</summary>
- <p>Use daily staffing targets and approved contracts. Check coverage and rest periods before submitting. Staff can scan the QR with a phone and enter the displayed PIN while signed in.</p>
- <form onSubmit={async e=>{e.preventDefault();const f=Object.fromEntries(new FormData(e.currentTarget)) as Fields;wait(true);fail('');try{set(await call(((e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement).value,f))}catch(err){fail((err as Error).message)}finally{wait(false)}}} onChange={()=>set(undefined)}>
- <label>Outlet<input required name="outlet"/></label><button disabled={busy} value="Station">New two-minute station PIN</button>
- {state?.pin&&<figure><img src={state.qr} alt="Attendance PIN"/><figcaption>{state.pin}</figcaption></figure>}
- <div className="pp-actions">{['start','end','open','close','breakMinutes'].map((k,i)=><label key={k}>{k}<input name={k} type={i<2?'date':i<4?'time':'number'} defaultValue={['','','08:00','16:00','0'][i]}/></label>)}</div>
- <button disabled={busy} value="GenerateRoster">Preview duties</button></form>
- {state?.draft&&<><table><thead><tr><th>Duty</th><th>Start</th><th>End</th></tr></thead><tbody>{state.draft.map(d=><tr key={d.reference}><td>{d.reference}</td><td>{d.arrival}</td><td>{d.departure}</td></tr>)}</tbody></table><button disabled={busy} onClick={async()=>{wait(true);try{await post(state.draft);set(undefined)}catch(err){fail((err as Error).message)}finally{wait(false)}}}>Submit proposed duties</button></>}
- {error&&<p role="alert">{error}</p>}</details>
+export function Planner({
+  call,
+  post,
+}: {
+  call: (kind: string, fields: Fields) => Promise<{ pin: string; qr: string; draft: Fields[] }>;
+  post: (rows: Fields[]) => Promise<void>;
+}) {
+  const [state, set] = useState<{ pin: string; qr: string; draft: Fields[] }>(),
+    [error, fail] = useState(''),
+    [busy, wait] = useState(false);
+  return (
+    <details className="pp-batch">
+      <summary>Generate a roster or display an attendance code</summary>
+      <p>
+        Use daily staffing targets and approved contracts. Check coverage and rest periods before
+        submitting. Staff can scan the QR with a phone and enter the displayed PIN while signed in.
+      </p>
+      <form
+        onSubmit={async (e) => {
+          e.preventDefault();
+          const f = Object.fromEntries(new FormData(e.currentTarget)) as Fields;
+          wait(true);
+          fail('');
+          try {
+            set(
+              await call(((e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement).value, f),
+            );
+          } catch (err) {
+            fail((err as Error).message);
+          } finally {
+            wait(false);
+          }
+        }}
+        onChange={() => set(undefined)}
+      >
+        <label>
+          Outlet
+          <input required name="outlet" />
+        </label>
+        <button disabled={busy} value="Station">
+          New two-minute station PIN
+        </button>
+        {state?.pin && (
+          <figure>
+            <img src={state.qr} alt="Attendance PIN" />
+            <figcaption>{state.pin}</figcaption>
+          </figure>
+        )}
+        <div className="pp-actions">
+          {['start', 'end', 'open', 'close', 'breakMinutes'].map((k, i) => (
+            <label key={k}>
+              {k}
+              <input
+                name={k}
+                type={i < 2 ? 'date' : i < 4 ? 'time' : 'number'}
+                defaultValue={['', '', '08:00', '16:00', '0'][i]}
+              />
+            </label>
+          ))}
+        </div>
+        <button disabled={busy} value="GenerateRoster">
+          Preview duties
+        </button>
+      </form>
+      {state?.draft && (
+        <>
+          <table>
+            <thead>
+              <tr>
+                <th>Duty</th>
+                <th>Start</th>
+                <th>End</th>
+              </tr>
+            </thead>
+            <tbody>
+              {state.draft.map((d) => (
+                <tr key={d.reference}>
+                  <td>{d.reference}</td>
+                  <td>{d.arrival}</td>
+                  <td>{d.departure}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <button
+            disabled={busy}
+            onClick={async () => {
+              wait(true);
+              try {
+                await post(state.draft);
+                set(undefined);
+              } catch (err) {
+                fail((err as Error).message);
+              } finally {
+                wait(false);
+              }
+            }}
+          >
+            Submit proposed duties
+          </button>
+        </>
+      )}
+      {error && <p role="alert">{error}</p>}
+    </details>
+  );
 }
-export function Estimate({staff,run}:{staff:[string,string][];run:(fields:Fields)=>Promise<{estimate:Fields}>}){
- const [answer,set]=useState(''),[busy,wait]=useState(false)
- return <details className="pp-batch"><summary>Estimate gross or net pay</summary><p>Calculate the extra bonus needed to reach a target using approved terms, deductions and contribution settings. No pay is recorded.</p>
- <form onChange={()=>set('')} onSubmit={async e=>{e.preventDefault();wait(true);try{const r=await run(Object.fromEntries(new FormData(e.currentTarget)) as Fields);set(Object.entries(r.estimate).map(([k,v])=>k.replace(/[A-Z]/g,m=>' '+m.toLowerCase())+' ₦'+v).join(' · '))}catch(err){set((err as Error).message)}finally{wait(false)}}}>
- <label>Employee<select name="employee" required>{staff.map(([id,name])=><option key={id} value={id}>{name}</option>)}</select></label><label>Month<input required name="period" type="month"/></label>
- <label>Target<select name="target"><option>Net</option><option>Gross</option></select></label><label>Amount (NGN)<input name="value" type="number" required min="0" step=".01"/></label><button disabled={busy}>Calculate</button></form><output>{answer}</output></details>
+export function Estimate({
+  staff,
+  run,
+}: {
+  staff: [string, string][];
+  run: (fields: Fields) => Promise<{ estimate: Fields }>;
+}) {
+  const [answer, set] = useState(''),
+    [busy, wait] = useState(false);
+  return (
+    <details className="pp-batch">
+      <summary>Estimate gross or net pay</summary>
+      <p>
+        Calculate the extra bonus needed to reach a target using approved terms, deductions and
+        contribution settings. No pay is recorded.
+      </p>
+      <form
+        onChange={() => set('')}
+        onSubmit={async (e) => {
+          e.preventDefault();
+          wait(true);
+          try {
+            const r = await run(Object.fromEntries(new FormData(e.currentTarget)) as Fields);
+            set(
+              Object.entries(r.estimate)
+                .map(([k, v]) => k.replace(/[A-Z]/g, (m) => ' ' + m.toLowerCase()) + ' ₦' + v)
+                .join(' · '),
+            );
+          } catch (err) {
+            set((err as Error).message);
+          } finally {
+            wait(false);
+          }
+        }}
+      >
+        <label>
+          Employee
+          <select name="employee" required>
+            {staff.map(([id, name]) => (
+              <option key={id} value={id}>
+                {name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Month
+          <input required name="period" type="month" />
+        </label>
+        <label>
+          Target
+          <select name="target">
+            <option>Net</option>
+            <option>Gross</option>
+          </select>
+        </label>
+        <label>
+          Amount (NGN)
+          <input name="value" type="number" required min="0" step=".01" />
+        </label>
+        <button disabled={busy}>Calculate</button>
+      </form>
+      <output>{answer}</output>
+    </details>
+  );
 }

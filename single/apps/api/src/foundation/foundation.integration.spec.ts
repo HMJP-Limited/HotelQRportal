@@ -1522,4 +1522,17 @@ it('allocates trade balances, rejects excess payments and accrues once per calen
     { n: string }[]
   >`select sum(amount)::text n from store_postings where property_id=${p} and reference='lease'`;
   expect(Number(cost.n)).toBe(400);
+  await entry('Prepay', {
+    code: 'annual',
+    ledger: 'Rent',
+    location: outlet,
+    reference: 'lease01',
+    total: '100',
+  });
+  const portion = { code: 'annual', reference: 'release01', total: '40' };
+  await entry('RecognisePrepay', portion);
+  await expect(entry('RecognisePrepay', portion)).rejects.toThrow();
+  await expect(
+    entry('RecognisePrepay', { ...portion, reference: 'release02', total: '60.01' }),
+  ).rejects.toThrow();
 });

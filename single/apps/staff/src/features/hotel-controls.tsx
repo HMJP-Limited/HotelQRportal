@@ -1,4 +1,4 @@
-import {bankCheck} from '../lib/bank-check'
+import { bankCheck } from '../lib/bank-check';
 import { ReasonField } from '@hotelqr/report-ui';
 import { useState, useRef, type ReactNode } from 'react';
 import { useQuery, useMutation } from '@tanstack/react-query';
@@ -69,19 +69,56 @@ function Accounts({
   outlet: (s: string) => string;
 }) {
   const f = d.finance!;
-  const [bank,setBank]=useState('')
+  const [bank, setBank] = useState('');
   const day = f.days[6];
   return (
     <>
       <section>
-        <details><summary>Compare bank statement · {d.day}</summary>
-        <p>Import one day of headerless CSV with reference and signed amount in major currency units. Positive amounts are receipts. Review suggestions here before recording exceptions.</p>
-        <input type="file" accept=".csv,.txt" onChange={async e=>{const file=e.target.files?.[0];setBank(file&&file.size<=500000?await file.text():'')}}/>
-        <textarea aria-label="Bank statement" value={bank} onChange={e=>setBank(e.target.value)}/>
-        {bank&&table(['Reference','Amount','Review'],bankCheck(bank,f.ledger))}</details>
-        <details><summary>Trial balance and financial position · {d.day}</summary>
-        {table(['Account','Class','Debit','Credit'],f.statement.map(x=>[x.account,x.category,format(Math.max(0,+x.balance)),format(Math.max(0,-x.balance))]))}
-        {table(['Class','Balance'],['Asset','Liability','Equity','Income','Expense','Unclassified'].map(k=>[k,format(f.statement.filter(x=>x.category===k).reduce((s,x)=>s+Number(x.balance),0)*(['Liability','Equity','Income'].includes(k)?-1:1))]))}
+        <details>
+          <summary>Compare bank statement · {d.day}</summary>
+          <p>
+            Import one day of headerless CSV with reference and signed amount in major currency
+            units. Positive amounts are receipts. Review suggestions here before recording
+            exceptions.
+          </p>
+          <input
+            type="file"
+            accept=".csv,.txt"
+            onChange={async (e) => {
+              const file = e.target.files?.[0];
+              setBank(file && file.size <= 500000 ? await file.text() : '');
+            }}
+          />
+          <textarea
+            aria-label="Bank statement"
+            value={bank}
+            onChange={(e) => setBank(e.target.value)}
+          />
+          {bank && table(['Reference', 'Amount', 'Review'], bankCheck(bank, f.ledger))}
+        </details>
+        <details>
+          <summary>Trial balance and financial position · {d.day}</summary>
+          {table(
+            ['Account', 'Class', 'Debit', 'Credit'],
+            f.statement.map((x) => [
+              x.account,
+              x.category,
+              format(Math.max(0, +x.balance)),
+              format(Math.max(0, -x.balance)),
+            ]),
+          )}
+          {table(
+            ['Class', 'Balance'],
+            ['Asset', 'Liability', 'Equity', 'Income', 'Expense', 'Unclassified'].map((k) => [
+              k,
+              format(
+                f.statement
+                  .filter((x) => x.category === k)
+                  .reduce((s, x) => s + Number(x.balance), 0) *
+                  (['Liability', 'Equity', 'Income'].includes(k) ? -1 : 1),
+              ),
+            ]),
+          )}
         </details>
         {f.management && (
           <>
@@ -89,7 +126,8 @@ function Accounts({
             {(
               [
                 ['Month to date by department', f.management.profit],
-                ['Month to date cash flow by counter-account',f.management.cashflow??[]],['Prepaid expenses',f.management.prepayments??[]],
+                ['Month to date cash flow by counter-account', f.management.cashflow ?? []],
+                ['Prepaid expenses', f.management.prepayments ?? []],
                 ['Invoices and scheduled payments', f.management.bills],
                 ['Receivables and payables ageing', f.management.aging ?? []],
                 ['Counterparty balances', f.management.counterparties ?? []],

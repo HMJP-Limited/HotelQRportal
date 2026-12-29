@@ -163,6 +163,14 @@ const catalogue = [
     visible: (a: Audience) => a[group],
   })),
   {
+    id: 'operations-162',
+    category: 'People & Payroll',
+    title: 'Workforce operations',
+    description: 'Configure controls, check staff files, prepare shifts and rehearse settlement.',
+    audience: 'HR, administrators and settlement teams',
+    visible: (a: Audience) => a.admin || a.hr || a.settlement,
+  },
+  {
     id: 'payroll-settlement',
     category: 'People & Payroll',
     title: 'Payroll settlement',
@@ -244,7 +252,8 @@ export async function guides(
       category,
       audience,
       description,
-      edition: id.startsWith('role-') ? 'RC48.150' : 'RC48.141',
+      edition:
+        id === 'operations-162' ? 'RC48.162' : id.startsWith('role-') ? 'RC48.150' : 'RC48.141',
     }));
   const records = await tx.$queryRaw<
     { id: string; kind: string; sealed: string }[]

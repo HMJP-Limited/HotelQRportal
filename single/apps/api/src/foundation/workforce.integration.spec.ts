@@ -387,6 +387,7 @@ it('separates employee records, approvals, previews, provider totals and self-se
     ['publishing', 3],
     [handbook, 13],
     ['staff-self-service', 3],
+    ['operations-162', 5],
     ['guide-library', 2],
   ] as const) {
     const pdf = await library(admin, id);
@@ -786,7 +787,23 @@ it('separates employee records, approvals, previews, provider totals and self-se
   if (!('records' in check)) throw Error('Missing preview');
   expect(check.records.find((x) => x.id === next)?.lines?.[0].details.gross).toBe('121000.00');
   await expect(create(outsider, 'ClockIn', {})).rejects.toThrow();
-  await create(worker, 'ClockIn', {});
+  for (const kind of ['PersonnelPDF', 'StaffCard']) {
+    await expect(fetchFile(worker, kind, { id: employee })).rejects.toThrow();
+    expect(
+      (await PDFDocument.load(await fetchFile(a, kind, { id: employee }))).getPageCount(),
+    ).toBeGreaterThan(0);
+  }
+  const issue = () =>
+    call(a, { id: uuid(), kind: 'Station', fields: { outlet: 'Bar' }, reason: reference });
+  await expect(create(worker, 'Station', { outlet: 'Bar' })).rejects.toThrow();
+  const toggle = { featureName: 'Station', reference };
+  await submit(admin, manager, 'ModuleSwitch', { ...toggle, activation: 'Paused' });
+  await expect(issue()).rejects.toThrow();
+  await submit(admin, manager, 'ModuleSwitch', { ...toggle, activation: 'Live' });
+  const token = await issue();
+  if (!('pin' in token)) throw Error('Station missing');
+  await expect(create(worker, 'ClockIn', { station: '00000000' })).rejects.toThrow();
+  await create(worker, 'ClockIn', { station: token.pin });
   await expect(create(worker, 'ClockIn', {})).rejects.toThrow();
   const active = await call(worker);
   if (!('clock' in active) || !active.clock?.reference) throw Error('Missing punch');

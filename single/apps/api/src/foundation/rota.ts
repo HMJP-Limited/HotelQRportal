@@ -116,7 +116,16 @@ export function rosterReport(rows: Entry[], now: string) {
             ? 'Due'
             : 'Planned',
       lateMinutes: String(late),
-      earlyMinutes: String(first?Math.max(0,(Date.parse(d.departure+"Z")-Math.max(...worked.map(x=>Date.parse(x.departure+"Z"))))/60000):0),
+      earlyMinutes: String(
+        first
+          ? Math.max(
+              0,
+              (Date.parse(d.departure + 'Z') -
+                Math.max(...worked.map((x) => Date.parse(x.departure + 'Z')))) /
+                60000,
+            )
+          : 0,
+      ),
       coverage:
         new Set(
           plans
@@ -161,25 +170,77 @@ export function premiums(rows: Entry[], employee: string, period: string) {
   return { night, holiday, overtime };
 }
 
-export function propose(rows:Entry[],start:string,end:string,outlet:string,open:string,close:string,breakMinutes:string,now:string){
- const simulated=[...rows],result:Data[]=[]
- requireThat(start<=end&&end<=dayOffset(start,30)&&start>now.slice(0,10)&&[open,close].every(t=>/^([01]\d|2[0-3]):[0-5]\d$/.test(t))&&open!==close,'Choose up to 31 future days and distinct local shift times')
- for(let day=start;day<=end;day=dayOffset(day,1)){
- const need=rows.find(x=>x.kind==='Staffing'&&x.fields.day===day&&x.fields.outlet===outlet)
- if(!need)continue
- const plan=duties(simulated)
- const present=new Set(plan.filter(d=>d.outlet===outlet&&d.arrival.startsWith(day)).map(d=>d.employee))
- const count=(id:string)=>plan.filter(d=>d.employee===id&&d.arrival>=start).length
- const candidates=rows.filter(x=>x.kind==='Employee'&&!present.has(x.id)).sort((a,b)=>count(a.id)-count(b.id)||a.id.localeCompare(b.id))
- for(const e of candidates){
- if(present.size>=+need.fields.units)break
- const job=rows.filter(r=>['Assignment','Contract'].includes(r.kind)&&r.fields.employee===e.id&&r.fields.start<=day&&r.fields.end>=day).sort((a,b)=>b.fields.start.localeCompare(a.fields.start)||Number(b.kind==='Assignment')-Number(a.kind==='Assignment'))[0]
- if(job?.fields.outlet!==outlet)continue
- const fields={employee:e.id,outlet,arrival:day+'T'+open,departure:(close<open?dayOffset(day,1):day)+'T'+close,breakMinutes,reference:'Rota-'+day+'-'+e.fields.number+'-'+open}
- try{rotaCheck('Duty',fields,simulated,now)}catch{continue}
- result.push(fields);simulated.push({kind:'Duty',fields,id:fields.reference});present.add(e.id)
- }
- }
- requireThat(result.length>0&&result.length<=25,'Check coverage targets, available contracts and breaks. Generate 1–25 duties at a time.')
- return result
+export function propose(
+  rows: Entry[],
+  start: string,
+  end: string,
+  outlet: string,
+  open: string,
+  close: string,
+  breakMinutes: string,
+  now: string,
+) {
+  const simulated = [...rows],
+    result: Data[] = [];
+  requireThat(
+    start <= end &&
+      end <= dayOffset(start, 30) &&
+      start > now.slice(0, 10) &&
+      [open, close].every((t) => /^([01]\d|2[0-3]):[0-5]\d$/.test(t)) &&
+      open !== close,
+    'Choose up to 31 future days and distinct local shift times',
+  );
+  for (let day = start; day <= end; day = dayOffset(day, 1)) {
+    const need = rows.find(
+      (x) => x.kind === 'Staffing' && x.fields.day === day && x.fields.outlet === outlet,
+    );
+    if (!need) continue;
+    const plan = duties(simulated);
+    const present = new Set(
+      plan.filter((d) => d.outlet === outlet && d.arrival.startsWith(day)).map((d) => d.employee),
+    );
+    const count = (id: string) =>
+      plan.filter((d) => d.employee === id && d.arrival >= start).length;
+    const candidates = rows
+      .filter((x) => x.kind === 'Employee' && !present.has(x.id))
+      .sort((a, b) => count(a.id) - count(b.id) || a.id.localeCompare(b.id));
+    for (const e of candidates) {
+      if (present.size >= +need.fields.units) break;
+      const job = rows
+        .filter(
+          (r) =>
+            ['Assignment', 'Contract'].includes(r.kind) &&
+            r.fields.employee === e.id &&
+            r.fields.start <= day &&
+            r.fields.end >= day,
+        )
+        .sort(
+          (a, b) =>
+            b.fields.start.localeCompare(a.fields.start) ||
+            Number(b.kind === 'Assignment') - Number(a.kind === 'Assignment'),
+        )[0];
+      if (job?.fields.outlet !== outlet) continue;
+      const fields = {
+        employee: e.id,
+        outlet,
+        arrival: day + 'T' + open,
+        departure: (close < open ? dayOffset(day, 1) : day) + 'T' + close,
+        breakMinutes,
+        reference: 'Rota-' + day + '-' + e.fields.number + '-' + open,
+      };
+      try {
+        rotaCheck('Duty', fields, simulated, now);
+      } catch {
+        continue;
+      }
+      result.push(fields);
+      simulated.push({ kind: 'Duty', fields, id: fields.reference });
+      present.add(e.id);
+    }
+  }
+  requireThat(
+    result.length > 0 && result.length <= 25,
+    'Check coverage targets, available contracts and breaks. Generate 1–25 duties at a time.',
+  );
+  return result;
 }

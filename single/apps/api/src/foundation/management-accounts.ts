@@ -152,13 +152,32 @@ export async function managementBook(c: Book, day: string, names: Account[]) {
       difference: normal(ledger - sub),
     };
   });
-  const prepayments=c.controls.filter(x=>x.kind==='Prepay'&&x.data.issued<=day).map(x=>{
-    const released=c.controls.filter(t=>t.kind==='RecognisePrepay'&&t.data.code===x.code&&t.data.issued<=day).reduce((s,t)=>s+amount(t.data.total),0)
-    return {code:x.code,account:x.data.ledger,paid:x.data.total,released:money(released),remaining:money(amount(x.data.total)-released)}
-  })
-  const cashRows=await tx.$queryRaw<{account:string;inflow:string;outflow:string}[]>`select case when debit in ('Cash','Petty cash','Bank') then credit else debit end account,sum(case when debit in ('Cash','Petty cash','Bank') then amount else 0 end)::text inflow,sum(case when credit in ('Cash','Petty cash','Bank') then amount else 0 end)::text outflow from store_effective24 where property_id=${p} and (created at time zone ${zone})::date between date_trunc('month',${day}::date)::date and ${day}::date and (debit in ('Cash','Petty cash','Bank'))<>(credit in ('Cash','Petty cash','Bank')) and amount is not null group by 1 order by 1`
-  const cashflow=cashRows.map(r=>({account:r.account,inflow:normal(+r.inflow),outflow:normal(+r.outflow),net:normal(+r.inflow- +r.outflow)}))
-  return { cashflow,prepayments,bills, plan, profit, activity, aging, counterparties, controls };
+  const prepayments = c.controls
+    .filter((x) => x.kind === 'Prepay' && x.data.issued <= day)
+    .map((x) => {
+      const released = c.controls
+        .filter(
+          (t) => t.kind === 'RecognisePrepay' && t.data.code === x.code && t.data.issued <= day,
+        )
+        .reduce((s, t) => s + amount(t.data.total), 0);
+      return {
+        code: x.code,
+        account: x.data.ledger,
+        paid: x.data.total,
+        released: money(released),
+        remaining: money(amount(x.data.total) - released),
+      };
+    });
+  const cashRows = await tx.$queryRaw<
+    { account: string; inflow: string; outflow: string }[]
+  >`select case when debit in ('Cash','Petty cash','Bank') then credit else debit end account,sum(case when debit in ('Cash','Petty cash','Bank') then amount else 0 end)::text inflow,sum(case when credit in ('Cash','Petty cash','Bank') then amount else 0 end)::text outflow from store_effective24 where property_id=${p} and (created at time zone ${zone})::date between date_trunc('month',${day}::date)::date and ${day}::date and (debit in ('Cash','Petty cash','Bank'))<>(credit in ('Cash','Petty cash','Bank')) and amount is not null group by 1 order by 1`;
+  const cashflow = cashRows.map((r) => ({
+    account: r.account,
+    inflow: normal(+r.inflow),
+    outflow: normal(+r.outflow),
+    net: normal(+r.inflow - +r.outflow),
+  }));
+  return { cashflow, prepayments, bills, plan, profit, activity, aging, counterparties, controls };
 }
 
 export async function manage(c: Ctx, k: string, v: Data, id: string, names: Account[]) {
@@ -175,14 +194,33 @@ export async function manage(c: Ctx, k: string, v: Data, id: string, names: Acco
     requireThat(v.day > today && !lookup(c, k, v.code), 'Choose a future day and unused code');
     return save(c, k, v.code, v, id);
   }
-  if(k==='Prepay'||k==='RecognisePrepay'){
-    const initial=k==='Prepay'
-    const prior=lookup(c,'Prepay',v.code)
-    const released=c.controls.filter(x=>x.kind==='RecognisePrepay'&&x.data.code===v.code).reduce((s,x)=>s+amount(x.data.total),0)
-    requireThat(!c.controls.some(x=>x.kind===k&&x.data.reference===v.reference),'Duplicate reference')
-    requireThat(initial?!prior&&names.some(n=>n.account===v.ledger&&n.category==='Expense'):prior&&amount(prior.data.total)>=released+amount(v.total),'Check expense account, code and remaining balance')
-    await post(tx,p,id,initial?v.location:prior!.data.location,v.reference,initial?'Prepaid expenses':prior!.data.ledger,initial?'Bank':'Prepaid expenses',amount(v.total))
-    return save(c,k,initial?v.code:id,{...v,issued:today},id)
+  if (k === 'Prepay' || k === 'RecognisePrepay') {
+    const initial = k === 'Prepay';
+    const prior = lookup(c, 'Prepay', v.code);
+    const released = c.controls
+      .filter((x) => x.kind === 'RecognisePrepay' && x.data.code === v.code)
+      .reduce((s, x) => s + amount(x.data.total), 0);
+    requireThat(
+      !c.controls.some((x) => x.kind === k && x.data.reference === v.reference),
+      'Duplicate reference',
+    );
+    requireThat(
+      initial
+        ? !prior && names.some((n) => n.account === v.ledger && n.category === 'Expense')
+        : prior && amount(prior.data.total) >= released + amount(v.total),
+      'Check expense account, code and remaining balance',
+    );
+    await post(
+      tx,
+      p,
+      id,
+      initial ? v.location : prior!.data.location,
+      v.reference,
+      initial ? 'Prepaid expenses' : prior!.data.ledger,
+      initial ? 'Bank' : 'Prepaid expenses',
+      amount(v.total),
+    );
+    return save(c, k, initial ? v.code : id, { ...v, issued: today }, id);
   }
   if (k === 'TradeBill') {
     requireThat(
